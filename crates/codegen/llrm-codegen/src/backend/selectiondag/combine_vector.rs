@@ -160,6 +160,9 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
             let kept: Vec<i32> = mask.iter().map(|&at| if at >= lanes { -1 } else { at }).collect();
             return Some(self.dag.get_vector_shuffle(vt, n0, n1, &kept));
         }
+        if let Some(merged) = self.merge_shuffles(node) {
+            return Some(merged);
+        }
         // "If it is a splat, check if the argument vector is another splat or
         // a build_vector."
         let lane = mask.iter().copied().find(|&at| at >= 0)?;
@@ -186,6 +189,143 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
 }
 
 impl<H: CombineHooks> DagCombiner<'_, H> {
+    /// `visitVECTOR_SHUFFLE`'s merges of a shuffle with a shuffle operand, for
+    /// a legal type before the DAG is legal:
+    /// `shuffle (shuffle a, b, m0), c, m1` is one shuffle of two of `a`, `b`
+    /// and `c` where the lanes read no third.
+    /// DEVIATE X86V3 (owner x86-m64): merges through a binary operator are not
+    /// made.
+    fn merge_shuffles(
+        &mut self,
+        node: SDValue,
+    ) -> Option<SDValue> {
+        let vt = self.dag.value_type(node);
+        if self.level >= CombineLevel::AfterLegalizeDag || !self.tli.is_some_and(|tli| tli.types.is_type_legal(vt)) {
+            return None;
+        }
+        let lanes = vt.lanes() as i32;
+        let operands = [self.dag.operand(node, 0), self.dag.operand(node, 1)];
+        let mask = self.dag.shuffle_mask(node).to_vec();
+        let shuffle = |this: &Self, value: SDValue| this.dag.opcode(value) == ISD::VectorShuffle;
+        // "shuffle(B, shuffle(A, B)) -> shuffle(shuffle(A, B), B)": commuted,
+        // so the merge below applies.
+        let [n0, n1] = operands;
+        if shuffle(self, n1) && !shuffle(self, n0) {
+            let (first, second) = (self.dag.operand(n1, 0), self.dag.operand(n1, 1));
+            if n0 == first || self.dag.is_undef(second) || n0 == second {
+                return Some(self.commuted_shuffle(node));
+            }
+        }
+        // "Canonicalize splat shuffles to the RHS to improve merging below."
+        if shuffle(self, n0) && shuffle(self, n1) && self.splats(n0) && !self.splats(n1) {
+            return Some(self.commuted_shuffle(node));
+        }
+        for side in 0..2 {
+            let inner = operands[side];
+            if !shuffle(self, inner) || !self.dag.users(inner).all(|user| user == node.node) {
+                continue;
+            }
+            let Some((sources, mask)) = self.merged_mask(&mask, side != 0, inner, operands[1 - side], lanes) else {
+                continue;
+            };
+            if mask.iter().all(|&at| at < 0) {
+                return Some(self.dag.get_poison(vt));
+            }
+            let legal = |this: &Self, mask: &[i32]| this.hooks.lowers_shuffle_in_registers(mask, vt);
+            let (mut sources, mut mask) = (sources, mask);
+            if !legal(self, &mask) {
+                sources.swap(0, 1);
+                mask = commute_mask(&mask, lanes);
+                if !legal(self, &mask) {
+                    continue;
+                }
+            }
+            let [first, second] = sources.map(|source| source.unwrap_or_else(|| self.dag.get_poison(vt)));
+            return Some(self.dag.get_vector_shuffle(vt, first, second, &mask));
+        }
+        None
+    }
+
+    /// `MergeInnerShuffle`: the outer mask read through `inner` (the second
+    /// operand where `commute`), over at most two vectors.
+    fn merged_mask(
+        &self,
+        outer: &[i32],
+        commute: bool,
+        inner: SDValue,
+        other: SDValue,
+        lanes: i32,
+    ) -> Option<([Option<SDValue>; 2], Vec<i32>)> {
+        // "Don't try to fold splats; they're likely to simplify somehow."
+        if self.splats(inner) {
+            return None;
+        }
+        let mut sources: [Option<SDValue>; 2] = [None, None];
+        let mut mask = Vec::with_capacity(outer.len());
+        let through = |shuffle: SDValue, at: i32| {
+            let at = self.dag.shuffle_mask(shuffle)[at as usize];
+            (at >= 0).then(|| (self.dag.operand(shuffle, usize::from(at >= lanes)), at % lanes))
+        };
+        for &at in outer {
+            let at = if at >= 0 && commute { (at + lanes) % (2 * lanes) } else { at };
+            let read = match at {
+                ..0 => None,
+                at if at < lanes => through(inner, at),
+                at => Some((other, at - lanes)),
+            };
+            let Some((vector, lane)) = read.filter(|(vector, _)| !self.dag.is_undef(*vector)) else {
+                mask.push(-1);
+                continue;
+            };
+            if sources[0].is_none_or(|first| first == vector) {
+                sources[0] = Some(vector);
+                mask.push(lane);
+                continue;
+            }
+            if sources[1].is_none_or(|second| second == vector) {
+                sources[1] = Some(vector);
+                mask.push(lane + lanes);
+                continue;
+            }
+            // "See if the vector is another shuffle and if it uses one of the
+            // existing candidate shuffle ops."
+            if self.dag.opcode(vector) != ISD::VectorShuffle {
+                return None;
+            }
+            let Some((vector, lane)) = through(vector, lane).filter(|(vector, _)| !self.dag.is_undef(*vector)) else {
+                mask.push(-1);
+                continue;
+            };
+            if sources[0] == Some(vector) {
+                mask.push(lane);
+            } else if sources[1] == Some(vector) {
+                mask.push(lane + lanes);
+            } else {
+                return None;
+            }
+        }
+        Some((sources, mask))
+    }
+
+    fn splats(
+        &self,
+        shuffle: SDValue,
+    ) -> bool {
+        let mut defined = self.dag.shuffle_mask(shuffle).iter().filter(|&&at| at >= 0);
+        let first = defined.next();
+        defined.all(|at| Some(at) == first)
+    }
+
+    fn commuted_shuffle(
+        &mut self,
+        node: SDValue,
+    ) -> SDValue {
+        let vt = self.dag.value_type(node);
+        let (n0, n1) = (self.dag.operand(node, 0), self.dag.operand(node, 1));
+        let mask = commute_mask(self.dag.shuffle_mask(node), vt.lanes() as i32);
+        self.dag.get_vector_shuffle(vt, n1, n0, &mask)
+    }
+
     /// `visitTRUNCATE`'s "Fold extract-and-trunc into a narrow extract":
     /// `trunc (extract_vector_elt v, c)`, or the same after a right shift by a
     /// multiple of the result's width, is `extract_vector_elt (bitcast v), c'`
@@ -450,4 +590,12 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         let right = right.unwrap_or_else(|| self.dag.get_poison(vt));
         Some(self.dag.get_vector_shuffle(vt, left, right, &mask))
     }
+}
+
+/// `commuteMask`: the mask of the same shuffle with its operands exchanged.
+fn commute_mask(
+    mask: &[i32],
+    lanes: i32,
+) -> Vec<i32> {
+    mask.iter().map(|&at| if at < 0 { at } else { (at + lanes) % (2 * lanes) }).collect()
 }

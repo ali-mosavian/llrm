@@ -20,8 +20,19 @@
 /// frame objects its LIFETIME_START/END pseudos bound; this groups the allocas
 /// on the IR, with the old selector's rule, before the objects are made. Same
 /// frames on the shapes measured ((4,4) -> (4,2)); exit: the MIR-level pass
-/// over the markers the DAG builder keeps.
+/// over the markers the DAG builder keeps. Grouping before selection, it also
+/// has to hold the order the pin's reads off the code: `first_uses`.
 ///
+/// What StackColoring grouped.
+pub struct Sharing {
+    /// The frame object of each alloca of `sizes`.
+    pub groups: Vec<(llrm_mir::module::ValueId, i32)>,
+    /// By instruction, the locals that begin there and share a slot with one
+    /// their markers overlap: the DAG builder starts their lifetime again,
+    /// which keeps the slot's last accesses before theirs.
+    pub first_uses: llrm_mir::dense::IdMap<llrm_mir::module::InstId, Vec<llrm_mir::module::ValueId>>,
+}
+
 /// StackColoring over the IR's lifetime markers (`llvm.lifetime.start` and
 /// `.end`, which the builder keeps as chain nodes): the frame object of each
 /// static alloca in `sizes` (value, bytes, alignment), locals never live
@@ -31,9 +42,12 @@ pub fn shared_allocas(
     module: &llrm_mir::module::Module,
     function: &llrm_mir::module::Function,
     sizes: &[(llrm_mir::module::ValueId, i64, i64)],
-) -> Vec<(llrm_mir::module::ValueId, i32)> {
+) -> Sharing {
     use llrm_mir::intrinsics::Intrinsic;
-    let own = || sizes.iter().enumerate().map(|(at, (value, _, _))| (*value, at as i32)).collect::<Vec<_>>();
+    let own = || Sharing {
+        groups: sizes.iter().enumerate().map(|(at, (value, _, _))| (*value, at as i32)).collect(),
+        first_uses: Default::default(),
+    };
     if llrm_mir::memory::calls_returns_twice(module, function) {
         return own();
     }
@@ -44,7 +58,7 @@ pub fn shared_allocas(
         .enumerate()
         .map(|(at, inst)| (inst, at as i64))
         .collect();
-    let live = crate::backend::lifetimes::intervals(function, &layout, &positions, |inst| {
+    let lifetimes = crate::backend::lifetimes::intervals(function, &layout, &positions, |inst| {
         let global = llrm_mir::memory::callee(&module.context, function, inst)?;
         let starts = match module.global(global).intrinsic()? {
             Intrinsic::LifetimeStart => true,
@@ -62,7 +76,7 @@ pub fn shared_allocas(
     let mut group_of = vec![0i32; sizes.len()];
     for at in order {
         let (value, size, _) = &sizes[at];
-        let interval = live.get(value);
+        let interval = lifetimes.live.get(value);
         let size = (*size + *size % 2) as u32;
         let color = interval.and_then(|interval| crate::backend::slots::choose(&colors, interval, size, &[]));
         let color = color.unwrap_or_else(|| {
@@ -83,7 +97,24 @@ pub fn shared_allocas(
             );
         group_of[at] = color as i32;
     }
-    sizes.iter().zip(group_of).map(|((value, _, _), group)| (*value, group)).collect()
+    // Where the markers keep a slot's holders apart, they order them too.
+    let marked = |at: usize| lifetimes.marked.get(&sizes[at].0);
+    let unordered: llrm_mir::dense::IdSet<llrm_mir::module::ValueId> = (0..sizes.len())
+        .filter(|&at| {
+            (0..sizes.len()).any(|other| {
+                other != at
+                    && group_of[other] == group_of[at]
+                    && marked(at).zip(marked(other)).is_some_and(|(one, two)| one.overlaps(two))
+            })
+        })
+        .map(|at| sizes[at].0)
+        .collect();
+    let mut first_uses = lifetimes.first_uses;
+    first_uses.retain(|_, objects| {
+        objects.retain(|object| unordered.contains(object));
+        !objects.is_empty()
+    });
+    Sharing { groups: sizes.iter().zip(group_of).map(|((value, _, _), group)| (*value, group)).collect(), first_uses }
 }
 
 /// What StackColoring decided: the frame object each static alloca moves to,
@@ -94,6 +125,8 @@ pub struct Coloring {
     /// The (size, alignment) of each remaining object: the largest of its
     /// group.
     pub objects: Vec<(i64, i64)>,
+    /// [`Sharing::first_uses`].
+    pub first_uses: llrm_mir::dense::IdMap<llrm_mir::module::InstId, Vec<llrm_mir::module::ValueId>>,
 }
 
 /// The coloring of the static allocas `sizes` (value, bytes, alignment, in
@@ -104,7 +137,8 @@ pub fn color_frame(
     function: &llrm_mir::module::Function,
     sizes: &[(llrm_mir::module::ValueId, i64, i64)],
 ) -> Coloring {
-    let mut colors: Vec<i32> = shared_allocas(module, function, sizes).into_iter().map(|(_, group)| group).collect();
+    let Sharing { groups, first_uses } = shared_allocas(module, function, sizes);
+    let mut colors: Vec<i32> = groups.into_iter().map(|(_, group)| group).collect();
     let count = colors.iter().map(|group| *group + 1).max().unwrap_or(0) as usize;
     // The pin keeps the surviving slots in their own order and drops the
     // merged ones, so a group sits where its largest member did.
@@ -129,7 +163,7 @@ pub fn color_frame(
         let object = &mut objects[group as usize];
         *object = (object.0.max(*size), object.1.max(*align));
     }
-    Coloring { colors, objects }
+    Coloring { colors, objects, first_uses }
 }
 
 /// The frame objects (size, alignment) of the static allocas `sizes` after
@@ -141,13 +175,61 @@ pub fn share_frame(
     info: &mut crate::backend::selectiondag::function_lowering::FunctionLoweringInfo,
     sizes: &[(llrm_mir::module::ValueId, i64, i64)],
 ) -> Vec<(i64, i64)> {
-    let groups = shared_allocas(module, function, sizes);
+    let Sharing { groups, first_uses } = shared_allocas(module, function, sizes);
     let count = groups.iter().map(|(_, group)| *group + 1).max().unwrap_or(0);
-    info.share_allocas(groups.iter().cloned(), count);
+    info.share_allocas(groups.iter().cloned(), count, first_uses);
     let mut objects = vec![(0, 1); count as usize];
     for ((_, size, align), (_, group)) in sizes.iter().zip(&groups) {
         let object = &mut objects[*group as usize];
         *object = (object.0.max(*size), object.1.max(*align));
     }
     objects
+}
+
+#[cfg(test)]
+mod tests {
+    /// How many instructions get a second start for a slot `%a` and `%b`
+    /// share; `body` has their markers and uses.
+    fn second_starts(body: &str) -> usize {
+        let text = format!(
+            "declare void @use(ptr)
+declare void @llvm.lifetime.start.p0(i64, ptr)
+declare void @llvm.lifetime.end.p0(i64, ptr)
+define void @f() {{
+  %a = alloca [16 x i32]
+  %b = alloca [16 x i32]
+{body}
+  ret void
+}}
+"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let function = module.functions().map(|(_, _, one)| one).find(|one| one.layout().len() == 1);
+        let function = function.expect("@f");
+        let sizes: Vec<_> = function
+            .iter_block(function.layout()[0])
+            .filter(|&inst| matches!(
+                function.instruction(inst).opcode,
+                llrm_mir::opcode::Opcode::Alloca { .. }
+            ))
+            .map(|inst| (function.instruction(inst).result.expect("an address"), 64, 4))
+            .collect();
+        let sharing = super::shared_allocas(&module, function, &sizes);
+        assert_eq!(sharing.groups[0].1, sharing.groups[1].1, "one slot");
+        sharing.first_uses.len()
+    }
+
+    /// Started again where the markers already keep a slot's holders apart,
+    /// 16-bit x86 `-Os` grew `regparm3_matrix_31` by 20 bytes.
+    #[test]
+    fn a_second_start_only_where_the_markers_overlap() {
+        let start = |name: &str| format!("  call void @llvm.lifetime.start.p0(i64 64, ptr %{name})\n");
+        let end = |name: &str| format!("  call void @llvm.lifetime.end.p0(i64 64, ptr %{name})\n");
+        let used = |name: &str| format!("  call void @use(ptr %{name})\n");
+        let apart = [start("a"), used("a"), end("a"), start("b"), used("b"), end("b")].concat();
+        assert_eq!(second_starts(&apart), 0);
+        let overlapping = [start("a"), start("b"), used("a"), end("a"), used("b"), end("b")].concat();
+        // `%a`'s and `%b`'s first uses.
+        assert_eq!(second_starts(&overlapping), 2);
+    }
 }

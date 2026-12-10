@@ -109,6 +109,25 @@ int main(void)
     }
 }
 
+/// `copysign` of a `double` loads the byte holding the sign as a byte, and the
+/// compiler panicked: "an extending load widens".
+#[test]
+fn copysign_takes_the_sign_of_its_second_argument() {
+    let source = r#"#include <stdio.h>
+#include <math.h>
+volatile double three = 3.0, minus = -0.0;
+volatile long double wide = -3.0L, plus = 2.0L;
+int main(void)
+{
+    printf("%d %d %d\n", (int)copysign(three, minus), (int)copysign(-three, three), (int)__builtin_copysignl(wide, plus));
+    return 0;
+}
+"#;
+    if let Some(text) = printed("copysign", &["-mabi=watcom"], source) {
+        assert_eq!(text, "-3 3 3");
+    }
+}
+
 /// Watcom keeps DX for the caller of a function that takes nothing in it. A
 /// tail call loaded the argument into DX, popped the caller's DX over it and
 /// jumped: the callee got garbage and the caller lost DX.
@@ -148,7 +167,7 @@ fn a_function_marked_cdecl_takes_its_arguments_from_the_stack() {
     std::fs::write(
         &c,
         "static void far cdecl cb(unsigned char far *to, unsigned short n) { to[0] = (unsigned char)n; }\n\
-         void (far *keep)(unsigned char far *, unsigned short) = cb;\n\
+         __typeof__(&cb) keep = cb;\n\
          int _cdecl one(int a) { return a; }\n\
          int __cdecl two(int a) { return a; }\n\
          int _Cdecl three(int a) { return a; }\n",
@@ -168,4 +187,82 @@ fn a_function_marked_cdecl_takes_its_arguments_from_the_stack() {
         assert!(text.contains(name), "{name}: {text}");
     }
     assert!(text.contains("[bp+"), "{text}");
+}
+
+/// The scheduler never told `biasPhysReg` which copies are of argument
+/// registers: byte tests moved above the entry copies while AX, BX, CX and DX
+/// still held the arguments ("greedy allocator could not place every range").
+#[test]
+fn arguments_leave_their_registers_before_byte_code_needs_them() {
+    if !tools::needs("x86_16-wat") {
+        return;
+    }
+    let dir = scratch::dir("llrm-cc-watlib-argcopies");
+    let c = dir.join("p.c");
+    std::fs::write(
+        &c,
+        r#"typedef struct { long sheet; } Board;
+void blit(long from, long to, short sx, short sy, short w, short h, short x, short y);
+
+static void paste(Board __far *b, long to, short sx, short sy, short w, short h, short x, short y)
+{
+    blit(b->sheet, to, sx, sy, w, h, x, y);
+}
+
+static void cell(Board __far *b, long to, short x, short y, unsigned char code, short brown)
+{
+    short index;
+    if (code < 32 && code != 12 && code != 13) code = '?';
+    if (brown) code = (unsigned char)(code + 128);
+    index = code;
+    paste(b, to, (short)(index % 32), (short)(index / 32), 8, 8, x, y);
+}
+
+void text(Board __far *b, long to, short x, short y, const char *s, short brown)
+{
+    short i;
+    for (i = 0; s[i]; i++)
+        cell(b, to, x, y, s[i], brown);
+}
+
+void other(Board __far *b, long to, short y)
+{
+    cell(b, to, 8, y, 12, 0);
+    paste(b, to, 0, 0, 1, 1, 2, 2);
+}
+"#,
+    )
+    .unwrap();
+    for level in ["-O1", "-O2", "-Os"] {
+        let built = tools::cc("x86_16-wat")
+            .env("LLRM_LLC", tools::llc())
+            .args([level, "-mabi=watcom", "-c", "-o"])
+            .arg(dir.join("p.obj"))
+            .arg(&c)
+            .output()
+            .unwrap();
+        assert!(built.status.success(), "{level}: {}", String::from_utf8_lossy(&built.stderr));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Clang gave a library function it knows as a builtin C's convention, dropping
+/// the header's `__watcall`: `tolower` was called by the stack, `_tolower`
+/// undefined.
+#[test]
+fn a_builtin_is_called_in_the_librarys_convention() {
+    let source = r#"#include <stdio.h>
+#include <ctype.h>
+#undef tolower
+#undef isalpha
+volatile int upper = 'Q', mark = '!';
+int main(void)
+{
+    printf("%c %c %d %d\n", tolower(upper), tolower(mark), isalpha(upper) != 0, isalpha(mark) != 0);
+    return 0;
+}
+"#;
+    if let Some(text) = printed("builtin", &[], source) {
+        assert_eq!(text, "q ! 1 0");
+    }
 }

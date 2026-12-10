@@ -6,6 +6,7 @@
 //! `ix` and `sp` (`calling.toml`), so every allocatable register is
 //! caller-saved.
 
+use llrm_codegen::coalescer::pair::PinnedCopies;
 use llrm_codegen::model::ir::Loc;
 use llrm_codegen::model::lir::Insn;
 use llrm_lir::registers::RegId;
@@ -53,14 +54,20 @@ impl Z80Registers {
 
 thread_local! {
     /// Set while a function is allocated a second time, after the first
-    /// allocation failed or to price the other choice: whether the copies from
-    /// the argument registers are left unjoined, instead of what the
-    /// convention says (`Target::joins_pinned_copies`).
-    pub static UNJOINED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+    /// allocation failed or to price the other choice: what becomes of the
+    /// copies from the argument registers, instead of what the convention
+    /// says (`Target::pinned_copies`).
+    pub static PINNED: std::cell::Cell<Option<PinnedCopies>> = const { std::cell::Cell::new(None) };
     /// Set while a function is allocated to price the other choice: no spilled
     /// read is taken from its cell (a `push` and a `pop` of the slot can be
     /// smaller than `ld d(ix), r` and `op a, d(ix)`).
     pub static NO_FOLD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// What the calling convention says of the argument copies
+/// (`pinned_copies_unjoined`).
+pub fn stated_pinned_copies() -> PinnedCopies {
+    if crate::abi::z80().pinned_copies_unjoined { PinnedCopies::Left } else { PinnedCopies::Joined }
 }
 
 impl Target for Z80Registers {
@@ -69,8 +76,8 @@ impl Target for Z80Registers {
     /// word can spill instead of holding its pair to its last use. The
     /// convention states whether the z80 leaves them
     /// (`pinned_copies_unjoined`).
-    fn joins_pinned_copies() -> bool {
-        !UNJOINED.with(std::cell::Cell::get).unwrap_or(crate::abi::z80().pinned_copies_unjoined)
+    fn pinned_copies() -> PinnedCopies {
+        PINNED.with(std::cell::Cell::get).unwrap_or_else(stated_pinned_copies)
     }
 
     type Class = Class;

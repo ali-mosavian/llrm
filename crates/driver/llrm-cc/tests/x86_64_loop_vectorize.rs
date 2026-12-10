@@ -147,8 +147,7 @@ fn a_sum_loop_is_vector_with_a_folded_total() {
 #[test]
 fn a_vector_total_is_folded_by_shuffles_and_not_spilled_to_the_stack() {
     let text = assembly("x86_64-linux", "-O2");
-    for (name, shift) in
-        [("sum_array", None), ("sum_longs", None), ("sum_shorts", Some("psrld")), ("sum_bytes", Some("psrlw"))]
+    for (name, shift) in [("sum_array", None), ("sum_longs", None), ("sum_shorts", None), ("sum_bytes", Some("psrlw"))]
     {
         let sum = body(&text, name);
         assert!(sum.contains("pshufd") && (sum.contains("movd") || sum.contains("movq")), "{name}: {sum}");
@@ -244,8 +243,8 @@ fn a_loop_of_constant_shifts_uses_the_immediate_forms() {
 }
 
 /// A splat of a variable was four stores through the stack (`BUILD_VECTOR`
-/// expanded); it is `movd` + `pshufd` (and `movq` + `punpcklqdq` for 64-bit
-/// lanes), as the pin's `LowerBUILD_VECTOR` makes it.
+/// expanded); it is `movd` + `pshufd` (`movq` + `pshufd` for 64-bit lanes: the
+/// `punpcklqdq` of `LowerBUILD_VECTOR` combines to it), as pin clang emits.
 #[test]
 fn a_splat_of_a_variable_is_movd_and_pshufd() {
     let text = assembly("x86_64-linux", "-O2");
@@ -253,7 +252,7 @@ fn a_splat_of_a_variable_is_movd_and_pshufd() {
     assert!(ints.contains("movd xmm") && ints.contains("pshufd"), "{ints}");
     assert!(!ints.contains("[rsp"), "{ints}");
     let longs = body(&text, "fill_long_value");
-    assert!(longs.contains("movq xmm") && longs.contains("punpcklqdq"), "{longs}");
+    assert!(longs.contains("movq xmm") && longs.contains("pshufd"), "{longs}");
 }
 
 /// A `<16 x i8>` multiply is two `pmullw` of the unpacked halves, masked and

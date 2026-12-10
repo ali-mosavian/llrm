@@ -1151,6 +1151,9 @@ impl TargetLowering {
         t.set_ops(&[ISD::ZeroExtend, ISD::SignExtend], &[MVT::V8I16, MVT::V4I32, MVT::V2I64], Action::Custom);
         t.set_ops(&[ISD::ZeroExtend, ISD::SignExtend], &wide, Action::Custom);
         t.set_ops(&[ISD::Truncate], &wide, Action::Custom);
+        // `ReplaceNodeResults`, a result narrower than a register.
+        let narrow = [MVT::V2I8, MVT::V4I8, MVT::V8I8, MVT::V2I16, MVT::V4I16, MVT::V2I32];
+        t.set_ops(&[ISD::Truncate], &narrow, Action::Custom);
         for vt in MVT::vectors() {
             for mem in MVT::vectors() {
                 for ext in [LoadExt::SExtLoad, LoadExt::ZExtLoad, LoadExt::ExtLoad] {
@@ -1196,7 +1199,7 @@ impl TargetLowering {
         // patterns; builds, shuffles, lane inserts and extracts take
         // the expansions (a constant is a pool load, the rest goes through the
         // stack). DEVIATE X86V3 (owner x86-m64): the pin shuffles (`shufps`,
-        // `unpcklpd`, `movss`).
+        // `unpcklpd`, `movss`); `v4f32` is narrowed below.
         let float_vectors = [MVT::V4F32, MVT::V2F64];
         // L1058, L1120: `andps`/`xorps` with a sign mask (`LowerFABSorFNEG`).
         t.set_ops(&[ISD::FAbs, ISD::FNeg], &float_vectors, Action::Custom);
@@ -1207,6 +1210,12 @@ impl TargetLowering {
             &float_vectors,
             Action::Expand,
         );
+        // `lowerV4F32Shuffle`, `lowerV2F64Shuffle` and a splat of a float
+        // (`x86_shuffle`, `x86_lowering`); the other builds of `v4f32` and all
+        // of `v2f64` stay the expansions.
+        t.set_ops(&[ISD::BuildVector, ISD::VectorShuffle], &[MVT::V4F32], Action::Custom);
+        t.set_ops(&[ISD::VectorShuffle], &[MVT::V2F64], Action::Custom);
+        t.set_ops(&[ISD::ScalarToVector], &[MVT::V4F32], Action::Legal);
         // `LowerSINT_TO_FP`: `v2i32` to `v2f64`; `v4i32` to `v4f32` is a
         // pattern.
         t.set_ops(&[ISD::SIntToFp], &[MVT::V2I32], Action::Custom);
@@ -1519,6 +1528,9 @@ impl TargetLowering {
         t.set_ops(&[FSin, FCos], &floats, Expand);
         // L829..L830
         t.set_ops(&[FPow], &floats, Expand);
+        // TargetLoweringBase.cpp#L851: no instruction, so a call of libm's.
+        t.set_ops(&[FExp, FExp2, FLog, FLog2, FAtan], &floats, Expand);
+        t.set_libm_libcall_names();
         t.set_ops(&[FCopySign], &floats, Custom);
         t.set_ops(&[FpExtend], &[MVT::F32], Legal);
         t.set_ops(&[FpExtend], &[MVT::F64], Custom);

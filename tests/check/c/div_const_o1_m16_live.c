@@ -1,4 +1,4 @@
-// RUN: llrm-cc %s -m16 -O1 -S -o /dev/stdout
+// RUN: llrm-cc %s -mabi=regparm3 -m16 -O1 -S -o /dev/stdout
 // With more than four values live across a long remainder by a constant the
 // `div` (which pins eax, edx and a divisor register) is the reciprocal
 // multiply again at m16 -O1: huge's `(r * 201L + c) % 251` loop kept `div edi`

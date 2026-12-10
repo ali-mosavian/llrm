@@ -2146,19 +2146,19 @@ fn an_explicit_cdecl_stays_cdecl_when_regcall_is_the_default() {
     assert!(!listing.contains("__regcall3__"), "{listing}");
 }
 
-/// clang keeps the C convention on the library functions it knows, so under
-/// regcall `strlen` and `atan` were called as `_strlen` and `_atan` and the
-/// Watcom library (`strlen_`, `atan_`) did not link; a user's own declaration
-/// of another name stays what it says.
+/// clang kept the C convention on the library functions it knows, so `strlen`
+/// and `atan` were called as `_strlen` and `_atan` and the Watcom library
+/// (`strlen_`, `atan_`) did not link. The fork marks them as the header says;
+/// a `ccc` declaration, of any name, stays what it says.
 #[test]
 fn a_known_library_function_is_called_in_the_default_convention() {
     let text = format!(
         "{REGCALL_DATALAYOUT}\
-         declare i32 @strlen(ptr)\n\
-         declare double @atan(double)\n\
+         declare x86_regcallcc i32 @__regcall3__strlen(ptr)\n\
+         declare x86_regcallcc double @__regcall3__atan(double)\n\
          declare i32 @mine(i32)\n\
          define x86_regcallcc double @__regcall3__use(ptr %s, double %x) {{\n  \
-         %n = call i32 @strlen(ptr %s)\n  %a = call double @atan(double %x)\n  %m = call i32 @mine(i32 %n)\n  \
+         %n = call x86_regcallcc i32 @__regcall3__strlen(ptr %s)\n  %a = call x86_regcallcc double @__regcall3__atan(double %x)\n  %m = call i32 @mine(i32 %n)\n  \
          %f = sitofp i32 %m to double\n  %r = fadd double %a, %f\n  ret double %r\n}}\n"
     );
     let (built, _) = compiled(&flags(&["-m32", "-mabi=watcom", "-mregcall-default"]), &text, "c").unwrap();
@@ -2174,8 +2174,8 @@ fn a_known_library_function_is_called_in_the_default_convention() {
 fn a_defined_library_function_takes_the_default_convention_too() {
     let text = format!(
         "{REGCALL_DATALAYOUT}\
-         define float @sqrtf(float %x) {{\n  ret float %x\n}}\n\
-         define x86_regcallcc float @__regcall3__use(float %x) {{\n  %r = call float @sqrtf(float %x)\n  ret float %r\n}}\n"
+         define x86_regcallcc float @__regcall3__sqrtf(float %x) {{\n  ret float %x\n}}\n\
+         define x86_regcallcc float @__regcall3__use(float %x) {{\n  %r = call x86_regcallcc float @__regcall3__sqrtf(float %x)\n  ret float %r\n}}\n"
     );
     let (built, _) = compiled(&flags(&["-m32", "-mabi=watcom", "-mregcall-default"]), &text, "c").unwrap();
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();

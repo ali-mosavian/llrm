@@ -55,7 +55,7 @@ gcc -m32 -msse2 -mfpmath=sse -O0 -w -U__SOFT_LIB $B/$n/$n.c $T/rep.c -o $T/ref &
 echo "wrote $B/$n expected $(cat $B/$n/$n.out)"
 # A program that matches the host proves nothing if it ran on the x87: with LLRM_CC, the compiled function must call the routines and use no x87 op.
 if [ -n "$LLRM_CC" ]; then
-  $LLRM_CC --target=x86_16-wat -march=i386 -O2 -mno-80387 -S -o $T/f.s $B/$n/$n.c
+  $LLRM_CC -mabi=regparm3 --target=x86_16-wat -march=i386 -O2 -mno-80387 -S -o $T/f.s $B/$n/$n.c
   x87=$(awk '/^bench_${n}:/,/^[a-z_0-9]+:$/ && !/^bench_${n}:/ {exit} {print}' $T/f.s | grep -c -E '^\s+f(ld|st|add|sub|mul|div|comp|ild|istp|xch)' || true)
   calls=$(grep -c -E 'call.*__(add|sub|mul|div)sf3' $T/f.s || true)
   echo "x87 ops $x87, soft-float calls $calls"

@@ -49,6 +49,69 @@ fn dwarfdump() -> Option<PathBuf> {
     tool("llvm-dwarfdump").or_else(|| tool("llvm-dwarfdump-20"))
 }
 
+/// A freestanding i386 program that exits with `code`, built by `as` and `ld`
+/// alone, in `dir`.
+fn stub_exiting(
+    assembler: &Path,
+    ld: &Path,
+    dir: &Path,
+    code: i32,
+) -> PathBuf {
+    let (source, object, program) = (dir.join("stub.s"), dir.join("stub.o"), dir.join("stub"));
+    std::fs::write(
+        &source,
+        format!(".globl _start\n_start:\n    mov ${code}, %ebx\n    mov $1, %eax\n    int $0x80\n"),
+    )
+    .unwrap();
+    let made = Command::new(assembler).arg("--32").arg("-o").arg(&object).arg(&source).output().unwrap();
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    let linked = Command::new(ld).args(["-m", "elf_i386", "-o"]).arg(&program).arg(&object).output().unwrap();
+    assert!(linked.status.success(), "{}", String::from_utf8_lossy(&linked.stderr));
+    program
+}
+
+fn exit_code(program: &Path) -> Option<i32> {
+    Command::new(program).output().ok().and_then(|ran| ran.status.code())
+}
+
+/// Asserts that `program` exits with `want`; false, after saying so, on a host
+/// that runs no i386 program (asked of a stub llrm had no part in).
+fn runs_to(
+    assembler: &Path,
+    ld: &Path,
+    program: &Path,
+    want: i32,
+) -> bool {
+    let ran = exit_code(program);
+    if ran != Some(want) {
+        let scratch = tempfile::tempdir().unwrap();
+        if exit_code(&stub_exiting(assembler, ld, scratch.path(), 42)) != Some(42) {
+            skipped("this host does not run i386 programs");
+            return false;
+        }
+    }
+    assert_eq!(ran, Some(want), "{}: exit code", program.display());
+    true
+}
+
+/// A program llrm built wrong exited with another code, was reported as "this
+/// host does not run i386 programs", and six gdb tests passed.
+#[test]
+fn a_program_with_the_wrong_exit_code_fails_on_a_host_that_runs_i386() {
+    let (Some(ld), Some(assembler)) = (tool("ld"), tool("as")) else {
+        skipped("needs GNU ld and as");
+        return;
+    };
+    let scratch = tempfile::tempdir().unwrap();
+    let wrong = stub_exiting(&assembler, &ld, scratch.path(), 3);
+    if exit_code(&wrong) != Some(3) {
+        skipped("this host does not run i386 programs");
+        return;
+    }
+    let said = std::panic::catch_unwind(|| runs_to(&assembler, &ld, &wrong, 12));
+    assert!(said.is_err(), "a program that exits 3, not 12, passed");
+}
+
 fn compile(
     source: &Path,
     arguments: &[&str],
@@ -149,7 +212,7 @@ fn gdb_stops_at_a_line_and_reads_a_parameter_a_local_a_struct_field_and_the_retu
     let (start, object, program) =
         (scratch.path().join("start.o"), scratch.path().join("gdb.o"), scratch.path().join("gdb"));
     let made =
-        Command::new(assembler).arg("--32").arg("-o").arg(&start).arg(fixtures.join("start.s")).output().unwrap();
+        Command::new(&assembler).arg("--32").arg("-o").arg(&start).arg(fixtures.join("start.s")).output().unwrap();
     assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
     let made = compile(
         &fixtures.join("gdb.c"),
@@ -158,10 +221,9 @@ fn gdb_stops_at_a_line_and_reads_a_parameter_a_local_a_struct_field_and_the_retu
     );
     assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
     let linked =
-        Command::new(ld).args(["-m", "elf_i386", "-o"]).arg(&program).arg(&start).arg(&object).output().unwrap();
+        Command::new(&ld).args(["-m", "elf_i386", "-o"]).arg(&program).arg(&start).arg(&object).output().unwrap();
     assert!(linked.status.success(), "{}", String::from_utf8_lossy(&linked.stderr));
-    if Command::new(&program).output().ok().and_then(|ran| ran.status.code()) != Some(12) {
-        skipped("this host does not run i386 programs");
+    if !runs_to(&assembler, &ld, &program, 12) {
         return;
     }
     let script = scratch.path().join("script.gdb");
@@ -307,7 +369,7 @@ fn reads_the_same_as_at_o0(optimised: &str) {
     let scratch = tempfile::tempdir().unwrap();
     let start = scratch.path().join("start.o");
     let made =
-        Command::new(assembler).arg("--32").arg("-o").arg(&start).arg(fixtures.join("start.s")).output().unwrap();
+        Command::new(&assembler).arg("--32").arg("-o").arg(&start).arg(fixtures.join("start.s")).output().unwrap();
     assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
     let mut programs = Vec::new();
     for level in ["-O0", optimised] {
@@ -320,8 +382,7 @@ fn reads_the_same_as_at_o0(optimised: &str) {
         assert!(linked.status.success(), "{}", String::from_utf8_lossy(&linked.stderr));
         programs.push(program);
     }
-    if Command::new(&programs[0]).output().ok().and_then(|ran| ran.status.code()) != Some(73) {
-        skipped("this host does not run i386 programs");
+    if !runs_to(&assembler, &ld, &programs[0], 73) {
         return;
     }
     assert_eq!(
@@ -422,15 +483,14 @@ fn a_struct_that_names_itself_keeps_the_member_that_does_in_both_formats() {
     let (start, object, program) =
         (scratch.path().join("start.o"), scratch.path().join("list.o"), scratch.path().join("list"));
     let made =
-        Command::new(assembler).arg("--32").arg("-o").arg(&start).arg(fixtures.join("start.s")).output().unwrap();
+        Command::new(&assembler).arg("--32").arg("-o").arg(&start).arg(fixtures.join("start.s")).output().unwrap();
     assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
     let made = compile(&fixtures.join("list.c"), &["-m32", "-O0", "-fobject-format=elf", "-g"], &object);
     assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
     let linked =
-        Command::new(ld).args(["-m", "elf_i386", "-o"]).arg(&program).arg(&start).arg(&object).output().unwrap();
+        Command::new(&ld).args(["-m", "elf_i386", "-o"]).arg(&program).arg(&start).arg(&object).output().unwrap();
     assert!(linked.status.success(), "{}", String::from_utf8_lossy(&linked.stderr));
-    if Command::new(&program).output().ok().and_then(|ran| ran.status.code()) != Some(10) {
-        skipped("this host does not run i386 programs");
+    if !runs_to(&assembler, &ld, &program, 10) {
         return;
     }
     let said = Command::new(gdb)
@@ -479,15 +539,14 @@ fn a_64_bit_variable_is_in_dwarf_with_its_value_and_codeview_still_writes() {
     let (start, object, program) =
         (scratch.path().join("start.o"), scratch.path().join("wide.o"), scratch.path().join("wide"));
     let made =
-        Command::new(assembler).arg("--32").arg("-o").arg(&start).arg(fixtures.join("start.s")).output().unwrap();
+        Command::new(&assembler).arg("--32").arg("-o").arg(&start).arg(fixtures.join("start.s")).output().unwrap();
     assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
     let made = compile(&fixtures.join("wide.c"), &["-m32", "-O0", "-fobject-format=elf", "-g"], &object);
     assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
     let linked =
-        Command::new(ld).args(["-m", "elf_i386", "-o"]).arg(&program).arg(&start).arg(&object).output().unwrap();
+        Command::new(&ld).args(["-m", "elf_i386", "-o"]).arg(&program).arg(&start).arg(&object).output().unwrap();
     assert!(linked.status.success(), "{}", String::from_utf8_lossy(&linked.stderr));
-    if Command::new(&program).output().ok().and_then(|ran| ran.status.code()) != Some(11) {
-        skipped("this host does not run i386 programs");
+    if !runs_to(&assembler, &ld, &program, 11) {
         return;
     }
     let said = Command::new(gdb)
@@ -574,15 +633,14 @@ fn gdb_backtraces_through_a_function_with_no_frame_register_at_o2() {
     let (start, object, program) =
         (scratch.path().join("start.o"), scratch.path().join("frames.o"), scratch.path().join("frames"));
     let made =
-        Command::new(assembler).arg("--32").arg("-o").arg(&start).arg(fixtures.join("start.s")).output().unwrap();
+        Command::new(&assembler).arg("--32").arg("-o").arg(&start).arg(fixtures.join("start.s")).output().unwrap();
     assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
     let made = compile(&fixtures.join("frames.c"), &["-m32", "-O2", "-fobject-format=elf", "-g"], &object);
     assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
     let linked =
-        Command::new(ld).args(["-m", "elf_i386", "-o"]).arg(&program).arg(&start).arg(&object).output().unwrap();
+        Command::new(&ld).args(["-m", "elf_i386", "-o"]).arg(&program).arg(&start).arg(&object).output().unwrap();
     assert!(linked.status.success(), "{}", String::from_utf8_lossy(&linked.stderr));
-    if Command::new(&program).output().ok().and_then(|ran| ran.status.code()) != Some(48) {
-        skipped("this host does not run i386 programs");
+    if !runs_to(&assembler, &ld, &program, 48) {
         return;
     }
     let said = Command::new(gdb)
@@ -622,7 +680,7 @@ fn gdb_reads_a_parameter_at_the_first_instruction_from_the_register_it_arrived_i
     let (start, object, program) =
         (scratch.path().join("start.o"), scratch.path().join("gdb.o"), scratch.path().join("gdb"));
     let made =
-        Command::new(assembler).arg("--32").arg("-o").arg(&start).arg(fixtures.join("start.s")).output().unwrap();
+        Command::new(&assembler).arg("--32").arg("-o").arg(&start).arg(fixtures.join("start.s")).output().unwrap();
     assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
     let made = compile(
         &fixtures.join("gdb.c"),
@@ -631,10 +689,9 @@ fn gdb_reads_a_parameter_at_the_first_instruction_from_the_register_it_arrived_i
     );
     assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
     let linked =
-        Command::new(ld).args(["-m", "elf_i386", "-o"]).arg(&program).arg(&start).arg(&object).output().unwrap();
+        Command::new(&ld).args(["-m", "elf_i386", "-o"]).arg(&program).arg(&start).arg(&object).output().unwrap();
     assert!(linked.status.success(), "{}", String::from_utf8_lossy(&linked.stderr));
-    if Command::new(&program).output().ok().and_then(|ran| ran.status.code()) != Some(12) {
-        skipped("this host does not run i386 programs");
+    if !runs_to(&assembler, &ld, &program, 12) {
         return;
     }
     let said = Command::new(gdb)
@@ -1022,7 +1079,8 @@ fn dwarf_in_a_16_bit_omf_object_links_into_an_mz_image_that_wdump_reads() {
 /// A `long long` held in two registers on a 32-bit target (`wide` of
 /// tests/fixtures/matrix/opt.c at -O2) had no location: the value the record
 /// names is one the code never holds whole. It is the two pieces it is, EAX and
-/// EDX, each four bytes.
+/// EDX, each four bytes; until the high half is made only the low piece is
+/// said, as pin clang d1106deb71cc says it.
 #[test]
 fn a_value_in_two_registers_is_said_as_two_pieces() {
     let Some(dwarfdump) = dwarfdump() else {
@@ -1038,16 +1096,12 @@ fn a_value_in_two_registers_is_said_as_two_pieces() {
     let text = String::from_utf8_lossy(&said.stdout).into_owned();
     let wide = text.split("DW_AT_name\t(\"wide\")").nth(1).expect("wide is described");
     let wide = wide.split("DW_TAG_").next().unwrap();
-    // The pair may move registers, so there can be several ranges: each is two
-    // pieces of four bytes.
+    // The pair may move registers, so there can be several ranges: each is one
+    // or two pieces of four bytes, and the last is both.
     let ranges: Vec<&str> = wide.lines().filter(|line| line.contains("DW_OP_")).collect();
-    assert!(
-        !ranges.is_empty()
-            && ranges
-                .iter()
-                .all(|line| line.matches("DW_OP_piece 0x4").count() == 2 && line.matches("DW_OP_piece").count() == 2),
-        "{wide}"
-    );
+    let pieces = |line: &&str| (line.matches("DW_OP_piece 0x4").count(), line.matches("DW_OP_piece").count());
+    assert!(ranges.iter().all(|line| matches!(pieces(line), (1, 1) | (2, 2))), "{wide}");
+    assert_eq!(ranges.last().map(pieces), Some((2, 2)), "{wide}");
 }
 
 /// Nib's DWARF in OMF, linked by jwlink, read back: the 32-bit LE image's DWARF
@@ -1352,13 +1406,14 @@ fn a_plain_m64_frame_declares_its_call_frame_instructions() {
 }
 
 /// x86-64 functions that set their frame up past an early return
-/// (shrink-wrapped at -Os) declare it: 3 FDEs, each from and back to
-/// `CFA=RSP+8`, and the registers pushed in the body are restored
-/// (`DW_CFA_restore`) where the code goes on without them.
+/// (shrink-wrapped at -Os) declare it: 3 FDEs, `CFA=RSP+8` at entry and at
+/// every `ret`, and the registers pushed in the body are restored
+/// (`DW_CFA_restore`) where the code goes on without them. An epilogue that
+/// jumped to its `ret` said nothing of its pops (2 restores, pin 4).
 #[test]
 fn a_shrink_wrapped_m64_function_declares_its_frame_and_restores_its_registers() {
-    let Some(dwarfdump) = dwarfdump() else {
-        skipped("needs llvm-dwarfdump");
+    let (Some(dwarfdump), Some(objdump)) = (dwarfdump(), tool("objdump")) else {
+        skipped("needs llvm-dwarfdump and objdump");
         return;
     };
     let scratch = tempfile::tempdir().unwrap();
@@ -1375,9 +1430,23 @@ fn a_shrink_wrapped_m64_function_declares_its_frame_and_restores_its_registers()
     let dump = String::from_utf8_lossy(&dumped.stdout).into_owned();
     let frames: Vec<&str> = dump.split(" FDE ").skip(1).collect();
     assert_eq!(frames.len(), 3, "{dump}");
-    for frame in &frames {
-        let rows: Vec<&str> = frame.lines().filter(|line| line.contains(": CFA=RSP")).collect();
-        assert!(rows.first().unwrap().contains("CFA=RSP+8:") && rows.last().unwrap().contains("CFA=RSP+8:"), "{frame}");
+    // (address, rule) of every row.
+    let rows: Vec<(u64, &str)> = frames
+        .iter()
+        .flat_map(|frame| frame.lines())
+        .filter_map(|line| line.trim().split_once(": CFA="))
+        .filter_map(|(at, rule)| Some((u64::from_str_radix(at.strip_prefix("0x")?, 16).ok()?, rule)))
+        .collect();
+    let listed = Command::new(objdump).arg("-d").arg(&object).output().unwrap();
+    let returns: Vec<u64> = String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter(|line| line.split_whitespace().last() == Some("ret"))
+        .filter_map(|line| u64::from_str_radix(line.split(':').next()?.trim(), 16).ok())
+        .collect();
+    assert!(returns.len() >= 3, "{returns:?}");
+    let rule_at = |at: u64| rows.iter().rfind(|(row, _)| *row <= at).map(|(_, rule)| *rule).unwrap();
+    for at in returns {
+        assert!(rule_at(at).starts_with("RSP+8:"), "{at:#x}: {}\n{dump}", rule_at(at));
     }
     assert!(dump.matches("DW_CFA_restore").count() >= 4, "{dump}");
 }

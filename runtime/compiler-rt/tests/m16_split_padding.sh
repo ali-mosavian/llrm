@@ -6,7 +6,7 @@ set -e
 cd "$(dirname "$0")/.."
 OPT=${1:-Os}; D=${LLRM_CC_DIR:-$HOME/targets/gs-out/rbase}; T=$(mktemp -d); trap 'rm -r $T' EXIT; export LLRM_CC_TARGET=x86_16-wat
 CFG="-include config/x86_m16/config.h $SF_FLAGS"
-cc1() { $D/llrm-cc -march=i486 -$OPT $CFG -Iinclude -c "$@"; }
+cc1() { $D/llrm-cc -mabi=regparm3 -march=i486 -$OPT $CFG -Iinclude -c "$@"; }
 SRC="$(tests/fp_sources.sh f32) lib/int/clzsi2.c"
 mkdir $T/split $T/flat
 for p in $SRC; do cc1 $p -o $T/split/$(basename $p .c).obj; done

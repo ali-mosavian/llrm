@@ -81,7 +81,7 @@ Not measured yet: m68k, m16/m32 and z80 against libgcc/compiler-rt/SDCC (needs t
 
 ## 6502 ABI (llrm-6502 release/next, rc2 first)
 
-`config/6502/sf32_abi.s` holds the public `__addsf3/__subsf3/__mulsf3/__divsf3`: a in rc2..rc5, b's low half in rc6:rc7, its high half in the caller's stack words at (rc0:rc1)+0/+1, result A:X:rc2:rc3. The cores (`sf_add_c` ...) read b whole from rc6..rc9, so the shim copies the stack bytes into rc8/rc9 and restores the caller's values (they are callee-saved); `expf`/`logf` do the same. The driver checks that rc8/rc9 come back unchanged (leaving the restore out gives 105 fails of 300).
+`config/6502/sf32_add.s`, `sf32_sub.s`, `sf32_mul.s` and `sf32_div.s` hold the public `__addsf3/__subsf3/__mulsf3/__divsf3` (one member each, so an add does not link the multiply core), sharing the operand shuffle of `sf32_abi.s`: a in rc2..rc5, b's low half in rc6:rc7, its high half in the caller's stack words at (rc0:rc1)+0/+1, result A:X:rc2:rc3. The cores (`sf_add_c` ...) read b whole from rc6..rc9, so the shim copies the stack bytes into rc8/rc9 and restores the caller's values (they are callee-saved); `expf`/`logf` do the same. The driver checks that rc8/rc9 come back unchanged (leaving the restore out gives 105 fails of 300).
 Cycles per call with the shim on the Woz operands: add 506, sub 515, mul 1730, div 2456 (shim about 80). 8-bit FP8 (rc2, rc3), `di3.s` and the conversions already match the layout. When the convention changes to A:X first (feat/6502-abi-ax), only `sf32_abi.s` and the 8-bit and `di3.s` entries change.
 
 ## m68k size vs compiler-rt (`tests/size_m68k.sh [CPU] [OPT]`)

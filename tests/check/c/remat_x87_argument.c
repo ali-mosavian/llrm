@@ -1,4 +1,4 @@
-// RUN: llrm-cc %s -m16 -march=i386 -Os --isel=old -S -o /dev/stdout
+// RUN: llrm-cc %s -mabi=regparm3 -m16 -march=i386 -Os --isel=old -S -o /dev/stdout
 // Float parameters read in a loop: an incoming stack argument is an immutable cell, so the pin remakes `fld [bp+N]` where it is read.
 // `argument_loads` took only integer `mov`, so x and y were stored to fresh slots every iteration: a 30 B frame instead of 10 and 3 `fstp` in the loop.
 // CHECK-LABEL: _f@3 proc

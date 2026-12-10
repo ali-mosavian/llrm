@@ -514,10 +514,9 @@ impl TargetCalling for M68kCalling {
     /// (`CanLowerReturn`).
     fn can_lower_return(
         &self,
-        parts: &[EVT],
+        parts: &[(EVT, bool)],
     ) -> bool {
-        let parts: Vec<(EVT, bool)> = parts.iter().map(|&vt| (vt, false)).collect();
-        self.results_have_registers(&parts)
+        self.results_have_registers(parts)
     }
 
     fn returns_f80_in_registers(&self) -> bool {

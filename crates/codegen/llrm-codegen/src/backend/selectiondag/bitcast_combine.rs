@@ -9,9 +9,10 @@
 //! way (no target here answers true) and vector splat masks are not ported.
 //! Owner softfloat. Exit: when a target answers `isFNegFree`.
 //!
-//! DEVIATE SD251: only scalar casts of a plain load (no vector, `freeze`,
-//! `AssertNoFPClass` or range metadata; `isLoadBitCastBeneficial` is true for
-//! scalars on x86). Owner sdag-b.
+//! DEVIATE SD251: only casts of a plain load (no `freeze`, `AssertNoFPClass`
+//! or range metadata); `isLoadBitCastBeneficial` is taken as true for scalars
+//! and legal vectors (x86's `i1`-vector and mmx refusals are not ported).
+//! Owner sdag-b.
 //!
 //! # See also
 //! LLVM's `DAGCombiner::visitBITCAST`
@@ -66,6 +67,8 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         if self.dag.opcode(load) != ISD::Load || load.res != 0 {
             return None;
         }
+        // The load's value, as `N0.hasOneUse()`: its chain is read by the next
+        // memory operation and is no second use.
         // DEVIATE SD256: a shared load is read again as the integer when every
         // user of the cast is a call argument's store.
         let shared = !self.dag.has_one_use_of_value(load);

@@ -22,6 +22,7 @@ mod bit_counts;
 mod bit_reverse;
 mod bit_test;
 mod bitcast_float;
+mod bitcast_load;
 mod bool_test_flags;
 mod br_jt;
 mod builder;

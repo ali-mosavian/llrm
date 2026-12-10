@@ -18,7 +18,6 @@ fn an_allocation_the_variants_repeat_runs_once() {
         text_in(&prepared, name, number, &request).expect("compiles");
     }
     let runs = take_allocations();
-    // 64 distinct inputs, and 8 more for the module the alternate LSR order
-    // makes (LSR-KEY-TRIAL)
-    assert!(runs <= 78, "{runs} allocations for {} functions (72 distinct inputs)", names.len());
+    // 106 with a loop's argument copies tried in both copy orders; 78 with one
+    assert!(runs <= 106, "{runs} allocations for {} functions", names.len());
 }

@@ -696,6 +696,35 @@ fn an_odd_count_integer_vector_access_costs_what_the_pin_walks() {
     }
 }
 
+/// A group of strided accesses had no price on x86-64 (`None`), so no loop
+/// that has one was widened. `X86TTIImpl::getInterleavedMemoryOpCost` at SSE2
+/// is the pin's table row for a factor of two and `BaseT`'s otherwise: the wide
+/// access, plus each lane of the members taken apart and of the wide vector put
+/// together. By hand from the pin's rows (`tti_vector_oracle.txt`): a store of
+/// three `<16 x i8>` is 3 (the `<48 x i8>` store) + 3 * 31 (extracts, 1 at lane
+/// 0 and 2 at the others) + 48 * 12 (inserts into a zero vector) = 672; of
+/// three `<4 x i32>` 3 + 3 * 7 + 12 * 3 = 60.
+#[test]
+fn an_interleave_group_costs_the_pins_table_or_its_lane_by_lane_price() {
+    let x86 = X86::of_cpu("x86-64").unwrap();
+    let cost = |op, lane, count, factor, align| {
+        x86.interleaved_memory_op_cost(
+            op,
+            VectorTy { lane: Ty::Int(lane), count },
+            factor,
+            align,
+            CostKind::RecipThroughput,
+        )
+        .map(|cost| cost.value)
+    };
+    assert_eq!(cost(MemoryOp::Store, 8, 16, 3, 1), Some(672));
+    assert_eq!(cost(MemoryOp::Store, 32, 4, 3, 4), Some(60));
+    // `SSE2InterleavedStoreTbl`: `{2, v8i8, 1}` on the `<16 x i8>` store.
+    assert_eq!(cost(MemoryOp::Store, 8, 8, 2, 1), Some(2));
+    // `SSE2InterleavedLoadTbl`: `{2, v4i32, 2}` on the `<8 x i32>` load.
+    assert_eq!(cost(MemoryOp::Load, 32, 4, 2, 4), Some(2 + 2));
+}
+
 /// `fptosi <4 x float> to <4 x i32>` was not priced (the selector had no
 /// `cvttps2dq`), so a loop that clamps a float to a byte stayed scalar:
 /// jpeg_single at m64 -O2 ran 11.4 M instructions against the pin's 7.3 M. The
@@ -714,6 +743,25 @@ fn a_vector_fptosi_of_four_floats_is_priced_as_the_pin() {
 #[test]
 fn fmuladd_is_not_fused_on_baseline_x86_64() {
     assert!(!X86::of_cpu("x86-64").unwrap().fmuladd_is_fused());
+}
+
+/// A float vector of a count no power of two (the pin's 5-lane reciprocals of
+/// nbody_single) had no price, so its tree was dropped. The pin widens it to
+/// the next power of two and splits it into registers: `fdiv <5 x float>` is
+/// 78 (two `divps`), `fadd <5 x float>` 4, `fadd <3 x float>` 2, `fadd <7 x
+/// double>` 8; all from `opt -passes='print<cost-model>'` on x86-64.
+#[test]
+fn a_float_vector_of_an_odd_count_is_priced_as_the_widened_one() {
+    let cost = |op, lane, count| {
+        crate::tti_vector::float_arithmetic_cost(op, VectorTy { lane, count }, CostKind::RecipThroughput)
+            .map(|cost| cost.value)
+    };
+    assert_eq!(cost(ArithOp::FDiv, Ty::Float, 5), Some(78));
+    assert_eq!(cost(ArithOp::FDiv, Ty::Float, 3), Some(39));
+    assert_eq!(cost(ArithOp::FDiv, Ty::Float, 6), Some(78));
+    assert_eq!(cost(ArithOp::FAdd, Ty::Float, 5), Some(4));
+    assert_eq!(cost(ArithOp::FAdd, Ty::Float, 3), Some(2));
+    assert_eq!(cost(ArithOp::FAdd, Ty::Double, 7), Some(8));
 }
 
 /// A regeneration of the oracle came out in the script's batch order, not the

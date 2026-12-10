@@ -82,17 +82,26 @@ for n in LANES:
         for o in ("zext", "sext"):
             casts.append((o, n, dn, "i1"))
 # The lanes: an `insertelement` into a vector or into poison, an `extractelement`, at each constant index.
-# `<4 x i32>` too: the gather of an integer counter that feeds a convert.
+# Integer lanes of one register too: the gather of a counter that feeds a convert, and of a splat.
 for n in LANES:
-    for tn, tb in {**FLTS, "i32": 32}.items():
-        if tb * n > MAX_BITS or (tn == "i32" and n != 4):
+    for tn, tb in {**FLTS, **INTS}.items():
+        if tb * n > MAX_BITS or (tn in INTS and tb * n != 128):
             continue
         ty = f"<{n} x {tn}>"
-        one = "1.0" if tn in FLTS else "%s"  # an integer lane from a register: a constant costs more
+        one = "1.0" if tn in FLTS else f"%s{tb}"  # an integer lane from a register: a constant costs more
         for idx in range(n):
             others.append((f"insertelement {ty} %a{{i}}, {tn} {one}, i64 {idx}", ty, ("insert", f"{n}x{tn} {idx} vector"), ty))
             others.append((f"insertelement {ty} poison, {tn} {one}, i64 {idx}", ty, ("insert", f"{n}x{tn} {idx} poison"), ty))
             others.append((f"extractelement {ty} %a{{i}}, i64 {idx}", ty, ("extract", f"{n}x{tn} {idx}"), ty))
+# The lanes of the integer vectors one register holds (what the 128-bit legalization of any wider or narrower one is
+# priced by): an `insertelement` into a zero vector (`getScalarizationOverhead` of `BaseT` passes the null constant, not
+# poison) and an `extractelement`, at each constant index.
+for tn, tb in INTS.items():
+    n = 128 // tb
+    ty = f"<{n} x {tn}>"
+    for idx in range(n):
+        others.append((f"insertelement {ty} zeroinitializer, {tn} 1, i64 {idx}", ty, ("insert", f"{n}x{tn} {idx} null"), ty))
+        others.append((f"extractelement {ty} %a{{i}}, i64 {idx}", ty, ("extract", f"{n}x{tn} {idx}"), ty))
 # A vector of pointers taken apart (the addresses of a scalarized access).
 for n in LANES:
     if 64 * n > MAX_BITS:
@@ -103,7 +112,7 @@ for n in LANES:
 lines, names = [], []
 for i, (o, n, dn, sn) in enumerate(casts):
     lines.append(f"  %c{i} = {o} <{n} x {sn}> %a{i} to <{n} x {dn}>")
-args = ", ".join([f"<{n} x {sn}> %a{i}" for i, (o, n, dn, sn) in enumerate(casts)] + [f"{t} %a{len(casts) + j}" for j, (_, t, _, _) in enumerate(others)] + ["ptr %p", "i32 %s"])
+args = ", ".join([f"<{n} x {sn}> %a{i}" for i, (o, n, dn, sn) in enumerate(casts)] + [f"{t} %a{len(casts) + j}" for j, (_, t, _, _) in enumerate(others)] + ["ptr %p"] + [f"{t} %s{b}" for t, b in INTS.items()])
 for j, (text, t, key, _) in enumerate(others):
     k = len(casts) + j
     body = text.format(i=k)
@@ -125,7 +134,8 @@ for kind in KINDS:
 version = subprocess.run([OPT, "--version"], capture_output=True, text=True).stdout.splitlines()[1].strip()
 clang = subprocess.run([os.path.join(os.path.dirname(OPT), "clang"), "--version"], capture_output=True, text=True).stdout.split("\n")[0]
 version += " " + (clang.split("llvm-project.git ")[1].rstrip(")")[:12] if "llvm-project.git " in clang else "")
-# Sorted, so a regeneration diffs only the rows that changed.
-out.sort()
+# Sorted, so a regeneration diffs only the rows that changed. Two probes may ask the same row; it has one cost.
+out = sorted(set(out))
+assert len({row.rsplit(" ", 1)[0] for row in out}) == len(out), "one row, two costs"
 open(os.path.join(HERE, "tti_vector_oracle.txt"), "w").write(f"# {version}; python3 tti_vector_oracle.py\n" + "\n".join(out) + "\n")
 print(len(out), "rows", version)

@@ -4,6 +4,6 @@
 # The release is the hot path of str_tmp_free (a loop's temporaries), so it is inline there.
 cd "$(dirname "$0")/.." || exit 2
 T=$(mktemp -d); trap 'rm -rf "${T:?}"' EXIT
-LLRM_CC_TARGET=x86_16-wat "${LLRM_CC_DIR:?dir with llrm-cc}/llrm-cc" -march=i386 -O2 -S -I. -Idos/m16 -I../shared nhstutil.c -o $T/s.s 2> /dev/null || exit 2
+LLRM_CC_TARGET=x86_16-wat "${LLRM_CC_DIR:?dir with llrm-cc}/llrm-cc" -mabi=regparm3 -march=i386 -O2 -S -I. -Idos/m16 -I../shared nhstutil.c -o $T/s.s 2> /dev/null || exit 2
 n=$(awk '/^_str_tmp_free@3 proc/ {on=1} on && /call far ptr _str_release/ {c++} /endp/ {on=0} END {print c+0}' $T/s.s)
 [ "$n" = 0 ] && echo "tmp_free_inline ok" || { echo "FAIL: str_tmp_free calls str_release ($n)"; exit 1; }

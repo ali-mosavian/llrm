@@ -2540,7 +2540,8 @@ fn scalar_sse(
     at: At,
 ) -> Option<Emitted> {
     let (dests, sources) = (&what.dests, &what.sources);
-    let name = what.name.as_deref()?.trim_end_matches("_x");
+    // `movss_low`/`movsd_low` are the register moves that merge; same bytes.
+    let name = what.name.as_deref()?.trim_end_matches("_x").trim_end_matches("_low");
     // A copy between xmm registers is `movaps` (`X86InstrInfo::copyPhysReg`);
     // the allocator names every copy `mov`. One to or from memory is the
     // scalar's own move, as a spill of an `FR32`/`FR64` is (`MOVSSmr`,
@@ -2635,6 +2636,12 @@ fn scalar_sse(
                 _ => None,
             }
         }
+        // `pextrw r32, xmm, imm8`: a word lane into a general register.
+        (Loc::Reg(into), Loc::Imm(lane)) if name == "pextrw" && sources.len() == 2 => {
+            let Loc::Reg(outof) = &sources[0] else { return None };
+            let code = Code::Pextrw_r32_xmm_imm8;
+            _assemble(&raised(create_reg_reg_i32(code, into.register, outof.register, lane.value)), at, true)
+        }
         // `pslld xmm, 3`: a vector shifted by an immediate count.
         (Loc::Reg(into), Loc::Imm(count)) if xmm(first) => {
             let code = code_of!(upper, "_XMM_IMM8")?;
@@ -2644,6 +2651,11 @@ fn scalar_sse(
         (Loc::Reg(into), Loc::Mem(cell)) if xmm(first) && name.trim_end_matches("_x") == "movd" => {
             let (built, relocated) = operand_of(cell, at.bits)?;
             _assemble(&raised(create_reg_mem(Code::Movd_xmm_rm32, into.register, built)), at, relocated)
+        }
+        // `movlps xmm, m64`: the encoding names the source `M64`.
+        (Loc::Reg(into), Loc::Mem(cell)) if xmm(first) && name == "movlps" => {
+            let (built, relocated) = operand_of(cell, at.bits)?;
+            _assemble(&raised(create_reg_mem(Code::Movlps_xmm_m64, into.register, built)), at, relocated)
         }
         (Loc::Reg(into), Loc::Mem(cell)) if xmm(first) && !name.starts_with("cvtsi2") => {
             let code = code_of!(upper, "_XMM_XMMM", bits(second))?;

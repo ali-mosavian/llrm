@@ -101,7 +101,7 @@ fn test_a_one_slot_frame_does_not_pop_into_a_register_the_convention_keeps() {
         return;
     }
     for level in ["-O1", "-O2", "-Os"] {
-        let asm = compiled_for(level, "x86_32-wat", &[]);
+        let asm = compiled_for(level, "x86_32-wat", &["-mabi=watcom"]);
         let body = function(&asm, "one");
         assert!(
             !body.contains(&"pop ecx"),

@@ -264,13 +264,12 @@ fn run_function(
     outer: &Outer,
     tti: &dyn Tti,
 ) -> bool {
-    // `vectorizeChainsInBlock` looks at the phis before the stores.
-    let phis = crate::slpphi::run_function(context, layout, declared, function, outer, tti);
-    let inserts = crate::slpinsert::run_function(context, layout, declared, function, outer, tti);
+    // `runImpl` vectorizes a block's store chains (`vectorizeStoreChains`)
+    // before `vectorizeChainsInBlock` looks at its phis and inserts.
     let mut plan: Vec<(TypeId, Vec<Seed>)> = Vec::new();
     {
         let unit = MemUnit::within(context, layout, function, outer);
-        for block in function.layout().to_vec() {
+        for block in llrm_mir::blockorder::post_order_traversal(function) {
             for (ty, run) in chains(&unit, function, block) {
                 let (lane, bytes) = lane_of(unit.context, ty).expect("a lane type");
                 let widest = (u64::from(tti.vector_register_bits()) / (bytes * 8)).max(1);
@@ -328,11 +327,16 @@ fn run_function(
     for (ty, window) in &plan {
         vectorize(context, function, *ty, window);
     }
-    let mut changed = phis || inserts || !plan.is_empty();
+    let mut changed = !plan.is_empty();
     // One tree at a time, the function read again after each.
     while let Some((tree, align)) = next_tree(context, layout, function, outer, tti) {
         crate::slptree::emit(context, layout, declared, function, &tree, align);
         changed = true;
+    }
+    // `runImpl` takes a block's phis and inserts before the next block's.
+    for block in llrm_mir::blockorder::post_order_traversal(function) {
+        changed |= crate::slpphi::run_block(context, layout, declared, function, outer, tti, block);
+        changed |= crate::slpinsert::run_block(context, layout, declared, function, outer, tti, block);
     }
     changed
 }
@@ -351,7 +355,7 @@ fn next_tree(
     let position = crate::slptree::positions(function);
     session.ask_within(context, layout, &outer.globals, &outer.metadata, function, |se, cx| {
         let scaler = crate::slptree::Scaler::new(se, cx);
-        for block in function.layout().to_vec() {
+        for block in llrm_mir::blockorder::post_order_traversal(function) {
             for (ty, run) in chains(&unit, function, block) {
                 let (lane, bytes) = lane_of(unit.context, ty).expect("a lane type");
                 let widest = (u64::from(tti.vector_register_bits()) / (bytes * 8)).max(1);

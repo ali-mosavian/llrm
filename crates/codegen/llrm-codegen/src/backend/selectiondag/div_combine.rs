@@ -383,7 +383,8 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
             if c.is_power_of_two() || negated.is_power_of_two() {
                 // `BuildSDIVPow2` of the default hook: `SDValue(N, 0)`, the
                 // divide as it is.
-                if self.dag.config().sdiv_pow2_stays {
+                let config = self.dag.config();
+                if config.sdiv_pow2_stays && !(config.sdiv_pow2_vector_expands && vt.is_vector()) {
                     return Some(node);
                 }
                 // `X86TargetLowering::BuildSDIVPow2` ->

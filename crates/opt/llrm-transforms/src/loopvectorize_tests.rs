@@ -1299,6 +1299,21 @@ fn two_stores_per_iteration_are_one_interleaved_store() {
     assert!(text.contains("add nuw nsw i64 %i, 32"), "{text}");
 }
 
+const INTERLEAVE_THREE: &str = include_str!("../tests/lv/interleave_three.ll");
+
+/// `p[3i] = x; p[3i+1] = y; p[3i+2] = z` over bytes: a group of three was left
+/// scalar ("An access that is not consecutive"). The pin concatenates the three
+/// splats by pairs, the odd one padded with poison to the length of the pair it
+/// joins (`concatenateVectors`), and stores one `<48 x i8>` of the interleave.
+#[test]
+fn three_stores_per_iteration_are_one_interleaved_store() {
+    let text = run_interleaved(INTERLEAVE_THREE);
+    assert_eq!(count(&text, "store <48 x i8>"), 2, "{text}");
+    assert!(text.contains("<64 x i8>"), "{text}");
+    assert!(text.contains("<i32 0, i32 16, i32 32, i32 1, i32 17, i32 33"), "{text}");
+    assert!(text.contains("add nuw nsw i64 %i, 32"), "{text}");
+}
+
 const INTERLEAVE_STEP2: &str = include_str!("../tests/lv/interleave_step2.ll");
 
 /// `for (o = 0; o < 4000; o += 2) { s[o] = 65 + (o & 14); s[o + 1] = 31; }`
@@ -1309,7 +1324,8 @@ const INTERLEAVE_STEP2: &str = include_str!("../tests/lv/interleave_step2.ll");
 #[test]
 fn a_loop_stepping_by_two_is_widened_with_the_step_scaled() {
     let text = run_interleaved(INTERLEAVE_STEP2);
-    assert_eq!(count(&text, "store <32 x i8>"), 2, "{text}");
+    // Two in the main loop, one in its vector epilogue (the 16 trips left).
+    assert_eq!(count(&text, "store <32 x i8>"), 3, "{text}");
     assert!(text.contains("add nuw nsw i64 %o, 64"), "{text}");
     assert!(text.contains("%ind.end") || text.contains("icmp eq i64 %next, 3968"), "{text}");
 }
@@ -1560,4 +1576,20 @@ fn an_operation_written_in_both_arms_is_widened_once_in_the_flattened_block() {
     assert_eq!(count(&text, "mul nsw <8 x i32>"), 0, "{text}");
     assert_eq!(count(&text, "trunc <8 x i32>"), 1, "{text}");
     assert_eq!(count(&text, "select <8 x i1> %0,"), 2, "{text}");
+}
+
+const SHIFTED_ADDRESS: &str = include_str!("../tests/lv/shifted_address.ll");
+
+/// The twiddle load of the butterfly at `j >> shift` (the chroma planes of a
+/// subsampled convert are read the same way): the address's `lshr` and `zext`
+/// were no address arithmetic, so the load was "an access that is not
+/// consecutive". The pin scalarizes the load and replicates the address of each
+/// lane (`VPReplicateRecipe`), shift and extension included.
+#[test]
+fn a_load_at_a_shifted_index_is_scalarized_with_its_address_replicated() {
+    let text = run(SHIFTED_ADDRESS);
+    // Two twiddle loads a lane, replicated address and all.
+    assert_eq!(count(&text, "insertelement <4 x float>"), 8, "{text}");
+    assert_eq!(count(&text, " = lshr i32 %lane.address"), 6, "{text}");
+    assert_eq!(count(&text, "store <4 x float>"), 4, "{text}");
 }

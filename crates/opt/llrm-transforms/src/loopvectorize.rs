@@ -498,6 +498,23 @@ fn extract(
             [Operand::Value(condition), ..] => Some(condition),
             _ => None,
         });
+    // Whether `one` reads the number itself, not an address built on it or the
+    // exit test of it against a bound (that arm judges it).
+    let reads_a_number = |user: InstId, index: u32| match function.instruction(user).opcode {
+        Opcode::GetElementPtr { .. } => false,
+        Opcode::ICmp(IntPredicate::Eq | IntPredicate::Ne) if function.instruction(user).result == exit_condition => {
+            !invariant(function.instruction(user).operands[1 - index as usize])
+        }
+        _ => !function.instruction(user).result.is_some_and(|result| address_arithmetic(function, header, result)),
+    };
+    // The induction's update read as a number (`a[i] = i + 1`): a widened add
+    // of its own, beside the scalar step the loop counts by.
+    let step_is_a_number = function
+        .instruction(step)
+        .result
+        .is_some_and(
+            |value| function.users(value).iter().any(|one| one.user != primary && reads_a_number(one.user, one.index)),
+        );
     // What an operand is: a value the loop widened, or a loop-invariant one.
     let source_of = |operand: Operand, widened: &[InstId]| -> Result<Source, Skipped> {
         if let Operand::Value(value) = operand
@@ -558,20 +575,14 @@ fn extract(
                     .iter()
                     .any(
                         |one| {
-                            one.user != step
-                                && match function.instruction(one.user).opcode {
-                                    Opcode::GetElementPtr { .. } | Opcode::Cast(CastOp::Trunc) => false,
-                                    // The exit test (its own arm judges it).
-                                    Opcode::ICmp(IntPredicate::Eq | IntPredicate::Ne)
-                                        if function.instruction(one.user).result == exit_condition =>
-                                    {
-                                        !invariant(function.instruction(one.user).operands[1 - one.index as usize])
-                                    }
-                                    _ => !function
-                                        .instruction(one.user)
-                                        .result
-                                        .is_some_and(|result| address_arithmetic(function, header, result)),
-                                }
+                            if one.user == step {
+                                return step_is_a_number;
+                            }
+                            !matches!(
+                                function.instruction(one.user).opcode,
+                                Opcode::Cast(CastOp::Trunc)
+                            )
+                                && reads_a_number(one.user, one.index)
                         },
                     );
                 if read_as_value {
@@ -624,16 +635,13 @@ fn extract(
                     (function.operand_type(cx.context, value).ok_or(Skipped("An untyped store"))?, data.operands[1])
                 };
                 let lane = element_ty(cx, value_ty).ok_or(Skipped("An element type the target has no vector of"))?;
-                // `CM_Interleave`: a member of a full group of two or four
-                // (a factor of three needs the pin's padded concatenation,
-                // DEVIATE LV-I2 arm64 2026-12-15 (closes when class row VEC
-                // lands)) is widened with the group, at its
-                // insert position; the other members have no
-                // recipe of their own.
+                // `CM_Interleave`: a member of a full group of two, three or
+                // four is widened with the group, at its insert position; the
+                // other members have no recipe of their own.
                 if !reverse
                     && let Some(group) = groups
                         .and_then(|info| info.interleave_group(inst))
-                        .filter(|group| !group.is_reverse() && group.is_full() && matches!(group.factor(), 2 | 4))
+                        .filter(|group| !group.is_reverse() && group.is_full() && matches!(group.factor(), 2..=4))
                 {
                     let members: Vec<InstId> = group.members().collect();
                     if is_load {
@@ -663,7 +671,7 @@ fn extract(
                         widened.push(inst);
                     }
                     let op = if is_load { MemoryOp::Load } else { MemoryOp::Store };
-                    recipes.push(Recipe::Interleave { op, lane, factor: group.factor() });
+                    recipes.push(Recipe::Interleave { op, lane, factor: group.factor(), align: group.align() });
                     steps.push(Step::Interleave(Interleaved {
                         members,
                         insert: inst,
@@ -890,6 +898,11 @@ fn extract(
             // exit LV-W3b): `fpext`, `fptrunc` and the pointer casts are not
             // widened.
             Opcode::Cast(op) => {
+                // A cast of an address's index (`zext` of `x >> s`) is
+                // replicated with the address, as the binary operations are.
+                if data.result.is_some_and(|result| address_arithmetic(function, header, result)) {
+                    continue;
+                }
                 let kind = interleave::cast_kind(op).ok_or(Skipped("A cast the cost model does not know"))?;
                 let integer_cast = matches!(op, CastOp::SExt | CastOp::ZExt | CastOp::Trunc);
                 if !integer_cast
@@ -1054,6 +1067,20 @@ fn extract(
                 if step_operand.is_none() {
                     return Err(Skipped("The induction step is not a constant"));
                 }
+                if step_is_a_number {
+                    let lane = element_ty(cx, data.ty).ok_or(Skipped("An element type the target has no vector of"))?;
+                    let operands = [source_of(a, &widened)?, source_of(b, &widened)?];
+                    recipes.push(Recipe::StepRead { lane });
+                    widened.push(inst);
+                    steps.push(Step::Operation(Operation {
+                        inst,
+                        op: WideOp::Binary(BinaryOp::Add),
+                        flags: data.flags,
+                        element: data.ty,
+                        operand_element: data.ty,
+                        operands: [operands[0], operands[1], operands[1]],
+                    }));
+                }
             }
             Opcode::ICmp(predicate) if data.result == exit_condition => {
                 // The exit test: the stepped induction against a loop-invariant
@@ -1205,9 +1232,10 @@ fn extract(
 /// and `add` that make `&a[i * 8 + 3]` are not widened; each lane of a
 /// scalarized access has its own.
 /// The in-loop instructions `ptr` is computed by, operands first, when they
-/// are address arithmetic (`gep`, integer `add`/`sub`/`mul`/`shl`/`or`,
-/// `sext`/`zext`/`trunc`) of loop-invariant values and the primary induction
-/// `primary_phi` alone: what a replicated address is made of.
+/// are address arithmetic (`gep`, integer
+/// `add`/`sub`/`mul`/`shl`/`lshr`/`ashr`/`or`, `sext`/`zext`/`trunc`) of
+/// loop-invariant values and the primary induction `primary_phi` alone: what a
+/// replicated address is made of.
 fn address_slice(
     function: &Function,
     header: BlockId,
@@ -1234,7 +1262,15 @@ fn address_slice(
         let arithmetic = matches!(
             inst.opcode,
             Opcode::GetElementPtr { .. }
-                | Opcode::Binary(BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Shl | BinaryOp::Or)
+                | Opcode::Binary(
+                    BinaryOp::Add
+                        | BinaryOp::Sub
+                        | BinaryOp::Mul
+                        | BinaryOp::Shl
+                        | BinaryOp::LShr
+                        | BinaryOp::AShr
+                        | BinaryOp::Or,
+                )
                 | Opcode::Cast(CastOp::SExt | CastOp::ZExt | CastOp::Trunc)
         );
         if !arithmetic || depth > 8 {
@@ -1319,7 +1355,15 @@ fn address_arithmetic(
                 function.parent(one.user) == Some(header)
                     && match user.opcode {
                         Opcode::GetElementPtr { .. } => one.index > 0,
-                        Opcode::Binary(BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Shl | BinaryOp::Or)
+                        Opcode::Binary(
+                            BinaryOp::Add
+                            | BinaryOp::Sub
+                            | BinaryOp::Mul
+                            | BinaryOp::Shl
+                            | BinaryOp::LShr
+                            | BinaryOp::AShr
+                            | BinaryOp::Or,
+                        )
                         | Opcode::Cast(CastOp::SExt | CastOp::ZExt | CastOp::Trunc) => {
                             user.result.is_some_and(|result| address_arithmetic(function, header, result))
                         }
@@ -1694,17 +1738,42 @@ fn widen_interleave(
                     )
                 })
                 .collect();
-            // `concatenateVectors`: halve the list by pairs until one vector.
+            // `concatenateVectors`: join the list by pairs until one vector;
+            // an odd one out waits, and a shorter vector is padded with
+            // poison to the length of the one it joins
+            // (`concatenateTwoVectors`).
             while pieces.len() > 1 {
                 let mut next = Vec::new();
                 for pair in pieces.chunks(2) {
-                    let [(low, count), (high, _)] = pair else { unreachable!("a power of two of members") };
+                    let [(low, count), (high, high_count)] = *pair else {
+                        next.push(pair[0]);
+                        continue;
+                    };
+                    let high = if high_count < count {
+                        let extended_ty = context.types.intern(Type::Vector { element: group.element, count });
+                        let padded = Operand::Constant(context.constant(Constant {
+                            ty: context.types.intern(Type::Vector { element: group.element, count: high_count }),
+                            kind: ConstantKind::Poison,
+                        }));
+                        let mask = (0..count).map(|lane| if lane < high_count { lane as i32 } else { -1 }).collect();
+                        let extended = function.create_instruction(
+                            Opcode::ShuffleVector(mask),
+                            extended_ty,
+                            vec![high, padded],
+                            Flags::default(),
+                            None,
+                        );
+                        function.insert(extended, before).expect("the access's block");
+                        Operand::Value(function.instruction(extended).result.expect("a shufflevector"))
+                    } else {
+                        high
+                    };
                     let joined_ty = context.types.intern(Type::Vector { element: group.element, count: count * 2 });
                     let mask = (0..count * 2).map(|lane| lane as i32).collect();
                     let joined = function.create_instruction(
                         Opcode::ShuffleVector(mask),
                         joined_ty,
-                        vec![*low, *high],
+                        vec![low, high],
                         Flags::default(),
                         None,
                     );
@@ -1717,6 +1786,10 @@ fn widen_interleave(
                 pieces = next;
             }
             let mask = (0..vf).flat_map(|lane| (0..factor).map(move |member| (lane + member * vf) as i32)).collect();
+            // A group of three joined to a power of two lanes: the shuffle
+            // reads a vector longer than its result.
+            let joined_ty = context.types.intern(Type::Vector { element: group.element, count: pieces[0].1 });
+            let poison = Operand::Constant(context.constant(Constant { ty: joined_ty, kind: ConstantKind::Poison }));
             let interleaved = function.create_instruction(
                 Opcode::ShuffleVector(mask),
                 wide_ty,
@@ -2155,7 +2228,10 @@ fn execute(
                     parts.push(function.instruction(made).result.expect("a binary operation"));
                 }
                 wide.push((operation.inst, parts));
-                erased.push(operation.inst);
+                // The update stays: the loop counts by it.
+                if operation.inst != widening.step {
+                    erased.push(operation.inst);
+                }
             }
         }
     }
@@ -2704,6 +2780,21 @@ impl FunctionPass for LoopVectorize {
                         skeleton::check_epilogue_first(unit.context, unit.function, shape.preheader, header, &skeleton);
                     }
                     if let (Some(vf), Some((remainder, _))) = (epilogue, &skeleton.remainder) {
+                        // With both bounds known the main loop leaves into
+                        // the remainder itself: the pin's `scalar.ph` is
+                        // where the epilogue's checks go.
+                        let outside: Vec<BlockId> = unit
+                            .function
+                            .predecessors(*remainder)
+                            .into_iter()
+                            .filter(|block| block != remainder)
+                            .collect();
+                        if let [from] = outside[..]
+                            && unit.function.successors(from).len() > 1
+                        {
+                            let ph = llrm_analysis::edges::split_edge(unit.function, from, *remainder);
+                            unit.function.set_block_name(ph, "scalar.ph");
+                        }
                         worklist.push((*remainder, Some(vf)));
                     }
                 }

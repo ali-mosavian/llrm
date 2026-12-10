@@ -46,13 +46,13 @@ runs:
       if: inputs.save != 'true'
       with:
         path: ~/.cache/llrm
-        key: llrm-forks-${{ runner.os }}-${{ hashFiles('toolchain/jwbuild.sh', 'toolchain/dosrunbuild.sh', 'toolchain/cache.sh', 'toolchain/owshim/ow-commit', 'toolchain/wdump.sh', 'toolchain/gcctorture.sh', 'toolchain/owclib.sh', 'tools/build-ow-clib.sh', 'tools/ow-clib-make.py') }}
+        key: llrm-forks-${{ runner.os }}-${{ hashFiles('toolchain/jwbuild.sh', 'toolchain/dosrunbuild.sh', 'toolchain/cache.sh', 'toolchain/owshim/ow-commit', 'toolchain/wdump.sh', 'toolchain/gcctorture.sh', 'toolchain/owclib.sh', 'toolchain/ow-clib-recipe', 'tools/build-ow-clib.sh', 'tools/ow-clib-make.py') }}
         restore-keys: llrm-forks-
     - uses: actions/cache@v4
       if: inputs.save == 'true'
       with:
         path: ~/.cache/llrm
-        key: llrm-forks-${{ runner.os }}-${{ hashFiles('toolchain/jwbuild.sh', 'toolchain/dosrunbuild.sh', 'toolchain/cache.sh', 'toolchain/owshim/ow-commit', 'toolchain/wdump.sh', 'toolchain/gcctorture.sh', 'toolchain/owclib.sh', 'tools/build-ow-clib.sh', 'tools/ow-clib-make.py') }}
+        key: llrm-forks-${{ runner.os }}-${{ hashFiles('toolchain/jwbuild.sh', 'toolchain/dosrunbuild.sh', 'toolchain/cache.sh', 'toolchain/owshim/ow-commit', 'toolchain/wdump.sh', 'toolchain/gcctorture.sh', 'toolchain/owclib.sh', 'toolchain/ow-clib-recipe', 'tools/build-ow-clib.sh', 'tools/ow-clib-make.py') }}
         restore-keys: llrm-forks-
     - name: Which clang trees the pin names
       id: clang
@@ -130,7 +130,7 @@ runs:
       run: |
         for d in ~/.cache/llrm/*-[0-9a-f]*; do
           [ -d "$d" ] || continue
-          grep -rqs "${d##*-}" toolchain/jwbuild.sh toolchain/dosrunbuild.sh toolchain/owshim/ow-commit toolchain/gcctorture.sh toolchain/clang/pin || { echo "pruned $d"; rm -rf "$d" "$d.lock"; }
+          grep -rqs "${d##*-}" toolchain/jwbuild.sh toolchain/dosrunbuild.sh toolchain/owshim/ow-commit toolchain/ow-clib-recipe toolchain/gcctorture.sh toolchain/clang/pin || { echo "pruned $d"; rm -rf "$d" "$d.lock"; }
         done
     - name: wdump (Open Watcom's, built from the tree owshim pins)
       shell: bash

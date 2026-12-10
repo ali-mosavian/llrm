@@ -1,4 +1,4 @@
-// flags: -O1 -mno-stack-is-data | -O2 -mno-stack-is-data | -Os -mno-stack-is-data
+// flags: -O1 -mno-stack-is-data -mabi=regparm3 | -O2 -mno-stack-is-data -mabi=regparm3 | -Os -mno-stack-is-data -mabi=regparm3
 // link: stack_apart_from_data.asm
 // targets: x86-m16
 // Called with SS apart from DS, as from an interrupt handler: an indexed local has to be written where a constant

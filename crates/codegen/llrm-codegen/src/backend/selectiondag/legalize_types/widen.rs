@@ -65,7 +65,7 @@ impl TypeLegalizer<'_> {
     }
 
     /// `SetWidenedVector`.
-    fn set_widened_vector(
+    pub(super) fn set_widened_vector(
         &mut self,
         value: SDValue,
         result: SDValue,
@@ -529,13 +529,14 @@ impl TypeLegalizer<'_> {
                 operands.extend_from_slice(&ops[2..]);
                 self.dag.get_node_flags(ISD::SetCC, widen_vt, &operands, flags)
             }
-            // `WidenVecRes_Select`: the mask at the select's lane width where
-            // `WidenVSELECTMask` has one, else the condition widened like the
-            // arms.
-            ISD::VSelect => {
+            // `WidenVecRes_Select`: a scalar condition as it is; else the mask
+            // at the select's lane width where `WidenVSELECTMask` has one, else
+            // the condition widened like the arms.
+            op @ (ISD::Select | ISD::VSelect) => {
                 let ops = self.dag.node(value).ops.clone();
                 let cond = match self.widen_vselect_mask(value) {
                     Some(mask) => mask,
+                    None if !self.dag.value_type(ops[0]).is_vector() => ops[0],
                     None => {
                         let cond = self.widen_operand(ops[0]);
                         if self.dag.value_type(cond).lanes() != widen_vt.lanes() {
@@ -545,7 +546,7 @@ impl TypeLegalizer<'_> {
                     }
                 };
                 let (on_true, on_false) = (self.widened_vector(ops[1]), self.widened_vector(ops[2]));
-                self.dag.get_node_flags(ISD::VSelect, widen_vt, &[cond, on_true, on_false], flags)
+                self.dag.get_node_flags(op, widen_vt, &[cond, on_true, on_false], flags)
             }
             // `WidenVecRes_Convert`: the conversion of the input widened to the
             // result's lane count where that is a legal vector (padded with
@@ -582,8 +583,23 @@ impl TypeLegalizer<'_> {
                     operands.extend_from_slice(rest);
                     dag.get_node_flags(op, ty, &operands, flags)
                 };
+                // An extension whose input is as wide as the result: the pin's
+                // `*_EXTEND_VECTOR_INREG`, here the whole input extended and
+                // the low part kept (as `WidenVecOp_EXTEND` does).
+                let in_register = match widen_vt.element() {
+                    EVT::Simple(lane)
+                        if super::vector::is_extend(op) && input_vt.size_in_bits() == widen_vt.size_in_bits() =>
+                    {
+                        MVT::vector(lane, input_vt.lanes()).map(EVT::Simple)
+                    }
+                    _ => None,
+                };
                 if let Some(sized) = sized {
                     convert(self.dag, widen_vt, sized)
+                } else if let Some(whole) = in_register {
+                    let extended = convert(self.dag, whole, wide_input);
+                    let zero = self.dag.get_constant(0, EVT::I64);
+                    self.dag.get_node(ISD::ExtractSubvector, widen_vt, &[extended, zero])
                 } else {
                     // The pin's "nasty scalar code": only the result's own
                     // lanes are converted.
@@ -627,6 +643,46 @@ impl TypeLegalizer<'_> {
                         self.dag.get_node(ISD::ScalarToVector, new_vt, &[input])
                     };
                     self.dag.get_node(ISD::BitCast, widen_vt, &[wide])
+                }
+            }
+            // `WidenVecRes_CONCAT_VECTORS`: legal inputs are padded with
+            // undefined ones; widened inputs that widen to the result's type
+            // are the first alone or a shuffle of two; else the lanes one by
+            // one.
+            ISD::ConcatVectors => {
+                let ops = self.dag.node(value).ops.clone();
+                let input_vt = self.dag.value_type(ops[0]);
+                let (lanes, wide_lanes) = (input_vt.lanes(), widen_vt.lanes());
+                let widens = self.action(input_vt) == TypeAction::WidenVector;
+                let whole = widens && self.tli.types.type_conversion(input_vt).1 == widen_vt;
+                if !widens && wide_lanes % lanes == 0 {
+                    let mut parts = ops.clone();
+                    let undef = self.dag.get_undef(input_vt);
+                    parts.resize((wide_lanes / lanes) as usize, undef);
+                    self.dag.get_node(ISD::ConcatVectors, widen_vt, &parts)
+                } else if whole && ops[1..].iter().all(|operand| self.dag.is_undef(*operand)) {
+                    self.widened_vector(ops[0])
+                } else if whole && ops.len() == 2 {
+                    let mut mask = vec![-1; wide_lanes as usize];
+                    for at in 0..lanes as i32 {
+                        mask[at as usize] = at;
+                        mask[(at + lanes as i32) as usize] = at + wide_lanes as i32;
+                    }
+                    let (first, second) = (self.widened_vector(ops[0]), self.widened_vector(ops[1]));
+                    self.dag.get_vector_shuffle(widen_vt, first, second, &mask)
+                } else {
+                    let lane_vt = vt.element();
+                    let mut elements = Vec::with_capacity(wide_lanes as usize);
+                    for operand in &ops {
+                        let from = if widens { self.widened_vector(*operand) } else { *operand };
+                        for lane in 0..u128::from(lanes) {
+                            let at = self.dag.get_constant(lane, EVT::I64);
+                            elements.push(self.dag.get_node(ISD::ExtractElement, lane_vt, &[from, at]));
+                        }
+                    }
+                    let undef = self.dag.get_undef(lane_vt);
+                    elements.resize(wide_lanes as usize, undef);
+                    self.dag.get_build_vector(widen_vt, &elements)
                 }
             }
             _ => return Err(unsupported("widen result")),
@@ -764,24 +820,50 @@ impl TypeLegalizer<'_> {
             // original ones set to the operation's neutral element, then
             // reduced.
             op if op.vec_reduce_base_opcode().is_some() => {
-                let wide = self.widened_vector(operand);
-                let (wide_vt, lane_vt) = (self.dag.value_type(wide), operand_vt.element());
-                let bits = lane_vt.size_in_bits();
-                let neutral = match op.vec_reduce_base_opcode() {
-                    Some(ISD::And | ISD::UMin) => u128::MAX,
-                    Some(ISD::Mul) => 1,
-                    Some(ISD::SMax) => 1u128 << (bits - 1),
-                    Some(ISD::SMin) => (1u128 << (bits - 1)) - 1,
-                    _ => 0,
-                } & (u128::MAX >> (128 - bits));
-                let neutral = self.dag.get_constant(neutral, lane_vt);
-                let mut padded = wide;
-                for lane in operand_vt.lanes()..wide_vt.lanes() {
-                    let index = self.dag.get_constant(u128::from(lane), EVT::I64);
-                    padded = self.dag.get_node(ISD::InsertVectorElt, wide_vt, &[padded, neutral, index]);
+                // A power-of-two lane count folds as the pin's
+                // `ExpandReductions` does, the upper half onto
+                // the lower by a shuffle of the vector's own
+                // type (`getShuffleReduction`), so the padding
+                // lanes are never made.
+                let folded = op
+                    .vec_reduce_base_opcode()
+                    .filter(|_| operand_vt.lanes().is_power_of_two() && operand_vt.lanes() > 1);
+                if let Some(base) = folded {
+                    let lanes = operand_vt.lanes();
+                    let (mut current, mut count) = (self.dag.operand(node, at), lanes);
+                    while count > 1 {
+                        let half = count / 2;
+                        let mask: Vec<i32> =
+                            (0..lanes).map(|lane| if lane < half { (lane + half) as i32 } else { -1 }).collect();
+                        let undef = self.dag.get_undef(operand_vt);
+                        let moved = self.dag.get_vector_shuffle(operand_vt, current, undef, &mask);
+                        let flags = self.dag.node(node).flags;
+                        current = self.dag.get_node_flags(base, operand_vt, &[current, moved], flags);
+                        count = half;
+                    }
+                    let zero = self.dag.get_constant(0, EVT::I64);
+                    let lane = self.dag.get_node(ISD::ExtractElement, operand_vt.element(), &[current, zero]);
+                    self.dag.get_any_ext_or_trunc(lane, self.dag.value_type(node))
+                } else {
+                    let wide = self.widened_vector(operand);
+                    let (wide_vt, lane_vt) = (self.dag.value_type(wide), operand_vt.element());
+                    let bits = lane_vt.size_in_bits();
+                    let neutral = match op.vec_reduce_base_opcode() {
+                        Some(ISD::And | ISD::UMin) => u128::MAX,
+                        Some(ISD::Mul) => 1,
+                        Some(ISD::SMax) => 1u128 << (bits - 1),
+                        Some(ISD::SMin) => (1u128 << (bits - 1)) - 1,
+                        _ => 0,
+                    } & (u128::MAX >> (128 - bits));
+                    let neutral = self.dag.get_constant(neutral, lane_vt);
+                    let mut padded = wide;
+                    for lane in operand_vt.lanes()..wide_vt.lanes() {
+                        let index = self.dag.get_constant(u128::from(lane), EVT::I64);
+                        padded = self.dag.get_node(ISD::InsertVectorElt, wide_vt, &[padded, neutral, index]);
+                    }
+                    let flags = self.dag.node(node).flags;
+                    self.dag.get_node_flags(op, self.dag.value_type(node), &[padded], flags)
                 }
-                let flags = self.dag.node(node).flags;
-                self.dag.get_node_flags(op, self.dag.value_type(node), &[padded], flags)
             }
             _ => return Err(unsupported("widen operand")),
         };

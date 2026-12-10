@@ -889,6 +889,13 @@ impl Tti for X86 {
         self.vector_values()
     }
 
+    /// `preferEpilogueVectorization` is `getMaxInterleaveFactor > 1`: 2 here.
+    /// The remainder of a 700-trip VF 16 IC 2 loop is 7 vectors of 4 bytes in
+    /// the pin, 28 scalar trips here (memory_expansion -O3 +34.8k B).
+    fn vectorizes_epilogues(&self) -> bool {
+        self.vector_values()
+    }
+
     /// With the bandwidth deviation: it widens a chain to a lane count its
     /// model prices as `<8 x i64>`.
     fn narrows_induction_chains(&self) -> bool {
@@ -1576,6 +1583,10 @@ impl Tti for X86 {
         self.tuning.sink_select_arms
     }
 
+    fn select_branch_smaller_at_size(&self) -> bool {
+        self.tuning.select_branch_smaller_at_size
+    }
+
     fn branches_constant_arm_selects(&self) -> bool {
         self.tuning.branch_constant_arm_selects
     }
@@ -1659,9 +1670,13 @@ impl Tti for X86 {
         self.tuning.add_to_or_disjoint
     }
 
-    /// `getVectorInstrCost` of a float lane at a constant index: the pin's SSE2
-    /// row (`tti_vector_oracle.txt`). A gather of float lanes is priced by
-    /// it; integer lanes and a variable index are not priced.
+    fn fused_multiply_add(&self) -> bool {
+        false
+    }
+
+    /// `getVectorInstrCost` of a lane at a constant index: the pin's SSE2 row
+    /// (`tti_vector_oracle.txt`). A gather is priced by it; a variable index
+    /// is not priced.
     fn vector_instr_cost(
         &self,
         op: LaneOp,
@@ -1674,7 +1689,7 @@ impl Tti for X86 {
         if !self.vector_values() || !self.tuning.vector_float_costs {
             return None;
         }
-        crate::tti_vector::float_lane_cost(op, ty, index?, into_poison, cost_kind)
+        crate::tti_vector::lane_cost(op, ty, index?, into_poison, cost_kind)
     }
 
     /// `getShuffleCost` of a vector of one register (`tti_shuffle`), where
@@ -1711,6 +1726,25 @@ impl Tti for X86 {
             return None;
         }
         crate::tti_vector::float_scalarization_overhead(ty, insert, extract, cost_kind)
+    }
+
+    /// `BoUpSLP::getGatherCost` asks `getScalarizationOverhead` of the lanes a
+    /// gather packs; where they are every lane of a float vector the pin's x86
+    /// hook builds the whole vector (`<2 x float>`: 1, `<4 x float>`: 3), not
+    /// the sum of the lane rows (2, 6). Other shapes keep the lane rows.
+    fn demanded_insert_overhead(
+        &self,
+        ty: VectorTy,
+        lanes: &[u32],
+        cost_kind: CostKind,
+    ) -> Option<Cost> {
+        let all = ty.count as usize == lanes.len() && (0..ty.count).all(|index| lanes.contains(&index));
+        if all && matches!(ty.lane, Ty::Float | Ty::Double) {
+            if let Some(cost) = self.scalarization_overhead(ty, true, false, cost_kind) {
+                return Some(cost);
+            }
+        }
+        llrm_mir::tti::per_lane_insert_overhead(self, ty, lanes, cost_kind)
     }
 
     /// `X86TTIImpl::getAddressComputationCost` of the pointers of a scalarized
@@ -1863,6 +1897,57 @@ impl Tti for X86 {
             CostKind::Latency if op == MemoryOp::Load => Some(Cost::of(4)),
             _ => Some(Cost::BASIC),
         }
+    }
+
+    /// The groups of strided accesses are widened where the selector has the
+    /// shuffles that make and split them (`lowerVECTOR_SHUFFLE`).
+    fn selects_interleaved_accesses(&self) -> bool {
+        self.vector_values() && self.tuning.interleave_groups
+    }
+
+    /// `X86TTIImpl::getInterleavedMemoryOpCost` of a full group at SSE2: the
+    /// factor-2 rows of its tables, else `BaseT`'s: the wide access, and the
+    /// lanes taken apart and put together one at a time (a store extracts each
+    /// member's lanes and inserts all of the wide vector's; a load the
+    /// opposite). A float group whose wide vector has no memory row is not
+    /// priced (DEVIATE X86V3-ILV, declared on `Tuning.interleave_groups`).
+    fn interleaved_memory_op_cost(
+        &self,
+        op: MemoryOp,
+        ty: VectorTy,
+        factor: u32,
+        align: u64,
+        kind: CostKind,
+    ) -> Option<Cost> {
+        if !self.vector_values() {
+            return None;
+        }
+        let wide = VectorTy { lane: ty.lane, count: ty.count * factor };
+        let memory = self.vector_memory_op_cost(op, wide, align, kind)?.value;
+        if let (2, Ty::Int(bits)) = (factor, ty.lane) {
+            // `SSE2InterleavedLoadTbl` and `SSE2InterleavedStoreTbl`, which
+            // add one row of the shuffles to the wide access.
+            let table = match (op, ty.count, bits) {
+                (MemoryOp::Load, 2, 16) => Some(2),
+                (MemoryOp::Load, 4, 16) => Some(7),
+                (MemoryOp::Load, 2 | 4, 32) => Some(2),
+                (MemoryOp::Load, 2, 64) => Some(2),
+                (MemoryOp::Store, 2 | 4 | 8, 8) => Some(1),
+                (MemoryOp::Store, 2 | 4, 16) => Some(1),
+                (MemoryOp::Store, 2, 32) => Some(1),
+                _ => None,
+            };
+            if let Some(shuffles) = table {
+                return Some(Cost::of(memory + shuffles));
+            }
+        }
+        let members = |insert| crate::tti_vector::lanes_overhead(ty.lane, ty.count, insert, kind);
+        let whole = |insert| crate::tti_vector::lanes_overhead(ty.lane, wide.count, insert, kind);
+        let (per_member, all) = match op {
+            MemoryOp::Load => (members(true)?.value, whole(false)?.value),
+            MemoryOp::Store => (members(false)?.value, whole(true)?.value),
+        };
+        Some(Cost::of(memory + i64::from(factor) * per_member + all))
     }
 
     /// `X86TTIImpl::getMemoryOpCost`'s "constant load to vector"

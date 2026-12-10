@@ -56,12 +56,6 @@ fn kind_name(kind: CostKind) -> &'static str {
 fn type_name(ty: VectorTy) -> Option<String> {
     let lane = match ty.lane {
         Ty::Int(bits @ (1 | 8 | 16 | 32 | 64)) => format!("i{bits}"),
-        // DEVIATE X86V4-HALF (owner x86, exit 2026-12-31): a float vector
-        // of half a register (`<2 x float>`) has no selection (its lane
-        // extract, conversions and arithmetic widen to `v4f32` in the pin), so
-        // it is not priced and no planner forms it. Exit: its rows from the
-        // pin's `print<cost-model>`, and `v2f32` selection.
-        Ty::Float if ty.count < 4 => return None,
         Ty::Float => "float".to_owned(),
         Ty::Pointer => "ptr".to_owned(),
         Ty::Double => "double".to_owned(),
@@ -70,8 +64,7 @@ fn type_name(ty: VectorTy) -> Option<String> {
     Some(format!("{}x{lane}", ty.count))
 }
 
-/// Whether the vector costs price `ty` at all (`X86V4-HALF` leaves a
-/// half-register float vector out).
+/// Whether the vector costs price `ty` at all.
 pub(crate) fn is_priced(ty: VectorTy) -> bool {
     type_name(ty).is_some()
 }
@@ -89,14 +82,17 @@ pub(crate) fn cast_cost(
 ) -> Option<Cost> {
     // Only the conversions the selector has (`cvtdq2ps`, `cvtdq2pd`,
     // `cvtpd2ps`, `cvttps2dq`, `uitofp` of `v4i32`): a loop the planner widens
-    // must compile, so a cast it cannot select is not priced.
+    // must compile, so a cast it cannot select is not priced. Narrower lanes
+    // are converted through dwords (`combineUIntToFP`).
+    let registers = matches!(dst.count, 4 | 8 | 16);
     let selected = match (kind, dst.lane, src.lane) {
-        (CastKind::FPToSI, Ty::Int(32), Ty::Float) => dst.count == 4,
-        (CastKind::SIToFP, Ty::Float, Ty::Int(32)) => dst.count == 4,
+        (CastKind::FPToSI, Ty::Int(32), Ty::Float) => registers,
+        (CastKind::SIToFP, Ty::Float, Ty::Int(32)) => registers,
+        (CastKind::SIToFP | CastKind::UIToFP, Ty::Float, Ty::Int(8 | 16)) => true,
         (CastKind::SIToFP, Ty::Double, Ty::Int(32)) => matches!(dst.count, 2 | 4),
         // `LowerUINT_TO_FP`: `cvtdq2ps` for a clear sign bit, the
         // mantissa-halves sequence otherwise.
-        (CastKind::UIToFP, Ty::Float, Ty::Int(32)) => dst.count == 4,
+        (CastKind::UIToFP, Ty::Float, Ty::Int(32)) => registers,
         (CastKind::FPTrunc, Ty::Float, Ty::Double) => dst.count == 4,
         (CastKind::Trunc | CastKind::ZExt | CastKind::SExt, _, _) => true,
         // Between an integer and a float lane of one size (the pin's row:
@@ -167,21 +163,23 @@ pub(crate) fn float_arithmetic_cost(
         ArithOp::FDiv => "fdiv",
         _ => return None,
     };
+    // Type legalization widens a count no power of two to the next one.
+    let ty = VectorTy { count: ty.count.next_power_of_two(), ..ty };
     lookup(format!("{} {op} {}", kind_name(cost_kind), type_name(ty)?))
 }
 
 /// `getVectorInstrCost` of one `insertelement` or `extractelement` of float
 /// lanes at a constant index.
-pub(crate) fn float_lane_cost(
+pub(crate) fn lane_cost(
     op: LaneOp,
     ty: VectorTy,
     index: u32,
     into_poison: bool,
     cost_kind: CostKind,
 ) -> Option<Cost> {
-    // `<4 x i32>` rows only (the SSE2 gather of an integer counter that feeds a
-    // convert); other integer lanes stay unpriced.
-    if !matches!(ty.lane, Ty::Float | Ty::Double | Ty::Int(32)) {
+    // The table's integer rows are the vectors of one register. Byte lanes stay
+    // unpriced: a byte splat is built through the stack.
+    if !matches!(ty.lane, Ty::Float | Ty::Double | Ty::Int(16 | 32 | 64)) {
         return None;
     }
     let kind = kind_name(cost_kind);
@@ -204,7 +202,7 @@ fn lane_extract_cost(
     if ty.lane == Ty::Pointer {
         return lookup(format!("{} extract {} {index}", kind_name(cost_kind), type_name(ty)?));
     }
-    float_lane_cost(LaneOp::Extract, ty, index, false, cost_kind)
+    lane_cost(LaneOp::Extract, ty, index, false, cost_kind)
 }
 
 /// `getScalarizationOverhead` of every lane of a float vector (`ForPoisonSrc`:
@@ -223,7 +221,7 @@ pub(crate) fn float_scalarization_overhead(
     }
     for index in 0..ty.count {
         if insert && built_whole.is_none() {
-            total += float_lane_cost(LaneOp::Insert, ty, index, true, cost_kind)?.value;
+            total += lane_cost(LaneOp::Insert, ty, index, true, cost_kind)?.value;
         }
         if extract {
             total += lane_extract_cost(ty, index, cost_kind)?.value;
@@ -260,6 +258,47 @@ fn poison_insert_overhead(ty: VectorTy) -> Option<i64> {
     let registers = ty.count.div_ceil(per_register);
     let moves = if matches!(ty.lane, Ty::Int(_)) { i64::from(ty.count) } else { 0 };
     Some(moves + i64::from(per_register.min(ty.count) - 1) * i64::from(registers))
+}
+
+/// `getVectorInstrCost` of an `insertelement` into a zero vector (`BaseT`'s
+/// scalarization passes the null constant) or an `extractelement` at a constant
+/// `index` of an integer or float vector: SSE2 legalizes any such vector to
+/// registers of 128 bits, so the row is the one register's, at the index in it.
+fn register_lane_cost(
+    op: LaneOp,
+    lane: Ty,
+    index: u32,
+    cost_kind: CostKind,
+) -> Option<Cost> {
+    let (bits, name, source) = match lane {
+        Ty::Int(bits @ (8 | 16 | 32 | 64)) => (bits, format!("i{bits}"), "null"),
+        Ty::Float => (32, "float".to_owned(), "vector"),
+        Ty::Double => (64, "double".to_owned(), "vector"),
+        _ => return None,
+    };
+    let count = 128 / bits;
+    let (kind, index) = (kind_name(cost_kind), index % count);
+    match op {
+        LaneOp::Insert => lookup(format!("{kind} insert {count}x{name} {index} {source}")),
+        LaneOp::Extract => lookup(format!("{kind} extract {count}x{name} {index}")),
+    }
+}
+
+/// `getScalarizationOverhead` of every lane of a `count`-lane vector of `lane`s
+/// that is not poison to start with (`BaseT::getInterleavedMemoryOpCost`'s):
+/// each lane's insert or extract.
+pub(crate) fn lanes_overhead(
+    lane: Ty,
+    count: u32,
+    insert: bool,
+    cost_kind: CostKind,
+) -> Option<Cost> {
+    let op = if insert { LaneOp::Insert } else { LaneOp::Extract };
+    let mut total = 0;
+    for index in 0..count {
+        total += register_lane_cost(op, lane, index, cost_kind)?.value;
+    }
+    Some(Cost::of(total))
 }
 
 /// `getMemoryOpCost` at throughput of a contiguous vector of 8- to 64-bit

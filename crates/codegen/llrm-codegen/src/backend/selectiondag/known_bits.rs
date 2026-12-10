@@ -267,6 +267,8 @@ fn walk_vector(
             let inner = lane(0);
             KnownBits { zero: inner.zero & all, one: inner.one & all, width }
         }
+        // With every lane of the source demanded.
+        ISD::ExtractSubvector => lane(0),
         _ => KnownBits::unknown(width),
     }
 }
@@ -526,10 +528,10 @@ fn num_sign_bits_at(
     {
         return width;
     }
-    // `ComputeNumSignBits` of `SRA` by a constant: the operand's sign bits and
-    // the amount, up to the width.
+    // `ComputeNumSignBits` of `SRA` by a constant or a splat of one: the
+    // operand's sign bits and the amount, up to the width.
     if dag.opcode(value) == ISD::Sra
-        && let Some(amount) = dag.constant(dag.operand(value, 1))
+        && let Some(amount) = dag.const_or_splat(dag.operand(value, 1))
         && (0..u128::from(width)).contains(&amount)
     {
         return (num_sign_bits_at(dag, dag.operand(value, 0), depth + 1) + amount as u32).min(width);
@@ -675,6 +677,16 @@ fn num_sign_bits_at(
                 }
             }
             return least;
+        }
+        // `ComputeNumSignBits` of `EXTRACT_SUBVECTOR`, with every lane of the
+        // source demanded.
+        ISD::ExtractSubvector => return signs(0),
+        // `ComputeNumSignBits` of an identity `BITCAST`: the same lanes.
+        ISD::BitCast if scalar_bits(dag.value_type(dag.operand(value, 0))) == width => return signs(0),
+        ISD::Target(_) => {
+            if let Some(found) = dag.config().num_sign_bits_for_target_node.and_then(|of| of(dag, value, &signs)) {
+                first = found;
+            }
         }
         ISD::Truncate => {
             let source = scalar_bits(dag.value_type(dag.operand(value, 0)));

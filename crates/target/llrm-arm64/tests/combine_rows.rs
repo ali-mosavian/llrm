@@ -98,3 +98,27 @@ fn a_widening_multiply_by_zero_and_one_lanes_is_still_a_smlal() {
     assert!(text.contains("smlal"), "{text}");
     assert!(!text.contains("and v"), "{text}");
 }
+
+/// Two chains over the same four terms: the combiner rebuilds each around
+/// `x1 + x2`, and no CSE followed it, so the sum was made twice (matmul `-O3`,
+/// +8 instructions in its loop). Seven `add`s, as the pin's:
+/// `llc -O2` (d1106deb71cc) on this function prints 7.
+#[test]
+fn a_sum_two_reassociations_make_is_made_once() {
+    let mut body = String::from("define void @f(ptr %m, ptr %n, ptr %p, ptr %q, ptr %r) {\n");
+    for term in 0..4 {
+        body.push_str(&format!("  %x{term} = load volatile i64, ptr %r\n"));
+    }
+    for (chain, from, to) in [("a", "m", "p"), ("b", "n", "q")] {
+        body.push_str(&format!("  %{chain} = load ptr, ptr %{from}\n"));
+        let mut last = chain.to_owned();
+        for term in 0..4 {
+            body.push_str(&format!("  %{chain}{term} = getelementptr i8, ptr %{last}, i64 %x{term}\n"));
+            last = format!("{chain}{term}");
+        }
+        body.push_str(&format!("  store volatile ptr %{last}, ptr %{to}\n"));
+    }
+    body.push_str("  ret void\n}\n");
+    let text = asm("-O2", &body);
+    assert_eq!(text.lines().filter(|line| line.trim_start().starts_with("add ")).count(), 7, "{text}");
+}

@@ -488,3 +488,51 @@ define double @f(double %x) {{
     let errno = dump("");
     assert!(errno.contains("callseq_start") && !errno.contains("fsqrt"), "{errno}");
 }
+
+/// A `shufflevector` of two `<16 x i8>` into a mask of 32 lanes was built a
+/// lane at a time (32 `extract_vector_elt`, a `build_vector`) when its inputs
+/// padded to the mask's length passed a register; the pin's
+/// `visitShuffleVector` concatenates each with undef and shuffles
+/// (`vector_shuffle` of `v32i8`).
+#[test]
+fn a_shuffle_into_a_longer_vector_is_a_shuffle_of_padded_inputs() {
+    let lanes: Vec<String> = (0..16).flat_map(|lane| [lane, 16 + lane]).map(|lane| format!("i32 {lane}")).collect();
+    let text = format!(
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"
+define void @f(ptr %p, ptr %q, ptr %r) {{
+entry:
+  %a = load <16 x i8>, ptr %p, align 16
+  %b = load <16 x i8>, ptr %q, align 16
+  %s = shufflevector <16 x i8> %a, <16 x i8> %b, <32 x i32> <{}>
+  store <32 x i8> %s, ptr %r, align 16
+  ret void
+}}
+",
+        lanes.join(", ")
+    );
+    let module = llrm_mir::parse::module(&text).unwrap_or_else(|error| panic!("{error}"));
+    let layout = DataLayout::parse(module.datalayout.as_deref().unwrap()).unwrap();
+    let (id, _, function) = module.functions().find(|(_, global, _)| global.name.as_deref() == Some("f")).unwrap();
+    let convention = crate::backend::isel::convention(&module, &layout, id, &llrm_x86_m64::M64).expect("a convention");
+    let mut info = FunctionLoweringInfo::new(function);
+    let target = BuilderTarget::for_pointer_bits(64);
+    let target = BuilderTarget {
+        dag: super::super::dag::DagConfig { vectors: true, ..target.dag.clone() },
+        legal_vectors: vec![llrm_sdag::mvt::MVT::V16I8],
+        ..target
+    };
+    let built = build_block(
+        &module,
+        function,
+        &layout,
+        &target,
+        &llrm_x86_m64::M64,
+        &convention,
+        &mut info,
+        function.entry().unwrap(),
+    )
+    .unwrap_or_else(|why| panic!("{}", why.0));
+    let dump = built.dag.dump();
+    assert!(dump.contains("vector_shuffle") && dump.contains("concat_vectors"), "{dump}");
+    assert!(!dump.contains("extract_vector_elt"), "{dump}");
+}

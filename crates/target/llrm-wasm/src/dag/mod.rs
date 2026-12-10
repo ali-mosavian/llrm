@@ -46,12 +46,44 @@ pub(crate) fn value_type(
 
 /// An `i128` or an `f128` (softened to the `i128` of its bits): two `i64`
 /// parts.
-pub(crate) fn is_wide(ty: &Type) -> bool {
+fn is_wide(ty: &Type) -> bool {
     matches!(ty, Type::Int(128) | Type::Float(FloatKind::F128))
 }
 
-/// `computeSignatureVTs` for the slice: the parameters and the results (none
-/// for `void`).
+/// `ComputeValueVTs`: the wasm values an IR value of type `ty` is passed as,
+/// an aggregate's elements in order.
+pub(crate) fn value_parts(
+    module: &Module,
+    ty: llrm_mir::types::TypeId,
+    width: Width,
+    parts: &mut Vec<ValType>,
+) -> Result<(), String> {
+    match module.context.types.get(ty) {
+        Type::Void => {}
+        Type::Struct { fields, .. } => {
+            for &field in fields {
+                value_parts(module, field, width, parts)?;
+            }
+        }
+        Type::Array { element, count } => {
+            for _ in 0..*count {
+                value_parts(module, *element, width, parts)?;
+            }
+        }
+        // No vector register: a part for each lane.
+        Type::Vector { element, count } => {
+            for _ in 0..*count {
+                value_parts(module, *element, width, parts)?;
+            }
+        }
+        // Low part first.
+        one if is_wide(one) => parts.extend([ValType::I64, ValType::I64]),
+        _ => parts.push(value_type(module, ty, width)?),
+    }
+    Ok(())
+}
+
+/// `computeSignatureVTs`: the parameters and the results (none for `void`).
 pub fn signature(
     module: &Module,
     name: &str,
@@ -63,27 +95,22 @@ pub fn signature(
         return Err(format!("@{name} has no function type"));
     };
     let pointer = if width == Width::W32 { ValType::I32 } else { ValType::I64 };
-    // `canLowerReturn` is false for an `i128` (two parts, no multivalue ABI):
+    let mut results = Vec::new();
+    value_parts(module, *returns, width, &mut results)?;
+    let mut params = Vec::new();
+    // `canLowerReturn` is false for more than one part (no multivalue ABI):
     // the result goes through a pointer, the first parameter.
-    let returns_i128 = is_wide(module.context.types.get(*returns));
-    let mut params: Vec<ValType> = if returns_i128 { vec![pointer] } else { Vec::new() };
+    if results.len() > 1 {
+        results.clear();
+        params.push(pointer);
+    }
     for &ty in parameters {
-        // An `i128` argument is two `i64`, low part first.
-        if is_wide(module.context.types.get(ty)) {
-            params.extend([ValType::I64, ValType::I64]);
-        } else {
-            params.push(value_type(module, ty, width)?);
-        }
+        value_parts(module, ty, width, &mut params)?;
     }
     if *variadic {
         // `computeSignatureVTs`: the pointer to the variadic arguments' buffer.
-        params.push(if width == Width::W32 { ValType::I32 } else { ValType::I64 });
+        params.push(pointer);
     }
-    let results = match module.context.types.get(*returns) {
-        Type::Void => Vec::new(),
-        _ if returns_i128 => Vec::new(),
-        _ => vec![value_type(module, *returns, width)?],
-    };
     Ok((params, results))
 }
 
@@ -284,7 +311,9 @@ pub fn compile_function_with(
         crate::peephole::peephole(&mut f);
     }
     for (symbol, _) in f.symbols.clone() {
-        if module.named(&symbol).is_some_and(|id| module.global(id).function().is_some()) {
+        if crate::dag::call::TAGS.contains(&symbol.as_str()) {
+            f.tags.push((symbol, if width == Width::W32 { ValType::I32 } else { ValType::I64 }));
+        } else if module.named(&symbol).is_some_and(|id| module.global(id).function().is_some()) {
             let (params, results) = signature(module, &symbol, width)?;
             f.callees.push((symbol, params, results));
         } else if let Some((params, results)) = library_calls.get(&symbol) {

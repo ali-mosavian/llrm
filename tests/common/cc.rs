@@ -242,6 +242,16 @@ impl LlrmC {
             Some("asm" | "s") => Some("-S"),
             _ => None,
         };
+        // llrm-c's own conventions, which the rows no longer default to; an
+        // `-mabi=` among the arguments comes later and wins.
+        let named_target =
+            self.arguments.iter().any(|one| one.to_string_lossy().starts_with("--target") || one == "-target")
+                || self.environment.iter().any(|(key, _)| key == "LLRM_CC_TARGET");
+        let llrm_c_conventions: &[&str] = match (flat64 || named_target, wide) {
+            (true, _) => &[],
+            (false, true) => &["-mabi=watcom"],
+            (false, false) => &["-mabi=regparm3"],
+        };
         let mut command = Command::new(env!("CARGO_BIN_EXE_llrm-cc"));
         command
             .envs(["LLRM_PIN_CLANG", "LLRM_CLANG_M16"].iter().filter_map(|name| Some((*name, toolchain_env(name)?))))
@@ -255,6 +265,7 @@ impl LlrmC {
                     "x86_16-wat"
                 },
             )
+            .args(llrm_c_conventions)
             .args(self.arguments.iter().filter(|one| *one != "-m16" && *one != "-m32"))
             .args(stop);
         // In the order they were asked, as `Command` does: a removal beside a

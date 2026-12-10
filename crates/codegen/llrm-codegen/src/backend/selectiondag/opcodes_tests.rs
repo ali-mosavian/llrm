@@ -145,7 +145,9 @@ fn the_pins_scalar_sse_opcodes_are_their_forms() {
         ("SQRTSDr", "sqrtsd"),
         ("MOVSDrm_alt", "movsd_x"),
         ("MOVSDrm", "movsd_x"),
-        ("MOVSDrr", "movsd_x"),
+        // The register form merges (`X86InstrSSE.td`), unlike the load.
+        ("MOVSDrr", "movsd_low"),
+        ("MOVSSrr", "movss_low"),
         ("MOVSDmr", "movsd_x"),
         ("MOVSSrm_alt", "movss"),
         ("MOVSSmr", "movss"),

@@ -27,7 +27,7 @@ LLVM_BUILD=$B "$ROOT/tools/dagisel/regen-target.sh" "$ROOT/crates/target/llrm-wa
   # The numbers the table's intrinsic patterns check.
   python3 -I - "$B/include/llvm/IR/IntrinsicsWebAssembly.h" <<'PY'
 import re, sys
-selected = ["memory_atomic_notify", "memory_atomic_wait32", "memory_atomic_wait64", "memory_grow", "memory_size"]
+selected = ["memory_atomic_notify", "memory_atomic_wait32", "memory_atomic_wait64", "memory_grow", "memory_size", "throw"]
 value = 0
 for line in open(sys.argv[1]):
     found = re.match(r"\s+wasm_(\w+)(?: = (\d+))?,", line)

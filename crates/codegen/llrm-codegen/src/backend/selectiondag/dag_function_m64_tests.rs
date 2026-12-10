@@ -1858,6 +1858,44 @@ fn an_m64_build_vector_with_undef_lanes_unpacks_no_undef_group() {
     assert_eq!((named("punpckldq"), named("punpcklqdq")), (1, 0));
 }
 
+/// A `<4 x float>` of four variables was a round trip through the stack; the
+/// pin's `LowerBUILD_VECTOR` joins them with `unpcklps` and a 64-bit unpack.
+#[test]
+fn an_m64_v4f32_build_vector_of_variables_is_unpcklps_not_the_stack() {
+    let (unpcklps, unpcklpd, stores) = float_build(["%a", "%b", "%c", "%d"]);
+    assert_eq!((unpcklps, unpcklpd, stores), (2, 1, 1));
+}
+
+/// A `<4 x float>` of constants is one constant-pool load: the float lanes
+/// were taken for variables, so each was loaded and unpacked (nbody_single O3
+/// 680,493 to 689,490 instructions).
+#[test]
+fn an_m64_v4f32_build_vector_of_constants_is_not_unpacked() {
+    let (unpcklps, unpcklpd, _) = float_build(["1.0", "2.0", "3.0", "4.0"]);
+    assert_eq!((unpcklps, unpcklpd), (0, 0));
+}
+
+fn float_build(lanes: [&str; 4]) -> (usize, usize, usize) {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let mut body = String::new();
+    for (at, lane) in lanes.iter().enumerate() {
+        let from = if at == 0 { "poison".to_owned() } else { format!("%v{}", at - 1) };
+        body += &format!("  %v{at} = insertelement <4 x float> {from}, float {lane}, i64 {at}\n");
+    }
+    let text = format!(
+        "{layout}define void @f(ptr %p, float %a, float %b, float %c, float %d) {{\n{body}  \
+         store <4 x float> %v3, ptr %p, align 16\n  ret void\n}}\n"
+    );
+    let module = llrm_mir::parse::module(&text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let named = |name: &str| {
+        done.body.insns().iter().filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some(name))).count()
+    };
+    (named("unpcklps"), named("unpcklpd"), named("movaps"))
+}
+
 /// A shuffle of two `<4 x i32>` or `<2 x i64>` that interleaves their low or
 /// high lanes was expanded to its lanes through the stack (eight moves and a
 /// reload); `lowerShuffleWithUNPCK` makes it one `punpck{l,h}{dq,qdq}`. A mask
@@ -2499,5 +2537,453 @@ fn an_m64_word_or_byte_permute_stays_in_vector_registers() {
         };
         assert_eq!(named("movd"), 0, "{ty} {mask}");
         assert!(done.body.insns().len() <= most, "{ty} {mask}: {} instructions", done.body.insns().len());
+    }
+}
+
+/// The word permute plan gives `pshufd`, `pshuflw`, `pshufhw` for this mask;
+/// the first two are one `pshufd` (pin llc: `pshufd`, `pshufhw`).
+#[test]
+fn an_m64_chain_of_one_input_shuffles_is_composed() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let text = format!(
+        "{layout}define void @f(ptr %p, ptr %q) {{\n  %a = load <8 x i16>, ptr %q, align 16\n  \
+         %s = shufflevector <8 x i16> %a, <8 x i16> undef, <8 x i32> <i32 6, i32 7, i32 6, i32 7, i32 7, i32 4, i32 7, i32 6>\n  \
+         store <8 x i16> %s, ptr %p, align 16\n  ret void\n}}\n"
+    );
+    let module = llrm_mir::parse::module(&text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let shuffles = done
+        .body
+        .insns()
+        .iter()
+        .filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref().is_some_and(|name| name.starts_with("pshuf"))))
+        .count();
+    assert_eq!(shuffles, 2);
+}
+
+/// Mixed dword masks of two inputs went lane by lane, and word masks that one
+/// permute of an unpack or a blend gives paid two permutes and a three
+/// instruction blend. Pin llc has no `pand` for these.
+#[test]
+fn an_m64_two_input_shuffle_takes_the_pins_shorter_forms() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let cases: [(&str, &[i32], usize); 5] = [
+        ("<4 x i32>", &[0, 5, 2, 7], 8),
+        ("<4 x i32>", &[6, 1, 0, 3], 8),
+        ("<2 x i64>", &[0, 3], 8),
+        ("<8 x i16>", &[1, 9, 3, 11, 5, 13, 7, 15], 12),
+        ("<8 x i16>", &[9, 0, 11, 2, 13, 4, 15, 6], 12),
+    ];
+    for (ty, mask, most) in cases {
+        let lanes = mask.len();
+        let mask = mask.iter().map(|at| format!("i32 {at}")).collect::<Vec<_>>().join(", ");
+        let text = format!(
+            "{layout}define void @f(ptr %p, ptr %q) {{\n  %a = load {ty}, ptr %q, align 16\n  \
+             %r = getelementptr {ty}, ptr %q, i64 1\n  %b = load {ty}, ptr %r, align 16\n  \
+             %s = shufflevector {ty} %a, {ty} %b, <{lanes} x i32> <{mask}>\n  store {ty} %s, ptr %p, align 16\n  ret void\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let named = |name: &str| {
+            done.body
+                .insns()
+                .iter()
+                .filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some(name)))
+                .count()
+        };
+        assert_eq!(named("movd") + named("pand"), 0, "{ty} {mask}");
+        assert!(done.body.insns().len() <= most, "{ty} {mask}: {} instructions", done.body.insns().len());
+    }
+}
+
+/// One lane of the other input into lane 0 cost two `shufps`
+/// (`memory_expansion` O3 +115 instructions). Pin llc: one `movss`
+/// (`movsd`, folded as `movlps`, for the qword masks).
+#[test]
+fn an_m64_shuffle_replacing_the_low_lane_is_one_move() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let cases: [(&str, &[i32], &str); 4] = [
+        ("<4 x i32>", &[4, 1, 2, 3], "movss_low"),
+        ("<4 x i32>", &[0, 5, 6, 7], "movss_low"),
+        ("<2 x i64>", &[2, 1], "movlps_low"),
+        ("<2 x i64>", &[0, 3], "movlps_low"),
+    ];
+    for (ty, mask, name) in cases {
+        let lanes = mask.len();
+        let mask = mask.iter().map(|at| format!("i32 {at}")).collect::<Vec<_>>().join(", ");
+        let text = format!(
+            "{layout}define void @f(ptr %p, ptr %q) {{\n  %a = load {ty}, ptr %q, align 16\n  \
+             %r = getelementptr {ty}, ptr %q, i64 1\n  %b = load {ty}, ptr %r, align 16\n  \
+             %s = shufflevector {ty} %a, {ty} %b, <{lanes} x i32> <{mask}>\n  store {ty} %s, ptr %p, align 16\n  ret void\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let insns = done.body.insns();
+        let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+        assert_eq!(names.iter().filter(|&&n| n == name).count(), 1, "{ty} {mask}: {names:?}");
+        assert!(!names.contains(&"shufps"), "{ty} {mask}: {names:?}");
+    }
+}
+
+/// Shuffles of two-input shuffles were each lowered: three unpacks to rebuild
+/// an input (pin llc: none), and `shufps` plus two unpacks where it has one
+/// `pshufd`.
+#[test]
+fn an_m64_chain_of_two_input_shuffles_is_composed() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let cases: [(&str, [&[i32]; 3], &[&str]); 2] = [
+        ("<2 x i64>", [&[0, 2], &[1, 3], &[0, 2]], &[]),
+        ("<4 x i32>", [&[1, 3, 5, 7], &[0, 1, 4, 5], &[0, 1, 4, 5]], &["pshufd"]),
+    ];
+    for (ty, masks, want) in cases {
+        let lanes = masks[0].len();
+        let [x, y, z] = masks.map(|mask| mask.iter().map(|at| format!("i32 {at}")).collect::<Vec<_>>().join(", "));
+        let text = format!(
+            "{layout}define void @f(ptr %p, ptr %q) {{\n  %a = load {ty}, ptr %q, align 16\n  \
+             %g = getelementptr {ty}, ptr %q, i64 1\n  %b = load {ty}, ptr %g, align 16\n  \
+             %x = shufflevector {ty} %a, {ty} %b, <{lanes} x i32> <{x}>\n  \
+             %y = shufflevector {ty} %a, {ty} %b, <{lanes} x i32> <{y}>\n  \
+             %z = shufflevector {ty} %x, {ty} %y, <{lanes} x i32> <{z}>\n  \
+             store {ty} %z, ptr %p, align 16\n  ret void\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let insns = done.body.insns();
+        let shuffles: Vec<&str> = insns
+            .iter()
+            .filter_map(|i| i.what.as_ref()?.name.as_deref())
+            .filter(|name| name.starts_with("pshuf") || name.starts_with("punpck") || name.starts_with("shuf"))
+            .collect();
+        assert_eq!(shuffles, want, "{ty} {x} / {y} / {z}");
+    }
+}
+
+/// A shuffle of two shuffles of the same vectors was lowered as three: six
+/// `shufps` where the lanes are one `pshufd` of an input (pin llc).
+#[test]
+fn an_m64_shuffle_of_shuffles_is_merged_before_lowering() {
+    let text = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\
+        define void @f(ptr %p, ptr %q) {\n  %a = load <4 x i32>, ptr %q, align 16\n  \
+        %g = getelementptr <4 x i32>, ptr %q, i64 1\n  %b = load <4 x i32>, ptr %g, align 16\n  \
+        %x = shufflevector <4 x i32> %a, <4 x i32> %b, <4 x i32> <i32 1, i32 5, i32 7, i32 4>\n  \
+        %y = shufflevector <4 x i32> %a, <4 x i32> %b, <4 x i32> <i32 1, i32 4, i32 2, i32 1>\n  \
+        %z = shufflevector <4 x i32> %x, <4 x i32> %y, <4 x i32> <i32 6, i32 6, i32 0, i32 7>\n  \
+        store <4 x i32> %z, ptr %p, align 16\n  ret void\n}\n";
+    let module = llrm_mir::parse::module(text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let insns = done.body.insns();
+    let shuffles: Vec<&str> = insns
+        .iter()
+        .filter_map(|i| i.what.as_ref()?.name.as_deref())
+        .filter(|name| name.starts_with("pshuf") || name.starts_with("punpck") || name.starts_with("shuf"))
+        .collect();
+    assert_eq!(shuffles, ["pshufd"]);
+}
+
+/// A merge of two byte permutes whose last blend moves whole dwords was a
+/// bit blend through a constant (`pand`, `pandn`, `por`); pin llc shuffles
+/// the dwords.
+#[test]
+fn an_m64_merge_that_widens_blends_with_shuffles() {
+    let text = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\
+        define void @f(ptr %p, ptr %q) {\n  %a = load <16 x i8>, ptr %q, align 16\n  \
+        %g = getelementptr <16 x i8>, ptr %q, i64 1\n  %b = load <16 x i8>, ptr %g, align 16\n  \
+        %s = shufflevector <16 x i8> %a, <16 x i8> %b, <16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, \
+        i32 6, i32 7, i32 0, i32 2, i32 4, i32 6, i32 16, i32 18, i32 20, i32 22>\n  \
+        store <16 x i8> %s, ptr %p, align 16\n  ret void\n}\n";
+    let module = llrm_mir::parse::module(text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let insns = done.body.insns();
+    let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+    assert!(!names.contains(&"pandn") && !names.contains(&"por"), "{names:?}");
+}
+
+/// A word unpack whose upper shuffles read half of it kept `punpcklwd` and
+/// two word permutes; with the unread lanes undefined it is a dword unpack
+/// (pin llc: `punpckldq`).
+#[test]
+fn an_m64_shuffle_chain_drops_the_lanes_not_read() {
+    let text = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\
+        define void @f(ptr %p, ptr %q) {\n  %a = load <8 x i16>, ptr %q, align 16\n  \
+        %g = getelementptr <8 x i16>, ptr %q, i64 1\n  %b = load <8 x i16>, ptr %g, align 16\n  \
+        %s = shufflevector <8 x i16> %a, <8 x i16> %b, <8 x i32> <i32 0, i32 8, i32 1, i32 9, i32 0, i32 1, i32 2, i32 3>\n  \
+        store <8 x i16> %s, ptr %p, align 16\n  ret void\n}\n";
+    let module = llrm_mir::parse::module(text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let insns = done.body.insns();
+    let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+    assert!(names.contains(&"punpckldq") && !names.contains(&"pshufhw"), "{names:?}");
+}
+
+/// A vector select with a zero arm took five instructions where the pin has one
+/// `pandn` (`voices`: +2.1M executed instructions once SLP vectorized its comb
+/// positions). Pin llc (d1106deb71cc, x86_64) of each function: one `pandn`,
+/// no `pxor`, no `por`.
+#[test]
+fn an_m64_select_with_a_zero_arm_is_one_pandn() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    for body in [
+        "%a = load <8 x i16>, ptr %q, align 16\n  %b = load <8 x i16>, ptr %r, align 16\n  %c = icmp eq <8 x i16> %a, %b\n  \
+         %s = select <8 x i1> %c, <8 x i16> zeroinitializer, <8 x i16> %a\n  store <8 x i16> %s, ptr %p, align 16",
+        "%a = load <4 x i32>, ptr %q, align 16\n  %b = load <4 x i32>, ptr %r, align 16\n  %c = icmp eq <4 x i32> %a, %b\n  \
+         %t = trunc <4 x i32> %a to <4 x i16>\n  %s = select <4 x i1> %c, <4 x i16> zeroinitializer, <4 x i16> %t\n  \
+         store <4 x i16> %s, ptr %p, align 8",
+    ] {
+        let text = format!("{layout}define void @f(ptr %p, ptr %q, ptr %r) {{\n  {body}\n  ret void\n}}\n");
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let insns = done.body.insns();
+        let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+        let count = |name: &str| names.iter().filter(|&&n| n == name).count();
+        assert_eq!((count("pandn"), count("pxor"), count("por")), (1, 0, 0), "{names:?}");
+    }
+}
+
+/// A word lane's index into memory kept a `movzx` after the `pextrw`, which had
+/// already cleared the high half. Pin llc (d1106deb71cc): `pextrw`, then the
+/// load.
+#[test]
+fn an_m64_word_lane_used_as_an_index_is_not_extended_again() {
+    let text = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\
+        define i32 @f(ptr %p, ptr %t) {\n  %a = load <8 x i16>, ptr %p, align 16\n  \
+        %s = add <8 x i16> %a, %a\n  %e = extractelement <8 x i16> %s, i64 5\n  %i = zext i16 %e to i64\n  \
+        %q = getelementptr i32, ptr %t, i64 %i\n  %v = load i32, ptr %q, align 4\n  ret i32 %v\n}\n";
+    let module = llrm_mir::parse::module(text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let insns = done.body.insns();
+    let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+    assert!(names.contains(&"pextrw") && !names.contains(&"movzx"), "{names:?}");
+}
+
+/// A word lane was read by `pshufd`, `movd` and a shift, a seventh of what
+/// `voices` lost to its vectorized comb positions. Pin llc (d1106deb71cc,
+/// x86_64): one `pextrw $5` and no `pshufd` or shift.
+#[test]
+fn an_m64_word_lane_is_read_by_pextrw() {
+    let text = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\
+        define i16 @f(ptr %p) {\n  %a = load <8 x i16>, ptr %p, align 16\n  \
+        %s = add <8 x i16> %a, %a\n  %e = extractelement <8 x i16> %s, i64 5\n  ret i16 %e\n}\n";
+    let module = llrm_mir::parse::module(text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let insns = done.body.insns();
+    let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+    let count = |name: &str| names.iter().filter(|&&n| n == name).count();
+    assert_eq!((count("pextrw"), count("pshufd"), count("shr")), (1, 0, 0), "{names:?}");
+}
+
+/// All ones of bytes, words or quadwords had no pattern once it was kept out of
+/// the constant pool: `CannotSelect("BuildVector")` in four programs.
+#[test]
+fn an_m64_vector_of_ones_of_any_lane_width_is_pcmpeqd() {
+    for (lanes, element) in [(16, "i8"), (8, "i16"), (2, "i64")] {
+        let ones = vec![format!("{element} -1"); lanes].join(", ");
+        let text = format!(
+            "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\
+             define void @f(ptr %p) {{\n  store <{lanes} x {element}> <{ones}>, ptr %p, align 16\n  ret void\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let insns = done.body.insns();
+        let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+        assert_eq!(names.iter().filter(|&&n| n == "pcmpeqd").count(), 1, "{element}: {names:?}");
+    }
+}
+
+/// A two-lane shuffle taking its low half from a load stopped at emit with
+/// `Unmapped("MOVLPDrm")`; pin llc folds it into `movlps xmm, m64`.
+#[test]
+fn an_m64_low_half_taken_from_a_load_is_movlps_of_eight_bytes() {
+    let text = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\
+        define <2 x i64> @f(<2 x i64> %x, ptr %p) {\n  %a = load <2 x i64>, ptr %p, align 16\n  \
+        %s = shufflevector <2 x i64> %x, <2 x i64> %a, <2 x i32> <i32 2, i32 1>\n  ret <2 x i64> %s\n}\n";
+    let module = llrm_mir::parse::module(text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let insns = done.body.insns();
+    let read: Vec<(&str, u32)> = insns
+        .iter()
+        .filter_map(|i| i.what.as_ref())
+        .flat_map(|w| {
+            w.sources
+                .iter()
+                .filter_map(
+                    move |one| match one {
+                        crate::model::ir::Loc::Mem(cell) => Some((w.name.as_deref()?, cell.width.into())),
+                        _ => None,
+                    },
+                )
+        })
+        .collect();
+    assert_eq!(read, [("movlps_low", 8)]);
+}
+
+/// Sixteen bytes converted to floats were taken apart lane by lane, 97
+/// instructions; pin llc extends them to dwords and converts four at a time.
+#[test]
+fn an_m64_vector_of_bytes_to_floats_goes_through_dwords() {
+    let text = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\
+        define void @f(ptr %p, ptr %r) {\n  %a = load <16 x i8>, ptr %p, align 16\n  \
+        %c = uitofp <16 x i8> %a to <16 x float>\n  store <16 x float> %c, ptr %r, align 16\n  ret void\n}\n";
+    let module = llrm_mir::parse::module(text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let insns = done.body.insns();
+    let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+    assert_eq!(names.iter().filter(|name| **name == "cvtdq2ps").count(), 4, "{names:?}");
+    assert!(!names.contains(&"cvtsi2ss"), "{names:?}");
+}
+
+/// A shuffle of two doubles was taken apart through the stack; pin llc has one
+/// instruction for each: `unpcklpd`, `unpckhpd`, `movsd` or `shufpd`.
+#[test]
+fn an_m64_shuffle_of_doubles_is_one_instruction() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    for (a, b, one) in [(0, 2, "unpcklpd"), (1, 3, "unpckhpd"), (2, 1, "movsd_low"), (1, 2, "shufpd"), (1, 0, "shuf")] {
+        let text = format!(
+            "{layout}define <2 x double> @f(<2 x double> %x, <2 x double> %y) {{\n  \
+             %s = shufflevector <2 x double> %x, <2 x double> %y, <2 x i32> <i32 {a}, i32 {b}>\n  \
+             ret <2 x double> %s\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let insns = done.body.insns();
+        let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+        assert!(names.iter().any(|name| name.contains(one)), "<{a},{b}>: {names:?}");
+        assert!(!names.contains(&"movsd_x"), "<{a},{b}> goes through the stack: {names:?}");
+    }
+}
+
+/// A vector narrower than a register was extended or truncated lane by lane
+/// (an interleaved loop of 44 instructions, pin llc's is 29); pin llc has
+/// `punpcklwd` + `psrad` for the extension and `packuswb` for the truncation.
+#[test]
+fn an_m64_narrow_vector_extend_or_truncate_stays_in_a_register() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    for (from, to, op, lanes, wanted) in [
+        ("i16", "i32", "sext", 2, "psrad"),
+        ("i16", "i32", "zext", 2, "punpcklwd"),
+        ("i16", "i8", "trunc", 4, "packuswb"),
+        ("i16", "i8", "trunc", 8, "packuswb"),
+        ("i32", "i8", "trunc", 4, "packuswb"),
+    ] {
+        let text = format!(
+            "{layout}define void @f(ptr %p, ptr %r) {{\n  %a = load <{lanes} x {from}>, ptr %p\n  \
+             %b = {op} <{lanes} x {from}> %a to <{lanes} x {to}>\n  \
+             store <{lanes} x {to}> %b, ptr %r\n  ret void\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let insns = done.body.insns();
+        let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+        assert!(names.iter().any(|name| name.contains(wanted)), "{op} <{lanes} x {from}> to {to}: {names:?}");
+        assert!(!names.iter().any(|name| name.contains("pextr")), "{op} <{lanes} x {from}> to {to}: {names:?}");
+    }
+}
+
+/// Four float vectors interleaved were blended with `pshufd` and `movsd` (37
+/// instructions a loop turn, 1.13M more over the run): the combiner read a
+/// float vector as an integer one. Pin llc has `shufps` alone.
+#[test]
+fn an_m64_two_input_float_shuffle_stays_in_the_float_domain() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let text = format!(
+        "{layout}define void @f(<4 x float> %a, <4 x float> %b, <4 x float> %c, <4 x float> %d, ptr %r) {{\n  \
+         %ab = shufflevector <4 x float> %a, <4 x float> %b, <8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>\n  \
+         %cd = shufflevector <4 x float> %c, <4 x float> %d, <8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>\n  \
+         %all = shufflevector <8 x float> %ab, <8 x float> %cd, <16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>\n  \
+         %i = shufflevector <16 x float> %all, <16 x float> poison, <16 x i32> <i32 0, i32 4, i32 8, i32 12, i32 1, i32 5, i32 9, i32 13, i32 2, i32 6, i32 10, i32 14, i32 3, i32 7, i32 11, i32 15>\n  \
+         store <16 x float> %i, ptr %r, align 16\n  ret void\n}}\n"
+    );
+    let module = llrm_mir::parse::module(&text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let insns = done.body.insns();
+    let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+    assert!(!names.iter().any(|name| name.contains("pshufd") || name.contains("movsd")), "{names:?}");
+}
+
+/// Bytes joined into a vector narrower than a register had no widening:
+/// `jpeg_single` failed to compile ("ConcatVectors V8I8 widen result").
+#[test]
+fn an_m64_concatenation_narrower_than_a_register_is_selected() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let text = format!(
+        "{layout}define void @f(ptr %p, ptr %q, ptr %r) {{\n  %a = load <4 x i8>, ptr %p\n  %b = load <4 x i8>, ptr %q\n  \
+         %c = shufflevector <4 x i8> %a, <4 x i8> %b, <8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>\n  \
+         store <8 x i8> %c, ptr %r\n  ret void\n}}\n"
+    );
+    let module = llrm_mir::parse::module(&text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let insns = done.body.insns();
+    let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+    assert!(names.iter().any(|name| name.contains("punpckldq")), "{names:?}");
+    assert!(!names.iter().any(|name| name.contains("pextr")), "{names:?}");
+}
+
+/// Every third word of three registers, zero extended, was gathered into one
+/// register and unpacked low and high (a `u16` three-way load: 4.85M
+/// instructions, pin llc 4.23M). The pin splits the build and shuffles each
+/// half alone: both unpack low.
+#[test]
+fn an_m64_extension_of_a_gathered_vector_builds_each_half_alone() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    for op in ["zext", "sext"] {
+        let text = format!(
+            "{layout}define void @f(ptr %p, ptr %r) {{\n  %w = load <24 x i16>, ptr %p, align 16\n  \
+             %s = shufflevector <24 x i16> %w, <24 x i16> poison, <8 x i32> <i32 0, i32 3, i32 6, i32 9, i32 12, i32 15, i32 18, i32 21>\n  \
+             %z = {op} <8 x i16> %s to <8 x i32>\n  store <8 x i32> %z, ptr %r, align 16\n  ret void\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let insns = done.body.insns();
+        let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+        assert_eq!(names.iter().filter(|&&name| name == "punpcklwd").count(), 2, "{op}: {names:?}");
+        assert!(!names.contains(&"punpckhwd"), "{op}: {names:?}");
+    }
+}
+
+/// Eight bytes widened past a register were split before they were widened
+/// (`punpcklbw` twice, a `pshufd`); pin llc unpacks them once and both halves
+/// read it.
+#[test]
+fn an_m64_byte_extension_past_a_register_unpacks_the_bytes_once() {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    for (op, from, once) in [("zext", "i8", "punpcklbw")] {
+        let text = format!(
+            "{layout}define void @f(ptr %p, ptr %r) {{\n  %a = load <8 x {from}>, ptr %p\n  \
+             %z = {op} <8 x {from}> %a to <8 x i32>\n  store <8 x i32> %z, ptr %r, align 16\n  ret void\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+        let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+        let insns = done.body.insns();
+        let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
+        assert_eq!(names.iter().filter(|&&name| name == once).count(), 1, "{op}: {names:?}");
     }
 }

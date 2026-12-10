@@ -11,7 +11,8 @@ T = tempfile.mkdtemp()
 def sh(*a, **k): return subprocess.run(a, cwd=k.get('cwd', here), capture_output=True, text=True)
 SYM = {'add': '__addsf3', 'sub': '__subsf3', 'mul': '__mulsf3', 'div': '__divsf3', 'itof': '__floatsisf', 'utof': '__floatunsisf', 'ftoi': '__fixsfsi', 'ftou': '__fixunssfsi'}
 CONV = ('itof', 'utof', 'ftoi', 'ftou')
-for f in ('sf32', 'sf32_muldiv', 'sf32_conv'):
+MEMBERS = ('sf32', 'sf32_muldiv', 'sf32_mulbody', 'sf32_divbody', 'sf32_conv', 'sf32_itof', 'sf32_ftoi')
+for f in MEMBERS:
     assert sh('ca65', '-t', 'sim6502', '-I', I, '-DSTACKB=1', *os.environ.get('SF_DEFS', '').split(), f'{I}/{f}.s', '-o', f'{T}/{f}.o').returncode == 0
 # The stub returns 0 and the base run's one record expects 0, so the driver takes the same success path as in a library run (a failing record costs ~150 cycles in its report loop).
 # The base run links the library too (crt0 initializes its DATA and BSS before main) and calls the stub instead.
@@ -26,7 +27,7 @@ def ours(op):
     os.makedirs(f'{T}/s', exist_ok=True)
     open(f'{T}/s/vec.inc', 'w').write('nrec = 1\nvec:\n .dword 0, 0, 0\n'); open(f'{T}/s/op.inc', 'w').write('.import stub_op\nOP = stub_op\n')
     assert sh('ca65', '-t', 'sim6502', '-U', '-I', f'{T}/s', *(['-DEXACT=1'] if op in CONV else []), f'{here}/drv.s', '-o', f'{T}/drv_s.o').returncode == 0
-    lib = [f'{T}/sf32.o', f'{T}/sf32_muldiv.o', f'{T}/sf32_conv.o']
+    lib = [f'{T}/{f}.o' for f in MEMBERS]
     for k, objs in (('s', [f'{T}/stub.o'] + lib), ('r', lib)):
         assert sh('ld65', '-C', 'sim6502_lut.cfg', '-m', f'{T}/{k}.map', f'{T}/drv_s.o' if k == 's' else f'{T}/drv.o', *objs, 'sim6502.lib', '-o', f'{T}/{k}.bin').returncode == 0
     def ramsegs(k):

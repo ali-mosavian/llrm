@@ -63,8 +63,8 @@ class Manifest(unittest.TestCase):
         import crlib
         rt = Path(HERE).resolve().parents[1] / "runtime" / "compiler-rt"
         index = crlib.index(rt)
-        for name, file in {"__addsf3": "sf32_abi.s", "__subsf3": "sf32_abi.s", "__mulsf3": "sf32_abi.s", "__divsf3": "sf32_abi.s",
-                           "__floatsisf": "sf32_conv.s", "__fixsfsi": "sf32_conv.s", "__mul32x32": "mul32x32.s",
+        for name, file in {"__addsf3": "sf32_add.s", "__subsf3": "sf32_sub.s", "__mulsf3": "sf32_mul.s", "__divsf3": "sf32_div.s",
+                           "__floatsisf": "sf32_itof.s", "__fixsfsi": "sf32_ftoi.s", "__mul32x32": "mul32x32.s",
                            "__divdi3": "di64.s", "__udivdi3": "di64.s", "__moddi3": "umod64.s", "__umoddi3": "umod64.s"}.items():
             self.assertEqual(index[name], "config/6502/" + file, name)
 
@@ -160,14 +160,30 @@ class Deterministic(unittest.TestCase):
 class Members(unittest.TestCase):
     """The harness linked whole library modules: shift_int64_variable pulled 9676 B of i64 mul/div/mod for 1529 B of shifts (11300 B against
     gcc's 6393, 2026-11-06). A program that uses shifts links the shift members, and each member defines its own routine only."""
+    def test_the_size_build_of_the_c_runtime_is_the_smaller(self):
+        """-Os open-coded the count-leading-zeros helpers at every use and -O2 called the shared one: the size members were 13686 B
+        against 13047 B (2026-12-08; -O1 and -Os programs 1509 B larger over the corpus)."""
+        sys.path.insert(0, HERE)
+        import crlib, mkrt
+        rt = Path(HERE).resolve().parents[1] / "runtime" / "compiler-rt"
+        total = dict.fromkeys(("-Os", "-O2"), 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            for file in sorted(set(crlib.index(rt).values()) - set(crlib.asm_members(rt))):
+                for flag in total:
+                    Path(tmp, "m.s").write_text(".autoimport +\n" + crlib.member(rt, CC, file, [flag]))
+                    subprocess.run(["ca65", "-t", "sim6502", "-I", str(rt / "config/6502"), "-o", "m.o", "m.s"], cwd=tmp, check=True)
+                    dump = subprocess.run(["od65", "--dump-segsize", "m.o"], cwd=tmp, capture_output=True, text=True, check=True).stdout
+                    total[flag] += sum(int(n) for n in re.findall(r"^\s*(?:CODE|RODATA|DATA):\s+(\d+)", dump, re.M))
+        self.assertLess(total["-Os"], total["-O2"])
+
     def test_a_shift_program_links_only_shifts(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = os.path.join(tmp, "o.tsv")
-            r = subprocess.run([sys.executable, os.path.join(HERE, "ours_cr.py"), CC, "O1", out, "shift_int64_variable"],
+            r = subprocess.run([sys.executable, os.path.join(HERE, "ours_cr.py"), CC, "O1", out, "shift64_variable"],
                                capture_output=True, text=True, env={**os.environ, "OURS_RT": RT, "OURS_PADS": "0"}, timeout=600)
             self.assertEqual(r.returncode, 0, r.stderr[-300:])
             size = int(open(out).read().split("\t")[2])
-        self.assertGreater(size, 1000, f"{size} B: the program folded, nothing was linked (shift_int64_variable folds at -Os and -O2; -O1 links 2686 B)")
+        self.assertGreater(size, 400, f"{size} B: nothing was linked (shift_int64_variable, used here before, came to fold whole and read 64 B)")
         self.assertLess(size, 4000, f"{size} B: the link carried routines the program does not call")
 
     def test_the_f64_mul_hook_links_at_O1(self):
@@ -226,7 +242,7 @@ class Members(unittest.TestCase):
         import crlib
         rt = Path(HERE).resolve().parents[1] / "runtime" / "compiler-rt"
         index = crlib.index(rt)
-        self.assertEqual(crlib.asm_members(rt)[-1], "config/6502/sf32_abi.s")
+        self.assertEqual(index["__mulsf3"], "config/6502/sf32_mul.s")
         text = crlib.member(rt, CC, "config/6502/sf32_6502.c", ["-Os"])
         for name in ("__mulsf3", "__divsf3"):
             self.assertIn(name + ":", text)
@@ -235,11 +251,14 @@ class Members(unittest.TestCase):
         sys.path.insert(0, HERE)
         import crlib
         rt = Path(HERE).resolve().parents[1] / "runtime" / "compiler-rt"
-        self.assertEqual(crlib.index(rt)["__ashldi3"], "lib/int/ashldi3.c")
-        text = crlib.member(rt, CC, "lib/int/ashldi3.c", ["-Os"])
-        self.assertIn("__ashldi3:", text)
-        for other in ("__udivdi3", "__muldi3", "__lshrdi3"):
-            self.assertNotIn(other + ":", text)
+        index = crlib.index(rt)
+        shifts = ("__ashldi3", "__lshrdi3", "__ashrdi3")
+        for name in shifts:
+            text = crlib.member(rt, CC, index[name], ["-Os"])
+            self.assertIn(name + ":", text)
+            for other in (*shifts, "__udivdi3", "__muldi3"):
+                if other != name:
+                    self.assertNotIn(other + ":", text, name)
 
 @unittest.skipUnless(os.path.exists(CC) and os.path.exists(RT), "needs a llrm-cc and a runtime (OURS_TEST_CC, OURS_TEST_RT)")
 class Archive(unittest.TestCase):
@@ -248,25 +267,37 @@ class Archive(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp()
-        subprocess.run([sys.executable, os.path.join(HERE, "mkrt.py"), CC, os.path.join(cls.tmp, "rt.lib"), os.path.join(cls.tmp, "w")],
-                       check=True, capture_output=True, timeout=1200)
+        cls.archive("-Os")
 
-    def link(self, program, level="-Os"):
+    @classmethod
+    def archive(cls, level):
+        """The archive a program of `level` links, built once."""
+        lib = f"rt{level}.lib"
+        if not Path(cls.tmp, lib).exists():
+            subprocess.run([sys.executable, os.path.join(HERE, "mkrt.py"), CC, os.path.join(cls.tmp, lib), os.path.join(cls.tmp, "w" + level), f"--level={level[2:]}"],
+                           check=True, capture_output=True, timeout=1200)
+        return lib
+
+    def link(self, program, level="-Os", text=None, dump=False):
+        """Link a corpus program, or the C `text` (named `program`), against the shipped archive; `dump`: the driver prints what `report` stored."""
         sys.path.insert(0, HERE)
         import mkrt
         src = Path(HERE).resolve().parents[1] / "tests" / "run" / "c" / f"{program}.c"
+        if text is not None:
+            src = Path(self.tmp, f"{program}.c")
+            src.write_text(text)
         env = {**os.environ, "OURS_RT": RT, "OURS_PADS": "0"}
         driver = subprocess.run([sys.executable, "-c", "import ours_cr; print(ours_cr.driver())"], cwd=HERE, env=env, capture_output=True, text=True, check=True).stdout
         tmp = self.tmp
         Path(tmp, "d.s").write_text(driver)
         subprocess.run([CC, "--target=6502-sim65", level, "-S", "-w", "-fsigned-char", "-I", os.path.join(HERE, "inc"), str(src), "-o", os.path.join(tmp, "o.s")], check=True)
         Path(tmp, "f.s").write_text(".autoimport +\n" + Path(tmp, "o.s").read_text())
-        r = subprocess.run(["cl65", "-t", "sim6502", "-m", "x.map", "-o", "x.bin", "d.s", "f.s", "rt.lib"], cwd=tmp, capture_output=True, text=True)
+        r = subprocess.run(["cl65", "-t", "sim6502", *(["--asm-define", "DUMP"] if dump else []), "-m", "x.map", "-o", "x.bin", "d.s", "f.s", self.archive(level)], cwd=tmp, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr[-300:])
         return mkrt.pulled(Path(tmp, "x.map").read_text())
 
     def test_a_shift_program_links_the_shifts_and_no_divide(self):
-        got = self.link("shift_int64_variable", "-O1")
+        got = self.link("shift64_variable", "-O1")
         self.assertTrue(re.search(r"jsr __ashldi3", Path(self.tmp, "o.s").read_text()), "the program must call the shifts: folded at -Os/-O2 it links none")
         names = " ".join(got)
         for shift in ("ashldi3", "lshrdi3", "ashrdi3"):
@@ -291,7 +322,7 @@ class Archive(unittest.TestCase):
         for routine in re.findall(r"^\.export (__\w+)", text, re.M):
             wanted = set(re.findall(r"^([A-Za-z_]\w*):", ours_cr.reachable_runtime(f"  jsr {routine}\n"), re.M)) - cells
             Path(self.tmp, "q.s").write_text(f".autoimport +\n.export _main\n_main:\n  jsr {routine}\n  rts\n")
-            r = subprocess.run(["cl65", "-t", "sim6502", "-m", "q.map", "-o", "q.bin", "start.s", "q.s", "rt.lib"], cwd=self.tmp, capture_output=True, text=True)
+            r = subprocess.run(["cl65", "-t", "sim6502", "-m", "q.map", "-o", "q.bin", "start.s", "q.s", self.archive("-Os")], cwd=self.tmp, capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr[-300:])
             got = set()
             for member in mkrt.pulled(Path(self.tmp, "q.map").read_text()):
@@ -299,21 +330,70 @@ class Archive(unittest.TestCase):
                     got |= {x.removeprefix("__rt_") if x.startswith("__rt_") else x for x in labels[member[4:-2]]}
             self.assertEqual(wanted, got - cells, routine)
 
-    def test_a_helper_two_routines_share_is_one_member(self):
-        got = self.link("recdeep")
-        self.assertEqual(sorted(n for n in got if "udivmod32" in n), ["mos___rt_udivmod32.o"], got)
+    def test_a_float_program_links_only_the_f32_routines_it_calls(self):
+        """The f32 add, sub, mul, div were one object, so was multiply with divide and int-to-float with float-to-int: soft_double_add_sub_f32
+        (add, sub, mul, float to int) linked 2177 B of runtime, 333 B of it the divide, the int-to-float and the shuffle of entries it never calls,
+        and read 150 B above its bar (2026-12-07)."""
+        got = self.link("soft_double_add_sub_f32")
+        names = " ".join(got)
+        for called in ("sf32_mulbody", "sf32_ftoi", "sf32_add"):
+            self.assertIn(called, names, got)
+        for never in ("sf32_divbody", "sf32_itof", "sf32_div.o"):
+            self.assertNotIn(never, names, got)
+        self.assertLess(sum(v for k, v in got.items() if k != "f.o"), 1800, got)
 
-LINK_CC = os.environ.get("OURS_TEST_LINK_CC", os.path.expanduser("~/scratch/s4/frozen-setcc/lnk/llrm-cc"))
+    def test_the_divide_member_returns_through_the_shared_tail(self):
+        """The divide body fell through into the rounding tail when it shared a file with it; split into members it ran off its end (every f32 divide
+        returned 0, 170 of 600 records failing in tests/asm6502/run.sh; 2026-12-07). 7/2 and 9/2 on sim65 give 350 and 450 after `* 100`."""
+        got = self.link("f32_divide_members", text=(
+            "extern void report(long value);\nstatic volatile float a = 7.0f, b = 2.0f;\nstatic volatile long n = 9;\n"
+            "int main(void) { report((long)(a / b * 100.0f)); report((long)((float)n / b * 100.0f)); return 0; }\n"), dump=True)
+        for called in ("sf32_divbody", "sf32_itof"):
+            self.assertIn(called, " ".join(got), got)
+        ran = subprocess.run(["sim65", "x.bin"], cwd=self.tmp, capture_output=True, timeout=60)
+        self.assertEqual(ran.stdout, b"\x5e\x01\x00\x00\xc2\x01\x00\x00\n", ran)
+
+    def test_the_compact_wide_shifts_give_the_programs_answers(self):
+        """The bit-loop 64-bit shifts of the byte levels: shift64_variable's every count and value on sim65, and no whole-byte member linked
+        (908 B with them against llvm-mos's 809 at -Os; 2026-12-07)."""
+        got = self.link("shift64_variable", "-Os", dump=True)
+        for shift in ("ashldi3c", "lshrdi3c", "ashrdi3c"):
+            self.assertIn(shift, " ".join(got), got)
+        self.assertFalse([n for n in got if re.search(r"(ashl|lshr|ashr)di3\.o", n)], got)
+        out = Path(HERE).resolve().parents[1] / "tests" / "run" / "c" / "shift64_variable.out"
+        want = b"".join((int(v) & 0xFFFFFFFF).to_bytes(4, "little") for v in out.read_text().split()) + b"\n"
+        ran = subprocess.run(["sim65", "-x", "100000000", "x.bin"], cwd=self.tmp, capture_output=True, timeout=120)
+        self.assertEqual(ran.stdout, want)
+
+    def test_a_speed_program_links_no_size_shifts(self):
+        """The -Os rename of the 64-bit shifts reached the members of the one archive every level linked: long_double_arguments
+        52125 -> 61693 clk at -O2 (2026-12-07)."""
+        got = self.link("long_double_arguments", "-O2")
+        names = " ".join(got)
+        self.assertRegex(names, r"(ashl|lshr)di3\.o", got)
+        self.assertNotRegex(names, r"di3c\.o", got)
+
+    def test_a_helper_two_routines_share_is_one_member(self):
+        got = self.link("udivmod_pair", text=(
+            "extern void report(long value);\nstatic volatile unsigned long a = 1000003UL, b = 97UL, c = 77UL;\n"
+            "int main(void) { report((long)(a / b)); report((long)(c % b)); return 0; }\n"))
+        names = " ".join(got)
+        for entry in ("udivsi3", "umodsi3"):
+            self.assertIn(entry, names, got)
+        self.assertEqual(len([n for n in got if "udivmod32" in n]), 1, got)
+
+# a frozen binary was the default; once deleted, these were skipped on every run and two went stale
+LINK_CC = os.environ.get("OURS_TEST_LINK_CC", CC)
 
 @unittest.skipUnless(os.path.exists(LINK_CC), "needs a llrm-cc with the 6502-cc65 link recipe (OURS_TEST_LINK_CC)")
 class DriverLink(unittest.TestCase):
     """`llrm-cc --target=6502-cc65 prog.c -o prog.bin` links through tools/targets/6502-link.sh: the runtime is an archive of per-routine
     objects and ld65 pulls the members a program calls. Before, the 6502 rows stopped at -S and the harnesses pasted the runtime's text."""
-    def build(self, source):
+    def build(self, source, level="-Os"):
         tmp = tempfile.mkdtemp()
         Path(tmp, "p.c").write_text(source)
         env = {**os.environ, "LLRM_6502_MAP": os.path.join(tmp, "p.map")}
-        r = subprocess.run([LINK_CC, "--target=6502-cc65", "-Os", os.path.join(tmp, "p.c"), "-o", os.path.join(tmp, "p.bin")],
+        r = subprocess.run([LINK_CC, "--target=6502-cc65", level, os.path.join(tmp, "p.c"), "-o", os.path.join(tmp, "p.bin")],
                            capture_output=True, text=True, env=env, timeout=1500)
         self.assertEqual(r.returncode, 0, r.stderr[-400:])
         sys.path.insert(0, HERE)
@@ -322,19 +402,27 @@ class DriverLink(unittest.TestCase):
         code = subprocess.run(["sim65", os.path.join(tmp, "p.bin")], capture_output=True, timeout=60).returncode
         return code, members
 
+    def test_a_speed_program_links_a_runtime_built_for_speed(self):
+        """Every level linked members built -Os: object_extent_loop -O2 ran 5.61M clocks against 4.15M with them built -O2 (2026-12-08)."""
+        source = "volatile double a = 1.5, b = 2.25; int main(void) { return a + b != 3.75; }"
+        size, speed = self.build(source, "-Os"), self.build(source, "-O2")
+        self.assertEqual((size[0], speed[0]), (0, 0))
+        member = "lib_fp_f64_add_sub.o"
+        self.assertNotEqual(size[1][member], speed[1][member])
+
     def test_a_multiply_program_links_the_multiply_and_no_divide_or_shift(self):
-        code, members = self.build("unsigned long a = 70000, b = 3;\nint main(void) { return (int)((a * b) >> 8) & 0x7f; }\n")
+        code, members = self.build("volatile unsigned long a = 70000, b = 3;\nint main(void) { return (int)((a * b) >> 8) & 0x7f; }\n")
         self.assertEqual(code, ((70000 * 3) >> 8) & 0x7F)
-        self.assertIn("mos___mulsi3.o", members)
+        self.assertTrue([m for m in members if m.startswith("mos___mulsi3")], members)
         self.assertEqual([m for m in members if "div" in m or "mod" in m or "di3" in m], [], members)
 
     def test_a_shift_program_links_the_three_shifts_and_no_other_i64_routine(self):
-        code, members = self.build("unsigned long long v = 0x0123456789ABCDEFULL;\nvolatile unsigned c = 13;\n"
-                                   "int main(void) { return (int)(((v << c) >> 56) ^ (v >> c) ^ (unsigned long long)((long long)v >> c)) & 0x7f; }\n")
+        code, members = self.build("volatile unsigned long long v = 0x0123456789ABCDEFULL;\nvolatile unsigned c = 13;\n"
+                                   "int main(void) { return (int)(((v << c) >> 56) ^ (v >> c) ^ (unsigned long long)((long long)v >> c)) & 0x7f; }\n", "-O2")
         v, c, m64 = 0x0123456789ABCDEF, 13, (1 << 64) - 1
         self.assertEqual(code, ((((v << c) & m64) >> 56) ^ (v >> c) ^ (v >> c)) & 0x7F)
-        i64 = sorted(m for m in members if m.startswith("lib_int_"))
-        self.assertEqual(i64, ["lib_int_ashldi3.o", "lib_int_ashrdi3.o", "lib_int_lshrdi3.o"], members)
+        i64 = sorted(m for m in members if "di3" in m)
+        self.assertEqual(i64, ["config_6502_ashldi3.o", "config_6502_ashrdi3.o", "config_6502_lshrdi3.o"], members)
 
 @unittest.skipUnless(os.path.exists(CC) and os.path.exists(RT), "needs a llrm-cc and a runtime (OURS_TEST_CC, OURS_TEST_RT)")
 class RtLib(unittest.TestCase):

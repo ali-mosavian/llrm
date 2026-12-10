@@ -44,19 +44,25 @@
 //! the `SUBREG_TO_REG` that relies on a 32-bit `cmov` zeroing the upper half
 //! is a reader of the result at a wider width.
 //!
+//! The depth walk keeps the pin's two def maps: virtual registers (SSA values)
+//! and physical ones, including the flags, cleared per block. A call reads and
+//! writes the stack pointer and the registers it delivers, as does
+//! `ADJCALLSTACKDOWN`/`UP`, so the calls of a block chain.
+//!
 //! Not ported: the unpredictable flag (`MIFlag::Unpredictable`, which nothing
 //! sets here), and the debug-instruction numbers (`setDebugInstrNum`).
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use llrm_lir::registers::Regs;
+use llrm_lir::registers::{RegId, Regs};
 
 use crate::analysis::loops as loopy;
 use crate::backend::cpu::Profile;
 use crate::backend::flagscopy::{cond, opposite};
 use crate::backend::formlatency::latency_of;
 use crate::backend::liveness;
+use crate::backend::peephole::Lanes;
 use crate::backend::precse::sets_flags;
 use crate::model::ir::{Held, Loc, Operation, Semantics};
 use crate::model::lir::{Block, Insn, LirBlock, LirBody, Phi};
@@ -269,20 +275,44 @@ fn depth_of_branch(
 struct Node {
     defines: Vec<u32>,
     uses: Vec<u32>,
-    reads_flags: bool,
-    sets_flags: bool,
+    /// The physical registers read and written (`RegId::None` is the flags):
+    /// the pin's `RegDefMaps[PhyRegType]`.
+    phys_reads: Vec<RegId>,
+    phys_writes: Vec<RegId>,
     latency: i64,
     /// For a `cmov` of a candidate group: its false value and its true value.
     cmov: Option<(u32, u32)>,
 }
 
-fn reads_flags(
+/// The physical registers `one` reads and writes, as the pin's depth walk
+/// chains them: its operands, so a call reads and writes the stack pointer
+/// and the registers it delivers, and `ADJCALLSTACKDOWN`/`UP` the stack
+/// pointer and the flags. The caller-saved registers a call only clobbers
+/// are a regmask there, not an operand: no def.
+fn physical(
     regs: Regs,
     bits: u32,
     one: &Insn,
-) -> bool {
-    liveness::effect(regs, bits, one)
-        .is_some_and(|effect| effect.reads.iter().any(|&(register, _)| register == llrm_lir::registers::RegId::None))
+) -> (Vec<RegId>, Vec<RegId>) {
+    let registers = |lanes: &Lanes| lanes.iter().map(|&(register, _)| register).collect::<BTreeSet<_>>();
+    let what = one.what.as_ref();
+    let (mut reads, mut writes) = liveness::effect(regs, bits, one)
+        .map_or_else(Default::default, |effect| (registers(&effect.reads), registers(&effect.writes)));
+    let frame =
+        what.is_some_and(|what| matches!(
+            what.name.as_deref(),
+            Some("call_frame_setup" | "call_frame_destroy")
+        ));
+    if what.is_some_and(|what| what.op == Operation::Call) {
+        writes = one.delivers.iter().map(|&(_, register)| register).collect();
+        writes.insert(regs.stack);
+        reads.insert(regs.stack);
+    }
+    if frame {
+        reads.insert(regs.stack);
+        writes.insert(regs.stack);
+    }
+    (reads.into_iter().collect(), writes.into_iter().collect())
 }
 
 /// The depth of an instruction and of the same loop with the groups as
@@ -323,19 +353,23 @@ fn profitable_groups(
             nodes.push(Node {
                 defines: vec![phi.result],
                 uses: phi.incoming.iter().map(|&(_, value)| value).collect(),
-                reads_flags: false,
-                sets_flags: false,
+                phys_reads: Vec::new(),
+                phys_writes: Vec::new(),
                 latency: 0,
                 cmov: None,
             });
         }
         for one in block.insns.iter().filter(|one| !one.is_meta()) {
             index_of.insert(key(one), nodes.len());
+            let (phys_reads, mut phys_writes) = physical(regs, bits, one);
+            if sets_flags(regs, bits, one) && !phys_writes.contains(&RegId::None) {
+                phys_writes.push(RegId::None);
+            }
             nodes.push(Node {
                 defines: one.defines.clone(),
                 uses: reads(one),
-                reads_flags: reads_flags(regs, bits, one),
-                sets_flags: sets_flags(regs, bits, one),
+                phys_reads,
+                phys_writes,
                 latency: latency_of(one, cpu),
                 cmov: candidates.get(&key(one)).copied(),
             });
@@ -350,7 +384,7 @@ fn profitable_groups(
     let mut loop_depth = [Depth::default(); LOOP_ITERATIONS];
     for max in &mut loop_depth {
         for &(start, end) in &spans {
-            let mut flags_def: Option<usize> = None;
+            let mut phys_def: HashMap<RegId, usize> = HashMap::default();
             for at in start..end {
                 let (mut plain, mut branch) = (0, 0);
                 let mut take = |def: usize| {
@@ -372,11 +406,13 @@ fn profitable_groups(
                         take(def);
                     }
                 }
-                if nodes[at].reads_flags
-                    && let Some(def) = flags_def
-                {
-                    operand_def[at][2] = Some(def);
-                    take(def);
+                for register in &nodes[at].phys_reads {
+                    if let Some(&def) = phys_def.get(register) {
+                        if *register == RegId::None {
+                            operand_def[at][2] = Some(def);
+                        }
+                        take(def);
+                    }
                 }
                 if nodes[at].cmov.is_some() {
                     let branch_of = |slot: usize| operand_def[at][slot].map_or(0, |def| depth[def].branch);
@@ -385,8 +421,8 @@ fn profitable_groups(
                 for &defined in &nodes[at].defines {
                     defined_by.insert(defined, at);
                 }
-                if nodes[at].sets_flags {
-                    flags_def = Some(at);
+                for &register in &nodes[at].phys_writes {
+                    phys_def.insert(register, at);
                 }
                 depth[at] = Depth { plain: plain + nodes[at].latency, branch: branch + nodes[at].latency };
                 max.plain = max.plain.max(depth[at].plain);

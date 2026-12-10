@@ -99,7 +99,7 @@ pub enum Recipe {
     /// access of `factor * VF` lanes and a shuffle per member, priced once, at
     /// the group's insert position (`setWideningDecision`); the other members
     /// have no recipe.
-    Interleave { op: MemoryOp, lane: Ty, factor: u32 },
+    Interleave { op: MemoryOp, lane: Ty, factor: u32, align: u64 },
     /// A cast; `folded`: the scalar one is part of the load it extends (LVI1);
     /// `users`: what reads an extension, which may absorb it
     /// (`GetUserAbsorbedCastCost`).
@@ -114,6 +114,10 @@ pub enum Recipe {
     /// `truncated_from`: the scalar loop's `trunc` of the integer induction
     /// (the recipe replaces it).
     Induction { lane: Ty, truncated_from: Option<Ty> },
+    /// The induction's own update read as a number (`a[i] = i + 1`): in the
+    /// scalar loop it is the control's `add` (counted once, there), in the
+    /// vector loop an `add` of the widened induction beside the step.
+    StepRead { lane: Ty },
     /// `VPDerivedIVRecipe`: the address induction `start + index * step` of a
     /// loop whose induction does not start at zero or counts down; one `add`
     /// of `lane` (the scalar loop has none: its phi is free).
@@ -263,7 +267,8 @@ fn recipe_lane(recipe: &Recipe) -> Option<Ty> {
         | Recipe::Interleave { lane, .. }
         | Recipe::Compare { lane, .. }
         | Recipe::Select { lane, .. }
-        | Recipe::Induction { lane, .. } => Some(lane),
+        | Recipe::Induction { lane, .. }
+        | Recipe::StepRead { lane } => Some(lane),
         Recipe::Cast { dst, .. } => Some(dst),
         Recipe::DerivedIv { .. } | Recipe::Unpriced { .. } => None,
     }
@@ -379,8 +384,11 @@ fn iteration_cost(
         if tti.selects_sub_register_vectors() && (32..=2 * register_bits).contains(&bits) {
             return true;
         }
+        // The same backend splits four or eight registers of any lane.
+        let wide = [4 * register_bits, 8 * register_bits].contains(&bits);
         [register_bits, 2 * register_bits].contains(&bits)
-            || (matches!(lane, Ty::Int(_)) && [register_bits / 2, 4 * register_bits, 8 * register_bits].contains(&bits))
+            || (wide && tti.selects_sub_register_vectors())
+            || (matches!(lane, Ty::Int(_)) && (wide || bits == register_bits / 2))
     };
     if backend_limits && vf > 1 {
         if let Some(lane) = recipes.iter().flat_map(recipe_lanes).find(|&lane| !taken(lane)) {
@@ -421,22 +429,16 @@ fn iteration_cost(
                     unknown(tti.vector_min_max_cost(signed, max, vector(lane), kind))?
                 }
             }
-            // One `fmul` where the target fuses (`isFMAFasterThanFMulAndFAdd`),
-            // else a multiply and an add
-            // (`BasicTTIImpl::getIntrinsicInstrCost`).
+            Recipe::FMulAdd { lane } if vf != 1 => {
+                unknown(llrm_mir::instructioncost::vector_fmuladd_cost(tti, vector(lane), kind))?
+            }
+            // As `vector_fmuladd_cost`, of one lane.
             Recipe::FMulAdd { lane } => {
                 let ops: &[ArithOp] =
                     if tti.fmuladd_is_fused() { &[ArithOp::FMul] } else { &[ArithOp::FMul, ArithOp::FAdd] };
-                let mut total = Cost::FREE;
-                for &op in ops {
-                    total = total
-                        + if vf == 1 {
-                            tti.arithmetic_cost(op, lane, kind, Default::default(), Default::default())
-                        } else {
-                            unknown(tti.vector_arithmetic_cost(op, vector(lane), kind))?
-                        };
-                }
-                total
+                ops.iter().fold(Cost::FREE, |total, &op| {
+                    total + tti.arithmetic_cost(op, lane, kind, Default::default(), Default::default())
+                })
             }
             Recipe::Binary { op, lane, ext, second } => {
                 if vf == 1 {
@@ -460,12 +462,12 @@ fn iteration_cost(
             }
             // `getInterleaveGroupCost`: the target's price of the group; at VF
             // 1 a group is its scalar accesses (the members' recipes are one).
-            Recipe::Interleave { op, lane, factor } => {
+            Recipe::Interleave { op, lane, factor, align } => {
                 if vf == 1 {
                     let access = tti.memory_op_cost(op, lane, kind, false);
                     Cost { value: i64::from(factor) * (access.value + address), valid: access.valid }
                 } else {
-                    tti.interleaved_memory_op_cost(op, vector(lane), factor, kind).ok_or(NotTaken)?
+                    tti.interleaved_memory_op_cost(op, vector(lane), factor, align, kind).ok_or(NotTaken)?
                 }
             }
             Recipe::Scalarized { op, lane, stride_bytes } => {
@@ -519,6 +521,13 @@ fn iteration_cost(
             Recipe::Induction { lane, truncated_from } => {
                 if vf == 1 {
                     truncated_from.map_or(Cost::FREE, |src| tti.cast_cost(CastKind::Trunc, lane, src, kind))
+                } else {
+                    tti.vector_arithmetic_cost(ArithOp::Add, vector(lane), kind).ok_or(NotTaken)?
+                }
+            }
+            Recipe::StepRead { lane } => {
+                if vf == 1 {
+                    Cost::FREE
                 } else {
                     tti.vector_arithmetic_cost(ArithOp::Add, vector(lane), kind).ok_or(NotTaken)?
                 }

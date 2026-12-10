@@ -839,13 +839,15 @@ pub trait Tti {
     }
 
     /// `getInterleavedMemoryOpCost` of a full group of `factor` members, each
-    /// a `ty` vector (the wide access is `factor * ty.count` lanes). `None`:
-    /// not priced (the BasicTTI fallback is not translated, LV-I1).
+    /// a `ty` vector (the wide access is `factor * ty.count` lanes, `align`
+    /// bytes aligned). `None`: not priced (the BasicTTI fallback is not
+    /// translated, LV-I1).
     fn interleaved_memory_op_cost(
         &self,
         _op: MemoryOp,
         _ty: VectorTy,
         _factor: u32,
+        _align: u64,
         _kind: CostKind,
     ) -> Option<Cost> {
         None
@@ -1052,6 +1054,13 @@ pub trait Tti {
     /// priced hooks keeps its scalar code.
     fn slp_priced(&self) -> bool {
         false
+    }
+
+    /// Whether `ISD::FMA` is legal, so `getIntrinsicInstrCost` of `fmuladd`
+    /// is one fused operation; else it is the `fmul` plus the `fadd`
+    /// (BasicTTIImpl.h L2835). The x86 baseline has no FMA.
+    fn fused_multiply_add(&self) -> bool {
+        true
     }
 
     /// `getMinVectorRegisterBitWidth`: the narrowest vector the SLP vectorizer
@@ -2524,6 +2533,15 @@ pub trait Tti {
 
     /// `Tuning::branch_constant_arm_selects`.
     fn branches_constant_arm_selects(&self) -> bool {
+        false
+    }
+
+    /// DEVIATE SELOPT-SIZE (owner x86-m64, exit 2026-12-31): at -Os a
+    /// target with a conditional move still makes a select's single-use arm
+    /// on its own path where the branch is smaller than the `cmov` and the
+    /// copy it needs (`c ? x - 32 : x`: a byte `sub` under a `jcc`; gcc's
+    /// `-Os` shape). The pin keeps the `cmov`.
+    fn select_branch_smaller_at_size(&self) -> bool {
         false
     }
 

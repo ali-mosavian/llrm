@@ -265,6 +265,16 @@ keep32_ proc far
     retf
 keep32_ endp
 
+; n in BX; CX is not an argument's, so it is kept.
+public memmove_
+memmove_ proc far
+    push cx
+    mov cx, bx
+    call far ptr _memmove@3
+    pop cx
+    retf
+memmove_ endp
+
 ; And for a program in regparm3 (-mabi=regparm3, the default): a long in EAX, an int or a near pointer in AX, then DX, CX.
 public _report@3
 _report@3 proc far

@@ -27,10 +27,11 @@ def c_args(bits: int) -> list[str]:
 
 
 def ow_tree() -> Path:
-    """The Open Watcom tree llrm-cc's `{ow}` names: $XDG_CACHE_HOME (else ~/.cache)/llrm/ow-src-<commit>, the commit toolchain/owshim/ow-commit pins. tools/ow-fetch.sh makes it."""
+    """The Open Watcom tree llrm-cc's `{ow}` names: $XDG_CACHE_HOME (else ~/.cache)/llrm/ow-src-<commit>-<recipe> (toolchain/owshim/ow-commit, toolchain/ow-clib-recipe). tools/ow-fetch.sh makes it."""
     commit = (REPO / "toolchain/owshim/ow-commit").read_text().strip()
     cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-    return cache / "llrm" / f"ow-src-{commit}"
+    recipe = (REPO / "toolchain/ow-clib-recipe").read_text().strip()
+    return cache / "llrm" / f"ow-src-{commit}-{recipe}"
 
 
 def ow_present() -> bool:

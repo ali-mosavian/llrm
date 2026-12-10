@@ -55,8 +55,8 @@ use std::fmt;
 use llrm_lir::registers::RegId;
 
 use crate::backend::peephole::is_frame_base;
-use crate::model::ir::{self, Loc, Operation};
-use crate::model::lir::{Block, LirBlock, LirBody};
+use crate::model::ir::{self, Loc, Operation, Semantics};
+use crate::model::lir::{Block, Insn, LirBlock, LirBody};
 
 /// A machine phase produced LIR that violates an established invariant.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -229,9 +229,9 @@ pub fn physical(
                     // allocation the flag stays on the value the instruction
                     // defines, at the destination of the same position.
                     let mut undef = Lanes::new();
-                    if let Some(what) = one.what.as_ref().filter(|what| what.dests.len() == one.defines.len()) {
-                        for (value, dest) in one.defines.iter().zip(&what.dests) {
-                            if let (true, Loc::Reg(reg)) = (one.undefs.contains(value), dest) {
+                    if let Some(what) = one.what.as_ref() {
+                        for dest in tied_undefs(one, what) {
+                            if let Loc::Reg(reg) = dest {
                                 undef = undef.or(&_lanes(regs, regs.named(reg.register, i64::from(reg.width))));
                             }
                         }
@@ -306,6 +306,20 @@ pub fn physical(
     )]
 }
 
+/// The destinations whose tied source is flagged undef: after allocation the
+/// flag stays on the value the instruction defines, at the same position.
+fn tied_undefs<'a>(
+    one: &'a Insn,
+    what: &'a Semantics,
+) -> impl Iterator<Item = &'a Loc> {
+    let aligned = what.dests.len() == one.defines.len();
+    one.defines
+        .iter()
+        .zip(&what.dests)
+        .filter(move |(value, _)| aligned && one.undefs.contains(value))
+        .map(|(_, dest)| dest)
+}
+
 /// After allocation, an SSE register an instruction names as a source that no
 /// path to it has written, unless the entry delivers it (an argument) or the
 /// function preserves it. The lane model of [`physical`] holds integer
@@ -365,8 +379,12 @@ pub fn physical_vector(
             )
                 && what.sources.len() == 2
                 && what.sources[0] == what.sources[1];
+            // A tied source flagged undef (`punpcklbw` of a sign extension,
+            // whose pass-through lane the shift drops) is no read, as in
+            // [`physical`].
+            let passed: BTreeSet<RegId> = tied_undefs(one, what).filter_map(roots).collect();
             if !zeroing {
-                for source in what.sources.iter().filter_map(roots) {
+                for source in what.sources.iter().filter_map(roots).filter(|source| !passed.contains(source)) {
                     if !defined.contains(&source) {
                         undefined.insert(source);
                     }
@@ -973,6 +991,36 @@ mod tests {
         );
         let said = physical(&physical_body(vec![read]), &BTreeSet::new());
         assert!(said.iter().any(|complaint| complaint.contains("reads ebx before any path writes it")), "{said:?}");
+    }
+
+    /// `punpcklbw xmm1, xmm0`, xmm1 the undefined lane of a sign extension,
+    /// was refused as a read of an unwritten register: three llrm-cc tests
+    /// failed to compile with verification on.
+    #[test]
+    fn test_a_tied_sse_source_flagged_undef_is_no_read() {
+        let scan = |undef: bool| {
+            let mut one = Insn::new(
+                1,
+                Some((1, 1)),
+                Some(semantics(
+                    Operation::Binary,
+                    "punpcklbw",
+                    vec![register(RegId::XMM1, 16)],
+                    vec![register(RegId::XMM1, 16), register(RegId::XMM0, 16)],
+                )),
+                vec![],
+                vec![],
+            );
+            one.defines = vec![7];
+            if undef {
+                one.undefs = vec![7];
+            }
+            let mut made = physical_body(vec![one]);
+            made.registers = Some(llrm_lir::registers::Regs(&llrm_x86_m64::REGISTER_INFO));
+            physical_vector(&made, &BTreeSet::from([RegId::XMM0]))
+        };
+        assert!(scan(true).is_empty(), "{:?}", scan(true));
+        assert!(scan(false).iter().any(|said| said.contains("reads xmm1")), "{:?}", scan(false));
     }
 
     /// `subsd xmm0, xmm1` with no write of xmm1 before it (QB `PMAP`: the

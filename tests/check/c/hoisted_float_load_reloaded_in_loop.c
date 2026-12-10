@@ -1,4 +1,4 @@
-// RUN: llrm-cc %s -m16 -O2 -march=i486 --isel=dag -S -o /dev/stdout
+// RUN: llrm-cc %s -mabi=regparm3 -m16 -O2 -march=i486 --isel=dag -S -o /dev/stdout
 // m16 nbody -O2 (M16-NBODY-O2): xi and yi were loaded before the inner loop,
 // copied by each read and popped after it (`fld st(i)` 4 clocks on the 486, a
 // load 3; the entry's `fld`/`fstp` pair 6 more). Each read is a memory operand:

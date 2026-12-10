@@ -854,6 +854,7 @@ fn interleaved_memory_costs_are_one_ldn_per_member_per_register() {
             Store,
             VectorTy { lane: Ty::Int(lane), count },
             factor,
+            1,
             CostKind::RecipThroughput,
         )
         .map(|c| c.value)

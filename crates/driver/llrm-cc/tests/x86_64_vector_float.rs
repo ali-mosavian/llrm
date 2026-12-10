@@ -182,3 +182,67 @@ fn a_strided_float_fold_with_a_convert_is_vector_code_at_o2() {
     let expected = std::fs::read_to_string(tests.join("vector_float_gather_convert.out")).unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout), expected);
 }
+
+/// A byte loop through float stayed scalar: VF16 needs four registers of float
+/// lanes, which only integer lanes could take (jpeg_single's convert, 7.2M
+/// instructions in clang, 8.3M here). The program runs and prints what gcc -O0
+/// prints. Needs `LLRM_LLC` and a host `cc` for the link.
+#[test]
+fn a_byte_loop_through_float_is_sixteen_lanes_at_o2() {
+    let dir = scratch::dir("vector-bytes");
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c");
+    let compile = |args: &[&str], out: &Path| {
+        let run = tools::cc("x86_64-linux")
+            .env("LLRM_LLC", tools::llc())
+            .args(args)
+            .arg("-o")
+            .arg(out)
+            .arg(tests.join("vector_float_bytes.c"))
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    };
+    let (asm, object, exe) = (dir.join("a.s"), dir.join("a.o"), dir.join("a.out"));
+    compile(&["-O2", "-w", "-S"], &asm);
+    let text = std::fs::read_to_string(&asm).unwrap();
+    // Four for the sixteen lanes, one for the vector epilogue (the pin has
+    // five).
+    assert_eq!(text.matches("cvtdq2ps").count(), 5, "not sixteen lanes:\n{text}");
+    compile(&["-m64", "-fno-pic", "-O2", "-w", "-c"], &object);
+    let link = Command::new("cc").args(["-static", "-no-pie", "-o"]).arg(&exe).arg(&object).output().unwrap();
+    assert!(link.status.success(), "{}", String::from_utf8_lossy(&link.stderr));
+    let out = Command::new(&exe).output().unwrap();
+    let expected = std::fs::read_to_string(tests.join("vector_float_bytes.out")).unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), expected);
+}
+
+/// A loop over groups of three words stayed scalar (4.66M instructions
+/// against pin llc's 4.23M): the vectorizer did not widen strided groups. The
+/// program runs and prints what gcc -O0 prints. Needs `LLRM_LLC` and a host
+/// `cc` for the link.
+#[test]
+fn a_three_way_interleaved_load_is_vector_code_at_o2() {
+    let dir = scratch::dir("vector-interleave");
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c");
+    let compile = |args: &[&str], out: &Path| {
+        let run = tools::cc("x86_64-linux")
+            .env("LLRM_LLC", tools::llc())
+            .args(args)
+            .arg("-o")
+            .arg(out)
+            .arg(tests.join("vector_interleave_load.c"))
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    };
+    let (asm, object, exe) = (dir.join("a.s"), dir.join("a.o"), dir.join("a.out"));
+    compile(&["-O2", "-w", "-S"], &asm);
+    let text = std::fs::read_to_string(&asm).unwrap();
+    assert!(text.contains("punpcklwd"), "the loop is not vector code:\n{text}");
+    compile(&["-m64", "-fno-pic", "-O2", "-w", "-c"], &object);
+    let link = Command::new("cc").args(["-static", "-no-pie", "-o"]).arg(&exe).arg(&object).output().unwrap();
+    assert!(link.status.success(), "{}", String::from_utf8_lossy(&link.stderr));
+    let out = Command::new(&exe).output().unwrap();
+    let expected = std::fs::read_to_string(tests.join("vector_interleave_load.out")).unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), expected);
+}

@@ -587,6 +587,13 @@ pub(crate) fn vector_divide_by_constant_cost(
 }
 
 impl Tti for AArch64 {
+    /// The DAG legalizes an access of any byte size (an `i48` is a 32-bit and
+    /// a 16-bit store), as the pin's does: SROA cuts the slices where the pin
+    /// cuts them.
+    fn selects_odd_sized_integers(&self) -> bool {
+        true
+    }
+
     fn inline_trials_at_o1(&self) -> bool {
         self.inline_trials_at_o1
     }
@@ -1062,6 +1069,7 @@ impl Tti for AArch64 {
         _op: MemoryOp,
         ty: VectorTy,
         factor: u32,
+        _align: u64,
         _kind: CostKind,
     ) -> Option<Cost> {
         interleaved_memory_op_cost(ty, factor)

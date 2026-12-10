@@ -156,6 +156,7 @@ psrad	binary	x/^0,xm	128	sse_arith	-	-	-	-/-	Psrad_xmm_xmmm128
 # Untied: the result is a fresh register (`pshufd xmm1, xmm0, 0EEh`); `extend` is the untied operation.
 pshufd	extend	x/xm,i	128	sse_arith	-	-	-	-/-	Pshufd_xmm_xmmm128_imm8
 pshuflw	extend	x/xm,i	128	sse_arith	-	-	-	-/-	Pshuflw_xmm_xmmm128_imm8
+pextrw	extend	r/x,i	32	sse_arith	-	-	-	-/-	Pextrw_r32_xmm_imm8
 pshufhw	extend	x/xm,i	128	sse_arith	-	-	-	-/-	Pshufhw_xmm_xmmm128_imm8
 punpcklqdq	binary	x/^0,xm	128	sse_arith	-	-	-	-/-	Punpcklqdq_xmm_xmmm128
 pmuludq	binary	x/^0,xm	128	sse_arith	-	same	-	-/-	Pmuludq_xmm_xmmm128
@@ -172,7 +173,7 @@ packssdw	binary	x/^0,xm	128	sse_arith	-	-	-	-/-	Packssdw_xmm_xmmm128
 pand	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Pand_xmm_xmmm128
 pcmpeqb	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Pcmpeqb_xmm_xmmm128
 pcmpeqw	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Pcmpeqw_xmm_xmmm128
-pcmpeqd	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Pcmpeqd_xmm_xmmm128
+pcmpeqd	binary	x/^0,xm	128	sse_logic	-	idiom,same	-	-/-	Pcmpeqd_xmm_xmmm128
 pcmpgtb	binary	x/^0,xm	128	sse_logic	-	-	-	-/-	Pcmpgtb_xmm_xmmm128
 pcmpgtw	binary	x/^0,xm	128	sse_logic	-	-	-	-/-	Pcmpgtw_xmm_xmmm128
 pcmpgtd	binary	x/^0,xm	128	sse_logic	-	-	-	-/-	Pcmpgtd_xmm_xmmm128
@@ -241,6 +242,11 @@ shufps	binary	x/^0,xm,i	128	sse_arith	-	-	-	-/-	Shufps_xmm_xmmm128_imm8
 cmpps	binary	x/^0,xm,i	128	sse_arith	-	-	-	-/-	Cmpps_xmm_xmmm128_imm8
 cmppd	binary	x/^0,xm,i	128	sse_arith	-	-	-	-/-	Cmppd_xmm_xmmm128_imm8
 shufpd	binary	x/^0,xm,i	128	sse_arith	-	-	-	-/-	Shufpd_xmm_xmmm128_imm8
+# `movss`/`movsd` between registers keeps the upper lanes (`MOVSSrr`, `MOVSDrr`).
+movss_low	binary	x/^0,x	128	sse_arith	-	-	-	-/-	Movss_xmm_xmmm32
+movsd_low	binary	x/^0,x	128	sse_arith	-	-	-	-/-	Movsd_xmm_xmmm64
+# The low half from memory, the upper kept: a `movsd` that folded its load.
+movlps_low	binary	x/^0,m	64	sse_arith	-	-	-	-/-	Movlps_xmm_m64
 cvtdq2ps	extend	x/xm	128	sse_move	-	-	-	-/-	Cvtdq2ps_xmm_xmmm128
 cvtdq2pd	extend	x/xm	128	sse_move	-	-	-	-/-	Cvtdq2pd_xmm_xmmm64
 cvtps2pd	extend	x/xm	128	sse_move	-	-	-	-/-	Cvtps2pd_xmm_xmmm64

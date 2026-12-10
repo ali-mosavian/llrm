@@ -1,0 +1,1 @@
+ABI: 16-bit int (report #0 is 54361 with a 32-bit int, -11175 with 16 bits); output equal to llvm-mos (mos-sim-clang, mos-sim) at O0/Os, 2026-12-07.

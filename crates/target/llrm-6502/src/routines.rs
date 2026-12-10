@@ -52,12 +52,28 @@ pub fn scratch_registers() -> &'static [(String, String)] {
 /// one.
 pub fn compact_variant(name: &str) -> Option<&'static str> {
     static TABLE: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
-    TABLE
+    renamed(&TABLE, "compact", name)
+}
+
+/// The compact variant of `name` taken wherever bytes are counted
+/// (`routines.toml`'s `[compact_bytes]`), if it has one.
+pub fn compact_bytes_variant(name: &str) -> Option<&'static str> {
+    static TABLE: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+    renamed(&TABLE, "compact_bytes", name)
+}
+
+/// `name` in the routine table `[table]` of renames.
+fn renamed(
+    cache: &'static std::sync::OnceLock<Vec<(String, String)>>,
+    table: &str,
+    name: &str,
+) -> Option<&'static str> {
+    cache
         .get_or_init(|| {
             let doc: toml::Table = ROUTINES.parse().expect("routines.toml is well formed");
-            doc.get("compact")
+            doc.get(table)
                 .and_then(|t| t.as_table())
-                .expect("a [compact] table")
+                .unwrap_or_else(|| panic!("a [{table}] table"))
                 .iter()
                 .map(|(fast, compact)| (fast.clone(), compact.as_str().expect("a routine name").to_owned()))
                 .collect()

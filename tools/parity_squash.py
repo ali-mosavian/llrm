@@ -67,20 +67,24 @@ def with_merge_driver(env: dict[str, str]) -> None:
 with_merge_driver(os.environ)
 
 
-def with_pinned_clang(env: dict[str, str], root: Path, by_sha: Path | None = None) -> None:
-    """LLRM_CLANG_M16 is the clang built at the m16 sha of `root`'s toolchain/clang/pin (its second line), found at <by_sha>/<sha>/bin/clang;
-    where no such build is there the variable stays as the runner has it. A batch that bumps the pin changes the clang its tests need."""
-    by_sha = by_sha or Path(env.get("CLANG_BY_SHA") or Path.home() / "scratch/clang-by-sha")
+PINNED_CLANGS = (("pin", "LLRM_PIN_CLANG"), ("m16", "LLRM_CLANG_M16"), ("m68k", "LLRM_CLANG_M68K"))  # the lines of toolchain/clang/pin, in order
+
+
+def with_pinned_clang(env: dict[str, str], root: Path) -> list[str]:
+    """The pin's, the m16 fork's and the m68k clang of `root`'s own toolchain/clang/pin (`clangbuild.sh --print`) replace the runner's variables, so a pin bump needs no runner.env edit and no
+    tree gets another's clang (#11450: LLRM_CLANG_M16 moved to the new fork while the tree's pin was still the old one, 35 of 39 programs read wrong). A clang the pin names that is not built is
+    returned as a message and its variable stays as the runner has it; a tree without that pin line keeps the runner's value."""
+    missing = []
     lines = (root / "toolchain/clang/pin").read_text().splitlines() if (root / "toolchain/clang/pin").exists() else []
-    if len(lines) > 1 and (clang := by_sha / lines[1].split()[0] / "bin/clang").exists():
-        env["LLRM_CLANG_M16"] = str(clang)
-    # m68k-linux needs the patched clang for gcc's layout; llrm-cc refuses those rows without it.
-    if len(lines) > 2:
-        m68k = clangtree.clang("m68k", root, env)
-        if m68k.exists():
-            env["LLRM_CLANG_M68K"] = str(m68k)
+    for line, (kind, variable) in enumerate(PINNED_CLANGS):
+        if len(lines) <= line:
+            continue
+        clang = clangtree.clang(kind, root, env)
+        if clang.exists():
+            env[variable] = str(clang)
         else:
-            print(f"runner: no m68k clang tree at {m68k.parent.parent} (toolchain/clangbuild.sh m68k builds it): m68k compiles refuse")
+            missing.append(f"no {kind} clang at {clang.parent.parent} for the tree's toolchain/clang/pin: `sh toolchain/clangbuild.sh {kind}` builds it")
+    return missing
 
 
 RATE_LIMITED = ("API rate limit exceeded", "rate limit exceeded")
@@ -1619,7 +1623,7 @@ def pre_merge_os_bytes(files: list[str], build=None, base=None, measure=None) ->
     _OS_MEASURED[tree] = (targets, after)
     save_head_bytes(tree, after)
     rows_diff = git("diff", base_sha, "HEAD", "--", tool.ROWS_FILE)
-    refusals, summary = tool.judge(before, after, tool.waived(rows_diff), tool.base_wrong(rows_diff))
+    refusals, summary = tool.judge(before, after, tool.waived(rows_diff), tool.unjudged(rows_diff))
     print(f"os bytes: {' '.join(targets)} vs base {base_sha[:10]}: {summary}, {time.time() - started:.0f}s")
     return refusals
 
@@ -2632,7 +2636,9 @@ def merge_batch(numbers: list[str], known: dict[str, str] | None = None) -> int:
 
         def tests_pass() -> bool:
             """The lib tests and scanners on the merged tree; False after printing the refusal and noting the failed units."""
-            with_pinned_clang(os.environ, ROOT)
+            if missing := with_pinned_clang(os.environ, ROOT):
+                prefix = parity_smoke_module().env_fault_prefix()
+                return not refuse_if_environment_fault("pinned clang", [f"{prefix} {one}" for one in missing], f"runner: {missing[0]}", members_files, failed_units, blame)
             # LAND_FAST_TESTS=1: also the lib tests of the crates the batch changes (the user's 10-19 call is no tests; this is the switch for the opposite call)
             if os.environ.get("LAND_FAST_TESTS") == "1":
                 changed = git("diff", "--name-only", BASE, "HEAD").split()

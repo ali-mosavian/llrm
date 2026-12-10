@@ -12,6 +12,7 @@ use llrm_support::hash::{HashMap, HashSet};
 use crate::frame::Lowered;
 use crate::jumptable::Table;
 use crate::mc::inst::{Inst, Target};
+use crate::tailmerge::{self, Function, Stage};
 
 pub(crate) fn label_of(inst: &Inst) -> Option<&str> {
     match inst {
@@ -42,14 +43,18 @@ fn retarget(
 }
 
 /// Where a block that holds one unconditional branch leads, following chains.
+/// A `Mark` is a place for debug info, not an instruction.
 fn forwards(blocks: &[Lowered]) -> HashMap<String, String> {
     let direct: HashMap<&str, &str> = blocks
         .iter()
-        .filter_map(|block| match block.insts.as_slice() {
-            [Inst::Branch { link: false, target: Target::Label(label) }] => {
-                Some((block.label.as_str(), label.as_str()))
+        .filter_map(|block| {
+            let mut insts = block.insts.iter().filter(|inst| !matches!(inst, Inst::Mark(_)));
+            match (insts.next(), insts.next()) {
+                (Some(Inst::Branch { link: false, target: Target::Label(label) }), None) => {
+                    Some((block.label.as_str(), label.as_str()))
+                }
+                _ => None,
             }
-            _ => None,
         })
         .collect();
     let mut out = HashMap::default();
@@ -230,259 +235,142 @@ pub fn odds_by_label_number(
     out
 }
 
-/// The fewest instructions a shared tail has, its jump included
-/// (`BranchFolder`'s `-tail-merge-size`: 3, of which the jump is the pin's
-/// extra one, so two others).
-/// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/BranchFolding.cpp#L103>
+/// `tail-merge-size`: the shortest common tail the early pass takes, its
+/// branch included (BranchFolding.cpp#L103).
 const TAIL_MERGE_SIZE: usize = 3;
 
-/// The most blocks compared at once (`-tail-merge-threshold`).
-/// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/BranchFolding.cpp#L97>
-const TAIL_MERGE_THRESHOLD: usize = 150;
-
-/// Whether `inst` is an instruction of the tail: not a directive.
-fn counts(inst: &Inst) -> bool {
-    !matches!(inst, Inst::Cfi(_) | Inst::Label(_))
-}
-
-/// How many instructions at the end of `one` and `other` are the same, and
-/// the tail holds no label.
-fn common_tail(
-    one: &[Inst],
-    other: &[Inst],
-) -> usize {
-    let mut length = 0;
-    while length < one.len()
-        && length < other.len()
-        && one[one.len() - 1 - length] == other[other.len() - 1 - length]
-        && !matches!(one[one.len() - 1 - length], Inst::Label(_))
-    {
-        length += 1;
+/// A fall-through becomes a branch, so that blocks can move.
+fn explicit_branches(
+    blocks: &mut [Lowered],
+    dead_ends: &[String],
+) {
+    for at in 0..blocks.len().saturating_sub(1) {
+        let ends = matches!(
+            blocks[at].insts.last(),
+            Some(
+                Inst::Branch { link: false, .. }
+                    | Inst::BranchReg { link: false, .. }
+                    | Inst::Ret { .. }
+                    | Inst::Brk { .. }
+            )
+        );
+        // A block that ends in a call that never returns falls into nothing.
+        if !ends && !dead_ends.contains(&blocks[at].label) {
+            let next = blocks[at + 1].label.clone();
+            blocks[at].insts.push(Inst::Branch { link: false, target: Target::Label(next) });
+            blocks[at].locs.push(None);
+        }
     }
-    length
 }
 
-/// `ProfitableToMerge`: whether the blocks `one` and `other`, which both end in
-/// `tail`, are worth merging. Of `tail`: `TAIL_MERGE_SIZE` instructions; any,
-/// if both blocks are all of it (neither falls through); two, if the one laid
-/// out first falls into an all-tail other, or at optsize. Two blocks that are
-/// only a jump are `forwards`' work.
-fn profitable_to_merge(
-    blocks: &[Lowered],
-    one: usize,
-    other: usize,
-    tail: &[Inst],
-    optsize: bool,
-) -> bool {
-    let length = tail.len();
-    let real = tail.iter().filter(|i| counts(i)).count();
-    let (one_full, other_full) = (length == blocks[one].insts.len(), length == blocks[other].insts.len());
-    let only_jumps = length == 1 && blocks[one].insts.len() == 1 && blocks[other].insts.len() == 1;
-    let identical = one_full && other_full && real >= 1;
-    let falls_in = real >= 2 && ((other == one + 1 && other_full) || (one == other + 1 && one_full));
-    let small = optsize && real >= 2;
-    (real >= TAIL_MERGE_SIZE || identical || falls_in || small) && !only_jumps
-}
-
-/// `TryTailMergeBlocks` (BranchFolding.cpp L1043-L1062): the blocks that end in
-/// the same `length` instructions as `one` are one group, and the one block the
-/// others jump to is chosen once: of exactly two, the one the other falls into
-/// when it is all tail; otherwise the last whole block of the tails sorted by
-/// number, the lowest. Returns `(keep, branch)`: the survivor and one other
-/// member to merge into it; the loop merges the rest in later rounds. `None`
-/// where no block is all tail (the caller splits one) or the pair does not pay
-/// (`ProfitableToMerge`).
-fn group_survivor(
-    blocks: &[Lowered],
-    ending: &[(usize, Vec<Inst>)],
-    one: usize,
-    length: usize,
-) -> Option<(usize, usize)> {
-    let tail_of = |at: usize| ending.iter().find(|(block, _)| *block == at).map(|(_, insts)| insts);
-    let base = tail_of(one)?;
-    let group: Vec<usize> = ending
-        .iter()
-        .filter(|(block, insts)| *block == one || common_tail(base, insts) >= length)
-        .map(|(block, _)| *block)
-        .collect();
-    let whole = |at: usize| at != 0 && blocks[at].insts.len() == length;
-    let lowest = group.iter().copied().find(|&at| whole(at));
-    let keep = match group[..] {
-        [lo, hi] if hi == lo + 1 && whole(hi) => hi,
-        _ => lowest?,
-    };
-    let branch = *group.iter().find(|&&at| at != keep)?;
-    let (a, b) = (tail_of(keep)?, tail_of(branch)?);
-    let pays = common_tail(a, b) >= length && profitable_to_merge(blocks, keep, branch, &a[a.len() - length..], true);
-    pays.then_some((keep, branch))
-}
-
-/// Blocks that end alike share the end they have in common
-/// (`BranchFolder::TryTailMergeBlocks`,
-/// [`ProfitableToMerge`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/BranchFolding.cpp#L633)):
-/// of the blocks that end in the same jump or return, the pair with the
-/// longest common tail of at least `TAIL_MERGE_SIZE` instructions makes it one
-/// block, and the blocks branch to it. The epilogue of a function with two
-/// exits was written twice (`rectwo` -O2: +16 B), and `jpeg` -Os wrote the
-/// same calls on four paths.
-///
-/// Blocks identical from top to bottom merge at any length, as the pin's
-/// `AfterPlacement` rule does (lru -O1: three copies of `mov; b join`, +16 B).
-///
-/// A block that is all tail and sits right after the other merges at any
-/// length, and at optsize two instructions are enough where a block is all tail
-/// (`ProfitableToMerge`'s layout-successor and `OptForSize` rules).
-///
-/// DEVIATE TM-PAIRS-OS (owner arm64, review 2027-01-31): at optsize two
-/// instructions are enough for any pair, not only where a block is all tail, as
-/// gcc's cross-jumping (`-fcrossjumping`, `min-crossjump-insns` 2) does: arm64
-/// QB -Os, 156 modules, -1,624 B, 48 modules smaller, none larger, none
-/// crossing its best of gcc and clang.
-///
-/// DEVIATE: the pin takes the pairs by the hash of their ends, not by the last
-/// instruction, and the first `TAIL_MERGE_THRESHOLD` predecessors of a block
-/// at a time, not chunks of a group. Exit: 2026-12-11.
-fn merge_return_tails(
+/// `OptimizeBranches`, as far as a merge needs it: a block that became only a
+/// jump is passed over by those that branch to it, and goes.
+fn forward_jumps(
     blocks: &mut Vec<Lowered>,
+    tables: &mut [Table],
+    kept: &[String],
+    likelihood: &mut Likelihood,
+) {
+    let mut forward = forwards(blocks);
+    // The entry is never forwarded away.
+    forward.remove(&blocks[0].label);
+    for block in blocks.iter_mut() {
+        for inst in &mut block.insts {
+            // The edge keeps its odds at its new end; two ways to one block
+            // add.
+            if let Some(old) = label_of(inst)
+                && let Some(new) = forward.get(old)
+                && let Some(&odds) = likelihood.get(&(block.label.clone(), old.to_owned()))
+            {
+                let carried = likelihood.entry((block.label.clone(), new.clone())).or_insert(0);
+                *carried = carried.saturating_add(odds);
+            }
+            retarget(inst, &forward);
+        }
+    }
+    for entry in tables.iter_mut().flat_map(|table| table.entries.iter_mut()) {
+        if let Some(found) = forward.get(entry.as_str()) {
+            *entry = found.clone();
+        }
+    }
+    crate::taildup::drop_unreferenced(blocks, tables, kept);
+}
+
+/// `BranchFolderPass`'s tail merging, before placement, to a fixed point.
+fn merge_before_placement(
+    blocks: &mut Vec<Lowered>,
+    tables: &mut [Table],
     optsize: bool,
     dead_ends: &mut Vec<String>,
+    kept: &[String],
+    indirect: &mut Vec<(String, Vec<String>)>,
 ) {
-    // The block that is only a return, where there is one: a block that
-    // returns, or jumps there, ends the same way.
-    let bare = |blocks: &[Lowered]| -> Option<(String, Inst)> {
-        blocks
-            .iter()
-            .find_map(
-                |block| match block.insts.as_slice() {
-                    [ret @ Inst::Ret { .. }] => Some((block.label.clone(), ret.clone())),
-                    _ => None,
-                },
-            )
-    };
-    let ends_alike =
-        |blocks: &[Lowered], at: usize, bare: &Option<(String, Inst)>, dead_ends: &[String]| -> Option<Vec<Inst>> {
-            let mut insts = blocks[at].insts.clone();
-            match (insts.last(), bare) {
-                (Some(Inst::Ret { .. }), None) => Some(insts),
-                (Some(last), Some((label, ret)))
-                    if last == ret
-                        || matches!(
-                            last,
-                            Inst::Branch { link: false, target: Target::Label(to) } if to == label
-                        ) =>
-                {
-                    if blocks[at].label == *label || insts.len() < 2 {
-                        return None;
-                    }
-                    *insts.last_mut()? = Inst::Branch { link: false, target: Target::Label(label.clone()) };
-                    Some(insts)
-                }
-                // A jump (to a block, or a tail call): the blocks that jump to
-                // the same place end alike.
-                (Some(Inst::Branch { link: false, .. }), _) => Some(insts),
-                // A block that ends in a call that never returns has no
-                // successor:
-                // `TailMergeBlocks` takes those first, whatever they end in.
-                (Some(Inst::Branch { link: true, .. }), _) if dead_ends.contains(&blocks[at].label) => Some(insts),
-                _ => None,
-            }
-        };
-    loop {
-        // A block merged whole is only a jump now: the branches to it go on
-        // to its target, so that the blocks that led to it end alike
-        // (`BranchFolder` runs `OptimizeBranches` between rounds).
-        let mut forward = forwards(blocks);
-        forward.remove(&blocks[0].label);
-        for block in blocks.iter_mut() {
-            for inst in &mut block.insts {
-                retarget(inst, &forward);
-            }
+    // DEVIATE TM-PAIRS-OS (owner arm64, review 2027-01-31): at optsize two
+    // instructions are enough for any pair, not only where a block is all
+    // tail, as gcc's cross-jumping does (`min-crossjump-insns` 2): arm64 QB
+    // -Os, 156 modules, -1,624 B, 48 modules smaller, none larger.
+    let min_size = if optsize { 2 } else { TAIL_MERGE_SIZE };
+    for _round in 0..blocks.len() {
+        let function = Function { blocks, tables, dead_ends, indirect, likelihood: None };
+        if !tailmerge::merge(function, Stage::Early, optsize, min_size) {
+            break;
         }
-        let bare_block = bare(blocks);
-        let ending: Vec<(usize, Vec<Inst>)> = (0..blocks.len())
-            .filter_map(|at| ends_alike(blocks, at, &bare_block, dead_ends).map(|insts| (at, insts)))
-            .collect();
-        // Blocks are compared with those that end in the same instruction.
-        let mut groups: HashMap<String, Vec<usize>> = HashMap::default();
-        for (at, (_, insts)) in ending.iter().enumerate() {
-            if let Some(last) = insts.last() {
-                groups.entry(format!("{last:?}")).or_default().push(at);
-            }
+        // Placement states the odds after this.
+        forward_jumps(blocks, tables, kept, &mut Likelihood::default());
+    }
+    // The pass leaves the pred of a join falling into it.
+    explicit_branches(blocks, dead_ends);
+}
+
+/// `MachineBlockPlacement`'s `BranchFolder`, to a fixed point: no hoisting, and
+/// the branches tidied after a merge.
+fn merge_after_placement(
+    blocks: &mut Vec<Lowered>,
+    tables: &mut [Table],
+    optsize: bool,
+    dead_ends: &mut Vec<String>,
+    kept: &[String],
+    indirect: &[(String, Vec<String>)],
+    likelihood: &mut Likelihood,
+) {
+    let mut indirect = indirect.to_vec();
+    let min_size = crate::lir_place::tail_dup_size(optsize) + 1;
+    for _round in 0..blocks.len() {
+        let function =
+            Function { blocks, tables, dead_ends, indirect: &mut indirect, likelihood: Some(&mut *likelihood) };
+        if !tailmerge::merge(function, Stage::Placed, optsize, min_size) {
+            break;
         }
-        let mut best: Option<(usize, usize, usize)> = None;
-        // `-tail-merge-threshold`: no more than that many blocks are compared
-        // together; the pin takes the first ones, then the rest in a later
-        // round (here: in chunks, in block order).
-        for group in
-            groups.values().flat_map(|group| group.chunks(TAIL_MERGE_THRESHOLD)).filter(|group| group.len() > 1)
+        // A jump-only block that is fallen into goes too, so its
+        // predecessor's way out is stated first.
+        explicit_branches(blocks, dead_ends);
+        forward_jumps(blocks, tables, kept, likelihood);
+        fall_through(blocks);
+    }
+}
+
+/// A branch to the next block falls through; a conditional branch over an
+/// unconditional one is the inverse conditional (`cbz`/`tbz` too).
+fn fall_through(blocks: &mut [Lowered]) {
+    for at in 0..blocks.len() {
+        let next = blocks.get(at + 1).map(|block| block.label.clone());
+        let Lowered { insts, locs, .. } = &mut blocks[at];
+        if let (Some(Inst::Branch { link: false, target: Target::Label(label) }), Some(next)) = (insts.last(), &next)
+            && label == next
         {
-            for (a, &x) in group.iter().enumerate() {
-                for &y in &group[a + 1..] {
-                    let ((one, one_insts), (other, other_insts)) = (&ending[x], &ending[y]);
-                    let length = common_tail(one_insts, other_insts);
-                    let found = (*one.min(other), *one.max(other), length);
-                    let tail = &one_insts[one_insts.len() - length..];
-                    if profitable_to_merge(blocks, *one, *other, tail, optsize)
-                        && best.is_none_or(|(a, b, longest)| {
-                            length > longest || (length == longest && (found.0, found.1) < (a, b))
-                        })
-                    {
-                        best = Some(found);
-                    }
-                }
-            }
+            insts.pop();
+            locs.pop();
         }
-        let Some((one, other, length)) = best else { return };
-        for at in [one, other] {
-            if let Some(insts) = ends_alike(blocks, at, &bare_block, dead_ends) {
-                blocks[at].insts = insts;
-            }
+        if insts.len() >= 2
+            && let Some(Inst::Branch { link: false, target: Target::Label(go) }) = insts.last()
+            && let Some(inverse) = inverse_over(&insts[insts.len() - 2], go, next.as_deref())
+        {
+            insts.truncate(insts.len() - 2);
+            let place = locs.get(locs.len() - 2).copied().flatten();
+            locs.truncate(locs.len() - 2);
+            insts.push(inverse);
+            locs.push(place);
         }
-        // DEVIATE ARM64-TAILMERGE-SURVIVOR (owner arm64, exit 2026-12-31): at
-        // O1-O3 blocks merge a pair at a time and the later one stays whole;
-        // the pin picks one survivor for the whole group
-        // (`TryTailMergeBlocks`, BranchFolding.cpp:1043-1062), as -Os here
-        // does. QB arm64 -O1 with the pin's rule ran +0.20% instructions
-        // (geomean, worst int_index +1.50%).
-        let survivor = if optsize { group_survivor(blocks, &ending, one, length) } else { None };
-        let (one, other) = survivor.map_or((one, other), |(keep, branch)| (keep.min(branch), keep.max(branch)));
-        // The tail is a block of its own, unless one of the two is only the
-        // tail.
-        let (keep, branch) = if let Some(forced) = survivor {
-            forced
-        } else if length == blocks[other].insts.len() {
-            (other, one)
-        } else if length == blocks[one].insts.len() {
-            (one, other)
-        } else {
-            let at = blocks[other].insts.len() - length;
-            let label = {
-                let mut number = 0;
-                loop {
-                    let label = format!("{}.t{number}", blocks[other].label);
-                    if !blocks.iter().any(|block| block.label == label) {
-                        break label;
-                    }
-                    number += 1;
-                }
-            };
-            let tail =
-                Lowered { label, insts: blocks[other].insts.split_off(at), locs: blocks[other].locs.split_off(at) };
-            let label = tail.label.clone();
-            if dead_ends.contains(&blocks[other].label) {
-                dead_ends.push(label.clone());
-            }
-            blocks[other].insts.push(Inst::Branch { link: false, target: Target::Label(label) });
-            blocks[other].locs.push(None);
-            blocks.insert(other + 1, tail);
-            (other + 1, one)
-        };
-        let label = blocks[keep].label.clone();
-        let at = blocks[branch].insts.len() - length;
-        blocks[branch].insts.truncate(at);
-        blocks[branch].locs.truncate(at);
-        blocks[branch].insts.push(Inst::Branch { link: false, target: Target::Label(label) });
-        blocks[branch].locs.push(None);
     }
 }
 
@@ -789,25 +677,10 @@ pub fn fold_with_odds(
     if blocks.is_empty() {
         return (blocks, Likelihood::default(), dead_ends);
     }
-    // A fall-through becomes a branch, so that blocks can move.
-    for at in 0..blocks.len() - 1 {
-        let ends = matches!(
-            blocks[at].insts.last(),
-            Some(
-                Inst::Branch { link: false, .. }
-                    | Inst::BranchReg { link: false, .. }
-                    | Inst::Ret { .. }
-                    | Inst::Brk { .. }
-            )
-        );
-        // A block that ends in a call that never returns falls into nothing.
-        if !ends && !dead_ends.contains(&blocks[at].label) {
-            let next = blocks[at + 1].label.clone();
-            blocks[at].insts.push(Inst::Branch { link: false, target: Target::Label(next) });
-            blocks[at].locs.push(None);
-        }
-    }
-    merge_return_tails(&mut blocks, optsize, &mut dead_ends);
+    let mut indirect = indirect.to_vec();
+    explicit_branches(&mut blocks, &dead_ends);
+    merge_before_placement(&mut blocks, tables, optsize, &mut dead_ends, kept, &mut indirect);
+    let indirect = indirect.as_slice();
     hoist_common_code(&mut blocks, tables);
     // The entry is never forwarded away.
     let entry = blocks[0].label.clone();
@@ -959,12 +832,19 @@ pub fn fold_with_odds(
                         .and_then(|label| index.get(label));
                     let next = order.get(at + 1).map(|&one| reachable[one]);
                     let falls = |target: Option<&usize>| target.is_some_and(|t| Some(*t) == next);
-                    let costs = match (cond, jump) {
-                        (_, None) => false,
-                        (None, Some(_)) => !falls(jump),
-                        (Some(_), Some(_)) => !falls(jump) && !falls(cond),
+                    // How often the `b` runs, in 2^31sts of the block:
+                    // after a conditional, only by the other way, which
+                    // `optimizeBranches` makes the less likely one.
+                    let way = |&target: &usize| graph.probability(new, dense[&target]).get_numerator();
+                    let runs = match (cond, jump) {
+                        (_, None) => 0,
+                        (None, Some(_)) if !falls(jump) => 1 << 31,
+                        (Some(cond), Some(jump)) if !falls(Some(jump)) && !falls(Some(cond)) => {
+                            way(cond).min(way(jump))
+                        }
+                        _ => 0,
                     };
-                    u128::from(costs) * u128::from(graph.frequency(new).get_frequency())
+                    u128::from(runs) * u128::from(graph.frequency(new).get_frequency())
                 })
                 .sum()
         };
@@ -1008,6 +888,7 @@ pub fn fold_with_odds(
         order.into_iter().map(|new| reachable[new]).collect()
     };
     let mut copied_tails: Vec<((String, String), u32)> = Vec::new();
+    let mut copied_gotos: Vec<(String, Vec<String>)> = Vec::new();
     let mut ordered: Vec<Lowered> = if let Some(list) = copies {
         // The blocks the shared placer made: each instruction by the number
         // `lir_place` gave it, over the reachable blocks in order.
@@ -1020,6 +901,11 @@ pub fn fold_with_odds(
         for (at, numbers) in &list {
             let (Some(&last), this) = (numbers.last(), &blocks[reachable[*at]].label) else { continue };
             let tail = &blocks[owner[last]].label;
+            if tail != this
+                && let Some((_, targets)) = indirect.iter().find(|(from, _)| from == tail)
+            {
+                copied_gotos.push((this.clone(), targets.clone()));
+            }
             for ((from, to), &odds) in &likelihood {
                 if from == tail && tail != this {
                     copied_tails.push(((this.clone(), to.clone()), odds));
@@ -1062,27 +948,23 @@ pub fn fold_with_odds(
     }
     crate::taildup::drop_unreferenced(&mut ordered, tables, kept);
     crate::copyprop::run_lowered(&mut ordered, exits, &gotos);
-    // A branch to the next block falls through; a conditional branch over an
-    // unconditional one is the inverse conditional (`cbz`/`tbz` too).
+    // `MachineBlockPlacement`'s tail merging, over the placed blocks as they
+    // fall through; it asks for more than three blocks.
+    // DEVIATE ARM64-TM-NO-REPLACE (owner arm64, exit 2026-12-31): the pin
+    // places the blocks again after a merge; here they keep their order.
+    fall_through(&mut ordered);
+    if ordered.len() > 3 {
+        // The copies placement and tail duplication made jump where their
+        // originals did.
+        for (jumper, targets) in copied_gotos {
+            gotos.entry(jumper).or_insert(targets);
+        }
+        let gotos: Vec<(String, Vec<String>)> = gotos.into_iter().collect();
+        merge_after_placement(&mut ordered, tables, optsize, &mut dead_ends, kept, &gotos, &mut likelihood);
+    }
+    fall_through(&mut ordered);
     for at in 0..ordered.len() {
-        let next = ordered.get(at + 1).map(|block| block.label.clone());
-        let Lowered { insts, locs, label: ordered_label } = &mut ordered[at];
-        if let (Some(Inst::Branch { link: false, target: Target::Label(label) }), Some(next)) = (insts.last(), &next)
-            && label == next
-        {
-            insts.pop();
-            locs.pop();
-        }
-        if insts.len() >= 2
-            && let Some(Inst::Branch { link: false, target: Target::Label(go) }) = insts.last()
-            && let Some(inverse) = inverse_over(&insts[insts.len() - 2], go, next.as_deref())
-        {
-            insts.truncate(insts.len() - 2);
-            let place = locs.get(locs.len() - 2).copied().flatten();
-            locs.truncate(locs.len() - 2);
-            insts.push(inverse);
-            locs.push(place);
-        }
+        let Lowered { insts, label: ordered_label, .. } = &mut ordered[at];
         // `optimizeBranches`: a block that ends in a conditional branch and a
         // jump takes the likelier successor by the conditional branch.
         if insts.len() >= 2
@@ -1188,8 +1070,10 @@ mod tests {
                 block(".Lf.0", vec![cbz(1, ".Lf.2"), jump(".Lf.1")]),
                 block(".Lf.1", vec![Inst::Nop, zero(), jump(".Lf.4")]),
                 block(".Lf.2", vec![cbz(2, ".Lf.5"), jump(".Lf.3")]),
-                block(".Lf.3", vec![Inst::Nop, jump(".Lf.5")]),
+                // .Lf.5 must not fall into the join: its predecessor would then
+                // take any tail.
                 block(".Lf.5", vec![zero(), jump(".Lf.4")]),
+                block(".Lf.3", vec![Inst::Nop, jump(".Lf.5")]),
                 block(".Lf.4", vec![Inst::Ret { rn: Gpr(30) }]),
             ]
         };
@@ -1252,7 +1136,7 @@ mod tests {
             shift: Shift::Lsl,
             amount: 0,
         };
-        let many = TAIL_MERGE_THRESHOLD + 10;
+        let many = 160;
         let mut blocks = vec![block(".Lf.0", (0..many).map(|n| cbz(1, &format!(".Lf.{}", n + 1))).collect())];
         for n in 0..many {
             blocks.push(block(&format!(".Lf.{}", n + 1), vec![Inst::Nop, zero(), zero(), jump(".Lf.x")]));
@@ -1291,6 +1175,44 @@ mod tests {
         let latch = out.iter().find(|block| block.insts.contains(&Inst::Nop) && block.label == ".Lf.3").expect("latch");
         let ends = format!("{:?}", &latch.insts[latch.insts.len() - 2..]);
         assert!(ends.contains("nonzero: true"), "{ends}");
+    }
+
+    /// Two guards each had a cold block `mov w1, #14; b out`, and the placed
+    /// tail merge made them one. The retargeted guard lost the odds of its
+    /// edges and read `cbz cold; b hot`: a jump on the hot path (QB int_math
+    /// -O2 +1.41% instructions, int_index -O1 +1.55%; the pin falls into hot).
+    #[test]
+    fn a_guard_whose_cold_block_was_merged_still_branches_to_the_likelier_block() {
+        use llrm_mir::blockfrequency::BranchProbability;
+        let cold = |label: &str| block(label, vec![movz(1, 14), Inst::Ret { rn: Gpr(30) }]);
+        let guard = |label: &str, reg: u32, cold: &str| block(label, vec![cbz(reg, cold), go(".Lf.10")]);
+        let mut blocks = vec![
+            block(".Lf.0", vec![cbz(5, ".Lf.2"), go(".Lf.1")]),
+            block(".Lf.1", vec![cbz(6, ".Lf.4"), go(".Lf.3")]),
+        ];
+        let mut odds = Odds::default();
+        let mut edge = |from: u32, to: u32, numerator: u32, index: usize| {
+            odds.insert((from, to), (BranchProbability::new(numerator, 32), index));
+        };
+        edge(0, 2, 16, 0);
+        edge(0, 1, 16, 1);
+        edge(1, 4, 16, 0);
+        edge(1, 3, 16, 1);
+        for (guard_at, cold_at, reg) in [(2, 5, 1), (3, 6, 2), (4, 7, 3)] {
+            blocks.push(guard(&format!(".Lf.{guard_at}"), reg, &format!(".Lf.{cold_at}")));
+            blocks.push(cold(&format!(".Lf.{cold_at}")));
+            edge(guard_at, cold_at, 1, 0);
+            edge(guard_at, 10, 31, 1);
+        }
+        blocks.push(block(".Lf.10", vec![movz(9, 1), movz(10, 2), Inst::Ret { rn: Gpr(30) }]));
+        let out = fold(blocks, &mut [], &odds, false, &[]);
+        let jumps_hot = |block: &Lowered| {
+            matches!(
+                block.insts.as_slice(),
+                [.., way, last] if label_of(way).is_some() && *last == go(".Lf.10")
+            )
+        };
+        assert!(!out.iter().any(jumps_hot), "a conditional to the cold block, then a jump to the hot one: {out:?}");
     }
 
     fn movz(
@@ -1503,6 +1425,26 @@ mod tests {
         assert!(one.insts.iter().all(|inst| !matches!(inst, Inst::BranchReg { .. })), "{out:?}");
     }
 
+    /// `countsAsInstruction`: a directive in one block's tail and not the
+    /// other's ends no common tail. Compared like an instruction, it left two
+    /// copies of the code before it.
+    #[test]
+    fn a_directive_in_one_tail_does_not_end_the_common_tail() {
+        let cfi = Inst::Cfi(llrm_object::assembler::Cfi::DefCfaOffset { offset: 32 });
+        let mut blocks = vec![
+            block(".Lf.0", vec![movz(1, 1), movz(9, 7), movz(10, 8), go(".Lf.9")]),
+            block(".Lf.1", vec![movz(2, 2), movz(9, 7), cfi, movz(10, 8), go(".Lf.9")]),
+            block(".Lf.2", vec![movz(3, 3), go(".Lf.9")]),
+            block(".Lf.9", vec![Inst::Ret { rn: Gpr(30) }]),
+        ];
+        let kept: Vec<String> = blocks.iter().map(|block| block.label.clone()).collect();
+        merge_before_placement(&mut blocks, &mut [], false, &mut Vec::new(), &kept, &mut Vec::new());
+        for part in [movz(9, 7), movz(10, 8)] {
+            let copies = blocks.iter().flat_map(|block| &block.insts).filter(|inst| **inst == part).count();
+            assert_eq!(copies, 1, "{blocks:?}");
+        }
+    }
+
     /// ARM64-TAILMERGE-SURVIVOR: at -O1 to -O3, of three identical blocks the
     /// last stays whole. The pin keeps the first, which cost QB `int_index`
     /// -O1 +1.50% instructions.
@@ -1529,9 +1471,11 @@ mod tests {
             cold(".Lf.3"),
             block(".Lf.4", vec![movz(3, 3), go(".Lf.9")]),
             cold(".Lf.5"),
+            block(".Lf.6", vec![movz(4, 4), go(".Lf.9")]),
             block(".Lf.9", vec![Inst::Ret { rn: Gpr(30) }]),
         ];
-        merge_return_tails(&mut blocks, optsize, &mut Vec::new());
+        let kept: Vec<String> = blocks.iter().map(|block| block.label.clone()).collect();
+        merge_before_placement(&mut blocks, &mut [], optsize, &mut Vec::new(), &kept, &mut Vec::new());
         blocks.iter().filter(|block| block.insts.contains(&movz(10, 8))).map(|block| block.label.clone()).collect()
     }
 }
