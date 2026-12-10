@@ -890,7 +890,7 @@ pub fn promotes_i16(tli: &TargetLowering) -> bool {
     !tli.types.has_far_pointer()
 }
 
-/// DEVIATE I8-LEA (owner x86, exit 2026-12-15, m64 only: at
+/// DEVIATE I8-LEA (owner x86, exit 2027-03-10, row I8-LEA, m64 only: at
 /// m32 -Os the extra zero-extends and moves cost +86 B on QB): `(x << 1) + C`
 /// at `i8`, and the shift feeding only it, is done in `i32` so it selects one
 /// `lea C(x, x)`. gcc's `ix86_expand_int_movcc` does the same for a constant
@@ -3855,8 +3855,8 @@ fn truncate_vector(
 /// lanes. The SSE4.1 `pmulld` shortcut does not apply here: this target has
 /// none.
 ///
-/// DEVIATE WIDEN-MULT (owner x86-m64, exit 2026-12-31): the same
-/// for an `<8 x i64>` multiply of two non-constant operands with 16
+/// DEVIATE WIDEN-MULT (owner x86-m64, exit 2027-03-10, row WIDEN-MULT): the
+/// same for an `<8 x i64>` multiply of two non-constant operands with 16
 /// significant bits each (`(long)a[i] * b[i]`): the product fits 32 bits, so
 /// it is an `i32` multiply and a sign extension, as gcc's
 /// `vect_recog_widen_mult_pattern` does; the pin keeps the `i64` multiply

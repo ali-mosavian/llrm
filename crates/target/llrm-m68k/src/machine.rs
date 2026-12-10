@@ -630,7 +630,7 @@ impl Tti for M68k {
         true
     }
 
-    /// DEVIATE OS-OUTLINE-TRIAL (owner llrm-target-m68k, exit 2026-12-20): a
+    /// DEVIATE OS-OUTLINE-TRIAL (owner llrm-target-m68k, exit 2026-12-31): a
     /// cold -Os site the units accept is also built as a call, kept where
     /// the finished code has fewer bytes (jpeg_fixed `put32`, `next16`, `tmul`:
     /// -54 B).
