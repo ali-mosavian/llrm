@@ -1440,10 +1440,6 @@ impl Tti for X86 {
         self.issue_width
     }
 
-    fn vetoes_recurrence_bound_unroll(&self) -> bool {
-        self.tuning.unroll_recurrence_veto
-    }
-
     fn threads_by_relation(&self) -> bool {
         self.tuning.threads_by_relation
     }
