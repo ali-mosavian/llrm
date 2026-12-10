@@ -699,7 +699,7 @@ pub(crate) fn shuffle_cost(
 ) -> Option<Cost> {
     use llrm_mir::tti::ShuffleKind as K;
     // An empty mask is the pin's "no mask given": the table row of the kind.
-    if cost_kind != CostKind::RecipThroughput || (!mask.is_empty() && mask.len() != ty.count as usize) {
+    if !mask.is_empty() && mask.len() != ty.count as usize {
         return None;
     }
     let (pieces, lane) = vector_pieces(ty)?;

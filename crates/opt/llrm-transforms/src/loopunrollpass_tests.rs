@@ -2229,3 +2229,66 @@ br i1 %c, label %loop, label %exit\nexit:\n  store <2 x float> %a2, ptr %p, alig
     };
     assert!(unroll_function(&mut module, "f", &tti, options).expect("unrolls"), "{}", printed(&module));
 }
+
+/// nbody_single -O3 (arm64): `getShuffleCost` was priced at `RecipThroughput`
+/// only, so a loop holding a splat `shufflevector` had no size at `CodeSize`
+/// and `LoopUnrollPass` left it alone ("loop size not computed"), where the
+/// pin unrolls it.
+#[test]
+fn a_loop_with_a_splat_shuffle_is_unrolled_on_arm64() {
+    let mut module = parsed(
+        "define void @f(ptr %p, <2 x float> %v) {\nentry:\n  br label %loop\nloop:\n  \
+%i = phi i32 [ 0, %entry ], [ %n, %loop ]\n  %acc = phi <2 x float> [ %v, %entry ], [ %a2, %loop ]\n  \
+%s = shufflevector <2 x float> %acc, <2 x float> poison, <2 x i32> zeroinitializer\n  \
+%a2 = fadd <2 x float> %acc, %s\n  %n = add i32 %i, 1\n  %c = icmp ult i32 %n, 3\n  \
+br i1 %c, label %loop, label %exit\nexit:\n  store <2 x float> %a2, ptr %p, align 8\n  ret void\n}\n",
+    );
+    let function = module.function_mut("f").expect("@f").1;
+    crate::loopsimplify::simplified(function);
+    crate::testing::closed(&mut module).expect("closes");
+    let tti = llrm_arm64::tti::AArch64::of_cpu("generic").expect("a cpu");
+    let options = Options {
+        opt_level: 3,
+        opt_size: false,
+        min_size: false,
+        only_when_forced: false,
+        prepare_for_lto: false,
+        target_unrolling: false,
+        inliner_follows: true,
+        speed_rate: false,
+    };
+    assert!(unroll_function(&mut module, "f", &tti, options).expect("unrolls"), "{}", printed(&module));
+}
+
+/// `getShuffleCost` (L7150): the splat of a vector load is one `ld1r`, so a
+/// `CodeSize` splat is free when the shuffle's source is a load and costs a
+/// `dup` when it is not. The port never priced either.
+#[test]
+fn a_splat_of_a_load_is_free_at_code_size_on_arm64() {
+    use llrm_mir::tti::CostKind;
+    let module = parsed(
+        "define <4 x i32> @f(ptr %p, <4 x i32> %v) {\nentry:\n  %l = load <4 x i32>, ptr %p, align 16\n  \
+%a = shufflevector <4 x i32> %l, <4 x i32> poison, <4 x i32> zeroinitializer\n  \
+%b = shufflevector <4 x i32> %v, <4 x i32> poison, <4 x i32> zeroinitializer\n  \
+%r = add <4 x i32> %a, %b\n  ret <4 x i32> %r\n}\n",
+    );
+    let (_, _, function) = module.functions().find(|(_, g, _)| g.name.as_deref() == Some("f")).expect("@f");
+    let tti = llrm_arm64::tti::AArch64::of_cpu("generic").expect("a cpu");
+    let layout = llrm_mir::datalayout::DataLayout::default();
+    let insts: Vec<_> = function.walk().map(|(_, inst)| inst).collect();
+    let price = |index: usize, kind| {
+        let inst = insts[index];
+        llrm_mir::instructioncost::instruction_cost(
+            &tti,
+            &module.context,
+            &layout,
+            &module.globals,
+            function,
+            inst,
+            kind,
+        )
+        .value
+    };
+    assert_eq!((price(1, CostKind::CodeSize), price(2, CostKind::CodeSize)), (0, 1));
+    assert_eq!(price(1, CostKind::RecipThroughput), 1);
+}

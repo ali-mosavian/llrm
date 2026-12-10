@@ -966,3 +966,19 @@ fn a_single_source_shuffle_costs_what_the_pin_prices() {
     // The 4-lane perfect-shuffle table is not translated: unpriced.
     assert_eq!(single(Ty::Float, 4, &[2, 0, 3, 1]), None);
 }
+
+/// `getShuffleCost` has no cost-kind gate in the pin (L6978): the table rows
+/// price `TCK_CodeSize` and `TCK_SizeAndLatency` as they do throughput. The
+/// port returned nothing for either, so every loop with a shuffle had no size.
+#[test]
+fn a_shuffle_is_priced_at_every_cost_kind() {
+    let tti = AArch64::of_cpu("generic").unwrap();
+    for k in [CostKind::RecipThroughput, CostKind::CodeSize, CostKind::SizeAndLatency] {
+        let at = |kind, lane, count, mask: &[i32]| {
+            tti.shuffle_cost(kind, VectorTy { lane, count }, mask, k).map(|c| c.value)
+        };
+        assert_eq!(at(ShuffleKind::Broadcast, Ty::Float, 4, &[0, 0, 0, 0]), Some(1), "{k:?}");
+        assert_eq!(at(ShuffleKind::Reverse, Ty::Int(16), 8, &[7, 6, 5, 4, 3, 2, 1, 0]), Some(2), "{k:?}");
+        assert_eq!(at(ShuffleKind::PermuteSingleSrc, Ty::Float, 4, &[0, 1, 2, 3]), Some(0), "{k:?}");
+    }
+}

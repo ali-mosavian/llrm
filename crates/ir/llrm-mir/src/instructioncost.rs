@@ -643,7 +643,13 @@ pub fn instruction_cost_known(
         Opcode::ShuffleVector(mask) => {
             let source = vector_of(context, operand_type(context, function, operands[0]).unwrap_or(operation.ty));
             match (vector_of(context, operation.ty), source) {
-                (Some(vector), Some(source)) => shuffle_cost_of(tti, vector, source.count as usize, mask, kind),
+                (Some(vector), Some(source)) => {
+                    let from_load = matches!(
+                        operands[0],
+                        Operand::Value(value) if matches!(function.value(value).def, ValueDef::Instruction(def) if matches!(function.instruction(def).opcode, Opcode::Load { .. }))
+                    );
+                    shuffle_cost_of(tti, vector, source.count as usize, mask, kind, from_load)
+                }
                 _ => Cost::INVALID,
             }
         }
@@ -808,6 +814,7 @@ fn shuffle_cost_of(
     sources: usize,
     mask: &[i32],
     kind: CostKind,
+    from_load: bool,
 ) -> Cost {
     use crate::tti::ShuffleKind;
     let n = sources;
@@ -841,6 +848,11 @@ fn shuffle_cost_of(
         return shuffle(ShuffleKind::Transpose);
     }
     if single && mask_is(mask, |_, lane| lane == 0 || lane == n) {
+        // The target's `getShuffleCost`, L7150: the splat of a load folds into
+        // one load at `CodeSize`.
+        if kind == CostKind::CodeSize && from_load && tti.legal_broadcast_load(vector) {
+            return Cost::FREE;
+        }
         return shuffle(ShuffleKind::Broadcast);
     }
     if single {

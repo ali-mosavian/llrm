@@ -1307,6 +1307,17 @@ impl Tti for AArch64 {
         crate::tti_vector::store_minimum_vf(vf, mem)
     }
 
+    /// `AArch64TTIImpl::isLegalBroadcastLoad`: `ld1r` loads a lane of 8 to 64
+    /// bits into a register of at least 64 bits.
+    fn legal_broadcast_load(
+        &self,
+        ty: VectorTy,
+    ) -> bool {
+        vector_pieces(ty).is_some_and(|(_, lane)| {
+            matches!(lane, 8 | 16 | 32 | 64) && u32::from(lane) * ty.count.min(128 / u32::from(lane)) >= 64
+        })
+    }
+
     /// `AArch64TTIImpl::getShuffleCost`
     /// ([L6978](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Target/AArch64/AArch64TargetTransformInfo.cpp#L6978)),
     /// a single-source shuffle (`tti_vector::shuffle_cost`).

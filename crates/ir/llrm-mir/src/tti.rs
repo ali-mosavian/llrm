@@ -1110,6 +1110,16 @@ pub trait Tti {
         None
     }
 
+    /// `isLegalBroadcastLoad`: a load of one `ty` lane splatted over its
+    /// vector is one instruction (AArch64 `ld1r`), so a `CodeSize` splat of a
+    /// load costs nothing.
+    fn legal_broadcast_load(
+        &self,
+        _ty: VectorTy,
+    ) -> bool {
+        false
+    }
+
     /// `getShuffleCost` of a `kind` shuffle of `ty` by `mask`. `None`: not
     /// priced (the SLP vectorizer then does not form a tree that needs it).
     fn shuffle_cost(
