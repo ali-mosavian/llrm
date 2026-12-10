@@ -1112,3 +1112,14 @@ fn the_accumulator_pairs_of_nbody_are_vector_phis_on_x86_64() {
     assert_eq!(text.matches("phi <2 x double>").count(), 4, "{text}");
     assert_eq!(text.matches("store <2 x double>").count(), 8, "{text}");
 }
+
+const GATHERED_MADE_LANES: &str = include_str!("../tests/slp/gathered_made_lanes.ll");
+
+/// `r = [s0*s1, s1*s2, s2*s3, s3*y]` stored: the second operand `[s1, s2, s3,
+/// y]` is a gather of scalars the first operand's adds make (pin cost -3). We
+/// refused the tree for "a lane used as a gather": four scalar stores stayed.
+#[test]
+fn a_gather_of_scalars_the_tree_makes_is_read_through_their_extracts() {
+    let text = run(GATHERED_MADE_LANES);
+    assert_eq!(text.matches("store <4 x i32>").count(), 1, "{text}");
+}

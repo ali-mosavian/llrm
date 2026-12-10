@@ -160,6 +160,10 @@ pub(crate) struct Tree {
     /// The scalars the pin keeps instead of extracting them
     /// (`ExternalUsesAsOriginalScalar`), set when the tree is priced.
     kept: std::cell::RefCell<Vec<InstId>>,
+    /// A store tree: the window's memory was proved apart from what stands
+    /// among its scalars (`schedulable`), so the order check adds no memory
+    /// edge for the tree's own accesses.
+    windowed: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -188,6 +192,12 @@ struct Builder<'a, 'u, 's> {
     /// Where each instruction of the block stands.
     position: std::borrow::Cow<'a, IdMap<InstId, usize>>,
     failed: bool,
+    /// The caller orders the block by dependence (`slpschedule`), so a gather
+    /// of a scalar the tree makes is not a failure.
+    ordering: bool,
+    /// A gather reads a scalar the tree makes as a vector (an extract feeds
+    /// it).
+    gathers_made: bool,
     /// The tree's check of the order reads what a gather reads, so a gather
     /// of lanes the tree makes is a shuffle of their entry, not a failure.
     shuffles: bool,
@@ -324,7 +334,8 @@ impl Builder<'_, '_, '_> {
                 .and_then(|inst| self.made.get(&inst))
                 .is_some_and(|entry| self.entries[*entry].kind != Kind::Phi)
         }) {
-            self.failed = true;
+            self.gathers_made = true;
+            self.failed |= !self.ordering;
         }
         // `tryToFindDuplicates` for a gather: the distinct lanes and a shuffle
         // that repeats them, where that costs less than inserting every lane.
@@ -782,6 +793,27 @@ impl Builder<'_, '_, '_> {
         columns
     }
 
+    /// Whether the bundles made so far and the one of `insts` can be ordered in
+    /// their block (`tryScheduleBundle`).
+    fn bundle_schedules(
+        &self,
+        insts: &[InstId],
+    ) -> bool {
+        let Some(block) = self.function.parent(insts[0]) else { return false };
+        let mut bundles: Vec<(BlockId, Vec<InstId>, Vec<InstId>)> = self
+            .entries
+            .iter()
+            .filter(|entry| !matches!(
+                entry.kind,
+                Kind::Gather | Kind::Phi | Kind::Insert | Kind::Reduction
+            ))
+            .filter_map(|entry| Some((self.function.parent(*entry.insts.first()?)?, entry.insts.clone(), Vec::new())))
+            .collect();
+        let lanes = insts.to_vec();
+        bundles.push((block, lanes, Vec::new()));
+        bundles_order(self.function, &bundles, &Default::default(), self.ordering)
+    }
+
     /// `buildTreeRec`.
     fn build(
         &mut self,
@@ -925,6 +957,12 @@ impl Builder<'_, '_, '_> {
             None
         };
         let entry = self.entries.len();
+        // `tryScheduleBundle` (`BlockScheduling`): a bundle whose scalars wait
+        // on each other, or round a bundle already made, is a gather.
+        if self.ordering && !self.bundle_schedules(&insts) {
+            return self.gather(lanes, lane_ty);
+        }
+        let bundle = insts.clone();
         self.entries.push(Entry {
             kind,
             lanes: unique,
@@ -1017,6 +1055,7 @@ impl Builder<'_, '_, '_> {
                     block: self.block,
                     pure_calls: Default::default(),
                     reschedule: false,
+                    windowed: false,
                     reduction: None,
                     kept: Default::default(),
                 };
@@ -1195,6 +1234,8 @@ pub(crate) fn try_window(
         made: IdMap::new(),
         position: std::borrow::Cow::Borrowed(position),
         failed: false,
+        ordering: true,
+        gathers_made: false,
         shuffles: false,
     };
     // The root: the stores.
@@ -1241,6 +1282,7 @@ pub(crate) fn try_window(
         block,
         pure_calls: Default::default(),
         reschedule: false,
+        windowed: true,
         reduction: None,
         kept: Default::default(),
     };
@@ -1251,7 +1293,13 @@ pub(crate) fn try_window(
         llrm_support::debug!("slp", "tree: not schedulable");
         return None;
     }
-    tree.reschedule = late_users;
+    // A lane read through a gather is read from the vector's extract: the
+    // block is ordered by dependence.
+    tree.reschedule = late_users || builder.gathers_made;
+    if builder.gathers_made && !late_users && !bundles_are_acyclic(function, &tree) {
+        llrm_support::debug!("slp", "tree: the bundles wait on each other");
+        return None;
+    }
     let (tree, cost) = trim_non_profitable(unit, function, tree, align, tti, scaler)?;
     llrm_support::debug!("slp", "tree of {} entries x{}: cost {cost}", tree.entries.len(), stores.len());
     let made = made_of(&tree);
@@ -1280,6 +1328,8 @@ pub(crate) fn try_phis(
         made: IdMap::new(),
         position: std::borrow::Cow::Borrowed(&facts.position),
         failed: false,
+        ordering: false,
+        gathers_made: false,
         shuffles: true,
     };
     let root = builder.build(values, 0);
@@ -1300,6 +1350,7 @@ pub(crate) fn try_phis(
         block,
         pure_calls: facts.pure_calls.clone(),
         reschedule: false,
+        windowed: false,
         reduction: None,
         kept: Default::default(),
     };
@@ -1382,6 +1433,8 @@ pub(crate) fn try_seeds(
         made: IdMap::new(),
         position: std::borrow::Cow::Borrowed(&facts.position),
         failed: false,
+        ordering: false,
+        gathers_made: false,
         shuffles: false,
     };
     let root = builder.build(values, 0);
@@ -1397,6 +1450,7 @@ pub(crate) fn try_seeds(
         block,
         pure_calls: facts.pure_calls.clone(),
         reschedule: true,
+        windowed: false,
         reduction: None,
         kept: Default::default(),
     };
@@ -1450,6 +1504,8 @@ pub(crate) fn try_inserts(
         made: IdMap::new(),
         position: std::borrow::Cow::Borrowed(&facts.position),
         failed: false,
+        ordering: false,
+        gathers_made: false,
         shuffles: false,
     };
     builder
@@ -1484,6 +1540,7 @@ pub(crate) fn try_inserts(
         block,
         pure_calls: facts.pure_calls.clone(),
         reschedule: false,
+        windowed: false,
         reduction: None,
         kept: Default::default(),
     };
@@ -1647,6 +1704,8 @@ pub(crate) fn try_reduction(
         made: IdMap::new(),
         position: std::borrow::Cow::Borrowed(&facts.position),
         failed: false,
+        ordering: false,
+        gathers_made: false,
         shuffles: false,
     };
     // The root: the chain, whose uses of the values are not external ones.
@@ -1692,6 +1751,7 @@ pub(crate) fn try_reduction(
         block,
         pure_calls: facts.divides.clone(),
         reschedule: false,
+        windowed: false,
         reduction: Some(info.clone()),
         kept: Default::default(),
     };
@@ -1866,6 +1926,7 @@ fn trim_non_profitable(
         block: tree.block,
         pure_calls: tree.pure_calls,
         reschedule: tree.reschedule,
+        windowed: tree.windowed,
         reduction: tree.reduction,
         kept: Default::default(),
     };
@@ -1944,21 +2005,36 @@ fn bundles_are_acyclic(
         }
         bundles.push((block, entry.insts.clone(), gathered));
     }
+    if !bundles_order(function, &bundles, &tree.pure_calls, tree.windowed) {
+        llrm_support::debug!("slp", "phi tree: the bundles wait on each other");
+        return false;
+    }
+    true
+}
+
+/// Whether `bundles` (a block, the scalars of the bundle, what it reads
+/// through a gather), each one instruction, can be ordered in their blocks.
+fn bundles_order(
+    function: &Function,
+    bundles: &[(BlockId, Vec<InstId>, Vec<InstId>)],
+    pure_calls: &IdSet<InstId>,
+    lanes_apart: bool,
+) -> bool {
     let mut blocks: Vec<BlockId> = bundles.iter().map(|(block, ..)| *block).collect();
     blocks.sort_by_key(|one| one.0);
     blocks.dedup();
-    for block in blocks {
-        let here: Vec<(Vec<InstId>, Vec<InstId>)> = bundles
-            .iter()
-            .filter(|(one, ..)| *one == block)
-            .map(|(_, lanes, gathered)| (lanes.clone(), gathered.clone()))
-            .collect();
-        if !crate::slpschedule::acyclic(function, block, &here, &tree.pure_calls) {
-            llrm_support::debug!("slp", "phi tree: the bundles wait on each other");
-            return false;
-        }
-    }
-    true
+    blocks
+        .into_iter()
+        .all(
+            |block| {
+                let here: Vec<(Vec<InstId>, Vec<InstId>)> = bundles
+                    .iter()
+                    .filter(|(one, ..)| *one == block)
+                    .map(|(_, lanes, gathered)| (lanes.clone(), gathered.clone()))
+                    .collect();
+                crate::slpschedule::acyclic(function, block, &here, pure_calls, lanes_apart)
+            },
+        )
 }
 
 /// The memory dependence `BlockScheduling` finds between a window's stores and
@@ -3368,7 +3444,7 @@ fn reschedule(
         }));
         let original: IdMap<InstId, usize> =
             function.iter_block(home).filter_map(|inst| position.get(&inst).map(|at| (inst, *at))).collect();
-        let scheduled = crate::slpschedule::schedule(function, home, &pure_calls, &original);
+        let scheduled = crate::slpschedule::schedule(function, home, &pure_calls, &original, tree.windowed);
         debug_assert!(scheduled, "a checked tree is schedulable");
     }
 }
