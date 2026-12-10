@@ -43,3 +43,14 @@ fn constrained_basic_arithmetic_selects_one_instruction_each() {
     }
     assert!(!text.contains("bl\t"), "{text}");
 }
+
+mod support;
+
+/// Constrained f32 and f64 `+ - * /` built and run under qemu: `(6*4+6)/4 -
+/// (6-4) = 5.5`, times 4 is 22, per type.
+#[test]
+fn constrained_arithmetic_runs() {
+    if let Some(said) = support::output("strict_fp_basic", "-O2") {
+        assert_eq!(said, "22 22\n");
+    }
+}
