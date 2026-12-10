@@ -1283,6 +1283,7 @@ pub(crate) fn try_phis(
 /// (`isSafeToSpeculativelyExecute`).
 pub(crate) fn pure_instructions(
     unit: &MemUnit,
+    declared: &llrm_mir::passes::Declared,
     function: &Function,
 ) -> IdSet<InstId> {
     let context = unit.context;
@@ -1305,8 +1306,13 @@ pub(crate) fn pure_instructions(
                         _ => false,
                     }
                 }
+                // A callee an earlier tree of this run declared is not in the
+                // module's globals yet.
                 _ => llrm_mir::memory::callee(unit.context, function, *inst)
-                    .and_then(|callee| unit.globals.get(callee.0 as usize)?.intrinsic())
+                    .and_then(|callee| match unit.globals.get(callee.0 as usize) {
+                        Some(global) => global.intrinsic(),
+                        None => llrm_mir::intrinsics::Intrinsic::named(declared.pending_name(callee)?),
+                    })
                     .is_some_and(llrm_analysis::vectorutils::is_trivially_vectorizable),
             }
         })
@@ -2682,12 +2688,13 @@ pub(crate) struct BlockFacts {
 impl BlockFacts {
     pub(crate) fn of(
         unit: &MemUnit,
+        declared: &llrm_mir::passes::Declared,
         function: &Function,
         block: BlockId,
     ) -> Self {
         Self {
             position: positions(function),
-            pure_calls: pure_instructions(unit, function),
+            pure_calls: pure_instructions(unit, declared, function),
             divides: crate::slpschedule::safe_divides(unit.context, function, block),
         }
     }

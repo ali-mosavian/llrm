@@ -949,3 +949,25 @@ store <2 x float> %i1, ptr %o, align 8\n  ret void\n}\n",
     let text = crate::testing::printed(&module);
     assert_eq!(text.matches("call <2 x float> @llvm.fmuladd.v2f32").count(), 2, "{text}");
 }
+
+/// nbody_single -O3 (x86_64): an `fmuladd.v2f32` an earlier tree of the run
+/// declared (a pending global, not in the module's list yet) was no pure call,
+/// so the calls of the later trees were taken for writes and their bundles
+/// waited on each other.
+#[test]
+fn pure_instructions_sees_an_intrinsic_declared_earlier_in_the_run() {
+    use llrm_analysis::testing::layout;
+    let body = "define <2 x float> @f(<2 x float> %a) {\nentry:\n  \
+%r = call <2 x float> @llvm.fmuladd.v2f32(<2 x float> %a, <2 x float> %a, <2 x float> %a)\n  ret <2 x float> %r\n}\n";
+    let decl = "declare <2 x float> @llvm.fmuladd.v2f32(<2 x float>, <2 x float>, <2 x float>)\n";
+    // The run's module has no such declaration yet, as its `Declared` hands it out last.
+    let before = parsed("define void @g() {\nentry:\n  ret void\n}\n");
+    let after = parsed(&format!("define void @g() {{\nentry:\n  ret void\n}}\n{decl}{body}"));
+    let (layout, outer) = (layout(&before), llrm_mir::passes::Outer::of(&before, None));
+    let mut declared = llrm_mir::passes::Declared::of(&before);
+    let id = declared.declare("llvm.fmuladd.v2f32", after.context.types.int(32));
+    let (_, _, function) = after.functions().find(|(_, global, _)| global.name.as_deref() == Some("f")).expect("@f");
+    let unit = llrm_analysis::memory::Unit::within(&after.context, &layout, function, &outer);
+    let pure = crate::slptree::pure_instructions(&unit, &declared, function);
+    assert_eq!(pure.len(), 1, "{id:?}");
+}
