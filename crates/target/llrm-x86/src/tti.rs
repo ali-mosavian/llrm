@@ -87,12 +87,12 @@ pub struct X86 {
     /// lowered to the word before selection (gcc's `ix86_preferred_simd_mode`
     /// with no SSE, `tree-vect-generic.cc`). Off: the pin has no such vector.
     ///
-    /// DEVIATE M32-WORD-VEC (owner x86-m32, exit 2026-12-31, cost +115 B O2 m32):
-    /// gcc's pass, not a pin analogue: a beyond-pin win, review 2027-03-10.
-    /// Fewer Ir than without it: memory_expansion -4.7%, memfuncs_runtime
-    /// -2.0%, loop_copy_directions -1.9%, m32_word_vectors -1.2%; no cell
-    /// worse. Cost: the pin's `copy_swap` loop stays byte-wise, ours widens
-    /// it (+5 insns, +115 B).
+    /// DEVIATE M32-WORD-VEC (owner x86-m32, exit 2026-12-31, cost +115 B O2
+    /// m32): gcc's pass, not a pin analogue: a beyond-pin win, review
+    /// 2027-03-10. Fewer Ir than without it: memory_expansion -4.7%,
+    /// memfuncs_runtime -2.0%, loop_copy_directions -1.9%, m32_word_vectors
+    /// -1.2%; no cell worse. Cost: the pin's `copy_swap` loop stays
+    /// byte-wise, ours widens it (+5 insns, +115 B).
     pub word_vectors: bool,
 }
 
