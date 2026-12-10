@@ -1144,6 +1144,16 @@ impl Builder<'_> {
             return Ok((self.register_type(vt.element())?, vt.lanes() as usize));
         }
         let refused = Refused("vector with no register class");
+        // A lane count that is no power of two is not halved: a register for
+        // each lane (`getVectorTypeBreakdownImpl`: "Fall back to scalars if
+        // there is no legal vector decomposition", TargetLoweringBase.cpp
+        // L1750-1760; AArch64's `preferVectorizedNonPowerOfTwoTypeBreakdown`
+        // is not translated).
+        if let EVT::Vector(element, lanes) = vt
+            && !lanes.is_power_of_two()
+        {
+            return Ok((self.register_type(EVT::Simple(element))?, lanes as usize));
+        }
         let (element, mut lanes) = match vt {
             EVT::Simple(mvt) if vt.is_vector() => {
                 if let Some(&(_, register)) = self.target.vector_registers.iter().find(|&&(from, _)| from == mvt) {
