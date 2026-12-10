@@ -2047,18 +2047,6 @@ impl Tti for X86 {
     /// model, one per register for the throughput and one for the other
     /// kinds (`TCK_RecipThroughput` only scales). Byte shifts and a variable
     /// shift count are not priced, so a loop holding one stays scalar.
-    ///
-    /// DEVIATE X86V2 (owner x86-m64, exit 2026-12-31): a divide or remainder
-    /// is priced by `vector_arithmetic_cost_op2` where the backend lowers it
-    /// as the pin (a splat constant of 16- or 32-bit lanes, a type under a
-    /// register widened to one). Not priced, so its loop stays scalar: a
-    /// variable divisor (the pin 2000), 64-bit lanes (the pin 200), 8-bit
-    /// lanes and a constant that differs by lane (the pin 15 for four
-    /// lanes), whose lowering is longer than the pin's (`<16 x i8>` by 3: 75
-    /// instructions against 14; `<4 x i32>` by `<3,5,7,9>`: 29 against 18).
-    /// Pin costs read 2026-12-10 (`d1106deb71cc`): the first two are never
-    /// worth a loop. Queries in QB at -O2 (2026-12-01): 3 by lane constants,
-    /// 2 `<2 x i64>`, 1 variable.
     fn vector_arithmetic_cost(
         &self,
         op: ArithOp,
@@ -2190,7 +2178,7 @@ impl Tti for X86 {
             op,
             ArithOp::SDiv | ArithOp::UDiv | ArithOp::SRem | ArithOp::URem
         ) {
-            return crate::tti_vector::division_by_constant_cost(op, ty, second, kind);
+            return crate::tti_vector::division_cost(op, ty, second, kind);
         }
         if !self.vector_values() || second.constant || !matches!(op, ArithOp::Shl | ArithOp::LShr | ArithOp::AShr) {
             return self.vector_arithmetic_cost(op, ty, kind);

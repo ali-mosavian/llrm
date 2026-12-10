@@ -5064,7 +5064,7 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
     }
 
     /// `getSetCCResultType` once types are legal, else the type itself.
-    fn set_cc_result_type(
+    pub(super) fn set_cc_result_type(
         &self,
         vt: EVT,
     ) -> EVT {

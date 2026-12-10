@@ -1058,6 +1058,9 @@ impl Hooks for X86Lowering<'_> {
             ISD::MulHU | ISD::MulHS if dag.value_type(node) == EVT::Simple(MVT::V4I32) => {
                 Some(lower_mulh_v4i32(dag, node))
             }
+            ISD::MulHU | ISD::MulHS if dag.value_type(node) == EVT::Simple(MVT::V16I8) => {
+                Some(lower_mulh_v16i8(dag, node))
+            }
             ISD::VecReduceAdd
             | ISD::VecReduceAnd
             | ISD::VecReduceOr
@@ -5273,6 +5276,57 @@ fn lower_mulh_v4i32(
         (dag.get_node(ISD::And, four, &[a_negative, b]), dag.get_node(ISD::And, four, &[b_negative, a]));
     let fixup = dag.get_node(ISD::Add, four, &[from_b, from_a]);
     dag.get_node(ISD::Sub, four, &[high, fixup])
+}
+
+/// `LowerMULH` for `v16i8` ([L30668][pin], `LowervXi8MulWithUNPCK`): the bytes
+/// are unpacked to words (the byte below a zero byte for the unsigned high
+/// half, in the high byte for the signed one, so `pmulhw` gives the full
+/// product), multiplied, and the high bytes of the products are packed back.
+///
+/// [pin]:
+/// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L30668
+fn lower_mulh_v16i8(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+) -> SDValue {
+    let (bytes, words) = (EVT::Simple(MVT::V16I8), EVT::Simple(MVT::V8I16));
+    let signed = dag.opcode(node) == ISD::MulHS;
+    let (a, b) = (dag.operand(node, 0), dag.operand(node, 1));
+    let zero = dag.get_constant(0, bytes);
+    let halves = |dag: &mut SelectionDAG, value: SDValue| -> [SDValue; 2] {
+        if dag.opcode(value) == ISD::BuildVector {
+            let lanes = dag.node(value).ops.clone();
+            if lanes.iter().all(|lane| dag.constant(*lane).is_some() || dag.is_undef(*lane)) {
+                let widen = |dag: &mut SelectionDAG, lanes: &[SDValue]| {
+                    let lane_words: Vec<SDValue> = lanes
+                        .iter()
+                        .map(|lane| match dag.constant(*lane) {
+                            Some(byte) => dag.get_constant_with(
+                                (byte & 0xFF) << if signed { 8 } else { 0 },
+                                EVT::I16,
+                                false,
+                                false,
+                            ),
+                            None => dag.get_undef(EVT::I16),
+                        })
+                        .collect();
+                    dag.get_build_vector(words, &lane_words)
+                };
+                return [widen(dag, &lanes[..8]), widen(dag, &lanes[8..])];
+            }
+        }
+        let (first, second) = if signed { (zero, value) } else { (value, zero) };
+        let low = dag.get_node(x86isd::UNPCKL, bytes, &[first, second]);
+        let high = dag.get_node(x86isd::UNPCKH, bytes, &[first, second]);
+        [dag.get_node(ISD::BitCast, words, &[low]), dag.get_node(ISD::BitCast, words, &[high])]
+    };
+    let ([a_low, a_high], [b_low, b_high]) = (halves(dag, a), halves(dag, b));
+    let op = if signed { ISD::MulHS } else { ISD::Mul };
+    let (low, high) = (dag.get_node(op, words, &[a_low, b_low]), dag.get_node(op, words, &[a_high, b_high]));
+    // `getPack(..., PackHiHalf)`: the high byte of each product, shifted down.
+    let eight = dag.get_constant(8, words);
+    let (low, high) = (dag.get_node(ISD::Srl, words, &[low, eight]), dag.get_node(ISD::Srl, words, &[high, eight]));
+    dag.get_node(x86isd::PACKUS, bytes, &[low, high])
 }
 
 /// `LowerMUL` for `v2i64` without `pmullq` ([L30470][pin]): the 64-bit product
