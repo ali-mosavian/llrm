@@ -37,16 +37,15 @@ fn a_butterfly_over_a_run_time_stride_matches_the_scalar_build_for_every_stride(
     let dir = scratch::dir("lv-butterfly-stride");
     let vector = build(&dir, "-O2");
     let scalar = build(&dir, "-O0");
-    let stage = std::fs::read_dir(dir.join("stages-O2").join("01"))
-        .unwrap()
-        .map(|one| one.unwrap().path())
-        .find(|path| path.file_name().unwrap().to_string_lossy().contains("-loop-vectorize@"))
-        .expect("a loop-vectorize stage");
-    let ir = std::fs::read_to_string(stage).unwrap();
-    for name in ["fg", "fp"] {
-        let start = ir.find(&format!("@{name}(")).unwrap();
-        let body = &ir[start..ir[start..].find("\n}").map_or(ir.len(), |at| start + at)];
-        assert!(body.contains("vector.ph"), "{name} was not vectorized:\n{body}");
+    // The dump has one directory per function, in order: `fg` (01), `fp` (02).
+    for (at, name) in [("01", "fg"), ("02", "fp")] {
+        let stage = std::fs::read_dir(dir.join("stages-O2").join(at))
+            .unwrap()
+            .map(|one| one.unwrap().path())
+            .find(|path| path.file_name().unwrap().to_string_lossy().contains("-loop-vectorize@"))
+            .unwrap_or_else(|| panic!("{name} was not vectorized: no loop-vectorize stage"));
+        let ir = std::fs::read_to_string(stage).unwrap();
+        assert!(ir.contains("vector.ph"), "{name} was not vectorized:\n{ir}");
     }
     let out = |exe: &Path| String::from_utf8(Command::new(exe).output().unwrap().stdout).unwrap();
     let expected = out(&scalar);
