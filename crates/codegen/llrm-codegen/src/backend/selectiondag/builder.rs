@@ -280,6 +280,9 @@ pub struct LoweringNodes {
     /// The 128-bit unpack shuffles (`X86ISD::UNPCKL`, `UNPCKH`): the lanes of
     /// the result are read off the operands (`getTargetShuffleMask`).
     pub vector_unpacks: Option<[ISD; 2]>,
+    /// `computeKnownBitsForTargetNode` of the target's own nodes, after the
+    /// shared ones (see `DagConfig::known_bits_for_target_node`, which wins).
+    pub known_bits: Option<super::dag::TargetKnownBits>,
     /// An inline assembly block, and inline code naming frame places.
     pub asm: Option<ISD>,
     pub code: Option<ISD>,

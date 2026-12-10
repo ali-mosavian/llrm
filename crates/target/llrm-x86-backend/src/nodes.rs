@@ -32,6 +32,7 @@ pub fn nodes() -> LoweringNodes {
         flag_boolean: Some(pin::SETCC),
         vector_shifts_by_immediate: Some([pin::VSHLI, pin::VSRLI, pin::VSRAI]),
         vector_unpacks: Some([pin::UNPCKL, pin::UNPCKH]),
+        known_bits: Some(super::x86_known_bits::known_bits_for_target_node),
         asm: Some(own::LLRM_ASM),
         code: Some(own::LLRM_CODE),
     }

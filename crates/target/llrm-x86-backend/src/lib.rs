@@ -25,6 +25,7 @@ pub mod preprocess;
 pub mod select;
 pub mod unfold;
 pub mod x86_carry;
+pub mod x86_known_bits;
 pub mod x86_lowering;
 pub mod x86_shuffle;
 mod x86_shuffle_combine;

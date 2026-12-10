@@ -58,6 +58,14 @@ impl KnownBits {
         KnownBits { zero: known.zero, one: known.one, width: known.width }
     }
 
+    /// `KnownBits::mul`.
+    pub fn mul(
+        self,
+        other: KnownBits,
+    ) -> KnownBits {
+        binary(self, other, |a, b| Bits::mul(a, b, false))
+    }
+
     /// `KnownBits::isConstant`.
     pub fn is_constant(&self) -> bool {
         (self.zero | self.one) == mask(self.width)
@@ -165,6 +173,17 @@ thread_local! {
     /// How many values `num_sign_bits` looked at (what a test counts to see the
     /// search is bounded by `MAX_DEPTH`).
     pub(super) static SIGN_BITS_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// `computeKnownBitsForTargetNode`: the config's hook, else the backend's node
+/// table's.
+fn target_known_bits(
+    dag: &SelectionDAG,
+    value: SDValue,
+    operand: &dyn Fn(usize) -> KnownBits,
+) -> Option<KnownBits> {
+    let config = dag.config();
+    config.known_bits_for_target_node.or(config.nodes.known_bits).and_then(|known| known(dag, value, operand))
 }
 
 /// Applies a `KnownBits` operation to two walked operands.
@@ -366,7 +385,10 @@ fn walk_vector_nodes(
         }
         // With every lane of the source demanded.
         ISD::ExtractSubvector => lane(0),
-        _ => KnownBits::unknown(width),
+        _ => target_known_bits(dag, value, &lane).map_or_else(
+            || KnownBits::unknown(width),
+            |found| KnownBits { zero: found.zero & all, one: found.one & all, width },
+        ),
     }
 }
 
@@ -551,7 +573,7 @@ fn walk(
             };
             KnownBits { zero: flip(inner.zero), one: flip(inner.one), width }
         }
-        _ => dag.config().known_bits_for_target_node.and_then(|known| known(dag, value, &operand)).map_or_else(
+        _ => target_known_bits(dag, value, &operand).map_or_else(
             || KnownBits::unknown(width),
             |mut found| {
                 found.width = width;
