@@ -1577,7 +1577,7 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE OS-OUTLINE-TRIAL (owner llrm-target-m68k, exit 2026-12-20):
+    /// DEVIATE OS-OUTLINE-TRIAL (owner llrm-target-m68k, exit 2026-12-31):
     /// whether a cold -Os site the size bound accepts, of a callee that
     /// goes with its calls, is also built as a call in a second compile, the
     /// driver keeping the finished code with fewer bytes. The units price a
