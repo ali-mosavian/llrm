@@ -979,7 +979,10 @@ fn extract(
                             ExtUser {
                                 op: arith,
                                 operands: if arith.is_some() {
-                                    [ext_of(user.operands[0], user.operands[1]), ext_of(user.operands[1], user.operands[0])]
+                                    [
+                                        ext_of(user.operands[0], user.operands[1]),
+                                        ext_of(user.operands[1], user.operands[0]),
+                                    ]
                                 } else {
                                     [None, None]
                                 },

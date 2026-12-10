@@ -25,7 +25,9 @@ fn a_structure_store_is_one_instruction_over_loaded_vectors() {
     for n in 2..=4usize {
         let ty = "<16 x i8>";
         let args = vec![ty; n].join(", ");
-        let mut ir = format!("{HEAD}declare void @llvm.aarch64.neon.st{n}.v16i8.p0({args}, ptr)\ndefine void @f(ptr %p, ptr %q) {{\n");
+        let mut ir = format!(
+            "{HEAD}declare void @llvm.aarch64.neon.st{n}.v16i8.p0({args}, ptr)\ndefine void @f(ptr %p, ptr %q) {{\n"
+        );
         for k in 0..n {
             ir += &format!("  %a{k} = getelementptr i8, ptr %q, i64 {}\n  %v{k} = load {ty}, ptr %a{k}\n", 16 * k);
         }
@@ -43,7 +45,9 @@ fn a_structure_load_is_one_instruction_read_in_place() {
         let ty = "<16 x i8>";
         let members = vec![ty; n].join(", ");
         let result = format!("{{ {members} }}");
-        let mut ir = format!("{HEAD}declare {result} @llvm.aarch64.neon.ld{n}.v16i8.p0(ptr)\ndefine void @f(ptr %p, ptr %q) {{\n  %r = call {result} @llvm.aarch64.neon.ld{n}.v16i8.p0(ptr %p)\n");
+        let mut ir = format!(
+            "{HEAD}declare {result} @llvm.aarch64.neon.ld{n}.v16i8.p0(ptr)\ndefine void @f(ptr %p, ptr %q) {{\n  %r = call {result} @llvm.aarch64.neon.ld{n}.v16i8.p0(ptr %p)\n"
+        );
         for k in 0..n {
             ir += &format!("  %x{k} = extractvalue {result} %r, {k}\n");
         }

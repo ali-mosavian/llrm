@@ -34,17 +34,22 @@ fn module() -> String {
             let result = format!("{{ {args} }}");
             text += &format!("declare void @llvm.aarch64.neon.st{n}.{suffix}.p0({args}, ptr)\n");
             text += &format!("declare {result} @llvm.aarch64.neon.ld{n}.{suffix}.p0(ptr)\n");
-            // st: N vectors read from `p`, one after the other, stored interleaved at `q`.
+            // st: N vectors read from `p`, one after the other, stored
+            // interleaved at `q`.
             text += &format!("define void @st{n}_{suffix}(ptr %p, ptr %q) {{\n");
             for k in 0..n {
-                text += &format!("  %a{k} = getelementptr i8, ptr %p, i64 {}\n  %v{k} = load {ty}, ptr %a{k}, align 1\n", k * size);
+                text += &format!(
+                    "  %a{k} = getelementptr i8, ptr %p, i64 {}\n  %v{k} = load {ty}, ptr %a{k}, align 1\n",
+                    k * size
+                );
             }
             let list: Vec<String> = (0..n).map(|k| format!("{ty} %v{k}")).collect();
             text += &format!(
                 "  call void @llvm.aarch64.neon.st{n}.{suffix}.p0({}, ptr %q)\n  ret void\n}}\n",
                 list.join(", ")
             );
-            // ld: interleaved bytes at `p` into N vectors stored one after the other at `q`.
+            // ld: interleaved bytes at `p` into N vectors stored one after the
+            // other at `q`.
             text += &format!(
                 "define void @ld{n}_{suffix}(ptr %p, ptr %q) {{\n  %r = call {result} @llvm.aarch64.neon.ld{n}.{suffix}.p0(ptr %p)\n"
             );
@@ -123,7 +128,12 @@ fn structure_accesses_move_the_bytes_of_a_scalar_interleave_at_every_level() {
     for level in ["-O0", "-O1", "-O2", "-O3", "-Os"] {
         let (object, program) = (dir.join("r.o"), dir.join("r"));
         run(Command::new(env!("CARGO_BIN_EXE_llrm-arm64-llc")).args([level, "-o"]).arg(&object).arg(&ir));
-        run(Command::new("aarch64-linux-gnu-gcc").arg("-static").arg("-o").arg(&program).arg(&object).arg(&driver_object));
+        run(Command::new("aarch64-linux-gnu-gcc")
+            .arg("-static")
+            .arg("-o")
+            .arg(&program)
+            .arg(&object)
+            .arg(&driver_object));
         let ran = Command::new("qemu-aarch64").arg(&program).output().expect("qemu starts");
         assert!(ran.status.success(), "{level}:\n{}", String::from_utf8_lossy(&ran.stdout));
     }
