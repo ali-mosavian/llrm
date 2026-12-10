@@ -804,3 +804,29 @@ fn a_five_lane_float_vector_is_priced_by_the_register_row_of_its_lane() {
     assert_eq!(cost(LaneOp::Extract, 4, false), Some(0));
     assert_eq!(cost(LaneOp::Extract, 1, false), Some(1));
 }
+
+/// Loops of `fneg`, integer min and max, and a 64-bit lane compare stayed
+/// scalar: the recipes had no price (stft_single's butterfly: +1.1M of 18.4M
+/// instructions). The pin's rows, from `opt -passes='print<cost-model>'` on
+/// x86-64 (throughput): `fneg <4 x float>` 1, `smax <4 x i32>` 2, `smax <8 x
+/// i32>` 4, `umax <8 x i16>` 1, `icmp eq <2 x i64>` 5, `icmp ult <2 x i64>` 7,
+/// `icmp sge <4 x i64>` 12; `sitofp <2 x i32> to <2 x float>` 3, `uitofp <2 x
+/// i32> to <2 x double>` 7, `sitofp <2 x i64> to <2 x float>` 8.
+#[test]
+fn the_recipes_a_loop_of_fneg_minmax_compares_and_casts_is_made_of_are_priced_as_the_pin() {
+    use crate::tti_vector::{cast_cost, float_arithmetic_cost, i64_compare_cost, int_min_max_cost};
+    use llrm_mir::opcode::IntPredicate as P;
+    let kind = CostKind::RecipThroughput;
+    let v = |lane, count| VectorTy { lane, count };
+    let value = |cost: Option<Cost>| cost.map(|cost| cost.value);
+    assert_eq!(value(float_arithmetic_cost(ArithOp::FNeg, v(Ty::Float, 4), kind)), Some(1));
+    assert_eq!(value(int_min_max_cost(true, true, v(Ty::Int(32), 4), kind)), Some(2));
+    assert_eq!(value(int_min_max_cost(true, true, v(Ty::Int(32), 8), kind)), Some(4));
+    assert_eq!(value(int_min_max_cost(false, true, v(Ty::Int(16), 8), kind)), Some(1));
+    assert_eq!(value(i64_compare_cost(P::Eq, v(Ty::Int(64), 2), kind)), Some(5));
+    assert_eq!(value(i64_compare_cost(P::Ult, v(Ty::Int(64), 2), kind)), Some(7));
+    assert_eq!(value(i64_compare_cost(P::Sge, v(Ty::Int(64), 4), kind)), Some(12));
+    assert_eq!(value(cast_cost(CastKind::SIToFP, v(Ty::Float, 2), v(Ty::Int(32), 2), kind)), Some(3));
+    assert_eq!(value(cast_cost(CastKind::UIToFP, v(Ty::Double, 2), v(Ty::Int(32), 2), kind)), Some(7));
+    assert_eq!(value(cast_cost(CastKind::SIToFP, v(Ty::Float, 2), v(Ty::Int(64), 2), kind)), Some(8));
+}

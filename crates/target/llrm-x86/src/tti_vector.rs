@@ -160,7 +160,54 @@ pub(crate) fn division_by_constant_cost(
     lookup(format!("{} {op}-{class} {}", kind_name(cost_kind), type_name(ty)?))
 }
 
-/// `getArithmeticInstrCost` of a float operation on vectors.
+/// `getIntrinsicInstrCost` of `llvm.{s,u}{max,min}` of a vector of 8- to 32-bit
+/// lanes (SSE2: `pmaxsw`/`pmaxub` or a compare and a select).
+pub(crate) fn int_min_max_cost(
+    signed: bool,
+    max: bool,
+    ty: VectorTy,
+    cost_kind: CostKind,
+) -> Option<Cost> {
+    if !matches!(ty.lane, Ty::Int(8 | 16 | 32)) {
+        return None;
+    }
+    let op = match (signed, max) {
+        (true, true) => "smax",
+        (true, false) => "smin",
+        (false, true) => "umax",
+        (false, false) => "umin",
+    };
+    lookup(format!("{} {op} {}", kind_name(cost_kind), type_name(ty)?))
+}
+
+/// `getCmpSelInstrCost` of an `icmp` of 64-bit lanes: SSE2 has no `pcmpgtq`, so
+/// the pin prices the expansion (`eq` 5 for two lanes, `ult` 7).
+pub(crate) fn i64_compare_cost(
+    predicate: llrm_mir::opcode::IntPredicate,
+    ty: VectorTy,
+    cost_kind: CostKind,
+) -> Option<Cost> {
+    use llrm_mir::opcode::IntPredicate as P;
+    if ty.lane != Ty::Int(64) {
+        return None;
+    }
+    let name = match predicate {
+        P::Eq => "eq",
+        P::Ne => "ne",
+        P::Sgt => "sgt",
+        P::Sge => "sge",
+        P::Slt => "slt",
+        P::Sle => "sle",
+        P::Ugt => "ugt",
+        P::Uge => "uge",
+        P::Ult => "ult",
+        P::Ule => "ule",
+    };
+    lookup(format!("{} icmp-{name} {}", kind_name(cost_kind), type_name(ty)?))
+}
+
+/// `getArithmeticInstrCost` of a float operation on vectors (`fneg`: an `xorps`
+/// of the sign mask).
 pub(crate) fn float_arithmetic_cost(
     op: ArithOp,
     ty: VectorTy,
@@ -171,6 +218,7 @@ pub(crate) fn float_arithmetic_cost(
         ArithOp::FSub => "fsub",
         ArithOp::FMul => "fmul",
         ArithOp::FDiv => "fdiv",
+        ArithOp::FNeg => "fneg",
         _ => return None,
     };
     // Type legalization widens a count no power of two to the next one.
