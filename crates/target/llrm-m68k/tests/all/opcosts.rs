@@ -154,3 +154,33 @@ fn the_operation_sizes_are_computed_once_per_cpu() {
         assert_eq!(first, again);
     }
 }
+
+const WIDE_CALL: &str = "target datalayout = \"E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16\"\n\
+declare void @put(i64)\n\
+define void @g(i64 %a) {\n  call void @put(i64 %a)\n  ret void\n}\n";
+
+fn call_bytes(costs: &llrm_mir::target::OperationCosts) -> i64 {
+    let module = llrm_m68k::driver::lowered_for(WIDE_CALL, Cpu::M68020, llrm_m68k::driver::Level::Os).unwrap();
+    let layout = llrm_mir::datalayout::DataLayout::parse(module.datalayout.as_deref().unwrap()).unwrap();
+    let (_, _, function) = module.functions().find(|(_, _, function)| !function.is_declaration()).unwrap();
+    llrm_transforms::walk::function_bytes(&module, &layout, costs, function)
+}
+
+/// CALL-ARGS-SKIP read a call as "all but the first operand": the first
+/// argument left out, the callee counted. One word per operand makes that the
+/// same count as the exact read, so the flag moved no m68k estimate (0 of 2,328
+/// corpus cells changed). `trial_costs` counts an `i64` as two words, where
+/// the skipped read prices the callee's one: the control that the flag does
+/// something.
+#[test]
+fn m68k_reads_a_calls_arguments_exactly() {
+    let size = opcosts::size_costs(Cpu::M68020).unwrap();
+    assert!(size.exact_call_arguments, "the m68k table reads the call as before (CALL-ARGS-SKIP)");
+    let skipped = |costs: &llrm_mir::target::OperationCosts| llrm_mir::target::OperationCosts {
+        exact_call_arguments: false,
+        ..costs.clone()
+    };
+    assert_eq!(call_bytes(&size), call_bytes(&skipped(&size)), "one word per operand: both reads count alike");
+    let trial = opcosts::trial_costs(Cpu::M68020).unwrap();
+    assert!(call_bytes(&trial) > call_bytes(&skipped(&trial)), "an i64 argument is two words, the callee one");
+}

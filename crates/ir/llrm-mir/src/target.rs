@@ -1846,11 +1846,12 @@ pub struct OperationCosts {
     /// Whether `function_bytes` prices a call's arguments (every operand but
     /// the callee, which is last). False: all but the first operand, which
     /// leaves the first argument out and counts the callee as a word, as the
-    /// 6502 and m68k tables were fit.
+    /// 6502 table was fit. m68k reads it exactly: it counts one word per
+    /// operand, so both reads agree.
     ///
-    /// DEVIATE (CALL-ARGS-SKIP, owners 6502 and m68k, exit 2026-11-26): their
+    /// DEVIATE (CALL-ARGS-SKIP, owner 6502, exit 2026-11-26): its
     /// `function_bytes` and `operation_counts` have read the call this way
-    /// since SZ2; their tables were fit with it. Exit: refit with the flag on.
+    /// since SZ2; its table was fit with it. Exit: refit with the flag on.
     pub exact_call_arguments: bool,
     /// Whether `function_bytes` prices a shift by a constant of whole native
     /// words as the moves of the words that stay (an `i64` shifted by 32 on a
