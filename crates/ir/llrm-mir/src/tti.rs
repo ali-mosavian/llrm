@@ -1980,6 +1980,14 @@ pub trait Tti {
     ) {
     }
 
+    /// The object calls libgcc's `__divdi3` family for a 64-bit divide on a
+    /// 32-bit target (no routine returning both). Set by the driver.
+    fn set_wide_divide_libcall(
+        &self,
+        _libcall: bool,
+    ) {
+    }
+
     fn loop_micro_op_buffer_size(&self) -> u32 {
         0
     }
