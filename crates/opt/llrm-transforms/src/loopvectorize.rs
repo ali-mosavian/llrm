@@ -443,6 +443,13 @@ fn extract(
         .find(|(phi, _)| *phi == primary)
         .map(|(_, descriptor)| descriptor.start_value)
         .expect("the primary induction has a descriptor");
+    // DEVIATE LV-SYMSTRIDE x86-m64 2027-03-31: the pin versions a loop on its
+    // symbolic strides (`collectStridedAccess`: `stride == 1` speculated, a
+    // runtime check), so `tw[j * stride]` is one consecutive load on the
+    // checked path and the loop runs scalar otherwise. The map is empty here:
+    // the access stays strided and is scalarized (stft_single -O2: ours
+    // vectorizes the m >= 8 stages, the pin only m == 256; 15.5M against
+    // 21.5M instructions). Implement the speculation to match the pin.
     let strides = SymbolicStrideMap::default();
     let preheader = the_loop.get_loop_preheader(function).ok_or(Skipped("The loop has no preheader"))?;
     let exit = the_loop.get_unique_exit_block(function).ok_or(Skipped("The loop has no unique exit block"))?;
