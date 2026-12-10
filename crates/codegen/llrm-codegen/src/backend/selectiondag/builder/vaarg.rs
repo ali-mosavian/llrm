@@ -7,7 +7,7 @@
 //! `LowerFormalArguments` saves them behind an `al` test whatever the body
 //! does.
 //!
-//! DEVIATE STDARG-FP (owner x86-m64, exit 2026-12-12): the pin
+//! DEVIATE STDARG-FP (owner x86-m64, exit 2027-03-10, row STDARG-FP): the pin
 //! has no such analysis. A `va_list` that is a slot of the function, touched
 //! only by `va_start`, `va_end`, the lifetime markers and loads and stores at
 //! constant offsets none of which reaches `fp_offset` (bytes 4..8), has no

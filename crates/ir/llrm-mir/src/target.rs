@@ -821,11 +821,12 @@ pub struct Tuning {
     /// With `lsr_size_order`: price the code in x86-64's encodings (REX.W,
     /// `llrm_x86::encoding`) and the exit test's compare.
     pub lsr_size_x86_64: bool,
-    /// DEVIATE X64-PIE-SCALE (owner llrm-target-x86-m64-b, exit 2026-12-12):
-    /// at x86-64 position independent, a symbol takes a scaled index (`[sym +
-    /// i*4]`, the symbol formed by a `lea` the loop shares). The pin's
-    /// `isLegalAddressingMode` refuses a scale above 1 beside a symbol, so
-    /// every array of a stride past 1 gets its own counter; gcc keeps one.
+    /// DEVIATE X64-PIE-SCALE (owner llrm-target-x86-m64-b, exit 2027-03-10, row
+    /// X64-PIE-SCALE): at x86-64 position independent, a symbol takes a
+    /// scaled index (`[sym + i*4]`, the symbol formed by a `lea` the loop
+    /// shares). The pin's `isLegalAddressingMode` refuses a scale above 1
+    /// beside a symbol, so every array of a stride past 1 gets its own
+    /// counter; gcc keeps one.
     pub pie_scaled_symbol: bool,
     /// DEVIATE X64-TRUTH-XOR: see `Tti::xors_truth_value_compare`.
     pub truth_compare_xor: bool,
