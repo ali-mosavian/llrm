@@ -414,10 +414,10 @@ fn cost(
     use ShuffleKind as K;
     let lt = legalize(ty.lane, ty.count)?;
     let n = ty.count as i32;
-    // `getInstructionCost` of a narrowing `shufflevector` asks for the low lanes
-    // (`ExtractMask`, `Index` 0): the subvector at the start of a vector is
-    // free, an aligned one the registers it takes, else a single-source
-    // permute (X86TargetTransformInfo.cpp:2061).
+    // `getInstructionCost` of a narrowing `shufflevector` asks for the low
+    // lanes (`ExtractMask`, `Index` 0): the subvector at the start of a
+    // vector is free, an aligned one the registers it takes, else a
+    // single-source permute (X86TargetTransformInfo.cpp:2061).
     // `improveShuffleKindFromMask` first turns a permute that takes a run of
     // one source's lanes into this extract (`isExtractSubvectorMask`).
     let takes_a_run = matches!(kind, K::PermuteSingleSrc | K::PermuteTwoSrc)
@@ -445,7 +445,8 @@ fn cost(
             let from = start - start % sub.lanes as i32;
             return Some(if from % lt.lanes as i32 == 0 { 0 } else { i64::from(sub.registers) } + 1);
         }
-        return table(ShuffleKind::PermuteSingleSrc, lt.bits).map(|row| i64::from(lt.registers) * row[column(cost_kind)]);
+        return table(ShuffleKind::PermuteSingleSrc, lt.bits)
+            .map(|row| i64::from(lt.registers) * row[column(cost_kind)]);
     }
     if (!mask.is_empty() && mask.len() != ty.count as usize) || mask.iter().any(|&m| m < POISON || m >= 2 * n) {
         return None;

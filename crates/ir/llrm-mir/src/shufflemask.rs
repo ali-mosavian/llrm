@@ -2,7 +2,8 @@
 //! The kind of a `shufflevector` for the cost hooks. Translated from LLVM's
 //! `ShuffleVectorInst::is*Mask`
 //! ([Instructions.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/IR/Instructions.cpp#L1958))
-//! and the `ShuffleVector` arm of `TargetTransformInfoImplBase::getInstructionCost`
+//! and the `ShuffleVector` arm of
+//! `TargetTransformInfoImplBase::getInstructionCost`
 //! ([TargetTransformInfoImpl.h](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/include/llvm/Analysis/TargetTransformInfoImpl.h#L1638)).
 //!
 //! # How it works
@@ -70,14 +71,19 @@ fn reverse(
     mask.len() as i32 == lanes
         && single_source(mask, lanes)
         && lanes >= 2
-        && mask.iter().enumerate().all(|(at, &lane)| lane == -1 || lane == lanes - 1 - at as i32 || lane == 2 * lanes - 1 - at as i32)
+        && mask
+            .iter()
+            .enumerate()
+            .all(|(at, &lane)| lane == -1 || lane == lanes - 1 - at as i32 || lane == 2 * lanes - 1 - at as i32)
 }
 
 fn zero_splat(
     mask: &[i32],
     lanes: i32,
 ) -> bool {
-    mask.len() as i32 == lanes && single_source(mask, lanes) && mask.iter().all(|&lane| lane == -1 || lane == 0 || lane == lanes)
+    mask.len() as i32 == lanes
+        && single_source(mask, lanes)
+        && mask.iter().all(|&lane| lane == -1 || lane == 0 || lane == lanes)
 }
 
 fn select(
@@ -175,7 +181,8 @@ fn insert_subvector(
     (identity0 && in_place(lo1, hi1)) || (identity1 && in_place(lo0, hi0))
 }
 
-/// `isIdentityMaskImpl` of a slice: each lane is its own index, from one source.
+/// `isIdentityMaskImpl` of a slice: each lane is its own index, from one
+/// source.
 fn identity_slice(
     mask: &[i32],
     lanes: i32,
@@ -215,7 +222,8 @@ pub fn classify(
         let kind = if unary { PermuteSingleSrc } else { PermuteTwoSrc };
         if size > lanes {
             // Widening: the sources are padded to the result's width.
-            let adjusted: Vec<i32> = mask.iter().map(|&lane| if lane >= lanes { lane + (size - lanes) } else { lane }).collect();
+            let adjusted: Vec<i32> =
+                mask.iter().map(|&lane| if lane >= lanes { lane + (size - lanes) } else { lane }).collect();
             return shuffle(kind, &adjusted, true);
         }
         // Narrowing: shuffle at the source's width, then extract the low lanes.
@@ -254,17 +262,21 @@ pub fn classify(
 /// order (poison lanes allowed).
 fn is_replication(mask: &[i32]) -> bool {
     let size = mask.len();
-    (2..=size).filter(|factor| size % factor == 0).any(|factor| {
-        let vf = size / factor;
-        mask.iter().enumerate().all(|(at, &lane)| lane == -1 || lane == (at / factor) as i32)
-            && vf >= 1
-    })
+    (2..=size)
+        .filter(|factor| size % factor == 0)
+        .any(
+            |factor| {
+                let vf = size / factor;
+                mask.iter().enumerate().all(|(at, &lane)| lane == -1 || lane == (at / factor) as i32) && vf >= 1
+            },
+        )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use ShuffleKind::*;
+
+    use super::*;
 
     fn kind(
         mask: &[i32],
@@ -296,9 +308,15 @@ mod tests {
 
     #[test]
     fn a_changed_width_is_a_subvector_or_a_permute_at_the_wider_width() {
-        assert_eq!(classify(&[2, 3], 4, true), Priced::Shuffle { kind: ExtractSubvector, mask: vec![2, 3], wide: false });
+        assert_eq!(
+            classify(&[2, 3], 4, true),
+            Priced::Shuffle { kind: ExtractSubvector, mask: vec![2, 3], wide: false }
+        );
         assert_eq!(kind(&[0, 1, 4, 5], 2), Some(InsertSubvector));
-        assert_eq!(classify(&[1, 0, 3, 2, 5, 4, 7, 6], 4, false), Priced::Shuffle { kind: PermuteTwoSrc, mask: vec![1, 0, 3, 2, 9, 8, 11, 10], wide: true });
+        assert_eq!(
+            classify(&[1, 0, 3, 2, 5, 4, 7, 6], 4, false),
+            Priced::Shuffle { kind: PermuteTwoSrc, mask: vec![1, 0, 3, 2, 9, 8, 11, 10], wide: true }
+        );
         assert!(matches!(classify(&[3, 1], 4, true), Priced::Narrowing { .. }));
     }
 }

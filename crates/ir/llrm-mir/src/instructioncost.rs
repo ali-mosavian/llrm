@@ -23,10 +23,10 @@
 
 use crate::context::{ConstantKind, Context};
 use crate::datalayout::DataLayout;
-use crate::shufflemask::{Priced, classify};
 use crate::intrinsics::Intrinsic;
 use crate::module::{Function, GlobalValue, InstId, Linkage, Operand, ValueDef, ValueId};
 use crate::opcode::{BinaryOp, CastOp, Flags, Opcode};
+use crate::shufflemask::{Priced, classify};
 use crate::tti::{
     AddressBase, AddressForm, ArithOp, CastKind, CmpSel, Cost, CostKind, ExtOperand, ExtUser, MemoryOp, OperandInfo,
     Predicate, Tti, Ty, VectorTy,
@@ -778,7 +778,10 @@ fn shuffle_cost(
         return Cost::INVALID;
     };
     let undef = |operand: Operand| {
-        matches!(operand, Operand::Constant(c) if matches!(context.get(c).kind, ConstantKind::Undef | ConstantKind::Poison))
+        matches!(
+            operand,
+            Operand::Constant(c) if matches!(context.get(c).kind, ConstantKind::Undef | ConstantKind::Poison)
+        )
     };
     let at = |ty: VectorTy, kind_of_shuffle, mask: &[i32]| tti.shuffle_cost(kind_of_shuffle, ty, mask, kind);
     match classify(mask, source.count as i32, undef(operands[1])) {

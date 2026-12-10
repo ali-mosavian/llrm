@@ -2230,10 +2230,11 @@ br i1 %c, label %loop, label %exit\nexit:\n  store <2 x float> %a2, ptr %p, alig
     assert!(unroll_function(&mut module, "f", &tti, options).expect("unrolls"), "{}", printed(&module));
 }
 
-/// object_extent_loop_f32 -O3 (x86_64): SLP's `shufflevector <4 x float> -> <2 x float>`
-/// (mask `[1, 5]`) changes the width: the pin prices a permute plus the free extract of
-/// the low lanes, ours was invalid (e620ff1580 priced same-width masks; the x86 table
-/// priced no low-lane extract), so the loop was never sized: 451 instructions, the pin's 306.
+/// object_extent_loop_f32 -O3 (x86_64): SLP's `shufflevector <4 x float> -> <2
+/// x float>` (mask `[1, 5]`) changes the width: the pin prices a permute plus
+/// the free extract of the low lanes, ours was invalid (e620ff1580 priced
+/// same-width masks; the x86 table priced no low-lane extract), so the loop was
+/// never sized: 451 instructions, the pin's 306.
 #[test]
 fn a_loop_with_a_narrowing_shuffle_is_unrolled() {
     let mut module = parsed(
