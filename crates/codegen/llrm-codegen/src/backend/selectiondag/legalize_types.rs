@@ -2121,7 +2121,7 @@ impl<'a> TypeLegalizer<'a> {
                 // `PromoteIntOp_BITCAST`: through a stack slot, the operand
                 // stored as its own type and loaded as the result's (a boolean
                 // vector is stored as the packed integer). DEVIATE BOOLVEC-CAST
-                // (owner x86-m64, exit 2027-02-28, row BOOLVEC-CAST): at SSE2
+                // (owner x86-m64, exit 2026-12-31, row BOOLVEC-CAST): at SSE2
                 // the pin never gets here, `combineBitcast` builds the vector
                 // with `pcmpeqb` and reads it with `pmovmskb`.
                 let src = self.dag.operand(node, 0);
