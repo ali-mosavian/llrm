@@ -23,7 +23,7 @@
 //! fallbacks), all of
 //! [LegalizeVectorTypes.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/LegalizeVectorTypes.cpp).
 //!
-//! DEVIATE WV1 (owner x86-m64, exit 2026-12-31 or when the port of
+//! DEVIATE WV1 (owner x86-m64, exit 2027-03-10, row WV1, or when the port of
 //! `DAGTypeLegalizer::WidenVecRes_BinaryCanTrap` and `GenWidenVectorExtLoads`
 //! lands;
 //! measured 2026-12-01: no compile refused on 31 native programs O2/O3 or QB's

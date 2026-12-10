@@ -967,10 +967,11 @@ impl Tti for X86 {
         self.tuning.unroll_early_exits_never_grow_at_o1
     }
 
-    /// DEVIATE UNROLL-THROUGH-CALLS (owner x86-m64, exit 2026-12-31): x86-64
-    /// (switch_jump_table -O2: gcc unrolls the 10-trip `byte()` loop and folds
-    /// its switch). Measured 2026-12-01, off vs on (llc 27b74b8db4, tests/run/c
-    /// 240 programs): 5 differ at -O2/-O3; on runs 137 fewer instructions in
+    /// DEVIATE UNROLL-THROUGH-CALLS (owner x86-m64, exit 2027-03-10, row
+    /// UNROLL-THROUGH-CALLS): x86-64 (switch_jump_table -O2: gcc unrolls
+    /// the 10-trip `byte()` loop and folds its switch). Measured
+    /// 2026-12-01, off vs on (llc 27b74b8db4, tests/run/c 240 programs): 5
+    /// differ at -O2/-O3; on runs 137 fewer instructions in
     /// switch_jump_table, 107 in switch_table_in_code, 143 in
     /// mul_words_to_long, 1,935 (1.5%) in over_aligned_local_after_even_pushes
     /// -O3; code grows 867 B mul_words_to_long, 1,030 B over_aligned -O3. QB
@@ -1350,13 +1351,14 @@ impl Tti for X86 {
         self.tuning.imul_over_chains
     }
 
-    /// DEVIATE MERGEFUNC-LOCAL-X64 (owner x86-m64, exit 2026-12-31): x86-64
-    /// drops a local function that is the same code as another at -O1 to -O3,
-    /// as gcc's `-fipa-icf` does at -O2 (signbit_idioms: 8 of 24 functions
-    /// were copies; each function is an FDE the start-up unwinder
-    /// registration walks, 110 instructions a function). Measured 2026-12-01,
-    /// off vs on (llc 27b74b8db4, tests/run/c, 240 programs, -O1..-O3): 4
-    /// differ; on is smaller by 96 B signbit_idioms, 128 B long_compare_chain,
+    /// DEVIATE MERGEFUNC-LOCAL-X64 (owner x86-m64, exit 2027-03-10, row
+    /// MERGEFUNC-LOCAL-X64): x86-64 drops a local function that is the same
+    /// code as another at -O1 to -O3, as gcc's `-fipa-icf` does at -O2
+    /// (signbit_idioms: 8 of 24 functions were copies; each function is an
+    /// FDE the start-up unwinder registration walks, 110 instructions a
+    /// function). Measured 2026-12-01, off vs on (llc 27b74b8db4,
+    /// tests/run/c, 240 programs, -O1..-O3): 4 differ; on is smaller by 96
+    /// B signbit_idioms, 128 B long_compare_chain,
     /// 96-184 B shift_int32_variable, and runs 140 fewer instructions in
     /// shift_int32_variable; worst cell long_compare_chain -O1 +29
     /// instructions (+0.02%). QB m64 -O2/-O3: 0 B, instructions 1.0000.
@@ -2173,7 +2175,7 @@ impl Tti for X86 {
     /// the operand information has no uniform flag, so the first is priced as
     /// the dearer variable and the second as a uniform constant (DEVIATE
     /// X86V5, owner x86-m64, exit 2026-12-31).
-    /// DEVIATE WIDEN-MULT (owner x86-m64, exit 2026-12-31): a
+    /// DEVIATE WIDEN-MULT (owner x86-m64, exit 2027-03-10, row WIDEN-MULT): a
     /// multiply of two lanes that are signed extensions of 16 bits or fewer
     /// is lowered as `pmullw`, `pmulhw`, the two unpacks and a
     /// sign extension of the 32-bit products (gcc's
@@ -3011,12 +3013,12 @@ impl Tti for X86 {
         self.real_mode.is_some()
     }
 
-    /// DEVIATE WIDEN-COLD-CHREC (owner x86-m64, exit 2026-12-31): x86-64
-    /// (sieve -O2/-O3: 2 phis the scan loop steps for 11 marking-loop
-    /// entries). Measured 2026-12-01, off vs on (llc 27b74b8db4): bench/sieve
-    /// runs 585 fewer instructions (same 296 B) at -O2 and -O3, tests/run/c
-    /// split_loops -76 instructions, -14 B; QB m64 -O2/-O3: 0 B. Exit also
-    /// when the pin weighs the entry frequency.
+    /// DEVIATE WIDEN-COLD-CHREC (owner x86-m64, exit 2027-03-10, row
+    /// WIDEN-COLD-CHREC): x86-64 (sieve -O2/-O3: 2 phis the scan loop steps
+    /// for 11 marking-loop entries). Measured 2026-12-01, off vs on (llc
+    /// 27b74b8db4): bench/sieve runs 585 fewer instructions (same 296 B) at
+    /// -O2 and -O3, tests/run/c split_loops -76 instructions, -14 B; QB m64
+    /// -O2/-O3: 0 B. Exit also when the pin weighs the entry frequency.
     fn avoids_cold_outer_addrec_expansion(&self) -> bool {
         self.quad
     }

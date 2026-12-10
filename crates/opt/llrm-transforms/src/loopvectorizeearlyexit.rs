@@ -45,7 +45,7 @@
 //! - VPEE6 a port takes the loops only where `Tti::vectorizes_early_exit` says
 //!   its backend selects the vector loop (x86-64 only; arm64 not checked).
 //!
-//! The rows' owner is x87-cordic-2, exit 2026-12-10.
+//! The rows' owner is x86-m64, exit 2026-12-31.
 //!
 //! # Runs
 //! Inside `loopvectorize`, where the planner meets a loop with an uncountable

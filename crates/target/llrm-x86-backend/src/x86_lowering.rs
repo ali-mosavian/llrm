@@ -3855,8 +3855,8 @@ fn truncate_vector(
 /// lanes. The SSE4.1 `pmulld` shortcut does not apply here: this target has
 /// none.
 ///
-/// DEVIATE WIDEN-MULT (owner x86-m64, exit 2026-12-31): the same
-/// for an `<8 x i64>` multiply of two non-constant operands with 16
+/// DEVIATE WIDEN-MULT (owner x86-m64, exit 2027-03-10, row WIDEN-MULT): the
+/// same for an `<8 x i64>` multiply of two non-constant operands with 16
 /// significant bits each (`(long)a[i] * b[i]`): the product fits 32 bits, so
 /// it is an `i32` multiply and a sign extension, as gcc's
 /// `vect_recog_widen_mult_pattern` does; the pin keeps the `i64` multiply
