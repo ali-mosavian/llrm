@@ -448,8 +448,18 @@ fn cost(
         return table(ShuffleKind::PermuteSingleSrc, lt.bits)
             .map(|row| i64::from(lt.registers) * row[column(cost_kind)]);
     }
-    if (!mask.is_empty() && mask.len() != ty.count as usize) || mask.iter().any(|&m| m < POISON || m >= 2 * n) {
+    if mask.iter().any(|&m| m < POISON || m >= 2 * n) {
         return None;
+    }
+    // A mask of fewer lanes than the source (`getShuffleCost(Kind, SrcTy,
+    // Mask)` of a gather of extracts): the table's row of the kind, as when
+    // the mask is not known, unless it takes a run of lanes (a subvector).
+    let run = mask.windows(2).all(|pair| pair[1] == pair[0] + 1);
+    if !mask.is_empty() && mask.len() != ty.count as usize {
+        if run || !matches!(kind, K::PermuteSingleSrc | K::PermuteTwoSrc) {
+            return None;
+        }
+        return cost(kind, ty, &[], cost_kind);
     }
     let src_bits = if ty.lane == Ty::Int(1) { 1 } else { lt.bits };
     let float = ty.lane == Ty::Float;

@@ -1205,11 +1205,11 @@ pub(crate) fn try_window(
     let child = builder.build(values, 1);
     builder.splat_roots();
     builder.entries[0].operands = vec![child];
-    // `isFullyVectorizableTinyTree`: stores of one value repeated are a tree,
-    // a broadcast; any other gather under a store is not.
-    let lanes = &builder.entries[child].lanes;
-    let splat = lanes.iter().all(|lane| *lane == lanes[0]);
-    if builder.failed || builder.entries.len() < 2 || (builder.entries[child].kind == Kind::Gather && !splat) {
+    // `isFullyVectorizableTinyTree` (SLPVectorizer.cpp L17625-17680): a root
+    // of stores over one gather is a tree where `AreVectorizableGathers` holds.
+    let gather = &builder.entries[child];
+    let fully = gather.kind != Kind::Gather || vectorizable_gather(builder.context(), function, gather, stores.len());
+    if builder.failed || builder.entries.len() < 2 || !fully {
         llrm_support::debug!(
             "slp",
             "tree x{}: {} entries, root {:?}{}",
@@ -2601,6 +2601,32 @@ fn entry_cost(
                     slpgather::shuffle_cost(tti, kind, wide, &vec![0; entry.width()])?
                 }
             }
+            // An `ExtractElement` entry of one or two vectors: the shuffle that
+            // reads their lanes, less the extracts it replaces
+            // (`getEntryCost`, `Instruction::ExtractElement`).
+            Kind::Gather if extracts_of_vectors(context, function, entry).is_some() => {
+                let (first, second, mask) = extracts_of_vectors(context, function, entry)?;
+                let source = function.operand_type(context, first)?;
+                let Type::Vector { count: width, .. } = context.types.get(source) else { return None };
+                let wide = VectorTy { lane, count: *width };
+                let shuffle = if second.is_some() {
+                    valid(tti.shuffle_cost(llrm_mir::tti::ShuffleKind::PermuteTwoSrc, wide, &mask, kind)?)?
+                } else {
+                    slpgather::shuffle_cost(tti, kind, wide, &mask)?
+                };
+                let mut extracts = 0;
+                for index in mask.iter().map(|lane| lane % *width as i32) {
+                    extracts += valid(tti.vector_instr_cost(
+                        LaneOp::Extract,
+                        wide,
+                        Some(index as u32),
+                        false,
+                        VectorInstrContext::None,
+                        kind,
+                    )?)?;
+                }
+                shuffle - extracts
+            }
             Kind::Gather => slpgather::gather_cost(tti, kind, lane, &entry.lanes, &entry.reuse)?,
             // `getEntryCost`, `Instruction::PHI`: the vector phi costs what the
             // scalar ones did.
@@ -2834,8 +2860,17 @@ pub(crate) fn emit(
                     Where::After(last_of(&tree.entries[user]))
                 };
                 match source {
-                    Some(source) => Some(shuffled(context, function, &mut placer, place, entry, source, &masks[at])),
-                    None => Some(build_vector(context, function, &mut placer, place, entry)),
+                    Some(source) => {
+                        Some(shuffled(context, function, &mut placer, place, entry, source, None, &masks[at]))
+                    }
+                    None => match extracts_of_vectors(context, function, entry) {
+                        // `vectorizeTree` of a gather of extracts: one shuffle
+                        // of the vectors they read, not a build of their lanes.
+                        Some((vector, other, mask)) => {
+                            Some(shuffled(context, function, &mut placer, place, entry, vector, other, &mask))
+                        }
+                        None => Some(build_vector(context, function, &mut placer, place, entry)),
+                    },
                 }
             }
             Kind::Phi => {
@@ -3180,6 +3215,76 @@ fn reused(
     result_of(function, made)
 }
 
+/// `AreVectorizableGathers`: a gather under a root of `root` lanes that a tree
+/// of two nodes may take: constants, one value repeated, fewer lanes than the
+/// root, extracts of one or two vectors (a shuffle), or a lane that is a load.
+fn vectorizable_gather(
+    context: &Context,
+    function: &Function,
+    gather: &Entry,
+    root: usize,
+) -> bool {
+    let lane_is_load = |lane: &Operand| match lane {
+        Operand::Value(id) => match function.value(*id).def {
+            ValueDef::Instruction(inst) => matches!(function.instruction(inst).opcode, Opcode::Load { .. }),
+            _ => false,
+        },
+        _ => false,
+    };
+    gather.lanes.iter().all(|lane| constant_of(*lane))
+        || gather.lanes.iter().all(|lane| *lane == gather.lanes[0])
+        || gather.lanes.len() < root
+        || extracts_of_vectors(context, function, gather).is_some()
+        || gather.lanes.iter().any(lane_is_load)
+}
+
+/// The (one or two) vectors of one type every lane of a gather extracts a
+/// constant lane of, and the mask that reads the lanes in order (a second
+/// vector's lanes follow the first's). `None`: a lane is anything else, more
+/// than two vectors are read, or the lanes repeat.
+fn extracts_of_vectors(
+    context: &Context,
+    function: &Function,
+    entry: &Entry,
+) -> Option<(Operand, Option<Operand>, Vec<i32>)> {
+    if !entry.reuse.is_empty() || entry.lanes.len() < 2 {
+        return None;
+    }
+    let mut vectors: Vec<Operand> = Vec::new();
+    let mut picks = Vec::with_capacity(entry.lanes.len());
+    for lane in &entry.lanes {
+        let Operand::Value(id) = lane else { return None };
+        let ValueDef::Instruction(inst) = function.value(*id).def else { return None };
+        let extract = function.instruction(inst);
+        if !matches!(extract.opcode, Opcode::ExtractElement) {
+            return None;
+        }
+        let Operand::Constant(index) = extract.operands[1] else { return None };
+        let ConstantKind::Int(index) = context.get(index).kind else { return None };
+        let which = match vectors.iter().position(|one| *one == extract.operands[0]) {
+            Some(which) => which,
+            None => {
+                vectors.push(extract.operands[0]);
+                vectors.len() - 1
+            }
+        };
+        if which > 1 {
+            return None;
+        }
+        picks.push((which, i32::try_from(index).ok()?));
+    }
+    let types: Vec<_> = vectors.iter().map(|one| function.operand_type(context, *one)).collect();
+    if types.iter().any(|ty| *ty != types[0]) {
+        return None;
+    }
+    let width = match context.types.get(types[0]?) {
+        Type::Vector { count, .. } => *count as i32,
+        _ => return None,
+    };
+    let mask = picks.iter().map(|(which, index)| index + *which as i32 * width).collect();
+    Some((vectors[0], vectors.get(1).copied(), mask))
+}
+
 /// A gather that is a shuffle of one entry's vector.
 fn shuffled(
     context: &mut Context,
@@ -3188,6 +3293,7 @@ fn shuffled(
     place: Where,
     entry: &Entry,
     source: Operand,
+    other: Option<Operand>,
     mask: &[i32],
 ) -> Operand {
     let ty = vector_of(context, entry.lane_ty, mask.len());
@@ -3196,7 +3302,7 @@ fn shuffled(
     let made = function.create_instruction(
         Opcode::ShuffleVector(mask.to_vec()),
         ty,
-        vec![source, poison],
+        vec![source, other.unwrap_or(poison)],
         Flags::default(),
         None,
     );

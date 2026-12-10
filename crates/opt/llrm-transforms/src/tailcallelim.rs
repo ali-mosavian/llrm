@@ -220,7 +220,7 @@ fn self_calls(
 /// pass eliminates; whether it did. A call the pass leaves stays a recursion
 /// (a tree recursion is the walk's: `DEFERRED`, `SelfInline`).
 ///
-/// DEVIATE TRE-IPA (owner x86-m64, exit 2026-12-12): the pin runs
+/// DEVIATE TRE-IPA (owner x86-m64, exit 2027-03-10, row TRE-IPA): the pin runs
 /// `TailCallElimPass` after IPSCCP, so `deep(n - 1, b, a + n) + n` called once
 /// with constants keeps the self-call's varying arguments and is never folded.
 /// GCC runs `pass_tail_recursion` among the early optimizations, before
