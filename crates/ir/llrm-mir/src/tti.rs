@@ -1578,7 +1578,7 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE OS-OUTLINE-TRIAL (owner llrm-target-m68k, exit 2026-12-20):
+    /// DEVIATE OS-OUTLINE-TRIAL (owner llrm-target-m68k, exit 2026-12-31):
     /// whether a cold -Os site the size bound accepts, of a callee that
     /// goes with its calls, is also built as a call in a second compile, the
     /// driver keeping the finished code with fewer bytes. The units price a
@@ -1596,6 +1596,17 @@ pub trait Tti {
     /// m64 / m32 for a third of the cost). None: no limit.
     fn opt_size_inline_outline_max_callees(&self) -> Option<usize> {
         None
+    }
+
+    /// DEVIATE OS-OUTLINE-HOT (owner x86-m32, exit 2026-12-31): with
+    /// `opt_size_inline_outline_trial`, a site in a loop is a candidate too.
+    /// The trial's verdict is the finished object's bytes and modelled
+    /// clocks, as for a cold site; the units cannot see the operands a copy
+    /// keeps live across the loop's other call (QB m32 -Os `insp_params`:
+    /// the pin inlines, gcc keeps the call, 226 B against 142). False: a
+    /// site in a loop is not tried.
+    fn opt_size_inline_outline_hot_sites(&self) -> bool {
+        false
     }
 
     /// With `opt_size_inline_outline_trial`: a site whose copy the caller folds
