@@ -2780,6 +2780,21 @@ impl FunctionPass for LoopVectorize {
                         skeleton::check_epilogue_first(unit.context, unit.function, shape.preheader, header, &skeleton);
                     }
                     if let (Some(vf), Some((remainder, _))) = (epilogue, &skeleton.remainder) {
+                        // With both bounds known the main loop leaves into
+                        // the remainder itself: the pin's `scalar.ph` is
+                        // where the epilogue's checks go.
+                        let outside: Vec<BlockId> = unit
+                            .function
+                            .predecessors(*remainder)
+                            .into_iter()
+                            .filter(|block| block != remainder)
+                            .collect();
+                        if let [from] = outside[..]
+                            && unit.function.successors(from).len() > 1
+                        {
+                            let ph = llrm_analysis::edges::split_edge(unit.function, from, *remainder);
+                            unit.function.set_block_name(ph, "scalar.ph");
+                        }
                         worklist.push((*remainder, Some(vf)));
                     }
                 }
