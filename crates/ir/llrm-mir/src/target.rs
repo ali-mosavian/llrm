@@ -804,15 +804,17 @@ pub struct Tuning {
     /// `shouldMaximizeVectorBandwidth(RGK_FixedWidthVector)`: `LoopVectorize`
     /// sizes the widest VF by the smallest type of the loop. false: the pin's
     /// x86 (the widest type, so a byte sum into an `i64` stays at VF 2).
-    /// DEVIATE LV-BW (owner x86-m64, exit 2026-12-31 or when the pin's
-    /// instructions:u on dot and scroll are within 1%; A/B 2026-12-06 at
-    /// 6fd4ef2936, one binary, off vs on over 669 cells: on wins 14 of the 21
-    /// moved cells, early_exit_widths +27.5%, dot +5.7%, scroll +4.1%,
-    /// loop_epilogue_sum +3.6% if off; QB m64 bytes off +928 B O2, +1040 B O3
-    /// (video.c +880 B); measured 2026-12-01 at
-    /// 8839355d1e, native m64 bench, the pin's instructions:u over ours: O2
-    /// 1.165 (dot 1.538), O3 1.110 (scroll 1.238)): the pin's own
-    /// `-vectorizer-maximize-bandwidth`, a tuning limit, not a new rule.
+    /// DEVIATE LV-BW (owner x86-m64, exit 2027-03-31: review): ON beats the
+    /// pin, which is OFF on x86 (`LoopVectorizationPlanner.cpp` L171, pin
+    /// d1106deb71cc). Not a pin analogue. Instructions:u, one binary,
+    /// 225 corpus and bench cells, off against on at a19f0b2ee6: on is
+    /// ahead on 8 at -O2 (early_exit_widths 1.82x, dot 3.13x, scroll 1.20x,
+    /// matmul 1.25x, loop_epilogue_sum 1.05x, rep_count 1.04x, recchop
+    /// 1.03x, licm_duplicate_phi_input 1.01x) and behind on quicksort (-0.5%:
+    /// the pin's own choice under the option, +0.4% forced on the pin). QB m64
+    /// bytes on +64 B at -O2 and -O3, equal at -Os; compile time on +4 to 7%
+    /// (llrm-cc -O2, 110 QB units). Revisit with the pin's own VF selection if
+    /// the compile cost grows. Stamp: pin d1106deb71cc, gcc-15, 2026-12-10.
     pub maximize_vector_bandwidth: bool,
     /// `Tti::shift_loop_counts`: the shift-loop count idioms form
     /// (`ctlz`/`cttz` are one instruction). Wasm and x86-64 say true
