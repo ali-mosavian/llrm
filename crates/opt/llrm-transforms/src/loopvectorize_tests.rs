@@ -1324,7 +1324,8 @@ const INTERLEAVE_STEP2: &str = include_str!("../tests/lv/interleave_step2.ll");
 #[test]
 fn a_loop_stepping_by_two_is_widened_with_the_step_scaled() {
     let text = run_interleaved(INTERLEAVE_STEP2);
-    assert_eq!(count(&text, "store <32 x i8>"), 2, "{text}");
+    // Two in the main loop, one in its vector epilogue (the 16 trips left).
+    assert_eq!(count(&text, "store <32 x i8>"), 3, "{text}");
     assert!(text.contains("add nuw nsw i64 %o, 64"), "{text}");
     assert!(text.contains("%ind.end") || text.contains("icmp eq i64 %next, 3968"), "{text}");
 }
