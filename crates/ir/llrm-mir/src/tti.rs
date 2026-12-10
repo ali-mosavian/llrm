@@ -1050,6 +1050,20 @@ pub trait Tti {
         None
     }
 
+    /// `getCmpSelInstrCost` of a vector compare, where the target prices a
+    /// constant second operand differently (`CmpWithConstant`): the default is
+    /// [`Tti::vector_cmp_sel_cost`] of one that is not.
+    fn vector_compare_cost(
+        &self,
+        op: CmpSel,
+        ty: VectorTy,
+        predicate: Predicate,
+        _second_constant: bool,
+        cost_kind: CostKind,
+    ) -> Option<Cost> {
+        self.vector_cmp_sel_cost(op, ty, Some(predicate), cost_kind)
+    }
+
     /// `getScalarizationOverhead` of every lane of `ty`: the inserts that build
     /// it from scalars and the extracts that take it apart (`BasicTTIImpl`:
     /// each lane's `getVectorInstrCost`). `None`: a lane is not priced.

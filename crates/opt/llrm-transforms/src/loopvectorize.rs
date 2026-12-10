@@ -1159,7 +1159,8 @@ fn extract(
                     Opcode::FCmp(p) => (CmpSel::FCmp, Predicate::Float(p), WideOp::FCmp(p)),
                     _ => unreachable!("a compare"),
                 };
-                recipes.push(Recipe::Compare { op, lane, predicate });
+                let second_constant = matches!(operands[1], Source::Splat(Operand::Constant(_)));
+                recipes.push(Recipe::Compare { op, lane, predicate, second_constant });
                 widened.push(inst);
                 steps.push(Step::Operation(Operation {
                     inst,

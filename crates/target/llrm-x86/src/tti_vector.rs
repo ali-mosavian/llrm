@@ -187,10 +187,12 @@ pub(crate) fn int_min_max_cost(
 }
 
 /// `getCmpSelInstrCost` of an `icmp` of 64-bit lanes: SSE2 has no `pcmpgtq`, so
-/// the pin prices the expansion (`eq` 5 for two lanes, `ult` 7).
+/// the pin prices the expansion (`eq` 5 for two lanes, `ult` 7; a constant
+/// second operand, `CmpWithConstant`, one less for `ne`, `ult`).
 pub(crate) fn i64_compare_cost(
     predicate: llrm_mir::opcode::IntPredicate,
     ty: VectorTy,
+    second_constant: bool,
     cost_kind: CostKind,
 ) -> Option<Cost> {
     use llrm_mir::opcode::IntPredicate as P;
@@ -209,7 +211,8 @@ pub(crate) fn i64_compare_cost(
         P::Ult => "ult",
         P::Ule => "ule",
     };
-    lookup(format!("{} icmp-{name} {}", kind_name(cost_kind), type_name(ty)?))
+    let constant = if second_constant { "-const" } else { "" };
+    lookup(format!("{} icmp-{name}{constant} {}", kind_name(cost_kind), type_name(ty)?))
 }
 
 /// `getArithmeticInstrCost` of a float operation on vectors (`fneg`: an `xorps`

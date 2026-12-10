@@ -124,6 +124,8 @@ for n in LANES:
     ty = f"<{n} x i64>"
     for pred in ("eq", "ne", "sgt", "sge", "slt", "sle", "ugt", "uge", "ult", "ule"):
         others.append((f"icmp {pred} {ty} %a{{i}}, %a{{i}}", ty, (f"icmp-{pred}", f"{n}xi64"), ty))
+        # The pin's `CmpWithConstant`: a constant second operand drops an expansion step.
+        others.append((f"icmp {pred} {ty} %a{{i}}, zeroinitializer", ty, (f"icmp-{pred}-const", f"{n}xi64"), ty))
 for n in LANES:
     for tn, tb in INTS.items():
         if tb * n > MAX_BITS:

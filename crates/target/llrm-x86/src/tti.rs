@@ -784,6 +784,69 @@ fn intrinsic_price(
 }
 
 impl X86 {
+    /// `getCmpSelInstrCost` of a vector compare or select, the rows of
+    /// [`Tti::vector_cmp_sel_cost`].
+    fn compare_cost(
+        &self,
+        op: CmpSel,
+        ty: VectorTy,
+        predicate: Option<Predicate>,
+        second_constant: bool,
+        kind: CostKind,
+    ) -> Option<Cost> {
+        use llrm_mir::opcode::{FloatPredicate, IntPredicate};
+
+        if !self.vector_values() {
+            return None;
+        }
+        // The float lanes of `cmpps`/`cmppd` and the mask select over them: the
+        // pin's SSE2 rows, read off `opt -passes='print<cost-model>'
+        // -mcpu=x86-64` (`SETCC` {2, 5, 1, 1} a register, `one` and `ueq` two
+        // compares and a combine {5, 11, 3, 3}; the select as the integer
+        // lanes').
+        if let Ty::Float | Ty::Double = ty.lane {
+            if !self.tuning.vector_float_costs {
+                return None;
+            }
+            let bits = if ty.lane == Ty::Float { 32 } else { 64 };
+            let pieces = xmm_pieces(VectorTy { lane: Ty::Int(bits), ..ty })?;
+            let row = match (op, predicate) {
+                (CmpSel::FCmp, Some(Predicate::Float(FloatPredicate::One | FloatPredicate::Ueq))) => all(5, 11, 3, 3),
+                (CmpSel::FCmp, _) => all(2, 5, 1, 1),
+                (CmpSel::Select, _) => all(2, 2, 3, 3),
+                _ => return None,
+            };
+            return row[kind.index()].map(|each| Cost::of(pieces * each));
+        }
+        if let (CmpSel::ICmp, Ty::Int(64), Some(Predicate::Int(predicate))) = (op, ty.lane, predicate) {
+            return self
+                .tuning
+                .vector_float_costs
+                .then(|| crate::tti_vector::i64_compare_cost(predicate, ty, second_constant, kind))
+                .flatten();
+        }
+        let Ty::Int(bits @ (8 | 16 | 32)) = ty.lane else { return None };
+        let pieces = xmm_pieces(ty)?;
+        let (row, extra) = match op {
+            CmpSel::ICmp => {
+                let extra = match predicate {
+                    Some(Predicate::Int(IntPredicate::Ne | IntPredicate::Sge | IntPredicate::Sle)) => {
+                        i64::from(!second_constant)
+                    }
+                    Some(Predicate::Int(IntPredicate::Ult | IntPredicate::Ugt)) => 2 - i64::from(second_constant),
+                    Some(Predicate::Int(IntPredicate::Ule | IntPredicate::Uge)) if bits < 32 => 1,
+                    Some(Predicate::Int(IntPredicate::Ule | IntPredicate::Uge)) => 3 - i64::from(second_constant),
+                    Some(Predicate::Int(_)) => 0,
+                    _ => 3,
+                };
+                (all(1, 1, 1, 1), extra)
+            }
+            CmpSel::Select => (all(2, 2, 3, 3), 0),
+            _ => return None,
+        };
+        row[kind.index()].map(|each| Cost::of(pieces * (extra + each)))
+    }
+
     /// The cost of an `<8 x i64>` multiply of two sign extensions from 16 bits
     /// or fewer, lowered by `combine_vector_mul_width` as `pmullw`,
     /// `pmulhw`, `punpcklwd`, `punpckhwd` and the extension of the
@@ -2035,54 +2098,20 @@ impl Tti for X86 {
         predicate: Option<Predicate>,
         kind: CostKind,
     ) -> Option<Cost> {
-        use llrm_mir::opcode::{FloatPredicate, IntPredicate};
-        if !self.vector_values() {
-            return None;
-        }
-        // The float lanes of `cmpps`/`cmppd` and the mask select over them: the
-        // pin's SSE2 rows, read off `opt -passes='print<cost-model>'
-        // -mcpu=x86-64` (`SETCC` {2, 5, 1, 1} a register, `one` and `ueq` two
-        // compares and a combine {5, 11, 3, 3}; the select as the integer
-        // lanes').
-        if let Ty::Float | Ty::Double = ty.lane {
-            if !self.tuning.vector_float_costs {
-                return None;
-            }
-            let bits = if ty.lane == Ty::Float { 32 } else { 64 };
-            let pieces = xmm_pieces(VectorTy { lane: Ty::Int(bits), ..ty })?;
-            let row = match (op, predicate) {
-                (CmpSel::FCmp, Some(Predicate::Float(FloatPredicate::One | FloatPredicate::Ueq))) => all(5, 11, 3, 3),
-                (CmpSel::FCmp, _) => all(2, 5, 1, 1),
-                (CmpSel::Select, _) => all(2, 2, 3, 3),
-                _ => return None,
-            };
-            return row[kind.index()].map(|each| Cost::of(pieces * each));
-        }
-        if let (CmpSel::ICmp, Ty::Int(64), Some(Predicate::Int(predicate))) = (op, ty.lane, predicate) {
-            return self
-                .tuning
-                .vector_float_costs
-                .then(|| crate::tti_vector::i64_compare_cost(predicate, ty, kind))
-                .flatten();
-        }
-        let Ty::Int(bits @ (8 | 16 | 32)) = ty.lane else { return None };
-        let pieces = xmm_pieces(ty)?;
-        let (row, extra) = match op {
-            CmpSel::ICmp => {
-                let extra = match predicate {
-                    Some(Predicate::Int(IntPredicate::Ne | IntPredicate::Sge | IntPredicate::Sle)) => 1,
-                    Some(Predicate::Int(IntPredicate::Ult | IntPredicate::Ugt)) => 2,
-                    Some(Predicate::Int(IntPredicate::Ule | IntPredicate::Uge)) if bits < 32 => 1,
-                    Some(Predicate::Int(IntPredicate::Ule | IntPredicate::Uge)) => 3,
-                    Some(Predicate::Int(_)) => 0,
-                    _ => 3,
-                };
-                (all(1, 1, 1, 1), extra)
-            }
-            CmpSel::Select => (all(2, 2, 3, 3), 0),
-            _ => return None,
-        };
-        row[kind.index()].map(|each| Cost::of(pieces * (extra + each)))
+        self.compare_cost(op, ty, predicate, false, kind)
+    }
+
+    /// The compare of a loop: a constant second operand costs less for the
+    /// predicates SSE2 has to expand (`CmpWithConstant`, L3856-L3880).
+    fn vector_compare_cost(
+        &self,
+        op: CmpSel,
+        ty: VectorTy,
+        predicate: Predicate,
+        second_constant: bool,
+        kind: CostKind,
+    ) -> Option<Cost> {
+        self.compare_cost(op, ty, Some(predicate), second_constant, kind)
     }
 
     /// `X86TTIImpl::getArithmeticReductionCost` of an `or` or `and` of a mask:
