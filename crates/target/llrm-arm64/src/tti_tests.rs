@@ -982,3 +982,31 @@ fn a_shuffle_is_priced_at_every_cost_kind() {
         assert_eq!(at(ShuffleKind::PermuteSingleSrc, Ty::Float, 4, &[0, 1, 2, 3]), Some(0), "{k:?}");
     }
 }
+
+/// A divide by a vector constant whose lanes differ (QB using.c
+/// `usng_with_exponent`: `e % 100` and `e % 10` as one `urem <2 x i32>`)
+/// priced the multiply-high sequence with uniform shifts: 7, where the pin's
+/// is 11. The SLP tree then cost -4 instead of 0 and formed a vector that
+/// feeds two scalar divides (+20 B at `-Os`). The pin keeps the divisor's
+/// `Kind` in the sub-costs (`getNoProps`), so each shift is `2 * LT.first + 1`.
+///
+/// Values from the pin: `opt -mtriple=aarch64-linux-gnu
+/// -passes='print<cost-model>' -cost-kind=code-size` (same at throughput) on
+/// `udiv`/`urem` of `<2 x i32>` by `<100, 10>`, `<4 x i32>` by `<100, 10, 7,
+/// 9>`, `<4 x i16>` by `<100, 10, 7, 9>`, `<2 x i32>` by `<4, 8>`.
+#[test]
+fn a_divide_by_a_non_uniform_constant_prices_its_shifts_as_such() {
+    let tti = AArch64::of_cpu("generic").unwrap();
+    for k in [CostKind::CodeSize, CostKind::RecipThroughput] {
+        let price = |op, lane, count, power_of_two| {
+            let by = OperandInfo { constant: true, non_uniform: true, power_of_two, ..OperandInfo::ANY };
+            tti.vector_arithmetic_cost_op2(op, VectorTy { lane, count }, by, k).map(|c| c.value)
+        };
+        assert_eq!(price(ArithOp::UDiv, Ty::Int(32), 2, false), Some(9), "{k:?}");
+        assert_eq!(price(ArithOp::URem, Ty::Int(32), 2, false), Some(11), "{k:?}");
+        assert_eq!(price(ArithOp::UDiv, Ty::Int(32), 4, false), Some(10), "{k:?}");
+        assert_eq!(price(ArithOp::URem, Ty::Int(32), 4, false), Some(12), "{k:?}");
+        assert_eq!(price(ArithOp::UDiv, Ty::Int(16), 4, false), Some(9), "{k:?}");
+        assert_eq!(price(ArithOp::UDiv, Ty::Int(32), 2, true), Some(3), "{k:?}");
+    }
+}

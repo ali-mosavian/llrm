@@ -536,6 +536,8 @@ pub(crate) fn vector_arithmetic_cost(
 /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64TargetTransformInfo.cpp#L5149
 /// [L5035]:
 /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64TargetTransformInfo.cpp#L5035
+/// [L5274]:
+/// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64TargetTransformInfo.cpp#L5274
 pub(crate) fn vector_divide_by_constant_cost(
     op: ArithOp,
     ty: VectorTy,
@@ -560,7 +562,18 @@ pub(crate) fn vector_divide_by_constant_cost(
     if (lane == 64 && !signed_power_of_two) || u64::from(lane) * u64::from(ty.count) < 64 {
         return None;
     }
-    let price = |op| vector_arithmetic_cost(op, ty, kind).map(|cost| cost.value);
+    // `getNoProps` clears the properties only: the divisor's `Kind` stays, so
+    // the shift of the multiply-high sequence by a vector constant whose
+    // lanes differ is priced as such ([L5274]: a shift and its materialized
+    // amounts, `2 * LT.first + 1`).
+    let (first, _) = vector_pieces(ty)?;
+    let price = |op| {
+        let shifted = matches!(op, ArithOp::Shl | ArithOp::LShr | ArithOp::AShr);
+        if shifted && second.non_uniform {
+            return Some(2 * i64::from(first) + 1);
+        }
+        vector_arithmetic_cost(op, ty, kind).map(|cost| cost.value)
+    };
     if signed {
         // The `ISD::SDIV` case ([L5035]): `smull2`, `smull`, `uzp2`, `sshr`
         // and `usra` (two shifts), the remainder's multiply and subtract not
