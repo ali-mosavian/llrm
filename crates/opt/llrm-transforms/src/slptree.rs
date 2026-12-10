@@ -1217,13 +1217,15 @@ pub(crate) fn try_window(
     }
     let mut entries = builder.entries;
     share_gathers(&mut entries);
-    let tree = Tree { entries, block, pure_calls: Default::default(), reschedule: false, reduction: None };
+    let mut tree = Tree { entries, block, pure_calls: Default::default(), reschedule: false, reduction: None };
     let made = builder.made;
     let builder_position = builder.position;
-    if !schedulable(unit, function, &tree, &made, &builder_position) {
+    let mut late_users = false;
+    if !schedulable(unit, function, &tree, &made, &builder_position, &mut late_users) {
         llrm_support::debug!("slp", "tree: not schedulable");
         return None;
     }
+    tree.reschedule = late_users;
     let (tree, cost) = trim_non_profitable(unit, function, tree, align, tti, scaler)?;
     llrm_support::debug!("slp", "tree of {} entries x{}: cost {cost}", tree.entries.len(), stores.len());
     let made = made_of(&tree);
@@ -1845,7 +1847,14 @@ fn schedulable_phis(
             return false;
         }
     }
-    // The bundles are one instruction each: they must not wait on each other.
+    bundles_are_acyclic(function, tree)
+}
+
+/// The bundles are one instruction each: they must not wait on each other.
+fn bundles_are_acyclic(
+    function: &Function,
+    tree: &Tree,
+) -> bool {
     let mut bundles: Vec<(BlockId, Vec<InstId>, Vec<InstId>)> = Vec::new();
     for entry in &tree.entries {
         if matches!(
@@ -1942,6 +1951,7 @@ fn schedulable(
     tree: &Tree,
     made: &IdMap<InstId, usize>,
     position: &IdMap<InstId, usize>,
+    late_users: &mut bool,
 ) -> bool {
     let at = |inst: &InstId| position[inst];
     let root = &tree.entries[0];
@@ -2017,11 +2027,13 @@ fn schedulable(
                 }
                 match function.parent(used.user) {
                     Some(user_block) if user_block == block => {
-                        if position[&used.user] <= last || matches!(function.instruction(used.user).opcode, Opcode::Phi)
-                        {
-                            llrm_support::debug!("slp", "tree: a user stands before its bundle's last scalar");
+                        if matches!(function.instruction(used.user).opcode, Opcode::Phi) {
+                            llrm_support::debug!("slp", "tree: a phi reads its bundle");
                             return false;
                         }
+                        // `BlockScheduling` moves the user after the bundle:
+                        // checked below, done by `reschedule`.
+                        *late_users |= position[&used.user] <= last;
                     }
                     Some(_) => {}
                     None => return false,
@@ -2029,7 +2041,7 @@ fn schedulable(
             }
         }
     }
-    true
+    !*late_users || bundles_are_acyclic(function, tree)
 }
 
 /// `getScaleToLoopIterations`: how often an entry's cost is paid

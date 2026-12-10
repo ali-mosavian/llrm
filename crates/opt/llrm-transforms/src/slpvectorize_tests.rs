@@ -939,3 +939,31 @@ fn a_store_window_of_six_unique_adds_in_eight_lanes_is_one_vector_add() {
     let text = crate::testing::printed(&module);
     assert_eq!(text.matches("add <8 x i16>").count(), 1, "{text}");
 }
+
+/// matmul -O3 (x86_64): a store of one of the adds stands before the last of
+/// the window's adds, so the window was no tree ("a user stands before its
+/// bundle's last scalar", 667 kernel instructions against the pin's 630).
+/// `BlockScheduling` moves that store after the bundle.
+#[test]
+fn a_store_of_one_add_before_the_last_add_of_a_store_window_does_not_stop_the_vector_add() {
+    let mut text = String::from("define void @f(ptr noalias %o, ptr noalias %q, i16 %s) {\nentry:\n");
+    text += "  %a1 = add i16 %s, 1\n  store i16 %a1, ptr %q, align 2\n";
+    for k in 2..=8 {
+        text += &format!("  %a{k} = add i16 %s, {k}\n");
+    }
+    for i in 0..8 {
+        text += &format!(
+            "  %p{i} = getelementptr inbounds i16, ptr %o, i64 {i}\n  store i16 %a{}, ptr %p{i}, align 2\n",
+            i + 1
+        );
+    }
+    text += "  ret void\n}\n";
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut module = parsed(&text);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("add <8 x i16>").count(), 1, "{text}");
+}
