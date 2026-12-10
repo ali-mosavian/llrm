@@ -86,8 +86,8 @@ pub(crate) fn cast_cost(
     // are converted through dwords (`combineUIntToFP`).
     let registers = matches!(dst.count, 4 | 8 | 16);
     let selected = match (kind, dst.lane, src.lane) {
-        (CastKind::FPToSI, Ty::Int(32), Ty::Float) => registers,
-        (CastKind::SIToFP, Ty::Float, Ty::Int(32)) => registers,
+        (CastKind::FPToSI, Ty::Int(32), Ty::Float) => registers || dst.count == 2,
+        (CastKind::SIToFP, Ty::Float, Ty::Int(32)) => registers || dst.count == 2,
         (CastKind::SIToFP | CastKind::UIToFP, Ty::Float, Ty::Int(8 | 16)) => true,
         (CastKind::SIToFP, Ty::Double, Ty::Int(32)) => matches!(dst.count, 2 | 4),
         // `LowerINT_TO_FP` scalarizes an `i64` lane (`cvtsi2ss` each; the
@@ -95,7 +95,8 @@ pub(crate) fn cast_cost(
         (CastKind::SIToFP | CastKind::UIToFP, Ty::Float, Ty::Int(64)) => matches!(dst.count, 2 | 4 | 8 | 16),
         // `LowerUINT_TO_FP`: `cvtdq2ps` for a clear sign bit, the
         // mantissa-halves sequence otherwise.
-        (CastKind::UIToFP, Ty::Float, Ty::Int(32)) => registers,
+        (CastKind::UIToFP, Ty::Float, Ty::Int(32)) => registers || dst.count == 2,
+        (CastKind::UIToFP, Ty::Double, Ty::Int(32)) => matches!(dst.count, 2 | 4),
         (CastKind::FPTrunc, Ty::Float, Ty::Double) => dst.count == 4,
         (CastKind::Trunc | CastKind::ZExt | CastKind::SExt, _, _) => true,
         // Between an integer and a float lane of one size (the pin's row:
