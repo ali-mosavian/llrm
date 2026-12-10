@@ -914,12 +914,12 @@ pub trait Tti {
         true
     }
 
-    /// DEVIATE LV-NARROW-IV (owner x86-m64, exit 2026-12-31 or when the pin's
-    /// instructions:u on scroll are within 1%; measured 2026-12-01 at
-    /// 8839355d1e, native m64 bench, the pin's instructions:u over ours: O2
-    /// 1.209, O3 1.213 (scroll)): a loop chosen for widening has its integer
-    /// chains of the counter narrowed first (`loopvectorizenarrow`), as gcc's
-    /// over-widening pattern does.
+    /// DEVIATE LV-NARROW-IV (owner x86-m64, exit 2027-03-10, row LV-NARROW-IV,
+    /// or when the pin's instructions:u on scroll are within 1%; measured
+    /// 2026-12-01 at 8839355d1e, native m64 bench, the pin's instructions:u
+    /// over ours: O2 1.209, O3 1.213 (scroll)): a loop chosen for widening
+    /// has its integer chains of the counter narrowed first
+    /// (`loopvectorizenarrow`), as gcc's over-widening pattern does.
     fn narrows_induction_chains(&self) -> bool {
         false
     }

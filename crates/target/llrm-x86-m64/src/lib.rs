@@ -678,9 +678,9 @@ impl llrm_target::Target for M64 {
                             // exit 2026-12-31), as m32.
                             ipsccp_widen_keeps_sign: true,
                             ipsccp_widen_keeps_sign_at_size: true,
-                            // DEVIATE UJ2 (owner x86-m64, exit 2026-12-31 or
-                            // when the pin's instructions:u on particle are
-                            // within 1%; measured 2026-12-01 at 8839355d1e,
+                            // DEVIATE UJ2 (owner x86-m64, exit 2027-03-10, row
+                            // UJ2, or when the pin's instructions:u on particle
+                            // are within 1%; measured 2026-12-01 at 8839355d1e,
                             // native m64 bench, the pin's instructions:u over
                             // ours: O3 1.802 (particle)):
                             // BasicTTIImpl's 28-micro-op loop buffer gave the
