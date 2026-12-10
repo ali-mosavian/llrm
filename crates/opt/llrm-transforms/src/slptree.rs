@@ -2390,7 +2390,7 @@ fn inst_count_vetoes(
 
 thread_local! {
     /// `AnalyzedScalars` of the function being vectorized.
-    static ANALYZED: std::cell::RefCell<std::collections::HashSet<InstId>> = Default::default();
+    static ANALYZED: std::cell::RefCell<llrm_mir::dense::IdSet<InstId>> = Default::default();
 }
 
 /// A new function: no scalar is analyzed yet.
