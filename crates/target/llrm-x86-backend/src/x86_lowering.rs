@@ -4611,6 +4611,7 @@ fn lower_build_vector_unpack(
         EVT::Simple(MVT::V4I32) => EVT::I32,
         EVT::Simple(MVT::V2I64) => EVT::I64,
         EVT::Simple(MVT::V4F32) => EVT::Simple(MVT::F32),
+        EVT::Simple(MVT::V2F64) => EVT::Simple(MVT::F64),
         _ => return None,
     };
     if lanes.iter().any(|lane| {
@@ -4632,7 +4633,7 @@ fn lower_build_vector_unpack(
         // Floats stay in their domain (`unpcklps`, then `movlhps`).
         let wide = match (lane_vt, width) {
             (EVT::Simple(MVT::F32), 32) => EVT::Simple(MVT::V4F32),
-            (EVT::Simple(MVT::F32), _) => EVT::Simple(MVT::V2F64),
+            (EVT::Simple(MVT::F32), _) | (EVT::Simple(MVT::F64), _) => EVT::Simple(MVT::V2F64),
             _ => v128(width),
         };
         parts = parts
