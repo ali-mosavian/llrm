@@ -183,8 +183,9 @@ pub(crate) fn lane_cost(
         return None;
     }
     // A count that is no power of two widens, and the lane is priced by the
-    // row of the register it falls in (`X86TTIImpl::getVectorInstrCost`, X86TargetTransformInfo.cpp L5426-5428:
-    // `Index % NumElts`; `<5 x float>` is two `<4 x float>`).
+    // row of the register it falls in (`X86TTIImpl::getVectorInstrCost`,
+    // X86TargetTransformInfo.cpp L5426-5428: `Index % NumElts`; `<5 x
+    // float>` is two `<4 x float>`).
     let (ty, index) = match ty.count {
         3 | 5..=7 => {
             let per_register = 128 / lane_bits(ty.lane)?;
