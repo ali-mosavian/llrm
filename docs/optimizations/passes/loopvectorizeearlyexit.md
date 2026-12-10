@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/loopvectorizeearlyexit.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/loopvectorizeearlyexit.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/loopvectorizeearlyexit.rs sha256:8d204aa24b14c3c6bd1fca671ecd27e4e25959da54f674c1892cd821efc4005a -->
+<!-- src: crates/opt/llrm-transforms/src/loopvectorizeearlyexit.rs sha256:3caebf407a99d095896dd901483918cd21b7f056782281ba78821210ee92a918 -->
 
 # loopvectorizeearlyexit
 
@@ -50,7 +50,7 @@ body (the original):   from %bc.resume.val
 - VPEE6 a port takes the loops only where `Tti::vectorizes_early_exit` says
   its backend selects the vector loop (x86-64 only; arm64 not checked).
 
-The rows' owner is x87-cordic-2, exit 2026-12-10.
+The rows' owner is x86-m64, exit 2026-12-31.
 
 ## Runs
 Inside `loopvectorize`, where the planner meets a loop with an uncountable
