@@ -764,10 +764,10 @@ pub struct Tuning {
     /// 2026-12-21: re-measured; it goes when the pin's is no worse.
     pub lsr_size_order: bool,
     /// Price vectors of float lanes (memory, `fadd`..`fneg`, the casts to and
-    /// from integer lanes) with the pin's x86-64 rows (`tti_vector_oracle.txt`),
-    /// so the loop vectorizer forms them. A capability, not a deviation: only
-    /// the x86-64 profile has vector values, and its target sets this. Off:
-    /// such a loop stays scalar.
+    /// from integer lanes) with the pin's x86-64 rows
+    /// (`tti_vector_oracle.txt`), so the loop vectorizer forms them. A
+    /// capability, not a deviation: only the x86-64 profile has vector
+    /// values, and its target sets this. Off: such a loop stays scalar.
     pub vector_float_costs: bool,
     /// The loop vectorizer widens the groups of strided accesses, priced by
     /// `getInterleavedMemoryOpCost`. A capability, not a deviation: only the

@@ -1127,15 +1127,16 @@ impl TargetLowering {
         // A `BUILD_VECTOR` is selected by no pattern: the legalizer expands a
         // constant one to a pool load (`ExpandBUILD_VECTOR`) and any other
         // through the stack (`ExpandVectorBuildThroughStack`). DEVIATE X86V3
-        // (owner x86-m64, exit 2026-12-31): `X86TargetLowering::LowerBUILD_VECTOR`
+        // (owner x86-m64, exit 2026-12-31):
+        // `X86TargetLowering::LowerBUILD_VECTOR`
         // and `lowerVECTOR_SHUFFLE` are ported for the forms the cells needed;
         // the rest (`LowerBuildVectorv16i8`, `LowerBuildVectorAsInsert`, the
         // other shuffle masks) take the stack expansion. No consumer measured
         // 2026-12-10 (row X86V3): matmul, tile and recchop are at or below the
         // pin, and a scan of the 124 QB modules finds 0 stack-built vectors at
-        // Os and 5 sites in 3 modules at O2/O3 (+7 B on indent against the pin's
-        // llc). Exit: the marker goes to a documented gap unless a cell needs
-        // a port.
+        // Os and 5 sites in 3 modules at O2/O3 (+7 B on indent against the
+        // pin's llc). Exit: the marker goes to a documented gap unless
+        // a cell needs a port.
         t.set_ops(&[ISD::BuildVector], &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64], Action::Expand);
         // `LowerBUILD_VECTOR`: a splat of a scalar is `movd` + `pshufd`; the
         // other builds (and the constant ones, a pool load) stay the
