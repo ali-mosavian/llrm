@@ -152,6 +152,10 @@ pub enum ShuffleKind {
 pub struct ExtOperand {
     pub kind: CastKind,
     pub src: Ty,
+    /// For a `zext` that is an operand of a `mul`: the leading zero bits
+    /// `computeKnownBits` finds in the other operand (`isBinExtWideningInstruction`,
+    /// the `umull` form); 0 elsewhere.
+    pub other_zero_bits: u32,
 }
 
 /// A user of an extension, for `GetUserAbsorbedCastCost`: `op` is the user's

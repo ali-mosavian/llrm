@@ -639,7 +639,7 @@ fn a_multiply_of_two_shorts_widened_to_i64_is_priced_as_pmullw_and_pmulhw() {
     let x86 = X86::of_cpu("x86-64").unwrap();
     let wide = VectorTy { lane: Ty::Int(64), count: 8 };
     let shorts = VectorTy { lane: Ty::Int(16), count: 8 };
-    let short = Some(ExtOperand { kind: CastKind::SExt, src: Ty::Int(16) });
+    let short = Some(ExtOperand { other_zero_bits: 0, kind: CastKind::SExt, src: Ty::Int(16) });
     let multiply = x86.vector_arithmetic_cost_ext(ArithOp::Mul, wide, [short, short], CostKind::RecipThroughput);
     let products = VectorTy { lane: Ty::Int(32), count: 8 };
     let extension = x86.vector_cast_cost(CastKind::SExt, wide, products, CostKind::RecipThroughput);
