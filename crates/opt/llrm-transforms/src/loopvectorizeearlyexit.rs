@@ -414,7 +414,13 @@ pub(crate) fn extract(
                     if operands.iter().all(|one| matches!(one, Source::Splat(_))) {
                         return Err(Skipped("A comparison of loop-invariant values"));
                     }
-                    recipes.push(Recipe::Compare { op: CmpSel::ICmp, lane, predicate: Predicate::Int(predicate) });
+                    let second_constant = matches!(operands[1], Source::Splat(Operand::Constant(_)));
+                    recipes.push(Recipe::Compare {
+                        op: CmpSel::ICmp,
+                        lane,
+                        predicate: Predicate::Int(predicate),
+                        second_constant,
+                    });
                     widened.push(inst);
                     condition = Some(inst);
                     steps.push(Step::ICmp { inst, predicate, operand_element: source, operands });
