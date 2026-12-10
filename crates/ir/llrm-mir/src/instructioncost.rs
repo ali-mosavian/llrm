@@ -793,10 +793,24 @@ fn shuffle_cost(
             Operand::Constant(c) if matches!(context.get(c).kind, ConstantKind::Undef | ConstantKind::Poison)
         )
     };
+    let from_load = |operand: Operand| {
+        matches!(
+            operand,
+            Operand::Value(value) if matches!(function.value(value).def, ValueDef::Instruction(def) if matches!(function.instruction(def).opcode, Opcode::Load { .. }))
+        )
+    };
     let at = |ty: VectorTy, kind_of_shuffle, mask: &[i32]| tti.shuffle_cost(kind_of_shuffle, ty, mask, kind);
     match classify(mask, source.count as i32, undef(operands[1])) {
         Priced::Free => Cost::FREE,
         Priced::Unpriced => Cost::INVALID,
+        // AArch64TTIImpl::getShuffleCost (L7150): at `CodeSize` the splat of a
+        // load folds into one `ld1r`, so it is free where the target's
+        // `Tti::legal_broadcast_load` says the load can broadcast.
+        Priced::Shuffle { kind: ShuffleKind::Broadcast, .. }
+            if kind == CostKind::CodeSize && from_load(operands[0]) && tti.legal_broadcast_load(source) =>
+        {
+            Cost::FREE
+        }
         Priced::Shuffle { kind: shuffle, mask, wide } => {
             at(if wide { result } else { source }, shuffle, &mask).unwrap_or(Cost::INVALID)
         }
