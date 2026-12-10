@@ -925,9 +925,8 @@ fn a_store_window_of_six_unique_adds_in_eight_lanes_is_one_vector_add() {
         text += &format!("  %a{k} = add i16 %s, {k}\n");
     }
     for (i, k) in [1, 2, 3, 4, 5, 6, 1, 2].iter().enumerate() {
-        text += &format!(
-            "  %p{i} = getelementptr inbounds i16, ptr %o, i64 {i}\n  store i16 %a{k}, ptr %p{i}, align 2\n"
-        );
+        text +=
+            &format!("  %p{i} = getelementptr inbounds i16, ptr %o, i64 {i}\n  store i16 %a{k}, ptr %p{i}, align 2\n");
     }
     text += "  ret void\n}\n";
     let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
