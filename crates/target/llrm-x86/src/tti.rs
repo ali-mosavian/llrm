@@ -889,6 +889,13 @@ impl Tti for X86 {
         self.vector_values()
     }
 
+    /// `preferEpilogueVectorization` is `getMaxInterleaveFactor > 1`: 2 here.
+    /// The remainder of a 700-trip VF 16 IC 2 loop is 7 vectors of 4 bytes in
+    /// the pin, 28 scalar trips here (memory_expansion -O3 +34.8k B).
+    fn vectorizes_epilogues(&self) -> bool {
+        self.vector_values()
+    }
+
     /// With the bandwidth deviation: it widens a chain to a lane count its
     /// model prices as `<8 x i64>`.
     fn narrows_induction_chains(&self) -> bool {
@@ -1576,6 +1583,10 @@ impl Tti for X86 {
         self.tuning.sink_select_arms
     }
 
+    fn select_branch_smaller_at_size(&self) -> bool {
+        self.tuning.select_branch_smaller_at_size
+    }
+
     fn branches_constant_arm_selects(&self) -> bool {
         self.tuning.branch_constant_arm_selects
     }
@@ -1659,6 +1670,10 @@ impl Tti for X86 {
         self.tuning.add_to_or_disjoint
     }
 
+    fn fused_multiply_add(&self) -> bool {
+        false
+    }
+
     /// `getVectorInstrCost` of a lane at a constant index: the pin's SSE2 row
     /// (`tti_vector_oracle.txt`). A gather is priced by it; a variable index
     /// is not priced.
@@ -1711,6 +1726,25 @@ impl Tti for X86 {
             return None;
         }
         crate::tti_vector::float_scalarization_overhead(ty, insert, extract, cost_kind)
+    }
+
+    /// `BoUpSLP::getGatherCost` asks `getScalarizationOverhead` of the lanes a
+    /// gather packs; where they are every lane of a float vector the pin's x86
+    /// hook builds the whole vector (`<2 x float>`: 1, `<4 x float>`: 3), not
+    /// the sum of the lane rows (2, 6). Other shapes keep the lane rows.
+    fn demanded_insert_overhead(
+        &self,
+        ty: VectorTy,
+        lanes: &[u32],
+        cost_kind: CostKind,
+    ) -> Option<Cost> {
+        let all = ty.count as usize == lanes.len() && (0..ty.count).all(|index| lanes.contains(&index));
+        if all && matches!(ty.lane, Ty::Float | Ty::Double) {
+            if let Some(cost) = self.scalarization_overhead(ty, true, false, cost_kind) {
+                return Some(cost);
+            }
+        }
+        llrm_mir::tti::per_lane_insert_overhead(self, ty, lanes, cost_kind)
     }
 
     /// `X86TTIImpl::getAddressComputationCost` of the pointers of a scalarized

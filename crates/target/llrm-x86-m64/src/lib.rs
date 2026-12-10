@@ -624,6 +624,9 @@ impl llrm_target::Target for M64 {
                             // DEVIATE SELOPT-C (owner x86-m64): see
                             // `selectoptimize::SelectOptimizePass`.
                             branch_constant_arm_selects: true,
+                            // DEVIATE SELOPT-SIZE (owner x86-m64): see
+                            // `Tti::select_branch_smaller_at_size`.
+                            select_branch_smaller_at_size: true,
                             // INL-O2 RATE is retired at m64: bytes are not
                             // counted at -O1..-O3 (ruling 2026-11-14), so a
                             // speed caller's inline is the pin's threshold, not

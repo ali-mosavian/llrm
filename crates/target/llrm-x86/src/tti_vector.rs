@@ -56,12 +56,6 @@ fn kind_name(kind: CostKind) -> &'static str {
 fn type_name(ty: VectorTy) -> Option<String> {
     let lane = match ty.lane {
         Ty::Int(bits @ (1 | 8 | 16 | 32 | 64)) => format!("i{bits}"),
-        // DEVIATE X86V4-HALF (owner x86, exit 2026-12-31): a float vector
-        // of half a register (`<2 x float>`) has no selection (its lane
-        // extract, conversions and arithmetic widen to `v4f32` in the pin), so
-        // it is not priced and no planner forms it. Exit: its rows from the
-        // pin's `print<cost-model>`, and `v2f32` selection.
-        Ty::Float if ty.count < 4 => return None,
         Ty::Float => "float".to_owned(),
         Ty::Pointer => "ptr".to_owned(),
         Ty::Double => "double".to_owned(),
@@ -70,8 +64,7 @@ fn type_name(ty: VectorTy) -> Option<String> {
     Some(format!("{}x{lane}", ty.count))
 }
 
-/// Whether the vector costs price `ty` at all (`X86V4-HALF` leaves a
-/// half-register float vector out).
+/// Whether the vector costs price `ty` at all.
 pub(crate) fn is_priced(ty: VectorTy) -> bool {
     type_name(ty).is_some()
 }
@@ -170,6 +163,8 @@ pub(crate) fn float_arithmetic_cost(
         ArithOp::FDiv => "fdiv",
         _ => return None,
     };
+    // Type legalization widens a count no power of two to the next one.
+    let ty = VectorTy { count: ty.count.next_power_of_two(), ..ty };
     lookup(format!("{} {op} {}", kind_name(cost_kind), type_name(ty)?))
 }
 

@@ -781,7 +781,7 @@ pub fn run_function(
     tti: &dyn Tti,
 ) -> bool {
     let mut changed = false;
-    for block in function.layout().to_vec() {
+    for block in llrm_mir::blockorder::post_order_traversal(function) {
         // The last operations of the block first, as `vectorizeChainsInBlock`
         // visits the roots that are not operands of another chain's link.
         let candidates: Vec<InstId> = function.iter_block(block).collect();
