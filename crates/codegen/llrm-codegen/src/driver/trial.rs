@@ -77,6 +77,8 @@ enum Dimension {
     /// DEVIATE OS-OUTLINE-HOT: the same at a site in a loop, its own bundle
     /// priced on the code the cold sites' bundle made.
     OutlineHotCalls,
+    /// DEVIATE LSR-OFF-TRIAL: LoopStrengthReduce does not run.
+    SkipLsr,
 }
 
 /// What the base compile noted for each dimension.
@@ -86,6 +88,8 @@ struct Noted {
     left: (Vec<String>, usize),
     latched: Vec<String>,
     lookups: usize,
+    /// The functions LoopStrengthReduce rewrote.
+    lsr_rewrote: usize,
     copied: Vec<String>,
     hinted: Vec<String>,
     looped: Vec<String>,
@@ -105,6 +109,7 @@ impl Noted {
             left: trial::take_left(),
             latched: trial::take_latch_copies(),
             lookups: trial::take_lookup_tables(),
+            lsr_rewrote: trial::take_lsr_rewrites(),
             copied: trial::take_copy_calls(),
             hinted: trial::take_hint_yields(),
             looped: trial::take_loop_yields(),
@@ -127,6 +132,7 @@ impl Noted {
             Dimension::Unroll { .. } => !self.unroll.0.is_empty(),
             Dimension::KeepLatch => !self.latched.is_empty(),
             Dimension::KeepSwitch => self.lookups > 0,
+            Dimension::SkipLsr => self.lsr_rewrote > 0,
             Dimension::KeepCopyLoop => !self.copied.is_empty(),
             Dimension::KeepHintedCalls => !self.hinted.is_empty(),
             Dimension::KeepLoopCalls => !self.looped.is_empty(),
@@ -168,6 +174,9 @@ impl Dimension {
         if tti.rotation_guard_must_fold_at_size() && tti.rotation_trial_at_size() && tti.rotation_hot_at_size() {
             all.push(Dimension::RotateMore);
         }
+        if tti.lsr_off_trial_at_size() && !llrm_support::env_flag!("LLRM_NO_LSR_OFF_TRIAL") {
+            all.push(Dimension::SkipLsr);
+        }
         if tti.opt_size_inline_outline_trial() && !llrm_support::env_flag!("LLRM_NO_OUTLINE_TRIAL") {
             all.push(Dimension::OutlineCalls);
             if tti.opt_size_inline_outline_hot_sites() {
@@ -188,12 +197,21 @@ impl Dimension {
             Dimension::Unroll { limit } => trial::with(limit, body),
             Dimension::KeepLatch => trial::with_kept_latches(body),
             Dimension::KeepSwitch => trial::with_refused_lookup_tables(body),
+            Dimension::SkipLsr => trial::with_skipped_lsr(body),
             Dimension::KeepCopyLoop => trial::with_kept_copy_loops(body),
             Dimension::KeepHintedCalls => trial::with_kept_hinted_calls(body),
             Dimension::KeepLoopCalls => trial::with_kept_loop_calls(body),
             Dimension::OutlineCalls => trial::with_outlined_all(body),
             Dimension::OutlineHotCalls => trial::with_outlined_hot(body),
         }
+    }
+
+    /// DEVIATE LSR-OFF-TRIAL: whether the dimension is tried in a module whose
+    /// largest function is past the target's cap (`Tuning::trial_builds`): one
+    /// build of the module, where the loop of a long interpreter function is
+    /// the whole gain (QB m32 exec.c -Os: -618 B).
+    fn is_tried_past_the_cap(self) -> bool {
+        matches!(self, Dimension::SkipLsr)
     }
 
     /// Whether the two compiles are priced with the loops' proven trip counts.
@@ -246,6 +264,7 @@ impl Dimension {
             Dimension::Unroll { .. } => "unroll-os",
             Dimension::KeepLatch => "keep-latch",
             Dimension::KeepSwitch => "keep-switch",
+            Dimension::SkipLsr => "skip-lsr",
             Dimension::KeepCopyLoop => "keep-copy-loop",
             Dimension::KeepHintedCalls => "keep-hinted-calls",
             Dimension::KeepLoopCalls => "keep-loop-calls",
@@ -587,7 +606,14 @@ pub fn compiled_module_trying(
     let dimensions = Dimension::of(options);
     // Each dimension is built alone and again with the others kept.
     let budget = trial_builds(&module, options, 2 * dimensions.len());
-    let dimensions = if budget == 0 { Vec::new() } else { dimensions };
+    // Past the cap only the dimensions that cost one build each are tried.
+    let (dimensions, budget) = if budget == 0 {
+        let single: Vec<Dimension> = dimensions.into_iter().filter(|one| one.is_tried_past_the_cap()).collect();
+        let builds = single.len();
+        (single, builds)
+    } else {
+        (dimensions, budget)
+    };
     if dimensions.is_empty() {
         if !leaf_fold_trial(options) && !ipra_trial(options) && !combiner_trial(options) {
             return compiled_module(module, name, options);
@@ -812,7 +838,7 @@ pub fn without_size_unroll<T>(body: impl FnOnce() -> T) -> T {
 mod tests {
     use super::{Dimension, Sizes};
 
-    const ALL: [Dimension; 10] = [
+    const ALL: [Dimension; 11] = [
         Dimension::Unrotate,
         Dimension::RotateMore,
         Dimension::Unroll { limit: 16 },
@@ -823,6 +849,7 @@ mod tests {
         Dimension::KeepLoopCalls,
         Dimension::OutlineCalls,
         Dimension::OutlineHotCalls,
+        Dimension::SkipLsr,
     ];
 
     /// Whether `dimension`'s compile of `bytes` and `work` replaces a kept one

@@ -233,6 +233,13 @@ pub struct Tuning {
     /// (compares, or the backend's own jump table) and the smaller object
     /// kept. false: the pin's.
     pub switch_lookup_trial_at_size: bool,
+    /// DEVIATE LSR-OFF-TRIAL (owner x86-m32, exit 2027-03-10, row
+    /// LSR-OFF-TRIAL; measured 2026-12-10 QB m32 -Os, 126 modules, whole
+    /// bytes: -1,122 B, exec.c -618 B; the pin's `-disable-lsr` is smaller too:
+    /// exec.c -1,056 B): at -Os the module is compiled again with
+    /// LoopStrengthReduce skipped where it rewrote a loop, and the smaller
+    /// object kept. false: the pin's.
+    pub lsr_off_trial_at_size: bool,
     /// gcc `estimate_growth`: an -Os SZ2 trial that only the dying callee's
     /// credit made acceptable by the instruction count must also leave the
     /// bytes no larger (`Tti::opt_size_inline_credit_gate`).
@@ -1080,6 +1087,7 @@ impl Tuning {
         rotate_exiting_latch_when_guard_folds: false,
         jump_threading_latch_trial_at_size: false,
         switch_lookup_trial_at_size: false,
+        lsr_off_trial_at_size: false,
         inline_trial_credit_gate: false,
         loop_idiom_copy_trial_at_size: false,
         unroll_object_bound: None,

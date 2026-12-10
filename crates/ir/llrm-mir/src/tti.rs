@@ -2336,6 +2336,12 @@ pub trait Tti {
         false
     }
 
+    /// DEVIATE LSR-OFF-TRIAL (owner x86-m32, exit 2027-03-10):
+    /// `Tuning::lsr_off_trial_at_size`.
+    fn lsr_off_trial_at_size(&self) -> bool {
+        false
+    }
+
     /// DEVIATE LIR-COPY-TRIAL: `Tuning::loop_idiom_copy_trial_at_size`.
     fn loop_idiom_copy_trial_at_size(&self) -> bool {
         false
