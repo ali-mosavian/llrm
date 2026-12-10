@@ -1,6 +1,5 @@
-//! `early_exit() != want` of two 0/1 values was `xor ecx,ecx; cmp; setne cl`
-//! (the pin keeps the compare); gcc's `simplify_truth_ops_using_ranges` makes
-//! it one `xor`. Needs `LLRM_LLC`.
+//! `early_exit() != want` of two 0/1 values is `cmp; setne`, as the pin has it
+//! (gcc's `simplify_truth_ops_using_ranges` makes one `xor`). Needs `LLRM_LLC`.
 
 #[path = "common/scratch.rs"]
 mod scratch;
@@ -32,13 +31,11 @@ fn listing() -> String {
         .join("\n")
 }
 
+/// The pin keeps `cmp; setne` for a not-equal of two 0/1 values (gcc makes one
+/// `xor`); the marker X64-TRUTH-XOR that made it an `xor` moved no corpus cell
+/// and is gone.
 #[test]
-fn a_not_equal_of_two_truth_values_is_one_xor() {
+fn a_not_equal_of_two_truth_values_keeps_the_compare() {
     let text = listing();
-    assert!(!text.contains("setne"), "the compare stayed:\n{text}");
-    assert!(
-        text.lines()
-            .any(|line| line.contains("xor ") && !line.contains("xor    eax,eax") && !line.contains("xor    ecx,ecx")),
-        "{text}"
-    );
+    assert!(text.contains("setne"), "the compare is gone:\n{text}");
 }
