@@ -23,6 +23,7 @@
 
 use crate::context::{ConstantKind, Context};
 use crate::datalayout::DataLayout;
+use crate::shufflemask::{Priced, classify};
 use crate::intrinsics::Intrinsic;
 use crate::module::{Function, GlobalValue, InstId, Linkage, Operand, ValueDef, ValueId};
 use crate::opcode::{BinaryOp, CastOp, Flags, Opcode};
@@ -30,7 +31,7 @@ use crate::tti::{
     AddressBase, AddressForm, ArithOp, CastKind, CmpSel, Cost, CostKind, ExtOperand, ExtUser, MemoryOp, OperandInfo,
     Predicate, Tti, Ty, VectorTy,
 };
-use crate::tti::{LaneOp, VectorInstrContext};
+use crate::tti::{LaneOp, ShuffleKind, VectorInstrContext};
 use crate::types::{Type, TypeId};
 
 /// `TTI::getOperandInfo`: what is known of an operand's value.
@@ -631,13 +632,7 @@ pub fn instruction_cost_known(
         Opcode::ExtractElement | Opcode::InsertElement => {
             lane_cost(tti, context, function, inst, operands, kind).unwrap_or(Cost::INVALID)
         }
-        Opcode::ShuffleVector(mask) => {
-            let source = vector_of(context, operand_type(context, function, operands[0]).unwrap_or(operation.ty));
-            match (vector_of(context, operation.ty), source) {
-                (Some(vector), Some(source)) => shuffle_cost_of(tti, vector, source.count as usize, mask, kind),
-                _ => Cost::INVALID,
-            }
-        }
+        Opcode::ShuffleVector(mask) => shuffle_cost(tti, context, function, operands, operation.ty, mask, kind),
         Opcode::Alloca { .. } => {
             if is_static_alloca(function, inst) {
                 Cost::FREE
@@ -765,86 +760,38 @@ pub fn instruction_cost_known(
     }
 }
 
-/// `ShuffleVectorInst::isSingleSourceMask`: the elements that are not poison
-/// all come from one source (a mask of poison alone is none).
-fn single_source(
-    mask: &[i32],
-    sources: usize,
-) -> bool {
-    let (mut lhs, mut rhs) = (false, false);
-    for &lane in mask.iter().filter(|lane| **lane >= 0) {
-        lhs |= (lane as usize) < sources;
-        rhs |= (lane as usize) >= sources;
-    }
-    lhs != rhs
-}
-
-/// The mask rows of `ShuffleVectorInst` over `n` source lanes (a shuffle that
-/// keeps the length), each true when every lane that is not poison fits.
-fn mask_is(
-    mask: &[i32],
-    fits: impl Fn(usize, usize) -> bool,
-) -> bool {
-    mask.iter().enumerate().all(|(at, &lane)| lane < 0 || fits(at, lane as usize))
-}
-
-/// `TargetTransformInfoImplBase::getInstructionCost`,
-/// `Instruction::ShuffleVector` (L1638-1745): the kind the mask is, priced by
-/// the target's `getShuffleCost`. A shuffle that changes the length and is not
-/// the widening of an identity is not priced here.
-fn shuffle_cost_of(
+/// The `ShuffleVector` arm of `TargetTransformInfoImplBase::getInstructionCost`
+/// (`shufflemask::classify`); where the target has no price it is invalid,
+/// never cheap.
+fn shuffle_cost(
     tti: &dyn Tti,
-    vector: VectorTy,
-    sources: usize,
+    context: &Context,
+    function: &Function,
+    operands: &[Operand],
+    ty: TypeId,
     mask: &[i32],
     kind: CostKind,
 ) -> Cost {
-    use crate::tti::ShuffleKind;
-    let n = sources;
-    // All poison: free, whatever the length.
-    if mask.iter().all(|lane| *lane < 0) {
-        return Cost::FREE;
-    }
-    if mask.len() != n {
-        // `isIdentityWithPadding`: the source's lanes in place, then poison.
-        let padded = mask.len() > n
-            && mask
-                .iter()
-                .enumerate()
-                .all(|(at, &lane)| if at < n { lane < 0 || lane as usize == at } else { lane < 0 });
-        return if padded { Cost::FREE } else { Cost::INVALID };
-    }
-    let pow2 = n >= 2 && n.is_power_of_two();
-    let single = single_source(mask, n);
-    let shuffle = |shuffle: ShuffleKind| tti.shuffle_cost(shuffle, vector, mask, kind).unwrap_or(Cost::INVALID);
-    if single && mask_is(mask, |at, lane| lane == at || lane == n + at) {
-        return Cost::FREE;
-    }
-    if single && n >= 2 && mask_is(mask, |at, lane| lane == n - 1 - at || lane == 2 * n - 1 - at) {
-        return shuffle(ShuffleKind::Reverse);
-    }
-    if pow2
-        && (mask[0] == 0 || mask[0] == 1)
-        && mask[1] - mask[0] == n as i32
-        && mask.iter().enumerate().skip(2).all(|(at, &lane)| lane >= 0 && lane - mask[at - 2] == 2)
-    {
-        return shuffle(ShuffleKind::Transpose);
-    }
-    if single && mask_is(mask, |_, lane| lane == 0 || lane == n) {
-        return shuffle(ShuffleKind::Broadcast);
-    }
-    if single {
-        return shuffle(ShuffleKind::PermuteSingleSrc);
-    }
-    if mask_is(mask, |at, lane| lane == at || lane == n + at) {
-        return shuffle(ShuffleKind::Select);
-    }
-    // `isSplice` needs the index `getShuffleCost` is given: not priced here.
-    if let Some(first) = mask.iter().position(|lane| *lane >= 0) {
-        let start = mask[first] as usize - first.min(mask[first] as usize);
-        if (1..n).contains(&start) && mask_is(mask, |at, lane| lane == start + at) {
-            return Cost::INVALID;
+    let (Some(source), Some(result)) =
+        (operand_type(context, function, operands[0]).and_then(|ty| vector_of(context, ty)), vector_of(context, ty))
+    else {
+        return Cost::INVALID;
+    };
+    let undef = |operand: Operand| {
+        matches!(operand, Operand::Constant(c) if matches!(context.get(c).kind, ConstantKind::Undef | ConstantKind::Poison))
+    };
+    let at = |ty: VectorTy, kind_of_shuffle, mask: &[i32]| tti.shuffle_cost(kind_of_shuffle, ty, mask, kind);
+    match classify(mask, source.count as i32, undef(operands[1])) {
+        Priced::Free => Cost::FREE,
+        Priced::Unpriced => Cost::INVALID,
+        Priced::Shuffle { kind: shuffle, mask, wide } => {
+            at(if wide { result } else { source }, shuffle, &mask).unwrap_or(Cost::INVALID)
+        }
+        Priced::Narrowing { first, mask: widened, extract } => {
+            match (at(source, first, &widened), at(source, ShuffleKind::ExtractSubvector, &extract)) {
+                (Some(one), Some(two)) => one + two,
+                _ => Cost::INVALID,
+            }
         }
     }
-    shuffle(ShuffleKind::PermuteTwoSrc)
 }

@@ -51,6 +51,7 @@ pub mod idf;
 pub mod image;
 pub mod inline;
 pub mod instructioncost;
+pub mod shufflemask;
 pub mod interpret;
 mod intrinsic_attrs;
 pub mod intrinsics;
