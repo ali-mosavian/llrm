@@ -119,7 +119,7 @@ use crate::backend::edges::{SplitBytes, SplitGain, may_split_for_size};
 use crate::backend::liveness;
 use crate::liveness::blockfrequency::{Graph, MachineBlockFrequencyInfo, MachineBranchProbabilityInfo};
 use crate::liveness::cfg::{Cfg, DomTree};
-use crate::model::ir::{Imm, Loc, Operation};
+use crate::model::ir::{Imm, Loc, Operation, Semantics};
 use crate::model::lir::{Block, Insn, LirBody};
 use crate::model::passes::LIRTransform;
 use crate::support::hash::{HashMap, HashSet, IndexMap};
@@ -315,6 +315,16 @@ enum Use {
     Phi { block: usize, from: i64 },
 }
 
+/// An edge a size build may split: the instruction that would sink along it.
+struct Pending {
+    edges: Vec<(usize, usize)>,
+    /// The successor, and the instruction without the values it defines: the
+    /// blocks of equal keys on one successor are equal blocks, which tail
+    /// merging makes one.
+    key: (usize, String),
+    gain: SplitGain,
+}
+
 /// Where each value is read, in the body's order: one array cut by value,
 /// found by counting (`MachineRegisterInfo`'s use lists, without a list for
 /// each value).
@@ -420,6 +430,9 @@ struct Sinker {
     store_instr_cache: HashMap<(usize, usize), Vec<Arc<Insn>>>,
     /// `ToSplit`.
     to_split: Vec<(usize, usize)>,
+    /// The edges a size build may split once the round has seen every
+    /// candidate: what they spare is priced for the blocks that merge.
+    pending: Vec<Pending>,
     changed: bool,
     regs: llrm_lir::registers::Regs,
     bits: u32,
@@ -507,6 +520,7 @@ impl Sinker {
                 considered: HashSet::default(),
                 merged: HashMap::default(),
                 to_split: Vec::new(),
+                pending: Vec::new(),
                 has_store_cache: HashMap::default(),
                 store_instr_cache: HashMap::default(),
                 changed: false,
@@ -567,6 +581,7 @@ impl Sinker {
             stated,
             merged: HashMap::default(),
             to_split: Vec::new(),
+            pending: Vec::new(),
             has_store_cache: HashMap::default(),
             store_instr_cache: HashMap::default(),
             changed: false,
@@ -1065,6 +1080,24 @@ impl Sinker {
         self.insns.iter().position(|block| block.iter().any(|one| one.defines.contains(&value)))
     }
 
+    /// DEVIATE EDGE-SPLIT-OS: the pending edges whose block pays for itself.
+    /// The blocks of edges that sink the same instruction into one successor
+    /// are equal, and tail merging leaves one of them: they share the jump,
+    /// and each spares its copy.
+    fn price_pending(&mut self) {
+        let mut sharing: HashMap<(usize, String), i64> = HashMap::default();
+        for one in &self.pending {
+            *sharing.entry(one.key.clone()).or_insert(0) += 1;
+        }
+        for one in std::mem::take(&mut self.pending) {
+            let blocks = sharing[&one.key];
+            let gain = SplitGain { copies: one.gain.copies * blocks, duplicated: one.gain.duplicated };
+            if may_split_for_size(self.size, Some(&self.bytes), gain) {
+                self.to_split.extend(one.edges);
+            }
+        }
+    }
+
     /// `PostponeSplitCriticalEdge`.
     fn postpone_split_critical_edge(
         &mut self,
@@ -1078,7 +1111,9 @@ impl Sinker {
             return false;
         }
         let other_ok = deferred.is_none_or(|other| {
-            self.to_split.contains(&(other, to)) || self.legal_to_break_critical_edge(other, to, break_phi_edge)
+            self.to_split.contains(&(other, to))
+                || self.pending.iter().any(|one| one.edges.contains(&(other, to)))
+                || self.legal_to_break_critical_edge(other, to, break_phi_edge)
         });
         // DEVIATE EDGE-SPLIT-OS: at size the block must pay for itself. An
         // instruction only phis read becomes their copy on the edge; one a
@@ -1087,13 +1122,16 @@ impl Sinker {
             copies: if break_phi_edge { one.defines.len() as i64 } else { 0 },
             duplicated: i64::from(deferred.is_some()),
         };
-        if other_ok
-            && may_split_for_size(self.size, Some(&self.bytes), gain)
-            && self.legal_to_break_critical_edge(from, to, break_phi_edge)
-        {
-            self.to_split.push((from, to));
-            if let Some(other) = deferred {
-                self.to_split.push((other, to));
+        if other_ok && self.legal_to_break_critical_edge(from, to, break_phi_edge) {
+            let mut edges = vec![(from, to)];
+            edges.extend(deferred.map(|other| (other, to)));
+            if !self.size {
+                self.to_split.extend(edges);
+            } else {
+                // DEVIATE EDGE-SPLIT-OS: decided at the round's end, over the
+                // edges that sink the same instruction.
+                let what = one.what.as_ref().map(|what| Semantics { dests: Vec::new(), ..what.clone() });
+                self.pending.push(Pending { edges, key: (to, format!("{what:?}")), gain });
             }
             return true;
         }
@@ -1348,6 +1386,7 @@ pub fn sunk_within_ranges(
         for block in 0..sinker.cfg.len() {
             sinker.process_block(block);
         }
+        sinker.price_pending();
         let marked = std::mem::take(&mut sinker.to_split);
         if !sinker.changed && marked.is_empty() {
             return body;
@@ -1732,6 +1771,59 @@ mod tests {
         let moved = sunk(&body, true);
         assert!(!names(&moved, 2).contains(&"mov".to_owned()), "the constant left the latch: {:?}", names(&moved, 2));
         assert!(moved.blocks.len() == 5, "and went into a block of its own on the exit edge");
+    }
+
+    /// QB image.c `imag_read` -Os: six checks each `return false` on failure, a
+    /// constant the exit's phi takes. The pin sinks each into a block on its
+    /// edge and branch folding makes the equal blocks one exit; each alone was
+    /// priced against its own jump, so none was made and six `mov`s stayed
+    /// above the branches (+28 B).
+    #[test]
+    fn test_in_a_size_build_equal_constants_of_one_phi_share_the_block_that_pays() {
+        let imm = |value: i64| Loc::Imm(crate::model::ir::Imm { value, width: 4, address: None });
+        let block =
+            |at: i64, succ: Vec<i64>, insns: Vec<Arc<Insn>>| LirBlock { succ: succ.into(), ..LirBlock::new(at, insns) };
+        let branch = |at: i64| insn(at, Operation::Branch, "jne", vec![], vec![], vec![], vec![]);
+        let cmp = |at: i64| insn(at, Operation::Compare, "cmp", vec![], vec![held(1), imm(32)], vec![], vec![1]);
+        let zero = |at: i64, value: u32| {
+            insn(at, Operation::Move, "mov", vec![held(value)], vec![imm(0)], vec![value], vec![])
+        };
+        let exit = LirBlock {
+            phis: vec![crate::model::lir::Phi { result: 20, incoming: vec![(0, 10), (1, 11), (2, 12), (4, 13)] }]
+                .into(),
+            ..LirBlock::new(3, vec![insn(30, Operation::Return, "ret", vec![], vec![], vec![], vec![])])
+        };
+        let mut body = LirBody::new(
+            "checks",
+            0,
+            vec![
+                block(0, vec![3, 1], vec![zero(0, 10), cmp(1), branch(2)]).into(),
+                block(1, vec![3, 2], vec![zero(10, 11), cmp(11), branch(12)]).into(),
+                block(2, vec![3, 4], vec![zero(20, 12), cmp(21), branch(22)]).into(),
+                exit.into(),
+                block(
+                    4,
+                    vec![3],
+                    vec![insn(40, Operation::Move, "mov", vec![held(13)], vec![imm(1)], vec![13], vec![])],
+                )
+                .into(),
+            ],
+            IndexMap::default(),
+            IndexMap::default(),
+        );
+        body.inputs = [1].into_iter().collect();
+        body.registers = Some(llrm_lir::registers::Regs(&llrm_x86_m16::REGISTER_INFO));
+        // A failure is the rarer way out of each check.
+        for at in 0..3 {
+            body.odds.taken.insert((at, 3), (0.2 * crate::model::lir::BlockOdds::CERTAIN) as u32);
+        }
+        // A jump as dear as one copy: no block pays alone; three equal ones
+        // leave one block between them, and each spares its copy.
+        let bytes = SplitBytes { jump: 2, copy: 2, op: 2, copies_per_value: 1 };
+        let moved = sunk_priced(&body, true, bytes);
+        assert_eq!(moved.blocks.len(), 8, "a block on each of the three edges");
+        let dear = SplitBytes { jump: 6, ..bytes };
+        assert_eq!(sunk_priced(&body, true, dear).blocks.len(), 5, "three copies spare no more than a jump of six");
     }
 
     /// x_collatz -Os m32: `x & 1 ? 3x + 1 : x >> 1` in a loop computed the
