@@ -51,3 +51,24 @@ fn a_paired_double_series_has_no_stack_traffic() {
     let text = String::from_utf8_lossy(&dump.stdout);
     assert!(!text.contains("[rsp"), "{text}");
 }
+
+/// `(-t * q) / <6, 20>` kept the negation as an `xorps` with a sign mask (the
+/// combine of `fdiv (fneg X), C` -> `fdiv X, -C` skipped vectors): the pin
+/// folds it into the divisor.
+#[test]
+fn a_negated_dividend_of_a_vector_is_folded_into_the_constant_divisor() {
+    let llc = tools::llc();
+    let dir = scratch::dir("v2f64-fdiv-negated");
+    let object = dir.join("a.o");
+    let run = tools::cc("x86_64-linux")
+        .env("LLRM_LLC", llc)
+        .args(["-O2", "-w", "-ffreestanding", "-c", "-o"])
+        .arg(&object)
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/v2f64_fdiv_negated.c"))
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let dump = Command::new("objdump").args(["-d", "--no-show-raw-insn", "-M", "intel"]).arg(&object).output().unwrap();
+    let text = String::from_utf8_lossy(&dump.stdout);
+    assert!(!text.contains("xorps"), "{text}");
+}
