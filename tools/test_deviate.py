@@ -343,3 +343,23 @@ def test_a_marker_in_any_tracked_file_is_read_not_only_in_listed_extensions(tmp_
     found = deviate.declarations()
     assert sorted(found) == ["SCAN-0", "SCAN-1", "SCAN-2", "SCAN-3"]
     assert problems(found["SCAN-0"]) == ["exit 2026-11-20 has passed"]
+
+
+FIELD = "    /// Off: the pin has no such vector.\n    pub word_vectors: bool,\n"
+CALL = "one.with_registers(4)\n    .with_word_vectors(true)\n"
+
+
+def test_a_tti_switch_turned_on_with_no_marker_is_a_problem():
+    """`word_vectors` (#10168) sat turned on for m32 for three weeks with no DEVIATE row: copy_swap +115 B vs the pin, unseen by the scan."""
+    assert len(deviate.unmarked_switches({"crates/target/x/src/tti.rs": FIELD, "crates/target/x/src/lib.rs": CALL})) == 1
+
+
+def test_a_marker_on_the_field_or_at_the_call_or_a_pin_citation_clears_it():
+    marked = "    /// DEVIATE M32-WORD-VEC (owner x86-m32, exit 2026-12-31): gcc's pass.\n" + FIELD
+    assert deviate.unmarked_switches({"a/tti.rs": marked, "b/lib.rs": CALL}) == []
+    assert deviate.unmarked_switches({"a/tti.rs": FIELD, "b/lib.rs": "// DEVIATE X1 m32 2026-12-31\n" + CALL}) == []
+    assert deviate.unmarked_switches({"a/tti.rs": "    /// llvm-project/blob/d1106deb71cc/X.cpp#L1\n" + FIELD, "b/lib.rs": CALL}) == []
+
+
+def test_the_tree_has_no_unmarked_tti_switch():
+    assert deviate.unmarked_switches(deviate.target_texts()) == []

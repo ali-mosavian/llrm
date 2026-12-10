@@ -293,6 +293,34 @@ def orphans(found: dict[str, Deviation], allowed: set[str]) -> list[str]:
     return sorted(set(allowed) - set(found))
 
 
+SWITCH_ON = re.compile(r"\.with_(?P<name>[a-z0-9_]+)\(\s*true\s*\)")
+CITED = re.compile(r"\bDEVIATE\b|llvm-project/")
+
+
+def unmarked_switches(texts: dict[str, str]) -> list[str]:
+    """A target library that turns a Tti switch on (`.with_<field>(true)`) is a deviation unless the call, within 8 lines before it, or the field's doc comment (the 8 lines
+    above `pub <field>:`) carries a `DEVIATE` marker or cites the pin's source (`llvm-project/`). `word_vectors` landed in #10168 with neither."""
+    out = []
+    for path, text in sorted(texts.items()):
+        lines = text.splitlines()
+        for number, line in enumerate(lines):
+            if not (hit := SWITCH_ON.search(line)) or CITED.search("\n".join(lines[max(0, number - 8) : number + 1])):
+                continue
+            field = re.compile(rf"\bpub {hit['name']}:")
+            documented = any(
+                field.search(other) and CITED.search("\n".join(rows[max(0, at - 8) : at]))
+                for rows in (one.splitlines() for one in texts.values())
+                for at, other in enumerate(rows)
+            )
+            if not documented:
+                out.append(f"{path}:{number + 1} | with_{hit['name']}(true) turns a Tti switch on with no DEVIATE marker or pin-source citation at the call or on the field")
+    return out
+
+
+def target_texts() -> dict[str, str]:
+    return {path: (ROOT / path).read_text(errors="replace") for path in files() if path.startswith("crates/target/") and path.endswith(".rs") and "/tests/" not in path}
+
+
 def list_line(one: Deviation, rows: set[str]) -> str:
     owner = one.owner or (f"unparsed: {one.raw}" if one.raw else "-")
     return f"{one.id}\t{one.where}\t{owner}\t{one.exit or '-'}\t{one.cost or '-'}\t{'row' if one.id in rows else 'no row'}"
@@ -315,9 +343,12 @@ def main(argv: list[str]) -> int:
         print("DEVIATE problem:", line)
     for ident in stale:
         print(f"DEVIATE {ident} is {'clean' if ident in found else 'declared by no marker'}: remove it from tools/deviate_baseline.txt")
+    switches = unmarked_switches(target_texts())
+    for line in switches:
+        print("DEVIATE problem:", line)
     costed = [one for one in found.values() if one.cost]
     print(f"{len(found)} deviations; {len(costed)} with a measured cost, {len(found) - len(costed)} without; {len(bad)} new problems, {len(allowed)} baselined", file=sys.stderr)
-    return 1 if bad or stale else 0
+    return 1 if bad or stale or switches else 0
 
 
 if __name__ == "__main__":
