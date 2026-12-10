@@ -1151,7 +1151,8 @@ fn tst_beats_btst(cpu: Cpu) -> bool {
     })
 }
 
-/// DEVIATE M68K-BTST-SIGN (owner m68k, exit 2026-12-31): the
+/// DEVIATE M68K-BTST-SIGN (owner m68k, exit 2027-01-31, ablation 2026-12-10:
+/// off is +2 B and +0.1% clk in 8 cells, none better): the
 /// pin has no counterpart (its `LowerAndToBTST` leaves a constant mask that
 /// fits a `TEST` alone). A mask that is the sign bit of the low byte or word,
 /// `(x & 0x80) != 0` or `(x & 0x8000) != 0` of an `i32`, is the sign of that
