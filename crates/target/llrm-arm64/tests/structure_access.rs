@@ -58,3 +58,13 @@ fn a_structure_load_is_one_instruction_read_in_place() {
         assert!(!text.contains("mov"), "ld{n} copies its vectors:\n{text}");
     }
 }
+
+/// `l[3*x] = a[x]; l[3*x+1] = b[x]; l[3*x+2] = c[x]` (jpeg_fixed `convert`'s
+/// stores): the stride-3 byte stores were "not consecutive", so the loop stayed
+/// scalar, 41 instructions a pixel against the pin's 14 (+14.9% on jpeg_fixed
+/// -O2). It is one `st3` of three byte vectors now.
+#[test]
+fn a_stride_three_byte_store_loop_is_vectorized_with_st3() {
+    let text = asm(include_str!("data/stride_three_store.ll"));
+    assert!(text.contains("st3 {"), "scalar loop:\n{text}");
+}
