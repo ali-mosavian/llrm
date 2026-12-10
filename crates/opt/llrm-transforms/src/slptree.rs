@@ -322,7 +322,7 @@ impl Builder<'_, '_, '_> {
         // that repeats them, where that costs less than inserting every lane.
         let (unique, reuse) = slpgather::unique_lanes(&lanes);
         let (lanes, reuse) = match self.pack_repeats(&lanes, &unique, &reuse, lane_ty, true) {
-            Some(true) => (unique, reuse),
+            Some((true, false)) => (unique, reuse),
             _ => (lanes, Vec::new()),
         };
         self.entries.push(Entry {
@@ -340,7 +340,7 @@ impl Builder<'_, '_, '_> {
     }
 
     /// `EstimatePackPlusShuffleVsInserts` of the bundle `lanes`, which repeats
-    /// a lane: whether to pack it. `None`: not priced.
+    /// a lane: `(PackProfitable, UseOriginal)`. `None`: not priced.
     fn pack_repeats(
         &self,
         lanes: &[Operand],
@@ -348,9 +348,9 @@ impl Builder<'_, '_, '_> {
         reuse: &[i32],
         lane_ty: TypeId,
         gather_only: bool,
-    ) -> Option<bool> {
-        if reuse.is_empty() || !unique.len().is_power_of_two() || unique.len() < 2 {
-            return Some(false);
+    ) -> Option<(bool, bool)> {
+        if reuse.is_empty() || unique.len() < 2 {
+            return Some((false, false));
         }
         let lane = lane_ty_of(self.context(), lane_ty)?;
         let instructions: Vec<InstId> = unique.iter().filter_map(|lane| self.inst_of(*lane)).collect();
@@ -420,8 +420,7 @@ impl Builder<'_, '_, '_> {
             lane,
             half_unique_ok,
         };
-        let (pack, keep_originals) = slpgather::estimate_pack(self.tti, &packing)?;
-        Some(pack && !keep_originals)
+        slpgather::estimate_pack(self.tti, &packing)
     }
 
     /// Whether `value` is loop invariant in the loop of the bundle's block.
@@ -802,8 +801,17 @@ impl Builder<'_, '_, '_> {
         {
             return entry;
         }
-        // A lane that repeats is made once and read through a shuffle.
-        let (unique, reuse) = slpgather::unique_lanes(&lanes);
+        // A lane that repeats is made once and read through a shuffle, or the
+        // bundle keeps its original lanes, repeats included
+        // (`tryToFindDuplicates`).
+        let (mut unique, mut reuse) = slpgather::unique_lanes(&lanes);
+        if !reuse.is_empty() {
+            match self.pack_repeats(&lanes, &unique, &reuse, lane_ty, false) {
+                Some((true, false)) => {}
+                Some((true, true)) => (unique, reuse) = (lanes.clone(), Vec::new()),
+                _ => return self.gather(lanes, lane_ty),
+            }
+        }
         let mut insts = Vec::with_capacity(unique.len());
         for lane in &unique {
             match self.inst_of(*lane) {
@@ -898,9 +906,6 @@ impl Builder<'_, '_, '_> {
         } else {
             None
         };
-        if !reuse.is_empty() && self.pack_repeats(&lanes, &unique, &reuse, lane_ty, false) != Some(true) {
-            return self.gather(lanes, lane_ty);
-        }
         let entry = self.entries.len();
         self.entries.push(Entry {
             kind,

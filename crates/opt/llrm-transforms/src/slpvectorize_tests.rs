@@ -913,3 +913,29 @@ fn a_two_lane_tree_with_more_vector_than_scalar_instructions_is_rejected_on_x86_
     let text = crate::testing::printed(&module);
     assert_eq!(text.matches("<2 x float>").count(), 0, "{text}");
 }
+
+/// matmul -O3 (x86_64): a window of eight stores whose values are six `add`s
+/// (two repeat) was a gather root, so only the first row of `a[i][j]` was
+/// vectorized (667 against the pin's 630 kernel instructions). The pin keeps
+/// the original lanes, repeats included (`tryToFindDuplicates`).
+#[test]
+fn a_store_window_of_six_unique_adds_in_eight_lanes_is_one_vector_add() {
+    let mut text = String::from("define void @f(ptr noalias %o, i16 %s) {\nentry:\n");
+    for k in 1..=6 {
+        text += &format!("  %a{k} = add i16 %s, {k}\n");
+    }
+    for (i, k) in [1, 2, 3, 4, 5, 6, 1, 2].iter().enumerate() {
+        text += &format!(
+            "  %p{i} = getelementptr inbounds i16, ptr %o, i64 {i}\n  store i16 %a{k}, ptr %p{i}, align 2\n"
+        );
+    }
+    text += "  ret void\n}\n";
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut module = parsed(&text);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("add <8 x i16>").count(), 1, "{text}");
+}
