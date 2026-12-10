@@ -803,11 +803,12 @@ pub fn object_flagged(
     let mut object = build(settled)?;
     // Auto assumes the globals sit within a 16-bit displacement of the code
     // that names them, and the code is in front of them: the module's `.text`
-    // counts with its data. Known only once compiled, so a module whose text
-    // and data together pass the reach is built again with absolute data.
+    // counts with its data, and the runtime it pulls takes `LIBRARY_ROOM`.
+    // Known only once compiled, so a module whose text and data together pass
+    // what is left of the reach is built again with absolute data.
     if model == CodeModel::Auto
         && settled == CodeModel::Small
-        && text_bytes(&object) + data_bytes > CodeModel::SMALL_REACH
+        && text_bytes(&object) + data_bytes > CodeModel::SMALL_REACH - CodeModel::LIBRARY_ROOM
     {
         settled = CodeModel::Medium;
         object = build(settled)?;
