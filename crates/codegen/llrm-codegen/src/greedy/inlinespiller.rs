@@ -1868,9 +1868,10 @@ impl InlineSpiller<'_> {
         // afterwards. DEVIATE REMAT-VN-1 x86 2027-03-10: the tables are
         // per register, the pin remakes per value number
         // (`getVNInfoAt`); this guard narrows them. A guard against a
-        // miscompile (#11075), so it is not ablated: the path is reached by
-        // no QB module, bench program or run test at O2/Os (counted
-        // 2026-12-10). Exit: answer from the reaching def by value number.
+        // miscompile (#11075), so it is not ablated. Reaches counted
+        // 2026-12-10: 0 over the QB C modules, bench and run tests;
+        // control `tests/run/qb/pow_stack_depth.bas` at -O1/-Os/-O2: 2
+        // refused, 0 kept. Exit: answer from the reaching def by value number.
         let alone = |lis: &LiveIntervals, value: u32| {
             lis.operands(value).iter().all(|operand| !operand.is_def || operand.instr == user)
         };
