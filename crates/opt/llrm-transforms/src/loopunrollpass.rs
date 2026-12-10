@@ -3124,7 +3124,8 @@ pub fn unroll_function(
     unroll_function_on(module, name, tti, options, None)
 }
 
-/// `unroll_function` for a program of its own for `target`: the machine's costs.
+/// `unroll_function` for a program of its own for `target`: the machine's
+/// costs.
 pub fn unroll_function_on(
     module: &mut llrm_mir::module::Module,
     name: &str,
