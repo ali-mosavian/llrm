@@ -799,7 +799,7 @@ pub struct Tuning {
     /// `shouldMaximizeVectorBandwidth(RGK_FixedWidthVector)`: `LoopVectorize`
     /// sizes the widest VF by the smallest type of the loop. false: the pin's
     /// x86 (the widest type, so a byte sum into an `i64` stays at VF 2).
-    /// DEVIATE LV-BW (owner x86-m64, exit 2027-03-31: review): ON beats the
+    /// DEVIATE LV-BW (owner x86-m64, exit 2027-03-31, row LV-BW): ON beats the
     /// pin, which is OFF on x86 (`LoopVectorizationPlanner.cpp` L171, pin
     /// d1106deb71cc). Not a pin analogue. Instructions:u, one binary,
     /// 225 corpus and bench cells, off against on at a19f0b2ee6: on is
