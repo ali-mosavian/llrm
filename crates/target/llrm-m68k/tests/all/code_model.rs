@@ -203,8 +203,13 @@ fn no_model_given_a_small_module_stays_pc_relative() {
 /// small, and the `(d16,%pc)` reference to `g` was out of reach once the code
 /// is counted.
 fn big_function_ir() -> String {
+    stores_ir(6_000)
+}
+
+/// [`big_function_ir`] with `count` stores (6 B of code each).
+fn stores_ir(count: usize) -> String {
     let stores: String =
-        (0..6_000).map(|n| format!("  store volatile i32 {}, ptr @g, align 4\n", 100_000 + n)).collect();
+        (0..count).map(|n| format!("  store volatile i32 {}, ptr @g, align 4\n", 100_000 + n)).collect();
     format!(
         "target datalayout = \"E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16\"\n@g = global i32 0\n\
          define void @big() {{\n{stores}  ret void\n}}\n"
@@ -219,5 +224,33 @@ fn auto_counts_the_code_with_the_data_against_the_reach() {
         let auto = object_in(&ir, cpu, Level::Os, "big", CodeModel::Auto).expect("auto compiles");
         let medium = object_in(&ir, cpu, Level::Os, "big", CodeModel::Medium).expect("medium compiles");
         assert_eq!(auto, medium, "text and data pass 32 KiB: absolute data, as medium");
+    }
+}
+
+/// `fcmp_all` at 68000 -O2 is 22.8 KB of code and 56 B of `.bss`, under the
+/// 32 KiB reach, yet did not link: its soft-float routines sit between its code
+/// and its `.bss` (`relocation truncated to fit: R_68K_PC16 against .bss`, 2
+/// cells of the corpus). `Auto` keeps `LIBRARY_ROOM` of the reach free.
+#[test]
+fn auto_leaves_room_for_the_runtime_the_module_pulls() {
+    for cpu in ["68000", "68020"] {
+        let cpu = cpu_of(cpu).unwrap();
+        let ir = stores_ir(3_400);
+        let auto = object_in(&ir, cpu, Level::Os, "big", CodeModel::Auto).expect("auto compiles");
+        let medium = object_in(&ir, cpu, Level::Os, "big", CodeModel::Medium).expect("medium compiles");
+        let small = object_in(&ir, cpu, Level::Os, "big", CodeModel::Small).expect("small compiles");
+        assert_ne!(small, medium, "the module is big enough to tell the models apart");
+        assert_eq!(auto, medium, "{cpu:?}: about 20 KB of code leaves under the room for the runtime");
+    }
+}
+
+#[test]
+fn auto_keeps_a_module_that_leaves_the_room_pc_relative() {
+    for cpu in ["68000", "68020"] {
+        let cpu = cpu_of(cpu).unwrap();
+        let ir = stores_ir(1_500);
+        let auto = object_in(&ir, cpu, Level::Os, "big", CodeModel::Auto).expect("auto compiles");
+        let small = object_in(&ir, cpu, Level::Os, "big", CodeModel::Small).expect("small compiles");
+        assert_eq!(auto, small, "{cpu:?}: about 9 KB of code leaves the room");
     }
 }
