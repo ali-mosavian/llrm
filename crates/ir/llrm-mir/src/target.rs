@@ -1849,7 +1849,7 @@ pub struct OperationCosts {
     /// 6502 table was fit. m68k reads it exactly: it counts one word per
     /// operand, so both reads agree.
     ///
-    /// DEVIATE (CALL-ARGS-SKIP, owner 6502, exit 2026-11-26): its
+    /// DEVIATE (CALL-ARGS-SKIP, owner 6502, exit 2026-12-31): its
     /// `function_bytes` and `operation_counts` have read the call this way
     /// since SZ2; its table was fit with it. Exit: refit with the flag on.
     pub exact_call_arguments: bool,
