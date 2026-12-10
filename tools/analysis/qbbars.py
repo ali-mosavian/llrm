@@ -18,7 +18,7 @@ ARCHES={
  'arm64':{'tgt':'arm64-glibc','sysroot':'LLRM_ARM64_SYSROOT','family':'arm64','cc':[],'reloc':('-fPIE',),'gcc':'aarch64-linux-gnu-gcc-15','gcc_cc':[],'extra':[],'clang':['--target=aarch64-linux-gnu'],'llc':'llrm-arm64-llc','std':'c2x'},
 }
 for cpu in ('68000','68020'):  # gcc-only bar: no clang for m68k
-    ARCHES['m68k-'+cpu]={'tgt':'m68k-'+cpu,'family':'none','cc':[],'reloc':(),'gcc':'m68k-linux-gnu-gcc','gcc_cc':[f'-m{cpu}',*gcc_float('m68k')],'extra':[],'clang':None,'llc':None,'std':'gnu2x',
+    ARCHES['m68k-'+cpu]={'tgt':'m68k-'+cpu,'family':'none','cc':[],'reloc':(),'gcc':'m68k-linux-gnu-gcc','objdump':'m68k-linux-gnu-objdump','gcc_cc':[f'-m{cpu}',*gcc_float('m68k')],'extra':[],'clang':None,'llc':None,'std':'gnu2x',
         'label':'module objects, unlinked; gcc -msoft-float'+('; its 68020 float returns are in d0/d1, ours in fp0 (by design): return-site bytes differ' if cpu=='68020' else '')}
 if A not in ARCHES: sys.exit(f'qbbars: ARCH is one of {", ".join(ARCHES)}')
 R=ARCHES[A]; tgt=R['tgt']
@@ -71,6 +71,13 @@ def text(o): return executable(o)
 def whole(o):
     """The executable sections plus the tables in .rodata*/.data* (no .bss): ours puts jump tables in .data, gcc and clang in .rodata, so code alone mis-ranks."""
     return executable(o)+sizes(o,('.rodata','.data'))
+def insns(o,objdump):
+    """Static instructions in the object's executable sections (not executed ones): the lines of `objdump -d` that carry a mnemonic; a long instruction's extra words print on lines without one."""
+    n=0
+    for l in subprocess.run([objdump,'-d',o],capture_output=True,text=True).stdout.splitlines():
+        f=l.split('\t')
+        if len(f)>=3 and re.fullmatch(r'\s*[0-9a-f]+:',f[0]) and f[2].strip(): n+=1
+    return n
 def one(mod):
     f,own=mod
     out={}
@@ -85,6 +92,7 @@ def one(mod):
             o=cmd[-1]
             made=r.returncode==0 and os.path.exists(o)
             out[v]=text(o) if made else None; out[v+'_whole']=whole(o) if made else None
+            if R.get('objdump'): out[v+'_insns']=insns(o,R['objdump']) if made else None
     finally: shutil.rmtree(t,ignore_errors=True)
     return f,out
 def best(o,k=''): return min(o[v+k] for v in BARS)

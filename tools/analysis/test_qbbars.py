@@ -327,3 +327,13 @@ def test_a_trial_cost_inside_the_bar_passes_only_unloaded_and_an_unmeasured_one_
     assert not failed and 'PASS' not in lines[0] and 'NO VERDICT (load 45 > 30)' in lines[0], "a single loaded run is no pass"
     lines, failed = qb['trial_cost'](None)
     assert 'not measured' in lines[0] and 'PASS' not in lines[0], "a dist whose llc has no switch ran both sides the same: a vacuous pass"
+
+
+def test_static_instructions_count_a_long_instruction_once(tmp_path):
+    """A 10-byte `movel #imm,abs` prints on two objdump lines; counting lines read 3 instructions for a 2-instruction function, so a QB module's 'instrs' column was inflated by every long instruction."""
+    c = tmp_path / 'f.c'; o = tmp_path / 'f.o'
+    c.write_text('void f(void){*(volatile int*)0x12345678=100000;}')
+    subprocess.run(['m68k-linux-gnu-gcc', '-m68020', '-O2', '-c', str(c), '-o', str(o)], check=True)
+    ns2 = {'subprocess': subprocess, 're': re}
+    exec(re.search(r'def insns\(o,objdump\):.*?\n(?=def one)', src, re.S).group(0), ns2)
+    assert ns2['insns'](str(o), 'm68k-linux-gnu-objdump') == 2
