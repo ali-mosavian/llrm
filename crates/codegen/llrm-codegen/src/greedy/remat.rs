@@ -61,12 +61,14 @@ pub fn is_trivially_re_materializable(
         // pin flags each target's literal move `isReMaterializable` in its
         // own .td, and arm64 names it `MOVImm`.
         (Operation::Move, _, [Loc::Imm(imm)]) => def.uses.is_empty() && into.width == imm.width,
-        // `LEA32r` of registers: the generic
-        // `isReallyTriviallyReMaterializable` takes a virtual-register use;
+        // `LEA32r` and `LEA64r` of registers: the generic
+        // `isReMaterializableImpl` takes a virtual-register use;
         // `allUsesAvailableAt` asks at the use whether the registers still
-        // hold. The pin does not flag `LEA16r`.
+        // hold. The pin flags neither `LEA16r` nor `LEA64_32r` (a 32-bit
+        // result of a 64-bit address): the result is as wide as the address
+        // and at least 32 bits.
         (Operation::Address, Some("lea"), [Loc::Mem(cell)]) if !def.uses.is_empty() => {
-            (into.width, cell.width) == (4, 4) && def.spread.is_empty() && !def.volatile
+            into.width == cell.width && into.width >= 4 && def.spread.is_empty() && !def.volatile
         }
         // `LEA32r` and `LEA64r` of a frame index or a global, no register in
         // it. DEVIATE RM16-FRAME-LEA (owner x86-m16, exit 2026-12-31): the
@@ -439,6 +441,22 @@ mod tests {
         let what = Semantics {
             name: Some("lea".into()),
             dests: vec![Loc::Held(Held { value: 1, width: 4, offset: 0 })],
+            sources: vec![Loc::Mem(cell)],
+            ..Semantics::new(Operation::Address)
+        };
+        let lea = Insn::new(0, None, Some(what), vec![1], vec![2]);
+        assert!(is_trivially_re_materializable(&lea, false));
+    }
+
+    /// x86-64 QuickrBasic `lexr_line` -Os: `lea 0x50(%rbx)` field addresses
+    /// were held across a loop in registers and spill slots, because only a
+    /// 32-bit `lea` of registers was made again; the pin flags `LEA64r` too.
+    #[test]
+    fn test_a_64_bit_lea_of_registers_is_made_again() {
+        let cell = Mem { base: Some(Held { value: 2, width: 8, offset: 0 }), offset: 0x50, ..Mem::new(None, 8) };
+        let what = Semantics {
+            name: Some("lea".into()),
+            dests: vec![Loc::Held(Held { value: 1, width: 8, offset: 0 })],
             sources: vec![Loc::Mem(cell)],
             ..Semantics::new(Operation::Address)
         };
