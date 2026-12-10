@@ -1034,3 +1034,61 @@ define void @f(ptr %p, i32 %x) optsize {\nentry:\n  %e = call i32 @llvm.abs.i32(
 %p1 = getelementptr i8, ptr %p, i64 1\n  store i8 %o2, ptr %p1, align 1\n  ret void\n}\n");
     assert!(!text.contains("urem <2 x i32>"), "{text}");
 }
+
+/// object_extent_loop_f32 -O3 (x86_64): lane 1 of four `<4 x float>` stored to
+/// a column (`A[k][j]`) was no tree, "root Gather": the stores of lanes read
+/// from two vectors are a tree of two nodes, a shuffle of the vectors under a
+/// vector store (`isFullyVectorizableTinyTree`), priced -1 by the pin
+/// ("Stores SLP vectorized with cost -1 and with tree size 2" twice). The
+/// body stayed ten times as big and the loop was not unrolled.
+#[test]
+fn stores_of_lanes_read_from_two_vectors_are_a_shuffle_and_a_vector_store() {
+    let mut text = String::from(
+        "define void @t(ptr %o, <4 x float> %v0, <4 x float> %v1, <4 x float> %v2, <4 x float> %v3) {\nentry:\n",
+    );
+    for (j, offset) in [(0, 0), (1, 4), (2, 8), (3, 12)] {
+        text += &format!("  %f{j} = extractelement <4 x float> %v{j}, i64 1\n");
+        text += &format!(
+            "  %p{j} = getelementptr inbounds i8, ptr %o, i64 {}\n  store float %f{j}, ptr %p{j}, align 4\n",
+            48 + offset
+        );
+    }
+    text += "  ret void\n}\n";
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut module = parsed(&text);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("store <2 x float>").count(), 2, "{text}");
+    assert_eq!(text.matches("shufflevector <4 x float>").count(), 2, "{text}");
+}
+
+/// The same stores of lane 0 (the pin's rows cost +1 each: 2 for the shuffle,
+/// no saving on a free lane-0 extract) and of four vectors in a row (cost +3
+/// and +1, a gather of four sources) are no tree: the predicate does not make
+/// a gather under stores a tree on its own.
+#[test]
+fn stores_of_lanes_that_the_pin_prices_above_zero_stay_scalar() {
+    let mut text = String::from(
+        "define void @t(ptr %o, <4 x float> %v0, <4 x float> %v1, <4 x float> %v2, <4 x float> %v3) {\nentry:\n",
+    );
+    for j in 0..4 {
+        text += &format!("  %e{j} = extractelement <4 x float> %v{j}, i64 0\n");
+        text += &format!(
+            "  %p{j} = getelementptr inbounds i8, ptr %o, i64 {}\n  store float %e{j}, ptr %p{j}, align 4\n",
+            4 * j
+        );
+    }
+    text += "  ret void\n}\n";
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut module = parsed(&text);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("<2 x float>").count() + text.matches("<4 x float> <").count(), 0, "{text}");
+    assert_eq!(text.matches("store float").count(), 4, "{text}");
+}
