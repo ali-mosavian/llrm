@@ -669,9 +669,10 @@ impl llrm_target::Target for M64 {
                             // and -O3, not gcc's 8.
                             recursive_inlining_depth: Some((2, 2)),
                             // DEVIATE REC-11-M64 (owner x86-m64, exit
-                            // 2026-12-31): the sheet's byte rate (a 64 B line
-                            // filled in 10 clocks) prices the copies of a
-                            // recursion that exposes only its calls.
+                            // 2027-03-10, row REC-11-M64): the sheet's byte
+                            // rate (a 64 B line filled in 10 clocks) prices the
+                            // copies of a recursion that exposes only its
+                            // calls.
                             recursion_milliclocks_per_byte: TIMINGS.cpu("x86-64").and_then(|cpu| cpu.byte_rate()),
                             // DEVIATE REC5-1 (owner x86,
                             // exit 2026-12-31), as m32.
