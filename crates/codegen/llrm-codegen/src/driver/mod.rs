@@ -391,7 +391,15 @@ pub fn optimized_program(
         None => return Err(format!("the module states no datalayout; {}'s is `{layout}`", options.arch.name())),
     }
     let cpu = options.cpu()?;
-    let mut program = Program::new(vec![module], cpu.target_under(&*options.arch, options.abi.as_deref()))?;
+    let target = cpu.target_under(&*options.arch, options.abi.as_deref());
+    if let Some(tti) = target.tti() {
+        // -Os keeps the pair's two calls: they are fewer bytes than the
+        // multiply-subtract the pin's `DivRemPairs` writes (DR1).
+        tti.set_wide_divide_libcall(
+            !options.pipeline.for_size && options.libcalls.iter().any(|(name, ..)| name == "__divdi3"),
+        );
+    }
+    let mut program = Program::new(vec![module], target)?;
     if llrm_support::debug::verifying() {
         timed("mir verify frontend", || verified(&program, "the frontend"))?;
     }
