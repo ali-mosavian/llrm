@@ -118,4 +118,17 @@ mod tests {
         }
         assert!(clocks(Cpu::M68000, Some("s"), "%d0, %fp0").is_err());
     }
+
+    /// objdump writes `fmoved %fp0,%sp@-`: `from_gnu` left the format suffix on
+    /// the mnemonic, so the line was not an `fmove` and 16 float programs'
+    /// 68020 clocks read "uncovered code in the cycles table".
+    #[test]
+    fn an_objdump_fmove_is_priced() {
+        for (gnu, clocks) in [("fmoved %fp0,%sp@-", 86 + 6), ("fmovex %sp@+,%fp0", 56 + 6)] {
+            let text = super::super::from_gnu(gnu).unwrap();
+            assert!(text.starts_with("fmove."), "{gnu} -> {text}");
+            let cost = super::super::cost_on(Cpu::M68020, &text, 4, false);
+            assert_eq!(cost.map(|c| c.clocks), Ok(clocks), "{gnu} -> {text}");
+        }
+    }
 }

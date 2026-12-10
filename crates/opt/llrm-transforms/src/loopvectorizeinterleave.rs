@@ -490,7 +490,12 @@ pub(crate) fn extract(
                 }
                 cost += price.value;
                 priced.push(match (select, own, feeding) {
-                    (false, Some(predicate), _) => Recipe::Compare { op, lane: ty, predicate },
+                    (false, Some(predicate), _) => Recipe::Compare {
+                        op,
+                        lane: ty,
+                        predicate,
+                        second_constant: matches!(data.operands[1], Operand::Constant(_)),
+                    },
                     // A select by a condition the loop makes widens to a vector
                     // select; any other (a loop-invariant condition) is a
                     // different recipe to the pin.
