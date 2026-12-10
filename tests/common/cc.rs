@@ -243,14 +243,13 @@ impl LlrmC {
             _ => None,
         };
         // llrm-c's own conventions, which the rows no longer default to; an
-        // `-mabi=` among the arguments comes later and wins. `-mabi=watcom`
-        // alone also makes `char` unsigned, which llrm-c's was not.
+        // `-mabi=` among the arguments comes later and wins.
         let named_target =
             self.arguments.iter().any(|one| one.to_string_lossy().starts_with("--target") || one == "-target")
                 || self.environment.iter().any(|(key, _)| key == "LLRM_CC_TARGET");
         let llrm_c_conventions: &[&str] = match (flat64 || named_target, wide) {
             (true, _) => &[],
-            (false, true) => &["-mabi=watcom", "-fsigned-char"],
+            (false, true) => &["-mabi=watcom"],
             (false, false) => &["-mabi=regparm3"],
         };
         let mut command = Command::new(env!("CARGO_BIN_EXE_llrm-cc"));

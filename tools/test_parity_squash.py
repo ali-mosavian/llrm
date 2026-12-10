@@ -2210,37 +2210,53 @@ def test_a_tool_test_run_past_the_old_cap_is_no_refusal_when_the_cap_is_raised(t
     assert ps.tool_test_failures(["tools/test_slow.py"], tmp_path, run=run, ensure=lambda: "") == ["the tool tests ran past 600 s"]
 
 
-def test_the_tests_get_the_clang_of_the_trees_own_pin(tmp_path):
-    """#5789 bumped the pin's m16 sha in a batch while the runner's LLRM_CLANG_M16 stayed the old build: the dosbatch tests refused the batch ("not the pinned clang")."""
-    (tmp_path / "tree/toolchain/clang").mkdir(parents=True)
-    (tmp_path / "tree/toolchain/clang/pin").write_text("aaaa # upstream\nbbbb # m16 fork\n")
-    for sha in ("bbbb", "cccc"):
-        (tmp_path / "by" / sha / "bin").mkdir(parents=True)
-        (tmp_path / "by" / sha / "bin/clang").write_text("")
-    env = {"LLRM_CLANG_M16": "/old/clang"}
-    ps.with_pinned_clang(env, tmp_path / "tree", tmp_path / "by")
-    assert env["LLRM_CLANG_M16"] == str(tmp_path / "by/bbbb/bin/clang")
-    (tmp_path / "tree/toolchain/clang/pin").write_text("aaaa\ndddd\n")
-    env = {"LLRM_CLANG_M16": "/old/clang"}
-    ps.with_pinned_clang(env, tmp_path / "tree", tmp_path / "by")
-    assert env["LLRM_CLANG_M16"] == "/old/clang", "no build for the sha: the runner's value stays"
-
-
-def test_the_tests_get_the_m68k_clang_tree_and_its_absence_is_reported(tmp_path, capsys):
-    """m68k-linux compiles need the patched clang (gcc's layout); a runner without its tree must say so, not compile with the wrong layout."""
-    tree = tmp_path / "tree"
+def _tree_pinned_at(tmp_path, name, upstream, m16, m68k):
+    """A tree holding clangbuild.sh and a pin of the three shas (40 hex digits each, as the real file)."""
+    tree = tmp_path / name
     (tree / "toolchain/clang").mkdir(parents=True)
     shutil.copy(Path(__file__).resolve().parent.parent / "toolchain/clangbuild.sh", tree / "toolchain/clangbuild.sh")
-    (tree / "toolchain/clang/pin").write_text("aaaa # upstream\nbbbb # m16 fork\n" + "c" * 40 + " # m68k\n")
-    env = {"XDG_CACHE_HOME": str(tmp_path / "cache")}
-    ps.with_pinned_clang(env, tree, tmp_path / "by")
-    assert "LLRM_CLANG_M68K" not in env
-    assert "no m68k clang tree" in capsys.readouterr().out
-    clang = tmp_path / "cache/llrm" / ("clang-m68k-" + "c" * 12) / "bin/clang"
+    (tree / "toolchain/clang/pin").write_text(f"{upstream * 40} # upstream\n{m16 * 40} # m16 fork\n{m68k * 40} # m68k\n")
+    return tree
+
+
+def _build(tmp_path, kind, sha):
+    clang = tmp_path / "cache/llrm" / f"{kind}-{sha * 12}" / "bin/clang"
     clang.parent.mkdir(parents=True)
     clang.write_text("")
-    ps.with_pinned_clang(env, tree, tmp_path / "by")
-    assert env["LLRM_CLANG_M68K"] == str(clang)
+    return clang
+
+
+def test_each_tree_gets_the_clangs_of_its_own_pin(tmp_path):
+    """The runner's LLRM_CLANG_M16 moved to the new fork clang while the tree's pin was still the old one: 35 of 39 behavioural programs read wrong on #11450 (2026-12-09).
+    Each tree takes its pin, m16 and m68k clangs from its own toolchain/clang/pin; the runner's environment is only the fallback."""
+    assert shutil.which("sh"), "this test needs sh: it is the clangbuild.sh --print the runner calls"
+    old = _tree_pinned_at(tmp_path, "old", "a", "b", "c")
+    new = _tree_pinned_at(tmp_path, "new", "d", "e", "f")
+    built = {(kind, sha): _build(tmp_path, kind, sha) for kind, sha in (("clang", "a"), ("clang-m16", "b"), ("clang-m68k", "c"), ("clang", "d"), ("clang-m16", "e"), ("clang-m68k", "f"))}
+    for tree, shas in ((old, "abc"), (new, "def")):
+        env = {"XDG_CACHE_HOME": str(tmp_path / "cache"), "LLRM_CLANG_M16": "/runner/m16", "LLRM_PIN_CLANG": "/runner/pin", "LLRM_CLANG_M68K": "/runner/m68k"}
+        assert ps.with_pinned_clang(env, tree) == []
+        assert env["LLRM_PIN_CLANG"] == str(built["clang", shas[0]])
+        assert env["LLRM_CLANG_M16"] == str(built["clang-m16", shas[1]])
+        assert env["LLRM_CLANG_M68K"] == str(built["clang-m68k", shas[2]])
+
+
+def test_a_pinned_clang_that_is_not_built_is_named_and_the_runners_value_stays(tmp_path):
+    """A tree whose pin names a clang nobody built must fail its batch with the directory and the command that builds it, not compile with another tree's clang."""
+    tree = _tree_pinned_at(tmp_path, "tree", "a", "b", "c")
+    _build(tmp_path, "clang", "a")
+    env = {"XDG_CACHE_HOME": str(tmp_path / "cache"), "LLRM_CLANG_M16": "/runner/m16", "LLRM_CLANG_M68K": "/runner/m68k"}
+    missing = ps.with_pinned_clang(env, tree)
+    assert len(missing) == 2
+    assert f"clang-m16-{'b' * 12}" in missing[0] and "toolchain/clangbuild.sh m16" in missing[0]
+    assert f"clang-m68k-{'c' * 12}" in missing[1] and "toolchain/clangbuild.sh m68k" in missing[1]
+    assert env["LLRM_CLANG_M16"] == "/runner/m16" and env["LLRM_CLANG_M68K"] == "/runner/m68k"
+
+
+def test_a_tree_without_a_pin_file_keeps_the_runners_clangs(tmp_path):
+    env = {"LLRM_CLANG_M16": "/runner/m16"}
+    assert ps.with_pinned_clang(env, tmp_path / "bare") == []
+    assert env == {"LLRM_CLANG_M16": "/runner/m16"}
 
 
 def test_a_compiler_pr_without_a_judge_line_is_not_refused_and_the_warning_is_printed(tmp_path, monkeypatch, capsys):

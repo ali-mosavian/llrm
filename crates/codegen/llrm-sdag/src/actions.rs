@@ -1528,6 +1528,9 @@ impl TargetLowering {
         t.set_ops(&[FSin, FCos], &floats, Expand);
         // L829..L830
         t.set_ops(&[FPow], &floats, Expand);
+        // TargetLoweringBase.cpp#L851: no instruction, so a call of libm's.
+        t.set_ops(&[FExp, FExp2, FLog, FLog2, FAtan], &floats, Expand);
+        t.set_libm_libcall_names();
         t.set_ops(&[FCopySign], &floats, Custom);
         t.set_ops(&[FpExtend], &[MVT::F32], Legal);
         t.set_ops(&[FpExtend], &[MVT::F64], Custom);

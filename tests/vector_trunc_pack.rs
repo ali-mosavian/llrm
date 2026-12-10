@@ -2,7 +2,11 @@
 //! lane at a time through the stack on x86-64 (a `movd`, a `pshufd` and a byte
 //! store a lane, then a reload); the pin packs them (`packuswb`, `packssdw`).
 
+mod common;
+
 use std::process::Command;
+
+use common::host_cc::link_and_run;
 
 // The compiles run without `LLRM_VERIFY` (set for tests by .cargo/config.toml):
 // the verifier refuses `bitcast <2 x i8> to i16` and `<16 x i8> to i128` that
@@ -69,7 +73,7 @@ fn bytes_of_a_vector_are_packed_not_stored_one_by_one() {
 fn run(
     source: &str,
     level: &str,
-) -> Option<String> {
+) -> String {
     let scratch = tempfile::tempdir().unwrap();
     let dir = scratch.path();
     std::fs::write(dir.join("a.c"), source).unwrap();
@@ -81,21 +85,14 @@ fn run(
         .output()
         .unwrap();
     assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
-    let linked = Command::new("cc").current_dir(dir).args(["a.o", "-o", "a"]).output().unwrap();
-    if !linked.status.success() {
-        eprintln!("SKIPPED: cannot link: {}", String::from_utf8_lossy(&linked.stderr));
-        return None;
-    }
-    let ran = Command::new(dir.join("a")).output().unwrap();
-    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stdout));
-    Some(String::from_utf8(ran.stdout).unwrap())
+    let printed = link_and_run(dir, &["a.o"]);
+    printed
 }
 
 #[test]
 fn packed_bytes_hold_the_clamped_values() {
-    if let Some(output) = run(KERNEL, "-O2") {
-        assert_eq!(output, "-63155582178825436\n");
-    }
+    let output = run(KERNEL, "-O2");
+    assert_eq!(output, "-63155582178825436\n");
 }
 
 /// A build vector of lanes whose shuffle x86 does not lower is left as it was:
@@ -125,8 +122,7 @@ fn masks_the_backend_does_not_lower_keep_the_lane_code() {
 fn compaction_shuffles_pick_the_lanes_the_mask_names() {
     let source = include_str!("vector_shuffle_compaction.c");
     for level in ["-O1", "-O2"] {
-        if let Some(output) = run(source, level) {
-            assert_eq!(output, "ok\n", "{level}");
-        }
+        let output = run(source, level);
+        assert_eq!(output, "ok\n", "{level}");
     }
 }

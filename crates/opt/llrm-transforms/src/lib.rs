@@ -202,6 +202,7 @@ pub mod combine_select_into_op;
 pub mod combine_select_minmax_cast;
 pub mod combine_select_op_op;
 pub mod combine_select_spf;
+pub mod combine_select_sum;
 pub mod combine_select_tail;
 pub mod combine_select_to_cmp;
 pub mod combine_select_to_phi;

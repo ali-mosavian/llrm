@@ -37,6 +37,9 @@ pub struct FunctionLoweringInfo {
     pub variadic_save: Option<i32>,
     /// `MFI.hasVarSizedObjects()`: a non-static alloca was lowered.
     pub has_var_sized_objects: bool,
+    /// The largest alignment past the stack's that a non-static alloca asks:
+    /// what `CreateVariableSizedObject` raises `MaxAlign` by; 0 for none.
+    pub var_sized_align: u64,
     /// The entry block's writes of zero the runtime's zero-filled frame
     /// already holds (`prezeroed`): not lowered.
     pub prezeroed: llrm_mir::dense::IdSet<InstId>,
@@ -201,6 +204,7 @@ impl FunctionLoweringInfo {
             raised_aligns: IdMap::new(),
             variadic_save: None,
             has_var_sized_objects: false,
+            var_sized_align: 0,
             prezeroed: Default::default(),
             elided_stores: Default::default(),
             elided_args: Default::default(),

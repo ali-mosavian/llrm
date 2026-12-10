@@ -48,7 +48,7 @@ pub struct Side<'a> {
 /// What the allocator needs to know of a register file.
 pub trait Target {
     /// A virtual register's class (`TargetRegisterClass`).
-    type Class: Copy + Debug + Eq;
+    type Class: Copy + Debug + Eq + 'static;
 
     /// The class both allow (`constrainRegClass`), if any.
     fn meet(

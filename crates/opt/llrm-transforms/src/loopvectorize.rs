@@ -498,6 +498,23 @@ fn extract(
             [Operand::Value(condition), ..] => Some(condition),
             _ => None,
         });
+    // Whether `one` reads the number itself, not an address built on it or the
+    // exit test of it against a bound (that arm judges it).
+    let reads_a_number = |user: InstId, index: u32| match function.instruction(user).opcode {
+        Opcode::GetElementPtr { .. } => false,
+        Opcode::ICmp(IntPredicate::Eq | IntPredicate::Ne) if function.instruction(user).result == exit_condition => {
+            !invariant(function.instruction(user).operands[1 - index as usize])
+        }
+        _ => !function.instruction(user).result.is_some_and(|result| address_arithmetic(function, header, result)),
+    };
+    // The induction's update read as a number (`a[i] = i + 1`): a widened add
+    // of its own, beside the scalar step the loop counts by.
+    let step_is_a_number = function
+        .instruction(step)
+        .result
+        .is_some_and(
+            |value| function.users(value).iter().any(|one| one.user != primary && reads_a_number(one.user, one.index)),
+        );
     // What an operand is: a value the loop widened, or a loop-invariant one.
     let source_of = |operand: Operand, widened: &[InstId]| -> Result<Source, Skipped> {
         if let Operand::Value(value) = operand
@@ -558,20 +575,14 @@ fn extract(
                     .iter()
                     .any(
                         |one| {
-                            one.user != step
-                                && match function.instruction(one.user).opcode {
-                                    Opcode::GetElementPtr { .. } | Opcode::Cast(CastOp::Trunc) => false,
-                                    // The exit test (its own arm judges it).
-                                    Opcode::ICmp(IntPredicate::Eq | IntPredicate::Ne)
-                                        if function.instruction(one.user).result == exit_condition =>
-                                    {
-                                        !invariant(function.instruction(one.user).operands[1 - one.index as usize])
-                                    }
-                                    _ => !function
-                                        .instruction(one.user)
-                                        .result
-                                        .is_some_and(|result| address_arithmetic(function, header, result)),
-                                }
+                            if one.user == step {
+                                return step_is_a_number;
+                            }
+                            !matches!(
+                                function.instruction(one.user).opcode,
+                                Opcode::Cast(CastOp::Trunc)
+                            )
+                                && reads_a_number(one.user, one.index)
                         },
                     );
                 if read_as_value {
@@ -1055,6 +1066,20 @@ fn extract(
                 };
                 if step_operand.is_none() {
                     return Err(Skipped("The induction step is not a constant"));
+                }
+                if step_is_a_number {
+                    let lane = element_ty(cx, data.ty).ok_or(Skipped("An element type the target has no vector of"))?;
+                    let operands = [source_of(a, &widened)?, source_of(b, &widened)?];
+                    recipes.push(Recipe::StepRead { lane });
+                    widened.push(inst);
+                    steps.push(Step::Operation(Operation {
+                        inst,
+                        op: WideOp::Binary(BinaryOp::Add),
+                        flags: data.flags,
+                        element: data.ty,
+                        operand_element: data.ty,
+                        operands: [operands[0], operands[1], operands[1]],
+                    }));
                 }
             }
             Opcode::ICmp(predicate) if data.result == exit_condition => {
@@ -2203,7 +2228,10 @@ fn execute(
                     parts.push(function.instruction(made).result.expect("a binary operation"));
                 }
                 wide.push((operation.inst, parts));
-                erased.push(operation.inst);
+                // The update stays: the loop counts by it.
+                if operation.inst != widening.step {
+                    erased.push(operation.inst);
+                }
             }
         }
     }
@@ -2752,6 +2780,21 @@ impl FunctionPass for LoopVectorize {
                         skeleton::check_epilogue_first(unit.context, unit.function, shape.preheader, header, &skeleton);
                     }
                     if let (Some(vf), Some((remainder, _))) = (epilogue, &skeleton.remainder) {
+                        // With both bounds known the main loop leaves into
+                        // the remainder itself: the pin's `scalar.ph` is
+                        // where the epilogue's checks go.
+                        let outside: Vec<BlockId> = unit
+                            .function
+                            .predecessors(*remainder)
+                            .into_iter()
+                            .filter(|block| block != remainder)
+                            .collect();
+                        if let [from] = outside[..]
+                            && unit.function.successors(from).len() > 1
+                        {
+                            let ph = llrm_analysis::edges::split_edge(unit.function, from, *remainder);
+                            unit.function.set_block_name(ph, "scalar.ph");
+                        }
                         worklist.push((*remainder, Some(vf)));
                     }
                 }
