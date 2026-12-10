@@ -2104,6 +2104,10 @@ enum Folded {
     ConstrainedConvert {
         extend: bool,
     },
+    /// `llvm.experimental.constrained.{s,u}itofp`; `signed` for `sitofp`.
+    ConstrainedIntToFp {
+        signed: bool,
+    },
 }
 
 fn folded_intrinsic(name: &str) -> Option<Folded> {
@@ -2122,6 +2126,13 @@ fn folded_intrinsic(name: &str) -> Option<Folded> {
             return Some(Folded::ConstrainedConvert { extend });
         }
     }
+    for (prefix, signed) in
+        [("llvm.experimental.constrained.sitofp", true), ("llvm.experimental.constrained.uitofp", false)]
+    {
+        if name.strip_prefix(prefix).is_some_and(|rest| rest.starts_with('.')) {
+            return Some(Folded::ConstrainedIntToFp { signed });
+        }
+    }
     intrinsic_id_of_name(name).map(Folded::Id)
 }
 
@@ -2131,7 +2142,10 @@ fn folded_intrinsic(name: &str) -> Option<Folded> {
 fn can_constant_fold_intrinsic(id: Folded) -> bool {
     use IntrinsicId::*;
     match id {
-        Folded::IsConstant | Folded::FpToIntChecked { .. } | Folded::ConstrainedConvert { .. } => true,
+        Folded::IsConstant
+        | Folded::FpToIntChecked { .. }
+        | Folded::ConstrainedConvert { .. }
+        | Folded::ConstrainedIntToFp { .. } => true,
         Folded::Id(id) => matches!(
             id,
             Bswap
@@ -2462,6 +2476,44 @@ fn fold_constrained_convert(
         return None;
     }
     Some(folded)
+}
+
+/// `llvm.experimental.constrained.{s,u}itofp` of an integer constant, whatever
+/// the rounding mode and exception behaviour. DEVIATE CONSTRAINED-CONVERT: the
+/// pin lists neither intrinsic in `canConstantFoldCallTo`, so `(long double)0`
+/// under FENV_ACCESS stayed a `__floatsitf` call (gcc folds it). The pin's own
+/// rule (`mayFoldConstrained`, `St == opOK`) is the test: folded only where the
+/// integer's significant bits fit the format, so nothing is inexact and no
+/// status flag can rise.
+fn fold_constrained_int_to_fp(
+    context: &Context,
+    ty: TypeId,
+    ops: &[ConstantId],
+    signed: bool,
+) -> Option<ConstantId> {
+    let value = *ops.first()?;
+    let digits = match context.types.get(ty) {
+        Type::Float(FloatKind::Float) => 24,
+        // x87's constant holds the double nearest its value.
+        Type::Float(FloatKind::Double | FloatKind::X86Fp80) => 53,
+        Type::Float(FloatKind::F128) => 113,
+        _ => return None,
+    };
+    let width = context.types.int_bits(ty_of(context, value))?;
+    let bits = match context.get(value).kind {
+        ConstantKind::Int(bits) => bits,
+        ConstantKind::Null | ConstantKind::Zero => 0,
+        _ => return None,
+    };
+    let magnitude = if signed && width <= 128 && bits >> (width - 1) & 1 == 1 {
+        (mask(width) & !bits).wrapping_add(1) & mask(width)
+    } else {
+        bits
+    };
+    if magnitude != 0 && 128 - magnitude.leading_zeros() - magnitude.trailing_zeros() > digits {
+        return None;
+    }
+    constfold::cast(context, if signed { CastOp::SIToFP } else { CastOp::UIToFP }, value, ty)
 }
 
 /// `llvm.experimental.fp{to}{s,u}i.checked` of a float constant: the integer
@@ -2807,6 +2859,9 @@ fn constant_fold_scalar_call(
 ) -> Option<ConstantId> {
     if let Folded::ConstrainedConvert { extend } = id {
         return fold_constrained_convert(context, ty, ops, extend);
+    }
+    if let Folded::ConstrainedIntToFp { signed } = id {
+        return fold_constrained_int_to_fp(context, ty, ops, signed);
     }
     if ops.iter().any(|&one| is_poison(context, one)) && intrinsic_propagates_poison(id) {
         return Some(poison(context, ty));

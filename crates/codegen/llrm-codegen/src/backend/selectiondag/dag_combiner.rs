@@ -3614,6 +3614,27 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         (combined != node).then_some(combined)
     }
 
+    /// `foldAddSubMasked1`'s test: `masked` is `(and m, 1)`, possibly under a
+    /// zero extension, with `m` (of type `vt`, or truncated from it) all sign
+    /// bits; that `m`.
+    fn masked_all_sign_bits(
+        &self,
+        masked: SDValue,
+        vt: EVT,
+    ) -> Option<SDValue> {
+        let masked = if self.dag.opcode(masked) == ISD::ZeroExtend { self.dag.operand(masked, 0) } else { masked };
+        if self.dag.opcode(masked) != ISD::And || self.dag.const_or_splat(self.dag.operand(masked, 1)) != Some(1) {
+            return None;
+        }
+        let mut m = self.dag.operand(masked, 0);
+        if self.dag.value_type(m) != vt && self.dag.opcode(m) == ISD::Truncate {
+            m = self.dag.operand(m, 0);
+        }
+        let lane = if vt.is_vector() { vt.element() } else { vt };
+        (self.dag.value_type(m) == vt && super::known_bits::num_sign_bits(self.dag, m) == lane.size_in_bits())
+            .then_some(m)
+    }
+
     /// `visitADDLike`: the folds of `n0 + n1` as the add `node` spells them (or
     /// as an add-like `or`); `flags` are the wrap flags the regrouped adds
     /// keep.
@@ -3633,6 +3654,13 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         };
         if is_not(self.dag, n0, n1) || is_not(self.dag, n1, n0) {
             return Some(self.dag.get_constant(ones, vt));
+        }
+        // `foldAddSubMasked1`: `add x, (and m, 1)` where `m` is all ones or
+        // zero in every lane is `sub x, m`.
+        for (x, masked) in [(n0, n1), (n1, n0)] {
+            if let Some(m) = self.masked_all_sign_bits(masked, vt) {
+                return Some(self.dag.get_node(ISD::Sub, vt, &[x, m]));
+            }
         }
         let plain = |dag: &SelectionDAG, v: SDValue| dag.constant(v).filter(|_| !dag.is_opaque(v)).is_some();
         if self.hooks.sub_of_sign_extended_bool()
