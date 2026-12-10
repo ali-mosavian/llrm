@@ -1,6 +1,7 @@
 //! The cost model against the pinned `opt -passes='print<cost-model>'`: every
 //! row of `oracle.txt` (`cpu kind name cost`, made by `oracle.py`).
 
+use llrm_mir::intrinsics::ReduceKind;
 use llrm_mir::tti::*;
 
 use crate::tti::X86;
@@ -534,7 +535,10 @@ fn vector_rows() -> Vec<(String, Result<(), Option<i64>>)> {
         let [_cpu, kind, name, cost] = line.split(' ').collect::<Vec<_>>()[..] else { panic!("{line}") };
         let parts: Vec<&str> = name.split('.').collect();
         let want = cost.parse::<i64>().unwrap();
-        let got = if let Some(op) = arith_of(parts[0]) {
+        let got = if let Some(reduce) = parts[0].strip_prefix("red") {
+            let reduce = if reduce == "or" { ReduceKind::Or } else { ReduceKind::And };
+            x86.vector_reduction_cost(reduce, vector_ty_of(parts[1]), false, kind_of(kind))
+        } else if let Some(op) = arith_of(parts[0]) {
             x86.vector_arithmetic_cost(op, vector_ty_of(parts[1]), kind_of(kind))
         } else {
             x86.vector_cast_cost(
