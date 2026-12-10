@@ -37,6 +37,6 @@ define void @lane0_store(ptr %p, ptr %q) {
 ; CHECK-LABEL: i128_to_bytes proc
 ; CHECK: movaps xmmword ptr [rsi], xmm0
 ; CHECK-LABEL: zext_i104 proc
-; CHECK: movaps xmmword ptr [rsi], xmm0
+; CHECK: movaps xmmword ptr [rsi], xmm1
 ; CHECK-LABEL: lane0_store proc
 ; CHECK: movd dword ptr [rsi], xmm0

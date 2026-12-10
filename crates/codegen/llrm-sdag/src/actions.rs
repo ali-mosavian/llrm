@@ -1237,7 +1237,7 @@ impl TargetLowering {
         // `v2i64` is a multiply).
         let mulh = [ISD::MulHU, ISD::MulHS, ISD::UMulLoHi, ISD::SMulLoHi];
         t.set_ops(&mulh, &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64], Action::Expand);
-        t.set_ops(&[ISD::MulHU, ISD::MulHS], &[MVT::V4I32], Action::Custom);
+        t.set_ops(&[ISD::MulHU, ISD::MulHS], &[MVT::V4I32, MVT::V16I8], Action::Custom);
         t.set_ops(&[ISD::MulHU, ISD::MulHS], &[MVT::V8I16], Action::Legal);
         // `LowerShift`: every 128-bit integer shift (`psllw`... by a constant
         // or a register, and the sequences for the rest; the 64-bit arithmetic

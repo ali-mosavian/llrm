@@ -596,11 +596,13 @@ fn a_variable_vector_shift_is_priced_as_the_pins_sse2_rows() {
 /// A divide or remainder of a vector was not priced, so no loop holding one was
 /// widened (X86V2; 74 queries in 7 QuickrBasic modules). By a splat constant
 /// the pin's rows are the multiply-high sequence (5 to 8 for `<4 x i32>`), a
-/// shift sequence for a power of two (`sdiv` 4, `udiv` 1); a variable divisor,
-/// lanes that differ and 64-bit lanes stay unpriced. The numbers are `opt
+/// shift sequence for a power of two (`sdiv` 4, `udiv` 1); lanes that differ,
+/// 64-bit lanes and a variable divisor are the base model's, scalarized (15
+/// for `udiv` of four lanes by different constants, 200 for 64-bit lanes,
+/// 2000 for a variable `udiv`). The numbers are `opt
 /// -passes='print<cost-model>'` of the pin.
 #[test]
-fn a_vector_divide_by_a_splat_constant_is_priced_as_the_pins_rows() {
+fn a_vector_divide_is_priced_as_the_pins_rows() {
     let x86 = X86::of_cpu("x86-64").unwrap();
     let cost = |op, lane, count, second: OperandInfo| {
         x86.vector_arithmetic_cost_op2(op, VectorTy { lane: Ty::Int(lane), count }, second, CostKind::RecipThroughput)
@@ -620,13 +622,18 @@ fn a_vector_divide_by_a_splat_constant_is_priced_as_the_pins_rows() {
     assert_eq!(cost(SDiv, 32, 2, ten), Some(6));
     assert_eq!(cost(SRem, 32, 2, eight), Some(11));
     assert_eq!(cost(UDiv, 16, 4, OperandInfo::constant(10, 16)), Some(6));
-    assert_eq!(cost(SDiv, 32, 4, OperandInfo::ANY), None, "a variable divisor");
-    assert_eq!(cost(SDiv, 32, 4, OperandInfo { non_uniform: true, ..ten }), None, "lanes that differ");
-    assert_eq!(cost(UDiv, 64, 2, OperandInfo::constant(10, 64)), None, "64-bit lanes");
-    // `v16i8` and `v2i64` have no `LowerMULH` here: pricing them would
-    // vectorize a loop into `CannotSelect`.
-    assert_eq!(cost(UDiv, 8, 16, OperandInfo::constant(10, 8)), None, "8-bit lanes");
-    assert_eq!(cost(SDiv, 8, 16, OperandInfo::constant(8, 8)), None, "8-bit lanes by a power of two");
+    assert_eq!(cost(SDiv, 32, 3, ten), Some(6), "three lanes are four");
+    assert_eq!(cost(SDiv, 32, 6, ten), Some(12), "six lanes are eight");
+    // Bytes: `LowerMULH` of `v16i8`.
+    assert_eq!(cost(UDiv, 8, 16, OperandInfo::constant(10, 8)), Some(14));
+    // Constants that differ by lane, 64-bit lanes and a variable divisor.
+    let lanes = OperandInfo { non_uniform: true, ..ten };
+    assert_eq!(cost(UDiv, 32, 4, lanes), Some(15), "lanes that differ");
+    assert_eq!(cost(SDiv, 32, 4, lanes), Some(19), "lanes that differ, signed");
+    assert_eq!(cost(UDiv, 32, 4, OperandInfo { power_of_two: true, ..lanes }), Some(12), "lanes all powers of two");
+    assert_eq!(cost(UDiv, 64, 2, OperandInfo::constant(10, 64)), Some(200), "64-bit lanes");
+    assert_eq!(cost(UDiv, 32, 4, OperandInfo::ANY), Some(2000), "a variable divisor");
+    assert_eq!(cost(SDiv, 32, 4, OperandInfo::ANY), Some(44), "a variable signed divisor");
 }
 
 /// `getMemoryInstructionCost` at VF 1 adds `getAddressComputationCost` of the
@@ -648,7 +655,7 @@ fn a_multiply_of_two_shorts_widened_to_i64_is_priced_as_pmullw_and_pmulhw() {
     let x86 = X86::of_cpu("x86-64").unwrap();
     let wide = VectorTy { lane: Ty::Int(64), count: 8 };
     let shorts = VectorTy { lane: Ty::Int(16), count: 8 };
-    let short = Some(ExtOperand { kind: CastKind::SExt, src: Ty::Int(16) });
+    let short = Some(ExtOperand { other_zero_bits: 0, kind: CastKind::SExt, src: Ty::Int(16) });
     let multiply = x86.vector_arithmetic_cost_ext(ArithOp::Mul, wide, [short, short], CostKind::RecipThroughput);
     let products = VectorTy { lane: Ty::Int(32), count: 8 };
     let extension = x86.vector_cast_cost(CastKind::SExt, wide, products, CostKind::RecipThroughput);

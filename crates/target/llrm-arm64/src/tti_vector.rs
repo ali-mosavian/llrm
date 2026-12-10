@@ -240,8 +240,8 @@ fn lane_bits(ty: Ty) -> Option<u32> {
 /// ([L3771](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64TargetTransformInfo.cpp#L3771)):
 /// the vector type an `add`, `sub` or `mul` of two extensions is done in
 /// (`smull`, `uaddl`, ...); none if it is not one, or is of at most 64 bits.
-/// `Err`: a `mul` of a `zext` and a value whose known bits decide (`umull`
-/// if they fit half the lane), which this port does not ask (DEVIATE ALU2).
+/// A `mul` of a `zext` and a value whose known bits fit half the lane is
+/// `umull` too (L3818).
 fn bin_ext_widening(
     op: ArithOp,
     dst: VectorTy,
@@ -263,7 +263,15 @@ fn bin_ext_widening(
             }
             dst_bits / 2
         }
-        [Some(one), None] | [None, Some(one)] if op == ArithOp::Mul && one.kind == CastKind::ZExt => return Err(()),
+        // "If one of the operands is a Zext and the other has enough zero bits
+        // to be treated as unsigned, we can still generate a umull, meaning
+        // the zext is free."
+        [Some(one), None] | [None, Some(one)] if op == ArithOp::Mul && one.kind == CastKind::ZExt => {
+            if dst_bits - one.other_zero_bits.min(dst_bits) > dst_bits / 2 {
+                return Ok(None);
+            }
+            size(one)
+        }
         _ => return Ok(None),
     };
     if max * 2 > dst_bits || u64::from(max) * 2 * u64::from(dst.count) <= 64 {
