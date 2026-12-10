@@ -611,6 +611,10 @@ fn gnu_mnemonic(name: &str) -> String {
     if BASES.contains(&name) || set_on_condition(name) {
         return name.to_owned();
     }
+    // `fmoved`, `fmovex`: the coprocessor's operand formats, not `bwls`
+    if let Some(format) = name.strip_prefix("fmove").filter(|f| matches!(*f, "b" | "w" | "l" | "s" | "d" | "x" | "p")) {
+        return format!("fmove.{format}");
+    }
     let split = |name: &str| -> Option<(String, char)> {
         let last = name.chars().last()?;
         let base = &name[..name.len() - 1];
