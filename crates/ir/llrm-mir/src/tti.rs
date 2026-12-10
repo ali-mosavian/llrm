@@ -2531,7 +2531,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE CS2 (owner x86-m32, exit 2026-12-31), with `sinks_select_arms`:
+    /// DEVIATE CS2 (owner x86-m32, exit 2027-03-10), with `sinks_select_arms`:
     /// only an arm that reads the select's other operand is made on its own
     /// path (`c ? x - K : x`). The pin's form copies that operand and operates
     /// on the copy; sunk, the operation is in place under the branch, and the

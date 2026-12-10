@@ -520,7 +520,7 @@ impl FunctionPass for SelectArms {
     }
 }
 
-/// DEVIATE CS2 (owner x86-m32; exit 2026-12-31: the machine-level
+/// DEVIATE CS2 (owner x86-m32; exit 2027-03-10: the machine-level
 /// `EmitLoweredSelect` sinks the operand; measured 2026-12-10 at 9319fc36d2,
 /// instructions:u, against the pin's form: x_adler -O2/-O3 169,545 against
 /// 181,649 (-6.7%); x_isqrt, the other kernel it was made for, no longer
