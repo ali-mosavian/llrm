@@ -7657,3 +7657,18 @@ fn the_bits_of_a_vector_compare_are_a_movmsk_at_m64() {
         assert!(listing.contains(wanted) && !listing.contains("[rsp"), "{name}: {listing}");
     }
 }
+
+/// A `shufflevector` of `<8 x i1>` (a mask built from constants, from the pin's
+/// vectorizer) stopped the type legalizer at "promote result": the function was
+/// refused. The shuffle is made over the promoted `<8 x i16>` inputs.
+#[test]
+fn a_shuffle_of_a_mask_is_promoted_with_its_inputs_at_m64() {
+    let text = "target datalayout = \"@m64-datalayout@\"\n\
+                target triple = \"x86_64-unknown-linux-gnu\"\n\
+                define <8 x i16> @f(<8 x i16> %x, <8 x i16> %y) {\n  \
+                %a = icmp eq <8 x i16> %x, zeroinitializer\n  %b = icmp eq <8 x i16> %y, zeroinitializer\n  \
+                %m = shufflevector <8 x i1> %a, <8 x i1> %b, <8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 8, i32 9, i32 10, i32 11>\n  \
+                %r = select <8 x i1> %m, <8 x i16> zeroinitializer, <8 x i16> splat (i16 1)\n  ret <8 x i16> %r\n}\n";
+    let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), text, "f").unwrap();
+    assert!(!llrm_codegen::backend::masm::text(&built).unwrap().is_empty());
+}
