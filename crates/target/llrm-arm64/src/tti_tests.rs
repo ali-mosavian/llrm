@@ -963,8 +963,42 @@ fn a_single_source_shuffle_costs_what_the_pin_prices() {
     assert_eq!(single(Ty::Float, 4, &[]), Some(3));
     assert_eq!(single(Ty::Float, 4, &[0, 1, 2, 3]), Some(0));
     assert_eq!(single(Ty::Float, 4, &[0, 0, 0, 0]), Some(1));
-    // The 4-lane perfect-shuffle table is not translated: unpriced.
-    assert_eq!(single(Ty::Float, 4, &[2, 0, 3, 1]), None);
+}
+
+/// A 4-lane shuffle of 16 or 32-bit lanes is the perfect-shuffle table's cost
+/// (`getShuffleCost` L7160), whatever its kind: `[2, 0, 3, 1]` was unpriced,
+/// so an SLP tree that needed it never formed, and a 4 x i16 reverse was 1
+/// where the pin's is 2.
+///
+/// Values from the pin: `opt -mtriple=aarch64-linux-gnu
+/// -passes='print<cost-model>' -cost-kind=throughput` (the same at code-size)
+/// on `shufflevector <4 x i32> %a, <4 x i32> %b` by each mask (`<4 x i16>` for
+/// the reverse).
+#[test]
+fn a_four_lane_shuffle_costs_the_perfect_shuffle_tables_price() {
+    let tti = AArch64::of_cpu("generic").unwrap();
+    for k in [CostKind::RecipThroughput, CostKind::CodeSize] {
+        let at = |lane, mask: &[i32]| {
+            tti.shuffle_cost(ShuffleKind::PermuteTwoSrc, VectorTy { lane, count: 4 }, mask, k).map(|c| c.value)
+        };
+        let i32s = |mask: &[i32]| at(Ty::Int(32), mask);
+        assert_eq!(i32s(&[2, 0, 3, 1]), Some(2), "{k:?}");
+        assert_eq!(i32s(&[3, 2, 1, 0]), Some(2), "{k:?}");
+        assert_eq!(i32s(&[0, 4, 1, 5]), Some(1), "{k:?}");
+        assert_eq!(i32s(&[1, 2, 3, 4]), Some(1), "{k:?}");
+        assert_eq!(i32s(&[4, 5, 6, 7]), Some(0), "{k:?}");
+        assert_eq!(i32s(&[0, 1, 6, 7]), Some(1), "{k:?}");
+        assert_eq!(i32s(&[2, 0, -1, 1]), Some(2), "{k:?}");
+        assert_eq!(i32s(&[3, -1, -1, -1]), Some(1), "{k:?}");
+        assert_eq!(i32s(&[1, 1, 6, 6]), Some(2), "{k:?}");
+        assert_eq!(i32s(&[0, 2, 4, 6]), Some(1), "{k:?}");
+        assert_eq!(at(Ty::Int(16), &[3, 2, 1, 0]), Some(2), "{k:?}");
+        assert_eq!(
+            tti.mask_shuffle_cost(VectorTy { lane: Ty::Int(32), count: 4 }, &[2, 0, 3, 1]).map(|c| c.value),
+            Some(2)
+        );
+        assert!(tti.mask_shuffle_cost(VectorTy { lane: Ty::Int(8), count: 16 }, &[0; 16]).is_none());
+    }
 }
 
 /// `getShuffleCost` has no cost-kind gate in the pin (L6978): the table rows

@@ -681,15 +681,34 @@ fn is_rev_mask(
         && mask.iter().enumerate().all(|(i, &m)| m < 0 || m as usize == i - i % block + (block - 1 - i % block))
 }
 
+/// `getPerfectShuffleCost` (`AArch64PerfectShuffle.h`) as `getShuffleCost` uses
+/// it at L7160: a 4-lane shuffle of 16 or 32-bit lanes by a mask under 8 is the
+/// table's cost, whatever the kind. A copy of either source is free; an
+/// undefined lane indexes as 8.
+pub(crate) fn perfect_shuffle_cost(
+    source: VectorTy,
+    mask: &[i32],
+) -> Option<Cost> {
+    let (_, lane) = vector_pieces(source)?;
+    if source.count != 4 || mask.len() != 4 || !matches!(lane, 16 | 32) || mask.iter().any(|&m| m >= 8) {
+        return None;
+    }
+    let copy_of = |base: i32| mask.iter().enumerate().all(|(i, &m)| m < 0 || m == i as i32 + base);
+    if copy_of(0) || copy_of(4) {
+        return Some(Cost::of(0));
+    }
+    let index = mask.iter().fold(0, |all, &m| all * 9 + if m < 0 { 8 } else { m as usize });
+    Some(Cost::of(i64::from(crate::perfect_shuffle::COST[index])))
+}
+
 /// `AArch64TTIImpl::getShuffleCost`
 /// ([L6978](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Target/AArch64/AArch64TargetTransformInfo.cpp#L6978))
 /// of a single-source shuffle of `ty` by `mask`, in the pin's order: the
 /// kind the mask is (`improveShuffleKindFromMask`), identity free, the
 /// one-instruction masks (a lane splat, `zip`, `trn`, `uzp`, `rev`) at one,
 /// then the rows of `ShuffleTbl` (L7194), by register for a vector that
-/// splits. A mask of the sub-register vectors, a 4-lane 16 or 32-bit mask
-/// that is none of those (the perfect-shuffle table, L7160) and the
-/// `BaseT` fall-through are not priced (DEVIATE SLP5 arm64 2026-12-15 (closes
+/// splits. A mask of the sub-register vectors and the `BaseT` fall-through
+/// are not priced (DEVIATE SLP5 arm64 2026-12-15 (closes
 /// when class row SLP lands)).
 pub(crate) fn shuffle_cost(
     kind: llrm_mir::tti::ShuffleKind,
@@ -698,6 +717,9 @@ pub(crate) fn shuffle_cost(
     cost_kind: CostKind,
 ) -> Option<Cost> {
     use llrm_mir::tti::ShuffleKind as K;
+    if let Some(price) = perfect_shuffle_cost(ty, mask) {
+        return Some(price);
+    }
     // An empty mask is the pin's "no mask given": the table row of the kind.
     if !mask.is_empty() && mask.len() != ty.count as usize {
         return None;
@@ -750,10 +772,6 @@ pub(crate) fn shuffle_cost(
         && (splat
             || crate::dag::permute::matched(mask, mask.len()).is_some()
             || [16, 32, 64].iter().any(|&block| is_rev_mask(mask, lane, block)));
-    if mask.len() == 4 && matches!(lane, 16 | 32) {
-        // The perfect-shuffle table: the masks of one instruction are cost 1.
-        return one_instruction.then(|| Cost::of(1));
-    }
     if one_instruction && kind != K::Broadcast {
         return Some(Cost::of(1));
     }
