@@ -218,9 +218,10 @@ fn nbody_phis_two_blocks() -> String {
 #[test]
 fn loop_carried_doubles_become_vector_phis_when_the_loop_is_two_blocks() {
     let text = run(&nbody_phis_two_blocks());
-    // The pin's `opt -passes=slp-vectorizer` (aarch64) makes none of these
-    // phis vectors on this reduced loop; the calls being pure (they stand in
-    // the other block) the inst-count veto now declines the fourth tree.
+    // The pin makes six (`llvm-build-assert-a64/bin/opt
+    // -mtriple=aarch64-linux-gnu -passes=slp-vectorizer -S`, source
+    // d1106deb71cc); this pass makes three: the inst-count veto declines
+    // the fourth tree. Not yet the pin's count.
     assert_eq!(text.matches("phi <2 x double>").count(), 3, "{text}");
 }
 
@@ -1091,4 +1092,38 @@ fn stores_of_lanes_that_the_pin_prices_above_zero_stay_scalar() {
     let text = crate::testing::printed(&module);
     assert_eq!(text.matches("<2 x float>").count() + text.matches("<4 x float> <").count(), 0, "{text}");
     assert_eq!(text.matches("store float").count(), 4, "{text}");
+}
+
+/// fpbench -O3 (x86_64): the five-lane bundle of loop phis that earlier
+/// entries made (`phi <2 x float>`) was a `phi <5 x float>`, rebuilt each
+/// iteration: nbody_single O3 +36,032 Ir, fpbench +617. The pin gathers it
+/// ("full overlap", `IsPHIWithLoop && isVectorized(V)`, L11715-L11731).
+#[test]
+fn a_loop_phi_bundle_made_by_other_entries_is_a_gather_on_x86_64() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut module = parsed(include_str!("../tests/slp/fpbench_phis.ll"));
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert!(text.contains("<2 x float>"), "premise: the phis are vectorized\n{text}");
+    assert_eq!(text.matches("phi <5 x float>").count(), 0, "{text}");
+}
+
+/// `bench_nbody` -O2 (x86_64), as the pipeline leaves it before SLP: the pin
+/// vectorizes the loop's accumulator pairs and their stores (`-debug-only=SLP`
+/// costs -8, -8, -7, -7). We left the four accumulator phis scalar and four of
+/// the eight vector stores: nbody O2 46,034 Ir against the pin's 44,430.
+#[test]
+fn the_accumulator_pairs_of_nbody_are_vector_phis_on_x86_64() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut module = parsed(include_str!("../tests/slp/nbody_o2_slp_input.ll"));
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("phi <2 x double>").count(), 4, "{text}");
+    assert_eq!(text.matches("store <2 x double>").count(), 8, "{text}");
 }
