@@ -688,6 +688,7 @@ impl CombineHooks for X86Lowering<'_> {
             || op == ISD::Sub
             || op == ISD::VecReduceOr
             || op == ISD::VecReduceAnd
+            || op == ISD::ExtractElement
             || op == x86isd::ADD
             || op == x86isd::SUB
             || op == x86isd::CMOV
@@ -767,6 +768,7 @@ impl CombineHooks for X86Lowering<'_> {
             ISD::UIntToFp => combine_narrow_lanes_to_fp(dag, node).or_else(|| combine_uint_to_fp(dag, node)),
             ISD::SIntToFp => combine_narrow_lanes_to_fp(dag, node),
             ISD::VecReduceOr | ISD::VecReduceAnd => combine_reduce_of_compare(dag, node, level),
+            ISD::ExtractElement => combine_byte_sum_chain(dag, node),
             opcode if super::x86_shuffle_combine::is_combined(opcode) => {
                 super::x86_shuffle_combine::combine_shuffle_chain(dag, node)
             }
@@ -4650,6 +4652,75 @@ fn lower_build_vector_unpack(
         width *= 2;
     }
     parts.pop()
+}
+
+/// `combineArithReduction`, a `v16i8` sum folded as shuffles and adds
+/// (`getShuffleReduction`: `x + x[1..]` over halves 1, 2, 4, 8) and read at
+/// lane 0: of four or eight bytes the `psadbw` against zero sums them (the
+/// bytes above are zero from `movd`/`movq`); of sixteen the upper half is added
+/// onto the lower first.
+fn combine_byte_sum_chain(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+) -> Option<SDValue> {
+    let (vector, index) = (dag.operand(node, 0), dag.operand(node, 1));
+    let bytes = EVT::Simple(MVT::V16I8);
+    if dag.constant(index)? != 0 || dag.value_type(vector) != bytes {
+        return None;
+    }
+    // `source + source[half..]`, the shuffle's lanes below `half` read `half`
+    // up.
+    let steps = |dag: &SelectionDAG, shuffle: SDValue, source: SDValue, half: u32| {
+        dag.opcode(shuffle) == ISD::VectorShuffle
+            && dag.operand(shuffle, 0) == source
+            && dag
+                .shuffle_mask(shuffle)
+                .iter()
+                .take(half as usize)
+                .enumerate()
+                .all(|(lane, &from)| from == (lane as u32 + half) as i32)
+    };
+    let (mut current, mut half, mut levels) = (vector, 1u32, 0u32);
+    while half <= 8 && dag.opcode(current) == ISD::Add {
+        let (a, b) = (dag.operand(current, 0), dag.operand(current, 1));
+        let source = if steps(dag, b, a, half) {
+            a
+        } else if steps(dag, a, b, half) {
+            b
+        } else {
+            break;
+        };
+        current = source;
+        half *= 2;
+        levels += 1;
+    }
+    if levels < 2 {
+        return None;
+    }
+    let (four, two) = (EVT::Simple(MVT::V4I32), EVT::Simple(MVT::V2I64));
+    let summed = match levels {
+        2 | 3 => {
+            let (lanes, lane) = if levels == 2 { (four, EVT::I32) } else { (two, EVT::I64) };
+            let whole = dag.get_node(ISD::BitCast, lanes, &[current]);
+            let zero = dag.get_constant(0, EVT::I64);
+            let low = dag.get_node(ISD::ExtractElement, lane, &[whole, zero]);
+            let moved = dag.get_node(ISD::ScalarToVector, lanes, &[low]);
+            dag.get_node(ISD::BitCast, bytes, &[moved])
+        }
+        _ => {
+            let by = dag.get_constant_with(0xEE, EVT::I8, true, false);
+            let whole = dag.get_node(ISD::BitCast, four, &[current]);
+            let shuffled = dag.get_node(x86isd::PSHUFD, four, &[whole, by]);
+            let high = dag.get_node(ISD::BitCast, bytes, &[shuffled]);
+            dag.get_node(ISD::Add, bytes, &[current, high])
+        }
+    };
+    let zero = dag.get_constant(0, bytes);
+    let sums = dag.get_node(x86isd::PSADBW, two, &[summed, zero]);
+    let result = dag.get_node(ISD::BitCast, bytes, &[sums]);
+    let zero = dag.get_constant(0, EVT::I64);
+    let lane = dag.get_node(ISD::ExtractElement, EVT::I8, &[result, zero]);
+    Some(dag.get_any_ext_or_trunc(lane, dag.value_type(node)))
 }
 
 /// `ExpandReductions` (`getShuffleReduction`) then `LowerVECTOR_SHUFFLE`: a
