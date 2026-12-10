@@ -404,6 +404,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // B.
         unroll_milliclocks_per_byte: per_byte,
         sink_select_arms: true,
+        // DEVIATE CS2 (owner x86-m32, exit 2027-03-10): see
+        // `Tti::sinks_select_arms_needs_other_operand`.
+        sink_select_arms_needs_other_operand: true,
         // DEVIATE SELECT-OPT-I486 (owner x86-m32-b, exit 2026-12-20; the
         // pin's `llc` has
         // `-disable-select-optimize` on): the i486 has no `cmov`, so a select

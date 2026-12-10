@@ -951,6 +951,10 @@ pub struct Tuning {
     /// it reads is made on its own path (`Tti::sinks_select_arms`). false: the
     /// pin's, both operands before the branch.
     pub sink_select_arms: bool,
+    /// DEVIATE CS2 (`Tti::sinks_select_arms_needs_other_operand`): with
+    /// `sink_select_arms`, only an arm that reads the select's other operand is
+    /// sunk.
+    pub sink_select_arms_needs_other_operand: bool,
     /// DEVIATE SELOPT-SIZE (`Tti::select_branch_smaller_at_size`): at -Os,
     /// where there is a conditional move, a select's arm only it reads is made
     /// on its own path. false: the pin's, a `cmov` after both operands.
@@ -1202,6 +1206,7 @@ impl Tuning {
         unroll_prices_nest: false,
         phi_constant_chains: false,
         sink_select_arms: false,
+        sink_select_arms_needs_other_operand: false,
         select_branch_smaller_at_size: false,
         branch_constant_arm_selects: false,
         select_optimize_penalty: None,
