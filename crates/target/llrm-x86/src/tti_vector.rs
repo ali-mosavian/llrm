@@ -183,8 +183,12 @@ pub(crate) fn lane_cost(
     into_poison: bool,
     cost_kind: CostKind,
 ) -> Option<Cost> {
-    // The table's integer rows are the vectors of one register. Byte lanes stay
-    // unpriced: a byte splat is built through the stack.
+    // The table's integer rows are the vectors of one register. A byte lane is
+    // read (`pextrw` and a shift) but not written: a byte splat is built
+    // through the stack.
+    if op == LaneOp::Extract && ty.lane == Ty::Int(8) {
+        return register_lane_cost(op, ty.lane, index, cost_kind);
+    }
     if !matches!(ty.lane, Ty::Float | Ty::Double | Ty::Int(16 | 32 | 64)) {
         return None;
     }
@@ -222,10 +226,11 @@ fn lane_extract_cost(
     lane_cost(LaneOp::Extract, ty, index, false, cost_kind)
 }
 
-/// `getScalarizationOverhead` of every lane of a float vector (`ForPoisonSrc`:
+/// `getScalarizationOverhead` of every lane of a vector of floats or 8- to
+/// 64-bit integers (`ForPoisonSrc`:
 /// the inserts start from poison, so lane 0 is free): the lanes' inserts that
 /// build it, the extracts that take it apart.
-pub(crate) fn float_scalarization_overhead(
+pub(crate) fn lane_scalarization_overhead(
     ty: VectorTy,
     insert: bool,
     extract: bool,

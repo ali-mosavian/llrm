@@ -39,6 +39,31 @@ pub fn per_lane_insert_overhead<T: Tti + ?Sized>(
     Some(Cost::of(total))
 }
 
+/// `BasicTTIImpl::getScalarizationOverhead`: the sum of every lane's insert
+/// (lane 0 into poison) and extract rows.
+pub fn per_lane_scalarization_overhead<T: Tti + ?Sized>(
+    tti: &T,
+    ty: VectorTy,
+    insert: bool,
+    extract: bool,
+    cost_kind: CostKind,
+) -> Option<Cost> {
+    let mut total = 0;
+    for index in 0..ty.count {
+        for (wanted, op) in [(insert, LaneOp::Insert), (extract, LaneOp::Extract)] {
+            if !wanted {
+                continue;
+            }
+            let cost = tti.vector_instr_cost(op, ty, Some(index), index == 0, VectorInstrContext::None, cost_kind)?;
+            if !cost.valid {
+                return None;
+            }
+            total += cost.value;
+        }
+    }
+    Some(Cost::of(total))
+}
+
 impl Cost {
     pub const FREE: Cost = Cost { value: 0, valid: true };
     pub const BASIC: Cost = Cost { value: 1, valid: true };
@@ -1022,15 +1047,16 @@ pub trait Tti {
     }
 
     /// `getScalarizationOverhead` of every lane of `ty`: the inserts that build
-    /// it from scalars and the extracts that take it apart. `None`: not priced.
+    /// it from scalars and the extracts that take it apart (`BasicTTIImpl`:
+    /// each lane's `getVectorInstrCost`). `None`: a lane is not priced.
     fn scalarization_overhead(
         &self,
-        _ty: VectorTy,
-        _insert: bool,
-        _extract: bool,
-        _cost_kind: CostKind,
+        ty: VectorTy,
+        insert: bool,
+        extract: bool,
+        cost_kind: CostKind,
     ) -> Option<Cost> {
-        None
+        per_lane_scalarization_overhead(self, ty, insert, extract, cost_kind)
     }
 
     /// `getScalarizationOverhead` of the `lanes` of `ty` alone, as

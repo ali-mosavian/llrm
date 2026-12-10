@@ -1737,9 +1737,10 @@ impl Tti for X86 {
         crate::tti_shuffle::shuffle_cost(kind, ty, mask, cost_kind)
     }
 
-    /// `getScalarizationOverhead` of float lanes: the pin's lane rows summed. A
-    /// gather of a strided load is priced by it; other lanes are not
-    /// priced.
+    /// `getScalarizationOverhead`: the pin's lane rows summed (inserts into a
+    /// poison vector, extracts) of float and integer lanes. A scalarized
+    /// access is priced by it. Inserts of 8-bit lanes are priced to four lanes
+    /// (see `poison_insert_overhead`); 16-bit ones are not.
     fn scalarization_overhead(
         &self,
         ty: VectorTy,
@@ -1750,7 +1751,7 @@ impl Tti for X86 {
         if !self.vector_values() || !self.tuning.vector_float_costs {
             return None;
         }
-        crate::tti_vector::float_scalarization_overhead(ty, insert, extract, cost_kind)
+        crate::tti_vector::lane_scalarization_overhead(ty, insert, extract, cost_kind)
     }
 
     /// `BoUpSLP::getGatherCost` asks `getScalarizationOverhead` of the lanes a
