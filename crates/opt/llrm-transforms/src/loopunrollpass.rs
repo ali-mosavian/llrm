@@ -80,7 +80,6 @@ use crate::looppeel::PeelingPreferences;
 use crate::loopunroll::{Exit, Options as UnrollOptions, Unrolled, unroll_loop_blocks};
 
 mod price;
-mod throughput;
 pub use crate::trial;
 
 /// The instructions `analyze_loop_unroll_cost` simulates before it gives up.
@@ -3125,8 +3124,7 @@ pub fn unroll_function(
     unroll_function_on(module, name, tti, options, None)
 }
 
-/// `unroll_function` for a program of its own for `target`: the machine's costs
-/// and throughput model.
+/// `unroll_function` for a program of its own for `target`: the machine's costs.
 pub fn unroll_function_on(
     module: &mut llrm_mir::module::Module,
     name: &str,

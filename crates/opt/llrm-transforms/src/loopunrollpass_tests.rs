@@ -729,8 +729,6 @@ fn a_priced_unroll_line_names_the_arrays_trips_and_float_file() {
         unit_clocks: 3,
         constant_clocks: 0,
         runs: 1,
-        resource: 0,
-        chain: 0,
     }
     .line();
     for want in ["4 trips", "ints 0", "floats 4", "rmw 2", "spilled 3", "float file 8", "rate 312"] {
@@ -1281,50 +1279,10 @@ out:
     assert!(runtime_unrolled_text(text));
 }
 
-/// SandyBridge's resources as the x86-64 `[schedule]` states them, for the
-/// operations a loop of integer arithmetic, loads and stores is made of:
-/// micro-ops over the issue width, the three ALU ports, the multiplier port,
-/// the two load/store address ports, the store-data port and the branch port.
-fn sandy_bridge_throughput() -> llrm_mir::target::Throughput {
-    use llrm_mir::target::{Resource, Throughput};
-    let costs = |add, multiply, load, store, branch, mv| OperationCosts {
-        add,
-        multiply,
-        load,
-        store,
-        branch,
-        r#move: mv,
-        ..OperationCosts::default()
-    };
-    Throughput {
-        latency: costs(1000, 4000, 5000, 1000, 1000, 1000),
-        resources: vec![
-            Resource { units: 4, costs: costs(1000, 3000, 1000, 1000, 1000, 1000) },
-            Resource { units: 3, costs: costs(1000, 1000, 0, 0, 0, 1000) },
-            Resource { units: 1, costs: costs(0, 1000, 0, 0, 0, 0) },
-            Resource { units: 2, costs: costs(0, 0, 1000, 1000, 0, 0) },
-            Resource { units: 1, costs: costs(0, 0, 0, 1000, 0, 0) },
-            Resource { units: 1, costs: costs(0, 0, 0, 0, 1000, 0) },
-        ],
-    }
-}
-
 /// A 16-trip fill of a global byte array whose value folds in every copy
-/// (`(i + 1) * 179 + 85 + zero`, the multiply and add of the counter), unrolled
-/// whole at `-O2` with the unroll priced at 600 milliclocks a byte (the test's
-/// knob: 55 B added; 87 clocks saved at a clock an instruction, about 20 on a
-/// core with the SandyBridge resources); with that core's throughput model, or
-/// without any; whether the loop is gone.
-fn fill_unrolled(
-    throughput: bool,
-    call: bool,
-) -> bool {
-    fill_unrolled_at(throughput, call, 600)
-}
-
-/// `fill_unrolled` at `rate` milliclocks a byte.
+/// (`(i + 1) * 179 + 85 + zero`), unrolled whole at `-O2` at `rate`
+/// milliclocks a byte; whether the loop is gone.
 fn fill_unrolled_at(
-    throughput: bool,
     call: bool,
     rate: i64,
 ) -> bool {
@@ -1374,7 +1332,7 @@ done:
 }}
 "
     ));
-    unroll_on_core(&mut module, throughput, !call, 2, rate);
+    unroll_on_core(&mut module, !call, 2, rate);
     !printed(&module).contains("%i = phi")
 }
 
@@ -1419,7 +1377,7 @@ done:
         r#move: 1,
         ..OperationCosts::default()
     };
-    unroll_on_costed_core(&mut module, false, Some(clocks), true, 2, rate);
+    unroll_on_costed_core(&mut module, Some(clocks), true, 2, rate);
     !printed(&module).contains("%i = phi")
 }
 
@@ -1439,27 +1397,25 @@ fn test_a_priced_unroll_converts_the_analysis_by_the_trip_it_counted_not_the_sta
 /// unrolls it, so the rate is read at all.
 #[test]
 fn test_an_absurd_rate_keeps_a_loop_rolled_that_a_real_one_unrolls() {
-    assert!(fill_unrolled_at(false, false, 600), "premise: unrolled at 600");
-    assert!(!fill_unrolled_at(false, false, 1_000_000_000), "a billion milliclocks a byte repays nothing");
+    assert!(fill_unrolled_at(false, 600), "premise: unrolled at 600");
+    assert!(!fill_unrolled_at(false, 1_000_000_000), "a billion milliclocks a byte repays nothing");
 }
 
 /// The unroll pass on `@f` of `module` for x86-64 at `rate` milliclocks a byte
-/// (the test's knob), with or without the SandyBridge throughput model.
+/// (the test's knob).
 fn unroll_on_core(
     module: &mut Module,
-    throughput: bool,
     target_unrolling: bool,
     opt_level: u32,
     rate: i64,
 ) {
-    unroll_on_costed_core(module, throughput, None, target_unrolling, opt_level, rate);
+    unroll_on_costed_core(module, None, target_unrolling, opt_level, rate);
 }
 
 /// `unroll_on_core` on a target that states `operations`' clocks (none: a
 /// target with no clock table).
 fn unroll_on_costed_core(
     module: &mut Module,
-    throughput: bool,
     operations: Option<OperationCosts>,
     target_unrolling: bool,
     opt_level: u32,
@@ -1480,41 +1436,30 @@ fn unroll_on_costed_core(
         inliner_follows: true,
         speed_rate: false,
     };
-    let target = (throughput || operations.is_some()).then(|| {
-        use llrm_target::Target;
-        let prices = llrm_target::CpuPrices {
-            costs: Vec::new(),
-            prefix: 1,
-            address_stall: 0,
-            registers: 6,
-            call_registers: 3,
-            float_registers: 0,
-            address_forms: Vec::new(),
-            operations: operations.unwrap_or_default(),
-            spaces: llrm_x86_m32::layout().spaces.roles,
-            private: None,
-            calling: None,
-            foreign: llrm_target::Foreign::none(),
-            ports: llrm_x86_m32::M32.flat_ports(),
-        };
-        llrm_target::described_throughput(&prices, None, None, None, throughput.then(sandy_bridge_throughput))
-    });
+    let target = operations
+        .is_some()
+        .then(
+            || {
+                use llrm_target::Target;
+                let prices = llrm_target::CpuPrices {
+                    costs: Vec::new(),
+                    prefix: 1,
+                    address_stall: 0,
+                    registers: 6,
+                    call_registers: 3,
+                    float_registers: 0,
+                    address_forms: Vec::new(),
+                    operations: operations.unwrap_or_default(),
+                    spaces: llrm_x86_m32::layout().spaces.roles,
+                    private: None,
+                    calling: None,
+                    foreign: llrm_target::Foreign::none(),
+                    ports: llrm_x86_m32::M32.flat_ports(),
+                };
+                llrm_target::described_with(&prices, None, None, None)
+            },
+        );
     unroll_function_on(module, "f", &tti, options, target).expect("unrolls");
-}
-
-/// huffman_decode -O2 at m64: a 16-trip fill of folded constants was priced
-/// "saves 97 clk" at one clock a folded instruction and unrolled, +208 B for 23
-/// clocks run (paired, 13 blocks, ratio spread 1.5%). Its trip is bound by the
-/// issue width and the ALU ports, not by a chain: the folded instructions free
-/// issue slots, about a clock for the three removed, so the 55 B stay rolled at
-/// 600 milliclocks a byte.
-#[test]
-fn test_a_fill_of_folded_constants_is_unrolled_only_where_the_core_is_priced_serially() {
-    assert!(fill_unrolled(false, false), "premise: priced at a clock an instruction, the unroll pays");
-    assert!(
-        !fill_unrolled(true, false),
-        "the SandyBridge resources: the folded instructions free issue slots, not clocks"
-    );
 }
 
 /// memfuncs_runtime arm64 -O2/-O3: a call in a loop named a callee the pipeline
