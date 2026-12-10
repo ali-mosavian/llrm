@@ -462,6 +462,14 @@ impl BuilderTarget {
         self
     }
 
+    pub fn with_divide_by_lane_constants(
+        mut self,
+        on: bool,
+    ) -> BuilderTarget {
+        self.dag.divide_by_lane_constants = on;
+        self
+    }
+
     pub fn with_div_prices(
         mut self,
         prices: Option<super::dag::DivPrices>,
