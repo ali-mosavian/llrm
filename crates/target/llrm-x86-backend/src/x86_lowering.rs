@@ -890,7 +890,7 @@ pub fn promotes_i16(tli: &TargetLowering) -> bool {
     !tli.types.has_far_pointer()
 }
 
-/// DEVIATE I8-LEA (owner x86, exit 2026-12-15, m64 only: at
+/// DEVIATE I8-LEA (owner x86, exit 2027-03-10, row I8-LEA, m64 only: at
 /// m32 -Os the extra zero-extends and moves cost +86 B on QB): `(x << 1) + C`
 /// at `i8`, and the shift feeding only it, is done in `i32` so it selects one
 /// `lea C(x, x)`. gcc's `ix86_expand_int_movcc` does the same for a constant
