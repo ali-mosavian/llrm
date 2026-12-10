@@ -460,8 +460,10 @@ fn a_shuffle_of_another_length_than_its_inputs_is_selected() {
     // `%cat` is `stp q`. `%wide` has four undefined lanes, so it is the
     // re-interleave mask <0, 1, 2, 3> of four 2-lane parts: one `st4`, as the
     // pin does (`llc -O2 -mtriple=aarch64-unknown-linux-gnu` of this module,
-    // pin d1106deb71cc: `stp q1, q0, [x2]` then `st4 { v1.2s, v2.2s, v3.2s,
-    // v4.2s }, [x3]`).
+    // pin d1106deb71cc: `stp q1, q0, [x2]`, `st4 { v1.2s, v2.2s, v3.2s,
+    // v4.2s }, [x3]`). Only the stores are asserted: the lane pieces differ
+    // from the pin's (`ldr`/`ins`/`umov`/`fmov` here, `ldp`/`ext`/`dup`
+    // there: S3-EXT, S3-INS rows), as they did before the `st4`.
     assert_eq!(text.matches("stp q").count(), 1, "{text}");
     assert_eq!(text.matches("st4 {").count(), 1, "{text}");
     assert!(!text.contains("[sp"), "{text}");
