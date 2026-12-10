@@ -53,26 +53,6 @@ static OPCOSTS: LazyLock<llrm_target::opcosts::Description> = LazyLock::new(|| {
     llrm_target::opcosts::Description::parse(include_str!("opcosts.txt")).expect("opcosts.txt parses")
 });
 
-/// DEVIATE THROUGHPUT (owner x86-m64, exit 2027-03-10): unreached at m64 since
-/// `unroll_milliclocks_per_byte` is 0 (0 of 124 QB modules at O1..Os, 0 bench
-/// programs, counted 2026-12-10); the x86-64 column's
-/// processor resources (`machine/tune/x86/x86-64.toml` `[schedule]`, the pin's
-/// SandyBridgeModel) and latencies, each operation the sum of its forms as the
-/// clock table is. A form the schedule does not list occupies no resource.
-static THROUGHPUT: LazyLock<llrm_mir::target::Throughput> = LazyLock::new(|| {
-    let table = TIMINGS.cpu("x86-64").expect("timings.times states the x86-64 column");
-    let find = |rows: &[(String, i64)], form: &str| rows.iter().find(|(one, _)| one == form).map(|(_, value)| *value);
-    let latency = |form: &str| 1000 * find(&table.latency, form).or_else(|| find(&table.clocks, form)).unwrap_or(1);
-    let text = llrm_target::tune::X86
-        .iter()
-        .find(|(name, _)| *name == "x86-64")
-        .map(|(_, text)| *text)
-        .expect("the x86-64 tune file");
-    llrm_target::schedule::Schedule::parse(text)
-        .expect("x86-64.toml's [schedule] parses")
-        .throughput(table.issue, OPCOSTS.operations(&latency, 0), &|price| OPCOSTS.operations(price, 0))
-});
-
 /// The CPUs' timings: `timings.times`.
 static TIMINGS: LazyLock<llrm_target::timings::Timings> = LazyLock::new(|| {
     llrm_target::timings::Timings::parse_tuned(include_str!("timings.times"), llrm_target::tune::X86)
@@ -433,7 +413,7 @@ impl llrm_target::Target for M64 {
 
     fn cost_model(&self) -> CostModel {
         |prices| {
-            llrm_target::described_throughput(
+            llrm_target::described_with(
                 prices,
                 Some(OPCOSTS.size_costs()),
                 llrm_x86::tti::X86::of_cpu("x86-64")
@@ -719,7 +699,6 @@ impl llrm_target::Target for M64 {
                     })
                     .map(|one| std::rc::Rc::new(one) as std::rc::Rc<dyn llrm_mir::tti::Tti>),
                 Some(std::rc::Rc::new(llrm_x86::lowering::X86 { is_64bit: true })),
-                Some(THROUGHPUT.clone()),
             )
         }
     }

@@ -1362,12 +1362,6 @@ machine! {
             None
         }
 
-        /// The target's throughput model, where it states one: `None` prices a
-        /// loop by the sum of `costs()` (every target but x86-64).
-        fn throughput(&self) -> Option<&Throughput> {
-            None
-        }
-
         /// Whether a dynamic `alloca` (a variable size, or outside the entry
         /// block) keeps the alignment it asks for: `DYNAMIC_STACKALLOC` masks
         /// the address, so it needs neither the clamp to
@@ -1639,30 +1633,6 @@ pub const fn carry_cost(
 /// selector's stride, and added to the selector.
 pub const fn step_cost(add: i64) -> i64 {
     4 * add
-}
-
-/// How a core that overlaps instructions runs a loop of operations: the
-/// resources they occupy, and the latency
-/// of each. `MachineTraceMetrics::Trace::getResourceLength` reads a trace's
-/// resource bound as the largest, over the model's processor resources, of the
-/// cycles the instructions put on one over its units, the issue width being one
-/// more resource (micro-ops over `IssueWidth`);
-/// `SelectOptimize::computeLoopCosts` chains the latencies through a loop's
-/// dependences. The integer clock API of [`OperationCosts`] is unchanged.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Throughput {
-    /// Latency of each operation, thousandths of a clock.
-    pub latency: OperationCosts,
-    pub resources: Vec<Resource>,
-}
-
-/// One processor resource: `costs` holds, for each operation, the thousandths
-/// of a cycle it occupies it, and `units` how many of it the core has (the
-/// issue width, for the resource of micro-ops, whose `costs` count them).
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Resource {
-    pub units: i64,
-    pub costs: OperationCosts,
 }
 
 /// Machine-neutral costs a MIR profitability decision may compare.
