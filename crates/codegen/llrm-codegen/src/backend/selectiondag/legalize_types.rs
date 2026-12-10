@@ -1064,6 +1064,32 @@ impl<'a> TypeLegalizer<'a> {
                     .collect();
                 self.dag.get_build_vector(to, &ops)
             }
+            // `PromoteIntRes_CONCAT_VECTORS`: each part promoted, cut to the
+            // promoted result's lane width, and joined.
+            ISD::ConcatVectors => {
+                let lane = to.element();
+                let ops: Vec<SDValue> = self.dag.node(value).ops.clone();
+                let mut parts = Vec::with_capacity(ops.len());
+                for op in ops {
+                    let promoted = self.promoted_integer(op);
+                    let promoted_vt = self.dag.value_type(promoted);
+                    let part_vt = match lane {
+                        EVT::Simple(lane) => MVT::vector(lane, promoted_vt.lanes()).map(EVT::Simple),
+                        _ => None,
+                    }
+                    .ok_or(LegalizeError::Unsupported {
+                        op: ISD::ConcatVectors,
+                        ty: vt,
+                        what: "promote a concatenation of an extended vector",
+                    })?;
+                    parts.push(if part_vt == promoted_vt {
+                        promoted
+                    } else {
+                        self.dag.get_node(ISD::Truncate, part_vt, &[promoted])
+                    });
+                }
+                self.dag.get_node(ISD::ConcatVectors, to, &parts)
+            }
             // `PromoteIntRes_UNDEF`: an undef of the promoted type.
             ISD::Undef | ISD::Poison => self.dag.get_undef(to),
             ISD::Add | ISD::Sub | ISD::Mul | ISD::And | ISD::Or | ISD::Xor => {

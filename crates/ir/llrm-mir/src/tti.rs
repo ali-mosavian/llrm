@@ -767,7 +767,8 @@ pub trait Tti {
     /// `-enable-early-exit-vectorization` (default true in the pin) where the
     /// backend selects what the vector loop makes: a vector `icmp`,
     /// `reduce.or` of an `i1` vector, and `select` and `reduce.umin` of the
-    /// lane numbers. DEVIATE: on where a port says so.
+    /// lane numbers. DEVIATE VPEE6, owner x87-cordic-2, exit 2026-12-31: on
+    /// where a port says so; only x86-64 does.
     fn vectorizes_early_exit(&self) -> bool {
         false
     }

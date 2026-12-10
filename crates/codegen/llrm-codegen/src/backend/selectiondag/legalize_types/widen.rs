@@ -538,11 +538,34 @@ impl TypeLegalizer<'_> {
                     Some(mask) => mask,
                     None if !self.dag.value_type(ops[0]).is_vector() => ops[0],
                     None => {
+                        // `ModifyToType`: the condition at the select's lane
+                        // count.
                         let cond = self.widen_operand(ops[0]);
-                        if self.dag.value_type(cond).lanes() != widen_vt.lanes() {
+                        let cond_vt = self.dag.value_type(cond);
+                        let (wide, narrow) = (widen_vt.lanes(), cond_vt.lanes());
+                        if wide == narrow {
+                            cond
+                        } else if wide < narrow {
+                            let to_vt = match cond_vt.element() {
+                                EVT::Simple(lane) => MVT::vector(lane, wide).map(EVT::Simple),
+                                _ => None,
+                            }
+                            .ok_or_else(|| unsupported("widen select with a condition of another width"))?;
+                            let zero = self.dag.get_constant(0, EVT::I64);
+                            self.dag.get_node(ISD::ExtractSubvector, to_vt, &[cond, zero])
+                        } else if wide % narrow == 0 {
+                            let to_vt = match cond_vt.element() {
+                                EVT::Simple(lane) => MVT::vector(lane, wide).map(EVT::Simple),
+                                _ => None,
+                            }
+                            .ok_or_else(|| unsupported("widen select with a condition of another width"))?;
+                            let poison = self.dag.get_poison(cond_vt);
+                            let mut parts = vec![poison; (wide / narrow) as usize];
+                            parts[0] = cond;
+                            self.dag.get_node(ISD::ConcatVectors, to_vt, &parts)
+                        } else {
                             return Err(unsupported("widen select with a condition of another width"));
                         }
-                        cond
                     }
                 };
                 let (on_true, on_false) = (self.widened_vector(ops[1]), self.widened_vector(ops[2]));

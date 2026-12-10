@@ -900,9 +900,8 @@ impl Tti for X86 {
         "X86"
     }
 
-    /// x86-64 first (DEVIATE VPEE6, owner x86, exit 2026-12-10): the
-    /// other ports' backends are not known to select the vector loop's
-    /// `reduce.or` and `reduce.umin`.
+    /// The pin's `-enable-early-exit-vectorization`: on where the vector
+    /// loop's `reduce.or` and `reduce.umin` are selected (x86-64).
     fn vectorizes_early_exit(&self) -> bool {
         self.vector_values()
     }
