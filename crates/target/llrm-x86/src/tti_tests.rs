@@ -774,11 +774,12 @@ fn the_vector_oracle_rows_are_sorted_and_unique() {
 }
 
 /// nbody_single -O3: a five-lane gather of floats was not priced (no row for
-/// `<5 x float>`), so the tree holding it was refused. `X86TTIImpl::getVectorInstrCost`
-/// legalizes `<5 x float>` to two `<4 x float>` and takes the row at `Index % 4`;
-/// the pinned `opt -passes='print<cost-model>'` says (throughput): insert into
-/// poison at lanes 0..4 is 0, 2, 2, 2, 0, into a vector at lane 4 is 1; extract
-/// at lane 4 is 0, at lane 1 is 1.
+/// `<5 x float>`), so the tree holding it was refused.
+/// `X86TTIImpl::getVectorInstrCost` legalizes `<5 x float>` to two `<4 x
+/// float>` and takes the row at `Index % 4`; the pinned `opt
+/// -passes='print<cost-model>'` says (throughput): insert into poison at lanes
+/// 0..4 is 0, 2, 2, 2, 0, into a vector at lane 4 is 1; extract at lane 4 is 0,
+/// at lane 1 is 1.
 #[test]
 fn a_five_lane_float_vector_is_priced_by_the_register_row_of_its_lane() {
     let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };

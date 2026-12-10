@@ -1277,9 +1277,9 @@ pub(crate) fn try_phis(
     (cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost)).then_some(tree)
 }
 
-/// The instructions of the function that compute from their operands alone and may
-/// stand anywhere those do: the calls of a trivially vectorizable intrinsic,
-/// and the divisions whose divisor is a constant that cannot trap
+/// The instructions of the function that compute from their operands alone and
+/// may stand anywhere those do: the calls of a trivially vectorizable
+/// intrinsic, and the divisions whose divisor is a constant that cannot trap
 /// (`isSafeToSpeculativelyExecute`).
 pub(crate) fn pure_instructions(
     unit: &MemUnit,

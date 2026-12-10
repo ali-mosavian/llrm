@@ -917,11 +917,11 @@ fn a_two_lane_tree_with_more_vector_than_scalar_instructions_is_rejected_on_x86_
     assert_eq!(text.matches("<2 x float>").count(), 0, "{text}");
 }
 
-/// nbody_single -O3 (x86_64): the pure calls were those of the tree's own block,
-/// so `fmuladd` calls computed in the block before were taken for writes that
-/// keep their order, and two bundles of them that interleave (`x1 x2` and `y1
-/// y2` with `y1` reading `x1`) waited on each other: "the bundles wait on each
-/// other", no tree. They are pure wherever they stand.
+/// nbody_single -O3 (x86_64): the pure calls were those of the tree's own
+/// block, so `fmuladd` calls computed in the block before were taken for writes
+/// that keep their order, and two bundles of them that interleave (`x1 x2` and
+/// `y1 y2` with `y1` reading `x1`) waited on each other: "the bundles wait on
+/// each other", no tree. They are pure wherever they stand.
 #[test]
 fn bundles_in_another_block_do_not_wait_on_their_own_fmuladd() {
     let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
@@ -960,7 +960,8 @@ fn pure_instructions_sees_an_intrinsic_declared_earlier_in_the_run() {
     let body = "define <2 x float> @f(<2 x float> %a) {\nentry:\n  \
 %r = call <2 x float> @llvm.fmuladd.v2f32(<2 x float> %a, <2 x float> %a, <2 x float> %a)\n  ret <2 x float> %r\n}\n";
     let decl = "declare <2 x float> @llvm.fmuladd.v2f32(<2 x float>, <2 x float>, <2 x float>)\n";
-    // The run's module has no such declaration yet, as its `Declared` hands it out last.
+    // The run's module has no such declaration yet, as its `Declared` hands it
+    // out last.
     let before = parsed("define void @g() {\nentry:\n  ret void\n}\n");
     let after = parsed(&format!("define void @g() {{\nentry:\n  ret void\n}}\n{decl}{body}"));
     let (layout, outer) = (layout(&before), llrm_mir::passes::Outer::of(&before, None));
