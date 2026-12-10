@@ -261,7 +261,7 @@ fn lane_bits(
             return known;
         }
     }
-    walk_vector(dag, value, depth)
+    walk_vector_nodes(dag, value, depth)
 }
 
 /// The bits of a lane of an integer vector, the same in every lane the
@@ -271,6 +271,21 @@ fn lane_bits(
 /// shifts, as the pin's `computeKnownBits` takes them lane by lane; the rest is
 /// unknown.
 fn walk_vector(
+    dag: &SelectionDAG,
+    value: SDValue,
+    depth: u32,
+) -> KnownBits {
+    let opcode = dag.opcode(value);
+    let unpack = dag.config().nodes.vector_unpacks.is_some_and(|unpacks| unpacks.contains(&opcode));
+    if (opcode == ISD::BitCast || unpack) && dag.value_type(value).lanes() <= 64 {
+        let demanded = u64::MAX >> (64 - dag.value_type(value).lanes());
+        return lane_bits(dag, value, demanded, depth);
+    }
+    walk_vector_nodes(dag, value, depth)
+}
+
+/// [`walk_vector`] of a node `lane_bits` has no rule for.
+fn walk_vector_nodes(
     dag: &SelectionDAG,
     value: SDValue,
     depth: u32,
@@ -299,13 +314,7 @@ fn walk_vector(
             };
         }
     }
-    let opcode = dag.opcode(value);
-    let unpack = dag.config().nodes.vector_unpacks.is_some_and(|unpacks| unpacks.contains(&opcode));
-    if (opcode == ISD::BitCast || unpack) && dag.value_type(value).lanes() <= 64 {
-        let demanded = u64::MAX >> (64 - dag.value_type(value).lanes());
-        return lane_bits(dag, value, demanded, depth);
-    }
-    match opcode {
+    match dag.opcode(value) {
         ISD::BuildVector => {
             let mut known = KnownBits { zero: all, one: all, width };
             for at in 0..dag.node(value).ops.len() {

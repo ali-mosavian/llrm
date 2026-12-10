@@ -47,3 +47,28 @@ fn a_product_of_zero_extended_lanes_is_one_pmuludq_a_pair_and_right() {
     let out = |exe: &Path| String::from_utf8(Command::new(exe).output().unwrap().stdout).unwrap();
     assert_eq!(out(&vector), out(&scalar), "the vector product differs from -O0");
 }
+
+/// The first form of the known-bits walk of a `BITCAST` it had no rule for (a
+/// narrowing one) called itself forever: `tests/run/c/loop_interchange.c` at
+/// -O2 never finished compiling (10 minutes against 0.1 s).
+#[test]
+fn a_bitcast_the_known_bits_walk_has_no_rule_for_does_not_hang_the_compile() {
+    let dir = scratch::dir("known-bits-bitcast-terminates");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/run/c/loop_interchange.c");
+    let mut child = tools::cc("x86_64-linux")
+        .env("LLRM_LLC", tools::llc())
+        .args(["-O2", "-w", "-c", "-o"])
+        .arg(dir.join("a.o"))
+        .arg(source)
+        .spawn()
+        .unwrap();
+    let start = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed() > std::time::Duration::from_secs(120) {
+            child.kill().unwrap();
+            panic!("loop_interchange.c did not finish compiling in 120 s");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(child.wait().unwrap().success());
+}
