@@ -218,7 +218,10 @@ fn nbody_phis_two_blocks() -> String {
 #[test]
 fn loop_carried_doubles_become_vector_phis_when_the_loop_is_two_blocks() {
     let text = run(&nbody_phis_two_blocks());
-    assert_eq!(text.matches("phi <2 x double>").count(), 4, "{text}");
+    // The pin's `opt -passes=slp-vectorizer` (aarch64) makes none of these
+    // phis vectors on this reduced loop; the calls being pure (they stand in
+    // the other block) the inst-count veto now declines the fourth tree.
+    assert_eq!(text.matches("phi <2 x double>").count(), 3, "{text}");
 }
 
 /// fcmp_all -O2 (x86_64): every phi tree was checked for a cycle of bundles
@@ -912,4 +915,37 @@ fn a_two_lane_tree_with_more_vector_than_scalar_instructions_is_rejected_on_x86_
     manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
     let text = crate::testing::printed(&module);
     assert_eq!(text.matches("<2 x float>").count(), 0, "{text}");
+}
+
+/// nbody_single -O3 (x86_64): the pure calls were those of the tree's own block,
+/// so `fmuladd` calls computed in the block before were taken for writes that
+/// keep their order, and two bundles of them that interleave (`x1 x2` and `y1
+/// y2` with `y1` reading `x1`) waited on each other: "the bundles wait on each
+/// other", no tree. They are pure wherever they stand.
+#[test]
+fn bundles_in_another_block_do_not_wait_on_their_own_fmuladd() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut module = parsed(
+        "declare float @llvm.fmuladd.f32(float, float, float)\n\
+define void @f(ptr noalias %a, ptr noalias %b, ptr noalias %c, ptr noalias %d, ptr noalias %o) {\nentry:\n  \
+%a1p = getelementptr float, ptr %a, i64 1\n  %b1p = getelementptr float, ptr %b, i64 1\n  \
+%c1p = getelementptr float, ptr %c, i64 1\n  %d1p = getelementptr float, ptr %d, i64 1\n  \
+%o1p = getelementptr float, ptr %o, i64 1\n  \
+%a0 = load float, ptr %a, align 4\n  %a1 = load float, ptr %a1p, align 4\n  \
+%b0 = load float, ptr %b, align 4\n  %b1 = load float, ptr %b1p, align 4\n  \
+%c0 = load float, ptr %c, align 4\n  %c1 = load float, ptr %c1p, align 4\n  \
+%d0 = load float, ptr %d, align 4\n  %d1 = load float, ptr %d1p, align 4\n  \
+%x1 = call float @llvm.fmuladd.f32(float %a0, float %b0, float %c0)\n  \
+%y1 = call float @llvm.fmuladd.f32(float %x1, float %b0, float %d0)\n  \
+%x2 = call float @llvm.fmuladd.f32(float %a1, float %b1, float %c1)\n  \
+%y2 = call float @llvm.fmuladd.f32(float %x2, float %b1, float %d1)\n  br label %next\nnext:\n  \
+%i0 = insertelement <2 x float> poison, float %y1, i64 0\n  %i1 = insertelement <2 x float> %i0, float %y2, i64 1\n  \
+store <2 x float> %i1, ptr %o, align 8\n  ret void\n}\n",
+    );
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("call <2 x float> @llvm.fmuladd.v2f32").count(), 2, "{text}");
 }
