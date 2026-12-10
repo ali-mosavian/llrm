@@ -77,6 +77,9 @@ pub mod x86isd {
     /// `X86ISD::PSHUFD`: `v4i32` lanes by an `i8` target constant (two bits a
     /// lane).
     pub const PSHUFD: ISD = ISD::Target(714);
+    /// `X86ISD::PSADBW`: the sums of the absolute byte differences of two
+    /// `v16i8` into the two `i64` lanes (`psadbw`).
+    pub const PSADBW: ISD = ISD::Target(712);
     /// `X86ISD::MOVMSK`: the sign bit of each lane gathered into the low bits
     /// of an `i32` (`pmovmskb`, `movmskps`).
     pub const MOVMSK: ISD = ISD::Target(684);
@@ -4666,6 +4669,21 @@ fn lower_shuffle_reduction(
     let (four, eight) = (EVT::Simple(MVT::V4I32), EVT::Simple(MVT::V8I16));
     let mut current = vector;
     let mut half_bits = vt.size_in_bits() / 2;
+    // `combineArithReduction`, a `v16i8` sum: the upper half is added onto the
+    // lower, then `psadbw` against zero sums the eight bytes left.
+    if base == ISD::Add && vt == EVT::Simple(MVT::V16I8) {
+        let by = dag.get_constant_with(0xEE, EVT::I8, true, false);
+        let whole = dag.get_node(ISD::BitCast, four, &[current]);
+        let shuffled = dag.get_node(x86isd::PSHUFD, four, &[whole, by]);
+        let high = dag.get_node(ISD::BitCast, vt, &[shuffled]);
+        let halves = dag.get_node(ISD::Add, vt, &[current, high]);
+        let zero = dag.get_constant(0, vt);
+        let sums = dag.get_node(x86isd::PSADBW, EVT::Simple(MVT::V2I64), &[halves, zero]);
+        let bytes = dag.get_node(ISD::BitCast, vt, &[sums]);
+        let index = dag.get_constant(0, EVT::I64);
+        let lane = dag.get_node(ISD::ExtractElement, EVT::I8, &[bytes, index]);
+        return Some(dag.get_any_ext_or_trunc(lane, dag.value_type(node)));
+    }
     while half_bits >= element.size_in_bits() {
         let moved = match half_bits {
             64 | 32 => {
