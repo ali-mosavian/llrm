@@ -1,6 +1,6 @@
 //! The latency of an instruction from the target description's row for its
 //! form (`[latency]` of `machine/tune/`), for the passes that ask a
-//! scheduling model: `X86CmovConversion` (DEVIATE CMC1) and the
+//! scheduling model: `X86CmovConversion` and the
 //! `MachineCombiner` of a CPU whose pin model states latencies.
 //!
 //! # Example
@@ -28,6 +28,9 @@ pub fn form_of(one: &Insn) -> Option<&'static str> {
         // A copy of a register is transient.
         Operation::Move if matches!(what.sources.as_slice(), [Loc::Held(_)]) => return None,
         Operation::Move | Operation::Extend => "movzx",
+        // `SBCMOVA_CMOVBErr` (X86SchedSandyBridge.td:1221): `cmova`
+        // and `cmovbe` read both flags: a uop and a clock more.
+        Operation::Select if is_above_or_equal_below(one) => "cmov_ab",
         Operation::Select => "cmov",
         Operation::Multiply if loads => "imul_m32",
         Operation::Multiply => "imul_r32",
@@ -47,6 +50,25 @@ pub fn form_of(one: &Insn) -> Option<&'static str> {
     })
 }
 
+fn is_above_or_equal_below(one: &Insn) -> bool {
+    let name = one.what.as_ref().and_then(|what| what.name.as_deref()).and_then(|name| name.strip_prefix("cmov"));
+    matches!(
+        name.and_then(crate::backend::flagscopy::cond),
+        Some("a" | "be")
+    )
+}
+
+/// A register-to-register copy: the pin's `COPY` has a scheduling class
+/// (`WriteMove`, X86SchedSandyBridge.td:116), so `computeInstrLatency` is 1,
+/// not the transient 0.
+fn is_register_copy(one: &Insn) -> bool {
+    form_of(one).is_none()
+        && one
+            .what
+            .as_ref()
+            .is_some_and(|what| what.op == Operation::Move && matches!(what.sources.as_slice(), [Loc::Held(_)]))
+}
+
 /// The latency of `one` from `cpu`'s row for its form: a copy 0, a form with
 /// no row 1.
 pub fn latency_of(
@@ -55,6 +77,7 @@ pub fn latency_of(
 ) -> i64 {
     match form_of(one) {
         None => 0,
+        Some("cmov_ab") => cpu.latency("cmov_ab").or_else(|_| cpu.latency("cmov")).map_or(1, |clocks| clocks.max(1)),
         Some(form) => match cpu.latency(form) {
             Ok(clocks) => clocks.max(1),
             Err(_) => {
@@ -63,4 +86,13 @@ pub fn latency_of(
             }
         },
     }
+}
+
+/// `TargetSchedModel::computeInstrLatency` as `X86CmovConversion` asks it:
+/// `latency_of`, and a register copy 1.
+pub fn model_latency_of(
+    one: &Insn,
+    cpu: &Profile,
+) -> i64 {
+    if is_register_copy(one) { 1 } else { latency_of(one, cpu) }
 }
