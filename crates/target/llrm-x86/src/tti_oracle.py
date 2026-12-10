@@ -105,8 +105,17 @@ for (b1, c1), (b2, c2) in itertools.product(vtys, vtys):
         continue
     for op in (("zext", "sext") if b1 < b2 else ("trunc",)):
         vlines.append(f"%{op}.v{c1}i{b1}.v{c2}i{b2} = {op} <{c1} x i{b1}> %a.v{c1}i{b1} to <{c2} x i{b2}>")
+# Masks (`<N x i1>`, a compare's result): the logic ops and the `or`/`and` reductions of the early-exit scan.
+for c in [2, 4, 8, 16, 32, 64]:
+    t = f"<{c} x i1>"
+    for op in ("and", "or", "xor"):
+        vlines.append(f"%{op}.v{c}i1 = {op} {t} %a.v{c}i1, %b.v{c}i1")
+    for op in ("or", "and"):
+        vlines.append(f"%red{op}.v{c}i1 = call i1 @llvm.vector.reduce.{op}.v{c}i1({t} %a.v{c}i1)")
+    vparams += [f"{t} %a.v{c}i1", f"{t} %b.v{c}i1"]
+vdecls = "".join(f"declare i1 @llvm.vector.reduce.{op}.v{c}i1(<{c} x i1>)\n" for c in [2, 4, 8, 16, 32, 64] for op in ("or", "and"))
 triple, datalayout, _ = TARGETS[1]
-vir = f'target datalayout = "{datalayout}"\ntarget triple = "{triple}"\ndefine void @f({", ".join(vparams)}) {{\n' + "\n".join("  " + l for l in vlines) + "\n  ret void\n}\n"
+vir = f'target datalayout = "{datalayout}"\ntarget triple = "{triple}"\n{vdecls}define void @f({", ".join(vparams)}) {{\n' + "\n".join("  " + l for l in vlines) + "\n  ret void\n}\n"
 vfile = os.path.join(tempfile.mkdtemp(), "vector.ll")
 open(vfile, "w").write(vir)
 vout = []

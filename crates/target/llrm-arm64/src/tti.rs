@@ -1049,10 +1049,9 @@ impl Tti for AArch64 {
         vector_memory_op_cost(self.cpu, op, ty, align, kind)
     }
 
-    /// The selector has no `ld2`/`st2` or interleave shuffles yet (S3, S4 of
-    /// the interleaved-access work).
+    /// `ld2`..`ld4` and `st2`..`st4` are selected (`dag/structure.rs`).
     fn selects_interleaved_accesses(&self) -> bool {
-        false
+        true
     }
 
     fn interleaved_access_legal(

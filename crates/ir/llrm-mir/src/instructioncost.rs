@@ -26,11 +26,12 @@ use crate::datalayout::DataLayout;
 use crate::intrinsics::Intrinsic;
 use crate::module::{Function, GlobalValue, InstId, Linkage, Operand, ValueDef, ValueId};
 use crate::opcode::{BinaryOp, CastOp, Flags, Opcode};
+use crate::shufflemask::{Priced, classify};
 use crate::tti::{
     AddressBase, AddressForm, ArithOp, CastKind, CmpSel, Cost, CostKind, ExtOperand, ExtUser, MemoryOp, OperandInfo,
     Predicate, Tti, Ty, VectorTy,
 };
-use crate::tti::{LaneOp, VectorInstrContext};
+use crate::tti::{LaneOp, ShuffleKind, VectorInstrContext};
 use crate::types::{Type, TypeId};
 
 /// `TTI::getOperandInfo`: what is known of an operand's value.
@@ -438,8 +439,10 @@ fn lane_cost(
 /// `getCastInstrCost` read of the pin's `Args`.
 fn extended_operand(
     context: &Context,
+    layout: &DataLayout,
     function: &Function,
     operand: Operand,
+    other: Operand,
 ) -> Option<ExtOperand> {
     let Operand::Value(value) = operand else { return None };
     let ValueDef::Instruction(def) = function.value(value).def else { return None };
@@ -450,7 +453,13 @@ fn extended_operand(
         Type::Vector { element, .. } => Ty::of(&context.types, *element)?,
         _ => Ty::of(&context.types, source)?,
     };
-    Some(ExtOperand { kind: cast_of(op)?, src })
+    let other_zero_bits = if op == CastOp::ZExt {
+        let q = crate::valuetracking::Query::bare(context, function, layout);
+        crate::valuetracking::known::compute_known_bits(&q, other, 0).count_min_leading_zeros()
+    } else {
+        0
+    };
+    Some(ExtOperand { kind: cast_of(op)?, src, other_zero_bits })
 }
 
 /// What reads the extension `value`, for `GetUserAbsorbedCastCost`: an `add`,
@@ -458,6 +467,7 @@ fn extended_operand(
 /// rules (`isBinExtWideningInstruction`).
 fn ext_users(
     context: &Context,
+    layout: &DataLayout,
     function: &Function,
     value: ValueId,
 ) -> Vec<ExtUser> {
@@ -474,8 +484,8 @@ fn ext_users(
             };
             let operands = if op.is_some() {
                 [
-                    extended_operand(context, function, user.operands[0]),
-                    extended_operand(context, function, user.operands[1]),
+                    extended_operand(context, layout, function, user.operands[0], user.operands[1]),
+                    extended_operand(context, layout, function, user.operands[1], user.operands[0]),
                 ]
             } else {
                 [None, None]
@@ -631,8 +641,7 @@ pub fn instruction_cost_known(
         Opcode::ExtractElement | Opcode::InsertElement => {
             lane_cost(tti, context, function, inst, operands, kind).unwrap_or(Cost::INVALID)
         }
-        // getShuffleCost needs the mask's kind (VECTORS-1 PR-D).
-        Opcode::ShuffleVector(_) => Cost::INVALID,
+        Opcode::ShuffleVector(mask) => shuffle_cost(tti, context, function, operands, operation.ty, mask, kind),
         Opcode::Alloca { .. } => {
             if is_static_alloca(function, inst) {
                 Cost::FREE
@@ -652,8 +661,8 @@ pub fn instruction_cost_known(
             None => vector_of(context, operation.ty)
                 .and_then(|vector| {
                     let args = [
-                        extended_operand(context, function, operands[0]),
-                        extended_operand(context, function, operands[1]),
+                        extended_operand(context, layout, function, operands[0], operands[1]),
+                        extended_operand(context, layout, function, operands[1], operands[0]),
                     ];
                     if args.iter().any(Option::is_some) {
                         tti.vector_arithmetic_cost_ext(arith_of(*op), vector, args, kind).ok().flatten()
@@ -688,7 +697,8 @@ pub fn instruction_cost_known(
                 // An extension is judged with what reads it
                 // (`GetUserAbsorbedCastCost`).
                 (Some(dst), Some(src)) if matches!(op, CastKind::SExt | CastKind::ZExt) => {
-                    let users = operation.result.map(|value| ext_users(context, function, value)).unwrap_or_default();
+                    let users =
+                        operation.result.map(|value| ext_users(context, layout, function, value)).unwrap_or_default();
                     tti.vector_ext_cost(op, dst, src, &users, kind).unwrap_or(Cost::INVALID)
                 }
                 (Some(dst), Some(src)) => tti.vector_cast_cost(op, dst, src, kind).unwrap_or(Cost::INVALID),
@@ -757,5 +767,44 @@ pub fn instruction_cost_known(
             }
         }
         Opcode::Unreachable | Opcode::Resume | Opcode::LandingPad { .. } | Opcode::VaArg => Cost::BASIC,
+    }
+}
+
+/// The `ShuffleVector` arm of `TargetTransformInfoImplBase::getInstructionCost`
+/// (`shufflemask::classify`); where the target has no price it is invalid,
+/// never cheap.
+fn shuffle_cost(
+    tti: &dyn Tti,
+    context: &Context,
+    function: &Function,
+    operands: &[Operand],
+    ty: TypeId,
+    mask: &[i32],
+    kind: CostKind,
+) -> Cost {
+    let (Some(source), Some(result)) =
+        (operand_type(context, function, operands[0]).and_then(|ty| vector_of(context, ty)), vector_of(context, ty))
+    else {
+        return Cost::INVALID;
+    };
+    let undef = |operand: Operand| {
+        matches!(
+            operand,
+            Operand::Constant(c) if matches!(context.get(c).kind, ConstantKind::Undef | ConstantKind::Poison)
+        )
+    };
+    let at = |ty: VectorTy, kind_of_shuffle, mask: &[i32]| tti.shuffle_cost(kind_of_shuffle, ty, mask, kind);
+    match classify(mask, source.count as i32, undef(operands[1])) {
+        Priced::Free => Cost::FREE,
+        Priced::Unpriced => Cost::INVALID,
+        Priced::Shuffle { kind: shuffle, mask, wide } => {
+            at(if wide { result } else { source }, shuffle, &mask).unwrap_or(Cost::INVALID)
+        }
+        Priced::Narrowing { first, mask: widened, extract } => {
+            match (at(source, first, &widened), at(source, ShuffleKind::ExtractSubvector, &extract)) {
+                (Some(one), Some(two)) => one + two,
+                _ => Cost::INVALID,
+            }
+        }
     }
 }

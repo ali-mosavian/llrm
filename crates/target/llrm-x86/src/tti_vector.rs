@@ -120,13 +120,14 @@ pub(crate) fn cast_cost(
     lookup(format!("{} {op} {} {}", kind_name(cost_kind), type_name(dst)?, type_name(src)?))
 }
 
-/// `getArithmeticInstrCost` of an integer divide or remainder of whole
-/// registers by a splat constant: the multiply-high sequence the backend makes
-/// (`LowerMULH`), a shift sequence for a power of two. The rows are the pin's
-/// (`sdiv-pow2`, `sdiv-neg` for the negation of one, `sdiv-const`; likewise
-/// `udiv`, `srem`, `urem`). A variable divisor, lanes that differ, and 64-bit
-/// lanes are not priced.
-pub(crate) fn division_by_constant_cost(
+/// `getArithmeticInstrCost` of an integer divide or remainder of vectors: by a
+/// splat constant the multiply-high sequence the backend makes (`LowerMULH`),
+/// a shift sequence for a power of two (`sdiv-pow2`, `sdiv-neg` for the
+/// negation of one, `sdiv-const`; likewise `udiv`, `srem`, `urem`); by
+/// constants that differ by lane `-lane` (`-lane-pow2` where every lane is a
+/// power of two, `-lane-neg` where every one is a negated one); by a variable
+/// `-var`. A type under a register is priced as the register it widens to.
+pub(crate) fn division_cost(
     op: ArithOp,
     ty: VectorTy,
     second: OperandInfo,
@@ -139,13 +140,24 @@ pub(crate) fn division_by_constant_cost(
         ArithOp::URem => "urem",
         _ => return None,
     };
-    if !second.constant || second.non_uniform || !matches!(ty.lane, Ty::Int(16 | 32)) {
+    if !matches!(ty.lane, Ty::Int(8 | 16 | 32 | 64)) {
         return None;
     }
-    let class = match (second.power_of_two, second.negated_power_of_two) {
-        (true, _) => "pow2",
-        (_, true) => "neg",
-        _ => "const",
+    // A count no power of two is widened to the next one, then a type under a
+    // register to the register.
+    let ty = VectorTy { count: ty.count.next_power_of_two(), ..ty };
+    let ty = match ty.lane {
+        Ty::Int(bits) if ty.count * bits < 128 => VectorTy { count: 128 / bits, ..ty },
+        _ => ty,
+    };
+    let class = match (second.constant, second.non_uniform, second.power_of_two, second.negated_power_of_two) {
+        (false, ..) => "var",
+        (true, false, true, _) => "pow2",
+        (true, false, _, true) => "neg",
+        (true, false, ..) => "const",
+        (true, true, true, _) => "lane-pow2",
+        (true, true, _, true) => "lane-neg",
+        (true, true, ..) => "lane",
     };
     lookup(format!("{} {op}-{class} {}", kind_name(cost_kind), type_name(ty)?))
 }
@@ -182,6 +194,17 @@ pub(crate) fn lane_cost(
     if !matches!(ty.lane, Ty::Float | Ty::Double | Ty::Int(16 | 32 | 64)) {
         return None;
     }
+    // A count that is no power of two widens, and the lane is priced by the
+    // row of the register it falls in (`X86TTIImpl::getVectorInstrCost`,
+    // X86TargetTransformInfo.cpp L5426-5428: `Index % NumElts`; `<5 x
+    // float>` is two `<4 x float>`).
+    let (ty, index) = match ty.count {
+        3 | 5..=7 => {
+            let per_register = 128 / lane_bits(ty.lane)?;
+            (VectorTy { count: per_register, ..ty }, index % per_register)
+        }
+        _ => (ty, index),
+    };
     let kind = kind_name(cost_kind);
     let ty = type_name(ty)?;
     match op {
@@ -329,4 +352,13 @@ pub(crate) fn float_memory_op_cost(
     }
     let op = if op == MemoryOp::Load { "load" } else { "store" };
     lookup(format!("{} {op} {}", kind_name(cost_kind), type_name(ty)?))
+}
+
+fn lane_bits(lane: Ty) -> Option<u32> {
+    match lane {
+        Ty::Int(bits @ (16 | 32 | 64)) => Some(u32::from(bits)),
+        Ty::Float => Some(32),
+        Ty::Double => Some(64),
+        _ => None,
+    }
 }

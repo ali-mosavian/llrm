@@ -1225,6 +1225,7 @@ fn selected_in(
             machine.tti().map_or(31, |tti| tti.narrow_divide_live_max_bits()),
         )
         .with_div_prices(div_prices(cpu, &*machine, bitness, chain_rate > 0))
+        .with_divide_by_lane_constants(true)
         .with_sdiv_by_magnitude(
             cpu.speed_rate && !(cpu.size || cpu.min_size) && machine.tti().is_some_and(|tti| tti.sdiv_by_magnitude()),
         )

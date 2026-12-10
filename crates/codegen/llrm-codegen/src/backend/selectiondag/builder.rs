@@ -462,6 +462,14 @@ impl BuilderTarget {
         self
     }
 
+    pub fn with_divide_by_lane_constants(
+        mut self,
+        on: bool,
+    ) -> BuilderTarget {
+        self.dag.divide_by_lane_constants = on;
+        self
+    }
+
     pub fn with_div_prices(
         mut self,
         prices: Option<super::dag::DivPrices>,
@@ -1067,7 +1075,10 @@ impl Builder<'_> {
         } else {
             MVT::vector(lane, count.next_power_of_two()).is_some()
         };
-        (EVT::Simple(lane).size_in_bits() % 8 == 0 && held).then(|| EVT::vector(lane, count))
+        // Booleans too (`<32 x i1>`, a compare of `<32 x i16>`): split in
+        // halves to `v16i1`, whose lanes are promoted.
+        let split = lane == MVT::I1 && count.is_power_of_two() && held;
+        ((EVT::Simple(lane).size_in_bits() % 8 == 0 && held) || split).then(|| EVT::vector(lane, count))
     }
 
     fn type_of(
@@ -1144,6 +1155,16 @@ impl Builder<'_> {
             return Ok((self.register_type(vt.element())?, vt.lanes() as usize));
         }
         let refused = Refused("vector with no register class");
+        // A lane count that is no power of two is not halved: a register for
+        // each lane (`getVectorTypeBreakdownImpl`: "Fall back to scalars if
+        // there is no legal vector decomposition", TargetLoweringBase.cpp
+        // L1750-1760; AArch64's `preferVectorizedNonPowerOfTwoTypeBreakdown`
+        // is not translated).
+        if let EVT::Vector(element, lanes) = vt
+            && !lanes.is_power_of_two()
+        {
+            return Ok((self.register_type(EVT::Simple(element))?, lanes as usize));
+        }
         let (element, mut lanes) = match vt {
             EVT::Simple(mvt) if vt.is_vector() => {
                 if let Some(&(_, register)) = self.target.vector_registers.iter().find(|&&(from, _)| from == mvt) {
@@ -1156,8 +1177,16 @@ impl Builder<'_> {
         };
         let mut count = 1usize;
         loop {
+            // DEVIATE VBD1 (owner x86-m64, exit 2027-01-31): booleans are
+            // carried across blocks in the registers their halves are
+            // promoted to; the pin's breakdown halves `v32i1` down to scalars.
+            let promoted = |half: MVT| {
+                let found = self.target.vector_registers.iter().find(|&&(from, _)| from == half);
+                found.filter(|_| element == MVT::I1).map(|&(_, register)| register)
+            };
             match MVT::vector(element, lanes) {
                 Some(half) if self.target.legal_vectors.contains(&half) => return Ok((EVT::Simple(half), count)),
+                Some(half) if promoted(half).is_some() => return Ok((EVT::Simple(promoted(half).unwrap()), count)),
                 _ if lanes > 1 => (lanes, count) = (lanes / 2, count * 2),
                 _ => return Err(Refused("vector with no register class")),
             }
@@ -1262,6 +1291,15 @@ impl Builder<'_> {
         [low, high]
     }
 
+    /// A vector of `count` of `vt`'s lanes.
+    fn lanes_of(
+        vt: EVT,
+        count: u32,
+    ) -> EVT {
+        let EVT::Simple(lane) = vt.element() else { unreachable!("a vector's lane is a simple type") };
+        EVT::vector(lane, count)
+    }
+
     /// `getCopyToParts` for `count` equal parts, a power of two: halves, then
     /// the halves' halves, the low part first.
     fn split_parts(
@@ -1285,10 +1323,14 @@ impl Builder<'_> {
         // cut into its register-sized pieces.
         if part.is_vector() {
             let lanes = part.lanes();
+            // Promoted lanes (booleans): each piece is cut in the value's lane
+            // type, then extended to the register's.
+            let piece = Self::lanes_of(self.dag.value_type(value), lanes);
             return (0..count)
                 .map(|at| {
                     let index = self.dag.get_constant(u128::from(at as u32 * lanes), EVT::I64);
-                    self.dag.get_node(ISD::ExtractSubvector, part, &[value, index])
+                    let cut = self.dag.get_node(ISD::ExtractSubvector, piece, &[value, index]);
+                    if piece == part { cut } else { self.dag.get_node(ISD::AnyExtend, part, &[cut]) }
                 })
                 .collect();
         }
@@ -1334,7 +1376,13 @@ impl Builder<'_> {
             return self.dag.get_build_vector(vt, &lanes);
         }
         if vt.is_vector() {
-            return self.dag.get_node(ISD::ConcatVectors, vt, pieces);
+            let part = self.dag.value_type(pieces[0]);
+            let piece = Self::lanes_of(vt, part.lanes());
+            if piece == part {
+                return self.dag.get_node(ISD::ConcatVectors, vt, pieces);
+            }
+            let cut: Vec<SDValue> = pieces.iter().map(|one| self.dag.get_node(ISD::Truncate, piece, &[*one])).collect();
+            return self.dag.get_node(ISD::ConcatVectors, vt, &cut);
         }
         // `getCopyFromParts`: parts wider together than the value (eight bytes
         // for an `i63`) are joined at their width and truncated.
@@ -2227,6 +2275,24 @@ impl Builder<'_> {
             (true, true) => {
                 let node = self.dag.get_node_multi(ISD::IntrinsicVoid, &[EVT::OTHER], &ops);
                 self.dag.set_root(node);
+                return Ok(());
+            }
+            // An aggregate result (`ld3`'s three vectors) is the node's results
+            // in order, then the chain, as `ComputeValueVTs` makes them.
+            (true, false) if self.is_aggregate(result_type) => {
+                let mut vts = Vec::new();
+                for (leaf, _) in self.leaves(result_type)? {
+                    vts.push(self.type_of(leaf)?);
+                }
+                vts.push(EVT::OTHER);
+                let node = self.dag.get_node_multi(ISD::IntrinsicWChain, &vts, &ops);
+                let chain = vts.len() as u8 - 1;
+                self.dag.set_root(SDValue { node: node.node, res: chain });
+                let parts: Vec<SDValue> = (0..chain).map(|res| SDValue { node: node.node, res }).collect();
+                let merged = self.merge(&parts);
+                if let Some(result) = instruction.result {
+                    self.set_value(result, merged);
+                }
                 return Ok(());
             }
             (true, false) => {

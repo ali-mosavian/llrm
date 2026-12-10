@@ -30,19 +30,15 @@
 //! at every -O level but -O0.
 //!
 //! # Limits
-//! DEVIATE CMC1 (owner x86, exit 2026-12-05: latencies from a per-target
-//! scheduling model, else the row stays; audited 2026-11-08,
-//! [permalink](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86CmovConversion.cpp#L487)):
-//! the latency of an instruction is the target description's row for its
-//! form (`form_of`), not the scheduling model's; a copy takes 0, a form with
-//! no row 1. The misprediction penalty is the target's `mispredict_penalty`;
-//! with none stated only the load groups convert.
-//!
-//! DEVIATE CMC2 (owner x86, exit 2026-12-05: the LIR carries `SUBREG_TO_REG`,
-//! else the row stays; audited 2026-11-08,
-//! [permalink](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86CmovConversion.cpp#L342)):
-//! the `SUBREG_TO_REG` that relies on a 32-bit `cmov` zeroing the upper half
-//! is a reader of the result at a wider width.
+//! The latency of an instruction is the target description's row for its
+//! form (`form_of`), which holds the pin's SandyBridge scheduling-model figure
+//! (`X86SchedSandyBridge.td`, cited per row): a copy takes 1 (`COPY` is
+//! `WriteMove`, :116), `cmova`/`cmovbe` 3 (:1209), `idiv` 25 (:160). The
+//! misprediction penalty is the target's `mispredict_penalty`; with none
+//! stated only the load groups convert. A cmov whose result a 64-bit reader
+//! takes (`SUBREG_TO_REG` in the pin) is skipped (`relies_on_zero_extension`):
+//! the LIR has no `SUBREG_TO_REG`, a reader wider than 4 bytes is the same
+//! test (switching the rule off changed 0 of 1,504 objects, 2026-12-10).
 //!
 //! The depth walk keeps the pin's two def maps: virtual registers (SSA values)
 //! and physical ones, including the flags, cleared per block. A call reads and
@@ -60,7 +56,7 @@ use llrm_lir::registers::{RegId, Regs};
 use crate::analysis::loops as loopy;
 use crate::backend::cpu::Profile;
 use crate::backend::flagscopy::{cond, opposite};
-use crate::backend::formlatency::latency_of;
+use crate::backend::formlatency::model_latency_of;
 use crate::backend::liveness;
 use crate::backend::peephole::Lanes;
 use crate::backend::precse::sets_flags;
@@ -175,7 +171,8 @@ impl Readers {
         Readers { of }
     }
 
-    /// `SUBREG_TO_REG` of the result of a 32-bit `cmov` (DEVIATE CMC2).
+    /// `SUBREG_TO_REG` of the result of a 32-bit `cmov` (the pin's
+    /// `SUBREG_TO_REG` test).
     fn relies_on_zero_extension(
         &self,
         one: &Insn,
@@ -370,7 +367,7 @@ fn profitable_groups(
                 uses: reads(one),
                 phys_reads,
                 phys_writes,
-                latency: latency_of(one, cpu),
+                latency: model_latency_of(one, cpu),
                 cmov: candidates.get(&key(one)).copied(),
             });
         }

@@ -522,6 +522,32 @@ fn simplify_demanded(
         let simpler = simplify_demanded(dag, under, demanded, depth)?;
         return Some(reinterpreted(dag, vt, simpler));
     }
+    // `SimplifyDemandedVectorElts` of a lane-wise integer operation: a lane
+    // read needs the same lane of both operands, all its bytes (the carries).
+    if matches!(
+        dag.opcode(value),
+        ISD::Add | ISD::Sub | ISD::And | ISD::Or | ISD::Xor
+    ) && vt.is_vector() {
+        let lane_bytes = (vt.element().size_in_bits() / 8) as usize;
+        if lane_bytes == 0 || 16 % lane_bytes != 0 {
+            return None;
+        }
+        let mut lanes = demanded;
+        for lane in demanded.chunks(lane_bytes).enumerate() {
+            if lane.1.iter().any(|&read| read) {
+                lanes[lane.0 * lane_bytes..(lane.0 + 1) * lane_bytes].fill(true);
+            }
+        }
+        let mut operands = [dag.operand(value, 0), dag.operand(value, 1)];
+        let mut changed = false;
+        for operand in &mut operands {
+            if let Some(simpler) = simplify_demanded(dag, *operand, lanes, depth + 1) {
+                *operand = simpler;
+                changed = true;
+            }
+        }
+        return changed.then(|| dag.get_node(dag.opcode(value), vt, &operands));
+    }
     let (inputs, mut bytes) = decode(dag, value)?;
     for (byte, read) in bytes.iter_mut().zip(demanded) {
         if !read {

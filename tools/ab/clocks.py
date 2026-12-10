@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """clocks.py DIST LEVEL OUT.json [FILE...]: user-mode instructions of tests/run/c programs, ours (DIST/llrm-cc) against gcc and clang.
 
-One run of the whole program, minus the same link's empty main. The output must equal the .lp64.out file where there is one, else the .out file.
+One run of the whole program, minus the same link's empty main. `instr` is therefore net of the ~136k start-up: a whole-process callgrind ratio is diluted by its ~167k (recsum +1k: 1.048 here, 1.005 whole). The output must equal the .lp64.out file where there is one, else the .out file.
 
 A count is read the one way for every column and every run (`count`): the binary is copied to a path of one fixed length, run
 under `env -i` with ASLR off, and the least of three runs is taken. The libc start-up scales with the length of argv[0] (+56
@@ -26,6 +26,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
+import bar_compilers  # noqa: E402
 import cell_flags  # noqa: E402
 import corpus_targets  # noqa: E402
 import vs_external  # noqa: E402
@@ -68,7 +69,7 @@ def strip_unwind(obj: Path) -> None:
 def link_column(obj: Path, exe: Path, extra: list[str] | None = None) -> bool:
     """Link a column's object into the static program the matrix counts: frames dropped first (`strip_unwind`)."""
     strip_unwind(obj)
-    link = sh(["gcc", "-static", "-no-pie", "-o", str(exe), str(obj), *(extra if extra is not None else
+    link = sh([bar_compilers.gcc(), "-static", "-no-pie", "-o", str(exe), str(obj), *(extra if extra is not None else
               [str(Path(__file__).with_name("clocks_report.c")), "-lm"])])
     return link.returncode == 0
 
@@ -183,6 +184,8 @@ def verdicts(base: dict, new: dict) -> dict[str, list[str]]:
 
 def main(argv: list[str]) -> int:
     dist, level, out = argv[0], argv[1], argv[2]
+    stamp = bar_compilers.stamp()  # resolves both bars first: a wrong compiler stops the run before any cell
+    print(stamp, end="")
     files = [Path(f) for f in argv[3:]] or sorted((ROOT / "tests/run/c").glob("*.c"))
     files = [f for f in files if is_cell(f.read_text(), f)]
     work = Path(tempfile.mkdtemp(prefix="clocks-"))
@@ -248,7 +251,7 @@ def main(argv: list[str]) -> int:
     with ThreadPoolExecutor(int(os.environ.get("CLOCKS_JOBS", "6"))) as pool:
         rows = dict(pool.map(one, files))
     shutil.rmtree(work, ignore_errors=True)
-    json.dump({"level": level, "base": base, "rows": rows}, open(out, "w"), indent=1)
+    json.dump({"level": level, "compilers": stamp.splitlines(), "base": base, "rows": rows}, open(out, "w"), indent=1)
     print("CLOCKS-DONE", len(rows))
     return 0
 

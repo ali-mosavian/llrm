@@ -76,6 +76,9 @@ pub struct X86 {
     /// by `Program::new`. A symbol in long mode is then `[rip + symbol]`
     /// without index or displacement.
     pub position_independent: std::cell::Cell<bool>,
+    /// A 32-bit object calls libgcc's `__divdi3` family
+    /// (`set_wide_divide_libcall`).
+    pub wide_divide_libcall: std::cell::Cell<bool>,
     /// This is the inliner's size view (`Tti::inline_size_view`): `CodeSize`
     /// is bytes of 32-bit code (`sizes`), not the pin's units.
     pub size_bytes: bool,
@@ -83,6 +86,13 @@ pub struct X86 {
     /// a loop of bitwise operations is widened by it, and the vectors are
     /// lowered to the word before selection (gcc's `ix86_preferred_simd_mode`
     /// with no SSE, `tree-vect-generic.cc`). Off: the pin has no such vector.
+    ///
+    /// DEVIATE M32-WORD-VEC (owner x86-m32, exit 2026-12-31, cost +115 B O2
+    /// m32): gcc's pass, not a pin analogue: a beyond-pin win, review
+    /// 2027-03-10. Fewer Ir than without it: memory_expansion -4.7%,
+    /// memfuncs_runtime -2.0%, loop_copy_directions -1.9%, m32_word_vectors
+    /// -1.2%; no cell worse. Cost: the pin's `copy_swap` loop stays
+    /// byte-wise, ours widens it (+5 insns, +115 B).
     pub word_vectors: bool,
 }
 
@@ -306,6 +316,7 @@ impl X86 {
                 loop_micro_op_buffer: 0,
                 issue_width: 0,
                 position_independent: std::cell::Cell::new(true),
+                wide_divide_libcall: std::cell::Cell::new(false),
                 size_bytes: false,
                 word_vectors: false,
             }),
@@ -321,6 +332,7 @@ impl X86 {
                 loop_micro_op_buffer: 28,
                 issue_width: 4,
                 position_independent: std::cell::Cell::new(true),
+                wide_divide_libcall: std::cell::Cell::new(false),
                 size_bytes: false,
                 word_vectors: false,
             }),
@@ -338,6 +350,7 @@ impl X86 {
                 loop_micro_op_buffer: 28,
                 issue_width: 4,
                 position_independent: std::cell::Cell::new(true),
+                wide_divide_libcall: std::cell::Cell::new(false),
                 size_bytes: false,
                 word_vectors: false,
             }),
@@ -856,6 +869,15 @@ fn xmm_pieces(ty: VectorTy) -> Option<i64> {
     }
     let lane = match ty.lane {
         Ty::Int(bits @ (8 | 16 | 32 | 64)) => bits,
+        // A mask (`<16 x i1>`, a compare's result) is promoted to the lanes
+        // that fill a register (`v16i8`, `v4i32`), a wider one split first.
+        Ty::Int(1) => {
+            return match ty.count {
+                2 | 4 | 8 | 16 => Some(1),
+                32 | 64 => Some(i64::from(ty.count / 16)),
+                _ => None,
+            };
+        }
         _ => return None,
     };
     if let Some(mvt) = MVT::integer(lane).and_then(|element| MVT::vector(element, ty.count)) {
@@ -1432,16 +1454,19 @@ impl Tti for X86 {
         self.position_independent.set(position_independent);
     }
 
+    fn set_wide_divide_libcall(
+        &self,
+        libcall: bool,
+    ) {
+        self.wide_divide_libcall.set(libcall);
+    }
+
     fn loop_micro_op_buffer_size(&self) -> u32 {
         self.loop_micro_op_buffer
     }
 
     fn issue_width(&self) -> u32 {
         self.issue_width
-    }
-
-    fn vetoes_recurrence_bound_unroll(&self) -> bool {
-        self.tuning.unroll_recurrence_veto
     }
 
     fn threads_by_relation(&self) -> bool {
@@ -2037,6 +2062,24 @@ impl Tti for X86 {
         row[kind.index()].map(|each| Cost::of(pieces * (extra + each)))
     }
 
+    /// `X86TTIImpl::getArithmeticReductionCost` of an `or` or `and` of a mask:
+    /// `SSE2BoolReduction` (`pmovmskb` + `cmp`: 2) beside the logic ops that
+    /// join the registers of a wider mask. The other reductions are not priced.
+    /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Target/X86/X86TargetTransformInfo.cpp#L6453-L6494>
+    fn vector_reduction_cost(
+        &self,
+        kind: llrm_mir::intrinsics::ReduceKind,
+        ty: VectorTy,
+        _ordered: bool,
+        _cost_kind: CostKind,
+    ) -> Option<Cost> {
+        use llrm_mir::intrinsics::ReduceKind;
+        if !self.vector_values() || ty.lane != Ty::Int(1) || !matches!(kind, ReduceKind::Or | ReduceKind::And) {
+            return None;
+        }
+        xmm_pieces(ty).map(|pieces| Cost::of(pieces - 1 + 2))
+    }
+
     /// `X86TTIImpl::getArithmeticInstrCost`, the SSE2 rows of the integer ops
     /// isel selects for every operand, `LT.first` registers times the row of
     /// the legalized type (`SSE2CostTable`): `pand`, `por`, `pxor` cost one;
@@ -2047,19 +2090,6 @@ impl Tti for X86 {
     /// model, one per register for the throughput and one for the other
     /// kinds (`TCK_RecipThroughput` only scales). Byte shifts and a variable
     /// shift count are not priced, so a loop holding one stays scalar.
-    ///
-    /// DEVIATE X86V2 (owner x86-m64, exit 2026-12-31): a divide or remainder
-    /// is priced by `vector_arithmetic_cost_op2` where the backend lowers it
-    /// (a splat constant, whole registers of 16- or 32-bit lanes). Not priced,
-    /// so its loop stays scalar: a variable divisor (the pin 44 to 2000), a
-    /// constant that differs by lane, 8- and 64-bit lanes, and a type under a
-    /// register (`<2 x i32>`: the pin widens it, then unrolls the divide).
-    /// Measured 2026-12-01 at -O2: 16 such queries in QB (10 `<2 x i{8,16,32}>`
-    /// by a splat, 3 by lane constants, 2 `<2 x i64>`, 1 variable), 12 in the
-    /// tests and bench (9 by lane constants). QB .text with the rows off
-    /// against on: -O2 and -O3 +496 B (`synth.c` `voices`), -O1 and -Os
-    /// identical; the pin also vectorizes `synth_init` and `render` there
-    /// (83,542 B against 81,923).
     fn vector_arithmetic_cost(
         &self,
         op: ArithOp,
@@ -2191,7 +2221,7 @@ impl Tti for X86 {
             op,
             ArithOp::SDiv | ArithOp::UDiv | ArithOp::SRem | ArithOp::URem
         ) {
-            return crate::tti_vector::division_by_constant_cost(op, ty, second, kind);
+            return crate::tti_vector::division_cost(op, ty, second, kind);
         }
         if !self.vector_values() || second.constant || !matches!(op, ArithOp::Shl | ArithOp::LShr | ArithOp::AShr) {
             return self.vector_arithmetic_cost(op, ty, kind);
@@ -2426,16 +2456,19 @@ impl Tti for X86 {
     // divides to `Expand` (L340) and leaves the two-result ones at the base
     // class's `Legal`, so every register type has one.
     //
-    // DEVIATE DR1 (owner x86-m32, exit 2026-12-31): the 32-bit mode's inline
-    // `i64` divide routine returns both, so `i64` has one too (the pin's
-    // x86 has none and `DivRemPairs` writes `x % y` as `x - x / y * y`: a
-    // 64-bit multiply and a subtract per remainder, x_ll_div).
+    // DEVIATE DR1 (owner x86-m32, exit 2026-12-31): where the object has no
+    // libgcc (DOS), the 32-bit mode's inline `i64` divide routine returns
+    // both, so `i64` has one too (the pin's x86 has none and `DivRemPairs`
+    // writes `x % y` as `x - x / y * y`: a 64-bit multiply and a subtract per
+    // remainder, x_ll_div). A hosted object calls `__divdi3` and `__moddi3`,
+    // two calls for the pair: it takes the pin's answer.
     fn has_div_rem_op(
         &self,
         bits: u32,
         _signed: bool,
     ) -> bool {
-        self.is_type_legal(Ty::Int(bits)) || (bits == 64 && !self.quad && self.real_mode.is_none())
+        self.is_type_legal(Ty::Int(bits))
+            || (bits == 64 && !self.quad && self.real_mode.is_none() && !self.wide_divide_libcall.get())
     }
 
     /// `FSQRT` is legal on every scalar float: the SSE instruction, or x87's.
