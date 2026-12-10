@@ -53,26 +53,6 @@ static OPCOSTS: LazyLock<llrm_target::opcosts::Description> = LazyLock::new(|| {
     llrm_target::opcosts::Description::parse(include_str!("opcosts.txt")).expect("opcosts.txt parses")
 });
 
-/// DEVIATE THROUGHPUT (owner x86-m64, exit 2027-03-10): unreached at m64 since
-/// `unroll_milliclocks_per_byte` is 0 (0 of 124 QB modules at O1..Os, 0 bench
-/// programs, counted 2026-12-10); the x86-64 column's
-/// processor resources (`machine/tune/x86/x86-64.toml` `[schedule]`, the pin's
-/// SandyBridgeModel) and latencies, each operation the sum of its forms as the
-/// clock table is. A form the schedule does not list occupies no resource.
-static THROUGHPUT: LazyLock<llrm_mir::target::Throughput> = LazyLock::new(|| {
-    let table = TIMINGS.cpu("x86-64").expect("timings.times states the x86-64 column");
-    let find = |rows: &[(String, i64)], form: &str| rows.iter().find(|(one, _)| one == form).map(|(_, value)| *value);
-    let latency = |form: &str| 1000 * find(&table.latency, form).or_else(|| find(&table.clocks, form)).unwrap_or(1);
-    let text = llrm_target::tune::X86
-        .iter()
-        .find(|(name, _)| *name == "x86-64")
-        .map(|(_, text)| *text)
-        .expect("the x86-64 tune file");
-    llrm_target::schedule::Schedule::parse(text)
-        .expect("x86-64.toml's [schedule] parses")
-        .throughput(table.issue, OPCOSTS.operations(&latency, 0), &|price| OPCOSTS.operations(price, 0))
-});
-
 /// The CPUs' timings: `timings.times`.
 static TIMINGS: LazyLock<llrm_target::timings::Timings> = LazyLock::new(|| {
     llrm_target::timings::Timings::parse_tuned(include_str!("timings.times"), llrm_target::tune::X86)
@@ -433,7 +413,7 @@ impl llrm_target::Target for M64 {
 
     fn cost_model(&self) -> CostModel {
         |prices| {
-            llrm_target::described_throughput(
+            llrm_target::described_with(
                 prices,
                 Some(OPCOSTS.size_costs()),
                 llrm_x86::tti::X86::of_cpu("x86-64")
@@ -441,7 +421,7 @@ impl llrm_target::Target for M64 {
                         one.with_tuning(llrm_mir::target::Tuning {
                             inline_size_guard_at_size: true,
                             // DEVIATE OS-OUTLINE-TRIAL (owner
-                            // qb-arm64-synth-gfx, exit 2026-12-22): see Tuning.
+                            // llrm-target-m68k, exit 2026-12-31): see Tuning.
                             // The pin inlines these copies too.
                             inline_outline_trial_at_size: true,
                             inline_outline_trial_max_callees: Some(8),
@@ -520,7 +500,8 @@ impl llrm_target::Target for M64 {
                             // The selector has `pcmp*`, `cmpps`, `cmppd` and
                             // the mask select.
                             vector_compares: true,
-                            // DEVIATE LV-BW (owner x86-m64): see Tuning.
+                            // DEVIATE LV-BW (owner x86-m64, exit 2027-03-31,
+                            // row LV-BW): see Tuning.
                             interleave_groups: true,
                             maximize_vector_bandwidth: true,
                             // LI-18 (owner llrm-target-x86-m64-b): `bsr`/`bsf`
@@ -531,10 +512,6 @@ impl llrm_target::Target for M64 {
                             // llrm-target-x86-m64-b, exit 2027-03-10): see
                             // Tuning.
                             pie_scaled_symbol: true,
-                            // DEVIATE X64-TRUTH-XOR (owner
-                            // llrm-target-x86-m64-b, exit 2027-03-10): see
-                            // Tuning.
-                            truth_compare_xor: true,
                             // DEVIATE MUL-OS64 (owner x86-m64, exit
                             // 2026-12-31): the m32 MUL-OS entry at m64; gcc
                             // keeps the 3-byte `imul` at -Os where the pin
@@ -669,17 +646,18 @@ impl llrm_target::Target for M64 {
                             // and -O3, not gcc's 8.
                             recursive_inlining_depth: Some((2, 2)),
                             // DEVIATE REC-11-M64 (owner x86-m64, exit
-                            // 2026-12-31): the sheet's byte rate (a 64 B line
-                            // filled in 10 clocks) prices the copies of a
-                            // recursion that exposes only its calls.
+                            // 2027-03-10, row REC-11-M64): the sheet's byte
+                            // rate (a 64 B line filled in 10 clocks) prices the
+                            // copies of a recursion that exposes only its
+                            // calls.
                             recursion_milliclocks_per_byte: TIMINGS.cpu("x86-64").and_then(|cpu| cpu.byte_rate()),
                             // DEVIATE REC5-1 (owner x86,
                             // exit 2026-12-31), as m32.
                             ipsccp_widen_keeps_sign: true,
                             ipsccp_widen_keeps_sign_at_size: true,
-                            // DEVIATE UJ2 (owner x86-m64, exit 2026-12-31 or
-                            // when the pin's instructions:u on particle are
-                            // within 1%; measured 2026-12-01 at 8839355d1e,
+                            // DEVIATE UJ2 (owner x86-m64, exit 2027-03-10, row
+                            // UJ2, or when the pin's instructions:u on particle
+                            // are within 1%; measured 2026-12-01 at 8839355d1e,
                             // native m64 bench, the pin's instructions:u over
                             // ours: O3 1.802 (particle)):
                             // BasicTTIImpl's 28-micro-op loop buffer gave the
@@ -721,7 +699,6 @@ impl llrm_target::Target for M64 {
                     })
                     .map(|one| std::rc::Rc::new(one) as std::rc::Rc<dyn llrm_mir::tti::Tti>),
                 Some(std::rc::Rc::new(llrm_x86::lowering::X86 { is_64bit: true })),
-                Some(THROUGHPUT.clone()),
             )
         }
     }

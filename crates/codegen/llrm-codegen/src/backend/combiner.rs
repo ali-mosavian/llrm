@@ -42,19 +42,19 @@
 //! `reduceRegisterPressure` and the throughput and accumulator patterns are
 //! not X86's.
 //!
-//! DEVIATE COMBINER-OS-TRIAL x86 2026-12-31: at -Os a pattern is taken only
-//! where it inserts fewer instructions than it deletes, for every pattern on
-//! every target: none shrinks, so none is made. The pin falls back to the
-//! critical path there, which grew x86_64 -Os code (div8_os +7 B) through the
-//! allocator's luck with the new order. A module with a chain so left is
-//! assembled again, taking only the functions that can change, with the rule
-//! lifted, and the smaller kept (`driver::trial`). Measured: -26 B on the
-//! 230-EXE gate, -5 B on the QB worse-sum; compile cost +0.50% over the QB
-//! modules at m64 -Os, +0.80% on comp.c (bar +1.0%,
-//! `test_combiner_trial_cost`). Exit: re-measure at every pin move and on
-//! 2026-12-31; closes when the pin's combiner is within 0 B on the 230-EXE
-//! gate, or the aggregate cost passes +1.0%. The pin's allocator order (row
-//! COMBINER-MC-OS-RA) would replace it.
+//! DEVIATE COMBINER-OS-TRIAL (owner x86, exit 2027-03-10, row
+//! COMBINER-OS-TRIAL): at -Os a pattern is taken only where it inserts fewer
+//! instructions than it deletes, for every pattern on every target: none
+//! shrinks, so none is made. The pin falls back to the critical path there,
+//! which grew x86_64 -Os code (div8_os +7 B) through the allocator's luck with
+//! the new order. A module with a chain so left is assembled again, taking only
+//! the functions that can change, with the rule lifted, and the smaller kept
+//! (`driver::trial`). Measured: -26 B on the 230-EXE gate, -5 B on the QB
+//! worse-sum; compile cost +0.50% over the QB modules at m64 -Os, +0.80% on
+//! comp.c (bar +1.0%, `test_combiner_trial_cost`). Exit: re-measure at every
+//! pin move and on 2026-12-31; closes when the pin's combiner is within 0 B on
+//! the 230-EXE gate, or the aggregate cost passes +1.0%. The pin's allocator
+//! order (row COMBINER-MC-OS-RA) would replace it.
 //!
 //! DEVIATE MC1 (owner anyisa, exit 2026-12-31): the trace is the
 //! block alone. `MachineTraceMetrics`

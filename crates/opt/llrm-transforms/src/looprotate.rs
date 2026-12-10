@@ -120,13 +120,14 @@ pub struct Options {
     /// and the header's exit test.
     pub priced_at_size: bool,
     /// DEVIATE RS1 (size builds, target opt-in, also at m32 and arm64; owner
-    /// x86-m64, exit 2026-12-31 or when the pin's is no larger on QB m64 Os
-    /// whole bytes; measured 2026-12-01 at 8839355d1e, the pin's minus ours:
-    /// QB m64 Os whole +3865 B, native m64 Os instructions:u pin/ours 0.937
-    /// over 15 programs, for the pin): a loop is rotated only if the copied
-    /// exit test folds in the preheader. gcc's `ch_base::copy_headers` copies
-    /// at `-Os` only when the code does not grow; an unfolded guard is a
-    /// compare and a branch against the one jump the rotation removes.
+    /// x86-m64, exit 2027-03-10, row RS1, or when the pin's is no larger on QB
+    /// m64 Os whole bytes; measured 2026-12-01 at 8839355d1e, the pin's
+    /// minus ours: QB m64 Os whole +3865 B, native m64 Os instructions:u
+    /// pin/ours 0.937 over 15 programs, for the pin): a loop is rotated
+    /// only if the copied exit test folds in the preheader. gcc's
+    /// `ch_base::copy_headers` copies at `-Os` only when the code does not
+    /// grow; an unfolded guard is a compare and a branch against the one
+    /// jump the rotation removes.
     pub guard_must_fold: bool,
     /// DEVIATE ROTATION-TRIAL (size builds, target opt-in, owner
     /// x86-m32, exit 2026-12-31): a counted loop whose copied

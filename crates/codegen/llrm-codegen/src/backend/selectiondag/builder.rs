@@ -1183,9 +1183,10 @@ impl Builder<'_> {
         };
         let mut count = 1usize;
         loop {
-            // DEVIATE VBD1 (owner x86-m64, exit 2027-01-31): booleans are
-            // carried across blocks in the registers their halves are
-            // promoted to; the pin's breakdown halves `v32i1` down to scalars.
+            // DEVIATE VBD1 (owner x86-m64, exit 2027-03-10, row VBD1): booleans
+            // are carried across blocks in the registers their
+            // halves are promoted to; the pin's breakdown halves
+            // `v32i1` down to scalars.
             let promoted = |half: MVT| {
                 let found = self.target.vector_registers.iter().find(|&&(from, _)| from == half);
                 found.filter(|_| element == MVT::I1).map(|&(_, register)| register)
