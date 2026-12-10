@@ -88,6 +88,11 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         let (chain, ptr) = (self.dag.operand(load, 0), self.dag.operand(load, 1));
         let cast = MemInfo { mem_vt: vt, ..info };
         let new = self.dag.get_load(vt, chain, ptr, cast);
+        // The new load keeps the old one's memory operand, `MOInvariant` too:
+        // a constant-pool load stays one LICM may hoist.
+        if self.dag.invariant_loads.contains(&load.node) {
+            self.dag.invariant_loads.insert(new.node);
+        }
         let old_chain = SDValue { node: load.node, res: 1 };
         if shared {
             // What was ordered after the float load is ordered after both

@@ -142,6 +142,12 @@ pub(crate) fn division_by_constant_cost(
     if !second.constant || second.non_uniform || !matches!(ty.lane, Ty::Int(16 | 32)) {
         return None;
     }
+    // A type under a register is widened to one (`<2 x i32>` costs `<4 x
+    // i32>`).
+    let ty = match ty.lane {
+        Ty::Int(bits) if ty.count * bits < 128 && ty.count.is_power_of_two() => VectorTy { count: 128 / bits, ..ty },
+        _ => ty,
+    };
     let class = match (second.power_of_two, second.negated_power_of_two) {
         (true, _) => "pow2",
         (_, true) => "neg",

@@ -60,6 +60,25 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         }
     }
 
+    /// `QueryVT` of `BuildSDIV`/`BuildUDIV`: the type itself where the target
+    /// holds it; a vector it widens to one of the same lanes (`<2 x i32>` is
+    /// `<4 x i32>`) is queried as that one, so the divide is built before types
+    /// are legalized and the legalizer widens the multiply-high sequence.
+    fn query_type(
+        &self,
+        vt: EVT,
+    ) -> Option<EVT> {
+        let types = &self.tli?.types;
+        if types.is_type_legal(vt) {
+            return Some(vt);
+        }
+        if !vt.is_vector() {
+            return None;
+        }
+        let query = types.type_to_expand_to(vt);
+        (query.is_vector() && query.element() == vt.element()).then_some(query)
+    }
+
     pub(super) fn shift_amount(
         &mut self,
         shifted: EVT,
@@ -79,12 +98,13 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         x: SDValue,
         y: SDValue,
     ) -> Option<SDValue> {
+        let query = self.query_type(vt)?;
         let (high, lohi) = if signed { (ISD::MulHS, ISD::SMulLoHi) } else { (ISD::MulHU, ISD::UMulLoHi) };
         let (x, y) = if self.hooks.multiply_high_magic_first(&*self.dag, signed, x, y) { (y, x) } else { (x, y) };
-        if self.can_do(high, vt) {
+        if self.can_do(high, query) {
             return Some(self.dag.get_node(high, vt, &[x, y]));
         }
-        if self.can_do(lohi, vt) {
+        if self.can_do(lohi, query) {
             let both = self.dag.get_node_multi(lohi, &[vt, vt], &[x, y]);
             return Some(SDValue { node: both.node, res: 1 });
         }
@@ -102,7 +122,7 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
             EVT::integer(bits * 2)
         };
         let allowed = if vt.is_vector() {
-            self.tli?.types.is_type_legal(wide)
+            self.tli?.types.is_type_legal(vt) && self.tli?.types.is_type_legal(wide)
         } else {
             bits <= 16 || self.hooks.widen_multiply_high_any_width()
         };
@@ -498,9 +518,7 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         if self.dag.node(node).flags.0 & SDNodeFlags::EXACT.0 != 0 {
             return self.build_exact_div(true, n0, n1, vt);
         }
-        if !self.tli?.types.is_type_legal(vt) {
-            return None;
-        }
+        self.query_type(vt)?;
         let mask = super::fold::mask(bits);
         let d = self.dag.const_or_splat(n1)? & mask;
         if d == 0 {
@@ -620,9 +638,7 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         if self.dag.node(node).flags.0 & SDNodeFlags::EXACT.0 != 0 {
             return self.build_exact_div(false, n0, n1, vt);
         }
-        if !self.tli?.types.is_type_legal(vt) {
-            return None;
-        }
+        self.query_type(vt)?;
         let d = self.dag.const_or_splat(n1)? & super::fold::mask(bits);
         if d <= 1 {
             return None;
