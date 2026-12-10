@@ -2198,3 +2198,34 @@ done:
     assert!(!priced.is_empty(), "the scan was priced");
     assert!(priced.iter().all(|(bytes, _)| *bytes >= 24), "the folded loads credited twice: {priced:?}");
 }
+
+/// nbody_single -O3 (x86_64): a loop holding a `shufflevector` had no size
+/// (`getInstructionCost` of a shuffle was invalid), so `LoopUnrollPass` never
+/// unrolled or peeled any loop SLP had put a shuffle in, where the pin does (the
+/// inner loop of five trips: "Peeling with count: 1", 11 blocks to 23).
+#[test]
+fn a_loop_with_a_splat_shuffle_is_unrolled() {
+    let mut module = parsed(
+        "define void @f(ptr %p, <2 x float> %v) {\nentry:\n  br label %loop\nloop:\n  \
+%i = phi i32 [ 0, %entry ], [ %n, %loop ]\n  %acc = phi <2 x float> [ %v, %entry ], [ %a2, %loop ]\n  \
+%s = shufflevector <2 x float> %acc, <2 x float> poison, <2 x i32> zeroinitializer\n  \
+%a2 = fadd <2 x float> %acc, %s\n  %n = add i32 %i, 1\n  %c = icmp ult i32 %n, 3\n  \
+br i1 %c, label %loop, label %exit\nexit:\n  store <2 x float> %a2, ptr %p, align 8\n  ret void\n}\n",
+    );
+    let function = module.function_mut("f").expect("@f").1;
+    crate::loopsimplify::simplified(function);
+    crate::testing::closed(&mut module).expect("closes");
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = X86::of_cpu("x86-64").expect("a cpu").with_tuning(tuning);
+    let options = Options {
+        opt_level: 3,
+        opt_size: false,
+        min_size: false,
+        only_when_forced: false,
+        prepare_for_lto: false,
+        target_unrolling: false,
+        inliner_follows: true,
+        speed_rate: false,
+    };
+    assert!(unroll_function(&mut module, "f", &tti, options).expect("unrolls"), "{}", printed(&module));
+}
