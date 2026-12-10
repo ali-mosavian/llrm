@@ -699,8 +699,10 @@ impl Tti for M68k {
     /// size up to which a loop the -Os threshold refused is unrolled on
     /// trial; the driver keeps it where the finished functions are smaller
     /// (as x86-m32's 30). The pin never unrolls at -Os past its threshold.
-    /// Without it (2026-12-08): corpus -Os +3.6/+3.4 KB (68000/68020; 28
-    /// and 29 programs larger, none smaller), QuickrBasic unchanged.
+    /// Without it (2026-12-10): corpus -Os +3.6/+3.4 KB (68000/68020; 26
+    /// and 27 programs larger, none smaller), QuickrBasic unchanged. The
+    /// speed trials read it too (-O2/-O3, judged by clocks): off, 57 of 62
+    /// moved corpus cells are slower and QB 68020 is 1.6/1.8 KB smaller.
     fn unroll_trial_at_size(&self) -> Option<u32> {
         Some(100)
     }
