@@ -76,6 +76,9 @@ pub struct X86 {
     /// by `Program::new`. A symbol in long mode is then `[rip + symbol]`
     /// without index or displacement.
     pub position_independent: std::cell::Cell<bool>,
+    /// A 32-bit object calls libgcc's `__divdi3` family
+    /// (`set_wide_divide_libcall`).
+    pub wide_divide_libcall: std::cell::Cell<bool>,
     /// This is the inliner's size view (`Tti::inline_size_view`): `CodeSize`
     /// is bytes of 32-bit code (`sizes`), not the pin's units.
     pub size_bytes: bool,
@@ -83,6 +86,13 @@ pub struct X86 {
     /// a loop of bitwise operations is widened by it, and the vectors are
     /// lowered to the word before selection (gcc's `ix86_preferred_simd_mode`
     /// with no SSE, `tree-vect-generic.cc`). Off: the pin has no such vector.
+    ///
+    /// DEVIATE M32-WORD-VEC (owner x86-m32, exit 2026-12-31, cost +115 B O2
+    /// m32): gcc's pass, not a pin analogue: a beyond-pin win, review
+    /// 2027-03-10. Fewer Ir than without it: memory_expansion -4.7%,
+    /// memfuncs_runtime -2.0%, loop_copy_directions -1.9%, m32_word_vectors
+    /// -1.2%; no cell worse. Cost: the pin's `copy_swap` loop stays
+    /// byte-wise, ours widens it (+5 insns, +115 B).
     pub word_vectors: bool,
 }
 
@@ -306,6 +316,7 @@ impl X86 {
                 loop_micro_op_buffer: 0,
                 issue_width: 0,
                 position_independent: std::cell::Cell::new(true),
+                wide_divide_libcall: std::cell::Cell::new(false),
                 size_bytes: false,
                 word_vectors: false,
             }),
@@ -321,6 +332,7 @@ impl X86 {
                 loop_micro_op_buffer: 28,
                 issue_width: 4,
                 position_independent: std::cell::Cell::new(true),
+                wide_divide_libcall: std::cell::Cell::new(false),
                 size_bytes: false,
                 word_vectors: false,
             }),
@@ -338,6 +350,7 @@ impl X86 {
                 loop_micro_op_buffer: 28,
                 issue_width: 4,
                 position_independent: std::cell::Cell::new(true),
+                wide_divide_libcall: std::cell::Cell::new(false),
                 size_bytes: false,
                 word_vectors: false,
             }),
@@ -771,6 +784,69 @@ fn intrinsic_price(
 }
 
 impl X86 {
+    /// `getCmpSelInstrCost` of a vector compare or select, the rows of
+    /// [`Tti::vector_cmp_sel_cost`].
+    fn compare_cost(
+        &self,
+        op: CmpSel,
+        ty: VectorTy,
+        predicate: Option<Predicate>,
+        second_constant: bool,
+        kind: CostKind,
+    ) -> Option<Cost> {
+        use llrm_mir::opcode::{FloatPredicate, IntPredicate};
+
+        if !self.vector_values() {
+            return None;
+        }
+        // The float lanes of `cmpps`/`cmppd` and the mask select over them: the
+        // pin's SSE2 rows, read off `opt -passes='print<cost-model>'
+        // -mcpu=x86-64` (`SETCC` {2, 5, 1, 1} a register, `one` and `ueq` two
+        // compares and a combine {5, 11, 3, 3}; the select as the integer
+        // lanes').
+        if let Ty::Float | Ty::Double = ty.lane {
+            if !self.tuning.vector_float_costs {
+                return None;
+            }
+            let bits = if ty.lane == Ty::Float { 32 } else { 64 };
+            let pieces = xmm_pieces(VectorTy { lane: Ty::Int(bits), ..ty })?;
+            let row = match (op, predicate) {
+                (CmpSel::FCmp, Some(Predicate::Float(FloatPredicate::One | FloatPredicate::Ueq))) => all(5, 11, 3, 3),
+                (CmpSel::FCmp, _) => all(2, 5, 1, 1),
+                (CmpSel::Select, _) => all(2, 2, 3, 3),
+                _ => return None,
+            };
+            return row[kind.index()].map(|each| Cost::of(pieces * each));
+        }
+        if let (CmpSel::ICmp, Ty::Int(64), Some(Predicate::Int(predicate))) = (op, ty.lane, predicate) {
+            return self
+                .tuning
+                .vector_float_costs
+                .then(|| crate::tti_vector::i64_compare_cost(predicate, ty, second_constant, kind))
+                .flatten();
+        }
+        let Ty::Int(bits @ (8 | 16 | 32)) = ty.lane else { return None };
+        let pieces = xmm_pieces(ty)?;
+        let (row, extra) = match op {
+            CmpSel::ICmp => {
+                let extra = match predicate {
+                    Some(Predicate::Int(IntPredicate::Ne | IntPredicate::Sge | IntPredicate::Sle)) => {
+                        i64::from(!second_constant)
+                    }
+                    Some(Predicate::Int(IntPredicate::Ult | IntPredicate::Ugt)) => 2 - i64::from(second_constant),
+                    Some(Predicate::Int(IntPredicate::Ule | IntPredicate::Uge)) if bits < 32 => 1,
+                    Some(Predicate::Int(IntPredicate::Ule | IntPredicate::Uge)) => 3 - i64::from(second_constant),
+                    Some(Predicate::Int(_)) => 0,
+                    _ => 3,
+                };
+                (all(1, 1, 1, 1), extra)
+            }
+            CmpSel::Select => (all(2, 2, 3, 3), 0),
+            _ => return None,
+        };
+        row[kind.index()].map(|each| Cost::of(pieces * (extra + each)))
+    }
+
     /// The cost of an `<8 x i64>` multiply of two sign extensions from 16 bits
     /// or fewer, lowered by `combine_vector_mul_width` as `pmullw`,
     /// `pmulhw`, `punpcklwd`, `punpckhwd` and the extension of the
@@ -856,6 +932,15 @@ fn xmm_pieces(ty: VectorTy) -> Option<i64> {
     }
     let lane = match ty.lane {
         Ty::Int(bits @ (8 | 16 | 32 | 64)) => bits,
+        // A mask (`<16 x i1>`, a compare's result) is promoted to the lanes
+        // that fill a register (`v16i8`, `v4i32`), a wider one split first.
+        Ty::Int(1) => {
+            return match ty.count {
+                2 | 4 | 8 | 16 => Some(1),
+                32 | 64 => Some(i64::from(ty.count / 16)),
+                _ => None,
+            };
+        }
         _ => return None,
     };
     if let Some(mvt) = MVT::integer(lane).and_then(|element| MVT::vector(element, ty.count)) {
@@ -878,14 +963,20 @@ impl Tti for X86 {
         "X86"
     }
 
-    /// x86-64 first (DEVIATE VPEE6, owner x86, exit 2026-12-10): the
-    /// other ports' backends are not known to select the vector loop's
-    /// `reduce.or` and `reduce.umin`.
+    /// The pin's `-enable-early-exit-vectorization`: on where the vector
+    /// loop's `reduce.or` and `reduce.umin` are selected (x86-64).
     fn vectorizes_early_exit(&self) -> bool {
         self.vector_values()
     }
 
     fn selects_sub_register_vectors(&self) -> bool {
+        self.vector_values()
+    }
+
+    /// `preferEpilogueVectorization` is `getMaxInterleaveFactor > 1`: 2 here.
+    /// The remainder of a 700-trip VF 16 IC 2 loop is 7 vectors of 4 bytes in
+    /// the pin, 28 scalar trips here (memory_expansion -O3 +34.8k B).
+    fn vectorizes_epilogues(&self) -> bool {
         self.vector_values()
     }
 
@@ -939,10 +1030,11 @@ impl Tti for X86 {
         self.tuning.unroll_early_exits_never_grow_at_o1
     }
 
-    /// DEVIATE UNROLL-THROUGH-CALLS (owner x86-m64, exit 2026-12-31): x86-64
-    /// (switch_jump_table -O2: gcc unrolls the 10-trip `byte()` loop and folds
-    /// its switch). Measured 2026-12-01, off vs on (llc 27b74b8db4, tests/run/c
-    /// 240 programs): 5 differ at -O2/-O3; on runs 137 fewer instructions in
+    /// DEVIATE UNROLL-THROUGH-CALLS (owner x86-m64, exit 2027-03-10, row
+    /// UNROLL-THROUGH-CALLS): x86-64 (switch_jump_table -O2: gcc unrolls
+    /// the 10-trip `byte()` loop and folds its switch). Measured
+    /// 2026-12-01, off vs on (llc 27b74b8db4, tests/run/c 240 programs): 5
+    /// differ at -O2/-O3; on runs 137 fewer instructions in
     /// switch_jump_table, 107 in switch_table_in_code, 143 in
     /// mul_words_to_long, 1,935 (1.5%) in over_aligned_local_after_even_pushes
     /// -O3; code grows 867 B mul_words_to_long, 1,030 B over_aligned -O3. QB
@@ -1322,13 +1414,14 @@ impl Tti for X86 {
         self.tuning.imul_over_chains
     }
 
-    /// DEVIATE MERGEFUNC-LOCAL-X64 (owner x86-m64, exit 2026-12-31): x86-64
-    /// drops a local function that is the same code as another at -O1 to -O3,
-    /// as gcc's `-fipa-icf` does at -O2 (signbit_idioms: 8 of 24 functions
-    /// were copies; each function is an FDE the start-up unwinder
-    /// registration walks, 110 instructions a function). Measured 2026-12-01,
-    /// off vs on (llc 27b74b8db4, tests/run/c, 240 programs, -O1..-O3): 4
-    /// differ; on is smaller by 96 B signbit_idioms, 128 B long_compare_chain,
+    /// DEVIATE MERGEFUNC-LOCAL-X64 (owner x86-m64, exit 2027-03-10, row
+    /// MERGEFUNC-LOCAL-X64): x86-64 drops a local function that is the same
+    /// code as another at -O1 to -O3, as gcc's `-fipa-icf` does at -O2
+    /// (signbit_idioms: 8 of 24 functions were copies; each function is an
+    /// FDE the start-up unwinder registration walks, 110 instructions a
+    /// function). Measured 2026-12-01, off vs on (llc 27b74b8db4,
+    /// tests/run/c, 240 programs, -O1..-O3): 4 differ; on is smaller by 96
+    /// B signbit_idioms, 128 B long_compare_chain,
     /// 96-184 B shift_int32_variable, and runs 140 fewer instructions in
     /// shift_int32_variable; worst cell long_compare_chain -O1 +29
     /// instructions (+0.02%). QB m64 -O2/-O3: 0 B, instructions 1.0000.
@@ -1425,16 +1518,19 @@ impl Tti for X86 {
         self.position_independent.set(position_independent);
     }
 
+    fn set_wide_divide_libcall(
+        &self,
+        libcall: bool,
+    ) {
+        self.wide_divide_libcall.set(libcall);
+    }
+
     fn loop_micro_op_buffer_size(&self) -> u32 {
         self.loop_micro_op_buffer
     }
 
     fn issue_width(&self) -> u32 {
         self.issue_width
-    }
-
-    fn vetoes_recurrence_bound_unroll(&self) -> bool {
-        self.tuning.unroll_recurrence_veto
     }
 
     fn threads_by_relation(&self) -> bool {
@@ -1576,6 +1672,10 @@ impl Tti for X86 {
         self.tuning.sink_select_arms
     }
 
+    fn select_branch_smaller_at_size(&self) -> bool {
+        self.tuning.select_branch_smaller_at_size
+    }
+
     fn branches_constant_arm_selects(&self) -> bool {
         self.tuning.branch_constant_arm_selects
     }
@@ -1651,6 +1751,10 @@ impl Tti for X86 {
         self.tuning.inline_outline_trial_max_callees
     }
 
+    fn opt_size_inline_outline_hot_sites(&self) -> bool {
+        self.tuning.inline_outline_trial_hot_sites
+    }
+
     fn opt_size_inline_outline_skips_folded_copies(&self) -> bool {
         true
     }
@@ -1659,9 +1763,13 @@ impl Tti for X86 {
         self.tuning.add_to_or_disjoint
     }
 
-    /// `getVectorInstrCost` of a float lane at a constant index: the pin's SSE2
-    /// row (`tti_vector_oracle.txt`). A gather of float lanes is priced by
-    /// it; integer lanes and a variable index are not priced.
+    fn fused_multiply_add(&self) -> bool {
+        false
+    }
+
+    /// `getVectorInstrCost` of a lane at a constant index: the pin's SSE2 row
+    /// (`tti_vector_oracle.txt`). A gather is priced by it; a variable index
+    /// is not priced.
     fn vector_instr_cost(
         &self,
         op: LaneOp,
@@ -1674,7 +1782,7 @@ impl Tti for X86 {
         if !self.vector_values() || !self.tuning.vector_float_costs {
             return None;
         }
-        crate::tti_vector::float_lane_cost(op, ty, index?, into_poison, cost_kind)
+        crate::tti_vector::lane_cost(op, ty, index?, into_poison, cost_kind)
     }
 
     /// `getShuffleCost` of a vector of one register (`tti_shuffle`), where
@@ -1697,9 +1805,10 @@ impl Tti for X86 {
         crate::tti_shuffle::shuffle_cost(kind, ty, mask, cost_kind)
     }
 
-    /// `getScalarizationOverhead` of float lanes: the pin's lane rows summed. A
-    /// gather of a strided load is priced by it; other lanes are not
-    /// priced.
+    /// `getScalarizationOverhead`: the pin's lane rows summed (inserts into a
+    /// poison vector, extracts) of float and integer lanes. A scalarized
+    /// access is priced by it. Inserts of 8-bit lanes are priced to four lanes
+    /// (see `poison_insert_overhead`); 16-bit ones are not.
     fn scalarization_overhead(
         &self,
         ty: VectorTy,
@@ -1710,7 +1819,26 @@ impl Tti for X86 {
         if !self.vector_values() || !self.tuning.vector_float_costs {
             return None;
         }
-        crate::tti_vector::float_scalarization_overhead(ty, insert, extract, cost_kind)
+        crate::tti_vector::lane_scalarization_overhead(ty, insert, extract, cost_kind)
+    }
+
+    /// `BoUpSLP::getGatherCost` asks `getScalarizationOverhead` of the lanes a
+    /// gather packs; where they are every lane of a float vector the pin's x86
+    /// hook builds the whole vector (`<2 x float>`: 1, `<4 x float>`: 3), not
+    /// the sum of the lane rows (2, 6). Other shapes keep the lane rows.
+    fn demanded_insert_overhead(
+        &self,
+        ty: VectorTy,
+        lanes: &[u32],
+        cost_kind: CostKind,
+    ) -> Option<Cost> {
+        let all = ty.count as usize == lanes.len() && (0..ty.count).all(|index| lanes.contains(&index));
+        if all && matches!(ty.lane, Ty::Float | Ty::Double) {
+            if let Some(cost) = self.scalarization_overhead(ty, true, false, cost_kind) {
+                return Some(cost);
+            }
+        }
+        llrm_mir::tti::per_lane_insert_overhead(self, ty, lanes, cost_kind)
     }
 
     /// `X86TTIImpl::getAddressComputationCost` of the pointers of a scalarized
@@ -1946,13 +2074,28 @@ impl Tti for X86 {
             .unwrap_or(Cost::of(0))
     }
 
+    /// `getIntrinsicInstrCost` of `llvm.{s,u}{max,min}`: the pin's rows for 8-
+    /// to 32-bit lanes (`tti_vector_oracle.txt`).
+    fn vector_min_max_cost(
+        &self,
+        signed: bool,
+        max: bool,
+        ty: VectorTy,
+        cost_kind: CostKind,
+    ) -> Option<Cost> {
+        if !self.vector_values() || !self.tuning.vector_float_costs {
+            return None;
+        }
+        crate::tti_vector::int_min_max_cost(signed, max, ty, cost_kind)
+    }
+
     /// `X86TTIImpl::getCmpSelInstrCost` of an integer vector, the SSE2 rows
     /// (L4062 and L4069): the compares `pcmpeqX` and `pcmpgtX` of 8, 16 and 32
     /// bit lanes cost one per register, the selects (`pand`, `pandn`, `por`)
     /// two; the predicates SSE2 has no compare for cost the instructions that
     /// make them (L3877), taking the second operand as no constant. A float
-    /// lane or a 64-bit compare is not priced (DEVIATE X86V3-CMP, owner
-    /// x86, exit 2026-12-10).
+    /// lane is priced by its table; a 64-bit compare by the pin's expansion
+    /// rows (`tti_vector_oracle.txt`).
     fn vector_cmp_sel_cost(
         &self,
         op: CmpSel,
@@ -1960,47 +2103,38 @@ impl Tti for X86 {
         predicate: Option<Predicate>,
         kind: CostKind,
     ) -> Option<Cost> {
-        use llrm_mir::opcode::{FloatPredicate, IntPredicate};
-        if !self.vector_values() {
+        self.compare_cost(op, ty, predicate, false, kind)
+    }
+
+    /// The compare of a loop: a constant second operand costs less for the
+    /// predicates SSE2 has to expand (`CmpWithConstant`, L3856-L3880).
+    fn vector_compare_cost(
+        &self,
+        op: CmpSel,
+        ty: VectorTy,
+        predicate: Predicate,
+        second_constant: bool,
+        kind: CostKind,
+    ) -> Option<Cost> {
+        self.compare_cost(op, ty, Some(predicate), second_constant, kind)
+    }
+
+    /// `X86TTIImpl::getArithmeticReductionCost` of an `or` or `and` of a mask:
+    /// `SSE2BoolReduction` (`pmovmskb` + `cmp`: 2) beside the logic ops that
+    /// join the registers of a wider mask. The other reductions are not priced.
+    /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Target/X86/X86TargetTransformInfo.cpp#L6453-L6494>
+    fn vector_reduction_cost(
+        &self,
+        kind: llrm_mir::intrinsics::ReduceKind,
+        ty: VectorTy,
+        _ordered: bool,
+        _cost_kind: CostKind,
+    ) -> Option<Cost> {
+        use llrm_mir::intrinsics::ReduceKind;
+        if !self.vector_values() || ty.lane != Ty::Int(1) || !matches!(kind, ReduceKind::Or | ReduceKind::And) {
             return None;
         }
-        // The float lanes of `cmpps`/`cmppd` and the mask select over them: the
-        // pin's SSE2 rows, read off `opt -passes='print<cost-model>'
-        // -mcpu=x86-64` (`SETCC` {2, 5, 1, 1} a register, `one` and `ueq` two
-        // compares and a combine {5, 11, 3, 3}; the select as the integer
-        // lanes').
-        if let Ty::Float | Ty::Double = ty.lane {
-            if !self.tuning.vector_float_costs {
-                return None;
-            }
-            let bits = if ty.lane == Ty::Float { 32 } else { 64 };
-            let pieces = xmm_pieces(VectorTy { lane: Ty::Int(bits), ..ty })?;
-            let row = match (op, predicate) {
-                (CmpSel::FCmp, Some(Predicate::Float(FloatPredicate::One | FloatPredicate::Ueq))) => all(5, 11, 3, 3),
-                (CmpSel::FCmp, _) => all(2, 5, 1, 1),
-                (CmpSel::Select, _) => all(2, 2, 3, 3),
-                _ => return None,
-            };
-            return row[kind.index()].map(|each| Cost::of(pieces * each));
-        }
-        let Ty::Int(bits @ (8 | 16 | 32)) = ty.lane else { return None };
-        let pieces = xmm_pieces(ty)?;
-        let (row, extra) = match op {
-            CmpSel::ICmp => {
-                let extra = match predicate {
-                    Some(Predicate::Int(IntPredicate::Ne | IntPredicate::Sge | IntPredicate::Sle)) => 1,
-                    Some(Predicate::Int(IntPredicate::Ult | IntPredicate::Ugt)) => 2,
-                    Some(Predicate::Int(IntPredicate::Ule | IntPredicate::Uge)) if bits < 32 => 1,
-                    Some(Predicate::Int(IntPredicate::Ule | IntPredicate::Uge)) => 3,
-                    Some(Predicate::Int(_)) => 0,
-                    _ => 3,
-                };
-                (all(1, 1, 1, 1), extra)
-            }
-            CmpSel::Select => (all(2, 2, 3, 3), 0),
-            _ => return None,
-        };
-        row[kind.index()].map(|each| Cost::of(pieces * (extra + each)))
+        xmm_pieces(ty).map(|pieces| Cost::of(pieces - 1 + 2))
     }
 
     /// `X86TTIImpl::getArithmeticInstrCost`, the SSE2 rows of the integer ops
@@ -2013,19 +2147,6 @@ impl Tti for X86 {
     /// model, one per register for the throughput and one for the other
     /// kinds (`TCK_RecipThroughput` only scales). Byte shifts and a variable
     /// shift count are not priced, so a loop holding one stays scalar.
-    ///
-    /// DEVIATE X86V2 (owner x86-m64, exit 2026-12-31): a divide or remainder
-    /// is priced by `vector_arithmetic_cost_op2` where the backend lowers it
-    /// (a splat constant, whole registers of 16- or 32-bit lanes). Not priced,
-    /// so its loop stays scalar: a variable divisor (the pin 44 to 2000), a
-    /// constant that differs by lane, 8- and 64-bit lanes, and a type under a
-    /// register (`<2 x i32>`: the pin widens it, then unrolls the divide).
-    /// Measured 2026-12-01 at -O2: 16 such queries in QB (10 `<2 x i{8,16,32}>`
-    /// by a splat, 3 by lane constants, 2 `<2 x i64>`, 1 variable), 12 in the
-    /// tests and bench (9 by lane constants). QB .text with the rows off
-    /// against on: -O2 and -O3 +496 B (`synth.c` `voices`), -O1 and -Os
-    /// identical; the pin also vectorizes `synth_init` and `render` there
-    /// (83,542 B against 81,923).
     fn vector_arithmetic_cost(
         &self,
         op: ArithOp,
@@ -2106,7 +2227,7 @@ impl Tti for X86 {
     /// the operand information has no uniform flag, so the first is priced as
     /// the dearer variable and the second as a uniform constant (DEVIATE
     /// X86V5, owner x86-m64, exit 2026-12-31).
-    /// DEVIATE WIDEN-MULT (owner x86-m64, exit 2026-12-31): a
+    /// DEVIATE WIDEN-MULT (owner x86-m64, exit 2027-03-10, row WIDEN-MULT): a
     /// multiply of two lanes that are signed extensions of 16 bits or fewer
     /// is lowered as `pmullw`, `pmulhw`, the two unpacks and a
     /// sign extension of the 32-bit products (gcc's
@@ -2157,7 +2278,7 @@ impl Tti for X86 {
             op,
             ArithOp::SDiv | ArithOp::UDiv | ArithOp::SRem | ArithOp::URem
         ) {
-            return crate::tti_vector::division_by_constant_cost(op, ty, second, kind);
+            return crate::tti_vector::division_cost(op, ty, second, kind);
         }
         if !self.vector_values() || second.constant || !matches!(op, ArithOp::Shl | ArithOp::LShr | ArithOp::AShr) {
             return self.vector_arithmetic_cost(op, ty, kind);
@@ -2392,16 +2513,19 @@ impl Tti for X86 {
     // divides to `Expand` (L340) and leaves the two-result ones at the base
     // class's `Legal`, so every register type has one.
     //
-    // DEVIATE DR1 (owner x86-m32, exit 2026-12-31): the 32-bit mode's inline
-    // `i64` divide routine returns both, so `i64` has one too (the pin's
-    // x86 has none and `DivRemPairs` writes `x % y` as `x - x / y * y`: a
-    // 64-bit multiply and a subtract per remainder, x_ll_div).
+    // DEVIATE DR1 (owner x86-m32, exit 2026-12-31): where the object has no
+    // libgcc (DOS), the 32-bit mode's inline `i64` divide routine returns
+    // both, so `i64` has one too (the pin's x86 has none and `DivRemPairs`
+    // writes `x % y` as `x - x / y * y`: a 64-bit multiply and a subtract per
+    // remainder, x_ll_div). A hosted object calls `__divdi3` and `__moddi3`,
+    // two calls for the pair: it takes the pin's answer.
     fn has_div_rem_op(
         &self,
         bits: u32,
         _signed: bool,
     ) -> bool {
-        self.is_type_legal(Ty::Int(bits)) || (bits == 64 && !self.quad && self.real_mode.is_none())
+        self.is_type_legal(Ty::Int(bits))
+            || (bits == 64 && !self.quad && self.real_mode.is_none() && !self.wide_divide_libcall.get())
     }
 
     /// `FSQRT` is legal on every scalar float: the SSE instruction, or x87's.
@@ -2941,12 +3065,12 @@ impl Tti for X86 {
         self.real_mode.is_some()
     }
 
-    /// DEVIATE WIDEN-COLD-CHREC (owner x86-m64, exit 2026-12-31): x86-64
-    /// (sieve -O2/-O3: 2 phis the scan loop steps for 11 marking-loop
-    /// entries). Measured 2026-12-01, off vs on (llc 27b74b8db4): bench/sieve
-    /// runs 585 fewer instructions (same 296 B) at -O2 and -O3, tests/run/c
-    /// split_loops -76 instructions, -14 B; QB m64 -O2/-O3: 0 B. Exit also
-    /// when the pin weighs the entry frequency.
+    /// DEVIATE WIDEN-COLD-CHREC (owner x86-m64, exit 2027-03-10, row
+    /// WIDEN-COLD-CHREC): x86-64 (sieve -O2/-O3: 2 phis the scan loop steps
+    /// for 11 marking-loop entries). Measured 2026-12-01, off vs on (llc
+    /// 27b74b8db4): bench/sieve runs 585 fewer instructions (same 296 B) at
+    /// -O2 and -O3, tests/run/c split_loops -76 instructions, -14 B; QB m64
+    /// -O2/-O3: 0 B. Exit also when the pin weighs the entry frequency.
     fn avoids_cold_outer_addrec_expansion(&self) -> bool {
         self.quad
     }
@@ -3203,5 +3327,27 @@ mod pieces_tests {
         assert_eq!([pieces(8, 32), pieces(16, 16), pieces(32, 8), pieces(64, 4)], [Some(2); 4]);
         assert_eq!(pieces(8, 64), Some(4));
         assert_eq!(xmm_pieces(VectorTy { lane: Ty::Float, count: 4 }), None);
+    }
+}
+
+#[cfg(test)]
+mod capability_tests {
+    use llrm_mir::target::Tuning;
+    use llrm_mir::tti::Tti;
+
+    use super::X86;
+
+    /// `interleave_groups` is a capability, not a deviation (X86V3-ILV
+    /// retired): strided groups widen only where the target has vector values
+    /// (`x86-64`) and sets the flag. A profile without vector values must not
+    /// widen them whatever the flag says.
+    #[test]
+    fn interleaved_accesses_need_the_flag_and_vector_values() {
+        let on = Tuning { interleave_groups: true, ..Tuning::PIN };
+        let at = |cpu: &str, tuning: Tuning| X86::of_cpu(cpu).unwrap().with_tuning(tuning);
+        assert!(at("x86-64", on).selects_interleaved_accesses());
+        assert!(!at("x86-64", Tuning::PIN).selects_interleaved_accesses());
+        assert!(!at("core2", on).selects_interleaved_accesses());
+        assert!(!at("i486", on).selects_interleaved_accesses());
     }
 }

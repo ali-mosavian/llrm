@@ -140,3 +140,17 @@ fn a_strict_routines_out_chain_orders_the_next_strict_operation() {
     let order: Vec<&str> = asm.lines().filter_map(|line| line.trim().strip_prefix("bl ")).collect();
     assert_eq!(order, ["__addtf3", "fesetround", "__multf3", "fesetround"]);
 }
+
+/// QuickrBasic's `pfpu.c` (`FENV_ACCESS ON`): `(long double)0` and `x < 0` were
+/// a `__floatsitf` call each, 14 instructions, +20M of dbl_fn's 3.86G at -O3.
+/// An exact constant is no call (the inexact case is `constrained_fold_tests`).
+#[test]
+fn an_exact_constant_integer_is_no_floatsitf_call() {
+    between(
+        "fp128",
+        "",
+        &format!("  %r = call fp128 @llvm.experimental.constrained.sitofp.f128.i32(i32 0, {ROUND}) strictfp"),
+        "%r",
+        &[],
+    );
+}

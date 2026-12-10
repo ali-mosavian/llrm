@@ -167,7 +167,7 @@ fn a_function_marked_cdecl_takes_its_arguments_from_the_stack() {
     std::fs::write(
         &c,
         "static void far cdecl cb(unsigned char far *to, unsigned short n) { to[0] = (unsigned char)n; }\n\
-         void (far *keep)(unsigned char far *, unsigned short) = cb;\n\
+         __typeof__(&cb) keep = cb;\n\
          int _cdecl one(int a) { return a; }\n\
          int __cdecl two(int a) { return a; }\n\
          int _Cdecl three(int a) { return a; }\n",
@@ -244,4 +244,25 @@ void other(Board __far *b, long to, short y)
         assert!(built.status.success(), "{level}: {}", String::from_utf8_lossy(&built.stderr));
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Clang gave a library function it knows as a builtin C's convention, dropping
+/// the header's `__watcall`: `tolower` was called by the stack, `_tolower`
+/// undefined.
+#[test]
+fn a_builtin_is_called_in_the_librarys_convention() {
+    let source = r#"#include <stdio.h>
+#include <ctype.h>
+#undef tolower
+#undef isalpha
+volatile int upper = 'Q', mark = '!';
+int main(void)
+{
+    printf("%c %c %d %d\n", tolower(upper), tolower(mark), isalpha(upper) != 0, isalpha(mark) != 0);
+    return 0;
+}
+"#;
+    if let Some(text) = printed("builtin", &[], source) {
+        assert_eq!(text, "q ! 1 0");
+    }
 }

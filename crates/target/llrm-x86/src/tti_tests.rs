@@ -1,6 +1,7 @@
 //! The cost model against the pinned `opt -passes='print<cost-model>'`: every
 //! row of `oracle.txt` (`cpu kind name cost`, made by `oracle.py`).
 
+use llrm_mir::intrinsics::ReduceKind;
 use llrm_mir::tti::*;
 
 use crate::tti::X86;
@@ -534,7 +535,10 @@ fn vector_rows() -> Vec<(String, Result<(), Option<i64>>)> {
         let [_cpu, kind, name, cost] = line.split(' ').collect::<Vec<_>>()[..] else { panic!("{line}") };
         let parts: Vec<&str> = name.split('.').collect();
         let want = cost.parse::<i64>().unwrap();
-        let got = if let Some(op) = arith_of(parts[0]) {
+        let got = if let Some(reduce) = parts[0].strip_prefix("red") {
+            let reduce = if reduce == "or" { ReduceKind::Or } else { ReduceKind::And };
+            x86.vector_reduction_cost(reduce, vector_ty_of(parts[1]), false, kind_of(kind))
+        } else if let Some(op) = arith_of(parts[0]) {
             x86.vector_arithmetic_cost(op, vector_ty_of(parts[1]), kind_of(kind))
         } else {
             x86.vector_cast_cost(
@@ -592,11 +596,13 @@ fn a_variable_vector_shift_is_priced_as_the_pins_sse2_rows() {
 /// A divide or remainder of a vector was not priced, so no loop holding one was
 /// widened (X86V2; 74 queries in 7 QuickrBasic modules). By a splat constant
 /// the pin's rows are the multiply-high sequence (5 to 8 for `<4 x i32>`), a
-/// shift sequence for a power of two (`sdiv` 4, `udiv` 1); a variable divisor,
-/// lanes that differ and 64-bit lanes stay unpriced. The numbers are `opt
+/// shift sequence for a power of two (`sdiv` 4, `udiv` 1); lanes that differ,
+/// 64-bit lanes and a variable divisor are the base model's, scalarized (15
+/// for `udiv` of four lanes by different constants, 200 for 64-bit lanes,
+/// 2000 for a variable `udiv`). The numbers are `opt
 /// -passes='print<cost-model>'` of the pin.
 #[test]
-fn a_vector_divide_by_a_splat_constant_is_priced_as_the_pins_rows() {
+fn a_vector_divide_is_priced_as_the_pins_rows() {
     let x86 = X86::of_cpu("x86-64").unwrap();
     let cost = |op, lane, count, second: OperandInfo| {
         x86.vector_arithmetic_cost_op2(op, VectorTy { lane: Ty::Int(lane), count }, second, CostKind::RecipThroughput)
@@ -611,13 +617,23 @@ fn a_vector_divide_by_a_splat_constant_is_priced_as_the_pins_rows() {
     assert_eq!(cost(UDiv, 16, 8, OperandInfo::constant(10, 16)), Some(6));
     assert_eq!(cost(SDiv, 32, 8, ten), Some(12), "two registers");
     assert_eq!(cost(SDiv, 32, 4, OperandInfo::constant(-8, 32)), Some(6), "the negation of a power of two");
-    assert_eq!(cost(SDiv, 32, 4, OperandInfo::ANY), None, "a variable divisor");
-    assert_eq!(cost(SDiv, 32, 4, OperandInfo { non_uniform: true, ..ten }), None, "lanes that differ");
-    assert_eq!(cost(UDiv, 64, 2, OperandInfo::constant(10, 64)), None, "64-bit lanes");
-    // `v16i8` and `v2i64` have no `LowerMULH` here: pricing them would
-    // vectorize a loop into `CannotSelect`.
-    assert_eq!(cost(UDiv, 8, 16, OperandInfo::constant(10, 8)), None, "8-bit lanes");
-    assert_eq!(cost(SDiv, 8, 16, OperandInfo::constant(8, 8)), None, "8-bit lanes by a power of two");
+    // A type under a register costs the register it widens to (the pin's rows
+    // for `<2 x i32>` and `<4 x i16>`).
+    assert_eq!(cost(SDiv, 32, 2, ten), Some(6));
+    assert_eq!(cost(SRem, 32, 2, eight), Some(11));
+    assert_eq!(cost(UDiv, 16, 4, OperandInfo::constant(10, 16)), Some(6));
+    assert_eq!(cost(SDiv, 32, 3, ten), Some(6), "three lanes are four");
+    assert_eq!(cost(SDiv, 32, 6, ten), Some(12), "six lanes are eight");
+    // Bytes: `LowerMULH` of `v16i8`.
+    assert_eq!(cost(UDiv, 8, 16, OperandInfo::constant(10, 8)), Some(14));
+    // Constants that differ by lane, 64-bit lanes and a variable divisor.
+    let lanes = OperandInfo { non_uniform: true, ..ten };
+    assert_eq!(cost(UDiv, 32, 4, lanes), Some(15), "lanes that differ");
+    assert_eq!(cost(SDiv, 32, 4, lanes), Some(19), "lanes that differ, signed");
+    assert_eq!(cost(UDiv, 32, 4, OperandInfo { power_of_two: true, ..lanes }), Some(12), "lanes all powers of two");
+    assert_eq!(cost(UDiv, 64, 2, OperandInfo::constant(10, 64)), Some(200), "64-bit lanes");
+    assert_eq!(cost(UDiv, 32, 4, OperandInfo::ANY), Some(2000), "a variable divisor");
+    assert_eq!(cost(SDiv, 32, 4, OperandInfo::ANY), Some(44), "a variable signed divisor");
 }
 
 /// `getMemoryInstructionCost` at VF 1 adds `getAddressComputationCost` of the
@@ -639,7 +655,7 @@ fn a_multiply_of_two_shorts_widened_to_i64_is_priced_as_pmullw_and_pmulhw() {
     let x86 = X86::of_cpu("x86-64").unwrap();
     let wide = VectorTy { lane: Ty::Int(64), count: 8 };
     let shorts = VectorTy { lane: Ty::Int(16), count: 8 };
-    let short = Some(ExtOperand { kind: CastKind::SExt, src: Ty::Int(16) });
+    let short = Some(ExtOperand { other_zero_bits: 0, kind: CastKind::SExt, src: Ty::Int(16) });
     let multiply = x86.vector_arithmetic_cost_ext(ArithOp::Mul, wide, [short, short], CostKind::RecipThroughput);
     let products = VectorTy { lane: Ty::Int(32), count: 8 };
     let extension = x86.vector_cast_cost(CastKind::SExt, wide, products, CostKind::RecipThroughput);
@@ -745,6 +761,25 @@ fn fmuladd_is_not_fused_on_baseline_x86_64() {
     assert!(!X86::of_cpu("x86-64").unwrap().fmuladd_is_fused());
 }
 
+/// A float vector of a count no power of two (the pin's 5-lane reciprocals of
+/// nbody_single) had no price, so its tree was dropped. The pin widens it to
+/// the next power of two and splits it into registers: `fdiv <5 x float>` is
+/// 78 (two `divps`), `fadd <5 x float>` 4, `fadd <3 x float>` 2, `fadd <7 x
+/// double>` 8; all from `opt -passes='print<cost-model>'` on x86-64.
+#[test]
+fn a_float_vector_of_an_odd_count_is_priced_as_the_widened_one() {
+    let cost = |op, lane, count| {
+        crate::tti_vector::float_arithmetic_cost(op, VectorTy { lane, count }, CostKind::RecipThroughput)
+            .map(|cost| cost.value)
+    };
+    assert_eq!(cost(ArithOp::FDiv, Ty::Float, 5), Some(78));
+    assert_eq!(cost(ArithOp::FDiv, Ty::Float, 3), Some(39));
+    assert_eq!(cost(ArithOp::FDiv, Ty::Float, 6), Some(78));
+    assert_eq!(cost(ArithOp::FAdd, Ty::Float, 5), Some(4));
+    assert_eq!(cost(ArithOp::FAdd, Ty::Float, 3), Some(2));
+    assert_eq!(cost(ArithOp::FAdd, Ty::Double, 7), Some(8));
+}
+
 /// A regeneration of the oracle came out in the script's batch order, not the
 /// committed one, and the diff against the tip was 4,596 lines for 72 new
 /// rows. The rows are sorted so a regeneration diffs only what changed.
@@ -752,4 +787,74 @@ fn fmuladd_is_not_fused_on_baseline_x86_64() {
 fn the_vector_oracle_rows_are_sorted_and_unique() {
     let rows: Vec<&str> = crate::tti_vector::ORACLE.lines().filter(|line| !line.starts_with('#')).collect();
     assert!(rows.windows(2).all(|pair| pair[0] < pair[1]), "rows are not in strictly ascending order");
+}
+
+/// nbody_single -O3: a five-lane gather of floats was not priced (no row for
+/// `<5 x float>`), so the tree holding it was refused.
+/// `X86TTIImpl::getVectorInstrCost` legalizes `<5 x float>` to two `<4 x
+/// float>` and takes the row at `Index % 4`; the pinned `opt
+/// -passes='print<cost-model>'` says (throughput): insert into poison at lanes
+/// 0..4 is 0, 2, 2, 2, 0, into a vector at lane 4 is 1; extract at lane 4 is 0,
+/// at lane 1 is 1.
+#[test]
+fn a_five_lane_float_vector_is_priced_by_the_register_row_of_its_lane() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let x86 = X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let ty = VectorTy { lane: Ty::Float, count: 5 };
+    let cost = |op, index, poison| {
+        x86.vector_instr_cost(op, ty, Some(index), poison, VectorInstrContext::None, CostKind::RecipThroughput)
+            .map(|cost| cost.value)
+    };
+    let inserts: Vec<_> = (0..5).map(|index| cost(LaneOp::Insert, index, true)).collect();
+    assert_eq!(inserts, [Some(0), Some(2), Some(2), Some(2), Some(0)]);
+    assert_eq!(cost(LaneOp::Insert, 4, false), Some(1));
+    assert_eq!(cost(LaneOp::Extract, 4, false), Some(0));
+    assert_eq!(cost(LaneOp::Extract, 1, false), Some(1));
+}
+
+/// Loops of `fneg`, integer min and max, and a 64-bit lane compare stayed
+/// scalar: the recipes had no price (stft_single's butterfly: +1.1M of 18.4M
+/// instructions). The pin's rows, from `opt -passes='print<cost-model>'` on
+/// x86-64 (throughput): `fneg <4 x float>` 1, `smax <4 x i32>` 2, `smax <8 x
+/// i32>` 4, `umax <8 x i16>` 1, `icmp eq <2 x i64>` 5, `icmp ult <2 x i64>` 7,
+/// `icmp sge <4 x i64>` 12; `sitofp <2 x i32> to <2 x float>` 3, `uitofp <2 x
+/// i32> to <2 x double>` 7, `sitofp <2 x i64> to <2 x float>` 8.
+#[test]
+fn the_recipes_a_loop_of_fneg_minmax_compares_and_casts_is_made_of_are_priced_as_the_pin() {
+    use llrm_mir::opcode::IntPredicate as P;
+
+    use crate::tti_vector::{cast_cost, float_arithmetic_cost, i64_compare_cost, int_min_max_cost};
+    let kind = CostKind::RecipThroughput;
+    let v = |lane, count| VectorTy { lane, count };
+    let value = |cost: Option<Cost>| cost.map(|cost| cost.value);
+    assert_eq!(value(float_arithmetic_cost(ArithOp::FNeg, v(Ty::Float, 4), kind)), Some(1));
+    assert_eq!(value(int_min_max_cost(true, true, v(Ty::Int(32), 4), kind)), Some(2));
+    assert_eq!(value(int_min_max_cost(true, true, v(Ty::Int(32), 8), kind)), Some(4));
+    assert_eq!(value(int_min_max_cost(false, true, v(Ty::Int(16), 8), kind)), Some(1));
+    assert_eq!(value(i64_compare_cost(P::Eq, v(Ty::Int(64), 2), false, kind)), Some(5));
+    assert_eq!(value(i64_compare_cost(P::Ult, v(Ty::Int(64), 2), false, kind)), Some(7));
+    assert_eq!(value(i64_compare_cost(P::Sge, v(Ty::Int(64), 4), false, kind)), Some(12));
+    // A constant second operand (`CmpWithConstant`): `ne` of two lanes 5, not
+    // 6; `ult` 6, not 7.
+    assert_eq!(value(i64_compare_cost(P::Ne, v(Ty::Int(64), 2), true, kind)), Some(5));
+    assert_eq!(value(i64_compare_cost(P::Ult, v(Ty::Int(64), 2), true, kind)), Some(6));
+    // The loop `if (b[i])` over `long b[]` (pattern_fill): VF 2, 4 and 8 cost
+    // the pin's 15, 25 and 45, not 16, 27 and 49.
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let x86 = X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let ne = |lanes, constant| {
+        value(Tti::vector_compare_cost(
+            &x86,
+            CmpSel::ICmp,
+            v(Ty::Int(64), lanes),
+            Predicate::Int(P::Ne),
+            constant,
+            kind,
+        ))
+    };
+    assert_eq!((ne(2, true), ne(4, true), ne(8, true)), (Some(5), Some(10), Some(20)));
+    assert_eq!((ne(2, false), ne(4, false)), (Some(6), Some(12)));
+    assert_eq!(value(cast_cost(CastKind::SIToFP, v(Ty::Float, 2), v(Ty::Int(32), 2), kind)), Some(3));
+    assert_eq!(value(cast_cost(CastKind::UIToFP, v(Ty::Double, 2), v(Ty::Int(32), 2), kind)), Some(7));
+    assert_eq!(value(cast_cost(CastKind::SIToFP, v(Ty::Float, 2), v(Ty::Int(64), 2), kind)), Some(8));
 }

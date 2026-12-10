@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/slptree.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/slptree.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/slptree.rs sha256:c78d4460b240a347ec407af0b0a08c2b55d8970ea3dd39610d3e199ae1ff5bd2 -->
+<!-- src: crates/opt/llrm-transforms/src/slptree.rs sha256:125422491f985eb1e612c8e89069cd76e53f13622adf2d0a6a4f682c149120ce -->
 
 # slptree
 
@@ -30,18 +30,23 @@ has no reordered or reversed loads, no alternate-opcode or gather-of-loads
 entries; the scale by the
 loop's trip count is left out (it multiplies every entry alike, so the sign
 of the total is the same). A scalar the tree uses
-as a gather lane, or an external user placed before its bundle's last
-scalar, makes the tree not form (the pin's scheduler may order it), except
+as a gather lane makes the tree not form, except
 in a tree of phis, where the lanes of one bundle are a shuffle of its
-vector.
+vector. An external user placed before its bundle's last scalar is moved
+after the bundle (`slpschedule`), as `BlockScheduling` does.
 
-DEVIATE SLP3 arm64 2026-12-15 (closes when class row SLP lands):
-`BlockScheduling`'s dependency graph is not built: a load that stands after
-one of the window's stores must be one that `BasicAA`, scoped-noalias and
-TBAA say cannot read its bytes, and nothing else between the first load and
-the last store may write memory, nor read it after the first store. A load
-or store between the window's stores that `BasicAA`, scoped-noalias and TBAA
-say cannot touch their bytes may stay (`StoreSeparation`); a call may not.
+DEVIATE SLP3 arm64 2026-12-20 cost +22 Ir matmul O3 x86_64 (closes when
+class row SLP lands; row SLP3): `slpschedule`'s memory edges are the order
+of the writes, with no alias analysis (`calculateDependencies`,
+`isAliased`), and a bundle with a lane that is not its opcode (the pin's
+copyable `e + 0` for an extractelement) is a gather: matmul O3 652 against
+the pin's 630. `BlockScheduling`'s dependency graph is otherwise not built:
+a load that stands after one of the window's stores must be one that
+`BasicAA`, scoped-noalias and TBAA say cannot read its bytes, and nothing
+else between the first load and the last store may write memory, nor read it
+after the first store. A load or store between the window's stores that
+`BasicAA`, scoped-noalias and TBAA say cannot touch their bytes may stay
+(`StoreSeparation`); a call may not.
 
 ## Runs
 Under `slpvectorize`, on a window of stores whose values are not all

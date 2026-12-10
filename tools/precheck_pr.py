@@ -308,9 +308,10 @@ def behavioural_failures(root: Path, files: list[str], build=None, run=None) -> 
     if isinstance(binaries, str):
         return [f"behavioural: the release build failed: {binaries}"]
     env = {**os.environ, "LLRM_BIN": str(binaries), "DOSBOX_BIN": str(binaries / "dosbox-x")}
-    parity_squash.with_pinned_clang(env, root)
+    if missing := parity_squash.with_pinned_clang(env, root):
+        return [f"{parity_smoke.env_fault_prefix()} behavioural: {one}" for one in missing]
     if run is None and "LLRM_CLANG_M16" not in env:
-        return [f"{parity_smoke.env_fault_prefix()} behavioural: LLRM_CLANG_M16 is unset and no pinned clang is built for this tree; run `sh toolchain/clangbuild.sh m16`"]
+        return [f"{parity_smoke.env_fault_prefix()} behavioural: LLRM_CLANG_M16 is unset and the tree pins no m16 clang"]
     return [f"BEHAVIOURAL RED: {program}: the branch changes backend code and this program is wrong on its build; fix before ready" for program in behavioural.red_programs((run or behavioural.run_all)(root, env))]
 
 

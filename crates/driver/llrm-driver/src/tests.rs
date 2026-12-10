@@ -2146,19 +2146,19 @@ fn an_explicit_cdecl_stays_cdecl_when_regcall_is_the_default() {
     assert!(!listing.contains("__regcall3__"), "{listing}");
 }
 
-/// clang keeps the C convention on the library functions it knows, so under
-/// regcall `strlen` and `atan` were called as `_strlen` and `_atan` and the
-/// Watcom library (`strlen_`, `atan_`) did not link; a user's own declaration
-/// of another name stays what it says.
+/// clang kept the C convention on the library functions it knows, so `strlen`
+/// and `atan` were called as `_strlen` and `_atan` and the Watcom library
+/// (`strlen_`, `atan_`) did not link. The fork marks them as the header says;
+/// a `ccc` declaration, of any name, stays what it says.
 #[test]
 fn a_known_library_function_is_called_in_the_default_convention() {
     let text = format!(
         "{REGCALL_DATALAYOUT}\
-         declare i32 @strlen(ptr)\n\
-         declare double @atan(double)\n\
+         declare x86_regcallcc i32 @__regcall3__strlen(ptr)\n\
+         declare x86_regcallcc double @__regcall3__atan(double)\n\
          declare i32 @mine(i32)\n\
          define x86_regcallcc double @__regcall3__use(ptr %s, double %x) {{\n  \
-         %n = call i32 @strlen(ptr %s)\n  %a = call double @atan(double %x)\n  %m = call i32 @mine(i32 %n)\n  \
+         %n = call x86_regcallcc i32 @__regcall3__strlen(ptr %s)\n  %a = call x86_regcallcc double @__regcall3__atan(double %x)\n  %m = call i32 @mine(i32 %n)\n  \
          %f = sitofp i32 %m to double\n  %r = fadd double %a, %f\n  ret double %r\n}}\n"
     );
     let (built, _) = compiled(&flags(&["-m32", "-mabi=watcom", "-mregcall-default"]), &text, "c").unwrap();
@@ -2174,8 +2174,8 @@ fn a_known_library_function_is_called_in_the_default_convention() {
 fn a_defined_library_function_takes_the_default_convention_too() {
     let text = format!(
         "{REGCALL_DATALAYOUT}\
-         define float @sqrtf(float %x) {{\n  ret float %x\n}}\n\
-         define x86_regcallcc float @__regcall3__use(float %x) {{\n  %r = call float @sqrtf(float %x)\n  ret float %r\n}}\n"
+         define x86_regcallcc float @__regcall3__sqrtf(float %x) {{\n  ret float %x\n}}\n\
+         define x86_regcallcc float @__regcall3__use(float %x) {{\n  %r = call x86_regcallcc float @__regcall3__sqrtf(float %x)\n  ret float %r\n}}\n"
     );
     let (built, _) = compiled(&flags(&["-m32", "-mabi=watcom", "-mregcall-default"]), &text, "c").unwrap();
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
@@ -7466,6 +7466,34 @@ fn m64_backend_listing(text: &str) -> String {
         format!("target datalayout = \"@m64-datalayout@\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n{text}");
     let (built, _) = compiled(&flags(&["-m64", "-O2", "--no-midend"]), &module, "f").unwrap();
     llrm_codegen::backend::masm::text(&built).unwrap()
+}
+
+/// x86-64 QuickrBasic `lexr_line` -Os: fourteen field addresses `lea off(%rbx)`
+/// were made at one block head, held in callee-saved registers and spill slots
+/// across the loop, 3207 B against the pin's 3057 B on the same IR. The pin
+/// flags `LEA64r` of registers `isReMaterializable` and remakes each at its
+/// use: no address is stored to the stack.
+#[test]
+fn a_field_address_used_in_one_arm_is_made_in_that_arm_not_spilled() {
+    let arms = 14;
+    let mut text = String::from("declare void @use(ptr, ptr)\ndeclare i32 @more(ptr)\n");
+    text.push_str("define void @f(ptr %p, i32 %n) #0 {\nentry:\n  br label %loop\nloop:\n");
+    text.push_str("  %i = phi i32 [ 0, %entry ], [ %i2, %latch ]\n  %c = call i32 @more(ptr %p)\n");
+    text.push_str("  switch i32 %c, label %latch [\n");
+    for arm in 0..arms {
+        text.push_str(&format!("    i32 {arm}, label %c{arm}\n"));
+    }
+    text.push_str("  ]\n");
+    for arm in 0..arms {
+        let (a, b) = (8 * arm + 8, 8 * ((arm + 1) % arms) + 8);
+        text.push_str(&format!(
+            "c{arm}:\n  %a{arm} = getelementptr inbounds i8, ptr %p, i64 {a}\n  %b{arm} = getelementptr inbounds i8, ptr %p, i64 {b}\n  call void @use(ptr %a{arm}, ptr %b{arm})\n  br label %latch\n"
+        ));
+    }
+    text.push_str("latch:\n  %i2 = add i32 %i, 1\n  %e = icmp eq i32 %i2, %n\n  br i1 %e, label %done, label %loop\ndone:\n  ret void\n}\n");
+    text.push_str("attributes #0 = { optsize nounwind }\n");
+    let listing = m64_backend_listing(&text);
+    assert!(!listing.contains("[rsp"), "a field address was stored to the stack and read back:\n{listing}");
 }
 
 fn mnemonics(

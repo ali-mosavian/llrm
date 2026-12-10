@@ -9,16 +9,19 @@ use std::process::Command;
 use super::encode::encode;
 use super::inst::*;
 
-/// The pinned LLVM's `tool`. A missing one is an environment fault: the tests
+#[path = "../../../../driver/llrm-cc/tests/common/env_fault.rs"]
+mod env_fault;
+
+/// The pinned LLVM's `tool`. A missing one fails as the gate's fault: the tests
 /// skipped without it, and `branches` stayed broken unseen.
 pub(crate) fn pinned(tool: &str) -> String {
     let build = std::env::var("LLVM_BUILD")
         .unwrap_or_else(|_| format!("{}/scratch/llvm-build-aarch64", std::env::var("HOME").unwrap_or_default()));
     for name in ["llvm-mc", tool] {
-        assert!(
-            Path::new(&format!("{build}/bin/{name}")).exists(),
-            "environment fault: {build}/bin/{name} is missing; build it with `ninja -C {build} {name}`"
-        );
+        let path = format!("{build}/bin/{name}");
+        if let Err(report) = env_fault::require_file(Path::new(&path), &format!("ninja -C {build} {name}")) {
+            env_fault::fail(report);
+        }
     }
     let version = Command::new(format!("{build}/bin/llvm-mc")).arg("--version").output().unwrap();
     assert!(String::from_utf8_lossy(&version.stdout).contains("24.0.0git"), "not the pinned LLVM");

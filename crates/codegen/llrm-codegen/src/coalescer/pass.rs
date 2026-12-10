@@ -68,6 +68,7 @@ use std::rc::Rc;
 
 use llrm_lir::registers::RegId;
 
+use super::pair::PinnedCopies;
 use crate::analysis::intervals as ranges;
 use crate::backend::classes::RegisterClasses;
 use crate::backend::regclass;
@@ -223,7 +224,7 @@ impl Coalescer {
                 size: self.size,
                 keep_pinned: true,
                 joins_global_copies: true,
-                joins_pinned_copies: false,
+                pinned_copies: PinnedCopies::Left,
                 keeps_split_params: self.keeps_split_params,
                 joins_lanes: false,
                 joins_loop_carried_first: false,

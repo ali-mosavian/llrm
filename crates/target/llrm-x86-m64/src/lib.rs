@@ -53,7 +53,9 @@ static OPCOSTS: LazyLock<llrm_target::opcosts::Description> = LazyLock::new(|| {
     llrm_target::opcosts::Description::parse(include_str!("opcosts.txt")).expect("opcosts.txt parses")
 });
 
-/// DEVIATE THROUGHPUT (owner x86-m64, exit 2026-12-20): the x86-64 column's
+/// DEVIATE THROUGHPUT (owner x86-m64, exit 2027-03-10): unreached at m64 since
+/// `unroll_milliclocks_per_byte` is 0 (0 of 124 QB modules at O1..Os, 0 bench
+/// programs, counted 2026-12-10); the x86-64 column's
 /// processor resources (`machine/tune/x86/x86-64.toml` `[schedule]`, the pin's
 /// SandyBridgeModel) and latencies, each operation the sum of its forms as the
 /// clock table is. A form the schedule does not list occupies no resource.
@@ -439,7 +441,7 @@ impl llrm_target::Target for M64 {
                         one.with_tuning(llrm_mir::target::Tuning {
                             inline_size_guard_at_size: true,
                             // DEVIATE OS-OUTLINE-TRIAL (owner
-                            // qb-arm64-synth-gfx, exit 2026-12-22): see Tuning.
+                            // llrm-target-m68k, exit 2026-12-31): see Tuning.
                             // The pin inlines these copies too.
                             inline_outline_trial_at_size: true,
                             inline_outline_trial_max_callees: Some(8),
@@ -481,14 +483,14 @@ impl llrm_target::Target for M64 {
                             // IPA-CP): see the m32 entry; m64 -O2
                             // memory_expansion.c text -3281 B.
                             second_ipsccp: true,
-                            // DEVIATE SD-DIVMAG (owner x86, exit 2026-12-22):
+                            // DEVIATE SD-DIVMAG (owner x86, exit 2027-03-10):
                             // the m32 entry at m64;
                             // see `Tuning::sdiv_by_magnitude`.
                             sdiv_by_magnitude: true,
                             // DEVIATE MERGEFUNC-OS-M64 (owner x86-m64, exit
                             // 2026-12-22): see `Tuning`. DEVIATE
                             // GVN-PRE-OPTSIZE, REP-MOVS-OS (owner x86, exit
-                            // 2026-12-22): m32's -Os entries, see
+                            // 2027-03-10): m32's -Os entries, see
                             // their `Tuning` fields. QB -Os 11-24: m64 -778 /
                             // -154 / -135 B, none crosses the best bar.
                             load_pre_off_at_size: true,
@@ -504,7 +506,7 @@ impl llrm_target::Target for M64 {
                             // `Tti::lsr_phi_users_first`.
                             lsr_phi_users_first: true,
                             lsr_size_order: true,
-                            // DEVIATE X86V3 (owner x86-m64): see Tuning.
+                            // The pin's float-lane vector rows: see Tuning.
                             vector_float_costs: true,
                             // DEVIATE LSR-DROP-AT-SIZE (owner x86-m64): see
                             // Tuning.
@@ -518,7 +520,8 @@ impl llrm_target::Target for M64 {
                             // The selector has `pcmp*`, `cmpps`, `cmppd` and
                             // the mask select.
                             vector_compares: true,
-                            // DEVIATE LV-BW (owner x86-m64): see Tuning.
+                            // DEVIATE LV-BW (owner x86-m64, exit 2027-03-31,
+                            // row LV-BW): see Tuning.
                             interleave_groups: true,
                             maximize_vector_bandwidth: true,
                             // LI-18 (owner llrm-target-x86-m64-b): `bsr`/`bsf`
@@ -526,11 +529,11 @@ impl llrm_target::Target for M64 {
                             shift_loop_counts: true,
                             lsr_size_x86_64: true,
                             // DEVIATE X64-PIE-SCALE (owner
-                            // llrm-target-x86-m64-b, exit 2026-12-12): see
+                            // llrm-target-x86-m64-b, exit 2027-03-10): see
                             // Tuning.
                             pie_scaled_symbol: true,
                             // DEVIATE X64-TRUTH-XOR (owner
-                            // llrm-target-x86-m64-b, exit 2026-12-12): see
+                            // llrm-target-x86-m64-b, exit 2027-03-10): see
                             // Tuning.
                             truth_compare_xor: true,
                             // DEVIATE MUL-OS64 (owner x86-m64, exit
@@ -542,7 +545,7 @@ impl llrm_target::Target for M64 {
                             // see Tuning.
                             imul_over_chains: true,
                             // DEVIATE INLINE-BARS-M64 (owner
-                            // llrm-target-x86-m64-b, exit 2026-12-20): see
+                            // llrm-target-x86-m64-b, exit 2027-03-10): see
                             // `Tuning::inline_threshold_o1`. gcc's -O1 and -O2
                             // inline less than the pin's 225: QB m64 text was
                             // over the best of gcc and clang by 43390 B (O1, 94
@@ -589,11 +592,8 @@ impl llrm_target::Target for M64 {
                             // DEVIATE LSR-CONST (owner x86-m64, exit
                             // 2026-12-31): see Tuning.
                             lsr_constant_setup_is_one: true,
-                            // DEVIATE RU-REC (owner x86-m64, exit 2026-12-31):
-                            // see Tuning.
-                            unroll_recurrence_veto: true,
                             // DEVIATE BACKTHREAD-REL (owner x86-m64, exit
-                            // 2026-12-15): see Tuning.
+                            // 2027-02-15): see Tuning.
                             threads_by_relation: true,
                             // DEVIATE SZ2-M64 (owner x86-m64, exit 2026-12-31):
                             // the bound holds a callee with one site too; the
@@ -624,6 +624,9 @@ impl llrm_target::Target for M64 {
                             // DEVIATE SELOPT-C (owner x86-m64): see
                             // `selectoptimize::SelectOptimizePass`.
                             branch_constant_arm_selects: true,
+                            // DEVIATE SELOPT-SIZE (owner x86-m64): see
+                            // `Tti::select_branch_smaller_at_size`.
+                            select_branch_smaller_at_size: true,
                             // INL-O2 RATE is retired at m64: bytes are not
                             // counted at -O1..-O3 (ruling 2026-11-14), so a
                             // speed caller's inline is the pin's threshold, not
@@ -667,17 +670,18 @@ impl llrm_target::Target for M64 {
                             // and -O3, not gcc's 8.
                             recursive_inlining_depth: Some((2, 2)),
                             // DEVIATE REC-11-M64 (owner x86-m64, exit
-                            // 2026-12-31): the sheet's byte rate (a 64 B line
-                            // filled in 10 clocks) prices the copies of a
-                            // recursion that exposes only its calls.
+                            // 2027-03-10, row REC-11-M64): the sheet's byte
+                            // rate (a 64 B line filled in 10 clocks) prices the
+                            // copies of a recursion that exposes only its
+                            // calls.
                             recursion_milliclocks_per_byte: TIMINGS.cpu("x86-64").and_then(|cpu| cpu.byte_rate()),
                             // DEVIATE REC5-1 (owner x86,
                             // exit 2026-12-31), as m32.
                             ipsccp_widen_keeps_sign: true,
                             ipsccp_widen_keeps_sign_at_size: true,
-                            // DEVIATE UJ2 (owner x86-m64, exit 2026-12-31 or
-                            // when the pin's instructions:u on particle are
-                            // within 1%; measured 2026-12-01 at 8839355d1e,
+                            // DEVIATE UJ2 (owner x86-m64, exit 2027-03-10, row
+                            // UJ2, or when the pin's instructions:u on particle
+                            // are within 1%; measured 2026-12-01 at 8839355d1e,
                             // native m64 bench, the pin's instructions:u over
                             // ours: O3 1.802 (particle)):
                             // BasicTTIImpl's 28-micro-op loop buffer gave the

@@ -105,7 +105,9 @@ pub enum Recipe {
     /// (`GetUserAbsorbedCastCost`).
     Cast { kind: CastKind, dst: Ty, src: Ty, folded: bool, users: Vec<ExtUser> },
     /// A compare of `lane` operands.
-    Compare { op: CmpSel, lane: Ty, predicate: Predicate },
+    /// `second_constant`: the second operand is a constant (the pin's
+    /// `CmpWithConstant`).
+    Compare { op: CmpSel, lane: Ty, predicate: Predicate, second_constant: bool },
     /// A select of `lane` values by the compare of `predicate`, if the loop
     /// makes the condition.
     Select { lane: Ty, predicate: Option<Predicate> },
@@ -114,6 +116,10 @@ pub enum Recipe {
     /// `truncated_from`: the scalar loop's `trunc` of the integer induction
     /// (the recipe replaces it).
     Induction { lane: Ty, truncated_from: Option<Ty> },
+    /// The induction's own update read as a number (`a[i] = i + 1`): in the
+    /// scalar loop it is the control's `add` (counted once, there), in the
+    /// vector loop an `add` of the widened induction beside the step.
+    StepRead { lane: Ty },
     /// `VPDerivedIVRecipe`: the address induction `start + index * step` of a
     /// loop whose induction does not start at zero or counts down; one `add`
     /// of `lane` (the scalar loop has none: its phi is free).
@@ -263,7 +269,8 @@ fn recipe_lane(recipe: &Recipe) -> Option<Ty> {
         | Recipe::Interleave { lane, .. }
         | Recipe::Compare { lane, .. }
         | Recipe::Select { lane, .. }
-        | Recipe::Induction { lane, .. } => Some(lane),
+        | Recipe::Induction { lane, .. }
+        | Recipe::StepRead { lane } => Some(lane),
         Recipe::Cast { dst, .. } => Some(dst),
         Recipe::DerivedIv { .. } | Recipe::Unpriced { .. } => None,
     }
@@ -424,22 +431,16 @@ fn iteration_cost(
                     unknown(tti.vector_min_max_cost(signed, max, vector(lane), kind))?
                 }
             }
-            // One `fmul` where the target fuses (`isFMAFasterThanFMulAndFAdd`),
-            // else a multiply and an add
-            // (`BasicTTIImpl::getIntrinsicInstrCost`).
+            Recipe::FMulAdd { lane } if vf != 1 => {
+                unknown(llrm_mir::instructioncost::vector_fmuladd_cost(tti, vector(lane), kind))?
+            }
+            // As `vector_fmuladd_cost`, of one lane.
             Recipe::FMulAdd { lane } => {
                 let ops: &[ArithOp] =
                     if tti.fmuladd_is_fused() { &[ArithOp::FMul] } else { &[ArithOp::FMul, ArithOp::FAdd] };
-                let mut total = Cost::FREE;
-                for &op in ops {
-                    total = total
-                        + if vf == 1 {
-                            tti.arithmetic_cost(op, lane, kind, Default::default(), Default::default())
-                        } else {
-                            unknown(tti.vector_arithmetic_cost(op, vector(lane), kind))?
-                        };
-                }
-                total
+                ops.iter().fold(Cost::FREE, |total, &op| {
+                    total + tti.arithmetic_cost(op, lane, kind, Default::default(), Default::default())
+                })
             }
             Recipe::Binary { op, lane, ext, second } => {
                 if vf == 1 {
@@ -503,11 +504,11 @@ fn iteration_cost(
                     unknown(tti.vector_cast_cost(cast, vector(dst), vector(src), kind))?
                 }
             }
-            Recipe::Compare { op, lane, predicate } => {
+            Recipe::Compare { op, lane, predicate, second_constant } => {
                 if vf == 1 {
                     tti.cmp_sel_cost_for(op, lane, kind, Some(predicate))
                 } else {
-                    unknown(tti.vector_cmp_sel_cost(op, vector(lane), Some(predicate), kind))?
+                    unknown(tti.vector_compare_cost(op, vector(lane), predicate, second_constant, kind))?
                 }
             }
             Recipe::Select { lane, predicate } => {
@@ -522,6 +523,13 @@ fn iteration_cost(
             Recipe::Induction { lane, truncated_from } => {
                 if vf == 1 {
                     truncated_from.map_or(Cost::FREE, |src| tti.cast_cost(CastKind::Trunc, lane, src, kind))
+                } else {
+                    tti.vector_arithmetic_cost(ArithOp::Add, vector(lane), kind).ok_or(NotTaken)?
+                }
+            }
+            Recipe::StepRead { lane } => {
+                if vf == 1 {
+                    Cost::FREE
                 } else {
                     tti.vector_arithmetic_cost(ArithOp::Add, vector(lane), kind).ok_or(NotTaken)?
                 }

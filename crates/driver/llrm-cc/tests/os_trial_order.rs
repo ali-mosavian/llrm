@@ -26,6 +26,7 @@ fn code_bytes_at_os(
     let run = tools::cc(target)
         .env("LLRM_LLC", llc)
         .env("LLRM_ARM64_SYSROOT", "/")
+        .args((target == "x86_32-wat").then_some("-mabi=watcom"))
         .args(["-Os", "-w", "-c", "-o"])
         .arg(&object)
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/run/c").join(source))

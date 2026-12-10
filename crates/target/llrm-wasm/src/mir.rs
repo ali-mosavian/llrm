@@ -267,6 +267,8 @@ pub struct Function {
     pub personality: bool,
     /// `MFI.hasVarSizedObjects()`: the function has a non-static alloca.
     pub has_var_sized: bool,
+    /// The largest alignment past the stack's a non-static alloca asks.
+    pub var_sized_align: u64,
     /// The callees that never throw (`Function::doesNotThrow`, and the
     /// libcalls `mayThrow` lists).
     pub nothrow: std::sync::Arc<llrm_support::hash::HashSet<String>>,

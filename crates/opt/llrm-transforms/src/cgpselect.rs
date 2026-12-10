@@ -495,17 +495,23 @@ impl FunctionPass for SelectArms {
         analyses: &mut Analyses,
     ) -> PreservedAnalyses {
         let size = self.size;
+        let mut in_place = false;
         let wanted = analyses
             .outer()
             .target()
             .tti()
             .is_some_and(
-                |tti| !tti.has_cmov() && tti.sinks_select_arms() && (!size || tti.sinks_select_arms_for_size()),
+                |tti| if tti.has_cmov() {
+                    in_place = true;
+                    size && tti.select_branch_smaller_at_size()
+                } else {
+                    tti.sinks_select_arms() && (!size || tti.sinks_select_arms_for_size())
+                },
             );
         let fused = |bits: u32, signed: bool| {
             analyses.outer().target().tti().is_some_and(|tti| tti.has_div_rem_op(bits, signed))
         };
-        if wanted && select_arms_sunk(unit.context, unit.function, &fused) {
+        if wanted && select_arms_sunk(unit.context, unit.function, in_place, &fused) {
             PreservedAnalyses::none()
         } else {
             PreservedAnalyses::all()
@@ -513,8 +519,13 @@ impl FunctionPass for SelectArms {
     }
 }
 
-/// DEVIATE CS2 (owner x86-m32; exit 2026-12-10: the machine-level
-/// `EmitLoweredSelect` sinks the operand, or the target states a price): where
+/// DEVIATE CS2 (owner x86-m32; exit 2026-12-31: the machine-level
+/// `EmitLoweredSelect` sinks the operand, or the target states a price;
+/// measured 2026-12-10 at 584ceebdbd, on against off, instructions:u: x_adler
+/// -O2/-O3 169,509 against 181,611 (-6.7%); corpus -O2 net -551 over 17 changed
+/// programs, -O3 net +1,992 (known_loads_walks +1.0%, spill_store_order
+/// +0.2%); QB m32 +717 B at -O2, +301 B at -O3, none at -Os; x_isqrt, the
+/// other kernel it was made for, no longer changes): where
 /// the target has no conditional move, a select is a branch around a copy
 /// whatever is done, and an arm only the select reads (`x - 65521` of
 /// `x > 65520 ? x - 65521 : x`) is made on its own path instead of before the
@@ -526,10 +537,11 @@ impl FunctionPass for SelectArms {
 pub fn select_arms_sunk(
     context: &Context,
     function: &mut Function,
+    in_place: bool,
     fused: &dyn Fn(u32, bool) -> bool,
 ) -> bool {
     let mut changed = false;
-    while let Some((select, yes, no)) = sinkable(context, function, fused) {
+    while let Some((select, yes, no)) = sinkable(context, function, in_place, fused) {
         sunk(function, select, yes, no);
         changed = true;
     }
@@ -540,6 +552,7 @@ pub fn select_arms_sunk(
 fn sinkable(
     context: &Context,
     function: &Function,
+    in_place: bool,
     fused: &dyn Fn(u32, bool) -> bool,
 ) -> Option<(InstId, Option<InstId>, Option<InstId>)> {
     for &block in function.layout() {
@@ -553,13 +566,70 @@ fn sinkable(
                 continue;
             }
             let arm = |operand: Operand| -> Option<InstId> { sinkable_def(function, block, operand) };
-            let (yes, no) = (arm(yes), arm(no));
+            let (yes_arm, no_arm) = (arm(yes), arm(no));
+            // With a conditional move the branch is smaller only where one
+            // arm is an operation on the other value (`c ? x - 32 : x`): no
+            // copy, one `jcc`.
+            if in_place {
+                let on_other = |arm: Option<InstId>, other: Operand| {
+                    arm.is_some_and(|arm| function.instruction(arm).operands.contains(&other))
+                };
+                if !(yes_arm.is_some() != no_arm.is_some() && (on_other(yes_arm, no) || on_other(no_arm, yes)))
+                    || splits_folded_address(function, block, select)
+                {
+                    continue;
+                }
+            }
+            let (yes, no) = (yes_arm, no_arm);
             if (yes.is_some() || no.is_some()) && !splits_div_rem(context, function, block, select, fused) {
                 return Some((select, yes, no));
             }
         }
     }
     None
+}
+
+/// Whether the branch made at `select` would part an address from its access:
+/// a `gep` of the block, made before the select, that a load or store after it
+/// reads. The access folds the `gep` into its addressing mode in one block
+/// (`mov 1(%rax)`); across the branch it is an `inc` of its own, and
+/// CodeGenPrepare does not sink it (the base register is not live in the join).
+fn splits_folded_address(
+    function: &Function,
+    block: BlockId,
+    select: InstId,
+) -> bool {
+    let mut after = false;
+    let mut before = Vec::new();
+    for inst in function.iter_block(block) {
+        if inst == select {
+            after = true;
+            continue;
+        }
+        if !after {
+            if matches!(
+                function.instruction(inst).opcode,
+                Opcode::GetElementPtr { .. }
+            )
+                && let Some(result) = function.instruction(inst).result
+            {
+                before.push(result);
+            }
+            continue;
+        }
+        let one = function.instruction(inst);
+        let address = match one.opcode {
+            Opcode::Load { .. } => one.operands.first(),
+            Opcode::Store { .. } => one.operands.get(1),
+            _ => None,
+        };
+        if let Some(Operand::Value(address)) = address
+            && before.contains(address)
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Whether the branch made at `select` would part a quotient from the

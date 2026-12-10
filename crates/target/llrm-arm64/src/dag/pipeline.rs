@@ -358,7 +358,18 @@ impl CombineHooks for Aarch64Lowering {
     ) -> bool {
         matches!(
             op,
-            ISD::Mul | ISD::Add | ISD::Sub | ISD::And | ISD::Or | ISD::SetCC | ISD::GlobalAddress | ISD::Truncate
+            ISD::Mul
+                | ISD::Add
+                | ISD::Sub
+                | ISD::And
+                | ISD::Or
+                | ISD::SetCC
+                | ISD::GlobalAddress
+                | ISD::Truncate
+                | ISD::Store
+                | ISD::SignExtend
+                | ISD::ZeroExtend
+                | ISD::AnyExtend
         )
     }
 
@@ -381,6 +392,10 @@ impl CombineHooks for Aarch64Lowering {
         match dag.opcode(node) {
             ISD::Mul => super::vector::perform_vector_ext_combine(dag, node)
                 .or_else(|| super::combine::combine_mul(dag, node, level, self.opt_for_size)),
+            ISD::SignExtend | ISD::ZeroExtend | ISD::AnyExtend if level != CombineLevel::AfterLegalizeDag => {
+                super::vector::extend_bool_vector_combine(dag, node)
+            }
+            ISD::Store => super::vector::store_bool_vector_combine(dag, node),
             ISD::GlobalAddress => self.global_address_combine(dag, node),
             ISD::Truncate => super::vector::truncate_combine(dag, node),
             ISD::Target(aarch64_isd::DUP) => {
@@ -398,7 +413,9 @@ impl CombineHooks for Aarch64Lowering {
                 .or_else(|| super::combine::add_combine_for_shifted_operands(dag, node)),
             ISD::Sub => super::vector::perform_vector_ext_combine(dag, node)
                 .or_else(|| super::combine::conditional_sub(dag, node)),
-            ISD::SetCC => super::combine::or_xor_chain(dag, node),
+            ISD::SetCC => super::combine::or_xor_chain(dag, node).or_else(|| {
+                (level == CombineLevel::AfterLegalizeDag).then(|| super::vector::cmtst_combine(dag, node)).flatten()
+            }),
             ISD::And | ISD::Or if level == CombineLevel::AfterLegalizeDag => {
                 super::ccmp::combine_and_or_csel(dag, node)
             }
@@ -464,15 +481,34 @@ impl LegalizeHooks for Aarch64Lowering {
                 variadic: false,
                 sret: false,
                 byval: None,
+                consecutive: Default::default(),
             }));
         }
         let ins: Vec<In> = if ret == quad {
             vec![
-                In { vt: EVT::I64, pointer: false, arg_vt: ret, split: true, sret: false, ext: Ext::Any, byval: None };
+                In {
+                    vt: EVT::I64,
+                    pointer: false,
+                    arg_vt: ret,
+                    split: true,
+                    sret: false,
+                    ext: Ext::Any,
+                    byval: None,
+                    consecutive: Default::default(),
+                };
                 2
             ]
         } else {
-            vec![In { vt: ret, pointer: false, arg_vt: ret, split: false, sret: false, ext: Ext::Any, byval: None }]
+            vec![In {
+                vt: ret,
+                pointer: false,
+                arg_vt: ret,
+                split: false,
+                sret: false,
+                ext: Ext::Any,
+                byval: None,
+                consecutive: Default::default(),
+            }]
         };
         let calling = super::call::Aarch64Calling { linux: self.linux };
         calling.accepts(dag, llrm_codegen::backend::selectiondag::target_calling::Site::Call, &outs, &ins).ok()?;
@@ -835,6 +871,7 @@ pub fn select_block(
     do_instruction_selection_with(dag, &*super::ids::IDS, |adapter, node| {
         select_frame_index(adapter, node)
             .or_else(|| select_indexed_load(adapter, node))
+            .or_else(|| super::structure::select(adapter, node))
             .or_else(|| super::bitfield::select_bitfield_extract(adapter, node))
             .or_else(|| super::bitfield::select_bitfield_insert_in_zero(adapter, node))
             .or_else(|| super::bitfield::select_bitfield_insert(adapter, node))

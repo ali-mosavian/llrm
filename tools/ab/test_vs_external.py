@@ -1,6 +1,11 @@
 """The external columns of the x86_64 size matrix are built with one flag set, none of it the distro's."""
+import os
+import shutil
 import subprocess
 
+import pytest
+
+import bar_compilers
 import external_flags
 import vs_external
 
@@ -69,3 +74,68 @@ def test_a_helper_the_external_object_calls_is_charged_to_its_column():
     assert vs_external.charged(10, "__udivti3:300,__popcountdi2:94") == 404
     inline, call = 90, vs_external.charged(8, "__popcountdi2:94")
     assert inline <= call
+
+
+def banner(compiler):
+    return subprocess.run([compiler, "--version"], capture_output=True, text=True).stdout.splitlines()[0]
+
+
+def test_the_columns_are_the_pin_clang_and_gcc_15_not_what_path_calls_them():
+    """`clang` and `gcc` on PATH were Ubuntu clang 20.1.8 and gcc 13.4: every x86_64 "vs clang" and "vs gcc" gap of the size and
+    clock matrices read against them, and a copyable-elements finding was retracted on exactly that."""
+    lines = vs_external.external_commands(PLAIN, "-Os")
+    assert bar_compilers.pin_clang.pin() in banner(lines["clang"][0]), banner(lines["clang"][0])
+    assert " 15." in banner(lines["gcc"][0]), banner(lines["gcc"][0])
+    assert "/15/" in str(vs_external.libgcc_path()), vs_external.libgcc_path()
+
+
+def test_a_clang_or_gcc_first_on_path_is_not_a_column(tmp_path, monkeypatch):
+    for name in ("clang", "gcc"):
+        (tmp_path / name).write_text("#!/bin/sh\necho trap\n")
+        (tmp_path / name).chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    lines = vs_external.external_commands(PLAIN, "-Os")
+    assert all(not shutil.which(line[0]).startswith(str(tmp_path)) for line in lines.values()), lines
+
+
+def test_a_clang_that_is_not_the_pin_is_an_environment_fault_not_a_column(monkeypatch):
+    other = shutil.which("clang") or "/usr/bin/clang"
+    bar_compilers.clang.cache_clear()
+    monkeypatch.setenv("LLRM_PIN_CLANG", other)
+    try:
+        with pytest.raises(SystemExit) as fault:
+            vs_external.external_commands(PLAIN, "-Os")
+    finally:
+        bar_compilers.clang.cache_clear()
+    assert "is not the pin" in str(fault.value)
+
+
+def test_a_gcc_that_is_not_15_is_an_environment_fault_not_a_column(monkeypatch):
+    monkeypatch.setattr(bar_compilers, "GCC", "gcc")
+    bar_compilers.gcc.cache_clear()
+    try:
+        with pytest.raises(SystemExit) as fault:
+            bar_compilers.gcc()
+    finally:
+        bar_compilers.gcc.cache_clear()
+    assert str(fault.value).startswith("environment fault:") and "is not gcc 15" in str(fault.value)
+
+
+def test_the_report_header_stamps_each_columns_compiler():
+    """A number reads against the compiler that made it: the stamp is two `# ` lines naming each path and version."""
+    clang_line, gcc_line = bar_compilers.stamp().splitlines()
+    assert clang_line.startswith("# clang: ") and bar_compilers.pin_clang.pin() in clang_line
+    assert gcc_line.startswith("# gcc: ") and " 15." in gcc_line
+
+
+def test_the_m32_columns_are_an_i486_without_the_pic_the_distro_defaults_to():
+    """gcc -m32 defaults to i686 (cmov) and clang to pentium4 (SSE2): the QB m32 bars were built for an i486; ours emits no PIC."""
+    lines = vs_external.external_commands(PLAIN, "-Os", arch="m32")
+    for name in ("gcc", "clang"):
+        assert all(flag in lines[name] for flag in ("-m32", "-march=i486", "-fno-pic", "-fno-pie")), name
+        assert "-fPIE" not in lines[name], name
+
+
+def test_the_default_columns_are_still_the_x86_64_ones():
+    lines = vs_external.external_commands(PLAIN, "-Os")
+    assert "-m32" not in lines["gcc"] and "-fPIE" in lines["gcc"]

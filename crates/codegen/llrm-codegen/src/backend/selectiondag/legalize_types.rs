@@ -51,6 +51,7 @@ use super::lowering::TypeAction;
 use super::mvt::{EVT, MVT};
 
 mod mask;
+mod scalarize;
 mod vector;
 mod widen;
 
@@ -86,6 +87,9 @@ pub struct TypeLegalizer<'a> {
     expanded: HashMap<SDValue, (SDValue, SDValue)>,
     /// A vector value and its two halves (`SplitVectors`).
     split: HashMap<SDValue, (SDValue, SDValue)>,
+    /// A one-lane vector value and the scalar that stands for it
+    /// (`ScalarizedVectors`).
+    scalarized: HashMap<SDValue, SDValue>,
     /// A vector value and the wider vector that stands for it
     /// (`WidenedVectors`).
     widened: HashMap<SDValue, SDValue>,
@@ -152,6 +156,7 @@ impl<'a> TypeLegalizer<'a> {
             promoted: HashMap::default(),
             expanded: HashMap::default(),
             split: HashMap::default(),
+            scalarized: HashMap::default(),
             widened: HashMap::default(),
             softened: HashMap::default(),
             compare_results: HashMap::default(),
@@ -291,11 +296,11 @@ impl<'a> TypeLegalizer<'a> {
                     }
                     return Ok(true);
                 }
-                // The builder creates a vector only where a register class
-                // holds it.
                 TypeAction::ScalarizeVector => {
-                    let op = self.dag.node(value).opcode;
-                    return Err(LegalizeError::Unsupported { op, ty: vt, what: "vector with no register class" });
+                    if !self.custom_lower_node(n, vt) {
+                        self.scalarize_vector_result(value)?;
+                    }
+                    return Ok(true);
                 }
             }
         }
@@ -322,14 +327,7 @@ impl<'a> TypeLegalizer<'a> {
                 TypeAction::SoftenFloat => self.soften_float_operand(n, at)?,
                 TypeAction::SplitVector => self.split_vector_operand(n, at)?,
                 TypeAction::WidenVector => self.widen_vector_operand(n, at)?,
-                TypeAction::ScalarizeVector => {
-                    let op = self.dag.node(SDValue { node: n, res: 0 }).opcode;
-                    return Err(LegalizeError::Unsupported {
-                        op,
-                        ty: operand_vt,
-                        what: "vector with no register class",
-                    });
-                }
+                TypeAction::ScalarizeVector => self.scalarize_vector_operand(n, at)?,
             };
             if reanalyze {
                 self.set_id(n, NodeId::New);
@@ -1065,6 +1063,32 @@ impl<'a> TypeLegalizer<'a> {
                     })
                     .collect();
                 self.dag.get_build_vector(to, &ops)
+            }
+            // `PromoteIntRes_CONCAT_VECTORS`: each part promoted, cut to the
+            // promoted result's lane width, and joined.
+            ISD::ConcatVectors => {
+                let lane = to.element();
+                let ops: Vec<SDValue> = self.dag.node(value).ops.clone();
+                let mut parts = Vec::with_capacity(ops.len());
+                for op in ops {
+                    let promoted = self.promoted_integer(op);
+                    let promoted_vt = self.dag.value_type(promoted);
+                    let part_vt = match lane {
+                        EVT::Simple(lane) => MVT::vector(lane, promoted_vt.lanes()).map(EVT::Simple),
+                        _ => None,
+                    }
+                    .ok_or(LegalizeError::Unsupported {
+                        op: ISD::ConcatVectors,
+                        ty: vt,
+                        what: "promote a concatenation of an extended vector",
+                    })?;
+                    parts.push(if part_vt == promoted_vt {
+                        promoted
+                    } else {
+                        self.dag.get_node(ISD::Truncate, part_vt, &[promoted])
+                    });
+                }
+                self.dag.get_node(ISD::ConcatVectors, to, &parts)
             }
             // `PromoteIntRes_UNDEF`: an undef of the promoted type.
             ISD::Undef | ISD::Poison => self.dag.get_undef(to),

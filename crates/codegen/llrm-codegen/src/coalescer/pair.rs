@@ -25,6 +25,19 @@ use crate::liveness::slotindex::InstrKey;
 use crate::model::ir::{Held, Loc, Operation};
 use crate::model::lir::Insn;
 
+/// What becomes of a copy between an ordinary value and a pinned one.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PinnedCopies {
+    /// Left to the allocator, as the pin leaves a register that is not
+    /// reserved.
+    Left,
+    /// Joined, and ordered as a copy of a register.
+    Joined,
+    /// Joined, and ordered as any copy: the pin orders no copy it will not
+    /// join apart from the rest, and here this one joins.
+    JoinedAsValues,
+}
+
 /// What the target says of two values: `getCommonSubClass(DstRC, SrcRC)` is
 /// not null.
 pub trait CoalescerEnv {
@@ -122,9 +135,19 @@ pub trait CoalescerEnv {
     /// physical register only when it is reserved. A pinned value stands for a
     /// register that is not (an argument register): joined, a value takes the
     /// pin's unsplittable range. False: such a copy is left to the allocator.
-    /// True keeps the join (the targets that have not stated otherwise).
-    fn joins_pinned_copies(&self) -> bool {
-        true
+    /// `Joined` keeps the join (the targets that have not stated otherwise).
+    fn pinned_copies(&self) -> PinnedCopies {
+        PinnedCopies::Joined
+    }
+
+    /// Whether `value` is a physical register to the copy order: a copy with
+    /// such an end is neither local nor terminal (`isLocalCopy`,
+    /// `applyTerminalRule`).
+    fn is_physical(
+        &self,
+        value: u32,
+    ) -> bool {
+        self.pinned_copies() != PinnedCopies::JoinedAsValues && self.keeps(value)
     }
 
     /// DEVIATE SPLIT-PARAMS: a copy of an argument made below the entry stays

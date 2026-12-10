@@ -168,7 +168,7 @@ fn a_loop_of_scattered_floats_is_priced_as_the_pin_prices_it() {
         Recipe::Scalarized { op: MemoryOp::Load, lane: Ty::Float, stride_bytes: Some(8) },
         Recipe::Scalarized { op: MemoryOp::Load, lane: Ty::Float, stride_bytes: Some(8) },
         Recipe::Binary { op: ArithOp::FAdd, lane: Ty::Float, ext: [None, None], second: Default::default() },
-        Recipe::Compare { op: CmpSel::FCmp, lane: Ty::Float, predicate: Predicate::Float(uno) },
+        Recipe::Compare { op: CmpSel::FCmp, lane: Ty::Float, predicate: Predicate::Float(uno), second_constant: false },
         Recipe::Cast { kind: CastKind::BitCast, dst: Ty::Int(32), src: Ty::Float, folded: false, users: Vec::new() },
         Recipe::Select { lane: Ty::Int(32), predicate: Some(Predicate::Float(uno)) },
         Recipe::Binary { op: ArithOp::Add, lane: Ty::Int(32), ext: [None, None], second: Default::default() },
@@ -317,9 +317,37 @@ fn a_scalarized_load_on_x86_costs_what_the_pins_loop_vectorizer_costs() {
             wrong.push(format!("{row}: ours {}", two - one));
         }
     }
-    // The `i16` rows (`pinsrw`) stay unpriced: pricing them let SLP form `<4 x
-    // i16>` trees (QB synth.c `voices`) that fail `CannotSelect("AnyExtend"
-    // )`.
+    // The `<4 x i16>` rows stay unpriced: pricing them let SLP form trees (QB
+    // synth.c `voices`) that fail `CannotSelect("AnyExtend")`.
     assert!(priced >= 54, "{priced} rows priced");
     assert!(wrong.is_empty(), "{} differ:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// `s += (long)(i + 1) * p[i]` with `short i`, `-O3` x86-64: the update `i + 1`
+/// is the loop's own `add`, priced once in the scalar loop. Counted twice, the
+/// scalar loop cost 7 and VF 8 cost 55 against 56: the loop was vectorized
+/// with three `pmuludq` an `i64` multiply (idioms `sum`: 115k instructions
+/// against the pin's 60k, which declines it).
+#[test]
+fn an_induction_update_read_as_a_number_is_one_scalar_instruction() {
+    let tti = X86::of_cpu("x86-64").unwrap();
+    let (wide, narrow) = (Ty::Int(64), Ty::Int(16));
+    let extension = llrm_mir::tti::ExtOperand { other_zero_bits: 0, kind: CastKind::SExt, src: narrow };
+    let mut loop_facts = facts(16, 0, false);
+    loop_facts.recipes = vec![
+        Recipe::Induction { lane: wide, truncated_from: None },
+        Recipe::StepRead { lane: wide },
+        Recipe::Load { lane: narrow, align: 2 },
+        Recipe::Cast {
+            kind: CastKind::SExt,
+            dst: wide,
+            src: narrow,
+            folded: true,
+            users: vec![llrm_mir::tti::ExtUser { op: Some(ArithOp::Mul), operands: [None, Some(extension)], index: 1 }],
+        },
+        Recipe::Binary { op: ArithOp::Mul, lane: wide, ext: [None, Some(extension)], second: Default::default() },
+        Recipe::Binary { op: ArithOp::Add, lane: wide, ext: [None, None], second: Default::default() },
+    ];
+    loop_facts.has_reductions = true;
+    assert!(choose(&tti, &loop_facts).is_err(), "{:?}", choose(&tti, &loop_facts));
 }

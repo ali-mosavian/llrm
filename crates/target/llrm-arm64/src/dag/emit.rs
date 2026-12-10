@@ -86,6 +86,29 @@ fn fpr_of(id: RegId) -> Result<Vreg, String> {
         .ok_or_else(|| format!("register {name} is no float register"))
 }
 
+/// The integer register classes of the pin's descriptors.
+const GPR_CLASSES: [u16; 7] = {
+    use llrm_dagisel::generated::aarch64::ids::reg;
+    [
+        reg::GPR32RegClassID,
+        reg::GPR32spRegClassID,
+        reg::GPR32commonRegClassID,
+        reg::GPR64RegClassID,
+        reg::GPR64spRegClassID,
+        reg::GPR64commonRegClassID,
+        reg::GPR64noipRegClassID,
+    ]
+};
+
+/// Whether what `code` defines is a `V` register, by its descriptor
+/// (`InstrEmitter::CreateVirtualRegisters`). The node's value type does not
+/// say: the `FRINTX` inside the pin's `lrint` pattern is typed `i64`.
+fn defines_fpr(code: u32) -> Option<bool> {
+    let desc = u16::try_from(code).ok().and_then(llrm_dagisel::generated::aarch64::instrinfo::desc)?;
+    let def = desc.operands.get(..usize::from(desc.num_defs))?.first()?;
+    u16::try_from(def.reg_class).ok().map(|class| !GPR_CLASSES.contains(&class))
+}
+
 fn is_fpr(id: RegId) -> bool {
     fpr_of(id).is_ok()
 }
@@ -1057,6 +1080,7 @@ fn vector_inst(
         ("UQADD", VectorOp::Uqadd),
         ("SQSUB", VectorOp::Sqsub),
         ("UQSUB", VectorOp::Uqsub),
+        ("ADDP", VectorOp::Addp),
     ] {
         let Some(lanes) = name.strip_prefix(stem).and_then(|rest| rest.strip_prefix('v')).and_then(lanes_of) else {
             continue;
@@ -1507,15 +1531,6 @@ impl Emitter<'_> {
                 (vt != EVT::OTHER || self.dag.opcode(*op) == ISD::BasicBlock) && vt != EVT::GLUE
             })
             .collect();
-        const GPR: [u16; 7] = [
-            reg::GPR32RegClassID,
-            reg::GPR32spRegClassID,
-            reg::GPR32commonRegClassID,
-            reg::GPR64RegClassID,
-            reg::GPR64spRegClassID,
-            reg::GPR64commonRegClassID,
-            reg::GPR64noipRegClassID,
-        ];
         const FPR: [u16; 7] = [
             reg::FPR8RegClassID,
             reg::FPR16RegClassID,
@@ -1531,7 +1546,7 @@ impl Emitter<'_> {
             let bits = self.dag.value_type(values[at]).size_in_bits();
             let (width, size) = if bits > 32 { (Width::X, FpSize::D) } else { (Width::W, FpSize::S) };
             match *operand {
-                Operand::Fpr(fpr) if GPR.contains(&class) => {
+                Operand::Fpr(fpr) if GPR_CLASSES.contains(&class) => {
                     let gpr = self.mf.gpr();
                     self.ops.push(Op::I(Inst::FpInt { op: FpConvert::Bits { to_fp: false }, width, size, gpr, fpr }));
                     *operand = Operand::Reg(gpr);
@@ -1556,9 +1571,10 @@ impl Emitter<'_> {
         if value.res == 1
             && matches!(
                 node.opcode,
-                ISD::Machine(code) if !opcode_name(code).is_some_and(|name| memory_form(name).is_some_and(|form| {
-                    matches!(form.form, AddressForm::Post | AddressForm::Pre)
-                }))
+                ISD::Machine(code) if !opcode_name(code).is_some_and(|name| super::structure::form_of(name).is_some()
+                    || memory_form(name).is_some_and(|form| {
+                        matches!(form.form, AddressForm::Post | AddressForm::Pre)
+                    }))
             )
         {
             return Ok(Operand::Flags);
@@ -1736,6 +1752,43 @@ impl Emitter<'_> {
             })
             .collect::<Result<Vec<_>, _>>()?;
         self.ops.push(Op::Return { uses, tail: Some(callee) });
+        Ok(())
+    }
+
+    /// `LDn`/`STn` of `n` vectors (DEVIATE ARM64-STRUCT-RUN, `structure.rs`):
+    /// the instruction names the run `v16..`; the vectors are copied into it
+    /// before a store and out of it after a load.
+    fn structure(
+        &mut self,
+        id: u32,
+        form: super::structure::Form,
+        operands: &[Operand],
+    ) -> Result<(), String> {
+        const RUN: u32 = 16;
+        let count = u32::from(form.count);
+        let (vectors, base) = match (form.load, operands) {
+            (false, [vectors @ .., Operand::Reg(base)]) if vectors.len() == count as usize => (vectors, *base),
+            (true, [Operand::Reg(base)]) => (&[][..], *base),
+            _ => return Err("a structure access: operands are not those of its form".into()),
+        };
+        let rt = Vreg(RUN);
+        for (at, vector) in vectors.iter().enumerate() {
+            let Operand::Fpr(src) = vector else { return Err("a structure store of a non-vector".into()) };
+            self.ops.push(Op::Copy { dst: Reg::Fpr(rt.in_run(at as u32)), src: Reg::Fpr(*src) });
+        }
+        let inst = if form.load {
+            Inst::VectorLoadStructure { count: form.count, lanes: form.lanes, rt, base }
+        } else {
+            Inst::VectorStoreStructure { count: form.count, lanes: form.lanes, rt, base }
+        };
+        self.ops.push(Op::I(inst));
+        if form.load {
+            for at in 0..count {
+                let dst = self.mf.fpr();
+                self.ops.push(Op::Copy { dst: Reg::Fpr(dst), src: Reg::Fpr(rt.in_run(at)) });
+                self.fvalues.insert((id, at as u8), dst);
+            }
+        }
         Ok(())
     }
 
@@ -2528,6 +2581,9 @@ impl Emitter<'_> {
                     .map(|&op| self.operand(op))
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(|why| format!("{name}: {why}"))?;
+                if let Some(form) = super::structure::form_of(name) {
+                    return self.structure(id, form, &operands);
+                }
                 // A vector operand nothing defines (the undefined half of a
                 // widened vector) reads any register: the one the instruction
                 // reads otherwise, as the pin's coalescer leaves it.
@@ -2615,21 +2671,8 @@ impl Emitter<'_> {
                 if name == "F128CSEL" {
                     return self.f128_select(id, &operands);
                 }
-                if let Some(probe) = float_inst(name, Vreg(0), Gpr(0), &operands) {
-                    // A fill of a 64-bit vector (`MOVIv2i32`) has no type of
-                    // ours: it reads as an `i64`, as does the `FMOVDr` that
-                    // zeroes the upper half of a `concat_vectors`.
-                    let float_result = node.values[0].is_floating_point()
-                        || node.values[0].is_vector()
-                        || vector_fill(name, &operands).is_some()
-                        || reduction(name).is_some()
-                        // `DUPi16` reads a lane into an `h` register, which has
-                        // no type of ours: it reads as an `i16`.
-                        || matches!(probe, Ok(Inst::VectorDupScalar { .. }))
-                        // `FCVTZSv1i64` leaves its integer in a `d` register:
-                        // it reads as an `i64`.
-                        || matches!(probe, Ok(Inst::FpToLane { .. }))
-                        || matches!(probe, Ok(Inst::FpUnary { op: FpUnary::Mov, .. }));
+                if float_inst(name, Vreg(0), Gpr(0), &operands).is_some() {
+                    let float_result = defines_fpr(code).ok_or_else(|| format!("{name} has no register def"))?;
                     let (rd, gd) = if float_result { (self.mf.fpr(), Gpr(0)) } else { (Vreg(0), self.mf.gpr()) };
                     let inst = float_inst(name, rd, gd, &operands).expect("a float row")?;
                     // `FMLA` adds into the register it reads: `rd` is a copy of

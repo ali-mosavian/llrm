@@ -44,7 +44,7 @@ use std::sync::Arc;
 use llrm_lir::valuelanes::ValueLanes;
 
 use super::joinvals::JoinVals;
-use super::pair::{CoalescerEnv, CoalescerPair, full_copy};
+use super::pair::{CoalescerEnv, CoalescerPair, PinnedCopies, full_copy};
 use crate::backend::twoaddr::commutative;
 use crate::liveness::liveintervals::LiveIntervals;
 use crate::liveness::liverange::{LiveInterval, LiveRange, Segment, Vn};
@@ -211,7 +211,7 @@ pub fn join_copy(
     let (keeps_src, keeps_dst) = (env.keeps(cp.src_reg()), env.keeps(cp.dst_reg()));
     // `canJoinPhys`: only a reserved register is joined with; a pinned value
     // is not one unless the target says so.
-    if keeps_src != keeps_dst && !env.joins_pinned_copies() {
+    if keeps_src != keeps_dst && env.pinned_copies() == PinnedCopies::Left {
         return JoinResult::Rejected;
     }
     if cp.is_partial() {

@@ -32,7 +32,7 @@ use std::sync::Arc;
 use llrm_lir::registers::{RegId, Regs};
 
 use super::driver;
-use super::pair::CoalescerEnv;
+use super::pair::{CoalescerEnv, PinnedCopies};
 use crate::liveness::liveintervals::{Change, LiveIntervals};
 use crate::liveness::slotindex::InstrKey;
 use crate::model::lir::{Insn, LirBody};
@@ -49,8 +49,8 @@ pub struct TargetEnv {
     pub keep_pinned: bool,
     /// `JoinGlobalCopies` (`CoalescerEnv::joins_global_copies`).
     pub joins_global_copies: bool,
-    /// `CoalescerEnv::joins_pinned_copies`.
-    pub joins_pinned_copies: bool,
+    /// `CoalescerEnv::pinned_copies`.
+    pub pinned_copies: PinnedCopies,
     /// `CoalescerEnv::keeps_split_params`.
     pub keeps_split_params: bool,
     /// Whether a copy into or out of a lane above the low one is joined
@@ -299,8 +299,8 @@ impl CoalescerEnv for TargetEnv {
         self.joins_loop_carried_first
     }
 
-    fn joins_pinned_copies(&self) -> bool {
-        self.joins_pinned_copies
+    fn pinned_copies(&self) -> PinnedCopies {
+        self.pinned_copies
     }
 
     fn keeps_split_params(&self) -> bool {
@@ -599,7 +599,7 @@ pub fn coalesce(
     pins: IndexMap<u32, RegId>,
     size: bool,
     joins_global_copies: bool,
-    joins_pinned_copies: bool,
+    pinned_copies: PinnedCopies,
     joins_lanes: bool,
     joins_loop_carried_first: bool,
     free_when_unnarrowed: bool,
@@ -632,7 +632,7 @@ pub fn coalesce(
         size,
         keep_pinned: true,
         joins_global_copies,
-        joins_pinned_copies,
+        pinned_copies,
         keeps_split_params: false,
         joins_lanes,
         joins_loop_carried_first,

@@ -517,6 +517,15 @@ impl<'a> DagisAdapter<'a> {
         let dead = DeadNodes(
             (0..dag.nodes().len() as u32).map(|node| dag.is_deleted(node) || !reached[node as usize]).collect(),
         );
+        // `RemoveDeadNodes` takes them out of the CSE maps too: one that stayed
+        // was handed back to a selection and, dead to the walk, never selected
+        // (a wide `insertelement`'s index: "operand ZeroExtend before its
+        // definition").
+        for node in 0..dag.nodes().len() as u32 {
+            if dead.contains(&node) {
+                dag.forget_node(node);
+            }
+        }
         let mut node_id = vec![-1; dag.nodes().len()];
         for (position, node) in super::dag_select::users_first(dag).into_iter().rev().enumerate() {
             node_id[node as usize] = position as i32;

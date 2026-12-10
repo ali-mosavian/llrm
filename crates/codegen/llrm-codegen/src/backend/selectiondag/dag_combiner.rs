@@ -692,9 +692,10 @@ pub trait CombineHooks {
     /// `visitSUB`'s `sub C, X` is `xor X, C` where X cannot borrow from C's
     /// bits
     /// ([L4651](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L4651)).
-    /// DEVIATE SW2 (owner x86, 2026-11-08): on only where a target states it;
-    /// the x86 targets do (the Dag switch-over: `c ? 4 : 5` at i16 is `setl;
-    /// xor 5`). Exit: every target on, after their integration sweeps.
+    /// DEVIATE SW2 (owner x86, exit 2027-03-10, row SW2): the pin folds on
+    /// every target; here it is on only where a target states it. The x86
+    /// targets do (`c ? 4 : 5` at i16 is `setl; xor 5`), so x86 is the pin;
+    /// the others turn it on after their sweeps.
     fn sub_without_borrow_is_xor(&self) -> bool {
         false
     }
@@ -1466,6 +1467,9 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
             if !op_type.element().is_integer() {
                 return None;
             }
+            if let Some(folded) = self.fold_vector_and_equals_mask(vt, n0, n1, cond) {
+                return Some(folded);
+            }
             // `SimplifySetCC` of a splat constant against an extreme value.
             let c1 = self.dag.const_or_splat(n1)?;
             let before_ops = self.level < CombineLevel::AfterLegalizeVectorOps;
@@ -1800,6 +1804,39 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         let narrow = self.dag.value_type(source);
         let rhs = self.dag.get_constant(c1 & super::fold::mask(in_size), narrow);
         Some(self.dag.get_setcc(vt, source, rhs, cond))
+    }
+
+    /// `foldSetCCWithAnd`'s `(X & Y) == Y` for a vector `Y` every lane of
+    /// which is a power of two (`isKnownToBeAPowerOfTwo` of a `BUILD_VECTOR`):
+    /// `(X & Y) != 0`. DEVIATE: constant lanes only.
+    fn fold_vector_and_equals_mask(
+        &mut self,
+        vt: EVT,
+        n0: SDValue,
+        n1: SDValue,
+        cond: CondCode,
+    ) -> Option<SDValue> {
+        if !matches!(cond, CondCode::SetEq | CondCode::SetNe)
+            || self.dag.opcode(n0) != ISD::And
+            || self.dag.opcode(n1) != ISD::BuildVector
+            || (self.dag.operand(n0, 0) != n1 && self.dag.operand(n0, 1) != n1)
+        {
+            return None;
+        }
+        let lane_bits = self.dag.value_type(n1).element().size_in_bits();
+        let powers = (0..self.dag.value_type(n1).lanes() as usize).all(|at| {
+            self.dag
+                .constant(self.dag.operand(n1, at))
+                .is_some_and(|lane| (lane & super::fold::mask(lane_bits)).is_power_of_two())
+        });
+        if !powers {
+            return None;
+        }
+        let op_type = self.dag.value_type(n0);
+        let zero = self.dag.get_constant(0, op_type.element());
+        let zeros = self.dag.get_splat_build_vector(op_type, zero);
+        let inverse = if cond == CondCode::SetEq { CondCode::SetNe } else { CondCode::SetEq };
+        Some(self.dag.get_setcc(vt, n0, zeros, inverse))
     }
 
     /// `foldSetCCWithAnd`'s power-of-two mask arm
@@ -2858,6 +2895,20 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
                 let mask = self.dag.get_constant(super::fold::mask(narrow.size_in_bits()), vt);
                 Some(self.dag.get_node(ISD::And, vt, &[wide, mask]))
             }
+            // "See if the value being truncated is already sign extended. If
+            // so, just eliminate the trunc/sext pair."
+            (ISD::SignExtend, ISD::Truncate)
+                if vt.is_vector() && {
+                    let (op_bits, mid_bits, dest_bits) = (
+                        self.dag.value_type(x).element().size_in_bits(),
+                        self.dag.value_type(n0).element().size_in_bits(),
+                        vt.element().size_in_bits(),
+                    );
+                    op_bits <= dest_bits && super::known_bits::num_sign_bits(self.dag, x) > op_bits - mid_bits
+                } =>
+            {
+                Some(self.dag.get_sext_or_trunc(x, vt))
+            }
             (ISD::SignExtend, ISD::Truncate)
                 if self.tli.is_some_and(|tli| tli.is_operation_legal(ISD::SignExtendInReg, vt)) =>
             {
@@ -3564,6 +3615,27 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         (combined != node).then_some(combined)
     }
 
+    /// `foldAddSubMasked1`'s test: `masked` is `(and m, 1)`, possibly under a
+    /// zero extension, with `m` (of type `vt`, or truncated from it) all sign
+    /// bits; that `m`.
+    fn masked_all_sign_bits(
+        &self,
+        masked: SDValue,
+        vt: EVT,
+    ) -> Option<SDValue> {
+        let masked = if self.dag.opcode(masked) == ISD::ZeroExtend { self.dag.operand(masked, 0) } else { masked };
+        if self.dag.opcode(masked) != ISD::And || self.dag.const_or_splat(self.dag.operand(masked, 1)) != Some(1) {
+            return None;
+        }
+        let mut m = self.dag.operand(masked, 0);
+        if self.dag.value_type(m) != vt && self.dag.opcode(m) == ISD::Truncate {
+            m = self.dag.operand(m, 0);
+        }
+        let lane = if vt.is_vector() { vt.element() } else { vt };
+        (self.dag.value_type(m) == vt && super::known_bits::num_sign_bits(self.dag, m) == lane.size_in_bits())
+            .then_some(m)
+    }
+
     /// `visitADDLike`: the folds of `n0 + n1` as the add `node` spells them (or
     /// as an add-like `or`); `flags` are the wrap flags the regrouped adds
     /// keep.
@@ -3583,6 +3655,13 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         };
         if is_not(self.dag, n0, n1) || is_not(self.dag, n1, n0) {
             return Some(self.dag.get_constant(ones, vt));
+        }
+        // `foldAddSubMasked1`: `add x, (and m, 1)` where `m` is all ones or
+        // zero in every lane is `sub x, m`.
+        for (x, masked) in [(n0, n1), (n1, n0)] {
+            if let Some(m) = self.masked_all_sign_bits(masked, vt) {
+                return Some(self.dag.get_node(ISD::Sub, vt, &[x, m]));
+            }
         }
         let plain = |dag: &SelectionDAG, v: SDValue| dag.constant(v).filter(|_| !dag.is_opaque(v)).is_some();
         if self.hooks.sub_of_sign_extended_bool()
@@ -5014,7 +5093,7 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
     }
 
     /// `getSetCCResultType` once types are legal, else the type itself.
-    fn set_cc_result_type(
+    pub(super) fn set_cc_result_type(
         &self,
         vt: EVT,
     ) -> EVT {

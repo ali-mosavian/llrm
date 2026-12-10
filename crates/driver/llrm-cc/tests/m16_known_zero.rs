@@ -36,7 +36,7 @@ fn a_zero_is_not_moved_into_a_register_that_already_holds_it() {
     std::fs::write(dir.join("sieve.c"), SIEVE).unwrap();
     let run = tools::cc("x86_16-wat")
         .env("LLRM_LLC", tools::llc())
-        .args(["-Os", "-w", "-S", "-march=i386", "-o"])
+        .args(["-Os", "-w", "-mabi=regparm3", "-S", "-march=i386", "-o"])
         .arg(dir.join("sieve.s"))
         .arg(dir.join("sieve.c"))
         .output()

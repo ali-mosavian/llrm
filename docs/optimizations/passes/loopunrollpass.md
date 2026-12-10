@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/loopunrollpass.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/loopunrollpass.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/loopunrollpass.rs sha256:48f09c6bd11479ba2b45ead2f179b1015fe711473a6a0bae0ae1c065f151f410 -->
+<!-- src: crates/opt/llrm-transforms/src/loopunrollpass.rs sha256:0c0c487dd1b4e1f0f5f832dee5c287c1ac6f9c7633c314ca4a0746f870841aac -->
 
 # loopunrollpass
 
@@ -64,4 +64,4 @@ with no `phi`, no `icmp` and no backedge.
 [`LoopFullUnrollPass::run`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/LoopUnrollPass.cpp#L1640).
 
 ## Used by
-Named by `arm64_unroll_rate`, `assume_declared_is_scanned_once_per_module`, `inlinecost`, `loopunrollandjam`, `loopunrollloadcse`, `pipeline`, `target`, `unroll_analysis_prices_once`, `x86_partial_unroll`.
+Named by `arm64_unroll_rate`, `assume_declared_is_scanned_once_per_module`, `inlinecost`, `loopunrollandjam`, `loopunrollloadcse`, `pipeline`, `unroll_analysis_prices_once`, `x86_partial_unroll`.

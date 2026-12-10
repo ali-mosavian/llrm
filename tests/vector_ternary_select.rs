@@ -5,7 +5,11 @@
 //! The checksum is the pin's clang at -O2 (d1106deb71cc, `clang -O2 a.c &&
 //! ./a.out`).
 
+mod common;
+
 use std::process::Command;
+
+use common::host_cc::link_and_run;
 
 const SOURCE: &str = include_str!("vector_ternary_select.c");
 
@@ -34,11 +38,6 @@ fn a_vector_ternary_selects_by_the_compare_not_by_its_sign_extension() {
 fn a_vector_ternary_keeps_the_pins_nan_and_zero_results() {
     let (scratch, _) = compile("-c");
     let dir = scratch.path();
-    let linked = Command::new("cc").current_dir(dir).args(["a.o", "-o", "a", "-lm"]).output().unwrap();
-    if !linked.status.success() {
-        eprintln!("SKIPPED: cannot link: {}", String::from_utf8_lossy(&linked.stderr));
-        return;
-    }
-    let ran = Command::new(dir.join("a")).output().unwrap();
-    assert_eq!(String::from_utf8(ran.stdout).unwrap(), "10281188363226192139\n");
+    let printed = link_and_run(dir, &["a.o", "-lm"]);
+    assert_eq!(printed, "10281188363226192139\n");
 }

@@ -218,7 +218,10 @@ fn nbody_phis_two_blocks() -> String {
 #[test]
 fn loop_carried_doubles_become_vector_phis_when_the_loop_is_two_blocks() {
     let text = run(&nbody_phis_two_blocks());
-    assert_eq!(text.matches("phi <2 x double>").count(), 4, "{text}");
+    // The pin's `opt -passes=slp-vectorizer` (aarch64) makes none of these
+    // phis vectors on this reduced loop; the calls being pure (they stand in
+    // the other block) the inst-count veto now declines the fourth tree.
+    assert_eq!(text.matches("phi <2 x double>").count(), 3, "{text}");
 }
 
 /// fcmp_all -O2 (x86_64): every phi tree was checked for a cycle of bundles
@@ -632,11 +635,11 @@ exit:
 /// pin's `opt -passes=slp-vectorizer` makes of them at x86-64 (shape only).
 /// The pin keeps two constant stores of an integer scalar: the vector store
 /// pays the load of its constant (`getMemoryOpCost` with a constant operand:
-/// 2 against 2 scalar stores, not below the threshold). Left out: `<2 x float>`
-/// (DEVIATE X86V4-HALF, no selection). `<4 x i64>`, two registers wide, is the
-/// pin's wide slice of two failed `<2 x i64>` windows, and a uniform constant
-/// pays one load for all its pieces: eight `store i64 7` made no vector store
-/// (4 against 4 for the two windows) where the pin makes two `<4 x i64>`.
+/// 2 against 2 scalar stores, not below the threshold). `<4 x i64>`, two
+/// registers wide, is the pin's wide slice of two failed `<2 x i64>` windows,
+/// and a uniform constant pays one load for all its pieces: eight `store i64 7`
+/// made no vector store (4 against 4 for the two windows) where the pin makes
+/// two `<4 x i64>`.
 const PIN_CONST_STORE_SHAPES: &[(&str, &[&str])] = &[
     ("f_i8_2_same_nat", &[]),
     ("f_i8_2_diff_nat", &[]),
@@ -723,4 +726,369 @@ fn constant_stores_are_vectorized_where_the_pin_does_at_x86_64() {
         })
         .collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// nbody_single -O3, sfm16_float_* -O2/O3 (x86_64): a `<2 x float>` was not
+/// priced, so two float multiplies of two loads stayed scalar
+/// (+300..400 executed instructions in sfm16_float_add); the pin prices it and
+/// makes one `<2 x float>` multiply.
+#[test]
+fn two_float_products_become_a_half_register_vector_on_x86_64() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut module = parsed(
+        "define void @f(ptr noalias %a, ptr noalias %b, ptr noalias %c) {\nentry:\n  \
+%a1 = getelementptr inbounds float, ptr %a, i64 1\n  %b1 = getelementptr inbounds float, ptr %b, i64 1\n  \
+%c1 = getelementptr inbounds float, ptr %c, i64 1\n  \
+%x0 = load float, ptr %a, align 4\n  %x1 = load float, ptr %a1, align 4\n  \
+%y0 = load float, ptr %b, align 4\n  %y1 = load float, ptr %b1, align 4\n  \
+%p0 = fmul float %x0, %y0\n  %p1 = fmul float %x1, %y1\n  \
+store float %p0, ptr %c, align 4\n  store float %p1, ptr %c1, align 4\n  ret void\n}\n",
+    );
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("fmul <2 x float>").count(), 1, "{text}");
+}
+
+/// nbody_single -O3 (x86_64): a scalar that is a lane of two bundles failed
+/// the whole tree (DEVIATE SLP1), so its 2-lane trees stayed scalar (+25k
+/// executed instructions, 677,510 against the pin's 652,503). The pin keeps
+/// the scalar in both entries: here `x1` is in `(x0, x1)` and in `(x1, x2)`,
+/// three `<2 x float>` multiplies and one add.
+#[test]
+fn a_scalar_in_two_bundles_still_makes_both_vectors_on_x86_64() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut module = parsed(
+        "define void @f(ptr noalias %a, ptr noalias %b, ptr noalias %c, ptr noalias %o) {\nentry:\n  \
+%a1p = getelementptr float, ptr %a, i64 1\n  %a2p = getelementptr float, ptr %a, i64 2\n  \
+%b1p = getelementptr float, ptr %b, i64 1\n  %b2p = getelementptr float, ptr %b, i64 2\n  \
+%c1p = getelementptr float, ptr %c, i64 1\n  %o1p = getelementptr float, ptr %o, i64 1\n  \
+%a0 = load float, ptr %a, align 4\n  %a1 = load float, ptr %a1p, align 4\n  %a2 = load float, ptr %a2p, align 4\n  \
+%b0 = load float, ptr %b, align 4\n  %b1 = load float, ptr %b1p, align 4\n  %b2 = load float, ptr %b2p, align 4\n  \
+%c0 = load float, ptr %c, align 4\n  %c1 = load float, ptr %c1p, align 4\n  \
+%x0 = fmul float %a0, %b0\n  %x1 = fmul float %a1, %b1\n  %x2 = fmul float %a2, %b2\n  \
+%w0 = fmul float %x1, %c0\n  %w1 = fmul float %x2, %c1\n  \
+%r0 = fadd float %x0, %w0\n  %r1 = fadd float %x1, %w1\n  \
+store float %r0, ptr %o, align 4\n  store float %r1, ptr %o1p, align 4\n  ret void\n}\n",
+    );
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("fmul <2 x float>").count(), 3, "{text}");
+    assert_eq!(text.matches("fadd <2 x float>").count(), 1, "{text}");
+}
+
+/// nbody_single -O3 (x86_64): the phis of a store tree were made a vector
+/// phi but the scalar phis and the adds they read stayed, a dead cycle the
+/// phi windows then took for live (two more `<4 x float>` phi trees, and the
+/// insert trees that read the phis lost them). The pin's `vectorizeTree` makes
+/// every scalar poison and erases it: no scalar phi is left.
+#[test]
+fn the_scalar_phis_of_a_store_tree_do_not_outlive_their_vector_phi_on_x86_64() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut body = String::from(
+        "define void @f(ptr noalias %a, ptr noalias %o, i64 %n) {\nentry:\n  br label %loop\nloop:\n  \
+%i = phi i64 [ 0, %entry ], [ %i1, %loop ]\n",
+    );
+    for lane in 0..4 {
+        body += &format!("  %p{lane} = phi float [ 0.0, %entry ], [ %s{lane}, %loop ]\n");
+    }
+    for lane in 0..4 {
+        body += &format!(
+            "  %g{lane} = getelementptr inbounds float, ptr %a, i64 {lane}\n  \
+%l{lane} = load float, ptr %g{lane}, align 4\n  %s{lane} = fadd float %p{lane}, %l{lane}\n  \
+%q{lane} = getelementptr inbounds float, ptr %o, i64 {lane}\n  store float %s{lane}, ptr %q{lane}, align 4\n"
+        );
+    }
+    body += "  %i1 = add i64 %i, 1\n  %c = icmp eq i64 %i1, %n\n  br i1 %c, label %exit, label %loop\nexit:\n  ret void\n}\n";
+    let mut module = parsed(&body);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("phi <4 x float>").count(), 1, "{text}");
+    assert_eq!(text.matches("phi float").count(), 0, "{text}");
+}
+
+/// nbody_single -O3 (x86_64): the reciprocals each splat across a 2-lane
+/// bundle stayed scalar `fdiv`s (660,510 against the pin's 652,503). The
+/// pin's `tryToVectorizeSplatGatheredScalars` makes the splat scalars of one
+/// operation a root of their own: three `fdiv`s are one `<3 x float>` divide
+/// and each bundle broadcasts its lane.
+#[test]
+fn splat_scalars_of_one_operation_are_a_root_of_their_own_on_x86_64() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut text = String::from("define void @f(ptr noalias %p, ptr noalias %q, float %z, ptr noalias %o) {\nentry:\n");
+    for i in 0..3 {
+        text += &format!("  %d{i} = fdiv float {i}.5, 7.5\n");
+    }
+    for k in 0..6 {
+        text += &format!(
+            "  %a{k}p = getelementptr inbounds float, ptr %p, i64 {k}\n  %a{k} = load float, ptr %a{k}p, align 4\n"
+        );
+    }
+    text += "  %b0 = load float, ptr %q, align 4\n  %q1 = getelementptr inbounds float, ptr %q, i64 1\n  \
+%b1 = load float, ptr %q1, align 4\n";
+    let mut prev = ("b0".to_string(), "b1".to_string());
+    for i in 0..3 {
+        text += &format!(
+            "  %m{i}0 = call float @llvm.fmuladd.f32(float %a{}, float %d{i}, float %{})\n  \
+%m{i}1 = call float @llvm.fmuladd.f32(float %a{}, float %d{i}, float %{})\n",
+            2 * i,
+            prev.0,
+            2 * i + 1,
+            prev.1
+        );
+        prev = (format!("m{i}0"), format!("m{i}1"));
+    }
+    text += &format!(
+        "  %o1 = getelementptr inbounds float, ptr %o, i64 1\n  store float %{}, ptr %o, align 4\n  \
+store float %{}, ptr %o1, align 4\n  ret void\n}}\ndeclare float @llvm.fmuladd.f32(float, float, float)\n",
+        prev.0, prev.1
+    );
+    let mut module = parsed(&text);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("fdiv <3 x float>").count(), 1, "{text}");
+    assert_eq!(text.matches("fdiv float").count(), 0, "{text}");
+}
+
+/// jpeg_single -O2 (x86_64): three `sitofp` scalars each splat across a
+/// 2-lane bundle made a root of three lanes, no one prices; the whole store
+/// tree was dropped (+126 instructions). An unpriced root is a gather: the
+/// three `fmul <2 x float>` stay.
+#[test]
+fn an_unpriced_splat_root_does_not_drop_the_tree_on_x86_64() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut text =
+        String::from("define void @f(ptr noalias %p, ptr noalias %o, i32 %n0, i32 %n1, i32 %n2) {\nentry:\n");
+    for i in 0..3 {
+        text += &format!("  %s{i} = sitofp i32 %n{i} to float\n");
+    }
+    for j in 0..4 {
+        text += &format!(
+            "  %a{j}p = getelementptr inbounds float, ptr %p, i64 {j}\n  %a{j} = load float, ptr %a{j}p, align 4\n  \
+%m{j}0 = fmul float %a{j}, %s0\n  %m{j}1 = fmul float %m{j}0, %s1\n  %m{j}2 = fmul float %m{j}1, %s2\n  \
+%o{j}p = getelementptr inbounds float, ptr %o, i64 {j}\n  store float %m{j}2, ptr %o{j}p, align 4\n"
+        );
+    }
+    text += "  ret void\n}\n";
+    let mut module = parsed(&text);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("fmul <4 x float>").count(), 3, "{text}");
+}
+
+/// The pin rejects a two-lane tree whose vector code has more instructions
+/// than its scalars (`SLPInstCountCheck`): three levels of `fadd` over
+/// gathered scalars cost -2 but make 11 instructions for 10. Ours made the
+/// tree, a net loss in instructions on x86_64.
+#[test]
+fn a_two_lane_tree_with_more_vector_than_scalar_instructions_is_rejected_on_x86_64() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut text = String::from(
+        "define void @f(ptr noalias %p, ptr noalias %o, float %a0, float %a1, float %b0, float %b1, float %c0, float %c1) {\nentry:\n",
+    );
+    for i in 0..2 {
+        text += &format!(
+            "  %p{i} = getelementptr inbounds float, ptr %p, i64 {i}\n  %v0{i} = load float, ptr %p{i}, align 4\n  \
+%v1{i} = fadd float %v0{i}, %a{i}\n  %v2{i} = fadd float %v1{i}, %b{i}\n  %v3{i} = fadd float %v2{i}, %c{i}\n  \
+%o{i} = getelementptr inbounds float, ptr %o, i64 {i}\n  store float %v3{i}, ptr %o{i}, align 4\n"
+        );
+    }
+    text += "  ret void\n}\n";
+    let mut module = parsed(&text);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("<2 x float>").count(), 0, "{text}");
+}
+
+/// nbody_single -O3 (x86_64): the pure calls were those of the tree's own
+/// block, so `fmuladd` calls computed in the block before were taken for writes
+/// that keep their order, and two bundles of them that interleave (`x1 x2` and
+/// `y1 y2` with `y1` reading `x1`) waited on each other: "the bundles wait on
+/// each other", no tree. They are pure wherever they stand.
+#[test]
+fn bundles_in_another_block_do_not_wait_on_their_own_fmuladd() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut module = parsed(
+        "declare float @llvm.fmuladd.f32(float, float, float)\n\
+define void @f(ptr noalias %a, ptr noalias %b, ptr noalias %c, ptr noalias %d, ptr noalias %o) {\nentry:\n  \
+%a1p = getelementptr float, ptr %a, i64 1\n  %b1p = getelementptr float, ptr %b, i64 1\n  \
+%c1p = getelementptr float, ptr %c, i64 1\n  %d1p = getelementptr float, ptr %d, i64 1\n  \
+%o1p = getelementptr float, ptr %o, i64 1\n  \
+%a0 = load float, ptr %a, align 4\n  %a1 = load float, ptr %a1p, align 4\n  \
+%b0 = load float, ptr %b, align 4\n  %b1 = load float, ptr %b1p, align 4\n  \
+%c0 = load float, ptr %c, align 4\n  %c1 = load float, ptr %c1p, align 4\n  \
+%d0 = load float, ptr %d, align 4\n  %d1 = load float, ptr %d1p, align 4\n  \
+%x1 = call float @llvm.fmuladd.f32(float %a0, float %b0, float %c0)\n  \
+%y1 = call float @llvm.fmuladd.f32(float %x1, float %b0, float %d0)\n  \
+%x2 = call float @llvm.fmuladd.f32(float %a1, float %b1, float %c1)\n  \
+%y2 = call float @llvm.fmuladd.f32(float %x2, float %b1, float %d1)\n  br label %next\nnext:\n  \
+%i0 = insertelement <2 x float> poison, float %y1, i64 0\n  %i1 = insertelement <2 x float> %i0, float %y2, i64 1\n  \
+store <2 x float> %i1, ptr %o, align 8\n  ret void\n}\n",
+    );
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("call <2 x float> @llvm.fmuladd.v2f32").count(), 2, "{text}");
+}
+
+/// nbody_single -O3 (x86_64): an `fmuladd.v2f32` an earlier tree of the run
+/// declared (a pending global, not in the module's list yet) was no pure call,
+/// so the calls of the later trees were taken for writes and their bundles
+/// waited on each other.
+#[test]
+fn pure_instructions_sees_an_intrinsic_declared_earlier_in_the_run() {
+    use llrm_analysis::testing::layout;
+    let body = "define <2 x float> @f(<2 x float> %a) {\nentry:\n  \
+%r = call <2 x float> @llvm.fmuladd.v2f32(<2 x float> %a, <2 x float> %a, <2 x float> %a)\n  ret <2 x float> %r\n}\n";
+    let decl = "declare <2 x float> @llvm.fmuladd.v2f32(<2 x float>, <2 x float>, <2 x float>)\n";
+    // The run's module has no such declaration yet, as its `Declared` hands it
+    // out last.
+    let before = parsed("define void @g() {\nentry:\n  ret void\n}\n");
+    let after = parsed(&format!("define void @g() {{\nentry:\n  ret void\n}}\n{decl}{body}"));
+    let (layout, outer) = (layout(&before), llrm_mir::passes::Outer::of(&before, None));
+    let mut declared = llrm_mir::passes::Declared::of(&before);
+    let id = declared.declare("llvm.fmuladd.v2f32", after.context.types.int(32));
+    let (_, _, function) = after.functions().find(|(_, global, _)| global.name.as_deref() == Some("f")).expect("@f");
+    let unit = llrm_analysis::memory::Unit::within(&after.context, &layout, function, &outer);
+    let pure = crate::slptree::pure_instructions(&unit, &declared, function);
+    assert_eq!(pure.len(), 1, "{id:?}");
+}
+
+/// the original lanes, repeats included (`tryToFindDuplicates`).
+#[test]
+fn a_store_window_of_six_unique_adds_in_eight_lanes_is_one_vector_add() {
+    let mut text = String::from("define void @f(ptr noalias %o, i16 %s) {\nentry:\n");
+    for k in 1..=6 {
+        text += &format!("  %a{k} = add i16 %s, {k}\n");
+    }
+    for (i, k) in [1, 2, 3, 4, 5, 6, 1, 2].iter().enumerate() {
+        text +=
+            &format!("  %p{i} = getelementptr inbounds i16, ptr %o, i64 {i}\n  store i16 %a{k}, ptr %p{i}, align 2\n");
+    }
+    text += "  ret void\n}\n";
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut module = parsed(&text);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("add <8 x i16>").count(), 1, "{text}");
+}
+
+/// `BlockScheduling` moves that store after the bundle.
+#[test]
+fn a_store_of_one_add_before_the_last_add_of_a_store_window_does_not_stop_the_vector_add() {
+    let mut text = String::from("define void @f(ptr noalias %o, ptr noalias %q, i16 %s) {\nentry:\n");
+    text += "  %a1 = add i16 %s, 1\n  store i16 %a1, ptr %q, align 2\n";
+    for k in 2..=8 {
+        text += &format!("  %a{k} = add i16 %s, {k}\n");
+    }
+    for i in 0..8 {
+        text += &format!(
+            "  %p{i} = getelementptr inbounds i16, ptr %o, i64 {i}\n  store i16 %a{}, ptr %p{i}, align 2\n",
+            i + 1
+        );
+    }
+    text += "  ret void\n}\n";
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut module = parsed(&text);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("add <8 x i16>").count(), 1, "{text}");
+}
+
+/// QB using.c `usng_with_exponent` (-Os arm64): `e % 100` and `e % 10` feed
+/// scalar divides and byte stores. The pin's tree costs 0 and stays scalar
+/// (`urem <2 x i32>` by `<100, 10>` is 11 against 14 for the two scalars,
+/// a gather and two extracts: 0 >= 0); ours priced that vector divide 7 and
+/// formed it, +20 B of `fmov`/`ins`/`umov`.
+#[test]
+fn two_remainders_by_different_constants_feeding_scalar_code_stay_scalar_at_size() {
+    let text = run("declare i32 @llvm.abs.i32(i32, i1)\n\
+define void @f(ptr %p, i32 %x) optsize {\nentry:\n  %e = call i32 @llvm.abs.i32(i32 %x, i1 false)\n  \
+%a = urem i32 %e, 100\n  %b = urem i32 %e, 10\n  %q = udiv i32 %a, 10\n  %t1 = trunc i32 %q to i8\n  \
+%o1 = or i8 %t1, 48\n  store i8 %o1, ptr %p, align 1\n  %t2 = trunc i32 %b to i8\n  %o2 = or i8 %t2, 48\n  \
+%p1 = getelementptr i8, ptr %p, i64 1\n  store i8 %o2, ptr %p1, align 1\n  ret void\n}\n");
+    assert!(!text.contains("urem <2 x i32>"), "{text}");
+}
+
+/// object_extent_loop_f32 -O3 (x86_64): lane 1 of four `<4 x float>` stored to
+/// a column (`A[k][j]`) was no tree, "root Gather": the stores of lanes read
+/// from two vectors are a tree of two nodes, a shuffle of the vectors under a
+/// vector store (`isFullyVectorizableTinyTree`), priced -1 by the pin
+/// ("Stores SLP vectorized with cost -1 and with tree size 2" twice). The
+/// body stayed ten times as big and the loop was not unrolled.
+#[test]
+fn stores_of_lanes_read_from_two_vectors_are_a_shuffle_and_a_vector_store() {
+    let mut text = String::from(
+        "define void @t(ptr %o, <4 x float> %v0, <4 x float> %v1, <4 x float> %v2, <4 x float> %v3) {\nentry:\n",
+    );
+    for (j, offset) in [(0, 0), (1, 4), (2, 8), (3, 12)] {
+        text += &format!("  %f{j} = extractelement <4 x float> %v{j}, i64 1\n");
+        text += &format!(
+            "  %p{j} = getelementptr inbounds i8, ptr %o, i64 {}\n  store float %f{j}, ptr %p{j}, align 4\n",
+            48 + offset
+        );
+    }
+    text += "  ret void\n}\n";
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut module = parsed(&text);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("store <2 x float>").count(), 2, "{text}");
+    assert_eq!(text.matches("shufflevector <4 x float>").count(), 2, "{text}");
+}
+
+/// The same stores of lane 0 (the pin's rows cost +1 each: 2 for the shuffle,
+/// no saving on a free lane-0 extract) and of four vectors in a row (cost +3
+/// and +1, a gather of four sources) are no tree: the predicate does not make
+/// a gather under stores a tree on its own.
+#[test]
+fn stores_of_lanes_that_the_pin_prices_above_zero_stay_scalar() {
+    let mut text = String::from(
+        "define void @t(ptr %o, <4 x float> %v0, <4 x float> %v1, <4 x float> %v2, <4 x float> %v3) {\nentry:\n",
+    );
+    for j in 0..4 {
+        text += &format!("  %e{j} = extractelement <4 x float> %v{j}, i64 0\n");
+        text += &format!(
+            "  %p{j} = getelementptr inbounds i8, ptr %o, i64 {}\n  store float %e{j}, ptr %p{j}, align 4\n",
+            4 * j
+        );
+    }
+    text += "  ret void\n}\n";
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut module = parsed(&text);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("<2 x float>").count() + text.matches("<4 x float> <").count(), 0, "{text}");
+    assert_eq!(text.matches("store float").count(), 4, "{text}");
 }

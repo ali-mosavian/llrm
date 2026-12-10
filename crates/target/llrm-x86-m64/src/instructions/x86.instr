@@ -129,6 +129,7 @@ pminub	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Pminub_xmm_xmmm128
 pmaxub	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Pmaxub_xmm_xmmm128
 pminsw	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Pminsw_xmm_xmmm128
 pmaxsw	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Pmaxsw_xmm_xmmm128
+psadbw	binary	x/^0,xm	128	sse_arith	-	-	-	-/-	Psadbw_xmm_xmmm128
 paddusb	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Paddusb_xmm_xmmm128
 paddusw	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Paddusw_xmm_xmmm128
 paddsb	binary	x/^0,xm	128	sse_logic	-	same	-	-/-	Paddsb_xmm_xmmm128

@@ -1,6 +1,7 @@
 //! A function from IR to sdasz80 text: the shared DAG stages, then the Z80
 //! machine function, allocation, expansion and printing.
 
+use llrm_codegen::coalescer::PinnedCopies;
 use llrm_lir::registers::{RegId, Regs};
 use llrm_spike_mf::cfg::Cfg;
 use llrm_spike_mf::regalloc::{Assignment, Target, eliminate_phis_with, two_address};
@@ -1389,19 +1390,23 @@ mod tests {
 ///
 /// Where the choice can allocate better, the other choices are allocated too
 /// and the cheaper by the loop's weighted clocks stays, bytes first at the
-/// size levels and clocks plus 3 a byte otherwise: the argument copies joined
-/// or not (a constant kept in a register of its own, or not), and a byte wanted
-/// both in `a` and in a register of its own loaded through `a` or through `hl`.
+/// size levels and clocks plus 3 a byte otherwise: the argument copies left or
+/// joined, joined in either copy order (a constant kept in a register of its
+/// own, or not), and a byte wanted both in `a` and in a register of its own
+/// loaded through `a` or through `hl`.
 ///
 /// DEVIATE Z80-ALLOC-EXPLORE (owner z80, exit 2026-12-22): the pin
 /// allocates a function once
 /// (<https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/RegAllocGreedy.cpp#L2942>,
-/// `RAGreedy::run`). Here a function is allocated up to 12 times: the Source
+/// `RAGreedy::run`). Here a function is allocated up to 16 times: the Source
 /// and ILP schedules (Z80S1) x the plain and the constant-hoisted function
-/// (`allocated_with`) x this first allocation and its two `improved` choices;
-/// the cheapest stays. tests/run/c/fixed_point -O2: 12 allocations are 88% of
-/// a 2.0 s compile. Exit: a size-priced budget (Tti), today's behaviour below
-/// its size.
+/// (`allocated_with`) x this first allocation and its three `improved`
+/// choices; the cheapest stays. tests/run/c/fixed_point -O2: 12 allocations
+/// were 88% of a 2.0 s compile. The second copy order of a loop's joined
+/// argument copies is +39% instructions on the 49 cells it was measured for,
+/// and neither order is smaller everywhere (one order alone: +17 to +66 B a
+/// level on 189 programs; both: -71 to -100 B, no program larger). Exit: a
+/// size-priced budget (Tti), today's behaviour below its size.
 fn allocate(
     function: MFunction,
     name: &str,
@@ -1500,39 +1505,40 @@ fn allocate_first_apart(
     let folds = folds_made();
     match allocate_with_apart(None, true, function.clone(), name, level, want_apart) {
         Ok((best, held, apart)) => Ok(((best, held, true, folds_made() - folds), apart)),
-        Err(first) => allocate_with(Some(true), true, function, name, level)
+        Err(first) => allocate_with(Some(PinnedCopies::Left), true, function, name, level)
             .map(|(done, _)| ((done, false, false, folds_made() - folds), None))
             .map_err(|_| first),
     }
 }
 
 fn allocate_with(
-    unjoined: Option<bool>,
+    pinned: Option<PinnedCopies>,
     strict: bool,
     function: MFunction,
     name: &str,
     level: Level,
 ) -> Result<(Allocated, bool), String> {
-    allocate_with_apart(unjoined, strict, function, name, level, false).map(|(best, held, _)| (best, held))
+    allocate_with_apart(pinned, strict, function, name, level, false).map(|(best, held, _)| (best, held))
 }
 
 fn allocate_with_apart(
-    unjoined: Option<bool>,
+    pinned: Option<PinnedCopies>,
     strict: bool,
     function: MFunction,
     name: &str,
     level: Level,
     want_apart: bool,
 ) -> Result<(Allocated, bool, Option<Allocated>), String> {
-    crate::regalloc::UNJOINED.with(|one| one.set(unjoined));
+    crate::regalloc::PINNED.with(|one| one.set(pinned));
     let done = allocate_once_with(function, name, strict, level, want_apart);
-    crate::regalloc::UNJOINED.with(|one| one.set(None));
+    crate::regalloc::PINNED.with(|one| one.set(None));
     done
 }
 
 /// The other choices, allocated too, each stays if it is cheaper than the
-/// best so far: the argument copies joined or not, and a byte wanted both in
-/// `a` and in a register of its own loaded through `a` or through `hl`.
+/// best so far: the argument copies left or joined, joined in either copy
+/// order, and a byte wanted both in `a` and in a register of its own loaded
+/// through `a` or through `hl`.
 fn improved(
     (mut best, held, explore, first_folds): First,
     function: MFunction,
@@ -1544,16 +1550,21 @@ fn improved(
         return (best, first_folds);
     }
     let has_loop = !Cfg::new(&function).loops().is_empty();
-    let other_join = Some(!crate::abi::z80().pinned_copies_unjoined);
     let mut others = Vec::new();
     if has_loop {
-        others.push((other_join, true));
+        // The other of joined and left, then joined in the other copy order.
+        let other = match crate::regalloc::stated_pinned_copies() {
+            PinnedCopies::Left => PinnedCopies::Joined,
+            PinnedCopies::Joined | PinnedCopies::JoinedAsValues => PinnedCopies::Left,
+        };
+        others.push((Some(other), true));
+        others.push((Some(PinnedCopies::JoinedAsValues), true));
     }
     if held {
         others.push((None, false));
     }
-    for (unjoined, strict) in others {
-        let Ok((other, _)) = allocate_with(unjoined, strict, function.clone(), name, level) else { continue };
+    for (pinned, strict) in others {
+        let Ok((other, _)) = allocate_with(pinned, strict, function.clone(), name, level) else { continue };
         if let (Some(now), Some(then)) = (priced_in_loops(&best, level), priced_in_loops(&other, level)) {
             if cheaper(level, then, now) {
                 best = other;
@@ -1750,6 +1761,13 @@ fn allocation_key(
 /// thread.
 fn write_ambient_state(both: &mut Both) {
     use std::fmt::Write;
+    let _ = write!(both, "{:?}|", crate::regalloc::PINNED.with(|one| one.get()));
+    write_ambient_state_but_pinned(both);
+}
+
+/// [`write_ambient_state`] without the pinned copy mode.
+fn write_ambient_state_but_pinned(both: &mut Both) {
+    use std::fmt::Write;
     let mut environment: Vec<(String, String)> =
         std::env::vars().filter(|(name, _)| name.starts_with("LLRM_") || name.starts_with("Z80_")).collect();
     environment.sort();
@@ -1758,8 +1776,7 @@ fn write_ambient_state(both: &mut Both) {
     frequencies.sort_unstable();
     let _ = write!(
         both,
-        "{:?}|{}|{}|{}|{}|{}|{}|{}|{}|{environment:?}|{frequencies:?}|",
-        crate::regalloc::UNJOINED.with(|one| one.get()),
+        "{}|{}|{}|{}|{}|{}|{}|{}|{environment:?}|{frequencies:?}|",
         crate::regalloc::NO_FOLD.with(|one| one.get()),
         LOOPS_FOLDED.with(|one| one.get()),
         HOT_LOOP_FOLD.with(|one| one.get()),
@@ -2070,7 +2087,16 @@ fn allocate_once_computed(
         dump(&function);
     }
     ALLOCATIONS.with(|one| one.set(one.get() + 1));
-    let (assignment, slots) = allocate_greedy::<Z80Registers>(&mut function, Regs(&REGISTER_INFO), false)?;
+    // the thread state the allocator's hooks read, without the pinned copy
+    // mode: two modes that coalesce alike allocate alike
+    let (one, two) = {
+        let mut both = Both::new();
+        write_ambient_state_but_pinned(&mut both);
+        both.finish_pair()
+    };
+    let (assignment, slots) = llrm_spike_mf::tolir::with_decide_context(one ^ two.rotate_left(1), || {
+        allocate_greedy::<Z80Registers>(&mut function, Regs(&REGISTER_INFO), false)
+    })?;
     add_folds(function.blocks.iter().flat_map(|block| &block.insts).filter(|inst| reads_its_cell(inst)).count());
     let reads = expand::reads(&function);
     if std::env::var("LLRM_Z80_DUMP_RA").is_ok_and(|one| one == name) {
@@ -4372,9 +4398,8 @@ fn prefers_by_regret(
 }
 
 /// The function `name` allocated, in the cheaper of its two carry forms where
-/// it has both (`Selection::generic`, DEVIATE Z80-CARRY-PRICE): the levels
-/// strict on both axes (O1, Os, Oz) take the generic add only where it is no
-/// worse on either, the others the cheaper at 1 B = 3 T.
+/// it has both (`Selection::generic`, DEVIATE Z80-CARRY-PRICE): the smaller,
+/// then the faster, at every level.
 fn lines_of(
     selected: &Selections,
     name: &str,
@@ -4458,9 +4483,7 @@ fn lines_made(
     match (carry, generic) {
         (Ok(carry), Ok(generic)) => {
             let (with, without) = (carry.price(speed), generic.price(speed));
-            // the generic add only where it is no worse on either axis
-            let take = without != with && without.0 <= with.0 && without.1 <= with.1;
-            Ok(if take { generic } else { carry }.lines_in_force())
+            Ok(if cheaper(request.level, without, with) { generic } else { carry }.lines_in_force())
         }
         (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one.lines_in_force()),
         (Err(why), Err(_)) => Err(why),

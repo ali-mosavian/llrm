@@ -411,8 +411,9 @@ RUNTIME_ROW = "x86_16-wat"
 
 def c_flags() -> list[str]:
     # No -I include: its llrm_os.h is llrm-cc's, with a plain `__cdecl` the fork clang ignores (borland.h erases it); the row's own header has the attribute that keeps the OS layer's stack convention.
+    # The runtime's .asm spells regparm3's names; the row's own convention is Open Watcom's.
     # An empty BSSB ahead of each object's _BSS: start.asm zeroes from it (the objects' order is the linker's).
-    return ["-mbss-begin", "-I", str(RUNTIME), "-I", str(platform_directory()), *device_includes()]
+    return ["-mabi=regparm3", "-mbss-begin", "-I", str(RUNTIME), "-I", str(platform_directory()), *device_includes()]
 
 
 def c_build_key() -> str:

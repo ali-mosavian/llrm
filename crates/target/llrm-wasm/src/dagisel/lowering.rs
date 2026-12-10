@@ -236,6 +236,7 @@ impl Hooks for WasmLowering<'_> {
             variadic: false,
             sret,
             byval: None,
+            consecutive: Default::default(),
         };
         let mut outs: Vec<Out> = Vec::new();
         // `CanLowerReturn` is false for an `i128` result: it comes back
@@ -273,7 +274,16 @@ impl Hooks for WasmLowering<'_> {
         let results: Vec<In> = if cell.is_some() {
             Vec::new()
         } else {
-            vec![In { vt: ret, pointer: false, arg_vt: ret, split: false, sret: false, ext: Ext::Any, byval: None }]
+            vec![In {
+                vt: ret,
+                pointer: false,
+                arg_vt: ret,
+                split: false,
+                sret: false,
+                ext: Ext::Any,
+                byval: None,
+                consecutive: Default::default(),
+            }]
         };
         let (chain, values) =
             WasmCalling { pointer: EVT::I32, bulk_memory_opt: true }.lower_call(dag, root, callee, &outs, &results);
@@ -317,6 +327,7 @@ impl Hooks for WasmLowering<'_> {
             variadic: false,
             sret,
             byval: None,
+            consecutive: Default::default(),
         };
         let index = dag.create_stack_temporary(16, 16);
         let address = dag.get_frame_index(pointer, index);

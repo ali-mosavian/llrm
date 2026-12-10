@@ -592,6 +592,7 @@ fn lib_call(
             variadic: false,
             sret: false,
             byval: None,
+            consecutive: Default::default(),
         };
         // `getCopyToParts`: a 64-bit argument is two words, the high one first
         // on a big-endian target.
@@ -627,6 +628,7 @@ fn lib_call(
             sret: false,
             ext: Ext::Any,
             byval: None,
+            consecutive: Default::default(),
         };
         let mut ins: Vec<In> = Vec::new();
         for &ret in rets {
@@ -650,6 +652,7 @@ fn lib_call(
                     sret: false,
                     ext: Ext::Any,
                     byval: None,
+                    consecutive: Default::default(),
                 });
             }
         }
@@ -725,6 +728,7 @@ fn lower_divrem_wide(
         variadic: false,
         sret: false,
         byval: None,
+        consecutive: Default::default(),
     };
     let mut outs = Vec::new();
     for at in 0..2 {
@@ -741,9 +745,18 @@ fn lower_divrem_wide(
         variadic: false,
         sret: false,
         byval: None,
+        consecutive: Default::default(),
     });
-    let result =
-        In { vt: EVT::I32, pointer: false, arg_vt: EVT::I32, split: false, sret: false, ext: Ext::Any, byval: None };
+    let result = In {
+        vt: EVT::I32,
+        pointer: false,
+        arg_vt: EVT::I32,
+        split: false,
+        sret: false,
+        ext: Ext::Any,
+        byval: None,
+        consecutive: Default::default(),
+    };
     let callee = dag.get_target_external_symbol(EVT::I32, name);
     let root = dag.entry_node();
     let (chain, values) = super::call::M68kCalling::default().lower_call(dag, root, callee, &outs, &[result, result]);
@@ -1138,7 +1151,8 @@ fn tst_beats_btst(cpu: Cpu) -> bool {
     })
 }
 
-/// DEVIATE M68K-BTST-SIGN (owner m68k, exit 2026-12-31): the
+/// DEVIATE M68K-BTST-SIGN (owner m68k, exit 2027-01-31, ablation 2026-12-10:
+/// off is +2 B and +0.1% clk in 8 cells, none better): the
 /// pin has no counterpart (its `LowerAndToBTST` leaves a constant mask that
 /// fits a `TEST` alone). A mask that is the sign bit of the low byte or word,
 /// `(x & 0x80) != 0` or `(x & 0x8000) != 0` of an `i32`, is the sign of that

@@ -43,6 +43,7 @@ pub mod shrinkwrap;
 pub mod sibcall;
 pub mod sinkfold;
 pub mod taildup;
+mod tailmerge;
 pub mod tracemetrics;
 pub mod trial;
 pub mod tti;

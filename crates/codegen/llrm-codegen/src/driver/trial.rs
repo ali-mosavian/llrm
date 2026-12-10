@@ -74,6 +74,9 @@ enum Dimension {
     /// DEVIATE OS-OUTLINE-TRIAL: a callee the size bound let inline, that goes
     /// with its calls, stays a call.
     OutlineCalls,
+    /// DEVIATE OS-OUTLINE-HOT: the same at a site in a loop, its own bundle
+    /// priced on the code the cold sites' bundle made.
+    OutlineHotCalls,
 }
 
 /// What the base compile noted for each dimension.
@@ -89,6 +92,8 @@ struct Noted {
     /// The distinct callees of the cold sites the size bound accepted, which
     /// the trial could keep as calls.
     accepted: usize,
+    /// The same for the sites in a loop.
+    accepted_hot: usize,
 }
 
 impl Noted {
@@ -104,6 +109,11 @@ impl Noted {
             hinted: trial::take_hint_yields(),
             looped: trial::take_loop_yields(),
             accepted: trial::take_accepted().iter().flat_map(|site| site.callees.iter()).collect::<BTreeSet<_>>().len(),
+            accepted_hot: trial::take_accepted_hot()
+                .iter()
+                .flat_map(|site| site.callees.iter())
+                .collect::<BTreeSet<_>>()
+                .len(),
         }
     }
 
@@ -121,6 +131,7 @@ impl Noted {
             Dimension::KeepHintedCalls => !self.hinted.is_empty(),
             Dimension::KeepLoopCalls => !self.looped.is_empty(),
             Dimension::OutlineCalls => self.accepted > 0,
+            Dimension::OutlineHotCalls => self.accepted_hot > 0,
         }
     }
 }
@@ -159,6 +170,9 @@ impl Dimension {
         }
         if tti.opt_size_inline_outline_trial() && !llrm_support::env_flag!("LLRM_NO_OUTLINE_TRIAL") {
             all.push(Dimension::OutlineCalls);
+            if tti.opt_size_inline_outline_hot_sites() {
+                all.push(Dimension::OutlineHotCalls);
+            }
         }
         all
     }
@@ -178,6 +192,7 @@ impl Dimension {
             Dimension::KeepHintedCalls => trial::with_kept_hinted_calls(body),
             Dimension::KeepLoopCalls => trial::with_kept_loop_calls(body),
             Dimension::OutlineCalls => trial::with_outlined_all(body),
+            Dimension::OutlineHotCalls => trial::with_outlined_hot(body),
         }
     }
 
@@ -202,7 +217,25 @@ impl Dimension {
                 | Dimension::KeepHintedCalls
                 | Dimension::KeepLoopCalls
                 | Dimension::OutlineCalls
+                | Dimension::OutlineHotCalls
         )
+    }
+
+    /// Whether this is an outline dimension (OS-OUTLINE-TRIAL, OS-OUTLINE-HOT):
+    /// priced last, and again on the finished modules.
+    fn is_outline(self) -> bool {
+        self.outline_rank() > 0
+    }
+
+    /// 0 for a dimension priced before the outlines, 1 for the cold sites'
+    /// outlines, 2 for those of the sites in a loop, which are tried on the
+    /// code the cold ones made.
+    fn outline_rank(self) -> u8 {
+        match self {
+            Dimension::OutlineCalls => 1,
+            Dimension::OutlineHotCalls => 2,
+            _ => 0,
+        }
     }
 
     /// The name the trial's verdict is logged under.
@@ -217,6 +250,7 @@ impl Dimension {
             Dimension::KeepHintedCalls => "keep-hinted-calls",
             Dimension::KeepLoopCalls => "keep-loop-calls",
             Dimension::OutlineCalls => "outline-calls",
+            Dimension::OutlineHotCalls => "outline-hot-calls",
         }
     }
 
@@ -635,7 +669,11 @@ fn compiled_module_at_size(
         .iter()
         .copied()
         .filter(|one| noted.has(*one))
-        .filter(|one| *one != Dimension::OutlineCalls || outline_callees.is_none_or(|most| noted.accepted <= most))
+        .filter(|one| match one {
+            Dimension::OutlineCalls => outline_callees.is_none_or(|most| noted.accepted <= most),
+            Dimension::OutlineHotCalls => outline_callees.is_none_or(|most| noted.accepted_hot <= most),
+            _ => true,
+        })
         .collect();
     let base = built(base_program, name, options)?;
     if active.is_empty() {
@@ -686,11 +724,12 @@ fn compiled_module_at_size(
     // the copy loop's -29 B nothing to save). The first is then the best
     // alone, and each later one is kept only if smaller still, so the result
     // is never larger than any one dimension alone.
-    // OS-OUTLINE-TRIAL stays last: it is decided again on the finished
-    // modules, against the code the others made.
+    // OS-OUTLINE-TRIAL stays last, the sites in a loop after the cold ones: it
+    // is decided again on the finished modules, against the code the others
+    // made.
     kept.sort_by(|(a, (a_added, a_saved), _), (b, (b_added, b_saved), _)| {
-        (*a == Dimension::OutlineCalls)
-            .cmp(&(*b == Dimension::OutlineCalls))
+        a.outline_rank()
+            .cmp(&b.outline_rank())
             .then(a_added.cmp(b_added))
             .then_with(|| b_saved.unwrap_or(0.0).total_cmp(&a_saved.unwrap_or(0.0)))
     });
@@ -702,14 +741,12 @@ fn compiled_module_at_size(
     // leaf fold) run, which an outlined call changes (QB m64 scope.c: -12 B
     // priced, +39 B finished). The code without it is kept to decide on the
     // finished modules.
-    let mut without_outline = (first == Dimension::OutlineCalls).then(|| base.clone());
+    let mut without_outline = first.is_outline().then(|| base.clone());
     // A dimension that saved nothing alone may save on the code the others
     // made (arm64 QB inspect.c: the loop calls, -144 B once the hinted calls
     // are kept): it is tried once more there, OS-OUTLINE-TRIAL still last.
-    let (unpaid_outline, unpaid): (Vec<_>, Vec<_>) =
-        unpaid.into_iter().partition(|one| *one == Dimension::OutlineCalls);
-    let (kept_outline, kept): (Vec<_>, Vec<_>) =
-        kept.map(|(one, _, _)| one).partition(|one| *one == Dimension::OutlineCalls);
+    let (unpaid_outline, unpaid): (Vec<_>, Vec<_>) = unpaid.into_iter().partition(|one| one.is_outline());
+    let (kept_outline, kept): (Vec<_>, Vec<_>) = kept.map(|(one, _, _)| one).partition(|one| one.is_outline());
     for dimension in kept.into_iter().chain(unpaid).chain(kept_outline).chain(unpaid_outline) {
         if !afford() {
             continue;
@@ -729,7 +766,8 @@ fn compiled_module_at_size(
             (Some(a), Some(b)) if dimension.keeps(a, b)
         );
         if pays {
-            if dimension == Dimension::OutlineCalls {
+            // the code before the first outline that stayed
+            if dimension == Dimension::OutlineCalls || (dimension.is_outline() && without_outline.is_none()) {
                 without_outline = Some(chosen.clone());
             }
             chosen = together;
@@ -774,7 +812,7 @@ pub fn without_size_unroll<T>(body: impl FnOnce() -> T) -> T {
 mod tests {
     use super::{Dimension, Sizes};
 
-    const ALL: [Dimension; 9] = [
+    const ALL: [Dimension; 10] = [
         Dimension::Unrotate,
         Dimension::RotateMore,
         Dimension::Unroll { limit: 16 },
@@ -784,6 +822,7 @@ mod tests {
         Dimension::KeepHintedCalls,
         Dimension::KeepLoopCalls,
         Dimension::OutlineCalls,
+        Dimension::OutlineHotCalls,
     ];
 
     /// Whether `dimension`'s compile of `bytes` and `work` replaces a kept one

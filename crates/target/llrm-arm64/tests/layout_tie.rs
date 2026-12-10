@@ -5,7 +5,7 @@
 
 use llrm_arm64::frame::Lowered;
 use llrm_arm64::layout::fold;
-use llrm_arm64::mc::inst::{Gpr, Inst, Target, Width};
+use llrm_arm64::mc::inst::{Gpr, Inst, Target, Wide, Width};
 use llrm_mir::blockfrequency::BranchProbability;
 use llrm_spike_mf::placement::Odds;
 
@@ -23,7 +23,14 @@ fn block(
 
 #[test]
 fn equal_jump_counts_keep_the_pins_order() {
-    let entry = block(".Lf.0", vec![Inst::Nop, Inst::Branch { link: false, target: label(".Lf.1") }]);
+    // Entry and body end alike nowhere, or the tail merge shares it.
+    let entry = block(
+        ".Lf.0",
+        vec![
+            Inst::MoveWide { op: Wide::Zero, width: Width::W, rd: Gpr(9), imm16: 1, lsl: 0 },
+            Inst::Branch { link: false, target: label(".Lf.1") },
+        ],
+    );
     let test = block(
         ".Lf.1",
         vec![

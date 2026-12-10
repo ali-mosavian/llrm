@@ -9,6 +9,7 @@
 use std::fmt::Debug;
 use std::marker::PhantomData;
 
+use llrm_codegen::coalescer::PinnedCopies;
 use llrm_lir::registers::RegId;
 use llrm_support::hash::{HashMap, HashSet};
 
@@ -47,7 +48,7 @@ pub struct Side<'a> {
 /// What the allocator needs to know of a register file.
 pub trait Target {
     /// A virtual register's class (`TargetRegisterClass`).
-    type Class: Copy + Debug + Eq;
+    type Class: Copy + Debug + Eq + 'static;
 
     /// The class both allow (`constrainRegClass`), if any.
     fn meet(
@@ -231,9 +232,9 @@ pub trait Target {
     /// `canJoinPhys`: whether a copy between an ordinary value and a pinned
     /// one (an argument register, not reserved) is joined. The pin joins only
     /// reserved registers, so a target that states false leaves the copy to
-    /// the allocator, as the pin does. Here true, as before.
-    fn joins_pinned_copies() -> bool {
-        true
+    /// the allocator, as the pin does. Here joined, as before.
+    fn pinned_copies() -> PinnedCopies {
+        PinnedCopies::Joined
     }
 
     /// A jump to the block with id `block`, for a block a shared phase made on
