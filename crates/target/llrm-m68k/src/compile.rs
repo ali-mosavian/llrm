@@ -565,7 +565,7 @@ fn items_trials(
         );
     }
     let wants_size = size_build(module, name, options);
-    // DEVIATE M68K-ONE-BUILD (owner m68k, exit 2026-12-20): the pin builds a
+    // DEVIATE M68K-ONE-BUILD (owner m68k, exit 2027-01-31): the pin builds a
     // function once. At -O2/-O3 each optional rewrite is kept as the first
     // build has it (the cold-chain price, `M68K-MUL-COLD`, answers what the
     // multiply trial did); the size and -O1 builds still try each rewrite

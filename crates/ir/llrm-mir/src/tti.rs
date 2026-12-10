@@ -1151,6 +1151,17 @@ pub trait Tti {
         None
     }
 
+    /// `isLegalBroadcastLoad` (pin AArch64TargetTransformInfo.cpp, used at
+    /// `getShuffleCost` L7150; the default is a target with no `ld1r`): a load
+    /// of one `ty` lane splatted over its vector is one instruction
+    /// (AArch64 `ld1r`), so a `CodeSize` splat of a load costs nothing.
+    fn legal_broadcast_load(
+        &self,
+        _ty: VectorTy,
+    ) -> bool {
+        false
+    }
+
     /// `getShuffleCost` of a `kind` shuffle of `ty` by `mask`. `None`: not
     /// priced (the SLP vectorizer then does not form a tree that needs it).
     fn shuffle_cost(
@@ -3660,15 +3671,6 @@ pub trait Tti {
     /// 0.
     ///    [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp#L1369)
     fn folds_icmp_of_constant_phi(&self) -> bool {
-        false
-    }
-
-    /// DEVIATE X64-TRUTH-XOR (owner llrm-target-x86-m64-b, exit 2027-03-10, row
-    /// X64-TRUTH-XOR): `zext (icmp ne x, y)` of two values that are each 0
-    /// or 1 is `xor x, y` (GCC `simplify_truth_ops_using_ranges`). The pin
-    /// keeps the compare: a `cmp`, `setne` and the clearing `xor` for one
-    /// `xor`.
-    fn xors_truth_value_compare(&self) -> bool {
         false
     }
 
