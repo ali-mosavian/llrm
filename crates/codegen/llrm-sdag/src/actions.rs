@@ -1539,6 +1539,14 @@ impl TargetLowering {
         t.set_ops(&[StrictFpExtend], &[MVT::F32], Legal);
         t.set_ops(&[StrictFpExtend], &[MVT::F64], Custom);
         t.set_ops(&[StrictFpRound], &floats, Custom);
+        // AArch64ISelLowering.cpp L1015: "Basic strict FP operations are
+        // legal" for f32 and f64 (f16 only with FullFP16), and the strict
+        // rounding of L1000.
+        t.set_ops(
+            &[StrictFAdd, StrictFSub, StrictFMul, StrictFDiv, StrictFMA, StrictFSqrt, StrictFRint],
+            &floats,
+            Legal,
+        );
         t.set_ops(&[FRint, LRint], &floats, Legal);
         t.set_ops(&[BitCast], &[MVT::I16], Custom);
         for vt in floats {
@@ -1831,9 +1839,10 @@ mod tests {
     fn a_constrained_node_is_expanded_until_a_target_makes_it_legal() {
         let t = a64();
         for op in [ISD::StrictFAdd, ISD::StrictFSqrt, ISD::StrictFMA] {
-            for vt in [MVT::F32, MVT::F64, MVT::F80] {
-                assert_eq!(t.operation_action(op, EVT::Simple(vt)), Action::Expand, "{op:?} {vt:?}");
+            for vt in [MVT::F32, MVT::F64] {
+                assert_eq!(t.operation_action(op, EVT::Simple(vt)), Action::Legal, "{op:?} {vt:?}");
             }
+            assert_eq!(t.operation_action(op, EVT::Simple(MVT::F80)), Action::Expand, "{op:?}");
         }
         assert_eq!(t.operation_action(ISD::StrictFpRound, EVT::Simple(MVT::F80)), Action::Expand);
         for op in [ISD::StrictFpToSInt, ISD::StrictUIntToFp] {
