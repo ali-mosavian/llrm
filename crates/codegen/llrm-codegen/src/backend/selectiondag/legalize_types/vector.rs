@@ -53,6 +53,8 @@ pub(super) fn is_elementwise(op: ISD) -> bool {
         ISD::Add
             | ISD::Sub
             | ISD::Mul
+            | ISD::MulHS
+            | ISD::MulHU
             | ISD::UDiv
             | ISD::SDiv
             | ISD::URem
@@ -149,8 +151,11 @@ impl TypeLegalizer<'_> {
         let (src_vt, dest_vt) = (self.dag.value_type(source), self.dag.value_type(value));
         let flags = self.dag.node(value).flags;
         let (src_bits, dest_bits) = (src_vt.element().size_in_bits(), dest_vt.element().size_in_bits());
-        if src_vt.lanes() % 2 == 0 && src_bits * 2 < dest_bits {
-            let EVT::Simple(src_mvt) = src_vt else { return None };
+        // A source with no `MVT` (`v32i1`) is not legal: the generic split.
+        if let EVT::Simple(src_mvt) = src_vt
+            && src_vt.lanes() % 2 == 0
+            && src_bits * 2 < dest_bits
+        {
             // `widenIntegerVectorElementType`: a lane with no `MVT` (the `i2`
             // of a mask) is not a legal type, so the two steps are not taken.
             let new_src =

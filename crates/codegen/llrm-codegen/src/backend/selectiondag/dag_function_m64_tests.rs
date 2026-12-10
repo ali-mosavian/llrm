@@ -2987,3 +2987,31 @@ fn an_m64_byte_extension_past_a_register_unpacks_the_bytes_once() {
         assert_eq!(names.iter().filter(|&&name| name == once).count(), 1, "{op}: {names:?}");
     }
 }
+
+/// A loop-carried `<5 x float>` phi was refused ("vector with no register
+/// class"): a value of a lane count that is no power of two crossing a block
+/// has no register breakdown; the pin carries it as a register per lane.
+#[test]
+fn an_m64_five_lane_float_phi_is_selected() {
+    let text = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"
+define float @f(i32 %n, float %a) {
+entry:
+  %x0 = insertelement <5 x float> poison, float %a, i64 0
+  %x = shufflevector <5 x float> %x0, <5 x float> poison, <5 x i32> zeroinitializer
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %j, %loop ]
+  %p = phi <5 x float> [ %x, %entry ], [ %q, %loop ]
+  %q = fadd <5 x float> %p, %x
+  %j = add i32 %i, 1
+  %c = icmp ult i32 %j, %n
+  br i1 %c, label %loop, label %exit
+exit:
+  %r = extractelement <5 x float> %q, i64 3
+  ret float %r
+}
+";
+    let module = llrm_mir::parse::module(text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+}

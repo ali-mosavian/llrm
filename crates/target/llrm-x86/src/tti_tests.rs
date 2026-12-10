@@ -615,6 +615,11 @@ fn a_vector_divide_by_a_splat_constant_is_priced_as_the_pins_rows() {
     assert_eq!(cost(UDiv, 16, 8, OperandInfo::constant(10, 16)), Some(6));
     assert_eq!(cost(SDiv, 32, 8, ten), Some(12), "two registers");
     assert_eq!(cost(SDiv, 32, 4, OperandInfo::constant(-8, 32)), Some(6), "the negation of a power of two");
+    // A type under a register costs the register it widens to (the pin's rows
+    // for `<2 x i32>` and `<4 x i16>`).
+    assert_eq!(cost(SDiv, 32, 2, ten), Some(6));
+    assert_eq!(cost(SRem, 32, 2, eight), Some(11));
+    assert_eq!(cost(UDiv, 16, 4, OperandInfo::constant(10, 16)), Some(6));
     assert_eq!(cost(SDiv, 32, 4, OperandInfo::ANY), None, "a variable divisor");
     assert_eq!(cost(SDiv, 32, 4, OperandInfo { non_uniform: true, ..ten }), None, "lanes that differ");
     assert_eq!(cost(UDiv, 64, 2, OperandInfo::constant(10, 64)), None, "64-bit lanes");
@@ -775,4 +780,27 @@ fn a_float_vector_of_an_odd_count_is_priced_as_the_widened_one() {
 fn the_vector_oracle_rows_are_sorted_and_unique() {
     let rows: Vec<&str> = crate::tti_vector::ORACLE.lines().filter(|line| !line.starts_with('#')).collect();
     assert!(rows.windows(2).all(|pair| pair[0] < pair[1]), "rows are not in strictly ascending order");
+}
+
+/// nbody_single -O3: a five-lane gather of floats was not priced (no row for
+/// `<5 x float>`), so the tree holding it was refused.
+/// `X86TTIImpl::getVectorInstrCost` legalizes `<5 x float>` to two `<4 x
+/// float>` and takes the row at `Index % 4`; the pinned `opt
+/// -passes='print<cost-model>'` says (throughput): insert into poison at lanes
+/// 0..4 is 0, 2, 2, 2, 0, into a vector at lane 4 is 1; extract at lane 4 is 0,
+/// at lane 1 is 1.
+#[test]
+fn a_five_lane_float_vector_is_priced_by_the_register_row_of_its_lane() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let x86 = X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let ty = VectorTy { lane: Ty::Float, count: 5 };
+    let cost = |op, index, poison| {
+        x86.vector_instr_cost(op, ty, Some(index), poison, VectorInstrContext::None, CostKind::RecipThroughput)
+            .map(|cost| cost.value)
+    };
+    let inserts: Vec<_> = (0..5).map(|index| cost(LaneOp::Insert, index, true)).collect();
+    assert_eq!(inserts, [Some(0), Some(2), Some(2), Some(2), Some(0)]);
+    assert_eq!(cost(LaneOp::Insert, 4, false), Some(1));
+    assert_eq!(cost(LaneOp::Extract, 4, false), Some(0));
+    assert_eq!(cost(LaneOp::Extract, 1, false), Some(1));
 }
