@@ -16,4 +16,5 @@ pub mod lowering;
 pub mod memops;
 pub mod permute;
 pub mod pipeline;
+pub mod structure;
 pub mod vector;

@@ -466,13 +466,20 @@ fn extract(
     };
     // An operand that is a `sext` or `zext` (wherever it is computed): what
     // the pin's widening costs read of `Args`.
-    let ext_of = |operand: Operand| -> Option<ExtOperand> {
+    let ext_of = |operand: Operand, other: Operand| -> Option<ExtOperand> {
         let Operand::Value(value) = operand else { return None };
         let llrm_mir::module::ValueDef::Instruction(def) = function.value(value).def else { return None };
         let extension = function.instruction(def);
         let Opcode::Cast(op @ (CastOp::SExt | CastOp::ZExt)) = extension.opcode else { return None };
         let src = function.operand_type(cx.context, extension.operands[0])?;
-        Some(ExtOperand { kind: interleave::cast_kind(op)?, src: element_ty(cx, src)? })
+        // The `umull` form reads what the other operand's known bits leave.
+        let other_zero_bits = if op == CastOp::ZExt {
+            let q = llrm_mir::valuetracking::Query::bare(cx.context, function, cx.layout);
+            llrm_mir::valuetracking::known::compute_known_bits(&q, other, 0).count_min_leading_zeros()
+        } else {
+            0
+        };
+        Some(ExtOperand { kind: interleave::cast_kind(op)?, src: element_ty(cx, src)?, other_zero_bits })
     };
     // Every use is a store's value or an operation of this loop: a binary
     // one, a cast, a compare or a select (the instruction itself is judged
@@ -833,7 +840,7 @@ fn extract(
                 {
                     return Err(Skipped("A division by a value that is not a safe non-zero constant"));
                 }
-                let ext = [ext_of(data.operands[0]), ext_of(data.operands[1])];
+                let ext = [ext_of(data.operands[0], data.operands[1]), ext_of(data.operands[1], data.operands[0])];
                 recipes.push(Recipe::Binary { op: arith, lane, ext, second });
                 widened.push(inst);
                 steps.push(Step::Operation(Operation {
@@ -972,7 +979,10 @@ fn extract(
                             ExtUser {
                                 op: arith,
                                 operands: if arith.is_some() {
-                                    [ext_of(user.operands[0]), ext_of(user.operands[1])]
+                                    [
+                                        ext_of(user.operands[0], user.operands[1]),
+                                        ext_of(user.operands[1], user.operands[0]),
+                                    ]
                                 } else {
                                     [None, None]
                                 },
