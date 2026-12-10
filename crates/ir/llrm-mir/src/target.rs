@@ -278,13 +278,13 @@ pub struct Tuning {
     /// `Tti::callee_saved_clocks`: (scratch registers, preserved registers,
     /// clocks to save and restore one). None: not priced.
     pub callee_saved: Option<(i64, i64, i64)>,
-    /// DEVIATE SD-DIVMAG (owner x86, exit 2026-12-22): a signed divide by a
-    /// negative constant is the negation of the divide by its magnitude, so it
-    /// shares the multiply-high of the remainder (`x % -c` is `x % c`); the
-    /// pin multiplies twice (div_constants_long -O2 +4.1% clk over gcc).
-    /// 11-24 instrs:u, ON vs OFF: m64 -2.1%, m32 -1.8%, outputs equal; 0 of
-    /// 126 QB -Os modules touched. Gated cycles due before the exit; a
-    /// regression over 1% retires it.
+    /// DEVIATE SD-DIVMAG (owner x86, exit 2027-03-10, row SD-DIVMAG): a signed
+    /// divide by a negative constant is the negation of the divide by its
+    /// magnitude, so it shares the multiply-high of the remainder (`x % -c`
+    /// is `x % c`); the pin multiplies twice (div_constants_long -O2 +4.1%
+    /// clk over gcc). 11-24 instrs:u, ON vs OFF: m64 -2.1%, m32 -1.8%,
+    /// outputs equal; 0 of 126 QB -Os modules touched. Gated cycles due
+    /// before the exit; a regression over 1% retires it.
     /// false: the pin's `BuildSDIV`.
     pub sdiv_by_magnitude: bool,
     /// What one call costs in clocks when the inliner prices its latency
@@ -377,7 +377,7 @@ pub struct Tuning {
     /// A constant `memcpy` is `rep movsb` at `-Os` (any alignment, up to
     /// `rep_movs_at_size_max`), not the library call: the setup is a few
     /// bytes against the call's push and pop. DEVIATE REP-MOVS-OS (owner
-    /// x86, exit 2026-12-22): the pin does this at `-Oz` only
+    /// x86, exit 2027-03-10, row REP-MOVS-OS): the pin does this at `-Oz` only
     /// (`EmitTargetCodeForMemcpy`, `hasMinSize`).
     pub rep_movs_at_size: bool,
     /// The largest constant copy (bytes), of any alignment,
@@ -386,7 +386,7 @@ pub struct Tuning {
     /// library copies by dwords, twice as fast as `rep movsw` of a 2-aligned
     /// block (scroll -Os, 4000 B: 682,269 against 533,965 clk). DEVIATE
     /// REP-MOVS-OS bounds itself to the pin's limit (owner x86, exit
-    /// 2026-12-22), aligned or not: a longer `rep movs` fixed ESI/EDI/ECX at
+    /// 2027-03-10), aligned or not: a longer `rep movs` fixed ESI/EDI/ECX at
     /// exec.c's entry and the interpreter pc spilled in every handler.
     pub rep_movs_at_size_max: u64,
     /// The largest constant copy (bytes) a `-O2`/`-O3` build does with `rep
@@ -763,16 +763,16 @@ pub struct Tuning {
     /// 29 larger, 10 smaller); vsgcc Os +60 B in 21 cells, clocks +0.11%. Exit
     /// 2026-12-21: re-measured; it goes when the pin's is no worse.
     pub lsr_size_order: bool,
-    /// DEVIATE X86V3 (owner x86-m64; see `TargetLowering::x86_64_vectors`):
-    /// price vectors of float lanes (memory, `fadd`..`fneg`, the casts to and
+    /// Price vectors of float lanes (memory, `fadd`..`fneg`, the casts to and
     /// from integer lanes) with the pin's x86-64 rows
-    /// (`tti_vector_oracle.txt`), so the loop vectorizer forms them. Off:
-    /// such a loop stays scalar.
+    /// (`tti_vector_oracle.txt`), so the loop vectorizer forms them. A
+    /// capability, not a deviation: only the x86-64 profile has vector
+    /// values, and its target sets this. Off: such a loop stays scalar.
     pub vector_float_costs: bool,
     /// The loop vectorizer widens the groups of strided accesses, priced by
-    /// `getInterleavedMemoryOpCost`. On for x86-64. DEVIATE X86V3-ILV (owner
-    /// x86-m64, exit 2026-12-31): off elsewhere, where the backends' shuffles
-    /// of a group are not measured against the pin's.
+    /// `getInterleavedMemoryOpCost`. A capability, not a deviation: only the
+    /// x86-64 profile has vector values (`vector_values`), and its target sets
+    /// this; the other targets do not read it.
     pub interleave_groups: bool,
     /// DEVIATE LSR-DROP-AT-SIZE (owner x86-m64): see
     /// `Tti::lsr_drops_worse_solution_at_size`.
@@ -819,11 +819,12 @@ pub struct Tuning {
     /// With `lsr_size_order`: price the code in x86-64's encodings (REX.W,
     /// `llrm_x86::encoding`) and the exit test's compare.
     pub lsr_size_x86_64: bool,
-    /// DEVIATE X64-PIE-SCALE (owner llrm-target-x86-m64-b, exit 2026-12-12):
-    /// at x86-64 position independent, a symbol takes a scaled index (`[sym +
-    /// i*4]`, the symbol formed by a `lea` the loop shares). The pin's
-    /// `isLegalAddressingMode` refuses a scale above 1 beside a symbol, so
-    /// every array of a stride past 1 gets its own counter; gcc keeps one.
+    /// DEVIATE X64-PIE-SCALE (owner llrm-target-x86-m64-b, exit 2027-03-10, row
+    /// X64-PIE-SCALE): at x86-64 position independent, a symbol takes a
+    /// scaled index (`[sym + i*4]`, the symbol formed by a `lea` the loop
+    /// shares). The pin's `isLegalAddressingMode` refuses a scale above 1
+    /// beside a symbol, so every array of a stride past 1 gets its own
+    /// counter; gcc keeps one.
     pub pie_scaled_symbol: bool,
     /// DEVIATE X64-TRUTH-XOR: see `Tti::xors_truth_value_compare`.
     pub truth_compare_xor: bool,

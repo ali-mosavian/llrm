@@ -164,7 +164,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // modules, none smaller); vsgcc Os x_jpeg_single +3 B, clocks equal.
         // Exit 2026-12-21: re-measured; it goes when the pin's is no worse.
         rotation_hot_at_size: true,
-        // DEVIATE GVN-PRE-OPTSIZE (owner x86, exit 2026-12-22):
+        // DEVIATE GVN-PRE-OPTSIZE (owner x86, exit 2027-03-10):
         // QB -Os 11-24: m64 -778 B (8 modules +81 B), m32 -1166 B (13 modules
         // +212 B); no grown cell crosses the best bar.
         // see `Tti::load_pre_off_at_size`.
