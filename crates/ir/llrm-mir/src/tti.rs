@@ -1597,6 +1597,17 @@ pub trait Tti {
         None
     }
 
+    /// DEVIATE OS-OUTLINE-HOT (owner x86-m32, exit 2026-12-31): with
+    /// `opt_size_inline_outline_trial`, a site in a loop is a candidate too.
+    /// The trial's verdict is the finished object's bytes and modelled
+    /// clocks, as for a cold site; the units cannot see the operands a copy
+    /// keeps live across the loop's other call (QB m32 -Os `insp_params`:
+    /// the pin inlines, gcc keeps the call, 226 B against 142). False: a
+    /// site in a loop is not tried.
+    fn opt_size_inline_outline_hot_sites(&self) -> bool {
+        false
+    }
+
     /// With `opt_size_inline_outline_trial`: a site whose copy the caller folds
     /// to nothing is not a candidate, a copy that costs no byte has none to
     /// save (QB exec.c m64: 430 such sites, the trial compile +9016 B and a

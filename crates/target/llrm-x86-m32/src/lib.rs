@@ -326,6 +326,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // see Tuning. The pin inlines these copies too.
         inline_outline_trial_at_size: true,
         inline_outline_trial_max_callees: Some(8),
+        // DEVIATE OS-OUTLINE-HOT (owner x86-m32, exit 2026-12-31): see
+        // `Tti::opt_size_inline_outline_hot_sites`.
+        inline_outline_trial_hot_sites: true,
         // DEVIATE SZ2-M32 (owner x86-m32, exit 2026-12-31; row SZ2-M32): -Os
         // keeps a once-called callee whose copy grows the code (gcc does; the
         // pin copies it).

@@ -1687,6 +1687,10 @@ impl Tti for X86 {
         self.tuning.inline_outline_trial_max_callees
     }
 
+    fn opt_size_inline_outline_hot_sites(&self) -> bool {
+        self.tuning.inline_outline_trial_hot_sites
+    }
+
     fn opt_size_inline_outline_skips_folded_copies(&self) -> bool {
         true
     }
