@@ -38,7 +38,7 @@
 use llrm_mir::context::{ConstantKind, Context};
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::dense::IdSet;
-use llrm_mir::module::{Function, InstId, Operand, ValueDef};
+use llrm_mir::module::{BlockId, Function, InstId, Operand, ValueDef};
 use llrm_mir::opcode::Opcode;
 use llrm_mir::passes::{Declared, Outer};
 use llrm_mir::tti::{LaneOp, ShuffleKind, Tti, VectorInstrContext, VectorTy};
@@ -609,18 +609,18 @@ pub(crate) fn connected(
         == 1
 }
 
-/// The inserts of `function` that build a vector from scalars, made one
-/// vector where the tree pays; whether any was.
-pub(crate) fn run_function(
+/// The inserts of one block.
+pub(crate) fn run_block(
     context: &mut Context,
     layout: &DataLayout,
     declared: &mut Declared,
     function: &mut Function,
     outer: &Outer,
     tti: &dyn Tti,
+    block: BlockId,
 ) -> bool {
     let mut changed = false;
-    for block in llrm_mir::blockorder::post_order_traversal(function) {
+    {
         // The inserts `vectorizeChainsInBlock` takes up to each instruction
         // that has no user.
         let mut groups: Vec<Vec<InstId>> = vec![Vec::new()];

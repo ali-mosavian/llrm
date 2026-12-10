@@ -333,9 +333,12 @@ fn run_function(
         crate::slptree::emit(context, layout, declared, function, &tree, align);
         changed = true;
     }
-    let phis = crate::slpphi::run_function(context, layout, declared, function, outer, tti);
-    let inserts = crate::slpinsert::run_function(context, layout, declared, function, outer, tti);
-    changed || phis || inserts
+    // `runImpl` takes a block's phis and inserts before the next block's.
+    for block in llrm_mir::blockorder::post_order_traversal(function) {
+        changed |= crate::slpphi::run_block(context, layout, declared, function, outer, tti, block);
+        changed |= crate::slpinsert::run_block(context, layout, declared, function, outer, tti, block);
+    }
+    changed
 }
 
 /// The first window of stores, by `vectorizeStores`' order, whose values make a
