@@ -1989,11 +1989,6 @@ pub trait Tti {
         0
     }
 
-    /// `Tuning::unroll_recurrence_veto`.
-    fn vetoes_recurrence_bound_unroll(&self) -> bool {
-        false
-    }
-
     /// `Tuning::threads_by_relation`.
     fn threads_by_relation(&self) -> bool {
         false
