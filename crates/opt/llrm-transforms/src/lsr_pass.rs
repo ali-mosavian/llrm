@@ -458,6 +458,27 @@ fn plan_loop(
             && tti.lsr_size_model().is_some_and(|m| size || !m.size_only)
             && cost.size_bytes > pin_cost.size_bytes;
         let saves_nothing = !(cost.c.add_rec_cost < pin_cost.c.add_rec_cost || cost.c.num_regs < pin_cost.c.num_regs);
+        // DEVIATE LG3: a base the end-biased formula adds is a loop-invariant
+        // register, expanded again at each address read after the loop (QB
+        // refs.c `path` m64 -O3: 31 `mul` for the pin's 8, +256 B), a cost the
+        // solution's does not count. The pin's solution is kept where those
+        // reads outnumber the instructions the end-biased one saves in the
+        // loop (m68k jpeg_single -O3: two saved, kept it +396 B).
+        let reads_with_new_base: usize = lsr
+            .uses
+            .iter()
+            .zip(&solution)
+            .zip(pin.uses.iter().zip(&pin_solution))
+            .filter(|((lu, chosen), (pin_lu, pin_chosen))| {
+                lu.kind == crate::lsr_use::Kind::Address
+                    && lu.formulae[**chosen]
+                        .base_regs
+                        .iter()
+                        .any(|base| !pin_lu.formulae[**pin_chosen].base_regs.contains(base))
+            })
+            .map(|((lu, _), _)| lu.fixups.iter().filter(|fixup| fixup.is_use_fully_outside_loop(&cx, header)).count())
+            .sum();
+        let rebuilds_exit_address = reads_with_new_base > pin_cost.c.insns.saturating_sub(cost.c.insns) as usize;
         // DEVIATE LG4 (owner m68k, exit 2026-12-31; no pin line: the pin has no
         // end-biased formulae): where the target favors post-indexed
         // addressing, the pin's pointer walk is free (`RateRegister`, loop cost
@@ -491,6 +512,7 @@ fn plan_loop(
                 || bytes_outweigh_saving
                 || pin_cost.is_less(tti, &cost)
                 || (walk_is_free && saves_nothing)
+                || rebuilds_exit_address
                 || (!folds_base_and_counter
                     && (cost.c.num_base_adds > pin_cost.c.num_base_adds || spent > saved || saves_nothing)));
         llrm_support::debug!(
