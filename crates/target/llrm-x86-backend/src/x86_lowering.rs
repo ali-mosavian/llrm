@@ -299,6 +299,19 @@ pub struct MulPricing<'a> {
 }
 
 impl CombineHooks for X86Lowering<'_> {
+    /// `BuildUDIV` widens an `i32` divide to `i64` where a wide multiply is
+    /// legal ([L7031]): x86-64, whose `isZExtFree(i32, i64)` is true.
+    fn widened_unsigned_divide_type(
+        &self,
+        vt: EVT,
+    ) -> Option<EVT> {
+        (self.zext_free && vt == EVT::I32).then_some(EVT::I64)
+    }
+
+    fn zero_extend_i32_to_i64_free(&self) -> bool {
+        self.zext_free
+    }
+
     /// `X86TargetLowering::isVectorClearMaskLegal` is `isShuffleMaskLegal`, a
     /// legal type that is not 64 bits wide. DEVIATE X86V3 (owner x86-m64,
     /// exit 2026-12-31 or when the port of `lowerVECTOR_SHUFFLE` lands):
