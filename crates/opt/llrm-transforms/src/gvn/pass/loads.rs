@@ -713,12 +713,12 @@ impl GvnPass<'_> {
             || changed
     }
 
-    /// DEVIATE GVN-PRE-OPTSIZE (owner x86, exit 2026-12-22):
-    /// Exit: retires into a size-neutral refinement or the pin's PRE, whichever
-    /// the Os A/B supports (refinement tried 2026-11-24: -1 B, 4 modules grow).
-    /// `optsize`/`minsize` on a target that says so
-    /// (`Tti::load_pre_off_at_size`). LP1-FP (owner x86-m32, exit
-    /// 2026-12-21): whether replacing `load` by the values
+    /// DEVIATE GVN-PRE-OPTSIZE (owner x86, exit 2027-03-10, row
+    /// GVN-PRE-OPTSIZE): Exit: retires into a size-neutral refinement or
+    /// the pin's PRE, whichever the Os A/B supports (refinement tried
+    /// 2026-11-24: -1 B, 4 modules grow). `optsize`/`minsize` on a target
+    /// that says so (`Tti::load_pre_off_at_size`). LP1-FP (owner x86-m32,
+    /// exit 2026-12-21): whether replacing `load` by the values
     /// `values_per_block` gives it (and a load in each of
     /// `unavailable_blocks`) leaves the float file room. A float load in a loop
     /// whose value comes from outside it is a phi at the loop's header, held

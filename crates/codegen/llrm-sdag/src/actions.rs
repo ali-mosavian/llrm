@@ -1539,6 +1539,14 @@ impl TargetLowering {
         t.set_ops(&[StrictFpExtend], &[MVT::F32], Legal);
         t.set_ops(&[StrictFpExtend], &[MVT::F64], Custom);
         t.set_ops(&[StrictFpRound], &floats, Custom);
+        // AArch64ISelLowering.cpp L1015: "Basic strict FP operations are
+        // legal" for f32 and f64 (f16 only with FullFP16), and the strict
+        // rounding of L1000.
+        t.set_ops(
+            &[StrictFAdd, StrictFSub, StrictFMul, StrictFDiv, StrictFMA, StrictFSqrt, StrictFRint],
+            &floats,
+            Legal,
+        );
         t.set_ops(&[FRint, LRint], &floats, Legal);
         t.set_ops(&[BitCast], &[MVT::I16], Custom);
         for vt in floats {
@@ -1765,9 +1773,9 @@ impl TargetLowering {
                 t.set_ops(&[FSin, FCos], &[vt], Expand);
                 // The x87 sequences (`LN_Fp80` and its kin) take an x87
                 // operand, not an XMM one: they run in `f80` and round back.
-                // DEVIATE FLOAT-FN-PROMOTE-1 x86 2026-12-15: the pin expands
-                // these to libcalls; x86 has no libm. Exit: a libm for x86-64.
-                t.set_ops(&[FLog, FLog2, FExp, FExp2, FAtan], &[vt], Promote);
+                // `log`, `exp` and `atan` are libm's, as in the pin (SSE2 is
+                // x86-64 only here).
+                t.set_ops(&[FLog, FLog2, FExp, FExp2, FAtan], &[vt], Expand);
                 // The pin's `rint` of an SSE value, strict or not, is the
                 // routine `rint`/`rintf` (`roundsd` needs SSE4.1); `frndint`
                 // is the x87's, and this type is not in an x87 register.
@@ -1831,9 +1839,10 @@ mod tests {
     fn a_constrained_node_is_expanded_until_a_target_makes_it_legal() {
         let t = a64();
         for op in [ISD::StrictFAdd, ISD::StrictFSqrt, ISD::StrictFMA] {
-            for vt in [MVT::F32, MVT::F64, MVT::F80] {
-                assert_eq!(t.operation_action(op, EVT::Simple(vt)), Action::Expand, "{op:?} {vt:?}");
+            for vt in [MVT::F32, MVT::F64] {
+                assert_eq!(t.operation_action(op, EVT::Simple(vt)), Action::Legal, "{op:?} {vt:?}");
             }
+            assert_eq!(t.operation_action(op, EVT::Simple(MVT::F80)), Action::Expand, "{op:?}");
         }
         assert_eq!(t.operation_action(ISD::StrictFpRound, EVT::Simple(MVT::F80)), Action::Expand);
         for op in [ISD::StrictFpToSInt, ISD::StrictUIntToFp] {
