@@ -496,6 +496,7 @@ impl FunctionPass for SelectArms {
     ) -> PreservedAnalyses {
         let size = self.size;
         let mut in_place = false;
+        let mut keeps_select = false;
         let wanted = analyses
             .outer()
             .target()
@@ -503,6 +504,7 @@ impl FunctionPass for SelectArms {
             .is_some_and(
                 |tti| if tti.has_cmov() {
                     in_place = true;
+                    keeps_select = true;
                     size && tti.select_branch_smaller_at_size()
                 } else {
                     in_place = tti.sinks_select_arms_needs_other_operand();
@@ -512,7 +514,7 @@ impl FunctionPass for SelectArms {
         let fused = |bits: u32, signed: bool| {
             analyses.outer().target().tti().is_some_and(|tti| tti.has_div_rem_op(bits, signed))
         };
-        if wanted && select_arms_sunk(unit.context, unit.function, in_place, &fused) {
+        if wanted && select_arms_sunk(unit.context, unit.function, in_place, keeps_select, &fused) {
             PreservedAnalyses::none()
         } else {
             PreservedAnalyses::all()
@@ -542,10 +544,11 @@ pub fn select_arms_sunk(
     context: &Context,
     function: &mut Function,
     in_place: bool,
+    keeps_select: bool,
     fused: &dyn Fn(u32, bool) -> bool,
 ) -> bool {
     let mut changed = false;
-    while let Some((select, yes, no)) = sinkable(context, function, in_place, fused) {
+    while let Some((select, yes, no)) = sinkable(context, function, in_place, keeps_select, fused) {
         sunk(function, select, yes, no);
         changed = true;
     }
@@ -557,6 +560,7 @@ fn sinkable(
     context: &Context,
     function: &Function,
     in_place: bool,
+    keeps_select: bool,
     fused: &dyn Fn(u32, bool) -> bool,
 ) -> Option<(InstId, Option<InstId>, Option<InstId>)> {
     for &block in function.layout() {
@@ -575,13 +579,15 @@ fn sinkable(
             // arm is an operation on the other value (`c ? x - 32 : x`): no
             // copy, one `jcc`. Without one the target may state the same
             // (`sinks_select_arms_needs_other_operand`): the copy is the
-            // saving.
+            // saving. The address check is for a target that may keep the
+            // select: without a `cmov` the branch is made anyway, and made
+            // here, before `cgpaddr`'s fold, the access still folds.
             if in_place {
                 let on_other = |arm: Option<InstId>, other: Operand| {
                     arm.is_some_and(|arm| function.instruction(arm).operands.contains(&other))
                 };
                 if !(yes_arm.is_some() != no_arm.is_some() && (on_other(yes_arm, no) || on_other(no_arm, yes)))
-                    || splits_folded_address(function, block, select)
+                    || (keeps_select && splits_folded_address(function, block, select))
                 {
                     continue;
                 }

@@ -160,7 +160,7 @@ b0:
     );
     let llrm_mir::module::Module { context, globals, .. } = &mut module;
     let llrm_mir::module::GlobalKind::Function(function) = &mut globals[0].kind else { panic!("a function") };
-    assert!(super::select_arms_sunk(context, function, false, &|_, _| false));
+    assert!(super::select_arms_sunk(context, function, false, false, &|_, _| false));
     let text = printed(&module);
     assert!(!text.contains("select"), "{text}");
     let (before, after) = text.split_once("add i32").expect("the subtraction");
@@ -184,11 +184,14 @@ b0:
     let mut module = parsed(source);
     let llrm_mir::module::Module { context, globals, .. } = &mut module;
     let llrm_mir::module::GlobalKind::Function(function) = &mut globals[0].kind else { panic!("a function") };
-    assert!(!super::select_arms_sunk(context, function, true, &|_, _| false));
+    assert!(!super::select_arms_sunk(context, function, true, false, &|_, _| false));
     let mut module = parsed(source);
     let llrm_mir::module::Module { context, globals, .. } = &mut module;
     let llrm_mir::module::GlobalKind::Function(function) = &mut globals[0].kind else { panic!("a function") };
-    assert!(super::select_arms_sunk(context, function, false, &|_, _| false), "control: any arm sinks without it");
+    assert!(
+        super::select_arms_sunk(context, function, false, false, &|_, _| false),
+        "control: any arm sinks without it"
+    );
 }
 
 /// The shape the statement keeps (x_adler -6.7% instructions): the arm
@@ -207,7 +210,7 @@ b0:
     );
     let llrm_mir::module::Module { context, globals, .. } = &mut module;
     let llrm_mir::module::GlobalKind::Function(function) = &mut globals[0].kind else { panic!("a function") };
-    assert!(super::select_arms_sunk(context, function, true, &|_, _| false));
+    assert!(super::select_arms_sunk(context, function, true, false, &|_, _| false));
 }
 
 /// Control: an arm another instruction reads stays before the branch.
@@ -226,7 +229,7 @@ b0:
     );
     let llrm_mir::module::Module { context, globals, .. } = &mut module;
     let llrm_mir::module::GlobalKind::Function(function) = &mut globals[0].kind else { panic!("a function") };
-    assert!(!super::select_arms_sunk(context, function, false, &|_, _| false));
+    assert!(!super::select_arms_sunk(context, function, false, false, &|_, _| false));
 }
 
 /// `x & 1 ? 3 * x + 1 : x >> 1`: the multiply moved with the add, or the
@@ -249,7 +252,7 @@ b0:
     );
     let llrm_mir::module::Module { context, globals, .. } = &mut module;
     let llrm_mir::module::GlobalKind::Function(function) = &mut globals[0].kind else { panic!("a function") };
-    assert!(super::select_arms_sunk(context, function, false, &|_, _| false));
+    assert!(super::select_arms_sunk(context, function, false, false, &|_, _| false));
     let text = printed(&module);
     let branch = text.find("br i1 %c").expect("the branch");
     for what in ["mul i32", "add i32 %m", "lshr i32"] {
@@ -338,7 +341,7 @@ fn sunk_with_cmov(source: &str) -> (bool, String) {
     let mut module = parsed(source);
     let llrm_mir::module::Module { context, globals, .. } = &mut module;
     let llrm_mir::module::GlobalKind::Function(function) = &mut globals[0].kind else { panic!("a function") };
-    let changed = super::select_arms_sunk(context, function, true, &|_, _| false);
+    let changed = super::select_arms_sunk(context, function, true, true, &|_, _| false);
     (changed, printed(&module))
 }
 
@@ -408,4 +411,30 @@ b0:
 ",
     );
     assert!(!changed && text.contains("select"), "{text}");
+}
+
+/// Without a conditional move the select is a branch whatever is done: made
+/// before `cgpaddr`'s fold of the address it parts, the access still folds
+/// (m32 `oper_f_cmp`: the late branch left `lea esi, [ecx+8]` held in a
+/// register, the pin's `[eax+8]` folded). Only a target that may keep the
+/// select has a reason to leave it.
+#[test]
+fn test_without_a_cmov_a_branch_that_parts_an_address_from_its_access_is_still_made() {
+    let source = "define i32 @f(ptr %p, i32 %x) {
+b0:
+  %q = getelementptr inbounds i8, ptr %p, i64 1
+  %c = icmp slt i32 %x, 0
+  %d = sub i32 0, %x
+  %r = select i1 %c, i32 %d, i32 %x
+  %b = load i8, ptr %q
+  %z = zext i8 %b to i32
+  %t = add i32 %r, %z
+  ret i32 %t
+}
+";
+    let mut module = parsed(source);
+    let llrm_mir::module::Module { context, globals, .. } = &mut module;
+    let llrm_mir::module::GlobalKind::Function(function) = &mut globals[0].kind else { panic!("a function") };
+    assert!(super::select_arms_sunk(context, function, true, false, &|_, _| false));
+    assert!(!printed(&module).contains("select"));
 }
