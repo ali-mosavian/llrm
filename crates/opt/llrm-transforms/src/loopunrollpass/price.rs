@@ -569,7 +569,7 @@ fn priced_verdict(
     // 12-02, off: nbody +6.3% clocks, +189 B; fpbench +0.7% clocks, +371 B).
     let spill_clocks = spilled * (clocks.float_store + clocks.float_load)
         + reduced_multiply_clocks(run, analyzed, lp, trips, projection);
-    // DEVIATE THROUGHPUT (owner x86-m64, exit 2026-12-20): see `throughput`. A
+    // DEVIATE THROUGHPUT (owner x86-m64, exit 2027-03-10): see `throughput`. A
     // target with a throughput model prices a trip at the larger of its
     // resource and chain bounds, and the unroll saves the resources it
     // removes only where the trip is bound by them. A trip that calls a

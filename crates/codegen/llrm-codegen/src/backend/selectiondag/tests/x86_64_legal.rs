@@ -194,8 +194,9 @@ fn the_sse2_table_does_the_scalar_float_work_in_xmm() {
         }
         // Left Legal, the x87 sequences were selected for an XMM operand: "no
         // conversion rule: FloatUnary fln" refused every LOG, EXP, ATN and ^.
+        // They are libm's calls, as in the pin (not promoted to the x87).
         for op in [ISD::FLog, ISD::FLog2, ISD::FExp, ISD::FExp2, ISD::FAtan] {
-            assert_eq!(sse.operation_action(op, EVT::from(vt)), Action::Promote, "{op:?} {vt:?}");
+            assert_eq!(sse.operation_action(op, EVT::from(vt)), Action::Expand, "{op:?} {vt:?}");
         }
         assert_eq!(x87.operation_action(ISD::FCopySign, EVT::from(vt)), Action::Expand);
         assert_ne!(x87.operation_action(ISD::FAbs, EVT::from(vt)), Action::Custom);
