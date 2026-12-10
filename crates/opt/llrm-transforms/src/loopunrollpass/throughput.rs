@@ -1,4 +1,4 @@
-//! DEVIATE THROUGHPUT (owner x86-m64, exit 2026-12-20): what a full unroll
+//! DEVIATE THROUGHPUT (owner x86-m64, exit 2027-03-10): what a full unroll
 //! saves on a core that overlaps instructions. A trip costs the larger of two
 //! bounds, as the pin's cost model reads a loop:
 //!

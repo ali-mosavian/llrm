@@ -811,3 +811,50 @@ fn a_five_lane_float_vector_is_priced_by_the_register_row_of_its_lane() {
     assert_eq!(cost(LaneOp::Extract, 4, false), Some(0));
     assert_eq!(cost(LaneOp::Extract, 1, false), Some(1));
 }
+
+/// Loops of `fneg`, integer min and max, and a 64-bit lane compare stayed
+/// scalar: the recipes had no price (stft_single's butterfly: +1.1M of 18.4M
+/// instructions). The pin's rows, from `opt -passes='print<cost-model>'` on
+/// x86-64 (throughput): `fneg <4 x float>` 1, `smax <4 x i32>` 2, `smax <8 x
+/// i32>` 4, `umax <8 x i16>` 1, `icmp eq <2 x i64>` 5, `icmp ult <2 x i64>` 7,
+/// `icmp sge <4 x i64>` 12; `sitofp <2 x i32> to <2 x float>` 3, `uitofp <2 x
+/// i32> to <2 x double>` 7, `sitofp <2 x i64> to <2 x float>` 8.
+#[test]
+fn the_recipes_a_loop_of_fneg_minmax_compares_and_casts_is_made_of_are_priced_as_the_pin() {
+    use llrm_mir::opcode::IntPredicate as P;
+
+    use crate::tti_vector::{cast_cost, float_arithmetic_cost, i64_compare_cost, int_min_max_cost};
+    let kind = CostKind::RecipThroughput;
+    let v = |lane, count| VectorTy { lane, count };
+    let value = |cost: Option<Cost>| cost.map(|cost| cost.value);
+    assert_eq!(value(float_arithmetic_cost(ArithOp::FNeg, v(Ty::Float, 4), kind)), Some(1));
+    assert_eq!(value(int_min_max_cost(true, true, v(Ty::Int(32), 4), kind)), Some(2));
+    assert_eq!(value(int_min_max_cost(true, true, v(Ty::Int(32), 8), kind)), Some(4));
+    assert_eq!(value(int_min_max_cost(false, true, v(Ty::Int(16), 8), kind)), Some(1));
+    assert_eq!(value(i64_compare_cost(P::Eq, v(Ty::Int(64), 2), false, kind)), Some(5));
+    assert_eq!(value(i64_compare_cost(P::Ult, v(Ty::Int(64), 2), false, kind)), Some(7));
+    assert_eq!(value(i64_compare_cost(P::Sge, v(Ty::Int(64), 4), false, kind)), Some(12));
+    // A constant second operand (`CmpWithConstant`): `ne` of two lanes 5, not
+    // 6; `ult` 6, not 7.
+    assert_eq!(value(i64_compare_cost(P::Ne, v(Ty::Int(64), 2), true, kind)), Some(5));
+    assert_eq!(value(i64_compare_cost(P::Ult, v(Ty::Int(64), 2), true, kind)), Some(6));
+    // The loop `if (b[i])` over `long b[]` (pattern_fill): VF 2, 4 and 8 cost
+    // the pin's 15, 25 and 45, not 16, 27 and 49.
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let x86 = X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let ne = |lanes, constant| {
+        value(Tti::vector_compare_cost(
+            &x86,
+            CmpSel::ICmp,
+            v(Ty::Int(64), lanes),
+            Predicate::Int(P::Ne),
+            constant,
+            kind,
+        ))
+    };
+    assert_eq!((ne(2, true), ne(4, true), ne(8, true)), (Some(5), Some(10), Some(20)));
+    assert_eq!((ne(2, false), ne(4, false)), (Some(6), Some(12)));
+    assert_eq!(value(cast_cost(CastKind::SIToFP, v(Ty::Float, 2), v(Ty::Int(32), 2), kind)), Some(3));
+    assert_eq!(value(cast_cost(CastKind::UIToFP, v(Ty::Double, 2), v(Ty::Int(32), 2), kind)), Some(7));
+    assert_eq!(value(cast_cost(CastKind::SIToFP, v(Ty::Float, 2), v(Ty::Int(64), 2), kind)), Some(8));
+}
