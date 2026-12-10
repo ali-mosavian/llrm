@@ -2120,7 +2120,10 @@ impl<'a> TypeLegalizer<'a> {
             ISD::BitCast if at == 0 => {
                 // `PromoteIntOp_BITCAST`: through a stack slot, the operand
                 // stored as its own type and loaded as the result's (a boolean
-                // vector is stored as the packed integer).
+                // vector is stored as the packed integer). DEVIATE BOOLVEC-CAST
+                // (owner x86-m64, exit 2027-02-28, row BOOLVEC-CAST): at SSE2
+                // the pin never gets here, `combineBitcast` builds the vector
+                // with `pcmpeqb` and reads it with `pmovmskb`.
                 let src = self.dag.operand(node, 0);
                 let out = self.dag.value_type(node);
                 let (slot, store, cell) = self.store_to_slot(src);

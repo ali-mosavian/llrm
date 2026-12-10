@@ -57,6 +57,13 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         &mut self,
         node: SDValue,
     ) -> Option<SDValue> {
+        // "fold (conv (conv x)) -> (conv x)": a cast whose operand became a
+        // cast after it was built.
+        let source = self.dag.operand(node, 0);
+        if self.dag.opcode(source) == ISD::BitCast {
+            let (vt, inner) = (self.dag.value_type(node), self.dag.operand(source, 0));
+            return Some(self.dag.get_node(ISD::BitCast, vt, &[inner]));
+        }
         if let Some(fp) = self.fold_bitcasted_fp_logic(node) {
             return Some(fp);
         }
