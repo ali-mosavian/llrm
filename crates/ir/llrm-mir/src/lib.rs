@@ -72,6 +72,7 @@ pub mod passes;
 pub mod print;
 pub mod program;
 pub mod scalarevolution;
+pub mod shufflemask;
 pub mod simplify;
 pub mod spaces;
 pub mod splice;
