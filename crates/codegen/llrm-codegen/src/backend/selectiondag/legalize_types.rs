@@ -1717,6 +1717,24 @@ impl<'a> TypeLegalizer<'a> {
                     .collect();
                 self.dag.get_build_vector(to, &ops)
             }
+            ISD::InsertVectorElt => {
+                // `PromoteIntRes_INSERT_VECTOR_ELT`: the promoted vector, the
+                // element widened to its lane.
+                let vector = self.dag.operand(value, 0);
+                let vector = if self.action(self.dag.value_type(vector)) == TypeAction::PromoteInteger {
+                    self.promoted_integer(vector)
+                } else {
+                    vector
+                };
+                let element = self.dag.operand(value, 1);
+                let element = if self.action(self.dag.value_type(element)) == TypeAction::PromoteInteger {
+                    self.promoted_integer(element)
+                } else {
+                    element
+                };
+                let element = self.dag.get_any_ext_or_trunc(element, to.element());
+                self.dag.get_node(ISD::InsertVectorElt, to, &[vector, element, self.dag.operand(value, 2)])
+            }
             op => return Err(LegalizeError::Unsupported { op, ty: vt, what: "promote result" }),
         };
         self.set_promoted_integer(value, result);
@@ -2098,6 +2116,16 @@ impl<'a> TypeLegalizer<'a> {
                     }
                 }
                 self.dag.get_build_vector(result_vt, &lanes)
+            }
+            ISD::BitCast if at == 0 => {
+                // `PromoteIntOp_BITCAST`: through a stack slot, the operand
+                // stored as its own type and loaded as the result's (a boolean
+                // vector is stored as the packed integer).
+                let src = self.dag.operand(node, 0);
+                let out = self.dag.value_type(node);
+                let (slot, store, cell) = self.store_to_slot(src);
+                let info = super::dag::MemInfo { mem_vt: out, ..self.slot_info(src, cell) };
+                self.dag.get_load(out, store, slot, info)
             }
             op => {
                 return Err(LegalizeError::Unsupported {
