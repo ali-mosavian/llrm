@@ -689,6 +689,7 @@ impl CombineHooks for X86Lowering<'_> {
             || op == ISD::VecReduceOr
             || op == ISD::VecReduceAnd
             || op == ISD::ExtractElement
+            || op == ISD::BitCast
             || op == x86isd::ADD
             || op == x86isd::SUB
             || op == x86isd::CMOV
@@ -769,6 +770,7 @@ impl CombineHooks for X86Lowering<'_> {
             ISD::SIntToFp => combine_narrow_lanes_to_fp(dag, node),
             ISD::VecReduceOr | ISD::VecReduceAnd => combine_reduce_of_compare(dag, node, level),
             ISD::ExtractElement => combine_byte_sum_chain(dag, node),
+            ISD::BitCast => combine_bitcast_vxi1(dag, node, level),
             opcode if super::x86_shuffle_combine::is_combined(opcode) => {
                 super::x86_shuffle_combine::combine_shuffle_chain(dag, node)
             }
@@ -2415,6 +2417,53 @@ fn lower_float_vector_setcc(
         dag.get_node(combine, float_vt, &[a, b])
     };
     Some(dag.get_node(ISD::BitCast, vt, &[mask]))
+}
+
+/// `combineBitcastvxi1` (SSE2, no k-registers): the bits of a `<N x i1>` as an
+/// integer are the sign bits of the lanes it is sign-extended to, gathered by
+/// `movmskps`/`pmovmskb`. Lanes of 16 bits are packed to bytes
+/// first. Without it the DAG held a bitcast no instruction selected (`i4` of
+/// `<4 x i1>`, a vector-compare mask) and the function was refused.
+fn combine_bitcast_vxi1(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+    level: CombineLevel,
+) -> Option<SDValue> {
+    let src = dag.operand(node, 0);
+    let (src_vt, vt) = (dag.value_type(src), dag.value_type(node));
+    if level != CombineLevel::BeforeLegalizeTypes
+        || !src_vt.is_vector()
+        || src_vt.element() != EVT::I1
+        || !vt.is_integer()
+        || vt.is_vector()
+    {
+        return None;
+    }
+    let lanes = src_vt.lanes();
+    // `<2 x i1>` needs `movmskpd`, which has no encoding here yet.
+    let lane_bits = match lanes {
+        4 => 32,
+        8 => 16,
+        16 => 8,
+        _ => return None,
+    };
+    if vt.size_in_bits() != lanes {
+        return None;
+    }
+    let wide = EVT::vector(MVT::integer(lane_bits)?, lanes);
+    let extended = dag.get_node(ISD::SignExtend, wide, &[src]);
+    let gathered = if lane_bits == 16 {
+        let bytes = EVT::Simple(MVT::V16I8);
+        dag.get_node(x86isd::PACKSS, bytes, &[extended, extended])
+    } else {
+        extended
+    };
+    let mut mask = dag.get_node(x86isd::MOVMSK, EVT::I32, &[gathered]);
+    if lane_bits == 16 {
+        let low = dag.get_constant(0xff, EVT::I32);
+        mask = dag.get_node(ISD::And, EVT::I32, &[mask, low]);
+    }
+    Some(if vt.size_in_bits() < 32 { dag.get_node(ISD::Truncate, vt, &[mask]) } else { mask })
 }
 
 /// `combineBitcastvxi1` for the reduction of a vector compare: `reduce.or`

@@ -7640,3 +7640,20 @@ fn a_vector_of_pointers_is_a_vector_register_at_m64() {
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
     assert!(listing.contains("movaps") || listing.contains("movups"), "{listing}");
 }
+
+/// The bits of a vector compare as an integer (`bitcast <4 x i1> to i4`, from
+/// the pin's vectorizer) stopped at `CannotSelect(Store)` (`<8 x i1>` to `i8`:
+/// "promote operand"), refusing the function. The pin gathers the sign bits:
+/// `movmskps`, or `packsswb` and `pmovmskb` for 16-bit lanes.
+#[test]
+fn the_bits_of_a_vector_compare_are_a_movmsk_at_m64() {
+    let text = "target datalayout = \"@m64-datalayout@\"\n\
+                target triple = \"x86_64-unknown-linux-gnu\"\n\
+                define i4 @dwords(<4 x i32> %x) {\n  %c = icmp eq <4 x i32> %x, zeroinitializer\n  %b = bitcast <4 x i1> %c to i4\n  ret i4 %b\n}\n\
+                define i8 @words(<8 x i16> %x) {\n  %c = icmp eq <8 x i16> %x, zeroinitializer\n  %b = bitcast <8 x i1> %c to i8\n  ret i8 %b\n}\n";
+    for (name, wanted) in [("dwords", "movmskps"), ("words", "pmovmskb")] {
+        let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), text, name).unwrap();
+        let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+        assert!(listing.contains(wanted) && !listing.contains("[rsp"), "{name}: {listing}");
+    }
+}
