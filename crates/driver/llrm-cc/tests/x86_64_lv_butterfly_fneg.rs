@@ -1,8 +1,8 @@
-//! x86-64 -O2: a radix-2 butterfly loop (stft_single's) is vectorized, as the pin
-//! does (VF 4). Its `fneg <N x float>` had no price (`float_arithmetic_cost` knew
-//! `fadd`..`fdiv` only; the pin's row is 1), so every VF was "not priced" and
-//! the loop stayed scalar: +1.1M instructions of stft_single's 18.4M. Needs
-//! `LLRM_PIN_CLANG` and `LLRM_LLC`.
+//! x86-64 -O2: a radix-2 butterfly loop (stft_single's) is vectorized, as the
+//! pin does (VF 4). Its `fneg <N x float>` had no price
+//! (`float_arithmetic_cost` knew `fadd`..`fdiv` only; the pin's row is 1), so
+//! every VF was "not priced" and the loop stayed scalar: +1.1M instructions of
+//! stft_single's 18.4M. Needs `LLRM_PIN_CLANG` and `LLRM_LLC`.
 
 #[path = "common/scratch.rs"]
 mod scratch;

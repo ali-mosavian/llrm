@@ -1,6 +1,7 @@
-//! x86-64 -O2: a loop of an integer max is vectorized, as the pin does (VF 4, IC 2).
-//! `llvm.smax` of a vector had no price on x86 (the pin: `<4 x i32>` 2), so every VF
-//! was "not priced" and the loop stayed scalar. Needs `LLRM_PIN_CLANG` and `LLRM_LLC`.
+//! x86-64 -O2: a loop of an integer max is vectorized, as the pin does (VF 4,
+//! IC 2). `llvm.smax` of a vector had no price on x86 (the pin: `<4 x i32>` 2),
+//! so every VF was "not priced" and the loop stayed scalar. Needs
+//! `LLRM_PIN_CLANG` and `LLRM_LLC`.
 
 #[path = "common/scratch.rs"]
 mod scratch;

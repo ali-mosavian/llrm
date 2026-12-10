@@ -1,7 +1,8 @@
-//! x86-64 -O3: a loop converting `i64` to `float` is vectorized, as the pin does
-//! (`sitofp <2 x i64> to <2 x float>` costs 8, `<4 x ..>` 16: four a lane). The
-//! cast had no row, so every VF was "not priced" and the loop stayed scalar
-//! (jpeg_single's `i64`-to-`float` loops). Needs `LLRM_PIN_CLANG` and `LLRM_LLC`.
+//! x86-64 -O3: a loop converting `i64` to `float` is vectorized, as the pin
+//! does (`sitofp <2 x i64> to <2 x float>` costs 8, `<4 x ..>` 16: four a
+//! lane). The cast had no row, so every VF was "not priced" and the loop stayed
+//! scalar (jpeg_single's `i64`-to-`float` loops). Needs `LLRM_PIN_CLANG` and
+//! `LLRM_LLC`.
 
 #[path = "common/scratch.rs"]
 mod scratch;

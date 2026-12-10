@@ -2006,8 +2006,8 @@ impl Tti for X86 {
             .unwrap_or(Cost::of(0))
     }
 
-    /// `getIntrinsicInstrCost` of `llvm.{s,u}{max,min}`: the pin's rows for 8- to
-    /// 32-bit lanes (`tti_vector_oracle.txt`).
+    /// `getIntrinsicInstrCost` of `llvm.{s,u}{max,min}`: the pin's rows for 8-
+    /// to 32-bit lanes (`tti_vector_oracle.txt`).
     fn vector_min_max_cost(
         &self,
         signed: bool,
@@ -2026,8 +2026,8 @@ impl Tti for X86 {
     /// bit lanes cost one per register, the selects (`pand`, `pandn`, `por`)
     /// two; the predicates SSE2 has no compare for cost the instructions that
     /// make them (L3877), taking the second operand as no constant. A float
-    /// lane is priced by its table; a 64-bit compare by the pin's expansion rows
-    /// (`tti_vector_oracle.txt`).
+    /// lane is priced by its table; a 64-bit compare by the pin's expansion
+    /// rows (`tti_vector_oracle.txt`).
     fn vector_cmp_sel_cost(
         &self,
         op: CmpSel,
@@ -2059,7 +2059,11 @@ impl Tti for X86 {
             return row[kind.index()].map(|each| Cost::of(pieces * each));
         }
         if let (CmpSel::ICmp, Ty::Int(64), Some(Predicate::Int(predicate))) = (op, ty.lane, predicate) {
-            return self.tuning.vector_float_costs.then(|| crate::tti_vector::i64_compare_cost(predicate, ty, kind)).flatten();
+            return self
+                .tuning
+                .vector_float_costs
+                .then(|| crate::tti_vector::i64_compare_cost(predicate, ty, kind))
+                .flatten();
         }
         let Ty::Int(bits @ (8 | 16 | 32)) = ty.lane else { return None };
         let pieces = xmm_pieces(ty)?;

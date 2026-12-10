@@ -821,8 +821,9 @@ fn a_five_lane_float_vector_is_priced_by_the_register_row_of_its_lane() {
 /// i32> to <2 x double>` 7, `sitofp <2 x i64> to <2 x float>` 8.
 #[test]
 fn the_recipes_a_loop_of_fneg_minmax_compares_and_casts_is_made_of_are_priced_as_the_pin() {
-    use crate::tti_vector::{cast_cost, float_arithmetic_cost, i64_compare_cost, int_min_max_cost};
     use llrm_mir::opcode::IntPredicate as P;
+
+    use crate::tti_vector::{cast_cost, float_arithmetic_cost, i64_compare_cost, int_min_max_cost};
     let kind = CostKind::RecipThroughput;
     let v = |lane, count| VectorTy { lane, count };
     let value = |cost: Option<Cost>| cost.map(|cost| cost.value);

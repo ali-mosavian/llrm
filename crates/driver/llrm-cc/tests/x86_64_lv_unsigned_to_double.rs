@@ -1,6 +1,7 @@
-//! x86-64 -O2: `(double)unsigned` beside a 64-bit update is vectorized, as the pin
-//! does (VF 2). `uitofp <2 x i32> to <2 x double>` had no row (the pin: 7), so every
-//! VF was "not priced" and the loop stayed scalar. Needs `LLRM_PIN_CLANG` and `LLRM_LLC`.
+//! x86-64 -O2: `(double)unsigned` beside a 64-bit update is vectorized, as the
+//! pin does (VF 2). `uitofp <2 x i32> to <2 x double>` had no row (the pin: 7),
+//! so every VF was "not priced" and the loop stayed scalar. Needs
+//! `LLRM_PIN_CLANG` and `LLRM_LLC`.
 
 #[path = "common/scratch.rs"]
 mod scratch;
