@@ -734,7 +734,7 @@ impl TypeLegalizer<'_> {
                 // The lanes are made byte-addressable first: any-extended to
                 // bytes, one byte read and truncated (the pin does the same).
                 if ty.element().size_in_bits() % 8 != 0 {
-                    let wide = EVT::Vector(MVT::I8, ty.lanes());
+                    let wide = EVT::vector(MVT::I8, ty.lanes());
                     let bytes = self.dag.get_node(ISD::AnyExtend, wide, &[operand]);
                     let byte = self.dag.get_node(ISD::ExtractElement, EVT::I8, &[bytes, self.dag.operand(node, 1)]);
                     let result_vt = self.dag.value_type(node);

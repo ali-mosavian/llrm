@@ -196,6 +196,9 @@ mod through_stack;
 #[path = "../../../../target/llrm-x86-backend/src/unfold.rs"]
 pub mod unfold;
 #[cfg(test)]
+#[path = "../../../../target/llrm-x86-backend/src/x86_bool_vector.rs"]
+pub mod x86_bool_vector;
+#[cfg(test)]
 #[path = "../../../../target/llrm-x86-backend/src/x86_carry.rs"]
 pub mod x86_carry;
 #[cfg(test)]
