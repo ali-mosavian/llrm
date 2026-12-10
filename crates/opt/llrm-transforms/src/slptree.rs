@@ -1289,18 +1289,20 @@ pub(crate) fn try_phis(
     (cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost)).then_some(tree)
 }
 
-/// The instructions of `block` that compute from their operands alone and may
-/// stand anywhere those do: the calls of a trivially vectorizable intrinsic,
-/// and the divisions whose divisor is a constant that cannot trap
+/// The instructions of the function that compute from their operands alone and
+/// may stand anywhere those do: the calls of a trivially vectorizable
+/// intrinsic, and the divisions whose divisor is a constant that cannot trap
 /// (`isSafeToSpeculativelyExecute`).
 pub(crate) fn pure_instructions(
     unit: &MemUnit,
+    declared: &llrm_mir::passes::Declared,
     function: &Function,
-    block: BlockId,
 ) -> IdSet<InstId> {
     let context = unit.context;
     function
-        .iter_block(block)
+        .layout()
+        .iter()
+        .flat_map(|block| function.iter_block(*block))
         .filter(|inst| {
             let instruction = function.instruction(*inst);
             match instruction.opcode {
@@ -1316,8 +1318,13 @@ pub(crate) fn pure_instructions(
                         _ => false,
                     }
                 }
+                // A callee an earlier tree of this run declared is not in the
+                // module's globals yet.
                 _ => llrm_mir::memory::callee(unit.context, function, *inst)
-                    .and_then(|callee| unit.globals.get(callee.0 as usize)?.intrinsic())
+                    .and_then(|callee| match unit.globals.get(callee.0 as usize) {
+                        Some(global) => global.intrinsic(),
+                        None => llrm_mir::intrinsics::Intrinsic::named(declared.pending_name(callee)?),
+                    })
                     .is_some_and(llrm_analysis::vectorutils::is_trivially_vectorizable),
             }
         })
@@ -2703,12 +2710,13 @@ pub(crate) struct BlockFacts {
 impl BlockFacts {
     pub(crate) fn of(
         unit: &MemUnit,
+        declared: &llrm_mir::passes::Declared,
         function: &Function,
         block: BlockId,
     ) -> Self {
         Self {
             position: positions(function),
-            pure_calls: pure_instructions(unit, function, block),
+            pure_calls: pure_instructions(unit, declared, function),
             divides: crate::slpschedule::safe_divides(unit.context, function, block),
         }
     }
