@@ -439,7 +439,7 @@ impl llrm_target::Target for M64 {
                         one.with_tuning(llrm_mir::target::Tuning {
                             inline_size_guard_at_size: true,
                             // DEVIATE OS-OUTLINE-TRIAL (owner
-                            // qb-arm64-synth-gfx, exit 2026-12-22): see Tuning.
+                            // llrm-target-m68k, exit 2026-12-31): see Tuning.
                             // The pin inlines these copies too.
                             inline_outline_trial_at_size: true,
                             inline_outline_trial_max_callees: Some(8),
