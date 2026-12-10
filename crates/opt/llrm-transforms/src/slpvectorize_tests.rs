@@ -1095,3 +1095,20 @@ fn a_loop_phi_bundle_made_by_other_entries_is_a_gather_on_x86_64() {
     assert!(text.contains("<2 x float>"), "premise: the phis are vectorized\n{text}");
     assert_eq!(text.matches("phi <5 x float>").count(), 0, "{text}");
 }
+
+/// `bench_nbody` -O2 (x86_64), as the pipeline leaves it before SLP: the pin
+/// vectorizes the loop's accumulator pairs and their stores (`-debug-only=SLP`
+/// costs -8, -8, -7, -7). We left the four accumulator phis scalar and four of
+/// the eight vector stores: nbody O2 46,034 Ir against the pin's 44,430.
+#[test]
+fn the_accumulator_pairs_of_nbody_are_vector_phis_on_x86_64() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut module = parsed(include_str!("../tests/slp/nbody_o2_slp_input.ll"));
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("phi <2 x double>").count(), 4, "{text}");
+    assert_eq!(text.matches("store <2 x double>").count(), 8, "{text}");
+}
