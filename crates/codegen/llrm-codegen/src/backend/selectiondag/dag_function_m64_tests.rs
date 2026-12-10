@@ -3015,3 +3015,28 @@ exit:
     let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
     selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
 }
+
+/// `llvm.log.f64`, `llvm.exp.f64` and `llvm.atan.f64` at m64 were promoted to
+/// the x87 (`fln`, `fexp`, `fatan`: a result no libm gives, a sequence of
+/// x87 code for one call) where the pin calls libm.
+#[test]
+fn an_m64_log_exp_and_atan_are_libm_calls() {
+    let names = m64_names(
+        "target datalayout = \"e-p:64:64-i64:64-n8:16:32:64\"
+declare double @llvm.log.f64(double)
+declare double @llvm.exp.f64(double)
+declare double @llvm.atan.f64(double)
+define double @f(double %x) {
+entry:
+  %a = call double @llvm.log.f64(double %x)
+  %b = call double @llvm.exp.f64(double %a)
+  %c = call double @llvm.atan.f64(double %b)
+  ret double %c
+}
+",
+    );
+    assert!(names.iter().any(|n| n == "call"), "a call in {names:?}");
+    for x87 in ["fln", "fexp", "fatan"] {
+        assert!(!names.iter().any(|n| n.to_lowercase().starts_with(x87)), "no {x87} in {names:?}");
+    }
+}
