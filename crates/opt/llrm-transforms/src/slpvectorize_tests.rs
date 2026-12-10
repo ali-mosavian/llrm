@@ -1123,3 +1123,39 @@ fn a_gather_of_scalars_the_tree_makes_is_read_through_their_extracts() {
     let text = run(GATHERED_MADE_LANES);
     assert_eq!(text.matches("store <4 x i32>").count(), 1, "{text}");
 }
+
+const COPYABLE_LOAD_LANE: &str = include_str!("../tests/slp/copyable_load_lane.ll");
+
+/// Stores of `[a[0], a[1]+b[1], a[2]+b[2], a[3]+b[3]]`: the pin reads `a[0]` as
+/// `a[0] + 0` (a copyable element, `-debug-only=SLP` cost -4) and stores one
+/// `<4 x i32>` add. We left four scalar stores: a lane of another opcode was a
+/// gather, so the adds had no bundle to join.
+#[test]
+fn a_load_among_adds_is_a_copyable_lane_of_one_vector_add() {
+    let text = run(COPYABLE_LOAD_LANE);
+    assert_eq!(text.matches("add <4 x i32>").count(), 1, "{text}");
+    assert_eq!(text.matches("store <4 x i32>").count(), 1, "{text}");
+}
+
+const COPYABLE_GATHERED_LANES: &str = include_str!("../tests/slp/copyable_gathered_lanes.ll");
+
+/// `r = [s0 + ld, s1 + s1, s2 + s2, s3 + s3]` stored: the second operand
+/// `[ld, s1, s2, s3]` is a load among adds, a copyable lane (pin cost -10),
+/// whose other lanes the first operand's bundle makes. Four scalar stores
+/// stayed.
+#[test]
+fn a_copyable_bundle_may_read_scalars_the_tree_makes() {
+    let text = run(COPYABLE_GATHERED_LANES);
+    assert_eq!(text.matches("store <4 x i32>").count(), 1, "{text}");
+}
+
+const CALLS_OF_TWO_OPERANDS: &str = include_str!("../tests/slp/calls_of_two_operands.ll");
+
+/// Calls of a one-argument function (two operands with the callee) in a
+/// reduction were read as three-operand ones: `pack_repeats` indexed the third
+/// operand and panicked (llrm-cc `funcspec_o3` at x86-64 -O3).
+#[test]
+fn a_bundle_of_one_argument_calls_is_read_with_its_own_operand_count() {
+    let text = run(CALLS_OF_TWO_OPERANDS);
+    assert_eq!(text.matches("call i32 @fib").count(), 4, "{text}");
+}
