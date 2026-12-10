@@ -18,6 +18,7 @@
 //! ([L3349](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/SelectionDAG.cpp#L3349)).
 
 use llrm_mir::knownbits::Bits;
+use llrm_sdag::mvt::EVT;
 
 use super::dag::{BooleanContents, SDValue, SelectionDAG};
 use super::fold::mask;
@@ -226,7 +227,10 @@ fn lane_bits(
         return known;
     }
     if let Some([low, high]) = dag.config().nodes.vector_unpacks {
-        if (opcode == low || opcode == high) && vt.size_in_bits() == 128 && dag.value_type(dag.operand(value, 0)) == vt
+        if (opcode == low || opcode == high)
+            && vt.size_in_bits() == 128
+            && dag.value_type(dag.operand(value, 0)) == vt
+            && dag.value_type(dag.operand(value, 1)) == vt
         {
             let base = if opcode == low { 0 } else { lanes / 2 };
             let (mut from_a, mut from_b) = (0u64, 0u64);
@@ -245,8 +249,13 @@ fn lane_bits(
     if opcode == ISD::BitCast {
         let source = dag.operand(value, 0);
         let st = dag.value_type(source);
-        let narrow = st.element().size_in_bits();
-        if st.is_vector() && st.element().is_integer() && narrow < width && width % narrow == 0 {
+        let is_vector = match st {
+            EVT::Vector(..) => true,
+            EVT::Simple(simple) => simple.element().is_some(),
+            EVT::Int(_) => false,
+        };
+        let narrow = if is_vector { st.element().size_in_bits() } else { width };
+        if is_vector && st.element().is_integer() && narrow < width && width % narrow == 0 {
             let scale = width / narrow;
             let mut known = KnownBits { zero: 0, one: 0, width };
             for part in 0..scale {
