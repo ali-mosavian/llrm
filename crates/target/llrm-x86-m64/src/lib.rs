@@ -483,14 +483,14 @@ impl llrm_target::Target for M64 {
                             // IPA-CP): see the m32 entry; m64 -O2
                             // memory_expansion.c text -3281 B.
                             second_ipsccp: true,
-                            // DEVIATE SD-DIVMAG (owner x86, exit 2026-12-22):
+                            // DEVIATE SD-DIVMAG (owner x86, exit 2027-03-10):
                             // the m32 entry at m64;
                             // see `Tuning::sdiv_by_magnitude`.
                             sdiv_by_magnitude: true,
                             // DEVIATE MERGEFUNC-OS-M64 (owner x86-m64, exit
                             // 2026-12-22): see `Tuning`. DEVIATE
                             // GVN-PRE-OPTSIZE, REP-MOVS-OS (owner x86, exit
-                            // 2026-12-22): m32's -Os entries, see
+                            // 2027-03-10): m32's -Os entries, see
                             // their `Tuning` fields. QB -Os 11-24: m64 -778 /
                             // -154 / -135 B, none crosses the best bar.
                             load_pre_off_at_size: true,
