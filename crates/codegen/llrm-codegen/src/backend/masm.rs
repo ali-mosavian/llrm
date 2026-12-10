@@ -1395,18 +1395,19 @@ pub fn saved_first(procedure: Procedure) -> Procedure {
     // registers had a `push rax` slot, and a caller with one had `sub rsp, 16`
     // (the call alignment is `frame`'s, below), where the pin has neither.
     let gap = if procedure.reserve == 0 { 0 } else { (align - (above + pushed) % align) % align };
-    // DEVIATE FR1 (owner x86-m64, exit 2026-12-31 or when the pin's is no
-    // larger on QB m64 Os whole bytes; measured 2026-12-01 at 8839355d1e, the
-    // pin's minus ours: QB m64 Os whole +319 B): the pin pads the total to the
-    // stack alignment below the locals (`calculateFrameObjectOffsets`, the
-    // final `alignTo(Offset, StackAlign)`), so its lowest local sits at
-    // `[rsp+pad]`, a disp8 more than ours. Where the frame register is
-    // omitted the pad goes above the locals instead, as the base layout had it,
-    // unless that moves them off the widest object's alignment (below).
-    // DEVIATE M32-PAD-ABOVE (owner x86-m32, exit 2026-12-21): the same pad
-    // above the locals on m32 at -Os, where a byte is what counts and `[esp]`
-    // is one shorter than `[esp+4]`. The pin pads below. QuickrBasic m32 Os,
-    // whole bytes, 126 modules: -512 B, none larger (measured 2026-12-01).
+    // DEVIATE FR1 (owner x86-m64, exit 2027-03-10, row FR1, or when the pin's
+    // is no larger on QB m64 Os whole bytes; measured 2026-12-01 at
+    // 8839355d1e, the pin's minus ours: QB m64 Os whole +319 B): the pin
+    // pads the total to the stack alignment below the locals
+    // (`calculateFrameObjectOffsets`, the final `alignTo(Offset,
+    // StackAlign)`), so its lowest local sits at `[rsp+pad]`, a disp8 more
+    // than ours. Where the frame register is omitted the pad goes above the
+    // locals instead, as the base layout had it, unless that moves them off
+    // the widest object's alignment (below). DEVIATE M32-PAD-ABOVE (owner
+    // x86-m32, exit 2026-12-21): the same pad above the locals on m32 at
+    // -Os, where a byte is what counts and `[esp]` is one shorter than
+    // `[esp+4]`. The pin pads below. QuickrBasic m32 Os, whole bytes, 126
+    // modules: -512 B, none larger (measured 2026-12-01).
     let pad_above = procedure.registers.object_aligned || (procedure.registers.pad_above && procedure.size);
     let pad = if pad_above && dropped && procedure.reserve != 0 && aligns_for_calls(&procedure) {
         let call = procedure.registers.align;

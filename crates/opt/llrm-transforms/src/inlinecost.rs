@@ -2607,16 +2607,18 @@ impl<'a> Analyzer<'a> {
     /// is noted for a second compile that keeps the call, and kept there when
     /// the finished code is smaller. The units count a copy the lowering
     /// makes bigger (constants folded into a loop of byte stores). True in
-    /// that second compile for the sites it outlines.
+    /// that second compile for the sites it outlines. DEVIATE OS-OUTLINE-HOT
+    /// (`Tti::opt_size_inline_outline_hot_sites`): a site in a loop too.
     fn outlined_by_trial(&self) -> bool {
         let Some(tti) = self.site.tti else { return false };
+        let hot = self.site.relative_frequency.is_some_and(|ratio| ratio > 1.0);
         // a site in a loop is the speed side's
-        // (`inline_hot_dying_credit_at_os`)
+        // (`inline_hot_dying_credit_at_os`) unless the target tries it too
         if !tti.opt_size_inline_outline_trial()
             || self.site.caller_size == CallerSize::Speed
             || !self.site.callee_dies
             || self.site.callee_calls < 2
-            || self.site.relative_frequency.is_some_and(|ratio| ratio > 1.0)
+            || (hot && !tti.opt_size_inline_outline_hot_sites())
         {
             return false;
         }
@@ -2628,10 +2630,10 @@ impl<'a> Analyzer<'a> {
         }
         let name = |id: GlobalId| self.site.module.global(id).name.as_deref().unwrap_or_default().to_owned();
         let site = crate::trial::Site { caller: name(self.site.caller_id), callees: vec![name(self.site.callee_id)] };
-        if crate::trial::outlines(&site.caller, &site.callees) {
+        if crate::trial::outlines(&site.caller, &site.callees, hot) {
             return true;
         }
-        crate::trial::note_accepted(site);
+        crate::trial::note_accepted(site, hot);
         false
     }
 

@@ -44,10 +44,10 @@
 //! colouring `slots_colored` has (copy partners, loop widths, four orders).
 //! Exit: those rules rewritten as `StackSlotColoring`'s `ColorSlot`.
 //!
-//! DEVIATE SPILL-ZEXT (owner x86-m64, exit 2027-02-15, with the row
-//! M64-JPEG-OS-FRAME): a value every definition of which is a plain write the
-//! target extends (`TargetInstrInfo::write_zero_extends`: x86-64 `add eax, 1`
-//! zeroes bits 32..64) spills in a cell of the written width, 4 bytes, and its
+//! DEVIATE SPILL-ZEXT (owner x86-m64, exit 2027-03-10, row SPILL-ZEXT): a value
+//! every definition of which is a plain write the target extends
+//! (`TargetInstrInfo::write_zero_extends`: x86-64 `add eax, 1` zeroes bits
+//! 32..64) spills in a cell of the written width, 4 bytes, and its
 //! reload is the zero-extending load of them. The pin spills the whole
 //! register; gcc spills a pseudo in the mode it was set in. A read of the
 //! whole value is no longer folded from the cell. `widths::_zero_extended`
@@ -849,9 +849,9 @@ impl<'a> InlineSpiller<'a> {
 }
 
 impl InlineSpiller<'_> {
-    /// DEVIATE SPILL-ZEXT (owner x86-m64, exit 2027-02-15): the bytes of
-    /// the cell a `whole`-byte register `reg` spills to. A value every
-    /// definition of which is a write the target extends (`Tables::
+    /// DEVIATE SPILL-ZEXT (owner x86-m64, exit 2027-03-10, row SPILL-ZEXT): the
+    /// bytes of the cell a `whole`-byte register `reg` spills to. A value
+    /// every definition of which is a write the target extends (`Tables::
     /// zero_extended`) is stored as the bytes written, and a load of them
     /// extends again; the pin spills the whole register. gcc spills a pseudo in
     /// the mode it was set in. The first spill of a home fixes its width.

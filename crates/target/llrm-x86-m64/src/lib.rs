@@ -441,7 +441,7 @@ impl llrm_target::Target for M64 {
                         one.with_tuning(llrm_mir::target::Tuning {
                             inline_size_guard_at_size: true,
                             // DEVIATE OS-OUTLINE-TRIAL (owner
-                            // qb-arm64-synth-gfx, exit 2026-12-22): see Tuning.
+                            // llrm-target-m68k, exit 2026-12-31): see Tuning.
                             // The pin inlines these copies too.
                             inline_outline_trial_at_size: true,
                             inline_outline_trial_max_callees: Some(8),
@@ -520,7 +520,8 @@ impl llrm_target::Target for M64 {
                             // The selector has `pcmp*`, `cmpps`, `cmppd` and
                             // the mask select.
                             vector_compares: true,
-                            // DEVIATE LV-BW (owner x86-m64): see Tuning.
+                            // DEVIATE LV-BW (owner x86-m64, exit 2027-03-31,
+                            // row LV-BW): see Tuning.
                             interleave_groups: true,
                             maximize_vector_bandwidth: true,
                             // LI-18 (owner llrm-target-x86-m64-b): `bsr`/`bsf`
@@ -669,17 +670,18 @@ impl llrm_target::Target for M64 {
                             // and -O3, not gcc's 8.
                             recursive_inlining_depth: Some((2, 2)),
                             // DEVIATE REC-11-M64 (owner x86-m64, exit
-                            // 2026-12-31): the sheet's byte rate (a 64 B line
-                            // filled in 10 clocks) prices the copies of a
-                            // recursion that exposes only its calls.
+                            // 2027-03-10, row REC-11-M64): the sheet's byte
+                            // rate (a 64 B line filled in 10 clocks) prices the
+                            // copies of a recursion that exposes only its
+                            // calls.
                             recursion_milliclocks_per_byte: TIMINGS.cpu("x86-64").and_then(|cpu| cpu.byte_rate()),
                             // DEVIATE REC5-1 (owner x86,
                             // exit 2026-12-31), as m32.
                             ipsccp_widen_keeps_sign: true,
                             ipsccp_widen_keeps_sign_at_size: true,
-                            // DEVIATE UJ2 (owner x86-m64, exit 2026-12-31 or
-                            // when the pin's instructions:u on particle are
-                            // within 1%; measured 2026-12-01 at 8839355d1e,
+                            // DEVIATE UJ2 (owner x86-m64, exit 2027-03-10, row
+                            // UJ2, or when the pin's instructions:u on particle
+                            // are within 1%; measured 2026-12-01 at 8839355d1e,
                             // native m64 bench, the pin's instructions:u over
                             // ours: O3 1.802 (particle)):
                             // BasicTTIImpl's 28-micro-op loop buffer gave the
