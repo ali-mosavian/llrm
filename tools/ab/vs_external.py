@@ -2,7 +2,8 @@
 """vs_external.py OURS_DIST OUT.tsv LEVELS FILES...: x86_64 code bytes of ours, gcc and clang per cell.
 
 Both external columns take `external_flags.flags` (no distro defaults: canary, endbr64, frame pointer) and the program's own
-flags, gcc in the spelling `gcc_program_flags` gives. A program that splits on the compiler, or that gcc cannot take the flags
+flags, gcc in the spelling `gcc_program_flags` gives.
+The columns are the pin's clang and gcc-15 (`bar_compilers`), never PATH's; the file opens with two `# ` lines stamping them. A program that splits on the compiler, or that gcc cannot take the flags
 of, has no gcc column (0). Unreadable cells print EMPTY.
 
 An external .o that calls a libgcc helper (`__popcountdi2`, `__udivti3`) has the helper's code outside it: the program links
@@ -19,6 +20,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
+import bar_compilers  # noqa: E402
 import cell_flags  # noqa: E402
 import comparable  # noqa: E402
 import external_flags  # noqa: E402
@@ -37,13 +39,13 @@ def external_commands(source: str, level: str, include=INCLUDE, reloc=RELOC) -> 
     except ValueError:
         gcc_program = None
     return {
-        "gcc": None if gcc_program is None or comparable.compiler_split(source) else ["gcc", level, "-w", *common, *gcc_program, *include],
-        "clang": ["clang", level, "-w", *common, *program, *include],
+        "gcc": None if gcc_program is None or comparable.compiler_split(source) else [bar_compilers.gcc(), level, "-w", *common, *gcc_program, *include],
+        "clang": [bar_compilers.clang(), level, "-w", *common, *program, *include],
     }
 
 
 def libgcc_path() -> Path:
-    return Path(subprocess.run(["gcc", "-print-libgcc-file-name"], capture_output=True, text=True).stdout.strip())
+    return Path(subprocess.run([bar_compilers.gcc(), "-print-libgcc-file-name"], capture_output=True, text=True).stdout.strip())
 
 
 def libgcc_members(nm_output: str) -> dict[str, str]:
@@ -112,5 +114,6 @@ if __name__ == "__main__":
     dist, out, levels = sys.argv[1:4]
     jobs = [(dist, level, file) for file in sys.argv[4:] for level in levels.split(",")]
     with ProcessPoolExecutor(8) as pool, open(out, "w") as fh:
+        fh.write(bar_compilers.stamp())
         for row in pool.map(one, jobs):
             fh.write(row + "\n")
