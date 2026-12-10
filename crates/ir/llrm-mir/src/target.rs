@@ -278,13 +278,13 @@ pub struct Tuning {
     /// `Tti::callee_saved_clocks`: (scratch registers, preserved registers,
     /// clocks to save and restore one). None: not priced.
     pub callee_saved: Option<(i64, i64, i64)>,
-    /// DEVIATE SD-DIVMAG (owner x86, exit 2026-12-22): a signed divide by a
-    /// negative constant is the negation of the divide by its magnitude, so it
-    /// shares the multiply-high of the remainder (`x % -c` is `x % c`); the
-    /// pin multiplies twice (div_constants_long -O2 +4.1% clk over gcc).
-    /// 11-24 instrs:u, ON vs OFF: m64 -2.1%, m32 -1.8%, outputs equal; 0 of
-    /// 126 QB -Os modules touched. Gated cycles due before the exit; a
-    /// regression over 1% retires it.
+    /// DEVIATE SD-DIVMAG (owner x86, exit 2027-03-10, row SD-DIVMAG): a signed
+    /// divide by a negative constant is the negation of the divide by its
+    /// magnitude, so it shares the multiply-high of the remainder (`x % -c`
+    /// is `x % c`); the pin multiplies twice (div_constants_long -O2 +4.1%
+    /// clk over gcc). 11-24 instrs:u, ON vs OFF: m64 -2.1%, m32 -1.8%,
+    /// outputs equal; 0 of 126 QB -Os modules touched. Gated cycles due
+    /// before the exit; a regression over 1% retires it.
     /// false: the pin's `BuildSDIV`.
     pub sdiv_by_magnitude: bool,
     /// What one call costs in clocks when the inliner prices its latency
@@ -377,7 +377,7 @@ pub struct Tuning {
     /// A constant `memcpy` is `rep movsb` at `-Os` (any alignment, up to
     /// `rep_movs_at_size_max`), not the library call: the setup is a few
     /// bytes against the call's push and pop. DEVIATE REP-MOVS-OS (owner
-    /// x86, exit 2026-12-22): the pin does this at `-Oz` only
+    /// x86, exit 2027-03-10, row REP-MOVS-OS): the pin does this at `-Oz` only
     /// (`EmitTargetCodeForMemcpy`, `hasMinSize`).
     pub rep_movs_at_size: bool,
     /// The largest constant copy (bytes), of any alignment,
@@ -386,7 +386,7 @@ pub struct Tuning {
     /// library copies by dwords, twice as fast as `rep movsw` of a 2-aligned
     /// block (scroll -Os, 4000 B: 682,269 against 533,965 clk). DEVIATE
     /// REP-MOVS-OS bounds itself to the pin's limit (owner x86, exit
-    /// 2026-12-22), aligned or not: a longer `rep movs` fixed ESI/EDI/ECX at
+    /// 2027-03-10), aligned or not: a longer `rep movs` fixed ESI/EDI/ECX at
     /// exec.c's entry and the interpreter pc spilled in every handler.
     pub rep_movs_at_size_max: u64,
     /// The largest constant copy (bytes) a `-O2`/`-O3` build does with `rep
@@ -448,10 +448,11 @@ pub struct Tuning {
     /// the pin). LLVM 20 priced it 4: a 32-trip loop with a `srem` by a
     /// constant (loop_interchange's `checksum`) was 259 units against the
     /// threshold 300 there and 386 in the pin, so clang 20 unrolls it and the
-    /// pin does not. DEVIATE DIVCONST-SIZE (owner x86-m64, exit 2026-12-31 or
-    /// when the pin's is no larger on QB m64 Os whole bytes; measured
-    /// 2026-12-01 at 8839355d1e, the pin's minus ours: QB m64 Os whole +4 B,
-    /// channel.c); none: the pin's.
+    /// pin does not. DEVIATE DIVCONST-SIZE (owner x86-m64, exit 2027-03-10, row
+    /// DIVCONST-SIZE; the pin's is no larger on QB m64 Os whole bytes
+    /// (2026-12-10: holds, ours wins 69 B net with recmany -88 B); measured
+    /// 2026-12-01 at 8839355d1e, the pin's minus ours: QB m64 Os whole +4
+    /// B, channel.c); none: the pin's.
     pub div_by_constant_size_cost: Option<u32>,
     /// The code-size cost of a scalar divide or remainder by a variable: the
     /// pin's X86 table says 2, LLVM 20 priced every divide 4. A loop whose
@@ -468,10 +469,11 @@ pub struct Tuning {
     pub div_by_variable_size_cost: Option<u32>,
     /// gcc's `-fsplit-paths` (on at `-O3`): the join block of a loop's latch
     /// diamond is copied into its arm (`splitpaths.rs`). DEVIATE SP-O3
-    /// (owner x86-m64, exit 2026-12-31 or when the pin's instructions:u on
-    /// bintree are within 1%; measured 2026-12-01 at 8839355d1e, native m64
-    /// bench, the pin's instructions:u over ours: O3 1.044 (bintree 1.133)): a
-    /// target takes it once measured; false: the pin's, none.
+    /// (owner x86-m64, exit 2027-03-10, row SP-O3, or when the pin's
+    /// instructions:u on bintree are within 1%; measured 2026-12-01 at
+    /// 8839355d1e, native m64 bench, the pin's instructions:u over ours: O3
+    /// 1.044 (bintree 1.133)): a target takes it once measured; false: the
+    /// pin's, none.
     pub split_paths_at_o3: bool,
     /// `funcspec-min-function-size` at -O3 (the pin's is 500 instructions: a
     /// smaller function is never specialized). DEVIATE FUNCSPEC-O3 (owner
@@ -720,6 +722,8 @@ pub struct Tuning {
     /// With `inline_outline_trial_at_size`: the most candidate callees a module
     /// has and is still tried (`Tti::opt_size_inline_outline_max_callees`).
     pub inline_outline_trial_max_callees: Option<usize>,
+    /// DEVIATE OS-OUTLINE-HOT (see `Tti::opt_size_inline_outline_hot_sites`).
+    pub inline_outline_trial_hot_sites: bool,
     /// With `inline_size_guard_at_size`, the bound also holds an -O1 caller.
     /// false: -O1 keeps the pin's threshold alone, where clang inlines a small
     /// callee that grows the code and clocks are the bar.
@@ -747,14 +751,14 @@ pub struct Tuning {
     /// and then `bar` into that copy meet the constants together, as the
     /// pin's callee-first order gives. One round.
     pub inline_chain_trial: bool,
-    /// DEVIATE LFTR-SIZE (owner x86-m64, exit 2026-12-31 or when the pin's is
-    /// no larger on QB m64 Os whole bytes; measured 2026-12-01 at 8839355d1e,
-    /// the pin's minus ours: QB m64 Os whole +142 B): the operations
-    /// `IndVarSimplify`'s test replacement may spend on a loop's exit limit
-    /// in a function built for size (`Tti::lftr_expansion_budget`; the
-    /// pin's `SCEVCheapExpansionBudget` is 4). gcc keeps `i < n` where the
-    /// zero-test form needs `smax(n, 1)` (fib `k`: cmp, mov, cmovl = 8 B
-    /// before the loop).
+    /// DEVIATE LFTR-SIZE (owner x86-m64, exit 2027-03-10, row LFTR-SIZE, or
+    /// when the pin's is no larger on QB m64 Os whole bytes; measured
+    /// 2026-12-01 at 8839355d1e, the pin's minus ours: QB m64 Os whole +142
+    /// B): the operations `IndVarSimplify`'s test replacement may spend on
+    /// a loop's exit limit in a function built for size
+    /// (`Tti::lftr_expansion_budget`; the pin's `SCEVCheapExpansionBudget`
+    /// is 4). gcc keeps `i < n` where the zero-test form needs `smax(n, 1)`
+    /// (fib `k`: cmp, mov, cmovl = 8 B before the loop).
     pub lftr_size_budget: u32,
     /// DEVIATE LSR-SIZE-M32 (owner x86-m32, exit 2026-12-21): see
     /// `Tti::lsr_size_model` (`LsrSizeModel::X86`).
@@ -795,7 +799,7 @@ pub struct Tuning {
     /// `shouldMaximizeVectorBandwidth(RGK_FixedWidthVector)`: `LoopVectorize`
     /// sizes the widest VF by the smallest type of the loop. false: the pin's
     /// x86 (the widest type, so a byte sum into an `i64` stays at VF 2).
-    /// DEVIATE LV-BW (owner x86-m64, exit 2027-03-31: review): ON beats the
+    /// DEVIATE LV-BW (owner x86-m64, exit 2027-03-31, row LV-BW): ON beats the
     /// pin, which is OFF on x86 (`LoopVectorizationPlanner.cpp` L171, pin
     /// d1106deb71cc). Not a pin analogue. Instructions:u, one binary,
     /// 225 corpus and bench cells, off against on at a19f0b2ee6: on is
@@ -1152,6 +1156,7 @@ impl Tuning {
         inline_size_guard_at_size: false,
         inline_outline_trial_at_size: false,
         inline_outline_trial_max_callees: None,
+        inline_outline_trial_hot_sites: false,
         inline_size_guard_at_o1: false,
         inline_size_guard_single_site: false,
         inline_size_guard_yields_to_inlinehint: false,

@@ -443,6 +443,13 @@ fn extract(
         .find(|(phi, _)| *phi == primary)
         .map(|(_, descriptor)| descriptor.start_value)
         .expect("the primary induction has a descriptor");
+    // DEVIATE LV-SYMSTRIDE x86-m64 2027-03-10: the pin versions a loop on its
+    // symbolic strides (`collectStridedAccess`: `stride == 1` speculated, a
+    // runtime check), so `tw[j * stride]` is one consecutive load on the
+    // checked path and the loop runs scalar otherwise. The map is empty here:
+    // the access stays strided and is scalarized (stft_single -O2: ours
+    // vectorizes the m >= 8 stages, the pin only m == 256; 15.5M against
+    // 21.5M instructions). Implement the speculation to match the pin.
     let strides = SymbolicStrideMap::default();
     let preheader = the_loop.get_loop_preheader(function).ok_or(Skipped("The loop has no preheader"))?;
     let exit = the_loop.get_unique_exit_block(function).ok_or(Skipped("The loop has no unique exit block"))?;
@@ -1152,7 +1159,8 @@ fn extract(
                     Opcode::FCmp(p) => (CmpSel::FCmp, Predicate::Float(p), WideOp::FCmp(p)),
                     _ => unreachable!("a compare"),
                 };
-                recipes.push(Recipe::Compare { op, lane, predicate });
+                let second_constant = matches!(operands[1], Source::Splat(Operand::Constant(_)));
+                recipes.push(Recipe::Compare { op, lane, predicate, second_constant });
                 widened.push(inst);
                 steps.push(Step::Operation(Operation {
                     inst,
@@ -2932,7 +2940,7 @@ fn why(
 /// induction, when rotation could not merge the latch). `blocks` are of
 /// innermost loops, so no phi here is an inner loop's LCSSA phi.
 ///
-/// DEVIATE LV-PHI1 (owner llrm-target-x86-m64-b, review 2026-12-20): the pin
+/// DEVIATE LV-PHI1 (owner x86-m64, exit 2027-03-10, row LV-PHI1): the pin
 /// keeps the phi and VPlan reads through it (`simplifyBlends`); our planners
 /// read the IR, so it is folded before planning.
 fn folded_one_incoming_phis(

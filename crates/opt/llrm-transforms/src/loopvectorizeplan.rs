@@ -105,7 +105,9 @@ pub enum Recipe {
     /// (`GetUserAbsorbedCastCost`).
     Cast { kind: CastKind, dst: Ty, src: Ty, folded: bool, users: Vec<ExtUser> },
     /// A compare of `lane` operands.
-    Compare { op: CmpSel, lane: Ty, predicate: Predicate },
+    /// `second_constant`: the second operand is a constant (the pin's
+    /// `CmpWithConstant`).
+    Compare { op: CmpSel, lane: Ty, predicate: Predicate, second_constant: bool },
     /// A select of `lane` values by the compare of `predicate`, if the loop
     /// makes the condition.
     Select { lane: Ty, predicate: Option<Predicate> },
@@ -502,11 +504,11 @@ fn iteration_cost(
                     unknown(tti.vector_cast_cost(cast, vector(dst), vector(src), kind))?
                 }
             }
-            Recipe::Compare { op, lane, predicate } => {
+            Recipe::Compare { op, lane, predicate, second_constant } => {
                 if vf == 1 {
                     tti.cmp_sel_cost_for(op, lane, kind, Some(predicate))
                 } else {
-                    unknown(tti.vector_cmp_sel_cost(op, vector(lane), Some(predicate), kind))?
+                    unknown(tti.vector_compare_cost(op, vector(lane), predicate, second_constant, kind))?
                 }
             }
             Recipe::Select { lane, predicate } => {
