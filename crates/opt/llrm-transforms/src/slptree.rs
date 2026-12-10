@@ -25,18 +25,23 @@
 //! entries; the scale by the
 //! loop's trip count is left out (it multiplies every entry alike, so the sign
 //! of the total is the same). A scalar the tree uses
-//! as a gather lane, or an external user placed before its bundle's last
-//! scalar, makes the tree not form (the pin's scheduler may order it), except
+//! as a gather lane makes the tree not form, except
 //! in a tree of phis, where the lanes of one bundle are a shuffle of its
-//! vector.
+//! vector. An external user placed before its bundle's last scalar is moved
+//! after the bundle (`slpschedule`), as `BlockScheduling` does.
 //!
-//! DEVIATE SLP3 arm64 2026-12-15 (closes when class row SLP lands):
-//! `BlockScheduling`'s dependency graph is not built: a load that stands after
-//! one of the window's stores must be one that `BasicAA`, scoped-noalias and
-//! TBAA say cannot read its bytes, and nothing else between the first load and
-//! the last store may write memory, nor read it after the first store. A load
-//! or store between the window's stores that `BasicAA`, scoped-noalias and TBAA
-//! say cannot touch their bytes may stay (`StoreSeparation`); a call may not.
+//! DEVIATE SLP3 arm64 2026-12-20 cost +22 Ir matmul O3 x86_64 (closes when
+//! class row SLP lands; row SLP3): `slpschedule`'s memory edges are the order
+//! of the writes, with no alias analysis (`calculateDependencies`,
+//! `isAliased`), and a bundle with a lane that is not its opcode (the pin's
+//! copyable `e + 0` for an extractelement) is a gather: matmul O3 652 against
+//! the pin's 630. `BlockScheduling`'s dependency graph is otherwise not built:
+//! a load that stands after one of the window's stores must be one that
+//! `BasicAA`, scoped-noalias and TBAA say cannot read its bytes, and nothing
+//! else between the first load and the last store may write memory, nor read it
+//! after the first store. A load or store between the window's stores that
+//! `BasicAA`, scoped-noalias and TBAA say cannot touch their bytes may stay
+//! (`StoreSeparation`); a call may not.
 //!
 //! # Runs
 //! Under `slpvectorize`, on a window of stores whose values are not all
@@ -322,7 +327,7 @@ impl Builder<'_, '_, '_> {
         // that repeats them, where that costs less than inserting every lane.
         let (unique, reuse) = slpgather::unique_lanes(&lanes);
         let (lanes, reuse) = match self.pack_repeats(&lanes, &unique, &reuse, lane_ty, true) {
-            Some(true) => (unique, reuse),
+            Some((true, false)) => (unique, reuse),
             _ => (lanes, Vec::new()),
         };
         self.entries.push(Entry {
@@ -340,7 +345,7 @@ impl Builder<'_, '_, '_> {
     }
 
     /// `EstimatePackPlusShuffleVsInserts` of the bundle `lanes`, which repeats
-    /// a lane: whether to pack it. `None`: not priced.
+    /// a lane: `(PackProfitable, UseOriginal)`. `None`: not priced.
     fn pack_repeats(
         &self,
         lanes: &[Operand],
@@ -348,9 +353,9 @@ impl Builder<'_, '_, '_> {
         reuse: &[i32],
         lane_ty: TypeId,
         gather_only: bool,
-    ) -> Option<bool> {
-        if reuse.is_empty() || !unique.len().is_power_of_two() || unique.len() < 2 {
-            return Some(false);
+    ) -> Option<(bool, bool)> {
+        if reuse.is_empty() || unique.len() < 2 {
+            return Some((false, false));
         }
         let lane = lane_ty_of(self.context(), lane_ty)?;
         let instructions: Vec<InstId> = unique.iter().filter_map(|lane| self.inst_of(*lane)).collect();
@@ -420,8 +425,7 @@ impl Builder<'_, '_, '_> {
             lane,
             half_unique_ok,
         };
-        let (pack, keep_originals) = slpgather::estimate_pack(self.tti, &packing)?;
-        Some(pack && !keep_originals)
+        slpgather::estimate_pack(self.tti, &packing)
     }
 
     /// Whether `value` is loop invariant in the loop of the bundle's block.
@@ -802,8 +806,17 @@ impl Builder<'_, '_, '_> {
         {
             return entry;
         }
-        // A lane that repeats is made once and read through a shuffle.
-        let (unique, reuse) = slpgather::unique_lanes(&lanes);
+        // A lane that repeats is made once and read through a shuffle, or the
+        // bundle keeps its original lanes, repeats included
+        // (`tryToFindDuplicates`).
+        let (mut unique, mut reuse) = slpgather::unique_lanes(&lanes);
+        if !reuse.is_empty() {
+            match self.pack_repeats(&lanes, &unique, &reuse, lane_ty, false) {
+                Some((true, false)) => {}
+                Some((true, true)) => (unique, reuse) = (lanes.clone(), Vec::new()),
+                _ => return self.gather(lanes, lane_ty),
+            }
+        }
         let mut insts = Vec::with_capacity(unique.len());
         for lane in &unique {
             match self.inst_of(*lane) {
@@ -898,9 +911,6 @@ impl Builder<'_, '_, '_> {
         } else {
             None
         };
-        if !reuse.is_empty() && self.pack_repeats(&lanes, &unique, &reuse, lane_ty, false) != Some(true) {
-            return self.gather(lanes, lane_ty);
-        }
         let entry = self.entries.len();
         self.entries.push(Entry {
             kind,
@@ -1212,13 +1222,15 @@ pub(crate) fn try_window(
     }
     let mut entries = builder.entries;
     share_gathers(&mut entries);
-    let tree = Tree { entries, block, pure_calls: Default::default(), reschedule: false, reduction: None };
+    let mut tree = Tree { entries, block, pure_calls: Default::default(), reschedule: false, reduction: None };
     let made = builder.made;
     let builder_position = builder.position;
-    if !schedulable(unit, function, &tree, &made, &builder_position) {
+    let mut late_users = false;
+    if !schedulable(unit, function, &tree, &made, &builder_position, &mut late_users) {
         llrm_support::debug!("slp", "tree: not schedulable");
         return None;
     }
+    tree.reschedule = late_users;
     let (tree, cost) = trim_non_profitable(unit, function, tree, align, tti, scaler)?;
     llrm_support::debug!("slp", "tree of {} entries x{}: cost {cost}", tree.entries.len(), stores.len());
     let made = made_of(&tree);
@@ -1847,7 +1859,14 @@ fn schedulable_phis(
             return false;
         }
     }
-    // The bundles are one instruction each: they must not wait on each other.
+    bundles_are_acyclic(function, tree)
+}
+
+/// The bundles are one instruction each: they must not wait on each other.
+fn bundles_are_acyclic(
+    function: &Function,
+    tree: &Tree,
+) -> bool {
     let mut bundles: Vec<(BlockId, Vec<InstId>, Vec<InstId>)> = Vec::new();
     for entry in &tree.entries {
         if matches!(
@@ -1936,14 +1955,15 @@ impl<'a> StoreSeparation<'a> {
     }
 }
 
-/// DEVIATE SLP3 arm64 2026-12-15 (closes when class row SLP lands): the scalars
-/// of the tree can stand as vectors where the last of each bundle is.
+/// DEVIATE SLP3: see the module header. The scalars of the tree can stand as
+/// vectors where the last of each bundle is.
 fn schedulable(
     unit: &MemUnit,
     function: &Function,
     tree: &Tree,
     made: &IdMap<InstId, usize>,
     position: &IdMap<InstId, usize>,
+    late_users: &mut bool,
 ) -> bool {
     let at = |inst: &InstId| position[inst];
     let root = &tree.entries[0];
@@ -2019,11 +2039,13 @@ fn schedulable(
                 }
                 match function.parent(used.user) {
                     Some(user_block) if user_block == block => {
-                        if position[&used.user] <= last || matches!(function.instruction(used.user).opcode, Opcode::Phi)
-                        {
-                            llrm_support::debug!("slp", "tree: a user stands before its bundle's last scalar");
+                        if matches!(function.instruction(used.user).opcode, Opcode::Phi) {
+                            llrm_support::debug!("slp", "tree: a phi reads its bundle");
                             return false;
                         }
+                        // `BlockScheduling` moves the user after the bundle:
+                        // checked below, done by `reschedule`.
+                        *late_users |= position[&used.user] <= last;
                     }
                     Some(_) => {}
                     None => return false,
@@ -2031,7 +2053,7 @@ fn schedulable(
             }
         }
     }
-    true
+    !*late_users || bundles_are_acyclic(function, tree)
 }
 
 /// `getScaleToLoopIterations`: how often an entry's cost is paid

@@ -1571,9 +1571,10 @@ impl Emitter<'_> {
         if value.res == 1
             && matches!(
                 node.opcode,
-                ISD::Machine(code) if !opcode_name(code).is_some_and(|name| memory_form(name).is_some_and(|form| {
-                    matches!(form.form, AddressForm::Post | AddressForm::Pre)
-                }))
+                ISD::Machine(code) if !opcode_name(code).is_some_and(|name| super::structure::form_of(name).is_some()
+                    || memory_form(name).is_some_and(|form| {
+                        matches!(form.form, AddressForm::Post | AddressForm::Pre)
+                    }))
             )
         {
             return Ok(Operand::Flags);
@@ -1751,6 +1752,43 @@ impl Emitter<'_> {
             })
             .collect::<Result<Vec<_>, _>>()?;
         self.ops.push(Op::Return { uses, tail: Some(callee) });
+        Ok(())
+    }
+
+    /// `LDn`/`STn` of `n` vectors (DEVIATE ARM64-STRUCT-RUN, `structure.rs`):
+    /// the instruction names the run `v16..`; the vectors are copied into it
+    /// before a store and out of it after a load.
+    fn structure(
+        &mut self,
+        id: u32,
+        form: super::structure::Form,
+        operands: &[Operand],
+    ) -> Result<(), String> {
+        const RUN: u32 = 16;
+        let count = u32::from(form.count);
+        let (vectors, base) = match (form.load, operands) {
+            (false, [vectors @ .., Operand::Reg(base)]) if vectors.len() == count as usize => (vectors, *base),
+            (true, [Operand::Reg(base)]) => (&[][..], *base),
+            _ => return Err("a structure access: operands are not those of its form".into()),
+        };
+        let rt = Vreg(RUN);
+        for (at, vector) in vectors.iter().enumerate() {
+            let Operand::Fpr(src) = vector else { return Err("a structure store of a non-vector".into()) };
+            self.ops.push(Op::Copy { dst: Reg::Fpr(rt.in_run(at as u32)), src: Reg::Fpr(*src) });
+        }
+        let inst = if form.load {
+            Inst::VectorLoadStructure { count: form.count, lanes: form.lanes, rt, base }
+        } else {
+            Inst::VectorStoreStructure { count: form.count, lanes: form.lanes, rt, base }
+        };
+        self.ops.push(Op::I(inst));
+        if form.load {
+            for at in 0..count {
+                let dst = self.mf.fpr();
+                self.ops.push(Op::Copy { dst: Reg::Fpr(dst), src: Reg::Fpr(rt.in_run(at)) });
+                self.fvalues.insert((id, at as u8), dst);
+            }
+        }
         Ok(())
     }
 
@@ -2543,6 +2581,9 @@ impl Emitter<'_> {
                     .map(|&op| self.operand(op))
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(|why| format!("{name}: {why}"))?;
+                if let Some(form) = super::structure::form_of(name) {
+                    return self.structure(id, form, &operands);
+                }
                 // A vector operand nothing defines (the undefined half of a
                 // widened vector) reads any register: the one the instruction
                 // reads otherwise, as the pin's coalescer leaves it.

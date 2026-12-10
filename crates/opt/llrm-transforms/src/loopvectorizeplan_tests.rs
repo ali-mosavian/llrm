@@ -332,7 +332,7 @@ fn a_scalarized_load_on_x86_costs_what_the_pins_loop_vectorizer_costs() {
 fn an_induction_update_read_as_a_number_is_one_scalar_instruction() {
     let tti = X86::of_cpu("x86-64").unwrap();
     let (wide, narrow) = (Ty::Int(64), Ty::Int(16));
-    let extension = llrm_mir::tti::ExtOperand { kind: CastKind::SExt, src: narrow };
+    let extension = llrm_mir::tti::ExtOperand { other_zero_bits: 0, kind: CastKind::SExt, src: narrow };
     let mut loop_facts = facts(16, 0, false);
     loop_facts.recipes = vec![
         Recipe::Induction { lane: wide, truncated_from: None },

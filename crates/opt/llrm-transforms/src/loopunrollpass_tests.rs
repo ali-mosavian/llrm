@@ -2058,3 +2058,35 @@ br i1 %c, label %loop, label %exit\nexit:\n  store <2 x float> %a2, ptr %p, alig
     };
     assert!(unroll_function(&mut module, "f", &tti, options).expect("unrolls"), "{}", printed(&module));
 }
+
+/// object_extent_loop_f32 -O3 (x86_64): SLP's `shufflevector <4 x float> -> <2
+/// x float>` (mask `[1, 5]`) changes the width: the pin prices a permute plus
+/// the free extract of the low lanes, ours was invalid (e620ff1580 priced
+/// same-width masks; the x86 table priced no low-lane extract), so the loop was
+/// never sized: 451 instructions, the pin's 306.
+#[test]
+fn a_loop_with_a_narrowing_shuffle_is_unrolled() {
+    let mut module = parsed(
+        "define void @f(ptr %p, <4 x float> %v) {\nentry:\n  br label %loop\nloop:\n  \
+%i = phi i32 [ 0, %entry ], [ %n, %loop ]\n  %acc = phi <4 x float> [ %v, %entry ], [ %a2, %loop ]\n  \
+%s = shufflevector <4 x float> %acc, <4 x float> %v, <2 x i32> <i32 1, i32 5>\n  \
+store <2 x float> %s, ptr %p, align 8\n  %a2 = fadd <4 x float> %acc, %v\n  %n = add i32 %i, 1\n  \
+%c = icmp ult i32 %n, 3\n  br i1 %c, label %loop, label %exit\nexit:\n  ret void\n}\n",
+    );
+    let function = module.function_mut("f").expect("@f").1;
+    crate::loopsimplify::simplified(function);
+    crate::testing::closed(&mut module).expect("closes");
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = X86::of_cpu("x86-64").expect("a cpu").with_tuning(tuning);
+    let options = Options {
+        opt_level: 3,
+        opt_size: false,
+        min_size: false,
+        only_when_forced: false,
+        prepare_for_lto: false,
+        target_unrolling: false,
+        inliner_follows: true,
+        speed_rate: false,
+    };
+    assert!(unroll_function(&mut module, "f", &tti, options).expect("unrolls"), "{}", printed(&module));
+}

@@ -124,13 +124,14 @@ pub(crate) fn cast_cost(
     lookup(format!("{} {op} {} {}", kind_name(cost_kind), type_name(dst)?, type_name(src)?))
 }
 
-/// `getArithmeticInstrCost` of an integer divide or remainder of whole
-/// registers by a splat constant: the multiply-high sequence the backend makes
-/// (`LowerMULH`), a shift sequence for a power of two. The rows are the pin's
-/// (`sdiv-pow2`, `sdiv-neg` for the negation of one, `sdiv-const`; likewise
-/// `udiv`, `srem`, `urem`). A variable divisor, lanes that differ, and 64-bit
-/// lanes are not priced.
-pub(crate) fn division_by_constant_cost(
+/// `getArithmeticInstrCost` of an integer divide or remainder of vectors: by a
+/// splat constant the multiply-high sequence the backend makes (`LowerMULH`),
+/// a shift sequence for a power of two (`sdiv-pow2`, `sdiv-neg` for the
+/// negation of one, `sdiv-const`; likewise `udiv`, `srem`, `urem`); by
+/// constants that differ by lane `-lane` (`-lane-pow2` where every lane is a
+/// power of two, `-lane-neg` where every one is a negated one); by a variable
+/// `-var`. A type under a register is priced as the register it widens to.
+pub(crate) fn division_cost(
     op: ArithOp,
     ty: VectorTy,
     second: OperandInfo,
@@ -143,19 +144,24 @@ pub(crate) fn division_by_constant_cost(
         ArithOp::URem => "urem",
         _ => return None,
     };
-    if !second.constant || second.non_uniform || !matches!(ty.lane, Ty::Int(16 | 32)) {
+    if !matches!(ty.lane, Ty::Int(8 | 16 | 32 | 64)) {
         return None;
     }
-    // A type under a register is widened to one (`<2 x i32>` costs `<4 x
-    // i32>`).
+    // A count no power of two is widened to the next one, then a type under a
+    // register to the register.
+    let ty = VectorTy { count: ty.count.next_power_of_two(), ..ty };
     let ty = match ty.lane {
-        Ty::Int(bits) if ty.count * bits < 128 && ty.count.is_power_of_two() => VectorTy { count: 128 / bits, ..ty },
+        Ty::Int(bits) if ty.count * bits < 128 => VectorTy { count: 128 / bits, ..ty },
         _ => ty,
     };
-    let class = match (second.power_of_two, second.negated_power_of_two) {
-        (true, _) => "pow2",
-        (_, true) => "neg",
-        _ => "const",
+    let class = match (second.constant, second.non_uniform, second.power_of_two, second.negated_power_of_two) {
+        (false, ..) => "var",
+        (true, false, true, _) => "pow2",
+        (true, false, _, true) => "neg",
+        (true, false, ..) => "const",
+        (true, true, true, _) => "lane-pow2",
+        (true, true, _, true) => "lane-neg",
+        (true, true, ..) => "lane",
     };
     lookup(format!("{} {op}-{class} {}", kind_name(cost_kind), type_name(ty)?))
 }
