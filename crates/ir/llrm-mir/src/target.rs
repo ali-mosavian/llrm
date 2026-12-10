@@ -720,6 +720,8 @@ pub struct Tuning {
     /// With `inline_outline_trial_at_size`: the most candidate callees a module
     /// has and is still tried (`Tti::opt_size_inline_outline_max_callees`).
     pub inline_outline_trial_max_callees: Option<usize>,
+    /// DEVIATE OS-OUTLINE-HOT (see `Tti::opt_size_inline_outline_hot_sites`).
+    pub inline_outline_trial_hot_sites: bool,
     /// With `inline_size_guard_at_size`, the bound also holds an -O1 caller.
     /// false: -O1 keeps the pin's threshold alone, where clang inlines a small
     /// callee that grows the code and clocks are the bar.
@@ -1152,6 +1154,7 @@ impl Tuning {
         inline_size_guard_at_size: false,
         inline_outline_trial_at_size: false,
         inline_outline_trial_max_callees: None,
+        inline_outline_trial_hot_sites: false,
         inline_size_guard_at_o1: false,
         inline_size_guard_single_site: false,
         inline_size_guard_yields_to_inlinehint: false,

@@ -9,6 +9,8 @@ struct Mock {
     built: usize,
     /// The target orders by trial index, not by bytes.
     by_trial: bool,
+    /// The rank of each trial: decided after the lower ones.
+    ranks: Vec<u8>,
 }
 
 type State = Vec<usize>;
@@ -62,16 +64,22 @@ impl Trials for Mock {
         first: (usize, &(State, i64)),
         second: (usize, &(State, i64)),
     ) -> std::cmp::Ordering {
-        if self.by_trial {
-            first.0.cmp(&second.0)
-        } else {
-            first.1.1.cmp(&second.1.1)
-        }
+        if self.by_trial { first.0.cmp(&second.0) } else { first.1.1.cmp(&second.1.1) }
+    }
+
+    fn rank(
+        &self,
+        trial: usize,
+    ) -> u8 {
+        self.ranks.get(trial).copied().unwrap_or(0)
     }
 }
 
-fn mock(saves: &[i64], clash: &[(usize, usize)]) -> Mock {
-    Mock { saves: saves.to_vec(), clash: clash.to_vec(), built: 0, by_trial: false }
+fn mock(
+    saves: &[i64],
+    clash: &[(usize, usize)],
+) -> Mock {
+    Mock { saves: saves.to_vec(), clash: clash.to_vec(), built: 0, by_trial: false, ranks: Vec::new() }
 }
 
 /// Where no trial pays there is no code of the others to retry on: each
@@ -112,4 +120,15 @@ fn the_trials_that_paid_are_added_in_the_targets_order() {
     target.by_trial = true;
     let (state, _) = run(&mut target, &[0, 1], Vec::new(), (Vec::new(), 1000), 100).expect("runs");
     assert_eq!(state, vec![0]);
+}
+
+/// The outline trials are decided last, the sites in a loop after the cold
+/// ones (OS-OUTLINE-HOT): a runner that knew only "last" added the larger
+/// saving first and the two outlines were priced in the wrong order.
+#[test]
+fn ranked_trials_are_added_after_the_others_lowest_rank_first() {
+    let mut target = mock(&[50, 30, 10], &[]);
+    target.ranks = vec![2, 1, 0];
+    let (state, _) = run(&mut target, &[0, 1, 2], Vec::new(), (Vec::new(), 1000), 100).expect("runs");
+    assert_eq!(state, vec![2, 1, 0]);
 }

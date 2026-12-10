@@ -75,6 +75,9 @@ enum Dimension {
     /// DEVIATE OS-OUTLINE-TRIAL: a callee the size bound let inline, that goes
     /// with its calls, stays a call.
     OutlineCalls,
+    /// DEVIATE OS-OUTLINE-HOT: the same at a site in a loop, its own bundle
+    /// priced on the code the cold sites' bundle made.
+    OutlineHotCalls,
 }
 
 /// What the base compile noted for each dimension.
@@ -90,6 +93,8 @@ struct Noted {
     /// The distinct callees of the cold sites the size bound accepted, which
     /// the trial could keep as calls.
     accepted: usize,
+    /// The same for the sites in a loop.
+    accepted_hot: usize,
 }
 
 impl Noted {
@@ -105,6 +110,11 @@ impl Noted {
             hinted: trial::take_hint_yields(),
             looped: trial::take_loop_yields(),
             accepted: trial::take_accepted().iter().flat_map(|site| site.callees.iter()).collect::<BTreeSet<_>>().len(),
+            accepted_hot: trial::take_accepted_hot()
+                .iter()
+                .flat_map(|site| site.callees.iter())
+                .collect::<BTreeSet<_>>()
+                .len(),
         }
     }
 
@@ -122,6 +132,7 @@ impl Noted {
             Dimension::KeepHintedCalls => !self.hinted.is_empty(),
             Dimension::KeepLoopCalls => !self.looped.is_empty(),
             Dimension::OutlineCalls => self.accepted > 0,
+            Dimension::OutlineHotCalls => self.accepted_hot > 0,
         }
     }
 }
@@ -160,6 +171,9 @@ impl Dimension {
         }
         if tti.opt_size_inline_outline_trial() && !llrm_support::env_flag!("LLRM_NO_OUTLINE_TRIAL") {
             all.push(Dimension::OutlineCalls);
+            if tti.opt_size_inline_outline_hot_sites() {
+                all.push(Dimension::OutlineHotCalls);
+            }
         }
         all
     }
@@ -179,6 +193,7 @@ impl Dimension {
             Dimension::KeepHintedCalls => trial::with_kept_hinted_calls(body),
             Dimension::KeepLoopCalls => trial::with_kept_loop_calls(body),
             Dimension::OutlineCalls => trial::with_outlined_all(body),
+            Dimension::OutlineHotCalls => trial::with_outlined_hot(body),
         }
     }
 
@@ -203,7 +218,25 @@ impl Dimension {
                 | Dimension::KeepHintedCalls
                 | Dimension::KeepLoopCalls
                 | Dimension::OutlineCalls
+                | Dimension::OutlineHotCalls
         )
+    }
+
+    /// Whether this is an outline dimension (OS-OUTLINE-TRIAL, OS-OUTLINE-HOT):
+    /// priced last, and again on the finished modules.
+    fn is_outline(self) -> bool {
+        self.outline_rank() > 0
+    }
+
+    /// 0 for a dimension priced before the outlines, 1 for the cold sites'
+    /// outlines, 2 for those of the sites in a loop, which are tried on the
+    /// code the cold ones made.
+    fn outline_rank(self) -> u8 {
+        match self {
+            Dimension::OutlineCalls => 1,
+            Dimension::OutlineHotCalls => 2,
+            _ => 0,
+        }
     }
 
     /// The name the trial's verdict is logged under.
@@ -218,6 +251,7 @@ impl Dimension {
             Dimension::KeepHintedCalls => "keep-hinted-calls",
             Dimension::KeepLoopCalls => "keep-loop-calls",
             Dimension::OutlineCalls => "outline-calls",
+            Dimension::OutlineHotCalls => "outline-hot-calls",
         }
     }
 
@@ -614,7 +648,8 @@ struct Size<'a> {
     options: &'a Options,
     again: &'a Options,
     unpadded: &'a dyn Fn(&masm::Module) -> Option<Sizes>,
-    /// The code before OS-OUTLINE-TRIAL was kept, decided on the finished modules.
+    /// The code before OS-OUTLINE-TRIAL was kept, decided on the finished
+    /// modules.
     without_outline: Option<Variant>,
     /// The base compile the dimensions are priced against.
     base: Variant,
@@ -685,15 +720,17 @@ impl Trials for Size<'_> {
             let (base, now) = (self.price(dimension, &self.base.built)?, self.price(dimension, &variant.built)?);
             Some(dimension.change(base, now))
         };
-        let (a, b) = (change(first, one).unwrap_or((i64::MAX, None)), change(second, other).unwrap_or((i64::MAX, None)));
+        let (a, b) =
+            (change(first, one).unwrap_or((i64::MAX, None)), change(second, other).unwrap_or((i64::MAX, None)));
         a.0.cmp(&b.0).then_with(|| b.1.unwrap_or(0.0).total_cmp(&a.1.unwrap_or(0.0)))
     }
 
-    fn last(
+    /// The outlines last, the sites in a loop after the cold ones.
+    fn rank(
         &self,
         dimension: Dimension,
-    ) -> bool {
-        dimension == Dimension::OutlineCalls
+    ) -> u8 {
+        dimension.outline_rank()
     }
 
     /// A dimension with no function differing is not built again.
@@ -706,7 +743,8 @@ impl Trials for Size<'_> {
         dimension: Dimension,
         before: &Variant,
     ) {
-        if dimension == Dimension::OutlineCalls {
+        // the code before the first outline that stayed
+        if dimension == Dimension::OutlineCalls || (dimension.is_outline() && self.without_outline.is_none()) {
             self.without_outline = Some(before.clone());
         }
     }
@@ -739,7 +777,11 @@ fn compiled_module_at_size(
         .iter()
         .copied()
         .filter(|one| noted.has(*one))
-        .filter(|one| *one != Dimension::OutlineCalls || outline_callees.is_none_or(|most| noted.accepted <= most))
+        .filter(|one| match one {
+            Dimension::OutlineCalls => outline_callees.is_none_or(|most| noted.accepted <= most),
+            Dimension::OutlineHotCalls => outline_callees.is_none_or(|most| noted.accepted_hot <= most),
+            _ => true,
+        })
         .collect();
     let base = built(base_program, name, options)?;
     if active.is_empty() {
@@ -747,7 +789,8 @@ fn compiled_module_at_size(
     }
     let mut again = options.clone();
     again.dump = None;
-    let mut search = Size { module: &module, name, options, again: &again, unpadded, without_outline: None, base: base.clone() };
+    let mut search =
+        Size { module: &module, name, options, again: &again, unpadded, without_outline: None, base: base.clone() };
     // The first dimension kept is the variant priced against the base, the
     // largest saving first; each further one is added to it and priced
     // against the code so far (x_popcount: the unrotated loops and the hot
@@ -798,7 +841,7 @@ pub fn without_size_unroll<T>(body: impl FnOnce() -> T) -> T {
 mod tests {
     use super::{Dimension, Sizes};
 
-    const ALL: [Dimension; 9] = [
+    const ALL: [Dimension; 10] = [
         Dimension::Unrotate,
         Dimension::RotateMore,
         Dimension::Unroll { limit: 16 },
@@ -808,6 +851,7 @@ mod tests {
         Dimension::KeepHintedCalls,
         Dimension::KeepLoopCalls,
         Dimension::OutlineCalls,
+        Dimension::OutlineHotCalls,
     ];
 
     /// Whether `dimension`'s compile of `bytes` and `work` replaces a kept one

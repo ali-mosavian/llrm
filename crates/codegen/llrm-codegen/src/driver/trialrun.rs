@@ -5,10 +5,10 @@
 //! stays. The order is fixed:
 //!
 //! 1. each trial is built against the base alone and priced against it;
-//! 2. the trials that pay are ordered as the target says (`Trials::order`);
-//!    the first is the new code, and each later one is built on the code so
-//!    far and kept only where it is chosen again, so the result is never
-//!    larger than any one trial alone;
+//! 2. the trials that pay are ordered as the target says (`Trials::order`); the
+//!    first is the new code, and each later one is built on the code so far and
+//!    kept only where it is chosen again, so the result is never larger than
+//!    any one trial alone;
 //! 3. a trial that paid nothing alone is built once more on that code (it may
 //!    pay on what the others made).
 //!
@@ -88,12 +88,13 @@ pub trait Trials {
     ) {
     }
 
-    /// Whether `trial` is decided after the others, on the code they made.
-    fn last(
+    /// When `trial` is decided: 0 with the others, a higher rank after the
+    /// lower ones, on the code they made.
+    fn rank(
         &self,
         _trial: Self::Trial,
-    ) -> bool {
-        false
+    ) -> u8 {
+        0
     }
 }
 
@@ -129,17 +130,18 @@ pub fn run<T: Trials>(
         }
     }
     paid.sort_by(|(a, one), (b, other)| {
-        target.last(*a).cmp(&target.last(*b)).then_with(|| target.order((*a, &one.built), (*b, &other.built)))
+        target.rank(*a).cmp(&target.rank(*b)).then_with(|| target.order((*a, &one.built), (*b, &other.built)))
     });
     let mut paid = paid.into_iter();
     let Some((trial, first)) = paid.next() else { return Ok((base, best)) };
     target.adopted(trial, &best);
     let (mut state, mut best) = (first.state, first.built);
     // Each later trial on the code so far; the ones that paid alone, then
-    // the ones that did not, the last-decided after both.
+    // the ones that did not, the ranked ones after both, lowest rank first.
     let rest: Vec<_> = paid.map(|(trial, _)| trial).collect();
-    let (rest_last, rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|one| target.last(*one));
-    let (unpaid_last, unpaid): (Vec<_>, Vec<_>) = unpaid.into_iter().partition(|one| target.last(*one));
+    let (rest_last, rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|one| target.rank(*one) > 0);
+    let (mut unpaid_last, unpaid): (Vec<_>, Vec<_>) = unpaid.into_iter().partition(|one| target.rank(*one) > 0);
+    unpaid_last.sort_by_key(|one| target.rank(*one));
     for trial in rest.into_iter().chain(unpaid).chain(rest_last).chain(unpaid_last) {
         if !afford(target, trial) {
             continue;
