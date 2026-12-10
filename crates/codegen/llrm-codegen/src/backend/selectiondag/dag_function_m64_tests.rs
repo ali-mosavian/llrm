@@ -3015,3 +3015,56 @@ exit:
     let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
     selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
 }
+
+/// `llvm.log.f64`, `llvm.exp.f64` and `llvm.atan.f64` at m64 were promoted to
+/// the x87 (`fln`, `fexp`, `fatan`: a result no libm gives, a sequence of
+/// x87 code for one call) where the pin calls libm.
+#[test]
+fn an_m64_log_exp_and_atan_are_libm_calls() {
+    let names = m64_names(
+        "target datalayout = \"e-p:64:64-i64:64-n8:16:32:64\"
+declare double @llvm.log.f64(double)
+declare double @llvm.exp.f64(double)
+declare double @llvm.atan.f64(double)
+define double @f(double %x) {
+entry:
+  %a = call double @llvm.log.f64(double %x)
+  %b = call double @llvm.exp.f64(double %a)
+  %c = call double @llvm.atan.f64(double %b)
+  ret double %c
+}
+",
+    );
+    assert!(names.iter().any(|n| n == "call"), "a call in {names:?}");
+    for x87 in ["fln", "fexp", "fatan"] {
+        assert!(!names.iter().any(|n| n.to_lowercase().starts_with(x87)), "no {x87} in {names:?}");
+    }
+}
+
+/// A search loop over a fixed `i32` or `i16` array failed to compile at -O2
+/// and -O3 (`Legalize(Unsupported VSelect v4i8 "widen select with a condition
+/// of another width")`, then `ConcatVectors v16i1 "promote result"`): the
+/// early-exit plan's `select <4 x i1>` of lane numbers took its mask from a
+/// phi, so the mask had no compare to be rebuilt at the select's width.
+#[test]
+fn an_m64_select_of_lane_numbers_by_a_phi_mask_is_selected() {
+    let text = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"
+define i8 @f(<4 x i32> %a, <4 x i32> %b, <4 x i32> %c, i1 %k) {
+entry:
+  %m1 = icmp eq <4 x i32> %a, %b
+  br i1 %k, label %x, label %y
+y:
+  %m2 = icmp eq <4 x i32> %a, %c
+  br label %x
+x:
+  %m = phi <4 x i1> [ %m1, %entry ], [ %m2, %y ]
+  %s = select <4 x i1> %m, <4 x i8> <i8 0, i8 1, i8 2, i8 3>, <4 x i8> <i8 -1, i8 -1, i8 -1, i8 -1>
+  %r = call i8 @llvm.vector.reduce.umin.v4i8(<4 x i8> %s)
+  ret i8 %r
+}
+declare i8 @llvm.vector.reduce.umin.v4i8(<4 x i8>)
+";
+    let module = llrm_mir::parse::module(text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+}
