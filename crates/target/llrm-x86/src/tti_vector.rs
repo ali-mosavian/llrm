@@ -90,6 +90,9 @@ pub(crate) fn cast_cost(
         (CastKind::SIToFP, Ty::Float, Ty::Int(32)) => registers,
         (CastKind::SIToFP | CastKind::UIToFP, Ty::Float, Ty::Int(8 | 16)) => true,
         (CastKind::SIToFP, Ty::Double, Ty::Int(32)) => matches!(dst.count, 2 | 4),
+        // `LowerINT_TO_FP` scalarizes an `i64` lane (`cvtsi2ss` each; the
+        // pin's rows: 8 at 2 lanes, 16 at 4, 4 a lane).
+        (CastKind::SIToFP | CastKind::UIToFP, Ty::Float, Ty::Int(64)) => matches!(dst.count, 2 | 4 | 8 | 16),
         // `LowerUINT_TO_FP`: `cvtdq2ps` for a clear sign bit, the
         // mantissa-halves sequence otherwise.
         (CastKind::UIToFP, Ty::Float, Ty::Int(32)) => registers,
