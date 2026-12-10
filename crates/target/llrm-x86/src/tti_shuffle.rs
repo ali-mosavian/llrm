@@ -418,7 +418,13 @@ fn cost(
     // (`ExtractMask`, `Index` 0): the subvector at the start of a vector is
     // free, an aligned one the registers it takes, else a single-source
     // permute (X86TargetTransformInfo.cpp:2061).
-    if kind == ShuffleKind::ExtractSubvector && mask.len() < ty.count as usize {
+    // `improveShuffleKindFromMask` first turns a permute that takes a run of
+    // one source's lanes into this extract (`isExtractSubvectorMask`).
+    let takes_a_run = matches!(kind, K::PermuteSingleSrc | K::PermuteTwoSrc)
+        && mask.len() >= 2
+        && mask.iter().all(|&m| (0..n).contains(&m))
+        && mask.windows(2).all(|pair| pair[1] == pair[0] + 1);
+    if (kind == K::ExtractSubvector || takes_a_run) && mask.len() < ty.count as usize {
         let at = mask.iter().position(|&m| m != POISON)?;
         let start = mask[at] - at as i32;
         if start < 0 || mask.iter().enumerate().any(|(i, &m)| m != POISON && m != start + i as i32) {
@@ -430,6 +436,14 @@ fn cost(
         let sub = legalize(ty.lane, mask.len() as u32)?;
         if start % sub.lanes as i32 == 0 && lt.lanes % sub.lanes == 0 {
             return Some(i64::from(sub.registers));
+        }
+        // The subvector widens to a register of `sub.lanes`: extract that
+        // register's start, then one `pshufd` (32 bits or more) to place it.
+        let lanes = mask.len() as u32;
+        let wide_bits = lanes * lane_bits(ty.lane)?;
+        if sub.lanes > lanes && start % lanes as i32 == 0 && sub.lanes % lanes == 0 && wide_bits >= 32 {
+            let from = start - start % sub.lanes as i32;
+            return Some(if from % lt.lanes as i32 == 0 { 0 } else { i64::from(sub.registers) } + 1);
         }
         return table(ShuffleKind::PermuteSingleSrc, lt.bits).map(|row| i64::from(lt.registers) * row[column(cost_kind)]);
     }
