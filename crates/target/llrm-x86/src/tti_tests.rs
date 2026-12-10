@@ -776,3 +776,26 @@ fn the_vector_oracle_rows_are_sorted_and_unique() {
     let rows: Vec<&str> = crate::tti_vector::ORACLE.lines().filter(|line| !line.starts_with('#')).collect();
     assert!(rows.windows(2).all(|pair| pair[0] < pair[1]), "rows are not in strictly ascending order");
 }
+
+/// nbody_single -O3: a five-lane gather of floats was not priced (no row for
+/// `<5 x float>`), so the tree holding it was refused.
+/// `X86TTIImpl::getVectorInstrCost` legalizes `<5 x float>` to two `<4 x
+/// float>` and takes the row at `Index % 4`; the pinned `opt
+/// -passes='print<cost-model>'` says (throughput): insert into poison at lanes
+/// 0..4 is 0, 2, 2, 2, 0, into a vector at lane 4 is 1; extract at lane 4 is 0,
+/// at lane 1 is 1.
+#[test]
+fn a_five_lane_float_vector_is_priced_by_the_register_row_of_its_lane() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let x86 = X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let ty = VectorTy { lane: Ty::Float, count: 5 };
+    let cost = |op, index, poison| {
+        x86.vector_instr_cost(op, ty, Some(index), poison, VectorInstrContext::None, CostKind::RecipThroughput)
+            .map(|cost| cost.value)
+    };
+    let inserts: Vec<_> = (0..5).map(|index| cost(LaneOp::Insert, index, true)).collect();
+    assert_eq!(inserts, [Some(0), Some(2), Some(2), Some(2), Some(0)]);
+    assert_eq!(cost(LaneOp::Insert, 4, false), Some(1));
+    assert_eq!(cost(LaneOp::Extract, 4, false), Some(0));
+    assert_eq!(cost(LaneOp::Extract, 1, false), Some(1));
+}
