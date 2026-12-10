@@ -168,6 +168,48 @@ b0:
     assert!(after.contains("phi i32"), "{text}");
 }
 
+/// Where the target states `sinks_select_arms_needs_other_operand` the copy of
+/// the other operand is all the sink saves: an arm that does not read it stays
+/// (m32 -O3 spill_store_order +0.2% from one `c ? y + 1 : x`-shaped site).
+#[test]
+fn test_an_arm_that_does_not_read_the_other_operand_stays_where_the_copy_is_the_saving() {
+    let source = "define i32 @f(i32 %x, i32 %y) {
+b0:
+  %c = icmp ugt i32 %x, 65520
+  %d = add i32 %y, 1
+  %r = select i1 %c, i32 %d, i32 %x
+  ret i32 %r
+}
+";
+    let mut module = parsed(source);
+    let llrm_mir::module::Module { context, globals, .. } = &mut module;
+    let llrm_mir::module::GlobalKind::Function(function) = &mut globals[0].kind else { panic!("a function") };
+    assert!(!super::select_arms_sunk(context, function, true, &|_, _| false));
+    let mut module = parsed(source);
+    let llrm_mir::module::Module { context, globals, .. } = &mut module;
+    let llrm_mir::module::GlobalKind::Function(function) = &mut globals[0].kind else { panic!("a function") };
+    assert!(super::select_arms_sunk(context, function, false, &|_, _| false), "control: any arm sinks without it");
+}
+
+/// The shape the statement keeps (x_adler -6.7% instructions): the arm
+/// operates on the other operand.
+#[test]
+fn test_an_arm_on_the_other_operand_is_still_sunk_where_the_copy_is_the_saving() {
+    let mut module = parsed(
+        "define i32 @f(i32 %x) {
+b0:
+  %c = icmp ugt i32 %x, 65520
+  %d = add i32 %x, -65521
+  %r = select i1 %c, i32 %d, i32 %x
+  ret i32 %r
+}
+",
+    );
+    let llrm_mir::module::Module { context, globals, .. } = &mut module;
+    let llrm_mir::module::GlobalKind::Function(function) = &mut globals[0].kind else { panic!("a function") };
+    assert!(super::select_arms_sunk(context, function, true, &|_, _| false));
+}
+
 /// Control: an arm another instruction reads stays before the branch.
 #[test]
 fn test_a_select_arm_with_a_second_reader_stays() {
