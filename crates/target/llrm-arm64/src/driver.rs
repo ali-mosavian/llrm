@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use llrm_mir::program::Program;
 use llrm_transforms::pipeline::{Applied, Options};
+use llrm_codegen::driver::trialrun::{Candidate, Trials, run};
 
 use crate::machine::{Arm64Machine, Platform};
 
@@ -855,14 +856,7 @@ fn compiled(
     if budget.get() == 0 {
         return Ok((best.0, best.1));
     }
-    let afford = |trial: Trial| {
-        let left = budget.get();
-        (left >= builds(trial)).then(|| budget.set(left - builds(trial))).is_some()
-    };
     let base = State::default();
-    // The trials that pay alone: the trial, the sites it inlines, its price
-    // and its build.
-    let mut paid: Vec<(Trial, Vec<llrm_transforms::trial::Site>, Built)> = Vec::new();
     // DEVIATE OS-INLINE-TRIAL: the calls the size guard refused and the pin's
     // cost accepts, inlined on the code of `on` (`kept` its build), group by
     // group (the sites that share a caller or a callee), each group kept where
@@ -896,30 +890,6 @@ fn compiled(
             Some((chosen, built))
         })
     };
-    let mut unpaid = Vec::new();
-    for trial in trials {
-        if !afford(trial) {
-            continue;
-        }
-        let (sites, built) = if trial == Trial::Inlined {
-            match inlined_on(&base, &best)? {
-                Some(one) => one,
-                None => {
-                    unpaid.push(trial);
-                    continue;
-                }
-            }
-        } else {
-            (Vec::new(), build(&base.with(trial, &[]))?)
-        };
-        let pays = keeps(trial, best.2, built.2);
-        log(name(trial), best.2, built.2, pays);
-        if pays {
-            paid.push((trial, sites, built));
-        } else {
-            unpaid.push(trial);
-        }
-    }
     let finished = |state: State, best: Built| -> Result<(Program, Vec<crate::emit::Function>), String> {
         *forced.borrow_mut() = state.inlined.clone();
         if std::env::var_os("LLRM_MIR_STAGES").is_some_and(|one| !one.is_empty()) {
@@ -928,41 +898,65 @@ fn compiled(
         }
         Ok((best.0, best.1))
     };
-    // Fewest bytes first, less work breaking a tie.
-    paid.sort_by(|(_, _, a), (_, _, b)| a.2.bytes.cmp(&b.2.bytes).then(a.2.work.total_cmp(&b.2.work)));
-    let mut paid = paid.into_iter();
-    let mut state = base;
-    let Some((trial, sites, built)) = paid.next() else { return finished(state, best) };
-    state = state.with(trial, &sites);
-    best = built;
-    // A trial that saved nothing alone may save on the code the others made
-    // (QB inspect.c: the loop calls kept, -144 B, only once the hinted and
-    // negative-cost calls are): it is tried once more there.
-    let again: Vec<_> = paid
-        .map(|(trial, sites, _)| (trial, sites))
-        .chain(unpaid.into_iter().map(|trial| (trial, Vec::new())))
-        .collect();
-    for (trial, sites) in again {
-        if !afford(trial) {
-            continue;
+    struct Search<'a> {
+        build: &'a dyn Fn(&State) -> Result<Built, String>,
+        inlined_on: &'a dyn Fn(&State, &Built) -> Result<Option<(Vec<llrm_transforms::trial::Site>, Built)>, String>,
+        keeps: &'a dyn Fn(Trial, crate::trial::Price, crate::trial::Price) -> bool,
+        log: &'a dyn Fn(&str, crate::trial::Price, crate::trial::Price, bool),
+        name: &'a dyn Fn(Trial) -> &'static str,
+        builds: &'a dyn Fn(Trial) -> usize,
+    }
+    impl Trials for Search<'_> {
+        type Trial = Trial;
+        type State = State;
+        type Built = Built;
+
+        fn builds(&self, trial: Trial) -> usize {
+            (self.builds)(trial)
         }
-        // The groups to inline are decided again on the code so far
-        // (QB refs.c: four groups against the base, two on the others').
-        let (next, built) = if trial == Trial::Inlined {
-            let Some((sites, built)) = inlined_on(&state, &best)? else { continue };
-            (state.with(trial, &sites), built)
-        } else {
-            let next = state.with(trial, &sites);
-            let built = build(&next)?;
-            (next, built)
-        };
-        let pays = keeps(trial, best.2, built.2);
-        log(&format!("{} with the others", name(trial)), best.2, built.2, pays);
-        if pays {
-            state = next;
-            best = built;
+
+        // The groups to inline are decided again on the code so far (QB
+        // refs.c: four groups against the base, two on the others').
+        fn extend(
+            &mut self,
+            trial: Trial,
+            state: &State,
+            best: &Built,
+            _alone: bool,
+        ) -> Result<Option<Candidate<State, Built>>, String> {
+            if trial == Trial::Inlined {
+                let Some((sites, built)) = (self.inlined_on)(state, best)? else { return Ok(None) };
+                return Ok(Some(Candidate { state: state.with(trial, &sites), built }));
+            }
+            let next = state.with(trial, &[]);
+            let built = (self.build)(&next)?;
+            Ok(Some(Candidate { state: next, built }))
+        }
+
+        fn keeps(&self, trial: Trial, kept: &Built, now: &Built, alone: bool) -> bool {
+            let pays = (self.keeps)(trial, kept.2, now.2);
+            let what = if alone { (self.name)(trial).to_owned() } else { format!("{} with the others", (self.name)(trial)) };
+            (self.log)(&what, kept.2, now.2, pays);
+            pays
+        }
+
+        // Fewest bytes first, less work breaking a tie.
+        fn rank(&self, _trial: Trial, built: &Built) -> (i64, f64) {
+            (built.2.bytes, built.2.work)
         }
     }
+    // A trial that saved nothing alone may save on the code the others made
+    // (QB inspect.c: the loop calls kept, -144 B, only once the hinted and
+    // negative-cost calls are): the runner tries it once more there.
+    let mut search = Search {
+        build: &build,
+        inlined_on: &inlined_on,
+        keeps: &keeps,
+        log: &log,
+        name: &name,
+        builds: &builds,
+    };
+    let (state, best) = run(&mut search, &trials, base, best, budget.get())?;
     finished(state, best)
 }
 
