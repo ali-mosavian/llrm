@@ -168,7 +168,7 @@ fn a_loop_of_scattered_floats_is_priced_as_the_pin_prices_it() {
         Recipe::Scalarized { op: MemoryOp::Load, lane: Ty::Float, stride_bytes: Some(8) },
         Recipe::Scalarized { op: MemoryOp::Load, lane: Ty::Float, stride_bytes: Some(8) },
         Recipe::Binary { op: ArithOp::FAdd, lane: Ty::Float, ext: [None, None], second: Default::default() },
-        Recipe::Compare { op: CmpSel::FCmp, lane: Ty::Float, predicate: Predicate::Float(uno) },
+        Recipe::Compare { op: CmpSel::FCmp, lane: Ty::Float, predicate: Predicate::Float(uno), second_constant: false },
         Recipe::Cast { kind: CastKind::BitCast, dst: Ty::Int(32), src: Ty::Float, folded: false, users: Vec::new() },
         Recipe::Select { lane: Ty::Int(32), predicate: Some(Predicate::Float(uno)) },
         Recipe::Binary { op: ArithOp::Add, lane: Ty::Int(32), ext: [None, None], second: Default::default() },
