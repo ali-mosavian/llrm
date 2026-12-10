@@ -1021,6 +1021,21 @@ fn a_store_of_one_add_before_the_last_add_of_a_store_window_does_not_stop_the_ve
     assert_eq!(text.matches("add <8 x i16>").count(), 1, "{text}");
 }
 
+/// QB using.c `usng_with_exponent` (-Os arm64): `e % 100` and `e % 10` feed
+/// scalar divides and byte stores. The pin's tree costs 0 and stays scalar
+/// (`urem <2 x i32>` by `<100, 10>` is 11 against 14 for the two scalars,
+/// a gather and two extracts: 0 >= 0); ours priced that vector divide 7 and
+/// formed it, +20 B of `fmov`/`ins`/`umov`.
+#[test]
+fn two_remainders_by_different_constants_feeding_scalar_code_stay_scalar_at_size() {
+    let text = run("declare i32 @llvm.abs.i32(i32, i1)\n\
+define void @f(ptr %p, i32 %x) optsize {\nentry:\n  %e = call i32 @llvm.abs.i32(i32 %x, i1 false)\n  \
+%a = urem i32 %e, 100\n  %b = urem i32 %e, 10\n  %q = udiv i32 %a, 10\n  %t1 = trunc i32 %q to i8\n  \
+%o1 = or i8 %t1, 48\n  store i8 %o1, ptr %p, align 1\n  %t2 = trunc i32 %b to i8\n  %o2 = or i8 %t2, 48\n  \
+%p1 = getelementptr i8, ptr %p, i64 1\n  store i8 %o2, ptr %p1, align 1\n  ret void\n}\n");
+    assert!(!text.contains("urem <2 x i32>"), "{text}");
+}
+
 /// object_extent_loop_f32 -O3 (x86_64): lane 1 of four `<4 x float>` stored to
 /// a column (`A[k][j]`) was no tree, "root Gather": the stores of lanes read
 /// from two vectors are a tree of two nodes, a shuffle of the vectors under a

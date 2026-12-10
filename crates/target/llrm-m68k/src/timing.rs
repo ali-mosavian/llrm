@@ -598,18 +598,22 @@ fn priced(
     Ok(Cost { clocks, partial, maximum })
 }
 
-const BASES: [&str; 63] = [
+const BASES: [&str; 64] = [
     "movea", "move", "moveq", "movem", "adda", "addi", "addq", "addx", "add", "suba", "subi", "subq", "subx", "sub",
     "andi", "and", "ori", "or", "eori", "eor", "cmpa", "cmpi", "cmpm", "cmp", "clr", "negx", "neg", "not", "tst",
     "ext", "extb", "swap", "lsl", "lsr", "asl", "asr", "rol", "ror", "roxl", "roxr", "link", "unlk", "lea", "pea",
     "jsr", "jmp", "rts", "bra", "bsr", "mulu", "muls", "divu", "divs", "exg", "nop", "dbf", "dbra", "dbt", "dbne",
-    "dbeq", "scc", "seq", "sne",
+    "dbeq", "scc", "seq", "sne", "cas",
 ];
 
 /// `name` of GNU syntax (`addql`, `bnew`) as the pin's `base.size`.
 fn gnu_mnemonic(name: &str) -> String {
     if BASES.contains(&name) || set_on_condition(name) {
         return name.to_owned();
+    }
+    // `fmoved`, `fmovex`: the coprocessor's operand formats, not `bwls`
+    if let Some(format) = name.strip_prefix("fmove").filter(|f| matches!(*f, "b" | "w" | "l" | "s" | "d" | "x" | "p")) {
+        return format!("fmove.{format}");
     }
     let split = |name: &str| -> Option<(String, char)> {
         let last = name.chars().last()?;
@@ -707,4 +711,22 @@ pub fn from_gnu(text: &str) -> Result<String, String> {
         _ => operands,
     };
     Ok(if operands.is_empty() { name } else { format!("{name} {}", operands.join(", ")) })
+}
+
+#[cfg(test)]
+mod gnu_tests {
+    use super::*;
+
+    /// objdump writes `casl %d0,%d3,%a0@`: `cas` was not in the mnemonics
+    /// `from_gnu` splits, so the 68020's CAS rows were never reached and
+    /// atomic_rmw_loop read "uncovered code in the cycles table".
+    #[test]
+    fn an_objdump_cas_is_priced() {
+        for (gnu, size) in [("casb %d0,%d3,%a0@", "b"), ("casw %d0,%d3,%a0@", "w"), ("casl %d0,%d3,%a0@", "l")] {
+            let text = from_gnu(gnu).unwrap();
+            assert_eq!(text, format!("cas.{size} %d0, %d3, (%a0)"), "{gnu}");
+            let cost = cost_on(Cpu::M68020, &text, 4, false);
+            assert!(cost.as_ref().is_ok_and(|c| c.clocks > 0), "{gnu} -> {text}: {cost:?}");
+        }
+    }
 }

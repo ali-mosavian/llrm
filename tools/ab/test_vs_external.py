@@ -126,3 +126,16 @@ def test_the_report_header_stamps_each_columns_compiler():
     clang_line, gcc_line = bar_compilers.stamp().splitlines()
     assert clang_line.startswith("# clang: ") and bar_compilers.pin_clang.pin() in clang_line
     assert gcc_line.startswith("# gcc: ") and " 15." in gcc_line
+
+
+def test_the_m32_columns_are_an_i486_without_the_pic_the_distro_defaults_to():
+    """gcc -m32 defaults to i686 (cmov) and clang to pentium4 (SSE2): the QB m32 bars were built for an i486; ours emits no PIC."""
+    lines = vs_external.external_commands(PLAIN, "-Os", arch="m32")
+    for name in ("gcc", "clang"):
+        assert all(flag in lines[name] for flag in ("-m32", "-march=i486", "-fno-pic", "-fno-pie")), name
+        assert "-fPIE" not in lines[name], name
+
+
+def test_the_default_columns_are_still_the_x86_64_ones():
+    lines = vs_external.external_commands(PLAIN, "-Os")
+    assert "-m32" not in lines["gcc"] and "-fPIE" in lines["gcc"]

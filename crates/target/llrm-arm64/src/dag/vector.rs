@@ -10,7 +10,8 @@
 //! `BUILD_VECTOR` that is a splat of a constant, the all-zeros and all-ones
 //! vectors, a splat of one value, a value in lane 0 alone, or one constant in
 //! several lanes with the others inserted is lowered; a constant that is no
-//! splat is declined to the legalizer's pool load; any other is built with
+//! splat is declined to the legalizer's pool load unless it is 64 bits and
+//! two moves make it; any other is built with
 //! `INSERT_VECTOR_ELT`. A constant with
 //! undefined lanes is tried only as the splat of its defined lanes (`UndefBits`
 //! of `ConstantBuildVector` is not tried), and `FMOV`, the `FNEG` forms and SVE
@@ -187,8 +188,11 @@ pub fn lower_build_vector(
             return constant_build_vector(dag, vt, unit)
                 .or_else(|| Some(dag.get_node(ISD::Target(aarch64_isd::DUP), vt, &[first])));
         }
-        // Not a splat: the pin's `SDValue()`, the pool load of the legalizer.
-        return None;
+        // Not a splat: a 64-bit vector is packed into an `i64` immediate where
+        // that is at most two moves (`LowerBUILD_VECTOR` [L17448]: cheaper than
+        // the load), else the pin's `SDValue()`, the pool load of the
+        // legalizer.
+        return pack_constant_vector(dag, vt, &lanes, &values);
     }
     let low_only = lanes.iter().skip(1).all(Option::is_none);
     if low_only {
@@ -255,6 +259,42 @@ pub fn lower_build_vector(
         }
     }
     Some(vec)
+}
+
+/// `LowerBUILD_VECTOR`'s packing of a 64-bit constant vector into one `i64`
+/// constant ([L17448]), little-endian: an undefined lane is 0, and the vector
+/// is a bitcast of the scalar where `expandMOVImm` makes it in at most two
+/// instructions (`MOVI`/`MVNI` forms of the whole pattern come first, as
+/// `ConstantBuildVector`).
+fn pack_constant_vector(
+    dag: &mut SelectionDAG,
+    vt: EVT,
+    lanes: &[Option<SDValue>],
+    values: &[u64],
+) -> Option<SDValue> {
+    let lane_bits = vt.element().size_in_bits();
+    if lane_bits as usize * lanes.len() != 64 {
+        return None;
+    }
+    let mut defined = values.iter();
+    let packed = lanes
+        .iter()
+        .enumerate()
+        .fold(
+            0u64,
+            |all, (at, lane)| match lane {
+                Some(_) => all | defined.next().copied().unwrap_or(0) << (lane_bits as usize * at),
+                None => all,
+            },
+        );
+    if let Some(done) = constant_build_vector(dag, vt, packed) {
+        return Some(done);
+    }
+    if !crate::expand_imm::cheap_move_immediate(8, packed as i64) {
+        return None;
+    }
+    let scalar = dag.get_constant(u128::from(packed), EVT::I64);
+    Some(dag.get_node(ISD::BitCast, vt, &[scalar]))
 }
 
 /// `LowerBUILD_VECTOR`'s `MaybeLowHalfZeroHigh` block.
