@@ -53,7 +53,9 @@ static OPCOSTS: LazyLock<llrm_target::opcosts::Description> = LazyLock::new(|| {
     llrm_target::opcosts::Description::parse(include_str!("opcosts.txt")).expect("opcosts.txt parses")
 });
 
-/// DEVIATE THROUGHPUT (owner x86-m64, exit 2026-12-20): the x86-64 column's
+/// DEVIATE THROUGHPUT (owner x86-m64, exit 2027-03-10): unreached at m64 since
+/// `unroll_milliclocks_per_byte` is 0 (0 of 124 QB modules at O1..Os, 0 bench
+/// programs, counted 2026-12-10); the x86-64 column's
 /// processor resources (`machine/tune/x86/x86-64.toml` `[schedule]`, the pin's
 /// SandyBridgeModel) and latencies, each operation the sum of its forms as the
 /// clock table is. A form the schedule does not list occupies no resource.
@@ -542,7 +544,7 @@ impl llrm_target::Target for M64 {
                             // see Tuning.
                             imul_over_chains: true,
                             // DEVIATE INLINE-BARS-M64 (owner
-                            // llrm-target-x86-m64-b, exit 2026-12-20): see
+                            // llrm-target-x86-m64-b, exit 2027-03-10): see
                             // `Tuning::inline_threshold_o1`. gcc's -O1 and -O2
                             // inline less than the pin's 225: QB m64 text was
                             // over the best of gcc and clang by 43390 B (O1, 94
