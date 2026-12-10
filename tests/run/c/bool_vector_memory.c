@@ -36,3 +36,4 @@ int main(void)
     report((long)(carry_64(0x8000000000000001ull, 0xF000000000000000ull, 1) >> 32)); report((long)(carry_64(0x8000000000000001ull, 0xF000000000000000ull, 0) & 0xffffffffu));
     return 0;
 }
+// x86-widths: the .out holds 64-bit values (a 64-lane mask)
