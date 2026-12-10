@@ -708,8 +708,7 @@ pub(crate) fn perfect_shuffle_cost(
 /// one-instruction masks (a lane splat, `zip`, `trn`, `uzp`, `rev`) at one,
 /// then the rows of `ShuffleTbl` (L7194), by register for a vector that
 /// splits. A mask of the sub-register vectors and the `BaseT` fall-through
-/// are not priced (DEVIATE SLP5 arm64 2026-12-15 (closes
-/// when class row SLP lands)).
+/// are not priced.
 pub(crate) fn shuffle_cost(
     kind: llrm_mir::tti::ShuffleKind,
     ty: VectorTy,

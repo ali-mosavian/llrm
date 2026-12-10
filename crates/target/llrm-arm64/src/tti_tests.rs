@@ -965,6 +965,21 @@ fn a_single_source_shuffle_costs_what_the_pin_prices() {
     assert_eq!(single(Ty::Float, 4, &[0, 0, 0, 0]), Some(1));
 }
 
+/// A `<4 x i16>` reverse (`rev64`) was priced 1 by the kind rows; the pin's
+/// `getShuffleCost` takes any 4-lane 16 or 32-bit mask from the perfect-shuffle
+/// table first (L7160), and the table's cost for `[3, 2, 1, 0]` is 2: `opt
+/// -mtriple=aarch64-linux-gnu -passes='print<cost-model>'
+/// -cost-kind=throughput` on `shufflevector <4 x i16> %a, <4 x i16> %b, <4 x
+/// i32> <3, 2, 1, 0>`.
+#[test]
+fn a_four_lane_i16_reverse_costs_two() {
+    let tti = AArch64::of_cpu("generic").unwrap();
+    for k in [CostKind::RecipThroughput, CostKind::CodeSize] {
+        let cost = tti.shuffle_cost(ShuffleKind::Reverse, VectorTy { lane: Ty::Int(16), count: 4 }, &[3, 2, 1, 0], k);
+        assert_eq!(cost.map(|c| c.value), Some(2), "{k:?}");
+    }
+}
+
 /// A 4-lane shuffle of 16 or 32-bit lanes is the perfect-shuffle table's cost
 /// (`getShuffleCost` L7160), whatever its kind: `[2, 0, 3, 1]` was unpriced,
 /// so an SLP tree that needed it never formed, and a 4 x i16 reverse was 1
