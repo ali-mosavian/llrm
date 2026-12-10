@@ -1865,10 +1865,12 @@ impl InlineSpiller<'_> {
         // load).
         // Only a value this copy alone defines: one a tied instruction
         // redefines (`mov v, [h]; mulsd v, [k]`) is not the load
-        // afterwards. DEVIATE REMAT-VN-1 x86 2026-12-15: the tables are
+        // afterwards. DEVIATE REMAT-VN-1 x86 2027-03-10: the tables are
         // per register, the pin remakes per value number
-        // (`getVNInfoAt`); this guard narrows them. Exit: answer from
-        // the reaching def by value number.
+        // (`getVNInfoAt`); this guard narrows them. A guard against a
+        // miscompile (#11075), so it is not ablated: the path is reached by
+        // no QB module, bench program or run test at O2/Os (counted
+        // 2026-12-10). Exit: answer from the reaching def by value number.
         let alone = |lis: &LiveIntervals, value: u32| {
             lis.operands(value).iter().all(|operand| !operand.is_def || operand.instr == user)
         };
