@@ -61,24 +61,26 @@ pub fn is_trivially_re_materializable(
         // pin flags each target's literal move `isReMaterializable` in its
         // own .td, and arm64 names it `MOVImm`.
         (Operation::Move, _, [Loc::Imm(imm)]) => def.uses.is_empty() && into.width == imm.width,
-        // `LEA32r` of registers: the generic
-        // `isReallyTriviallyReMaterializable` takes a virtual-register use;
+        // `LEA32r` and `LEA64r` of registers: the generic
+        // `isReMaterializableImpl` takes a virtual-register use;
         // `allUsesAvailableAt` asks at the use whether the registers still
-        // hold. The pin does not flag `LEA16r`.
+        // hold. The pin flags neither `LEA16r` nor `LEA64_32r` (a 32-bit
+        // result of a 64-bit address): the result is as wide as the address
+        // and at least 32 bits.
         (Operation::Address, Some("lea"), [Loc::Mem(cell)]) if !def.uses.is_empty() => {
-            (into.width, cell.width) == (4, 4) && def.spread.is_empty() && !def.volatile
+            into.width == cell.width && into.width >= 4 && def.spread.is_empty() && !def.volatile
         }
-        // `LEA32r` of a frame index or a global, no register in it.
-        // DEVIATE RM16-FRAME-LEA (owner x86-m16, exit 2026-12-31): the 16-bit
-        // one too, which the pin does not flag (`LEA16r`); real mode spills the
-        // address otherwise.
+        // `LEA32r` and `LEA64r` of a frame index or a global, no register in
+        // it. DEVIATE RM16-FRAME-LEA (owner x86-m16, exit 2026-12-31): the
+        // 16-bit one too, which the pin does not flag (`LEA16r`); real mode
+        // spills the address otherwise.
         (Operation::Address, Some("lea"), [source]) => {
             let (addr, through, index) = match source {
                 Loc::Address(a) => (a.addr, a.through, a.index_through),
                 Loc::Mem(cell) if cell.base.is_none() && cell.index.is_none() => (cell.addr, cell.through, RegId::None),
                 _ => return false,
             };
-            matches!(into.width, 2 | 4)
+            matches!(into.width, 2 | 4 | 8)
                 && def.uses.is_empty()
                 && index == RegId::None
                 && addr.is_some_and(|addr| {
@@ -446,6 +448,22 @@ mod tests {
         assert!(is_trivially_re_materializable(&lea, false));
     }
 
+    /// x86-64 QuickrBasic `lexr_line` -Os: `lea 0x50(%rbx)` field addresses
+    /// were held across a loop in registers and spill slots, because only a
+    /// 32-bit `lea` of registers was made again; the pin flags `LEA64r` too.
+    #[test]
+    fn test_a_64_bit_lea_of_registers_is_made_again() {
+        let cell = Mem { base: Some(Held { value: 2, width: 8, offset: 0 }), offset: 0x50, ..Mem::new(None, 8) };
+        let what = Semantics {
+            name: Some("lea".into()),
+            dests: vec![Loc::Held(Held { value: 1, width: 8, offset: 0 })],
+            sources: vec![Loc::Mem(cell)],
+            ..Semantics::new(Operation::Address)
+        };
+        let lea = Insn::new(0, None, Some(what), vec![1], vec![2]);
+        assert!(is_trivially_re_materializable(&lea, false));
+    }
+
     /// The pin flags `LEA32r` and `LEA64r` `isReMaterializable` and not
     /// `LEA16r`
     /// ([X86InstrArithmetic.td:18-40](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86InstrArithmetic.td#L18-L40)):
@@ -461,6 +479,28 @@ mod tests {
         };
         let lea = Insn::new(0, None, Some(what), vec![1], vec![2]);
         assert!(!is_trivially_re_materializable(&lea, false));
+    }
+
+    /// x86-64 QuickrBasic `fuse_code` -Os: the address of a frame cell (`lea
+    /// 0x41(%rsp)`), hoisted out of a loop, was stored to a spill slot and
+    /// reloaded, because only a 16- or 32-bit `lea` of a frame cell or symbol
+    /// was made again. The pin flags `LEA64r` too and remakes it at each use:
+    /// 1468 B against its 1293 B on the same IR.
+    #[test]
+    fn test_a_64_bit_lea_of_a_frame_cell_or_symbol_is_made_again() {
+        let lea = |space, through| {
+            let mut cell = Mem::new(Some(crate::model::ir::Addr::new(space, 16)), 8);
+            cell.through = through;
+            let what = Semantics {
+                name: Some("lea".into()),
+                dests: vec![Loc::Held(Held { value: 1, width: 8, offset: 0 })],
+                sources: vec![Loc::Mem(cell)],
+                ..Semantics::new(Operation::Address)
+            };
+            Insn::new(0, None, Some(what), vec![1], vec![])
+        };
+        assert!(is_trivially_re_materializable(&lea(Space::Frame, RegId::BP), false), "a frame cell");
+        assert!(is_trivially_re_materializable(&lea(Space::External, RegId::None), false), "a symbol");
     }
 
     /// `values` leaves out a literal read wider than the move that makes it
