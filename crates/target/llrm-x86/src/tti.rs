@@ -856,6 +856,15 @@ fn xmm_pieces(ty: VectorTy) -> Option<i64> {
     }
     let lane = match ty.lane {
         Ty::Int(bits @ (8 | 16 | 32 | 64)) => bits,
+        // A mask (`<16 x i1>`, a compare's result) is promoted to the lanes
+        // that fill a register (`v16i8`, `v4i32`), a wider one split first.
+        Ty::Int(1) => {
+            return match ty.count {
+                2 | 4 | 8 | 16 => Some(1),
+                32 | 64 => Some(i64::from(ty.count / 16)),
+                _ => None,
+            };
+        }
         _ => return None,
     };
     if let Some(mvt) = MVT::integer(lane).and_then(|element| MVT::vector(element, ty.count)) {
@@ -2035,6 +2044,24 @@ impl Tti for X86 {
             _ => return None,
         };
         row[kind.index()].map(|each| Cost::of(pieces * (extra + each)))
+    }
+
+    /// `X86TTIImpl::getArithmeticReductionCost` of an `or` or `and` of a mask:
+    /// `SSE2BoolReduction` (`pmovmskb` + `cmp`: 2) beside the logic ops that
+    /// join the registers of a wider mask. The other reductions are not priced.
+    /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Target/X86/X86TargetTransformInfo.cpp#L6453-L6494>
+    fn vector_reduction_cost(
+        &self,
+        kind: llrm_mir::intrinsics::ReduceKind,
+        ty: VectorTy,
+        _ordered: bool,
+        _cost_kind: CostKind,
+    ) -> Option<Cost> {
+        use llrm_mir::intrinsics::ReduceKind;
+        if !self.vector_values() || ty.lane != Ty::Int(1) || !matches!(kind, ReduceKind::Or | ReduceKind::And) {
+            return None;
+        }
+        xmm_pieces(ty).map(|pieces| Cost::of(pieces - 1 + 2))
     }
 
     /// `X86TTIImpl::getArithmeticInstrCost`, the SSE2 rows of the integer ops

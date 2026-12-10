@@ -194,6 +194,17 @@ pub(crate) fn lane_cost(
     if !matches!(ty.lane, Ty::Float | Ty::Double | Ty::Int(16 | 32 | 64)) {
         return None;
     }
+    // A count that is no power of two widens, and the lane is priced by the
+    // row of the register it falls in (`X86TTIImpl::getVectorInstrCost`,
+    // X86TargetTransformInfo.cpp L5426-5428: `Index % NumElts`; `<5 x
+    // float>` is two `<4 x float>`).
+    let (ty, index) = match ty.count {
+        3 | 5..=7 => {
+            let per_register = 128 / lane_bits(ty.lane)?;
+            (VectorTy { count: per_register, ..ty }, index % per_register)
+        }
+        _ => (ty, index),
+    };
     let kind = kind_name(cost_kind);
     let ty = type_name(ty)?;
     match op {
@@ -341,4 +352,13 @@ pub(crate) fn float_memory_op_cost(
     }
     let op = if op == MemoryOp::Load { "load" } else { "store" };
     lookup(format!("{} {op} {}", kind_name(cost_kind), type_name(ty)?))
+}
+
+fn lane_bits(lane: Ty) -> Option<u32> {
+    match lane {
+        Ty::Int(bits @ (16 | 32 | 64)) => Some(u32::from(bits)),
+        Ty::Float => Some(32),
+        Ty::Double => Some(64),
+        _ => None,
+    }
 }
