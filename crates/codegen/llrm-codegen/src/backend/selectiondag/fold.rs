@@ -204,6 +204,20 @@ impl SelectionDAG {
                 if op_opcode == ISD::Undef {
                     return Folded::Done(self.get_constant(0, vt));
                 }
+                // `(zext (trunc x))` is `x` when its high bits are known zero
+                // ([pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/SelectionDAG.cpp#L7263)).
+                // Not for an `and` source: targets read that as a `zext_inreg`.
+                // Scalars only: the known bits of a vector are not lane-wise
+                // here.
+                if op_opcode == ISD::Truncate && !vt.is_vector() {
+                    let x = self.operand(n1, 0);
+                    if self.value_type(x) == vt && self.opcode(x) != ISD::And {
+                        let high = mask(vt.size_in_bits()) & !mask(n1_type.size_in_bits());
+                        if super::known_bits::masked_value_is_zero(self, x, high) {
+                            return Folded::Done(x);
+                        }
+                    }
+                }
             }
             ISD::AnyExtend => {
                 if n1_type == vt {

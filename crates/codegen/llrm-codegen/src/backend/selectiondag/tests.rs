@@ -16,6 +16,7 @@ mod abs;
 mod action_table;
 mod add_simplify;
 mod and_fold;
+mod zext_of_trunc;
 mod and_simplify;
 mod assert_ext;
 mod bit_counts;
