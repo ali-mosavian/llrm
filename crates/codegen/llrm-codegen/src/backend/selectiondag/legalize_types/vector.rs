@@ -53,6 +53,8 @@ pub(super) fn is_elementwise(op: ISD) -> bool {
         ISD::Add
             | ISD::Sub
             | ISD::Mul
+            | ISD::MulHS
+            | ISD::MulHU
             | ISD::UDiv
             | ISD::SDiv
             | ISD::URem

@@ -611,6 +611,11 @@ fn a_vector_divide_by_a_splat_constant_is_priced_as_the_pins_rows() {
     assert_eq!(cost(UDiv, 16, 8, OperandInfo::constant(10, 16)), Some(6));
     assert_eq!(cost(SDiv, 32, 8, ten), Some(12), "two registers");
     assert_eq!(cost(SDiv, 32, 4, OperandInfo::constant(-8, 32)), Some(6), "the negation of a power of two");
+    // A type under a register costs the register it widens to (the pin's rows
+    // for `<2 x i32>` and `<4 x i16>`).
+    assert_eq!(cost(SDiv, 32, 2, ten), Some(6));
+    assert_eq!(cost(SRem, 32, 2, eight), Some(11));
+    assert_eq!(cost(UDiv, 16, 4, OperandInfo::constant(10, 16)), Some(6));
     assert_eq!(cost(SDiv, 32, 4, OperandInfo::ANY), None, "a variable divisor");
     assert_eq!(cost(SDiv, 32, 4, OperandInfo { non_uniform: true, ..ten }), None, "lanes that differ");
     assert_eq!(cost(UDiv, 64, 2, OperandInfo::constant(10, 64)), None, "64-bit lanes");

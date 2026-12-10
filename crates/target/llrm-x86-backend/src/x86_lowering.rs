@@ -5172,6 +5172,25 @@ pub(crate) fn num_sign_bits_for_target_node(
     }
 }
 
+/// The odd lanes down to the even places, `pshufd` {1, 1, 3, 3}; of a splat
+/// build vector the splat itself (`getVectorShuffle` of one). The lanes of a
+/// widened constant past the original are undefined: only the first two, the
+/// ones the shuffle reads, must be the splat.
+fn odd_lanes_down(
+    dag: &mut SelectionDAG,
+    value: SDValue,
+) -> SDValue {
+    let splat = dag.opcode(value) == ISD::BuildVector && {
+        let ops = &dag.node(value).ops;
+        !dag.is_undef(ops[0]) && !dag.is_undef(ops[1]) && ops.iter().all(|lane| *lane == ops[0] || dag.is_undef(*lane))
+    };
+    if splat {
+        return value;
+    }
+    let by = dag.get_constant_with(0xF5, EVT::I8, true, false);
+    dag.get_node(x86isd::PSHUFD, EVT::Simple(MVT::V4I32), &[value, by])
+}
+
 /// `LowerMUL` for `v4i32` without `pmulld` ([L30010][pin]): `pmuludq` of the
 /// even lanes and of the odd lanes (moved down by `pshufd`), then the two
 /// products' low halves interleaved by `pshufd` and `punpckldq`.
@@ -5189,7 +5208,7 @@ fn lower_mul_v4i32(
         dag.get_node(x86isd::PSHUFD, four, &[value, by])
     };
     // The odd lanes down to the even places: {1, 1, 3, 3}.
-    let (a_odd, b_odd) = (shuffle(dag, a, 0xF5), shuffle(dag, b, 0xF5));
+    let (a_odd, b_odd) = (odd_lanes_down(dag, a), odd_lanes_down(dag, b));
     let product = |dag: &mut SelectionDAG, x: SDValue, y: SDValue| {
         let (x, y) = (dag.get_node(ISD::BitCast, two, &[x]), dag.get_node(ISD::BitCast, two, &[y]));
         let wide = dag.get_node(x86isd::PMULUDQ, two, &[x, y]);
@@ -5219,13 +5238,7 @@ fn lower_mulh_v4i32(
         let by = dag.get_constant_with(order, EVT::I8, true, false);
         dag.get_node(x86isd::PSHUFD, four, &[value, by])
     };
-    // `getVectorShuffle` of a splat build vector is the splat.
-    let moved = |dag: &mut SelectionDAG, value: SDValue| {
-        let splat = dag.opcode(value) == ISD::BuildVector
-            && dag.node(value).ops.iter().all(|lane| *lane == dag.operand(value, 0));
-        if splat { value } else { shuffle(dag, value, 0xF5) }
-    };
-    let (a_odd, b_odd) = (moved(dag, a), moved(dag, b));
+    let (a_odd, b_odd) = (odd_lanes_down(dag, a), odd_lanes_down(dag, b));
     let product = |dag: &mut SelectionDAG, x: SDValue, y: SDValue| {
         let (x, y) = (dag.get_node(ISD::BitCast, two, &[x]), dag.get_node(ISD::BitCast, two, &[y]));
         let wide = dag.get_node(x86isd::PMULUDQ, two, &[x, y]);

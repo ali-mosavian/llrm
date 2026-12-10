@@ -2050,16 +2050,15 @@ impl Tti for X86 {
     ///
     /// DEVIATE X86V2 (owner x86-m64, exit 2026-12-31): a divide or remainder
     /// is priced by `vector_arithmetic_cost_op2` where the backend lowers it
-    /// (a splat constant, whole registers of 16- or 32-bit lanes). Not priced,
-    /// so its loop stays scalar: a variable divisor (the pin 44 to 2000), a
-    /// constant that differs by lane, 8- and 64-bit lanes, and a type under a
-    /// register (`<2 x i32>`: the pin widens it, then unrolls the divide).
-    /// Measured 2026-12-01 at -O2: 16 such queries in QB (10 `<2 x i{8,16,32}>`
-    /// by a splat, 3 by lane constants, 2 `<2 x i64>`, 1 variable), 12 in the
-    /// tests and bench (9 by lane constants). QB .text with the rows off
-    /// against on: -O2 and -O3 +496 B (`synth.c` `voices`), -O1 and -Os
-    /// identical; the pin also vectorizes `synth_init` and `render` there
-    /// (83,542 B against 81,923).
+    /// as the pin (a splat constant of 16- or 32-bit lanes, a type under a
+    /// register widened to one). Not priced, so its loop stays scalar: a
+    /// variable divisor (the pin 2000), 64-bit lanes (the pin 200), 8-bit
+    /// lanes and a constant that differs by lane (the pin 15 for four
+    /// lanes), whose lowering is longer than the pin's (`<16 x i8>` by 3: 75
+    /// instructions against 14; `<4 x i32>` by `<3,5,7,9>`: 29 against 18).
+    /// Pin costs read 2026-12-10 (`d1106deb71cc`): the first two are never
+    /// worth a loop. Queries in QB at -O2 (2026-12-01): 3 by lane constants,
+    /// 2 `<2 x i64>`, 1 variable.
     fn vector_arithmetic_cost(
         &self,
         op: ArithOp,
