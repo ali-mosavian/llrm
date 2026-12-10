@@ -414,6 +414,25 @@ fn cost(
     use ShuffleKind as K;
     let lt = legalize(ty.lane, ty.count)?;
     let n = ty.count as i32;
+    // `getInstructionCost` of a narrowing `shufflevector` asks for the low lanes
+    // (`ExtractMask`, `Index` 0): the subvector at the start of a vector is
+    // free, an aligned one the registers it takes, else a single-source
+    // permute (X86TargetTransformInfo.cpp:2061).
+    if kind == ShuffleKind::ExtractSubvector && mask.len() < ty.count as usize {
+        let at = mask.iter().position(|&m| m != POISON)?;
+        let start = mask[at] - at as i32;
+        if start < 0 || mask.iter().enumerate().any(|(i, &m)| m != POISON && m != start + i as i32) {
+            return None;
+        }
+        if start % lt.lanes as i32 == 0 {
+            return Some(0);
+        }
+        let sub = legalize(ty.lane, mask.len() as u32)?;
+        if start % sub.lanes as i32 == 0 && lt.lanes % sub.lanes == 0 {
+            return Some(i64::from(sub.registers));
+        }
+        return table(ShuffleKind::PermuteSingleSrc, lt.bits).map(|row| i64::from(lt.registers) * row[column(cost_kind)]);
+    }
     if (!mask.is_empty() && mask.len() != ty.count as usize) || mask.iter().any(|&m| m < POISON || m >= 2 * n) {
         return None;
     }
