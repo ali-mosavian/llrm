@@ -72,3 +72,23 @@ fn a_bitcast_the_known_bits_walk_has_no_rule_for_does_not_hang_the_compile() {
     }
     assert!(child.wait().unwrap().success());
 }
+
+/// With the known bits of `MUL_IMM` ported, `x * 11` of a zero-extended byte
+/// gained a `movzx rcx, ecx` the pin does not emit (accumulator_forms +2
+/// instructions, gapped_insertion_sort_words O3 +17).
+#[test]
+fn a_zero_extended_byte_times_eleven_has_no_movzx_of_the_product() {
+    let llc = tools::llc();
+    let dir = scratch::dir("mul-imm-zext");
+    let asm = dir.join("a.s");
+    let run = tools::cc("x86_64-linux")
+        .env("LLRM_LLC", llc)
+        .args(["-O2", "-w", "-S", "-o"])
+        .arg(&asm)
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/mul_imm_zext.c"))
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let text = std::fs::read_to_string(asm).unwrap();
+    assert!(!text.contains("movzx rcx, ecx"), "{text}");
+}

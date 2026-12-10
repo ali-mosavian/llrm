@@ -43,7 +43,6 @@ pub fn known_bits_for_target_node(
             let (y, x) = (operand(1), operand(0));
             Some(KnownBits { zero: (y.zero | x.one) & all, one: y.one & x.zero, width })
         }
-        pin::MUL_IMM => Some(operand(1).mul(operand(0))),
         // The product of the low halves of each lane.
         pin::PMULUDQ => {
             let half = lane_width / 2;
@@ -107,15 +106,6 @@ mod tests {
         let y = dag.get_register(EVT::I32, 5);
         let node = dag.get_node(pin::ANDNP, EVT::I32, &[mask, y]);
         assert_eq!(bits(&dag, node), (0xff00, 0));
-    }
-
-    #[test]
-    fn a_mul_imm_by_a_multiple_of_four_has_two_zero_low_bits() {
-        let mut dag = dag();
-        let x = dag.get_register(EVT::I32, 5);
-        let by = dag.get_constant(4, EVT::I32);
-        let node = dag.get_node(pin::MUL_IMM, EVT::I32, &[x, by]);
-        assert_eq!(bits(&dag, node).0 & 0b11, 0b11);
     }
 
     #[test]
