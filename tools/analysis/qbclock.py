@@ -35,21 +35,12 @@ import execcount  # noqa: E402
 import qbdrivers  # noqa: E402
 import qbrow  # noqa: E402
 import stamp  # noqa: E402
+from bar_compilers import ARM64_GCC, GCC, gcc_major  # noqa: E402,F401  (the bar compilers: one resolver, `bar_compilers`)
 from external_flags import flags as external_flags  # noqa: E402
 
-# The bar compiler: baselines name gcc-15 (15.2); plain `gcc` is the distro's 13.4, which does not inline what 15 does (QB arrays.bas ran 2.6x the cycles).
-GCC = os.environ.get("QB_GCC", "gcc-15")
-ARM64_GCC = os.environ.get("QB_ARM64_GCC", "aarch64-linux-gnu-gcc-15")
 # The perf build (no EXEC_COUNT counters, no -g): what the clock bars measure; `build/host` is the -O1 test build.
 BUILD_TARGET = "build/hostperf/basic"
 MULTIARCH = ("-isystem", "/usr/include/x86_64-linux-gnu")
-
-
-def gcc_major(gcc=GCC):
-    try:
-        return int(subprocess.run([gcc, "-dumpversion"], capture_output=True, text=True).stdout.split(".")[0])
-    except (ValueError, OSError):
-        return None
 
 
 def bar_flags(arch, major=None):
