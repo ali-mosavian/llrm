@@ -515,7 +515,7 @@ fn priced_verdict(
     // weight for them (`ASSUMED_TRIPS` for an unknown one: shellsort's 6-trip
     // `for gap` around a while loop is unrolled by the pin, 146 < 300). A loop
     // whose trips the pin has none for is priced by the trips known inside.
-    let weights: Option<std::collections::HashMap<BlockId, i64>> = (up.trip_source != TripSource::Pin).then(|| {
+    let weights: Option<IdMap<BlockId, i64>> = (up.trip_source != TripSource::Pin).then(|| {
         let cx = llrm_analysis::scev::Cx {
             context: &*run.context,
             globals: run.globals,
@@ -526,7 +526,7 @@ fn priced_verdict(
             tree: &analyzed.tree,
             assumptions: &analyzed.assumptions,
         };
-        let mut weights = std::collections::HashMap::new();
+        let mut weights = IdMap::new();
         for &block in lp.get_blocks() {
             let (mut weight, mut around) = (1i64, analyzed.loops.get_loop_for(block));
             while let Some(inner) = around {
@@ -730,7 +730,7 @@ fn constant_operand_uses(
     run: &Run,
     analyzed: &Analyzed,
     lp: Loop,
-    weights: Option<&std::collections::HashMap<BlockId, i64>>,
+    weights: Option<&IdMap<BlockId, i64>>,
 ) -> (i64, IdSet<ValueId>) {
     let function = &*run.function;
     let header = lp.get_header();
