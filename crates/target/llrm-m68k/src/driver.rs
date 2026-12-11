@@ -800,22 +800,43 @@ pub fn object_flagged(
         crate::elf::object_with_branches(name, &items, &exports, &variables, long_branches)
     };
     let mut settled = model.resolved(data_bytes);
-    let mut object = build(settled)?;
     // Auto assumes the globals sit within a 16-bit displacement of the code
     // that names them, and the code is in front of them: the module's `.text`
     // counts with its data, and the runtime it pulls (when it refers to any)
-    // takes `LIBRARY_ROOM`. Known only once compiled, so a module whose text
-    // and data together pass what is left of the reach is built again with
-    // absolute data.
-    let room = if pulls_runtime(&object, cpu) { CodeModel::LIBRARY_ROOM } else { 0 };
-    if model == CodeModel::Auto
-        && settled == CodeModel::Small
-        && text_bytes(&object) + data_bytes > CodeModel::SMALL_REACH - room
-    {
+    // takes `LIBRARY_ROOM`. The text is known only once compiled, so a module
+    // whose text and data pass what is left of the reach is built again with
+    // absolute data. A module the size table puts far past the reach is built
+    // absolute at once: the build for pc-relative data would be thrown away.
+    let auto = model == CodeModel::Auto && settled == CodeModel::Small;
+    let skipped = auto && CodeModel::far_past_reach(text_estimate(&module, &layout, cpu), data_bytes);
+    if skipped {
         settled = CodeModel::Medium;
+    }
+    let mut object = build(settled)?;
+    let room = if pulls_runtime(&object, cpu) { CodeModel::LIBRARY_ROOM } else { 0 };
+    let past = text_bytes(&object) + data_bytes > CodeModel::SMALL_REACH - room;
+    if auto && past != skipped {
+        // the build kept is the other one: the estimate was wrong, or the
+        // text passed the reach only once built
+        settled = if past { CodeModel::Medium } else { CodeModel::Small };
         object = build(settled)?;
     }
     crate::elf::write(&object).map_err(|error| error.0)
+}
+
+/// The size table's estimate of the bytes of `.text` of `module`.
+fn text_estimate(
+    module: &Module,
+    layout: &llrm_mir::datalayout::DataLayout,
+    cpu: Cpu,
+) -> usize {
+    let costs = M68kMachine { cpu }.size_costs();
+    let bytes: i64 = module
+        .functions()
+        .filter(|(_, _, function)| !function.is_declaration())
+        .map(|(_, _, function)| llrm_transforms::walk::function_bytes(module, layout, &costs, function))
+        .sum();
+    usize::try_from(bytes).unwrap_or(0)
 }
 
 /// Whether `object` calls a routine the compiler's lowering introduces for

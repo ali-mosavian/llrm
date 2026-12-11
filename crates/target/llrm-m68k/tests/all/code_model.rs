@@ -293,3 +293,48 @@ fn auto_reserves_room_for_a_libcall_not_for_a_double_underscore_name() {
         assert_eq!(auto, small, "{cpu:?}: a user routine is not the runtime");
     }
 }
+
+/// `plat/synth/synth.c` (97 KB of code at 68000 -O2) was built twice, 99.6 Gi
+/// instructions of which half was the pc-relative build thrown away: the
+/// whole backend ran for data the code could not reach. A module the size
+/// table puts far past the reach (here 18 KB of code and 26 KB of data) is
+/// built once, as medium.
+/// `@g` and 26 KB of zeros beside it.
+const PADDED_G: &str = "@g = global i32 0\n@pad = global [26000 x i8] zeroinitializer\n";
+
+#[test]
+fn auto_builds_a_module_far_past_the_reach_once() {
+    for cpu in ["68000", "68020"] {
+        let cpu = cpu_of(cpu).unwrap();
+        let ir = stores_ir(3_000).replacen("@g = global i32 0\n", PADDED_G, 1);
+        let lowered = |model| {
+            let before = llrm_m68k::driver::lowerings();
+            let object = object_in(&ir, cpu, Level::Os, "big", model).expect("compiles");
+            (object, llrm_m68k::driver::lowerings() - before)
+        };
+        let (auto, built) = lowered(CodeModel::Auto);
+        let (medium, once) = lowered(CodeModel::Medium);
+        assert_eq!(auto, medium, "{cpu:?}: absolute data");
+        assert_eq!(built, once, "{cpu:?}: Auto built the function {built} times, medium {once}");
+    }
+}
+
+/// The estimate is a floor on a verdict, not the verdict: a module a little
+/// past what is left of the reach (the text known only once built) still
+/// takes the second build.
+#[test]
+fn auto_still_rebuilds_a_module_the_estimate_leaves_in_doubt() {
+    for cpu in ["68000", "68020"] {
+        let cpu = cpu_of(cpu).unwrap();
+        let ir = stores_calling_ir(3_400, "__divsi3");
+        let lowered = |model| {
+            let before = llrm_m68k::driver::lowerings();
+            let object = object_in(&ir, cpu, Level::Os, "big", model).expect("compiles");
+            (object, llrm_m68k::driver::lowerings() - before)
+        };
+        let (auto, built) = lowered(CodeModel::Auto);
+        let (small, once) = lowered(CodeModel::Small);
+        assert_eq!(auto, object_in(&ir, cpu, Level::Os, "big", CodeModel::Medium).unwrap(), "{cpu:?}: absolute data");
+        assert_eq!(built, 2 * once, "{cpu:?}: built {built} times, a small build is {once}");
+    }
+}
