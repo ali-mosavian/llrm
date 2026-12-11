@@ -130,7 +130,7 @@ use llrm_analysis::manager::{AssumptionCache, ExposedFrames};
 use llrm_analysis::num::Num as BigInt;
 use llrm_mir::context::{ConstantKind, Context, signed};
 use llrm_mir::datalayout::DataLayout;
-use llrm_mir::dense::IdSet;
+use llrm_mir::dense::{IdMap, IdSet};
 use llrm_mir::edit::Position;
 use llrm_mir::facts::Fact;
 use llrm_mir::lowering::CgpStep;
@@ -607,7 +607,7 @@ struct CallSites {
     cold: IdSet<InstId>,
     /// Each atomic access with the index of its address operand and of the
     /// operand of the type it moves (`None`: the result's).
-    atomics: std::collections::HashMap<InstId, (usize, Option<usize>)>,
+    atomics: IdMap<InstId, (usize, Option<usize>)>,
 }
 
 impl CallSites {
@@ -634,7 +634,7 @@ fn cold_calls(
     function: &Function,
 ) -> CallSites {
     let optimizes_for_size = function.optimizes_for_size();
-    let mut sites = CallSites { cold: IdSet::new(), atomics: std::collections::HashMap::new() };
+    let mut sites = CallSites { cold: IdSet::new(), atomics: IdMap::new() };
     for (_, inst) in function.walk() {
         if !matches!(function.instruction(inst).opcode, Opcode::Call(_)) {
             continue;
