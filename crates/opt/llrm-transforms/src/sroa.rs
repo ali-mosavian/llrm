@@ -40,10 +40,9 @@
 //! - `fixLoadStoreAlign` (L4180): MIR cannot rewrite a load's alignment in
 //!   place, so the loads and stores through a rewritten phi or select keep
 //!   theirs.
-//! - A memset or memcpy keeps no alignment or alias metadata of its own
-//!   (`setDestAlignment`, `setAAMetadata`); a memmove split to a memcpy keeps
-//!   its callee (`CreateMemCpy`, L4020); a lifetime marker names its size, as
-//!   MIR's does.
+//! - A memset or memcpy keeps no alias metadata of its own (`setAAMetadata`); a
+//!   memmove split to a memcpy keeps its callee (`CreateMemCpy`, L4020); a
+//!   lifetime marker names its size, as MIR's does.
 //! - `AssumptionCache`, `DomTreeUpdater`, statistics, names that follow
 //!   `.sroa.` suffix rules.
 //! - Offsets are `i128` kept in `0..2^index width` after each GEP, as the
@@ -71,7 +70,7 @@ use llrm_mir::datalayout::DataLayout;
 use llrm_mir::edit::Position;
 use llrm_mir::intrinsics::Intrinsic;
 use llrm_mir::module::{Function, InstId, Operand, Use, ValueId};
-use llrm_mir::opcode::{CastOp, Flags, Opcode};
+use llrm_mir::opcode::{Attribute, CastOp, Flags, Opcode};
 use llrm_mir::passes::{self, Analyses, FunctionPass, PreservedAnalyses};
 use llrm_mir::types::{Type, TypeId};
 use llrm_mir::{Constant, ConstantKind, Context};
@@ -209,6 +208,28 @@ fn supported_int_size(
     odd_sizes: bool,
 ) -> bool {
     odd_sizes || matches!(bytes, 1 | 2 | 4 | 8) || layout.legal_integer((bytes * 8) as u32)
+}
+
+/// The alignment `call` states for its `argument`th operand: one where it
+/// states none (`valueOrOne`).
+fn argument_align(
+    function: &Function,
+    call: InstId,
+    argument: usize,
+) -> u64 {
+    match &function.instruction(call).opcode {
+        Opcode::Call(info) => info
+            .argument_attrs
+            .get(argument)
+            .into_iter()
+            .flatten()
+            .find_map(|attr| match attr {
+                Attribute::Int(name, value) if name == "align" => Some(*value),
+                _ => None,
+            })
+            .unwrap_or(1),
+        _ => 1,
+    }
 }
 
 /// `commonAlignment(A, Offset)`: the alignment `offset` bytes into something
@@ -3391,6 +3412,8 @@ impl<'a, 'b, 'c> State<'a, 'b, 'c> {
         let Some(len) = constant_unsigned(self.context(), length) else {
             let pointer = self.new_alloca_slice_ptr(rewriter, memset);
             self.unit.function.set_operand(memset, 0, pointer);
+            let slice_align = self.slice_align(rewriter);
+            self.unit.function.set_argument_align(memset, 0, slice_align);
             self.delete_if_trivially_dead(dest);
             return false;
         };
@@ -3415,7 +3438,9 @@ impl<'a, 'b, 'c> State<'a, 'b, 'c> {
             let mut new_operands = operands.clone();
             new_operands[0] = pointer;
             new_operands[2] = size;
-            self.call_like(memset, new_operands);
+            let new = self.call_like(memset, new_operands);
+            let slice_align = self.slice_align(rewriter);
+            self.unit.function.set_argument_align(new, 0, slice_align);
             return false;
         }
         let value = if let Some(shape) = rewriter.vec_ty {
@@ -3487,6 +3512,9 @@ impl<'a, 'b, 'c> State<'a, 'b, 'c> {
         if !rewriter.is_splittable {
             let adjusted = self.new_alloca_slice_ptr(rewriter, transfer);
             self.unit.function.set_operand(transfer, used.index as usize, adjusted);
+            // L3941, L3944.
+            let slice_align = self.slice_align(rewriter);
+            self.unit.function.set_argument_align(transfer, used.index as usize, slice_align);
             self.delete_if_trivially_dead(rewriter.old_ptr.expect("a slice's pointer"));
             return false;
         }
@@ -3522,13 +3550,19 @@ impl<'a, 'b, 'c> State<'a, 'b, 'c> {
             let our = self.new_alloca_slice_ptr(rewriter, transfer);
             let size = self.int_constant(self.type_of(operands[2]), (rewriter.new_end - rewriter.new_begin) as i128);
             let (destination, source) = if is_dest { (our, other_ptr) } else { (other_ptr, our) };
+            let slice_align = self.slice_align(rewriter);
+            let other_align =
+                common_alignment(argument_align(self.function(), transfer, if is_dest { 1 } else { 0 }), other_offset);
+            let (dest_align, src_align) = if is_dest { (slice_align, other_align) } else { (other_align, slice_align) };
             let mut new_operands = operands.clone();
             // `IRB.CreateMemCpy`: a memcpy even where it was a memmove is not
             // made here: the callee stays, DEVIATE.
             new_operands[0] = destination;
             new_operands[1] = source;
             new_operands[2] = size;
-            self.call_like(transfer, new_operands);
+            let new = self.call_like(transfer, new_operands);
+            self.unit.function.set_argument_align(new, 0, dest_align);
+            self.unit.function.set_argument_align(new, 1, src_align);
             return false;
         }
         let whole = rewriter.new_begin == rewriter.new_alloca_begin && rewriter.new_end == rewriter.new_alloca_end;
@@ -3555,6 +3589,11 @@ impl<'a, 'b, 'c> State<'a, 'b, 'c> {
             (adjusted, Operand::Value(rewriter.new_ai_value))
         };
         let new_align = self.new_ai_align(rewriter);
+        // The other side's alignment: the transfer's own at its offset (L3997).
+        let other_align =
+            common_alignment(argument_align(self.function(), transfer, if is_dest { 1 } else { 0 }), other_offset);
+        let (src_align, dst_align) =
+            if is_dest { (other_align, self.slice_align(rewriter)) } else { (self.slice_align(rewriter), other_align) };
         let mut value;
         if rewriter.vec_ty.is_some() && !whole && !is_dest {
             value = self.build(
@@ -3579,7 +3618,7 @@ impl<'a, 'b, 'c> State<'a, 'b, 'c> {
         } else {
             value = self.build(
                 transfer,
-                Opcode::Load { align: Some(1), volatile },
+                Opcode::Load { align: Some(src_align), volatile },
                 other_ty,
                 vec![source],
                 Some("copyload"),
@@ -3608,7 +3647,7 @@ impl<'a, 'b, 'c> State<'a, 'b, 'c> {
             value = self.bit_preserving_cast_chain(transfer, value, new_ty);
         }
         let void = self.unit.context.types.void();
-        self.build(transfer, Opcode::Store { align: Some(1), volatile }, void, vec![value, destination], None);
+        self.build(transfer, Opcode::Store { align: Some(dst_align), volatile }, void, vec![value, destination], None);
         !volatile
     }
 

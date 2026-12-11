@@ -1041,3 +1041,95 @@ exit:
     assert!(!after.contains("alloca") && !after.contains("store") && !after.contains("load"), "{after}");
     assert!(after.contains("extractelement <8 x i16> %v, i32 3"), "{after}");
 }
+
+/// A memcpy without metadata still gives the stores the alignment its
+/// destination states, not 1 (`OtherAlign`, L3997), moved by the offset.
+#[test]
+fn test_a_memcpy_split_into_stores_keeps_the_destination_alignment_at_each_offset() {
+    let after = sroa(
+        "declare void @llvm.memcpy.p0.p0.i16(ptr, ptr, i16, i1)
+define void @f(ptr %p) {
+b0:
+  %cl = alloca { i32, i32 }, align 4
+  store i32 0, ptr %cl, align 4
+  %b = getelementptr inbounds i8, ptr %cl, i16 4
+  store i32 1, ptr %b, align 4
+  call void @llvm.memcpy.p0.p0.i16(ptr align 8 %p, ptr align 4 %cl, i16 8, i1 false)
+  ret void
+}
+",
+    );
+    let aligns: Vec<_> = after
+        .lines()
+        .filter(|line| line.trim_start().starts_with("store i32"))
+        .map(|line| line.contains("align 8") || line.contains("align 4"))
+        .collect();
+    assert_eq!(aligns, [true, true], "{after}");
+    assert!(after.lines().any(|line| line.contains("store i32 0") && line.contains("align 8")), "{after}");
+    assert!(!after.contains("align 1"), "{after}");
+}
+
+/// A memcpy that SROA keeps as a memcpy of one piece states the alignments of
+/// the piece, not those of the whole (`SliceAlign`, `OtherAlign`, L4017-4024):
+/// the pin writes `align 8` on both sides here.
+#[test]
+fn test_a_memcpy_kept_for_a_piece_states_the_alignment_of_the_piece() {
+    let after = sroa(
+        "declare void @llvm.memcpy.p0.p0.i16(ptr, ptr, i16, i1)
+define void @f(ptr %p, ptr %q, ptr %out) {
+b0:
+  %cl = alloca [6 x i32], align 16
+  %b = getelementptr inbounds i8, ptr %cl, i16 4
+  store i32 7, ptr %b, align 4
+  call void @llvm.memcpy.p0.p0.i16(ptr align 16 %cl, ptr align 8 %p, i16 24, i1 false)
+  %c = getelementptr inbounds i8, ptr %cl, i16 8
+  call void @llvm.memcpy.p0.p0.i16(ptr align 4 %q, ptr align 16 %c, i16 16, i1 false)
+  %d = load i32, ptr %b, align 4
+  store i32 %d, ptr %out, align 4
+  ret void
+}
+",
+    );
+    let copies: Vec<_> = after.lines().filter(|line| line.contains("call void @llvm.memcpy")).collect();
+    assert!(!copies.is_empty(), "{after}");
+    assert!(copies.iter().any(|line| line.matches("align 8").count() == 2), "{after}");
+}
+
+/// The pair of a split memcpy read the alignments `align 1` once (`array.c`,
+/// `store i32 0, align 1`): the pin's carry the slice's (L4126, `SliceAlign`)
+/// and the other side's at its offset (`OtherAlign`, L3997), loads and stores.
+#[test]
+fn test_a_memcpy_split_into_loads_and_stores_keeps_the_alignment_it_states() {
+    let into = sroa(
+        "declare void @llvm.memcpy.p0.p0.i16(ptr, ptr, i16, i1)
+define void @f(ptr %p) {
+b0:
+  %cl = alloca { i32, i32 }, align 4
+  store i32 0, ptr %cl, align 4
+  %b = getelementptr inbounds i8, ptr %cl, i16 4
+  store i32 1, ptr %b, align 4
+  call void @llvm.memcpy.p0.p0.i16(ptr align 4 %p, ptr align 4 %cl, i16 8, i1 false)
+  ret void
+}
+",
+    );
+    assert_eq!(into.matches("align 4").count(), 2, "{into}");
+    let from = sroa(
+        "declare void @llvm.memcpy.p0.p0.i16(ptr, ptr, i16, i1)
+define i32 @f(ptr %p) {
+b0:
+  %cl = alloca { i32, i32 }, align 4
+  call void @llvm.memcpy.p0.p0.i16(ptr align 4 %cl, ptr align 4 %p, i16 8, i1 false)
+  %b = getelementptr inbounds i8, ptr %cl, i16 4
+  %x = load i32, ptr %cl, align 4
+  %y = load i32, ptr %b, align 4
+  %r = add i32 %x, %y
+  ret i32 %r
+}
+",
+    );
+    let loads: Vec<_> = from.lines().filter(|line| line.contains("= load i32")).collect();
+    assert_eq!(loads.len(), 2, "{from}");
+    assert!(loads.iter().all(|load| load.contains("align 4")), "{from}");
+    assert!(!from.contains("align 1"), "{from}");
+}
