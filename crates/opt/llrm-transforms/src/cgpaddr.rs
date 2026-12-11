@@ -598,40 +598,74 @@ fn address_of(
     }
 }
 
-/// The calls stated `cold`, at the site or on the callee, of a function not
-/// optimized for size (`shouldOptimizeForSize`).
-type Cold = IdSet<InstId>;
+/// The calls whose pointer arguments are addresses of their own: the calls
+/// stated `cold`, at the site or on the callee, of a function not optimized for
+/// size (`shouldOptimizeForSize`), and the atomic accesses `llrm_mir::atomic`
+/// hides as calls, which the pin sees as `LoadInst`, `StoreInst`,
+/// `AtomicRMWInst` and `AtomicCmpXchgInst`.
+struct CallSites {
+    cold: IdSet<InstId>,
+    /// Each atomic access with the index of its address operand and of the
+    /// operand of the type it moves (`None`: the result's).
+    atomics: std::collections::HashMap<InstId, (usize, Option<usize>)>,
+}
+
+impl CallSites {
+    fn cold(
+        &self,
+        inst: InstId,
+    ) -> bool {
+        self.cold.contains(&inst)
+    }
+
+    /// Whether operand `index` of the call `inst` is an address it accesses.
+    fn takes_address(
+        &self,
+        inst: InstId,
+        index: u32,
+    ) -> bool {
+        self.cold(inst) || self.atomics.get(&inst).is_some_and(|&(address, _)| address == index as usize)
+    }
+}
 
 fn cold_calls(
     context: &Context,
     globals: &[GlobalValue],
     function: &Function,
-) -> Cold {
-    if function.optimizes_for_size() {
-        return Cold::new();
+) -> CallSites {
+    let optimizes_for_size = function.optimizes_for_size();
+    let mut sites = CallSites { cold: IdSet::new(), atomics: std::collections::HashMap::new() };
+    for (_, inst) in function.walk() {
+        if !matches!(function.instruction(inst).opcode, Opcode::Call(_)) {
+            continue;
+        }
+        let atomic = llrm_mir::memory::callee(context, function, inst)
+            .and_then(|callee| globals.get(callee.0 as usize)?.name.as_deref())
+            .and_then(llrm_mir::atomic::decode);
+        if let Some(info) = atomic {
+            let Some(access) = info.kind.access_operands() else { continue };
+            sites.atomics.insert(inst, access);
+        } else if !optimizes_for_size && llrm_analysis::effects::states(context, globals, function, inst, Fact::Cold) {
+            sites.cold.insert(inst);
+        }
     }
-    function
-        .walk()
-        .filter(|&(_, inst)| {
-            matches!(function.instruction(inst).opcode, Opcode::Call(_))
-                && llrm_analysis::effects::states(context, globals, function, inst, Fact::Cold)
-        })
-        .map(|(_, inst)| inst)
-        .collect()
+    sites
 }
 
-/// Each use an address is made for: a load's and a store's address, and each
-/// pointer argument of a cold call (`optimizeCallInst` sinks into the cold
-/// path).
+/// Each use an address is made for: a load's and a store's address, an atomic
+/// access's, and each pointer argument of a cold call (`optimizeCallInst` sinks
+/// into the cold path).
 fn accesses(
     unit: &passes::Unit,
-    cold: &Cold,
+    cold: &CallSites,
 ) -> Vec<(BlockId, InstId, usize)> {
     let mut found = Vec::new();
     for (block, inst) in unit.function.walk() {
         if let Some(at) = address_of(unit.function, inst) {
             found.push((block, inst, at));
-        } else if cold.contains(&inst) {
+        } else if let Some(&(at, _)) = cold.atomics.get(&inst) {
+            found.push((block, inst, at));
+        } else if cold.cold(inst) {
             // The callee is the last operand.
             let arguments = unit.function.instruction(inst).operands.len() - 1;
             found.extend((0..arguments).map(|at| (block, inst, at)));
@@ -644,24 +678,29 @@ fn accesses(
 /// sinks: as an address, or as an argument of a cold call.
 fn folds_in_every_use(
     function: &Function,
-    cold: &Cold,
+    cold: &CallSites,
     value: ValueId,
     depth: u32,
 ) -> bool {
-    crate::spill::address_only_or(function, value, depth, &|user| cold.contains(&user))
+    crate::spill::address_only_or(function, value, depth, &|user, index| cold.takes_address(user, index))
 }
 
 /// The bytes an access moves: the pin's `AccessTy`, which AArch64's scaled
 /// index depends on (of a cold call's argument, the pointer's).
 fn access_bytes(
     unit: &passes::Unit,
+    cold: &CallSites,
     access: InstId,
     at: usize,
 ) -> u64 {
     let inst = unit.function.instruction(access);
     let ty = match inst.opcode {
         Opcode::Store { .. } => unit.function.operand_type(unit.context, inst.operands[0]),
-        Opcode::Call(_) => unit.function.operand_type(unit.context, inst.operands[at]),
+        Opcode::Call(_) => match cold.atomics.get(&access) {
+            Some(&(_, Some(moved))) => unit.function.operand_type(unit.context, inst.operands[moved]),
+            Some(_) => Some(inst.ty),
+            None => unit.function.operand_type(unit.context, inst.operands[at]),
+        },
         _ => Some(inst.ty),
     };
     ty.map_or(0, |ty| unit.layout.store_size(&unit.context.types, ty))
@@ -672,7 +711,7 @@ fn access_bytes(
 /// `held` is read in `block`, or `address` is read only as memory addresses.
 fn register_free(
     unit: &passes::Unit,
-    cold: &Cold,
+    cold: &CallSites,
     block: BlockId,
     held: Operand,
     address: Operand,
@@ -757,7 +796,7 @@ fn integer(
 /// the longer-lived index).
 fn shifted(
     unit: &passes::Unit,
-    cold: &Cold,
+    cold: &CallSites,
     tti: &dyn Tti,
     space: u32,
     block: BlockId,
@@ -824,7 +863,7 @@ fn noop_cast(
 /// `isProfitableToFoldIntoAddressingMode` (read once, or only by addresses).
 fn through_cast(
     unit: &passes::Unit,
-    cold: &Cold,
+    cold: &CallSites,
     tti: &dyn Tti,
     retry: bool,
     space: u32,
@@ -849,7 +888,7 @@ fn through_cast(
 /// `matchAddr`: `address` read as a mode, `depth` more `gep`s allowed.
 fn matched(
     unit: &passes::Unit,
-    cold: &Cold,
+    cold: &CallSites,
     tti: &dyn Tti,
     retry: bool,
     space: u32,
@@ -867,7 +906,7 @@ fn matched(
 /// [L5408](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/CodeGenPrepare.cpp#L5408)).
 fn matched_over(
     unit: &passes::Unit,
-    cold: &Cold,
+    cold: &CallSites,
     tti: &dyn Tti,
     retry: bool,
     space: u32,
@@ -1025,7 +1064,7 @@ thread_local! {
 /// no such price: its code16 build has 32-bit registers, so it is no oracle.
 fn sunk_priced(
     unit: &mut passes::Unit,
-    cold: &Cold,
+    cold: &CallSites,
     analyses: &Analyses,
     tti: &dyn Tti,
 ) -> bool {
@@ -1037,7 +1076,7 @@ fn sunk_priced(
         if let Some(Type::Pointer(space)) =
             unit.function.operand_type(unit.context, address).map(|ty| unit.context.types.get(ty).clone())
         {
-            matched(unit, cold, tti, false, space, block, access_bytes(unit, inst, at), address, DEPTH);
+            matched(unit, cold, tti, false, space, block, access_bytes(unit, cold, inst, at), address, DEPTH);
         }
     }
     if !RETRY_REACHED.get() {
@@ -1077,7 +1116,7 @@ fn sunk_priced(
 
 fn sunk(
     unit: &mut passes::Unit,
-    cold: &Cold,
+    cold: &CallSites,
     tti: &dyn Tti,
     retry: bool,
 ) -> bool {
@@ -1091,7 +1130,7 @@ fn sunk(
         else {
             continue;
         };
-        let bytes = access_bytes(unit, access, at);
+        let bytes = access_bytes(unit, cold, access, at);
         if let Some(ready) =
             select_combined(unit, cold, tti, retry, space, block, bytes, access, address, &mut made, &mut touched)
         {
@@ -1139,7 +1178,7 @@ fn sunk(
 /// k1, k2`), made before `access` when either arm is made in another block.
 fn select_combined(
     unit: &mut passes::Unit,
-    cold: &Cold,
+    cold: &CallSites,
     tti: &dyn Tti,
     retry: bool,
     space: u32,
@@ -1596,3 +1635,7 @@ fn built(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "cgpaddr_atomic_tests.rs"]
+mod atomic_tests;
