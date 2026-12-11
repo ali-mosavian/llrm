@@ -43,7 +43,7 @@ fn selects() -> usize {
         llrm_mir::parse::module(&format!("target datalayout = \"{}\"\n{LOOP}", layout.datalayout)).expect("parses");
     let machine: Rc<dyn Machine> = Rc::new(Dos::pin_tuned());
     let mut program = Program::new(vec![module], machine).expect("program");
-    applied(&mut program, &Applied { options: Options::speed(), only: None, dump: None }).expect("compiles");
+    applied(&mut program, &Applied { options: Options::speed(), ..Default::default() }).expect("compiles");
     llrm_mir::print::module(&program.modules[0]).lines().filter(|line| line.contains(" = select ")).count()
 }
 

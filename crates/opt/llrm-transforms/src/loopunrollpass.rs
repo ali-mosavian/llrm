@@ -73,7 +73,7 @@ use llrm_mir::module::{
 };
 use llrm_mir::opcode::{BinaryOp, Flags, Opcode};
 use llrm_mir::passes::{Analyses, FunctionPass, PreservedAnalyses, Unit};
-use llrm_mir::tti::{Cost, CostKind, Tti, UnrollingPreferences};
+use llrm_mir::tti::{Cost, CostKind, TripSource, Tti, UnrollingPreferences};
 use llrm_mir::valuetracking::AssumptionCache;
 
 use crate::looppeel::PeelingPreferences;
@@ -510,6 +510,7 @@ pub(crate) fn gather_unrolling_preferences_of_target(
         max_iterations_count_to_analyze: UNROLL_MAX_ITERATIONS_COUNT_TO_ANALYZE,
         unroll_and_jam: false,
         unroll_and_jam_inner_loop_threshold: 60,
+        trip_source: TripSource::Pin,
     };
     // Override with any target specific settings.
     run.tti.get_unrolling_preferences(has_calls, &mut up);
@@ -2051,6 +2052,7 @@ fn try_to_unroll_loop(
     // OB1: a bound the object gives is unrolled by in full, to the target's
     // cap.
     if let Some(cap) = object_bounded {
+        up.trip_source = TripSource::ObjectBound;
         up.upper_bound = true;
         up.max_upper_bound = up.max_upper_bound.max(cap);
     }

@@ -1717,6 +1717,15 @@ impl<'a> TypeLegalizer<'a> {
                     .collect();
                 self.dag.get_build_vector(to, &ops)
             }
+            ISD::VectorShuffle => {
+                // `PromoteIntRes_VECTOR_SHUFFLE`: the same mask over the
+                // promoted inputs.
+                let (first, second) = (self.dag.operand(value, 0), self.dag.operand(value, 1));
+                let (first, second) = (self.promoted_integer(first), self.promoted_integer(second));
+                let mask = self.dag.shuffle_mask(value)[..vt.lanes() as usize].to_vec();
+                let out = self.dag.value_type(first);
+                self.dag.get_vector_shuffle(out, first, second, &mask)
+            }
             ISD::InsertVectorElt => {
                 // `PromoteIntRes_INSERT_VECTOR_ELT`: the promoted vector, the
                 // element widened to its lane.

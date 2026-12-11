@@ -545,6 +545,19 @@ pub enum MemIndexedMode {
     PostDec,
 }
 
+/// Where the trip count a loop is unrolled by comes from. A source of the trip
+/// estimate, as the pin's `getSmallBestKnownTC` names them (w9's trip-estimate
+/// card, due 2026-12-28).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum TripSource {
+    /// The pin's own: an exact constant trip count, or its constant maximum.
+    #[default]
+    Pin,
+    /// A bound the pin has no trip count for (DEVIATE OB1): the extent of the
+    /// object the loop's accesses run through.
+    ObjectBound,
+}
+
 /// `TTI::UnrollingPreferences`: what the unroller may do, as the target sets
 /// it.
 #[derive(Clone, Debug)]
@@ -572,6 +585,9 @@ pub struct UnrollingPreferences {
     /// `UnrollAndJamInnerLoopThreshold`: the size the jammed inner loop may
     /// have (the pin's default: 60).
     pub unroll_and_jam_inner_loop_threshold: u32,
+    /// Where the trip count the loop is judged by comes from, set once where
+    /// the trips are derived.
+    pub trip_source: TripSource,
 }
 
 /// `TTI::MemCmpExpansionOptions`.
@@ -4880,6 +4896,7 @@ mod access_tests {
             max_iterations_count_to_analyze: 0,
             unroll_and_jam: false,
             unroll_and_jam_inner_loop_threshold: 0,
+            trip_source: TripSource::Pin,
         };
         Counts(Basic).get_unrolling_preferences_for(&LoopShape { has_calls: true, ..LoopShape::default() }, &mut up);
         assert_eq!(up.max_count, 7);

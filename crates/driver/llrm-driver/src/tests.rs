@@ -6891,6 +6891,34 @@ fn the_no_midend_switch_leaves_the_module_to_the_backend_as_given() {
     assert!(given.contains("[esp"), "the slot was promoted though the mid-end was off: {given}");
 }
 
+/// x86-m64 `--llc-passes-only`: the pin's `llc` runs its IR passes (address
+/// sinking among them) but no middle-end ones. `--no-midend` skipped both, so
+/// decl_line of QuickrBasic's declare.c read 75 `lea r,[rsp+N]` against the
+/// pin's 31 (it has 31 with the whole pipeline) and the "exact backend gap"
+/// of +10,515 B at -O3 held a missing CodeGenPrepare as ours.
+#[test]
+fn llc_passes_only_sinks_an_address_and_leaves_the_middle_end_off_at_m64() {
+    let text = "target datalayout = \"@m64-datalayout@\"\n\
+        declare i1 @use(ptr)\n\
+        define i1 @f(ptr %p, i32 %c, i32 %d) {\n\
+        entry:\n  %a = alloca [24 x i8], align 8\n  %g = getelementptr inbounds nuw i8, ptr %a, i64 8\n\
+          %t = icmp eq i32 %c, 0\n  br i1 %t, label %x, label %y\n\
+        x:\n  store i32 %d, ptr %g, align 8\n  %r = call i1 @use(ptr %a)\n  ret i1 %r\n\
+        y:\n  ret i1 0\n}\n\
+        define i32 @h(i32 %x) {\n  %p = alloca i32, align 4\n  store i32 %x, ptr %p, align 4\n  %v = load i32, ptr %p, align 4\n  ret i32 %v\n}\n";
+    let listing = |extra: &[&str]| {
+        let mut arguments = vec!["-m64", "-O2"];
+        arguments.extend_from_slice(extra);
+        let (built, _) = compiled(&flags(&arguments), text, "sink").unwrap();
+        llrm_codegen::backend::masm::text(&built).unwrap()
+    };
+    let (given, only) = (listing(&["--no-midend"]), listing(&["--llc-passes-only"]));
+    let hoisted = |listing: &str| listing.lines().any(|line| line.trim().starts_with("lea") && line.contains("rsp+8"));
+    assert!(hoisted(&given), "--no-midend sank the address: {given}");
+    assert!(!hoisted(&only), "--llc-passes-only left the address hoisted: {only}");
+    assert!(only.contains("[rsp-"), "--llc-passes-only ran mem2reg: {only}");
+}
+
 /// x86-m32 -O3 makes no ipa-cp clone unless asked, as the pin: they gave
 /// QuickrBasic's host build +2.5% bytes and tests/run/c +1.6% compile
 /// instructions for 0.59% fewer instructions retired (IPACP-O3 ended
@@ -7621,6 +7649,42 @@ fn a_constant_copy_at_m32_stores_immediates() {
     let (built, _) = compiled(&flags(&["-mabi=sysv", "-O2"]), text, "f").unwrap();
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
     assert!(listing.contains("168364039") && listing.contains("1694364"), "{listing}");
+}
+
+/// IR from the pin's optimizer (SLP) stores `<2 x ptr>`, takes it as an
+/// argument and returns it. llc stopped at "vector with no register class"
+/// (a store) and "a <2 x ptr> value" (argument, return); a pointer lane is the
+/// integer of its width, so it is `v2i64`, one 16-byte `movups`.
+#[test]
+fn a_vector_of_pointers_is_a_vector_register_at_m64() {
+    let text = "target datalayout = \"@m64-datalayout@\"\n\
+                target triple = \"x86_64-unknown-linux-gnu\"\n\
+                define void @store(ptr %d) {\n  store <2 x ptr> splat (ptr null), ptr %d, align 8\n  ret void\n}\n\
+                define <2 x ptr> @pass(<2 x ptr> %a) {\n  ret <2 x ptr> %a\n}\n\
+                define ptr @second(ptr %s) {\n  %v = load <2 x ptr>, ptr %s, align 8\n  %e = extractelement <2 x ptr> %v, i64 1\n  ret ptr %e\n}\n";
+    for name in ["store", "pass", "second"] {
+        let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), text, name).unwrap();
+        let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+        assert!(listing.contains("ret"), "{name}: {listing}");
+    }
+    let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), text, "store").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    assert!(listing.contains("movaps") || listing.contains("movups"), "{listing}");
+}
+
+/// A `shufflevector` of `<8 x i1>` (a mask built from constants, from the pin's
+/// vectorizer) stopped the type legalizer at "promote result": the function was
+/// refused. The shuffle is made over the promoted `<8 x i16>` inputs.
+#[test]
+fn a_shuffle_of_a_mask_is_promoted_with_its_inputs_at_m64() {
+    let text = "target datalayout = \"@m64-datalayout@\"\n\
+                target triple = \"x86_64-unknown-linux-gnu\"\n\
+                define <8 x i16> @f(<8 x i16> %x, <8 x i16> %y) {\n  \
+                %a = icmp eq <8 x i16> %x, zeroinitializer\n  %b = icmp eq <8 x i16> %y, zeroinitializer\n  \
+                %m = shufflevector <8 x i1> %a, <8 x i1> %b, <8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 8, i32 9, i32 10, i32 11>\n  \
+                %r = select <8 x i1> %m, <8 x i16> zeroinitializer, <8 x i16> splat (i16 1)\n  ret <8 x i16> %r\n}\n";
+    let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), text, "f").unwrap();
+    assert!(!llrm_codegen::backend::masm::text(&built).unwrap().is_empty());
 }
 
 /// x86-m64 -O2: a vector compare against a constant, made again in each block
