@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/sroa.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/sroa.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/sroa.rs sha256:284fb74d2dbaed20ca0cf2e076da52691cbcfb7a56f7752328c310fc39a4bdfe -->
+<!-- src: crates/opt/llrm-transforms/src/sroa.rs sha256:873659c47d8696a7a14ee89d8833041b74cda05c90a5118bc86cbc6102798733 -->
 
 # sroa
 
@@ -45,10 +45,9 @@ DEVIATE, each with its reason (line numbers are SROA.cpp's):
 - `fixLoadStoreAlign` (L4180): MIR cannot rewrite a load's alignment in
   place, so the loads and stores through a rewritten phi or select keep
   theirs.
-- A memset or memcpy keeps no alignment or alias metadata of its own
-  (`setDestAlignment`, `setAAMetadata`); a memmove split to a memcpy keeps
-  its callee (`CreateMemCpy`, L4020); a lifetime marker names its size, as
-  MIR's does.
+- A memset or memcpy keeps no alignment of its own (`setDestAlignment`,
+  `CreateAlignedLoad`); a memmove split to a memcpy keeps its callee
+  (`CreateMemCpy`, L4020); a lifetime marker names its size, as MIR's does.
 - `AssumptionCache`, `DomTreeUpdater`, statistics, names that follow
   `.sroa.` suffix rules.
 - Offsets are `i128` kept in `0..2^index width` after each GEP, as the
