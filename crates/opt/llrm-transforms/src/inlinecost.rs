@@ -774,7 +774,10 @@ impl<'a> Analyzer<'a> {
         if indices.is_empty() {
             return !global_base;
         }
-        let (offset, variable) = self.site.layout.collect_offset(&self.context.types, *source, &indices);
+        let (offset, variable, indexed) = self.site.layout.collect_offset_typed(&self.context.types, *source, &indices);
+        // The access the address is asked for is the type the last index
+        // selects (`getGEPCost`: `AccessType = TargetType`).
+        let access_bytes = self.site.layout.store_size(&self.context.types, indexed);
         // The target's `isLegalAddressingMode` (the base is a register unless
         // it is a global), else the generic one: no global, no offset,
         // scale 0 or 1.
@@ -782,7 +785,7 @@ impl<'a> Analyzer<'a> {
             // A scaled index with instructions of its own is not free.
             Some(tti) => {
                 (scale <= 1 || tti.scaled_index_insns() == 0)
-                    && tti.is_legal_addressing_mode(global_base, offset as i64, !global_base, scale)
+                    && tti.is_legal_addressing_mode_for(access_bytes, global_base, offset as i64, !global_base, scale)
             }
             None => !global_base && offset == 0 && scale <= 1,
         };
