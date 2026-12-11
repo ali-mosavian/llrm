@@ -1083,7 +1083,7 @@ impl Sinker {
     /// DEVIATE EDGE-SPLIT-OS: the pending edges whose block pays for itself.
     /// The blocks of edges that sink the same instruction into one successor
     /// are equal, and tail merging leaves one of them: they share the jump,
-    /// and each spares its copy, unless the successor returns (see
+    /// and each spares its copy, unless one leaves the entry into a return (see
     /// `postpone_split_critical_edge`).
     fn price_pending(&mut self) {
         let mut sharing: HashMap<(usize, String), i64> = HashMap::default();
@@ -1132,10 +1132,14 @@ impl Sinker {
                 // DEVIATE EDGE-SPLIT-OS: decided at the round's end, over the
                 // edges that sink the same instruction.
                 let what = one.what.as_ref().map(|what| Semantics { dests: Vec::new(), ..what.clone() });
-                // Blocks falling into a return are not shared: shrink-wrapping
-                // may put the epilogue before one and not the other, and they
-                // stay two.
-                let alone = if self.cfg.succs[to].is_empty() { self.pending.len().to_string() } else { String::new() };
+                // The block of an edge out of the entry is not shared with the
+                // others into a return: shrink-wrapping leaves it without the
+                // frame the others pay the epilogue of, and they stay two.
+                let alone = if self.cfg.succs[to].is_empty() && edges.iter().any(|&(from, _)| from == self.cfg.entry) {
+                    self.pending.len().to_string()
+                } else {
+                    String::new()
+                };
                 self.pending.push(Pending { edges, key: (to, format!("{what:?}{alone}")), gain });
             }
             return true;
@@ -1800,6 +1804,59 @@ mod tests {
         };
         let mut body = LirBody::new(
             "checks",
+            5,
+            vec![
+                block(5, vec![0], vec![]).into(),
+                block(0, vec![3, 1], vec![zero(0, 10), cmp(1), branch(2)]).into(),
+                block(1, vec![3, 2], vec![zero(10, 11), cmp(11), branch(12)]).into(),
+                block(2, vec![3, 4], vec![zero(20, 12), cmp(21), branch(22)]).into(),
+                exit.into(),
+                block(
+                    4,
+                    vec![3],
+                    vec![insn(40, Operation::Move, "mov", vec![held(13)], vec![imm(1)], vec![13], vec![])],
+                )
+                .into(),
+            ],
+            IndexMap::default(),
+            IndexMap::default(),
+        );
+        body.inputs = [1].into_iter().collect();
+        body.registers = Some(llrm_lir::registers::Regs(&llrm_x86_m16::REGISTER_INFO));
+        // A failure is the rarer way out of each check.
+        for at in 0..3 {
+            body.odds.taken.insert((at, 3), (0.2 * crate::model::lir::BlockOdds::CERTAIN) as u32);
+        }
+        // A jump as dear as one copy: no block pays alone; three equal ones
+        // leave one block between them, and each spares its copy.
+        let bytes = SplitBytes { jump: 2, copy: 2, op: 2, copies_per_value: 1 };
+        let moved = sunk_priced(&body, true, bytes);
+        assert_eq!(moved.blocks.len(), 9, "a block on each of the three edges");
+        let dear = SplitBytes { jump: 6, ..bytes };
+        assert_eq!(sunk_priced(&body, true, dear).blocks.len(), 6, "three copies spare no more than a jump of six");
+    }
+
+    /// arm64 sieve -Os: two equal `return 0` blocks, one out of the entry that
+    /// shrink-wrapping leaves without the frame, were priced as one; they
+    /// stayed two and the function grew by two instructions (52, not 50).
+    /// The entry's own exit is priced alone.
+    #[test]
+    fn test_in_a_size_build_the_entry_exit_to_a_return_is_not_priced_as_one_with_the_others() {
+        let imm = |value: i64| Loc::Imm(crate::model::ir::Imm { value, width: 4, address: None });
+        let block =
+            |at: i64, succ: Vec<i64>, insns: Vec<Arc<Insn>>| LirBlock { succ: succ.into(), ..LirBlock::new(at, insns) };
+        let branch = |at: i64| insn(at, Operation::Branch, "jne", vec![], vec![], vec![], vec![]);
+        let cmp = |at: i64| insn(at, Operation::Compare, "cmp", vec![], vec![held(1), imm(32)], vec![], vec![1]);
+        let zero = |at: i64, value: u32| {
+            insn(at, Operation::Move, "mov", vec![held(value)], vec![imm(0)], vec![value], vec![])
+        };
+        let exit = LirBlock {
+            phis: vec![crate::model::lir::Phi { result: 20, incoming: vec![(0, 10), (1, 11), (2, 12), (4, 13)] }]
+                .into(),
+            ..LirBlock::new(3, vec![insn(30, Operation::Return, "ret", vec![], vec![], vec![], vec![])])
+        };
+        let mut body = LirBody::new(
+            "checks",
             0,
             vec![
                 block(0, vec![3, 1], vec![zero(0, 10), cmp(1), branch(2)]).into(),
@@ -1826,9 +1883,7 @@ mod tests {
         // leave one block between them, and each spares its copy.
         let bytes = SplitBytes { jump: 2, copy: 2, op: 2, copies_per_value: 1 };
         let moved = sunk_priced(&body, true, bytes);
-        assert_eq!(moved.blocks.len(), 8, "a block on each of the three edges");
-        let dear = SplitBytes { jump: 6, ..bytes };
-        assert_eq!(sunk_priced(&body, true, dear).blocks.len(), 5, "three copies spare no more than a jump of six");
+        assert_eq!(moved.blocks.len(), 7, "a block on the two edges that leave after the entry, none on the entry's");
     }
 
     /// x_collatz -Os m32: `x & 1 ? 3x + 1 : x >> 1` in a loop computed the
