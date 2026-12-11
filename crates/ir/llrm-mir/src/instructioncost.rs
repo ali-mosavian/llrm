@@ -800,7 +800,25 @@ fn shuffle_cost(
         )
     };
     let at = |ty: VectorTy, kind_of_shuffle, mask: &[i32]| tti.shuffle_cost(kind_of_shuffle, ty, mask, kind);
-    match classify(mask, source.count as i32, undef(operands[1])) {
+    let classified = classify(mask, source.count as i32, undef(operands[1]));
+    // AArch64TTIImpl::getShuffleCost (L7150): at `CodeSize` the splat of a
+    // load folds into one `ld1r`, so it is free where the target's
+    // `Tti::legal_broadcast_load` says the load can broadcast.
+    if kind == CostKind::CodeSize
+        && matches!(
+            classified,
+            Priced::Shuffle { kind: ShuffleKind::Broadcast, .. }
+        )
+        && from_load(operands[0])
+        && tti.legal_broadcast_load(source)
+    {
+        return Cost::FREE;
+    }
+    // L7160: a mask the target prices itself comes before the kinds.
+    if let Some(price) = tti.mask_shuffle_cost(source, mask) {
+        return price;
+    }
+    match classified {
         Priced::Free => Cost::FREE,
         Priced::Unpriced => Cost::INVALID,
         // AArch64TTIImpl::getShuffleCost (L7150): at `CodeSize` the splat of a

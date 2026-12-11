@@ -146,10 +146,6 @@ pub const AT_DEFAULT: &[(&str, &str)] = &[
     ("return_pops", "the caller pops its arguments"),
     ("argument_registers", "0: every argument word is pushed (calling.toml argument_registers is empty)"),
     ("argument_stacked", "0: no register words, so every word is `argument`"),
-    (
-        "exact_call_arguments",
-        "false: the table was fit with the call read as before (DEVIATE CALL-ARGS-SKIP, owner m68k, exit 2026-11-26; #10295)",
-    ),
     ("constant_word_shifts", "false: needs `width_scaled`, which m68k keeps off (native 32-bit word)"),
     ("carry", "no segmented or huge pointers"),
     ("carry_step", "no segmented or huge pointers"),
@@ -230,6 +226,7 @@ pub fn size_costs(cpu: Cpu) -> Result<OperationCosts, String> {
         multiply_wide: wide,
         multiply_widening: widening,
         shift_wide: WIDE_SHIFT_BYTES,
+        exact_call_arguments: true,
         ..OperationCosts::default()
     };
     for (class, form) in forms(cpu) {

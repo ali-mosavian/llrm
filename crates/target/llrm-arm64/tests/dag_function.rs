@@ -516,7 +516,7 @@ mod emitted {
                 _ => None,
             })
             .collect();
-        assert_eq!(reads, [0, 1], "{ops:?}");
+        assert_eq!(reads, [1, 0], "{ops:?}");
         assert!(matches!(ops.last(), Some(Op::Return { uses, .. }) if uses.len() == 2), "{ops:?}");
     }
 
@@ -528,8 +528,8 @@ mod emitted {
         let mf = machine("define i32 @f(i32 %a, i32 %b) {\n  %r = add i32 %a, %b\n  ret i32 %r\n}");
         let ops = &mf.blocks[0].ops;
         assert_eq!(ops.len(), 5, "{ops:?}");
-        assert!(matches!(&ops[0], Op::Copy { src: Reg::Gpr(g), .. } if g.0 == 0), "{ops:?}");
-        assert!(matches!(&ops[1], Op::Copy { src: Reg::Gpr(g), .. } if g.0 == 1), "{ops:?}");
+        assert!(matches!(&ops[0], Op::Copy { src: Reg::Gpr(g), .. } if g.0 == 1), "{ops:?}");
+        assert!(matches!(&ops[1], Op::Copy { src: Reg::Gpr(g), .. } if g.0 == 0), "{ops:?}");
         assert!(matches!(&ops[2], Op::I(Inst::AddSubShifted { width: Width::W, amount: 0, .. })), "{ops:?}");
         assert!(matches!(&ops[3], Op::Copy { dst: Reg::Gpr(g), .. } if g.0 == 0), "{ops:?}");
         assert!(matches!(&ops[4], Op::Return { uses, .. } if uses.len() == 1), "{ops:?}");
