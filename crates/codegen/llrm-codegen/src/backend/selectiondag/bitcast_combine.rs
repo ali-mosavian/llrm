@@ -57,6 +57,16 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         &mut self,
         node: SDValue,
     ) -> Option<SDValue> {
+        // "fold (conv (conv x)) -> (conv x)": a cast whose operand became a
+        // cast after it was built.
+        let source = self.dag.operand(node, 0);
+        if self.dag.opcode(source) == ISD::BitCast {
+            let (vt, inner) = (self.dag.value_type(node), self.dag.operand(source, 0));
+            return Some(self.dag.get_node(ISD::BitCast, vt, &[inner]));
+        }
+        if let Some(logic) = self.fold_integer_logic_of_casts(node) {
+            return Some(logic);
+        }
         if let Some(fp) = self.fold_bitcasted_fp_logic(node) {
             return Some(fp);
         }
@@ -122,6 +132,40 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
                         NodeData::Mem(MemInfo { base: MemBase::CallArgument(_), .. })
                     )
             })
+    }
+
+    /// "fold (conv (logicop (conv x), (conv y))) -> (logicop x, y)", where the
+    /// logic operation's own type is not legal: `i16` and `<16 x i1>`, the
+    /// operation done in the integer.
+    fn fold_integer_logic_of_casts(
+        &mut self,
+        node: SDValue,
+    ) -> Option<SDValue> {
+        let (vt, logic) = (self.dag.value_type(node), self.dag.operand(node, 0));
+        let op = self.dag.opcode(logic);
+        if !matches!(op, ISD::And | ISD::Or | ISD::Xor) || !vt.is_integer() || vt.is_vector() {
+            return None;
+        }
+        let (lhs, rhs) = (self.dag.operand(logic, 0), self.dag.operand(logic, 1));
+        if self.tli.is_some_and(|tli| tli.types.is_type_legal(self.dag.value_type(lhs))) {
+            return None;
+        }
+        let free =
+            |combiner: &Self, value: SDValue| {
+                (combiner.dag.opcode(value) == ISD::BitCast
+                    && combiner.dag.value_type(combiner.dag.operand(value, 0)) == vt)
+                    || (combiner.dag.opcode(value) == ISD::BuildVector
+                        && combiner.dag.has_one_use(value.node)
+                        && combiner.dag.node(value).ops.iter().all(|&lane| {
+                            combiner.dag.constant(lane).is_some() || combiner.dag.opcode(lane) == ISD::Undef
+                        }))
+            };
+        if !free(self, lhs) || !free(self, rhs) {
+            return None;
+        }
+        let lhs = self.dag.get_node(ISD::BitCast, vt, &[lhs]);
+        let rhs = self.dag.get_node(ISD::BitCast, vt, &[rhs]);
+        Some(self.dag.get_node(op, vt, &[lhs, rhs]))
     }
 
     /// `foldBitcastedFPLogic`: `(bitcast fp (xor (bitcast int x) signmask))` is
