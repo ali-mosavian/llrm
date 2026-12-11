@@ -233,6 +233,13 @@ pub struct Tuning {
     /// (compares, or the backend's own jump table) and the smaller object
     /// kept. false: the pin's.
     pub switch_lookup_trial_at_size: bool,
+    /// DEVIATE LSR-OFF-TRIAL (owner x86-m32, exit 2027-03-10, row
+    /// LSR-OFF-TRIAL; measured 2026-12-10 QB m32 -Os, 126 modules, whole
+    /// bytes: -1,122 B, exec.c -618 B; the pin's `-disable-lsr` is smaller too:
+    /// exec.c -1,056 B): at -Os the module is compiled again with
+    /// LoopStrengthReduce skipped where it rewrote a loop, and the smaller
+    /// object kept. false: the pin's.
+    pub lsr_off_trial_at_size: bool,
     /// gcc `estimate_growth`: an -Os SZ2 trial that only the dying callee's
     /// credit made acceptable by the instruction count must also leave the
     /// bytes no larger (`Tti::opt_size_inline_credit_gate`).
@@ -951,6 +958,10 @@ pub struct Tuning {
     /// it reads is made on its own path (`Tti::sinks_select_arms`). false: the
     /// pin's, both operands before the branch.
     pub sink_select_arms: bool,
+    /// DEVIATE CS2 (`Tti::sinks_select_arms_needs_other_operand`): with
+    /// `sink_select_arms`, only an arm that reads the select's other operand is
+    /// sunk.
+    pub sink_select_arms_needs_other_operand: bool,
     /// DEVIATE SELOPT-SIZE (`Tti::select_branch_smaller_at_size`): at -Os,
     /// where there is a conditional move, a select's arm only it reads is made
     /// on its own path. false: the pin's, a `cmov` after both operands.
@@ -1078,6 +1089,7 @@ impl Tuning {
         rotate_exiting_latch_when_guard_folds: false,
         jump_threading_latch_trial_at_size: false,
         switch_lookup_trial_at_size: false,
+        lsr_off_trial_at_size: false,
         inline_trial_credit_gate: false,
         loop_idiom_copy_trial_at_size: false,
         unroll_object_bound: None,
@@ -1202,6 +1214,7 @@ impl Tuning {
         unroll_prices_nest: false,
         phi_constant_chains: false,
         sink_select_arms: false,
+        sink_select_arms_needs_other_operand: false,
         select_branch_smaller_at_size: false,
         branch_constant_arm_selects: false,
         select_optimize_penalty: None,
@@ -1359,12 +1372,6 @@ machine! {
         /// realigns its stack. A larger one is a named refusal at pipeline
         /// entry.
         fn max_alloca_align(&self) -> Option<u64> {
-            None
-        }
-
-        /// The target's throughput model, where it states one: `None` prices a
-        /// loop by the sum of `costs()` (every target but x86-64).
-        fn throughput(&self) -> Option<&Throughput> {
             None
         }
 
@@ -1639,30 +1646,6 @@ pub const fn carry_cost(
 /// selector's stride, and added to the selector.
 pub const fn step_cost(add: i64) -> i64 {
     4 * add
-}
-
-/// How a core that overlaps instructions runs a loop of operations: the
-/// resources they occupy, and the latency
-/// of each. `MachineTraceMetrics::Trace::getResourceLength` reads a trace's
-/// resource bound as the largest, over the model's processor resources, of the
-/// cycles the instructions put on one over its units, the issue width being one
-/// more resource (micro-ops over `IssueWidth`);
-/// `SelectOptimize::computeLoopCosts` chains the latencies through a loop's
-/// dependences. The integer clock API of [`OperationCosts`] is unchanged.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Throughput {
-    /// Latency of each operation, thousandths of a clock.
-    pub latency: OperationCosts,
-    pub resources: Vec<Resource>,
-}
-
-/// One processor resource: `costs` holds, for each operation, the thousandths
-/// of a cycle it occupies it, and `units` how many of it the core has (the
-/// issue width, for the resource of micro-ops, whose `costs` count them).
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Resource {
-    pub units: i64,
-    pub costs: OperationCosts,
 }
 
 /// Machine-neutral costs a MIR profitability decision may compare.
