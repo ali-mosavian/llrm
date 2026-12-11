@@ -410,6 +410,7 @@ impl FunctionPass for SlpVectorize {
         unit: &mut Unit,
         analyses: &mut Analyses,
     ) -> PreservedAnalyses {
+        crate::slptree::forget_analyzed();
         let outer = analyses.outer().clone();
         let chains = outer
             .target()

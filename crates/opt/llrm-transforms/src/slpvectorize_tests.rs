@@ -218,9 +218,10 @@ fn nbody_phis_two_blocks() -> String {
 #[test]
 fn loop_carried_doubles_become_vector_phis_when_the_loop_is_two_blocks() {
     let text = run(&nbody_phis_two_blocks());
-    // The pin's `opt -passes=slp-vectorizer` (aarch64) makes none of these
-    // phis vectors on this reduced loop; the calls being pure (they stand in
-    // the other block) the inst-count veto now declines the fourth tree.
+    // The pin makes six (`llvm-build-assert-a64/bin/opt
+    // -mtriple=aarch64-linux-gnu -passes=slp-vectorizer -S`, source
+    // d1106deb71cc); this pass makes three: the inst-count veto declines
+    // the fourth tree. Not yet the pin's count.
     assert_eq!(text.matches("phi <2 x double>").count(), 3, "{text}");
 }
 
@@ -1020,6 +1021,21 @@ fn a_store_of_one_add_before_the_last_add_of_a_store_window_does_not_stop_the_ve
     assert_eq!(text.matches("add <8 x i16>").count(), 1, "{text}");
 }
 
+/// QB using.c `usng_with_exponent` (-Os arm64): `e % 100` and `e % 10` feed
+/// scalar divides and byte stores. The pin's tree costs 0 and stays scalar
+/// (`urem <2 x i32>` by `<100, 10>` is 11 against 14 for the two scalars,
+/// a gather and two extracts: 0 >= 0); ours priced that vector divide 7 and
+/// formed it, +20 B of `fmov`/`ins`/`umov`.
+#[test]
+fn two_remainders_by_different_constants_feeding_scalar_code_stay_scalar_at_size() {
+    let text = run("declare i32 @llvm.abs.i32(i32, i1)\n\
+define void @f(ptr %p, i32 %x) optsize {\nentry:\n  %e = call i32 @llvm.abs.i32(i32 %x, i1 false)\n  \
+%a = urem i32 %e, 100\n  %b = urem i32 %e, 10\n  %q = udiv i32 %a, 10\n  %t1 = trunc i32 %q to i8\n  \
+%o1 = or i8 %t1, 48\n  store i8 %o1, ptr %p, align 1\n  %t2 = trunc i32 %b to i8\n  %o2 = or i8 %t2, 48\n  \
+%p1 = getelementptr i8, ptr %p, i64 1\n  store i8 %o2, ptr %p1, align 1\n  ret void\n}\n");
+    assert!(!text.contains("urem <2 x i32>"), "{text}");
+}
+
 /// object_extent_loop_f32 -O3 (x86_64): lane 1 of four `<4 x float>` stored to
 /// a column (`A[k][j]`) was no tree, "root Gather": the stores of lanes read
 /// from two vectors are a tree of two nodes, a shuffle of the vectors under a
@@ -1076,4 +1092,85 @@ fn stores_of_lanes_that_the_pin_prices_above_zero_stay_scalar() {
     let text = crate::testing::printed(&module);
     assert_eq!(text.matches("<2 x float>").count() + text.matches("<4 x float> <").count(), 0, "{text}");
     assert_eq!(text.matches("store float").count(), 4, "{text}");
+}
+
+/// fpbench -O3 (x86_64): the five-lane bundle of loop phis that earlier
+/// entries made (`phi <2 x float>`) was a `phi <5 x float>`, rebuilt each
+/// iteration: nbody_single O3 +36,032 Ir, fpbench +617. The pin gathers it
+/// ("full overlap", `IsPHIWithLoop && isVectorized(V)`, L11715-L11731).
+#[test]
+fn a_loop_phi_bundle_made_by_other_entries_is_a_gather_on_x86_64() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut module = parsed(include_str!("../tests/slp/fpbench_phis.ll"));
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert!(text.contains("<2 x float>"), "premise: the phis are vectorized\n{text}");
+    assert_eq!(text.matches("phi <5 x float>").count(), 0, "{text}");
+}
+
+/// `bench_nbody` -O2 (x86_64), as the pipeline leaves it before SLP: the pin
+/// vectorizes the loop's accumulator pairs and their stores (`-debug-only=SLP`
+/// costs -8, -8, -7, -7). We left the four accumulator phis scalar and four of
+/// the eight vector stores: nbody O2 46,034 Ir against the pin's 44,430.
+#[test]
+fn the_accumulator_pairs_of_nbody_are_vector_phis_on_x86_64() {
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap().with_tuning(tuning);
+    let mut module = parsed(include_str!("../tests/slp/nbody_o2_slp_input.ll"));
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+    let text = crate::testing::printed(&module);
+    assert_eq!(text.matches("phi <2 x double>").count(), 4, "{text}");
+    assert_eq!(text.matches("store <2 x double>").count(), 8, "{text}");
+}
+
+const GATHERED_MADE_LANES: &str = include_str!("../tests/slp/gathered_made_lanes.ll");
+
+/// `r = [s0*s1, s1*s2, s2*s3, s3*y]` stored: the second operand `[s1, s2, s3,
+/// y]` is a gather of scalars the first operand's adds make (pin cost -3). We
+/// refused the tree for "a lane used as a gather": four scalar stores stayed.
+#[test]
+fn a_gather_of_scalars_the_tree_makes_is_read_through_their_extracts() {
+    let text = run(GATHERED_MADE_LANES);
+    assert_eq!(text.matches("store <4 x i32>").count(), 1, "{text}");
+}
+
+const COPYABLE_LOAD_LANE: &str = include_str!("../tests/slp/copyable_load_lane.ll");
+
+/// Stores of `[a[0], a[1]+b[1], a[2]+b[2], a[3]+b[3]]`: the pin reads `a[0]` as
+/// `a[0] + 0` (a copyable element, `-debug-only=SLP` cost -4) and stores one
+/// `<4 x i32>` add. We left four scalar stores: a lane of another opcode was a
+/// gather, so the adds had no bundle to join.
+#[test]
+fn a_load_among_adds_is_a_copyable_lane_of_one_vector_add() {
+    let text = run(COPYABLE_LOAD_LANE);
+    assert_eq!(text.matches("add <4 x i32>").count(), 1, "{text}");
+    assert_eq!(text.matches("store <4 x i32>").count(), 1, "{text}");
+}
+
+const COPYABLE_GATHERED_LANES: &str = include_str!("../tests/slp/copyable_gathered_lanes.ll");
+
+/// `r = [s0 + ld, s1 + s1, s2 + s2, s3 + s3]` stored: the second operand
+/// `[ld, s1, s2, s3]` is a load among adds, a copyable lane (pin cost -10),
+/// whose other lanes the first operand's bundle makes. Four scalar stores
+/// stayed.
+#[test]
+fn a_copyable_bundle_may_read_scalars_the_tree_makes() {
+    let text = run(COPYABLE_GATHERED_LANES);
+    assert_eq!(text.matches("store <4 x i32>").count(), 1, "{text}");
+}
+
+const CALLS_OF_TWO_OPERANDS: &str = include_str!("../tests/slp/calls_of_two_operands.ll");
+
+/// Calls of a one-argument function (two operands with the callee) in a
+/// reduction were read as three-operand ones: `pack_repeats` indexed the third
+/// operand and panicked (llrm-cc `funcspec_o3` at x86-64 -O3).
+#[test]
+fn a_bundle_of_one_argument_calls_is_read_with_its_own_operand_count() {
+    let text = run(CALLS_OF_TWO_OPERANDS);
+    assert_eq!(text.matches("call i32 @fib").count(), 4, "{text}");
 }

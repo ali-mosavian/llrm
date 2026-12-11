@@ -3111,7 +3111,9 @@ pub fn emit(
         emitter.fvalues.clear();
         emitter.segment = block_label(name, at);
         emitter.exits.clone_from(&block.successors);
-        for &(reg, vreg) in &block.live_ins {
+        // `EmitLiveInCopies` builds each copy at the block's start: the last
+        // live-in is copied first.
+        for &(reg, vreg) in block.live_ins.iter().rev() {
             let dst = if is_fpr(reg) { Reg::Fpr(emitter.fvreg(vreg)) } else { Reg::Gpr(emitter.vreg(vreg)) };
             emitter.ops.push(Op::Copy { dst, src: reg_of(reg)? });
         }
