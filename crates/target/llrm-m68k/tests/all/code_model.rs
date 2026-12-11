@@ -469,3 +469,24 @@ fn auto_builds_a_module_clearly_within_the_reach_once() {
         assert_eq!(built, once, "{cpu:?}: Auto built {built} times, small {once}");
     }
 }
+
+/// A module the estimate leaves in doubt that stays pc-relative: the measuring
+/// build is the first build of each function's trials, and is not made again
+/// (`operands.c` at -O1 cost 20% more to compile than before the measure, and
+/// `control.c` 17%, for an object the measure did not change).
+#[test]
+fn auto_does_not_build_a_measured_module_that_stays_small_twice() {
+    for cpu in ["68000", "68020"] {
+        let cpu = cpu_of(cpu).unwrap();
+        let ir = band_ir(2_500, 4_000);
+        let counted = |model| {
+            let before = llrm_m68k::compile::runs().builds;
+            let object = object_in(&ir, cpu, Level::Os, "big", model).expect("compiles");
+            (object, llrm_m68k::compile::runs().builds - before)
+        };
+        let (auto, built) = counted(CodeModel::Auto);
+        let (small, once) = counted(CodeModel::Small);
+        assert_eq!(auto, small, "{cpu:?}: pc-relative data");
+        assert_eq!(built, once, "{cpu:?}: Auto built {built} times, small {once}");
+    }
+}

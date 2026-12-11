@@ -477,9 +477,14 @@ pub fn items_with(
     let price = crate::timing::Price::of(wants_size);
     // The relaxation is the last choice of a build, so it is made before the
     // two builds of the shared `MachineCSE` are compared.
-    let prefixes = Prefixes::default();
+    let held = prefixes_of(name);
+    let prefixes = &*held;
     if options.measure {
-        return Ok(items_once(module, name, cpu, Options { relax_classes: false, ..options }, &prefixes)?.0);
+        // the first build of the trial sequence, which a module that stays
+        // pc-relative takes from `prefixes` and does not build again
+        let first =
+            Options { measure: false, slot_registers: false, data_constants: false, relax_classes: false, ..options };
+        return Ok(first_build(module, name, cpu, first, prefixes)?.0);
     }
     let wants_slots = options.slot_registers;
     // DEVIATE M68K-ONE-BUILD, continued: a speed build is not built again for
@@ -488,12 +493,12 @@ pub fn items_with(
     let one_build = !wants_size && !options.strict;
     let finished = |options: Options| -> Result<(Vec<Item>, (bool, bool), Options), String> {
         let (plain, saved, chosen, shared) =
-            items_trials(module, name, cpu, Options { relax_classes: false, ..options }, &prefixes)?;
+            items_trials(module, name, cpu, Options { relax_classes: false, ..options }, prefixes)?;
         if !options.relax_classes || !saved || one_build {
             return Ok((plain, shared, chosen));
         }
         let relaxed_options = Options { relax_classes: true, stop_if_unchanged: true, ..chosen };
-        let (relaxed, touched) = items_once(module, name, cpu, relaxed_options, &prefixes)?;
+        let (relaxed, touched) = items_once(module, name, cpu, relaxed_options, prefixes)?;
         let relax = touched.relax_classes && crate::trial::keeps(&relaxed, &plain, cpu, price);
         Ok(if relax { (relaxed, shared, relaxed_options) } else { (plain, shared, chosen) })
     };
@@ -520,7 +525,7 @@ pub fn items_with(
     // A function with no spill slot has nothing to move.
     if wants_slots && !one_build && prefixes.had_slots.get() {
         let (items, touched) =
-            items_once(module, name, cpu, Options { slot_registers: true, ..kept_options }, &prefixes)?;
+            items_once(module, name, cpu, Options { slot_registers: true, ..kept_options }, prefixes)?;
         let mut best = kept;
         if touched.slot_registers && crate::trial::keeps(&items, &best, cpu, price) {
             best = items;
@@ -530,7 +535,7 @@ pub fn items_with(
         // fold may move it
         if touched.spill_folded {
             let options = Options { slot_registers: true, spill_fold: false, ..kept_options };
-            let (items, touched) = items_once(module, name, cpu, options, &prefixes)?;
+            let (items, touched) = items_once(module, name, cpu, options, prefixes)?;
             if touched.slot_registers && crate::trial::keeps(&items, &best, cpu, price) {
                 trial_won(name, "spill_fold", true);
                 best = items;
@@ -545,7 +550,7 @@ pub fn items_with(
             name,
             cpu,
             Options { data_constants: true, stop_if_unchanged: true, ..kept_options },
-            &prefixes,
+            prefixes,
         )?;
         if touched.data_constants && crate::trial::keeps(&items, &kept, cpu, price) {
             trial_won(name, "data_constants", crate::trial::keeps(&items, &kept, cpu, price));
@@ -556,7 +561,7 @@ pub fn items_with(
     // build, on the choices the other trials ended on, kept only where it pays:
     // fewer clocks at -O1, fewer bytes (then clocks) at -Os.
     if licm_changes {
-        let (hoisted, _) = items_once(module, name, cpu, Options { licm_trial: true, ..kept_options }, &prefixes)?;
+        let (hoisted, _) = items_once(module, name, cpu, Options { licm_trial: true, ..kept_options }, prefixes)?;
         let better = if wants_size {
             crate::trial::keeps(&hoisted, &kept, cpu, price)
         } else {
@@ -592,7 +597,7 @@ fn items_trials(
     prefixes: &Prefixes,
 ) -> Result<(Vec<Item>, bool, Options, (bool, bool)), String> {
     let mut options = options;
-    let (mut kept, touched) = items_once(module, name, cpu, options, prefixes)?;
+    let (mut kept, touched) = first_build(module, name, cpu, options, prefixes)?;
     let saved = touched.global_copies;
     // TRIAL-CAP (`Tuning::trial_builds`): the function's trials are made
     // together or not at all.
@@ -1078,10 +1083,61 @@ struct Prefixes {
     emitted: Memo<Selection, Emission>,
     early: Memo<(Selection, String), Prepared>,
     late: Memo<(Selection, String), Prepared>,
+    /// The first build of the trial sequence, by the options it was made with.
+    first: Memo<String, (Vec<Item>, Touched)>,
     /// Some build had a spill slot ([`crate::slotreg`] has something to move).
     had_slots: std::cell::Cell<bool>,
     /// The first build is over `Tuning::trial_insts_max`: no other is made.
     capped: std::cell::Cell<bool>,
+}
+
+/// The first build of a function's trial sequence: the build every trial is
+/// judged against, and what a measuring build of the module is.
+fn first_build(
+    module: &Module,
+    name: &str,
+    cpu: Cpu,
+    options: Options,
+    prefixes: &Prefixes,
+) -> Result<(Vec<Item>, Touched), String> {
+    prefixes.first.get_or(format!("{options:?}"), || items_once(module, name, cpu, options, prefixes))
+}
+
+thread_local! {
+    static MEASURED: std::cell::RefCell<Option<llrm_support::hash::HashMap<String, Rc<Prefixes>>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The builds a module's measuring pass made, kept for the build that follows
+/// it in the same model (`driver::object_flagged`): while one is alive, a
+/// function takes its `Prefixes` from the pass, so its first build and the
+/// stages it filled are not made again.
+pub struct MeasuredBuilds;
+
+impl MeasuredBuilds {
+    pub fn begin() -> Self {
+        MEASURED.with(|held| *held.borrow_mut() = Some(Default::default()));
+        MeasuredBuilds
+    }
+
+    /// The module is built in another model than the pass measured: nothing
+    /// of it stands.
+    pub fn forget(&self) {
+        MEASURED.with(|held| *held.borrow_mut() = Some(Default::default()));
+    }
+}
+
+impl Drop for MeasuredBuilds {
+    fn drop(&mut self) {
+        MEASURED.with(|held| *held.borrow_mut() = None);
+    }
+}
+
+fn prefixes_of(name: &str) -> Rc<Prefixes> {
+    MEASURED.with(|held| match held.borrow_mut().as_mut() {
+        Some(builds) => Rc::clone(builds.entry(name.to_string()).or_default()),
+        None => Rc::default(),
+    })
 }
 
 /// The options that only the stages after `MachineCSE` read, left out of the

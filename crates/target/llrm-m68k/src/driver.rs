@@ -814,13 +814,16 @@ pub fn object_flagged(
     // Where the build tries each rewrite both ways (-Os, -O1) it is many times
     // one build: a module the estimate leaves in doubt is measured by a build
     // with none of them, and the trials run once, in the model that settles.
+    let mut measured = None;
     if auto && !skipped && (backend.size || backend.strict) && !CodeModel::clearly_within_reach(estimate, data_bytes) {
+        measured = Some(crate::compile::MeasuredBuilds::begin());
         let measure = build_with(CodeModel::Small, true)?;
         let room = if pulls_runtime(&measure, cpu) { CodeModel::LIBRARY_ROOM } else { 0 };
         skipped = CodeModel::measured_past_reach(text_bytes(&measure), data_bytes, room);
     }
     if skipped {
         settled = CodeModel::Medium;
+        measured.iter().for_each(crate::compile::MeasuredBuilds::forget);
     }
     let mut object = build(settled)?;
     let room = if pulls_runtime(&object, cpu) { CodeModel::LIBRARY_ROOM } else { 0 };
@@ -829,6 +832,7 @@ pub fn object_flagged(
         // the build kept is the other one: the estimate was wrong, or the
         // text passed the reach only once built
         settled = if past { CodeModel::Medium } else { CodeModel::Small };
+        measured.iter().for_each(crate::compile::MeasuredBuilds::forget);
         object = build(settled)?;
     }
     crate::elf::write(&object).map_err(|error| error.0)
