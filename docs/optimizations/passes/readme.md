@@ -2,7 +2,7 @@
 
 # Passes
 
-From the `//!` headers of `crates/opt/llrm-transforms/src`: 332 documented, 0 undocumented.
+From the `//!` headers of `crates/opt/llrm-transforms/src`: 333 documented, 0 undocumented.
 
 The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipeline every driver runs: the order of the passes, the per-body fixed point, and which options switch them off.
 
@@ -292,6 +292,7 @@ The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipel
 | sinkcast | CodeGenPrepare's `SinkCast` and `OptimizeNoopCopyExpression`: a cast read in other blocks is made again in each, where isel takes it as a register rename ([CodeGenPrepare.cpp#L1432](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/CodeGenPrepare.cpp#L1432)). | In `cgpaddr`'s run, before `optimizeExt`. | [sinkcast](sinkcast.md) |
 | sinkcommon | The code that ends every unconditional way into a block in the same way runs once in the block: SimplifyCFG's `sinkCommonCodeFromPredecessors`. | Named by `constanthoisting`, `simplifycfg`, `switcharms`. | [sinkcommon](sinkcommon.md) |
 | slpcompares | Compares of adjacent bytes against constants become one wide compare: the part of LLVM's `SLPVectorizer` that matters here, where a vector of compares is `reduce.and`ed, `VectorCombine` and `InstCombine` then make it a compare of one integer. | At the pin's `slp-vectorizer` slot, after `simplifycfg` has made the | [slpcompares](slpcompares.md) |
+| slpcopyable | `SLPVectorizer`'s copyable elements: a bundle whose lanes are not all one operation is still one vector operation when the lanes that are another value stand as `value op identity` (the idempotent operand), and the scalar of such a lane stays. | Under `slptree`, where a bundle's lanes are not one opcode. | [slpcopyable](slpcopyable.md) |
 | slpgather | `SLPVectorizer`'s lane reuse and build-vector gathers: the lanes of a bundle that repeat, packed once and read again through a shuffle mask (`ReuseShuffleIndices`), and the vector a gather builds from its scalars. | Under `slptree`, for each bundle that repeats a lane and each gather. | [slpgather](slpgather.md) |
 | slpinsert | `SLPVectorizer`'s buildvector seeds: a chain of `insertelement`s of scalars is one vector when the tree of the scalars pays. | In `slpvectorize`, after the phis and before the store chains. | [slpinsert](slpinsert.md) |
 | slplookahead | How well two operands would stand in neighbouring lanes of one vector: `getSameOpcode` and `LookAheadHeuristics` (`getShallowScore` l.1119, `getScoreAtLevelRec` l.1317). | Named by `slptree`. | [slplookahead](slplookahead.md) |

@@ -66,7 +66,7 @@ pub enum Cpu {
 }
 
 impl Cpu {
-    /// DEVIATE INLINE-BAR-O2-ARM64 (owner qb-arm64-synth-gfx, exit 2026-12-20):
+    /// DEVIATE INLINE-BAR-O2-ARM64 (owner arm64, exit 2026-12-31, hard):
     /// the inliner's `DefaultThreshold` at -O2, where the pin's 225 left QB
     /// text 30,104 B over the best of gcc and clang (86 of 126 modules); gcc
     /// inlines less. Measured tuning, `generic` only: the smallest bar of
@@ -1329,6 +1329,15 @@ impl Tti for AArch64 {
         vector_pieces(ty).is_some_and(|(_, lane)| {
             matches!(lane, 8 | 16 | 32 | 64) && u32::from(lane) * ty.count.min(128 / u32::from(lane)) >= 64
         })
+    }
+
+    /// The 4-lane perfect-shuffle table (`getShuffleCost` L7160).
+    fn mask_shuffle_cost(
+        &self,
+        source: VectorTy,
+        mask: &[i32],
+    ) -> Option<Cost> {
+        crate::tti_vector::perfect_shuffle_cost(source, mask)
     }
 
     /// `AArch64TTIImpl::getShuffleCost`
