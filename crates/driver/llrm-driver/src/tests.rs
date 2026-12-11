@@ -6891,6 +6891,34 @@ fn the_no_midend_switch_leaves_the_module_to_the_backend_as_given() {
     assert!(given.contains("[esp"), "the slot was promoted though the mid-end was off: {given}");
 }
 
+/// x86-m64 `--llc-passes-only`: the pin's `llc` runs its IR passes (address
+/// sinking among them) but no middle-end ones. `--no-midend` skipped both, so
+/// decl_line of QuickrBasic's declare.c read 75 `lea r,[rsp+N]` against the
+/// pin's 31 (it has 31 with the whole pipeline) and the "exact backend gap"
+/// of +10,515 B at -O3 held a missing CodeGenPrepare as ours.
+#[test]
+fn llc_passes_only_sinks_an_address_and_leaves_the_middle_end_off_at_m64() {
+    let text = "target datalayout = \"@m64-datalayout@\"\n\
+        declare i1 @use(ptr)\n\
+        define i1 @f(ptr %p, i32 %c, i32 %d) {\n\
+        entry:\n  %a = alloca [24 x i8], align 8\n  %g = getelementptr inbounds nuw i8, ptr %a, i64 8\n\
+          %t = icmp eq i32 %c, 0\n  br i1 %t, label %x, label %y\n\
+        x:\n  store i32 %d, ptr %g, align 8\n  %r = call i1 @use(ptr %a)\n  ret i1 %r\n\
+        y:\n  ret i1 0\n}\n\
+        define i32 @h(i32 %x) {\n  %p = alloca i32, align 4\n  store i32 %x, ptr %p, align 4\n  %v = load i32, ptr %p, align 4\n  ret i32 %v\n}\n";
+    let listing = |extra: &[&str]| {
+        let mut arguments = vec!["-m64", "-O2"];
+        arguments.extend_from_slice(extra);
+        let (built, _) = compiled(&flags(&arguments), text, "sink").unwrap();
+        llrm_codegen::backend::masm::text(&built).unwrap()
+    };
+    let (given, only) = (listing(&["--no-midend"]), listing(&["--llc-passes-only"]));
+    let hoisted = |listing: &str| listing.lines().any(|line| line.trim().starts_with("lea") && line.contains("rsp+8"));
+    assert!(hoisted(&given), "--no-midend sank the address: {given}");
+    assert!(!hoisted(&only), "--llc-passes-only left the address hoisted: {only}");
+    assert!(only.contains("[rsp-"), "--llc-passes-only ran mem2reg: {only}");
+}
+
 /// x86-m32 -O3 makes no ipa-cp clone unless asked, as the pin: they gave
 /// QuickrBasic's host build +2.5% bytes and tests/run/c +1.6% compile
 /// instructions for 0.59% fewer instructions retired (IPACP-O3 ended

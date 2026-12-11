@@ -572,6 +572,9 @@ pub struct Applied {
     pub options: Options,
     /// The one pass to run, by name.
     pub only: Option<String>,
+    /// Run only the part the pin's `llc` runs ([`llc_side`]): IR from the pin's
+    /// own `opt` goes through the backend's passes and no middle-end ones.
+    pub llc_side_only: bool,
     /// Where each body's changed steps are written, `N/NNN-stage.ll`, the
     /// Nth body run; the manager writes the module after it there.
     pub dump: Option<PathBuf>,
@@ -1798,6 +1801,10 @@ pub fn recorded(
         manager.add_program(availableexternally::EliminateAvailableExternally);
         return manager.run(program);
     }
+    if applied.llc_side_only {
+        llc_side(&mut manager, program, applied);
+        return manager.run(program);
+    }
     // DEVIATE IPACP-O3 (owner x86-m32-c, exit 2026-12-20): gcc's
     // `-fipa-cp-clone` is on at -O3, the pin has no such pass; the target
     // states whether it copies at -O2 and -O3 (DEVIATE IPACP-O2 for -O2). A
@@ -2032,6 +2039,24 @@ pub fn recorded(
             manager.add(dead::Dead);
         }
     }
+    llc_side(&mut manager, program, applied);
+    let done = manager.run(program);
+    if llrm_support::env_flag!("LLRM_CHECK_CAPTURES_MODULE") {
+        for module in &program.modules {
+            llrm_analysis::capturecheck::check_module(module, &program.layout);
+        }
+    }
+    done
+}
+
+/// The part of the pipeline the pin's `llc` runs: the target's `addIRPasses`
+/// (LSR, CodeGenPrepare and what sits beside them), after the module
+/// optimization pipeline. `Applied::llc_side_only` runs it alone.
+fn llc_side(
+    manager: &mut PassManager,
+    program: &mut Program,
+    applied: &Applied,
+) {
     // `buildModuleOptimizationPipeline` (PassBuilderPipelines.cpp:1567,
     // d1106deb71cc). DEVIATE (owner w9, exit 2026-11-20): made even where not
     // held, as GlobalDCE, which LLVM runs after this point, abandoned it
@@ -2217,13 +2242,6 @@ pub fn recorded(
     if applied.options.stored_homes {
         manager.add_module(crate::homes::Homes);
     }
-    let done = manager.run(program);
-    if llrm_support::env_flag!("LLRM_CHECK_CAPTURES_MODULE") {
-        for module in &program.modules {
-            llrm_analysis::capturecheck::check_module(module, &program.layout);
-        }
-    }
-    done
 }
 
 /// What clang does at -Os and -Oz: every defined function carries `optsize`,
