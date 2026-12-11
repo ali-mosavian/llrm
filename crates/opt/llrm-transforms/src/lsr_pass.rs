@@ -128,6 +128,12 @@ impl FunctionPass for LoopStrengthReduce {
     ) -> PreservedAnalyses {
         let outer = std::rc::Rc::clone(analyses.outer());
         let Some(tti) = outer.target().tti() else { return PreservedAnalyses::all() };
+        // DEVIATE LSR-OFF-TRIAL: the base compile notes the functions it
+        // rewrote, the trial's skips the pass.
+        let trial = self.size && tti.lsr_off_trial_at_size();
+        if trial && crate::trial::skipping_lsr() {
+            return PreservedAnalyses::all();
+        }
         // The expressions of the passes before, as the pin keeps one SE for
         // the loop passes; handed back below where the CFG is as it was.
         // Beyond the pin: a counter only some trips step gets a pointer first,
@@ -160,6 +166,9 @@ impl FunctionPass for LoopStrengthReduce {
         let kept = scev.is_some();
         if let Some(scev) = scev {
             held.put(scev);
+        }
+        if trial && changed {
+            crate::trial::note_lsr_rewrite();
         }
         match (changed, kept) {
             (false, _) => PreservedAnalyses::all(),
