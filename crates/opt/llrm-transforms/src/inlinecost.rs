@@ -3842,7 +3842,12 @@ pub fn sites_with_trials(
             }),
         };
         if decision.inline {
-            *taken.entry(decision.callee).or_default() += 1;
+            // Not at -Os: `decide` prices the group there
+            // (`other_sites_inline`), and a trial may keep a site
+            // this counts as gone.
+            if size == CallerSize::Speed {
+                *taken.entry(decision.callee).or_default() += 1;
+            }
             out.insert(inst, candidate);
         } else if let Some(trials) = trials.as_deref_mut() {
             trials.insert(inst, candidate);
