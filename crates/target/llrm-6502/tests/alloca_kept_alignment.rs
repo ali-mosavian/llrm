@@ -22,7 +22,7 @@ fn probe() -> String {
 fn mid_end(ir: &str) -> Result<String, String> {
     let module = llrm_mir::parse::module(ir).map_err(|error| error.to_string())?;
     let mut program = Program::new(vec![module], machine())?;
-    applied(&mut program, &Applied { options: Options::speed(), only: None, dump: None })?;
+    applied(&mut program, &Applied { options: Options::speed(), ..Default::default() })?;
     Ok(llrm_mir::print::module(&program.modules[0]))
 }
 
