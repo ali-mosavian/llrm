@@ -462,8 +462,10 @@ fn plan_loop(
         // register, expanded again at each address read after the loop (QB
         // refs.c `path` m64 -O3: 31 `mul` for the pin's 8, +256 B), a cost the
         // solution's does not count. The pin's solution is kept where those
-        // reads outnumber the instructions the end-biased one saves in the
-        // loop (m68k jpeg_single -O3: two saved, kept it +396 B).
+        // reads outnumber the instructions the end-biased one saves over the
+        // loop's trips (one where they are not exact); a loop that runs often
+        // pays for them, and so does one that saves immediates (jpeg_single
+        // -O1: +44,575 Ir if kept).
         let reads_with_new_base: usize = lsr
             .uses
             .iter()
@@ -478,7 +480,10 @@ fn plan_loop(
             })
             .map(|((lu, _), _)| lu.fixups.iter().filter(|fixup| fixup.is_use_fully_outside_loop(&cx, header)).count())
             .sum();
-        let rebuilds_exit_address = reads_with_new_base > pin_cost.c.insns.saturating_sub(cost.c.insns) as usize;
+        let trips = u64::from(se.get_small_constant_trip_count(&cx, header)).max(1);
+        let saved_in_loop = u64::from(pin_cost.c.insns.saturating_sub(cost.c.insns)) * trips;
+        let rebuilds_exit_address =
+            reads_with_new_base as u64 > saved_in_loop && cost.c.imm_cost >= pin_cost.c.imm_cost;
         // DEVIATE LG4 (owner m68k, exit 2026-12-31; no pin line: the pin has no
         // end-biased formulae): where the target favors post-indexed
         // addressing, the pin's pointer walk is free (`RateRegister`, loop cost
