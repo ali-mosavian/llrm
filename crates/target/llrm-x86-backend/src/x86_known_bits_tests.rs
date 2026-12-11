@@ -48,6 +48,15 @@ fn an_andnp_clears_where_its_first_operand_is_one() {
 }
 
 #[test]
+fn a_mul_imm_by_a_multiple_of_four_has_two_zero_low_bits() {
+    let mut dag = dag();
+    let x = dag.get_register(EVT::I32, 5);
+    let by = dag.get_constant(4, EVT::I32);
+    let node = dag.get_node(pin::MUL_IMM, EVT::I32, &[x, by]);
+    assert_eq!(bits(&dag, node).0 & 0b11, 0b11);
+}
+
+#[test]
 fn a_pmuludq_of_known_low_halves_is_their_product() {
     let mut dag = dag();
     let v2 = EVT::vector(MVT::I64, 2);
