@@ -122,3 +122,4 @@ mod x86_conditions;
 mod x87_compare;
 mod x87_goldens;
 mod xor_demorgan;
+mod zext_of_trunc;

@@ -12,6 +12,7 @@ use llrm_mir::passes::Unit;
 use llrm_mir::valuetracking::Query;
 use llrm_mir::valuetracking::nonzero::is_known_non_zero;
 
+use super::compare::equality_only;
 use super::{Rewrite, Site, build, string_info};
 
 /// `Constant::getNullValue` of the call's pointer type.
@@ -215,8 +216,7 @@ fn char_compare(
     Rewrite::Value(build(unit, site, Opcode::Select, result, vec![found, source, none]))
 }
 
-/// `optimizeMemChr`; the bit-field rewrite of a constant array and size
-/// tested against null is not translated yet (D5).
+/// `optimizeMemChr`.
 pub(super) fn mem_chr(
     unit: &mut Unit,
     site: &Site,
@@ -300,9 +300,78 @@ pub(super) fn mem_chr(
         let both = build(unit, site, Opcode::Binary(BinaryOp::And), flag, vec![present, first]);
         return Some(Rewrite::Value(build(unit, site, Opcode::Select, result, vec![both, source, second])));
     }
-    if length.is_none() && only_equality_compared_with(unit, site, source) {
-        // S is dereferenceable: memchr(S, C, N) == S is N && *S == C.
-        return Some(char_compare(unit, site, Some(size)));
+    let Some(_) = length else {
+        // S is dereferenceable: memchr(S, C, N) == S is N && *S == C. From
+        // here on a constant length and array are needed.
+        return only_equality_compared_with(unit, site, source).then(|| char_compare(unit, site, Some(size)));
+    };
+    if site.optimize_size || text.is_empty() || !equality_only(unit, site) {
+        return None;
     }
-    None
+    bit_field_test(unit, site, &text, character)
+}
+
+/// The tail of `optimizeMemChr`: `memchr("\r\n", C, 2) != nullptr` as the
+/// test of bit C of a bit field after a bounds check, or past the target's
+/// widest integer as an OR of at most two ranges of compares.
+fn bit_field_test(
+    unit: &mut Unit,
+    site: &Site,
+    text: &[u8],
+    character: Operand,
+) -> Option<Rewrite> {
+    let result = unit.function.instruction(site.call).ty;
+    let flag = unit.context.types.int(1);
+    let max = u32::from(*text.iter().max().expect("a non-empty array"));
+    if !site.env.layout.fits_in_legal_integer(max + 1) {
+        let mut sorted = text.to_vec();
+        sorted.sort_unstable();
+        let ranges = 1 + sorted.windows(2).filter(|pair| pair[1] > pair[0].saturating_add(1)).count();
+        // Only profitable with one or two range checks.
+        if ranges > 2 {
+            return None;
+        }
+        let sought = low_byte(unit, site, character);
+        let byte = unit.context.types.int(8);
+        let mut any: Option<Operand> = None;
+        for &one in &sorted {
+            let same = Operand::Constant(unit.context.int(byte, i128::from(one)));
+            let same = build(unit, site, Opcode::ICmp(IntPredicate::Eq), flag, vec![sought, same]);
+            any = Some(match any {
+                None => same,
+                Some(before) => build(unit, site, Opcode::Binary(BinaryOp::Or), flag, vec![before, same]),
+            });
+        }
+        let any = any.expect("a non-empty array");
+        return Some(Rewrite::Value(build(unit, site, Opcode::Cast(CastOp::IntToPtr), result, vec![any])));
+    }
+    // A power-of-2 type of at least 8 bits, to create no illegal types.
+    let width = (max.max(7) + 1).next_power_of_two();
+    let wide = unit.context.types.int(width);
+    let field = text.iter().fold(0u64, |field, &one| field | 1 << one);
+    let field = Operand::Constant(unit.context.int(wide, i128::from(field)));
+    let from = unit.function.operand_type(unit.context, character)?;
+    let mut sought = character;
+    let from_bits = unit.context.types.int_bits(from)?;
+    if from_bits != width {
+        let cast = if from_bits > width { CastOp::Trunc } else { CastOp::ZExt };
+        sought = build(unit, site, Opcode::Cast(cast), wide, vec![sought]);
+    }
+    // The mask 0xFF is all ones at 8 bits, which the builder folds away.
+    if width > 8 {
+        let mask = Operand::Constant(unit.context.int(wide, 0xFF));
+        sought = build(unit, site, Opcode::Binary(BinaryOp::And), wide, vec![sought, mask]);
+    }
+    let limit = Operand::Constant(unit.context.int(wide, i128::from(width)));
+    let bounds = build(unit, site, Opcode::ICmp(IntPredicate::Ult), flag, vec![sought, limit]);
+    let one = Operand::Constant(unit.context.int(wide, 1));
+    let shifted = build(unit, site, Opcode::Binary(BinaryOp::Shl), wide, vec![one, sought]);
+    let hit = build(unit, site, Opcode::Binary(BinaryOp::And), wide, vec![shifted, field]);
+    let zero = Operand::Constant(unit.context.int(wide, 0));
+    let bits = build(unit, site, Opcode::ICmp(IntPredicate::Ne), flag, vec![hit, zero]);
+    // CreateLogicalAnd: a select on the left, false otherwise; the inttoptr
+    // zero-extends the i1.
+    let no = Operand::Constant(unit.context.int(flag, 0));
+    let both = build(unit, site, Opcode::Select, flag, vec![bounds, bits, no]);
+    Some(Rewrite::Value(build(unit, site, Opcode::Cast(CastOp::IntToPtr), result, vec![both])))
 }

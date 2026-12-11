@@ -35,6 +35,7 @@ pub mod mc;
 pub mod memcluster;
 pub mod mfunc;
 pub mod pairs;
+mod perfect_shuffle;
 pub mod postrasink;
 pub mod prepass;
 pub mod regalloc;
