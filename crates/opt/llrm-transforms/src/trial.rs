@@ -91,6 +91,11 @@ thread_local! {
     static LOOKUPS_REFUSED: Cell<bool> = const { Cell::new(false) };
     /// The lookup tables the base compile built.
     static LOOKUPS_BUILT: Cell<usize> = const { Cell::new(0) };
+    /// Set while the trial compile of LSR-OFF-TRIAL runs: LoopStrengthReduce
+    /// does not run.
+    static LSR_SKIPPED: Cell<bool> = const { Cell::new(false) };
+    /// The functions the base compile's LoopStrengthReduce rewrote.
+    static LSR_REWROTE: Cell<usize> = const { Cell::new(0) };
     /// Set while the trial compile of LIR-COPY-TRIAL runs: LoopIdiom leaves a
     /// copy loop of an unknown count as a loop.
     static COPY_LOOPS_KEPT: Cell<bool> = const { Cell::new(false) };
@@ -269,6 +274,31 @@ pub(crate) fn note_lookup_table() {
 /// The tables [`note_lookup_table`] saw since the last call.
 pub fn take_lookup_tables() -> usize {
     LOOKUPS_BUILT.with(|count| count.replace(0))
+}
+
+/// DEVIATE LSR-OFF-TRIAL: whether the trial compile without LoopStrengthReduce
+/// is running. What the pass's choice leaves (a pointer kept across a call, a
+/// start computed in an outer loop's preheader) is priced by the object only.
+pub fn skipping_lsr() -> bool {
+    LSR_SKIPPED.with(Cell::get)
+}
+
+/// Runs `body` with LoopStrengthReduce skipped.
+pub fn with_skipped_lsr<T>(body: impl FnOnce() -> T) -> T {
+    let before = LSR_SKIPPED.with(|cell| cell.replace(true));
+    let value = body();
+    LSR_SKIPPED.with(|cell| cell.set(before));
+    value
+}
+
+/// Notes a function the base compile's LoopStrengthReduce rewrote.
+pub(crate) fn note_lsr_rewrite() {
+    LSR_REWROTE.with(|count| count.set(count.get() + 1));
+}
+
+/// The functions [`note_lsr_rewrite`] saw since the last call.
+pub fn take_lsr_rewrites() -> usize {
+    LSR_REWROTE.with(|count| count.replace(0))
 }
 
 /// DEVIATE LIR-COPY-TRIAL (beyond the pin; owner x86-m32, exit 2026-12-21):
@@ -651,6 +681,12 @@ thread_local! {
     static OUTLINE_ALL: Cell<bool> = const { Cell::new(false) };
     /// The sites a compile accepted within the byte model's error, at -Os.
     static ACCEPTED: RefCell<Vec<Site>> = const { RefCell::new(Vec::new()) };
+    /// DEVIATE OS-OUTLINE-HOT: set while the second compile keeps every site in
+    /// a loop the bound accepts a call (its own dimension, so the cold sites'
+    /// bundle is the one it was without them).
+    static OUTLINE_HOT_ALL: Cell<bool> = const { Cell::new(false) };
+    /// The sites in a loop a compile accepted, at -Os.
+    static ACCEPTED_HOT: RefCell<Vec<Site>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Runs `body` with `sites` kept as calls whenever the pass reaches them.
@@ -673,18 +709,35 @@ pub fn with_outlined_all<T>(body: impl FnOnce() -> T) -> T {
     value
 }
 
-/// Whether the trial compile in force keeps this site a call.
+/// Runs `body` with every site in a loop the size bound accepts (and
+/// [`note_accepted`] notes as `hot`) kept as a call.
+pub fn with_outlined_hot<T>(body: impl FnOnce() -> T) -> T {
+    let before = OUTLINE_HOT_ALL.with(|cell| cell.replace(true));
+    let value = body();
+    OUTLINE_HOT_ALL.with(|cell| cell.set(before));
+    value
+}
+
+/// Whether the trial compile in force keeps this site a call; `hot`: a site in
+/// a loop, which only [`with_outlined_hot`] keeps.
 pub(crate) fn outlines(
     caller: &str,
     callees: &[String],
+    hot: bool,
 ) -> bool {
-    OUTLINE_ALL.with(Cell::get)
+    let all = if hot { &OUTLINE_HOT_ALL } else { &OUTLINE_ALL };
+    all.with(Cell::get)
         || OUTLINED.with(|list| list.borrow().iter().any(|one| one.caller == caller && one.callees == callees))
 }
 
-/// Notes a site accepted at -Os, a candidate for [`with_outlined`].
-pub(crate) fn note_accepted(site: Site) {
-    ACCEPTED.with(|list| {
+/// Notes a site accepted at -Os, a candidate for [`with_outlined`] (`hot`: for
+/// [`with_outlined_hot`]).
+pub(crate) fn note_accepted(
+    site: Site,
+    hot: bool,
+) {
+    let noted = if hot { &ACCEPTED_HOT } else { &ACCEPTED };
+    noted.with(|list| {
         let mut list = list.borrow_mut();
         if !list.contains(&site) {
             list.push(site);
@@ -695,6 +748,11 @@ pub(crate) fn note_accepted(site: Site) {
 /// The accepted sites noted since the last call.
 pub fn take_accepted() -> Vec<Site> {
     ACCEPTED.with(|list| std::mem::take(&mut *list.borrow_mut()))
+}
+
+/// The accepted sites in a loop noted since the last call.
+pub fn take_accepted_hot() -> Vec<Site> {
+    ACCEPTED_HOT.with(|list| std::mem::take(&mut *list.borrow_mut()))
 }
 
 /// Sites that share a function (a caller or a callee) are decided together: the

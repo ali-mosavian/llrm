@@ -35,6 +35,7 @@ use std::collections::BTreeSet;
 use llrm_mir::program::Program;
 use llrm_transforms::trial::{self, differing};
 
+use super::trialrun::{Candidate, Trials, run};
 use super::{Options, assembled, compiled_module, optimized_program, stage_files};
 use crate::backend::cpu::Profile;
 use crate::backend::{combiner, executed, masm};
@@ -74,6 +75,11 @@ enum Dimension {
     /// DEVIATE OS-OUTLINE-TRIAL: a callee the size bound let inline, that goes
     /// with its calls, stays a call.
     OutlineCalls,
+    /// DEVIATE OS-OUTLINE-HOT: the same at a site in a loop, its own bundle
+    /// priced on the code the cold sites' bundle made.
+    OutlineHotCalls,
+    /// DEVIATE LSR-OFF-TRIAL: LoopStrengthReduce does not run.
+    SkipLsr,
 }
 
 /// What the base compile noted for each dimension.
@@ -83,12 +89,16 @@ struct Noted {
     left: (Vec<String>, usize),
     latched: Vec<String>,
     lookups: usize,
+    /// The functions LoopStrengthReduce rewrote.
+    lsr_rewrote: usize,
     copied: Vec<String>,
     hinted: Vec<String>,
     looped: Vec<String>,
     /// The distinct callees of the cold sites the size bound accepted, which
     /// the trial could keep as calls.
     accepted: usize,
+    /// The same for the sites in a loop.
+    accepted_hot: usize,
 }
 
 impl Noted {
@@ -100,10 +110,16 @@ impl Noted {
             left: trial::take_left(),
             latched: trial::take_latch_copies(),
             lookups: trial::take_lookup_tables(),
+            lsr_rewrote: trial::take_lsr_rewrites(),
             copied: trial::take_copy_calls(),
             hinted: trial::take_hint_yields(),
             looped: trial::take_loop_yields(),
             accepted: trial::take_accepted().iter().flat_map(|site| site.callees.iter()).collect::<BTreeSet<_>>().len(),
+            accepted_hot: trial::take_accepted_hot()
+                .iter()
+                .flat_map(|site| site.callees.iter())
+                .collect::<BTreeSet<_>>()
+                .len(),
         }
     }
 
@@ -117,10 +133,12 @@ impl Noted {
             Dimension::Unroll { .. } => !self.unroll.0.is_empty(),
             Dimension::KeepLatch => !self.latched.is_empty(),
             Dimension::KeepSwitch => self.lookups > 0,
+            Dimension::SkipLsr => self.lsr_rewrote > 0,
             Dimension::KeepCopyLoop => !self.copied.is_empty(),
             Dimension::KeepHintedCalls => !self.hinted.is_empty(),
             Dimension::KeepLoopCalls => !self.looped.is_empty(),
             Dimension::OutlineCalls => self.accepted > 0,
+            Dimension::OutlineHotCalls => self.accepted_hot > 0,
         }
     }
 }
@@ -157,8 +175,14 @@ impl Dimension {
         if tti.rotation_guard_must_fold_at_size() && tti.rotation_trial_at_size() && tti.rotation_hot_at_size() {
             all.push(Dimension::RotateMore);
         }
+        if tti.lsr_off_trial_at_size() && !llrm_support::env_flag!("LLRM_NO_LSR_OFF_TRIAL") {
+            all.push(Dimension::SkipLsr);
+        }
         if tti.opt_size_inline_outline_trial() && !llrm_support::env_flag!("LLRM_NO_OUTLINE_TRIAL") {
             all.push(Dimension::OutlineCalls);
+            if tti.opt_size_inline_outline_hot_sites() {
+                all.push(Dimension::OutlineHotCalls);
+            }
         }
         all
     }
@@ -174,11 +198,21 @@ impl Dimension {
             Dimension::Unroll { limit } => trial::with(limit, body),
             Dimension::KeepLatch => trial::with_kept_latches(body),
             Dimension::KeepSwitch => trial::with_refused_lookup_tables(body),
+            Dimension::SkipLsr => trial::with_skipped_lsr(body),
             Dimension::KeepCopyLoop => trial::with_kept_copy_loops(body),
             Dimension::KeepHintedCalls => trial::with_kept_hinted_calls(body),
             Dimension::KeepLoopCalls => trial::with_kept_loop_calls(body),
             Dimension::OutlineCalls => trial::with_outlined_all(body),
+            Dimension::OutlineHotCalls => trial::with_outlined_hot(body),
         }
+    }
+
+    /// DEVIATE LSR-OFF-TRIAL: whether the dimension is tried in a module whose
+    /// largest function is past the target's cap (`Tuning::trial_builds`): one
+    /// build of the module, where the loop of a long interpreter function is
+    /// the whole gain (QB m32 exec.c -Os: -618 B).
+    fn is_tried_past_the_cap(self) -> bool {
+        matches!(self, Dimension::SkipLsr)
     }
 
     /// Whether the two compiles are priced with the loops' proven trip counts.
@@ -202,7 +236,25 @@ impl Dimension {
                 | Dimension::KeepHintedCalls
                 | Dimension::KeepLoopCalls
                 | Dimension::OutlineCalls
+                | Dimension::OutlineHotCalls
         )
+    }
+
+    /// Whether this is an outline dimension (OS-OUTLINE-TRIAL, OS-OUTLINE-HOT):
+    /// priced last, and again on the finished modules.
+    fn is_outline(self) -> bool {
+        self.outline_rank() > 0
+    }
+
+    /// 0 for a dimension priced before the outlines, 1 for the cold sites'
+    /// outlines, 2 for those of the sites in a loop, which are tried on the
+    /// code the cold ones made.
+    fn outline_rank(self) -> u8 {
+        match self {
+            Dimension::OutlineCalls => 1,
+            Dimension::OutlineHotCalls => 2,
+            _ => 0,
+        }
     }
 
     /// The name the trial's verdict is logged under.
@@ -213,10 +265,12 @@ impl Dimension {
             Dimension::Unroll { .. } => "unroll-os",
             Dimension::KeepLatch => "keep-latch",
             Dimension::KeepSwitch => "keep-switch",
+            Dimension::SkipLsr => "skip-lsr",
             Dimension::KeepCopyLoop => "keep-copy-loop",
             Dimension::KeepHintedCalls => "keep-hinted-calls",
             Dimension::KeepLoopCalls => "keep-loop-calls",
             Dimension::OutlineCalls => "outline-calls",
+            Dimension::OutlineHotCalls => "outline-hot-calls",
         }
     }
 
@@ -553,7 +607,14 @@ pub fn compiled_module_trying(
     let dimensions = Dimension::of(options);
     // Each dimension is built alone and again with the others kept.
     let budget = trial_builds(&module, options, 2 * dimensions.len());
-    let dimensions = if budget == 0 { Vec::new() } else { dimensions };
+    // Past the cap only the dimensions that cost one build each are tried.
+    let (dimensions, budget) = if budget == 0 {
+        let single: Vec<Dimension> = dimensions.into_iter().filter(|one| one.is_tried_past_the_cap()).collect();
+        let builds = single.len();
+        (single, builds)
+    } else {
+        (dimensions, budget)
+    };
     if dimensions.is_empty() {
         if !leaf_fold_trial(options) && !ipra_trial(options) && !combiner_trial(options) {
             return compiled_module(module, name, options);
@@ -605,6 +666,116 @@ fn compiled_module_at_o1(
     Ok(if pays { other } else { kept })
 }
 
+/// The x86 side of [`run`]: a state is the dimensions accepted, built as one
+/// compile with every one of them reversed.
+struct Size<'a> {
+    module: &'a llrm_mir::module::Module,
+    name: &'a str,
+    options: &'a Options,
+    again: &'a Options,
+    unpadded: &'a dyn Fn(&masm::Module) -> Option<Sizes>,
+    /// The code before OS-OUTLINE-TRIAL was kept, decided on the finished
+    /// modules.
+    without_outline: Option<Variant>,
+    /// The base compile the dimensions are priced against.
+    base: Variant,
+}
+
+impl Size<'_> {
+    fn price(
+        &self,
+        dimension: Dimension,
+        one: &masm::Module,
+    ) -> Option<(Sizes, Option<f64>)> {
+        Some((
+            (self.unpadded)(one)?,
+            rotation_work(one, self.options, dimension.prices_proven_trips(), dimension.prices_called_work()),
+        ))
+    }
+}
+
+impl Trials for Size<'_> {
+    type Trial = Dimension;
+    type State = Vec<Dimension>;
+    type Built = Variant;
+
+    fn extend(
+        &mut self,
+        dimension: Dimension,
+        accepted: &Vec<Dimension>,
+        best: &Variant,
+        alone: bool,
+    ) -> Result<Option<Candidate<Vec<Dimension>, Variant>>, String> {
+        let mut next = accepted.clone();
+        next.push(dimension);
+        let program = compiled_with(&next, || optimized_program(self.module.clone(), self.again))?;
+        let _ = Noted::take();
+        if alone {
+            let cut = differing(&best.program.modules[0], &program.modules[0]);
+            if llrm_support::debug::enabled("trial") {
+                eprintln!("trial: {} of the functions differ: {cut:?}", cut.len());
+            }
+            if cut.is_empty() {
+                return Ok(None);
+            }
+        }
+        let variant = built(program, self.name, self.again)?;
+        Ok(Some(Candidate { state: next, built: variant }))
+    }
+
+    fn keeps(
+        &self,
+        dimension: Dimension,
+        kept: &Variant,
+        now: &Variant,
+        _alone: bool,
+    ) -> bool {
+        matches!(
+            (self.price(dimension, &kept.built), self.price(dimension, &now.built)),
+            (Some(a), Some(b)) if dimension.keeps(a, b)
+        )
+    }
+
+    /// The least added over the base, the most work saved breaking a tie.
+    fn order(
+        &self,
+        (first, one): (Dimension, &Variant),
+        (second, other): (Dimension, &Variant),
+    ) -> std::cmp::Ordering {
+        let change = |dimension: Dimension, variant: &Variant| {
+            let (base, now) = (self.price(dimension, &self.base.built)?, self.price(dimension, &variant.built)?);
+            Some(dimension.change(base, now))
+        };
+        let (a, b) =
+            (change(first, one).unwrap_or((i64::MAX, None)), change(second, other).unwrap_or((i64::MAX, None)));
+        a.0.cmp(&b.0).then_with(|| b.1.unwrap_or(0.0).total_cmp(&a.1.unwrap_or(0.0)))
+    }
+
+    /// The outlines last, the sites in a loop after the cold ones.
+    fn rank(
+        &self,
+        dimension: Dimension,
+    ) -> u8 {
+        dimension.outline_rank()
+    }
+
+    /// A dimension with no function differing is not built again.
+    fn retries_unchanged(&self) -> bool {
+        false
+    }
+
+    fn adopted(
+        &mut self,
+        dimension: Dimension,
+        before: &Variant,
+    ) {
+        // the code before the first outline that stayed
+        if dimension == Dimension::OutlineCalls || (dimension.is_outline() && self.without_outline.is_none()) {
+            self.without_outline = Some(before.clone());
+        }
+    }
+}
+
 /// The -Os trials. The base compile notes what each dimension could reverse.
 /// Each noted dimension is compiled against the base alone, priced on the
 /// whole module (its unchanged functions taken from the base's build,
@@ -620,9 +791,6 @@ fn compiled_module_at_size(
     budget: usize,
     unpadded: &dyn Fn(&masm::Module) -> Option<Sizes>,
 ) -> Result<masm::Module, String> {
-    // The builds left: a dimension past them is not tried.
-    let budget = std::cell::Cell::new(budget);
-    let afford = || budget.get().checked_sub(1).map(|left| budget.set(left)).is_some();
     let _ = Noted::take();
     let base_program = optimized_program(module.clone(), options)?;
     let noted = Noted::take();
@@ -635,7 +803,11 @@ fn compiled_module_at_size(
         .iter()
         .copied()
         .filter(|one| noted.has(*one))
-        .filter(|one| *one != Dimension::OutlineCalls || outline_callees.is_none_or(|most| noted.accepted <= most))
+        .filter(|one| match one {
+            Dimension::OutlineCalls => outline_callees.is_none_or(|most| noted.accepted <= most),
+            Dimension::OutlineHotCalls => outline_callees.is_none_or(|most| noted.accepted_hot <= most),
+            _ => true,
+        })
         .collect();
     let base = built(base_program, name, options)?;
     if active.is_empty() {
@@ -643,99 +815,20 @@ fn compiled_module_at_size(
     }
     let mut again = options.clone();
     again.dump = None;
-    // A dimension that stays, with its variant.
-    let mut kept: Vec<(Dimension, (i64, Option<f64>), Variant)> = Vec::new();
-    let mut unpaid = Vec::new();
-    for dimension in active {
-        if !afford() {
-            continue;
-        }
-        let program = dimension.compile(|| optimized_program(module.clone(), &again))?;
-        let _ = Noted::take();
-        let cut = differing(&base.program.modules[0], &program.modules[0]);
-        if llrm_support::debug::enabled("trial") {
-            eprintln!("trial: {} of the functions differ: {cut:?}", cut.len());
-        }
-        if cut.is_empty() {
-            continue;
-        }
-        let price = |one: &masm::Module| {
-            Some((
-                unpadded(one)?,
-                rotation_work(one, options, dimension.prices_proven_trips(), dimension.prices_called_work()),
-            ))
-        };
-        let variant = built(program, name, &again)?;
-        if let (Some(a), Some(b)) = (price(&base.built), price(&variant.built))
-            && dimension.keeps(a, b)
-        {
-            kept.push((dimension, dimension.change(a, b), variant));
-        } else {
-            unpaid.push(dimension);
-        }
-    }
-    // The first dimension that stayed is the variant already priced against the
-    // base. Each further one is added to it and priced against the code so
-    // far: a dimension's gain does not carry over when another changed the
-    // loops (x_popcount: the unrotated loops and the hot rotations each
-    // paid alone and cost clocks together).
-    //
-    // The dimensions are added largest saving first, work saved breaking a
-    // tie: a smaller saving tried first can take the loops a larger one
-    // needed (backward_move_after_far_access: unrotated -2 B kept first left
-    // the copy loop's -29 B nothing to save). The first is then the best
-    // alone, and each later one is kept only if smaller still, so the result
-    // is never larger than any one dimension alone.
-    // OS-OUTLINE-TRIAL stays last: it is decided again on the finished
-    // modules, against the code the others made.
-    kept.sort_by(|(a, (a_added, a_saved), _), (b, (b_added, b_saved), _)| {
-        (*a == Dimension::OutlineCalls)
-            .cmp(&(*b == Dimension::OutlineCalls))
-            .then(a_added.cmp(b_added))
-            .then_with(|| b_saved.unwrap_or(0.0).total_cmp(&a_saved.unwrap_or(0.0)))
-    });
-    let mut kept = kept.into_iter();
-    let Some((first, _, variant)) = kept.next() else { return with_leaf_trial(base, name, options, unpadded) };
-    let mut accepted = vec![first];
-    let mut chosen = variant;
-    // OS-OUTLINE-TRIAL is priced before the backend's own trials (IPRA,
-    // leaf fold) run, which an outlined call changes (QB m64 scope.c: -12 B
-    // priced, +39 B finished). The code without it is kept to decide on the
-    // finished modules.
-    let mut without_outline = (first == Dimension::OutlineCalls).then(|| base.clone());
-    // A dimension that saved nothing alone may save on the code the others
-    // made (arm64 QB inspect.c: the loop calls, -144 B once the hinted calls
-    // are kept): it is tried once more there, OS-OUTLINE-TRIAL still last.
-    let (unpaid_outline, unpaid): (Vec<_>, Vec<_>) =
-        unpaid.into_iter().partition(|one| *one == Dimension::OutlineCalls);
-    let (kept_outline, kept): (Vec<_>, Vec<_>) =
-        kept.map(|(one, _, _)| one).partition(|one| *one == Dimension::OutlineCalls);
-    for dimension in kept.into_iter().chain(unpaid).chain(kept_outline).chain(unpaid_outline) {
-        if !afford() {
-            continue;
-        }
-        accepted.push(dimension);
-        let program = compiled_with(&accepted, || optimized_program(module.clone(), &again))?;
-        let _ = Noted::take();
-        let together = built(program, name, &again)?;
-        let price = |one: &masm::Module| {
-            Some((
-                unpadded(one)?,
-                rotation_work(one, options, dimension.prices_proven_trips(), dimension.prices_called_work()),
-            ))
-        };
-        let pays = matches!(
-            (price(&chosen.built), price(&together.built)),
-            (Some(a), Some(b)) if dimension.keeps(a, b)
-        );
-        if pays {
-            if dimension == Dimension::OutlineCalls {
-                without_outline = Some(chosen.clone());
-            }
-            chosen = together;
-        } else {
-            accepted.pop();
-        }
+    let mut search =
+        Size { module: &module, name, options, again: &again, unpadded, without_outline: None, base: base.clone() };
+    // The first dimension kept is the variant priced against the base, the
+    // largest saving first; each further one is added to it and priced
+    // against the code so far (x_popcount: the unrotated loops and the hot
+    // rotations each paid alone and cost clocks together). A dimension that
+    // saved nothing alone is tried once more there (arm64 QB inspect.c: the
+    // loop calls, -144 B once the hinted calls are kept). OS-OUTLINE-TRIAL
+    // stays last: it is decided again on the finished modules, against the
+    // code the others made.
+    let (accepted, chosen) = run(&mut search, &active, Vec::new(), base, budget)?;
+    let without_outline = search.without_outline;
+    if accepted.is_empty() {
+        return with_leaf_trial(chosen, name, options, unpadded);
     }
     // The stage files written so far are the base compile's: the module the
     // kept decisions made is dumped again.
@@ -774,7 +867,7 @@ pub fn without_size_unroll<T>(body: impl FnOnce() -> T) -> T {
 mod tests {
     use super::{Dimension, Sizes};
 
-    const ALL: [Dimension; 9] = [
+    const ALL: [Dimension; 11] = [
         Dimension::Unrotate,
         Dimension::RotateMore,
         Dimension::Unroll { limit: 16 },
@@ -784,6 +877,8 @@ mod tests {
         Dimension::KeepHintedCalls,
         Dimension::KeepLoopCalls,
         Dimension::OutlineCalls,
+        Dimension::OutlineHotCalls,
+        Dimension::SkipLsr,
     ];
 
     /// Whether `dimension`'s compile of `bytes` and `work` replaces a kept one

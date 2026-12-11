@@ -8,6 +8,7 @@ mod data;
 pub mod flags;
 pub mod policy;
 pub mod trial;
+pub mod trialrun;
 
 use std::path::PathBuf;
 

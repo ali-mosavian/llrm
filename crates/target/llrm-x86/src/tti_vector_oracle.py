@@ -115,6 +115,25 @@ for n in LANES:
     ty = f"<{n} x ptr>"
     for idx in range(n):
         others.append((f"extractelement {ty} %a{{i}}, i64 {idx}", ty, ("extract", f"{n}xptr {idx}"), ty))
+# A compare of 64-bit lanes (SSE2 has no `pcmpgtq`: the pin prices the expansion) and the integer min and max of every
+# lane width: `getCmpSelInstrCost` and `getIntrinsicInstrCosts` of `X86TTIImpl`.
+DECLS = set()
+for n in LANES:
+    if 64 * n > MAX_BITS:
+        continue
+    ty = f"<{n} x i64>"
+    for pred in ("eq", "ne", "sgt", "sge", "slt", "sle", "ugt", "uge", "ult", "ule"):
+        others.append((f"icmp {pred} {ty} %a{{i}}, %a{{i}}", ty, (f"icmp-{pred}", f"{n}xi64"), ty))
+        # The pin's `CmpWithConstant`: a constant second operand drops an expansion step.
+        others.append((f"icmp {pred} {ty} %a{{i}}, zeroinitializer", ty, (f"icmp-{pred}-const", f"{n}xi64"), ty))
+for n in LANES:
+    for tn, tb in INTS.items():
+        if tb * n > MAX_BITS:
+            continue
+        ty = f"<{n} x {tn}>"
+        for o in ("smax", "smin", "umax", "umin"):
+            DECLS.add(f"declare {ty} @llvm.{o}.v{n}{tn}({ty}, {ty})")
+            others.append((f"call {ty} @llvm.{o}.v{n}{tn}({ty} %a{{i}}, {ty} %a{{i}})", ty, (o, f"{n}x{tn}"), ty))
 lines, names = [], []
 for i, (o, n, dn, sn) in enumerate(casts):
     lines.append(f"  %c{i} = {o} <{n} x {sn}> %a{i} to <{n} x {dn}>")
@@ -123,7 +142,7 @@ for j, (text, t, key, _) in enumerate(others):
     k = len(casts) + j
     body = text.format(i=k)
     lines.append(("  %r" + str(k) + " = " + body) if not body.startswith("store") else "  " + body)
-ir = f'target datalayout = "{LAYOUT}"\ntarget triple = "{TRIPLE}"\ndefine void @f({args}) {{\n' + "\n".join(lines) + "\n  ret void\n}\n"
+ir = f'target datalayout = "{LAYOUT}"\ntarget triple = "{TRIPLE}"\ndefine void @f({args}) {{\n' + "\n".join(lines) + "\n  ret void\n}\n" + "\n".join(sorted(DECLS)) + "\n"
 path = os.path.join(tempfile.mkdtemp(), "vc.ll")
 open(path, "w").write(ir)
 out = []

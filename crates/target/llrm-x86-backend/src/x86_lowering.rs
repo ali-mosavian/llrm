@@ -689,6 +689,10 @@ impl CombineHooks for X86Lowering<'_> {
             || op == ISD::VecReduceOr
             || op == ISD::VecReduceAnd
             || op == ISD::ExtractElement
+            || op == ISD::BitCast
+            || op == ISD::SignExtend
+            || op == ISD::ZeroExtend
+            || op == ISD::AnyExtend
             || op == x86isd::ADD
             || op == x86isd::SUB
             || op == x86isd::CMOV
@@ -769,6 +773,10 @@ impl CombineHooks for X86Lowering<'_> {
             ISD::SIntToFp => combine_narrow_lanes_to_fp(dag, node),
             ISD::VecReduceOr | ISD::VecReduceAnd => combine_reduce_of_compare(dag, node, level),
             ISD::ExtractElement => combine_byte_sum_chain(dag, node),
+            ISD::BitCast => super::x86_bool_vector::combine_bitcast_of_bool_vector(dag, node, level, self.sse2),
+            ISD::SignExtend | ISD::ZeroExtend | ISD::AnyExtend => {
+                super::x86_bool_vector::combine_extend_bool_vector_in_reg(dag, node, level, self.sse2)
+            }
             opcode if super::x86_shuffle_combine::is_combined(opcode) => {
                 super::x86_shuffle_combine::combine_shuffle_chain(dag, node)
             }
@@ -3080,9 +3088,9 @@ fn combine_masked_xor_difference(
 /// `(a >= b) + 1`: a `setge` and an `inc`, not a load of the constant and a
 /// `sub`).
 ///
-/// DEVIATE SW1 (owner x86, recheck 2026-11-20 against gcc and clang): at `i8`
-/// the setcc is the operand itself, with no `zext` for the pin's match to see
-/// (`c ? 5 : 6` is `setl cl; mov al, 6; sub al, cl`). The inverted form is
+/// DEVIATE SW1 (owner x86, exit 2027-03-10, row SW1; rechecked 2026-12-10): at
+/// `i8` the setcc is the operand itself, with no `zext` for the pin's match to
+/// see (`c ? 5 : 6` is `setl cl; mov al, 6; sub al, cl`). The inverted form is
 /// `setge al; add al, 5`: m64 -Os select_of_constants 12987 B with the old
 /// selector against 14506. Exit: the pin matches it, or the sweep shows a
 /// cell larger.
@@ -3855,8 +3863,8 @@ fn truncate_vector(
 /// lanes. The SSE4.1 `pmulld` shortcut does not apply here: this target has
 /// none.
 ///
-/// DEVIATE WIDEN-MULT (owner x86-m64, exit 2026-12-31): the same
-/// for an `<8 x i64>` multiply of two non-constant operands with 16
+/// DEVIATE WIDEN-MULT (owner x86-m64, exit 2027-03-10, row WIDEN-MULT): the
+/// same for an `<8 x i64>` multiply of two non-constant operands with 16
 /// significant bits each (`(long)a[i] * b[i]`): the product fits 32 bits, so
 /// it is an `i32` multiply and a sign extension, as gcc's
 /// `vect_recog_widen_mult_pattern` does; the pin keeps the `i64` multiply

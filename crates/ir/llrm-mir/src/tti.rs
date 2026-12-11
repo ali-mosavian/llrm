@@ -39,6 +39,31 @@ pub fn per_lane_insert_overhead<T: Tti + ?Sized>(
     Some(Cost::of(total))
 }
 
+/// `BasicTTIImpl::getScalarizationOverhead`: the sum of every lane's insert
+/// (lane 0 into poison) and extract rows.
+pub fn per_lane_scalarization_overhead<T: Tti + ?Sized>(
+    tti: &T,
+    ty: VectorTy,
+    insert: bool,
+    extract: bool,
+    cost_kind: CostKind,
+) -> Option<Cost> {
+    let mut total = 0;
+    for index in 0..ty.count {
+        for (wanted, op) in [(insert, LaneOp::Insert), (extract, LaneOp::Extract)] {
+            if !wanted {
+                continue;
+            }
+            let cost = tti.vector_instr_cost(op, ty, Some(index), index == 0, VectorInstrContext::None, cost_kind)?;
+            if !cost.valid {
+                return None;
+            }
+            total += cost.value;
+        }
+    }
+    Some(Cost::of(total))
+}
+
 impl Cost {
     pub const FREE: Cost = Cost { value: 0, valid: true };
     pub const BASIC: Cost = Cost { value: 1, valid: true };
@@ -914,12 +939,12 @@ pub trait Tti {
         true
     }
 
-    /// DEVIATE LV-NARROW-IV (owner x86-m64, exit 2026-12-31 or when the pin's
-    /// instructions:u on scroll are within 1%; measured 2026-12-01 at
-    /// 8839355d1e, native m64 bench, the pin's instructions:u over ours: O2
-    /// 1.209, O3 1.213 (scroll)): a loop chosen for widening has its integer
-    /// chains of the counter narrowed first (`loopvectorizenarrow`), as gcc's
-    /// over-widening pattern does.
+    /// DEVIATE LV-NARROW-IV (owner x86-m64, exit 2027-03-10, row LV-NARROW-IV,
+    /// or when the pin's instructions:u on scroll are within 1%; measured
+    /// 2026-12-01 at 8839355d1e, native m64 bench, the pin's instructions:u
+    /// over ours: O2 1.209, O3 1.213 (scroll)): a loop chosen for widening
+    /// has its integer chains of the counter narrowed first
+    /// (`loopvectorizenarrow`), as gcc's over-widening pattern does.
     fn narrows_induction_chains(&self) -> bool {
         false
     }
@@ -1026,16 +1051,31 @@ pub trait Tti {
         None
     }
 
+    /// `getCmpSelInstrCost` of a vector compare, where the target prices a
+    /// constant second operand differently (`CmpWithConstant`): the default is
+    /// [`Tti::vector_cmp_sel_cost`] of one that is not.
+    fn vector_compare_cost(
+        &self,
+        op: CmpSel,
+        ty: VectorTy,
+        predicate: Predicate,
+        _second_constant: bool,
+        cost_kind: CostKind,
+    ) -> Option<Cost> {
+        self.vector_cmp_sel_cost(op, ty, Some(predicate), cost_kind)
+    }
+
     /// `getScalarizationOverhead` of every lane of `ty`: the inserts that build
-    /// it from scalars and the extracts that take it apart. `None`: not priced.
+    /// it from scalars and the extracts that take it apart (`BasicTTIImpl`:
+    /// each lane's `getVectorInstrCost`). `None`: a lane is not priced.
     fn scalarization_overhead(
         &self,
-        _ty: VectorTy,
-        _insert: bool,
-        _extract: bool,
-        _cost_kind: CostKind,
+        ty: VectorTy,
+        insert: bool,
+        extract: bool,
+        cost_kind: CostKind,
     ) -> Option<Cost> {
-        None
+        per_lane_scalarization_overhead(self, ty, insert, extract, cost_kind)
     }
 
     /// `getScalarizationOverhead` of the `lanes` of `ty` alone, as
@@ -1109,6 +1149,17 @@ pub trait Tti {
         _cost_kind: CostKind,
     ) -> Option<Cost> {
         None
+    }
+
+    /// `isLegalBroadcastLoad` (pin AArch64TargetTransformInfo.cpp, used at
+    /// `getShuffleCost` L7150; the default is a target with no `ld1r`): a load
+    /// of one `ty` lane splatted over its vector is one instruction
+    /// (AArch64 `ld1r`), so a `CodeSize` splat of a load costs nothing.
+    fn legal_broadcast_load(
+        &self,
+        _ty: VectorTy,
+    ) -> bool {
+        false
     }
 
     /// `getShuffleCost` of a `kind` shuffle of `ty` by `mask`. `None`: not
@@ -1578,7 +1629,7 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE OS-OUTLINE-TRIAL (owner llrm-target-m68k, exit 2026-12-20):
+    /// DEVIATE OS-OUTLINE-TRIAL (owner llrm-target-m68k, exit 2026-12-31):
     /// whether a cold -Os site the size bound accepts, of a callee that
     /// goes with its calls, is also built as a call in a second compile, the
     /// driver keeping the finished code with fewer bytes. The units price a
@@ -1596,6 +1647,17 @@ pub trait Tti {
     /// m64 / m32 for a third of the cost). None: no limit.
     fn opt_size_inline_outline_max_callees(&self) -> Option<usize> {
         None
+    }
+
+    /// DEVIATE OS-OUTLINE-HOT (owner x86-m32, exit 2026-12-31): with
+    /// `opt_size_inline_outline_trial`, a site in a loop is a candidate too.
+    /// The trial's verdict is the finished object's bytes and modelled
+    /// clocks, as for a cold site; the units cannot see the operands a copy
+    /// keeps live across the loop's other call (QB m32 -Os `insp_params`:
+    /// the pin inlines, gcc keeps the call, 226 B against 142). False: a
+    /// site in a loop is not tried.
+    fn opt_size_inline_outline_hot_sites(&self) -> bool {
+        false
     }
 
     /// With `opt_size_inline_outline_trial`: a site whose copy the caller folds
@@ -2325,6 +2387,12 @@ pub trait Tti {
         false
     }
 
+    /// DEVIATE LSR-OFF-TRIAL (owner x86-m32, exit 2027-03-10):
+    /// `Tuning::lsr_off_trial_at_size`.
+    fn lsr_off_trial_at_size(&self) -> bool {
+        false
+    }
+
     /// DEVIATE LIR-COPY-TRIAL: `Tuning::loop_idiom_copy_trial_at_size`.
     fn loop_idiom_copy_trial_at_size(&self) -> bool {
         false
@@ -2529,6 +2597,18 @@ pub trait Tti {
 
     /// `Tuning::sink_select_arms`.
     fn sinks_select_arms(&self) -> bool {
+        false
+    }
+
+    /// DEVIATE CS2 (owner x86-m32, exit 2027-03-10), with `sinks_select_arms`:
+    /// only an arm that reads the select's other operand is made on its own
+    /// path (`c ? x - K : x`). The pin's form copies that operand and operates
+    /// on the copy; sunk, the operation is in place under the branch, and the
+    /// copy is all the sink saves. An arm that does not read it (`c ? m == 4 :
+    /// y`, `3 * x`) saves no copy and pays a branch, a split block and a live
+    /// range (m32 -O3 spill_store_order +0.2% from one such site). false: any
+    /// single-use arm.
+    fn sinks_select_arms_needs_other_operand(&self) -> bool {
         false
     }
 
@@ -3612,15 +3692,6 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE X64-TRUTH-XOR (owner llrm-target-x86-m64-b, exit 2027-03-10, row
-    /// X64-TRUTH-XOR): `zext (icmp ne x, y)` of two values that are each 0
-    /// or 1 is `xor x, y` (GCC `simplify_truth_ops_using_ranges`). The pin
-    /// keeps the compare: a `cmp`, `setne` and the clearing `xor` for one
-    /// `xor`.
-    fn xors_truth_value_compare(&self) -> bool {
-        false
-    }
-
     /// Whether InstCombine leaves `icmp (udiv X, C), K` alone while the
     /// quotient has another use. The pin folds it into a range test of `X`
     /// on every target (`foldICmpDivConstant`). DEVIATE ICMPDIV-1 (owner 6502,
@@ -3682,15 +3753,16 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-DROP-AT-SIZE (owner x86-m64, exit 2026-12-31 or when the
-    /// pin's is no larger on QB m64 Os whole bytes; measured 2026-12-01 at
-    /// 8839355d1e, the pin's minus ours: QB m64 Os whole +259 B; native Os
-    /// queens instructions:u pin/ours 0.903, for the pin): as gcc's ivopts
-    /// keeps the original candidates when its set costs more
-    /// (`find_optimal_iv_set` against `origset`, tree-ssa-loop-ivopts.cc), in a
-    /// function built for size, a solution that needs more registers or more
-    /// instructions than the loop as written is dropped. queens -Os: three
-    /// counters for 24 B more than the one the loop had.
+    /// DEVIATE LSR-DROP-AT-SIZE (owner x86-m64, exit 2027-03-10, row
+    /// LSR-DROP-AT-SIZE, or when the pin's is no larger on QB m64 Os whole
+    /// bytes; measured 2026-12-01 at 8839355d1e, the pin's minus ours: QB
+    /// m64 Os whole +259 B; native Os queens instructions:u pin/ours 0.903,
+    /// for the pin): as gcc's ivopts keeps the original candidates when its
+    /// set costs more (`find_optimal_iv_set` against `origset`,
+    /// tree-ssa-loop-ivopts.cc), in a function built for size, a solution
+    /// that needs more registers or more instructions than the loop as
+    /// written is dropped. queens -Os: three counters for 24 B more than
+    /// the one the loop had.
     fn lsr_drops_worse_solution_at_size(&self) -> bool {
         false
     }
@@ -3906,14 +3978,15 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE IU1-PHI (owner x86-m64, exit 2026-12-31 or when the pin's
-    /// instructions:u on shellsort O2 and O3 are within 1%; measured
-    /// 2026-12-01 at 8839355d1e, the pin's over ours: shellsort O2 1.0190, O3
-    /// 1.0193, +22 B; QB m64 Os 0 B): with use-list order, whether `IVUsers`
-    /// meets a phi before the other users of a value. The pin keeps the one
-    /// operand of a phi it meets first (`Processed`, "do not recurse into a
-    /// phi twice"); use-list order is edit history, so which operand that is
-    /// changes with edits. A phi first is the order program order gives.
+    /// DEVIATE IU1-PHI (owner x86-m64, exit 2027-03-10, row IU1-PHI, or when
+    /// the pin's instructions:u on shellsort O2 and O3 are within 1%;
+    /// measured 2026-12-01 at 8839355d1e, the pin's over ours: shellsort O2
+    /// 1.0190, O3 1.0193, +22 B; QB m64 Os 0 B): with use-list order,
+    /// whether `IVUsers` meets a phi before the other users of a value. The
+    /// pin keeps the one operand of a phi it meets first (`Processed`, "do
+    /// not recurse into a phi twice"); use-list order is edit history, so
+    /// which operand that is changes with edits. A phi first is the order
+    /// program order gives.
     fn lsr_phi_users_first(&self) -> bool {
         false
     }

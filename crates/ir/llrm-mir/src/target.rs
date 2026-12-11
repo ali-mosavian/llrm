@@ -233,6 +233,13 @@ pub struct Tuning {
     /// (compares, or the backend's own jump table) and the smaller object
     /// kept. false: the pin's.
     pub switch_lookup_trial_at_size: bool,
+    /// DEVIATE LSR-OFF-TRIAL (owner x86-m32, exit 2027-03-10, row
+    /// LSR-OFF-TRIAL; measured 2026-12-10 QB m32 -Os, 126 modules, whole
+    /// bytes: -1,122 B, exec.c -618 B; the pin's `-disable-lsr` is smaller too:
+    /// exec.c -1,056 B): at -Os the module is compiled again with
+    /// LoopStrengthReduce skipped where it rewrote a loop, and the smaller
+    /// object kept. false: the pin's.
+    pub lsr_off_trial_at_size: bool,
     /// gcc `estimate_growth`: an -Os SZ2 trial that only the dying callee's
     /// credit made acceptable by the instruction count must also leave the
     /// bytes no larger (`Tti::opt_size_inline_credit_gate`).
@@ -448,10 +455,11 @@ pub struct Tuning {
     /// the pin). LLVM 20 priced it 4: a 32-trip loop with a `srem` by a
     /// constant (loop_interchange's `checksum`) was 259 units against the
     /// threshold 300 there and 386 in the pin, so clang 20 unrolls it and the
-    /// pin does not. DEVIATE DIVCONST-SIZE (owner x86-m64, exit 2026-12-31 or
-    /// when the pin's is no larger on QB m64 Os whole bytes; measured
-    /// 2026-12-01 at 8839355d1e, the pin's minus ours: QB m64 Os whole +4 B,
-    /// channel.c); none: the pin's.
+    /// pin does not. DEVIATE DIVCONST-SIZE (owner x86-m64, exit 2027-03-10, row
+    /// DIVCONST-SIZE; the pin's is no larger on QB m64 Os whole bytes
+    /// (2026-12-10: holds, ours wins 69 B net with recmany -88 B); measured
+    /// 2026-12-01 at 8839355d1e, the pin's minus ours: QB m64 Os whole +4
+    /// B, channel.c); none: the pin's.
     pub div_by_constant_size_cost: Option<u32>,
     /// The code-size cost of a scalar divide or remainder by a variable: the
     /// pin's X86 table says 2, LLVM 20 priced every divide 4. A loop whose
@@ -468,10 +476,11 @@ pub struct Tuning {
     pub div_by_variable_size_cost: Option<u32>,
     /// gcc's `-fsplit-paths` (on at `-O3`): the join block of a loop's latch
     /// diamond is copied into its arm (`splitpaths.rs`). DEVIATE SP-O3
-    /// (owner x86-m64, exit 2026-12-31 or when the pin's instructions:u on
-    /// bintree are within 1%; measured 2026-12-01 at 8839355d1e, native m64
-    /// bench, the pin's instructions:u over ours: O3 1.044 (bintree 1.133)): a
-    /// target takes it once measured; false: the pin's, none.
+    /// (owner x86-m64, exit 2027-03-10, row SP-O3, or when the pin's
+    /// instructions:u on bintree are within 1%; measured 2026-12-01 at
+    /// 8839355d1e, native m64 bench, the pin's instructions:u over ours: O3
+    /// 1.044 (bintree 1.133)): a target takes it once measured; false: the
+    /// pin's, none.
     pub split_paths_at_o3: bool,
     /// `funcspec-min-function-size` at -O3 (the pin's is 500 instructions: a
     /// smaller function is never specialized). DEVIATE FUNCSPEC-O3 (owner
@@ -720,6 +729,8 @@ pub struct Tuning {
     /// With `inline_outline_trial_at_size`: the most candidate callees a module
     /// has and is still tried (`Tti::opt_size_inline_outline_max_callees`).
     pub inline_outline_trial_max_callees: Option<usize>,
+    /// DEVIATE OS-OUTLINE-HOT (see `Tti::opt_size_inline_outline_hot_sites`).
+    pub inline_outline_trial_hot_sites: bool,
     /// With `inline_size_guard_at_size`, the bound also holds an -O1 caller.
     /// false: -O1 keeps the pin's threshold alone, where clang inlines a small
     /// callee that grows the code and clocks are the bar.
@@ -747,14 +758,14 @@ pub struct Tuning {
     /// and then `bar` into that copy meet the constants together, as the
     /// pin's callee-first order gives. One round.
     pub inline_chain_trial: bool,
-    /// DEVIATE LFTR-SIZE (owner x86-m64, exit 2026-12-31 or when the pin's is
-    /// no larger on QB m64 Os whole bytes; measured 2026-12-01 at 8839355d1e,
-    /// the pin's minus ours: QB m64 Os whole +142 B): the operations
-    /// `IndVarSimplify`'s test replacement may spend on a loop's exit limit
-    /// in a function built for size (`Tti::lftr_expansion_budget`; the
-    /// pin's `SCEVCheapExpansionBudget` is 4). gcc keeps `i < n` where the
-    /// zero-test form needs `smax(n, 1)` (fib `k`: cmp, mov, cmovl = 8 B
-    /// before the loop).
+    /// DEVIATE LFTR-SIZE (owner x86-m64, exit 2027-03-10, row LFTR-SIZE, or
+    /// when the pin's is no larger on QB m64 Os whole bytes; measured
+    /// 2026-12-01 at 8839355d1e, the pin's minus ours: QB m64 Os whole +142
+    /// B): the operations `IndVarSimplify`'s test replacement may spend on
+    /// a loop's exit limit in a function built for size
+    /// (`Tti::lftr_expansion_budget`; the pin's `SCEVCheapExpansionBudget`
+    /// is 4). gcc keeps `i < n` where the zero-test form needs `smax(n, 1)`
+    /// (fib `k`: cmp, mov, cmovl = 8 B before the loop).
     pub lftr_size_budget: u32,
     /// DEVIATE LSR-SIZE-M32 (owner x86-m32, exit 2026-12-21): see
     /// `Tti::lsr_size_model` (`LsrSizeModel::X86`).
@@ -795,7 +806,7 @@ pub struct Tuning {
     /// `shouldMaximizeVectorBandwidth(RGK_FixedWidthVector)`: `LoopVectorize`
     /// sizes the widest VF by the smallest type of the loop. false: the pin's
     /// x86 (the widest type, so a byte sum into an `i64` stays at VF 2).
-    /// DEVIATE LV-BW (owner x86-m64, exit 2027-03-31: review): ON beats the
+    /// DEVIATE LV-BW (owner x86-m64, exit 2027-03-31, row LV-BW): ON beats the
     /// pin, which is OFF on x86 (`LoopVectorizationPlanner.cpp` L171, pin
     /// d1106deb71cc). Not a pin analogue. Instructions:u, one binary,
     /// 225 corpus and bench cells, off against on at a19f0b2ee6: on is
@@ -826,8 +837,6 @@ pub struct Tuning {
     /// beside a symbol, so every array of a stride past 1 gets its own
     /// counter; gcc keeps one.
     pub pie_scaled_symbol: bool,
-    /// DEVIATE X64-TRUTH-XOR: see `Tti::xors_truth_value_compare`.
-    pub truth_compare_xor: bool,
     /// `Tti::lsr_users_in_use_list_order`: LLVM's order.
     pub lsr_users_in_use_list_order: bool,
     /// DEVIATE LSR-PHI (owner x86-m32, exit 2026-12-22, measured 2026-12-01 by
@@ -949,6 +958,10 @@ pub struct Tuning {
     /// it reads is made on its own path (`Tti::sinks_select_arms`). false: the
     /// pin's, both operands before the branch.
     pub sink_select_arms: bool,
+    /// DEVIATE CS2 (`Tti::sinks_select_arms_needs_other_operand`): with
+    /// `sink_select_arms`, only an arm that reads the select's other operand is
+    /// sunk.
+    pub sink_select_arms_needs_other_operand: bool,
     /// DEVIATE SELOPT-SIZE (`Tti::select_branch_smaller_at_size`): at -Os,
     /// where there is a conditional move, a select's arm only it reads is made
     /// on its own path. false: the pin's, a `cmov` after both operands.
@@ -1076,6 +1089,7 @@ impl Tuning {
         rotate_exiting_latch_when_guard_folds: false,
         jump_threading_latch_trial_at_size: false,
         switch_lookup_trial_at_size: false,
+        lsr_off_trial_at_size: false,
         inline_trial_credit_gate: false,
         loop_idiom_copy_trial_at_size: false,
         unroll_object_bound: None,
@@ -1152,6 +1166,7 @@ impl Tuning {
         inline_size_guard_at_size: false,
         inline_outline_trial_at_size: false,
         inline_outline_trial_max_callees: None,
+        inline_outline_trial_hot_sites: false,
         inline_size_guard_at_o1: false,
         inline_size_guard_single_site: false,
         inline_size_guard_yields_to_inlinehint: false,
@@ -1170,7 +1185,6 @@ impl Tuning {
         lsr_derived_setup_free: false,
         lsr_size_x86_64: false,
         pie_scaled_symbol: false,
-        truth_compare_xor: false,
         lsr_users_in_use_list_order: false,
         lsr_phi_operand_uses: false,
         lsr_both_use_orders: false,
@@ -1200,6 +1214,7 @@ impl Tuning {
         unroll_prices_nest: false,
         phi_constant_chains: false,
         sink_select_arms: false,
+        sink_select_arms_needs_other_operand: false,
         select_branch_smaller_at_size: false,
         branch_constant_arm_selects: false,
         select_optimize_penalty: None,
@@ -1357,12 +1372,6 @@ machine! {
         /// realigns its stack. A larger one is a named refusal at pipeline
         /// entry.
         fn max_alloca_align(&self) -> Option<u64> {
-            None
-        }
-
-        /// The target's throughput model, where it states one: `None` prices a
-        /// loop by the sum of `costs()` (every target but x86-64).
-        fn throughput(&self) -> Option<&Throughput> {
             None
         }
 
@@ -1637,30 +1646,6 @@ pub const fn carry_cost(
 /// selector's stride, and added to the selector.
 pub const fn step_cost(add: i64) -> i64 {
     4 * add
-}
-
-/// How a core that overlaps instructions runs a loop of operations: the
-/// resources they occupy, and the latency
-/// of each. `MachineTraceMetrics::Trace::getResourceLength` reads a trace's
-/// resource bound as the largest, over the model's processor resources, of the
-/// cycles the instructions put on one over its units, the issue width being one
-/// more resource (micro-ops over `IssueWidth`);
-/// `SelectOptimize::computeLoopCosts` chains the latencies through a loop's
-/// dependences. The integer clock API of [`OperationCosts`] is unchanged.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Throughput {
-    /// Latency of each operation, thousandths of a clock.
-    pub latency: OperationCosts,
-    pub resources: Vec<Resource>,
-}
-
-/// One processor resource: `costs` holds, for each operation, the thousandths
-/// of a cycle it occupies it, and `units` how many of it the core has (the
-/// issue width, for the resource of micro-ops, whose `costs` count them).
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Resource {
-    pub units: i64,
-    pub costs: OperationCosts,
 }
 
 /// Machine-neutral costs a MIR profitability decision may compare.
