@@ -2753,6 +2753,14 @@ pub trait Tti {
         false
     }
 
+    /// DEVIATE VECT-VERY-CHEAP-O2-ARM64: whether the loop vectorizer's -O2
+    /// cost model is gcc's `very-cheap` (no loop that would end in a scalar
+    /// epilogue), as gcc's -O2 has it; default: the pin's, which vectorizes
+    /// them.
+    fn vect_very_cheap_at_o2(&self) -> bool {
+        false
+    }
+
     /// DEVIATE IPACP-O2: whether the clones are also made at -O2, where gcc
     /// has none; default: as at -O3.
     fn ipa_cp_clones_at_o2(&self) -> bool {
