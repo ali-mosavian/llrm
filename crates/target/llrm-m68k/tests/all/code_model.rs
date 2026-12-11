@@ -211,7 +211,8 @@ fn stores_ir(count: usize) -> String {
     stores_calling_ir(count, "")
 }
 
-/// [`stores_ir`] with a call to the runtime routine `routine` (none when empty).
+/// [`stores_ir`] with a call to the runtime routine `routine` (none when
+/// empty).
 fn stores_calling_ir(
     count: usize,
     routine: &str,

@@ -5,7 +5,7 @@
 mod common;
 
 use common::{op, v};
-use llrm_spike_mf::spill::share_slots;
+use llrm_spike_mf::spill::{share_slots, share_slots_counting};
 use llrm_spike_mf::{Block, MFunction, Operand};
 
 fn store(
@@ -59,4 +59,26 @@ fn a_read_folded_into_an_instruction_with_no_register_keeps_its_slot_live() {
     let mut slots = vec![(1, ()), (2, ())];
     share_slots(&mut function, &mut slots);
     assert_eq!(slots.len(), 2, "two values live at once share a slot");
+}
+
+/// m68k reads a byte of a reloaded dword by naming a lane of its register, so
+/// the reload's value shows no operand of the later read: the copy's reload
+/// and its store back to the shared slot were taken for the only mentions and
+/// the reload went (`main` of the QB synth harness stored the high word of
+/// `__umoddi3`'s result in place of the byte). `by_lane` counts those reads.
+fn instructions_left_of_a_copy(by_lane: usize) -> usize {
+    let mut function = MFunction::new("f");
+    function.classes = vec![(); 3];
+    let insts = vec![store(0, 1), reload(1, 1), store(1, 2), reload(2, 2), op("use", vec![Operand::Use(v(2))])];
+    function.blocks.push(Block { id: 0, insts, phis: vec![] });
+    let mut slots = vec![(1, ()), (2, ())];
+    let lanes = [(v(1), by_lane)].into_iter().filter(|(_, count)| *count > 0).collect();
+    share_slots_counting(&mut function, &mut slots, &lanes);
+    function.blocks[0].insts.len()
+}
+
+#[test]
+fn a_reload_read_by_lane_keeps_its_load_when_its_store_back_goes() {
+    assert_eq!(instructions_left_of_a_copy(0), 3, "nothing reads the reload: it and the store back go");
+    assert_eq!(instructions_left_of_a_copy(1), 4, "a lane read keeps the reload");
 }

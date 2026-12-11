@@ -893,7 +893,11 @@ fn is_register_vector(
 ) -> bool {
     let types = &module.context.types;
     let Type::Vector { element, .. } = types.get(ty) else { return false };
-    let lane = matches!(types.get(*element), Type::Int(8 | 16 | 32 | 64))
+    // A pointer lane is the integer of its width (`<2 x ptr>` is `v2i64`).
+    let lane = matches!(
+        types.get(*element),
+        Type::Int(8 | 16 | 32 | 64) | Type::Pointer(0)
+    )
         || matches!(
             types.get(*element),
             Type::Float(FloatKind::Float | FloatKind::Double)

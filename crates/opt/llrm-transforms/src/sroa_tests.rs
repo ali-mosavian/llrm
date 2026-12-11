@@ -1041,3 +1041,216 @@ exit:
     assert!(!after.contains("alloca") && !after.contains("store") && !after.contains("load"), "{after}");
     assert!(after.contains("extractelement <8 x i16> %v, i32 3"), "{after}");
 }
+
+/// A memcpy without metadata still gives the stores the alignment its
+/// destination states, not 1 (`OtherAlign`, L3997), moved by the offset.
+#[test]
+fn test_a_memcpy_split_into_stores_keeps_the_destination_alignment_at_each_offset() {
+    let after = sroa(
+        "declare void @llvm.memcpy.p0.p0.i16(ptr, ptr, i16, i1)
+define void @f(ptr %p) {
+b0:
+  %cl = alloca { i32, i32 }, align 4
+  store i32 0, ptr %cl, align 4
+  %b = getelementptr inbounds i8, ptr %cl, i16 4
+  store i32 1, ptr %b, align 4
+  call void @llvm.memcpy.p0.p0.i16(ptr align 8 %p, ptr align 4 %cl, i16 8, i1 false)
+  ret void
+}
+",
+    );
+    let aligns: Vec<_> = after
+        .lines()
+        .filter(|line| line.trim_start().starts_with("store i32"))
+        .map(|line| line.contains("align 8") || line.contains("align 4"))
+        .collect();
+    assert_eq!(aligns, [true, true], "{after}");
+    assert!(after.lines().any(|line| line.contains("store i32 0") && line.contains("align 8")), "{after}");
+    assert!(!after.contains("align 1"), "{after}");
+}
+
+/// A memcpy that SROA keeps as a memcpy of one piece states the alignments of
+/// the piece, not those of the whole (`SliceAlign`, `OtherAlign`, L4017-4024):
+/// the pin writes `align 8` on both sides here.
+#[test]
+fn test_a_memcpy_kept_for_a_piece_states_the_alignment_of_the_piece() {
+    let after = sroa(
+        "declare void @llvm.memcpy.p0.p0.i16(ptr, ptr, i16, i1)
+define void @f(ptr %p, ptr %q, ptr %out) {
+b0:
+  %cl = alloca [6 x i32], align 16
+  %b = getelementptr inbounds i8, ptr %cl, i16 4
+  store i32 7, ptr %b, align 4
+  call void @llvm.memcpy.p0.p0.i16(ptr align 16 %cl, ptr align 8 %p, i16 24, i1 false)
+  %c = getelementptr inbounds i8, ptr %cl, i16 8
+  call void @llvm.memcpy.p0.p0.i16(ptr align 4 %q, ptr align 16 %c, i16 16, i1 false)
+  %d = load i32, ptr %b, align 4
+  store i32 %d, ptr %out, align 4
+  ret void
+}
+",
+    );
+    let copies: Vec<_> = after.lines().filter(|line| line.contains("call void @llvm.memcpy")).collect();
+    assert!(!copies.is_empty(), "{after}");
+    assert!(copies.iter().any(|line| line.matches("align 8").count() == 2), "{after}");
+}
+
+/// The pair of a split memcpy read the alignments `align 1` once (`array.c`,
+/// `store i32 0, align 1`): the pin's carry the slice's (L4126, `SliceAlign`)
+/// and the other side's at its offset (`OtherAlign`, L3997), loads and stores.
+#[test]
+fn test_a_memcpy_split_into_loads_and_stores_keeps_the_alignment_it_states() {
+    let into = sroa(
+        "declare void @llvm.memcpy.p0.p0.i16(ptr, ptr, i16, i1)
+define void @f(ptr %p) {
+b0:
+  %cl = alloca { i32, i32 }, align 4
+  store i32 0, ptr %cl, align 4
+  %b = getelementptr inbounds i8, ptr %cl, i16 4
+  store i32 1, ptr %b, align 4
+  call void @llvm.memcpy.p0.p0.i16(ptr align 4 %p, ptr align 4 %cl, i16 8, i1 false)
+  ret void
+}
+",
+    );
+    assert_eq!(into.matches("align 4").count(), 2, "{into}");
+    let from = sroa(
+        "declare void @llvm.memcpy.p0.p0.i16(ptr, ptr, i16, i1)
+define i32 @f(ptr %p) {
+b0:
+  %cl = alloca { i32, i32 }, align 4
+  call void @llvm.memcpy.p0.p0.i16(ptr align 4 %cl, ptr align 4 %p, i16 8, i1 false)
+  %b = getelementptr inbounds i8, ptr %cl, i16 4
+  %x = load i32, ptr %cl, align 4
+  %y = load i32, ptr %b, align 4
+  %r = add i32 %x, %y
+  ret i32 %r
+}
+",
+    );
+    let loads: Vec<_> = from.lines().filter(|line| line.contains("= load i32")).collect();
+    assert_eq!(loads.len(), 2, "{from}");
+    assert!(loads.iter().all(|load| load.contains("align 4")), "{from}");
+    assert!(!from.contains("align 1"), "{from}");
+}
+
+const TBAA_INT: &str = "!7 = !{!\"omnipotent char\", !8, i64 0}
+!8 = !{!\"Simple C/C++ TBAA\"}
+!9 = !{!10, !10, i64 0}
+!10 = !{!\"int\", !7, i64 0}
+!11 = !{!12, !12, i64 0}
+!12 = !{!\"any pointer\", !7, i64 0}
+!13 = !{i64 0, i64 4, !9, i64 4, i64 4, !9}
+";
+
+/// A compound literal copied by a memcpy that carries `!tbaa.struct`: the two
+/// stores the copy became had no `!tbaa`, where the pin's carry the field's tag
+/// (`SROA.cpp` L4126). Untagged, they
+/// may alias every load (`array.c` `arry_empty_cells`, +5 inline cost).
+#[test]
+fn test_a_memcpy_split_into_stores_keeps_the_tbaa_of_its_struct() {
+    let after = sroa(&format!(
+        "declare void @llvm.memcpy.p0.p0.i16(ptr, ptr, i16, i1)
+define void @f(ptr %p) {{
+b0:
+  %cl = alloca {{ i32, i32 }}, align 4
+  store i32 0, ptr %cl, align 4, !tbaa !9
+  %b = getelementptr inbounds i8, ptr %cl, i16 4
+  store i32 1, ptr %b, align 4, !tbaa !9
+  call void @llvm.memcpy.p0.p0.i16(ptr align 4 %p, ptr align 4 %cl, i16 8, i1 false), !tbaa.struct !13
+  ret void
+}}
+{TBAA_INT}"
+    ));
+    let stores: Vec<_> = after.lines().filter(|line| line.trim_start().starts_with("store i32")).collect();
+    assert_eq!(stores.len(), 2, "{after}");
+    for store in stores {
+        assert!(store.contains("!tbaa"), "{store}\n{after}");
+    }
+}
+
+/// The same copy read the other way: the loads that fill the alloca carry the
+/// field's tag (L4103).
+#[test]
+fn test_a_memcpy_split_into_loads_keeps_the_tbaa_of_its_struct() {
+    let after = sroa(&format!(
+        "declare void @llvm.memcpy.p0.p0.i16(ptr, ptr, i16, i1)
+define i32 @f(ptr %p) {{
+b0:
+  %cl = alloca {{ i32, i32 }}, align 4
+  call void @llvm.memcpy.p0.p0.i16(ptr align 4 %cl, ptr align 4 %p, i16 8, i1 false), !tbaa.struct !13
+  %b = getelementptr inbounds i8, ptr %cl, i16 4
+  %x = load i32, ptr %cl, align 4, !tbaa !9
+  %y = load i32, ptr %b, align 4, !tbaa !9
+  %r = add i32 %x, %y
+  ret i32 %r
+}}
+{TBAA_INT}"
+    ));
+    let loads: Vec<_> = after.lines().filter(|line| line.contains("= load i32")).collect();
+    assert_eq!(loads.len(), 2, "{after}");
+    for load in loads {
+        assert!(load.contains("!tbaa"), "{load}\n{after}");
+    }
+}
+
+/// What the tags are for: after the split stores, the reload of a global
+/// pointer is the one before (the pin merges them; untagged stores may alias
+/// it, so ours kept two loads, `array.c` `arry_empty_recs`).
+#[test]
+fn test_the_reload_of_a_global_pointer_after_a_split_memcpy_is_merged() {
+    let split = sroa(&format!(
+        "@g = external global ptr
+declare void @llvm.memcpy.p0.p0.i16(ptr, ptr, i16, i1)
+define ptr @f(ptr %p) {{
+b0:
+  %a = load ptr, ptr @g, align 2, !tbaa !11
+  %cl = alloca {{ i32, i32 }}, align 4
+  store i32 0, ptr %cl, align 4, !tbaa !9
+  %b = getelementptr inbounds i8, ptr %cl, i16 4
+  store i32 1, ptr %b, align 4, !tbaa !9
+  call void @llvm.memcpy.p0.p0.i16(ptr align 4 %p, ptr align 4 %cl, i16 8, i1 false), !tbaa.struct !13
+  %c = load ptr, ptr @g, align 2, !tbaa !11
+  %r = getelementptr i8, ptr %a, i16 2
+  %s = getelementptr i8, ptr %c, i16 2
+  %t = select i1 true, ptr %r, ptr %s
+  ret ptr %t
+}}
+{TBAA_INT}"
+    ));
+    let after = managed(&mut parsed(&split), crate::earlycse::EarlyCse::default());
+    assert_eq!(after.matches("load ptr, ptr @g").count(), 1, "{after}");
+}
+
+/// A struct `{ i8, i64 }` copied by a memcpy with `!tbaa.struct` and read by
+/// field: the copy is split in two, and the piece at offset 8 gets a shifted
+/// `!tbaa.struct` node no module lists yet, which the next rewrite of it read
+/// by index, out of bounds (`struct_with_i64`, x86-64, every level: the pass
+/// panicked; found by the identity run).
+#[test]
+fn test_a_memcpy_split_at_an_offset_reads_the_struct_node_the_split_made() {
+    let after = sroa(
+        "declare void @llvm.memcpy.p0.p0.i16(ptr, ptr, i16, i1)
+define i64 @f(i8 %x, i64 %y) {
+b0:
+  %r = alloca { i8, [7 x i8], i64 }, align 8
+  %tmp = alloca { i8, [7 x i8], i64 }, align 8
+  %p0 = getelementptr inbounds { i8, [7 x i8], i64 }, ptr %tmp, i16 0, i32 0
+  store i8 %x, ptr %p0, align 8
+  %p1 = getelementptr inbounds { i8, [7 x i8], i64 }, ptr %tmp, i16 0, i32 2
+  store i64 %y, ptr %p1, align 8
+  call void @llvm.memcpy.p0.p0.i16(ptr align 8 %r, ptr align 8 %tmp, i16 16, i1 false), !tbaa.struct !13
+  %q = getelementptr inbounds { i8, [7 x i8], i64 }, ptr %r, i16 0, i32 2
+  %v = load i64, ptr %q, align 8, !tbaa !12
+  ret i64 %v
+}
+!7 = !{!\"omnipotent char\", !8, i64 0}
+!8 = !{!\"Simple C/C++ TBAA\"}
+!10 = !{!\"S\", !7, i64 0, !11, i64 8}
+!11 = !{!\"long long\", !7, i64 0}
+!12 = !{!10, !11, i64 8}
+!13 = !{i64 0, i64 1, !7, i64 8, i64 8, !11}
+",
+    );
+    assert!(after.contains("ret i64 %y"), "{after}");
+}

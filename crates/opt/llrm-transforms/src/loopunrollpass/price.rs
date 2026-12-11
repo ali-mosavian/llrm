@@ -69,7 +69,11 @@ pub(super) fn full_unroll_pays(
     // rate and past the bypasses below.
     let lost = reduced_multiply_clocks(run, analyzed, lp, trips, None) > 0;
     let rate = if lost { rate.max(1) } else { rate };
+    // The bypasses below defer to a decision the pin makes by its threshold;
+    // a bound the object gives is ours, the pin has none to defer to.
+    let pin = up.trip_source == TripSource::Pin;
     let inlinable = !no_grow
+        && pin
         && !run.options.target_unrolling
         && run.options.inliner_follows
         && llrm_mir::facts::Facts::of(&run.function.attrs).inline() != Some(llrm_mir::facts::Inlining::Never)
@@ -106,7 +110,7 @@ pub(super) fn full_unroll_pays(
     let prices_nest_here =
         no_grow || (run.tti.unroll_prices_nest_loops_without_outer_counter() && run.options.opt_level < 3);
     let carried = run.decided.contains(&lp.get_header()) && prices_nest_here;
-    if (!run.first.contains(&lp.get_header()) || carried) && !lost {
+    if (!run.first.contains(&lp.get_header()) || carried) && !lost && pin {
         why(run, lp, "unpriced unroll: a copy of this run");
         return true;
     }
@@ -125,6 +129,7 @@ pub(super) fn full_unroll_pays(
     // shellsort -17.3%, jpeg_single -1.8%, particle -2.9%).
     let prices_nest = prices_nest_here;
     if !lost
+        && pin
         && encloses_known_trips(run, se, analyzed, lp, up.full_unroll_max_count)
         && (!prices_nest || reads_outer_counter(run, se, analyzed, lp, up))
     {
@@ -136,7 +141,7 @@ pub(super) fn full_unroll_pays(
     // the arrays they index) is cleaned after it (nbody -O2 triangular nest:
     // +8 B for -23,816 instructions, priced +267 B). The bound is the pin's own
     // for what it analyzes, `-unroll-max-iteration-count-to-analyze`.
-    if !lost && bounds_few_trips(run, se, analyzed, lp, up.max_iterations_count_to_analyze) {
+    if !lost && pin && bounds_few_trips(run, se, analyzed, lp, up.max_iterations_count_to_analyze) {
         why(run, lp, "unpriced unroll: inner loops of few trips");
         return true;
     }
@@ -149,6 +154,7 @@ pub(super) fn full_unroll_pays(
     // The no-growth variant keeps no unroll that adds bytes, so it prices this
     // one (huffman_decode z80 -O3: 1,061 B against 750 B).
     if !no_grow
+        && pin
         && analysis.is_none()
         && analyze_loop_unroll_cost(run, se, analyzed, lp, trips, eph, u32::MAX, trips, None, true).is_some()
     {
@@ -510,7 +516,38 @@ fn priced_verdict(
         Some(cost) if cost.through_call || rate >= trial::NO_GROW_RATE => (cost.unrolled_bytes - body_bytes).max(0),
         _ => ((unrolled_units - unit).max(0) * body_bytes) / unit,
     };
-    let (nested_uses, known) = constant_operand_uses(run, analyzed, lp);
+    // What the copies of a loop save is counted by the trips of the loops
+    // inside it. A loop the pin gives trips keeps the pin's branch-probability
+    // weight for them (`ASSUMED_TRIPS` for an unknown one: shellsort's 6-trip
+    // `for gap` around a while loop is unrolled by the pin, 146 < 300). A loop
+    // whose trips the pin has none for is priced by the trips known inside.
+    let weights: Option<IdMap<BlockId, i64>> = (up.trip_source != TripSource::Pin).then(|| {
+        let cx = llrm_analysis::scev::Cx {
+            context: &*run.context,
+            globals: run.globals,
+            metadata: run.metadata,
+            function: &*run.function,
+            layout: run.layout,
+            loops: &analyzed.loops,
+            tree: &analyzed.tree,
+            assumptions: &analyzed.assumptions,
+        };
+        let mut weights = IdMap::new();
+        for &block in lp.get_blocks() {
+            let (mut weight, mut around) = (1i64, analyzed.loops.get_loop_for(block));
+            while let Some(inner) = around {
+                if inner.get_header() == lp.get_header() {
+                    break;
+                }
+                let trips = se.get_small_constant_trip_count(&cx, inner.get_header());
+                weight = weight.saturating_mul(i64::from(trips.max(1)));
+                around = inner.get_parent_loop();
+            }
+            weights.insert(block, weight);
+        }
+        weights
+    });
+    let (nested_uses, known) = constant_operand_uses(run, analyzed, lp, weights.as_ref());
     // The accesses of a local array the copies make constant-indexed: the
     // array is promoted to registers, so they cost no clocks and no bytes
     // (frameless: `local[i]` filled and read by two 12-trip loops).
@@ -689,14 +726,17 @@ impl Priced {
 }
 
 /// The operands of the loops inside `lp` that each copy of its body makes a
-/// constant, one for each time they run (a loop of unknown trips runs
-/// `ASSUMED_TRIPS`): a value computed from the counters of `lp` alone is a
+/// constant, one for each time they run (`weights`, where given, the trips
+/// known for the loops inside, a loop of unknown trips running once; else a
+/// loop of unknown trips runs `ASSUMED_TRIPS`): a value computed from the
+/// counters of `lp` alone is a
 /// constant in a copy, and its readers take an immediate, not a register
 /// (x_ld_clamp: `8 + r` a bound of the inner compare, the stack's `fxch`).
 fn constant_operand_uses(
     run: &Run,
     analyzed: &Analyzed,
     lp: Loop,
+    weights: Option<&IdMap<BlockId, i64>>,
 ) -> (i64, IdSet<ValueId>) {
     let function = &*run.function;
     let header = lp.get_header();
@@ -783,7 +823,7 @@ fn constant_operand_uses(
         if nested == 0 {
             continue;
         }
-        let weight = ASSUMED_TRIPS.pow(nested.min(2));
+        let weight = weights.map_or(ASSUMED_TRIPS.pow(nested.min(2)), |weights| weights[&block]);
         for inst in function.iter_block(block) {
             let reads = function
                 .instruction(inst)
@@ -1093,7 +1133,7 @@ pub(super) fn forwarded_floats(
     lp: Loop,
     trips: u32,
 ) -> usize {
-    let (_, known) = constant_operand_uses(run, analyzed, lp);
+    let (_, known) = constant_operand_uses(run, analyzed, lp, None);
     let function = &*run.function;
     // (loaded, stored) per root: an alloca, or a global's id.
     let mut roots: std::collections::BTreeMap<(bool, u32), (bool, bool, bool)> = Default::default();
