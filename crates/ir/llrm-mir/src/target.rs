@@ -233,6 +233,13 @@ pub struct Tuning {
     /// (compares, or the backend's own jump table) and the smaller object
     /// kept. false: the pin's.
     pub switch_lookup_trial_at_size: bool,
+    /// DEVIATE LSR-OFF-TRIAL (owner x86-m32, exit 2027-03-10, row
+    /// LSR-OFF-TRIAL; measured 2026-12-10 QB m32 -Os, 126 modules, whole
+    /// bytes: -1,122 B, exec.c -618 B; the pin's `-disable-lsr` is smaller too:
+    /// exec.c -1,056 B): at -Os the module is compiled again with
+    /// LoopStrengthReduce skipped where it rewrote a loop, and the smaller
+    /// object kept. false: the pin's.
+    pub lsr_off_trial_at_size: bool,
     /// gcc `estimate_growth`: an -Os SZ2 trial that only the dying callee's
     /// credit made acceptable by the instruction count must also leave the
     /// bytes no larger (`Tti::opt_size_inline_credit_gate`).
@@ -1082,6 +1089,7 @@ impl Tuning {
         rotate_exiting_latch_when_guard_folds: false,
         jump_threading_latch_trial_at_size: false,
         switch_lookup_trial_at_size: false,
+        lsr_off_trial_at_size: false,
         inline_trial_credit_gate: false,
         loop_idiom_copy_trial_at_size: false,
         unroll_object_bound: None,
@@ -1821,11 +1829,12 @@ pub struct OperationCosts {
     /// Whether `function_bytes` prices a call's arguments (every operand but
     /// the callee, which is last). False: all but the first operand, which
     /// leaves the first argument out and counts the callee as a word, as the
-    /// 6502 and m68k tables were fit.
+    /// 6502 table was fit. m68k reads it exactly: it counts one word per
+    /// operand, so both reads agree.
     ///
-    /// DEVIATE (CALL-ARGS-SKIP, owners 6502 and m68k, exit 2026-11-26): their
+    /// DEVIATE (CALL-ARGS-SKIP, owner 6502, exit 2026-12-31): its
     /// `function_bytes` and `operation_counts` have read the call this way
-    /// since SZ2; their tables were fit with it. Exit: refit with the flag on.
+    /// since SZ2; its table was fit with it. Exit: refit with the flag on.
     pub exact_call_arguments: bool,
     /// Whether `function_bytes` prices a shift by a constant of whole native
     /// words as the moves of the words that stay (an `i64` shifted by 32 on a
