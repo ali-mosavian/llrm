@@ -239,28 +239,29 @@ udivmod16:
 ; 16 bits, whatever the divisor.
 .export __udivhi3c
 __udivhi3c:
-  lda #0
-  sta rc6
+  lda #0                        ; A is the remainder's low byte, in the loop, rc7 its high byte
   sta rc7
   ldx #16
 @next:
   asl rc2
   rol rc3
-  rol rc6
+  rol a
   rol rc7
-  lda rc6
+  tay
   cmp rc4
   lda rc7
   sbc rc5
   bcc @keep
   sta rc7
-  lda rc6
+  tya
   sbc rc4
-  sta rc6
+  tay
   inc rc2
 @keep:
+  tya
   dex
   bne @next
+  sta rc6
   lda rc2
   ldx rc3
   rts

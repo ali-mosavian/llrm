@@ -128,6 +128,12 @@ impl FunctionPass for LoopStrengthReduce {
     ) -> PreservedAnalyses {
         let outer = std::rc::Rc::clone(analyses.outer());
         let Some(tti) = outer.target().tti() else { return PreservedAnalyses::all() };
+        // DEVIATE LSR-OFF-TRIAL: the base compile notes the functions it
+        // rewrote, the trial's skips the pass.
+        let trial = self.size && tti.lsr_off_trial_at_size();
+        if trial && crate::trial::skipping_lsr() {
+            return PreservedAnalyses::all();
+        }
         // The expressions of the passes before, as the pin keeps one SE for
         // the loop passes; handed back below where the CFG is as it was.
         // Beyond the pin: a counter only some trips step gets a pointer first,
@@ -160,6 +166,9 @@ impl FunctionPass for LoopStrengthReduce {
         let kept = scev.is_some();
         if let Some(scev) = scev {
             held.put(scev);
+        }
+        if trial && changed {
+            crate::trial::note_lsr_rewrite();
         }
         match (changed, kept) {
             (false, _) => PreservedAnalyses::all(),
@@ -458,6 +467,32 @@ fn plan_loop(
             && tti.lsr_size_model().is_some_and(|m| size || !m.size_only)
             && cost.size_bytes > pin_cost.size_bytes;
         let saves_nothing = !(cost.c.add_rec_cost < pin_cost.c.add_rec_cost || cost.c.num_regs < pin_cost.c.num_regs);
+        // DEVIATE LG3: a base the end-biased formula adds is a loop-invariant
+        // register, expanded again at each address read after the loop (QB
+        // refs.c `path` m64 -O3: 31 `mul` for the pin's 8, +256 B), a cost the
+        // solution's does not count. The pin's solution is kept where those
+        // reads outnumber the instructions the end-biased one saves over the
+        // loop's trips (one where they are not exact); a loop that runs often
+        // pays for them, and so does one that saves immediates (jpeg_single
+        // -O1: +44,575 Ir if kept).
+        let reads_with_new_base: usize = lsr
+            .uses
+            .iter()
+            .zip(&solution)
+            .zip(pin.uses.iter().zip(&pin_solution))
+            .filter(|((lu, chosen), (pin_lu, pin_chosen))| {
+                lu.kind == crate::lsr_use::Kind::Address
+                    && lu.formulae[**chosen]
+                        .base_regs
+                        .iter()
+                        .any(|base| !pin_lu.formulae[**pin_chosen].base_regs.contains(base))
+            })
+            .map(|((lu, _), _)| lu.fixups.iter().filter(|fixup| fixup.is_use_fully_outside_loop(&cx, header)).count())
+            .sum();
+        let trips = u64::from(se.get_small_constant_trip_count(&cx, header)).max(1);
+        let saved_in_loop = u64::from(pin_cost.c.insns.saturating_sub(cost.c.insns)) * trips;
+        let rebuilds_exit_address =
+            reads_with_new_base as u64 > saved_in_loop && cost.c.imm_cost >= pin_cost.c.imm_cost;
         // DEVIATE LG4 (owner m68k, exit 2026-12-31; no pin line: the pin has no
         // end-biased formulae): where the target favors post-indexed
         // addressing, the pin's pointer walk is free (`RateRegister`, loop cost
@@ -491,6 +526,7 @@ fn plan_loop(
                 || bytes_outweigh_saving
                 || pin_cost.is_less(tti, &cost)
                 || (walk_is_free && saves_nothing)
+                || rebuilds_exit_address
                 || (!folds_base_and_counter
                     && (cost.c.num_base_adds > pin_cost.c.num_base_adds || spent > saved || saves_nothing)));
         llrm_support::debug!(
