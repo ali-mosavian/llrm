@@ -1120,6 +1120,14 @@ impl Builder<'_> {
                         let lane = if matches!(kind, llrm_mir::types::FloatKind::Float) { MVT::F32 } else { MVT::F64 };
                         self.vector_type(lane, *count).ok_or(Refused("vector with no register class"))
                     }
+                    // `<2 x ptr>` lanes are the integers of the pointer's width
+                    // (`getValueType`: a vector of pointers is `v2i64` on m64).
+                    Type::Pointer(0) => match self.target.dag.pointer {
+                        EVT::Simple(lane) => {
+                            self.vector_type(lane, *count).ok_or(Refused("vector with no register class"))
+                        }
+                        _ => Err(Refused("vector with no register class")),
+                    },
                     _ => Err(Refused("vector with no register class")),
                 }
             }

@@ -51,7 +51,7 @@ fn compile(
     let module = llrm_mir::parse::module(&format!("target datalayout = \"e-p:32:32-i64:32-f64:32\"\n{body}"))
         .map_err(|error| error.to_string())?;
     let mut program = Program::new(vec![module], target)?;
-    let applied_options = Applied { options: Options::speed(), only: None, dump: None };
+    let applied_options = Applied { options: Options::speed(), only: None, llc_side_only: false, dump: None };
     applied(&mut program, &applied_options)?;
     Ok(llrm_mir::print::module(&program.modules[0]))
 }

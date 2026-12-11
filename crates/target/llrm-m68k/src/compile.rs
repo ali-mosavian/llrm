@@ -75,7 +75,8 @@ impl CodeModel {
 
     /// What [`CodeModel::Auto`] keeps free of [`CodeModel::SMALL_REACH`] for
     /// the runtime the module pulls into the image (soft-float and compare
-    /// routines, the C library): the linker puts every `.text` before the
+    /// routines), when its object calls one the lowering introduces: a module
+    /// that calls none pulls nothing. The linker puts every `.text` before the
     /// `.data` and `.bss`, so a reference from a module's code to its data
     /// crosses them. `fcmp_all` (22.8 KB of code at 68000 -O2) fails to link
     /// with `R_68K_PC16` against `.bss` once its soft-float routines are in.

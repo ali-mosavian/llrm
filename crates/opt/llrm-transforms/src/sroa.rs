@@ -40,10 +40,9 @@
 //! - `fixLoadStoreAlign` (L4180): MIR cannot rewrite a load's alignment in
 //!   place, so the loads and stores through a rewritten phi or select keep
 //!   theirs.
-//! - A memset or memcpy keeps no alignment or alias metadata of its own
-//!   (`setDestAlignment`, `setAAMetadata`); a memmove split to a memcpy keeps
-//!   its callee (`CreateMemCpy`, L4020); a lifetime marker names its size, as
-//!   MIR's does.
+//! - A memset or memcpy keeps no alignment of its own (`setDestAlignment`,
+//!   `CreateAlignedLoad`); a memmove split to a memcpy keeps its callee
+//!   (`CreateMemCpy`, L4020); a lifetime marker names its size, as MIR's does.
 //! - `AssumptionCache`, `DomTreeUpdater`, statistics, names that follow
 //!   `.sroa.` suffix rules.
 //! - Offsets are `i128` kept in `0..2^index width` after each GEP, as the
@@ -70,7 +69,7 @@ use std::cmp::Ordering;
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::edit::Position;
 use llrm_mir::intrinsics::Intrinsic;
-use llrm_mir::module::{Function, InstId, Operand, Use, ValueId};
+use llrm_mir::module::{Function, InstId, MetadataId, MetadataNode, MetadataOperand, Operand, Use, ValueId};
 use llrm_mir::opcode::{CastOp, Flags, Opcode};
 use llrm_mir::passes::{self, Analyses, FunctionPass, PreservedAnalyses};
 use llrm_mir::types::{Type, TypeId};
@@ -209,6 +208,17 @@ fn supported_int_size(
     odd_sizes: bool,
 ) -> bool {
     odd_sizes || matches!(bytes, 1 | 2 | 4 | 8) || layout.legal_integer((bytes * 8) as u32)
+}
+
+/// `AAMDNodes`: the alias metadata of an access.
+#[derive(Clone, Default)]
+struct AaTags {
+    tbaa: Option<MetadataId>,
+    /// The triples (offset, size, tag) of a `!tbaa.struct`.
+    tbaa_struct: Option<Vec<MetadataOperand>>,
+    scope: Option<MetadataId>,
+    noalias: Option<MetadataId>,
+    noalias_addrspace: Option<MetadataId>,
 }
 
 /// `commonAlignment(A, Offset)`: the alignment `offset` bytes into something
@@ -3038,6 +3048,144 @@ impl<'a, 'b, 'c> State<'a, 'b, 'c> {
         }
     }
 
+    /// `II.getAAMetadata()`: the transfer's alias metadata.
+    fn aa_metadata(
+        &self,
+        inst: InstId,
+    ) -> AaTags {
+        let mut tags = AaTags::default();
+        for (kind, node) in &self.function().instruction(inst).metadata {
+            match kind.as_str() {
+                "tbaa" => tags.tbaa = Some(*node),
+                "tbaa.struct" => {
+                    // A node an earlier rewrite made is not in the module's
+                    // list yet.
+                    let at = node.0 as usize;
+                    let operands = match self.unit.metadata.get(at) {
+                        Some(known) => known.operands.clone(),
+                        None => self.unit.declared.nodes()[at - self.unit.metadata.len()].operands.clone(),
+                    };
+                    tags.tbaa_struct = Some(operands);
+                }
+                "alias.scope" => tags.scope = Some(*node),
+                "noalias" => tags.noalias = Some(*node),
+                "noalias.addrspace" => tags.noalias_addrspace = Some(*node),
+                _ => {}
+            }
+        }
+        tags
+    }
+
+    /// `AATags.adjustForAccess(Offset, AccessTy, DL)` of `inst`'s access
+    /// (TypeBasedAliasAnalysis.cpp#L826): `shift`, then, for a type whose size
+    /// is its store size, `adjustForAccess(Size)`.
+    fn set_aa_metadata(
+        &mut self,
+        inst: InstId,
+        tags: &AaTags,
+        offset: u64,
+        access_ty: TypeId,
+    ) {
+        let layout = self.unit.layout;
+        let size = size_equals_store_size(layout, self.context(), access_ty)
+            .then(|| layout.store_size(&self.context().types, access_ty));
+        self.set_aa_metadata_sized(inst, tags, offset, size);
+    }
+
+    /// `adjustForAccess(Offset, AccessSize)` (L838): `shift`, then a
+    /// `tbaa.struct` whose first triple is the access (`size`) becomes its
+    /// `tbaa`, and the `tbaa.struct` goes (L810). A `None` size is a type whose
+    /// store size differs from its size: the shifted tags stay as they are.
+    fn set_aa_metadata_sized(
+        &mut self,
+        inst: InstId,
+        tags: &AaTags,
+        offset: u64,
+        size: Option<u64>,
+    ) {
+        let mut new = self.shift_aa(tags, offset);
+        if let Some(size) = size {
+            if let (None, Some(triples)) = (new.tbaa, &new.tbaa_struct) {
+                let value = |operand: &MetadataOperand| match operand {
+                    MetadataOperand::Constant(id) => constant_unsigned(self.context(), Operand::Constant(*id)),
+                    _ => None,
+                };
+                if let [at, length, MetadataOperand::Node(tag), ..] = triples.as_slice() {
+                    if value(at) == Some(0) && value(length) == Some(size) {
+                        new.tbaa = Some(*tag);
+                    }
+                }
+            }
+            new.tbaa_struct = None;
+        }
+        self.annotate_aa(inst, &new);
+    }
+
+    /// `AAMDNodes::shift` (Metadata.h#L833): `shiftTBAA` keeps the node and
+    /// `shiftTBAAStruct` (TypeBasedAliasAnalysis.cpp#L750) moves the triples.
+    fn shift_aa(
+        &mut self,
+        tags: &AaTags,
+        offset: u64,
+    ) -> AaTags {
+        let mut new = tags.clone();
+        let Some(triples) = tags.tbaa_struct.as_ref().filter(|_| offset != 0) else { return new };
+        let mut shifted = Vec::new();
+        for triple in triples.chunks(3) {
+            let [MetadataOperand::Constant(at), MetadataOperand::Constant(length), tag] = triple else { continue };
+            let (at_ty, length_ty) = (self.context().get(*at).ty, self.context().get(*length).ty);
+            let at = constant_unsigned(self.context(), Operand::Constant(*at)).unwrap_or(0);
+            let length = constant_unsigned(self.context(), Operand::Constant(*length)).unwrap_or(0);
+            // Triples that are not in bounds are left out.
+            if at + length <= offset {
+                continue;
+            }
+            let (new_at, new_length) = if at < offset { (0, length - (offset - at)) } else { (at - offset, length) };
+            shifted.push(MetadataOperand::Constant(self.unit.context.int(at_ty, i128::from(new_at))));
+            shifted.push(MetadataOperand::Constant(self.unit.context.int(length_ty, i128::from(new_length))));
+            shifted.push(tag.clone());
+        }
+        new.tbaa_struct = Some(shifted);
+        new
+    }
+
+    /// `setAAMetadata`: the kinds `tags` states, on `inst`.
+    fn annotate_aa(
+        &mut self,
+        inst: InstId,
+        tags: &AaTags,
+    ) {
+        let mut kinds = vec![
+            ("tbaa", tags.tbaa),
+            ("alias.scope", tags.scope),
+            ("noalias", tags.noalias),
+            ("noalias.addrspace", tags.noalias_addrspace),
+        ];
+        if let Some(triples) = &tags.tbaa_struct {
+            let node = self.unit.declared.node(MetadataNode { distinct: false, operands: triples.clone() });
+            kinds.push(("tbaa.struct", Some(node)));
+        }
+        for (kind, node) in kinds {
+            if let Some(node) = node {
+                self.unit.function.annotate(inst, kind, node);
+            }
+        }
+    }
+
+    /// `copyMetadata(II, {MD_mem_parallel_loop_access, MD_access_group})`.
+    fn copy_loop_metadata(
+        &mut self,
+        from: InstId,
+        to: InstId,
+    ) {
+        let metadata = self.function().instruction(from).metadata.clone();
+        for (kind, node) in metadata {
+            if kind == "llvm.mem.parallel_loop_access" || kind == "llvm.access.group" {
+                self.unit.function.annotate(to, &kind, node);
+            }
+        }
+    }
+
     /// The metadata of `from` where `to` reads the same bytes.
     /// `copyMetadataForLoad` / `copyMetadata` (SROA.cpp#L3523, L3556).
     fn copy_metadata(
@@ -3415,7 +3563,14 @@ impl<'a, 'b, 'c> State<'a, 'b, 'c> {
             let mut new_operands = operands.clone();
             new_operands[0] = pointer;
             new_operands[2] = size;
-            self.call_like(memset, new_operands);
+            let new = self.call_like(memset, new_operands);
+            let tags = self.aa_metadata(memset);
+            self.set_aa_metadata_sized(
+                new,
+                &tags,
+                rewriter.new_begin - rewriter.begin,
+                Some(rewriter.new_end - rewriter.new_begin),
+            );
             return false;
         }
         let value = if let Some(shape) = rewriter.vec_ty {
@@ -3461,13 +3616,17 @@ impl<'a, 'b, 'c> State<'a, 'b, 'c> {
         };
         let void = self.unit.context.types.void();
         let align = self.new_ai_align(rewriter);
-        self.build(
+        let stored_ty = self.type_of(value);
+        let store = self.build_inst(
             memset,
             Opcode::Store { align: Some(align), volatile },
             void,
             vec![value, Operand::Value(rewriter.new_ai_value)],
             None,
         );
+        self.copy_loop_metadata(memset, store);
+        let tags = self.aa_metadata(memset);
+        self.set_aa_metadata(store, &tags, rewriter.new_begin - rewriter.begin, stored_ty);
         !volatile
     }
 
@@ -3528,7 +3687,11 @@ impl<'a, 'b, 'c> State<'a, 'b, 'c> {
             new_operands[0] = destination;
             new_operands[1] = source;
             new_operands[2] = size;
-            self.call_like(transfer, new_operands);
+            let new = self.call_like(transfer, new_operands);
+            // `AATags.shift` (L4030).
+            let tags = self.aa_metadata(transfer);
+            let shifted = self.shift_aa(&tags, other_offset);
+            self.annotate_aa(new, &shifted);
             return false;
         }
         let whole = rewriter.new_begin == rewriter.new_alloca_begin && rewriter.new_end == rewriter.new_alloca_end;
@@ -3555,6 +3718,7 @@ impl<'a, 'b, 'c> State<'a, 'b, 'c> {
             (adjusted, Operand::Value(rewriter.new_ai_value))
         };
         let new_align = self.new_ai_align(rewriter);
+        let aa_tags = self.aa_metadata(transfer);
         let mut value;
         if rewriter.vec_ty.is_some() && !whole && !is_dest {
             value = self.build(
@@ -3577,13 +3741,18 @@ impl<'a, 'b, 'c> State<'a, 'b, 'c> {
             let offset = rewriter.new_begin - rewriter.new_alloca_begin;
             value = self.extract_integer(transfer, value, sub_int_ty.expect("an integer"), offset, "extract");
         } else {
-            value = self.build(
+            let load = self.build_inst(
                 transfer,
                 Opcode::Load { align: Some(1), volatile },
                 other_ty,
                 vec![source],
                 Some("copyload"),
             );
+            self.copy_loop_metadata(transfer, load);
+            // L4103: the load keeps the transfer's alias metadata at its
+            // offset.
+            self.set_aa_metadata(load, &aa_tags, rewriter.new_begin - rewriter.begin, other_ty);
+            value = Operand::Value(self.function().instruction(load).result.expect("a load has a result"));
         }
         if rewriter.vec_ty.is_some() && !whole && is_dest {
             let old = self.build(
@@ -3608,7 +3777,12 @@ impl<'a, 'b, 'c> State<'a, 'b, 'c> {
             value = self.bit_preserving_cast_chain(transfer, value, new_ty);
         }
         let void = self.unit.context.types.void();
-        self.build(transfer, Opcode::Store { align: Some(1), volatile }, void, vec![value, destination], None);
+        let stored_ty = self.type_of(value);
+        let store =
+            self.build_inst(transfer, Opcode::Store { align: Some(1), volatile }, void, vec![value, destination], None);
+        self.copy_loop_metadata(transfer, store);
+        // L4126.
+        self.set_aa_metadata(store, &aa_tags, rewriter.new_begin - rewriter.begin, stored_ty);
         !volatile
     }
 
