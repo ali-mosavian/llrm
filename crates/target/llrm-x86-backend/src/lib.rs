@@ -26,6 +26,9 @@ pub mod select;
 pub mod unfold;
 pub mod x86_bool_vector;
 pub mod x86_carry;
+pub mod x86_known_bits;
+#[cfg(test)]
+mod x86_known_bits_tests;
 pub mod x86_lowering;
 pub mod x86_shuffle;
 mod x86_shuffle_combine;

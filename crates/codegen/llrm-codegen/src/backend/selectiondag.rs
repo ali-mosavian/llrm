@@ -202,6 +202,9 @@ pub mod x86_bool_vector;
 #[path = "../../../../target/llrm-x86-backend/src/x86_carry.rs"]
 pub mod x86_carry;
 #[cfg(test)]
+#[path = "../../../../target/llrm-x86-backend/src/x86_known_bits.rs"]
+pub mod x86_known_bits;
+#[cfg(test)]
 #[path = "../../../../target/llrm-x86-backend/src/x86_lowering.rs"]
 pub mod x86_lowering;
 #[cfg(test)]

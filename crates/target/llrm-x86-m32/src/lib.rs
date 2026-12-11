@@ -231,6 +231,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         branch_compare_trees_at_size: true,
         jump_threading_latch_trial_at_size: true,
         switch_lookup_trial_at_size: true,
+        // DEVIATE LSR-OFF-TRIAL (owner x86-m32, exit 2027-03-10): see
+        // `Tuning::lsr_off_trial_at_size`.
+        lsr_off_trial_at_size: true,
         // DEVIATE JT-BYTES (owner x86-m32, exit 2026-12-21): see
         // `Tuning::jump_table_by_bytes`.
         jump_table_by_bytes: true,
@@ -404,6 +407,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // B.
         unroll_milliclocks_per_byte: per_byte,
         sink_select_arms: true,
+        // DEVIATE CS2 (owner x86-m32, exit 2027-03-10): see
+        // `Tti::sinks_select_arms_needs_other_operand`.
+        sink_select_arms_needs_other_operand: true,
         // DEVIATE SELECT-OPT-I486 (owner x86-m32-b, exit 2026-12-20; the
         // pin's `llc` has
         // `-disable-select-optimize` on): the i486 has no `cmov`, so a select
