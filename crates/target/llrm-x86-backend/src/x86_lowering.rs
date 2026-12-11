@@ -689,6 +689,10 @@ impl CombineHooks for X86Lowering<'_> {
             || op == ISD::VecReduceOr
             || op == ISD::VecReduceAnd
             || op == ISD::ExtractElement
+            || op == ISD::BitCast
+            || op == ISD::SignExtend
+            || op == ISD::ZeroExtend
+            || op == ISD::AnyExtend
             || op == x86isd::ADD
             || op == x86isd::SUB
             || op == x86isd::CMOV
@@ -769,6 +773,10 @@ impl CombineHooks for X86Lowering<'_> {
             ISD::SIntToFp => combine_narrow_lanes_to_fp(dag, node),
             ISD::VecReduceOr | ISD::VecReduceAnd => combine_reduce_of_compare(dag, node, level),
             ISD::ExtractElement => combine_byte_sum_chain(dag, node),
+            ISD::BitCast => super::x86_bool_vector::combine_bitcast_of_bool_vector(dag, node, level, self.sse2),
+            ISD::SignExtend | ISD::ZeroExtend | ISD::AnyExtend => {
+                super::x86_bool_vector::combine_extend_bool_vector_in_reg(dag, node, level, self.sse2)
+            }
             opcode if super::x86_shuffle_combine::is_combined(opcode) => {
                 super::x86_shuffle_combine::combine_shuffle_chain(dag, node)
             }
