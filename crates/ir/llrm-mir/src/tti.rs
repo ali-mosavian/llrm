@@ -1178,6 +1178,18 @@ pub trait Tti {
         false
     }
 
+    /// A price the target gives a shuffle of `source` by `mask` from the mask
+    /// alone, before the kind of shuffle is looked at: AArch64's 4-lane
+    /// perfect-shuffle table (`getShuffleCost` L7160). `None`: the mask is
+    /// priced by its kind.
+    fn mask_shuffle_cost(
+        &self,
+        _source: VectorTy,
+        _mask: &[i32],
+    ) -> Option<Cost> {
+        None
+    }
+
     /// `getShuffleCost` of a `kind` shuffle of `ty` by `mask`. `None`: not
     /// priced (the SLP vectorizer then does not form a tree that needs it).
     fn shuffle_cost(
