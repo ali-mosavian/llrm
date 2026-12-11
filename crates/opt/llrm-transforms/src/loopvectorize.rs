@@ -31,10 +31,14 @@
 //!   trip count VF x IC divides there is none, as in the pin after SimplifyCFG.
 //!   Exit: the VPlan skeleton (VP1).
 //! - LVP2 a loop whose induction value is used after the loop, or whose exit
-//!   test is not `icmp eq`/`ne` of the stepped induction against a
-//!   loop-invariant bound, is left alone (the induction may start anywhere: the
-//!   pin's VPlan makes its own canonical IV). Exit: the middle block's fix-ups
-//!   of live-outs (LVP5) and the exit tests `ult`/`slt` against a bound.
+//!   test is not `icmp eq`/`ne`, or an `ult`/`slt` of the stepped up-counting
+//!   induction (the loop continuing while it holds) against a loop-invariant
+//!   bound, is left alone (the induction may start anywhere: the pin's VPlan
+//!   makes its own canonical IV). An `ult`/`slt` is taken where SCEV computes
+//!   the backedge-taken count (a step that may wrap has none, as the pin's,
+//!   which has no predicates here, LV-D3). Exit: the middle block's fix-ups of
+//!   live-outs (LVP5) and the exit tests `ult`/`slt` of a loop that counts
+//!   down.
 //! - LVP3 recipes are loads and stores of consecutive addresses and the loop
 //!   control (VP2 of the planner): a stored value is a loaded value or a
 //!   loop-invariant one (broadcast in the preheader, as the pin's
@@ -557,6 +561,7 @@ fn extract(
     let mut step_operand = None;
     let mut exit_compare = None;
     let mut tests_phi = false;
+    let mut below = false;
     let mut reductions: Vec<interleave::Reduction> = Vec::new();
     // The value each member of a store group stores, until its last member.
     let mut group_stores: Vec<(InstId, Source)> = Vec::new();
@@ -1116,8 +1121,21 @@ fn extract(
                     None
                 };
                 tests_phi = bound_operand.is_some_and(|at| data.operands[1 - at] == primary_phi);
+                // `ult`/`slt` of the stepped value, the loop continuing while
+                // it holds, counting up: the pin's exit count
+                // (SCEV, no wrap proved) is the trip count
+                // (LVP2).
+                let continues_on_true =
+                    function.instruction(function.terminator(header).expect("a terminated loop")).operands.get(1)
+                        == Some(&Operand::Block(header));
+                below = matches!(predicate, IntPredicate::Ult | IntPredicate::Slt)
+                    && bound_operand == Some(1)
+                    && !tests_phi
+                    && continues_on_true
+                    && !reverse
+                    && scale.is_power_of_two();
                 let Some(bound_operand) =
-                    bound_operand.filter(|_| matches!(predicate, IntPredicate::Eq | IntPredicate::Ne))
+                    bound_operand.filter(|_| matches!(predicate, IntPredicate::Eq | IntPredicate::Ne) || below)
                 else {
                     return Err(Skipped("The exit test is not the stepped induction against a loop-invariant bound"));
                 };
@@ -1230,7 +1248,20 @@ fn extract(
     {
         return Err(Skipped("An induction read as a value beside the accesses of a loop that counts down"));
     }
-    let shape = Shape { header, preheader, exit, primary, compare, bound_operand, index_ty, reverse, scale, tests_phi };
+    let shape = Shape {
+        header,
+        preheader,
+        exit,
+        primary,
+        compare,
+        bound_operand,
+        index_ty,
+        reverse,
+        scale,
+        tests_phi,
+        below,
+        trip: None,
+    };
     // `VPDerivedIVRecipe`: the induction of the addresses is the canonical one
     // (from zero, by one) or `start + index * step`, an `add` of the scalar
     // type that is priced (`computeCost`).
@@ -2755,6 +2786,30 @@ impl FunctionPass for LoopVectorize {
                 why(unit, &outer, header, "recipes: An exit phi of a value the loop defines");
                 continue;
             }
+            // A `below` loop's trip count: the SCEV one, before the memory
+            // checks (`getOrCreateTripCount`).
+            let mut shape = shape;
+            if shape.below {
+                let before = memory
+                    .as_ref()
+                    .map(|checks| checks.first)
+                    .unwrap_or_else(|| unit.function.terminator(shape.preheader).expect("a terminated preheader"));
+                let (se, env) = session.split(unit.layout, &outer.globals, &outer.metadata);
+                let mut rw = Rewriter {
+                    context: &mut *unit.context,
+                    declared: &mut *unit.declared,
+                    function: &mut *unit.function,
+                    se,
+                    env,
+                    callees: outer.callees(),
+                };
+                let bits = skeleton::bits_of(rw.context, shape.index_ty);
+                shape.trip = skeleton::add_trip_count(&mut rw, header, bits, before);
+                if shape.trip.is_none() {
+                    why(unit, &outer, header, "plan: The trip count is not computable");
+                    continue;
+                }
+            }
             // An exit test on the phi moves onto the step (before the
             // remainder is copied from the loop).
             let shape = skeleton::stepped_exit_test(
@@ -2974,3 +3029,7 @@ fn has_opt_size(function: &Function) -> bool {
 #[cfg(test)]
 #[path = "loopvectorize_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "loopvectorize_below_tests.rs"]
+mod below_tests;
