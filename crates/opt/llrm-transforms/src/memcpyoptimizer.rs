@@ -34,10 +34,10 @@
 //! DEVIATE 2: a call that only accesses inaccessible memory ends the scan
 //! (LLVM steps over it); `memory::of` has no such effect. Exit: model the
 //! effect.
-//! DEVIATE 3: only integer stores are bytewise (LLVM's `isBytewiseValue` also
-//! reads floats, null and aggregates), and `processStore`'s promotion of an
-//! aggregate store to a memset is absent. Exit: S2, with the float constants.
-//! DEVIATE 4: unreachable blocks are walked. Exit: none needed.
+//! DEVIATE 3: only integer, float and null pointer stores are bytewise (LLVM's
+//! `isBytewiseValue` also reads aggregates), and `processStore`'s promotion of
+//! an aggregate store to a memset is absent. Exit: S2, with the float
+//! constants. DEVIATE 4: unreachable blocks are walked. Exit: none needed.
 //! DEVIATE MEMSET-GAP (owner x86-m64, exit 2026-12-31;
 //! `Tuning::memset_gap_merge_at_size`, optsize functions): a store of another
 //! value to the same object does not end the scan. Two memsets, and what lies
@@ -218,6 +218,8 @@ fn bytewise(
     let width = match unit.context.types.get(ty) {
         Type::Float(FloatKind::Float) => 32,
         Type::Float(FloatKind::Double) => 64,
+        // `C->isNullValue()`: a null pointer of any space is the zero byte.
+        Type::Pointer(_) => u32::try_from(unit.layout.store_size(&unit.context.types, ty) * 8).ok()?,
         _ => return None,
     };
     match unit.context.get(id).kind {
@@ -239,6 +241,7 @@ fn stored_bytes(
     match unit.context.types.get(unit.operand_type(value)?) {
         Type::Float(FloatKind::Float) => Some(4),
         Type::Float(FloatKind::Double) => Some(8),
+        Type::Pointer(_) => Some(unit.layout.store_size(&unit.context.types, unit.operand_type(value)?) as i64),
         _ => None,
     }
 }
@@ -587,3 +590,7 @@ pub fn run_impl(
 #[cfg(test)]
 #[path = "memcpyoptimizer_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "memcpyoptimizer_null_pointer_tests.rs"]
+mod null_pointer_tests;
