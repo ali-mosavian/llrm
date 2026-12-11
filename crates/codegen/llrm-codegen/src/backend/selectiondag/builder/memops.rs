@@ -815,12 +815,7 @@ impl Builder<'_> {
         src_align: u64,
     ) -> Result<Option<SDValue>, Refused> {
         let slice = if self.volatile_memory { None } else { self.constant_slice(src) };
-        // DEVIATE MEMCPY-CONST-OS (owner x86-m64, exit 2027-03-10, row
-        // MEMCPY-CONST-OS): at -Os a non-zero constant source stays integer
-        // immediates; the pin loads a vector, which needs its own 16 aligned
-        // bytes of constant.
-        let widest = self
-            .widest_mem_op_sse(size, self.has_opt_size() && slice.as_ref().is_some_and(|(bytes, _)| bytes.is_some()));
+        let widest = self.widest_mem_op_sse(size, false);
         let Some(ops) = self.copy_ops(size, widest, limit) else { return Ok(None) };
         let (mut src_off, mut dst_off, mut left) = (0u64, 0u64, size);
         let mut chains = Vec::new();
