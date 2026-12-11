@@ -295,3 +295,51 @@ fn test_the_four_freestanding_memory_functions_fold_under_no_builtins() {
         assert!(after.contains("call i16 (ptr, ...) @printf"), "printf was rewritten:\n{after}");
     }
 }
+
+fn memchr_test(
+    head: &str,
+    body: &str,
+) -> String {
+    let mut module = parsed(&format!("{head}{body}"));
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SimplifyLibCalls::with_routines(Vec::new()));
+    manager.run_module(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::default())).unwrap();
+    printed(&module)
+}
+
+const WORD_CHARS: &str = "@s = private constant [5 x i8] c\"$%&!#\"\n\
+     declare ptr @memchr(ptr, i16, i16)\n\
+     define i1 @f(i16 %c, i1 %cold) {\nb0:\n  %r = call ptr @memchr(ptr @s, i16 %c, i16 5)\n  %n = icmp ne ptr %r, null\n  ret i1 %n\n}\n";
+
+/// `memchr("$%&!#", c, 5) != 0` stayed a library call (QB `word_char`, 4 calls
+/// in `hdoc_word`, +44 B): the pin tests a bit of a bit field instead.
+#[test]
+fn test_memchr_of_a_literal_against_null_is_a_bit_field_test() {
+    let after = memchr_test("target datalayout = \"e-p:16:16-i32:16-i64:16-n8:16:32:64\"\n\n", WORD_CHARS);
+    assert!(!after.contains("call"), "{after}");
+    assert!(after.contains("shl i64 1,"), "{after}");
+    assert!(after.contains("icmp ult i64"), "{after}");
+}
+
+/// Past the widest legal integer the pin ORs the compares, up to two ranges.
+#[test]
+fn test_memchr_of_a_literal_past_the_widest_integer_is_an_or_of_compares() {
+    let after = memchr_test(HEAD, WORD_CHARS);
+    assert!(!after.contains("call"), "{after}");
+    assert!(after.contains("or i1"), "{after}");
+}
+
+/// Three or more ranges stay a call.
+#[test]
+fn test_memchr_of_a_scattered_literal_stays_a_call() {
+    let body = WORD_CHARS.replace("$%&!#", "$)@Z[");
+    assert!(memchr_test(HEAD, &body).contains("call ptr @memchr"));
+}
+
+/// At `optsize` the bit field is not formed.
+#[test]
+fn test_memchr_at_optsize_stays_a_call() {
+    let body = WORD_CHARS.replace("%cold) {", "%cold) optsize {");
+    let after = memchr_test("target datalayout = \"e-p:16:16-i32:16-i64:16-n8:16:32:64\"\n\n", &body);
+    assert!(after.contains("call ptr @memchr"), "{after}");
+}

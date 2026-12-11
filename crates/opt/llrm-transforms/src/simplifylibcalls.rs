@@ -46,8 +46,6 @@
 //!   routine (`memchr`, `strlen`, `strncmp`, `strchr`) are untranslated, as is
 //!   the character compare the pin makes of a `strchr` or `strstr` tested
 //!   against its own string: such a call is left as it is.
-//! - D5: `memchr` of a constant array and size tested against null (the pin's
-//!   bit-field and OR-chain rewrite) is not translated.
 //! - D6: `stpcpy` with an unused result (the pin's `strcpy` call) and
 //!   `stpcpy(x, x)` (its `strlen` call) are untranslated.
 //! - D7: `strncpy` of an empty source (the pin's `memset`) and of a bound past
