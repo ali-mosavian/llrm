@@ -3192,7 +3192,7 @@ fn a_comdat_functions_unwind_data_is_associative_with_its_code() {
     let object = windows_object(
         "$f = comdat any\n\
          define linkonce_odr dso_local i32 @f(i32 %a) comdat {\n  %p = alloca [16 x i32]\n  store volatile i32 %a, ptr %p\n  %v = load volatile i32, ptr %p\n  ret i32 %v\n}\n\
-         define dso_local i32 @h(i32 %a) {\n  %p = alloca [16 x i32]\n  store volatile i32 %a, ptr %p\n  %v = load volatile i32, ptr %p\n  ret i32 %v\n}\n",
+         define dso_local i32 @h(i32 %a) uwtable {\n  %p = alloca [16 x i32]\n  store volatile i32 %a, ptr %p\n  %v = load volatile i32, ptr %p\n  ret i32 %v\n}\n",
     );
     let object = llrm_x86::mc::win64unwind::expanded(&object).unwrap();
     let code = |name: &str| match object.symbols.iter().find(|one| one.name == name).unwrap().definition {
