@@ -3581,3 +3581,143 @@ x:
     let seen = seen.borrow().clone();
     (seen, [a, b, c])
 }
+
+/// QB refs.c `path` (m64 -O3): a search for a 24-byte element, read in
+/// several blocks after the loop and compared by address with another
+/// pointer. LSR's end-biased formulae gave those reads a base of their own,
+/// which each rebuilt as `count * 24 + base`: 31 `mul` where the pin has 8
+/// (+256 B).
+#[test]
+fn an_element_read_after_a_search_loop_does_not_rebuild_its_address_per_read() {
+    let text = format!(
+        "target datalayout = \"e-p:32:32-i64:32-f64:32-f80:32-n8:16:32-S32\"\n\n{}",
+        r#"define i32 @f(ptr %p, ptr %q, ptr %out, i32 %key, i16 %n) {
+b0:
+  %e = icmp eq i16 %n, 0
+  br i1 %e, label %none, label %pre
+pre:
+  %nz = zext i16 %n to i32
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %pre ], [ %i2, %latch ]
+  %a = getelementptr inbounds nuw [24 x i8], ptr %p, i32 %i
+  %v = load i32, ptr %a, align 4
+  %c = icmp eq i32 %v, %key
+  br i1 %c, label %found, label %latch
+latch:
+  %i2 = add nuw nsw i32 %i, 1
+  %x = icmp eq i32 %i2, %nz
+  br i1 %x, label %lx, label %loop
+lx:
+  br label %none
+none:
+  ret i32 -1
+found:
+  %l = ptrtoint ptr %a to i32
+  %r = ptrtoint ptr %q to i32
+  %d = sub i32 %l, %r
+  %s = sdiv exact i32 %d, 24
+  br label %c0
+c0:
+  %g0 = getelementptr inbounds nuw i8, ptr %a, i32 12
+  %v0 = load i32, ptr %g0, align 1
+  %w0 = getelementptr i32, ptr %out, i32 0
+  store i32 %v0, ptr %w0, align 4
+  %z0 = icmp eq i32 %v0, 0
+  br i1 %z0, label %c1, label %o0
+o0:
+  %y0 = getelementptr i32, ptr %out, i32 1
+  store i32 0, ptr %y0, align 4
+  br label %c1
+c1:
+  %g1 = getelementptr inbounds nuw i8, ptr %a, i32 16
+  %v1 = load i32, ptr %g1, align 1
+  %w1 = getelementptr i32, ptr %out, i32 2
+  store i32 %v1, ptr %w1, align 4
+  %z1 = icmp eq i32 %v1, 1
+  br i1 %z1, label %c2, label %o1
+o1:
+  %y1 = getelementptr i32, ptr %out, i32 3
+  store i32 1, ptr %y1, align 4
+  br label %c2
+c2:
+  %g2 = getelementptr inbounds nuw i8, ptr %a, i32 8
+  %v2 = load i32, ptr %g2, align 1
+  %w2 = getelementptr i32, ptr %out, i32 4
+  store i32 %v2, ptr %w2, align 4
+  %z2 = icmp eq i32 %v2, 2
+  br i1 %z2, label %c3, label %o2
+o2:
+  %y2 = getelementptr i32, ptr %out, i32 5
+  store i32 2, ptr %y2, align 4
+  br label %c3
+c3:
+  %g3 = getelementptr inbounds nuw i8, ptr %a, i32 4
+  %v3 = load i32, ptr %g3, align 1
+  %w3 = getelementptr i32, ptr %out, i32 6
+  store i32 %v3, ptr %w3, align 4
+  %z3 = icmp eq i32 %v3, 3
+  br i1 %z3, label %c4, label %o3
+o3:
+  %y3 = getelementptr i32, ptr %out, i32 7
+  store i32 3, ptr %y3, align 4
+  br label %c4
+c4:
+  %g4 = getelementptr inbounds nuw i8, ptr %a, i32 18
+  %v4 = load i32, ptr %g4, align 1
+  %w4 = getelementptr i32, ptr %out, i32 8
+  store i32 %v4, ptr %w4, align 4
+  %z4 = icmp eq i32 %v4, 4
+  br i1 %z4, label %c5, label %o4
+o4:
+  %y4 = getelementptr i32, ptr %out, i32 9
+  store i32 4, ptr %y4, align 4
+  br label %c5
+c5:
+  %g5 = getelementptr inbounds nuw i8, ptr %a, i32 19
+  %v5 = load i32, ptr %g5, align 1
+  %w5 = getelementptr i32, ptr %out, i32 10
+  store i32 %v5, ptr %w5, align 4
+  %z5 = icmp eq i32 %v5, 5
+  br i1 %z5, label %c6, label %o5
+o5:
+  %y5 = getelementptr i32, ptr %out, i32 11
+  store i32 5, ptr %y5, align 4
+  br label %c6
+c6:
+  %g6 = getelementptr inbounds nuw i8, ptr %a, i32 20
+  %v6 = load i32, ptr %g6, align 1
+  %w6 = getelementptr i32, ptr %out, i32 12
+  store i32 %v6, ptr %w6, align 4
+  %z6 = icmp eq i32 %v6, 6
+  br i1 %z6, label %c7, label %o6
+o6:
+  %y6 = getelementptr i32, ptr %out, i32 13
+  store i32 6, ptr %y6, align 4
+  br label %c7
+c7:
+  %g7 = getelementptr inbounds nuw i8, ptr %a, i32 8
+  %v7 = load i32, ptr %g7, align 1
+  %w7 = getelementptr i32, ptr %out, i32 14
+  store i32 %v7, ptr %w7, align 4
+  %z7 = icmp eq i32 %v7, 7
+  br i1 %z7, label %done, label %o7
+o7:
+  %y7 = getelementptr i32, ptr %out, i32 15
+  store i32 7, ptr %y7, align 4
+  br label %done
+done:
+  ret i32 %s
+}
+"#
+    );
+    let mut module = llrm_analysis::testing::parsed(&text);
+    let options = pipeline::Options::speed();
+    Program::lend(&mut module, crate::indvars::tests::m32(), |program| {
+        pipeline::applied(program, &Applied { options, ..Applied::default() })
+    })
+    .and_then(|done| done)
+    .unwrap();
+    let after = llrm_mir::print::module(&module);
+    assert!(!after.contains(" mul "), "{after}");
+}

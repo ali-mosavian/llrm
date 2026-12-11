@@ -225,6 +225,43 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
                     && self.fp_const(op).is_some_and(|c| c.negative);
                 Some((made, if positive { Cost::Cheaper } else { Cost::Neutral }))
             }
+            ISD::BuildVector => {
+                // Only a build vector of constants.
+                let lanes = self.dag.node(op).ops.clone();
+                if lanes.iter().any(|lane| !self.dag.is_undef(*lane) && self.fp_bits(*lane).is_none()) {
+                    return None;
+                }
+                let lane_vt = vt.element();
+                let negated: Option<Vec<Option<u128>>> = lanes
+                    .iter()
+                    .map(|lane| {
+                        if self.dag.is_undef(*lane) {
+                            Some(None)
+                        } else {
+                            fp_value::negate(lane_vt, self.fp_bits(*lane)?).map(Some)
+                        }
+                    })
+                    .collect();
+                let negated = negated?;
+                let legal = self.tli.is_some_and(|tli| {
+                    (tli.is_operation_legal(ISD::ConstantFP, vt) && tli.is_operation_legal(ISD::BuildVector, vt))
+                        || negated.iter().all(|bits| {
+                            bits.is_none_or(|bits| matches!(vt, EVT::Simple(m) if tli.is_fp_imm_legal(m, bits)))
+                        })
+                });
+                if self.legal_operations() && !legal {
+                    return None;
+                }
+                let made: Vec<SDValue> = lanes
+                    .iter()
+                    .zip(&negated)
+                    .map(|(lane, bits)| match bits {
+                        Some(bits) => self.dag.get_constant_fp(*bits, lane_vt),
+                        None => *lane,
+                    })
+                    .collect();
+                Some((self.dag.get_node(ISD::BuildVector, vt, &made), Cost::Neutral))
+            }
             ISD::FAdd => {
                 if !flags.has(SDNodeFlags::NO_SIGNED_ZEROS)
                     || (self.legal_operations() && !self.fp_op_legal_or_custom(ISD::FSub, vt))
@@ -512,7 +549,7 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         let (n0, n1) = (self.dag.operand(node, 0), self.dag.operand(node, 1));
         let vt = self.dag.value_type(node);
         let flags = self.dag.node(node).flags;
-        if !vt.is_floating_point() {
+        if !(vt.is_floating_point() || (vt.is_vector() && vt.element().is_floating_point())) {
             return None;
         }
         if let Some(r) = self.simplify_fp_binop(ISD::FDiv, n0, n1, flags) {
