@@ -20,8 +20,8 @@
 //! (`slptree`); the first such window that pays is made and the function is
 //! looked at again, so no plan names a scalar another has gone from.
 //!
-//! DEVIATE SLP1 arm64 2026-12-15 (closes when class row SLP lands): the
-//! narrower tree `slptree` states.
+//! DEVIATE SLP1 midend 2026-12-20 (row SLP1): the narrower tree `slptree`
+//! states.
 //!
 //! # Runs
 //! At the pin's `slp-vectorizer` slot (`PassBuilderPipelines.cpp` l.1455).
