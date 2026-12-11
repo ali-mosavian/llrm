@@ -826,9 +826,12 @@ fn pulls_runtime(
     cpu: Cpu,
 ) -> bool {
     let routines = crate::dagisel::lowering::target_lowering(cpu).libcall_routines();
-    object.symbols.iter().any(|symbol| {
-        symbol.definition == llrm_object::Definition::Undefined && routines.contains(symbol.name.as_str())
-    })
+    object
+        .symbols
+        .iter()
+        .any(
+            |symbol| symbol.definition == llrm_object::Definition::Undefined && routines.contains(symbol.name.as_str()),
+        )
 }
 
 /// The bytes of `.text` of `object`.
