@@ -445,6 +445,7 @@ fn unroll_defaults() -> UnrollingPreferences {
         max_iterations_count_to_analyze: 10,
         unroll_and_jam: false,
         unroll_and_jam_inner_loop_threshold: 60,
+        trip_source: TripSource::Pin,
     }
 }
 
