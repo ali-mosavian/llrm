@@ -39,8 +39,8 @@ pin: one value and a constant offset), no segment. Exit: none needed.
 DEVIATE 2: a call that only accesses inaccessible memory ends the scan
 (LLVM steps over it); `memory::of` has no such effect. Exit: model the
 effect.
-DEVIATE 3: only integer stores are bytewise (LLVM's `isBytewiseValue` also
-reads floats, null and aggregates), and `processStore`'s promotion of an
+DEVIATE 3: only integer, float and null pointer stores are bytewise (LLVM's
+`isBytewiseValue` also reads aggregates), and `processStore`'s promotion of an
 aggregate store to a memset is absent. Exit: S2, with the float constants.
 DEVIATE 4: unreachable blocks are walked. Exit: none needed.
 DEVIATE MEMSET-GAP (owner x86-m64, exit 2026-12-31;
