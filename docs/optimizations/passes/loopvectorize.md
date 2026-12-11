@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/loopvectorize.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/loopvectorize.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/loopvectorize.rs sha256:a0c7f553dee22a8730589361ad1f18c83d4bf235e8dd7f264fada2a82502aedf -->
+<!-- src: crates/opt/llrm-transforms/src/loopvectorize.rs sha256:5e3eeb6a0f174d12ba430be6e76790a3933473fc5aa70ee58dded61050e1d89f -->
 
 # loopvectorize
 
