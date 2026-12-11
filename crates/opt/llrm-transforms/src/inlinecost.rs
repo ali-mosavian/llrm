@@ -3788,8 +3788,14 @@ pub fn sites_with_trials(
         }
     }
     let mut planned = IdSet::<InstId>::new();
+    // The calls each callee has lost to the sites taken above this one: the
+    // pin prices a call as it reaches it, after the splices before it erased
+    // theirs (`InlinerPass::run`), so the last of two calls of a private
+    // callee is its sole call.
+    let mut taken: llrm_support::hash::IndexMap<GlobalId, i64> = Default::default();
     for (_, inst) in caller.walk() {
-        let Some(decision) = decide(module, layout, caller_id, inst, &context, &frequencies, Some(&planned)) else {
+        let Some(decision) = decide(module, layout, caller_id, inst, &context, &frequencies, Some(&planned), &taken)
+        else {
             continue;
         };
         if decision.inline {
@@ -3836,6 +3842,7 @@ pub fn sites_with_trials(
             }),
         };
         if decision.inline {
+            *taken.entry(decision.callee).or_default() += 1;
             out.insert(inst, candidate);
         } else if let Some(trials) = trials.as_deref_mut() {
             trials.insert(inst, candidate);
@@ -3893,9 +3900,10 @@ fn other_sites_inline(
         }
         let frequencies = caller_frequencies(module, layout, other);
         for one in calls {
-            let inlined = decide(module, layout, other_id, one, context, &frequencies, None).is_some_and(|decision| {
-                decision.inline && !matches!(decision.cost, InlineCost::Cost { blocked: true, .. })
-            });
+            let inlined = decide(module, layout, other_id, one, context, &frequencies, None, &Default::default())
+                .is_some_and(|decision| {
+                    decision.inline && !matches!(decision.cost, InlineCost::Cost { blocked: true, .. })
+                });
             if !inlined {
                 all = false;
                 break 'callers;
@@ -3926,6 +3934,7 @@ pub fn decide(
     context: &DecideContext,
     frequencies: &llrm_analysis::blockfreq::BlockFrequencies,
     planned: Option<&IdSet<InstId>>,
+    taken: &llrm_support::hash::IndexMap<GlobalId, i64>,
 ) -> Option<Decision> {
     let GlobalKind::Function(caller) = &module.global(caller_id).kind else { return None };
     let callee_id = llrm_mir::memory::callee(&module.context, caller, call)?;
@@ -3937,6 +3946,7 @@ pub fn decide(
         return None;
     }
     let entry_weight = || caller_entry_weight(module, layout, caller_id, context.addressed);
+    let calls_left = context.counts.get(&callee_id).map(|count| count - taken.get(&callee_id).copied().unwrap_or(0));
     let mut site = Site {
         module,
         layout,
@@ -3946,9 +3956,9 @@ pub fn decide(
         callee,
         callee_id,
         sole_call_to_local: local_linkage(callee_global.linkage)
-            && context.counts.get(&callee_id).copied() == Some(1)
+            && calls_left == Some(1)
             && !context.addressed.contains(&callee_id),
-        callee_calls: context.counts.get(&callee_id).copied().unwrap_or(0),
+        callee_calls: calls_left.unwrap_or(0),
         callee_dies: local_linkage(callee_global.linkage) && !context.addressed.contains(&callee_id),
         caller_recursive: context.recursive.contains(&caller_id),
         caller_size: context.size,
