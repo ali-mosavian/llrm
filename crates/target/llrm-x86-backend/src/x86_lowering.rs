@@ -3624,6 +3624,21 @@ fn lower_int_to_fp(
         let wide = dag.get_node(ISD::ConcatVectors, EVT::Simple(MVT::V4I32), &[src, pad]);
         return Some(dag.get_node(x86isd::CVTSI2P, dst, &[wide]));
     }
+    // `lowerUINT_TO_FP_v2i32` (no AVX-512): the lanes zero-extended to `i64`
+    // and OR-ed into the mantissa of 2^52, less 2^52. A clear sign bit is
+    // the signed `cvtdq2pd`, as `v4i32` below.
+    if !signed && dst == EVT::Simple(MVT::V2F64) && src_vt == EVT::Simple(MVT::V2I32) {
+        if combine_uint_to_fp(dag, node).is_some() {
+            return Some(dag.get_node(ISD::SIntToFp, dst, &[src]));
+        }
+        let wide = dag.get_node(ISD::ZeroExtend, EVT::Simple(MVT::V2I64), &[src]);
+        let bias = dag.get_constant_fp(0x4330_0000_0000_0000, EVT::Simple(MVT::F64));
+        let bias = dag.get_splat_build_vector(dst, bias);
+        let bits = dag.get_node(ISD::BitCast, EVT::Simple(MVT::V2I64), &[bias]);
+        let or = dag.get_node(ISD::Or, EVT::Simple(MVT::V2I64), &[wide, bits]);
+        let or = dag.get_node(ISD::BitCast, dst, &[or]);
+        return Some(dag.get_node(ISD::FSub, dst, &[or, bias]));
+    }
     // `LowerUINT_TO_FP` of `v4i32` to `v4f32` (no AVX-512): a clear sign bit is
     // `cvtdq2ps`; otherwise `lowerUINT_TO_FP_vXi32`: each 16-bit half is
     // the mantissa of a float under a fixed exponent (0x4b000000 is 2^23,
