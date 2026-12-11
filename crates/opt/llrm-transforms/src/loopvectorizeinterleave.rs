@@ -538,6 +538,8 @@ pub(crate) fn extract(
         reverse: false,
         scale: 1,
         tests_phi: false,
+        below: false,
+        trip: None,
     };
     Ok(Extracted {
         interleaving: Interleaving { shape, step, step_operand, step_in_body, body, reductions },

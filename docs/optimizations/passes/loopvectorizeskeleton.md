@@ -36,11 +36,10 @@ With both bounds constant the checks fold, as the pin's builder folds them:
 the preheader falls into the vector loop, which leaves into the remainder.
 
 ## DEVIATE rows
-- LVS1 the trip count is `bound - start` written as an instruction, not the
-  SCEV expansion of the backedge-taken count plus one (the two are one value
-  for the loops accepted: an induction stepping by one against an `eq`/`ne`
-  exit test). Exit: the vector trip count from the SCEV expander when loops
-  with a computed trip count are accepted.
+- LVS1 the trip count of an `eq`/`ne` loop is `bound - start` written as an
+  instruction, not the SCEV expansion of the backedge-taken count plus one (the
+  two are one value there); an `ult`/`slt` loop's is the SCEV expansion
+  (`getOrCreateTripCount`). Exit: the SCEV expansion for the `eq`/`ne` loops.
 - LVS2 the remainder is the scalar loop only (VP3).
 - LVS3 the exit block's phis take invariant values only, but the final value
   of a reduction (the interleaved loops' `bin.rdx`, LVI2), which the middle

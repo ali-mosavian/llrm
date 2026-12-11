@@ -36,10 +36,13 @@ loop: %i = phi [0, %ph], [%n, %loop]       loop: %i = phi [0, %ph], [%n, %loop]
   trip count VF x IC divides there is none, as in the pin after SimplifyCFG.
   Exit: the VPlan skeleton (VP1).
 - LVP2 a loop whose induction value is used after the loop, or whose exit
-  test is not `icmp eq`/`ne` of the stepped induction against a
-  loop-invariant bound, is left alone (the induction may start anywhere: the
-  pin's VPlan makes its own canonical IV). Exit: the middle block's fix-ups
-  of live-outs (LVP5) and the exit tests `ult`/`slt` against a bound.
+  test is not `icmp eq`/`ne`, or an `ult`/`slt` of the stepped up-counting
+  induction (the loop continuing while it holds) against a loop-invariant
+  bound, is left alone (the induction may start anywhere: the pin's VPlan makes
+  its own canonical IV). An `ult`/`slt` is taken where SCEV computes the
+  backedge-taken count (a step that may wrap has none, as the pin's, which has
+  no predicates here, LV-D3). Exit: the middle block's fix-ups of live-outs
+  (LVP5) and the exit tests `ult`/`slt` of a loop that counts down.
 - LVP3 recipes are loads and stores of consecutive addresses and the loop
   control (VP2 of the planner): a stored value is a loaded value or a
   loop-invariant one (broadcast in the preheader, as the pin's

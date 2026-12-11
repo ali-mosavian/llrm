@@ -31,11 +31,10 @@
 //! the preheader falls into the vector loop, which leaves into the remainder.
 //!
 //! # DEVIATE rows
-//! - LVS1 the trip count is `bound - start` written as an instruction, not the
-//!   SCEV expansion of the backedge-taken count plus one (the two are one value
-//!   for the loops accepted: an induction stepping by one against an `eq`/`ne`
-//!   exit test). Exit: the vector trip count from the SCEV expander when loops
-//!   with a computed trip count are accepted.
+//! - LVS1 the trip count of an `eq`/`ne` loop is `bound - start` written as an
+//!   instruction, not the SCEV expansion of the backedge-taken count plus one (the
+//!   two are one value there); an `ult`/`slt` loop's is the SCEV expansion
+//!   (`getOrCreateTripCount`). Exit: the SCEV expansion for the `eq`/`ne` loops.
 //! - LVS2 the remainder is the scalar loop only (VP3).
 //! - LVS3 the exit block's phis take invariant values only, but the final value
 //!   of a reduction (the interleaved loops' `bin.rdx`, LVI2), which the middle
@@ -54,7 +53,9 @@
 //! ```
 
 use llrm_analysis::runtimecheck::{RuntimePointerChecking, VectorizerParams};
+use llrm_analysis::scev::backedge::ExitCountKind;
 use llrm_analysis::scev::expander::Expander;
+use llrm_analysis::scev::expr::Ty;
 use llrm_mir::context::{Constant, ConstantKind, Context};
 use llrm_mir::edit::{Position, ValueMap};
 use llrm_mir::module::{BlockId, Function, InstId, MetadataId, MetadataNode, MetadataOperand, Operand};
@@ -88,6 +89,13 @@ pub(crate) struct Shape {
     /// (`for (i = n; i >= 0; --i)` leaves when `i == 0`): [`stepped_exit_test`]
     /// moves it.
     pub tests_phi: bool,
+    /// The exit test is `ult`/`slt` of the stepped value against the bound (the
+    /// loop continues while it holds), not an equality: the trip count is the
+    /// SCEV one (`trip`), and the widened loop tests `ne` against its end.
+    pub below: bool,
+    /// The trip count of a `below` loop, expanded in the preheader
+    /// ([`add_trip_count`]).
+    pub trip: Option<Operand>,
 }
 
 /// The exit test of a loop that tests the phi, on the stepped value instead:
@@ -169,6 +177,30 @@ pub(crate) fn add_memory_checks(
     }
     let first = rw.function.iter_block(preheader).nth(existing).unwrap_or(term);
     Ok(Some(MemChecks { first, conflict }))
+}
+
+/// `getOrCreateTripCount`: the trip count of the loop at `header`, the SCEV
+/// backedge-taken count plus one in the type of the induction (`bits` wide),
+/// expanded before `before` (the memory checks, or the preheader's
+/// terminator).
+pub(crate) fn add_trip_count(
+    rw: &mut Rewriter,
+    header: BlockId,
+    bits: u32,
+    before: InstId,
+) -> Option<Operand> {
+    let ty = Ty::Int(bits);
+    let trip = {
+        let cx = rw.env.cx(rw.context, rw.function);
+        let btc = rw.se.get_backedge_taken_count(&cx, header, ExitCountKind::Exact);
+        if rw.se.is_could_not_compute(btc) {
+            return None;
+        }
+        rw.se.get_trip_count_from_exit_count(&cx, btc, ty, Some(header))
+    };
+    let mut exp = Expander::new("trip.count");
+    exp.set_insert_point(before);
+    Some(exp.expand_code_for(&rw.env, rw.context, rw.declared, rw.function, rw.se, trip, Some(ty)))
 }
 
 /// The blocks around a widened loop.
@@ -290,9 +322,17 @@ pub(crate) fn add_remainder(
     if scale > 1 && !(scale.is_power_of_two() || (start_value.is_some() && bound_value.is_some() && memory.is_none())) {
         return None;
     }
-    if let (Some(start_value), Some(bound_value)) = (start_value, bound_value)
-        && (iterations(reverse, scale, bits, start_value, bound_value)) < u128::from(vf_ic)
-    {
+    // The trip count where both ends are known: the distance over the step for
+    // an equality test, the SCEV count (a constant here) for `below`.
+    let known_trip = match (shape.trip, start_value, bound_value) {
+        (Some(trip), Some(_), _) => constant_int(context, trip),
+        (Some(_), None, _) => None,
+        (None, Some(start_value), Some(bound_value)) => {
+            Some(iterations(reverse, scale, bits, start_value, bound_value))
+        }
+        (None, _, _) => None,
+    };
+    if known_trip.is_some_and(|trip| trip < u128::from(vf_ic)) {
         return None;
     }
 
@@ -337,17 +377,19 @@ pub(crate) fn add_remainder(
     let mut middle_block = None;
     let mut scalar_block = None;
     // A loop with memory checks keeps its remainder: a conflict runs it whole.
-    if let (Some(start_value), Some(bound_value)) = (start_value, bound_value)
+    if let (Some(start_value), Some(trip)) = (start_value, known_trip)
         && memory.is_none()
     {
         // Both ends known: the checks fold (the pin's constant folder).
-        let trip = iterations(reverse, scale, bits, start_value, bound_value);
         let moved = trip - trip % u128::from(vf_ic);
         let end = constant(
             context,
             if reverse { start_value.wrapping_sub(moved) } else { start_value.wrapping_add(moved * scale) },
         );
         function.set_operand(compare, bound_operand, end);
+        if shape.below {
+            function.set_opcode(compare, Opcode::ICmp(IntPredicate::Ne));
+        }
         let from = if with_middle {
             // The reductions are combined between the loop and its remainder.
             let middle = function.create_block(Some("middle.block"));
@@ -369,7 +411,10 @@ pub(crate) fn add_remainder(
         let before = Position::Before(memory.map_or(preheader_term, |checks| checks.first));
         // n = bound - start (start - bound counting down), the iterations of
         // the loop.
-        let distance = if reverse {
+        let distance = if shape.trip.is_some() {
+            // Not read: the trip count is `shape.trip`.
+            bound
+        } else if reverse {
             emit(function, before, Opcode::Binary(BinaryOp::Sub), index_ty, vec![start, bound], "n.trip")
         } else if start_value == Some(0) {
             bound
@@ -380,7 +425,9 @@ pub(crate) fn add_remainder(
         // the scalar loop would not end, which a loop the pin vectorizes may
         // not do, so the floor here is the exact count of one that ends.
         let shift = constant(context, u128::from(scale.trailing_zeros()));
-        let trip = if scale > 1 {
+        let trip = if let Some(trip) = shape.trip {
+            trip
+        } else if scale > 1 {
             emit(function, before, Opcode::Binary(BinaryOp::LShr), index_ty, vec![distance, shift], "n.steps")
         } else {
             distance
@@ -473,6 +520,10 @@ pub(crate) fn add_remainder(
             function.set_operands(phi, from_arms(&moved));
         }
         function.set_operand(compare, bound_operand, end);
+        if shape.below {
+            let ne = Opcode::ICmp(IntPredicate::Ne);
+            function.set_opcode(compare, ne);
+        }
         edges::retarget(function, exit_term, exit, middle);
 
         // middle.block: done if the vector loop ran every iteration.
