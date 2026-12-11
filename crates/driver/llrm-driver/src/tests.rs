@@ -7658,3 +7658,18 @@ fn a_shuffle_of_a_mask_is_promoted_with_its_inputs_at_m64() {
     let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), text, "f").unwrap();
     assert!(!llrm_codegen::backend::masm::text(&built).unwrap().is_empty());
 }
+
+/// `udiv`/`urem` of an `i32` by 19 (a ring buffer's `(i + 1) % 19`) was the
+/// 33-bit magic with its fix-up: `imul`, `shr 32`, `sub`, `shr 1`, `add`,
+/// `shr 4` (six extra instructions, repeated in a wait loop). The pin widens
+/// to `i64` at x86-64 (`BuildUDIV` L7031; `isZExtFree(i32, i64)`): one `mul`
+/// by a 64-bit magic.
+#[test]
+fn an_i32_divide_by_a_constant_is_one_wide_multiply_at_m64() {
+    let text = "target datalayout = \"@m64-datalayout@\"\n\
+                target triple = \"x86_64-unknown-linux-gnu\"\n\
+                define i32 @f(i32 %y) {\n  %r = urem i32 %y, 19\n  ret i32 %r\n}\n";
+    let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    assert!(listing.contains("mul") && !listing.contains("shr"), "{listing}");
+}
