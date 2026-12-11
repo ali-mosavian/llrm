@@ -905,6 +905,7 @@ pub fn statement_table(
         entry: 0,
         stack_check: None,
         probe_stack: None,
+        unwind: true,
         registers,
     }
 }

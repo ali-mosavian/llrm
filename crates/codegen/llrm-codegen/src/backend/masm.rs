@@ -229,6 +229,9 @@ pub struct Procedure {
     /// its `sub` (`__chkstk` on Windows: `mov eax, N; call __chkstk; sub rsp,
     /// rax`), where the target's object format calls for one.
     pub probe_stack: Option<String>,
+    /// Whether the function wants call frame information
+    /// (`needsUnwindTableEntry`): not declared for one that does not.
+    pub unwind: bool,
     /// The target's frame register, stack pointer and callee-saved registers.
     pub registers: llrm_target::FrameRegisters,
 }
@@ -281,6 +284,7 @@ pub fn routine_of_parts(
         entry: 0,
         stack_check: None,
         probe_stack: None,
+        unwind: true,
         registers,
     }
 }
@@ -2591,6 +2595,7 @@ fn built(
     // only for a frame with no interrupt, `enter` or stack check, which is what
     // the rows below are right for.
     let plain = llrm_x86::mc::unwind::declares(procedure.body.bits)
+        && procedure.unwind
         && procedure.interrupt.is_none()
         && procedure.entry == 0
         && !procedure.far
@@ -4912,6 +4917,7 @@ mod tests {
             entry: 0,
             stack_check: None,
             probe_stack: None,
+            unwind: true,
             registers: llrm_target::Target::frame_registers(&llrm_x86_m16::M16),
         };
         assert_eq!(realign_refusal(&procedure), None);
@@ -4949,6 +4955,7 @@ mod tests {
             entry: 0,
             stack_check: None,
             probe_stack: None,
+            unwind: true,
             registers: llrm_target::Target::frame_registers(&llrm_x86_m16::M16),
         };
         _procedure(&procedure, &no_names(), 0).unwrap().iter().map(|line| line.trim().to_owned()).collect()
@@ -4978,6 +4985,7 @@ mod tests {
             entry: 0,
             stack_check: None,
             probe_stack: None,
+            unwind: true,
             registers: llrm_target::Target::frame_registers(&llrm_x86_m16::M16),
         };
         _procedure(&procedure, &no_names(), 0).unwrap();
@@ -5008,6 +5016,7 @@ mod tests {
             entry: 0,
             stack_check: None,
             probe_stack: None,
+            unwind: true,
             registers: llrm_target::Target::frame_registers(&llrm_x86_m16::M16),
         };
         let lines: Vec<String> =
@@ -5042,6 +5051,7 @@ mod tests {
             entry: 0,
             stack_check: None,
             probe_stack: None,
+            unwind: true,
             registers: llrm_target::Target::frame_registers(&llrm_x86_m32::M32),
         };
         let procedure = exits_inserted(procedure);
@@ -5078,6 +5088,7 @@ mod tests {
             entry: 0,
             stack_check: None,
             probe_stack: None,
+            unwind: true,
             registers: llrm_target::Target::frame_registers(&llrm_x86_m64::M64),
         };
         REWRITTEN.with(|count| count.set(0));
@@ -5114,6 +5125,7 @@ mod tests {
             entry: 0,
             stack_check: None,
             probe_stack: None,
+            unwind: true,
             registers: llrm_target::Target::frame_registers(&llrm_x86_m64::M64),
         };
         let items = built(&procedure, 0, false).unwrap();
@@ -5156,6 +5168,7 @@ mod tests {
             entry: 0,
             stack_check: None,
             probe_stack: None,
+            unwind: true,
             registers: llrm_target::Target::frame_registers(&llrm_x86_m64::M64),
         };
         ADDRESSED_RUNS.with(|runs| runs.set(0));
@@ -5210,6 +5223,7 @@ mod tests {
                 entry: 0,
                 stack_check: None,
                 probe_stack: None,
+                unwind: true,
                 registers: target.frame_registers(),
             };
             wrap_of(&procedure, &body, false, false).is_some()
@@ -5290,6 +5304,7 @@ mod tests {
             entry: 0,
             stack_check: check,
             probe_stack: None,
+            unwind: true,
             registers: llrm_target::Target::frame_registers(&llrm_x86_m16::M16),
         };
         let mut names = no_names();
@@ -5354,6 +5369,7 @@ mod tests {
             entry: 0,
             stack_check: check,
             probe_stack: None,
+            unwind: true,
             registers: llrm_target::Target::frame_registers(&llrm_x86_m32::M32),
         };
         let procedure = saved_first(procedure);
@@ -5411,6 +5427,7 @@ mod tests {
             entry: 0,
             stack_check: None,
             probe_stack: None,
+            unwind: true,
             registers: llrm_target::Target::frame_registers(&llrm_x86_m16::M16),
         };
 
@@ -5445,6 +5462,7 @@ mod tests {
                 entry: 0,
                 stack_check: None,
                 probe_stack: None,
+                unwind: true,
                 registers: llrm_target::Target::frame_registers(&llrm_x86_m32::M32),
             };
             _procedure(&procedure, &no_names(), 0)
@@ -5561,6 +5579,7 @@ mod tests {
             entry: 0,
             stack_check: None,
             probe_stack: None,
+            unwind: true,
             registers,
         };
         let sequences = Sequences::of(&procedure, true);
@@ -5620,6 +5639,7 @@ mod tests {
             entry: 0,
             stack_check: None,
             probe_stack: None,
+            unwind: true,
             registers,
         };
         let lines: Vec<String> =
@@ -5683,6 +5703,7 @@ mod tests {
                 entry: 0,
                 stack_check: None,
                 probe_stack: None,
+                unwind: true,
                 registers,
             };
             _procedure(&procedure, &no_names(), 0)
@@ -5765,6 +5786,7 @@ mod tests {
             entry: 0,
             stack_check: None,
             probe_stack: None,
+            unwind: true,
             registers,
         };
         _procedure(&procedure, &no_names(), 0).unwrap().iter().map(|line| line.trim().to_owned()).collect()
@@ -5949,6 +5971,7 @@ mod tests {
             entry: 0,
             stack_check: None,
             probe_stack: None,
+            unwind: true,
             registers,
         };
         let lines: Vec<String> =
@@ -6007,6 +6030,7 @@ mod tests {
             entry: 0,
             stack_check: None,
             probe_stack: None,
+            unwind: true,
             registers: llrm_target::Target::frame_registers(&llrm_x86_m16::M16),
         };
         let lines: Vec<String> =
@@ -6051,6 +6075,7 @@ mod tests {
             entry: 0,
             stack_check: None,
             probe_stack: None,
+            unwind: true,
             registers: llrm_target::Target::frame_registers(&llrm_x86_m16::M16),
         };
         let lines: Vec<String> =
@@ -6147,6 +6172,7 @@ mod tests {
                 entry: 0,
                 stack_check: None,
                 probe_stack: None,
+                unwind: true,
                 registers,
             };
             let marked: Vec<u64> = built(&procedure, 1, false)
