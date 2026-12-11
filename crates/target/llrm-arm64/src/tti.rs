@@ -66,7 +66,7 @@ pub enum Cpu {
 }
 
 impl Cpu {
-    /// DEVIATE INLINE-BAR-O2-ARM64 (owner qb-arm64-synth-gfx, exit 2026-12-20):
+    /// DEVIATE INLINE-BAR-O2-ARM64 (owner arm64, exit 2026-12-31, hard):
     /// the inliner's `DefaultThreshold` at -O2, where the pin's 225 left QB
     /// text 30,104 B over the best of gcc and clang (86 of 126 modules); gcc
     /// inlines less. Measured tuning, `generic` only: the smallest bar of
