@@ -131,16 +131,23 @@ fn reads(
 /// The order the memory accesses of `insts` keep (`calculateDependencies`'
 /// memory edges): each access after the last write before it, each write after
 /// the reads since; two reads need no order. `at` gives an instruction's node.
+/// `apart` are the accesses the caller has proved no other stands among (a
+/// store window's, checked with alias analysis by `slptree::schedulable`): they
+/// carry no memory edge.
 fn memory_edges(
     function: &Function,
     insts: &[InstId],
     pure_calls: &IdSet<InstId>,
     at: &dyn Fn(InstId) -> usize,
+    apart: &dyn Fn(InstId) -> bool,
 ) -> Vec<(usize, usize)> {
     let mut edges = Vec::new();
     let mut last_write: Option<usize> = None;
     let mut reads: Vec<usize> = Vec::new();
     for inst in insts {
+        if apart(*inst) {
+            continue;
+        }
         let node = at(*inst);
         let reading = matches!(
             function.instruction(*inst).opcode,
@@ -220,6 +227,7 @@ pub(crate) fn acyclic(
     block: BlockId,
     bundles: &[(Vec<InstId>, Vec<InstId>)],
     pure_calls: &IdSet<InstId>,
+    lanes_apart: bool,
 ) -> bool {
     // `BlockScheduling` only schedules the region the bundles span
     // (`ScheduleStart`..`ScheduleEnd`): every edge runs forward in the block,
@@ -282,7 +290,9 @@ pub(crate) fn acyclic(
         }
     }
     // Writes keep their order, and the reads stay between them.
-    edges.extend(memory_edges(function, &insts, pure_calls, &|inst| node_of[&inst]));
+    edges.extend(memory_edges(function, &insts, pure_calls, &|inst| node_of[&inst], &|inst| {
+        lanes_apart && lanes.contains(&inst)
+    }));
     let mut nodes: Vec<usize> =
         (0..base).filter(|at| !bundles.iter().any(|(lanes, _)| lanes.contains(&insts[*at]))).collect();
     nodes.extend((0..bundles.len()).map(|bundle| base + bundle));
@@ -297,6 +307,7 @@ pub(crate) fn schedule(
     block: BlockId,
     pure_calls: &IdSet<InstId>,
     original: &IdMap<InstId, usize>,
+    made_apart: bool,
 ) -> bool {
     let Some(terminator) = function.terminator(block) else { return false };
     let insts: Vec<InstId> = function
@@ -328,7 +339,9 @@ pub(crate) fn schedule(
             edges.push((node_of[&def], to));
         }
     }
-    edges.extend(memory_edges(function, &insts, pure_calls, &|inst| node_of[&inst]));
+    edges.extend(memory_edges(function, &insts, pure_calls, &|inst| node_of[&inst], &|inst| {
+        made_apart && !original.contains_key(&inst)
+    }));
     let nodes: Vec<usize> = (0..insts.len()).collect();
     let Some(order) = topological(&nodes, &edges, &|node| key[&insts[node]]) else { return false };
     for node in order {

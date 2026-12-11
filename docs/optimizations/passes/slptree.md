@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/slptree.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/slptree.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/slptree.rs sha256:125422491f985eb1e612c8e89069cd76e53f13622adf2d0a6a4f682c149120ce -->
+<!-- src: crates/opt/llrm-transforms/src/slptree.rs sha256:1ba21f3887f6da60cfc5ac7de2e69f7fdd03221b1f55a057105934db1bd9b788 -->
 
 # slptree
 
@@ -27,19 +27,20 @@ vector store at the last store.
 
 DEVIATE SLP1 arm64 2026-12-15 (closes when class row SLP lands): the tree
 has no reordered or reversed loads, no alternate-opcode or gather-of-loads
-entries; the scale by the
-loop's trip count is left out (it multiplies every entry alike, so the sign
-of the total is the same). A scalar the tree uses
-as a gather lane makes the tree not form, except
-in a tree of phis, where the lanes of one bundle are a shuffle of its
-vector. An external user placed before its bundle's last scalar is moved
-after the bundle (`slpschedule`), as `BlockScheduling` does.
+entries. A scalar the tree uses as a gather lane makes a seed, insert or
+reduction tree not form; in a store tree its lane is read through the
+extract of its vector, and in a tree of phis the lanes of one bundle are a
+shuffle of its vector. An external user placed before its bundle's last
+scalar is moved after the bundle (`slpschedule`), as `BlockScheduling` does.
 
 DEVIATE SLP3 arm64 2026-12-20 cost +22 Ir matmul O3 x86_64 (closes when
 class row SLP lands; row SLP3): `slpschedule`'s memory edges are the order
 of the writes, with no alias analysis (`calculateDependencies`,
-`isAliased`), and a bundle with a lane that is not its opcode (the pin's
-copyable `e + 0` for an extractelement) is a gather: matmul O3 652 against
+`isAliased`), and the copyable elements of `buildInstructionsState`
+(`slpcopyable`) are instruction lanes under an integer operation, fewer than
+half of a bundle of three or more: an extractelement lane (`e + 0`), a
+constant or argument lane, and a bundle with half or more copyable lanes
+(`CheckOperand`, L11290-11330) are a gather, so matmul O3 is 638 against
 the pin's 630. `BlockScheduling`'s dependency graph is otherwise not built:
 a load that stands after one of the window's stores must be one that
 `BasicAA`, scoped-noalias and TBAA say cannot read its bytes, and nothing
