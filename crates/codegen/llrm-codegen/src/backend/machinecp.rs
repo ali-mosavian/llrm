@@ -196,14 +196,17 @@ impl Machine {
             places[register.index()][*byte as usize] = unit as u8;
         }
         let mut register_for = IndexMap::default();
-        // `integer_registers` lists the 4, 2 and 1 byte registers: the 64-bit
-        // ones are named too, or no copy of one is ever forwarded.
-        let quads: Vec<RegId> = regs
+        // `integer_registers` leaves out the target's widest integer registers
+        // when they are wider than the ones it lists: name them too, or no copy
+        // of one is ever forwarded.
+        let listed = regs.integer_registers();
+        let narrow = listed.iter().filter_map(|&register| regs.get(register)).map(|one| one.bits).max().unwrap_or(0);
+        let wide: Vec<RegId> = regs
             .entries()
-            .filter(|(_, one)| one.classes & llrm_lir::registers::class::INT != 0 && one.bits == 64)
+            .filter(|(_, one)| one.classes & llrm_lir::registers::class::INT != 0 && one.bits > narrow)
             .map(|(register, _)| register)
             .collect();
-        for &register in regs.integer_registers().iter().chain(&quads).chain(&segments) {
+        for &register in listed.iter().chain(&wide).chain(&segments) {
             let held: Vec<Lane> = _lanes(regs, register).into_iter().collect();
             if !held.is_empty() && !regs.is_stack(register) {
                 register_for.insert(held, register);
