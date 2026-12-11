@@ -338,3 +338,49 @@ fn auto_still_rebuilds_a_module_the_estimate_leaves_in_doubt() {
         assert_eq!(built, 2 * once, "{cpu:?}: built {built} times, a small build is {once}");
     }
 }
+
+/// The bytes of `.text` of an ELF32 big-endian object.
+fn text_size(elf: &[u8]) -> usize {
+    let word = |at: usize| u32::from_be_bytes(elf[at..at + 4].try_into().unwrap()) as usize;
+    let half = |at: usize| u16::from_be_bytes(elf[at..at + 2].try_into().unwrap()) as usize;
+    let (table, entry, count, names) = (word(0x20), half(0x2E), half(0x30), half(0x32));
+    let name_at = word(table + names * entry + 0x10);
+    (0..count)
+        .find_map(|n| {
+            let header = table + n * entry;
+            let start = name_at + word(header);
+            (elf[start..].starts_with(b".text\0")).then(|| word(header + 0x14))
+        })
+        .unwrap_or(0)
+}
+
+/// Whatever the estimate says, Auto ends where the rule on the built object
+/// puts it: small while text + data stay in what is left of the reach (all of
+/// it for a module that calls no libcall, 16 KiB less for one that does),
+/// else medium. The old rule, run on the small build, is the oracle; the
+/// fixtures take the estimate's skip, its doubt band and the small side.
+#[test]
+fn auto_ends_where_the_build_rule_puts_it_whatever_the_estimate_says() {
+    for cpu in ["68000", "68020"] {
+        let cpu = cpu_of(cpu).unwrap();
+        for (stores, pad, routine) in [
+            (1_500, 0, "__divsi3"),
+            (3_400, 0, ""),
+            (3_400, 0, "__divsi3"),
+            (3_000, 26_000, ""),
+        ] {
+            let ir = stores_calling_ir(stores, routine).replacen(
+                "@g = global i32 0\n",
+                &format!("@g = global i32 0\n@pad = global [{pad} x i8] zeroinitializer\n"),
+                1,
+            );
+            let auto = object_in(&ir, cpu, Level::Os, "big", CodeModel::Auto).expect("auto compiles");
+            let small = object_in(&ir, cpu, Level::Os, "big", CodeModel::Small).expect("small compiles");
+            let medium = object_in(&ir, cpu, Level::Os, "big", CodeModel::Medium).expect("medium compiles");
+            let room = if routine.is_empty() { 0 } else { CodeModel::LIBRARY_ROOM };
+            let past = text_size(&small) + 4 + pad > CodeModel::SMALL_REACH - room;
+            let want = if past { medium } else { small };
+            assert_eq!(auto, want, "{cpu:?}: {stores} stores, {pad} B of data, calls {routine:?}: past {past}");
+        }
+    }
+}

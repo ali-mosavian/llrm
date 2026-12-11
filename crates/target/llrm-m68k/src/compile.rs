@@ -84,21 +84,15 @@ impl CodeModel {
     /// no `Auto` (small is always PC-relative), see the row.
     pub const LIBRARY_ROOM: usize = 16384;
 
-    /// The share of the size table's estimate of a module's `.text` that
-    /// the object has at least (21 units of QuickrBasic over 6 KB at 68000
-    /// -O2, 17 at -Os: 59%-101%): the table counts the bytes of a function
-    /// from its operations, before the encoder's shorter forms.
-    pub const ESTIMATE_FLOOR_PERCENT: usize = 50;
-
     /// Whether a module of `estimate` bytes of `.text` (the size table's) and
     /// `data_bytes` of globals passes [`CodeModel::SMALL_REACH`] whatever the
-    /// object turns out to be: [`CodeModel::ESTIMATE_FLOOR_PERCENT`] of the
+    /// object turns out to be: [`crate::opcosts::TEXT_FLOOR_PERCENT`] of the
     /// estimate with the data is past it.
     pub fn far_past_reach(
         estimate: usize,
         data_bytes: usize,
     ) -> bool {
-        estimate * CodeModel::ESTIMATE_FLOOR_PERCENT / 100 + data_bytes > CodeModel::SMALL_REACH
+        estimate * crate::opcosts::TEXT_FLOOR_PERCENT / 100 + data_bytes > CodeModel::SMALL_REACH
     }
 
     /// `self`, with [`CodeModel::Auto`] settled for globals of `data_bytes`.
