@@ -494,31 +494,64 @@ fn run_loops(
                 .with_exposed(&frames)
                 .with_shape(&shape);
             if graph.is_none() {
-                // The manager's graph of this body, cloned: the updater edits
-                // the clone, and the manager drops its own with the pass's
-                // change.
-                let held =
-                    analyses.get::<llrm_analysis::manager::MemorySsa>($view.context, $view.layout, $view.function);
-                let made = match &*held {
-                    Ok(held) => held
-                        .accesses($view.context, $view.layout, $view.function, analyses)
-                        .ok()
-                        .map(|accesses| (held.mssa.clone(), (*accesses).clone())),
-                    Err(_) => None,
+                // The manager's graph of this body, as the pin has it: taken
+                // out where nothing else holds it and edited in place, put
+                // back after (a run that changes nothing leaves the walker's
+                // optimized uses in it); else a clone, which the manager drops
+                // with the pass's change.
+                let taken = analyses.take_unique::<llrm_analysis::manager::MemorySsa>(
+                    $view.context,
+                    $view.layout,
+                    $view.function,
+                );
+                let mut owned = None;
+                match taken {
+                    Some(Ok(shared)) => match std::rc::Rc::try_unwrap(shared) {
+                        Ok(held) => match held.accesses($view.context, $view.layout, $view.function, analyses) {
+                            Ok(accesses) => owned = Some((held.into_parts().0, accesses)),
+                            Err(_) => analyses.replace::<llrm_analysis::manager::MemorySsa>(
+                                $view.function,
+                                Ok(std::rc::Rc::new(held)),
+                            ),
+                        },
+                        Err(shared) => {
+                            analyses.replace::<llrm_analysis::manager::MemorySsa>($view.function, Ok(shared))
+                        }
+                    },
+                    Some(Err(why)) => analyses.replace::<llrm_analysis::manager::MemorySsa>($view.function, Err(why)),
+                    None => {}
+                }
+                let from_manager = owned.is_some();
+                let made = match owned {
+                    Some(made) => Some(made),
+                    None => {
+                        let held = analyses.get::<llrm_analysis::manager::MemorySsa>(
+                            $view.context,
+                            $view.layout,
+                            $view.function,
+                        );
+                        match &*held {
+                            Ok(held) => held
+                                .accesses($view.context, $view.layout, $view.function, analyses)
+                                .ok()
+                                .map(|accesses| (held.mssa.clone(), accesses)),
+                            Err(_) => None,
+                        }
+                    }
                 };
-                let (mssa, accesses) = match made {
-                    Some(made) => made,
+                let (mssa, accesses, from_manager) = match made {
+                    Some((mssa, accesses)) => (mssa, accesses, from_manager),
                     None => {
                         let (mssa, accesses) = llrm_analysis::mssa::shadow::translated(&memory);
                         decisions.rebuilds += 1;
                         decisions.rebuilt_instructions += $view.function.walk().count();
-                        (mssa, accesses)
+                        (mssa, std::rc::Rc::new(accesses), false)
                     }
                 };
-                graph = Some(Built { mssa, accesses, updater: MemorySsaUpdater::new() });
+                graph = Some(Built { mssa, accesses, updater: MemorySsaUpdater::new(), from_manager });
             }
             let built = graph.as_mut().expect("a graph");
-            let ($mssa, $accesses) = (&mut built.mssa, &built.accesses);
+            let ($mssa, $accesses) = (&mut built.mssa, &*built.accesses);
             let $aa = AliasQuery::new(&memory, $accesses);
             // The function stands as the edits so far left it: nothing is
             // simulated.
@@ -581,7 +614,7 @@ fn run_loops(
                 let built = graph.as_mut().expect("a graph");
                 let mut kept = apply::Graph {
                     mssa: &mut built.mssa,
-                    accesses: &mut built.accesses,
+                    accesses: std::rc::Rc::make_mut(&mut built.accesses),
                     updater: &mut built.updater,
                     outer: &outer,
                     layout: unit.layout,
@@ -663,7 +696,7 @@ fn run_loops(
                 let built = graph.as_mut().expect("a graph");
                 let mut kept = apply::Graph {
                     mssa: &mut built.mssa,
-                    accesses: &mut built.accesses,
+                    accesses: std::rc::Rc::make_mut(&mut built.accesses),
                     updater: &mut built.updater,
                     outer: &outer,
                     layout: unit.layout,
@@ -692,18 +725,16 @@ fn run_loops(
         done.insert(header);
     }
     // `PA.preserve<MemorySSAAnalysis>()`: the graph the updater kept is the
-    // manager's from here, as EarlyCSE's is.
-    if found_changed(decisions)
-        && let Some(built) = graph
+    // manager's from here, as EarlyCSE's is. A run that changed nothing puts
+    // back the graph it took.
+    if let Some(built) = graph
+        && (found_changed(decisions) || built.from_manager)
     {
         analyses.replace::<llrm_analysis::manager::MemorySsa>(
             &*unit.function,
-            Ok(std::rc::Rc::new(llrm_analysis::manager::MssaGraph::new(
-                built.mssa,
-                Some(std::rc::Rc::new(built.accesses)),
-            ))),
+            Ok(std::rc::Rc::new(llrm_analysis::manager::MssaGraph::new(built.mssa, Some(built.accesses)))),
         );
-        decisions.graph_kept = true;
+        decisions.graph_kept = found_changed(decisions);
     }
     decisions.safety_scans += memo.scans.get();
     decisions.safety_pred_lookups += memo.pred_lookups.get();
@@ -889,8 +920,11 @@ fn has_dedicated_exits(ctx: &LoopCtx) -> bool {
 /// The graph and what keeps it right, for the length of a function's run.
 struct Built {
     mssa: Mssa,
-    accesses: Accesses,
+    /// Shared with the manager until an edit is applied.
+    accesses: std::rc::Rc<Accesses>,
     updater: MemorySsaUpdater,
+    /// The manager's own graph, taken out: put back after the run.
+    from_manager: bool,
 }
 
 pub struct Licm {
