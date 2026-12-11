@@ -18,6 +18,7 @@
 //! ([L3349](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/SelectionDAG.cpp#L3349)).
 
 use llrm_mir::knownbits::Bits;
+use llrm_sdag::mvt::EVT;
 
 use super::dag::{BooleanContents, SDValue, SelectionDAG};
 use super::fold::mask;
@@ -55,6 +56,14 @@ impl KnownBits {
     /// The same bits as this module's [`KnownBits`].
     fn from_mir(known: llrm_mir::knownbits::KnownBits) -> KnownBits {
         KnownBits { zero: known.zero, one: known.one, width: known.width }
+    }
+
+    /// `KnownBits::mul`.
+    pub fn mul(
+        self,
+        other: KnownBits,
+    ) -> KnownBits {
+        binary(self, other, |a, b| Bits::mul(a, b, false))
     }
 
     /// `KnownBits::isConstant`.
@@ -166,6 +175,17 @@ thread_local! {
     pub(super) static SIGN_BITS_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// `computeKnownBitsForTargetNode`: the config's hook, else the backend's node
+/// table's.
+fn target_known_bits(
+    dag: &SelectionDAG,
+    value: SDValue,
+    operand: &dyn Fn(usize) -> KnownBits,
+) -> Option<KnownBits> {
+    let config = dag.config();
+    config.known_bits_for_target_node.or(config.nodes.known_bits).and_then(|known| known(dag, value, operand))
+}
+
 /// Applies a `KnownBits` operation to two walked operands.
 fn binary(
     lhs: KnownBits,
@@ -191,6 +211,87 @@ fn add_bits(
     KnownBits { zero: !sum_zero & known, one: sum_one & known, width }
 }
 
+/// `computeKnownBits(Op, DemandedElts)` of a vector, the bits the lanes in
+/// `demanded` (bit i: lane i) share. `BUILD_VECTOR` (each demanded operand), a
+/// 128-bit unpack shuffle (`getTargetShuffleMask`: each demanded lane is a lane
+/// of an operand) and a `BITCAST` from narrower lanes (little-endian: the
+/// result lane is the source lanes side by side, each source lane `j` of it
+/// known from the lanes at `j` alone); any other node says what it says of
+/// every lane. No lane demanded: both `zero` and `one` are all ones, the
+/// identity of an intersection.
+fn lane_bits(
+    dag: &SelectionDAG,
+    value: SDValue,
+    demanded: u64,
+    depth: u32,
+) -> KnownBits {
+    let vt = dag.value_type(value);
+    let width = vt.element().size_in_bits();
+    let all = mask(width);
+    let everything = KnownBits { zero: all, one: all, width };
+    if demanded == 0 {
+        return everything;
+    }
+    if depth >= MAX_DEPTH || vt.lanes() > 64 {
+        return KnownBits::unknown(width);
+    }
+    let lanes = vt.lanes();
+    let opcode = dag.opcode(value);
+    if opcode == ISD::BuildVector {
+        let mut known = everything;
+        for at in (0..lanes).filter(|at| demanded >> at & 1 == 1) {
+            let one = walk(dag, dag.operand(value, at as usize), depth + 1);
+            known = known.intersect(KnownBits { zero: one.zero & all, one: one.one & all, width });
+        }
+        return known;
+    }
+    if let Some([low, high]) = dag.config().nodes.vector_unpacks {
+        if (opcode == low || opcode == high)
+            && vt.size_in_bits() == 128
+            && dag.value_type(dag.operand(value, 0)) == vt
+            && dag.value_type(dag.operand(value, 1)) == vt
+        {
+            let base = if opcode == low { 0 } else { lanes / 2 };
+            let (mut from_a, mut from_b) = (0u64, 0u64);
+            for at in (0..lanes).filter(|at| demanded >> at & 1 == 1) {
+                let source = base + at / 2;
+                if at % 2 == 0 { from_a |= 1 << source } else { from_b |= 1 << source }
+            }
+            return lane_bits(dag, dag.operand(value, 0), from_a, depth + 1).intersect(lane_bits(
+                dag,
+                dag.operand(value, 1),
+                from_b,
+                depth + 1,
+            ));
+        }
+    }
+    if opcode == ISD::BitCast {
+        let source = dag.operand(value, 0);
+        let st = dag.value_type(source);
+        let is_vector = match st {
+            EVT::Vector(..) => true,
+            EVT::Simple(simple) => simple.element().is_some(),
+            EVT::Int(_) => false,
+        };
+        let narrow = if is_vector { st.element().size_in_bits() } else { width };
+        if is_vector && st.element().is_integer() && narrow < width && width % narrow == 0 {
+            let scale = width / narrow;
+            let mut known = KnownBits { zero: 0, one: 0, width };
+            for part in 0..scale {
+                let wanted = (0..lanes)
+                    .filter(|at| demanded >> at & 1 == 1)
+                    .fold(0u64, |wanted, at| wanted | 1 << (at * scale + part));
+                let inner = lane_bits(dag, source, wanted, depth + 1);
+                let at = narrow * part;
+                known.zero |= (inner.zero & mask(narrow)) << at;
+                known.one |= (inner.one & mask(narrow)) << at;
+            }
+            return known;
+        }
+    }
+    walk_vector_nodes(dag, value, depth)
+}
+
 /// The bits of a lane of an integer vector, the same in every lane the
 /// demanded elements name (all of them here): `BUILD_VECTOR` (the operands'
 /// common bits, an operand wider than the lane implicitly truncated), the
@@ -198,6 +299,21 @@ fn add_bits(
 /// shifts, as the pin's `computeKnownBits` takes them lane by lane; the rest is
 /// unknown.
 fn walk_vector(
+    dag: &SelectionDAG,
+    value: SDValue,
+    depth: u32,
+) -> KnownBits {
+    let opcode = dag.opcode(value);
+    let unpack = dag.config().nodes.vector_unpacks.is_some_and(|unpacks| unpacks.contains(&opcode));
+    if (opcode == ISD::BitCast || unpack) && dag.value_type(value).lanes() <= 64 {
+        let demanded = u64::MAX >> (64 - dag.value_type(value).lanes());
+        return lane_bits(dag, value, demanded, depth);
+    }
+    walk_vector_nodes(dag, value, depth)
+}
+
+/// [`walk_vector`] of a node `lane_bits` has no rule for.
+fn walk_vector_nodes(
     dag: &SelectionDAG,
     value: SDValue,
     depth: u32,
@@ -269,7 +385,10 @@ fn walk_vector(
         }
         // With every lane of the source demanded.
         ISD::ExtractSubvector => lane(0),
-        _ => KnownBits::unknown(width),
+        _ => target_known_bits(dag, value, &lane).map_or_else(
+            || KnownBits::unknown(width),
+            |found| KnownBits { zero: found.zero & all, one: found.one & all, width },
+        ),
     }
 }
 
@@ -454,7 +573,7 @@ fn walk(
             };
             KnownBits { zero: flip(inner.zero), one: flip(inner.one), width }
         }
-        _ => dag.config().known_bits_for_target_node.and_then(|known| known(dag, value, &operand)).map_or_else(
+        _ => target_known_bits(dag, value, &operand).map_or_else(
             || KnownBits::unknown(width),
             |mut found| {
                 found.width = width;

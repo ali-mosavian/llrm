@@ -91,6 +91,11 @@ thread_local! {
     static LOOKUPS_REFUSED: Cell<bool> = const { Cell::new(false) };
     /// The lookup tables the base compile built.
     static LOOKUPS_BUILT: Cell<usize> = const { Cell::new(0) };
+    /// Set while the trial compile of LSR-OFF-TRIAL runs: LoopStrengthReduce
+    /// does not run.
+    static LSR_SKIPPED: Cell<bool> = const { Cell::new(false) };
+    /// The functions the base compile's LoopStrengthReduce rewrote.
+    static LSR_REWROTE: Cell<usize> = const { Cell::new(0) };
     /// Set while the trial compile of LIR-COPY-TRIAL runs: LoopIdiom leaves a
     /// copy loop of an unknown count as a loop.
     static COPY_LOOPS_KEPT: Cell<bool> = const { Cell::new(false) };
@@ -269,6 +274,31 @@ pub(crate) fn note_lookup_table() {
 /// The tables [`note_lookup_table`] saw since the last call.
 pub fn take_lookup_tables() -> usize {
     LOOKUPS_BUILT.with(|count| count.replace(0))
+}
+
+/// DEVIATE LSR-OFF-TRIAL: whether the trial compile without LoopStrengthReduce
+/// is running. What the pass's choice leaves (a pointer kept across a call, a
+/// start computed in an outer loop's preheader) is priced by the object only.
+pub fn skipping_lsr() -> bool {
+    LSR_SKIPPED.with(Cell::get)
+}
+
+/// Runs `body` with LoopStrengthReduce skipped.
+pub fn with_skipped_lsr<T>(body: impl FnOnce() -> T) -> T {
+    let before = LSR_SKIPPED.with(|cell| cell.replace(true));
+    let value = body();
+    LSR_SKIPPED.with(|cell| cell.set(before));
+    value
+}
+
+/// Notes a function the base compile's LoopStrengthReduce rewrote.
+pub(crate) fn note_lsr_rewrite() {
+    LSR_REWROTE.with(|count| count.set(count.get() + 1));
+}
+
+/// The functions [`note_lsr_rewrite`] saw since the last call.
+pub fn take_lsr_rewrites() -> usize {
+    LSR_REWROTE.with(|count| count.replace(0))
 }
 
 /// DEVIATE LIR-COPY-TRIAL (beyond the pin; owner x86-m32, exit 2026-12-21):

@@ -1277,6 +1277,10 @@ impl Tti for X86 {
         self.tuning.switch_lookup_trial_at_size
     }
 
+    fn lsr_off_trial_at_size(&self) -> bool {
+        self.tuning.lsr_off_trial_at_size
+    }
+
     fn opt_size_inline_credit_gate(&self) -> bool {
         self.tuning.inline_trial_credit_gate
     }
@@ -1670,6 +1674,10 @@ impl Tti for X86 {
 
     fn sinks_select_arms(&self) -> bool {
         self.tuning.sink_select_arms
+    }
+
+    fn sinks_select_arms_needs_other_operand(&self) -> bool {
+        self.tuning.sink_select_arms_needs_other_operand
     }
 
     fn select_branch_smaller_at_size(&self) -> bool {
@@ -3119,10 +3127,6 @@ impl Tti for X86 {
 
     fn scaled_index_insns(&self) -> u32 {
         self.real_mode.as_ref().map_or(0, |real| real.scaled_index_insns)
-    }
-
-    fn xors_truth_value_compare(&self) -> bool {
-        self.tuning.truth_compare_xor
     }
 
     /// i8 and i16 extending loads are legal, and free when the result
