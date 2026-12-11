@@ -2541,7 +2541,7 @@ fn scalar_sse(
 ) -> Option<Emitted> {
     let (dests, sources) = (&what.dests, &what.sources);
     // `movss_low`/`movsd_low` are the register moves that merge; same bytes.
-    let name = what.name.as_deref()?.trim_end_matches("_x").trim_end_matches("_low");
+    let name = what.name.as_deref()?.trim_end_matches("_x").trim_end_matches("_low").trim_end_matches("_high");
     // A copy between xmm registers is `movaps` (`X86InstrInfo::copyPhysReg`);
     // the allocator names every copy `mov`. One to or from memory is the
     // scalar's own move, as a spill of an `FR32`/`FR64` is (`MOVSSmr`,
@@ -2656,6 +2656,11 @@ fn scalar_sse(
         (Loc::Reg(into), Loc::Mem(cell)) if xmm(first) && name == "movlps" => {
             let (built, relocated) = operand_of(cell, at.bits)?;
             _assemble(&raised(create_reg_mem(Code::Movlps_xmm_m64, into.register, built)), at, relocated)
+        }
+        // `movhps xmm, m64`, likewise.
+        (Loc::Reg(into), Loc::Mem(cell)) if xmm(first) && name == "movhps" => {
+            let (built, relocated) = operand_of(cell, at.bits)?;
+            _assemble(&raised(create_reg_mem(Code::Movhps_xmm_m64, into.register, built)), at, relocated)
         }
         (Loc::Reg(into), Loc::Mem(cell)) if xmm(first) && !name.starts_with("cvtsi2") => {
             let code = code_of!(upper, "_XMM_XMMM", bits(second))?;

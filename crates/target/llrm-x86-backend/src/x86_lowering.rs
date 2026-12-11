@@ -299,6 +299,19 @@ pub struct MulPricing<'a> {
 }
 
 impl CombineHooks for X86Lowering<'_> {
+    /// `BuildUDIV` widens an `i32` divide to `i64` where a wide multiply is
+    /// legal ([L7031]): x86-64, whose `isZExtFree(i32, i64)` is true.
+    fn widened_unsigned_divide_type(
+        &self,
+        vt: EVT,
+    ) -> Option<EVT> {
+        (self.zext_free && vt == EVT::I32).then_some(EVT::I64)
+    }
+
+    fn zero_extend_i32_to_i64_free(&self) -> bool {
+        self.zext_free
+    }
+
     /// `X86TargetLowering::isVectorClearMaskLegal` is `isShuffleMaskLegal`, a
     /// legal type that is not 64 bits wide. DEVIATE X86V3 (owner x86-m64,
     /// exit 2026-12-31 or when the port of `lowerVECTOR_SHUFFLE` lands):
@@ -2301,47 +2314,6 @@ fn combine_integer_setcc(
     Some(dag.get_setcc(dag.value_type(node), source, constant, cond))
 }
 
-/// `LowerVSETCC` for the integer lanes SSE2 compares (8, 16, 32 bits): the
-/// `pcmpeq` or `pcmpgt` that holds the order, and whether its lanes mean the
-/// opposite (`ne`, `ge`, `le`). An unsigned order is the signed one of operands
-/// with the sign bit flipped; `<` swaps the operands.
-fn vector_compare(
-    dag: &mut SelectionDAG,
-    mut lhs: SDValue,
-    mut rhs: SDValue,
-    mut cond: CondCode,
-) -> Option<(SDValue, bool)> {
-    let vt = dag.value_type(lhs);
-    let bits = vt.element().size_in_bits();
-    if !vt.element().is_integer() || vt.size_in_bits() != 128 || !matches!(bits, 8 | 16 | 32) {
-        return None;
-    }
-    if matches!(
-        cond,
-        CondCode::SetUGt | CondCode::SetUGe | CondCode::SetULt | CondCode::SetULe
-    ) {
-        let top = dag.get_constant(1u128 << (bits - 1), vt.element());
-        let sign = dag.get_splat_build_vector(vt, top);
-        lhs = dag.get_node(ISD::Xor, vt, &[lhs, sign]);
-        rhs = dag.get_node(ISD::Xor, vt, &[rhs, sign]);
-        cond = match cond {
-            CondCode::SetUGt => CondCode::SetGt,
-            CondCode::SetUGe => CondCode::SetGe,
-            CondCode::SetULt => CondCode::SetLt,
-            _ => CondCode::SetLe,
-        };
-    }
-    Some(match cond {
-        CondCode::SetEq => (dag.get_node(x86isd::PCMPEQ, vt, &[lhs, rhs]), false),
-        CondCode::SetNe => (dag.get_node(x86isd::PCMPEQ, vt, &[lhs, rhs]), true),
-        CondCode::SetGt => (dag.get_node(x86isd::PCMPGT, vt, &[lhs, rhs]), false),
-        CondCode::SetLt => (dag.get_node(x86isd::PCMPGT, vt, &[rhs, lhs]), false),
-        CondCode::SetLe => (dag.get_node(x86isd::PCMPGT, vt, &[lhs, rhs]), true),
-        CondCode::SetGe => (dag.get_node(x86isd::PCMPGT, vt, &[rhs, lhs]), true),
-        _ => return None,
-    })
-}
-
 /// `LowerVSETCC`: a vector compare of lanes SSE2 compares, its lanes all ones
 /// or zero.
 fn lower_vector_setcc(
@@ -2359,7 +2331,8 @@ fn lower_vector_setcc(
     if vt == EVT::Simple(MVT::V2I64) {
         return Some(super::x86_vsetcc::lower_v2i64_setcc(dag, lhs, rhs, cond_of(dag, dag.operand(node, 2))));
     }
-    let (compare, flipped) = vector_compare(dag, lhs, rhs, cond_of(dag, dag.operand(node, 2)))?;
+    let (compare, flipped) =
+        super::x86_vsetcc::lower_small_int_setcc(dag, lhs, rhs, cond_of(dag, dag.operand(node, 2)))?;
     if !flipped {
         return Some(compare);
     }
@@ -2455,7 +2428,8 @@ fn combine_reduce_of_compare(
     let (lhs, rhs) = (dag.operand(mask, 0), dag.operand(mask, 1));
     let source_vt = dag.value_type(lhs);
     let bits = source_vt.element().size_in_bits();
-    let (compare, flipped) = vector_compare(dag, lhs, rhs, cond_of(dag, dag.operand(mask, 2)))?;
+    let (compare, flipped) =
+        super::x86_vsetcc::lower_small_int_setcc(dag, lhs, rhs, cond_of(dag, dag.operand(mask, 2)))?;
     let (gathered, lanes) = if bits == 16 {
         (dag.get_node(x86isd::PACKSS, EVT::Simple(MVT::V16I8), &[compare, compare]), 8)
     } else {
@@ -3624,6 +3598,21 @@ fn lower_int_to_fp(
         let wide = dag.get_node(ISD::ConcatVectors, EVT::Simple(MVT::V4I32), &[src, pad]);
         return Some(dag.get_node(x86isd::CVTSI2P, dst, &[wide]));
     }
+    // `lowerUINT_TO_FP_v2i32` (no AVX-512): the lanes zero-extended to `i64`
+    // and OR-ed into the mantissa of 2^52, less 2^52. A clear sign bit is
+    // the signed `cvtdq2pd`, as `v4i32` below.
+    if !signed && dst == EVT::Simple(MVT::V2F64) && src_vt == EVT::Simple(MVT::V2I32) {
+        if combine_uint_to_fp(dag, node).is_some() {
+            return Some(dag.get_node(ISD::SIntToFp, dst, &[src]));
+        }
+        let wide = dag.get_node(ISD::ZeroExtend, EVT::Simple(MVT::V2I64), &[src]);
+        let bias = dag.get_constant_fp(0x4330_0000_0000_0000, EVT::Simple(MVT::F64));
+        let bias = dag.get_splat_build_vector(dst, bias);
+        let bits = dag.get_node(ISD::BitCast, EVT::Simple(MVT::V2I64), &[bias]);
+        let or = dag.get_node(ISD::Or, EVT::Simple(MVT::V2I64), &[wide, bits]);
+        let or = dag.get_node(ISD::BitCast, dst, &[or]);
+        return Some(dag.get_node(ISD::FSub, dst, &[or, bias]));
+    }
     // `LowerUINT_TO_FP` of `v4i32` to `v4f32` (no AVX-512): a clear sign bit is
     // `cvtdq2ps`; otherwise `lowerUINT_TO_FP_vXi32`: each 16-bit half is
     // the mantissa of a float under a fixed exponent (0x4b000000 is 2^23,
@@ -4585,6 +4574,15 @@ fn lower_build_vector_splat(
         let by = dag.get_constant_with(0, EVT::I8, true, false);
         return Some(dag.get_node(x86isd::SHUFP, vt, &[low, low, by]));
     }
+    // `v2f64`: the scalar in lane 0 and `unpcklpd` with itself (a constant one
+    // is the pool load).
+    if vt == EVT::Simple(MVT::V2F64) {
+        if dag.value_type(first) != EVT::Simple(MVT::F64) || dag.fp_constant(first).is_some() {
+            return None;
+        }
+        let low = dag.get_node(ISD::ScalarToVector, vt, &[first]);
+        return Some(dag.get_node(x86isd::UNPCKL, vt, &[low, low]));
+    }
     let lane_vt = match vt {
         EVT::Simple(MVT::V4I32) => EVT::I32,
         EVT::Simple(MVT::V2I64) => EVT::I64,
@@ -4619,6 +4617,7 @@ fn lower_build_vector_unpack(
         EVT::Simple(MVT::V4I32) => EVT::I32,
         EVT::Simple(MVT::V2I64) => EVT::I64,
         EVT::Simple(MVT::V4F32) => EVT::Simple(MVT::F32),
+        EVT::Simple(MVT::V2F64) => EVT::Simple(MVT::F64),
         _ => return None,
     };
     if lanes.iter().any(|lane| {
@@ -4640,7 +4639,7 @@ fn lower_build_vector_unpack(
         // Floats stay in their domain (`unpcklps`, then `movlhps`).
         let wide = match (lane_vt, width) {
             (EVT::Simple(MVT::F32), 32) => EVT::Simple(MVT::V4F32),
-            (EVT::Simple(MVT::F32), _) => EVT::Simple(MVT::V2F64),
+            (EVT::Simple(MVT::F32), _) | (EVT::Simple(MVT::F64), _) => EVT::Simple(MVT::V2F64),
             _ => v128(width),
         };
         parts = parts
@@ -4878,6 +4877,17 @@ fn lower_insert_vector_elt(
 ) -> Option<SDValue> {
     let vt = dag.value_type(node);
     let (vector, element, index) = (dag.operand(node, 0), dag.operand(node, 1), dag.operand(node, 2));
+    // `v2f64`: a lane replaced is the shuffle of the vector and the scalar in
+    // lane 0 (`movsd` or `unpcklpd`).
+    if vt == EVT::Simple(MVT::V2F64) {
+        let at = dag.constant(index)?;
+        if at > 1 || dag.value_type(element) != EVT::Simple(MVT::F64) {
+            return None;
+        }
+        let scalar = dag.get_node(ISD::ScalarToVector, vt, &[element]);
+        let mask = if at == 0 { [2, 1] } else { [0, 2] };
+        return Some(dag.get_vector_shuffle(vt, vector, scalar, &mask));
+    }
     let lane_vt = match vt {
         EVT::Simple(MVT::V16I8) => EVT::I8,
         EVT::Simple(MVT::V8I16) => EVT::I16,

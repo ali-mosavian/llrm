@@ -4,9 +4,8 @@
 //! splits into registers, as the pin's `getTypeLegalizationCost` does).
 //!
 //! DEVIATE X86SHUF-SPLIT (owner x86, exit 2026-12-31): a shuffle whose mask
-//! is not the vector's length (an extract or a concatenation) and a mask of
-//! more than 16 `i1` lanes are not priced, nor is a `<2 x double>` (the
-//! target's wiring: its shuffle's store is refused).
+//! is not the vector's length (other than an extract of a run or a
+//! concatenation) and a mask of more than 16 `i1` lanes are not priced.
 //!
 //! # How it works
 //! The pin's order: the kind the mask is (`improveShuffleKindFromMask`), the
@@ -414,6 +413,22 @@ fn cost(
     use ShuffleKind as K;
     let lt = legalize(ty.lane, ty.count)?;
     let n = ty.count as i32;
+    // `getInstructionCost` of a concatenation (the identity of twice the
+    // source's lanes, `isInsertSubvectorMask`) asks for `SK_InsertSubvector`
+    // of the source over the high half: an aligned one is the registers it
+    // takes, else a two-source permute of the source's own type.
+    let concat = matches!(kind, K::PermuteTwoSrc | K::InsertSubvector)
+        && mask.len() == 2 * ty.count as usize
+        && mask.iter().enumerate().all(|(i, &m)| m == i as i32);
+    let kind = if concat {
+        let (dst, sub) = (legalize(ty.lane, 2 * ty.count)?, legalize(ty.lane, ty.count)?);
+        if ty.count % sub.lanes == 0 && dst.lanes % sub.lanes == 0 {
+            return Some(if dst.lanes == sub.lanes { 0 } else { i64::from(sub.registers) });
+        }
+        K::PermuteTwoSrc
+    } else {
+        kind
+    };
     // `getInstructionCost` of a narrowing `shufflevector` asks for the low
     // lanes (`ExtractMask`, `Index` 0): the subvector at the start of a
     // vector is free, an aligned one the registers it takes, else a
@@ -455,7 +470,7 @@ fn cost(
     // Mask)` of a gather of extracts): the table's row of the kind, as when
     // the mask is not known, unless it takes a run of lanes (a subvector).
     let run = mask.windows(2).all(|pair| pair[1] == pair[0] + 1);
-    if !mask.is_empty() && mask.len() != ty.count as usize {
+    if !concat && !mask.is_empty() && mask.len() != ty.count as usize {
         if run || !matches!(kind, K::PermuteSingleSrc | K::PermuteTwoSrc) {
             return None;
         }
@@ -463,7 +478,7 @@ fn cost(
     }
     let src_bits = if ty.lane == Ty::Int(1) { 1 } else { lt.bits };
     let float = ty.lane == Ty::Float;
-    let (mut kind, subvector) = if mask.is_empty() { (kind, None) } else { improved(kind, mask, n) };
+    let (mut kind, subvector) = if mask.is_empty() || concat { (kind, None) } else { improved(kind, mask, n) };
     if matches!(kind, K::ExtractSubvector | K::InsertSubvector) && subvector.is_none() {
         return None;
     }
