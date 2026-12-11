@@ -43,6 +43,7 @@ pub fn known_bits_for_target_node(
             let (y, x) = (operand(1), operand(0));
             Some(KnownBits { zero: (y.zero | x.one) & all, one: y.one & x.zero, width })
         }
+        pin::MUL_IMM => Some(operand(1).mul(operand(0))),
         // The product of the low halves of each lane.
         pin::PMULUDQ => {
             let half = lane_width / 2;

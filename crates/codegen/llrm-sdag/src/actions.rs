@@ -1212,11 +1212,11 @@ impl TargetLowering {
             Action::Expand,
         );
         // `lowerV4F32Shuffle`, `lowerV2F64Shuffle` and a splat of a float
-        // (`x86_shuffle`, `x86_lowering`); the other builds of `v4f32` and all
-        // of `v2f64` stay the expansions.
+        // (`x86_shuffle`, `x86_lowering`); the other builds of `v4f32` and of
+        // `v2f64` stay the expansions.
         t.set_ops(&[ISD::BuildVector, ISD::VectorShuffle], &[MVT::V4F32], Action::Custom);
-        t.set_ops(&[ISD::VectorShuffle], &[MVT::V2F64], Action::Custom);
-        t.set_ops(&[ISD::ScalarToVector], &[MVT::V4F32], Action::Legal);
+        t.set_ops(&[ISD::BuildVector, ISD::VectorShuffle, ISD::InsertVectorElt], &[MVT::V2F64], Action::Custom);
+        t.set_ops(&[ISD::ScalarToVector], &[MVT::V4F32, MVT::V2F64], Action::Legal);
         // `LowerSINT_TO_FP`: `v2i32` to `v2f64`; `v4i32` to `v4f32` is a
         // pattern.
         t.set_ops(&[ISD::SIntToFp], &[MVT::V2I32], Action::Custom);

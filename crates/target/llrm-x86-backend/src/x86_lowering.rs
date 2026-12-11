@@ -299,6 +299,19 @@ pub struct MulPricing<'a> {
 }
 
 impl CombineHooks for X86Lowering<'_> {
+    /// `BuildUDIV` widens an `i32` divide to `i64` where a wide multiply is
+    /// legal ([L7031]): x86-64, whose `isZExtFree(i32, i64)` is true.
+    fn widened_unsigned_divide_type(
+        &self,
+        vt: EVT,
+    ) -> Option<EVT> {
+        (self.zext_free && vt == EVT::I32).then_some(EVT::I64)
+    }
+
+    fn zero_extend_i32_to_i64_free(&self) -> bool {
+        self.zext_free
+    }
+
     /// `X86TargetLowering::isVectorClearMaskLegal` is `isShuffleMaskLegal`, a
     /// legal type that is not 64 bits wide. DEVIATE X86V3 (owner x86-m64,
     /// exit 2026-12-31 or when the port of `lowerVECTOR_SHUFFLE` lands):
@@ -4561,6 +4574,15 @@ fn lower_build_vector_splat(
         let by = dag.get_constant_with(0, EVT::I8, true, false);
         return Some(dag.get_node(x86isd::SHUFP, vt, &[low, low, by]));
     }
+    // `v2f64`: the scalar in lane 0 and `unpcklpd` with itself (a constant one
+    // is the pool load).
+    if vt == EVT::Simple(MVT::V2F64) {
+        if dag.value_type(first) != EVT::Simple(MVT::F64) || dag.fp_constant(first).is_some() {
+            return None;
+        }
+        let low = dag.get_node(ISD::ScalarToVector, vt, &[first]);
+        return Some(dag.get_node(x86isd::UNPCKL, vt, &[low, low]));
+    }
     let lane_vt = match vt {
         EVT::Simple(MVT::V4I32) => EVT::I32,
         EVT::Simple(MVT::V2I64) => EVT::I64,
@@ -4595,6 +4617,7 @@ fn lower_build_vector_unpack(
         EVT::Simple(MVT::V4I32) => EVT::I32,
         EVT::Simple(MVT::V2I64) => EVT::I64,
         EVT::Simple(MVT::V4F32) => EVT::Simple(MVT::F32),
+        EVT::Simple(MVT::V2F64) => EVT::Simple(MVT::F64),
         _ => return None,
     };
     if lanes.iter().any(|lane| {
@@ -4616,7 +4639,7 @@ fn lower_build_vector_unpack(
         // Floats stay in their domain (`unpcklps`, then `movlhps`).
         let wide = match (lane_vt, width) {
             (EVT::Simple(MVT::F32), 32) => EVT::Simple(MVT::V4F32),
-            (EVT::Simple(MVT::F32), _) => EVT::Simple(MVT::V2F64),
+            (EVT::Simple(MVT::F32), _) | (EVT::Simple(MVT::F64), _) => EVT::Simple(MVT::V2F64),
             _ => v128(width),
         };
         parts = parts
@@ -4854,6 +4877,17 @@ fn lower_insert_vector_elt(
 ) -> Option<SDValue> {
     let vt = dag.value_type(node);
     let (vector, element, index) = (dag.operand(node, 0), dag.operand(node, 1), dag.operand(node, 2));
+    // `v2f64`: a lane replaced is the shuffle of the vector and the scalar in
+    // lane 0 (`movsd` or `unpcklpd`).
+    if vt == EVT::Simple(MVT::V2F64) {
+        let at = dag.constant(index)?;
+        if at > 1 || dag.value_type(element) != EVT::Simple(MVT::F64) {
+            return None;
+        }
+        let scalar = dag.get_node(ISD::ScalarToVector, vt, &[element]);
+        let mask = if at == 0 { [2, 1] } else { [0, 2] };
+        return Some(dag.get_vector_shuffle(vt, vector, scalar, &mask));
+    }
     let lane_vt = match vt {
         EVT::Simple(MVT::V16I8) => EVT::I8,
         EVT::Simple(MVT::V8I16) => EVT::I16,

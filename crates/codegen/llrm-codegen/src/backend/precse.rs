@@ -190,10 +190,9 @@ fn candidate(
         && one.defines.len() == 1
         && matches!(what.dests.as_slice(), [Loc::Held(_)])
         && (loads_invariant
-            || what
-                .sources
-                .iter()
-                .all(|place| held(place) || (what.op == Operation::Address && matches!(place, Loc::Mem(_)))))
+            || what.sources.iter().all(|place| {
+                held(place) || (matches!(place, Loc::Mem(_)) && (what.op == Operation::Address || one.invariant()))
+            }))
         && one.call.is_none()
         && one.group.is_none()
         && !one.volatile()
