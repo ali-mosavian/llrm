@@ -803,17 +803,32 @@ pub fn object_flagged(
     let mut object = build(settled)?;
     // Auto assumes the globals sit within a 16-bit displacement of the code
     // that names them, and the code is in front of them: the module's `.text`
-    // counts with its data, and the runtime it pulls takes `LIBRARY_ROOM`.
-    // Known only once compiled, so a module whose text and data together pass
-    // what is left of the reach is built again with absolute data.
+    // counts with its data, and the runtime it pulls (when it refers to any)
+    // takes `LIBRARY_ROOM`. Known only once compiled, so a module whose text
+    // and data together pass what is left of the reach is built again with
+    // absolute data.
+    let room = if pulls_runtime(&object, cpu) { CodeModel::LIBRARY_ROOM } else { 0 };
     if model == CodeModel::Auto
         && settled == CodeModel::Small
-        && text_bytes(&object) + data_bytes > CodeModel::SMALL_REACH - CodeModel::LIBRARY_ROOM
+        && text_bytes(&object) + data_bytes > CodeModel::SMALL_REACH - room
     {
         settled = CodeModel::Medium;
         object = build(settled)?;
     }
     crate::elf::write(&object).map_err(|error| error.0)
+}
+
+/// Whether `object` calls a routine the compiler's lowering introduces for
+/// `cpu` (soft float, wide multiply and divide, the counts: its libcall
+/// tables), which the linker pulls into the image.
+fn pulls_runtime(
+    object: &llrm_object::Object,
+    cpu: Cpu,
+) -> bool {
+    let routines = crate::dagisel::lowering::target_lowering(cpu).libcall_routines();
+    object.symbols.iter().any(|symbol| {
+        symbol.definition == llrm_object::Definition::Undefined && routines.contains(symbol.name.as_str())
+    })
 }
 
 /// The bytes of `.text` of `object`.
