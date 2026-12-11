@@ -144,11 +144,14 @@ pub enum Event {
     /// A copy nothing reads that reached the coalescer and was erased there:
     /// `DeadMachineInstructionElim` should have removed it.
     DeadCopiesErased,
+    /// A whole function scanned for a floating-point value or operand
+    /// (`floatfacts::touches`).
+    FloatScans,
 }
 
 const SLOTS: usize = 64;
 
-const NAMES: [&str; 53] = [
+const NAMES: [&str; 54] = [
     "function_clones",
     "function_forks",
     "machinings",
@@ -202,6 +205,7 @@ const NAMES: [&str; 53] = [
     "use_bodies",
     "push_fold_visits",
     "dead_copies_erased",
+    "float_scans",
 ];
 
 /// A pass's runs and the instructions of the functions it ran over.
