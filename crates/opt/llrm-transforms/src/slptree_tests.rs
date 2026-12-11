@@ -180,6 +180,7 @@ fn sharing_a_gather_renumbers_a_shuffled_gathers_source() {
         blocks: Vec::new(),
         insert: None,
         source,
+        copyable: Vec::new(),
     };
     let mut entries = vec![
         entry(super::Kind::Load, [1, 2], None),
@@ -210,6 +211,7 @@ fn a_shuffle_of_a_trimmed_entry_is_a_plain_gather() {
         blocks: Vec::new(),
         insert: None,
         source,
+        copyable: Vec::new(),
     };
     let mut entries = vec![entry(super::Kind::Gather, None), entry(super::Kind::Gather, Some(0))];
     super::compact(&mut entries, &[true, true], &[0, 1]);

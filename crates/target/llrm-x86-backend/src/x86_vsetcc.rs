@@ -1,7 +1,8 @@
-//! `LowerVSETCC` of `v2i64` lanes on SSE2 ([L24668][pin]): `pcmpgtq` (SSE4.2)
-//! and `pcmpeqq` (SSE4.1) are missing, so the compare is made of `pcmpgtd` and
+//! `LowerVSETCC` on SSE2 ([L24668][pin]). `v2i64`: `pcmpgtq` (SSE4.2) and
+//! `pcmpeqq` (SSE4.1) are missing, so the compare is made of `pcmpgtd` and
 //! `pcmpeqd` on the 32-bit halves, `pshufd` to line the halves up, and `pand`,
-//! `por`.
+//! `por`. 8, 16 and 32-bit lanes: `pcmpeq`/`pcmpgt`, an unsigned order by
+//! `pminub`/`psubus` where the pin has them, else by flipping the sign bits.
 //!
 //! [pin]:
 //! https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L24668
@@ -123,4 +124,131 @@ fn greater_than(
     let greater_high = shuffle_dwords(dag, greater, [1, 1, 3, 3]);
     let tie = dag.get_node(ISD::And, dwords, &[equal_high, greater_low]);
     dag.get_node(ISD::Or, dwords, &[tie, greater_high])
+}
+
+/// `incDecVectorConstant` (L24581): `value` with every lane one more or less,
+/// none wrapping; a lane that is not a constant refuses.
+fn inc_dec_vector_constant(
+    dag: &mut SelectionDAG,
+    value: SDValue,
+    increment: bool,
+) -> Option<SDValue> {
+    let vt = dag.value_type(value);
+    let lanes = super::x86_vshift::constant_lanes(dag, value)?;
+    let bits = vt.element().size_in_bits();
+    let max = if bits == 128 { u128::MAX } else { (1u128 << bits) - 1 };
+    let mut moved = Vec::with_capacity(lanes.len());
+    for lane in lanes {
+        let lane = lane?;
+        if (increment && lane == max) || (!increment && lane == 0) {
+            return None;
+        }
+        moved.push(Some(if increment { lane + 1 } else { lane - 1 }));
+    }
+    Some(super::x86_vshift::constant_vector(dag, vt, &moved))
+}
+
+/// `LowerVSETCCWithSUBUS` (L24613): `usubsat` and `pcmpeq` against zero, for
+/// the unsigned orders of 8 and 16-bit lanes.
+fn setcc_with_subus(
+    dag: &mut SelectionDAG,
+    mut lhs: SDValue,
+    mut rhs: SDValue,
+    cond: CondCode,
+) -> Option<SDValue> {
+    let vt = dag.value_type(lhs);
+    if !matches!(vt.element().size_in_bits(), 8 | 16) {
+        return None;
+    }
+    match cond {
+        // Against a constant this is a `ule`, which needs no swap, so the
+        // constant stays in its register (the pin does it before AVX only; x86
+        // here has none).
+        CondCode::SetULt => rhs = inc_dec_vector_constant(dag, rhs, false)?,
+        // `X > C` is `C+1 >= X`: `usubsat(C+1, X) == 0` and no second constant.
+        CondCode::SetUGt => {
+            let moved = inc_dec_vector_constant(dag, rhs, true)?;
+            rhs = lhs;
+            lhs = moved;
+        }
+        CondCode::SetUGe => std::mem::swap(&mut lhs, &mut rhs),
+        CondCode::SetULe => {}
+        _ => return None,
+    }
+    let saturated = dag.get_node(ISD::USubSat, vt, &[lhs, rhs]);
+    let zero = dag.get_constant(0, vt.element());
+    let zeros = dag.get_splat_build_vector(vt, zero);
+    Some(dag.get_node(x86isd::PCMPEQ, vt, &[saturated, zeros]))
+}
+
+/// `LowerVSETCC` of the integer lanes SSE2 compares (8, 16, 32 bits) from the
+/// limit-constant rule (L25046) on: the `pcmpeq` or `pcmpgt` that holds the
+/// order, and whether its lanes mean the opposite (`ne`, `ge`, `le`).
+pub(crate) fn lower_small_int_setcc(
+    dag: &mut SelectionDAG,
+    mut lhs: SDValue,
+    mut rhs: SDValue,
+    mut cond: CondCode,
+) -> Option<(SDValue, bool)> {
+    let vt = dag.value_type(lhs);
+    let bits = vt.element().size_in_bits();
+    if !vt.element().is_integer() || vt.size_in_bits() != 128 || !matches!(bits, 8 | 16 | 32) {
+        return None;
+    }
+    let sign = 1u128 << (bits - 1);
+    // A limit constant forms `pcmpgt` and saves the not of `pcmpeq`.
+    if cond == CondCode::SetNe && dag.opcode(rhs) == ISD::BuildVector {
+        if let Some(value) = dag.const_or_splat(rhs) {
+            if value == sign || (value == 0 && masked_value_is_zero(dag, lhs, sign)) {
+                cond = CondCode::SetGt;
+            } else if value == sign - 1 {
+                cond = CondCode::SetLt;
+            }
+        }
+    }
+    // Both operands non-negative: an unsigned order is the signed one.
+    let flip_signs =
+        cond.is_unsigned_int() && !(masked_value_is_zero(dag, lhs, sign) && masked_value_is_zero(dag, rhs, sign));
+    // `umin`/`umax` and `pcmpeq` (L24960). Only `v16i8` holds `umin` on SSE2.
+    if cond.is_unsigned_int() && (flip_signs || cond.true_when_equal()) && bits == 8 {
+        if cond == CondCode::SetUGt {
+            if let Some(moved) = inc_dec_vector_constant(dag, rhs, true) {
+                (rhs, cond) = (moved, CondCode::SetUGe);
+            }
+        }
+        if cond == CondCode::SetULt {
+            if let Some(moved) = inc_dec_vector_constant(dag, rhs, false) {
+                (rhs, cond) = (moved, CondCode::SetULe);
+            }
+        }
+        let (op, invert) = match cond {
+            CondCode::SetUGt => (ISD::UMin, true),
+            CondCode::SetULe => (ISD::UMin, false),
+            CondCode::SetULt => (ISD::UMax, true),
+            _ => (ISD::UMax, false),
+        };
+        let extreme = dag.get_node(op, vt, &[lhs, rhs]);
+        return Some((dag.get_node(x86isd::PCMPEQ, vt, &[lhs, extreme]), invert));
+    }
+    if flip_signs {
+        if let Some(found) = setcc_with_subus(dag, lhs, rhs, cond) {
+            return Some((found, false));
+        }
+    }
+    let swap = matches!(
+        cond,
+        CondCode::SetLt | CondCode::SetULt | CondCode::SetGe | CondCode::SetUGe
+    );
+    let invert = cond == CondCode::SetNe || (!matches!(cond, CondCode::SetEq) && cond.true_when_equal());
+    if swap {
+        std::mem::swap(&mut lhs, &mut rhs);
+    }
+    if flip_signs {
+        let top = dag.get_constant(sign, vt.element());
+        let mask = dag.get_splat_build_vector(vt, top);
+        lhs = dag.get_node(ISD::Xor, vt, &[lhs, mask]);
+        rhs = dag.get_node(ISD::Xor, vt, &[rhs, mask]);
+    }
+    let op = if matches!(cond, CondCode::SetEq | CondCode::SetNe) { x86isd::PCMPEQ } else { x86isd::PCMPGT };
+    Some((dag.get_node(op, vt, &[lhs, rhs]), invert))
 }
