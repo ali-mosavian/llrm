@@ -334,7 +334,7 @@ fn auto_still_rebuilds_a_module_the_estimate_leaves_in_doubt() {
             (object, llrm_m68k::driver::lowerings() - before)
         };
         let (auto, built) = lowered(CodeModel::Auto);
-        let (small, once) = lowered(CodeModel::Small);
+        let (_, once) = lowered(CodeModel::Small);
         assert_eq!(auto, object_in(&ir, cpu, Level::Os, "big", CodeModel::Medium).unwrap(), "{cpu:?}: absolute data");
         assert_eq!(built, 2 * once, "{cpu:?}: built {built} times, a small build is {once}");
     }
@@ -362,26 +362,110 @@ fn text_size(elf: &[u8]) -> usize {
 /// fixtures take the estimate's skip, its doubt band and the small side.
 #[test]
 fn auto_ends_where_the_build_rule_puts_it_whatever_the_estimate_says() {
+    let padded = |stores: usize, pad: usize, routine: &str| {
+        let ir = stores_calling_ir(stores, routine).replacen(
+            "@g = global i32 0\n",
+            &format!("@g = global i32 0\n@pad = global [{pad} x i8] zeroinitializer\n"),
+            1,
+        );
+        (ir, 4 + pad, if routine.is_empty() { 0 } else { CodeModel::LIBRARY_ROOM })
+    };
+    // the module, its data and the room of the runtime it pulls
+    let cases = [
+        padded(1_500, 0, "__divsi3"),
+        padded(3_400, 0, ""),
+        padded(3_400, 0, "__divsi3"),
+        padded(3_000, 26_000, ""),
+        (band_ir(3_000, 17_000), 17_000, 0),
+        (band_ir(3_000, 14_000), 14_000, 0),
+    ];
     for cpu in ["68000", "68020"] {
         let cpu = cpu_of(cpu).unwrap();
-        for (stores, pad, routine) in [
-            (1_500, 0, "__divsi3"),
-            (3_400, 0, ""),
-            (3_400, 0, "__divsi3"),
-            (3_000, 26_000, ""),
-        ] {
-            let ir = stores_calling_ir(stores, routine).replacen(
-                "@g = global i32 0\n",
-                &format!("@g = global i32 0\n@pad = global [{pad} x i8] zeroinitializer\n"),
-                1,
-            );
-            let auto = object_in(&ir, cpu, Level::Os, "big", CodeModel::Auto).expect("auto compiles");
-            let small = object_in(&ir, cpu, Level::Os, "big", CodeModel::Small).expect("small compiles");
-            let medium = object_in(&ir, cpu, Level::Os, "big", CodeModel::Medium).expect("medium compiles");
-            let room = if routine.is_empty() { 0 } else { CodeModel::LIBRARY_ROOM };
-            let past = text_size(&small) + 4 + pad > CodeModel::SMALL_REACH - room;
+        for (ir, data, room) in &cases {
+            let auto = object_in(ir, cpu, Level::Os, "big", CodeModel::Auto).expect("auto compiles");
+            let small = object_in(ir, cpu, Level::Os, "big", CodeModel::Small).expect("small compiles");
+            let medium = object_in(ir, cpu, Level::Os, "big", CodeModel::Medium).expect("medium compiles");
+            let past = text_size(&small) + data > CodeModel::SMALL_REACH - room;
             let want = if past { medium } else { small };
-            assert_eq!(auto, want, "{cpu:?}: {stores} stores, {pad} B of data, calls {routine:?}: past {past}");
+            assert_eq!(auto, want, "{cpu:?}: {data} B of data, room {room}: past {past}");
         }
+    }
+}
+
+/// A function whose trial builds run at -Os (a compare destination, a
+/// join order and a multiply are each tried both ways).
+const TRIAL_FN: &str = "declare i32 @ext(i32)
+define i32 @h(i32 %a, i32 %b, ptr %p, ptr %q) {
+entry:
+  %c = icmp sgt i32 %a, %b
+  br i1 %c, label %x, label %y
+x:
+  store i32 %a, ptr %p
+  %u = load i32, ptr %q
+  br label %z
+y:
+  store i32 %b, ptr %p
+  %v = load i32, ptr %q
+  %w = add i32 %v, 7
+  br label %z
+z:
+  %m = phi i32 [%u, %x], [%w, %y]
+  %s = mul i32 %m, 5
+  %r = call i32 @ext(i32 %s)
+  %t = add i32 %r, %a
+  %k = icmp slt i32 %t, 100
+  %j = zext i1 %k to i32
+  %o = sub i32 %t, %j
+  ret i32 %o
+}
+";
+
+/// `stores` stores and `pad` bytes of data beside [`TRIAL_FN`].
+fn band_ir(
+    stores: usize,
+    pad: usize,
+) -> String {
+    let global = format!("@g = global i32 0\n@pad = global [{pad} x i8] zeroinitializer\n");
+    stores_ir(stores).replacen("@g = global i32 0\n", &global, 1) + TRIAL_FN
+}
+
+/// `exec.c` (20 KB of code and a trial per function) at 68000 -O1 built each
+/// function 38 times: 19 trial builds for the pc-relative model, thrown away,
+/// and 19 for the absolute one. A module the size table leaves in doubt is
+/// measured by one build per function with no trials, and the trials run once.
+#[test]
+fn auto_measures_a_module_in_doubt_without_trials() {
+    for cpu in ["68000", "68020"] {
+        let cpu = cpu_of(cpu).unwrap();
+        let ir = band_ir(3_000, 17_000);
+        let counted = |model| {
+            let before = llrm_m68k::compile::runs().builds;
+            let object = object_in(&ir, cpu, Level::Os, "big", model).expect("compiles");
+            (object, llrm_m68k::compile::runs().builds - before)
+        };
+        let (auto, built) = counted(CodeModel::Auto);
+        let (medium, once) = counted(CodeModel::Medium);
+        assert!(once > 2, "{cpu:?}: premise: a trial fires ({once} builds of 2 functions)");
+        assert_eq!(auto, medium, "{cpu:?}: absolute data");
+        assert!(built <= once + 2, "{cpu:?}: {built} builds: the trials once ({once}), a measure per function");
+    }
+}
+
+/// A module far under the reach is not measured: its one build is the one kept.
+#[test]
+fn auto_builds_a_module_clearly_within_the_reach_once() {
+    for cpu in ["68000", "68020"] {
+        let cpu = cpu_of(cpu).unwrap();
+        let layout = "target datalayout = \"E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16\"";
+        let ir = format!("{layout}\n{TRIAL_FN}");
+        let counted = |model| {
+            let before = llrm_m68k::compile::runs().builds;
+            let object = object_in(&ir, cpu, Level::Os, "h", model).expect("compiles");
+            (object, llrm_m68k::compile::runs().builds - before)
+        };
+        let (auto, built) = counted(CodeModel::Auto);
+        let (small, once) = counted(CodeModel::Small);
+        assert_eq!(auto, small, "{cpu:?}: pc-relative data");
+        assert_eq!(built, once, "{cpu:?}: Auto built {built} times, small {once}");
     }
 }

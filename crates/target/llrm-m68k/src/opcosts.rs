@@ -203,6 +203,15 @@ const FUNCTION_SCALE_PERCENT: i64 = 120;
 /// change to `FUNCTION_SCALE_PERCENT` or to the table is a review of this floor.
 pub const TEXT_FLOOR_PERCENT: usize = 50;
 
+/// The most a module's `.text` is, as a percentage of the sum of its
+/// functions' estimates: a module whose estimate with its data and the
+/// runtime's room is under the reach by this much is not measured
+/// (`CodeModel::clearly_within_reach`). Measured 2026-12-11 on 3,016 module
+/// builds (see `TEXT_FLOOR_PERCENT`): the object's `.text` over the estimate is
+/// 1.10 at the highest for the 194 modules estimated over 6,000 B. A module
+/// the ceiling misjudges costs a second build, not a different object.
+pub const TEXT_CEILING_PERCENT: usize = 125;
+
 /// Bytes added to every function's estimate beyond the saved register (see
 /// `FUNCTION_SCALE_PERCENT`): the frame and returns the lowering emits that no
 /// operation names.

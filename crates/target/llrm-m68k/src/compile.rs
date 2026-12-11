@@ -95,6 +95,37 @@ impl CodeModel {
         estimate * crate::opcosts::TEXT_FLOOR_PERCENT / 100 + data_bytes > CodeModel::SMALL_REACH
     }
 
+    /// Whether a module of `estimate` bytes of `.text` and `data_bytes` of
+    /// globals stays within the reach whatever the object turns out to be,
+    /// the runtime's room included: [`crate::opcosts::TEXT_CEILING_PERCENT`]
+    /// of the estimate is the most the text can be.
+    pub fn clearly_within_reach(
+        estimate: usize,
+        data_bytes: usize,
+    ) -> bool {
+        estimate * crate::opcosts::TEXT_CEILING_PERCENT / 100 + data_bytes + Self::LIBRARY_ROOM <= Self::SMALL_REACH
+    }
+
+    /// Whether a module whose build without trials has `measured` bytes of
+    /// `.text` passes what is left of the reach (`room` is the runtime's)
+    /// whatever its trials do: they change the text by a few percent, down at
+    /// most to [`CodeModel::MEASURED_FLOOR_PERCENT`] of the measured build.
+    pub fn measured_past_reach(
+        measured: usize,
+        data_bytes: usize,
+        room: usize,
+    ) -> bool {
+        measured * Self::MEASURED_FLOOR_PERCENT / 100 + data_bytes > Self::SMALL_REACH - room
+    }
+
+    /// The least a module's `.text` is after its trials, as a percentage of
+    /// the build without them. Measured 2026-12-11 on 1,459 module builds at
+    /// -O1 and -Os (`tests/run/c`, bench, the QuickrBasic units; both CPUs):
+    /// 0.94 at the lowest for the 95 over 4,000 B (exec.c 68000 -O1, 17,472
+    /// to 16,388), 1.04 at the highest. A module the floor misjudges costs a
+    /// second build, not a different object.
+    pub const MEASURED_FLOOR_PERCENT: usize = 90;
+
     /// `self`, with [`CodeModel::Auto`] settled for globals of `data_bytes`.
     pub fn resolved(
         self,
@@ -273,6 +304,10 @@ pub struct Options {
     /// A trial build whose rewrite found nothing stops after the rewrites,
     /// with no items: it would be the build already kept.
     pub stop_if_unchanged: bool,
+    /// Each function is built once, with none of the trials: the build that
+    /// measures a module's size (`CodeModel::Auto`) without the cost of the
+    /// builds that would only change it by a few percent.
+    pub measure: bool,
     /// Multiplies by `(2^n +- 1) << k` (DEVIATE M68K-MUL-LATE,
     /// [`crate::dagisel::mulprice`]).
     pub mul: crate::dagisel::mulprice::Mode,
@@ -327,6 +362,7 @@ impl Options {
         global_copies: true,
         relax_classes: false,
         stop_if_unchanged: false,
+        measure: false,
         remat_constants: false,
         data_constants: false,
         mul: crate::dagisel::mulprice::Mode::Pin,
@@ -377,6 +413,7 @@ impl Default for Options {
             global_copies: true,
             relax_classes: true,
             stop_if_unchanged: false,
+            measure: false,
             remat_constants: true,
             data_constants: true,
             mul: crate::dagisel::mulprice::Mode::Trial,
@@ -441,6 +478,9 @@ pub fn items_with(
     // The relaxation is the last choice of a build, so it is made before the
     // two builds of the shared `MachineCSE` are compared.
     let prefixes = Prefixes::default();
+    if options.measure {
+        return Ok(items_once(module, name, cpu, Options { relax_classes: false, ..options }, &prefixes)?.0);
+    }
     let wants_slots = options.slot_registers;
     // DEVIATE M68K-ONE-BUILD, continued: a speed build is not built again for
     // the relaxation, the shared `MachineCSE` or the slot registers (-O2 68020

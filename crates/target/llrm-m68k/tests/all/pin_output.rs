@@ -91,6 +91,7 @@ const SOURCE_ORDER: Options = Options {
     global_copies: true,
     relax_classes: false,
     stop_if_unchanged: false,
+    measure: false,
     remat_constants: false,
     data_constants: false,
     slot_registers: false,

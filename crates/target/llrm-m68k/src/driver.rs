@@ -788,8 +788,8 @@ pub fn object_flagged(
     )?;
     let data_bytes = variables.iter().map(|one| one.bytes.len()).sum();
     let variables = crate::data::with_constructors(variables)?;
-    let build = |settled: CodeModel| -> Result<llrm_object::Object, String> {
-        let backend = Options { code_model: settled, ..backend };
+    let build_with = |settled: CodeModel, measure: bool| -> Result<llrm_object::Object, String> {
+        let backend = Options { code_model: settled, measure, ..backend };
         let mut items = Vec::new();
         let mut exports = llrm_support::hash::HashMap::default();
         for (function_name, one) in function_items(&module, cpu, backend, lowered.kept.as_ref())? {
@@ -799,6 +799,7 @@ pub fn object_flagged(
         }
         crate::elf::object_with_branches(name, &items, &exports, &variables, long_branches)
     };
+    let build = |settled: CodeModel| build_with(settled, false);
     let mut settled = model.resolved(data_bytes);
     // Auto assumes the globals sit within a 16-bit displacement of the code
     // that names them, and the code is in front of them: the module's `.text`
@@ -808,7 +809,16 @@ pub fn object_flagged(
     // absolute data. A module the size table puts far past the reach is built
     // absolute at once: the build for pc-relative data would be thrown away.
     let auto = model == CodeModel::Auto && settled == CodeModel::Small;
-    let skipped = auto && CodeModel::far_past_reach(text_estimate(&module, &layout, cpu), data_bytes);
+    let estimate = if auto { text_estimate(&module, &layout, cpu) } else { 0 };
+    let mut skipped = auto && CodeModel::far_past_reach(estimate, data_bytes);
+    // Where the build tries each rewrite both ways (-Os, -O1) it is many times
+    // one build: a module the estimate leaves in doubt is measured by a build
+    // with none of them, and the trials run once, in the model that settles.
+    if auto && !skipped && (backend.size || backend.strict) && !CodeModel::clearly_within_reach(estimate, data_bytes) {
+        let measure = build_with(CodeModel::Small, true)?;
+        let room = if pulls_runtime(&measure, cpu) { CodeModel::LIBRARY_ROOM } else { 0 };
+        skipped = CodeModel::measured_past_reach(text_bytes(&measure), data_bytes, room);
+    }
     if skipped {
         settled = CodeModel::Medium;
     }
