@@ -1277,6 +1277,33 @@ b0:
     assert_eq!(cost, -15025, "the pin prices this callee at -15025");
 }
 
+/// A scale-4 index into `[4 x i8]` is a free address on AArch64 (`getGEPCost`
+/// asks `isLegalAddressingMode` of the GEP's indexed type, 4 bytes: `ldr w`
+/// scales by 4), where the hook was asked of a fixed 8-byte access and charged
+/// it: `arry_make_on`'s `arry_empty_recs` read 190 against the pin's 175, the
+/// bar 160 declined what the pin takes. The pin prices this callee at -35.
+#[test]
+fn test_a_scale_4_index_into_a_4_byte_element_is_free_on_arm64() {
+    let text = "define internal i32 @callee(ptr %p, i64 %i) {
+b0:
+  %g = getelementptr inbounds [4 x i8], ptr %p, i64 %i
+  %v = load i32, ptr %g, align 1
+  ret i32 %v
+}
+
+define i32 @f(ptr %q, i64 %j) {
+b0:
+  %r = call i32 @callee(ptr %q, i64 %j)
+  %s = call i32 @callee(ptr %q, i64 %j)
+  %t = add i32 %r, %s
+  ret i32 %t
+}
+";
+    let arm = llrm_arm64::tti::AArch64::of_cpu("generic").unwrap();
+    let (cost, _) = priced_with(text, 0, false, CallerSize::Speed, Some(&arm));
+    assert_eq!(cost, -35, "the pin prices this callee at -35");
+}
+
 /// A target that states only its inline policy, the -O1 rate, hints of a known
 /// loop bound, whether the size rule holds a speed caller at -O1, and the -O1
 /// hot-site growth budget.
