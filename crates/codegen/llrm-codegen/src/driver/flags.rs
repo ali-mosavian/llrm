@@ -291,6 +291,8 @@ pub struct Flags {
     /// `--no-midend`: the mid-end pipeline is skipped, the backend taking the
     /// module as given.
     pub no_midend: bool,
+    /// `--llc-passes-only`: only the passes the pin's `llc` runs.
+    pub llc_passes_only: bool,
 }
 
 impl Default for Flags {
@@ -332,6 +334,7 @@ impl Default for Flags {
             no_inline: Vec::new(),
             isel: None,
             no_midend: false,
+            llc_passes_only: false,
         }
     }
 }
@@ -433,6 +436,7 @@ impl Flags {
             }
             "--isel" => self.isel = Some(Selector::parse(&value("--isel")?)?),
             "--no-midend" => self.no_midend = true,
+            "--llc-passes-only" => self.llc_passes_only = true,
             "--machine" => self.machine = Some(PathBuf::from(value("--machine")?)),
             _ if flag.starts_with("-O") => self.level = Level::parse(&flag[2..])?,
             _ if Self::mode_flag(flag).is_some() => self.set_mode(Self::mode_flag(flag), flag)?,
@@ -658,6 +662,7 @@ impl Flags {
             stack_check: self.sanitize.stack,
             isel: self.isel.unwrap_or_else(|| Selector::for_target(&*arch)),
             no_midend: self.no_midend,
+            llc_passes_only: self.llc_passes_only,
             abi: self.abi.clone(),
             float_store: self.float_store,
             stack_alignment: self.stack_alignment,
