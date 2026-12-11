@@ -3821,8 +3821,13 @@ impl<'a, 'b, 'c> State<'a, 'b, 'c> {
         }
         let void = self.unit.context.types.void();
         let stored_ty = self.type_of(value);
-        let store =
-            self.build_inst(transfer, Opcode::Store { align: Some(dst_align), volatile }, void, vec![value, destination], None);
+        let store = self.build_inst(
+            transfer,
+            Opcode::Store { align: Some(dst_align), volatile },
+            void,
+            vec![value, destination],
+            None,
+        );
         self.copy_loop_metadata(transfer, store);
         // L4126.
         self.set_aa_metadata(store, &aa_tags, rewriter.new_begin - rewriter.begin, stored_ty);
