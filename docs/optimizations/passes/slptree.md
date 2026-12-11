@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/slptree.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/slptree.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/slptree.rs sha256:1ba21f3887f6da60cfc5ac7de2e69f7fdd03221b1f55a057105934db1bd9b788 -->
+<!-- src: crates/opt/llrm-transforms/src/slptree.rs sha256:764b4a60a3875ae19eae605c271d047dae257b024e015076a9a818f157445672 -->
 
 # slptree
 
@@ -25,23 +25,23 @@ extract of its lane; the tree is taken below the `slp-threshold` of 0.
 `vectorizeTree` makes each bundle's vector after its last scalar, and the
 vector store at the last store.
 
-DEVIATE SLP1 arm64 2026-12-15 (closes when class row SLP lands): the tree
-has no reordered or reversed loads, no alternate-opcode or gather-of-loads
+DEVIATE SLP1 midend 2026-12-20 (closes with row SLP1, which documents the
+gaps and the census): the tree has no reordered or reversed loads, no alternate-opcode or gather-of-loads
 entries. A scalar the tree uses as a gather lane makes a seed, insert or
 reduction tree not form; in a store tree its lane is read through the
 extract of its vector, and in a tree of phis the lanes of one bundle are a
 shuffle of its vector. An external user placed before its bundle's last
 scalar is moved after the bundle (`slpschedule`), as `BlockScheduling` does.
 
-DEVIATE SLP3 arm64 2026-12-20 cost +22 Ir matmul O3 x86_64 (closes when
-class row SLP lands; row SLP3): `slpschedule`'s memory edges are the order
+DEVIATE SLP3 midend 2026-12-20 cost +3 Ir matmul O3 x86_64 (closes
+with row SLP3): `slpschedule`'s memory edges are the order
 of the writes, with no alias analysis (`calculateDependencies`,
 `isAliased`), and the copyable elements of `buildInstructionsState`
 (`slpcopyable`) are instruction lanes under an integer operation, fewer than
 half of a bundle of three or more: an extractelement lane (`e + 0`), a
 constant or argument lane, and a bundle with half or more copyable lanes
-(`CheckOperand`, L11290-11330) are a gather, so matmul O3 is 638 against
-the pin's 630. `BlockScheduling`'s dependency graph is otherwise not built:
+(`CheckOperand`, L11290-11330) are a gather, so matmul O3 is 656 against
+the pin's 653 (`native.py`). `BlockScheduling`'s dependency graph is otherwise not built:
 a load that stands after one of the window's stores must be one that
 `BasicAA`, scoped-noalias and TBAA say cannot read its bytes, and nothing
 else between the first load and the last store may write memory, nor read it
