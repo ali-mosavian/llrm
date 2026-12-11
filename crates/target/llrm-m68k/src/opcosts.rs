@@ -200,7 +200,8 @@ const FUNCTION_SCALE_PERCENT: i64 = 120;
 /// 0.36 and never reach the rule. The table overstates a module, so the floor
 /// is under 1. A module the floor misjudges costs a second build, not a
 /// different object: the build kept is checked against the built text. A
-/// change to `FUNCTION_SCALE_PERCENT` or to the table is a review of this floor.
+/// change to `FUNCTION_SCALE_PERCENT` or to the table is a review of this
+/// floor.
 pub const TEXT_FLOOR_PERCENT: usize = 50;
 
 /// The most a module's `.text` is, as a percentage of the sum of its
