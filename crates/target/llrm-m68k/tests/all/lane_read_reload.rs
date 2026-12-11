@@ -28,7 +28,7 @@ enum Written {
 /// the result, which the IR never reads.
 fn byte_stores_after_calls(asm: &str) -> (usize, Vec<String>) {
     let (mut reloaded, mut stale) = (0, Vec::new());
-    let mut written = std::collections::HashMap::new();
+    let mut written = std::collections::BTreeMap::new();
     let mut after_call = false;
     for line in asm.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('.')) {
         if line.ends_with(':') || line.starts_with('b') {
