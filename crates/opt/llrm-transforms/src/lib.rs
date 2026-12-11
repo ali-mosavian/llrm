@@ -459,6 +459,7 @@ pub mod simplifylibcalls;
 pub mod sinkcast;
 pub mod sinkcommon;
 pub mod slpcompares;
+pub mod slpcopyable;
 pub mod slpgather;
 pub mod slpinsert;
 mod slplookahead;

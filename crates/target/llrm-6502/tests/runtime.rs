@@ -222,6 +222,33 @@ fn the_compact_word_division_agrees_with_the_fast_one() {
     }
 }
 
+/// The compact word divide kept the remainder's low byte in `rc6`, a memory
+/// shift and a reload a step: 60707 / 37 took 747 clocks and 40000 / 300 took
+/// 715 (2026-12-10), so `tosumodax` -O2 lost to sdcc's rate by 2.9%. The low
+/// byte rides in A now (705 and 677); the limits sit under the old loop. The
+/// remainder it leaves in `rc6`/`rc7` is checked on the way.
+#[test]
+fn the_compact_word_divide_is_not_slower_than_its_remainder_in_a_register() {
+    let spent = |name: &str, a: u16, b: u16| {
+        let setup = two_words(a, b);
+        common::cycles_with(name, &format!("{setup}  jsr __udivhi3c\n"), "")
+            - common::cycles_with(&format!("{name}-setup"), &setup, "")
+    };
+    for (a, b, limit, remainder) in [(60707u16, 37u16, 740, 60707 % 37), (40000, 300, 710, 40000 % 300)] {
+        let took = spent(&format!("c16-{a}-{b}"), a, b);
+        assert!(took <= limit, "{a} / {b} took {took} clocks (limit {limit})");
+        let lo = common::run_with_runtime(
+            &format!("c16r-{a}"),
+            &format!("{}  jsr __udivhi3c\n  lda rc6\n", two_words(a, b)),
+        );
+        let hi = common::run_with_runtime(
+            &format!("c16h-{a}"),
+            &format!("{}  jsr __udivhi3c\n  lda rc7\n", two_words(a, b)),
+        );
+        assert_eq!(i32::from(hi) << 8 | i32::from(lo), i32::from(remainder), "{a} % {b}");
+    }
+}
+
 /// Division truncates toward zero and the remainder has the dividend's sign: -7
 /// / 2 = -3 r -1, 7 / -2 = -3 r 1, -7 / -2 = 3 r -1. As bytes: -7 = 249, -3 =
 /// 253, -1 = 255, -2 = 254.

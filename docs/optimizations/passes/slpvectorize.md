@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/slpvectorize.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/slpvectorize.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/slpvectorize.rs sha256:0243f5b887d5c3879d32392b573f9399029b664cb2b0709788973c8996cffcb9 -->
+<!-- src: crates/opt/llrm-transforms/src/slpvectorize.rs sha256:e0ef169a5109eb11783f48004eb9226576603f4f7f258ef45cba8daacfcbde3e -->
 
 # slpvectorize
 
@@ -25,8 +25,8 @@ arithmetic, casts, compares, selects and `llvm.fmuladd` that make them
 (`slptree`); the first such window that pays is made and the function is
 looked at again, so no plan names a scalar another has gone from.
 
-DEVIATE SLP1 arm64 2026-12-15 (closes when class row SLP lands): the
-narrower tree `slptree` states.
+DEVIATE SLP1 midend 2026-12-20 (row SLP1): the narrower tree `slptree`
+states.
 
 ## Runs
 At the pin's `slp-vectorizer` slot (`PassBuilderPipelines.cpp` l.1455).
