@@ -32,9 +32,10 @@
 //!
 //! # DEVIATE rows
 //! - LVS1 the trip count of an `eq`/`ne` loop is `bound - start` written as an
-//!   instruction, not the SCEV expansion of the backedge-taken count plus one (the
-//!   two are one value there); an `ult`/`slt` loop's is the SCEV expansion
-//!   (`getOrCreateTripCount`). Exit: the SCEV expansion for the `eq`/`ne` loops.
+//!   instruction, not the SCEV expansion of the backedge-taken count plus one
+//!   (the two are one value there); an `ult`/`slt` loop's is the SCEV expansion
+//!   (`getOrCreateTripCount`). Exit: the SCEV expansion for the `eq`/`ne`
+//!   loops.
 //! - LVS2 the remainder is the scalar loop only (VP3).
 //! - LVS3 the exit block's phis take invariant values only, but the final value
 //!   of a reduction (the interleaved loops' `bin.rdx`, LVI2), which the middle

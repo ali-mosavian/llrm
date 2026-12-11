@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/loopvectorize.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/loopvectorize.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/loopvectorize.rs sha256:5e3eeb6a0f174d12ba430be6e76790a3933473fc5aa70ee58dded61050e1d89f -->
+<!-- src: crates/opt/llrm-transforms/src/loopvectorize.rs sha256:a11c19c731d53079f7c3d8cb1bd6d4061d4f1c3c9791e6288476f60550752016 -->
 
 # loopvectorize
 
@@ -38,11 +38,12 @@ loop: %i = phi [0, %ph], [%n, %loop]       loop: %i = phi [0, %ph], [%n, %loop]
 - LVP2 a loop whose induction value is used after the loop, or whose exit
   test is not `icmp eq`/`ne`, or an `ult`/`slt` of the stepped up-counting
   induction (the loop continuing while it holds) against a loop-invariant
-  bound, is left alone (the induction may start anywhere: the pin's VPlan makes
-  its own canonical IV). An `ult`/`slt` is taken where SCEV computes the
-  backedge-taken count (a step that may wrap has none, as the pin's, which has
-  no predicates here, LV-D3). Exit: the middle block's fix-ups of live-outs
-  (LVP5) and the exit tests `ult`/`slt` of a loop that counts down.
+  bound, is left alone (the induction may start anywhere: the pin's VPlan
+  makes its own canonical IV). An `ult`/`slt` is taken where SCEV computes
+  the backedge-taken count (a step that may wrap has none, as the pin's,
+  which has no predicates here, LV-D3). Exit: the middle block's fix-ups of
+  live-outs (LVP5) and the exit tests `ult`/`slt` of a loop that counts
+  down.
 - LVP3 recipes are loads and stores of consecutive addresses and the loop
   control (VP2 of the planner): a stored value is a loaded value or a
   loop-invariant one (broadcast in the preheader, as the pin's
