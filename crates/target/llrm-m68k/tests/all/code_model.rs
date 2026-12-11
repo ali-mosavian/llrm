@@ -208,11 +208,22 @@ fn big_function_ir() -> String {
 
 /// [`big_function_ir`] with `count` stores (6 B of code each).
 fn stores_ir(count: usize) -> String {
+    stores_calling_ir(count, "")
+}
+
+/// [`stores_ir`] with a call to the runtime routine `routine` (none when
+/// empty).
+fn stores_calling_ir(
+    count: usize,
+    routine: &str,
+) -> String {
     let stores: String =
         (0..count).map(|n| format!("  store volatile i32 {}, ptr @g, align 4\n", 100_000 + n)).collect();
+    let call = if routine.is_empty() { String::new() } else { format!("  call void @{routine}()\n") };
+    let declare = if routine.is_empty() { String::new() } else { format!("declare void @{routine}()\n") };
     format!(
         "target datalayout = \"E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16\"\n@g = global i32 0\n\
-         define void @big() {{\n{stores}  ret void\n}}\n"
+         {declare}define void @big() {{\n{stores}{call}  ret void\n}}\n"
     )
 }
 
@@ -235,7 +246,7 @@ fn auto_counts_the_code_with_the_data_against_the_reach() {
 fn auto_leaves_room_for_the_runtime_the_module_pulls() {
     for cpu in ["68000", "68020"] {
         let cpu = cpu_of(cpu).unwrap();
-        let ir = stores_ir(3_400);
+        let ir = stores_calling_ir(3_400, "__divsi3");
         let auto = object_in(&ir, cpu, Level::Os, "big", CodeModel::Auto).expect("auto compiles");
         let medium = object_in(&ir, cpu, Level::Os, "big", CodeModel::Medium).expect("medium compiles");
         let small = object_in(&ir, cpu, Level::Os, "big", CodeModel::Small).expect("small compiles");
@@ -252,5 +263,34 @@ fn auto_keeps_a_module_that_leaves_the_room_pc_relative() {
         let auto = object_in(&ir, cpu, Level::Os, "big", CodeModel::Auto).expect("auto compiles");
         let small = object_in(&ir, cpu, Level::Os, "big", CodeModel::Small).expect("small compiles");
         assert_eq!(auto, small, "{cpu:?}: about 9 KB of code leaves the room");
+    }
+}
+
+/// `early_exit_widths` (19,200 B of `.bss`, 0.5 KB of code, no runtime routine)
+/// went absolute once `LIBRARY_ROOM` was kept for every module: 3,879,818 ->
+/// 4,687,294 clocks at 68000 -O2 (+21%), 0.86 -> 1.04 of gcc. A module that
+/// refers to no runtime routine pulls none, so it keeps the whole reach.
+#[test]
+fn auto_keeps_the_whole_reach_for_a_module_that_pulls_no_runtime() {
+    for cpu in ["68000", "68020"] {
+        let cpu = cpu_of(cpu).unwrap();
+        let ir = stores_ir(3_400);
+        let auto = object_in(&ir, cpu, Level::Os, "big", CodeModel::Auto).expect("auto compiles");
+        let small = object_in(&ir, cpu, Level::Os, "big", CodeModel::Small).expect("small compiles");
+        assert_eq!(auto, small, "{cpu:?}: about 20 KB of code and no runtime routine stays pc-relative");
+    }
+}
+
+/// Only a routine the compiler's lowering introduces (its libcall tables)
+/// pulls the runtime: a call to the module's own `__`-named routine does not
+/// reserve the room, and renaming a runtime routine would not change that.
+#[test]
+fn auto_reserves_room_for_a_libcall_not_for_a_double_underscore_name() {
+    for cpu in ["68000", "68020"] {
+        let cpu = cpu_of(cpu).unwrap();
+        let ir = stores_calling_ir(3_400, "__user_hook");
+        let auto = object_in(&ir, cpu, Level::Os, "big", CodeModel::Auto).expect("auto compiles");
+        let small = object_in(&ir, cpu, Level::Os, "big", CodeModel::Small).expect("small compiles");
+        assert_eq!(auto, small, "{cpu:?}: a user routine is not the runtime");
     }
 }

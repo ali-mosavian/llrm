@@ -3196,3 +3196,7 @@ pub(crate) fn unroll_function_hiding(
 #[cfg(test)]
 #[path = "loopunrollpass_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "loopunrollpass_object_bound_tests.rs"]
+mod object_bound_tests;
