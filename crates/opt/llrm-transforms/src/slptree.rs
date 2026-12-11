@@ -21,12 +21,13 @@
 //! vector store at the last store.
 //!
 //! DEVIATE SLP1 midend 2026-12-20 (closes with row SLP1, which documents the
-//! gaps and the census): the tree has no reordered or reversed loads, no alternate-opcode or gather-of-loads
-//! entries. A scalar the tree uses as a gather lane makes a seed, insert or
-//! reduction tree not form; in a store tree its lane is read through the
-//! extract of its vector, and in a tree of phis the lanes of one bundle are a
-//! shuffle of its vector. An external user placed before its bundle's last
-//! scalar is moved after the bundle (`slpschedule`), as `BlockScheduling` does.
+//! gaps and the census): the tree has no reordered or reversed loads, no
+//! alternate-opcode or gather-of-loads entries. A scalar the tree uses as a
+//! gather lane makes a seed, insert or reduction tree not form; in a store tree
+//! its lane is read through the extract of its vector, and in a tree of phis
+//! the lanes of one bundle are a shuffle of its vector. An external user placed
+//! before its bundle's last scalar is moved after the bundle (`slpschedule`),
+//! as `BlockScheduling` does.
 //!
 //! DEVIATE SLP3 midend 2026-12-20 cost +3 Ir matmul O3 x86_64 (closes
 //! with row SLP3): `slpschedule`'s memory edges are the order
@@ -36,13 +37,13 @@
 //! half of a bundle of three or more: an extractelement lane (`e + 0`), a
 //! constant or argument lane, and a bundle with half or more copyable lanes
 //! (`CheckOperand`, L11290-11330) are a gather, so matmul O3 is 656 against
-//! the pin's 653 (`native.py`). `BlockScheduling`'s dependency graph is otherwise not built:
-//! a load that stands after one of the window's stores must be one that
-//! `BasicAA`, scoped-noalias and TBAA say cannot read its bytes, and nothing
-//! else between the first load and the last store may write memory, nor read it
-//! after the first store. A load or store between the window's stores that
-//! `BasicAA`, scoped-noalias and TBAA say cannot touch their bytes may stay
-//! (`StoreSeparation`); a call may not.
+//! the pin's 653 (`native.py`). `BlockScheduling`'s dependency graph is
+//! otherwise not built: a load that stands after one of the window's stores
+//! must be one that `BasicAA`, scoped-noalias and TBAA say cannot read its
+//! bytes, and nothing else between the first load and the last store may write
+//! memory, nor read it after the first store. A load or store between the
+//! window's stores that `BasicAA`, scoped-noalias and TBAA say cannot touch
+//! their bytes may stay (`StoreSeparation`); a call may not.
 //!
 //! # Runs
 //! Under `slpvectorize`, on a window of stores whose values are not all
