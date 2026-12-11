@@ -354,7 +354,7 @@ fn program_of(
         for flag in &request.passes {
             apply_pass_flag(&mut options, flag);
         }
-        llrm_transforms::pipeline::applied(&mut program, &Applied { options, only: None, dump })?;
+        llrm_transforms::pipeline::applied(&mut program, &Applied { options, only: None, llc_side_only: false, dump })?;
         program.modules.iter_mut().try_for_each(llrm_transforms::memsetpattern::expanded_stepping)?;
         program.modules.iter_mut().for_each(crate::prepare::mark_long_multiplies);
         program.modules.iter_mut().for_each(crate::prepare::mark_constant_fills);

@@ -248,7 +248,7 @@ fn program(
         for flag in &request.passes {
             apply_pass_flag(&mut options, flag);
         }
-        llrm_transforms::pipeline::applied(&mut program, &Applied { options, only: None, dump })?;
+        llrm_transforms::pipeline::applied(&mut program, &Applied { options, only: None, llc_side_only: false, dump })?;
         // the 6502 has no scaled or indexed 16-bit address: a stepping pointer,
         // not `base + i * size` every trip
         program.modules.iter_mut().try_for_each(llrm_transforms::memsetpattern::expanded_stepping)?;

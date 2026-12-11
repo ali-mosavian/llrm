@@ -2098,3 +2098,179 @@ fn a_splat_of_a_load_is_free_at_code_size_on_arm64() {
     assert_eq!((price(1, CostKind::CodeSize), price(2, CostKind::CodeSize)), (0, 1));
     assert_eq!(price(1, CostKind::RecipThroughput), 1);
 }
+
+/// paud_mix -O3 (x86_32): a loop of up to 8 trips (the object `streams[8]`'s
+/// extent, OB1; the pin knows none) around a loop that calls through
+/// `streams[s]` was unrolled by 8 ("saves 307 clk, adds 814 B"): the load's
+/// address, a constant in every copy, was credited a move for each of 32
+/// assumed inner trips, though the access already holds it. The unroll saved
+/// 0.016% of the instructions and added 1,392 B.
+#[test]
+fn test_a_loop_around_an_indirect_call_is_not_unrolled_for_its_address() {
+    let mut module = parsed(
+        "@streams = internal global [8 x ptr] zeroinitializer
+
+define void @f(i32 %n, i32 %m, ptr %buf) {
+entry:
+  br label %outer
+
+outer:
+  %s = phi i32 [ 0, %entry ], [ %sn, %latch ]
+  %g = getelementptr inbounds ptr, ptr @streams, i32 %s
+  br label %inner
+
+inner:
+  %at = phi i32 [ 0, %outer ], [ %an, %inner ]
+  %fp = load ptr, ptr %g
+  call void %fp(ptr %buf, i32 %at)
+  %q0 = getelementptr inbounds i32, ptr %buf, i32 0
+  store i32 %at, ptr %q0
+  %q1 = getelementptr inbounds i32, ptr %buf, i32 1
+  store i32 %at, ptr %q1
+  %q2 = getelementptr inbounds i32, ptr %buf, i32 2
+  store i32 %at, ptr %q2
+  %q3 = getelementptr inbounds i32, ptr %buf, i32 3
+  store i32 %at, ptr %q3
+  %q4 = getelementptr inbounds i32, ptr %buf, i32 4
+  store i32 %at, ptr %q4
+  %q5 = getelementptr inbounds i32, ptr %buf, i32 5
+  store i32 %at, ptr %q5
+  %q6 = getelementptr inbounds i32, ptr %buf, i32 6
+  store i32 %at, ptr %q6
+  %q7 = getelementptr inbounds i32, ptr %buf, i32 7
+  store i32 %at, ptr %q7
+  %q8 = getelementptr inbounds i32, ptr %buf, i32 8
+  store i32 %at, ptr %q8
+  %q9 = getelementptr inbounds i32, ptr %buf, i32 9
+  store i32 %at, ptr %q9
+  %q10 = getelementptr inbounds i32, ptr %buf, i32 10
+  store i32 %at, ptr %q10
+  %q11 = getelementptr inbounds i32, ptr %buf, i32 11
+  store i32 %at, ptr %q11
+  %an = add i32 %at, 256
+  %go = icmp slt i32 %an, %n
+  br i1 %go, label %inner, label %latch
+
+latch:
+  %sn = add nuw nsw i32 %s, 1
+  %more = icmp ult i32 %sn, %m
+  br i1 %more, label %outer, label %done
+
+done:
+  ret void
+}
+",
+    );
+    let function = module.function_mut("f").expect("@f").1;
+    crate::loopsimplify::simplified(function);
+    crate::testing::closed(&mut module).expect("closes");
+    let tuning = llrm_mir::target::Tuning {
+        unroll_milliclocks_per_byte: 312,
+        unroll_object_bound: Some(16),
+        ..llrm_mir::target::Tuning::PIN
+    };
+    let tti = X86::of_cpu("i486").expect("a cpu").with_tuning(tuning);
+    let options = Options {
+        opt_level: 3,
+        opt_size: false,
+        min_size: false,
+        only_when_forced: false,
+        prepare_for_lto: false,
+        target_unrolling: true,
+        inliner_follows: false,
+        speed_rate: true,
+    };
+    super::price::PRICED.with(|seen| seen.borrow_mut().clear());
+    super::unroll_function_hiding(&mut module, "f", &tti, options, None, 1).expect("unrolls");
+    let priced = super::price::PRICED.with(|seen| seen.borrow().clone());
+    assert!(!priced.is_empty(), "premise: the unroll was not priced: {}", printed(&module));
+    let calls = printed(&module).matches("call void").count();
+    assert_eq!(calls, 1, "{priced:?}\n{}", printed(&module));
+}
+
+/// The trips the pin knows (`for gap`, 6, in shellsort: the pin completely
+/// unrolls it, 146 < 300) weigh the loops inside as the pin's branch
+/// probabilities do (32 trips for an unknown one): only a bound the object
+/// gives is priced by the trips known inside.
+#[test]
+fn test_a_loop_of_exact_trips_around_an_indirect_call_keeps_the_assumed_weight() {
+    let mut module = parsed(
+        "@streams = internal global [8 x ptr] zeroinitializer
+
+define void @f(i32 %n, ptr %buf) {
+entry:
+  br label %outer
+
+outer:
+  %s = phi i32 [ 0, %entry ], [ %sn, %latch ]
+  %g = getelementptr inbounds ptr, ptr @streams, i32 %s
+  br label %inner
+
+inner:
+  %at = phi i32 [ 0, %outer ], [ %an, %inner ]
+  %fp = load ptr, ptr %g
+  call void %fp(ptr %buf, i32 %at)
+  %q0 = getelementptr inbounds i32, ptr %buf, i32 0
+  store i32 %at, ptr %q0
+  %q1 = getelementptr inbounds i32, ptr %buf, i32 1
+  store i32 %at, ptr %q1
+  %q2 = getelementptr inbounds i32, ptr %buf, i32 2
+  store i32 %at, ptr %q2
+  %q3 = getelementptr inbounds i32, ptr %buf, i32 3
+  store i32 %at, ptr %q3
+  %q4 = getelementptr inbounds i32, ptr %buf, i32 4
+  store i32 %at, ptr %q4
+  %q5 = getelementptr inbounds i32, ptr %buf, i32 5
+  store i32 %at, ptr %q5
+  %q6 = getelementptr inbounds i32, ptr %buf, i32 6
+  store i32 %at, ptr %q6
+  %q7 = getelementptr inbounds i32, ptr %buf, i32 7
+  store i32 %at, ptr %q7
+  %q8 = getelementptr inbounds i32, ptr %buf, i32 8
+  store i32 %at, ptr %q8
+  %q9 = getelementptr inbounds i32, ptr %buf, i32 9
+  store i32 %at, ptr %q9
+  %q10 = getelementptr inbounds i32, ptr %buf, i32 10
+  store i32 %at, ptr %q10
+  %q11 = getelementptr inbounds i32, ptr %buf, i32 11
+  store i32 %at, ptr %q11
+  %an = add i32 %at, 256
+  %go = icmp slt i32 %an, %n
+  br i1 %go, label %inner, label %latch
+
+latch:
+  %sn = add i32 %s, 1
+  %more = icmp ult i32 %sn, 8
+  br i1 %more, label %outer, label %done
+
+done:
+  ret void
+}
+",
+    );
+    let function = module.function_mut("f").expect("@f").1;
+    crate::loopsimplify::simplified(function);
+    crate::testing::closed(&mut module).expect("closes");
+    let tuning = llrm_mir::target::Tuning {
+        unroll_milliclocks_per_byte: 312,
+        unroll_object_bound: Some(16),
+        ..llrm_mir::target::Tuning::PIN
+    };
+    let tti = X86::of_cpu("i486").expect("a cpu").with_tuning(tuning);
+    let options = Options {
+        opt_level: 3,
+        opt_size: false,
+        min_size: false,
+        only_when_forced: false,
+        prepare_for_lto: false,
+        target_unrolling: true,
+        inliner_follows: false,
+        speed_rate: true,
+    };
+    super::price::PRICED.with(|seen| seen.borrow_mut().clear());
+    super::unroll_function_hiding(&mut module, "f", &tti, options, None, 1).expect("unrolls");
+    let priced = super::price::PRICED.with(|seen| seen.borrow().clone());
+    assert!(!priced.is_empty(), "premise: the unroll was not priced: {}", printed(&module));
+    let calls = printed(&module).matches("call void").count();
+    assert_eq!(calls, 8, "{priced:?}\n{}", printed(&module));
+}

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/sroa.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/sroa.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/sroa.rs sha256:21c9de4edb72ce24fcb92e8a45d17ebe91c6e66092da889b6c1aefdaa702f998 -->
+<!-- src: crates/opt/llrm-transforms/src/sroa.rs sha256:2204896aecb7174d88fccd9d56dd78db2ebc6b8b323089b8d96aa43ede39cc9e -->
 
 # sroa
 
@@ -48,6 +48,9 @@ DEVIATE, each with its reason (line numbers are SROA.cpp's):
 - A memset or memcpy keeps no alias metadata of its own (`setAAMetadata`); a
   memmove split to a memcpy keeps its callee (`CreateMemCpy`, L4020); a
   lifetime marker names its size, as MIR's does.
+- A memset or memcpy keeps no alignment of its own (`setDestAlignment`,
+  `CreateAlignedLoad`); a memmove split to a memcpy keeps its callee
+  (`CreateMemCpy`, L4020); a lifetime marker names its size, as MIR's does.
 - `AssumptionCache`, `DomTreeUpdater`, statistics, names that follow
   `.sroa.` suffix rules.
 - Offsets are `i128` kept in `0..2^index width` after each GEP, as the

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/simplifylibcalls.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/simplifylibcalls.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/simplifylibcalls.rs sha256:b91239aeb096a0fccd92176f696b369e834369c8a843f77ffddb1f1a996ff808 -->
+<!-- src: crates/opt/llrm-transforms/src/simplifylibcalls.rs sha256:4478f66aa9bf17eb4f1dd219b0baf3795028cf6cbfee1e82dd4ef18a3c738b9b -->
 
 # simplifylibcalls
 
@@ -51,8 +51,6 @@ the compile states it. `strlen` of a constant string is its length, of a
   routine (`memchr`, `strlen`, `strncmp`, `strchr`) are untranslated, as is
   the character compare the pin makes of a `strchr` or `strstr` tested
   against its own string: such a call is left as it is.
-- D5: `memchr` of a constant array and size tested against null (the pin's
-  bit-field and OR-chain rewrite) is not translated.
 - D6: `stpcpy` with an unused result (the pin's `strcpy` call) and
   `stpcpy(x, x)` (its `strlen` call) are untranslated.
 - D7: `strncpy` of an empty source (the pin's `memset`) and of a bound past
