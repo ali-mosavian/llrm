@@ -1331,6 +1331,15 @@ impl Tti for AArch64 {
         })
     }
 
+    /// The 4-lane perfect-shuffle table (`getShuffleCost` L7160).
+    fn mask_shuffle_cost(
+        &self,
+        source: VectorTy,
+        mask: &[i32],
+    ) -> Option<Cost> {
+        crate::tti_vector::perfect_shuffle_cost(source, mask)
+    }
+
     /// `AArch64TTIImpl::getShuffleCost`
     /// ([L6978](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Target/AArch64/AArch64TargetTransformInfo.cpp#L6978)),
     /// a single-source shuffle (`tti_vector::shuffle_cost`).
