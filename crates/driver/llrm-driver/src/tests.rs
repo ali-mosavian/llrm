@@ -7622,3 +7622,47 @@ fn a_constant_copy_at_m32_stores_immediates() {
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
     assert!(listing.contains("168364039") && listing.contains("1694364"), "{listing}");
 }
+
+/// x86-m64 -O2: a vector compare against a constant, made again in each block
+/// that reads one lane of it (CodeGenPrepare's `sinkCmpExpression`), stayed one
+/// `pcmpgtb [const]` per block: the folded constant-pool load was not an
+/// invariant load for the pre-RA CSE, which only shared a plain load. The 16
+/// lane blocks of QuickrBasic's `func_lcase`/`func_ucase` made 16 compares
+/// each: 1,420 B against the pin's 880 B (funcs.c +1,040 B at -O2).
+#[test]
+fn a_vector_compare_against_a_constant_is_made_once_across_blocks_at_m64() {
+    let lane = |at: usize| {
+        let (this, next) = (format!("b{at}"), if at == 2 { "g".to_owned() } else { format!("b{}", at + 1) });
+        format!(
+            "{this}:\n  %c{at} = icmp sgt <16 x i8> %v, splat (i8 26)\n  %e{at} = extractelement <16 x i1> %c{at}, i64 {at}\n\
+             \x20 br i1 %e{at}, label %s{at}, label %{next}\ns{at}:\n  %x{at} = extractelement <16 x i8> %v, i64 {at}\n\
+             \x20 %q{at} = getelementptr i8, ptr %q, i64 {at}\n  store i8 %x{at}, ptr %q{at}\n  br label %{next}\n"
+        )
+    };
+    let text = format!(
+        "target datalayout = \"@m64-datalayout@\"\n\
+         define void @f(ptr %p, ptr %q) {{\nentry:\n  %v = load <16 x i8>, ptr %p\n  br label %b0\n{}{}{}g:\n  ret void\n}}\n",
+        lane(0),
+        lane(1),
+        lane(2)
+    );
+    let (built, _) = compiled(&flags(&["-m64", "-O2"]), &text, "lanes").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    let compares = listing.lines().filter(|line| line.trim_start().starts_with("pcmpgtb")).count();
+    assert_eq!(compares, 1, "one compare per lane block: {listing}");
+}
+
+/// `udiv`/`urem` of an `i32` by 19 (a ring buffer's `(i + 1) % 19`) was the
+/// 33-bit magic with its fix-up: `imul`, `shr 32`, `sub`, `shr 1`, `add`,
+/// `shr 4` (six extra instructions, repeated in a wait loop). The pin widens
+/// to `i64` at x86-64 (`BuildUDIV` L7031; `isZExtFree(i32, i64)`): one `mul`
+/// by a 64-bit magic.
+#[test]
+fn an_i32_divide_by_a_constant_is_one_wide_multiply_at_m64() {
+    let text = "target datalayout = \"@m64-datalayout@\"\n\
+                target triple = \"x86_64-unknown-linux-gnu\"\n\
+                define i32 @f(i32 %y) {\n  %r = urem i32 %y, 19\n  ret i32 %r\n}\n";
+    let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    assert!(listing.contains("mul") && !listing.contains("shr"), "{listing}");
+}

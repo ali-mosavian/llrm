@@ -284,7 +284,7 @@ fn equality_expansion(
 }
 
 /// `isOnlyUsedInZeroEqualityComparison(CI)`.
-fn equality_only(
+pub(super) fn equality_only(
     unit: &Unit,
     site: &Site,
 ) -> bool {
