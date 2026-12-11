@@ -190,6 +190,29 @@ pub const AT_DEFAULT: &[(&str, &str)] = &[
 /// aggregate 1.03 against 1.24.
 const FUNCTION_SCALE_PERCENT: i64 = 120;
 
+/// The least a module's `.text` is, as a percentage of the sum of its
+/// functions' estimates: `CodeModel::far_past_reach` skips the build a module
+/// that far past the reach would throw away. Measured on 3,016 module builds
+/// (`tests/run/c` and bench 2,012, the QuickrBasic units 1,004; both CPUs,
+/// -O1 to -Os, 2026-12-11): the object's `.text` over the estimate is 0.58 at
+/// the lowest for modules estimated over 20,000 B (31 builds, the sizes the
+/// rule can act on) and 0.86 over 40,000 B (12 builds); smaller ones go down to
+/// 0.36 and never reach the rule. The table overstates a module, so the floor
+/// is under 1. A module the floor misjudges costs a second build, not a
+/// different object: the build kept is checked against the built text. A
+/// change to `FUNCTION_SCALE_PERCENT` or to the table is a review of this
+/// floor.
+pub const TEXT_FLOOR_PERCENT: usize = 50;
+
+/// The most a module's `.text` is, as a percentage of the sum of its
+/// functions' estimates: a module whose estimate with its data and the
+/// runtime's room is under the reach by this much is not measured
+/// (`CodeModel::clearly_within_reach`). Measured 2026-12-11 on 3,016 module
+/// builds (see `TEXT_FLOOR_PERCENT`): the object's `.text` over the estimate is
+/// 1.10 at the highest for the 194 modules estimated over 6,000 B. A module
+/// the ceiling misjudges costs a second build, not a different object.
+pub const TEXT_CEILING_PERCENT: usize = 125;
+
 /// Bytes added to every function's estimate beyond the saved register (see
 /// `FUNCTION_SCALE_PERCENT`): the frame and returns the lowering emits that no
 /// operation names.
