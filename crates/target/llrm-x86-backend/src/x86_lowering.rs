@@ -5853,6 +5853,10 @@ pub(crate) fn mask_form_is_no_larger(
     }
     let all = (1u128 << bits) - 1;
     let mask = if inner_is_shl { ((all << c1) & all) >> c2 } else { ((all >> c1) << c2) & all };
+    // Encodings, from the m16 runtime's objects: `shl cx,4` c1 e1 04, `shr
+    // cx,1` d1 e9, `and cx,0x7ff8` 81 e1 f8 7f, `shl edx,16` 66 c1 e2 10,
+    // `and edx,0xffff0` 66 81 e2 f0 ff 0f 00. No encoder is reachable from
+    // the combiner, so the model is these forms.
     let prefix = u32::from(bits != 8 && bits != native);
     let shift = |amount: u32| if amount == 1 { 2 } else { 3 } + prefix;
     let narrow = mask < 0x80 || mask >= all - 0x7f;
