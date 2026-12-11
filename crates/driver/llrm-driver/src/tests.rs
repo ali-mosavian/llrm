@@ -6736,13 +6736,15 @@ fn a_nest_whose_rotation_hides_its_trip_count_is_priced_like_its_unrotated_shape
 /// (compile time x4.4 against none). The base compile notes the dimensions,
 /// each is compiled against the base alone and priced on the functions that
 /// differ, and a final compile is made only where two or more stay.
+/// LSR-OFF-TRIAL is a third dimension where LSR rewrote a loop: one compile
+/// more (7 selections of the two functions).
 #[test]
 fn the_os_trials_compile_each_dimension_against_the_base_once() {
     let text = include_str!("tests_data/recchop_trials.ll");
     let before = llrm_mir::counts::get(llrm_mir::counts::Event::Selections);
     compiled(&flags(&["-m32", "-Os", "-march=i486"]), text, "bench_recchop").unwrap();
     let selections = llrm_mir::counts::get(llrm_mir::counts::Event::Selections) - before;
-    assert!(selections <= 6, "{selections} selections of two functions: more than three compiles");
+    assert!(selections <= 8, "{selections} selections of two functions: more than four compiles");
 }
 
 /// TRIAL-CAP-M32: -Os on a module with a 2,000+ instruction function beside a
@@ -6850,7 +6852,8 @@ fn the_rotation_trial_assembles_the_module_twice_whatever_part_of_it_differs() {
         compiled(&flags(&["-m32", "-Os", "-march=i486"]), &text, "bench_prefix").unwrap();
         llrm_mir::counts::get(llrm_mir::counts::Event::Selections) - before
     };
-    // Five assemblies: the base, the rotation trial's (two is its floor,
+    // Six assemblies, LSR-OFF-TRIAL's the sixth (LSR rewrote the loops): the
+    // base, the rotation trial's (two is its floor,
     // whatever part of the module it changes), the latch trial's
     // (JT-LATCH-TRIAL, #10218: JumpThreading copied the latch), the kept
     // latch module whole and the leaf-fold pair's. Both trials save 20 B
@@ -6859,7 +6862,7 @@ fn the_rotation_trial_assembles_the_module_twice_whatever_part_of_it_differs() {
     // unrotated loops then save nothing more and are put back. Each selects
     // its three functions.
     let assembled = llrm_codegen::backend::reuse::without(selected);
-    assert_eq!(assembled, 15, "{assembled} selections of three functions in five assemblies, nothing taken");
+    assert_eq!(assembled, 21, "{assembled} selections of three functions in six assemblies, nothing taken");
     // The memo takes the lowering of a function an earlier assembly made the
     // same, so fewer are selected.
     let reused = selected();
