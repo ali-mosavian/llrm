@@ -223,7 +223,7 @@ fn seeds_of(
             continue;
         }
         let Some((rank, bits)) = scalar_of(context, instruction.ty) else { continue };
-        if !once_used(context, function, inst) {
+        if crate::slptree::is_analyzed(inst) || !once_used(context, function, inst) {
             continue;
         }
         let division = matches!(

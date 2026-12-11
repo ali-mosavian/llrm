@@ -2387,6 +2387,12 @@ pub trait Tti {
         false
     }
 
+    /// DEVIATE LSR-OFF-TRIAL (owner x86-m32, exit 2027-03-10):
+    /// `Tuning::lsr_off_trial_at_size`.
+    fn lsr_off_trial_at_size(&self) -> bool {
+        false
+    }
+
     /// DEVIATE LIR-COPY-TRIAL: `Tuning::loop_idiom_copy_trial_at_size`.
     fn loop_idiom_copy_trial_at_size(&self) -> bool {
         false
@@ -2591,6 +2597,18 @@ pub trait Tti {
 
     /// `Tuning::sink_select_arms`.
     fn sinks_select_arms(&self) -> bool {
+        false
+    }
+
+    /// DEVIATE CS2 (owner x86-m32, exit 2027-03-10), with `sinks_select_arms`:
+    /// only an arm that reads the select's other operand is made on its own
+    /// path (`c ? x - K : x`). The pin's form copies that operand and operates
+    /// on the copy; sunk, the operation is in place under the branch, and the
+    /// copy is all the sink saves. An arm that does not read it (`c ? m == 4 :
+    /// y`, `3 * x`) saves no copy and pays a branch, a split block and a live
+    /// range (m32 -O3 spill_store_order +0.2% from one such site). false: any
+    /// single-use arm.
+    fn sinks_select_arms_needs_other_operand(&self) -> bool {
         false
     }
 
@@ -3671,15 +3689,6 @@ pub trait Tti {
     /// 0.
     ///    [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp#L1369)
     fn folds_icmp_of_constant_phi(&self) -> bool {
-        false
-    }
-
-    /// DEVIATE X64-TRUTH-XOR (owner llrm-target-x86-m64-b, exit 2027-03-10, row
-    /// X64-TRUTH-XOR): `zext (icmp ne x, y)` of two values that are each 0
-    /// or 1 is `xor x, y` (GCC `simplify_truth_ops_using_ranges`). The pin
-    /// keeps the compare: a `cmp`, `setne` and the clearing `xor` for one
-    /// `xor`.
-    fn xors_truth_value_compare(&self) -> bool {
         false
     }
 

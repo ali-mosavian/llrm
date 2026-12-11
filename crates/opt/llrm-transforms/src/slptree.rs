@@ -22,19 +22,20 @@
 //!
 //! DEVIATE SLP1 arm64 2026-12-15 (closes when class row SLP lands): the tree
 //! has no reordered or reversed loads, no alternate-opcode or gather-of-loads
-//! entries; the scale by the
-//! loop's trip count is left out (it multiplies every entry alike, so the sign
-//! of the total is the same). A scalar the tree uses
-//! as a gather lane makes the tree not form, except
-//! in a tree of phis, where the lanes of one bundle are a shuffle of its
-//! vector. An external user placed before its bundle's last scalar is moved
-//! after the bundle (`slpschedule`), as `BlockScheduling` does.
+//! entries. A scalar the tree uses as a gather lane makes a seed, insert or
+//! reduction tree not form; in a store tree its lane is read through the
+//! extract of its vector, and in a tree of phis the lanes of one bundle are a
+//! shuffle of its vector. An external user placed before its bundle's last
+//! scalar is moved after the bundle (`slpschedule`), as `BlockScheduling` does.
 //!
 //! DEVIATE SLP3 arm64 2026-12-20 cost +22 Ir matmul O3 x86_64 (closes when
 //! class row SLP lands; row SLP3): `slpschedule`'s memory edges are the order
 //! of the writes, with no alias analysis (`calculateDependencies`,
-//! `isAliased`), and a bundle with a lane that is not its opcode (the pin's
-//! copyable `e + 0` for an extractelement) is a gather: matmul O3 652 against
+//! `isAliased`), and the copyable elements of `buildInstructionsState`
+//! (`slpcopyable`) are instruction lanes under an integer operation, fewer than
+//! half of a bundle of three or more: an extractelement lane (`e + 0`), a
+//! constant or argument lane, and a bundle with half or more copyable lanes
+//! (`CheckOperand`, L11290-11330) are a gather, so matmul O3 is 638 against
 //! the pin's 630. `BlockScheduling`'s dependency graph is otherwise not built:
 //! a load that stands after one of the window's stores must be one that
 //! `BasicAA`, scoped-noalias and TBAA say cannot read its bytes, and nothing
@@ -136,12 +137,32 @@ struct Entry {
     /// A gather whose lanes are all lanes of one entry's bundle: that entry,
     /// and the vector is a shuffle of its vector (`isGatherShuffledEntry`).
     source: Option<usize>,
+    /// `InstructionsState::isCopyableElement`: the lanes that are not the
+    /// bundle's operation; their scalar is not in `insts` and stays.
+    copyable: Vec<usize>,
+}
+
+/// A bundle's copyable lanes (`InstructionsState::HasCopyables`): the lanes
+/// that are not the bundle's operation, and the constant each reads as its
+/// second operand.
+#[derive(Default)]
+struct Copyable {
+    lanes: Vec<usize>,
+    identity: Option<llrm_mir::context::ConstantId>,
 }
 
 impl Entry {
     /// `getVectorFactor`: the lanes the entry's value has, repeats counted.
     fn width(&self) -> usize {
         if self.reuse.is_empty() { self.lanes.len() } else { self.reuse.len() }
+    }
+
+    /// The lane of `insts[index]`: a copyable lane has no instruction.
+    fn lane_of(
+        &self,
+        index: usize,
+    ) -> usize {
+        (0..self.lanes.len()).filter(|lane| !self.copyable.contains(lane)).nth(index).unwrap_or(index)
     }
 }
 
@@ -157,6 +178,13 @@ pub(crate) struct Tree {
     /// (`BlockScheduling`): a root with scalar users that stand before its
     /// last lane.
     reschedule: bool,
+    /// The scalars the pin keeps instead of extracting them
+    /// (`ExternalUsesAsOriginalScalar`), set when the tree is priced.
+    kept: std::cell::RefCell<Vec<InstId>>,
+    /// A store tree: the window's memory was proved apart from what stands
+    /// among its scalars (`schedulable`), so the order check adds no memory
+    /// edge for the tree's own accesses.
+    windowed: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -185,6 +213,12 @@ struct Builder<'a, 'u, 's> {
     /// Where each instruction of the block stands.
     position: std::borrow::Cow<'a, IdMap<InstId, usize>>,
     failed: bool,
+    /// The caller orders the block by dependence (`slpschedule`), so a gather
+    /// of a scalar the tree makes is not a failure.
+    ordering: bool,
+    /// A gather reads a scalar the tree makes as a vector (an extract feeds
+    /// it).
+    gathers_made: bool,
     /// The tree's check of the order reads what a gather reads, so a gather
     /// of lanes the tree makes is a shuffle of their entry, not a failure.
     shuffles: bool,
@@ -310,6 +344,7 @@ impl Builder<'_, '_, '_> {
                 blocks: Vec::new(),
                 insert: None,
                 source: Some(source),
+                copyable: Vec::new(),
             });
             return self.entries.len() - 1;
         }
@@ -321,7 +356,8 @@ impl Builder<'_, '_, '_> {
                 .and_then(|inst| self.made.get(&inst))
                 .is_some_and(|entry| self.entries[*entry].kind != Kind::Phi)
         }) {
-            self.failed = true;
+            self.gathers_made = true;
+            self.failed |= !self.ordering;
         }
         // `tryToFindDuplicates` for a gather: the distinct lanes and a shuffle
         // that repeats them, where that costs less than inserting every lane.
@@ -340,6 +376,7 @@ impl Builder<'_, '_, '_> {
             blocks: Vec::new(),
             insert: None,
             source: None,
+            copyable: Vec::new(),
         });
         self.entries.len() - 1
     }
@@ -362,7 +399,9 @@ impl Builder<'_, '_, '_> {
         let same = instructions.len() == unique.len()
             && instructions.iter().all(|inst| {
                 let (one, first) = (self.function.instruction(*inst), self.function.instruction(instructions[0]));
-                std::mem::discriminant(&one.opcode) == std::mem::discriminant(&first.opcode) && one.ty == first.ty
+                std::mem::discriminant(&one.opcode) == std::mem::discriminant(&first.opcode)
+                    && one.ty == first.ty
+                    && one.operands.len() == first.operands.len()
             });
         let first = same.then(|| self.function.instruction(instructions[0]));
         let state = first.map(|first| matches!(first.opcode, Opcode::Load { .. }));
@@ -387,7 +426,7 @@ impl Builder<'_, '_, '_> {
             Opcode::Binary(_) | Opcode::ICmp(_) | Opcode::FCmp(_) => 2,
             Opcode::Select => 3,
             Opcode::Cast(_) | Opcode::Load { .. } | Opcode::FNeg => 1,
-            Opcode::Call(_) => 3,
+            Opcode::Call(_) => first.operands.len(),
             _ => 0,
         });
         // `HasExtraReshuffle`: the columns, past the first, whose operands
@@ -754,20 +793,30 @@ impl Builder<'_, '_, '_> {
         arity: usize,
         swappable: bool,
         skip: usize,
+        copyable: &Copyable,
     ) -> Vec<Vec<Operand>> {
         let mut columns: Vec<Vec<Operand>> = vec![Vec::new(); arity];
+        // `getOperands` of a copyable lane: the value, and the operation's
+        // identity.
+        let operands_of = |lane: usize, inst: InstId| -> Vec<Operand> {
+            match copyable.identity.filter(|_| copyable.lanes.contains(&lane)) {
+                Some(identity) => vec![result_of(self.function, inst), Operand::Constant(identity)],
+                None => self.function.instruction(inst).operands.clone(),
+            }
+        };
         let pairs: Option<Vec<[Operand; 2]>> = swappable.then(|| {
             let pairs: Vec<[Operand; 2]> = insts
                 .iter()
-                .map(|inst| {
-                    let operands = &self.function.instruction(*inst).operands;
+                .enumerate()
+                .map(|(lane, inst)| {
+                    let operands = operands_of(lane, *inst);
                     [operands[skip], operands[skip + 1]]
                 })
                 .collect();
             self.reorder(&pairs)
         });
         for (lane, inst) in insts.iter().enumerate() {
-            let operands = &self.function.instruction(*inst).operands;
+            let operands = &operands_of(lane, *inst);
             for at in 0..arity {
                 let operand = match (&pairs, at.checked_sub(skip)) {
                     (Some(pairs), Some(slot @ (0 | 1))) => pairs[lane][slot],
@@ -777,6 +826,113 @@ impl Builder<'_, '_, '_> {
             }
         }
         columns
+    }
+
+    /// Whether the bundles made so far and the one of `insts` (its copyable
+    /// lanes aside) can be ordered in their block (`tryScheduleBundle`).
+    fn bundle_schedules(
+        &self,
+        insts: &[InstId],
+        copyable: &Copyable,
+    ) -> bool {
+        let Some(block) = self.function.parent(insts[0]) else { return false };
+        let mut bundles: Vec<(BlockId, Vec<InstId>, Vec<InstId>)> = self
+            .entries
+            .iter()
+            .filter(|entry| !matches!(
+                entry.kind,
+                Kind::Gather | Kind::Phi | Kind::Insert | Kind::Reduction
+            ))
+            .filter_map(|entry| Some((self.function.parent(*entry.insts.first()?)?, entry.insts.clone(), Vec::new())))
+            .collect();
+        let lanes = insts
+            .iter()
+            .enumerate()
+            .filter(|(lane, _)| !copyable.lanes.contains(lane))
+            .map(|(_, inst)| *inst)
+            .collect();
+        bundles.push((block, lanes, Vec::new()));
+        bundles_order(self.function, &bundles, &Default::default(), self.ordering)
+    }
+
+    /// `buildInstructionsState`'s copyable state (l.11087): where the lanes
+    /// are not one operation, the operation most of them are
+    /// (`findAndSetMainInstruction`), and the other lanes copyable, as long as
+    /// fewer than half the lanes are (`CopyableNum < VL / 2`, l.11257). A
+    /// bundle of two lanes and the operand checks past that rule are not
+    /// translated: the lanes stay a gather.
+    fn copyable_state(
+        &self,
+        insts: &[InstId],
+        reuse: &[i32],
+        lane_ty: TypeId,
+    ) -> Copyable {
+        let uniform = insts
+            .iter()
+            .all(
+                |inst| {
+                    let (one, two) = (self.function.instruction(insts[0]), self.function.instruction(*inst));
+                    one.ty == two.ty && one.opcode == two.opcode
+                },
+            );
+        if uniform || !reuse.is_empty() || insts.len() < 3 {
+            return Copyable::default();
+        }
+        // Two binary operations are `getSameOpcode`'s alternate-opcode state,
+        // which the pin keeps where the target has the instruction (l.11118):
+        // not translated, the lanes stay a gather.
+        let mut binary: Vec<BinaryOp> = Vec::new();
+        for inst in insts {
+            if let Opcode::Binary(op) = self.function.instruction(*inst).opcode
+                && !binary.contains(&op)
+            {
+                binary.push(op);
+            }
+        }
+        if binary.len() == 2
+            && insts.iter().all(|inst| matches!(self.function.instruction(*inst).opcode, Opcode::Binary(_)))
+        {
+            return Copyable::default();
+        }
+        // DEVIATE SLP3: an extractelement lane (`e + 0`) is not copyable here:
+        // its operand column is a gather of extracts the pin shuffles from one
+        // vector, which this tree prices higher (matmul O3 638 -> 666 Ir).
+        if insts.iter().any(|inst| self.function.instruction(*inst).opcode == Opcode::ExtractElement) {
+            return Copyable::default();
+        }
+        let lane_insts: Vec<Option<InstId>> = insts.iter().map(|inst| Some(*inst)).collect();
+        let Some(main) = crate::slpcopyable::find_main(self.function, &lane_insts) else {
+            return Copyable::default();
+        };
+        let lanes: Vec<usize> = insts
+            .iter()
+            .enumerate()
+            .filter(|(_, inst)| {
+                let data = self.function.instruction(**inst);
+                !(data.opcode == Opcode::Binary(main) && data.ty == self.function.instruction(insts[0]).ty)
+            })
+            .map(|(lane, _)| lane)
+            .collect();
+        let main_ty = insts
+            .iter()
+            .find_map(
+                |inst| {
+                    let data = self.function.instruction(*inst);
+                    (data.opcode == Opcode::Binary(main)).then_some(data.ty)
+                },
+            );
+        let mixed_types = insts
+            .iter()
+            .any(|inst| self.function.operand_type(self.context(), result_of(self.function, *inst)) != Some(lane_ty));
+        let Some(value) = crate::slpcopyable::identity(main) else { return Copyable::default() };
+        if lanes.is_empty()
+            || mixed_types
+            || main_ty.is_none()
+            || !crate::slpcopyable::kept_without_operand_checks(insts.len(), lanes.len())
+        {
+            return Copyable::default();
+        }
+        Copyable { lanes, identity: Some(self.context().int(lane_ty, value)) }
     }
 
     /// `buildTreeRec`.
@@ -827,11 +983,21 @@ impl Builder<'_, '_, '_> {
         // `getScalarsVectorizationLegality`: lanes that are all lanes of one
         // entry are a shuffle of its vector ("full overlap"); a bundle that
         // shares some lanes with entries is made, the scalar in each.
-        if self
-            .entries
-            .iter()
-            .any(|entry| entry.kind != Kind::Gather && insts.iter().all(|inst| entry.insts.contains(inst)))
-        {
+        // A phi of a loop that another entry made counts as one of its lanes
+        // (`IsPHIWithLoop && isVectorized(V)`, L11715-L11731).
+        let phis_in_loop = self.function.instruction(insts[0]).opcode == Opcode::Phi
+            && self.function.parent(insts[0]).is_some_and(|block| self.scaler.cx.loops.get_loop_for(block).is_some());
+        let overlap = |inst: &InstId, entry: &Entry| {
+            entry.insts.contains(inst)
+                || (phis_in_loop
+                    && self.function.instruction(*inst).opcode == Opcode::Phi
+                    && self.made.contains_key(inst))
+        };
+        if self.entries.iter().any(|entry| {
+            entry.kind != Kind::Gather
+                && entry.insts.contains(&insts[0])
+                && insts.iter().all(|inst| overlap(inst, entry))
+        }) {
             return self.gather(lanes, lane_ty);
         }
         // A bundle stands in one block; the tree may span several.
@@ -839,13 +1005,22 @@ impl Builder<'_, '_, '_> {
         if insts.iter().any(|inst| self.function.parent(*inst) != home) {
             return self.gather(lanes, lane_ty);
         }
-        let first = self.function.instruction(insts[0]).clone();
         let same = |one: &llrm_mir::module::Instruction, two: &llrm_mir::module::Instruction| {
             one.ty == two.ty && one.opcode == two.opcode
         };
         if lane_ty_of(self.context(), lane_ty).is_none() {
             return self.gather(lanes, lane_ty);
         }
+        // `buildInstructionsState`: where the lanes are not one operation, the
+        // one most of them are, the rest copyable.
+        let copyable = self.copyable_state(&insts, &reuse, lane_ty);
+        let first = match copyable.lanes.iter().min() {
+            Some(_) => {
+                let main = (0..insts.len()).find(|lane| !copyable.lanes.contains(lane)).expect("a main lane");
+                self.function.instruction(insts[main]).clone()
+            }
+            None => self.function.instruction(insts[0]).clone(),
+        };
         let (kind, arity, swappable, skip) = match &first.opcode {
             Opcode::Load { volatile: false, .. } => (Kind::Load, 0, false, 0),
             Opcode::Binary(op) => (Kind::Binary(*op), 2, commutative(*op), 0),
@@ -870,7 +1045,10 @@ impl Builder<'_, '_, '_> {
             Opcode::Call(_) if self.intrinsic(insts[0]) == Some(Intrinsic::FMulAdd) => (Kind::FMulAdd, 3, true, 0),
             _ => return self.gather(lanes, lane_ty),
         };
-        for inst in &insts[1..] {
+        for (lane, inst) in insts.iter().enumerate() {
+            if copyable.lanes.contains(&lane) {
+                continue;
+            }
             let other = self.function.instruction(*inst);
             let alike = match (&first.opcode, &other.opcode) {
                 (Opcode::Load { volatile: false, .. }, Opcode::Load { volatile: false, .. }) => other.ty == first.ty,
@@ -912,19 +1090,32 @@ impl Builder<'_, '_, '_> {
             None
         };
         let entry = self.entries.len();
+        // `tryScheduleBundle` (`BlockScheduling`): a bundle whose scalars wait
+        // on each other, or round a bundle already made, is a gather.
+        if self.ordering && !self.bundle_schedules(&insts, &copyable) {
+            return self.gather(lanes, lane_ty);
+        }
+        // A copyable lane's scalar stays: it is no instruction of the bundle.
+        let bundle: Vec<InstId> = insts
+            .iter()
+            .enumerate()
+            .filter(|(lane, _)| !copyable.lanes.contains(lane))
+            .map(|(_, inst)| *inst)
+            .collect();
         self.entries.push(Entry {
             kind,
             lanes: unique,
-            insts: insts.clone(),
+            insts: bundle.clone(),
             operands: Vec::new(),
             lane_ty,
             reuse,
             blocks: Vec::new(),
             insert: None,
             source: None,
+            copyable: copyable.lanes.clone(),
         });
         // The first entry of a scalar makes it (`getTreeEntries(V).front()`).
-        for inst in &insts {
+        for inst in &bundle {
             if !self.made.contains_key(inst) {
                 self.made.insert(*inst, entry);
             }
@@ -934,7 +1125,7 @@ impl Builder<'_, '_, '_> {
             let children: Vec<usize> = columns.into_iter().map(|column| self.build(column, depth + 1)).collect();
             self.entries[entry].operands = children;
         } else if arity > 0 {
-            let columns = self.columns(&insts, arity, swappable, skip);
+            let columns = self.columns(&insts, arity, swappable, skip, &copyable);
             let children: Vec<usize> = columns.into_iter().map(|column| self.build(column, depth + 1)).collect();
             self.entries[entry].operands = children;
         }
@@ -1004,7 +1195,9 @@ impl Builder<'_, '_, '_> {
                     block: self.block,
                     pure_calls: Default::default(),
                     reschedule: false,
+                    windowed: false,
                     reduction: None,
+                    kept: Default::default(),
                 };
                 let unpriced = (before..tree.entries.len()).any(|at| {
                     tree.entries[at].kind != Kind::Gather
@@ -1181,6 +1374,8 @@ pub(crate) fn try_window(
         made: IdMap::new(),
         position: std::borrow::Cow::Borrowed(position),
         failed: false,
+        ordering: true,
+        gathers_made: false,
         shuffles: false,
     };
     // The root: the stores.
@@ -1197,6 +1392,7 @@ pub(crate) fn try_window(
                 blocks: Vec::new(),
                 insert: None,
                 source: None,
+                copyable: Vec::new(),
             },
         );
     for store in stores {
@@ -1222,7 +1418,15 @@ pub(crate) fn try_window(
     }
     let mut entries = builder.entries;
     share_gathers(&mut entries);
-    let mut tree = Tree { entries, block, pure_calls: Default::default(), reschedule: false, reduction: None };
+    let mut tree = Tree {
+        entries,
+        block,
+        pure_calls: Default::default(),
+        reschedule: false,
+        windowed: true,
+        reduction: None,
+        kept: Default::default(),
+    };
     let made = builder.made;
     let builder_position = builder.position;
     let mut late_users = false;
@@ -1230,7 +1434,13 @@ pub(crate) fn try_window(
         llrm_support::debug!("slp", "tree: not schedulable");
         return None;
     }
-    tree.reschedule = late_users;
+    // A lane read through a gather is read from the vector's extract: the
+    // block is ordered by dependence.
+    tree.reschedule = late_users || builder.gathers_made;
+    if builder.gathers_made && !late_users && !bundles_are_acyclic(function, &tree) {
+        llrm_support::debug!("slp", "tree: the bundles wait on each other");
+        return None;
+    }
     let (tree, cost) = trim_non_profitable(unit, function, tree, align, tti, scaler)?;
     llrm_support::debug!("slp", "tree of {} entries x{}: cost {cost}", tree.entries.len(), stores.len());
     let made = made_of(&tree);
@@ -1259,6 +1469,8 @@ pub(crate) fn try_phis(
         made: IdMap::new(),
         position: std::borrow::Cow::Borrowed(&facts.position),
         failed: false,
+        ordering: false,
+        gathers_made: false,
         shuffles: true,
     };
     let root = builder.build(values, 0);
@@ -1274,7 +1486,15 @@ pub(crate) fn try_phis(
     }
     let mut entries = builder.entries;
     share_gathers(&mut entries);
-    let tree = Tree { entries, block, pure_calls: facts.pure_calls.clone(), reschedule: false, reduction: None };
+    let tree = Tree {
+        entries,
+        block,
+        pure_calls: facts.pure_calls.clone(),
+        reschedule: false,
+        windowed: false,
+        reduction: None,
+        kept: Default::default(),
+    };
     let made = builder.made;
     if tiny_and_not_fully_vectorizable(&tree) {
         llrm_support::debug!("slp", "phi tree x{}: tiny", phis.len());
@@ -1354,6 +1574,8 @@ pub(crate) fn try_seeds(
         made: IdMap::new(),
         position: std::borrow::Cow::Borrowed(&facts.position),
         failed: false,
+        ordering: false,
+        gathers_made: false,
         shuffles: false,
     };
     let root = builder.build(values, 0);
@@ -1364,7 +1586,15 @@ pub(crate) fn try_seeds(
     }
     let mut entries = builder.entries;
     share_gathers(&mut entries);
-    let tree = Tree { entries, block, pure_calls: facts.pure_calls.clone(), reschedule: true, reduction: None };
+    let tree = Tree {
+        entries,
+        block,
+        pure_calls: facts.pure_calls.clone(),
+        reschedule: true,
+        windowed: false,
+        reduction: None,
+        kept: Default::default(),
+    };
     let made = builder.made;
     if tiny_and_not_fully_vectorizable(&tree) {
         llrm_support::debug!("slp", "seed tree x{}: tiny", seeds.len());
@@ -1415,6 +1645,8 @@ pub(crate) fn try_inserts(
         made: IdMap::new(),
         position: std::borrow::Cow::Borrowed(&facts.position),
         failed: false,
+        ordering: false,
+        gathers_made: false,
         shuffles: false,
     };
     builder
@@ -1430,6 +1662,7 @@ pub(crate) fn try_inserts(
                 blocks: Vec::new(),
                 insert: Some(info),
                 source: None,
+                copyable: Vec::new(),
             },
         );
     for insert in inserts {
@@ -1444,7 +1677,15 @@ pub(crate) fn try_inserts(
     }
     let mut entries = builder.entries;
     share_gathers(&mut entries);
-    let tree = Tree { entries, block, pure_calls: facts.pure_calls.clone(), reschedule: false, reduction: None };
+    let tree = Tree {
+        entries,
+        block,
+        pure_calls: facts.pure_calls.clone(),
+        reschedule: false,
+        windowed: false,
+        reduction: None,
+        kept: Default::default(),
+    };
     if tiny_and_not_fully_vectorizable(&tree) {
         llrm_support::debug!("slp", "insert tree x{}: tiny", inserts.len());
         return None;
@@ -1605,6 +1846,8 @@ pub(crate) fn try_reduction(
         made: IdMap::new(),
         position: std::borrow::Cow::Borrowed(&facts.position),
         failed: false,
+        ordering: false,
+        gathers_made: false,
         shuffles: false,
     };
     // The root: the chain, whose uses of the values are not external ones.
@@ -1621,6 +1864,7 @@ pub(crate) fn try_reduction(
                 blocks: Vec::new(),
                 insert: None,
                 source: None,
+                copyable: Vec::new(),
             },
         );
     for link in &info.links {
@@ -1645,8 +1889,15 @@ pub(crate) fn try_reduction(
         llrm_support::debug!("slp", "reduction tree x{}: tiny", values.len());
         return None;
     }
-    let tree =
-        Tree { entries, block, pure_calls: facts.divides.clone(), reschedule: false, reduction: Some(info.clone()) };
+    let tree = Tree {
+        entries,
+        block,
+        pure_calls: facts.divides.clone(),
+        reschedule: false,
+        windowed: false,
+        reduction: Some(info.clone()),
+        kept: Default::default(),
+    };
     let (tree, total) = trim_non_profitable(unit, function, tree, 0, tti, scaler)?;
     // Scheduling is of the tree that stays: the trimmed subtrees are scalars.
     if !schedulable_phis(function, &tree) {
@@ -1818,7 +2069,9 @@ fn trim_non_profitable(
         block: tree.block,
         pure_calls: tree.pure_calls,
         reschedule: tree.reschedule,
+        windowed: tree.windowed,
         reduction: tree.reduction,
+        kept: Default::default(),
     };
     let made = made_of(&tree);
     let total = cost_of(unit, function, &tree, &made, store_align, tti, scaler)?;
@@ -1895,21 +2148,36 @@ fn bundles_are_acyclic(
         }
         bundles.push((block, entry.insts.clone(), gathered));
     }
+    if !bundles_order(function, &bundles, &tree.pure_calls, tree.windowed) {
+        llrm_support::debug!("slp", "phi tree: the bundles wait on each other");
+        return false;
+    }
+    true
+}
+
+/// Whether `bundles` (a block, the scalars of the bundle, what it reads
+/// through a gather), each one instruction, can be ordered in their blocks.
+fn bundles_order(
+    function: &Function,
+    bundles: &[(BlockId, Vec<InstId>, Vec<InstId>)],
+    pure_calls: &IdSet<InstId>,
+    lanes_apart: bool,
+) -> bool {
     let mut blocks: Vec<BlockId> = bundles.iter().map(|(block, ..)| *block).collect();
     blocks.sort_by_key(|one| one.0);
     blocks.dedup();
-    for block in blocks {
-        let here: Vec<(Vec<InstId>, Vec<InstId>)> = bundles
-            .iter()
-            .filter(|(one, ..)| *one == block)
-            .map(|(_, lanes, gathered)| (lanes.clone(), gathered.clone()))
-            .collect();
-        if !crate::slpschedule::acyclic(function, block, &here, &tree.pure_calls) {
-            llrm_support::debug!("slp", "phi tree: the bundles wait on each other");
-            return false;
-        }
-    }
-    true
+    blocks
+        .into_iter()
+        .all(
+            |block| {
+                let here: Vec<(Vec<InstId>, Vec<InstId>)> = bundles
+                    .iter()
+                    .filter(|(one, ..)| *one == block)
+                    .map(|(_, lanes, gathered)| (lanes.clone(), gathered.clone()))
+                    .collect();
+                crate::slpschedule::acyclic(function, block, &here, pure_calls, lanes_apart)
+            },
+        )
 }
 
 /// The memory dependence `BlockScheduling` finds between a window's stores and
@@ -2025,8 +2293,21 @@ fn schedulable(
                     _ => false,
                 };
                 if order > first && order < last && !made.contains_key(&inst) && writes {
-                    llrm_support::debug!("slp", "tree: a write stands among the loads");
-                    return false;
+                    // The loads move to the first: a plain store that touches
+                    // none of the loads after it may stay (`BlockScheduling`'s
+                    // memory dependence, `BatchAA`).
+                    let apart = matches!(function.instruction(inst).opcode, Opcode::Store { .. }) && {
+                        let mut separation = StoreSeparation::new(unit, std::iter::once(inst));
+                        entry
+                            .insts
+                            .iter()
+                            .filter(|load| at(load) > position[&inst])
+                            .all(|load| separation.clear(function, *load))
+                    };
+                    if !apart {
+                        llrm_support::debug!("slp", "tree: a write stands among the loads");
+                        return false;
+                    }
                 }
             }
         }
@@ -2255,6 +2536,8 @@ fn inst_count_vetoes(
     let (mut scalar, mut vector) = (0u64, 0u64);
     let mut sources: Vec<(Operand, u64)> = Vec::new();
     let mut extracted: Vec<InstId> = Vec::new();
+    // A scalar kept beside the vector reads its operands: an external use.
+    let kept = tree.kept.borrow().clone();
     let mut poor = false;
     for (at, entry) in tree.entries.iter().enumerate() {
         let scale = entry_scale(function, tree, at, scaler);
@@ -2306,9 +2589,13 @@ fn inst_count_vetoes(
         if !matches!(entry.kind, Kind::Store | Kind::Insert | Kind::Reduction) {
             for inst in &entry.insts {
                 let Some(result) = function.instruction(*inst).result else { continue };
-                let read_outside = function.users(result).iter().any(|used| {
-                    !made.contains_key(&used.user) && function.instruction(used.user).opcode != Opcode::InsertElement
-                });
+                let read_outside = function
+                    .users(result)
+                    .iter()
+                    .any(
+                        |used| (!made.contains_key(&used.user) || kept.contains(&used.user))
+                            && function.instruction(used.user).opcode != Opcode::InsertElement,
+                    );
                 if read_outside && !extracted.contains(inst) {
                     extracted.push(*inst);
                 }
@@ -2320,6 +2607,36 @@ fn inst_count_vetoes(
     vector > scalar && !(cost < 0 && poor)
 }
 
+thread_local! {
+    /// `AnalyzedScalars` of the function being vectorized.
+    static ANALYZED: std::cell::RefCell<llrm_mir::dense::IdSet<InstId>> = Default::default();
+}
+
+/// A new function: no scalar is analyzed yet.
+pub(crate) fn forget_analyzed() {
+    ANALYZED.with(|set| set.borrow_mut().clear());
+}
+
+/// `isAnalyzedScalar`: `inst` was in a narrow node of a tree that was priced.
+pub(crate) fn is_analyzed(inst: InstId) -> bool {
+    ANALYZED.with(|set| set.borrow().contains(&inst))
+}
+
+/// `getTreeCost`: the tree is priced, so its minimal vector nodes are analyzed,
+/// whatever the verdict (SLPVectorizer.cpp L18885); the once-used seeds do not
+/// retry them. An insert-rooted tree registers none.
+fn mark_analyzed(tree: &Tree) {
+    if tree.entries.first().is_some_and(|root| root.kind == Kind::Insert) {
+        return;
+    }
+    ANALYZED.with(|set| {
+        let mut set = set.borrow_mut();
+        for entry in tree.entries.iter().filter(|entry| entry.kind != Kind::Gather && entry.insts.len() <= 2) {
+            set.extend(entry.insts.iter().copied());
+        }
+    });
+}
+
 fn cost_of(
     unit: &MemUnit,
     function: &Function,
@@ -2329,6 +2646,7 @@ fn cost_of(
     tti: &dyn Tti,
     scaler: &Scaler,
 ) -> Option<i64> {
+    mark_analyzed(tree);
     let costs = entry_costs(unit, function, tree, made, store_align, tti, scaler)?;
     Some(costs.iter().map(|(priced, extracts)| priced + extracts).sum())
 }
@@ -2347,7 +2665,41 @@ fn entry_costs(
     let kind = cost_kind(function);
     let context = unit.context;
     let mut costs: Vec<(i64, i64)> = Vec::with_capacity(tree.entries.len());
+    // `ValueToExtUses` (SLPVectorizer.cpp L20134-20143): the scalars of the
+    // tree some user outside it reads, a phi in their loop not counted.
+    let phi_in_loop = |user: InstId, inst: InstId| {
+        if function.instruction(user).opcode != Opcode::Phi {
+            return false;
+        }
+        let (Some(phi_block), Some(block)) = (function.parent(user), function.parent(inst)) else { return false };
+        scaler
+            .cx
+            .loops
+            .get_loop_for(phi_block)
+            .is_some_and(|one| phi_block == block || scaler.cx.loops.get_loop_for(block).is_some_and(|l| l == one))
+    };
+    tree.kept.borrow_mut().clear();
+    let mut ext_uses: IdSet<InstId> = IdSet::default();
+    for entry in &tree.entries {
+        if matches!(
+            entry.kind,
+            Kind::Gather | Kind::Store | Kind::Insert | Kind::Reduction
+        ) {
+            continue;
+        }
+        for inst in &entry.insts {
+            let Some(result) = function.instruction(*inst).result else { continue };
+            if function
+                .users(result)
+                .iter()
+                .any(|used| !made.contains_key(&used.user) && !phi_in_loop(used.user, *inst))
+            {
+                ext_uses.insert(*inst);
+            }
+        }
+    }
     for (at, entry) in tree.entries.iter().enumerate() {
+        let mut kept: Vec<InstId> = Vec::new();
         let Some(priced) = entry_cost(unit, function, tree, at, entry, store_align, tti) else {
             llrm_support::debug!("slp", "entry {:?} x{}: not priced", entry.kind, entry.lanes.len());
             return None;
@@ -2362,6 +2714,7 @@ fn entry_costs(
             entry.reuse,
             entry.operands
         );
+        let at_entry = at;
         let mut here = (priced * scale, 0i64);
         // The lanes some user outside the tree reads are extracted.
         if !matches!(
@@ -2371,6 +2724,7 @@ fn entry_costs(
             let lane = lane_ty_of(context, entry.lane_ty)?;
             let vector = VectorTy { lane, count: entry.width() as u32 };
             for (index, inst) in entry.insts.iter().enumerate() {
+                let index = entry.lane_of(index);
                 let Some(result) = function.instruction(*inst).result else { continue };
                 // The first user outside fixes the scale
                 // (`ExtractCostCalculated`).
@@ -2401,7 +2755,50 @@ fn entry_costs(
                         kind,
                     )?;
                     let scale = scaler.scale_at(function, block, &[Operand::Value(result)]);
-                    here.1 += extract.valid.then_some(extract.value)? * scale as i64;
+                    let mut extract_cost = extract.valid.then_some(extract.value)?;
+                    // "Leave the scalar instructions as is if they are cheaper
+                    // than extracts" (SLPVectorizer.cpp L20125-20250).
+                    if (at_entry != 0 || entry.kind == Kind::Load) && !gathered {
+                        let operand_is_scalar = |operand: &Operand| match operand {
+                            Operand::Value(value) => match function.value(*value).def {
+                                ValueDef::Instruction(def) if made.contains_key(&def) => ext_uses.contains(&def),
+                                _ => true,
+                            },
+                            _ => true,
+                        };
+                        let scalar_cost = if function.instruction(*inst).opcode == Opcode::Phi {
+                            Some(0)
+                        } else {
+                            let cost = llrm_mir::instructioncost::instruction_cost(
+                                tti,
+                                unit.context,
+                                unit.layout,
+                                unit.globals,
+                                function,
+                                *inst,
+                                kind,
+                            );
+                            cost.valid.then_some(cost.value)
+                        };
+                        if let Some(scalar_cost) = scalar_cost
+                            && function.instruction(*inst).operands.iter().all(operand_is_scalar)
+                        {
+                            let mut keep = scalar_cost <= extract_cost;
+                            if keep && scalar_cost != 0 && extract_cost - scalar_cost <= 1 {
+                                let uses = entry.insts.iter().filter(|one| ext_uses.contains(one)).count()
+                                    - kept.len().min(entry.insts.iter().filter(|one| ext_uses.contains(one)).count());
+                                keep = uses <= 1 || !uses.is_power_of_two();
+                            }
+                            if keep {
+                                extract_cost = scalar_cost;
+                                tree.kept.borrow_mut().push(*inst);
+                                if !outside.is_some_and(|used| phi_in_loop(used.user, *inst)) {
+                                    kept.push(*inst);
+                                }
+                            }
+                        }
+                    }
+                    here.1 += extract_cost * scale as i64;
                 }
             }
         }
@@ -2508,7 +2905,15 @@ fn entry_cost(
                     let bits = lane_bits(context, entry.lane_ty);
                     Some(llrm_mir::tti::OperandInfo::constant(value as i128, bits))
                 };
-                let lanes: Option<Vec<_>> = entry.insts.iter().map(|inst| second(*inst)).collect();
+                // A copyable lane's second operand is the operation's identity.
+                let identity = crate::slpcopyable::identity(*op)
+                    .map(|value| llrm_mir::tti::OperandInfo::constant(value, lane_bits(context, entry.lane_ty)));
+                let lanes: Option<Vec<_>> = (0..entry.lanes.len())
+                    .map(|lane| match entry.copyable.contains(&lane) {
+                        true => identity,
+                        false => second(entry.insts[lane - entry.copyable.iter().filter(|c| **c < lane).count()]),
+                    })
+                    .collect();
                 let vector_second = match lanes {
                     Some(lanes) => llrm_mir::tti::OperandInfo {
                         constant: true,
@@ -3021,7 +3426,11 @@ pub(crate) fn emit(
         }
     }
     // The lanes some user outside the tree reads.
-    let tree_insts: Vec<InstId> = tree.entries.iter().flat_map(|entry| entry.insts.iter().copied()).collect();
+    // The scalars the pin keeps stay, reading the vectors' extracts as any
+    // outside user does (`ExternalUsesAsOriginalScalar`).
+    let kept = tree.kept.borrow().clone();
+    let tree_insts: Vec<InstId> =
+        tree.entries.iter().flat_map(|entry| entry.insts.iter().copied()).filter(|inst| !kept.contains(inst)).collect();
     // The blocks to put in order afterwards: the home block and each one a
     // bundle stands in (a phi tree's bundles may stand in any block).
     let mut blocks = vec![tree.block];
@@ -3044,7 +3453,11 @@ pub(crate) fn emit(
         }
         let vector = vectors[at].expect("a vector");
         for (lane, inst) in entry.insts.iter().enumerate() {
+            let lane = entry.lane_of(lane);
             let Some(result) = function.instruction(*inst).result else { continue };
+            if kept.contains(inst) {
+                continue;
+            }
             let outside: Vec<_> = function
                 .users(result)
                 .iter()
@@ -3184,7 +3597,7 @@ fn reschedule(
         }));
         let original: IdMap<InstId, usize> =
             function.iter_block(home).filter_map(|inst| position.get(&inst).map(|at| (inst, *at))).collect();
-        let scheduled = crate::slpschedule::schedule(function, home, &pure_calls, &original);
+        let scheduled = crate::slpschedule::schedule(function, home, &pure_calls, &original, tree.windowed);
         debug_assert!(scheduled, "a checked tree is schedulable");
     }
 }
