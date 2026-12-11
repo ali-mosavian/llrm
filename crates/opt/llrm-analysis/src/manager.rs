@@ -1430,6 +1430,11 @@ impl MssaGraph {
         Ok(std::rc::Rc::clone(self.accesses.get_or_init(|| std::rc::Rc::clone(made))))
     }
 
+    /// The graph and the accesses kept with it, if any.
+    pub fn into_parts(self) -> (crate::mssa::Mssa, Option<std::rc::Rc<memoryssa::Accesses>>) {
+        (self.mssa, self.accesses.into_inner())
+    }
+
     /// Whether the accesses have been fetched or kept.
     pub fn has_accesses(&self) -> bool {
         self.accesses.get().is_some()
