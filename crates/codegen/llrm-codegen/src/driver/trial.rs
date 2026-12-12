@@ -80,6 +80,9 @@ enum Dimension {
     OutlineHotCalls,
     /// DEVIATE LSR-OFF-TRIAL: LoopStrengthReduce does not run.
     SkipLsr,
+    /// DEVIATE CSR-OS-TRIAL: a callee-saved register's first use costs the
+    /// allocator nothing. A backend decision: the mid-end is the base's.
+    FreeCsr,
 }
 
 /// What the base compile noted for each dimension.
@@ -99,6 +102,9 @@ struct Noted {
     accepted: usize,
     /// The same for the sites in a loop.
     accepted_hot: usize,
+    /// The callee-saved first-use decisions the base's allocator made; set
+    /// once the base is assembled.
+    csr: usize,
 }
 
 impl Noted {
@@ -120,6 +126,7 @@ impl Noted {
                 .flat_map(|site| site.callees.iter())
                 .collect::<BTreeSet<_>>()
                 .len(),
+            csr: 0,
         }
     }
 
@@ -134,6 +141,7 @@ impl Noted {
             Dimension::KeepLatch => !self.latched.is_empty(),
             Dimension::KeepSwitch => self.lookups > 0,
             Dimension::SkipLsr => self.lsr_rewrote > 0,
+            Dimension::FreeCsr => self.csr > 0,
             Dimension::KeepCopyLoop => !self.copied.is_empty(),
             Dimension::KeepHintedCalls => !self.hinted.is_empty(),
             Dimension::KeepLoopCalls => !self.looped.is_empty(),
@@ -178,6 +186,9 @@ impl Dimension {
         if tti.lsr_off_trial_at_size() && !llrm_support::env_flag!("LLRM_NO_LSR_OFF_TRIAL") {
             all.push(Dimension::SkipLsr);
         }
+        if tti.csr_trial_at_size() && !llrm_support::env_flag!("LLRM_NO_CSR_TRIAL") {
+            all.push(Dimension::FreeCsr);
+        }
         if tti.opt_size_inline_outline_trial() && !llrm_support::env_flag!("LLRM_NO_OUTLINE_TRIAL") {
             all.push(Dimension::OutlineCalls);
             if tti.opt_size_inline_outline_hot_sites() {
@@ -199,6 +210,7 @@ impl Dimension {
             Dimension::KeepLatch => trial::with_kept_latches(body),
             Dimension::KeepSwitch => trial::with_refused_lookup_tables(body),
             Dimension::SkipLsr => trial::with_skipped_lsr(body),
+            Dimension::FreeCsr => crate::greedy::greedy::with_free_csr(body),
             Dimension::KeepCopyLoop => trial::with_kept_copy_loops(body),
             Dimension::KeepHintedCalls => trial::with_kept_hinted_calls(body),
             Dimension::KeepLoopCalls => trial::with_kept_loop_calls(body),
@@ -213,6 +225,12 @@ impl Dimension {
     /// the whole gain (QB m32 exec.c -Os: -618 B).
     fn is_tried_past_the_cap(self) -> bool {
         matches!(self, Dimension::SkipLsr)
+    }
+
+    /// Whether the dimension changes the backend only: the mid-end's program is
+    /// the base's, and the backend runs under it.
+    fn is_backend(self) -> bool {
+        matches!(self, Dimension::FreeCsr)
     }
 
     /// Whether the two compiles are priced with the loops' proven trip counts.
@@ -266,6 +284,7 @@ impl Dimension {
             Dimension::KeepLatch => "keep-latch",
             Dimension::KeepSwitch => "keep-switch",
             Dimension::SkipLsr => "skip-lsr",
+            Dimension::FreeCsr => "free-csr",
             Dimension::KeepCopyLoop => "keep-copy-loop",
             Dimension::KeepHintedCalls => "keep-hinted-calls",
             Dimension::KeepLoopCalls => "keep-loop-calls",
@@ -449,6 +468,8 @@ struct Variant {
     ipra: bool,
     /// The combiner left a chain alone for its -Os size rule.
     chain: bool,
+    /// Built with CSR-OS-TRIAL: assembled again under it.
+    free_csr: bool,
 }
 
 /// `program` assembled, noting whether the backend folded a leaf.
@@ -463,7 +484,14 @@ fn built(
     let built = assembled(&program, name, options)?;
     let ipra = trial::take_ipra_matters();
     let chain = combiner::left_at_size();
-    Ok(Variant { built, program, folded: crate::backend::leaffold::take_folded(), ipra, chain })
+    Ok(Variant {
+        built,
+        program,
+        folded: crate::backend::leaffold::take_folded(),
+        ipra,
+        chain,
+        free_csr: crate::greedy::greedy::csr_free(),
+    })
 }
 
 /// DEVIATE LEAF-FOLD-TRIAL: where the backend folded a leaf's constant into the
@@ -487,13 +515,14 @@ fn with_leaf_trial(
     // on for the ones after it.
     let (mut ipra_on, mut chain_on) = (false, false);
     let remade = |ipra_on: bool, chain_on: bool| {
-        combiner::rebuilding(chain_on, || {
-            if ipra_on {
-                trial::with_ipra_binds_local(|| assembled(&variant.program, name, options))
+        let again = || {
+            if variant.free_csr {
+                crate::greedy::greedy::with_free_csr(|| assembled(&variant.program, name, options))
             } else {
                 assembled(&variant.program, name, options)
             }
-        })
+        };
+        combiner::rebuilding(chain_on, || if ipra_on { trial::with_ipra_binds_local(again) } else { again() })
     };
     // DEVIATE IPRA-OS-TRIAL: the module assembled with the locally binding
     // callees' register facts, kept where the object is smaller.
@@ -710,7 +739,7 @@ impl Trials for Size<'_> {
         next.push(dimension);
         let program = compiled_with(&next, || optimized_program(self.module.clone(), self.again))?;
         let _ = Noted::take();
-        if alone {
+        if alone && !dimension.is_backend() {
             let cut = differing(&best.program.modules[0], &program.modules[0]);
             if llrm_support::debug::enabled("trial") {
                 eprintln!("trial: {} of the functions differ: {cut:?}", cut.len());
@@ -719,7 +748,8 @@ impl Trials for Size<'_> {
                 return Ok(None);
             }
         }
-        let variant = built(program, self.name, self.again)?;
+        let backend: Vec<Dimension> = next.iter().copied().filter(|one| one.is_backend()).collect();
+        let variant = compiled_with(&backend, || built(program, self.name, self.again))?;
         Ok(Some(Candidate { state: next, built: variant }))
     }
 
@@ -793,7 +823,10 @@ fn compiled_module_at_size(
 ) -> Result<masm::Module, String> {
     let _ = Noted::take();
     let base_program = optimized_program(module.clone(), options)?;
-    let noted = Noted::take();
+    let mut noted = Noted::take();
+    let _ = crate::greedy::greedy::take_csr_decisions();
+    let base = built(base_program, name, options)?;
+    noted.csr = crate::greedy::greedy::take_csr_decisions();
     // OS-OUTLINE-TRIAL's compile cost grows with its candidates, its gain does
     // not: a module of many candidate callees is not tried
     // (`Tti::opt_size_inline_outline_max_callees`).
@@ -809,7 +842,6 @@ fn compiled_module_at_size(
             _ => true,
         })
         .collect();
-    let base = built(base_program, name, options)?;
     if active.is_empty() {
         return with_leaf_trial(base, name, options, unpadded);
     }
@@ -867,7 +899,7 @@ pub fn without_size_unroll<T>(body: impl FnOnce() -> T) -> T {
 mod tests {
     use super::{Dimension, Sizes};
 
-    const ALL: [Dimension; 11] = [
+    const ALL: [Dimension; 12] = [
         Dimension::Unrotate,
         Dimension::RotateMore,
         Dimension::Unroll { limit: 16 },
@@ -879,6 +911,7 @@ mod tests {
         Dimension::OutlineCalls,
         Dimension::OutlineHotCalls,
         Dimension::SkipLsr,
+        Dimension::FreeCsr,
     ];
 
     /// Whether `dimension`'s compile of `bytes` and `work` replaces a kept one

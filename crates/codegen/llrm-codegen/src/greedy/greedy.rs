@@ -73,6 +73,28 @@ use crate::support::hash::{HashMap, HashSet};
 thread_local! {
     /// `MF->getFunction().hasOptSize()` for the body being allocated.
     pub static OPT_SIZE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// DEVIATE CSR-OS-TRIAL: the trial compile whose callee-saved first use is free.
+    static CSR_FREE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The callee-saved first-use decisions an -Os body made.
+    static CSR_DECIDED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether the CSR-OS-TRIAL compile is running (the assembly memo keys on it).
+pub fn csr_free() -> bool {
+    CSR_FREE.with(std::cell::Cell::get)
+}
+
+/// Runs `body` with a callee-saved register's first use free at -Os.
+pub fn with_free_csr<T>(body: impl FnOnce() -> T) -> T {
+    let before = CSR_FREE.with(|cell| cell.replace(true));
+    let value = body();
+    CSR_FREE.with(|cell| cell.set(before));
+    value
+}
+
+/// The -Os first-use decisions made since the last call.
+pub fn take_csr_decisions() -> usize {
+    CSR_DECIDED.with(|count| count.replace(0))
 }
 
 /// `-lcr-max-depth` (RegAllocGreedy.cpp#L95).
@@ -1666,6 +1688,11 @@ impl<'a> RAGreedy<'a> {
         let entry = split.mbfi.get_entry_freq().get_frequency();
         self.csr_cost =
             csr_cost_of(self.env.csr_cost(), self.env.csr_first_use_cost(), self.env.csr_cost_scale(), entry);
+        // DEVIATE CSR-OS-TRIAL: a push and a pop are bytes however cold the
+        // call a value lives across.
+        if OPT_SIZE.with(std::cell::Cell::get) && csr_free() {
+            self.csr_cost = BlockFrequency(0);
+        }
     }
 
     /// `tryAssignCSRFirstTime` (RegAllocGreedy.cpp#L2384): a callee-saved
@@ -1683,6 +1710,9 @@ impl<'a> RAGreedy<'a> {
         new_vregs: &mut Vec<u32>,
     ) -> Option<RegId> {
         let stage = self.extra.get_stage(virt.reg());
+        if OPT_SIZE.with(std::cell::Cell::get) {
+            CSR_DECIDED.with(|count| count.set(count.get() + 1));
+        }
         let csr_cost = self.csr_cost;
         let spill_first = self.env.csr_spill_first();
         let ss = self.split.as_mut()?;
