@@ -596,3 +596,12 @@ def test_a_real_clock_pair_is_refused_by_count_ab(tmp_path, monkeypatch):
     assert qbclock.count_ab_command([str(fixed), str(fixed), str(prog)]) == 0
     assert len(seen) == 2
     assert qbclock.count_ab_command(["--set", str(fixed), str(real_a), str(prog)]) == 2
+
+
+def test_the_clang_column_refuses_an_unset_pin_bin(tmp_path):
+    """PIN_BIN unset joined to "clang" and ran the PATH's clang (system 20.1.8): every m32 'vs pin clang' number was against the wrong compiler."""
+    env, log = rig(tmp_path)
+    env = {k: v for k, v in env.items() if k != "PIN_BIN"}
+    made = compile_line(env, "m32", "clang")
+    assert made.returncode != 0 and "PIN_BIN" in made.stderr, made.stderr
+    assert not log.exists() or "clang" not in log.read_text(), log.read_text()

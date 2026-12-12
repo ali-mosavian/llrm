@@ -100,6 +100,11 @@ impl Cpu {
 /// cold.
 const UNROLL_MILLICLOCKS_PER_BYTE: i64 = 500;
 
+/// `unroll_milliclocks_per_byte` by optimization level (index; -Os runs at
+/// -O2's level): none keeps [`UNROLL_MILLICLOCKS_PER_BYTE`], 0 is the pin's
+/// threshold alone (DEVIATE UP1-O3).
+const UNROLL_RATE_BY_LEVEL: [Option<i64>; 4] = [None, None, Some(0), Some(0)];
+
 /// Bytes, in thousandths, one inliner cost unit (an instruction) stands for.
 const BYTES_PER_COST_UNIT_MILLI: i64 = 4000;
 
@@ -109,6 +114,8 @@ pub struct AArch64 {
     pub cpu: Cpu,
     /// `unroll_milliclocks_per_byte`; the tests' knob.
     pub unroll_rate: i64,
+    /// [`UNROLL_RATE_BY_LEVEL`]; a test clears it to price at every level.
+    pub unroll_rate_by_level: [Option<i64>; 4],
     /// `Tuning::inline_threshold_o1`.
     pub inline_threshold_o1: Option<i64>,
     /// `Tuning::inline_trials_at_o1`.
@@ -128,6 +135,7 @@ impl AArch64 {
         Some(AArch64 {
             cpu,
             unroll_rate: UNROLL_MILLICLOCKS_PER_BYTE,
+            unroll_rate_by_level: UNROLL_RATE_BY_LEVEL,
             inline_threshold_o1: tuning.inline_threshold_o1,
             inline_trials_at_o1: tuning.inline_trials_at_o1,
         })
@@ -696,34 +704,6 @@ impl Tti for AArch64 {
         true
     }
 
-    /// DEVIATE (owner greedy-anyisa, exit 2026-11-15): the pin has no byte
-    /// trial. At -Os the trial that keeps `tmul`, `clamp`, `extend` inline
-    /// (smaller in bytes, the unit model refuses them) is bounded by the
-    /// caller's size, and jpeg_fixed's `bench_jpeg_fixed` is 600+
-    /// instructions. Cost: 16 trials of about 15 ms, jpeg_fixed -Os
-    /// compiles in 0.38 s, not 0.14 s. A callee rejected in one round is
-    /// not tried in the next (`inline_trial_skips_rejected`).
-    fn inline_trial_caller_limit(&self) -> usize {
-        20_000
-    }
-
-    /// DEVIATE (owner greedy-anyisa, exit 2026-11-30): the trial's copy goes
-    /// through the cleanup list, not the whole one: Ir of jpeg_fixed -Os
-    /// 1.39 G, not 2.95 G (pre-trial 1.38 G). The cleanup list misses a few
-    /// simplifications, so some trials decide otherwise (jpeg_single 3592
-    /// -> 3608 B, jpeg_fixed 3516 -> 3484 B; the sum is the same). Re-running
-    /// near misses with the whole list swaps the +16 B between the cells at
-    /// 2.05 G Ir (parked, #8278): `extend` and `receive` read alike in both and
-    /// pay in one only. Exit: a trial estimate that predicts the final
-    /// bytes of those two. Exception (w15): at speed a trial of a callee
-    /// with a loop uses the whole list, as the cleanup list has no loop
-    /// passes (vla -O2: the 8-site copy priced +644 B, the unrolled and
-    /// folded one is -40 B); at size the cleanup list stays (jpeg -Os +32 B
-    /// with the whole one).
-    fn inline_trial_light_simplify(&self) -> bool {
-        true
-    }
-
     fn inline_trial_skips_rejected(&self) -> bool {
         true
     }
@@ -882,15 +862,19 @@ impl Tti for AArch64 {
         self.unroll_rate
     }
 
-    /// DEVIATE UP1-O3 (owner arm64, exit 2026-12-21): at -O3 the pin's
-    /// threshold alone decides a full unroll. matmul -O3: the outer loop of
-    /// the checksum nest saves 157 clk for 370 B, under the 500 mclk/B rate,
-    /// was kept rolled where the pin unrolls all six loops (+9.8% clocks).
+    /// DEVIATE UP1-O3 (owner arm64, exit 2027-03-31): at -O2 and -O3 the pin's
+    /// threshold alone decides a full unroll ([`UNROLL_RATE_BY_LEVEL`]). -O3:
+    /// matmul's checksum nest saves 157 clk for 370 B, under the 500 mclk/B
+    /// rate, was kept rolled where the pin unrolls all six loops (+9.8%
+    /// clocks). -O2: the QB compiler's 3-trip loops (`select_op`, 35 to 84
+    /// B for 6 to 15 clk) stayed rolled where the pin unrolls them; nine
+    /// games +1.1% to +1.6% over the pin, with the price off +0.4% to +0.9%
+    /// (505 programs, none worse than 0.2%).
     fn unroll_milliclocks_per_byte_at(
         &self,
         opt_level: u32,
     ) -> i64 {
-        if opt_level >= 3 { 0 } else { self.unroll_rate }
+        self.unroll_rate_by_level.get(opt_level as usize).copied().flatten().unwrap_or(self.unroll_rate)
     }
 
     /// DEVIATE IND-MASK arm64 2026-12-15 (closes when class row VEC lands): see

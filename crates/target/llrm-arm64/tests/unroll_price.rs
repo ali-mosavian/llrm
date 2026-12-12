@@ -144,14 +144,13 @@ fn vector_lines(
 }
 
 /// jpeg_fixed -O2: a 16-trip dot product inside two loops of unknown count was
-/// unrolled (+104 B) for a saving counted over 32 x 32 assumed runs of the
-/// loops around it; the program's instructions did not move. Since #9916 the
-/// loop vectorizer takes it: one vector `mul`, three `mla`, one `addv`, no
-/// scalar `mul`.
+/// kept rolled for a saving counted over 32 x 32 assumed runs of the loops
+/// around it, and the loop vectorizer took it (22 instructions). The pin's
+/// threshold alone decides at -O2 (UP1-O3): the dot product is unrolled before
+/// the vectorizer, 39 instructions where the pin's own O2 pipeline makes 54;
+/// the program's instructions did not move (jpeg_fixed, qemu).
 #[test]
-fn a_loop_inside_unknown_loops_is_vectorized_not_unrolled_for_runs_nobody_counted() {
-    let source = include_str!("data/unroll_cold_nest.ll");
-    assert_eq!(vector_lines(source, "\tmla"), 3);
-    assert_eq!(vector_lines(source, "\taddv"), 1);
-    assert_eq!(vector_lines(source, "\tmul w"), 0);
+fn a_loop_inside_unknown_loops_is_unrolled_at_o2_under_the_pins_threshold() {
+    let insns = instructions(include_str!("data/unroll_cold_nest.ll"), Level::O2);
+    assert!(insns < 54, "{insns} instructions");
 }

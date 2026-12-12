@@ -144,8 +144,6 @@ const PASSES: &[(&str, fn(&mut pipeline::Options, bool))] = &[
     ("aarch64-atomic-cfg-tidy", |options, on| options.atomic_cfg_tidy = on),
     ("llrm-cgpaddr", |options, on| options.cgpaddr = on),
     ("llrm-typepromotion", |options, on| options.typepromotion = on),
-    ("llrm-spares", |options, on| options.spare_loads = on),
-    ("llrm-homes", |options, on| options.stored_homes = on),
     ("llrm-stable-loads", |options, on| options.stable_loads = on),
     ("tree-sra", |options, on| options.promote = on),
     ("move-loop-invariants", |options, on| options.hoist = on),
@@ -701,3 +699,20 @@ pub fn write_output(
 #[cfg(test)]
 #[path = "flags_tests.rs"]
 mod flags_tests;
+
+#[cfg(test)]
+mod retired_flags_tests {
+    use super::*;
+
+    /// `-fllrm-spares` and `-fllrm-homes` switched on two llrm-only module
+    /// passes that had no measured win and were retired; the flags are
+    /// unknown now, not silently accepted.
+    #[test]
+    fn the_retired_spares_and_homes_flags_are_not_pass_flags() {
+        let mut options = pipeline::Options::none();
+        for flag in ["-fllrm-spares", "-fllrm-homes", "-fno-llrm-spares", "-fno-llrm-homes"] {
+            assert!(!apply_pass_flag(&mut options, flag), "{flag}");
+        }
+        assert!(apply_pass_flag(&mut options, "-fllrm-stable-loads"), "premise: a live flag of the table");
+    }
+}

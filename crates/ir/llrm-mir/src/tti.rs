@@ -2171,9 +2171,9 @@ pub trait Tti {
         0
     }
 
-    /// DEVIATE UP1-O3 (owner arm64, exit 2026-12-21): the rate at `opt_level`.
-    /// -O3 is judged by clocks, not bytes, so a target may take the pin's
-    /// threshold alone there (0). Default: the rate of every level.
+    /// DEVIATE UP1-O3 (owner arm64, exit 2027-03-31): the rate at `opt_level`.
+    /// -O2 and -O3 are judged by clocks, not bytes, so a target may take the
+    /// pin's threshold alone there (0). Default: the rate of every level.
     fn unroll_milliclocks_per_byte_at(
         &self,
         _opt_level: u32,
@@ -4380,9 +4380,9 @@ pub trait Tti {
         basic_case_clusters(cases, index_bits, for_size)
     }
 
-    /// DEVIATE (owner m68k, exit 2026-11-24): the code size, in the unit of the
-    /// inliner's size view, of a switch's compares and jump table beyond its
-    /// one branch; `clusters` and `table` as
+    /// DEVIATE M68K-SWITCH-CODE-SIZE m68k 2027-03-12: the code size, in the
+    /// unit of the inliner's size view, of a switch's compares and jump
+    /// table beyond its one branch; `clusters` and `table` as
     /// [`Self::estimated_number_of_case_clusters`]. The pin counts a switch
     /// as one control-flow instruction in `CodeSize`, so a callee with a
     /// 7-compare switch looked to SZ1 like a branch. 0: the branch alone.
