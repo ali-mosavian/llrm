@@ -24,7 +24,8 @@
 //! `TargetLowering::getNegatedExpression`
 //! ([L7726](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L7726)).
 
-use super::dag::{NodeData, SDNodeFlags, SDValue};
+use super::actions::LoadExt;
+use super::dag::{MemInfo, NodeData, SDNodeFlags, SDValue};
 use super::dag_combiner::{CombineHooks, CombineLevel, DagCombiner};
 use super::fp_value::{self, FpClass};
 use super::isd::ISD;
@@ -664,6 +665,27 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
             } else {
                 self.dag.get_node(ISD::FpExtend, vt, &[inner])
             });
+        }
+        // fold (fpext (load x)) -> (fpext (fptrunc (extload x))): the x87 takes
+        // the narrow operand from memory (`fmul qword ptr [..]`) where
+        // an SSE load would be stored and reloaded.
+        let NodeData::Mem(info) = self.dag.node(n0).data else { return None };
+        if self.dag.opcode(n0) == ISD::Load && info.ext.is_none() && self.dag.users(n0).count() == 1 {
+            let legal = match (vt, info.mem_vt) {
+                (EVT::Simple(wide), EVT::Simple(mem)) => {
+                    self.tli.is_some_and(|tli| tli.is_load_ext_legal_or_custom(LoadExt::ExtLoad, wide, mem))
+                }
+                _ => false,
+            };
+            if legal {
+                let (chain, ptr) = (self.dag.operand(n0, 0), self.dag.operand(n0, 1));
+                let extended = self.dag.get_ext_load(LoadExt::ExtLoad, vt, chain, ptr, MemInfo { ext: None, ..info });
+                let one = self.dag.get_constant(1, self.dag.config().pointer);
+                let narrow = self.dag.get_node(ISD::FpRound, info.mem_vt, &[extended, one]);
+                self.replace_value(SDValue { node: n0.node, res: 1 }, SDValue { node: extended.node, res: 1 });
+                self.replace_value(n0, narrow);
+                return Some(extended);
+            }
         }
         None
     }

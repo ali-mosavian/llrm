@@ -871,6 +871,22 @@ impl TargetLowering {
         self.maps.load_ext.get(&(ext, vt, mem)).copied().unwrap_or(Action::Legal)
     }
 
+    /// `isLoadLegalOrCustom` of an extending load: a result type the target
+    /// holds in registers (a soft-float `f64` is no extending load's result),
+    /// and a legal or custom action.
+    pub fn is_load_ext_legal_or_custom(
+        &self,
+        ext: LoadExt,
+        vt: MVT,
+        mem: MVT,
+    ) -> bool {
+        self.types.is_type_legal(EVT::Simple(vt))
+            && matches!(
+                self.load_ext_action(ext, vt, mem),
+                Action::Legal | Action::Custom
+            )
+    }
+
     pub fn trunc_store_action(
         &self,
         vt: MVT,
