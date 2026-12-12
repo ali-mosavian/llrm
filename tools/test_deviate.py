@@ -363,3 +363,28 @@ def test_a_marker_on_the_field_or_at_the_call_or_a_pin_citation_clears_it():
 
 def test_the_tree_has_no_unmarked_tti_switch():
     assert deviate.unmarked_switches(deviate.target_texts()) == []
+
+
+IDLESS = "// DEVIATE (owner wasm, exit 2026-11-20), -O1 and -Og only: the write-through promote.\n"
+
+
+def test_a_marker_with_owner_and_exit_but_no_id_is_a_problem():
+    """`write_through`'s marker had no id, so the scan read none of it and `deviate 0 new` held past its exit."""
+    (found,) = deviate.read(IDLESS, "a.rs")
+    assert found.id == "NOID:a.rs:wasm:2026-11-20" and problems(found)[0].startswith("no id")
+
+
+def test_a_baselined_idless_marker_passes_and_a_new_one_fails():
+    (old,) = deviate.read(IDLESS, "a.rs")
+    (new,) = deviate.read(IDLESS, "b.rs")
+    bad, _ = deviate.check({old.id: old, new.id: new}, TODAY, OWNERS, set(), {old.id})
+    assert [line.split(" | ")[0] for line in bad] == [new.id]
+
+
+def test_prose_around_a_marker_is_not_an_idless_marker():
+    assert deviate.read("// An early exit (owner of the loop, see below) is taken.\n// DEVIATE FROM the pin, exit later.\n", "a.rs") == []
+
+
+def test_two_idless_markers_of_one_owner_and_exit_stay_two_ids():
+    ids = [one.id for one in deviate.read(IDLESS + "fn f() {}\n" + IDLESS, "a.rs")]
+    assert ids == ["NOID:a.rs:wasm:2026-11-20", "NOID:a.rs:wasm:2026-11-20~2"]
