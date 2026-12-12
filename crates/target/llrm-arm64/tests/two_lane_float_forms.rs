@@ -8,7 +8,7 @@ const HEAD: &str = "target triple = \"aarch64-unknown-linux-gnu\"\n\
 target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32\"\n";
 
 const LANES_IR: &str = r#"
-define void @lanes(ptr %p, ptr %o) {
+define void @lanes(ptr %p, ptr %o, i64 %n) {
 entry:
   br label %loop
 loop:
@@ -19,7 +19,7 @@ loop:
   %to = getelementptr float, ptr %o, i64 %i
   store float %high, ptr %to, align 4
   %next = add i64 %i, 1
-  %done = icmp eq i64 %next, 8
+  %done = icmp eq i64 %next, %n
   br i1 %done, label %exit, label %loop
 exit:
   ret void
@@ -50,11 +50,11 @@ define void @by_element(ptr %p, ptr %o) {
 "#;
 
 const LANES_C: &str = r#"#include <stdio.h>
-void lanes(const float *, float *);
+void lanes(const float *, float *, long);
 int main(void) {
   _Alignas(16) float in[16], out[8];
   for (int i = 0; i < 16; i++) in[i] = i + 1;
-  lanes(in, out);
+  lanes(in, out, 8);
   for (int i = 0; i < 8; i++) if (out[i] != in[2 * i + 1]) { printf("lanes %d\n", i); return 1; }
   return 0;
 }
@@ -104,7 +104,9 @@ fn compiled_and_run(
     std::fs::read_to_string(&asm).unwrap()
 }
 
-/// `st1 { v.s }[1], [x], #4`: lane 1 stored and the pointer stepped in one.
+/// `st1 { v.s }[1], [x], #4`: lane 1 stored and the pointer stepped in one. The
+/// trip count is unknown: the pin fully unrolls a count of 8 (-O2), no loop
+/// left.
 #[test]
 fn a_high_lane_stored_in_a_loop_is_a_post_indexed_st1() {
     let asm = compiled_and_run(LANES_IR, LANES_C);

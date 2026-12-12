@@ -5844,7 +5844,11 @@ fn a_win64_i128_argument_is_two_consecutive_i64_positions() {
     let call = listing_of(
         "declare i128 @g(i64, i64, i128)\ndefine i128 @f(i64 %a, i128 %b) {\n  %r = call i128 @g(i64 %a, i64 %a, i128 %b)\n  ret i128 %r\n}\n",
     );
-    assert!(call.contains("jmp g") && call.contains("mov r9, r8") && call.contains("mov r8, rax"), "{call}");
+    // The pin copies the last argument first: r9 <- r8, r8 <- rdx, rdx <- rcx,
+    // no temporary (the entry copies free each register before it is read).
+    let at = |line: &str| call.find(line).unwrap_or_else(|| panic!("no `{line}`: {call}"));
+    assert!(call.contains("jmp g") && !call.contains("rax"), "{call}");
+    assert!(at("mov r9, r8") < at("mov r8, rdx") && at("mov r8, rdx") < at("mov rdx, rcx"), "{call}");
 }
 
 #[test]

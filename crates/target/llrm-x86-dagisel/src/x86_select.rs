@@ -27,6 +27,7 @@ use llrm_dagisel::dag::SDValue;
 use llrm_dagisel::generated::ids::{isd, x86isd};
 use llrm_dagisel::interp::{Outcome, Selector};
 
+use crate::x86_and_imm::shrink_and_immediate;
 use crate::x86_arith_imm::select_arith_register_form;
 use crate::x86_divrem::select_divrem;
 use crate::x86_fcmp::{
@@ -150,6 +151,11 @@ pub fn select_node<D: AddrDag>(
             }
         }
         isd::ADD | isd::SUB | isd::AND | isd::OR | isd::XOR => {
+            if dag.opcode(node) == isd::AND {
+                if let Some(outcome) = shrink_and_immediate(selector, dag, hooks, node) {
+                    return outcome;
+                }
+            }
             if select_arith_register_form(dag, hooks, node) {
                 return Outcome::Selected;
             }
