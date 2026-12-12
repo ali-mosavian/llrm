@@ -202,6 +202,8 @@ pub struct Flags {
     /// Each `-f` as (index into `PASSES`, on), in order. gcc applies them
     /// over the level wherever they stand.
     passes: Vec<(usize, bool)>,
+    /// `-mllvm -unroll-runtime[=0|1]`.
+    unroll_runtime: Option<bool>,
     /// `-march=`: the CPU, by the name the target's `timings.times` gives
     /// gcc's.
     march: Option<String>,
@@ -305,6 +307,7 @@ impl Default for Flags {
             c_library: false,
             level: Level::O2,
             passes: Vec::new(),
+            unroll_runtime: None,
             march: None,
             mtune: None,
             machine: None,
@@ -368,7 +371,14 @@ impl Flags {
             "-disable-lsr" => self.disable_lsr(),
             "-mllvm" => match value("-mllvm")?.as_str() {
                 "-disable-lsr" => self.disable_lsr(),
-                other => return Err(format!("unknown -mllvm option {other}; the only one is -disable-lsr")),
+                // LLVM's `-unroll-runtime[=bool]` (cl::opt, LoopUnrollPass)
+                "-unroll-runtime" | "-unroll-runtime=1" | "-unroll-runtime=true" => self.unroll_runtime = Some(true),
+                "-unroll-runtime=0" | "-unroll-runtime=false" => self.unroll_runtime = Some(false),
+                other => {
+                    return Err(format!(
+                        "unknown -mllvm option {other}; the ones are -disable-lsr and -unroll-runtime[=0|1]"
+                    ));
+                }
             },
             "-g" => (self.debug, self.debug_format) = (true, Default::default()),
             "-g0" => self.debug = false,
@@ -585,6 +595,7 @@ impl Flags {
         if let Some(clocks) = self.milliclocks_per_byte {
             options.limits.milliclocks_per_byte = clocks;
         }
+        options.unroll_runtime = self.unroll_runtime;
         options
     }
 

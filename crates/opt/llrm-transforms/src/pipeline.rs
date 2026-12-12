@@ -272,6 +272,9 @@ pub struct Options {
     /// (`OnlyWhenForced`). -Os keeps it on: the unroller's own size threshold
     /// of 0 stops the copies.
     pub loop_unrolling: bool,
+    /// `-mllvm -unroll-runtime=0|1`: `UP.Runtime` over the target's. None = the
+    /// pin's.
+    pub unroll_runtime: Option<bool>,
     pub loopidioms: bool,
     pub sibcalls: bool,
     pub unswitch: bool,
@@ -369,6 +372,7 @@ impl Default for Options {
             unroll: true,
             second_inline: false,
             loop_unrolling: true,
+            unroll_runtime: None,
             loopidioms: true,
             sibcalls: true,
             unswitch: false,
@@ -421,6 +425,7 @@ impl Options {
             thread_jumps: false,
             backward_threading: true,
             loop_unrolling: false,
+            unroll_runtime: None,
             unswitch: false,
             split_loops: false,
             switch_conversion: false,
@@ -1251,6 +1256,7 @@ pub(crate) fn llvm_order(
                     opt_size: size,
                     only_when_forced: !applied.options.loop_unrolling,
                     target_unrolling: true,
+                    unroll_runtime: applied.options.unroll_runtime,
                     inliner_follows: true,
                     speed_rate: applied.options.prices_bytes(),
                     created: Default::default(),
@@ -1398,6 +1404,7 @@ pub(crate) fn llvm_order(
                     opt_size: size,
                     only_when_forced: !applied.options.loop_unrolling,
                     target_unrolling: false,
+                    unroll_runtime: applied.options.unroll_runtime,
                     inliner_follows: applied.options.inline.limit > 0 || applied.options.inline.last,
                     speed_rate: applied.options.prices_bytes(),
                     created: std::rc::Rc::clone(&created),

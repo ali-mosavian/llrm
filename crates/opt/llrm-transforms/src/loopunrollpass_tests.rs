@@ -37,6 +37,7 @@ fn unrolled_at(
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling: false,
+        unroll_runtime: None,
         inliner_follows: true,
         speed_rate: false,
     };
@@ -127,6 +128,7 @@ b2:
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling: false,
+        unroll_runtime: None,
         inliner_follows: true,
         speed_rate: false,
     };
@@ -266,6 +268,7 @@ b2:
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling: false,
+        unroll_runtime: None,
         inliner_follows: true,
         speed_rate: false,
     };
@@ -388,6 +391,7 @@ fn a_full_unroll_hands_over_the_loops_it_made() {
             opt_size: false,
             only_when_forced: false,
             target_unrolling: false,
+            unroll_runtime: None,
             inliner_follows: true,
             speed_rate: false,
             created: std::rc::Rc::clone(&created),
@@ -415,6 +419,7 @@ fn a_full_unroll_hands_over_the_inner_loop_of_its_first_trip() {
             opt_size: false,
             only_when_forced: false,
             target_unrolling: false,
+            unroll_runtime: None,
             inliner_follows: true,
             speed_rate: false,
             created: std::rc::Rc::clone(&created),
@@ -557,6 +562,7 @@ exit:
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling: false,
+        unroll_runtime: None,
         inliner_follows: true,
         speed_rate: false,
     };
@@ -859,6 +865,7 @@ fn unrolled_o1(
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling: false,
+        unroll_runtime: None,
         inliner_follows: true,
         speed_rate: false,
     };
@@ -991,6 +998,7 @@ fn test_a_function_the_unroll_leaves_alone_makes_no_loop_analyses() {
             opt_size: false,
             only_when_forced: false,
             target_unrolling: false,
+            unroll_runtime: None,
             inliner_follows: true,
             speed_rate: false,
             created: Default::default(),
@@ -1023,6 +1031,7 @@ fn test_partial_unrolls_in_sequence_build_one_dominator_tree_and_nest() {
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling: true,
+        unroll_runtime: None,
         inliner_follows: true,
         speed_rate: false,
     };
@@ -1064,6 +1073,7 @@ out:
             opt_size: false,
             only_when_forced: false,
             target_unrolling: false,
+            unroll_runtime: None,
             inliner_follows: true,
             speed_rate: false,
             created: Default::default(),
@@ -1104,6 +1114,7 @@ out:
             opt_size: false,
             only_when_forced: false,
             target_unrolling: false,
+            unroll_runtime: None,
             inliner_follows: true,
             speed_rate: false,
             created: Default::default(),
@@ -1147,6 +1158,7 @@ out:
             opt_size: false,
             only_when_forced: false,
             target_unrolling: false,
+            unroll_runtime: None,
             inliner_follows: true,
             speed_rate: false,
             created: Default::default(),
@@ -1218,6 +1230,7 @@ out:
             opt_size: false,
             only_when_forced: false,
             target_unrolling: false,
+            unroll_runtime: None,
             inliner_follows: true,
             speed_rate: false,
             created,
@@ -1242,6 +1255,7 @@ fn runtime_unrolled_text(text: &str) -> bool {
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling: true,
+        unroll_runtime: None,
         inliner_follows: true,
         speed_rate: false,
     };
@@ -1433,6 +1447,7 @@ fn unroll_on_costed_core(
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling,
+        unroll_runtime: None,
         inliner_follows: true,
         speed_rate: false,
     };
@@ -1501,6 +1516,7 @@ declare void @late(ptr)
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling: false,
+        unroll_runtime: None,
         inliner_follows: true,
         speed_rate: false,
     };
@@ -1552,6 +1568,7 @@ b2:
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling: false,
+        unroll_runtime: None,
         inliner_follows: true,
         speed_rate: false,
     };
@@ -1592,6 +1609,7 @@ fn runtime_unroll_counts(n: usize) -> usize {
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling: true,
+        unroll_runtime: None,
         inliner_follows: true,
         speed_rate: false,
     };
@@ -1663,6 +1681,7 @@ fn unrolls_table_fold_in(
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling,
+        unroll_runtime: None,
         inliner_follows: true,
         speed_rate: false,
     };
@@ -1783,6 +1802,7 @@ fn switch_around_a_call(cpu: &str) -> (bool, String) {
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling: false,
+        unroll_runtime: None,
         inliner_follows: true,
         speed_rate: false,
     };
@@ -1857,6 +1877,7 @@ fn unrolls_divide_loop(
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling: true,
+        unroll_runtime: None,
         inliner_follows: true,
         speed_rate: false,
     };
@@ -1910,6 +1931,7 @@ done:
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling: true,
+        unroll_runtime: None,
         inliner_follows: true,
         speed_rate: false,
     };
@@ -1963,6 +1985,7 @@ done:
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling: false,
+        unroll_runtime: None,
         inliner_follows: false,
         speed_rate: true,
     };
@@ -1998,6 +2021,7 @@ br i1 %c, label %loop, label %exit\nexit:\n  store <2 x float> %a2, ptr %p, alig
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling: false,
+        unroll_runtime: None,
         inliner_follows: true,
         speed_rate: false,
     };
@@ -2030,6 +2054,7 @@ store <2 x float> %s, ptr %p, align 8\n  %a2 = fadd <4 x float> %acc, %v\n  %n =
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling: false,
+        unroll_runtime: None,
         inliner_follows: true,
         speed_rate: false,
     };
@@ -2060,6 +2085,7 @@ br i1 %c, label %loop, label %exit\nexit:\n  store <2 x float> %a2, ptr %p, alig
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling: false,
+        unroll_runtime: None,
         inliner_follows: true,
         speed_rate: false,
     };
@@ -2177,6 +2203,7 @@ done:
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling: true,
+        unroll_runtime: None,
         inliner_follows: false,
         speed_rate: true,
     };
@@ -2264,6 +2291,7 @@ done:
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling: true,
+        unroll_runtime: None,
         inliner_follows: false,
         speed_rate: true,
     };
