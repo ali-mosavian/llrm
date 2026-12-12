@@ -454,9 +454,11 @@ impl TailMergeFunction for Tails<'_> {
             .expect("a free label");
         let whole = &mut self.f.blocks[position];
         let tail = Lowered { label: label.clone(), insts: whole.insts.split_off(at), locs: whole.locs.split_off(at) };
-        // The end of the block moved, and with it what its end does.
-        if self.f.dead_ends.contains(&origin) {
-            self.f.dead_ends.push(label.clone());
+        // The end of the block moved, and with it what its end does: the head
+        // no longer ends in the call that never returns, and falls into the
+        // tail.
+        if let Some(at) = self.f.dead_ends.iter().position(|one| *one == origin) {
+            self.f.dead_ends[at].clone_from(&label);
         }
         if tail.insts.iter().any(|inst| matches!(inst, Inst::BranchReg { link: false, .. })) {
             for (from, _) in self.f.indirect.iter_mut().filter(|(from, _)| *from == origin) {

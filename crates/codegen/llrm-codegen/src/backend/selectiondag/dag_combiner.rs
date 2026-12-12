@@ -835,8 +835,11 @@ pub trait CombineHooks {
     /// ([TargetLowering.cpp#L5105](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L5105)):
     /// a compare of a zero extension against a constant is made on the narrow
     /// value, whatever else reads the extension. The pin does it everywhere;
-    /// DEVIATE (owner llrm-arm64-vec, exit 2026-11-30): only where a target
-    /// says so, until each target's cells are judged with it.
+    /// DEVIATE NARROW-ZEXT-SETCC-DEFAULT (owner x86-m64, exit 2027-03-12): only
+    /// where a target says so (arm64 and x86 do). On the other targets the
+    /// pin's rule changes code: 6502 `div8_os.c` -O1/-O2 and
+    /// `shrink_wrapped_frame.c` -O1 differ with it on (2026-12-12), cells
+    /// not yet judged.
     fn narrow_zext_setcc(&self) -> bool {
         false
     }
@@ -3876,12 +3879,10 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
             return None;
         }
         let op = self.dag.opcode(value);
-        // DEVIATE (owner x86-m32, exit 2026-11-14): the pin also takes the
-        // borrow of USUBO and USUBO_CARRY. A target whose borrow is the
-        // inverted carry (the 6502's `sbc`) read it as the carry:
-        // `sub_overflow` returned 3 for 4 (#7850). Add only until the
-        // target states what its borrow is.
-        if !matches!(op, ISD::UAddOCarry | ISD::UAddO) {
+        if !matches!(
+            op,
+            ISD::UAddOCarry | ISD::USubOCarry | ISD::UAddO | ISD::USubO
+        ) {
             return None;
         }
         let vt = self.dag.node(value).values[0];

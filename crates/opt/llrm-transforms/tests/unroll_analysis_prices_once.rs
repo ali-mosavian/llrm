@@ -37,6 +37,7 @@ fn analysing_a_loop_prices_each_instruction_once_not_once_per_trip() {
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling: true,
+        unroll_runtime: None,
         inliner_follows: true,
         speed_rate: false,
     };

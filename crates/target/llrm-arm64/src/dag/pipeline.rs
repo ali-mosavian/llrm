@@ -416,6 +416,8 @@ impl CombineHooks for Aarch64Lowering {
             ISD::SetCC => super::combine::or_xor_chain(dag, node).or_else(|| {
                 (level == CombineLevel::AfterLegalizeDag).then(|| super::vector::cmtst_combine(dag, node)).flatten()
             }),
+            ISD::Target(aarch64_isd::BRCOND) => super::condcombine::cond_combine(dag, node, false),
+            ISD::Target(aarch64_isd::CSEL) => super::condcombine::cond_combine(dag, node, true),
             ISD::And | ISD::Or if level == CombineLevel::AfterLegalizeDag => {
                 super::ccmp::combine_and_or_csel(dag, node)
             }

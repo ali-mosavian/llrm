@@ -82,10 +82,10 @@ fn test_m32_o2_inline_prices_the_call_sequence_and_the_caller_s_run_count() {
 /// The analyzer prices phis, jumps and returns at nothing, as the pin does,
 /// so a loop whose ten float values rotate through phis looked like 31 B and
 /// was inlined (x87rotate -O2: 344 B -> 623 B, the callee being external and
-/// kept). The copies are real bytes: at -O1 it stays a call (-O2 takes the
-/// pin's verdict and inlines it).
+/// kept). The pin's verdict is the inline at -O2 and, since the m32 -O1 byte
+/// cut (INLINE-BARS-M32) was retired, at -O1 too.
 #[test]
-fn test_m32_inline_counts_the_phi_copies_of_a_loop_callee() {
+fn test_m32_o1_takes_the_pins_verdict_on_a_loop_callee_of_rotating_values() {
     let source = r#"
 extern void report(long value);
 long rot(short n, float seed)
@@ -107,7 +107,7 @@ int main(void) { report(rot(trips, 1.0f)); return 0; }
 "#;
     let Some((listing, _)) = compile("phis", source, &["-O1"]) else { return };
     let calls = listing.lines().filter(|line| line.contains("call") && line.contains("rot")).count();
-    assert_eq!(calls, 1, "a loop callee of ten rotating values stays a call:\n{listing}");
+    assert_eq!(calls, 0, "the pin inlines a loop callee of ten rotating values at -O1:\n{listing}");
 }
 
 /// A callee priced at more bytes than its call is refused at -O1, but a site

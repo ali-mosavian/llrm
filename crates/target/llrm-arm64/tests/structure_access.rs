@@ -8,7 +8,7 @@ fn asm(ir: &str) -> String {
     let (input, output) = (dir.path().join("t.ll"), dir.path().join("t.s"));
     std::fs::write(&input, ir).unwrap();
     let said = std::process::Command::new(env!("CARGO_BIN_EXE_llrm-arm64-llc"))
-        .args(["-S", "-O2", "-o"])
+        .args(["-S", "-O3", "-o"])
         .arg(&output)
         .arg(&input)
         .output()

@@ -2904,10 +2904,8 @@ b2:
     assert!(text.contains("phi ptr"), "{text}");
 }
 
-/// `Spares` and `Homes` are llrm-only (the pin has no counterpart for either)
-/// and cost 16.4 M Ir at d_faces; the default pipeline ran both. They are off
-/// at every level until `-fllrm-spares` / `-fllrm-homes`
-/// (docs/working/homes-spares.md).
+/// `stable_loads` is llrm-only (the pin has no counterpart): off at every level
+/// until `-fllrm-stable-loads`.
 #[test]
 fn the_llrm_only_module_passes_are_off_by_default_at_every_level() {
     for level in [
@@ -2919,7 +2917,7 @@ fn the_llrm_only_module_passes_are_off_by_default_at_every_level() {
         pipeline::Options::size(),
         pipeline::Options::min_size(),
     ] {
-        assert!(!level.spare_loads && !level.stored_homes && !level.stable_loads);
+        assert!(!level.stable_loads);
     }
 }
 

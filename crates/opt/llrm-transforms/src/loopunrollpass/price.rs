@@ -55,7 +55,7 @@ pub(super) fn full_unroll_pays(
     // DEVIATE Z80-UNROLL-SPEED-TRIAL: the compile that unrolls only what adds
     // no bytes prices every loop, an inlinable callee's too.
     let no_grow = trial::speed_unroll().is_some_and(trial::SpeedUnroll::refuses_unroll_growth);
-    let rate = if no_grow { NO_GROW_RATE } else { run.tti.unroll_milliclocks_per_byte_at(run.options.opt_level) };
+    let rate = if no_grow { NO_GROW_RATE } else { run.tti.unroll_milliclocks_per_byte() };
     // The early LoopFullUnrollPass unrolls a callee before the inliner sees it
     // (the pin's order): a veto in a function the inliner can take leaves a
     // small rolled helper that is then inlined, and unrolled, at every site
@@ -123,10 +123,9 @@ pub(super) fn full_unroll_pays(
     // 857 at 6) for 700 -> 292 B, and no rate keeps shellsort and jpeg at the
     // pin's bytes: the pin's value is kept at -O3, which leaves the rows
     // slower than gcc and clang.
-    // DEVIATE UP1-O3 (owner arm64, exit 2026-12-21): arm64 takes the pin's
-    // threshold alone at -O3, the price off (`unroll_milliclocks_per_byte_at`):
-    // modelled clocks on 12 cells, none worse than the best bar (matmul -6.1%,
-    // shellsort -17.3%, jpeg_single -1.8%, particle -2.9%).
+    // arm64 prices no unroll (`unroll_milliclocks_per_byte` 0): modelled clocks
+    // on 12 cells, none worse than the best bar (matmul -6.1%, shellsort
+    // -17.3%, jpeg_single -1.8%, particle -2.9%).
     let prices_nest = prices_nest_here;
     if !lost
         && pin
@@ -382,7 +381,7 @@ fn root_pays(
     if !uce.can_unroll() {
         return None;
     }
-    let rate = run.tti.unroll_milliclocks_per_byte_at(run.options.opt_level);
+    let rate = run.tti.unroll_milliclocks_per_byte();
     let prices_nest = run.tti.unroll_prices_nest_loops_without_outer_counter();
     Some(priced_verdict(
         run,

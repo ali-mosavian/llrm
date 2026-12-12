@@ -141,6 +141,9 @@ pub struct Options {
     /// `LoopUnrollPass` rather than `LoopFullUnrollPass`: `AllowPartial` and
     /// `UpperBound` are the target's, not forced off.
     pub target_unrolling: bool,
+    /// `-mllvm -unroll-runtime[=0|1]` (`UnrollRuntime`): the user's value for
+    /// `UP.Runtime`, over the target's; none = the pin's.
+    pub unroll_runtime: Option<bool>,
     /// The inliner still runs after this pass and may take an internal function
     /// (inlining is on and the function is not `noinline`): its loops are
     /// then left to be priced in the context of each site.
@@ -470,6 +473,10 @@ pub(crate) fn gather_unrolling_preferences(
     raised_threshold: bool,
 ) -> UnrollingPreferences {
     let mut up = gather_unrolling_preferences_of_target(run, has_calls, raised_threshold);
+    // `if (UnrollRuntime.getNumOccurrences() > 0) UP.Runtime = UnrollRuntime;`
+    if let Some(runtime) = run.options.unroll_runtime {
+        up.runtime = runtime;
+    }
     // Apply the values provided by the full unroll pass.
     if !run.options.target_unrolling {
         up.partial = false;
@@ -3036,6 +3043,8 @@ pub struct LoopFullUnroll {
     /// The pin's `LoopUnrollPass` (`AllowPartial`, `Runtime` and `UpperBound`
     /// from the target) where false is `LoopFullUnrollPass`.
     pub target_unrolling: bool,
+    /// `Options::unroll_runtime`.
+    pub unroll_runtime: Option<bool>,
     /// `Options::inliner_follows`.
     pub inliner_follows: bool,
     /// `Options::speed_rate`.
@@ -3099,6 +3108,7 @@ impl FunctionPass for LoopFullUnroll {
                 only_when_forced: self.only_when_forced,
                 prepare_for_lto: false,
                 target_unrolling: self.target_unrolling,
+                unroll_runtime: self.unroll_runtime,
                 inliner_follows: self.inliner_follows,
                 speed_rate: self.speed_rate,
             },

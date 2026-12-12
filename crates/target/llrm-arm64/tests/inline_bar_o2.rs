@@ -1,15 +1,15 @@
-//! The -O1 and -O2 inline bars are the target's own, not the pin's 225.
+//! The -O1 inline bar is the target's own, not the pin's 225 (-O2 is the pin's:
+//! `inline_bar_o2_is_the_pin.rs`).
 
 use llrm_arm64::tti::AArch64;
 use llrm_mir::tti::Tti;
 
-/// QB was 30,104 B of text over the best of gcc and clang at -O2 and 20,532 B
-/// of objects larger at -O1 with the pin's bar: the generic profile states a
-/// lower one for both, none for -O3.
+/// QB was 20,532 B of objects larger at -O1 with the pin's bar: the generic
+/// profile states a lower one there, none at -O2 or -O3.
 #[test]
-fn the_generic_profile_states_an_inline_bar_at_o1_and_o2_only() {
+fn the_generic_profile_states_an_inline_bar_at_o1_only() {
     let generic = AArch64::of_cpu("generic").unwrap();
-    assert_eq!([1, 2, 3].map(|level| generic.inline_threshold_at_level(level)), [Some(160), Some(160), None]);
+    assert_eq!([1, 2, 3].map(|level| generic.inline_threshold_at_level(level)), [Some(160), None, None]);
     let m1 = AArch64::of_cpu("apple-m1").unwrap();
     assert_eq!([1, 2, 3].map(|level| m1.inline_threshold_at_level(level)), [None, None, None]);
 }
@@ -30,9 +30,9 @@ define i32 @caller(i32 %a, i32 %b) {
 ";
 
 /// The decision reads it. The threshold printed carries the pin's single-block
-/// bonus of a half: 240 for a bar of 160, 337 for the pin's 225.
+/// bonus of a half: 240 for a bar of 160.
 #[test]
-fn the_inliner_judges_a_call_at_o1_and_o2_against_the_stated_bar() {
+fn the_inliner_judges_a_call_at_o1_against_the_stated_bar() {
     let bar = |level: &str| {
         let dir = tempfile::tempdir().unwrap();
         let ir = dir.path().join("c.ll");
@@ -51,5 +51,5 @@ fn the_inliner_judges_a_call_at_o1_and_o2_against_the_stated_bar() {
         let tail = log.split("threshold=").nth(1).unwrap_or_else(|| panic!("no threshold: {log}"));
         tail.split(')').next().unwrap().parse().unwrap()
     };
-    assert_eq!(["-O1", "-O2"].map(|level| threshold(&bar(level))), [240, 240]);
+    assert_eq!(threshold(&bar("-O1")), 240);
 }

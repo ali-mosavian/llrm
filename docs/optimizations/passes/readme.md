@@ -2,7 +2,7 @@
 
 # Passes
 
-From the `//!` headers of `crates/opt/llrm-transforms/src`: 333 documented, 0 undocumented.
+From the `//!` headers of `crates/opt/llrm-transforms/src`: 331 documented, 0 undocumented.
 
 The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipeline every driver runs: the order of the passes, the per-body fixed point, and which options switch them off.
 
@@ -169,7 +169,6 @@ The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipel
 | gvn | Reuses a value the function already has, so the same operation is not computed twice and the same bytes are not read again: LLVM's GVN and gcc's FRE/PRE. | `EqualCalls` runs early in the body pipeline, before `tailrec`; `Gvn` after | [gvn](gvn.md) |
 | hardwareloops | A counted loop whose target counts in hardware: LLVM's `HardwareLoops` (`hardware-loops`; HardwareLoops.cpp and `HardwareLoopInfo` at `d1106deb71cc`). | In the strength slot, after `lsr`, only for a target whose | [hardwareloops](hardwareloops.md) |
 | hoistcommon | The code that opens the arms of a branch in the same way runs before the branch once: `hoistCommonCodeFromSuccessors` of SimplifyCFG. | Named by `simplifycfg`, `sinkcommon`. | [hoistcommon](hoistcommon.md) |
-| homes | Marks each phi whose value also sits in a memory cell with `!llrm.home`, naming a store of that cell, so a spill of the phi reads the cell instead of paying for a slot. | Last in the module pipeline, after `spares`, so the instruction ids it names | [homes](homes.md) |
 | icmpchain | A branch on an or/and chain of compares of one value with constants, turned into a switch (or a range check): LLVM's [`SimplifyCFGOpt::simplifyBranchOnICmpChain`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/SimplifyCFG.cpp#L5469) with `ConstantComparesGatherer` ([L580](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/SimplifyCFG.cpp#L580)). | Named by `simplifycfg`. | [icmpchain](icmpchain.md) |
 | indirectbrexpand | Replace `indirectbr` by a `switch` over block numbers, for a target that has no jump through a register. | Named by `pipeline`. | [indirectbrexpand](indirectbrexpand.md) |
 | indvars | Settles what a loop's counters are worth: a counter's value after its loop becomes a number, and a narrow counter read as a wider index becomes a counter of that width. | In the body pipeline after `promote`. With `-ftree-ch` (not at -Os) it runs | [indvars](indvars.md) |
@@ -302,7 +301,6 @@ The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipel
 | slpseeds | `SLPVectorizer`'s roots that are no chain, phi or reduction: the operands of the stores of a block, and the instructions read once. | In `slpvectorize`, after the store chains, the reductions and the compares: | [slpseeds](slpseeds.md) |
 | slptree | `SLPVectorizer`'s tree: a window of consecutive stores, and the loads, arithmetic, casts, compares, selects and `llvm.fmuladd` calls that make their values, become vector code when the cost model says the vectors are cheaper. | Under `slpvectorize`, on a window of stores whose values are not all | [slptree](slptree.md) |
 | slpvectorize | `SLPVectorizer`'s store chains: consecutive stores of one scalar type become vector stores when the cost model says the vector is cheaper. | At the pin's `slp-vectorizer` slot (`PassBuilderPipelines.cpp` l.1455). | [slpvectorize](slpvectorize.md) |
-| spares | Keeps what the optimizer proved of a fixed-cell load for instruction selection: each write that leaves the load's bytes as they were, as `!llrm.spares` on the load, so the spiller can rematerialize the load past those writes. | Once, last in [`crate::pipeline`](pipeline.md) with `homes`, so the instruction ids it | [spares](spares.md) |
 | speculate | A block that only a branch reaches and that jumps back to the branch's other target runs before the branch, its phis in the target becoming selects: the `speculativelyExecuteBB` step of SimplifyCFG. | Named by `branchtocommon`, `simplifycfg`, `twoentryphi`. | [speculate](speculate.md) |
 | spill | The one spill model every pricing of register pressure shares: what values past the target's registers cost. | [`crate::profit`](profit.md) (`spill_forecast`, `weighted`) prices every motion with | [spill](spill.md) |
 | splitcopy | A `memcpy` into a local nothing else can reach becomes the loads and stores of the bytes the local is read as. | Inside [`crate::promote`](promote.md)'s `Sroa`, before it scalarizes the aggregate's | [splitcopy](splitcopy.md) |

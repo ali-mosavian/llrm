@@ -17,28 +17,52 @@ fn a_store_loop_the_pin_prices_below_zero_stays_a_call_where_the_object_is_small
 }
 
 /// jpeg_fixed -Os: `tmul`, a multiply-divide the unit model refuses at each
-/// site, was never tried inline because its callers are over 300 instructions
-/// (the byte trial's bound); the copies are smaller than the calls and the
-/// function (jpeg_fixed 3616 -> 3516 B).
+/// site, is not tried inline in the callers over 300 instructions (the byte
+/// trial's bound, the pin's default; arm64 raised it to 20,000 and took
+/// jpeg_fixed 3616 -> 3516 B, +52 B of QB -Os for 38% more compile).
 #[test]
-fn small_helpers_of_a_large_caller_are_tried_inline_at_os() {
+fn small_helpers_of_a_caller_over_the_trial_limit_stay_calls_at_os() {
     let asm = driver::assembly(include_str!("data/jpeg_fixed_os.ll"), Platform::Linux, Level::Os).expect("lowers");
     let kept: Vec<&str> =
         ["tmul"].into_iter().filter(|name| asm.lines().any(|line| *line == format!("{name}:"))).collect();
-    assert!(kept.is_empty(), "left as functions: {kept:?}");
+    assert_eq!(kept, ["tmul"], "left as functions: {kept:?}");
 }
 
-/// jpeg_fixed -Os: a callee the byte trial rejected was tried again in the next
-/// round of the same caller (`message`, `next16` and `put32` twice each), each
-/// trial a simplifier run over the caller: 0.38 s against 0.14 s. One compile
-/// only (`LLRM_ARM64_NO_TRIAL`): the -Os trials (rotation, merge, site) compile
-/// the module again, and each compile tries `message` afresh, which the log
-/// showed as four tries of one callee.
+/// jpeg_fixed -Os: the SZ2 trial's copy goes through the whole simplifier list
+/// as the pin's default says. arm64 ran it through the cleanup list (1.39 G
+/// instructions to compile against 2.95 G on a 600-instruction caller), +416 B
+/// of QB -Os for +88% compile on that cell; with the caller limit at the
+/// default too the pair compiles 27% cheaper than before.
 #[test]
-fn a_callee_the_trial_rejected_is_not_tried_again_in_the_same_caller() {
+fn the_byte_trial_simplifies_its_copy_with_the_whole_list() {
     let dir = tempfile::tempdir().unwrap();
     let ir = dir.path().join("jpeg_fixed_os.ll");
     std::fs::write(&ir, include_str!("data/jpeg_fixed_os.ll")).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_llrm-arm64-llc"))
+        .env("LLRM_INLINE_REMARKS", "1")
+        .arg("-Os")
+        .arg("-o")
+        .arg(dir.path().join("o.o"))
+        .arg(&ir)
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&output.stderr);
+    let trials: Vec<&str> = log.lines().filter(|line| line.contains("SZ2 trial of")).collect();
+    assert!(!trials.is_empty(), "premise: trials run\n{log}");
+    let light: Vec<&&str> = trials.iter().filter(|line| line.contains("cleanup list")).collect();
+    assert!(light.is_empty(), "trials on the cleanup list: {light:?}");
+}
+
+/// qb_refs -Os, callers under the pin's 300-instruction trial limit: a callee
+/// the byte trial rejected was tried again in the next round of the same caller
+/// (`argnode` twice in `arrayarg` and `fieldarg`), each trial a simplifier run
+/// over the caller. One compile only (`LLRM_ARM64_NO_TRIAL`): the -Os trials
+/// compile the module again, and each compile tries a callee afresh.
+#[test]
+fn a_callee_the_trial_rejected_is_not_tried_again_in_the_same_caller_under_300() {
+    let dir = tempfile::tempdir().unwrap();
+    let ir = dir.path().join("qb_refs_os.ll");
+    std::fs::write(&ir, include_str!("data/qb_refs_os.ll")).unwrap();
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_llrm-arm64-llc"))
         .env("LLRM_INLINE_REMARKS", "1")
         .env("LLRM_ARM64_NO_TRIAL", "1")
@@ -65,28 +89,4 @@ fn a_callee_the_trial_rejected_is_not_tried_again_in_the_same_caller() {
         }
     }
     assert!(trials > 0, "premise: trials run\n{log}");
-}
-
-/// jpeg_fixed -Os: every SZ2 trial ran the whole simplifier list over a
-/// 600-instruction caller, 2.95 G instructions to compile it against 1.38 G
-/// before the trial existed. The trial's copy goes through the cleanup list
-/// (1.39 G); `tmul` is still inlined.
-#[test]
-fn the_byte_trial_simplifies_its_copy_with_the_cleanup_list() {
-    let dir = tempfile::tempdir().unwrap();
-    let ir = dir.path().join("jpeg_fixed_os.ll");
-    std::fs::write(&ir, include_str!("data/jpeg_fixed_os.ll")).unwrap();
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_llrm-arm64-llc"))
-        .env("LLRM_INLINE_REMARKS", "1")
-        .arg("-Os")
-        .arg("-o")
-        .arg(dir.path().join("o.o"))
-        .arg(&ir)
-        .output()
-        .unwrap();
-    let log = String::from_utf8_lossy(&output.stderr);
-    let trials: Vec<&str> = log.lines().filter(|line| line.contains("SZ2 trial of")).collect();
-    assert!(!trials.is_empty(), "premise: trials run\n{log}");
-    let whole: Vec<&&str> = trials.iter().filter(|line| !line.contains("cleanup list")).collect();
-    assert!(whole.is_empty(), "trials on the whole list: {whole:?}");
 }

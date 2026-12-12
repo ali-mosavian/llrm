@@ -2,7 +2,7 @@
 //! (`BuildSDIV`). Each case first failed: a vector `sdiv`/`srem` was
 //! `CannotSelect`, LICM panicked on it, and `shrn` had no encoding.
 
-use llrm_arm64::driver;
+use llrm_arm64::driver::{self, Level};
 use llrm_arm64::machine::Platform;
 
 fn assembly(
@@ -76,7 +76,7 @@ exit:
 }}
 "#
     );
-    driver::assembly(&ir, Platform::Linux, true).expect("lowers")
+    driver::assembly(&ir, Platform::Linux, Level::O3).expect("lowers")
 }
 
 /// A loop of `sdiv i32 %x, 11` stayed scalar (`smull` of one lane per
@@ -121,7 +121,7 @@ exit:
   ret i64 %res
 }
 "#;
-    let asm = driver::assembly(ir, Platform::Linux, true).expect("lowers");
+    let asm = driver::assembly(ir, Platform::Linux, Level::O3).expect("lowers");
     assert!(asm.contains("smull"), "{asm}");
     assert!(asm.contains(".4s") || asm.contains(".2s"), "{asm}");
 }

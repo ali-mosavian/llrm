@@ -1,7 +1,7 @@
-//! INLINE-BARS-M32: m32 -O1 inlines at the pin's 225 under the byte-rate cut a
-//! level entry arms. Without the cut QB's m32 -O1 text was over the best of
-//! gcc and clang; at a bar of 125, x_dct ran 44% more instructions. Needs
-//! `LLRM_LLC`.
+//! m32 -O1 inlines at the pin's 225 with no byte-rate cut. The cut (row
+//! INLINE-BARS-M32) left a callee under the bar a call where the pin inlines
+//! it, at more executed instructions (QB wide -0.4%, C corpus -0.33% geomean
+//! without it). Needs `LLRM_LLC`.
 
 #[path = "common/scratch.rs"]
 mod scratch;
@@ -44,14 +44,13 @@ fn calls_leaf(
     std::fs::read_to_string(&output).unwrap().lines().any(|line| line.contains("call") && line.contains("leaf"))
 }
 
-/// Fails without the entry (no cut).
+/// Fails with the cut: its bytes do not repay the inline, the pin inlines it.
 #[test]
-fn o1_refuses_an_inline_that_does_not_pay_for_its_bytes() {
+fn o1_inlines_under_the_pins_bar_whatever_the_bytes() {
     assert!(!calls_leaf("once", source(32, ONCE), "-O2"), "premise: -O2 inlines it");
-    assert!(calls_leaf("once", source(32, ONCE), "-O1"), "-O1 took an inline its bytes do not repay");
+    assert!(!calls_leaf("once", source(32, ONCE), "-O1"), "-O1 kept a call the pin inlines");
 }
 
-/// Fails with the bar at 125.
 #[test]
 fn o1_inlines_a_hot_callee_under_the_pins_bar() {
     assert!(!calls_leaf("hot", source(24, HOT), "-O1"), "-O1 left a hot callee under 225 a call");

@@ -74,6 +74,7 @@ done:
         only_when_forced: false,
         prepare_for_lto: false,
         target_unrolling: false,
+        unroll_runtime: None,
         inliner_follows: true,
         speed_rate: true,
     };

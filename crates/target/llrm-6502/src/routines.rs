@@ -33,6 +33,17 @@ pub fn judge_clocks_per_byte() -> u32 {
         .expect("judge.clocks_per_byte is a count")
 }
 
+/// What the outliner may give up for a byte at `level` (`[outline_rate]`):
+/// `Some("size")`, `Some("judge")`, or `None` for bytes alone.
+pub fn outline_rate_kind(level: &str) -> Option<String> {
+    let doc: toml::Table = ROUTINES.parse().expect("routines.toml is well formed");
+    doc.get("outline_rate")
+        .and_then(|t| t.as_table())
+        .and_then(|t| t.get(level))
+        .and_then(|v| v.as_str())
+        .map(str::to_owned)
+}
+
 /// The zero-page register each runtime scratch cell is priced as
 /// (`[scratch]`): the product link's placement.
 pub fn scratch_registers() -> &'static [(String, String)] {

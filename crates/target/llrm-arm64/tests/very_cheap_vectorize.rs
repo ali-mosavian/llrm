@@ -21,7 +21,7 @@ fn asm(flags: &[&str]) -> String {
 /// vectorized with its epilogues, 1216 B against gcc's 428.
 #[test]
 fn a_sum_of_an_unknown_count_is_scalar_under_the_very_cheap_model() {
-    assert!(asm(&[]).contains("addv"), "premise: the pin's -O2 vectorizes the loop");
+    assert!(asm(&["-O3"]).contains("addv"), "premise: the pin's model vectorizes the loop");
     assert!(!asm(&["-fllrm-vect-very-cheap"]).contains("addv"));
 }
 

@@ -26,17 +26,18 @@ fn instructions(asm: &str) -> usize {
     asm.lines().filter(|line| line.starts_with('\t') && !line.trim_start().starts_with('.')).count()
 }
 
-/// Without the trial the two small callees stay, and the object is larger.
-/// With it they are inlined at every site and the object is the smaller one.
+/// Without the trial `cut` stays (`outside` is inlined by the walk now that
+/// the trial's list is the pin's), and the object is larger. With it `cut` is
+/// inlined at every site and the object is the smaller one.
 #[test]
 fn the_calls_the_guard_refuses_are_inlined_where_the_object_is_smaller() {
     let ir = include_str!("data/gline_os.ll");
     let kept = assembly(ir, false);
-    assert!(kept.contains("\ncut:") && kept.contains("\noutside:"), "premise: the guard refuses both:\n{kept}");
+    assert!(kept.contains("\ncut:"), "premise: the guard refuses `cut`:\n{kept}");
     let inlined = assembly(ir, true);
     assert!(!inlined.contains("\ncut:") && !inlined.contains("\noutside:"), "{inlined}");
     assert!(
-        instructions(&inlined) + 20 < instructions(&kept),
+        instructions(&inlined) + 10 < instructions(&kept),
         "{} against {}",
         instructions(&inlined),
         instructions(&kept)

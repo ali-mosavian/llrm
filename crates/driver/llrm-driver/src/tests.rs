@@ -5844,7 +5844,11 @@ fn a_win64_i128_argument_is_two_consecutive_i64_positions() {
     let call = listing_of(
         "declare i128 @g(i64, i64, i128)\ndefine i128 @f(i64 %a, i128 %b) {\n  %r = call i128 @g(i64 %a, i64 %a, i128 %b)\n  ret i128 %r\n}\n",
     );
-    assert!(call.contains("jmp g") && call.contains("mov r9, r8") && call.contains("mov r8, rax"), "{call}");
+    // The pin copies the last argument first: r9 <- r8, r8 <- rdx, rdx <- rcx,
+    // no temporary (the entry copies free each register before it is read).
+    let at = |line: &str| call.find(line).unwrap_or_else(|| panic!("no `{line}`: {call}"));
+    assert!(call.contains("jmp g") && !call.contains("rax"), "{call}");
+    assert!(at("mov r9, r8") < at("mov r8, rdx") && at("mov r8, rdx") < at("mov rdx, rcx"), "{call}");
 }
 
 #[test]
@@ -6748,14 +6752,15 @@ fn a_nest_whose_rotation_hides_its_trip_count_is_priced_like_its_unrotated_shape
 /// each is compiled against the base alone and priced on the functions that
 /// differ, and a final compile is made only where two or more stay.
 /// LSR-OFF-TRIAL is a third dimension where LSR rewrote a loop: one compile
-/// more (7 selections of the two functions).
+/// more (7 selections of the two functions). CSR-OS-TRIAL is a backend
+/// dimension: one assembly more, the mid-end's program reused (9 selections).
 #[test]
 fn the_os_trials_compile_each_dimension_against_the_base_once() {
     let text = include_str!("tests_data/recchop_trials.ll");
     let before = llrm_mir::counts::get(llrm_mir::counts::Event::Selections);
     compiled(&flags(&["-m32", "-Os", "-march=i486"]), text, "bench_recchop").unwrap();
     let selections = llrm_mir::counts::get(llrm_mir::counts::Event::Selections) - before;
-    assert!(selections <= 8, "{selections} selections of two functions: more than four compiles");
+    assert!(selections <= 10, "{selections} selections of two functions: more than five compiles");
 }
 
 /// TRIAL-CAP-M32: -Os on a module with a 2,000+ instruction function beside a
@@ -6871,9 +6876,10 @@ fn the_rotation_trial_assembles_the_module_twice_whatever_part_of_it_differs() {
     // alone; the latch trial saves more work, so it is added first, priced
     // on the two functions it changes, and assembled whole once kept; the
     // unrotated loops then save nothing more and are put back. Each selects
-    // its three functions.
+    // its three functions. CSR-OS-TRIAL's two (alone, then on the kept code)
+    // make it nine.
     let assembled = llrm_codegen::backend::reuse::without(selected);
-    assert_eq!(assembled, 21, "{assembled} selections of three functions in six assemblies, nothing taken");
+    assert_eq!(assembled, 27, "{assembled} selections of three functions in nine assemblies, nothing taken");
     // The memo takes the lowering of a function an earlier assembly made the
     // same, so fewer are selected.
     let reused = selected();

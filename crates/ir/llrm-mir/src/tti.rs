@@ -2101,6 +2101,11 @@ pub trait Tti {
         0
     }
 
+    /// `Tuning::ctpop_libcall_at_size`.
+    fn ctpop_libcall_at_size(&self) -> bool {
+        false
+    }
+
     /// `Tuning::threads_by_relation`.
     fn threads_by_relation(&self) -> bool {
         false
@@ -2164,16 +2169,6 @@ pub trait Tti {
     /// clocks to be made (`loopunrollprice`); 0: the pin's threshold alone.
     fn unroll_milliclocks_per_byte(&self) -> i64 {
         0
-    }
-
-    /// DEVIATE UP1-O3 (owner arm64, exit 2026-12-21): the rate at `opt_level`.
-    /// -O3 is judged by clocks, not bytes, so a target may take the pin's
-    /// threshold alone there (0). Default: the rate of every level.
-    fn unroll_milliclocks_per_byte_at(
-        &self,
-        _opt_level: u32,
-    ) -> i64 {
-        self.unroll_milliclocks_per_byte()
     }
 
     /// DEVIATE UNROLL-MUL-CALL (owner m68k, exit 2026-12-20): the clocks of an
@@ -2427,6 +2422,17 @@ pub trait Tti {
     /// DEVIATE LSR-OFF-TRIAL (owner x86-m32, exit 2027-03-10):
     /// `Tuning::lsr_off_trial_at_size`.
     fn lsr_off_trial_at_size(&self) -> bool {
+        false
+    }
+
+    /// DEVIATE PINLESS-INLINE-CONSTARG:
+    /// `Tuning::inline_constarg_credit_percent`.
+    fn inline_constarg_credit_percent(&self) -> u32 {
+        0
+    }
+
+    /// DEVIATE CSR-OS-TRIAL: `Tuning::csr_trial_at_size`.
+    fn csr_trial_at_size(&self) -> bool {
         false
     }
 
@@ -4367,9 +4373,9 @@ pub trait Tti {
         basic_case_clusters(cases, index_bits, for_size)
     }
 
-    /// DEVIATE (owner m68k, exit 2026-11-24): the code size, in the unit of the
-    /// inliner's size view, of a switch's compares and jump table beyond its
-    /// one branch; `clusters` and `table` as
+    /// DEVIATE M68K-SWITCH-CODE-SIZE m68k 2027-03-12: the code size, in the
+    /// unit of the inliner's size view, of a switch's compares and jump
+    /// table beyond its one branch; `clusters` and `table` as
     /// [`Self::estimated_number_of_case_clusters`]. The pin counts a switch
     /// as one control-flow instruction in `CodeSize`, so a callee with a
     /// 7-compare switch looked to SZ1 like a branch. 0: the branch alone.

@@ -291,7 +291,6 @@ mod gvn_load_tests;
 mod gvn_scalar_tests;
 pub mod hardwareloops;
 pub mod hoistcommon;
-pub mod homes;
 pub mod icmpchain;
 pub mod indirectbrexpand;
 #[cfg(test)]
@@ -471,7 +470,6 @@ pub mod slpschedule;
 pub mod slpseeds;
 pub mod slptree;
 pub mod slpvectorize;
-pub mod spares;
 pub mod speculate;
 pub mod spill;
 pub mod splitcopy;

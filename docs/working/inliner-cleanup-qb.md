@@ -10,7 +10,7 @@ Instrument: `pass_trace_total.py` at the doc's flags (126 of 126 modules, same p
 |---|---|
 | (d) the copy: ours does not prune | verified, head 1 |
 | (c) order inside a recursive component | verified, head 2: the pin's worklist takes every member's own calls first and the calls a splice brought after; `expr_args` met `var_leaf` with its own calls taken (pin cost 260) or not (ours 205) |
-| (a) decisions: remark multiset (caller, callee) over 126 modules, `-pass-remarks=inline` against `LLRM_INLINE_REMARKS` | m32 O2 before: 6386 pin, 6387 ours, 45 pin-only, 46 ours-only; after head 2: 6386 / 6378, 15 and 7. m64 O2: 6366 / 6204 (bars 150 against 225, INLINE-BARS-M64, not touched) |
+| (a) decisions: remark multiset (caller, callee) over 126 modules, `-pass-remarks=inline` against `LLRM_INLINE_REMARKS` | m32 O2 before: 6386 pin, 6387 ours, 45 pin-only, 46 ours-only; after head 2: 6386 / 6378, 15 and 7. m64 O2: 6366 / 6204 (bars 150 against 225; the 150 is retired) |
 | recursion copies (REC-2, REC-7, oversight KEEP 12-04, owner m32-b; not touched) | `module.c` `reach`, `after`, `modu_order` (+60, +76, +115 at the stage); `-fno-inline-recursive` alone takes only 166 of the +9764 |
 | (b) cleanup order after a splice | not the cause: the walk's Simplify list runs per function after its splices, as the CGSCC pipeline does |
 

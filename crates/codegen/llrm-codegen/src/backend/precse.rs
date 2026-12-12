@@ -617,6 +617,11 @@ pub(crate) fn flags_after(
         None => flag_lanes(&crate::backend::lanes::Lanes::flags(u32::MAX)),
     };
     for later in &insns[index + 1..] {
+        // A return, or the jump of a tail call, leaves the function: no flag
+        // survives it (the pin's `TAILJMP` is a terminator with no flag use).
+        if later.what.as_ref().is_some_and(|what| what.op == Operation::Return) {
+            return Flags::Dead;
+        }
         let Some(effect) = liveness::effect(regs, bits, later) else {
             if moves_pass && later.what.as_ref().is_some_and(|what| what.op == Operation::Move) {
                 continue;

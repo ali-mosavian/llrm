@@ -2,7 +2,7 @@
 //! sequence (`BuildUDIV`), as the pin's `umull2; umull; uzp2; ushr` and a
 //! multiply and subtract (`mls` is the machine combiner's, not yet here).
 
-use llrm_arm64::driver;
+use llrm_arm64::driver::{self, Level};
 use llrm_arm64::machine::Platform;
 
 fn assembly(body: &str) -> String {
@@ -63,7 +63,7 @@ define void @f(ptr %p, ptr %q) {
   ret void
 }
 "#;
-    let asm = driver::assembly(ir, Platform::Linux, true).expect("lowers");
+    let asm = driver::assembly(ir, Platform::Linux, Level::O3).expect("lowers");
     assert_eq!(asm.matches("umull2").count(), 2, "{asm}");
     assert!(!asm.contains("udiv"), "{asm}");
 }
@@ -96,7 +96,7 @@ exit:
     let (input, output) = (dir.path().join("t.ll"), dir.path().join("t.s"));
     std::fs::write(&input, ir).unwrap();
     let said = std::process::Command::new(env!("CARGO_BIN_EXE_llrm-arm64-llc"))
-        .args(["-S", "-O2", "-o"])
+        .args(["-S", "-O3", "-o"])
         .arg(&output)
         .arg(&input)
         .output()

@@ -10,9 +10,10 @@ use common::pipeline::llrm_cc;
 /// trial counted the loop's code but not the routine, so the unrolled constants
 /// (kept at -6 B) lost to the rolled loop (+10 B) once the add-from-memory
 /// forms shrank it; linked, the rolled program was 89 B and 37% clocks worse.
-/// The unrolled loop's four multiplies stay calls of the routine where that is
-/// the smaller module (-Os: bytes decide, ruling of 2026-11-28); rolled, it is
-/// one call.
+/// The module of fewer bytes wins (-Os: bytes decide, ruling of 2026-11-28):
+/// with the outliner pricing bytes alone (2026-12-12) the rolled loop's one
+/// call is the smaller (object CODE 982 B, against 1,068 B for the unrolled
+/// four calls).
 #[test]
 fn the_unroll_trial_counts_the_routine_a_rolled_loop_calls() {
     let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("trial-counts-runtime");
@@ -36,7 +37,7 @@ fn the_unroll_trial_counts_the_routine_a_rolled_loop_calls() {
     assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
     let text = std::fs::read_to_string(out).unwrap();
     let calls = text.lines().filter(|l| l.contains("jsr __mulsi3")).count();
-    assert_eq!(calls, 4, "{calls} multiply calls: one is the loop rolled\n{text}");
+    assert_eq!(calls, 3, "{calls} multiply calls: the rolled loop's one and the two outside it\n{text}");
 }
 
 /// copy_runs -Os: each of the trials' four compiles priced the clocks of the

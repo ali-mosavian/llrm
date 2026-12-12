@@ -227,22 +227,12 @@ pub struct Options {
     pub drop_stores: bool,
     /// Work read below a branch moves below it: gcc's `-ftree-sink`.
     pub sink: bool,
-    /// `Spares`: a fixed-cell load rematerialized past the writes alias proves
-    /// disjoint. llrm only (the pin rematerializes invariant loads alone); off
-    /// by default, `-fllrm-spares`. DEVIATE (no number; owner w2,
-    /// exit 2026-11-20: delete or justify with numbers), 8.0 M Ir at d_faces.
-    pub spare_loads: bool,
     /// A CFG simplification ahead of loop strength reduction, to tidy the
     /// compare-and-branch that follows a `cmpxchg`: the pin's
     /// `AArch64PassConfig` adds it (`EnableAtomicTidy`,
     /// AArch64TargetMachine.cpp#L666, d1106deb71cc), X86's does not. Set by
     /// the target's driver.
     pub atomic_cfg_tidy: bool,
-    /// `Homes`: a phi that also sits in a stored cell is spilled to that cell
-    /// (gcc `REG_EQUIV`). llrm only; off by default, `-fllrm-homes`. DEVIATE
-    /// (no number; owner w2, exit 2026-11-20: delete or justify with numbers),
-    /// 8.4 M Ir at d_faces.
-    pub stored_homes: bool,
     /// The spiller makes a load of a cell nothing writes again where it is read
     /// (D-I). llrm only; off by default, `-fllrm-stable-loads`. Read by the
     /// backend through the CPU profile.
@@ -282,6 +272,9 @@ pub struct Options {
     /// (`OnlyWhenForced`). -Os keeps it on: the unroller's own size threshold
     /// of 0 stops the copies.
     pub loop_unrolling: bool,
+    /// `-mllvm -unroll-runtime=0|1`: `UP.Runtime` over the target's. None = the
+    /// pin's.
+    pub unroll_runtime: Option<bool>,
     pub loopidioms: bool,
     pub sibcalls: bool,
     pub unswitch: bool,
@@ -292,9 +285,9 @@ pub struct Options {
     /// default pipelines (`enable-loopinterchange`) at every level but -O0.
     pub interchange: bool,
     /// `-floop-unroll-and-jam`: LLVM's `LoopUnrollAndJamPass`, in the Late
-    /// stage (L1474). DEVIATE (owner m64, exit 2026-11-30): the pin's default
-    /// pipelines have it off (`enable-unroll-and-jam`); it is on at -O3 and
-    /// -Omax, where the particle row gains from it.
+    /// stage (L1474). DEVIATE UJ-O3 (owner x86-m64, exit 2027-03-10): the pin's
+    /// default pipelines have it off (`enable-unroll-and-jam`); it is on at
+    /// -O3 and -Omax, where the particle row gains from it.
     pub unroll_and_jam: bool,
     /// `-f[no-]vectorize`, `PTO.LoopVectorization`: LLVM's
     /// `LoopVectorizePass`, which clang runs at -O2 and up.
@@ -368,9 +361,7 @@ impl Default for Options {
             backward_threading: true,
             drop_stores: true,
             sink: true,
-            spare_loads: false,
             atomic_cfg_tidy: false,
-            stored_homes: false,
             stable_loads: false,
             promote: true,
             strength: true,
@@ -381,6 +372,7 @@ impl Default for Options {
             unroll: true,
             second_inline: false,
             loop_unrolling: true,
+            unroll_runtime: None,
             loopidioms: true,
             sibcalls: true,
             unswitch: false,
@@ -433,6 +425,7 @@ impl Options {
             thread_jumps: false,
             backward_threading: true,
             loop_unrolling: false,
+            unroll_runtime: None,
             unswitch: false,
             split_loops: false,
             switch_conversion: false,
@@ -1263,6 +1256,7 @@ pub(crate) fn llvm_order(
                     opt_size: size,
                     only_when_forced: !applied.options.loop_unrolling,
                     target_unrolling: true,
+                    unroll_runtime: applied.options.unroll_runtime,
                     inliner_follows: true,
                     speed_rate: applied.options.prices_bytes(),
                     created: Default::default(),
@@ -1410,6 +1404,7 @@ pub(crate) fn llvm_order(
                     opt_size: size,
                     only_when_forced: !applied.options.loop_unrolling,
                     target_unrolling: false,
+                    unroll_runtime: applied.options.unroll_runtime,
                     inliner_follows: applied.options.inline.limit > 0 || applied.options.inline.last,
                     speed_rate: applied.options.prices_bytes(),
                     created: std::rc::Rc::clone(&created),
@@ -2057,10 +2052,10 @@ fn llc_side(
     program: &mut Program,
     applied: &Applied,
 ) {
-    // `buildModuleOptimizationPipeline` (PassBuilderPipelines.cpp:1567,
-    // d1106deb71cc). DEVIATE (owner w9, exit 2026-11-20): made even where not
-    // held, as GlobalDCE, which LLVM runs after this point, abandoned it
-    // here.
+    // `RecomputeGlobalsAAPass`, `buildModuleOptimizationPipeline`
+    // (PassBuilderPipelines.cpp:1567, d1106deb71cc): it makes GlobalsAA
+    // whether or not one is held. Without it the later stages make it again
+    // (`test_the_llvm_order_does_not_make_globals_aa_again_for_each_function_stage`).
     manager.recompute::<GlobalsAA>();
     manager.recompute::<GlobalsModRefAnalysis>();
     // The summaries are made. The passes below move and rewrite what a function
@@ -2234,13 +2229,6 @@ fn llc_side(
         // what a late unroll or fold left unnamed goes before merging.
         manager.add_program(globaldce::GlobalDce);
         manager.add_program(constmerge::ConstantMerge);
-    }
-    // Last: what it names are the instructions selection sees.
-    if applied.options.spare_loads {
-        manager.add_module(crate::spares::Spares);
-    }
-    if applied.options.stored_homes {
-        manager.add_module(crate::homes::Homes);
     }
 }
 

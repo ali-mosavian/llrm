@@ -2511,7 +2511,13 @@ impl FunctionPass for LoopVectorize {
                                     .then(|| dep.store_load_forward_safe_distance_in_bits()),
                                 widest_induction_bits: legality.widest_induction_bits.unwrap_or(64),
                                 opt_size,
-                                very_cheap,
+                                // An early-exit loop has a scalar remainder by
+                                // construction (its trip count is unknown), so
+                                // gcc's `very-cheap` would refuse every one;
+                                // the pin's rule stands for them
+                                // (memfuncs_runtime
+                                // -O2: 102.3 M instructions against 14.4 M).
+                                very_cheap: false,
                                 // `early_exit::choose` prices the plan,
                                 // not `iteration_cost`; the pin adds no outside
                                 // work for it.

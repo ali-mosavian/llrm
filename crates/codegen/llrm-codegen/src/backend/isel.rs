@@ -1471,8 +1471,6 @@ pub fn selected_with<'c>(
     if !selector.homes.is_empty() {
         body = entry_stores_unlined(body, &selector.homes);
     }
-    body.spares = Arc::new(spared(module, function, &selector.ats));
-    body.homes = Arc::new(homed(module, function, &selector.ats, &selector.values, &body));
     if cpu.rounds_float_spills || cpu.spills_extended {
         body.float_bytes = Arc::new(float_bytes(module, function, &selector.values, cpu.spills_extended));
     }
@@ -1585,30 +1583,6 @@ pub fn parameters(
         .collect()
 }
 
-/// Each (load, write) the optimizer proved apart (`!llrm.spares`), by the `at`
-/// each became.
-fn spared(
-    module: &Module,
-    function: &Function,
-    ats: &IndexMap<InstId, i64>,
-) -> BTreeSet<(i64, i64)> {
-    let mut pairs = BTreeSet::new();
-    for (&inst, &load) in ats {
-        for (_, node) in
-            function.instruction(inst).metadata.iter().filter(|(kind, _)| kind == llrm_transforms::spares::KIND)
-        {
-            for operand in &module.metadata[node.0 as usize].operands {
-                let llrm_mir::MetadataOperand::Constant(value) = operand else { continue };
-                let ConstantKind::Int(write) = module.context.get(*value).kind else { continue };
-                if let Some(&write) = u32::try_from(write).ok().and_then(|write| ats.get(&InstId(write))) {
-                    pairs.insert((load, write));
-                }
-            }
-        }
-    }
-    pairs
-}
-
 /// The bytes of each float value's type, by the number selection gave it. A
 /// widening or a narrowing that rounds nothing (`fpext`, `fptrunc` under fast
 /// float) shares its operand's number: the number is as wide as the widest.
@@ -1632,48 +1606,6 @@ fn float_bytes(
         *widest = size.max(*widest);
     }
     bytes
-}
-
-/// Each phi's value that the program also holds in a fixed cell (`!llrm.home`):
-/// the cell the store it names wrote.
-fn homed(
-    module: &Module,
-    function: &Function,
-    ats: &IndexMap<InstId, i64>,
-    values: &IndexMap<ValueId, u32>,
-    body: &LirBody,
-) -> std::collections::BTreeMap<u32, Mem> {
-    let mut found = std::collections::BTreeMap::new();
-    for (inst, _) in ats {
-        let instruction = function.instruction(*inst);
-        let (Opcode::Phi, Some(result)) = (&instruction.opcode, instruction.result) else { continue };
-        let Some(&value) = values.get(&result) else { continue };
-        for (_, node) in instruction.metadata.iter().filter(|(kind, _)| kind == llrm_transforms::homes::KIND) {
-            let Some(llrm_mir::MetadataOperand::Constant(store)) = module.metadata[node.0 as usize].operands.first()
-            else {
-                continue;
-            };
-            let ConstantKind::Int(store) = module.context.get(*store).kind else { continue };
-            let Some(&at) = u32::try_from(store).ok().and_then(|store| ats.get(&InstId(store))) else { continue };
-            // The cell its store wrote, where selection left one fixed address.
-            let cell = body
-                .blocks
-                .iter()
-                .flat_map(|block| &block.insns)
-                .filter(|one| one.at == at)
-                .filter_map(|one| one.what.as_ref())
-                .find_map(|what| match what.dests.as_slice() {
-                    [Loc::Mem(cell)] if cell.base.is_none() && cell.index.is_none() && cell.addr.is_some() => {
-                        Some(cell.clone())
-                    }
-                    _ => None,
-                });
-            if let Some(cell) = cell {
-                found.insert(value, cell);
-            }
-        }
-    }
-    found
 }
 
 /// The source line the `!dbg` of `inst` names.

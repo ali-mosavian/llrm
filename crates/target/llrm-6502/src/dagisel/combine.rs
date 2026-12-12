@@ -16,7 +16,7 @@ use llrm_codegen::backend::selectiondag::known_bits::masked_value_is_zero;
 use llrm_codegen::backend::selectiondag::mvt::EVT;
 use llrm_codegen::backend::selectiondag::{LoadExt, NodeData, SDValue, SelectionDAG};
 
-use super::lowering::mosisd;
+use super::lowering::{carry_byte, mosisd};
 
 /// `sized`: the function is tuned for size (`optsize`, `minsize`).
 /// `synthesize`: the module-level re-selection of `mulimage` is running, which
@@ -115,7 +115,7 @@ impl CombineHooks for MosLateCombines {
         _level: CombineLevel,
     ) -> Option<SDValue> {
         match dag.opcode(node) {
-            ISD::UAddOCarry => load_to_the_right(dag, node),
+            ISD::UAddOCarry => borrow_as_carry(dag, node).or_else(|| load_to_the_right(dag, node)),
             _ => funnel_by_one(dag, node),
         }
     }
@@ -275,6 +275,27 @@ impl CombineHooks for MosCombines {
 
 /// `uaddo_carry (load p), x, c` is `uaddo_carry x, (load p), c`: the load is
 /// the operand the memory forms (`ADDOC8M`, `ADDOC16MX`, `ADDOC8P`...) take.
+/// `uaddo_carry x, y, borrow` where the carry-in is the borrow of a subtract:
+/// the shared combiner makes it of `x + zext(usubo(a, b).1)`, as the pin does.
+/// The `Carry` operand is the hardware C, and `sbc` leaves C inverted, so the
+/// `adc` read the borrow upside down (`sub_overflow` returned 3 for 4). The
+/// borrow is read as a byte and made a carry again, as ARM's and AArch64's
+/// lowering of `UADDO_CARRY` invert theirs.
+fn borrow_as_carry(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+) -> Option<SDValue> {
+    let borrow = dag.operand(node, 2);
+    if borrow.res != 1 || !matches!(dag.opcode(borrow), ISD::USubO | ISD::USubOCarry) {
+        return None;
+    }
+    let byte = carry_byte(dag, borrow);
+    let bit = dag.get_node_multi(mosisd::SRL1C, &[EVT::I8, EVT::I1], &[byte]);
+    let values = dag.node(node).values.clone();
+    let (x, y) = (dag.operand(node, 0), dag.operand(node, 1));
+    Some(dag.get_node_multi(ISD::UAddOCarry, &values, &[x, y, SDValue { node: bit.node, res: 1 }]))
+}
+
 /// The matcher commutes the two-operand `uaddo` but not the three-operand carry
 /// form, so a sum whose total is the second operand kept a copy of every loaded
 /// byte (`lda buf+2,x; sta rc7; ..; lda rc7; adc rc2`, ring's `total +=

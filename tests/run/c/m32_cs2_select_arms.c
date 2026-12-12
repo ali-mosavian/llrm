@@ -1,4 +1,5 @@
 // flags: -O0 | -O2 | -O3 | -Os
+// targets: !int16
 // A select whose arm is made on its own path (`x > 65520 ? x - 65521 : x`) and one whose arm reads nothing of the
 // other operand (`m == 4 ? 2 : 1` into a shift count, `c > 7 ? y * 3 : x`): both forms give the select's value, over
 // the values on either side of each compare.

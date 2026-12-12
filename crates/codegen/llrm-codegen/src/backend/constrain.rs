@@ -173,6 +173,7 @@ pub fn constrained(
 
     // Worked out at the first copy that wants a source: most bodies make none.
     let constants = std::cell::OnceCell::new();
+    let wants_later: std::cell::OnceCell<IndexMap<u32, RegId>> = std::cell::OnceCell::new();
     let facts: std::cell::OnceCell<LiveAfterFacts> = std::cell::OnceCell::new();
     // The constants some instruction reads wider than they were written, worked
     // out at the first such copy.
@@ -412,6 +413,16 @@ pub fn constrained(
                 let at = one.delivers.iter().position(|(held, _)| held.value == *value).unwrap_or(usize::MAX);
                 (if classes.copies_in_selection_order { 0 } else { at }, *value)
             });
+            let later = wants_later.get_or_init(|| {
+                let mut first: IndexMap<u32, RegId> = IndexMap::default();
+                for one in body.blocks.iter().flat_map(|block| block.insns.iter()) {
+                    for (held, register) in &one.requires {
+                        first.entry(held.value).or_insert(*register);
+                    }
+                }
+                first
+            });
+            delivered = delivery_order(delivered, later, regs);
             for (value, register) in delivered {
                 // Behind the instruction, not in front of it.
                 let held = Held { value: fresh, width: _declared(&widths, &one, value), offset: 0 };
@@ -907,6 +918,31 @@ struct Wanted {
     value: u32,
     register: RegId,
     places: Vec<(&'static str, usize)>,
+}
+
+/// The entry's copies of the registers' values in an order that frees each
+/// register before a later copy wants it: the pin's hint for a copy out of a
+/// live-in register is the register its later copy asks for, which a live-in
+/// still holding another value blocks (`a := rsi` wanting rdx waits for the
+/// copy out of rdx). A cycle keeps the order given.
+fn delivery_order(
+    given: Vec<(u32, RegId)>,
+    later: &IndexMap<u32, RegId>,
+    regs: llrm_lir::registers::Regs,
+) -> Vec<(u32, RegId)> {
+    let mut left = given;
+    let mut out = Vec::with_capacity(left.len());
+    while !left.is_empty() {
+        let free = |at: usize| match later.get(&left[at].0) {
+            Some(want) => {
+                !left.iter().enumerate().any(|(other, (_, held))| other != at && regs.root(*held) == regs.root(*want))
+            }
+            None => true,
+        };
+        let at = (0..left.len()).find(|at| free(*at)).unwrap_or(0);
+        out.push(left.remove(at));
+    }
+    out
 }
 
 /// Each register this instruction requires a value in. A value required in

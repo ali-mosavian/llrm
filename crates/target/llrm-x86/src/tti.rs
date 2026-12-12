@@ -1281,6 +1281,14 @@ impl Tti for X86 {
         self.tuning.lsr_off_trial_at_size
     }
 
+    fn inline_constarg_credit_percent(&self) -> u32 {
+        self.tuning.inline_constarg_credit_percent
+    }
+
+    fn csr_trial_at_size(&self) -> bool {
+        self.tuning.csr_trial_at_size
+    }
+
     fn opt_size_inline_credit_gate(&self) -> bool {
         self.tuning.inline_trial_credit_gate
     }
@@ -1535,6 +1543,10 @@ impl Tti for X86 {
 
     fn issue_width(&self) -> u32 {
         self.issue_width
+    }
+
+    fn ctpop_libcall_at_size(&self) -> bool {
+        self.tuning.ctpop_libcall_at_size
     }
 
     fn threads_by_relation(&self) -> bool {

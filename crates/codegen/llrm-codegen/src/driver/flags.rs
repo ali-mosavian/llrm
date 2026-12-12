@@ -144,8 +144,6 @@ const PASSES: &[(&str, fn(&mut pipeline::Options, bool))] = &[
     ("aarch64-atomic-cfg-tidy", |options, on| options.atomic_cfg_tidy = on),
     ("llrm-cgpaddr", |options, on| options.cgpaddr = on),
     ("llrm-typepromotion", |options, on| options.typepromotion = on),
-    ("llrm-spares", |options, on| options.spare_loads = on),
-    ("llrm-homes", |options, on| options.stored_homes = on),
     ("llrm-stable-loads", |options, on| options.stable_loads = on),
     ("tree-sra", |options, on| options.promote = on),
     ("move-loop-invariants", |options, on| options.hoist = on),
@@ -204,6 +202,8 @@ pub struct Flags {
     /// Each `-f` as (index into `PASSES`, on), in order. gcc applies them
     /// over the level wherever they stand.
     passes: Vec<(usize, bool)>,
+    /// `-mllvm -unroll-runtime[=0|1]`.
+    unroll_runtime: Option<bool>,
     /// `-march=`: the CPU, by the name the target's `timings.times` gives
     /// gcc's.
     march: Option<String>,
@@ -307,6 +307,7 @@ impl Default for Flags {
             c_library: false,
             level: Level::O2,
             passes: Vec::new(),
+            unroll_runtime: None,
             march: None,
             mtune: None,
             machine: None,
@@ -370,7 +371,14 @@ impl Flags {
             "-disable-lsr" => self.disable_lsr(),
             "-mllvm" => match value("-mllvm")?.as_str() {
                 "-disable-lsr" => self.disable_lsr(),
-                other => return Err(format!("unknown -mllvm option {other}; the only one is -disable-lsr")),
+                // LLVM's `-unroll-runtime[=bool]` (cl::opt, LoopUnrollPass)
+                "-unroll-runtime" | "-unroll-runtime=1" | "-unroll-runtime=true" => self.unroll_runtime = Some(true),
+                "-unroll-runtime=0" | "-unroll-runtime=false" => self.unroll_runtime = Some(false),
+                other => {
+                    return Err(format!(
+                        "unknown -mllvm option {other}; the ones are -disable-lsr and -unroll-runtime[=0|1]"
+                    ));
+                }
             },
             "-g" => (self.debug, self.debug_format) = (true, Default::default()),
             "-g0" => self.debug = false,
@@ -587,6 +595,7 @@ impl Flags {
         if let Some(clocks) = self.milliclocks_per_byte {
             options.limits.milliclocks_per_byte = clocks;
         }
+        options.unroll_runtime = self.unroll_runtime;
         options
     }
 
@@ -690,3 +699,20 @@ pub fn write_output(
 #[cfg(test)]
 #[path = "flags_tests.rs"]
 mod flags_tests;
+
+#[cfg(test)]
+mod retired_flags_tests {
+    use super::*;
+
+    /// `-fllrm-spares` and `-fllrm-homes` switched on two llrm-only module
+    /// passes that had no measured win and were retired; the flags are
+    /// unknown now, not silently accepted.
+    #[test]
+    fn the_retired_spares_and_homes_flags_are_not_pass_flags() {
+        let mut options = pipeline::Options::none();
+        for flag in ["-fllrm-spares", "-fllrm-homes", "-fno-llrm-spares", "-fno-llrm-homes"] {
+            assert!(!apply_pass_flag(&mut options, flag), "{flag}");
+        }
+        assert!(apply_pass_flag(&mut options, "-fllrm-stable-loads"), "premise: a live flag of the table");
+    }
+}

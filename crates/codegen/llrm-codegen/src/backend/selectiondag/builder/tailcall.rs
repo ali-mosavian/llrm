@@ -164,7 +164,34 @@ impl Builder<'_> {
                             return false;
                         }
                     }
-                    Parameter::Bytes(_) => return false,
+                    // `MatchingStackOffset` of a `byval` argument: the caller's
+                    // own `byval` parameter, at the same offset and of the same
+                    // size, is already where the callee reads it
+                    Parameter::Bytes(displacement) => {
+                        let moved = Parameter::Bytes(displacement - plan_first + caller.first);
+                        let Some(Some(Operand::Value(value))) = arguments.get(at) else { return false };
+                        let ValueDef::Argument(index) = self.function.value(*value).def else { return false };
+                        let size = |attrs: &[Attribute]| {
+                            attrs
+                                .iter()
+                                .find_map(
+                                    |attr| match attr {
+                                        Attribute::Type(name, ty) if name == "byval" => {
+                                            Some(self.layout.alloc_size(&self.module.context.types, *ty))
+                                        }
+                                        _ => None,
+                                    },
+                                )
+                        };
+                        let own = self.function.parameter_attrs.get(index as usize).map(Vec::as_slice).unwrap_or(&[]);
+                        let given = info.argument_attrs.get(at).map(Vec::as_slice).unwrap_or(&[]);
+                        if caller.parameters.get(index as usize) != Some(&moved)
+                            || size(own).is_none()
+                            || size(own) != size(given)
+                        {
+                            return false;
+                        }
+                    }
                     // `parametersInCSRMatch`: a register the caller must keep
                     // holds the caller's own incoming value
                     Parameter::Registers(regs) => {

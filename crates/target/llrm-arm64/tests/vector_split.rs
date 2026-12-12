@@ -444,11 +444,12 @@ fn a_truncation_to_under_half_the_lane_of_a_split_vector_is_two_steps() {
 /// "split result" of `VectorShuffle` (`SplitVecRes_VECTOR_SHUFFLE`), "custom
 /// lowering of VectorShuffle" (`constructDup`: `DUPLANE32` of a register),
 /// "a copy of an undefined V4I32", and `MULv4i32_indexed` with no instruction.
-/// The pin: four `mul v.4s, v.4s, v0.s[0]`.
+/// The pin: four `mul v.4s, v.4s, v0.s[0]`. The trip count is unknown: the pin
+/// fully unrolls a count of 8 (-O2) into plain `mul v.4s, v.4s, v0.4s`.
 #[test]
 fn a_sixteen_lane_splat_made_in_another_block_multiplies_by_element() {
     let text = assembly(
-        "define void @f(ptr %c, i32 %x) {\n\
+        "define void @f(ptr %c, i32 %x, i64 %t) {\n\
          entry:\n\
          \x20 %i = insertelement <16 x i32> poison, i32 %x, i64 0\n\
          \x20 %s = shufflevector <16 x i32> %i, <16 x i32> poison, <16 x i32> zeroinitializer\n\
@@ -460,7 +461,7 @@ fn a_sixteen_lane_splat_made_in_another_block_multiplies_by_element() {
          \x20 %m = mul <16 x i32> %l, %s\n\
          \x20 store <16 x i32> %m, ptr %p, align 4\n\
          \x20 %n1 = add nuw nsw i64 %n, 1\n\
-         \x20 %d = icmp eq i64 %n1, 8\n\
+         \x20 %d = icmp eq i64 %n1, %t\n\
          \x20 br i1 %d, label %exit, label %body\n\
          exit:\n\
          \x20 ret void\n}\n",

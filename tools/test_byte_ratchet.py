@@ -111,3 +111,12 @@ def test_the_6502_target_is_a_batch_of_the_four_levels():
 def test_a_clock_ceiling_is_reported_in_clocks():
     failures, _ = byte_ratchet.judge("t", LEVELS, {"a": [100, 200]}, {"a": [100, 201]}, "clk")
     assert failures == ["t a -Os: 201 clk, ceiling 200 clk (+1)"]
+
+
+def test_a_ceiling_that_would_rise_is_named_and_needs_a_reason():
+    """A ceiling seeded after the growth gated nothing (6502 -Os memory_expansion 22,432 -> 30,351 B, 2026-12-12): a rise is the cell, was and now."""
+    levels = ["O1", "Os"]
+    old = {"a": [10, 20], "b": [5, "no:compile"], "c": [7, 7]}
+    new = {"a": [10, 25], "b": [5, 9], "c": [6, 7], "d": [1, 1]}
+    assert byte_ratchet.raised(old, new, levels) == [("a", "Os", 20, 25)]
+    assert byte_ratchet.raised(old, old, levels) == []

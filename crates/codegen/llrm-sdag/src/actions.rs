@@ -209,6 +209,9 @@ pub struct TargetLowering {
     /// strict too: an `i64` divide by a dword takes the size form that
     /// always does two `div`s.
     size_only: bool,
+    /// DEVIATE CTPOP-LIBCALL-OS: a count the target's hook left is the
+    /// routine's call (`Tuning::ctpop_libcall_at_size`).
+    ctpop_libcall: bool,
     /// The object spelling of a routine's name where the convention decorates
     /// it (`___addsf3@3`).
     libcall_symbols: HashMap<String, (String, u32)>,
@@ -302,6 +305,7 @@ impl TargetLowering {
             inline_constant_mul: None,
             small_divide: false,
             size_only: false,
+            ctpop_libcall: false,
             libcall_symbols: HashMap::default(),
             c_symbol: None,
             sext_cheaper_i32_i64: false,
@@ -756,6 +760,17 @@ impl TargetLowering {
 
     pub fn size_only(&self) -> bool {
         self.size_only
+    }
+
+    pub fn set_ctpop_libcall(
+        &mut self,
+        on: bool,
+    ) {
+        self.ctpop_libcall = on;
+    }
+
+    pub fn ctpop_libcall(&self) -> bool {
+        self.ctpop_libcall
     }
 
     pub fn set_byte_equality(

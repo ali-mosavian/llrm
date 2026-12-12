@@ -34,6 +34,15 @@ __ashrdi3 = "__ashrdi3c"
 # ruling 2026-11-25). The unroll and inline trials and the outliner's in-loop places price a byte at it.
 clocks_per_byte = 3
 
+[outline_rate]
+# What the outliner may give up for a byte, by level: "size" the rate of the target's size-reducing choices
+# (`alloc::Tuning`), "judge" the `[judge]` rate; a level not listed prices bytes alone. -Os and -Oz are not listed:
+# bytes decide there (user ruling 2026-11-27), and clocks per loop weight grew memory_expansion -Os from 22,052 to
+# 28,746 B (#10712). DEVIATE 6502-OUTLINE-RATE (owner llrm-target-6502, exit 2026-12-22): the pin prices bytes alone.
+O1 = "size"
+O2 = "judge"
+O3 = "judge"
+
 [scratch]
 # The product link places the runtime's scratch cells in zero page (`mkrt.py --target`, the platform rows with room),
 # where an operand is a byte shorter than in BSS. The estimator knows only `rcN` as zero page, so a routine is

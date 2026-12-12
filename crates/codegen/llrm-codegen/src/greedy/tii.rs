@@ -350,7 +350,23 @@ impl TargetInstrInfo for X86InstrInfo<'_> {
         &self,
         one: &Insn,
     ) -> bool {
+        // `isReallyTriviallyReMaterializable` refuses a read of a physical
+        // register that is not constant (`isConstantPhysReg`: no def in the
+        // function). The stack pointer is written by every alloca and call, so
+        // `v = mov sp` (a `stacksave`) holds what `sp` held then, not where `v`
+        // is wanted again. Other reads (`xzr`, a segment register) have no def
+        // and stay.
         super::inlinespiller::remat_shape(one)
+            && !one.what.as_ref().is_some_and(|what| {
+                what.sources
+                    .iter()
+                    .any(
+                        |loc| matches!(
+                            loc,
+                            Loc::Reg(reg) if self.classes.registers.is_stack(reg.register)
+                        ),
+                    )
+            })
     }
 
     /// DEVIATE SPLIT-REMAT-ENTER (owner greedy-anyisa, exit 2026-12-08): a

@@ -1184,7 +1184,7 @@ fn condition_byte(
 
 /// The carry an add or subtract leaves in C as a byte of 0 or 1: `0 + 0 + C`,
 /// and for a borrow `0 - 0 - C` (all ones) masked to the bit.
-fn carry_byte(
+pub(super) fn carry_byte(
     dag: &mut SelectionDAG,
     value: SDValue,
 ) -> SDValue {

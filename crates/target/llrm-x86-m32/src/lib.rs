@@ -79,13 +79,6 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
     let per_byte = llrm_target::timings::derived_byte_rate(costs.cache_line, costs.line_fill_clocks);
     llrm_mir::target::Tuning {
         stores_merge_in_backend: true,
-        // DEVIATE INLINE-BARS-M32 (owner x87, exit 2026-12-31): the number is
-        // the pin's 225; stating a level entry at all clears `pins_bar`, so
-        // -O1 also refuses an inline whose bytes cost more than it saves
-        // (`grows_more_than_it_saves`). That cut is the deviation: without it
-        // QB's m32 -O1 text goes over the best of gcc and clang (row
-        // INLINE-BARS-M32).
-        inline_threshold_o1: Some(225),
         // TRIAL-CAP (`Tuning::trial_insts_max`): the pin builds once. A module
         // with a function of more than
         // `TRIAL_INSTS_MAX` IR instructions takes no -Os trial: each re-runs
@@ -169,7 +162,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // +212 B); no grown cell crosses the best bar.
         // see `Tti::load_pre_off_at_size`.
         load_pre_off_at_size: true,
-        // DEVIATE UNROLL-O1 (owner x86-m32, exit 2026-12-21,
+        // DEVIATE UNROLL-O1 (owner x86-m32, exit 2027-03-12,
         // with `unroll_at_o1`): at -O1 a full unroll is made only where its
         // simulated cost does not exceed the rolled loop's size; O1 is strict
         // (no cell larger), gcc's complete unroll is size-neutral.
@@ -234,6 +227,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // DEVIATE LSR-OFF-TRIAL (owner x86-m32, exit 2027-03-10): see
         // `Tuning::lsr_off_trial_at_size`.
         lsr_off_trial_at_size: true,
+        // DEVIATE CSR-OS-TRIAL (owner x86-m64, exit 2027-03-10): see
+        // `Tuning::csr_trial_at_size`.
+        csr_trial_at_size: true,
         // DEVIATE JT-BYTES (owner x86-m32, exit 2026-12-21): see
         // `Tuning::jump_table_by_bytes`.
         jump_table_by_bytes: true,

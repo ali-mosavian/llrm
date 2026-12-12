@@ -1,4 +1,5 @@
-//! Full unrolls are priced by the estimate at 1 clock per byte (UP1).
+//! Full unrolls on arm64: the pin's threshold alone decides (the byte price is
+//! retired).
 
 use llrm_arm64::driver::{self, Level};
 use llrm_arm64::machine::Platform;
@@ -54,8 +55,8 @@ fn a_nest_loop_that_saves_more_than_its_bytes_cost_is_unrolled() {
 /// loops): 16,743 instructions run against gcc's 12,539, which jams before it
 /// vectorizes. Jammed first, the pair of copies adds `vx` once and the loop
 /// runs 11,249; 246 instructions where there were 589. With the pin's unroll
-/// threshold at -O3 (UP1-O3) 356 instructions and 3,979 modelled clocks
-/// (4,099 before; clang 3,834).
+/// threshold at -O3 (arm64 prices no unroll) 356 instructions and 3,979
+/// modelled clocks (4,099 before; clang 3,834).
 #[test]
 fn a_nest_is_jammed_before_the_vectorizer_splits_its_inner_loop() {
     let insns = instructions(include_str!("data/bench_particle.ll"), Level::O3);
@@ -81,7 +82,7 @@ fn a_nest_is_unrolled_where_it_pays_and_not_where_it_does_not() {
 
 /// matmul -O3: the pin (clang) unrolls all six loops, 1,148 B; the byte price
 /// kept the checksum nest's outer loop rolled (603 clocks, 712 B). At -O3 the
-/// pin's threshold alone decides (DEVIATE UP1-O3): 566 clocks, 305
+/// pin's threshold alone decides (arm64 prices no unroll): 566 clocks, 305
 /// instructions. (The earlier bound, under 250, held the price at -O3: loops
 /// carried over from an earlier slot were unrolled unpriced, 700 -> 1,208 B,
 /// which the pin does too.)
@@ -144,14 +145,14 @@ fn vector_lines(
 }
 
 /// jpeg_fixed -O2: a 16-trip dot product inside two loops of unknown count was
-/// unrolled (+104 B) for a saving counted over 32 x 32 assumed runs of the
-/// loops around it; the program's instructions did not move. Since #9916 the
-/// loop vectorizer takes it: one vector `mul`, three `mla`, one `addv`, no
-/// scalar `mul`.
+/// kept rolled for a saving counted over 32 x 32 assumed runs of the loops
+/// around it, and the loop vectorizer took it (22 instructions). The pin's
+/// threshold alone decides at -O2 (arm64 prices no unroll): the dot product is
+/// unrolled before the vectorizer, 39 instructions where the pin's own O2
+/// pipeline makes 54; the program's instructions did not move (jpeg_fixed,
+/// qemu).
 #[test]
-fn a_loop_inside_unknown_loops_is_vectorized_not_unrolled_for_runs_nobody_counted() {
-    let source = include_str!("data/unroll_cold_nest.ll");
-    assert_eq!(vector_lines(source, "\tmla"), 3);
-    assert_eq!(vector_lines(source, "\taddv"), 1);
-    assert_eq!(vector_lines(source, "\tmul w"), 0);
+fn a_loop_inside_unknown_loops_is_unrolled_at_o2_under_the_pins_threshold() {
+    let insns = instructions(include_str!("data/unroll_cold_nest.ll"), Level::O2);
+    assert!(insns < 54, "{insns} instructions");
 }
