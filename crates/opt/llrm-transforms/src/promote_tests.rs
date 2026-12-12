@@ -1076,3 +1076,36 @@ done:
     let mut module = parsed(text);
     promote_all(&mut module, true).unwrap();
 }
+
+/// A store through `phi [<no object>, %top]` writes `%top`: the load after it
+/// reads `%y`, not the `%x` stored before. The join was `UNKNOWN` to the alias
+/// solve while the frame solve still followed it, so `%top` stayed
+/// unexposed and the load took `%x`; an -O1 interpreter loop lost its `and`
+/// and `or` that way (arm64, 39 QB programs wrong).
+#[test]
+fn test_a_store_through_a_join_with_an_arm_naming_no_object_is_a_write_of_the_slot() {
+    for arm in ["poison", "undef", "null"] {
+        let after = promote(&format!(
+            "define i16 @f(i1 %c, i16 %x, i16 %y) {{
+b0:
+  %top = alloca i16
+  store i16 %x, ptr %top
+  br i1 %c, label %a, label %b
+
+a:
+  br label %m
+
+b:
+  br label %m
+
+m:
+  %p = phi ptr [ {arm}, %b ], [ %top, %a ]
+  store i16 %y, ptr %p
+  %v = load i16, ptr %top
+  ret i16 %v
+}}
+"
+        ));
+        assert!(after.contains("ret i16 %y"), "{arm}: {after}");
+    }
+}
