@@ -724,15 +724,6 @@ fn items_trials(
         }
     }
     // last: the two builds compared are final, the other choices made
-    if touched.carry_chain {
-        let without = Options { carry_chain: false, ..options };
-        let (plain, _) = items_once(module, name, cpu, without, prefixes)?;
-        if !crate::trial::keeps(&kept, &plain, cpu, price) {
-            trial_won(name, "carry_chain", crate::trial::keeps(&plain, &kept, cpu, price));
-            kept = plain;
-            options = without;
-        }
-    }
     if touched.compare_destinations {
         let without = Options { compare_destinations: false, ..options };
         let (plain, _) = items_once(module, name, cpu, without, prefixes)?;
@@ -836,7 +827,6 @@ impl Touched {
             || self.class_split
             || self.compare_destinations
             || self.address_data_uses
-            || self.carry_chain
             || self.global_copies
             || self.mul_trial
             || self.remat_constants

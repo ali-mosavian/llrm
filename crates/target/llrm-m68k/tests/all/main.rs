@@ -370,6 +370,7 @@ mod timing_lookup_cost;
 mod tmp_paths_per_process;
 mod trial;
 mod trial_builds;
+mod trials_retired;
 mod tst_memory_operand;
 mod undef;
 mod unreachable_ends_block;
