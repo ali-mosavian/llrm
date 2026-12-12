@@ -292,9 +292,9 @@ pub struct Options {
     /// default pipelines (`enable-loopinterchange`) at every level but -O0.
     pub interchange: bool,
     /// `-floop-unroll-and-jam`: LLVM's `LoopUnrollAndJamPass`, in the Late
-    /// stage (L1474). DEVIATE (owner m64, exit 2026-11-30): the pin's default
-    /// pipelines have it off (`enable-unroll-and-jam`); it is on at -O3 and
-    /// -Omax, where the particle row gains from it.
+    /// stage (L1474). DEVIATE UJ-O3 (owner x86-m64, exit 2027-03-10): the pin's
+    /// default pipelines have it off (`enable-unroll-and-jam`); it is on at
+    /// -O3 and -Omax, where the particle row gains from it.
     pub unroll_and_jam: bool,
     /// `-f[no-]vectorize`, `PTO.LoopVectorization`: LLVM's
     /// `LoopVectorizePass`, which clang runs at -O2 and up.
@@ -2072,10 +2072,10 @@ fn llc_side(
     program: &mut Program,
     applied: &Applied,
 ) {
-    // `buildModuleOptimizationPipeline` (PassBuilderPipelines.cpp:1567,
-    // d1106deb71cc). DEVIATE (owner w9, exit 2026-11-20): made even where not
-    // held, as GlobalDCE, which LLVM runs after this point, abandoned it
-    // here.
+    // `RecomputeGlobalsAAPass`, `buildModuleOptimizationPipeline`
+    // (PassBuilderPipelines.cpp:1567, d1106deb71cc): it makes GlobalsAA
+    // whether or not one is held. Without it the later stages make it again
+    // (`test_the_llvm_order_does_not_make_globals_aa_again_for_each_function_stage`).
     manager.recompute::<GlobalsAA>();
     manager.recompute::<GlobalsModRefAnalysis>();
     // The summaries are made. The passes below move and rewrite what a function
