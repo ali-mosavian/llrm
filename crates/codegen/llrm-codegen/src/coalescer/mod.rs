@@ -60,11 +60,15 @@
 //! rate on the 68000. Default off: the pin's order, output unchanged. Owner:
 //! m68k. Exit: 2026-11-22.
 //!
-//! DEVIATE C16 (owner x87, exit 2026-12-22, measured 2026-12-01 by
-//! ablation (the pin's value for this id, stamp d41ccca1c3), the pin's minus
-//! ours: corpus m32 -Os +82 B, -O1 +67, -O2 -32, -O3 +192; m64 -Os -13, -O1
-//! -16, -O2 -32; m16 -Os -54, -O1/-O2/-O3 -41 (net +71 B over all rows); goes
-//! when the pin's is no worse): `joinAllIntervals` takes a split edge (a block
+//! DEVIATE C16 (owner x87, exit 2026-12-22, re-measured 2026-12-01 at
+//! 2192c90286 by ablation, the pin's minus ours; cost: tests/run/c
+//! known_loads_walks m16 -Os +54 B. m16 -Os gate EXEs: the pin's order is
+//! +266 B over 231 (20 BASIC EXEs +16 B: runtime `scan` keeps a block of
+//! copies). QB m64 -Os +28 B; tests/run/c m32 -Os +82, -O2 +144, -O3 +320,
+//! -O1 -45; m64 -13..0; m16 -O1..-O3 +92. Clocks: m64 shellsort -O1 instr:u
+//! -7.3% with it, cycles tie (cycles:u spreads +-25% here, so instr:u is
+//! cited); no bench cell costs clocks at m32/m64 -O1..-O3. Goes when the pin's
+//! is no worse): `joinAllIntervals` takes a split edge (a block
 //! of copies and a jump between one predecessor and one successor) before the
 //! others only when `JoinSplitEdges` is set (`-join-splitedges`, off at the
 //! pin: RegisterCoalescer.cpp#L4273); here `driver::run` always does. Ties go
