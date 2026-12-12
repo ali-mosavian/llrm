@@ -143,6 +143,12 @@ pub struct Tuning {
     /// chain decides), where the pin keeps the `setcc`/`or`/`movzx` chain.
     /// false: the pin's lowering.
     pub branch_compare_trees_at_size: bool,
+    /// DEVIATE CTPOP-LIBCALL-OS (owner x86-m64, exit 2027-03-12): in a function
+    /// tuned for size, a population count with no `popcnt` instruction is a
+    /// call of libgcc's `__popcountsi2`/`__popcountdi2`, where the pin expands
+    /// the bit-twiddle inline. Only where the link has those routines. false:
+    /// the pin's expansion.
+    pub ctpop_libcall_at_size: bool,
     /// At -O1 (`OptLevel` 1) a full unroll is made only where its cost after
     /// the folding the analysis simulates does not exceed the rolled loop's
     /// size (gcc's size-neutral complete unroll); false: the pin's thresholds.
@@ -1074,6 +1080,7 @@ impl Tuning {
         sink_spares_ranges: false,
         promote_va_list: false,
         branch_compare_trees_at_size: false,
+        ctpop_libcall_at_size: false,
         unroll_never_grows_at_o1: false,
         unroll_early_exits_never_grow_at_o1: false,
         unroll_trial_at_o1: None,

@@ -2101,6 +2101,11 @@ pub trait Tti {
         0
     }
 
+    /// `Tuning::ctpop_libcall_at_size`.
+    fn ctpop_libcall_at_size(&self) -> bool {
+        false
+    }
+
     /// `Tuning::threads_by_relation`.
     fn threads_by_relation(&self) -> bool {
         false

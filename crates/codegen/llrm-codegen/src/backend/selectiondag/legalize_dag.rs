@@ -812,6 +812,15 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         match action {
             Action::Legal => Ok(()),
             Action::Promote => self.promote_node(node),
+            // DEVIATE CTPOP-LIBCALL-OS: a count the target's hook did not
+            // lower is the routine's call in a function tuned for size.
+            Action::Expand
+                if self.dag.opcode(node) == ISD::CtPop
+                    && self.tli.ctpop_libcall()
+                    && self.tli.libcall_name(ISD::CtPop, vt).is_some() =>
+            {
+                self.convert_node_to_libcall(node, vt)
+            }
             Action::Expand => match self.expand_node(node) {
                 Some(results) => {
                     for (res, new) in results.into_iter().enumerate() {
@@ -843,8 +852,14 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         // result sign-extended or truncated to the node's type.
         if matches!(op, ISD::CtLzZeroPoison | ISD::CtPop | ISD::CtTzZeroPoison) {
             let Some(name) = self.tli.libcall_name(op, vt) else { return Err(refused) };
+            let mut arg = self.dag.operand(node, 0);
+            // DEVIATE CTPOP-LIBCALL-OS: a target whose `i32` routine is the
+            // `i64` one (libgcc on x86-64 has no `__popcountsi2`) counts the
+            // zero extension.
+            if vt != EVT::I64 && self.tli.libcall_name(op, EVT::I64) == Some(name) {
+                arg = self.dag.get_zext_or_trunc(arg, EVT::I64);
+            }
             let int = EVT::integer(self.tli.types.int_size());
-            let arg = self.dag.operand(node, 0);
             let Some(call) = self.lib_call(name, &[arg], int, false) else { return Err(refused) };
             let ret = self.dag.value_type(node);
             let result = self.dag.get_sext_or_trunc(call, ret);
