@@ -1871,6 +1871,10 @@ impl Tti for X86 {
         self.tuning.vector_compares && self.vector_values()
     }
 
+    fn shuffle_of_constants_is_free(&self) -> bool {
+        true
+    }
+
     /// A word vector is a speed trade of a few bytes (the vector body, its
     /// remainder and the splat); at -Os the bytes rank first, as in gcc, which
     /// does not vectorize there.
