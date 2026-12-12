@@ -131,7 +131,7 @@ pub struct Target {
     /// only as a module flag it may leave out.
     #[serde(default)]
     pub llc_reloc: bool,
-    /// DEVIATE UNROLL-O1 (owner x86-m32, exit 2026-12-21): `-funroll-loops` is
+    /// DEVIATE UNROLL-O1 (owner x86-m32, exit 2027-03-12): `-funroll-loops` is
     /// the default at `-O1`. clang's `UnrollLoops` is off there, so it marks
     /// every loop `llvm.loop.unroll.disable` (CGLoopInfo.cpp#L820) and the
     /// pin's -O1 never unrolls; gcc does (x_life O1: 64k taken `jne` against
