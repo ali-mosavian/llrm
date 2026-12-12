@@ -1,0 +1,5 @@
+fill_nest	O1	367	393	fill_nest: MEMLIB-RETURNED restored, memory_expansion Os -2,127 B (row 6502-MEMLIB-RETURNED); known_loads_walks, long_shift_by_bits: zext(trunc) fold, one-time (oversight 12-0x card)
+fill_nest	Os	367	387	fill_nest: MEMLIB-RETURNED restored, memory_expansion Os -2,127 B (row 6502-MEMLIB-RETURNED); known_loads_walks, long_shift_by_bits: zext(trunc) fold, one-time (oversight 12-0x card)
+known_loads_walks	O3	2552	2568	fill_nest: MEMLIB-RETURNED restored, memory_expansion Os -2,127 B (row 6502-MEMLIB-RETURNED); known_loads_walks, long_shift_by_bits: zext(trunc) fold, one-time (oversight 12-0x card)
+long_shift_by_bits	O2	4839	4846	fill_nest: MEMLIB-RETURNED restored, memory_expansion Os -2,127 B (row 6502-MEMLIB-RETURNED); known_loads_walks, long_shift_by_bits: zext(trunc) fold, one-time (oversight 12-0x card)
+long_shift_by_bits	O3	4839	4846	fill_nest: MEMLIB-RETURNED restored, memory_expansion Os -2,127 B (row 6502-MEMLIB-RETURNED); known_loads_walks, long_shift_by_bits: zext(trunc) fold, one-time (oversight 12-0x card)

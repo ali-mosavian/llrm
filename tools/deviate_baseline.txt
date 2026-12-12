@@ -538,7 +538,6 @@ SLP6 @2026-12-31
 6502-KNOWN-CELLS  # was read as part of another id before the reader fix
 6502-MUL-FACTOR  # was read as part of another id before the reader fix
 6502-MUL-SYNTH  # was read as part of another id before the reader fix
-6502-OUTLINE-OS-RATE  # was read as part of another id before the reader fix
 6502-SELECT-1  # was read as part of another id before the reader fix
 6502-SELECT-2  # was read as part of another id before the reader fix
 6502-SELECT-3  # was read as part of another id before the reader fix
