@@ -435,10 +435,11 @@ fn effects(inst: &Inst) -> Option<(Vec<Item>, Vec<Item>)> {
     Some((written, read))
 }
 
-/// DEVIATE ARM64-LIFT-NON-LEADING (owner arm64, exit 2027-03-12): the pin hoists
-/// only the leading run both ways of a branch share; this also lifts an
+/// DEVIATE ARM64-LIFT-NON-LEADING (owner arm64, exit 2027-03-12): the pin
+/// hoists only the leading run both ways of a branch share; this also lifts an
 /// instruction both begin with later (x86's HC1), so that the run reaches it.
-/// Off, QB arm64 -Os is +244 B (27 cells larger, none smaller). Off: the pin's rule alone.
+/// Off, QB arm64 -Os is +244 B (27 cells larger, none smaller). Off: the pin's
+/// rule alone.
 const LIFT_NON_LEADING: bool = true;
 
 /// The order in which the two ways' instructions put the ones both have, equal

@@ -836,9 +836,10 @@ pub trait CombineHooks {
     /// a compare of a zero extension against a constant is made on the narrow
     /// value, whatever else reads the extension. The pin does it everywhere;
     /// DEVIATE NARROW-ZEXT-SETCC-DEFAULT (owner x86-m64, exit 2027-03-12): only
-    /// where a target says so (arm64 and x86 do). On the other targets the pin's
-    /// rule changes code: 6502 `div8_os.c` -O1/-O2 and `shrink_wrapped_frame.c`
-    /// -O1 differ with it on (2026-12-12), cells not yet judged.
+    /// where a target says so (arm64 and x86 do). On the other targets the
+    /// pin's rule changes code: 6502 `div8_os.c` -O1/-O2 and
+    /// `shrink_wrapped_frame.c` -O1 differ with it on (2026-12-12), cells
+    /// not yet judged.
     fn narrow_zext_setcc(&self) -> bool {
         false
     }
