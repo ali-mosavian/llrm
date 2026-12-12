@@ -196,7 +196,17 @@ impl Machine {
             places[register.index()][*byte as usize] = unit as u8;
         }
         let mut register_for = IndexMap::default();
-        for &register in regs.integer_registers().iter().chain(&segments) {
+        // `integer_registers` leaves out the target's widest integer registers
+        // when they are wider than the ones it lists: name them too, or no copy
+        // of one is ever forwarded.
+        let listed = regs.integer_registers();
+        let narrow = listed.iter().filter_map(|&register| regs.get(register)).map(|one| one.bits).max().unwrap_or(0);
+        let wide: Vec<RegId> = regs
+            .entries()
+            .filter(|(_, one)| one.classes & llrm_lir::registers::class::INT != 0 && one.bits > narrow)
+            .map(|(register, _)| register)
+            .collect();
+        for &register in listed.iter().chain(&wide).chain(&segments) {
             let held: Vec<Lane> = _lanes(regs, register).into_iter().collect();
             if !held.is_empty() && !regs.is_stack(register) {
                 register_for.insert(held, register);
@@ -404,6 +414,23 @@ impl Machine {
         out
     }
 
+    /// Whether naming another register in `after` changes the bytes of
+    /// `before`: an implicit operand (the `rdi` of `rep movsq`) is in the
+    /// semantics but not in the encoding, and LLVM's pass never renames one
+    /// (`isImplicit`).
+    fn encodes_the_rename(
+        &self,
+        before: &Semantics,
+        after: &Semantics,
+    ) -> bool {
+        let old = select::priced_in(self.bits, before, 0, None, false, false, None);
+        let new = select::priced_in(self.bits, after, 0, None, false, false, None);
+        match (old, new) {
+            (Some(old), Some(new)) => old.code != new.code,
+            _ => true,
+        }
+    }
+
     /// `after` is `before` with every use of the lanes `from` renamed `to`, on
     /// both sides, and nothing else: it selects, and its reads and writes are
     /// the old ones with `from` swapped for `to`, which `before` did not touch.
@@ -424,7 +451,11 @@ impl Machine {
         };
         let swap =
             |lanes: &Lanes| -> Lanes { lanes.iter().filter(|lane| !from.contains(lane)).chain(to.iter()).collect() };
-        to.is_disjoint(&old.0) && to.is_disjoint(&old.1) && new.0 == swap(&old.0) && new.1 == swap(&old.1)
+        to.is_disjoint(&old.0)
+            && to.is_disjoint(&old.1)
+            && new.0 == swap(&old.0)
+            && new.1 == swap(&old.1)
+            && self.encodes_the_rename(before, after)
     }
 
     /// `after` is `before` with the lanes `from` named `to` and nothing else:
@@ -453,7 +484,7 @@ impl Machine {
         }
         let swapped: Lanes = moved.iter().filter(|lane| !from.contains(lane)).chain(to.iter()).collect();
         let (new_kept, new_moved) = if write { (&new.0, &new.1) } else { (&new.1, &new.0) };
-        new_kept == kept && *new_moved == swapped
+        new_kept == kept && *new_moved == swapped && self.encodes_the_rename(before, after)
     }
 }
 
