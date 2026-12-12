@@ -2,6 +2,7 @@
 //! `tools/dagisel/regen-target.sh`, the address matchers and the hooks.
 
 pub mod adda;
+pub mod adda32;
 pub mod addr;
 #[rustfmt::skip]
 #[path = "generated/asm.rs"]
