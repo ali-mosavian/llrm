@@ -2068,3 +2068,31 @@ fn a_hinted_call_in_a_loop_is_inlined_in_the_keep_calls_trial() {
     assert!(!inlined(Some(0.5), true), "a site colder than its entry is not a loop's");
     assert!(inlined(Some(4.0), true), "in a loop the call is inlined in the trial too");
 }
+
+/// A callee whose body is one inline-assembly block and a store. `opt` prices
+/// the block as an indirect call, argument setup only: cost=-20, threshold=337.
+/// A named block (`llrm.ia64.asm.*`) was priced as a call to a library routine
+/// (+25 and its arguments), so every x87 wrapper cost ~30 more than the pin's
+/// (`by_function` in QuickrBasic `pfpu.c`: 630 against the pin's 360).
+#[test]
+fn test_an_inline_asm_block_is_priced_as_inline_asm_not_a_lowered_call() {
+    let text = format!(
+        "{GLOBAL}declare i32 @llrm.ia64.asm.90.rax.rax.-.n(i32)
+
+define internal i32 @callee(i32 %x) {{
+b0:
+  %a = call i32 @llrm.ia64.asm.90.rax.rax.-.n(i32 %x)
+  store i32 %a, ptr @g
+  ret i32 %a
+}}
+
+define i32 @f(i32 %y) {{
+b0:
+  %r = call i32 @callee(i32 %y)
+  %s = call i32 @callee(i32 %r)
+  ret i32 %s
+}}
+"
+    );
+    assert_eq!(priced(&text, 0, false, CallerSize::Speed), (-20, 337));
+}
