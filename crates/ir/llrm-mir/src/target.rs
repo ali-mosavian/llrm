@@ -256,6 +256,13 @@ pub struct Tuning {
     /// auto limit by `param_inline_heuristics_hint_percent` for a call in a
     /// loop, and `big_speedup_p`). None: the pin's.
     pub inline_loop_site_credit: Option<(u32, u32, u32)>,
+    /// DEVIATE PINLESS-INLINE-CONSTARG (owner x86-m64, exit 2027-03-12, row
+    /// PINLESS-INLINE-CONSTARG; measured 2026-12-12 QB m64 -O3: dbl_fn -11.3%,
+    /// 55 programs geomean 0.9977): the percent of the speed inline threshold
+    /// a callee gets at a site where a constant argument folds one of its
+    /// branches, switches or selects (gcc's ipa-fnsummary predicate). 0: the
+    /// pin's.
+    pub inline_constarg_credit_percent: u32,
     /// DEVIATE CSR-OS-TRIAL (owner x86-m64, exit 2027-03-10): at -Os the module
     /// is compiled again with a callee-saved register's first use costing
     /// nothing in the allocator (the pin weighs it by block frequency and
@@ -1114,6 +1121,7 @@ impl Tuning {
         switch_lookup_trial_at_size: false,
         lsr_off_trial_at_size: false,
         inline_loop_site_credit: None,
+        inline_constarg_credit_percent: 0,
         csr_trial_at_size: false,
         inline_trial_credit_gate: false,
         loop_idiom_copy_trial_at_size: false,
