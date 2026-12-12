@@ -16,6 +16,7 @@
   qbclock.py cc ARGS...                               the make's HOST_CC (env QBV, QBA, QBDIST, PIN_BIN)
 
 A module llrm-cc refuses fails the build: there is no gcc fallback, so a refused module cannot read as 'unchanged'.
+The clang column is the pin's clang: set PIN_BIN to its bin directory (an unset one is refused); check `readelf -p .comment OBJ` says the pin's `24.0.0git d1106deb71cc`.
 The m32 column is an i486 everywhere (-march=i486): gcc defaults to i686 and clang to pentium4, which have cmov and SSE2.
 """
 
@@ -78,6 +79,9 @@ def cc(argv, env=os.environ):
         fast = ["-fexcess-precision=fast"] if arch == "m32" else []
         return subprocess.call([gcc, *args, *bar_flags(arch, gcc_major(gcc)), *fast, "-D__cdecl="])
     if variant == "clang":
+        # An unset PIN_BIN made `clang` the PATH's (system clang 20.1.8): a column that read as the pin and was not.
+        if not pin:
+            return refuse_cc("PIN_BIN is unset: the clang column is the pin's clang, set it to the pin's bin directory")
         clang = os.path.join(pin, "clang")
         head = clang_arm64_headers(clang, env["LLRM_ARM64_SYSROOT"]) if arm64 else []
         return subprocess.call([clang, *head, *argv, *bar_flags(arch)])
