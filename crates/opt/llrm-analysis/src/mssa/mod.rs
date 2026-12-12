@@ -92,7 +92,6 @@ pub struct BlockAccesses {
 }
 
 /// [`MemorySSA`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/include/llvm/Analysis/MemorySSA.h#L702).
-#[derive(Clone)]
 pub struct Mssa {
     pub(crate) accesses: Vec<MemoryAccess>,
     /// `PerBlockAccesses` and `PerBlockDefs`.
@@ -107,6 +106,32 @@ pub struct Mssa {
     /// Entries of a use list looked at to take an access out of it: one a
     /// removal, for the tests that hold the cost linear.
     pub(crate) use_list_steps: u64,
+}
+
+thread_local! {
+    static CLONES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many graphs this thread has cloned: a pass that edits the manager's
+/// graph in place makes none.
+pub fn clones() -> usize {
+    CLONES.with(std::cell::Cell::get)
+}
+
+impl Clone for Mssa {
+    fn clone(&self) -> Self {
+        CLONES.with(|clones| clones.set(clones.get() + 1));
+        Self {
+            accesses: self.accesses.clone(),
+            per_block: self.per_block.clone(),
+            value_to_access: self.value_to_access.clone(),
+            dominance: self.dominance.clone(),
+            next_id: self.next_id,
+            block_numbering: self.block_numbering.clone(),
+            block_numbering_valid: self.block_numbering_valid.clone(),
+            use_list_steps: self.use_list_steps,
+        }
+    }
 }
 
 impl Mssa {
