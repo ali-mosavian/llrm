@@ -246,6 +246,16 @@ pub struct Tuning {
     /// LoopStrengthReduce skipped where it rewrote a loop, and the smaller
     /// object kept. false: the pin's.
     pub lsr_off_trial_at_size: bool,
+    /// DEVIATE PINLESS-INLINE-LOOPSITE (owner x86-m64, exit 2027-03-12, row
+    /// PINLESS-INLINE-LOOPSITE; measured 2026-12-12 QB m64 -O3, 54 programs
+    /// geomean 0.9936; -O3 only: at -O2 it gained nothing, 54 programs 1.0001):
+    /// at a speed site whose frequency over the caller's entry
+    /// is at least the first number, the callee's threshold and the recursive
+    /// edge growth bar are the second and third numbers, in percent of the
+    /// pin's / the target's (gcc's `want_inline_small_function_p` raises the
+    /// auto limit by `param_inline_heuristics_hint_percent` for a call in a
+    /// loop, and `big_speedup_p`). None: the pin's.
+    pub inline_loop_site_credit: Option<(u32, u32, u32)>,
     /// DEVIATE PINLESS-INLINE-CONSTARG (owner x86-m64, exit 2027-03-12, row
     /// PINLESS-INLINE-CONSTARG; measured 2026-12-12 QB m64 -O3: dbl_fn -11.3%,
     /// 55 programs geomean 0.9977): the percent of the speed inline threshold
@@ -1110,6 +1120,7 @@ impl Tuning {
         jump_threading_latch_trial_at_size: false,
         switch_lookup_trial_at_size: false,
         lsr_off_trial_at_size: false,
+        inline_loop_site_credit: None,
         inline_constarg_credit_percent: 0,
         csr_trial_at_size: false,
         inline_trial_credit_gate: false,

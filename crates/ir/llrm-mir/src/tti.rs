@@ -2425,6 +2425,11 @@ pub trait Tti {
         false
     }
 
+    /// DEVIATE PINLESS-INLINE-LOOPSITE: `Tuning::inline_loop_site_credit`.
+    fn inline_loop_site_credit(&self) -> Option<(u32, u32, u32)> {
+        None
+    }
+
     /// DEVIATE PINLESS-INLINE-CONSTARG:
     /// `Tuning::inline_constarg_credit_percent`.
     fn inline_constarg_credit_percent(&self) -> u32 {
@@ -3981,10 +3986,11 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE IND-PREFIX (beyond the pin; exit 2026-12-21): an integer
-    /// width `indvars_widens_narrow_counter_through_masks` also covers
-    /// although it is legal, because every operation on it pays more than the
-    /// register's width (the 486's operand-size prefix on 16 bits).
+    /// DEVIATE IND-PREFIX (beyond the pin; owner x86-m32, exit 2027-03-12): an
+    /// integer width `indvars_widens_narrow_counter_through_masks` also
+    /// covers although it is legal, because every operation on it pays more
+    /// than the register's width (the 486's operand-size prefix on 16
+    /// bits).
     fn narrow_counter_is_taxed(
         &self,
         _bits: u32,

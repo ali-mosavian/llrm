@@ -63,6 +63,22 @@ def refuse_cc(message):
     return 1
 
 
+def counted(cmd, env, run=subprocess.call):
+    """`run(cmd)`, and where QBCLOCK_COUNT names a directory, under `perf stat -e instructions:u` (the compiler and every process it starts:
+    gcc's cc1 and as, llrm-cc's llc) twice, the second to a scratch object: `<unit>.<variant>.{a,b}.csv`, the A/A being a over b."""
+    where = env.get("QBCLOCK_COUNT")
+    if not where or "-o" not in cmd:
+        return run(cmd)
+    at = cmd.index("-o") + 1
+    unit = cmd[at].replace(os.sep, "__")  # the path: app/console.o and plat/host/console.o are two units
+    stat = ["perf", "stat", "-x,", "-e", "instructions:u", "-o"]
+    first = run([*stat, f"{where}/{unit}.{env['QBV']}.a.csv", "--", *cmd])
+    with tempfile.TemporaryDirectory() as scratch:
+        again = [*cmd[:at], os.path.join(scratch, unit), *cmd[at + 1:]]
+        run([*stat, f"{where}/{unit}.{env['QBV']}.b.csv", "--", *again])
+    return first
+
+
 def cc(argv, env=os.environ):
     arch, variant, dist, pin = env["QBA"], env["QBV"], env["QBDIST"], env.get("PIN_BIN", "")
     if "-c" in argv:
@@ -77,14 +93,14 @@ def cc(argv, env=os.environ):
         args = ["-std=c2x" if one == "-std=c23" else one for one in argv]
         # gcc -m32 -std=c2x rejects pfpu.c's `constexpr` doubles under x87 excess precision: the same flag the old column used.
         fast = ["-fexcess-precision=fast"] if arch == "m32" else []
-        return subprocess.call([gcc, *args, *bar_flags(arch, gcc_major(gcc)), *fast, "-D__cdecl="])
+        return counted([gcc, *args, *bar_flags(arch, gcc_major(gcc)), *fast, "-D__cdecl="], env)
     if variant == "clang":
         # An unset PIN_BIN made `clang` the PATH's (system clang 20.1.8): a column that read as the pin and was not.
         if not pin:
             return refuse_cc("PIN_BIN is unset: the clang column is the pin's clang, set it to the pin's bin directory")
         clang = os.path.join(pin, "clang")
         head = clang_arm64_headers(clang, env["LLRM_ARM64_SYSROOT"]) if arm64 else []
-        return subprocess.call([clang, *head, *argv, *bar_flags(arch)])
+        return counted([clang, *head, *argv, *bar_flags(arch)], env)
     drop, kept = False, []
     for one in argv:
         if drop:
@@ -97,7 +113,11 @@ def cc(argv, env=os.environ):
     ours = dict(env, LLRM_CC_TARGET=target)
     if not arm64:  # the arm64 llc is the one beside llrm-cc
         ours["LLRM_LLC"] = os.path.join(dist, "llrm-llc")
-    made = subprocess.run([os.path.join(dist, "llrm-cc"), *kept, *bar_flags(arch), "-w"], env=ours, capture_output=True, text=True)
+    made = counted(
+        [os.path.join(dist, "llrm-cc"), *kept, *bar_flags(arch), "-w"],
+        ours,
+        lambda cmd: subprocess.run(cmd, env=ours, capture_output=True, text=True),
+    )
     if made.returncode:
         return refuse_cc(f"llrm-cc refused {kept[-1]}: {made.stderr.strip()[:300]}")
     return 0
