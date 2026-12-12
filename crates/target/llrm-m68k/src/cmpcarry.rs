@@ -15,7 +15,7 @@
 //! `bcs`: `tst` clears V, so those four read N alone, and N of `tst v` is the
 //! C the `add` left.
 //!
-//! DEVIATE ([`Options::reuse_shift_out_flags`], exit 2026-11-17): the pin has
+//! DEVIATE M68K-CARRY-FLAGS m68k 2027-03-12 ([`Options::reuse_shift_out_flags`]): the pin has
 //! no m68k `optimizeCompareInstr`, and the x86 one reuses the codes of the
 //! instruction that made the compared value, not of an instruction that
 //! consumed it. Reason: best of gcc and clang is the goal; crc16's bit loop
