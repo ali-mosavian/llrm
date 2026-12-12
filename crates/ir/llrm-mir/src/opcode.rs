@@ -79,6 +79,21 @@ pub enum AtomicKind {
     Fence,
 }
 
+impl AtomicKind {
+    /// The operands of the access an atomic makes: the index of its address,
+    /// and of the operand whose type is the size moved (`None`: the result's).
+    /// A fence makes none. The accesses `optimizeMemoryInst` takes: loads,
+    /// stores, `atomicrmw` and `cmpxchg`.
+    pub fn access_operands(self) -> Option<(usize, Option<usize>)> {
+        match self {
+            AtomicKind::Load | AtomicKind::Rmw(_) => Some((0, None)),
+            AtomicKind::Store => Some((1, Some(0))),
+            AtomicKind::CmpXchg { .. } => Some((0, Some(1))),
+            AtomicKind::Fence => None,
+        }
+    }
+}
+
 /// What `Opcode::Atomic` carries. LLVM keeps the ordering and the scope on
 /// `LoadInst`, `StoreInst`, `AtomicRMWInst`, `AtomicCmpXchgInst` and
 /// `FenceInst`.

@@ -66,6 +66,10 @@ pub enum Cpu {
 }
 
 impl Cpu {
+    fn vect_very_cheap_at_o2(self) -> bool {
+        matches!(self, Cpu::Generic)
+    }
+
     fn name(self) -> &'static str {
         match self {
             Cpu::Generic => "generic",
@@ -633,6 +637,15 @@ impl Tti for AArch64 {
 
     fn ipa_cp_clones_at_o2(&self) -> bool {
         false
+    }
+
+    /// DEVIATE VECT-VERY-CHEAP-O2-ARM64 (owner arm64, exit 2026-12-31, hard):
+    /// gcc's -O2 vectorizes only a loop that needs no scalar epilogue; the
+    /// pin's scaffolding (a 16-wide main loop, a 4-wide one and a scalar tail)
+    /// is most of what QB arm64 -O2 text loses to the best of gcc and clang.
+    /// `generic` only: a profile with no entry keeps the pin's cost model.
+    fn vect_very_cheap_at_o2(&self) -> bool {
+        self.cpu.vect_very_cheap_at_o2()
     }
 
     /// DEVIATE IPACP-DEPTH-ARM64 (owner arm64, exit 2026-12-31): gcc's depth.
