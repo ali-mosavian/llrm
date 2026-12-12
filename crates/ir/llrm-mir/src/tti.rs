@@ -2171,16 +2171,6 @@ pub trait Tti {
         0
     }
 
-    /// DEVIATE UP1-O3 (owner arm64, exit 2026-12-21): the rate at `opt_level`.
-    /// -O3 is judged by clocks, not bytes, so a target may take the pin's
-    /// threshold alone there (0). Default: the rate of every level.
-    fn unroll_milliclocks_per_byte_at(
-        &self,
-        _opt_level: u32,
-    ) -> i64 {
-        self.unroll_milliclocks_per_byte()
-    }
-
     /// DEVIATE UNROLL-MUL-CALL (owner m68k, exit 2026-12-20): the clocks of an
     /// `i32` multiply by `factor` (`None`: not known) on a target that runs it
     /// as a call (the 68000 has no `muls.l`); 0 where it is an instruction or
@@ -2432,6 +2422,17 @@ pub trait Tti {
     /// DEVIATE LSR-OFF-TRIAL (owner x86-m32, exit 2027-03-10):
     /// `Tuning::lsr_off_trial_at_size`.
     fn lsr_off_trial_at_size(&self) -> bool {
+        false
+    }
+
+    /// DEVIATE PINLESS-INLINE-CONSTARG:
+    /// `Tuning::inline_constarg_credit_percent`.
+    fn inline_constarg_credit_percent(&self) -> u32 {
+        0
+    }
+
+    /// DEVIATE CSR-OS-TRIAL: `Tuning::csr_trial_at_size`.
+    fn csr_trial_at_size(&self) -> bool {
         false
     }
 
@@ -2764,14 +2765,6 @@ pub trait Tti {
     /// (on at -O3) does and the pin's pipeline does not;
     /// `-f[no-]ipa-cp-clone` decides when given.
     fn ipa_cp_clones_at_speed(&self) -> bool {
-        false
-    }
-
-    /// DEVIATE VECT-VERY-CHEAP-O2-ARM64: whether the loop vectorizer's -O2
-    /// cost model is gcc's `very-cheap` (no loop that would end in a scalar
-    /// epilogue), as gcc's -O2 has it; default: the pin's, which vectorizes
-    /// them.
-    fn vect_very_cheap_at_o2(&self) -> bool {
         false
     }
 

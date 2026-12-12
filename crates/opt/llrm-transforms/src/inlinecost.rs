@@ -591,6 +591,8 @@ struct Analyzer<'a> {
     /// `Tti::inline_hints_known_loop_bound`).
     loop_bound_known: bool,
     sroa_arg_costs: IdMap<ValueId, i64>,
+    /// Selects whose condition this site's arguments made constant.
+    folded_selects: u32,
 }
 
 impl<'a> Analyzer<'a> {
@@ -636,6 +638,7 @@ impl<'a> Analyzer<'a> {
             blocked_by_bound: false,
             loop_bound_known: false,
             sroa_arg_costs: IdMap::new(),
+            folded_selects: 0,
         }
     }
 
@@ -1718,7 +1721,12 @@ impl<'a> Analyzer<'a> {
             }
             return self.visit_default(inst);
         }
-        if lowered_to_call(self.site.module, target) {
+        // An inline-assembly block is `InlineAsm` in `opt`: argument setup
+        // only (`onInlineAsm` :797 is free, no `F` to lower to a call).
+        let inline_asm = name.as_deref().is_some_and(|name| llrm_mir::intrinsics::asm(name).is_some());
+        if inline_asm {
+            self.add_cost(arguments as i64 * INSTR_COST);
+        } else if lowered_to_call(self.site.module, target) {
             // onLoweredCall (:732).
             self.add_cost(arguments as i64 * INSTR_COST);
             if indirect && !self.nested {
@@ -1825,6 +1833,7 @@ impl<'a> Analyzer<'a> {
             }
             return self.visit_default(inst);
         };
+        self.folded_selects += 1;
         let selected = if condition_bits & 1 == 1 { yes } else { no };
         if let Some(one) = self.constant(selected) {
             self.simplified.insert(result, one);
@@ -3120,6 +3129,33 @@ fn every_argument_is_constant(site: &Site) -> bool {
     !arguments.is_empty() && arguments.iter().all(|one| matches!(one, llrm_mir::module::Operand::Constant(_)))
 }
 
+/// DEVIATE PINLESS-INLINE-CONSTARG: the speed threshold of `site`, raised by
+/// the target's percent where a constant argument folds a branch, a switch or
+/// a select of the callee (gcc's ipa-fnsummary predicate: the callee's size
+/// is read as the copy that keeps one arm). The pin prices the folded arm out
+/// of the cost, but keeps its threshold. Speed callers only.
+fn constarg_credited(
+    site: &Site,
+    params: InlineParams,
+) -> i64 {
+    let percent = i64::from(site.tti.map_or(0, |tti| tti.inline_constarg_credit_percent()));
+    if percent == 0 || site.caller_size != CallerSize::Speed {
+        return params.default_threshold;
+    }
+    let operands = &site.caller.instruction(site.call).operands;
+    let arguments = &operands[..operands.len().saturating_sub(1)];
+    if !arguments.iter().any(|one| matches!(one, llrm_mir::module::Operand::Constant(_))) {
+        return params.default_threshold;
+    }
+    let mut probe = Analyzer::new(site, InlineParams { compute_full_inline_cost: true, ..params });
+    let _ = probe.analyze();
+    if probe.folded_selects > 0 || !probe.dead_blocks.is_empty() {
+        params.default_threshold * percent / 100
+    } else {
+        params.default_threshold
+    }
+}
+
 /// `getInlineCost` (InlineCost.cpp:3265): what the call costs, or why it is
 /// always or never to be inlined.
 pub fn inline_cost(
@@ -3132,6 +3168,7 @@ pub fn inline_cost(
             Err(why) => InlineCost::Never(why),
         };
     }
+    let params = InlineParams { default_threshold: constarg_credited(site, params), ..params };
     let mut analyzer = Analyzer::new(site, params);
     let verdict = analyzer.analyze();
     if analyzer.decided_by_threshold {

@@ -494,7 +494,7 @@ impl llrm_target::Target for M64 {
                             // Pin order: visitADD's or-disjoint, then
                             // pushAddIntoCmovOfConsts; see Tuning.
                             add_to_or_disjoint: true,
-                            // DEVIATE LV-OS (owner x86-m64, exit 2026-12-31):
+                            // DEVIATE LV-OS (owner x86-m64, exit 2027-03-12):
                             // see Tuning.
                             vectorize_at_size: false,
                             // The selector has `pcmp*`, `cmpps`, `cmppd` and
@@ -538,6 +538,13 @@ impl llrm_target::Target for M64 {
                             // peels a small loop at -Os when the code does not
                             // grow.
                             unroll_trial_at_size: Some(30),
+                            // DEVIATE PINLESS-INLINE-CONSTARG (owner x86-m64,
+                            // exit 2027-03-12): see
+                            // `Tuning::inline_constarg_credit_percent`.
+                            inline_constarg_credit_percent: 150,
+                            // DEVIATE CSR-OS-TRIAL (owner x86-m64, exit
+                            // 2027-03-10): see `Tuning::csr_trial_at_size`.
+                            csr_trial_at_size: true,
                             // DEVIATE CARRY-SI-M64 (owner x86-m64, exit
                             // 2026-12-31): see Tuning.
                             carry_slot_indexes: false,

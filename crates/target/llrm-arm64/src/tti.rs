@@ -66,10 +66,6 @@ pub enum Cpu {
 }
 
 impl Cpu {
-    fn vect_very_cheap_at_o2(self) -> bool {
-        matches!(self, Cpu::Generic)
-    }
-
     fn name(self) -> &'static str {
         match self {
             Cpu::Generic => "generic",
@@ -78,28 +74,6 @@ impl Cpu {
     }
 }
 
-/// What a code byte costs a full unroll at -O2/-O3, in thousandths of a clock.
-/// A byte executed cold costs the refill of its 64 B line from L2, about 16
-/// clocks: 0.25 a byte, the floor (a Cortex-A72/M1-class core fetches 16 B a
-/// clock and runs 3-4 instructions a clock, so an instruction is about 0.3).
-/// The saving the model counts is the loop control and the folded operands
-/// only, so the price is set at twice the floor: 0.5 keeps every unroll that
-/// saves 0.5-23 clocks a byte, which the pin makes by size (150) alone
-/// (fpbench -O2 -33% instructions). It was 250, the median of the cells where
-/// gcc and clang differed, against a saving counted over assumed runs.
-///
-/// DEVIATE UP1-ARM64 (owner arm64, exit 2026-12-31), cells that grow bytes for
-/// little, against 1.0 (2026-11-08): nbody_fixed -O2 +32 B for -37 instructions
-/// and -O3 +20 B for -45; shellsort -O3 +704 B for -139; jpeg_fixed -O3 +152 B
-/// and jpeg_single +148 B for -722 and -168 instructions. A wash at the floor,
-/// and they run few times. jpeg -O2: +28 and +8 B for -33 and -42 instructions
-/// of 11.65 M and 8.49 M (measured, not 0): the 3-trip component loops of the
-/// header parse (`id[c] == want`, 16 B for 11 clocks a run) run once a program,
-/// so the saving is real and one-off. The model prices them right at 1.2
-/// instructions a byte, above the 0.8 break-even; it cannot know the code is
-/// cold.
-const UNROLL_MILLICLOCKS_PER_BYTE: i64 = 500;
-
 /// Bytes, in thousandths, one inliner cost unit (an instruction) stands for.
 const BYTES_PER_COST_UNIT_MILLI: i64 = 4000;
 
@@ -107,8 +81,6 @@ const BYTES_PER_COST_UNIT_MILLI: i64 = 4000;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AArch64 {
     pub cpu: Cpu,
-    /// `unroll_milliclocks_per_byte`; the tests' knob.
-    pub unroll_rate: i64,
     /// `Tuning::inline_threshold_o1`.
     pub inline_threshold_o1: Option<i64>,
     /// `Tuning::inline_trials_at_o1`.
@@ -127,7 +99,6 @@ impl AArch64 {
         };
         Some(AArch64 {
             cpu,
-            unroll_rate: UNROLL_MILLICLOCKS_PER_BYTE,
             inline_threshold_o1: tuning.inline_threshold_o1,
             inline_trials_at_o1: tuning.inline_trials_at_o1,
         })
@@ -639,15 +610,6 @@ impl Tti for AArch64 {
         false
     }
 
-    /// DEVIATE VECT-VERY-CHEAP-O2-ARM64 (owner arm64, exit 2026-12-31, hard):
-    /// gcc's -O2 vectorizes only a loop that needs no scalar epilogue; the
-    /// pin's scaffolding (a 16-wide main loop, a 4-wide one and a scalar tail)
-    /// is most of what QB arm64 -O2 text loses to the best of gcc and clang.
-    /// `generic` only: a profile with no entry keeps the pin's cost model.
-    fn vect_very_cheap_at_o2(&self) -> bool {
-        self.cpu.vect_very_cheap_at_o2()
-    }
-
     /// DEVIATE IPACP-DEPTH-ARM64 (owner arm64, exit 2026-12-31): gcc's depth.
     /// queens -O3 at 4: 106,088; 6: 82,148; 8: 59,543 (2 s to compile).
     fn ipa_cp_max_clones(&self) -> usize {
@@ -693,34 +655,6 @@ impl Tti for AArch64 {
     /// inlines jpeg_fixed's `put32` (a 4-trip store loop) into eight sites
     /// and `message` into nine: +176 B against gcc.
     fn opt_size_inline_by_code_size(&self) -> bool {
-        true
-    }
-
-    /// DEVIATE (owner greedy-anyisa, exit 2026-11-15): the pin has no byte
-    /// trial. At -Os the trial that keeps `tmul`, `clamp`, `extend` inline
-    /// (smaller in bytes, the unit model refuses them) is bounded by the
-    /// caller's size, and jpeg_fixed's `bench_jpeg_fixed` is 600+
-    /// instructions. Cost: 16 trials of about 15 ms, jpeg_fixed -Os
-    /// compiles in 0.38 s, not 0.14 s. A callee rejected in one round is
-    /// not tried in the next (`inline_trial_skips_rejected`).
-    fn inline_trial_caller_limit(&self) -> usize {
-        20_000
-    }
-
-    /// DEVIATE (owner greedy-anyisa, exit 2026-11-30): the trial's copy goes
-    /// through the cleanup list, not the whole one: Ir of jpeg_fixed -Os
-    /// 1.39 G, not 2.95 G (pre-trial 1.38 G). The cleanup list misses a few
-    /// simplifications, so some trials decide otherwise (jpeg_single 3592
-    /// -> 3608 B, jpeg_fixed 3516 -> 3484 B; the sum is the same). Re-running
-    /// near misses with the whole list swaps the +16 B between the cells at
-    /// 2.05 G Ir (parked, #8278): `extend` and `receive` read alike in both and
-    /// pay in one only. Exit: a trial estimate that predicts the final
-    /// bytes of those two. Exception (w15): at speed a trial of a callee
-    /// with a loop uses the whole list, as the cleanup list has no loop
-    /// passes (vla -O2: the 8-site copy priced +644 B, the unrolled and
-    /// folded one is -40 B); at size the cleanup list stays (jpeg -Os +32 B
-    /// with the whole one).
-    fn inline_trial_light_simplify(&self) -> bool {
         true
     }
 
@@ -873,24 +807,6 @@ impl Tti for AArch64 {
     /// no price: it keeps the inliner's bytes ahead of clocks.)
     fn recursion_milliclocks_per_byte(&self) -> i64 {
         250
-    }
-
-    /// DEVIATE UP1 (arm64): a full unroll at -O2/-O3 must save
-    /// [`UNROLL_MILLICLOCKS_PER_BYTE`] for each byte it adds. Exit: the
-    /// per-target clock model (2026-11-20).
-    fn unroll_milliclocks_per_byte(&self) -> i64 {
-        self.unroll_rate
-    }
-
-    /// DEVIATE UP1-O3 (owner arm64, exit 2026-12-21): at -O3 the pin's
-    /// threshold alone decides a full unroll. matmul -O3: the outer loop of
-    /// the checksum nest saves 157 clk for 370 B, under the 500 mclk/B rate,
-    /// was kept rolled where the pin unrolls all six loops (+9.8% clocks).
-    fn unroll_milliclocks_per_byte_at(
-        &self,
-        opt_level: u32,
-    ) -> i64 {
-        if opt_level >= 3 { 0 } else { self.unroll_rate }
     }
 
     /// DEVIATE IND-MASK arm64 2026-12-15 (closes when class row VEC lands): see
@@ -1131,6 +1047,14 @@ impl Tti for AArch64 {
             return Some(Cost::of(2 * extract.value + insert.value + i64::from(ty.count) * scalar.value));
         }
         vector_divide_by_constant_cost(op, ty, second, kind).or_else(|| self.vector_arithmetic_cost(op, ty, kind))
+    }
+
+    /// The pin's `-enable-early-exit-vectorization` (on): a loop that leaves
+    /// where a loaded value says so (a byte compare, a `strlen`) runs in
+    /// vectors. Off, memfuncs_runtime -O2 ran 102,250,895 instructions against
+    /// the pin's 14,379,394.
+    fn vectorizes_early_exit(&self) -> bool {
+        true
     }
 
     fn vectorizes_size_priced(&self) -> bool {

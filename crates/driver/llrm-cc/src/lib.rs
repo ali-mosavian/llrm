@@ -131,7 +131,7 @@ pub struct Target {
     /// only as a module flag it may leave out.
     #[serde(default)]
     pub llc_reloc: bool,
-    /// DEVIATE UNROLL-O1 (owner x86-m32, exit 2026-12-21): `-funroll-loops` is
+    /// DEVIATE UNROLL-O1 (owner x86-m32, exit 2027-03-12): `-funroll-loops` is
     /// the default at `-O1`. clang's `UnrollLoops` is off there, so it marks
     /// every loop `llvm.loop.unroll.disable` (CGLoopInfo.cpp#L820) and the
     /// pin's -O1 never unrolls; gcc does (x_life O1: 64k taken `jne` against
@@ -769,6 +769,13 @@ pub fn parse(argv: &[String]) -> Result<(Option<String>, Job), String> {
                 build.clang.push("-D__watcall=".to_owned());
             }
             build.llc.push(flag.to_owned());
+        } else if flag == "-mllvm" {
+            // LLVM options of the middle end are the backend's
+            // (`-unroll-runtime`); the rest are clang's.
+            let option = value(&mut at)?;
+            let target = if option.starts_with("-unroll-runtime") { &mut build.llc } else { &mut build.clang };
+            target.push(flag.to_owned());
+            target.push(option);
         } else if flag == "-funroll-loops" || flag == "-fno-unroll-loops" {
             build.clang.push(flag.to_owned());
             build.llc.push(flag.to_owned());

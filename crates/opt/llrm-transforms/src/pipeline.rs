@@ -272,6 +272,9 @@ pub struct Options {
     /// (`OnlyWhenForced`). -Os keeps it on: the unroller's own size threshold
     /// of 0 stops the copies.
     pub loop_unrolling: bool,
+    /// `-mllvm -unroll-runtime=0|1`: `UP.Runtime` over the target's. None = the
+    /// pin's.
+    pub unroll_runtime: Option<bool>,
     pub loopidioms: bool,
     pub sibcalls: bool,
     pub unswitch: bool,
@@ -369,6 +372,7 @@ impl Default for Options {
             unroll: true,
             second_inline: false,
             loop_unrolling: true,
+            unroll_runtime: None,
             loopidioms: true,
             sibcalls: true,
             unswitch: false,
@@ -421,6 +425,7 @@ impl Options {
             thread_jumps: false,
             backward_threading: true,
             loop_unrolling: false,
+            unroll_runtime: None,
             unswitch: false,
             split_loops: false,
             switch_conversion: false,
@@ -1251,6 +1256,7 @@ pub(crate) fn llvm_order(
                     opt_size: size,
                     only_when_forced: !applied.options.loop_unrolling,
                     target_unrolling: true,
+                    unroll_runtime: applied.options.unroll_runtime,
                     inliner_follows: true,
                     speed_rate: applied.options.prices_bytes(),
                     created: Default::default(),
@@ -1398,6 +1404,7 @@ pub(crate) fn llvm_order(
                     opt_size: size,
                     only_when_forced: !applied.options.loop_unrolling,
                     target_unrolling: false,
+                    unroll_runtime: applied.options.unroll_runtime,
                     inliner_follows: applied.options.inline.limit > 0 || applied.options.inline.last,
                     speed_rate: applied.options.prices_bytes(),
                     created: std::rc::Rc::clone(&created),
@@ -1556,16 +1563,6 @@ pub fn timed() {
         function: |name, run| debug::in_function(name, run),
         count: |what, hit| debug::counted(what, hit),
     });
-}
-
-/// Whether the vectorizer plans no loop that would end in a scalar epilogue,
-/// where no flag says: at -O2 where the target's cost model is gcc's
-/// `very-cheap` (`Tti::vect_very_cheap_at_o2`), never elsewhere.
-pub(crate) fn vect_very_cheap_by_default(
-    options: &Options,
-    target_at_o2: bool,
-) -> bool {
-    target_at_o2 && options.optimize && !options.prefers_size() && unroll_level(options) == 2
 }
 
 /// The level `LoopFullUnroll` is told: 1 at -O1 (`pre` off, as `ABSENT_AT_O1`
@@ -1824,11 +1821,6 @@ pub fn recorded(
                     .map_or(crate::ipacp::DEFAULT_MAX_CLONES, |tti| tti.ipa_cp_max_clones()),
                 ..applied.options.inline
             },
-            vect_very_cheap: applied.options.vect_very_cheap
-                || vect_very_cheap_by_default(
-                    &applied.options,
-                    program.target.tti().is_some_and(|tti| tti.vect_very_cheap_at_o2()),
-                ),
             ..applied.options.clone()
         },
         ..applied.clone()
