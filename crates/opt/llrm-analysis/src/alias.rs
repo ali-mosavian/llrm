@@ -2646,6 +2646,28 @@ fn joined(op: &llrm_mir::module::Instruction) -> Option<Vec<Operand>> {
     }
 }
 
+/// The arms of a join that can hold an address: `poison`, `undef` and the null
+/// of the default space name no object, so the join is as followed as the
+/// rest (LLVM's `getUnderlyingObjects` skips them too). A join of only such
+/// arms keeps them all.
+fn arms_with_objects(
+    unit: &Unit,
+    arms: Vec<Operand>,
+) -> Vec<Operand> {
+    let names_none = |arm: Operand| match arm {
+        Operand::Constant(id) => match unit.context.get(id).kind {
+            ConstantKind::Poison | ConstantKind::Undef => true,
+            ConstantKind::Null | ConstantKind::Zero => {
+                unit.space(arm) == Some(0) && !unit.spaces().is_segment(unit.space(arm))
+            }
+            _ => false,
+        },
+        _ => false,
+    };
+    let kept: Vec<Operand> = arms.iter().copied().filter(|&arm| !names_none(arm)).collect();
+    if kept.is_empty() { arms } else { kept }
+}
+
 /// What the pointer solve finds of a body before it asks what escapes: each
 /// pointer value's provenance and the pointer cells held on entry to each
 /// block. The call arguments and captures never enter it, so one holds for
@@ -2874,7 +2896,7 @@ pub fn point_values(unit: &Unit) -> Result<PointValues, String> {
         VALUE_ROUNDS.with(|rounds| rounds.set(rounds.get() + 1));
         let inst = order[slot];
         let op = function.instruction(inst);
-        if let (Some(arms), Some(result)) = (joined(op), op.result) {
+        if let (Some(arms), Some(result)) = (joined(op).map(|arms| arms_with_objects(unit, arms)), op.result) {
             let parts = arms.iter().map(|&one| _operand(unit, one, &solve.values)).collect::<Vec<_>>();
             if pointer_values.contains(&result) || (!parts.is_empty() && parts.iter().all(Option::is_some)) {
                 let mut fact = if parts.iter().any(Option::is_none) {
@@ -3349,6 +3371,7 @@ fn _lost(
     // `phi [%slot, %b0], [%q, %b1]` reads the slot).
     let joins_unknown = matches!(op.opcode, Opcode::Phi | Opcode::Select)
         && joined(op)
+            .map(|arms| arms_with_objects(unit, arms))
             .is_some_and(|arms| arms.iter().any(|&arm| is_pointer(unit, arm) && _operand(unit, arm, values).is_none()));
     let carried = match &op.opcode {
         Opcode::ICmp(_) => return Vec::new(),

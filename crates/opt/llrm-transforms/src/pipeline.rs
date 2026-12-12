@@ -292,9 +292,9 @@ pub struct Options {
     /// default pipelines (`enable-loopinterchange`) at every level but -O0.
     pub interchange: bool,
     /// `-floop-unroll-and-jam`: LLVM's `LoopUnrollAndJamPass`, in the Late
-    /// stage (L1474). DEVIATE (owner m64, exit 2026-11-30): the pin's default
-    /// pipelines have it off (`enable-unroll-and-jam`); it is on at -O3 and
-    /// -Omax, where the particle row gains from it.
+    /// stage (L1474). DEVIATE UJ-O3 (owner x86-m64, exit 2027-03-10): the pin's
+    /// default pipelines have it off (`enable-unroll-and-jam`); it is on at
+    /// -O3 and -Omax, where the particle row gains from it.
     pub unroll_and_jam: bool,
     /// `-f[no-]vectorize`, `PTO.LoopVectorization`: LLVM's
     /// `LoopVectorizePass`, which clang runs at -O2 and up.
@@ -1570,6 +1570,16 @@ pub fn timed() {
     });
 }
 
+/// Whether the vectorizer plans no loop that would end in a scalar epilogue,
+/// where no flag says: at -O2 where the target's cost model is gcc's
+/// `very-cheap` (`Tti::vect_very_cheap_at_o2`), never elsewhere.
+pub(crate) fn vect_very_cheap_by_default(
+    options: &Options,
+    target_at_o2: bool,
+) -> bool {
+    target_at_o2 && options.optimize && !options.prefers_size() && unroll_level(options) == 2
+}
+
 /// The level `LoopFullUnroll` is told: 1 at -O1 (`pre` off, as `ABSENT_AT_O1`
 /// reads it), else 3 or 2 by the target percent. It was always 2 or 3, so the
 /// -O1 rule `unroll_never_grows_at_o1` never ran.
@@ -1826,6 +1836,11 @@ pub fn recorded(
                     .map_or(crate::ipacp::DEFAULT_MAX_CLONES, |tti| tti.ipa_cp_max_clones()),
                 ..applied.options.inline
             },
+            vect_very_cheap: applied.options.vect_very_cheap
+                || vect_very_cheap_by_default(
+                    &applied.options,
+                    program.target.tti().is_some_and(|tti| tti.vect_very_cheap_at_o2()),
+                ),
             ..applied.options.clone()
         },
         ..applied.clone()
@@ -2057,10 +2072,10 @@ fn llc_side(
     program: &mut Program,
     applied: &Applied,
 ) {
-    // `buildModuleOptimizationPipeline` (PassBuilderPipelines.cpp:1567,
-    // d1106deb71cc). DEVIATE (owner w9, exit 2026-11-20): made even where not
-    // held, as GlobalDCE, which LLVM runs after this point, abandoned it
-    // here.
+    // `RecomputeGlobalsAAPass`, `buildModuleOptimizationPipeline`
+    // (PassBuilderPipelines.cpp:1567, d1106deb71cc): it makes GlobalsAA
+    // whether or not one is held. Without it the later stages make it again
+    // (`test_the_llvm_order_does_not_make_globals_aa_again_for_each_function_stage`).
     manager.recompute::<GlobalsAA>();
     manager.recompute::<GlobalsModRefAnalysis>();
     // The summaries are made. The passes below move and rewrite what a function
