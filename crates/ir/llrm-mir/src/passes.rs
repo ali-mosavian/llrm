@@ -1783,6 +1783,7 @@ pub mod read {
 trait Cached {
     fn name(&self) -> &'static str;
     fn as_any(&self) -> &dyn Any;
+    fn into_any(self: Box<Self>) -> Box<dyn Any>;
     fn still_true(
         &self,
         context: &Context,
@@ -1834,6 +1835,10 @@ impl<A: Analysis> Cached for Entry<A> {
     }
 
     fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn into_any(self: Box<Self>) -> Box<dyn Any> {
         self
     }
 
@@ -2265,6 +2270,26 @@ impl Analyses {
             A::audit(&result, context, layout, function, self);
         }
         result
+    }
+
+    /// `A`'s result for `function`, taken out of the cache to be edited in
+    /// place (LLVM's passes edit the manager's own `MemorySSA`), where this is
+    /// its only holder; `None` where another holds it, and nothing is taken.
+    /// Put the result back with `replace`.
+    pub fn take_unique<A: Analysis>(
+        &mut self,
+        context: &Context,
+        layout: &DataLayout,
+        function: &Function,
+    ) -> Option<A::Result> {
+        drop(self.found::<A>(context, layout, function));
+        let key = TypeId::of::<A>();
+        let held = self.cache.get(&key)?.as_any().downcast_ref::<Entry<A>>()?;
+        if Rc::strong_count(&held.result) != 1 {
+            return None;
+        }
+        let entry = self.cache.remove(&key)?.into_any().downcast::<Entry<A>>().ok()?;
+        Rc::try_unwrap(entry.result).ok()
     }
 
     fn found<A: Analysis>(

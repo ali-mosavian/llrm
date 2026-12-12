@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/loopvectorizeskeleton.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/loopvectorizeskeleton.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/loopvectorizeskeleton.rs sha256:4ea0c0ce5fa7c8d46bba8d0e5a33cc02d83c10e6e565bf1c24475cde07690a81 -->
+<!-- src: crates/opt/llrm-transforms/src/loopvectorizeskeleton.rs sha256:747fb41ffb818ce73a0702c73268affa14cc9fca589c3b27ebc93476cfb82e1e -->
 
 # loopvectorizeskeleton
 
@@ -36,11 +36,11 @@ With both bounds constant the checks fold, as the pin's builder folds them:
 the preheader falls into the vector loop, which leaves into the remainder.
 
 ## DEVIATE rows
-- LVS1 the trip count is `bound - start` written as an instruction, not the
-  SCEV expansion of the backedge-taken count plus one (the two are one value
-  for the loops accepted: an induction stepping by one against an `eq`/`ne`
-  exit test). Exit: the vector trip count from the SCEV expander when loops
-  with a computed trip count are accepted.
+- LVS1 the trip count of an `eq`/`ne` loop is `bound - start` written as an
+  instruction, not the SCEV expansion of the backedge-taken count plus one
+  (the two are one value there); an `ult`/`slt` loop's is the SCEV expansion
+  (`getOrCreateTripCount`). Exit: the SCEV expansion for the `eq`/`ne`
+  loops.
 - LVS2 the remainder is the scalar loop only (VP3).
 - LVS3 the exit block's phis take invariant values only, but the final value
   of a reduction (the interleaved loops' `bin.rdx`, LVI2), which the middle
