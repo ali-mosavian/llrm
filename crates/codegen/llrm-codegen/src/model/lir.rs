@@ -140,9 +140,9 @@ pub struct Insn {
     pub undefs: Vec<u32>,
     /// Values it defines a narrower part of and keeps the rest of: the def
     /// also reads the value (a sub-register def without `undef`,
-    /// `MachineOperand::readsReg`), so the value is live into it. Nothing sets
-    /// it before the coalescer joins copies of different widths; a narrow def
-    /// not listed starts the value, as it always has.
+    /// `MachineOperand::readsReg`), so the value is live into it and a spill
+    /// reloads before it. A narrow def not listed starts the value (`undef`):
+    /// nothing reads the rest.
     pub partial_defs: Vec<u32>,
     /// Values it defines before it has read its operands
     /// (`MachineOperand::isEarlyClobber`): the def's live range starts at the

@@ -794,12 +794,11 @@ impl<'a> InlineSpiller<'a> {
         }
         let new = lis.next_virtual_register();
         lis.reserve_virtual_register(new);
-        // A write of part of the register keeps the rest: it reads it too (a
-        // sub-register def without `undef`).
-        // (A reload the spiller made writes the whole register, whatever width
-        // its destination was named with.)
-        let partial = old.iter().any(|one| !one.spill_reload && written_narrower(one, reg, cell_width));
-        let reads = partial || old.iter().any(|one| one.uses.contains(&reg));
+        // `RI.Reads`: a def of part of the register reads it only where it keeps
+        // the rest (a sub-register def without `undef`: `partial_defs`); a
+        // narrower def that starts the value reads nothing
+        // (<https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/InlineSpiller.cpp#L1385>).
+        let reads = old.iter().any(|one| one.uses.contains(&reg) || (!one.spill_reload && one.partial_defs.contains(&reg)));
         let writes = old.iter().any(|one| one.defines.contains(&reg));
         let renamed: Vec<Arc<Insn>> =
             old.iter().map(|one| one.renamed(&|value| if value == reg { new } else { value })).collect();
@@ -1209,26 +1208,6 @@ fn copy_at_width(
             ..what.clone()
         });
     })
-}
-
-/// Whether `one` writes only part of `reg` (its def narrower than the cell).
-fn written_narrower(
-    one: &Insn,
-    reg: u32,
-    width: u32,
-) -> bool {
-    one.what
-        .as_ref()
-        .is_some_and(
-            |what| what.dests
-                .iter()
-                .any(
-                    |loc| matches!(
-                        loc,
-                        Loc::Held(held) if held.value == reg && held.width < width
-                    ),
-                ),
-        )
 }
 
 // Registers a spill worked out the interval of without making them.
@@ -2409,6 +2388,74 @@ mod tests {
         };
         assert!(slot(|one| one.spill_store, "st.slot"), "the spill is the target's store: {after:?}");
         assert!(slot(|one| one.spill_reload, "ld.slot"), "the reload is the target's load: {after:?}");
+    }
+
+    /// A byte def of a 32-bit value spilled under pressure: the spiller reloaded
+    /// the slot before every def narrower than it, so each m68k `scc` of a value
+    /// joined with its any-extend became `movem.l` load, `scc`, `movem.l` store
+    /// (word_compares 68000 O2 +242 B). The pin reloads before a sub-register
+    /// def only when it reads the register (no `undef`): here, `partial_defs`.
+    #[test]
+    fn test_a_narrow_def_that_starts_its_value_is_not_reloaded_before() {
+        let spill = |keeps_rest: bool| {
+            let reg = |value: u32, width| Loc::Held(Held { value, width, offset: 0 });
+            let based = Loc::Mem(Mem { base: Some(Held { value: 1, width: 4, offset: 0 }), ..Mem::new(None, 4) });
+            let op = |at, op, name, dests, sources, defines: Vec<u32>, uses: Vec<u32>| {
+                let what = Semantics { name: Some(name).map(Into::into), dests, sources, ..Semantics::new(op) };
+                Insn::new(at, Some((at, at + 1)), Some(what), defines, uses)
+            };
+            let mut byte = op(1, Operation::Binary, "seta", vec![reg(1, 1)], vec![], vec![1], vec![]);
+            if keeps_rest {
+                byte.partial_defs.push(1);
+            }
+            let insns = vec![
+                Arc::new(op(0, Operation::Binary, "add", vec![reg(1, 4)], vec![], vec![1], vec![])),
+                Arc::new(byte),
+                Arc::new(op(2, Operation::Move, "mov", vec![reg(2, 4)], vec![based], vec![2], vec![1])),
+            ];
+            let body =
+                LirBody::new("narrow", 0, vec![LirBlock::new(0, insns).into()], IndexMap::default(), IndexMap::default());
+            let mut lis = LiveIntervals::new(&body);
+            for value in 1..=2 {
+                let li = lis.compute_virt_reg_interval(value);
+                lis.insert_interval(li);
+            }
+            let mut matrix =
+                LiveRegMatrix::new(RegisterInfo::new(Regs(&llrm_x86_m16::REGISTER_INFO)), Box::new(NoFixed));
+            let mut frame = Frame::new(0);
+            let classes = RegisterClasses::m16();
+            let tii = Renamed(crate::greedy::tii::X86InstrInfo {
+                bits: 32,
+                classes: &classes,
+                basic_semantics: false,
+                address_reference_milliweight: 3000,
+                fold_spill: None,
+            });
+            let tables = Rc::new(Tables::default());
+            for value in 1..=2 {
+                tables.orders.borrow_mut().insert(value, vec![RegId::EBX, RegId::ESI]);
+                tables.widths.borrow_mut().insert(value, 4);
+            }
+            let order_of = |_: u32| vec![RegId::EBX, RegId::ESI];
+            let mut spiller =
+                InlineSpiller::new(&mut frame, &tii, Regs(&llrm_x86_m16::REGISTER_INFO), &order_of, tables);
+            let (env, original) = (Env, Default::default());
+            let mut vrai = VirtRegAuxInfo::new(&env, &original);
+            let (mut shrunk, mut made) = (Vec::new(), Vec::new());
+            let ctx = SpillContext { lis: &mut lis, matrix: &mut matrix, vrai: &mut vrai, shrunk: &mut shrunk };
+            spiller.spill(ctx, 1, &mut made);
+            let names: Vec<String> = lis
+                .block_insns(0)
+                .iter()
+                .map(|one| one.what.as_ref().and_then(|w| w.name.as_deref()).unwrap_or("?").to_owned())
+                .collect();
+            let seta = names.iter().position(|name| name == "seta").expect("the byte def stays");
+            (names.get(seta.wrapping_sub(1)).is_some_and(|name| name == "ld.slot"), names)
+        };
+        let (reloaded, names) = spill(false);
+        assert!(!reloaded, "a byte def that starts the value read the slot first: {names:?}");
+        let (reloaded, names) = spill(true);
+        assert!(reloaded, "a byte def that keeps the rest reads the slot first: {names:?}");
     }
 
     /// `plain_copy_source` read the name `mov`, so a target's own copy was
