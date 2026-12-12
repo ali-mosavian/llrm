@@ -2,8 +2,8 @@
 //! too; ours kept the outer loop rolled because the byte price of a full unroll
 //! (500 mclk/B, the retired arm64 price) vetoed it: 212 clk saved for 760 B.
 //! -O3 is judged by clocks, so the pin's threshold alone decides there (arm64
-//! prices no unroll): 603 -> 566 modelled clocks on matmul. -O2 stays
-//! rolled, as the pin's.
+//! prices no unroll): 603 -> 566 modelled clocks on matmul. -O2 uses the
+//! pin's lower threshold and keeps the outer loop rolled.
 
 use llrm_arm64::driver::{self, Level};
 use llrm_arm64::machine::Platform;
@@ -19,6 +19,6 @@ fn an_8x8_nest_the_pin_unrolls_is_fully_unrolled_at_o3() {
 }
 
 #[test]
-fn the_outer_loop_stays_rolled_at_o2_as_the_pins() {
+fn the_outer_loop_stays_rolled_under_the_pins_o2_threshold() {
     assert!(back_edges(Level::O2) >= 1);
 }
