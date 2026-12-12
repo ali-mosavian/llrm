@@ -66,7 +66,7 @@ pub enum Cpu {
 }
 
 impl Cpu {
-    /// DEVIATE INLINE-BAR-O2-ARM64 (owner qb-arm64-synth-gfx, exit 2026-12-20):
+    /// DEVIATE INLINE-BAR-O2-ARM64 (owner arm64, exit 2026-12-31, hard):
     /// the inliner's `DefaultThreshold` at -O2, where the pin's 225 left QB
     /// text 30,104 B over the best of gcc and clang (86 of 126 modules); gcc
     /// inlines less. Measured tuning, `generic` only: the smallest bar of
@@ -536,6 +536,8 @@ pub(crate) fn vector_arithmetic_cost(
 /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64TargetTransformInfo.cpp#L5149
 /// [L5035]:
 /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64TargetTransformInfo.cpp#L5035
+/// [L5274]:
+/// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64TargetTransformInfo.cpp#L5274
 pub(crate) fn vector_divide_by_constant_cost(
     op: ArithOp,
     ty: VectorTy,
@@ -560,7 +562,18 @@ pub(crate) fn vector_divide_by_constant_cost(
     if (lane == 64 && !signed_power_of_two) || u64::from(lane) * u64::from(ty.count) < 64 {
         return None;
     }
-    let price = |op| vector_arithmetic_cost(op, ty, kind).map(|cost| cost.value);
+    // `getNoProps` clears the properties only: the divisor's `Kind` stays, so
+    // the shift of the multiply-high sequence by a vector constant whose
+    // lanes differ is priced as such ([L5274]: a shift and its materialized
+    // amounts, `2 * LT.first + 1`).
+    let (first, _) = vector_pieces(ty)?;
+    let price = |op| {
+        let shifted = matches!(op, ArithOp::Shl | ArithOp::LShr | ArithOp::AShr);
+        if shifted && second.non_uniform {
+            return Some(2 * i64::from(first) + 1);
+        }
+        vector_arithmetic_cost(op, ty, kind).map(|cost| cost.value)
+    };
     if signed {
         // The `ISD::SDIV` case ([L5035]): `smull2`, `smull`, `uzp2`, `sshr`
         // and `usra` (two shifts), the remainder's multiply and subtract not
@@ -587,6 +600,13 @@ pub(crate) fn vector_divide_by_constant_cost(
 }
 
 impl Tti for AArch64 {
+    /// The DAG legalizes an access of any byte size (an `i48` is a 32-bit and
+    /// a 16-bit store), as the pin's does: SROA cuts the slices where the pin
+    /// cuts them.
+    fn selects_odd_sized_integers(&self) -> bool {
+        true
+    }
+
     fn inline_trials_at_o1(&self) -> bool {
         self.inline_trials_at_o1
     }
@@ -1042,10 +1062,9 @@ impl Tti for AArch64 {
         vector_memory_op_cost(self.cpu, op, ty, align, kind)
     }
 
-    /// The selector has no `ld2`/`st2` or interleave shuffles yet (S3, S4 of
-    /// the interleaved-access work).
+    /// `ld2`..`ld4` and `st2`..`st4` are selected (`dag/structure.rs`).
     fn selects_interleaved_accesses(&self) -> bool {
-        false
+        true
     }
 
     fn interleaved_access_legal(
@@ -1299,6 +1318,26 @@ impl Tti for AArch64 {
         _value: Ty,
     ) -> u32 {
         crate::tti_vector::store_minimum_vf(vf, mem)
+    }
+
+    /// `AArch64TTIImpl::isLegalBroadcastLoad`: `ld1r` loads a lane of 8 to 64
+    /// bits into a register of at least 64 bits.
+    fn legal_broadcast_load(
+        &self,
+        ty: VectorTy,
+    ) -> bool {
+        vector_pieces(ty).is_some_and(|(_, lane)| {
+            matches!(lane, 8 | 16 | 32 | 64) && u32::from(lane) * ty.count.min(128 / u32::from(lane)) >= 64
+        })
+    }
+
+    /// The 4-lane perfect-shuffle table (`getShuffleCost` L7160).
+    fn mask_shuffle_cost(
+        &self,
+        source: VectorTy,
+        mask: &[i32],
+    ) -> Option<Cost> {
+        crate::tti_vector::perfect_shuffle_cost(source, mask)
     }
 
     /// `AArch64TTIImpl::getShuffleCost`

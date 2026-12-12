@@ -91,3 +91,50 @@ fn a_shift_of_an_and_of_a_shift_is_the_and_of_one_shift() {
     assert_eq!(dag.opcode(shift), ISD::Srl, "{}", dag.dump());
     assert_eq!(dag.constant(dag.operand(shift, 1)), Some(2), "{}", dag.dump());
 }
+
+/// `srl (shl (any_extend hi), 8), 8` on a word whose low byte is a pair half
+/// stayed two shifts (6502 `long_shift_by_bits`: a real 16-bit shift pair
+/// where the pin has a byte move). The pin's `visitSRL` makes equal amounts
+/// `and x, 0x00ff` whatever other readers the `shl` has.
+#[test]
+fn a_srl_of_a_shl_by_the_same_amount_with_another_reader_is_an_and() {
+    let mut dag = SelectionDAG::new(DagConfig::default());
+    let entry = dag.entry_node();
+    let x = dag.get_copy_from_reg(entry, 1000, EVT::I16);
+    let eight = dag.get_constant(8, EVT::I8);
+    let shl = dag.get_node(ISD::Shl, EVT::I16, &[x, eight]);
+    let srl = dag.get_node(ISD::Srl, EVT::I16, &[shl, eight]);
+    dag.global_names = vec!["g".to_string(), "h".to_string()].into();
+    let info = MemInfo {
+        mem_vt: EVT::I16,
+        align: 2,
+        volatile: false,
+        base: MemBase::Global(0),
+        ext: None,
+        space: 0,
+        ordering: None,
+    };
+    let (g, h) = (dag.get_global_address(EVT::I32, 0, 0), dag.get_global_address(EVT::I32, 1, 0));
+    let chain = SDValue { node: x.node, res: 1 };
+    let keep = dag.get_store(chain, shl, g, info);
+    let out = dag.get_store(chain, srl, h, MemInfo { base: MemBase::Global(1), ..info });
+    let joined = dag.get_token_factor(&[keep, out]);
+    dag.set_root(joined);
+    combine(&mut dag, &mut NoCombines, CombineLevel::BeforeLegalizeTypes);
+    let mut seen = std::collections::BTreeSet::new();
+    let mut work = vec![dag.get_root().node];
+    let (mut shifts_right, mut masks) = (0, Vec::new());
+    while let Some(node) = work.pop() {
+        if !seen.insert(node) {
+            continue;
+        }
+        let value = SDValue { node, res: 0 };
+        match dag.opcode(value) {
+            ISD::Srl => shifts_right += 1,
+            ISD::And => masks.push(dag.constant(dag.operand(value, 1))),
+            _ => {}
+        }
+        work.extend((0..dag.node(value).ops.len()).map(|at| dag.operand(value, at).node));
+    }
+    assert_eq!((shifts_right, masks), (0, vec![Some(0x00ff)]), "{}", dag.dump());
+}

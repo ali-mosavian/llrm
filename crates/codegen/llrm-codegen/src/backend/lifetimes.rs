@@ -8,9 +8,11 @@
 //!
 //! A forward fixed point finds, for each block, the tracked locals live on
 //! entry: a local is live at a block start if it is live at the end of any
-//! predecessor. Inside a block, `llvm.lifetime.start` adds the object and
-//! `llvm.lifetime.end` removes it. A second walk numbers the positions where
-//! each object is live (both markers count) and merges them into segments.
+//! predecessor. Inside a block, the local's first use after its
+//! `llvm.lifetime.start` adds the object (the start marker itself where it has
+//! two start or end markers) and `llvm.lifetime.end` removes it. The walk
+//! numbers the positions where each object is live and merges them into
+//! segments.
 //!
 //! ```mermaid
 //! %%{init: {'theme':'base','themeVariables':{'fontFamily':'Segoe UI, Helvetica Neue, Arial, DejaVu Sans, sans-serif','fontSize':'15px','textColor':'#64748b','titleColor':'#64748b','gridColor':'#94a3b8','sectionBkgColor':'transparent','sectionBkgColor2':'transparent','altSectionBkgColor':'transparent','taskTextColor':'#ffffff','taskTextOutsideColor':'#64748b','taskTextLightColor':'#ffffff','taskTextDarkColor':'#ffffff','doneTaskBkgColor':'#16a34a','doneTaskBorderColor':'#166534','activeTaskBkgColor':'#2563eb','activeTaskBorderColor':'#1e40af','critBkgColor':'#dc2626','critBorderColor':'#991b1b','taskBkgColor':'#475569','taskBorderColor':'#334155','todayLineColor':'transparent'},'gantt':{'barHeight':34,'barGap':12,'topPadding':48,'leftPadding':150,'fontSize':14,'sectionFontSize':14,'numberSectionStyles':2}}}%%
@@ -20,7 +22,7 @@
 //!   tickInterval 1second
 //!   section %a
 //!   S∶ lifetime.start :milestone, t10, 2, 2
-//!   segment of %a, positions 1 to 4 :done, t14, 2, 5
+//!   segment of %a, positions 2 to 4 :done, t14, 3, 5
 //!   s∶ store :milestone, t11, 3, 3
 //!   l∶ load :milestone, t12, 4, 4
 //!   E∶ lifetime.end :milestone, t13, 5, 5
@@ -28,7 +30,7 @@
 //!
 //! *Positions of one alloca's lifetime markers and accesses* Axis: 1 position
 //! 0; 2 1: lifetime.start; 3 2: store; 4 3: load; 5 4: lifetime.end; 6 position
-//! 5.
+//! 5. The segment starts at the store.
 //!
 //! An access at a position where the object is not live (a use before its
 //! start, or after its end) disqualifies it: it is dropped from the result and
@@ -42,8 +44,7 @@
 //! `isel` takes the intervals in its own instruction numbering; `slots` then
 //! lets the locals whose intervals do not overlap share a slot.
 
-use std::collections::{BTreeMap, BTreeSet};
-
+use llrm_mir::dense::{IdMap, IdSet};
 use llrm_mir::module::{BlockId, Function, InstId, ValueDef, ValueId};
 use llrm_mir::opcode::Opcode;
 
@@ -81,15 +82,114 @@ fn accesses(
     Some(found)
 }
 
-/// The tracked locals' live ranges in `positions`' numbering.
+/// Which locals are live before each instruction, from any predecessor:
+/// `begins` adds, `ends` removes. `visit` sees the instruction, that set and
+/// what the instruction begins.
+fn walk(
+    function: &Function,
+    layout: &[BlockId],
+    begins: &IdMap<InstId, Vec<ValueId>>,
+    ends: impl Fn(InstId) -> Option<ValueId>,
+    mut visit: impl FnMut(InstId, &IdSet<ValueId>, &[ValueId]),
+) {
+    let started = |inst: InstId| begins.get(&inst).map_or(&[][..], Vec::as_slice);
+    let step = |state: &mut IdSet<ValueId>, inst: InstId| {
+        state.extend(started(inst).iter().copied());
+        if let Some(object) = ends(inst) {
+            state.remove(&object);
+        }
+    };
+    let in_layout: IdSet<BlockId> = layout.iter().copied().collect();
+    let mut entering: IdMap<BlockId, IdSet<ValueId>> = IdMap::new();
+    for &block in layout {
+        entering.insert(block, IdSet::new());
+    }
+    loop {
+        let mut changed = false;
+        for &block in layout {
+            let mut state = entering.get(&block).expect("a block of the layout").clone();
+            for inst in function.iter_block(block) {
+                step(&mut state, inst);
+            }
+            for successor in function.successors(block).into_iter().filter(|one| in_layout.contains(one)) {
+                let into = entering.get_mut(&successor).expect("a block of the layout");
+                for value in state.iter() {
+                    changed |= into.insert(value);
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    for &block in layout {
+        let mut state = entering.get(&block).expect("a block of the layout").clone();
+        for inst in function.iter_block(block) {
+            visit(inst, &state, started(inst));
+            step(&mut state, inst);
+        }
+    }
+}
+
+/// Per local, the positions `positions` gives the instructions it is live at.
+#[derive(Default)]
+struct Runs(IdMap<ValueId, Vec<Segment>>);
+
+impl Runs {
+    fn live_at(
+        &mut self,
+        object: ValueId,
+        at: i64,
+    ) {
+        let runs = self.0.get_or_insert_with(object, Vec::new);
+        match runs.last_mut() {
+            Some(last) if last.end == at => last.end = at + 1,
+            Some(last) if last.end == at + 1 => {}
+            _ => runs.push(Segment { start: at, end: at + 1 }),
+        }
+    }
+
+    /// The interval of each of `objects`, its runs merged.
+    fn intervals(
+        mut self,
+        objects: impl Iterator<Item = ValueId>,
+    ) -> IdMap<ValueId, Interval> {
+        let mut found = IdMap::new();
+        for object in objects {
+            let mut runs = self.0.remove(&object).unwrap_or_default();
+            runs.sort_by_key(|one| (one.start, one.end));
+            let mut merged: Vec<Segment> = Vec::new();
+            for run in runs {
+                match merged.last_mut() {
+                    Some(last) if run.start <= last.end => last.end = last.end.max(run.end),
+                    _ => merged.push(run),
+                }
+            }
+            found.insert(object, Interval::new(object.0, merged));
+        }
+        found
+    }
+}
+
+/// The tracked locals' live ranges, and where each begins at a first use.
+#[derive(Default)]
+pub struct Lifetimes {
+    /// In `positions`' numbering.
+    pub live: IdMap<ValueId, Interval>,
+    /// The same from the markers alone.
+    pub marked: IdMap<ValueId, Interval>,
+    /// By instruction, the locals whose lifetime begins there and not at their
+    /// marker.
+    pub first_uses: IdMap<InstId, Vec<ValueId>>,
+}
+
 pub fn intervals(
     function: &Function,
     layout: &[BlockId],
     positions: &IndexMap<InstId, i64>,
     marker: impl Fn(InstId) -> Option<Marker>,
-) -> IndexMap<ValueId, Interval> {
-    let in_layout: BTreeSet<BlockId> = layout.iter().copied().collect();
-    let mut tracked: BTreeMap<ValueId, Vec<InstId>> = BTreeMap::new();
+) -> Lifetimes {
+    let mut tracked: IdMap<ValueId, Vec<InstId>> = IdMap::new();
     for &block in layout {
         for inst in function.iter_block(block) {
             if let Some(Marker { object, .. }) = marker(inst)
@@ -99,83 +199,80 @@ pub fn intervals(
                 )
                 && let Some(touching) = accesses(function, object, &marker)
             {
-                tracked.entry(object).or_insert(touching);
+                tracked.get_or_insert_with(object, || touching);
             }
         }
     }
     if tracked.is_empty() {
-        return IndexMap::default();
+        return Lifetimes::default();
     }
-    // The tracked locals live where each block starts: from any predecessor.
-    let step = |state: &mut BTreeSet<ValueId>, inst: InstId| {
+    // By the markers alone, to find a local used outside its lifetime.
+    let mut by_marker: IdMap<InstId, Vec<ValueId>> = IdMap::new();
+    let mut markers: IdMap<ValueId, (u32, u32)> = IdMap::new();
+    for inst in layout.iter().flat_map(|&block| function.iter_block(block)) {
         if let Some(Marker { object, starts }) = marker(inst).filter(|one| tracked.contains_key(&one.object)) {
+            let count = markers.get_or_insert_with(object, Default::default);
             if starts {
-                state.insert(object);
+                count.0 += 1;
+                by_marker.get_or_insert_with(inst, Vec::new).push(object);
             } else {
-                state.remove(&object);
+                count.1 += 1;
             }
-        }
-    };
-    let mut entering: BTreeMap<BlockId, BTreeSet<ValueId>> =
-        layout.iter().map(|&block| (block, BTreeSet::new())).collect();
-    loop {
-        let mut changed = false;
-        for &block in layout {
-            let mut state = entering[&block].clone();
-            for inst in function.iter_block(block) {
-                step(&mut state, inst);
-            }
-            for successor in function.successors(block).into_iter().filter(|one| in_layout.contains(one)) {
-                let into = entering.get_mut(&successor).expect("a block of the layout");
-                for &value in &state {
-                    changed |= into.insert(value);
-                }
-            }
-        }
-        if !changed {
-            break;
         }
     }
-    let mut segments: BTreeMap<ValueId, Vec<Segment>> = BTreeMap::new();
-    let mut violated: BTreeSet<ValueId> = BTreeSet::new();
-    for &block in layout {
-        let mut state = entering[&block].clone();
-        for inst in function.iter_block(block) {
-            let at = positions[&inst];
-            // Live at a marker that starts it, though it enters the state
-            // after.
-            let started =
-                marker(inst).filter(|one| one.starts && tracked.contains_key(&one.object)).map(|one| one.object);
-            for &object in state.iter().chain(started.iter()) {
-                let runs = segments.entry(object).or_default();
-                match runs.last_mut() {
-                    Some(last) if last.end == at => last.end = at + 1,
-                    Some(last) if last.end == at + 1 => {}
-                    _ => runs.push(Segment { start: at, end: at + 1 }),
+    let ends = |inst: InstId| marker(inst).filter(|one| !one.starts).map(|one| one.object);
+    let mut violated: IdSet<ValueId> = IdSet::new();
+    let mut by_markers = Runs::default();
+    walk(function, layout, &by_marker, ends, |inst, state, started| {
+        for object in state.iter().chain(started.iter().copied()) {
+            by_markers.live_at(object, positions[&inst]);
+        }
+        for (object, touching) in tracked.iter() {
+            if touching.contains(&inst) && !state.contains(&object) {
+                violated.insert(object);
+            }
+        }
+    });
+    // A lifetime begins at the first use after its start marker
+    // (`-stackcoloring-lifetime-start-on-first-use`), so locals whose markers
+    // overlap still share. A local with two start or end markers begins at the
+    // marker (the pin's `ConservativeSlots`, PR27903).
+    let mut begins: IdMap<InstId, Vec<ValueId>> = IdMap::new();
+    let mut on_use: IdSet<ValueId> = IdSet::new();
+    for (object, touching) in tracked.iter() {
+        if markers.get(&object).is_some_and(|&(starts, ends)| starts > 1 || ends > 1) {
+            for (inst, started) in by_marker.iter() {
+                if started.contains(&object) {
+                    begins.get_or_insert_with(inst, Vec::new).push(object);
                 }
             }
-            for (&object, touching) in &tracked {
-                if touching.contains(&inst) && !state.contains(&object) {
-                    violated.insert(object);
-                }
+        } else {
+            if !violated.contains(&object) {
+                on_use.insert(object);
             }
-            step(&mut state, inst);
+            for &inst in touching {
+                begins.get_or_insert_with(inst, Vec::new).push(object);
+            }
         }
     }
-    tracked
-        .keys()
-        .filter(|object| !violated.contains(object))
-        .map(|&object| {
-            let mut runs = segments.remove(&object).unwrap_or_default();
-            runs.sort_by_key(|one| (one.start, one.end));
-            let mut merged: Vec<Segment> = Vec::new();
-            for run in runs {
-                match merged.last_mut() {
-                    Some(last) if run.start <= last.end => last.end = last.end.max(run.end),
-                    _ => merged.push(run),
-                }
+    let mut by_use = Runs::default();
+    let mut first_uses: IdMap<InstId, Vec<ValueId>> = IdMap::new();
+    walk(function, layout, &begins, ends, |inst, state, started| {
+        let at = positions[&inst];
+        // Where it was not yet live: a later access is already in order, and a
+        // start node there would split a load from its store.
+        for &object in started.iter().filter(|&object| on_use.contains(object) && !state.contains(object)) {
+            let objects = first_uses.get_or_insert_with(inst, Vec::new);
+            if !objects.contains(&object) {
+                objects.push(object);
             }
-            (object, Interval::new(object.0, merged))
-        })
-        .collect()
+        }
+        // Live at the instruction that begins it, though it enters the state
+        // after.
+        for object in state.iter().chain(started.iter().copied()) {
+            by_use.live_at(object, at);
+        }
+    });
+    let kept = || tracked.keys().filter(|object| !violated.contains(object));
+    Lifetimes { live: by_use.intervals(kept()), marked: by_markers.intervals(kept()), first_uses }
 }

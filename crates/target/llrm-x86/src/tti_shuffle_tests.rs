@@ -65,8 +65,7 @@ fn asked(
 /// the port took a pair of lanes of `shufps` for a broadcast, an in-place
 /// insert for a blend, the wrong table row. The all-poison and identity masks
 /// are free in the model and the callers (`slpgather::shuffle_cost`), so the
-/// target is not asked. `<2 x float>`'s rows are the pin's though `X86V4-HALF`
-/// keeps the target from pricing it; a two-lane insert is a kind the
+/// target is not asked. a two-lane insert is a kind the
 /// model alone names (`isInsertSubvectorMask` has no minimum length there).
 #[test]
 fn a_shuffle_of_one_register_costs_what_the_pinned_cost_model_says() {
@@ -144,12 +143,69 @@ fn the_target_prices_a_broadcast_and_a_blend_of_four_floats() {
     };
     assert_eq!(cost(ShuffleKind::PermuteSingleSrc, 4, "float", &[0, 0, 0, 0]), Some(1));
     assert_eq!(cost(ShuffleKind::PermuteTwoSrc, 4, "float", &[0, 4, 1, 5]), Some(2));
-    assert_eq!(cost(ShuffleKind::PermuteSingleSrc, 2, "float", &[0, 0]), None, "X86V4-HALF");
+    assert_eq!(cost(ShuffleKind::PermuteSingleSrc, 2, "float", &[0, 0]), Some(1), "a broadcast of half a register");
     assert_eq!(cost(ShuffleKind::PermuteSingleSrc, 8, "float", &[0; 8]), Some(1), "a broadcast of two registers");
-    assert_eq!(cost(ShuffleKind::PermuteSingleSrc, 2, "double", &[1, 0]), None, "MOVLPDmr has no form");
+    assert_eq!(cost(ShuffleKind::PermuteSingleSrc, 2, "double", &[1, 0]), Some(1), "`shufpd`");
     let off = X86::of_cpu("x86-64").unwrap();
     assert_eq!(
         off.shuffle_cost(ShuffleKind::PermuteSingleSrc, vector(4, "float"), &[0; 4], CostKind::RecipThroughput),
         None
     );
+}
+
+/// matmul -O3 (x86_64): a `<2 x i16>` shuffle of `<8 x i16>` that takes a run
+/// of lanes was priced as a gather (cost 16), so SLP dropped 8 of the pin's 15
+/// store trees. `improveShuffleKindFromMask` makes it an extract-subvector:
+/// lane 0 free, an aligned subvector one register, else a permute. Pin: `opt
+/// -passes='print<cost-model>' -cost-kind=size-latency` of `<0,1>`, `<2,3>`,
+/// `<1,2>` of `<8 x i16>` gives 0, 1, 5.
+#[test]
+fn a_permute_taking_a_run_of_lanes_is_priced_as_an_extract_subvector() {
+    let ty = vector(8, "i16");
+    for (mask, want, why) in
+        [([0, 1], 0, "lane 0 is free"), ([2, 3], 1, "an aligned subvector"), ([1, 2], 5, "a permute")]
+    {
+        for kind in [ShuffleKind::PermuteSingleSrc, ShuffleKind::PermuteTwoSrc, ShuffleKind::ExtractSubvector] {
+            let got = shuffle_cost(kind, ty, &mask, CostKind::SizeAndLatency).map(|cost| cost.value);
+            assert_eq!(got, Some(want), "{mask:?} as {kind:?}: {why}");
+        }
+    }
+}
+
+/// A concatenation of two sources (the identity mask of twice the lanes) was
+/// not priced (`None`), so SLP gathered `<2 x i32>` pairs it could have joined
+/// (synth.c: five queries). The pin's `opt -passes='print<cost-model>'` of
+/// `shufflevector <N x T> %a, <N x T> %b, <2N x i32> <0..2N-1>`: the same in
+/// every cost kind.
+#[test]
+fn a_concatenation_costs_what_the_pinned_cost_model_says() {
+    let tti = x86_64();
+    let pinned = [
+        (2, "i32", 2),
+        (2, "float", 1),
+        (2, "i64", 0),
+        (2, "double", 0),
+        (4, "i16", 2),
+        (2, "i16", 2),
+        (4, "float", 0),
+        (4, "i32", 0),
+        (8, "i16", 0),
+        (4, "i64", 0),
+        (4, "double", 0),
+        (8, "i8", 7),
+        (4, "i8", 4),
+        (2, "i8", 2),
+        (16, "i8", 0),
+        (8, "float", 0),
+        (8, "i32", 0),
+    ];
+    for (count, lane, want) in pinned {
+        let mask: Vec<i32> = (0..2 * count).collect();
+        for kind in [ShuffleKind::PermuteTwoSrc, ShuffleKind::InsertSubvector] {
+            for cost_kind in [CostKind::RecipThroughput, CostKind::CodeSize] {
+                let got = tti.shuffle_cost(kind, vector(count as u32, lane), &mask, cost_kind).map(|cost| cost.value);
+                assert_eq!(got, Some(want), "{count} x {lane} {kind:?} {cost_kind:?}");
+            }
+        }
+    }
 }

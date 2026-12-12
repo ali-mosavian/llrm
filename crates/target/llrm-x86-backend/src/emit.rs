@@ -4475,8 +4475,7 @@ impl Emitter<'_, '_> {
             // `isDereferenceableInvariantLoad`): LICM may carry it (DEVIATE
             // X1). Not the loads the CPU's prices keep one per reader: the
             // MachineCSE of invariant loads would make them one again and
-            // FloatFold could not fold them (x87_pool_per_use_486.c, red
-            // since #7592).
+            // FloatFold could not fold them (red since #7592).
             if pooled && (constant || self.dag.has_one_use(value.node)) {
                 self.mark_invariant_loads(before);
             }

@@ -47,9 +47,10 @@
 //! DEVIATE 1: the pin's MC leaves a call or jump to every global to the linker,
 //! at `-fPIE` and `-fno-pic` too (`R_X86_64_PLT32`, 5 bytes). Ours binds a
 //! definition no other module can replace (`masm::Module::preemptible` lists
-//! the ones that can: weak, and default-visibility at `-fPIC`), as gcc and gas
-//! do for an executable: `jmp f` is 2 bytes. Bar: gcc. Owner: x86-m64; leaves
-//! with the pin's behaviour or when the bar changes.
+//! the ones that can: weak, and default-visibility at `-fPIC`). gas binds such
+//! a jump too (`jmp f` is 2 bytes); a `call` it leaves relocated, ours binds
+//! it, same size. Bar: gcc. Owner: x86-m64; leaves with the pin's behaviour or
+//! when the bar changes.
 //!
 //! # Example
 //! No honest example: its output is the bytes and relocations of an object, not
@@ -1940,6 +1941,7 @@ mod tests {
             entry: 0,
             stack_check: None,
             probe_stack: None,
+            unwind: true,
             registers: llrm_target::Target::frame_registers(&llrm_x86_m16::M16),
         }
     }

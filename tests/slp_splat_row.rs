@@ -3,7 +3,11 @@
 //! ("Gather x4: not priced") and dropped the tree, so jpeg_single's IDCT ran
 //! `mulss` where the pin runs `shufps` and `mulps` (d1106deb71cc).
 
+mod common;
+
 use std::process::Command;
+
+use common::host_cc::link_and_run;
 
 const SOURCE: &str = r#"#include <stdio.h>
 float row[4], res[4];
@@ -46,12 +50,6 @@ fn a_scalar_times_a_row_of_four_floats_is_one_packed_multiply() {
     let listing = std::fs::read_to_string(scratch.path().join("a.s")).unwrap();
     assert!(listing.contains("mulps"), "the row stayed scalar:\n{listing}");
     llrm_cc(scratch.path(), &["-c", "-o", "a.o", "a.c"]);
-    let linked = Command::new("cc").current_dir(scratch.path()).args(["a.o", "-o", "a"]).output().unwrap();
-    if !linked.status.success() {
-        eprintln!("SKIPPED: cannot link: {}", String::from_utf8_lossy(&linked.stderr));
-        return;
-    }
-    let ran = Command::new(scratch.path().join("a")).output().unwrap();
-    assert!(ran.status.success());
-    assert_eq!(String::from_utf8(ran.stdout).unwrap(), "3.75 7.5 11.25 15\n");
+    let printed = link_and_run(scratch.path(), &["a.o"]);
+    assert_eq!(printed, "3.75 7.5 11.25 15\n");
 }

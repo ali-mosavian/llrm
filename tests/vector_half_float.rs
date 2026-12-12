@@ -2,11 +2,15 @@
 //! Each program is built at m64 -O2 by llrm-cc, linked with `cc` and run; the
 //! expected text is what the pin's clang (d1106deb71cc) prints for it.
 
+mod common;
+
 use std::process::Command;
+
+use common::host_cc::link_and_run;
 
 /// Builds `source` and returns what it prints; a host that cannot link is
 /// skipped (`None`).
-fn run(source: &str) -> Option<String> {
+fn run(source: &str) -> String {
     let scratch = tempfile::tempdir().unwrap();
     std::fs::write(scratch.path().join("a.c"), source).unwrap();
     let compiled = Command::new(env!("CARGO_BIN_EXE_llrm-cc"))
@@ -16,14 +20,8 @@ fn run(source: &str) -> Option<String> {
         .output()
         .unwrap();
     assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
-    let linked = Command::new("cc").current_dir(scratch.path()).args(["a.o", "-o", "a"]).output().unwrap();
-    if !linked.status.success() {
-        eprintln!("SKIPPED: cannot link: {}", String::from_utf8_lossy(&linked.stderr));
-        return None;
-    }
-    let ran = Command::new(scratch.path().join("a")).output().unwrap();
-    assert!(ran.status.success());
-    Some(String::from_utf8(ran.stdout).unwrap())
+    let printed = link_and_run(scratch.path(), &["a.o"]);
+    printed
 }
 
 /// A shuffle of `<2 x float>` was refused (`VectorShuffle` "widen result"),
@@ -44,9 +42,8 @@ int main(void) {
     return 0;
 }
 "#;
-    if let Some(printed) = run(source) {
-        assert_eq!(printed, "2 1.5 | 3 3 | 1.5 4 | 3 2\n");
-    }
+    let printed = run(source);
+    assert_eq!(printed, "2 1.5 | 3 3 | 1.5 4 | 3 2\n");
 }
 
 /// `fpext <2 x float> to <2 x double>` stopped at `FpExtend` "widen operand".
@@ -65,9 +62,8 @@ int main(void) {
     return 0;
 }
 "#;
-    if let Some(printed) = run(source) {
-        assert_eq!(printed, "1.5 -2.25\n");
-    }
+    let printed = run(source);
+    assert_eq!(printed, "1.5 -2.25\n");
 }
 
 /// `fneg` of a `<2 x float>`, a `<4 x float>` and a `<2 x double>` stopped at
@@ -91,7 +87,6 @@ int main(void) {
     return 0;
 }
 "#;
-    if let Some(printed) = run(source) {
-        assert_eq!(printed, "-1.5 2 | -1 2 -0 -4 | 7.5 -8 | 1 2 3 4\n");
-    }
+    let printed = run(source);
+    assert_eq!(printed, "-1.5 2 | -1 2 -0 -4 | 7.5 -8 | 1 2 3 4\n");
 }

@@ -4,7 +4,11 @@
 //! The checksum is the pin's clang at -O2 (d1106deb71cc, `clang -O2 a.c &&
 //! ./a.out`), over odd trip counts 1, 4, ..., 67.
 
+mod common;
+
 use std::process::Command;
+
+use common::host_cc::link_and_run;
 
 const SOURCE: &str = include_str!("lv_cse_across_arms.c");
 
@@ -21,14 +25,8 @@ fn run(level: &str) -> (String, String) {
         .unwrap();
     assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
     let remarks = String::from_utf8_lossy(&compiled.stderr).into_owned();
-    let linked = Command::new("cc").current_dir(dir).args(["a.o", "-o", "a"]).output().unwrap();
-    if !linked.status.success() {
-        eprintln!("SKIPPED: cannot link: {}", String::from_utf8_lossy(&linked.stderr));
-        return (remarks, String::new());
-    }
-    let ran = Command::new(dir.join("a")).output().unwrap();
-    assert!(ran.status.success());
-    (remarks, String::from_utf8(ran.stdout).unwrap())
+    let printed = link_and_run(dir, &["a.o"]);
+    (remarks, printed)
 }
 
 #[test]
@@ -38,8 +36,6 @@ fn operations_shared_between_arms_give_the_pins_sums() {
         for function in ["both_arms", "conv_arms", "arm_then_join"] {
             assert!(remarks.contains(&format!("@{function} %for.body: vectorized")), "{level} {function}:\n{remarks}");
         }
-        if !output.is_empty() {
-            assert_eq!(output, "3866725637155054021\n", "{level}");
-        }
+        assert_eq!(output, "3866725637155054021\n", "{level}");
     }
 }

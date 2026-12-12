@@ -630,7 +630,7 @@ impl Tti for M68k {
         true
     }
 
-    /// DEVIATE OS-OUTLINE-TRIAL (owner llrm-target-m68k, exit 2026-12-20): a
+    /// DEVIATE OS-OUTLINE-TRIAL (owner llrm-target-m68k, exit 2026-12-31): a
     /// cold -Os site the units accept is also built as a call, kept where
     /// the finished code has fewer bytes (jpeg_fixed `put32`, `next16`, `tmul`:
     /// -54 B).
@@ -699,8 +699,10 @@ impl Tti for M68k {
     /// size up to which a loop the -Os threshold refused is unrolled on
     /// trial; the driver keeps it where the finished functions are smaller
     /// (as x86-m32's 30). The pin never unrolls at -Os past its threshold.
-    /// Without it (2026-12-08): corpus -Os +3.6/+3.4 KB (68000/68020; 28
-    /// and 29 programs larger, none smaller), QuickrBasic unchanged.
+    /// Without it (2026-12-10): corpus -Os +3.6/+3.4 KB (68000/68020; 26
+    /// and 27 programs larger, none smaller), QuickrBasic unchanged. The
+    /// speed trials read it too (-O2/-O3, judged by clocks): off, 57 of 62
+    /// moved corpus cells are slower and QB 68020 is 1.6/1.8 KB smaller.
     fn unroll_trial_at_size(&self) -> Option<u32> {
         Some(100)
     }
@@ -760,6 +762,13 @@ impl Tti for M68k {
     /// runs 24% more instructions (recdeep 7x).
     fn unroll_trial_nests_at_speed(&self) -> bool {
         true
+    }
+
+    /// DEVIATE FUNCSPEC-O3-M68K (owner m68k, exit 2026-12-31): at -O3 a small
+    /// recursive function called with a constant is cloned (the pin's minimum
+    /// is 500), as gcc's `place.constprop.0`; the m64 hook of FUNCSPEC-O3.
+    fn funcspec_min_function_size_at_o3(&self) -> Option<u32> {
+        Some(0)
     }
 
     /// DEVIATE UNROLL-NEST-O1 (owner wasm-3, exit 2026-12-12; row

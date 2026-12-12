@@ -147,8 +147,7 @@ fn a_sum_loop_is_vector_with_a_folded_total() {
 #[test]
 fn a_vector_total_is_folded_by_shuffles_and_not_spilled_to_the_stack() {
     let text = assembly("x86_64-linux", "-O2");
-    for (name, shift) in
-        [("sum_array", None), ("sum_longs", None), ("sum_shorts", Some("psrld")), ("sum_bytes", Some("psrlw"))]
+    for (name, shift) in [("sum_array", None), ("sum_longs", None), ("sum_shorts", None), ("sum_bytes", Some("psadbw"))]
     {
         let sum = body(&text, name);
         assert!(sum.contains("pshufd") && (sum.contains("movd") || sum.contains("movq")), "{name}: {sum}");

@@ -98,15 +98,14 @@ fn the_stack_and_bounds_checks_reach_the_backend() {
     assert!(parse(&words("-fsanitize=signed-integer-overflow x.c")).is_err());
 }
 
-/// Open Watcom's `char` is unsigned; clang's default on i386 is signed, so
-/// watcom_far_sum.c (`*p = 251` read back through a far `char`) printed 1229
-/// for 1485 under llrm-cc.
+/// `-mabi=watcom` chose Open Watcom's unsigned `char` as a side effect of
+/// naming its calling convention, so a program could not have the one without
+/// the other. `char` is the source's: `-funsigned-char`.
 #[test]
-fn the_watcom_abi_makes_char_unsigned() {
+fn the_watcom_abi_names_only_the_convention() {
     let unsigned = |args: &str| built(args).clang.iter().any(|one| one == "-funsigned-char");
-    assert!(unsigned("-mabi=watcom -c x.c"));
-    assert!(!unsigned("-mabi=sysv -c x.c"));
-    assert!(!unsigned("-mabi=watcom -fsigned-char -c x.c"));
+    assert!(!unsigned("-mabi=watcom -c x.c"));
+    assert!(unsigned("-mabi=watcom -funsigned-char -c x.c"));
 }
 
 /// The header Nib generates for `-mabi=watcom` says `extern short __far
@@ -791,7 +790,10 @@ fn very_cheap_vectorizing_is_opt_in() {
 #[test]
 fn the_watcom_regcall_row_places_inreg_and_a_regparm_build_under_watcom_does_not() {
     let table = targets(TARGETS).unwrap();
-    assert!(places_inreg(&table["x86_32-wat"], &built("-c x.c")));
+    let marked = "define x86_regcallcc i32 @__regcall3__f(i32 inreg %x) {";
+    assert!(register_parameter(marked, &table["x86_32-wat"]).is_none());
+    assert!(register_parameter(marked, &table["x86_32-linux"]).is_some());
+    assert!(register_parameter("define i32 @f(i32 inreg %x) {", &table["x86_32-wat"]).is_some());
     assert!(!places_inreg(&table["x86_32-linux"], &built("-mabi=watcom -mregparm=3 -c x.c")));
     assert!(places_inreg(&table["x86_32-linux"], &built("-mabi=sysv -c x.c")));
 }

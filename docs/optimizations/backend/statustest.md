@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/statustest.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/statustest.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/statustest.rs sha256:8f5c58f1dd08f5840fcb25365dd46bd69bb1142aed102d4824ee9d7337f0dc5e -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/statustest.rs sha256:116f7c2c9fd5a45e801152e1e29097dcdffffcc2e761375c5a14578282112ef2 -->
 
 # statustest
 
@@ -21,7 +21,8 @@ share (`==` is `je` and `jnp`) stays.
 
 The test is one clock on a 486 (`test r8, imm`) against two for `sahf`, and
 two bytes longer: made where the target prices `sahf` above a register-
-immediate ALU operation, and not where bytes are held (-O1, size).
+immediate ALU operation, and not where bytes are held (size; -O1 unless the
+target prices it by clocks).
 
 ## Example
 `fcomp; fnstsw ax; sahf; jbe L` (`x_ld_abs` -O1, 256 executions):

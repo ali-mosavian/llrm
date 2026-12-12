@@ -491,12 +491,21 @@ impl Builder<'_> {
                 self.dag.frame_object_bytes[at] = self.dag.frame_object_bytes[at].max(bytes);
             }
         }
+        self.lifetime_node(index, start);
+        Ok(())
+    }
+
+    /// A lifetime marker of frame object `index` on the chain.
+    pub(super) fn lifetime_node(
+        &mut self,
+        index: i32,
+        start: bool,
+    ) {
         let root = self.root();
         let frame = self.dag.get_target_frame_index(self.target.dag.pointer, index);
         let node =
             self.dag.get_node(if start { ISD::LifetimeStart } else { ISD::LifetimeEnd }, EVT::OTHER, &[root, frame]);
         self.dag.set_root(node);
-        Ok(())
     }
 
     /// The pin's `hasOptSize`: clang puts `optsize` on every function of a
@@ -614,10 +623,10 @@ impl Builder<'_> {
     /// `getOptimalMemOpType` with SSE2: 16 bytes (`v16i8`, a `movups`/`movaps`
     /// pair; a zero is `xorps`) for a piece of 16 or more bytes, else
     /// [`Self::widest_mem_op`]. `integer_only` keeps the integer width: a
-    /// fill that is no zero, a volatile move or a constant source (stored as
-    /// immediates). A volatile copy or fill keeps its 16-byte pieces, each a
-    /// volatile access (`MachineMemOperand`). x86-64 has SSE2 in its baseline;
-    /// the 32-bit targets follow with their CPU's feature set.
+    /// fill that is no zero or a volatile move. A volatile copy or fill keeps
+    /// its 16-byte pieces, each a volatile access (`MachineMemOperand`).
+    /// x86-64 has SSE2 in its baseline; the 32-bit targets follow with
+    /// their CPU's feature set.
     fn widest_mem_op_sse(
         &self,
         size: u64,
@@ -806,7 +815,7 @@ impl Builder<'_> {
         src_align: u64,
     ) -> Result<Option<SDValue>, Refused> {
         let slice = if self.volatile_memory { None } else { self.constant_slice(src) };
-        let widest = self.widest_mem_op_sse(size, slice.is_some());
+        let widest = self.widest_mem_op_sse(size, false);
         let Some(ops) = self.copy_ops(size, widest, limit) else { return Ok(None) };
         let (mut src_off, mut dst_off, mut left) = (0u64, 0u64, size);
         let mut chains = Vec::new();
@@ -825,6 +834,11 @@ impl Builder<'_> {
             // constant only where the target converts the load
             // (`shouldConvertConstantLoadToIntImm`)
             let immediate = slice.as_ref().and_then(|(bytes, base)| {
+                // a vector piece of a non-zero source loads: "it would
+                // require a load from a constantpool first"
+                if width == 16 && bytes.is_some() {
+                    return None;
+                }
                 let mut value = 0u128;
                 for at in 0..width {
                     let byte = bytes.as_ref().and_then(|bytes| bytes.get((base + src_off + at) as usize)).copied();

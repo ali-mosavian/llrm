@@ -4,7 +4,11 @@
 //! the fixture is clang's -O2 IR of a C clamp (d1106deb71cc), and the sum is
 //! that clang's output of it.
 
+mod common;
+
 use std::process::Command;
+
+use common::host_cc::link_and_run;
 
 #[test]
 fn a_float_vector_clamp_keeps_the_pins_nan_and_zero_results() {
@@ -17,11 +21,6 @@ fn a_float_vector_clamp_keeps_the_pins_nan_and_zero_results() {
         .output()
         .unwrap();
     assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
-    let linked = Command::new("cc").current_dir(dir).args(["a.o", "-o", "a", "-lm"]).output().unwrap();
-    if !linked.status.success() {
-        eprintln!("SKIPPED: cannot link: {}", String::from_utf8_lossy(&linked.stderr));
-        return;
-    }
-    let ran = Command::new(dir.join("a")).output().unwrap();
-    assert_eq!(String::from_utf8(ran.stdout).unwrap(), "10281188363226192139\n");
+    let printed = link_and_run(dir, &["a.o", "-lm"]);
+    assert_eq!(printed, "10281188363226192139\n");
 }

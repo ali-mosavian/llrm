@@ -1,4 +1,4 @@
-// flags: -O1 | -O2 | -Os | -O0
+// flags: -O1 -mabi=regparm3 | -O2 -mabi=regparm3 | -Os -mabi=regparm3 | -O0 -mabi=regparm3
 // link: interrupt_stack_array.asm
 // targets: x86-m16
 // A handler runs on the interrupted program's stack with DS on the data group: its arrays are in SS. A loop's store

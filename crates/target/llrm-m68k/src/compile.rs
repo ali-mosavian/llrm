@@ -73,6 +73,59 @@ impl CodeModel {
     /// assumed to reach.
     pub const SMALL_REACH: usize = 32768;
 
+    /// What [`CodeModel::Auto`] keeps free of [`CodeModel::SMALL_REACH`] for
+    /// the runtime the module pulls into the image (soft-float and compare
+    /// routines), when its object calls one the lowering introduces: a module
+    /// that calls none pulls nothing. The linker puts every `.text` before the
+    /// `.data` and `.bss`, so a reference from a module's code to its data
+    /// crosses them. `fcmp_all` (22.8 KB of code at 68000 -O2) fails to link
+    /// with `R_68K_PC16` against `.bss` once its soft-float routines are in.
+    /// DEVIATE M68K-AUTO-MODEL-LIBS (owner m68k, exit 2027-03-01): the pin has
+    /// no `Auto` (small is always PC-relative), see the row.
+    pub const LIBRARY_ROOM: usize = 16384;
+
+    /// Whether a module of `estimate` bytes of `.text` (the size table's) and
+    /// `data_bytes` of globals passes [`CodeModel::SMALL_REACH`] whatever the
+    /// object turns out to be: [`crate::opcosts::TEXT_FLOOR_PERCENT`] of the
+    /// estimate with the data is past it.
+    pub fn far_past_reach(
+        estimate: usize,
+        data_bytes: usize,
+    ) -> bool {
+        estimate * crate::opcosts::TEXT_FLOOR_PERCENT / 100 + data_bytes > CodeModel::SMALL_REACH
+    }
+
+    /// Whether a module of `estimate` bytes of `.text` and `data_bytes` of
+    /// globals stays within the reach whatever the object turns out to be,
+    /// the runtime's room included: [`crate::opcosts::TEXT_CEILING_PERCENT`]
+    /// of the estimate is the most the text can be.
+    pub fn clearly_within_reach(
+        estimate: usize,
+        data_bytes: usize,
+    ) -> bool {
+        estimate * crate::opcosts::TEXT_CEILING_PERCENT / 100 + data_bytes + Self::LIBRARY_ROOM <= Self::SMALL_REACH
+    }
+
+    /// Whether a module whose build without trials has `measured` bytes of
+    /// `.text` passes what is left of the reach (`room` is the runtime's)
+    /// whatever its trials do: they change the text by a few percent, down at
+    /// most to [`CodeModel::MEASURED_FLOOR_PERCENT`] of the measured build.
+    pub fn measured_past_reach(
+        measured: usize,
+        data_bytes: usize,
+        room: usize,
+    ) -> bool {
+        measured * Self::MEASURED_FLOOR_PERCENT / 100 + data_bytes > Self::SMALL_REACH - room
+    }
+
+    /// The least a module's `.text` is after its trials, as a percentage of
+    /// the build without them. Measured 2026-12-11 on 1,459 module builds at
+    /// -O1 and -Os (`tests/run/c`, bench, the QuickrBasic units; both CPUs):
+    /// 0.94 at the lowest for the 95 over 4,000 B (exec.c 68000 -O1, 17,472
+    /// to 16,388), 1.04 at the highest. A module the floor misjudges costs a
+    /// second build, not a different object.
+    pub const MEASURED_FLOOR_PERCENT: usize = 90;
+
     /// `self`, with [`CodeModel::Auto`] settled for globals of `data_bytes`.
     pub fn resolved(
         self,
@@ -251,6 +304,10 @@ pub struct Options {
     /// A trial build whose rewrite found nothing stops after the rewrites,
     /// with no items: it would be the build already kept.
     pub stop_if_unchanged: bool,
+    /// Each function is built once, with none of the trials: the build that
+    /// measures a module's size (`CodeModel::Auto`) without the cost of the
+    /// builds that would only change it by a few percent.
+    pub measure: bool,
     /// Multiplies by `(2^n +- 1) << k` (DEVIATE M68K-MUL-LATE,
     /// [`crate::dagisel::mulprice`]).
     pub mul: crate::dagisel::mulprice::Mode,
@@ -305,6 +362,7 @@ impl Options {
         global_copies: true,
         relax_classes: false,
         stop_if_unchanged: false,
+        measure: false,
         remat_constants: false,
         data_constants: false,
         mul: crate::dagisel::mulprice::Mode::Pin,
@@ -355,6 +413,7 @@ impl Default for Options {
             global_copies: true,
             relax_classes: true,
             stop_if_unchanged: false,
+            measure: false,
             remat_constants: true,
             data_constants: true,
             mul: crate::dagisel::mulprice::Mode::Trial,
@@ -418,7 +477,15 @@ pub fn items_with(
     let price = crate::timing::Price::of(wants_size);
     // The relaxation is the last choice of a build, so it is made before the
     // two builds of the shared `MachineCSE` are compared.
-    let prefixes = Prefixes::default();
+    let held = prefixes_of(name);
+    let prefixes = &*held;
+    if options.measure {
+        // the first build of the trial sequence, which a module that stays
+        // pc-relative takes from `prefixes` and does not build again
+        let first =
+            Options { measure: false, slot_registers: false, data_constants: false, relax_classes: false, ..options };
+        return Ok(first_build(module, name, cpu, first, prefixes)?.0);
+    }
     let wants_slots = options.slot_registers;
     // DEVIATE M68K-ONE-BUILD, continued: a speed build is not built again for
     // the relaxation, the shared `MachineCSE` or the slot registers (-O2 68020
@@ -426,12 +493,12 @@ pub fn items_with(
     let one_build = !wants_size && !options.strict;
     let finished = |options: Options| -> Result<(Vec<Item>, (bool, bool), Options), String> {
         let (plain, saved, chosen, shared) =
-            items_trials(module, name, cpu, Options { relax_classes: false, ..options }, &prefixes)?;
+            items_trials(module, name, cpu, Options { relax_classes: false, ..options }, prefixes)?;
         if !options.relax_classes || !saved || one_build {
             return Ok((plain, shared, chosen));
         }
         let relaxed_options = Options { relax_classes: true, stop_if_unchanged: true, ..chosen };
-        let (relaxed, touched) = items_once(module, name, cpu, relaxed_options, &prefixes)?;
+        let (relaxed, touched) = items_once(module, name, cpu, relaxed_options, prefixes)?;
         let relax = touched.relax_classes && crate::trial::keeps(&relaxed, &plain, cpu, price);
         Ok(if relax { (relaxed, shared, relaxed_options) } else { (plain, shared, chosen) })
     };
@@ -458,7 +525,7 @@ pub fn items_with(
     // A function with no spill slot has nothing to move.
     if wants_slots && !one_build && prefixes.had_slots.get() {
         let (items, touched) =
-            items_once(module, name, cpu, Options { slot_registers: true, ..kept_options }, &prefixes)?;
+            items_once(module, name, cpu, Options { slot_registers: true, ..kept_options }, prefixes)?;
         let mut best = kept;
         if touched.slot_registers && crate::trial::keeps(&items, &best, cpu, price) {
             best = items;
@@ -468,7 +535,7 @@ pub fn items_with(
         // fold may move it
         if touched.spill_folded {
             let options = Options { slot_registers: true, spill_fold: false, ..kept_options };
-            let (items, touched) = items_once(module, name, cpu, options, &prefixes)?;
+            let (items, touched) = items_once(module, name, cpu, options, prefixes)?;
             if touched.slot_registers && crate::trial::keeps(&items, &best, cpu, price) {
                 trial_won(name, "spill_fold", true);
                 best = items;
@@ -483,7 +550,7 @@ pub fn items_with(
             name,
             cpu,
             Options { data_constants: true, stop_if_unchanged: true, ..kept_options },
-            &prefixes,
+            prefixes,
         )?;
         if touched.data_constants && crate::trial::keeps(&items, &kept, cpu, price) {
             trial_won(name, "data_constants", crate::trial::keeps(&items, &kept, cpu, price));
@@ -494,7 +561,7 @@ pub fn items_with(
     // build, on the choices the other trials ended on, kept only where it pays:
     // fewer clocks at -O1, fewer bytes (then clocks) at -Os.
     if licm_changes {
-        let (hoisted, _) = items_once(module, name, cpu, Options { licm_trial: true, ..kept_options }, &prefixes)?;
+        let (hoisted, _) = items_once(module, name, cpu, Options { licm_trial: true, ..kept_options }, prefixes)?;
         let better = if wants_size {
             crate::trial::keeps(&hoisted, &kept, cpu, price)
         } else {
@@ -530,7 +597,7 @@ fn items_trials(
     prefixes: &Prefixes,
 ) -> Result<(Vec<Item>, bool, Options, (bool, bool)), String> {
     let mut options = options;
-    let (mut kept, touched) = items_once(module, name, cpu, options, prefixes)?;
+    let (mut kept, touched) = first_build(module, name, cpu, options, prefixes)?;
     let saved = touched.global_copies;
     // TRIAL-CAP (`Tuning::trial_builds`): the function's trials are made
     // together or not at all.
@@ -555,7 +622,7 @@ fn items_trials(
         );
     }
     let wants_size = size_build(module, name, options);
-    // DEVIATE M68K-ONE-BUILD (owner m68k, exit 2026-12-20): the pin builds a
+    // DEVIATE M68K-ONE-BUILD (owner m68k, exit 2027-01-31): the pin builds a
     // function once. At -O2/-O3 each optional rewrite is kept as the first
     // build has it (the cold-chain price, `M68K-MUL-COLD`, answers what the
     // multiply trial did); the size and -O1 builds still try each rewrite
@@ -1016,10 +1083,61 @@ struct Prefixes {
     emitted: Memo<Selection, Emission>,
     early: Memo<(Selection, String), Prepared>,
     late: Memo<(Selection, String), Prepared>,
+    /// The first build of the trial sequence, by the options it was made with.
+    first: Memo<String, (Vec<Item>, Touched)>,
     /// Some build had a spill slot ([`crate::slotreg`] has something to move).
     had_slots: std::cell::Cell<bool>,
     /// The first build is over `Tuning::trial_insts_max`: no other is made.
     capped: std::cell::Cell<bool>,
+}
+
+/// The first build of a function's trial sequence: the build every trial is
+/// judged against, and what a measuring build of the module is.
+fn first_build(
+    module: &Module,
+    name: &str,
+    cpu: Cpu,
+    options: Options,
+    prefixes: &Prefixes,
+) -> Result<(Vec<Item>, Touched), String> {
+    prefixes.first.get_or(format!("{options:?}"), || items_once(module, name, cpu, options, prefixes))
+}
+
+thread_local! {
+    static MEASURED: std::cell::RefCell<Option<llrm_support::hash::HashMap<String, Rc<Prefixes>>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The builds a module's measuring pass made, kept for the build that follows
+/// it in the same model (`driver::object_flagged`): while one is alive, a
+/// function takes its `Prefixes` from the pass, so its first build and the
+/// stages it filled are not made again.
+pub struct MeasuredBuilds;
+
+impl MeasuredBuilds {
+    pub fn begin() -> Self {
+        MEASURED.with(|held| *held.borrow_mut() = Some(Default::default()));
+        MeasuredBuilds
+    }
+
+    /// The module is built in another model than the pass measured: nothing
+    /// of it stands.
+    pub fn forget(&self) {
+        MEASURED.with(|held| *held.borrow_mut() = Some(Default::default()));
+    }
+}
+
+impl Drop for MeasuredBuilds {
+    fn drop(&mut self) {
+        MEASURED.with(|held| *held.borrow_mut() = None);
+    }
+}
+
+fn prefixes_of(name: &str) -> Rc<Prefixes> {
+    MEASURED.with(|held| match held.borrow_mut().as_mut() {
+        Some(builds) => Rc::clone(builds.entry(name.to_string()).or_default()),
+        None => Rc::default(),
+    })
 }
 
 /// The options that only the stages after `MachineCSE` read, left out of the

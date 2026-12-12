@@ -176,7 +176,7 @@ def build(work: Path) -> dict[str, Path]:
 
         def produce(source=source, obj=obj):
             if source.suffix == ".c":
-                dosbatch._host(*dosbatch.c_compile(source, obj, TARGET, "-Os", include, [], ["-I", str(RUNTIME), "-I", str(platform()), *qbruntime.device_includes(platform())]))
+                dosbatch._host(*dosbatch.c_compile(source, obj, TARGET, "-Os", include, [], ["-mabi=watcom", "-I", str(RUNTIME), "-I", str(platform()), *qbruntime.device_includes(platform())]))
             else:
                 dosbatch.assemble(source, obj)
 

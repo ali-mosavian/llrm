@@ -48,16 +48,8 @@ pub fn instructions(
         .collect()
 }
 
-/// What the program prints, or `None` where it cannot be linked.
-pub fn output(source: &str) -> Option<String> {
+/// What the program prints.
+pub fn output(source: &str) -> String {
     let (scratch, object) = compile(source, "-c");
-    let dir = scratch.path();
-    let linked = Command::new("cc").current_dir(dir).args([object, "-o", "a"]).output().unwrap();
-    if !linked.status.success() {
-        eprintln!("SKIPPED: cannot link: {}", String::from_utf8_lossy(&linked.stderr));
-        return None;
-    }
-    let ran = Command::new(dir.join("a")).output().unwrap();
-    assert!(ran.status.success());
-    Some(String::from_utf8(ran.stdout).unwrap())
+    super::host_cc::link_and_run(scratch.path(), &[object])
 }

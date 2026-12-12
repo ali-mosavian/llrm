@@ -2146,19 +2146,19 @@ fn an_explicit_cdecl_stays_cdecl_when_regcall_is_the_default() {
     assert!(!listing.contains("__regcall3__"), "{listing}");
 }
 
-/// clang keeps the C convention on the library functions it knows, so under
-/// regcall `strlen` and `atan` were called as `_strlen` and `_atan` and the
-/// Watcom library (`strlen_`, `atan_`) did not link; a user's own declaration
-/// of another name stays what it says.
+/// clang kept the C convention on the library functions it knows, so `strlen`
+/// and `atan` were called as `_strlen` and `_atan` and the Watcom library
+/// (`strlen_`, `atan_`) did not link. The fork marks them as the header says;
+/// a `ccc` declaration, of any name, stays what it says.
 #[test]
 fn a_known_library_function_is_called_in_the_default_convention() {
     let text = format!(
         "{REGCALL_DATALAYOUT}\
-         declare i32 @strlen(ptr)\n\
-         declare double @atan(double)\n\
+         declare x86_regcallcc i32 @__regcall3__strlen(ptr)\n\
+         declare x86_regcallcc double @__regcall3__atan(double)\n\
          declare i32 @mine(i32)\n\
          define x86_regcallcc double @__regcall3__use(ptr %s, double %x) {{\n  \
-         %n = call i32 @strlen(ptr %s)\n  %a = call double @atan(double %x)\n  %m = call i32 @mine(i32 %n)\n  \
+         %n = call x86_regcallcc i32 @__regcall3__strlen(ptr %s)\n  %a = call x86_regcallcc double @__regcall3__atan(double %x)\n  %m = call i32 @mine(i32 %n)\n  \
          %f = sitofp i32 %m to double\n  %r = fadd double %a, %f\n  ret double %r\n}}\n"
     );
     let (built, _) = compiled(&flags(&["-m32", "-mabi=watcom", "-mregcall-default"]), &text, "c").unwrap();
@@ -2174,8 +2174,8 @@ fn a_known_library_function_is_called_in_the_default_convention() {
 fn a_defined_library_function_takes_the_default_convention_too() {
     let text = format!(
         "{REGCALL_DATALAYOUT}\
-         define float @sqrtf(float %x) {{\n  ret float %x\n}}\n\
-         define x86_regcallcc float @__regcall3__use(float %x) {{\n  %r = call float @sqrtf(float %x)\n  ret float %r\n}}\n"
+         define x86_regcallcc float @__regcall3__sqrtf(float %x) {{\n  ret float %x\n}}\n\
+         define x86_regcallcc float @__regcall3__use(float %x) {{\n  %r = call x86_regcallcc float @__regcall3__sqrtf(float %x)\n  ret float %r\n}}\n"
     );
     let (built, _) = compiled(&flags(&["-m32", "-mabi=watcom", "-mregcall-default"]), &text, "c").unwrap();
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
@@ -3192,7 +3192,7 @@ fn a_comdat_functions_unwind_data_is_associative_with_its_code() {
     let object = windows_object(
         "$f = comdat any\n\
          define linkonce_odr dso_local i32 @f(i32 %a) comdat {\n  %p = alloca [16 x i32]\n  store volatile i32 %a, ptr %p\n  %v = load volatile i32, ptr %p\n  ret i32 %v\n}\n\
-         define dso_local i32 @h(i32 %a) {\n  %p = alloca [16 x i32]\n  store volatile i32 %a, ptr %p\n  %v = load volatile i32, ptr %p\n  ret i32 %v\n}\n",
+         define dso_local i32 @h(i32 %a) uwtable {\n  %p = alloca [16 x i32]\n  store volatile i32 %a, ptr %p\n  %v = load volatile i32, ptr %p\n  ret i32 %v\n}\n",
     );
     let object = llrm_x86::mc::win64unwind::expanded(&object).unwrap();
     let code = |name: &str| match object.symbols.iter().find(|one| one.name == name).unwrap().definition {
@@ -6736,13 +6736,15 @@ fn a_nest_whose_rotation_hides_its_trip_count_is_priced_like_its_unrotated_shape
 /// (compile time x4.4 against none). The base compile notes the dimensions,
 /// each is compiled against the base alone and priced on the functions that
 /// differ, and a final compile is made only where two or more stay.
+/// LSR-OFF-TRIAL is a third dimension where LSR rewrote a loop: one compile
+/// more (7 selections of the two functions).
 #[test]
 fn the_os_trials_compile_each_dimension_against_the_base_once() {
     let text = include_str!("tests_data/recchop_trials.ll");
     let before = llrm_mir::counts::get(llrm_mir::counts::Event::Selections);
     compiled(&flags(&["-m32", "-Os", "-march=i486"]), text, "bench_recchop").unwrap();
     let selections = llrm_mir::counts::get(llrm_mir::counts::Event::Selections) - before;
-    assert!(selections <= 6, "{selections} selections of two functions: more than three compiles");
+    assert!(selections <= 8, "{selections} selections of two functions: more than four compiles");
 }
 
 /// TRIAL-CAP-M32: -Os on a module with a 2,000+ instruction function beside a
@@ -6850,7 +6852,8 @@ fn the_rotation_trial_assembles_the_module_twice_whatever_part_of_it_differs() {
         compiled(&flags(&["-m32", "-Os", "-march=i486"]), &text, "bench_prefix").unwrap();
         llrm_mir::counts::get(llrm_mir::counts::Event::Selections) - before
     };
-    // Five assemblies: the base, the rotation trial's (two is its floor,
+    // Six assemblies, LSR-OFF-TRIAL's the sixth (LSR rewrote the loops): the
+    // base, the rotation trial's (two is its floor,
     // whatever part of the module it changes), the latch trial's
     // (JT-LATCH-TRIAL, #10218: JumpThreading copied the latch), the kept
     // latch module whole and the leaf-fold pair's. Both trials save 20 B
@@ -6859,7 +6862,7 @@ fn the_rotation_trial_assembles_the_module_twice_whatever_part_of_it_differs() {
     // unrotated loops then save nothing more and are put back. Each selects
     // its three functions.
     let assembled = llrm_codegen::backend::reuse::without(selected);
-    assert_eq!(assembled, 15, "{assembled} selections of three functions in five assemblies, nothing taken");
+    assert_eq!(assembled, 21, "{assembled} selections of three functions in six assemblies, nothing taken");
     // The memo takes the lowering of a function an earlier assembly made the
     // same, so fewer are selected.
     let reused = selected();
@@ -6886,6 +6889,34 @@ fn the_no_midend_switch_leaves_the_module_to_the_backend_as_given() {
     let given = listing(&["--no-midend"]);
     assert!(!optimized.contains("[esp"), "the mid-end keeps the slot: {optimized}");
     assert!(given.contains("[esp"), "the slot was promoted though the mid-end was off: {given}");
+}
+
+/// x86-m64 `--llc-passes-only`: the pin's `llc` runs its IR passes (address
+/// sinking among them) but no middle-end ones. `--no-midend` skipped both, so
+/// decl_line of QuickrBasic's declare.c read 75 `lea r,[rsp+N]` against the
+/// pin's 31 (it has 31 with the whole pipeline) and the "exact backend gap"
+/// of +10,515 B at -O3 held a missing CodeGenPrepare as ours.
+#[test]
+fn llc_passes_only_sinks_an_address_and_leaves_the_middle_end_off_at_m64() {
+    let text = "target datalayout = \"@m64-datalayout@\"\n\
+        declare i1 @use(ptr)\n\
+        define i1 @f(ptr %p, i32 %c, i32 %d) {\n\
+        entry:\n  %a = alloca [24 x i8], align 8\n  %g = getelementptr inbounds nuw i8, ptr %a, i64 8\n\
+          %t = icmp eq i32 %c, 0\n  br i1 %t, label %x, label %y\n\
+        x:\n  store i32 %d, ptr %g, align 8\n  %r = call i1 @use(ptr %a)\n  ret i1 %r\n\
+        y:\n  ret i1 0\n}\n\
+        define i32 @h(i32 %x) {\n  %p = alloca i32, align 4\n  store i32 %x, ptr %p, align 4\n  %v = load i32, ptr %p, align 4\n  ret i32 %v\n}\n";
+    let listing = |extra: &[&str]| {
+        let mut arguments = vec!["-m64", "-O2"];
+        arguments.extend_from_slice(extra);
+        let (built, _) = compiled(&flags(&arguments), text, "sink").unwrap();
+        llrm_codegen::backend::masm::text(&built).unwrap()
+    };
+    let (given, only) = (listing(&["--no-midend"]), listing(&["--llc-passes-only"]));
+    let hoisted = |listing: &str| listing.lines().any(|line| line.trim().starts_with("lea") && line.contains("rsp+8"));
+    assert!(hoisted(&given), "--no-midend sank the address: {given}");
+    assert!(!hoisted(&only), "--llc-passes-only left the address hoisted: {only}");
+    assert!(only.contains("[rsp-"), "--llc-passes-only ran mem2reg: {only}");
 }
 
 /// x86-m32 -O3 makes no ipa-cp clone unless asked, as the pin: they gave
@@ -7468,6 +7499,34 @@ fn m64_backend_listing(text: &str) -> String {
     llrm_codegen::backend::masm::text(&built).unwrap()
 }
 
+/// x86-64 QuickrBasic `lexr_line` -Os: fourteen field addresses `lea off(%rbx)`
+/// were made at one block head, held in callee-saved registers and spill slots
+/// across the loop, 3207 B against the pin's 3057 B on the same IR. The pin
+/// flags `LEA64r` of registers `isReMaterializable` and remakes each at its
+/// use: no address is stored to the stack.
+#[test]
+fn a_field_address_used_in_one_arm_is_made_in_that_arm_not_spilled() {
+    let arms = 14;
+    let mut text = String::from("declare void @use(ptr, ptr)\ndeclare i32 @more(ptr)\n");
+    text.push_str("define void @f(ptr %p, i32 %n) #0 {\nentry:\n  br label %loop\nloop:\n");
+    text.push_str("  %i = phi i32 [ 0, %entry ], [ %i2, %latch ]\n  %c = call i32 @more(ptr %p)\n");
+    text.push_str("  switch i32 %c, label %latch [\n");
+    for arm in 0..arms {
+        text.push_str(&format!("    i32 {arm}, label %c{arm}\n"));
+    }
+    text.push_str("  ]\n");
+    for arm in 0..arms {
+        let (a, b) = (8 * arm + 8, 8 * ((arm + 1) % arms) + 8);
+        text.push_str(&format!(
+            "c{arm}:\n  %a{arm} = getelementptr inbounds i8, ptr %p, i64 {a}\n  %b{arm} = getelementptr inbounds i8, ptr %p, i64 {b}\n  call void @use(ptr %a{arm}, ptr %b{arm})\n  br label %latch\n"
+        ));
+    }
+    text.push_str("latch:\n  %i2 = add i32 %i, 1\n  %e = icmp eq i32 %i2, %n\n  br i1 %e, label %done, label %loop\ndone:\n  ret void\n}\n");
+    text.push_str("attributes #0 = { optsize nounwind }\n");
+    let listing = m64_backend_listing(&text);
+    assert!(!listing.contains("[rsp"), "a field address was stored to the stack and read back:\n{listing}");
+}
+
 fn mnemonics(
     listing: &str,
     name: &str,
@@ -7590,4 +7649,84 @@ fn a_constant_copy_at_m32_stores_immediates() {
     let (built, _) = compiled(&flags(&["-mabi=sysv", "-O2"]), text, "f").unwrap();
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
     assert!(listing.contains("168364039") && listing.contains("1694364"), "{listing}");
+}
+
+/// IR from the pin's optimizer (SLP) stores `<2 x ptr>`, takes it as an
+/// argument and returns it. llc stopped at "vector with no register class"
+/// (a store) and "a <2 x ptr> value" (argument, return); a pointer lane is the
+/// integer of its width, so it is `v2i64`, one 16-byte `movups`.
+#[test]
+fn a_vector_of_pointers_is_a_vector_register_at_m64() {
+    let text = "target datalayout = \"@m64-datalayout@\"\n\
+                target triple = \"x86_64-unknown-linux-gnu\"\n\
+                define void @store(ptr %d) {\n  store <2 x ptr> splat (ptr null), ptr %d, align 8\n  ret void\n}\n\
+                define <2 x ptr> @pass(<2 x ptr> %a) {\n  ret <2 x ptr> %a\n}\n\
+                define ptr @second(ptr %s) {\n  %v = load <2 x ptr>, ptr %s, align 8\n  %e = extractelement <2 x ptr> %v, i64 1\n  ret ptr %e\n}\n";
+    for name in ["store", "pass", "second"] {
+        let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), text, name).unwrap();
+        let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+        assert!(listing.contains("ret"), "{name}: {listing}");
+    }
+    let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), text, "store").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    assert!(listing.contains("movaps") || listing.contains("movups"), "{listing}");
+}
+
+/// A `shufflevector` of `<8 x i1>` (a mask built from constants, from the pin's
+/// vectorizer) stopped the type legalizer at "promote result": the function was
+/// refused. The shuffle is made over the promoted `<8 x i16>` inputs.
+#[test]
+fn a_shuffle_of_a_mask_is_promoted_with_its_inputs_at_m64() {
+    let text = "target datalayout = \"@m64-datalayout@\"\n\
+                target triple = \"x86_64-unknown-linux-gnu\"\n\
+                define <8 x i16> @f(<8 x i16> %x, <8 x i16> %y) {\n  \
+                %a = icmp eq <8 x i16> %x, zeroinitializer\n  %b = icmp eq <8 x i16> %y, zeroinitializer\n  \
+                %m = shufflevector <8 x i1> %a, <8 x i1> %b, <8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 8, i32 9, i32 10, i32 11>\n  \
+                %r = select <8 x i1> %m, <8 x i16> zeroinitializer, <8 x i16> splat (i16 1)\n  ret <8 x i16> %r\n}\n";
+    let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), text, "f").unwrap();
+    assert!(!llrm_codegen::backend::masm::text(&built).unwrap().is_empty());
+}
+
+/// x86-m64 -O2: a vector compare against a constant, made again in each block
+/// that reads one lane of it (CodeGenPrepare's `sinkCmpExpression`), stayed one
+/// `pcmpgtb [const]` per block: the folded constant-pool load was not an
+/// invariant load for the pre-RA CSE, which only shared a plain load. The 16
+/// lane blocks of QuickrBasic's `func_lcase`/`func_ucase` made 16 compares
+/// each: 1,420 B against the pin's 880 B (funcs.c +1,040 B at -O2).
+#[test]
+fn a_vector_compare_against_a_constant_is_made_once_across_blocks_at_m64() {
+    let lane = |at: usize| {
+        let (this, next) = (format!("b{at}"), if at == 2 { "g".to_owned() } else { format!("b{}", at + 1) });
+        format!(
+            "{this}:\n  %c{at} = icmp sgt <16 x i8> %v, splat (i8 26)\n  %e{at} = extractelement <16 x i1> %c{at}, i64 {at}\n\
+             \x20 br i1 %e{at}, label %s{at}, label %{next}\ns{at}:\n  %x{at} = extractelement <16 x i8> %v, i64 {at}\n\
+             \x20 %q{at} = getelementptr i8, ptr %q, i64 {at}\n  store i8 %x{at}, ptr %q{at}\n  br label %{next}\n"
+        )
+    };
+    let text = format!(
+        "target datalayout = \"@m64-datalayout@\"\n\
+         define void @f(ptr %p, ptr %q) {{\nentry:\n  %v = load <16 x i8>, ptr %p\n  br label %b0\n{}{}{}g:\n  ret void\n}}\n",
+        lane(0),
+        lane(1),
+        lane(2)
+    );
+    let (built, _) = compiled(&flags(&["-m64", "-O2"]), &text, "lanes").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    let compares = listing.lines().filter(|line| line.trim_start().starts_with("pcmpgtb")).count();
+    assert_eq!(compares, 1, "one compare per lane block: {listing}");
+}
+
+/// `udiv`/`urem` of an `i32` by 19 (a ring buffer's `(i + 1) % 19`) was the
+/// 33-bit magic with its fix-up: `imul`, `shr 32`, `sub`, `shr 1`, `add`,
+/// `shr 4` (six extra instructions, repeated in a wait loop). The pin widens
+/// to `i64` at x86-64 (`BuildUDIV` L7031; `isZExtFree(i32, i64)`): one `mul`
+/// by a 64-bit magic.
+#[test]
+fn an_i32_divide_by_a_constant_is_one_wide_multiply_at_m64() {
+    let text = "target datalayout = \"@m64-datalayout@\"\n\
+                target triple = \"x86_64-unknown-linux-gnu\"\n\
+                define i32 @f(i32 %y) {\n  %r = urem i32 %y, 19\n  ret i32 %r\n}\n";
+    let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    assert!(listing.contains("mul") && !listing.contains("shr"), "{listing}");
 }

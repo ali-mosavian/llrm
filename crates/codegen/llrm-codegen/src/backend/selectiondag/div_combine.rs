@@ -60,6 +60,42 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         }
     }
 
+    /// `QueryVT` of `BuildSDIV`/`BuildUDIV`: the type itself where the target
+    /// holds it; a vector it widens to one of the same lanes (`<2 x i32>` is
+    /// `<4 x i32>`) is queried as that one, so the divide is built before types
+    /// are legalized and the legalizer widens the multiply-high sequence.
+    fn query_type(
+        &self,
+        vt: EVT,
+    ) -> Option<EVT> {
+        let types = &self.tli?.types;
+        if types.is_type_legal(vt) {
+            return Some(vt);
+        }
+        if !vt.is_vector() {
+            return None;
+        }
+        let query = types.type_to_expand_to(vt);
+        (query.is_vector() && query.element() == vt.element()).then_some(query)
+    }
+
+    /// `matchUnaryPredicate` over a divisor: the constant, or every lane of a
+    /// build vector of constants (an undefined lane fails, as `AllowUndefs`
+    /// is off).
+    fn lane_constants(
+        &self,
+        value: SDValue,
+    ) -> Option<Vec<u128>> {
+        if self.dag.opcode(value) != ISD::BuildVector {
+            return self.dag.constant(value).map(|c| vec![c]);
+        }
+        let lanes: Vec<u128> = (0..self.dag.value_type(value).lanes() as usize)
+            .map(|lane| self.dag.constant(self.dag.operand(value, lane)))
+            .collect::<Option<_>>()?;
+        // Lanes that differ are the target's to opt into.
+        (self.dag.config().divide_by_lane_constants || lanes.windows(2).all(|pair| pair[0] == pair[1])).then_some(lanes)
+    }
+
     pub(super) fn shift_amount(
         &mut self,
         shifted: EVT,
@@ -68,6 +104,22 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         // `getShiftAmountConstant`: a vector is shifted by a vector.
         let ty = if shifted.is_vector() { shifted } else { self.hooks.shift_amount_type(shifted) };
         self.dag.get_constant(u128::from(count), ty)
+    }
+
+    /// The shift amounts of each lane (`getBuildVector(ShVT, ...)`): a splat of
+    /// one amount is `shift_amount`.
+    fn lane_shift_amounts(
+        &mut self,
+        shifted: EVT,
+        counts: impl Iterator<Item = u32>,
+    ) -> SDValue {
+        let counts: Vec<u32> = counts.collect();
+        if !shifted.is_vector() || counts.windows(2).all(|pair| pair[0] == pair[1]) {
+            return self.shift_amount(shifted, counts[0]);
+        }
+        let lane = shifted.element();
+        let lanes: Vec<SDValue> = counts.iter().map(|&count| self.dag.get_constant(u128::from(count), lane)).collect();
+        self.dag.get_build_vector(shifted, &lanes)
     }
 
     /// The high half of `x * y` (`GetMULHS`/`GetMULHU`): the node, or the
@@ -79,12 +131,13 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         x: SDValue,
         y: SDValue,
     ) -> Option<SDValue> {
+        let query = self.query_type(vt)?;
         let (high, lohi) = if signed { (ISD::MulHS, ISD::SMulLoHi) } else { (ISD::MulHU, ISD::UMulLoHi) };
         let (x, y) = if self.hooks.multiply_high_magic_first(&*self.dag, signed, x, y) { (y, x) } else { (x, y) };
-        if self.can_do(high, vt) {
+        if self.can_do(high, query) {
             return Some(self.dag.get_node(high, vt, &[x, y]));
         }
-        if self.can_do(lohi, vt) {
+        if self.can_do(lohi, query) {
             let both = self.dag.get_node_multi(lohi, &[vt, vt], &[x, y]);
             return Some(SDValue { node: both.node, res: 1 });
         }
@@ -102,7 +155,7 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
             EVT::integer(bits * 2)
         };
         let allowed = if vt.is_vector() {
-            self.tli?.types.is_type_legal(wide)
+            self.tli?.types.is_type_legal(vt) && self.tli?.types.is_type_legal(wide)
         } else {
             bits <= 16 || self.hooks.widen_multiply_high_any_width()
         };
@@ -427,7 +480,26 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
                 return Some(if negative { self.dag.get_negative(quotient, vt) } else { quotient });
             }
         }
-        if self.dag.const_or_splat(n1).is_some()
+        // "fold (sdiv X, pow2) -> simple ops after legalize", for a vector of
+        // powers of two that differ by lane: the sign, shifted down by `bits -
+        // log2 d`, is added and the sum shifted right by `log2 d`, per lane.
+        // A lane of 1 or a negative one is the magic path's.
+        if vt.is_vector()
+            && !exact
+            && divisor.is_none()
+            && let Some(lanes) = self.lane_constants(n1).filter(|_| !self.dag.is_opaque(n1))
+            && lanes.iter().all(|&c| c > 1 && c.is_power_of_two() && c >> (bits - 1) & 1 == 0)
+            && (!self.dag.config().sdiv_pow2_stays || self.dag.config().sdiv_pow2_vector_expands)
+        {
+            let top = self.shift_amount(vt, bits - 1);
+            let sign = self.dag.get_node(ISD::Sra, vt, &[n0, top]);
+            let down = self.lane_shift_amounts(vt, lanes.iter().map(|c| bits - c.trailing_zeros()));
+            let srl = self.dag.get_node(ISD::Srl, vt, &[sign, down]);
+            let sum = self.dag.get_node(ISD::Add, vt, &[n0, srl]);
+            let by = self.lane_shift_amounts(vt, lanes.iter().map(|c| c.trailing_zeros()));
+            return Some(self.dag.get_node(ISD::Sra, vt, &[sum, by]));
+        }
+        if self.lane_constants(n1).is_some()
             && (vt.is_vector()
                 || (!self.divide_stays(vt, n0, n1, true, node)
                     && !self.hardware_divide_wins(vt, n0, n1, true, self.has_sibling_rem(n0, n1, true))))
@@ -498,14 +570,16 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         if self.dag.node(node).flags.0 & SDNodeFlags::EXACT.0 != 0 {
             return self.build_exact_div(true, n0, n1, vt);
         }
-        if !self.tli?.types.is_type_legal(vt) {
-            return None;
-        }
+        self.query_type(vt)?;
         let mask = super::fold::mask(bits);
-        let d = self.dag.const_or_splat(n1)? & mask;
-        if d == 0 {
+        let divisors: Vec<u128> = self.lane_constants(n1)?.into_iter().map(|d| d & mask).collect();
+        if divisors.contains(&0) {
             return None;
         }
+        if vt.is_vector() && divisors.windows(2).any(|pair| pair[0] != pair[1]) {
+            return self.build_sdiv_lanes(n0, vt, &divisors);
+        }
+        let d = divisors[0];
         let (magic, factor, shift, sign_mask) = if d == 1 || d == mask {
             (0, d, 0, 0)
         } else {
@@ -534,8 +608,13 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
             let scaled = self.dag.get_node(ISD::Mul, vt, &[n0, factor]);
             self.dag.get_node(ISD::Add, vt, &[high, scaled])
         };
-        let by = self.shift_amount(vt, shift);
-        let quotient = self.dag.get_node(ISD::Sra, vt, &[sum, by]);
+        // `getNode(SRA, x, 0)` is `x`.
+        let quotient = if shift == 0 {
+            sum
+        } else {
+            let by = self.shift_amount(vt, shift);
+            self.dag.get_node(ISD::Sra, vt, &[sum, by])
+        };
         let top = self.shift_amount(vt, bits - 1);
         let sign = self.dag.get_node(ISD::Srl, vt, &[quotient, top]);
         let sign = if vt.is_vector() && sign_mask == mask {
@@ -544,6 +623,53 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
             let sign_mask = self.dag.get_constant(sign_mask, vt);
             self.dag.get_node(ISD::And, vt, &[sign, sign_mask])
         };
+        Some(self.dag.get_node(ISD::Add, vt, &[quotient, sign]))
+    }
+
+    /// `BuildSDIV` of a vector whose lanes divide by different constants
+    /// (`BuildSDIVPattern`): the vectors of magic factors, numerator factors
+    /// (1, -1, or 0 for a lane of +-1's own), shifts and sign masks stand in
+    /// for the splats.
+    ///
+    /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L6828>
+    fn build_sdiv_lanes(
+        &mut self,
+        n0: SDValue,
+        vt: EVT,
+        divisors: &[u128],
+    ) -> Option<SDValue> {
+        let lane = vt.element();
+        let bits = lane.size_in_bits();
+        let (mask, top) = (super::fold::mask(bits), 1u128 << (bits - 1));
+        let (mut magics, mut factors, mut shifts, mut sign_masks) = (vec![], vec![], vec![], vec![]);
+        for &d in divisors {
+            let (magic, factor, shift, sign_mask) = if d == 1 || d == mask {
+                (0, d, 0, 0)
+            } else {
+                let found = signed_magic(d, bits);
+                let factor = match (d & top != 0, found.magic & top != 0) {
+                    (false, true) => 1,
+                    (true, false) => mask,
+                    _ => 0,
+                };
+                (found.magic, factor, found.shift, mask)
+            };
+            magics.push(self.dag.get_constant(magic, lane));
+            factors.push(self.dag.get_constant(factor, lane));
+            shifts.push(shift);
+            sign_masks.push(self.dag.get_constant(sign_mask, lane));
+        }
+        let magic_factor = self.dag.get_build_vector(vt, &magics);
+        let factor = self.dag.get_build_vector(vt, &factors);
+        let sign_mask = self.dag.get_build_vector(vt, &sign_masks);
+        let high = self.multiply_high(true, vt, n0, magic_factor)?;
+        let scaled = self.dag.get_node(ISD::Mul, vt, &[n0, factor]);
+        let sum = self.dag.get_node(ISD::Add, vt, &[high, scaled]);
+        let by = self.lane_shift_amounts(vt, shifts.into_iter());
+        let quotient = self.dag.get_node(ISD::Sra, vt, &[sum, by]);
+        let top_shift = self.shift_amount(vt, bits - 1);
+        let sign = self.dag.get_node(ISD::Srl, vt, &[quotient, top_shift]);
+        let sign = self.dag.get_node(ISD::And, vt, &[sign, sign_mask]);
         Some(self.dag.get_node(ISD::Add, vt, &[quotient, sign]))
     }
 
@@ -578,11 +704,12 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         node: SDValue,
     ) -> Option<SDValue> {
         let vt = self.dag.value_type(node);
-        if let Some(c) = self.dag.const_or_splat(n1).filter(|_| !self.dag.is_opaque(n1)) {
-            if c.is_power_of_two() {
-                let by = self.shift_amount(vt, c.trailing_zeros());
-                return Some(self.dag.get_node(ISD::Srl, vt, &[n0, by]));
-            }
+        if let Some(lanes) = self.lane_constants(n1).filter(|_| !self.dag.is_opaque(n1))
+            && lanes.iter().all(|c| c.is_power_of_two())
+        {
+            // "fold (udiv x, (1 << c)) -> x >>u c", per lane.
+            let by = self.lane_shift_amounts(vt, lanes.iter().map(|c| c.trailing_zeros()));
+            return Some(self.dag.get_node(ISD::Srl, vt, &[n0, by]));
         }
         // `udiv x, (shl c, y)` with a power of two `c`: `x >>> (log2 c + y)`.
         if self.dag.opcode(n1) == ISD::Shl {
@@ -596,7 +723,7 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         }
         // A vector has no divide instruction to keep: the multiply-high
         // sequence is the only form.
-        if self.dag.const_or_splat(n1).is_some()
+        if self.lane_constants(n1).is_some()
             && (vt.is_vector()
                 || (!self.divide_stays(vt, n0, n1, false, node)
                     && !self.hardware_divide_wins(vt, n0, n1, false, self.has_sibling_rem(n0, n1, false))))
@@ -620,10 +747,16 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         if self.dag.node(node).flags.0 & SDNodeFlags::EXACT.0 != 0 {
             return self.build_exact_div(false, n0, n1, vt);
         }
-        if !self.tli?.types.is_type_legal(vt) {
+        self.query_type(vt)?;
+        let mask = super::fold::mask(bits);
+        let divisors: Vec<u128> = self.lane_constants(n1)?.into_iter().map(|d| d & mask).collect();
+        if divisors.contains(&0) {
             return None;
         }
-        let d = self.dag.const_or_splat(n1)? & super::fold::mask(bits);
+        if vt.is_vector() && divisors.windows(2).any(|pair| pair[0] != pair[1]) {
+            return self.build_udiv_lanes(n0, n1, vt, &divisors);
+        }
+        let d = divisors[0];
         if d <= 1 {
             return None;
         }
@@ -678,6 +811,80 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         Some(quotient)
     }
 
+    /// `BuildUDIV` of a vector whose lanes divide by different constants:
+    /// every lane has its own pre-shift, magic factor, NPQ factor and
+    /// post-shift (`BuildUDIVPattern`), a lane dividing by 1 takes the
+    /// numerator, and the vectors of them stand in for the splats. No widened
+    /// form (`VT == MVT::i32`), and the dividend's leading zeros are not
+    /// read (as the splat path).
+    ///
+    /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L7031>
+    fn build_udiv_lanes(
+        &mut self,
+        n0: SDValue,
+        n1: SDValue,
+        vt: EVT,
+        divisors: &[u128],
+    ) -> Option<SDValue> {
+        let lane = vt.element();
+        let bits = lane.size_in_bits();
+        let (mut pre, mut magic, mut npq, mut post) = (vec![], vec![], vec![], vec![]);
+        let (mut use_npq, mut use_pre, mut use_post) = (false, false, false);
+        for &d in divisors {
+            if d == 1 {
+                // "Magic algorithm doesn't work for division by 1": undefined
+                // lanes, the select below keeps the numerator.
+                pre.push(None);
+                magic.push(None);
+                npq.push(None);
+                post.push(None);
+                continue;
+            }
+            let found = unsigned_magic(d, bits, 0, true, false);
+            pre.push(Some(u128::from(found.pre_shift)));
+            post.push(Some(u128::from(found.post_shift)));
+            magic.push(Some(found.magic));
+            npq.push(Some(if found.is_add { 1u128 << (bits - 1) } else { 0 }));
+            use_npq |= found.is_add;
+            use_pre |= found.pre_shift != 0;
+            use_post |= found.post_shift != 0;
+        }
+        let vector_of = |this: &mut Self, lanes: &[Option<u128>]| {
+            let mut ops = Vec::with_capacity(lanes.len());
+            for lane_value in lanes {
+                ops.push(match lane_value {
+                    Some(c) => this.dag.get_constant(*c, lane),
+                    None => this.dag.get_undef(lane),
+                });
+            }
+            this.dag.get_build_vector(vt, &ops)
+        };
+        let (pre_shift, magic_factor, npq_factor, post_shift) =
+            (vector_of(self, &pre), vector_of(self, &magic), vector_of(self, &npq), vector_of(self, &post));
+        let mut quotient = n0;
+        if use_pre {
+            quotient = self.dag.get_node(ISD::Srl, vt, &[quotient, pre_shift]);
+        }
+        quotient = self.multiply_high(false, vt, quotient, magic_factor)?;
+        if use_npq {
+            let difference = self.dag.get_node(ISD::Sub, vt, &[n0, quotient]);
+            // "For vectors we might have a mix of non-NPQ/NPQ paths, so use
+            // MULHU to act as a SRL-by-1 for NPQ, else multiply by zero."
+            let halved = self.multiply_high(false, vt, difference, npq_factor)?;
+            quotient = self.dag.get_node(ISD::Add, vt, &[halved, quotient]);
+        }
+        if use_post {
+            quotient = self.dag.get_node(ISD::Srl, vt, &[quotient, post_shift]);
+        }
+        if divisors.contains(&1) {
+            let one = self.dag.get_constant(1, vt);
+            let mask_vt = self.set_cc_result_type(vt);
+            let is_one = self.dag.get_setcc(mask_vt, n1, one, CondCode::SetEq);
+            quotient = self.dag.get_select(vt, is_one, n0, quotient);
+        }
+        Some(quotient)
+    }
+
     /// `visitREM`: `x % c` is `x - x / c * c` when the quotient has a cheap
     /// form.
     pub(super) fn visit_rem(
@@ -700,7 +907,7 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
             {
                 return Some(narrowed);
             }
-        } else if self.dag.const_or_splat(n1).is_some_and(|c| c.is_power_of_two()) {
+        } else if self.lane_constants(n1).is_some_and(|lanes| lanes.iter().all(|c| c.is_power_of_two())) {
             let ones = self.dag.get_all_ones_constant(vt);
             let below = self.dag.get_node(ISD::Add, vt, &[n1, ones]);
             return Some(self.dag.get_node(ISD::And, vt, &[n0, below]));
@@ -709,7 +916,7 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         {
             return Some(narrowed);
         }
-        if self.dag.const_or_splat(n1).is_none_or(|c| c == 0) {
+        if self.lane_constants(n1).is_none_or(|lanes| lanes.contains(&0)) {
             return None;
         }
         // "Checking cheapness here makes sense since the simplification

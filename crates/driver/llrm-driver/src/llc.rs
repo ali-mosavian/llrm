@@ -267,42 +267,46 @@ fn decorate(
 /// calls. LLVM's and llrm's own intrinsics stay as they are.
 ///
 /// With `c_library` the library's functions (`cos`, `strlen`) keep their C
-/// convention, as the Borland library the program links has them.
+/// convention, as the Borland library the program links has them. With
+/// `watcom_library` they, and `main`, are `__watcall` as Open Watcom's has
+/// them.
 ///
-/// With `regcall_default` the front end marked the unmarked ones
-/// `x86_regcallcc` itself, so those take the ABI's convention and `ccc` is an
-/// explicit `__cdecl`, which stays C's. A variadic function stays on the ABI's:
-/// clang never marks one, and Open Watcom spells it as its own.
+/// A function the front end marked `regcall` on DOS is `__watcall`, whatever
+/// the ABI.
+///
+/// With a `mark` the front end marked the unmarked ones itself, so those take
+/// the ABI's convention and `ccc` is an explicit `__cdecl`, which stays C's. A
+/// variadic function stays on the ABI's: clang never marks one, and Open Watcom
+/// spells it as its own. A front end with no mark (Nib, BASIC) cannot say which
+/// of its declarations are the library's, so their names do.
 fn with_default_convention(
     module: &mut llrm_mir::module::Module,
     default: &llrm_target::calling::Convention,
-    regcall_default: bool,
-    c_library: bool,
-    watcom_library: bool,
+    flags: &Flags,
+    dos: bool,
 ) {
-    let Some(number) = llrm_target::calling::Calling::number_of(default.cc.as_deref()).filter(|number| *number != 0)
-    else {
+    let (mark, c_library) = (flags.default_mark, flags.c_library);
+    // None under C's own convention, which `ccc` already is.
+    let number = llrm_target::calling::Calling::number_of(default.cc.as_deref()).filter(|number| *number != 0);
+    let marked_watcall = mark != Some(llrm_mir::opcode::REGCALL) && (dos || number.is_some());
+    if number.is_none() && !dos {
         return;
-    };
+    }
     let served: Vec<u32> =
         default.serves.iter().filter_map(|name| llrm_target::calling::Calling::number_of(Some(name))).collect();
-    let takes = |convention: u32, variadic: bool| match (regcall_default, convention) {
-        (_, other) if served.contains(&other) => true,
-        (false, 0) => true,
-        (true, llrm_mir::opcode::REGCALL) => true,
-        (true, 0) => variadic,
-        _ => false,
+    let takes = |convention: u32, variadic: bool| {
+        number.is_some()
+            && (served.contains(&convention)
+                || match mark {
+                    None => convention == 0,
+                    Some(mark) => convention == mark || (convention == 0 && variadic),
+                })
     };
     // Under the register-size convention `main` is Watcom's, `main_`: both
     // its start-up and the repo's (`LL_MAIN`) call that.
-    let main_is_watcom = default.cc.as_deref() == Some("regparm3");
-    // Where the ABI is the register-size one, the library's functions are Open
-    // Watcom's whichever way the front end marks the rest.
-    let library_is_watcom = watcom_library && (!regcall_default || main_is_watcom) && !c_library;
-    // clang gives the library functions it knows (`strlen`, `atan`) their C
-    // convention whatever the default is, so `_strlen` was called where the
-    // library has `strlen_`: a declaration or a definition of one (the float
-    // routines of floatm.c) takes the default too.
+    let main_is_watcom = default.cc.as_deref() == Some("regparm3") || links_watcom(flags, default);
+    // A row that links Open Watcom's has headers that mark it.
+    let library_is_watcom = dos && !c_library && !flags.watcom_library && mark.is_none() && number.is_some();
     let library: llrm_mir::hash::HashSet<llrm_mir::context::GlobalId> = {
         module
             .globals
@@ -339,20 +343,16 @@ fn with_default_convention(
         // A function the front end marked `regcall` where the default is not
         // is the Watcom register convention (`__watcall` of its headers).
         let watcom = (entry && main_is_watcom)
-            || (!regcall_default && function.calling_convention == llrm_mir::opcode::REGCALL)
+            || (marked_watcall && function.calling_convention == llrm_mir::opcode::REGCALL)
             || (library_is_watcom && library.contains(&llrm_mir::context::GlobalId(at as u32)));
-        if !kept_c
-            && (watcom
-                || takes(
-                    function.calling_convention,
-                    is_variadic(function.ty) || entry || library.contains(&llrm_mir::context::GlobalId(at as u32)),
-                ))
-        {
+        if !kept_c && (watcom || takes(function.calling_convention, is_variadic(function.ty) || entry)) {
             // `inreg` on a regcall function is that convention's own register
             // marking: once the function takes the ABI's it asks for nothing
             // (the System V one places `inreg` for `-mregparm=N` only, which
             // clang writes on `ccc`).
-            if function.calling_convention == llrm_mir::opcode::REGCALL && !watcom {
+            if (mark == Some(function.calling_convention) || function.calling_convention == llrm_mir::opcode::REGCALL)
+                && !watcom
+            {
                 for attrs in &mut function.parameter_attrs {
                     attrs.retain(|one| !matches!(one, llrm_mir::Attribute::Flag(flag) if flag == "inreg"));
                 }
@@ -367,15 +367,18 @@ fn with_default_convention(
                     global.name = Some(plain).into();
                 }
             }
-            function.calling_convention = if watcom { llrm_mir::opcode::WATCALL } else { number };
+            if let Some(taken) = if watcom { Some(llrm_mir::opcode::WATCALL) } else { number } {
+                function.calling_convention = taken;
+            }
         }
-        if library_is_watcom {
+        if library_is_watcom || marked_watcall {
             let watcom: Vec<_> = function
                 .walk()
                 .filter_map(|(_, inst)| match &function.instruction(inst).opcode {
                     llrm_mir::opcode::Opcode::Call(info) | llrm_mir::opcode::Opcode::Invoke(info)
-                        if (!regcall_default && info.calling_convention == llrm_mir::opcode::REGCALL)
-                            || (info.calling_convention == 0
+                        if (marked_watcall && info.calling_convention == llrm_mir::opcode::REGCALL)
+                            || (library_is_watcom
+                                && info.calling_convention == 0
                                 && llrm_mir::memory::callee(&module.context, function, inst)
                                     .is_some_and(|one| library.contains(&one))) =>
                     {
@@ -395,20 +398,17 @@ fn with_default_convention(
                     if !(c_library
                         && llrm_mir::memory::callee(&module.context, function, inst)
                             .is_some_and(|one| library.contains(&one)))
-                        && takes(
-                            info.calling_convention,
-                            is_variadic(info.function_type)
-                                || (regcall_default
-                                    && llrm_mir::memory::callee(&module.context, function, inst)
-                                        .is_some_and(|one| library.contains(&one))),
-                        ) =>
+                        && takes(info.calling_convention, is_variadic(info.function_type)) =>
                 {
-                    Some((inst, info.calling_convention == llrm_mir::opcode::REGCALL))
+                    let marked =
+                        mark == Some(info.calling_convention) || info.calling_convention == llrm_mir::opcode::REGCALL;
+                    Some((inst, marked))
                 }
                 _ => None,
             })
             .collect();
         for (inst, regcall) in calls {
+            let Some(number) = number else { continue };
             function.set_call_convention(inst, number);
             if regcall {
                 function.drop_call_argument_flag(inst, "inreg");
@@ -481,7 +481,7 @@ pub fn compiled_dumping(
     }
     // Open Watcom's library is the DOS one: the other systems' own libc keeps
     // C's convention.
-    with_default_convention(&mut module, default, flags.regcall_default, flags.c_library, format.name() == "omf");
+    with_default_convention(&mut module, default, flags, format.name() == "omf");
     crate::coerce::small_structs_as_scalars(&mut module, bound.target.calling())?;
     crate::coerce::small_struct_results_as_scalars(&mut module, bound.target.calling())?;
     crate::coerce::far_result_pointers(
@@ -504,14 +504,9 @@ pub fn compiled_dumping(
         std::fs::create_dir_all(dump).map_err(|error| format!("{}: {error}", dump.display()))?;
         options.dump = Some(dump.to_path_buf());
     }
-    // The Watcom library is the register convention where the default is
-    // regparm3.
-    let library = default
-        .cc
-        .as_deref()
-        .filter(|cc| *cc == "regparm3")
-        .and_then(|_| bound.target.calling().by_number(llrm_mir::opcode::WATCALL))
-        .unwrap_or(default);
+    // The Watcom library is the register convention where the program says it
+    // links that one, and where the default is regparm3.
+    let library = library_convention(&bound, flags, default);
     options.libcalls.extend(libm_calls(library, format.name()));
     // The soft-float routines are C compiled under the program's own
     // convention, not the Watcom library's.
@@ -528,6 +523,25 @@ pub fn compiled_dumping(
             .map(|(code, data)| llrm_codegen::driver::trial::Sizes { code, data })
     };
     Ok((llrm_codegen::driver::trial::compiled_module_trying(module, name, &options, &bytes, &unpadded)?, format))
+}
+
+/// Whether the program's library, and the start-up that calls `main`, are Open
+/// Watcom's: the row says so, unless the ABI asked for is another system's.
+fn links_watcom(
+    flags: &Flags,
+    default: &llrm_target::calling::Convention,
+) -> bool {
+    flags.watcom_library && !flags.c_library && !matches!(default.cc.as_deref(), Some("sysv" | "ia16"))
+}
+
+/// The convention the linked library's functions have.
+fn library_convention(
+    bound: &Bound,
+    flags: &Flags,
+    default: &'static llrm_target::calling::Convention,
+) -> &'static llrm_target::calling::Convention {
+    let watcom = default.cc.as_deref() == Some("regparm3") || links_watcom(flags, default);
+    watcom.then(|| bound.target.calling().by_number(llrm_mir::opcode::WATCALL)).flatten().unwrap_or(default)
 }
 
 /// The C library's rounding routines, in the convention and spelling a call
@@ -663,15 +677,18 @@ fn options_for(
     flags: &Flags,
     machine: llrm_codegen::abi::machine::Machine,
     format: &'static str,
-    default: &llrm_target::calling::Convention,
+    default: &'static llrm_target::calling::Convention,
 ) -> llrm_codegen::driver::Options {
     let mut options = llrm_codegen::driver::Options {
         object_format: format,
         rounds_float_spills: true,
         ..bound.options(flags, machine)
     };
-    let number = llrm_target::calling::Calling::number_of(default.cc.as_deref());
-    let pattern = default.symbol.get(format).map_or("*", String::as_str);
+    // The memory routines are the runtime's own (regparm3's on m16), unless the
+    // program links Open Watcom's library.
+    let routines = if links_watcom(flags, default) { library_convention(bound, flags, default) } else { default };
+    let number = llrm_target::calling::Calling::number_of(routines.cc.as_deref());
+    let pattern = routines.symbol.get(format).map_or("*", String::as_str);
     if let (Some(number), Some(description)) = (number, bound.target.runtime("c")) {
         let names = description
             .table()

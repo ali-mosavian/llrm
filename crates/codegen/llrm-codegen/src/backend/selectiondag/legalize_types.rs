@@ -51,6 +51,7 @@ use super::lowering::TypeAction;
 use super::mvt::{EVT, MVT};
 
 mod mask;
+mod scalarize;
 mod vector;
 mod widen;
 
@@ -86,6 +87,9 @@ pub struct TypeLegalizer<'a> {
     expanded: HashMap<SDValue, (SDValue, SDValue)>,
     /// A vector value and its two halves (`SplitVectors`).
     split: HashMap<SDValue, (SDValue, SDValue)>,
+    /// A one-lane vector value and the scalar that stands for it
+    /// (`ScalarizedVectors`).
+    scalarized: HashMap<SDValue, SDValue>,
     /// A vector value and the wider vector that stands for it
     /// (`WidenedVectors`).
     widened: HashMap<SDValue, SDValue>,
@@ -152,6 +156,7 @@ impl<'a> TypeLegalizer<'a> {
             promoted: HashMap::default(),
             expanded: HashMap::default(),
             split: HashMap::default(),
+            scalarized: HashMap::default(),
             widened: HashMap::default(),
             softened: HashMap::default(),
             compare_results: HashMap::default(),
@@ -291,11 +296,11 @@ impl<'a> TypeLegalizer<'a> {
                     }
                     return Ok(true);
                 }
-                // The builder creates a vector only where a register class
-                // holds it.
                 TypeAction::ScalarizeVector => {
-                    let op = self.dag.node(value).opcode;
-                    return Err(LegalizeError::Unsupported { op, ty: vt, what: "vector with no register class" });
+                    if !self.custom_lower_node(n, vt) {
+                        self.scalarize_vector_result(value)?;
+                    }
+                    return Ok(true);
                 }
             }
         }
@@ -322,14 +327,7 @@ impl<'a> TypeLegalizer<'a> {
                 TypeAction::SoftenFloat => self.soften_float_operand(n, at)?,
                 TypeAction::SplitVector => self.split_vector_operand(n, at)?,
                 TypeAction::WidenVector => self.widen_vector_operand(n, at)?,
-                TypeAction::ScalarizeVector => {
-                    let op = self.dag.node(SDValue { node: n, res: 0 }).opcode;
-                    return Err(LegalizeError::Unsupported {
-                        op,
-                        ty: operand_vt,
-                        what: "vector with no register class",
-                    });
-                }
+                TypeAction::ScalarizeVector => self.scalarize_vector_operand(n, at)?,
             };
             if reanalyze {
                 self.set_id(n, NodeId::New);
@@ -1066,6 +1064,32 @@ impl<'a> TypeLegalizer<'a> {
                     .collect();
                 self.dag.get_build_vector(to, &ops)
             }
+            // `PromoteIntRes_CONCAT_VECTORS`: each part promoted, cut to the
+            // promoted result's lane width, and joined.
+            ISD::ConcatVectors => {
+                let lane = to.element();
+                let ops: Vec<SDValue> = self.dag.node(value).ops.clone();
+                let mut parts = Vec::with_capacity(ops.len());
+                for op in ops {
+                    let promoted = self.promoted_integer(op);
+                    let promoted_vt = self.dag.value_type(promoted);
+                    let part_vt = match lane {
+                        EVT::Simple(lane) => MVT::vector(lane, promoted_vt.lanes()).map(EVT::Simple),
+                        _ => None,
+                    }
+                    .ok_or(LegalizeError::Unsupported {
+                        op: ISD::ConcatVectors,
+                        ty: vt,
+                        what: "promote a concatenation of an extended vector",
+                    })?;
+                    parts.push(if part_vt == promoted_vt {
+                        promoted
+                    } else {
+                        self.dag.get_node(ISD::Truncate, part_vt, &[promoted])
+                    });
+                }
+                self.dag.get_node(ISD::ConcatVectors, to, &parts)
+            }
             // `PromoteIntRes_UNDEF`: an undef of the promoted type.
             ISD::Undef | ISD::Poison => self.dag.get_undef(to),
             ISD::Add | ISD::Sub | ISD::Mul | ISD::And | ISD::Or | ISD::Xor => {
@@ -1693,6 +1717,33 @@ impl<'a> TypeLegalizer<'a> {
                     .collect();
                 self.dag.get_build_vector(to, &ops)
             }
+            ISD::VectorShuffle => {
+                // `PromoteIntRes_VECTOR_SHUFFLE`: the same mask over the
+                // promoted inputs.
+                let (first, second) = (self.dag.operand(value, 0), self.dag.operand(value, 1));
+                let (first, second) = (self.promoted_integer(first), self.promoted_integer(second));
+                let mask = self.dag.shuffle_mask(value)[..vt.lanes() as usize].to_vec();
+                let out = self.dag.value_type(first);
+                self.dag.get_vector_shuffle(out, first, second, &mask)
+            }
+            ISD::InsertVectorElt => {
+                // `PromoteIntRes_INSERT_VECTOR_ELT`: the promoted vector, the
+                // element widened to its lane.
+                let vector = self.dag.operand(value, 0);
+                let vector = if self.action(self.dag.value_type(vector)) == TypeAction::PromoteInteger {
+                    self.promoted_integer(vector)
+                } else {
+                    vector
+                };
+                let element = self.dag.operand(value, 1);
+                let element = if self.action(self.dag.value_type(element)) == TypeAction::PromoteInteger {
+                    self.promoted_integer(element)
+                } else {
+                    element
+                };
+                let element = self.dag.get_any_ext_or_trunc(element, to.element());
+                self.dag.get_node(ISD::InsertVectorElt, to, &[vector, element, self.dag.operand(value, 2)])
+            }
             op => return Err(LegalizeError::Unsupported { op, ty: vt, what: "promote result" }),
         };
         self.set_promoted_integer(value, result);
@@ -2074,6 +2125,19 @@ impl<'a> TypeLegalizer<'a> {
                     }
                 }
                 self.dag.get_build_vector(result_vt, &lanes)
+            }
+            ISD::BitCast if at == 0 => {
+                // `PromoteIntOp_BITCAST`: through a stack slot, the operand
+                // stored as its own type and loaded as the result's (a boolean
+                // vector is stored as the packed integer). DEVIATE BOOLVEC-CAST
+                // (owner x86-m64, exit 2026-12-31, row BOOLVEC-CAST): the pin
+                // gets the broadcast and `pcmpeqb` idiom here; ours reads the
+                // lanes back one by one.
+                let src = self.dag.operand(node, 0);
+                let out = self.dag.value_type(node);
+                let (slot, store, cell) = self.store_to_slot(src);
+                let info = super::dag::MemInfo { mem_vt: out, ..self.slot_info(src, cell) };
+                self.dag.get_load(out, store, slot, info)
             }
             op => {
                 return Err(LegalizeError::Unsupported {

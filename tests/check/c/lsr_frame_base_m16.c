@@ -1,4 +1,4 @@
-// RUN: llrm-cc %s -m16 -Os -S -o /dev/stdout
+// RUN: llrm-cc %s -mabi=regparm3 -m16 -Os -S -o /dev/stdout
 // Two local arrays under one index at -Os in real mode: each is the frame register and a displacement, `[bp+si-136]` and `[bp+si-264]`
 // off one counter. LSR took each array's address as a register (two `lea`, one spilled): bench matmul's fill nest, +47 B over the bar.
 // CHECK-LABEL: _fill_local@3 proc

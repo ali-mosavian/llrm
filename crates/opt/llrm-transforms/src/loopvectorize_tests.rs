@@ -1324,7 +1324,8 @@ const INTERLEAVE_STEP2: &str = include_str!("../tests/lv/interleave_step2.ll");
 #[test]
 fn a_loop_stepping_by_two_is_widened_with_the_step_scaled() {
     let text = run_interleaved(INTERLEAVE_STEP2);
-    assert_eq!(count(&text, "store <32 x i8>"), 2, "{text}");
+    // Two in the main loop, one in its vector epilogue (the 16 trips left).
+    assert_eq!(count(&text, "store <32 x i8>"), 3, "{text}");
     assert!(text.contains("add nuw nsw i64 %o, 64"), "{text}");
     assert!(text.contains("%ind.end") || text.contains("icmp eq i64 %next, 3968"), "{text}");
 }
@@ -1354,12 +1355,13 @@ fn a_pair_swap_is_an_interleaved_load_and_store() {
     assert!(text.contains("add nuw nsw i64 %i, 16"), "{text}");
 }
 
-/// The groups are not widened unless the backend selects them.
+/// arm64 selects `ld2`..`ld4` and `st2`..`st4`: the groups are widened without
+/// the unit tests' override, as the pin does.
 #[test]
-fn interleave_groups_stay_scalar_where_the_backend_has_none() {
+fn interleave_groups_are_widened_where_the_backend_selects_them() {
     let text = run(INTERLEAVE_SWAP);
-    assert_eq!(count(&text, "load <16 x i16>"), 0, "{text}");
-    assert_eq!(count(&text, "load i16"), 2, "{text}");
+    assert_eq!(count(&text, "load <16 x i16>"), 2, "{text}");
+    assert_eq!(count(&text, "load i16"), 0, "{text}");
 }
 
 const COUNT_AND_SUM: &str = include_str!("../tests/lv/count_and_sum_of_zeros.ll");

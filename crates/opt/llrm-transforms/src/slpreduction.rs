@@ -726,7 +726,7 @@ fn try_tree(
     let lane_bits = int_ty(context, function.instruction(chain.root).ty).expect("an integer chain");
     let tree = {
         let unit = MemUnit::within(context, layout, function, outer);
-        let facts_now = &*facts.get_or_insert_with(|| crate::slptree::BlockFacts::of(&unit, function, block));
+        let facts_now = &*facts.get_or_insert_with(|| crate::slptree::BlockFacts::of(&unit, declared, function, block));
         let mut session = llrm_analysis::scev::analysis::ScevSession::of(unit.context, function, outer);
         session.ask_within(unit.context, layout, &outer.globals, &outer.metadata, function, |se, cx| {
             let scaler = crate::slptree::Scaler::new(se, cx);
@@ -781,7 +781,7 @@ pub fn run_function(
     tti: &dyn Tti,
 ) -> bool {
     let mut changed = false;
-    for block in function.layout().to_vec() {
+    for block in llrm_mir::blockorder::post_order_traversal(function) {
         // The last operations of the block first, as `vectorizeChainsInBlock`
         // visits the roots that are not operands of another chain's link.
         let candidates: Vec<InstId> = function.iter_block(block).collect();

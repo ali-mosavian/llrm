@@ -45,7 +45,7 @@ define void @from_scalar(i16 %x, ptr %q) {
 }
 
 ; CHECK-LABEL: piece proc
-; CHECK: movaps xmmword ptr dst, xmm1
+; CHECK: movaps xmmword ptr dst, xmm2
 ; CHECK: movaps xmmword ptr dst+16, xmm0
 ; CHECK-LABEL: interleave proc
 ; CHECK: movaps xmmword ptr [rsi], xmm

@@ -709,6 +709,9 @@ pub fn visit_add(
         let one = c.int(ty, 1);
         return c.replace_with_binop(inst, BinaryOp::Shl, lhs, one, wrap_of(flags));
     }
+    if let Some(r) = crate::combine_select_sum::fold_select_sum(c, inst) {
+        return r;
+    }
     fold_add_rest(c, inst)
 }
 

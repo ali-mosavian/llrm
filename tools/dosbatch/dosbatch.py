@@ -337,14 +337,15 @@ def os_layer(target: str, field: str, language: str) -> str:
 def os_defines(target: str, language: str, abi: str | None = None) -> tuple[str, ...]:
     """What the assembler is told of `target`'s OS layer and `language`'s description: `SYMBOL=value` each."""
     defines = tuple(os_layer(target, "defines", language).split())
-    # llrm-cc's Watcom rows enter `main_`, the start-up's default being `_main` (as -mabi=sysv and cdecl name it).
-    watcom = abi == "watcom" or abi not in ("sysv", "cdecl", "ia16")
+    # llrm-cc's Watcom rows enter `main_` whatever their C code's convention, the start-up's default being `_main` (as the other
+    # systems' ABIs, sysv and ia16, name it).
+    watcom = abi not in ("sysv", "ia16")
     return (*defines, "LL_MAIN=main_") if language == "c" and watcom else defines
 
 
 def entry_defines(target: str, entry: str | None, near: bool = False) -> tuple[str, ...]:
     """The assembler's defines for a program linked by name: the start-up calls `entry`, `_main` when none is named (cdecl and sysv programs)."""
-    defines = os_defines(target, "c", "cdecl")
+    defines = tuple(os_layer(target, "defines", "c").split())
     return (*defines, *(("NEAR_CODE=1",) if near else ()), *((f"LL_MAIN={entry}",) if entry else ()))
 
 

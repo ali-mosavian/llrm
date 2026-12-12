@@ -1310,6 +1310,7 @@ fn procedure(
         entry,
         stack_check,
         probe_stack: None,
+        unwind: true,
         // What allocation used: a freed frame register and the registers saved.
         registers: machined.registers.clone(),
     };

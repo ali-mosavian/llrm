@@ -69,7 +69,11 @@ pub(super) fn full_unroll_pays(
     // rate and past the bypasses below.
     let lost = reduced_multiply_clocks(run, analyzed, lp, trips, None) > 0;
     let rate = if lost { rate.max(1) } else { rate };
+    // The bypasses below defer to a decision the pin makes by its threshold;
+    // a bound the object gives is ours, the pin has none to defer to.
+    let pin = up.trip_source == TripSource::Pin;
     let inlinable = !no_grow
+        && pin
         && !run.options.target_unrolling
         && run.options.inliner_follows
         && llrm_mir::facts::Facts::of(&run.function.attrs).inline() != Some(llrm_mir::facts::Inlining::Never)
@@ -106,7 +110,7 @@ pub(super) fn full_unroll_pays(
     let prices_nest_here =
         no_grow || (run.tti.unroll_prices_nest_loops_without_outer_counter() && run.options.opt_level < 3);
     let carried = run.decided.contains(&lp.get_header()) && prices_nest_here;
-    if (!run.first.contains(&lp.get_header()) || carried) && !lost {
+    if (!run.first.contains(&lp.get_header()) || carried) && !lost && pin {
         why(run, lp, "unpriced unroll: a copy of this run");
         return true;
     }
@@ -125,6 +129,7 @@ pub(super) fn full_unroll_pays(
     // shellsort -17.3%, jpeg_single -1.8%, particle -2.9%).
     let prices_nest = prices_nest_here;
     if !lost
+        && pin
         && encloses_known_trips(run, se, analyzed, lp, up.full_unroll_max_count)
         && (!prices_nest || reads_outer_counter(run, se, analyzed, lp, up))
     {
@@ -136,7 +141,7 @@ pub(super) fn full_unroll_pays(
     // the arrays they index) is cleaned after it (nbody -O2 triangular nest:
     // +8 B for -23,816 instructions, priced +267 B). The bound is the pin's own
     // for what it analyzes, `-unroll-max-iteration-count-to-analyze`.
-    if !lost && bounds_few_trips(run, se, analyzed, lp, up.max_iterations_count_to_analyze) {
+    if !lost && pin && bounds_few_trips(run, se, analyzed, lp, up.max_iterations_count_to_analyze) {
         why(run, lp, "unpriced unroll: inner loops of few trips");
         return true;
     }
@@ -149,6 +154,7 @@ pub(super) fn full_unroll_pays(
     // The no-growth variant keeps no unroll that adds bytes, so it prices this
     // one (huffman_decode z80 -O3: 1,061 B against 750 B).
     if !no_grow
+        && pin
         && analysis.is_none()
         && analyze_loop_unroll_cost(run, se, analyzed, lp, trips, eph, u32::MAX, trips, None, true).is_some()
     {
@@ -510,7 +516,38 @@ fn priced_verdict(
         Some(cost) if cost.through_call || rate >= trial::NO_GROW_RATE => (cost.unrolled_bytes - body_bytes).max(0),
         _ => ((unrolled_units - unit).max(0) * body_bytes) / unit,
     };
-    let (nested_uses, known) = constant_operand_uses(run, analyzed, lp);
+    // What the copies of a loop save is counted by the trips of the loops
+    // inside it. A loop the pin gives trips keeps the pin's branch-probability
+    // weight for them (`ASSUMED_TRIPS` for an unknown one: shellsort's 6-trip
+    // `for gap` around a while loop is unrolled by the pin, 146 < 300). A loop
+    // whose trips the pin has none for is priced by the trips known inside.
+    let weights: Option<IdMap<BlockId, i64>> = (up.trip_source != TripSource::Pin).then(|| {
+        let cx = llrm_analysis::scev::Cx {
+            context: &*run.context,
+            globals: run.globals,
+            metadata: run.metadata,
+            function: &*run.function,
+            layout: run.layout,
+            loops: &analyzed.loops,
+            tree: &analyzed.tree,
+            assumptions: &analyzed.assumptions,
+        };
+        let mut weights = IdMap::new();
+        for &block in lp.get_blocks() {
+            let (mut weight, mut around) = (1i64, analyzed.loops.get_loop_for(block));
+            while let Some(inner) = around {
+                if inner.get_header() == lp.get_header() {
+                    break;
+                }
+                let trips = se.get_small_constant_trip_count(&cx, inner.get_header());
+                weight = weight.saturating_mul(i64::from(trips.max(1)));
+                around = inner.get_parent_loop();
+            }
+            weights.insert(block, weight);
+        }
+        weights
+    });
+    let (nested_uses, known) = constant_operand_uses(run, analyzed, lp, weights.as_ref());
     // The accesses of a local array the copies make constant-indexed: the
     // array is promoted to registers, so they cost no clocks and no bytes
     // (frameless: `local[i]` filled and read by two 12-trip loops).
@@ -538,8 +575,6 @@ fn priced_verdict(
     let credited = if analysis.is_some() { promoted - tables } else { promoted };
     let added = (added - i64::from(trips) * credited * bytes.load).max(0);
     let added = (added - merged_store_credit(run, se, analyzed, lp, trips)).max(0);
-    let credited_operands =
-        if analysis.is_none() && run.tti.unroll_credits_immediate_operands() { nested_uses } else { 0 };
     let (saved_units, constant_clocks) = match analysis {
         Some(cost) => (i64::from(cost.rolled_dynamic_cost.saturating_sub(cost.unrolled_cost)), 0),
         None => {
@@ -569,58 +604,7 @@ fn priced_verdict(
     // 12-02, off: nbody +6.3% clocks, +189 B; fpbench +0.7% clocks, +371 B).
     let spill_clocks = spilled * (clocks.float_store + clocks.float_load)
         + reduced_multiply_clocks(run, analyzed, lp, trips, projection);
-    // DEVIATE THROUGHPUT (owner x86-m64, exit 2026-12-20): see `throughput`. A
-    // target with a throughput model prices a trip at the larger of its
-    // resource and chain bounds, and the unroll saves the resources it
-    // removes only where the trip is bound by them. A trip that calls a
-    // function the inliner takes next is outside the model: the copies make its
-    // arguments constants and the callee folds on them, work the trip's own
-    // instructions do not show (dot -O3 m64: the 40-trip loop around
-    // `dot(a, b)` saved "0 clk", and rolled left the callee's 48 products
-    // unfolded, +306 B and 87 -> 170 clocks a call). Such a trip is priced
-    // serially. Only a target with the model asks: the other targets'
-    // pricing is untouched.
-    let sees_trip = |_: &_| {
-        !blocks
-            .iter()
-            .any(
-                |&block| run.function
-                    .iter_block(block)
-                    .any(
-                        |inst| matches!(
-                            run.function.instruction(inst).opcode,
-                            Opcode::Call(_) | Opcode::Invoke(_)
-                        )
-                            && call_inlined_next(run, inst),
-                    ),
-            )
-    };
-    let (saved, bound) = match run.outer.target().throughput().filter(sees_trip) {
-        None => ((saved_units * body_clocks / unit + constant_clocks - spill_clocks) * runs, (0, 0)),
-        Some(tp) => {
-            let weight = |block: BlockId| projection.map_or(1, |projection| projection.of(block));
-            let trip = throughput::trip(run, &blocks, tp, &weight);
-            let (trips, be) = (i64::from(trips), i64::from(up.be_insns));
-            let units = unit;
-            let removed: Vec<i64> = tp
-                .resources
-                .iter()
-                .zip(&trip.load)
-                .map(|(resource, load)| {
-                    let costs = &resource.costs;
-                    let unit = load / units;
-                    let control = (trips - 1) * costs.branch + trips * 2 * costs.add;
-                    let averaged = trips * (be + 1) * unit;
-                    saved_units * unit
-                        + (control - averaged).max(0)
-                        + trips * promoted_runs * costs.load
-                        + trips * credited_operands * costs.r#move
-                })
-                .collect();
-            let milli = throughput::saved(tp, &trip, trips, &removed);
-            (((milli + 500) / 1000 - spill_clocks) * runs, (throughput::resource_bound(tp, &trip.load), trip.chain))
-        }
-    };
+    let saved = (saved_units * body_clocks / unit + constant_clocks - spill_clocks) * runs;
     let priced = Priced {
         trips,
         saved,
@@ -639,8 +623,6 @@ fn priced_verdict(
         unit_clocks: body_clocks / unit,
         constant_clocks,
         runs,
-        resource: bound.0,
-        chain: bound.1,
     };
     #[cfg(test)]
     PRICED.with(|seen| seen.borrow_mut().push((added, priced.line())));
@@ -716,16 +698,12 @@ pub(super) struct Priced {
     pub unit_clocks: i64,
     pub constant_clocks: i64,
     pub runs: i64,
-    /// The trip's resource and chain bounds in milli-clocks (0 where the target
-    /// states no throughput model).
-    pub resource: i64,
-    pub chain: i64,
 }
 
 impl Priced {
     pub(super) fn line(&self) -> String {
         format!(
-            "priced unroll: {} trips, saves {} clk, adds {} B (body {} B; units {} of {}, promoted {}, ints {}, floats {}, rmw {}, spilled {}), float file {}, rate {}; saved units {} at {} clk, constant {} clk, runs {}; trip resource {} chain {} mclk",
+            "priced unroll: {} trips, saves {} clk, adds {} B (body {} B; units {} of {}, promoted {}, ints {}, floats {}, rmw {}, spilled {}), float file {}, rate {}; saved units {} at {} clk, constant {} clk, runs {}",
             self.trips,
             self.saved,
             self.added,
@@ -742,22 +720,23 @@ impl Priced {
             self.saved_units,
             self.unit_clocks,
             self.constant_clocks,
-            self.runs,
-            self.resource,
-            self.chain
+            self.runs
         )
     }
 }
 
 /// The operands of the loops inside `lp` that each copy of its body makes a
-/// constant, one for each time they run (a loop of unknown trips runs
-/// `ASSUMED_TRIPS`): a value computed from the counters of `lp` alone is a
+/// constant, one for each time they run (`weights`, where given, the trips
+/// known for the loops inside, a loop of unknown trips running once; else a
+/// loop of unknown trips runs `ASSUMED_TRIPS`): a value computed from the
+/// counters of `lp` alone is a
 /// constant in a copy, and its readers take an immediate, not a register
 /// (x_ld_clamp: `8 + r` a bound of the inner compare, the stack's `fxch`).
 fn constant_operand_uses(
     run: &Run,
     analyzed: &Analyzed,
     lp: Loop,
+    weights: Option<&IdMap<BlockId, i64>>,
 ) -> (i64, IdSet<ValueId>) {
     let function = &*run.function;
     let header = lp.get_header();
@@ -844,7 +823,7 @@ fn constant_operand_uses(
         if nested == 0 {
             continue;
         }
-        let weight = ASSUMED_TRIPS.pow(nested.min(2));
+        let weight = weights.map_or(ASSUMED_TRIPS.pow(nested.min(2)), |weights| weights[&block]);
         for inst in function.iter_block(block) {
             let reads = function
                 .instruction(inst)
@@ -1154,7 +1133,7 @@ pub(super) fn forwarded_floats(
     lp: Loop,
     trips: u32,
 ) -> usize {
-    let (_, known) = constant_operand_uses(run, analyzed, lp);
+    let (_, known) = constant_operand_uses(run, analyzed, lp, None);
     let function = &*run.function;
     // (loaded, stored) per root: an alloca, or a global's id.
     let mut roots: std::collections::BTreeMap<(bool, u32), (bool, bool, bool)> = Default::default();

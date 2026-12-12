@@ -15,7 +15,7 @@ fn compile(body: &str) -> Result<String, String> {
         .map_err(|error| error.to_string())?;
     let machine: Rc<dyn Machine> = Rc::new(llrm_x86_m16::target::Dos::default());
     let mut program = Program::new(vec![module], machine)?;
-    applied(&mut program, &Applied { options: Options::speed(), only: None, dump: None })?;
+    applied(&mut program, &Applied { options: Options::speed(), ..Default::default() })?;
     Ok(llrm_mir::print::module(&program.modules[0]))
 }
 

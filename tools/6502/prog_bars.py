@@ -3,7 +3,7 @@
 bytes and clocks, against ours (tools/6502/ours_cr.py). The hand corpus' counterpart (crates/target/llrm-6502/tests/bench/bars.rs).
 
   prog_bars.py bars   [--refresh] [--jobs N] [--levels O1,O2] [--progs a,b] [--out prog_bars.tsv]
-  prog_bars.py ours   --cc LLRM_CC --rt MOS_RT.s --rtlib RT.lib --out DIR [--levels ..] [--progs ..]
+  prog_bars.py ours   --cc LLRM_CC --rt MOS_RT.s --out DIR [--rtlib RT.lib] [--levels ..] [--progs ..]
   prog_bars.py matrix --ours DIR --tip SHA --out FILE.tsv
 
 Method. Every compiler builds the same image: driver.c (log_init, prog_main, check) + rep.s (`report` in assembly, the body ours' driver
@@ -16,7 +16,7 @@ members it pulls, not the driver). Both sides count the empty main's `rts`. A ro
 program: a bar can only be smaller than the whole, never larger. External results do not change, so they are kept in prog_bars.tsv (flags
 beside each row; a row whose flags differ is built again): only ours is rerun.
 """
-import argparse, concurrent.futures as cf, os, re, shutil, subprocess, sys, tempfile
+import argparse, concurrent.futures as cf, json, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -494,18 +494,45 @@ def cmd_bars(a):
 
 # ---- ours and the matrix ---------------------------------------------------------------------------------------------------------
 
+SWEPT_LEVELS = ("O2", "O3")  # the levels judged on clocks
+SWEEP_PADS = ",".join(str(p) for p in range(0, 256, 32))  # sim65 charges page crossings, which move with the code's address
+NEAR = 0.02
+
+
+def near_a_bar(table, bars, level):
+    """The programs whose net clocks in `table`.json are within NEAR of a counted line's fastest bar: one layout does not judge them."""
+    res = {n: (v, d) for n, v, d in json.load(open(f"{table}.json"))}
+    floor = res["__void__"][1]["clks"]
+    fastest = lambda n, cs: min((int(r[2]) for c in cs if (r := bars.get((n, c, level))) and r[1] != "n/a"), default=None)
+    return [n for n, (v, d) in res.items() if v == "PASS" and n != "__void__"
+            and any(best and abs(d["clks"] - floor - best) <= NEAR * best for best in (fastest(n, COMPILERS), fastest(n, ALL)))]
+
+
+def take_rows(table, other):
+    """Replace the rows of `table` (and its .json) by those `other` has for the same programs."""
+    new = {r[0]: r for r in json.load(open(f"{other}.json"))}
+    res = [new.get(r[0], r) for r in json.load(open(f"{table}.json"))]
+    Path(f"{table}.json").write_text(json.dumps(res, indent=1))
+    Path(table).write_text("".join(f"{n}\tours\t{d['bytes']}\t{d['clks']}\n" for n, v, d in res if v == "PASS"))
+
+
 def cmd_ours(a):
-    if not a.rtlib:
-        sys.exit("prog_bars.py ours: --rtlib is required (the product runtime archive, `tools/6502/mkrt.py CC OUT.lib`). Without it the "
-                 "runtime's scratch cells are absolute BSS instead of zero-page equates and every runtime-heavy program reads slower than the product.")
     levels = a.levels.split(",") if a.levels else LEVELS
     names = a.progs.split(",") if a.progs else programs()
     Path(a.out).mkdir(parents=True, exist_ok=True)
     env = {**os.environ, "OURS_RT": a.rt, "OURS_PADS": "0", "SIM65_INSNS": INSNS}
-    if a.rtlib:
+    if a.rtlib:  # one archive for every level; without it ours_cr builds the product's for each
         env["OURS_RTLIB"] = a.rtlib
+    bars = load_bars(a.bars)
+    run = lambda lv, table, progs, extra: subprocess.run([sys.executable, str(HERE / "ours_cr.py"), a.cc, lv, str(table), *progs], env={**env, **extra}, check=True)
     for lv in levels:
-        subprocess.run([sys.executable, str(HERE / "ours_cr.py"), a.cc, lv, str(Path(a.out) / f"ours-{lv}.tsv"), "__void__", *names], env=env, check=True)
+        table = Path(a.out) / f"ours-{lv}.tsv"
+        run(lv, table, ["__void__", *names], {})
+        near = near_a_bar(table, bars, lv) if lv in SWEPT_LEVELS else []
+        if near:  # no names would mean every program
+            swept = Path(a.out) / f"swept-{lv}.tsv"
+            run(lv, swept, near, {"OURS_PADS": SWEEP_PADS})
+            take_rows(table, swept)
 
 
 def counted(ours_bytes, bars):
@@ -515,7 +542,7 @@ def counted(ours_bytes, bars):
 
 
 CAVEATS = [
-    "ours: ours_cr.py, llrm-cc 6502-sim65 with -fwhole-program, product runtime archive (mkrt.py), one code layout (pad 0); bars: cc65 2.19-2 (Ubuntu package; self-reports V2.18), sdcc 4.5.0, llvm-mos 24.0.0git",
+    "ours: ours_cr.py, llrm-cc 6502-sim65 with -fwhole-program, product runtime archive (mkrt.py), one code layout (pad 0), except an O2/O3 cell within 2% of a clock bar: the mean of pads 0,32..224; bars: cc65 2.19-2 (Ubuntu package; self-reports V2.18), sdcc 4.5.0, llvm-mos 24.0.0git",
     "bytes: linked image minus the same image with an empty main (+ its rts); BSS not counted. A routine the empty image already links (cc65's pushax) is free to the program, so a bar is never larger than the whole",
     "clocks: run minus the empty-main run on both sides, ours net of crt0's zerobss for its BSS (sim65 zeroes it at 12-15 clk a byte, mos-sim does not); ours, cc65 and sdcc in sim65 -c, llvm-mos in mos-sim --cycles (two simulators); ours' floor is overlay/__void__.c",
     "flags: per-compiler level tables, not tools/external_flags.py (cc65, sdcc and llvm-mos on these targets have no distro frame-pointer, PIE or canary defaults to pin)",
@@ -529,7 +556,6 @@ CAVEATS = [
 
 
 def cmd_matrix(a):
-    import json
     names = programs()
     bars = load_bars(a.bars)
     rows = []
@@ -611,7 +637,7 @@ if __name__ == "__main__":
     b = sub.add_parser("bars"); b.add_argument("--refresh", action="store_true"); b.add_argument("--jobs", type=int, default=6)
     b.add_argument("--levels"); b.add_argument("--progs"); b.add_argument("--out", default=str(BARS))
     o = sub.add_parser("ours"); o.add_argument("--cc", required=True); o.add_argument("--rt", required=True); o.add_argument("--rtlib")
-    o.add_argument("--out", required=True); o.add_argument("--levels"); o.add_argument("--progs")
+    o.add_argument("--out", required=True); o.add_argument("--levels"); o.add_argument("--progs"); o.add_argument("--bars", default=str(BARS))
     l = sub.add_parser("layouts"); l.add_argument("--cc", required=True); l.add_argument("--out", default=str(NO_BAR))
     m = sub.add_parser("matrix"); m.add_argument("--ours", required=True); m.add_argument("--tip", required=True); m.add_argument("--out", required=True)
     m.add_argument("--bars", default=str(BARS)); m.add_argument("--date", default="2026-11-15")

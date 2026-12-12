@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")/.."
 OPT=${1:-Os}; D=${LLRM_CC_DIR:-$HOME/targets/gs-out/rbase}; CRT=${COMPILER_RT:-$HOME/scratch/llvm-src-m16/compiler-rt/lib/builtins}
 T=$(mktemp -d); trap 'rm -r $T' EXIT; export LLRM_CC_TARGET=x86_16-wat
-cc1() { $D/llrm-cc -march=i486 -$OPT -c "$@" 2>$T/err || { echo "  compile failed: $(head -c 100 $T/err)"; return 1; }; }
+cc1() { $D/llrm-cc -mabi=regparm3 -march=i486 -$OPT -c "$@" 2>$T/err || { echo "  compile failed: $(head -c 100 $T/err)"; return 1; }; }
 sz() { python3 tests/omf_code_bytes.py "$1"; }
 echo "== x86_16-wat -march=i486 -$OPT, code bytes"
 tot=0; for p in $(tests/fp_sources.sh f32); do f=$(basename $p .c); cc1 -Iinclude $p -o $T/$f.obj && s=$(sz $T/$f.obj) && echo "ours $f $s" && tot=$((tot+s)); done; echo "ours total $tot"

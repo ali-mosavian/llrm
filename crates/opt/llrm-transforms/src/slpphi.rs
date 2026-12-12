@@ -451,7 +451,8 @@ impl<'a> Session<'a> {
         };
         let tree = {
             let unit = MemUnit::within(self.context, self.layout, function, self.outer);
-            let facts_now = &*facts.get_or_insert_with(|| crate::slptree::BlockFacts::of(&unit, function, self.block));
+            let facts_now = &*facts
+                .get_or_insert_with(|| crate::slptree::BlockFacts::of(&unit, self.declared, function, self.block));
             session.ask_within(
                 self.context,
                 self.layout,
@@ -674,17 +675,18 @@ impl<'a> Session<'a> {
     }
 }
 
-/// The phis of `function` that are one vector phi, made; whether any was.
-pub(crate) fn run_function(
+/// The phis of one block (`vectorizeChainsInBlock`'s first step).
+pub(crate) fn run_block(
     context: &mut Context,
     layout: &DataLayout,
     declared: &mut Declared,
     function: &mut Function,
     outer: &Outer,
     tti: &dyn Tti,
+    block: BlockId,
 ) -> bool {
     let mut changed = false;
-    for block in function.layout().to_vec() {
+    {
         let mut visited: IdSet<InstId> = IdSet::new();
         let mut session = Session::new(context, layout, declared, outer, tti, block, Roots::Phis);
         loop {

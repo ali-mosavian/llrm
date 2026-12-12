@@ -38,7 +38,7 @@
 //! ([L5432](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/LegalizeDAG.cpp#L5432)).
 
 use llrm_mir::hash::HashSet;
-use llrm_sdag::lowering::ShiftAmount;
+use llrm_sdag::lowering::{ShiftAmount, TypeAction};
 
 use super::actions::{Action, TargetLowering};
 use super::dag::{MemBase, MemInfo, NodeData, SDNodeFlags, SDValue, SelectionDAG};
@@ -439,9 +439,15 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         }
         let NodeData::Mem(info) = self.dag.node(node).data else { return None };
         let ext = info.ext?;
-        let (EVT::Simple(wide), EVT::Simple(mem)) = (self.dag.value_type(node), info.mem_vt) else { return None };
         let bits = info.mem_vt.size_in_bits();
-        if bits == 0 || bits % 8 == 0 || bits > 8 || self.tli.load_ext_action(ext, wide, mem) != Action::Promote {
+        if bits == 0 || bits % 8 == 0 || bits > 8 || !info.mem_vt.is_integer() {
+            return None;
+        }
+        // "Some targets pretend to have an `i1` loading operation": only an
+        // `i1` the target does not promote is left alone.
+        if let (EVT::Simple(wide), EVT::Simple(MVT::I1)) = (self.dag.value_type(node), info.mem_vt)
+            && self.tli.load_ext_action(ext, wide, MVT::I1) != Action::Promote
+        {
             return None;
         }
         let vt = self.dag.value_type(node);
@@ -451,8 +457,9 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         } else {
             super::actions::LoadExt::ExtLoad
         };
-        let narrow = MemInfo { mem_vt: EVT::I8, ext: None, ..info };
-        let byte = if vt == EVT::I8 {
+        let store_vt = EVT::integer(bits.next_multiple_of(8));
+        let narrow = MemInfo { mem_vt: store_vt, ext: None, ..info };
+        let byte = if vt == store_vt {
             self.dag.get_load(vt, chain, ptr, narrow)
         } else {
             self.dag.get_ext_load(kind, vt, chain, ptr, narrow)
@@ -460,7 +467,7 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         let ty = self.dag.get_value_type_node(info.mem_vt);
         let value = if ext == super::actions::LoadExt::SExtLoad {
             self.dag.get_node(ISD::SignExtendInReg, vt, &[byte, ty])
-        } else if ext == super::actions::LoadExt::ZExtLoad || vt == EVT::I8 {
+        } else if ext == super::actions::LoadExt::ZExtLoad || vt == store_vt {
             // `ExtType == ISD::ZEXTLOAD || NVT == Result.getValueType()`: all
             // the top bits are zero, which the optimizers are told.
             self.dag.get_node(ISD::AssertZext, vt, &[byte, ty])
@@ -468,6 +475,69 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
             byte
         };
         Some((value, SDValue { node: byte.node, res: 1 }))
+    }
+
+    /// `scalarizeVectorLoad` of a vector whose elements are not bytes
+    /// (`<16 x i1>`), where no register holds the memory type: one load of the
+    /// packed integer, each lane its shift and mask, built into the vector. The
+    /// value and the chain it replaces.
+    ///
+    /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L11669>
+    fn scalarize_packed_vector_load(
+        &mut self,
+        node: SDValue,
+    ) -> Option<(SDValue, SDValue)> {
+        if self.dag.opcode(node) != ISD::Load {
+            return None;
+        }
+        let NodeData::Mem(info) = self.dag.node(node).data else { return None };
+        let (src_vt, dst_vt) = (info.mem_vt, self.dag.value_type(node));
+        if !src_vt.is_vector() || !dst_vt.is_vector() || self.tli.types.is_type_legal(src_vt) {
+            return None;
+        }
+        let lane = src_vt.element();
+        if lane.size_in_bits() % 8 == 0
+            || !self.tli.types.is_type_legal(dst_vt.element()) && dst_vt.element() != EVT::I8
+        {
+            return None;
+        }
+        let (chain, ptr) = (self.dag.operand(node, 0), self.dag.operand(node, 1));
+        let load_bits = src_vt.size_in_bits().next_multiple_of(8);
+        let load_vt = EVT::integer(load_bits);
+        let packed_vt = EVT::integer(src_vt.size_in_bits());
+        // Loaded whole, the top bits unmasked: it makes the code worse.
+        let load = self
+            .dag
+            .get_ext_load(
+                super::actions::LoadExt::ExtLoad,
+                load_vt,
+                chain,
+                ptr,
+                MemInfo { mem_vt: packed_vt, ext: None, ..info },
+            );
+        let mask = self.dag.get_constant(super::fold::mask(lane.size_in_bits()), load_vt);
+        let lanes: Vec<SDValue> = (0..src_vt.lanes())
+            .map(|at| {
+                let index = if self.dag.config().big_endian { src_vt.lanes() - 1 - at } else { at };
+                let by = self.dag.get_constant(u128::from(index * lane.size_in_bits()), EVT::I8);
+                let shifted = self.dag.get_node(ISD::Srl, load_vt, &[load, by]);
+                let bits = self.dag.get_node(ISD::And, load_vt, &[shifted, mask]);
+                let scalar = self.dag.get_node(ISD::Truncate, lane, &[bits]);
+                match info.ext {
+                    None => scalar,
+                    Some(ext) => {
+                        let op = match ext {
+                            super::actions::LoadExt::SExtLoad => ISD::SignExtend,
+                            super::actions::LoadExt::ZExtLoad => ISD::ZeroExtend,
+                            super::actions::LoadExt::ExtLoad => ISD::AnyExtend,
+                        };
+                        self.dag.get_node(op, dst_vt.element(), &[scalar])
+                    }
+                }
+            })
+            .collect();
+        let value = self.dag.get_build_vector(dst_vt, &lanes);
+        Some((value, SDValue { node: load.node, res: 1 }))
     }
 
     /// `LegalizeLoadOps`, extending loads: one the target does not have is an
@@ -573,8 +643,29 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         info: MemInfo,
     ) -> Option<SDValue> {
         let lane = info.mem_vt.element();
+        let held = self.dag.value_type(value).element();
+        let held = if self.tli.types.is_type_legal(held) { held } else { EVT::I32 };
+        // Lanes that are not bytes are stored as the integer built of them
+        // (`scalarizeVectorStore`: a vector is stored without padding).
         if lane.size_in_bits() % 8 != 0 {
-            return None;
+            let int_vt = EVT::integer(info.mem_vt.size_in_bits());
+            let int_vt = if self.tli.types.is_type_legal(int_vt) {
+                int_vt
+            } else {
+                EVT::integer(info.mem_vt.size_in_bits().next_multiple_of(8))
+            };
+            let mut current = self.dag.get_constant(0, int_vt);
+            for at in 0..info.mem_vt.lanes() {
+                let index = self.dag.get_constant(u128::from(at), EVT::I64);
+                let one = self.dag.get_node(ISD::ExtractElement, held, &[value, index]);
+                let truncated = self.dag.get_node(ISD::Truncate, lane, &[one]);
+                let widened = self.dag.get_node(ISD::ZeroExtend, int_vt, &[truncated]);
+                let into = if self.dag.config().big_endian { info.mem_vt.lanes() - 1 - at } else { at };
+                let by = self.dag.get_constant(u128::from(into * lane.size_in_bits()), EVT::I8);
+                let shifted = self.dag.get_node(ISD::Shl, int_vt, &[widened, by]);
+                current = self.dag.get_node(ISD::Or, int_vt, &[current, shifted]);
+            }
+            return Some(self.dag.get_store(chain, current, ptr, MemInfo { mem_vt: int_vt, ..info }));
         }
         let held = self.dag.value_type(value).element();
         let held = if self.tli.types.is_type_legal(held) { held } else { EVT::I32 };
@@ -656,6 +747,7 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         }
         if let Some(result) = self
             .expand_odd_ext_load(node)
+            .or_else(|| self.scalarize_packed_vector_load(node))
             .or_else(|| self.promote_sub_byte_ext_load(node))
             .or_else(|| self.expand_ext_load(node))
         {
@@ -975,7 +1067,12 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
             return None;
         }
         let mask_vt = vt.change_vector_element_type_to_integer();
-        let bit_vt = mask_vt.element();
+        // The pin legalizes types again after this; here the lane is made in
+        // its legal type at once, and the build truncates it.
+        let mut bit_vt = mask_vt.element();
+        if let (TypeAction::PromoteInteger, legal) = tli.types.type_conversion(bit_vt) {
+            bit_vt = legal;
+        }
         let ones = self.dag.get_all_ones_constant(bit_vt);
         let zero = self.dag.get_constant(0, bit_vt);
         let lane = self.dag.get_select(bit_vt, cond, ones, zero);
@@ -1521,46 +1618,14 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
 
     /// `ExpandINSERT_VECTOR_ELT`: the vector is stored to a stack slot, the
     /// element over its lane, and the slot loaded back as the vector.
-    /// Little-endian, a power-of-two lane count, a constant index (the builder
-    /// refuses any other).
     fn expand_insert_vector_elt(
         &mut self,
         node: SDValue,
     ) -> Option<SDValue> {
         let vt = self.dag.value_type(node);
-        let (vector, element, index) =
-            (self.dag.operand(node, 0), self.dag.operand(node, 1), self.dag.operand(node, 2));
-        let lane = vt.element();
-        let lane_bytes = lane.size_in_bits() / 8;
-        let count = vt.lanes();
-        if lane_bytes == 0 || !count.is_power_of_two() || self.dag.config().big_endian {
-            return None;
-        }
-        let cell = self.dag.create_stack_temporary(vt.size_in_bits() / 8, 16);
-        let pointer = self.dag.config().pointer;
-        let slot = self.dag.get_frame_index(pointer, cell);
-        let whole = MemInfo {
-            mem_vt: vt,
-            align: 16,
-            volatile: false,
-            base: MemBase::Stack(cell),
-            ext: None,
-            space: 0,
-            ordering: None,
-        };
-        let entry = self.dag.entry_node();
-        let spill = self.dag.get_store(entry, vector, slot, whole);
-        let value =
-            if self.dag.value_type(element) == lane { element } else { self.dag.get_sext_or_trunc(element, lane) };
-        let to = match self.dag.constant(index) {
-            Some(at) => {
-                let at = u32::try_from(at).ok()? % count;
-                self.dag.get_object_ptr_offset(slot, i64::from(at * lane_bytes))
-            }
-            None => self.dag.vector_element_pointer(slot, index, count, lane_bytes),
-        };
-        let put = self.dag.get_store(spill, value, to, MemInfo { mem_vt: lane, align: lane_bytes.min(16), ..whole });
-        Some(self.dag.get_load(vt, put, slot, whole))
+        let (put, slot, whole) = self.dag.insert_through_stack(node)?;
+        let loaded = self.dag.get_load(whole.mem_vt, put, slot, whole);
+        Some(if whole.mem_vt == vt { loaded } else { self.dag.get_node(ISD::Truncate, vt, &[loaded]) })
     }
 
     /// `TargetLowering::expandVecReduce`: the vector is spilled and its lanes

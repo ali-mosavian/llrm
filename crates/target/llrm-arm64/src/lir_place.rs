@@ -57,6 +57,15 @@ impl Placed {
     }
 }
 
+/// `TailDupSize`: the instructions placement copies; its tail merge wants one
+/// more (`TailDupSize + 1`).
+///
+/// DEVIATE ARM64-TAILDUP-SIZE-O3 (owner arm64, exit 2026-12-31): the pin
+/// takes 6 at -O3 (`AArch64InstrInfo::getTailDuplicateSize`); here 2.
+pub(crate) fn tail_dup_size(size: bool) -> usize {
+    if size { 1 } else { 2 }
+}
+
 /// The blocks `blocks` (the reachable ones, numbered by position) in the order
 /// `MachineBlockPlacement` lays them out. `edges` is each block's
 /// successors, `odds` the share of each edge in 2^31sts, and `size` is
@@ -93,7 +102,7 @@ pub(crate) fn order(
     let mut body = LirBody::new("f", 0, lir.clone(), Default::default(), Default::default());
     body.odds =
         BlockOdds { taken: odds.iter().map(|(&(from, to), &share)| ((from as i64, to as i64), share)).collect() };
-    let placed = placed_explicit(&body, lir, size, false, None, None, None, 0, None, !size);
+    let placed = placed_explicit(&body, lir, size, false, Some(tail_dup_size(size)), None, None, 0, None, !size);
     let number = |one: &Insn| {
         one.what
             .as_ref()

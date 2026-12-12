@@ -164,7 +164,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // modules, none smaller); vsgcc Os x_jpeg_single +3 B, clocks equal.
         // Exit 2026-12-21: re-measured; it goes when the pin's is no worse.
         rotation_hot_at_size: true,
-        // DEVIATE GVN-PRE-OPTSIZE (owner x86, exit 2026-12-22):
+        // DEVIATE GVN-PRE-OPTSIZE (owner x86, exit 2027-03-10):
         // QB -Os 11-24: m64 -778 B (8 modules +81 B), m32 -1166 B (13 modules
         // +212 B); no grown cell crosses the best bar.
         // see `Tti::load_pre_off_at_size`.
@@ -231,6 +231,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         branch_compare_trees_at_size: true,
         jump_threading_latch_trial_at_size: true,
         switch_lookup_trial_at_size: true,
+        // DEVIATE LSR-OFF-TRIAL (owner x86-m32, exit 2027-03-10): see
+        // `Tuning::lsr_off_trial_at_size`.
+        lsr_off_trial_at_size: true,
         // DEVIATE JT-BYTES (owner x86-m32, exit 2026-12-21): see
         // `Tuning::jump_table_by_bytes`.
         jump_table_by_bytes: true,
@@ -322,10 +325,13 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // callee whose copies grow the code stays a call (called_once_os:
         // gcc -Os does; the pin inlines it).
         inline_size_guard_at_size: true,
-        // DEVIATE OS-OUTLINE-TRIAL (owner qb-arm64-synth-gfx, exit 2026-12-22):
+        // DEVIATE OS-OUTLINE-TRIAL (owner llrm-target-m68k, exit 2026-12-31):
         // see Tuning. The pin inlines these copies too.
         inline_outline_trial_at_size: true,
         inline_outline_trial_max_callees: Some(8),
+        // DEVIATE OS-OUTLINE-HOT (owner x86-m32, exit 2026-12-31): see
+        // `Tti::opt_size_inline_outline_hot_sites`.
+        inline_outline_trial_hot_sites: true,
         // DEVIATE SZ2-M32 (owner x86-m32, exit 2026-12-31; row SZ2-M32): -Os
         // keeps a once-called callee whose copy grows the code (gcc does; the
         // pin copies it).
@@ -401,6 +407,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // B.
         unroll_milliclocks_per_byte: per_byte,
         sink_select_arms: true,
+        // DEVIATE CS2 (owner x86-m32, exit 2027-03-10): see
+        // `Tti::sinks_select_arms_needs_other_operand`.
+        sink_select_arms_needs_other_operand: true,
         // DEVIATE SELECT-OPT-I486 (owner x86-m32-b, exit 2026-12-20; the
         // pin's `llc` has
         // `-disable-select-optimize` on): the i486 has no `cmov`, so a select

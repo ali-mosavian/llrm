@@ -20,8 +20,8 @@
 //! (`slptree`); the first such window that pays is made and the function is
 //! looked at again, so no plan names a scalar another has gone from.
 //!
-//! DEVIATE SLP1 arm64 2026-12-15 (closes when class row SLP lands): the
-//! narrower tree `slptree` states.
+//! DEVIATE SLP1 midend 2026-12-20 (row SLP1): the narrower tree `slptree`
+//! states.
 //!
 //! # Runs
 //! At the pin's `slp-vectorizer` slot (`PassBuilderPipelines.cpp` l.1455).
@@ -264,13 +264,12 @@ fn run_function(
     outer: &Outer,
     tti: &dyn Tti,
 ) -> bool {
-    // `vectorizeChainsInBlock` looks at the phis before the stores.
-    let phis = crate::slpphi::run_function(context, layout, declared, function, outer, tti);
-    let inserts = crate::slpinsert::run_function(context, layout, declared, function, outer, tti);
+    // `runImpl` vectorizes a block's store chains (`vectorizeStoreChains`)
+    // before `vectorizeChainsInBlock` looks at its phis and inserts.
     let mut plan: Vec<(TypeId, Vec<Seed>)> = Vec::new();
     {
         let unit = MemUnit::within(context, layout, function, outer);
-        for block in function.layout().to_vec() {
+        for block in llrm_mir::blockorder::post_order_traversal(function) {
             for (ty, run) in chains(&unit, function, block) {
                 let (lane, bytes) = lane_of(unit.context, ty).expect("a lane type");
                 let widest = (u64::from(tti.vector_register_bits()) / (bytes * 8)).max(1);
@@ -278,7 +277,9 @@ fn run_function(
                 if vf > widest.min(run.len() as u64) {
                     vf /= 2;
                 }
-                let floor = tti.store_minimum_vf(2, lane, lane).max(2);
+                let floor = tti
+                    .store_minimum_vf(((tti.min_vector_register_bits() as u64 / (bytes * 8)).max(2)) as u32, lane, lane)
+                    .max(2);
                 let mut taken = vec![false; run.len()];
                 // `StoreChainContext::vectorizeOneVF`'s `TryWideSlice`: where a
                 // register holds two lanes, a window of two that does not pay
@@ -328,11 +329,16 @@ fn run_function(
     for (ty, window) in &plan {
         vectorize(context, function, *ty, window);
     }
-    let mut changed = phis || inserts || !plan.is_empty();
+    let mut changed = !plan.is_empty();
     // One tree at a time, the function read again after each.
     while let Some((tree, align)) = next_tree(context, layout, function, outer, tti) {
         crate::slptree::emit(context, layout, declared, function, &tree, align);
         changed = true;
+    }
+    // `runImpl` takes a block's phis and inserts before the next block's.
+    for block in llrm_mir::blockorder::post_order_traversal(function) {
+        changed |= crate::slpphi::run_block(context, layout, declared, function, outer, tti, block);
+        changed |= crate::slpinsert::run_block(context, layout, declared, function, outer, tti, block);
     }
     changed
 }
@@ -351,7 +357,7 @@ fn next_tree(
     let position = crate::slptree::positions(function);
     session.ask_within(context, layout, &outer.globals, &outer.metadata, function, |se, cx| {
         let scaler = crate::slptree::Scaler::new(se, cx);
-        for block in function.layout().to_vec() {
+        for block in llrm_mir::blockorder::post_order_traversal(function) {
             for (ty, run) in chains(&unit, function, block) {
                 let (lane, bytes) = lane_of(unit.context, ty).expect("a lane type");
                 let widest = (u64::from(tti.vector_register_bits()) / (bytes * 8)).max(1);
@@ -359,7 +365,9 @@ fn next_tree(
                 if vf > widest.min(run.len() as u64) {
                     vf /= 2;
                 }
-                let floor = tti.store_minimum_vf(2, lane, lane).max(2);
+                let floor = tti
+                    .store_minimum_vf(((tti.min_vector_register_bits() as u64 / (bytes * 8)).max(2)) as u32, lane, lane)
+                    .max(2);
                 while vf >= u64::from(floor).max(2) {
                     for window in run.windows(vf as usize) {
                         if window.iter().all(|seed| matches!(seed.value, Operand::Constant(_))) {
@@ -406,6 +414,7 @@ impl FunctionPass for SlpVectorize {
         unit: &mut Unit,
         analyses: &mut Analyses,
     ) -> PreservedAnalyses {
+        crate::slptree::forget_analyzed();
         let outer = analyses.outer().clone();
         let chains = outer
             .target()
@@ -442,3 +451,7 @@ impl FunctionPass for SlpVectorize {
 #[cfg(test)]
 #[path = "slpvectorize_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "slpsubregister_tests.rs"]
+mod subregister_tests;

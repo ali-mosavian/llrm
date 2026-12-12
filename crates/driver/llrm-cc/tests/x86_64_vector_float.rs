@@ -99,7 +99,9 @@ fn the_sfm16_float_cmp_kernel_is_cmpps_at_o2() {
 /// An init loop's `uitofp nneg <4 x i32>` was not selectable and an `i32` lane
 /// gather was unpriced, so the SLP planner left the loop scalar (`cvtsi2ss` a
 /// lane, never `cvtdq2ps`). The loop's `i64` index trees stay scalar (their
-/// gathers are not priced: row X64-SLP-I64-GATHER). Needs `LLRM_LLC`.
+/// gathers are not priced: row X64-SLP-I64-GATHER). The kernel is the real
+/// `object_extent_loop_f32` (pin -O2: 23 `cvtdq2ps`): a 12x12 reduction of it
+/// folds to constants in the pin and has no conversion left. Needs `LLRM_LLC`.
 #[test]
 fn a_float_init_loop_from_an_int_counter_is_cvtdq2ps_at_o2() {
     let llc = tools::llc();
@@ -109,7 +111,7 @@ fn a_float_init_loop_from_an_int_counter_is_cvtdq2ps_at_o2() {
         .env("LLRM_LLC", llc)
         .args(["-O2", "-w", "-S", "-o"])
         .arg(&asm)
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/vector_float_init_f32.c"))
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/run/c/object_extent_loop_f32.c"))
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
@@ -205,7 +207,9 @@ fn a_byte_loop_through_float_is_sixteen_lanes_at_o2() {
     let (asm, object, exe) = (dir.join("a.s"), dir.join("a.o"), dir.join("a.out"));
     compile(&["-O2", "-w", "-S"], &asm);
     let text = std::fs::read_to_string(&asm).unwrap();
-    assert_eq!(text.matches("cvtdq2ps").count(), 4, "not sixteen lanes:\n{text}");
+    // Four for the sixteen lanes, one for the vector epilogue (the pin has
+    // five).
+    assert_eq!(text.matches("cvtdq2ps").count(), 5, "not sixteen lanes:\n{text}");
     compile(&["-m64", "-fno-pic", "-O2", "-w", "-c"], &object);
     let link = Command::new("cc").args(["-static", "-no-pie", "-o"]).arg(&exe).arg(&object).output().unwrap();
     assert!(link.status.success(), "{}", String::from_utf8_lossy(&link.stderr));

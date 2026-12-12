@@ -893,7 +893,11 @@ fn is_register_vector(
 ) -> bool {
     let types = &module.context.types;
     let Type::Vector { element, .. } = types.get(ty) else { return false };
-    let lane = matches!(types.get(*element), Type::Int(8 | 16 | 32 | 64))
+    // A pointer lane is the integer of its width (`<2 x ptr>` is `v2i64`).
+    let lane = matches!(
+        types.get(*element),
+        Type::Int(8 | 16 | 32 | 64) | Type::Pointer(0)
+    )
         || matches!(
             types.get(*element),
             Type::Float(FloatKind::Float | FloatKind::Double)
@@ -3231,9 +3235,9 @@ impl Selector<'_, '_, '_> {
         // After a second return from `setjmp` a slot another local used holds
         // that local's value.
         let live = if llrm_mir::memory::calls_returns_twice(self.module, function) {
-            IndexMap::default()
+            llrm_mir::dense::IdMap::new()
         } else {
-            crate::backend::lifetimes::intervals(function, layout, &positions, |inst| self.lifetime(inst))
+            crate::backend::lifetimes::intervals(function, layout, &positions, |inst| self.lifetime(inst)).live
         };
         let allocas: Vec<(InstId, i64)> = positions
             .keys()

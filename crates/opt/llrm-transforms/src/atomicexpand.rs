@@ -32,15 +32,13 @@
 //! ([AtomicExpandPass.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/CodeGen/AtomicExpandPass.cpp)).
 
 use llrm_mir::atomic::{decode, hidden_callee};
-use llrm_mir::context::{Constant, ConstantKind, Context};
 use llrm_mir::edit::Position;
-use llrm_mir::module::{BlockId, Function, GlobalKind, InstId, Module, Operand};
-use llrm_mir::opcode::{
-    AtomicInfo, AtomicKind, AtomicOrdering, BinaryOp, CallInfo, Flags, IntPredicate, Opcode, RmwOp, Tail,
-};
-use llrm_mir::types::{Type, TypeId};
+use llrm_mir::module::{GlobalKind, InstId, Module, Operand};
+use llrm_mir::opcode::{AtomicInfo, AtomicKind, AtomicOrdering, CallInfo, Flags, Opcode, RmwOp, Tail};
+use llrm_mir::types::Type;
 
 use crate::edges::split_block_at;
+use crate::loweratomic::perform;
 
 /// The failure ordering of a compare-exchange that succeeds with `success`
 /// (`AtomicCmpXchgInst::getStrongestFailureOrdering`).
@@ -122,7 +120,7 @@ pub fn expanded(
         let phi = function.create_instruction(Opcode::Phi, ty, Vec::new(), Flags::default(), Some("loaded"));
         function.insert(phi, Position::End(start)).map_err(|why| why.to_string())?;
         let loaded = Operand::Value(function.instruction(phi).result.ok_or("a phi result")?);
-        let new = perform(function, &mut module.context, start, op, ty, loaded, value)?;
+        let new = perform(function, &mut module.context, Position::End(start), op, ty, loaded, value)?;
         let call_info = CallInfo {
             function_type: signature,
             calling_convention: 0,
@@ -168,52 +166,4 @@ pub fn expanded(
         function.erase(call).map_err(|why| why.to_string())?;
     }
     Ok(())
-}
-
-fn emit(
-    function: &mut Function,
-    block: BlockId,
-    opcode: Opcode,
-    ty: TypeId,
-    operands: Vec<Operand>,
-) -> Result<Operand, String> {
-    let inst = function.create_instruction(opcode, ty, operands, Flags::default(), None);
-    function.insert(inst, Position::End(block)).map_err(|why| why.to_string())?;
-    Ok(Operand::Value(function.instruction(inst).result.ok_or("a result")?))
-}
-
-/// `buildAtomicRMWValue`: the value `op` stores, from the one loaded.
-fn perform(
-    function: &mut Function,
-    context: &mut Context,
-    block: BlockId,
-    op: RmwOp,
-    ty: TypeId,
-    loaded: Operand,
-    value: Operand,
-) -> Result<Operand, String> {
-    let pair = vec![loaded, value];
-    let binary = |function: &mut Function, op| emit(function, block, Opcode::Binary(op), ty, pair.clone());
-    let pick = |function: &mut Function, context: &mut Context, predicate| {
-        let flag = context.types.int(1);
-        let test = emit(function, block, Opcode::ICmp(predicate), flag, pair.clone())?;
-        emit(function, block, Opcode::Select, ty, vec![test, loaded, value])
-    };
-    match op {
-        RmwOp::Xchg => Ok(value),
-        RmwOp::Add => binary(function, BinaryOp::Add),
-        RmwOp::Sub => binary(function, BinaryOp::Sub),
-        RmwOp::And => binary(function, BinaryOp::And),
-        RmwOp::Or => binary(function, BinaryOp::Or),
-        RmwOp::Xor => binary(function, BinaryOp::Xor),
-        RmwOp::Nand => {
-            let both = binary(function, BinaryOp::And)?;
-            let ones = Operand::Constant(context.constant(Constant { ty, kind: ConstantKind::Int(u128::MAX) }));
-            emit(function, block, Opcode::Binary(BinaryOp::Xor), ty, vec![both, ones])
-        }
-        RmwOp::Max => pick(function, context, IntPredicate::Sgt),
-        RmwOp::Min => pick(function, context, IntPredicate::Sle),
-        RmwOp::UMax => pick(function, context, IntPredicate::Ugt),
-        RmwOp::UMin => pick(function, context, IntPredicate::Ule),
-    }
 }

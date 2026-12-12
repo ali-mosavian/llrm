@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use super::*;
+use crate::backend::formlatency::latency_of;
 use crate::model::ir::{Mem, Semantics};
 use crate::support::hash::IndexMap;
 
@@ -179,4 +180,85 @@ fn a_carried_register_cmov_is_a_branch_at_o2_and_stays_at_o1_and_size_at_m64() {
 fn a_movzx_from_memory_costs_a_load_in_the_depth_walk() {
     let load = insn(1, Operation::Extend, "movzx", vec![held(6)], vec![cell()], vec![6], vec![4]);
     assert_eq!(latency_of(&load, cpu()), 5);
+}
+
+/// A call's `rsp` and delivered register chain the calls of a block in the
+/// pin's physical `RegDefMaps`: the second call waits for the first through
+/// `ADJCALLSTACKDOWN`/`CALL`/`ADJCALLSTACKUP` (`$rsp`). The walk saw SSA values
+/// only, read the flags (after the second call) as shallow as one call, and the
+/// loop's Diff as 1 where the pin's is 8: div_constants_long -O1 kept the
+/// `cmov` the pin converts, +1.3% instructions.
+fn body_two_calls() -> LirBody {
+    let call = |at: i64, result: u32| {
+        let mut one = insn(at, Operation::Call, "call", vec![held(result)], vec![], vec![result], vec![]);
+        Arc::get_mut(&mut one).unwrap().delivers =
+            vec![(Held { value: result, width: 8, offset: 0 }, llrm_lir::registers::RegId::AX)];
+        one
+    };
+    let frame = |at: i64, name: &str| insn(at, Operation::Binary, name, vec![], vec![], vec![], vec![]);
+    let cmp = insn(30, Operation::Compare, "cmp", vec![], vec![held(7), held(1)], vec![], vec![7, 1]);
+    let cmov = insn(31, Operation::Select, "cmovl", vec![held(21)], vec![held(6), held(4)], vec![21], vec![6, 4]);
+    let divide = insn(32, Operation::Divide, "idiv", vec![held(22)], vec![held(21), held(1)], vec![22], vec![21, 1]);
+    let branch = insn(33, Operation::Branch, "jne", vec![], vec![], vec![], vec![]);
+    let ret = insn(34, Operation::Return, "ret", vec![], vec![], vec![], vec![]);
+    let jump = insn(35, Operation::Jump, "jmp", vec![], vec![], vec![], vec![]);
+    let insns = vec![
+        frame(20, "call_frame_setup"),
+        call(21, 6),
+        frame(22, "call_frame_destroy"),
+        frame(23, "call_frame_setup"),
+        call(24, 7),
+        frame(25, "call_frame_destroy"),
+        cmp,
+        cmov,
+        divide,
+        branch,
+    ];
+    let looped = LirBlock { succ: vec![1, 2].into(), ..LirBlock::new(1, insns) };
+    let blocks = vec![block(0, vec![1], vec![jump]), looped.into(), block(2, vec![], vec![ret])];
+    let mut body = LirBody::new("f", 0, blocks, IndexMap::default(), IndexMap::default());
+    body.inputs = [1, 4].into_iter().collect();
+    body.registers = Some(llrm_lir::registers::Regs(&llrm_x86_m64::REGISTER_INFO));
+    body.bits = 64;
+    body
+}
+
+#[test]
+fn a_cmov_behind_two_calls_is_a_branch_through_the_stack_pointer_chain() {
+    let mut profile = cpu().clone();
+    profile.speed_rate = true;
+    let before = body_two_calls();
+    assert_ne!(converted(&before, &profile), before);
+}
+
+/// `CALL64pcrel32` is SandyBridge's `SBWriteResGroup36`, 5 clocks, not 2: the
+/// calls of a loop are most of its depth, and the cmov converter's gain is a
+/// share of it.
+#[test]
+fn the_x86_64_table_states_the_sandybridge_call_latency() {
+    assert_eq!(cpu().latency("call_near").unwrap(), 5);
+}
+
+/// The depth walk priced a copy 0 and `idiv` 40: the pin's
+/// `computeInstrLatency` is 1 for `COPY` (`WriteMove`, SandyBridge.td:116) and
+/// 25 for `idiv r32` (:160), so div_constants_long -O2 converted differently
+/// (+2.9% instructions).
+#[test]
+fn the_depth_walk_prices_a_copy_and_a_divide_as_the_sandybridge_model() {
+    let copy = insn(1, Operation::Move, "mov", vec![held(6)], vec![held(5)], vec![6], vec![5]);
+    let divide = insn(2, Operation::Divide, "idiv", vec![held(7)], vec![held(6), held(1)], vec![7], vec![6, 1]);
+    assert_eq!((model_latency_of(&copy, cpu()), latency_of(&copy, cpu())), (1, 0));
+    assert_eq!(model_latency_of(&divide, cpu()), 25);
+}
+
+/// `cmova` and `cmovbe` read both flags: 3 clocks (`SBWriteCMOVA_CMOVBErr`,
+/// :1209), the other conditions 2.
+#[test]
+fn cmova_and_cmovbe_cost_three_clocks_the_other_conditions_two() {
+    let cmov =
+        |name: &str| insn(1, Operation::Select, name, vec![held(10)], vec![held(3), held(4)], vec![10], vec![3, 4]);
+    assert_eq!(
+        [("cmova", 3), ("cmovbe", 3), ("cmovl", 2), ("cmove", 2)].map(|(name, _)| model_latency_of(&cmov(name), cpu())),
+        [3, 3, 2, 2]
+    );
 }

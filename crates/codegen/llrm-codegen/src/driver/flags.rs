@@ -250,10 +250,14 @@ pub struct Flags {
     /// rounded to its type, as the language says; off (gcc's `fast`), x87 keeps
     /// the wider value in its register.
     pub float_store: bool,
-    /// `-mregcall-default`: the front end marked each unmarked function
-    /// `x86_regcallcc` (clang's `-fdefault-calling-conv=regcall`), so `ccc`
-    /// is an explicit `__cdecl`.
-    pub regcall_default: bool,
+    /// `-mregcall-default`, `-mvectorcall-default`: the convention the front
+    /// end marked each unmarked function with (clang's
+    /// `-fdefault-calling-conv=`), so `ccc` is an explicit `__cdecl`.
+    pub default_mark: Option<u32>,
+    /// `-mwatcom-library`: the program links Open Watcom's library, whose
+    /// functions, and the `main` its start-up calls, are `__watcall` whatever
+    /// the ABI is.
+    pub watcom_library: bool,
     /// `-fallow-pending-abi`: emit for a platform whose description says its
     /// ABI is not yet carried.
     pub allow_pending_abi: bool,
@@ -287,6 +291,8 @@ pub struct Flags {
     /// `--no-midend`: the mid-end pipeline is skipped, the backend taking the
     /// module as given.
     pub no_midend: bool,
+    /// `--llc-passes-only`: only the passes the pin's `llc` runs.
+    pub llc_passes_only: bool,
 }
 
 impl Default for Flags {
@@ -294,7 +300,8 @@ impl Default for Flags {
         Self {
             wrapv: false,
             float_store: false,
-            regcall_default: false,
+            default_mark: None,
+            watcom_library: false,
             allow_pending_abi: false,
             frame_pointer: None,
             c_library: false,
@@ -327,6 +334,7 @@ impl Default for Flags {
             no_inline: Vec::new(),
             isel: None,
             no_midend: false,
+            llc_passes_only: false,
         }
     }
 }
@@ -386,7 +394,9 @@ impl Flags {
             "-gtd" => (self.debug, self.debug_format) = (true, llrm_debug::Format::TurboDebugger),
             "-mstack-is-data" => self.stack_is_data = Some(true),
             "-mno-stack-is-data" => self.stack_is_data = Some(false),
-            "-mregcall-default" => self.regcall_default = true,
+            "-mregcall-default" => self.default_mark = Some(llrm_mir::opcode::REGCALL),
+            "-mvectorcall-default" => self.default_mark = Some(llrm_mir::opcode::VECTORCALL),
+            "-mwatcom-library" => self.watcom_library = true,
             _ if flag.starts_with("-mstack-alignment=") => {
                 let text = &flag["-mstack-alignment=".len()..];
                 self.stack_alignment = Some(
@@ -426,6 +436,7 @@ impl Flags {
             }
             "--isel" => self.isel = Some(Selector::parse(&value("--isel")?)?),
             "--no-midend" => self.no_midend = true,
+            "--llc-passes-only" => self.llc_passes_only = true,
             "--machine" => self.machine = Some(PathBuf::from(value("--machine")?)),
             _ if flag.starts_with("-O") => self.level = Level::parse(&flag[2..])?,
             _ if Self::mode_flag(flag).is_some() => self.set_mode(Self::mode_flag(flag), flag)?,
@@ -651,6 +662,7 @@ impl Flags {
             stack_check: self.sanitize.stack,
             isel: self.isel.unwrap_or_else(|| Selector::for_target(&*arch)),
             no_midend: self.no_midend,
+            llc_passes_only: self.llc_passes_only,
             abi: self.abi.clone(),
             float_store: self.float_store,
             stack_alignment: self.stack_alignment,

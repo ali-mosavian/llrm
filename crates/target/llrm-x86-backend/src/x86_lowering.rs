@@ -77,6 +77,9 @@ pub mod x86isd {
     /// `X86ISD::PSHUFD`: `v4i32` lanes by an `i8` target constant (two bits a
     /// lane).
     pub const PSHUFD: ISD = ISD::Target(714);
+    /// `X86ISD::PSADBW`: the sums of the absolute byte differences of two
+    /// `v16i8` into the two `i64` lanes (`psadbw`).
+    pub const PSADBW: ISD = ISD::Target(712);
     /// `X86ISD::MOVMSK`: the sign bit of each lane gathered into the low bits
     /// of an `i32` (`pmovmskb`, `movmskps`).
     pub const MOVMSK: ISD = ISD::Target(684);
@@ -296,6 +299,19 @@ pub struct MulPricing<'a> {
 }
 
 impl CombineHooks for X86Lowering<'_> {
+    /// `BuildUDIV` widens an `i32` divide to `i64` where a wide multiply is
+    /// legal ([L7031]): x86-64, whose `isZExtFree(i32, i64)` is true.
+    fn widened_unsigned_divide_type(
+        &self,
+        vt: EVT,
+    ) -> Option<EVT> {
+        (self.zext_free && vt == EVT::I32).then_some(EVT::I64)
+    }
+
+    fn zero_extend_i32_to_i64_free(&self) -> bool {
+        self.zext_free
+    }
+
     /// `X86TargetLowering::isVectorClearMaskLegal` is `isShuffleMaskLegal`, a
     /// legal type that is not 64 bits wide. DEVIATE X86V3 (owner x86-m64,
     /// exit 2026-12-31 or when the port of `lowerVECTOR_SHUFFLE` lands):
@@ -333,6 +349,31 @@ impl CombineHooks for X86Lowering<'_> {
         _cond_vt: EVT,
     ) -> bool {
         self.cmov
+    }
+
+    /// `X86TargetLowering::shouldFoldConstantShiftPairToMask` is the default
+    /// (true) unless the target has fast shift masks. DEVIATE X86-SHIFTPAIR-OS
+    /// (owner x86-m16, exit 2026-12-31): at `-Os` on m16 the pair stays where
+    /// the mask is dearer in bytes than the second shift: a 32-bit `shl 16;
+    /// shr 12` is 8 B, `shl 4` and a 32-bit `and` 11 B (the runtime's `ad`,
+    /// `far`: +16 B in every bench EXE). Exit: the pin's fold priced by bytes
+    /// at every x86 size build.
+    fn should_fold_constant_shift_pair_to_mask(
+        &self,
+        dag: &SelectionDAG,
+        shift: SDValue,
+    ) -> bool {
+        if !(self.for_size && self.i16_mul_chains) {
+            return true;
+        }
+        let inner = dag.operand(shift, 0);
+        let (Some(first), Some(second)) = (dag.constant(dag.operand(inner, 1)), dag.constant(dag.operand(shift, 1)))
+        else {
+            return true;
+        };
+        let bits = dag.value_type(shift).size_in_bits();
+        let (Ok(first), Ok(second)) = (u32::try_from(first), u32::try_from(second)) else { return true };
+        mask_form_is_no_larger(dag.opcode(inner) == ISD::Shl, first, second, bits, 16)
     }
 
     /// DEVIATE: off at m16 (`i16_mul_chains`), see the trait.
@@ -685,6 +726,11 @@ impl CombineHooks for X86Lowering<'_> {
             || op == ISD::Sub
             || op == ISD::VecReduceOr
             || op == ISD::VecReduceAnd
+            || op == ISD::ExtractElement
+            || op == ISD::BitCast
+            || op == ISD::SignExtend
+            || op == ISD::ZeroExtend
+            || op == ISD::AnyExtend
             || op == x86isd::ADD
             || op == x86isd::SUB
             || op == x86isd::CMOV
@@ -764,6 +810,11 @@ impl CombineHooks for X86Lowering<'_> {
             ISD::UIntToFp => combine_narrow_lanes_to_fp(dag, node).or_else(|| combine_uint_to_fp(dag, node)),
             ISD::SIntToFp => combine_narrow_lanes_to_fp(dag, node),
             ISD::VecReduceOr | ISD::VecReduceAnd => combine_reduce_of_compare(dag, node, level),
+            ISD::ExtractElement => combine_byte_sum_chain(dag, node),
+            ISD::BitCast => super::x86_bool_vector::combine_bitcast_of_bool_vector(dag, node, level, self.sse2),
+            ISD::SignExtend | ISD::ZeroExtend | ISD::AnyExtend => {
+                super::x86_bool_vector::combine_extend_bool_vector_in_reg(dag, node, level, self.sse2)
+            }
             opcode if super::x86_shuffle_combine::is_combined(opcode) => {
                 super::x86_shuffle_combine::combine_shuffle_chain(dag, node)
             }
@@ -885,7 +936,7 @@ pub fn promotes_i16(tli: &TargetLowering) -> bool {
     !tli.types.has_far_pointer()
 }
 
-/// DEVIATE I8-LEA (owner x86, exit 2026-12-15, m64 only: at
+/// DEVIATE I8-LEA (owner x86, exit 2027-03-10, row I8-LEA, m64 only: at
 /// m32 -Os the extra zero-extends and moves cost +86 B on QB): `(x << 1) + C`
 /// at `i8`, and the shift feeding only it, is done in `i32` so it selects one
 /// `lea C(x, x)`. gcc's `ix86_expand_int_movcc` does the same for a constant
@@ -1057,6 +1108,9 @@ impl Hooks for X86Lowering<'_> {
             ISD::Mul if dag.value_type(node) == EVT::Simple(MVT::V2I64) => Some(lower_mul_v2i64(dag, node)),
             ISD::MulHU | ISD::MulHS if dag.value_type(node) == EVT::Simple(MVT::V4I32) => {
                 Some(lower_mulh_v4i32(dag, node))
+            }
+            ISD::MulHU | ISD::MulHS if dag.value_type(node) == EVT::Simple(MVT::V16I8) => {
+                Some(lower_mulh_v16i8(dag, node))
             }
             ISD::VecReduceAdd
             | ISD::VecReduceAnd
@@ -2285,47 +2339,6 @@ fn combine_integer_setcc(
     Some(dag.get_setcc(dag.value_type(node), source, constant, cond))
 }
 
-/// `LowerVSETCC` for the integer lanes SSE2 compares (8, 16, 32 bits): the
-/// `pcmpeq` or `pcmpgt` that holds the order, and whether its lanes mean the
-/// opposite (`ne`, `ge`, `le`). An unsigned order is the signed one of operands
-/// with the sign bit flipped; `<` swaps the operands.
-fn vector_compare(
-    dag: &mut SelectionDAG,
-    mut lhs: SDValue,
-    mut rhs: SDValue,
-    mut cond: CondCode,
-) -> Option<(SDValue, bool)> {
-    let vt = dag.value_type(lhs);
-    let bits = vt.element().size_in_bits();
-    if !vt.element().is_integer() || vt.size_in_bits() != 128 || !matches!(bits, 8 | 16 | 32) {
-        return None;
-    }
-    if matches!(
-        cond,
-        CondCode::SetUGt | CondCode::SetUGe | CondCode::SetULt | CondCode::SetULe
-    ) {
-        let top = dag.get_constant(1u128 << (bits - 1), vt.element());
-        let sign = dag.get_splat_build_vector(vt, top);
-        lhs = dag.get_node(ISD::Xor, vt, &[lhs, sign]);
-        rhs = dag.get_node(ISD::Xor, vt, &[rhs, sign]);
-        cond = match cond {
-            CondCode::SetUGt => CondCode::SetGt,
-            CondCode::SetUGe => CondCode::SetGe,
-            CondCode::SetULt => CondCode::SetLt,
-            _ => CondCode::SetLe,
-        };
-    }
-    Some(match cond {
-        CondCode::SetEq => (dag.get_node(x86isd::PCMPEQ, vt, &[lhs, rhs]), false),
-        CondCode::SetNe => (dag.get_node(x86isd::PCMPEQ, vt, &[lhs, rhs]), true),
-        CondCode::SetGt => (dag.get_node(x86isd::PCMPGT, vt, &[lhs, rhs]), false),
-        CondCode::SetLt => (dag.get_node(x86isd::PCMPGT, vt, &[rhs, lhs]), false),
-        CondCode::SetLe => (dag.get_node(x86isd::PCMPGT, vt, &[lhs, rhs]), true),
-        CondCode::SetGe => (dag.get_node(x86isd::PCMPGT, vt, &[rhs, lhs]), true),
-        _ => return None,
-    })
-}
-
 /// `LowerVSETCC`: a vector compare of lanes SSE2 compares, its lanes all ones
 /// or zero.
 fn lower_vector_setcc(
@@ -2343,7 +2356,8 @@ fn lower_vector_setcc(
     if vt == EVT::Simple(MVT::V2I64) {
         return Some(super::x86_vsetcc::lower_v2i64_setcc(dag, lhs, rhs, cond_of(dag, dag.operand(node, 2))));
     }
-    let (compare, flipped) = vector_compare(dag, lhs, rhs, cond_of(dag, dag.operand(node, 2)))?;
+    let (compare, flipped) =
+        super::x86_vsetcc::lower_small_int_setcc(dag, lhs, rhs, cond_of(dag, dag.operand(node, 2)))?;
     if !flipped {
         return Some(compare);
     }
@@ -2439,7 +2453,8 @@ fn combine_reduce_of_compare(
     let (lhs, rhs) = (dag.operand(mask, 0), dag.operand(mask, 1));
     let source_vt = dag.value_type(lhs);
     let bits = source_vt.element().size_in_bits();
-    let (compare, flipped) = vector_compare(dag, lhs, rhs, cond_of(dag, dag.operand(mask, 2)))?;
+    let (compare, flipped) =
+        super::x86_vsetcc::lower_small_int_setcc(dag, lhs, rhs, cond_of(dag, dag.operand(mask, 2)))?;
     let (gathered, lanes) = if bits == 16 {
         (dag.get_node(x86isd::PACKSS, EVT::Simple(MVT::V16I8), &[compare, compare]), 8)
     } else {
@@ -3072,9 +3087,9 @@ fn combine_masked_xor_difference(
 /// `(a >= b) + 1`: a `setge` and an `inc`, not a load of the constant and a
 /// `sub`).
 ///
-/// DEVIATE SW1 (owner x86, recheck 2026-11-20 against gcc and clang): at `i8`
-/// the setcc is the operand itself, with no `zext` for the pin's match to see
-/// (`c ? 5 : 6` is `setl cl; mov al, 6; sub al, cl`). The inverted form is
+/// DEVIATE SW1 (owner x86, exit 2027-03-10, row SW1; rechecked 2026-12-10): at
+/// `i8` the setcc is the operand itself, with no `zext` for the pin's match to
+/// see (`c ? 5 : 6` is `setl cl; mov al, 6; sub al, cl`). The inverted form is
 /// `setge al; add al, 5`: m64 -Os select_of_constants 12987 B with the old
 /// selector against 14506. Exit: the pin matches it, or the sweep shows a
 /// cell larger.
@@ -3608,6 +3623,21 @@ fn lower_int_to_fp(
         let wide = dag.get_node(ISD::ConcatVectors, EVT::Simple(MVT::V4I32), &[src, pad]);
         return Some(dag.get_node(x86isd::CVTSI2P, dst, &[wide]));
     }
+    // `lowerUINT_TO_FP_v2i32` (no AVX-512): the lanes zero-extended to `i64`
+    // and OR-ed into the mantissa of 2^52, less 2^52. A clear sign bit is
+    // the signed `cvtdq2pd`, as `v4i32` below.
+    if !signed && dst == EVT::Simple(MVT::V2F64) && src_vt == EVT::Simple(MVT::V2I32) {
+        if combine_uint_to_fp(dag, node).is_some() {
+            return Some(dag.get_node(ISD::SIntToFp, dst, &[src]));
+        }
+        let wide = dag.get_node(ISD::ZeroExtend, EVT::Simple(MVT::V2I64), &[src]);
+        let bias = dag.get_constant_fp(0x4330_0000_0000_0000, EVT::Simple(MVT::F64));
+        let bias = dag.get_splat_build_vector(dst, bias);
+        let bits = dag.get_node(ISD::BitCast, EVT::Simple(MVT::V2I64), &[bias]);
+        let or = dag.get_node(ISD::Or, EVT::Simple(MVT::V2I64), &[wide, bits]);
+        let or = dag.get_node(ISD::BitCast, dst, &[or]);
+        return Some(dag.get_node(ISD::FSub, dst, &[or, bias]));
+    }
     // `LowerUINT_TO_FP` of `v4i32` to `v4f32` (no AVX-512): a clear sign bit is
     // `cvtdq2ps`; otherwise `lowerUINT_TO_FP_vXi32`: each 16-bit half is
     // the mantissa of a float under a fixed exponent (0x4b000000 is 2^23,
@@ -3847,8 +3877,8 @@ fn truncate_vector(
 /// lanes. The SSE4.1 `pmulld` shortcut does not apply here: this target has
 /// none.
 ///
-/// DEVIATE WIDEN-MULT (owner x86-m64, exit 2026-12-31): the same
-/// for an `<8 x i64>` multiply of two non-constant operands with 16
+/// DEVIATE WIDEN-MULT (owner x86-m64, exit 2027-03-10, row WIDEN-MULT): the
+/// same for an `<8 x i64>` multiply of two non-constant operands with 16
 /// significant bits each (`(long)a[i] * b[i]`): the product fits 32 bits, so
 /// it is an `i32` multiply and a sign extension, as gcc's
 /// `vect_recog_widen_mult_pattern` does; the pin keeps the `i64` multiply
@@ -4569,6 +4599,15 @@ fn lower_build_vector_splat(
         let by = dag.get_constant_with(0, EVT::I8, true, false);
         return Some(dag.get_node(x86isd::SHUFP, vt, &[low, low, by]));
     }
+    // `v2f64`: the scalar in lane 0 and `unpcklpd` with itself (a constant one
+    // is the pool load).
+    if vt == EVT::Simple(MVT::V2F64) {
+        if dag.value_type(first) != EVT::Simple(MVT::F64) || dag.fp_constant(first).is_some() {
+            return None;
+        }
+        let low = dag.get_node(ISD::ScalarToVector, vt, &[first]);
+        return Some(dag.get_node(x86isd::UNPCKL, vt, &[low, low]));
+    }
     let lane_vt = match vt {
         EVT::Simple(MVT::V4I32) => EVT::I32,
         EVT::Simple(MVT::V2I64) => EVT::I64,
@@ -4587,8 +4626,9 @@ fn lower_build_vector_splat(
 /// `LowerBUILD_VECTOR`'s closing expansion for scalar lanes ([L9914][pin]):
 /// every lane goes to the bottom of a vector (`movd`), then neighbours are
 /// interleaved: lane pairs, pairs of pairs (`punpcklwd`, `punpckldq`,
-/// `punpcklqdq`). Only all-variable lanes: a constant lane keeps the
-/// expansion through the stack.
+/// `punpcklqdq`); the four floats of a `<4 x float>` join by `unpcklps`, then
+/// a 64-bit unpack. Only all-variable lanes: a constant lane (integer or
+/// float) keeps the expansion through the stack.
 ///
 /// [pin]:
 /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L9914
@@ -4601,9 +4641,13 @@ fn lower_build_vector_unpack(
         EVT::Simple(MVT::V8I16) => EVT::I16,
         EVT::Simple(MVT::V4I32) => EVT::I32,
         EVT::Simple(MVT::V2I64) => EVT::I64,
+        EVT::Simple(MVT::V4F32) => EVT::Simple(MVT::F32),
+        EVT::Simple(MVT::V2F64) => EVT::Simple(MVT::F64),
         _ => return None,
     };
-    if lanes.iter().any(|lane| dag.constant(*lane).is_some() || dag.value_type(*lane) != lane_vt) {
+    if lanes.iter().any(|lane| {
+        dag.constant(*lane).is_some() || dag.opcode(*lane) == ISD::ConstantFP || dag.value_type(*lane) != lane_vt
+    }) {
         return None;
     }
     let mut parts: Vec<SDValue> = lanes
@@ -4617,7 +4661,12 @@ fn lower_build_vector_unpack(
     // Each step reads the vectors as lanes twice as wide as the last.
     let mut width = lane_vt.size_in_bits();
     while parts.len() > 1 {
-        let wide = v128(width);
+        // Floats stay in their domain (`unpcklps`, then `movlhps`).
+        let wide = match (lane_vt, width) {
+            (EVT::Simple(MVT::F32), 32) => EVT::Simple(MVT::V4F32),
+            (EVT::Simple(MVT::F32), _) | (EVT::Simple(MVT::F64), _) => EVT::Simple(MVT::V2F64),
+            _ => v128(width),
+        };
         parts = parts
             .chunks(2)
             .map(|pair| {
@@ -4640,6 +4689,75 @@ fn lower_build_vector_unpack(
     parts.pop()
 }
 
+/// `combineArithReduction`, a `v16i8` sum folded as shuffles and adds
+/// (`getShuffleReduction`: `x + x[1..]` over halves 1, 2, 4, 8) and read at
+/// lane 0: of four or eight bytes the `psadbw` against zero sums them (the
+/// bytes above are zero from `movd`/`movq`); of sixteen the upper half is added
+/// onto the lower first.
+fn combine_byte_sum_chain(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+) -> Option<SDValue> {
+    let (vector, index) = (dag.operand(node, 0), dag.operand(node, 1));
+    let bytes = EVT::Simple(MVT::V16I8);
+    if dag.constant(index)? != 0 || dag.value_type(vector) != bytes {
+        return None;
+    }
+    // `source + source[half..]`, the shuffle's lanes below `half` read `half`
+    // up.
+    let steps = |dag: &SelectionDAG, shuffle: SDValue, source: SDValue, half: u32| {
+        dag.opcode(shuffle) == ISD::VectorShuffle
+            && dag.operand(shuffle, 0) == source
+            && dag
+                .shuffle_mask(shuffle)
+                .iter()
+                .take(half as usize)
+                .enumerate()
+                .all(|(lane, &from)| from == (lane as u32 + half) as i32)
+    };
+    let (mut current, mut half, mut levels) = (vector, 1u32, 0u32);
+    while half <= 8 && dag.opcode(current) == ISD::Add {
+        let (a, b) = (dag.operand(current, 0), dag.operand(current, 1));
+        let source = if steps(dag, b, a, half) {
+            a
+        } else if steps(dag, a, b, half) {
+            b
+        } else {
+            break;
+        };
+        current = source;
+        half *= 2;
+        levels += 1;
+    }
+    if levels < 2 {
+        return None;
+    }
+    let (four, two) = (EVT::Simple(MVT::V4I32), EVT::Simple(MVT::V2I64));
+    let summed = match levels {
+        2 | 3 => {
+            let (lanes, lane) = if levels == 2 { (four, EVT::I32) } else { (two, EVT::I64) };
+            let whole = dag.get_node(ISD::BitCast, lanes, &[current]);
+            let zero = dag.get_constant(0, EVT::I64);
+            let low = dag.get_node(ISD::ExtractElement, lane, &[whole, zero]);
+            let moved = dag.get_node(ISD::ScalarToVector, lanes, &[low]);
+            dag.get_node(ISD::BitCast, bytes, &[moved])
+        }
+        _ => {
+            let by = dag.get_constant_with(0xEE, EVT::I8, true, false);
+            let whole = dag.get_node(ISD::BitCast, four, &[current]);
+            let shuffled = dag.get_node(x86isd::PSHUFD, four, &[whole, by]);
+            let high = dag.get_node(ISD::BitCast, bytes, &[shuffled]);
+            dag.get_node(ISD::Add, bytes, &[current, high])
+        }
+    };
+    let zero = dag.get_constant(0, bytes);
+    let sums = dag.get_node(x86isd::PSADBW, two, &[summed, zero]);
+    let result = dag.get_node(ISD::BitCast, bytes, &[sums]);
+    let zero = dag.get_constant(0, EVT::I64);
+    let lane = dag.get_node(ISD::ExtractElement, EVT::I8, &[result, zero]);
+    Some(dag.get_any_ext_or_trunc(lane, dag.value_type(node)))
+}
+
 /// `ExpandReductions` (`getShuffleReduction`) then `LowerVECTOR_SHUFFLE`: a
 /// sum, `and`, `or`, `xor` or (where an instruction has it) min or max of a
 /// 128-bit vector folds the upper half onto the
@@ -4657,6 +4775,21 @@ fn lower_shuffle_reduction(
     let (four, eight) = (EVT::Simple(MVT::V4I32), EVT::Simple(MVT::V8I16));
     let mut current = vector;
     let mut half_bits = vt.size_in_bits() / 2;
+    // `combineArithReduction`, a `v16i8` sum: the upper half is added onto the
+    // lower, then `psadbw` against zero sums the eight bytes left.
+    if base == ISD::Add && vt == EVT::Simple(MVT::V16I8) {
+        let by = dag.get_constant_with(0xEE, EVT::I8, true, false);
+        let whole = dag.get_node(ISD::BitCast, four, &[current]);
+        let shuffled = dag.get_node(x86isd::PSHUFD, four, &[whole, by]);
+        let high = dag.get_node(ISD::BitCast, vt, &[shuffled]);
+        let halves = dag.get_node(ISD::Add, vt, &[current, high]);
+        let zero = dag.get_constant(0, vt);
+        let sums = dag.get_node(x86isd::PSADBW, EVT::Simple(MVT::V2I64), &[halves, zero]);
+        let bytes = dag.get_node(ISD::BitCast, vt, &[sums]);
+        let index = dag.get_constant(0, EVT::I64);
+        let lane = dag.get_node(ISD::ExtractElement, EVT::I8, &[bytes, index]);
+        return Some(dag.get_any_ext_or_trunc(lane, dag.value_type(node)));
+    }
     while half_bits >= element.size_in_bits() {
         let moved = match half_bits {
             64 | 32 => {
@@ -4769,6 +4902,17 @@ fn lower_insert_vector_elt(
 ) -> Option<SDValue> {
     let vt = dag.value_type(node);
     let (vector, element, index) = (dag.operand(node, 0), dag.operand(node, 1), dag.operand(node, 2));
+    // `v2f64`: a lane replaced is the shuffle of the vector and the scalar in
+    // lane 0 (`movsd` or `unpcklpd`).
+    if vt == EVT::Simple(MVT::V2F64) {
+        let at = dag.constant(index)?;
+        if at > 1 || dag.value_type(element) != EVT::Simple(MVT::F64) {
+            return None;
+        }
+        let scalar = dag.get_node(ISD::ScalarToVector, vt, &[element]);
+        let mask = if at == 0 { [2, 1] } else { [0, 2] };
+        return Some(dag.get_vector_shuffle(vt, vector, scalar, &mask));
+    }
     let lane_vt = match vt {
         EVT::Simple(MVT::V16I8) => EVT::I8,
         EVT::Simple(MVT::V8I16) => EVT::I16,
@@ -5163,6 +5307,25 @@ pub(crate) fn num_sign_bits_for_target_node(
     }
 }
 
+/// The odd lanes down to the even places, `pshufd` {1, 1, 3, 3}; of a splat
+/// build vector the splat itself (`getVectorShuffle` of one). The lanes of a
+/// widened constant past the original are undefined: only the first two, the
+/// ones the shuffle reads, must be the splat.
+fn odd_lanes_down(
+    dag: &mut SelectionDAG,
+    value: SDValue,
+) -> SDValue {
+    let splat = dag.opcode(value) == ISD::BuildVector && {
+        let ops = &dag.node(value).ops;
+        !dag.is_undef(ops[0]) && !dag.is_undef(ops[1]) && ops.iter().all(|lane| *lane == ops[0] || dag.is_undef(*lane))
+    };
+    if splat {
+        return value;
+    }
+    let by = dag.get_constant_with(0xF5, EVT::I8, true, false);
+    dag.get_node(x86isd::PSHUFD, EVT::Simple(MVT::V4I32), &[value, by])
+}
+
 /// `LowerMUL` for `v4i32` without `pmulld` ([L30010][pin]): `pmuludq` of the
 /// even lanes and of the odd lanes (moved down by `pshufd`), then the two
 /// products' low halves interleaved by `pshufd` and `punpckldq`.
@@ -5180,7 +5343,7 @@ fn lower_mul_v4i32(
         dag.get_node(x86isd::PSHUFD, four, &[value, by])
     };
     // The odd lanes down to the even places: {1, 1, 3, 3}.
-    let (a_odd, b_odd) = (shuffle(dag, a, 0xF5), shuffle(dag, b, 0xF5));
+    let (a_odd, b_odd) = (odd_lanes_down(dag, a), odd_lanes_down(dag, b));
     let product = |dag: &mut SelectionDAG, x: SDValue, y: SDValue| {
         let (x, y) = (dag.get_node(ISD::BitCast, two, &[x]), dag.get_node(ISD::BitCast, two, &[y]));
         let wide = dag.get_node(x86isd::PMULUDQ, two, &[x, y]);
@@ -5210,13 +5373,7 @@ fn lower_mulh_v4i32(
         let by = dag.get_constant_with(order, EVT::I8, true, false);
         dag.get_node(x86isd::PSHUFD, four, &[value, by])
     };
-    // `getVectorShuffle` of a splat build vector is the splat.
-    let moved = |dag: &mut SelectionDAG, value: SDValue| {
-        let splat = dag.opcode(value) == ISD::BuildVector
-            && dag.node(value).ops.iter().all(|lane| *lane == dag.operand(value, 0));
-        if splat { value } else { shuffle(dag, value, 0xF5) }
-    };
-    let (a_odd, b_odd) = (moved(dag, a), moved(dag, b));
+    let (a_odd, b_odd) = (odd_lanes_down(dag, a), odd_lanes_down(dag, b));
     let product = |dag: &mut SelectionDAG, x: SDValue, y: SDValue| {
         let (x, y) = (dag.get_node(ISD::BitCast, two, &[x]), dag.get_node(ISD::BitCast, two, &[y]));
         let wide = dag.get_node(x86isd::PMULUDQ, two, &[x, y]);
@@ -5251,6 +5408,57 @@ fn lower_mulh_v4i32(
         (dag.get_node(ISD::And, four, &[a_negative, b]), dag.get_node(ISD::And, four, &[b_negative, a]));
     let fixup = dag.get_node(ISD::Add, four, &[from_b, from_a]);
     dag.get_node(ISD::Sub, four, &[high, fixup])
+}
+
+/// `LowerMULH` for `v16i8` ([L30668][pin], `LowervXi8MulWithUNPCK`): the bytes
+/// are unpacked to words (the byte below a zero byte for the unsigned high
+/// half, in the high byte for the signed one, so `pmulhw` gives the full
+/// product), multiplied, and the high bytes of the products are packed back.
+///
+/// [pin]:
+/// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L30668
+fn lower_mulh_v16i8(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+) -> SDValue {
+    let (bytes, words) = (EVT::Simple(MVT::V16I8), EVT::Simple(MVT::V8I16));
+    let signed = dag.opcode(node) == ISD::MulHS;
+    let (a, b) = (dag.operand(node, 0), dag.operand(node, 1));
+    let zero = dag.get_constant(0, bytes);
+    let halves = |dag: &mut SelectionDAG, value: SDValue| -> [SDValue; 2] {
+        if dag.opcode(value) == ISD::BuildVector {
+            let lanes = dag.node(value).ops.clone();
+            if lanes.iter().all(|lane| dag.constant(*lane).is_some() || dag.is_undef(*lane)) {
+                let widen = |dag: &mut SelectionDAG, lanes: &[SDValue]| {
+                    let lane_words: Vec<SDValue> = lanes
+                        .iter()
+                        .map(|lane| match dag.constant(*lane) {
+                            Some(byte) => dag.get_constant_with(
+                                (byte & 0xFF) << if signed { 8 } else { 0 },
+                                EVT::I16,
+                                false,
+                                false,
+                            ),
+                            None => dag.get_undef(EVT::I16),
+                        })
+                        .collect();
+                    dag.get_build_vector(words, &lane_words)
+                };
+                return [widen(dag, &lanes[..8]), widen(dag, &lanes[8..])];
+            }
+        }
+        let (first, second) = if signed { (zero, value) } else { (value, zero) };
+        let low = dag.get_node(x86isd::UNPCKL, bytes, &[first, second]);
+        let high = dag.get_node(x86isd::UNPCKH, bytes, &[first, second]);
+        [dag.get_node(ISD::BitCast, words, &[low]), dag.get_node(ISD::BitCast, words, &[high])]
+    };
+    let ([a_low, a_high], [b_low, b_high]) = (halves(dag, a), halves(dag, b));
+    let op = if signed { ISD::MulHS } else { ISD::Mul };
+    let (low, high) = (dag.get_node(op, words, &[a_low, b_low]), dag.get_node(op, words, &[a_high, b_high]));
+    // `getPack(..., PackHiHalf)`: the high byte of each product, shifted down.
+    let eight = dag.get_constant(8, words);
+    let (low, high) = (dag.get_node(ISD::Srl, words, &[low, eight]), dag.get_node(ISD::Srl, words, &[high, eight]));
+    dag.get_node(x86isd::PACKUS, bytes, &[low, high])
 }
 
 /// `LowerMUL` for `v2i64` without `pmullq` ([L30470][pin]): the 64-bit product
@@ -5628,3 +5836,40 @@ fn combine_shared_product(
     }
     None
 }
+
+/// Whether `and (shift x, |c1 - c2|), mask` is no more bytes than the pair
+/// `shift x, c1; shift ., c2` on a target whose own operand size is `native`
+/// bits (the other of 16 and 32 pays a prefix byte). `inner_is_shl`: the pair
+/// is `srl (shl x, c1), c2`, else `shl (srl x, c1), c2`.
+pub(crate) fn mask_form_is_no_larger(
+    inner_is_shl: bool,
+    c1: u32,
+    c2: u32,
+    bits: u32,
+    native: u32,
+) -> bool {
+    if c1 >= bits || c2 >= bits || bits > 32 {
+        return true;
+    }
+    let all = (1u128 << bits) - 1;
+    let mask = if inner_is_shl { ((all << c1) & all) >> c2 } else { ((all >> c1) << c2) & all };
+    // Encodings, from the m16 runtime's objects: `shl cx,4` c1 e1 04, `shr
+    // cx,1` d1 e9, `and cx,0x7ff8` 81 e1 f8 7f, `shl edx,16` 66 c1 e2 10,
+    // `and edx,0xffff0` 66 81 e2 f0 ff 0f 00. No encoder is reachable from
+    // the combiner, so the model is these forms.
+    let prefix = u32::from(bits != 8 && bits != native);
+    let shift = |amount: u32| if amount == 1 { 2 } else { 3 } + prefix;
+    let narrow = mask < 0x80 || mask >= all - 0x7f;
+    let and = if narrow || (mask == 0xff && bits > 8) || (mask == 0xffff && bits == 32) {
+        3 + prefix
+    } else {
+        2 + if bits == 16 { 2 } else { 4 } + prefix
+    };
+    let diff = c1.abs_diff(c2);
+    let folded = if diff == 0 { 0 } else { shift(diff) } + and;
+    folded <= shift(c1) + shift(c2)
+}
+
+#[cfg(test)]
+#[path = "x86_shift_pair_tests.rs"]
+mod shift_pair_tests;

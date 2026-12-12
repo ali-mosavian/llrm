@@ -120,13 +120,14 @@ pub struct Options {
     /// and the header's exit test.
     pub priced_at_size: bool,
     /// DEVIATE RS1 (size builds, target opt-in, also at m32 and arm64; owner
-    /// x86-m64, exit 2026-12-31 or when the pin's is no larger on QB m64 Os
-    /// whole bytes; measured 2026-12-01 at 8839355d1e, the pin's minus ours:
-    /// QB m64 Os whole +3865 B, native m64 Os instructions:u pin/ours 0.937
-    /// over 15 programs, for the pin): a loop is rotated only if the copied
-    /// exit test folds in the preheader. gcc's `ch_base::copy_headers` copies
-    /// at `-Os` only when the code does not grow; an unfolded guard is a
-    /// compare and a branch against the one jump the rotation removes.
+    /// x86-m64, exit 2027-03-10, row RS1, or when the pin's is no larger on QB
+    /// m64 Os whole bytes; measured 2026-12-01 at 8839355d1e, the pin's
+    /// minus ours: QB m64 Os whole +3865 B, native m64 Os instructions:u
+    /// pin/ours 0.937 over 15 programs, for the pin): a loop is rotated
+    /// only if the copied exit test folds in the preheader. gcc's
+    /// `ch_base::copy_headers` copies at `-Os` only when the code does not
+    /// grow; an unfolded guard is a compare and a branch against the one
+    /// jump the rotation removes.
     pub guard_must_fold: bool,
     /// DEVIATE ROTATION-TRIAL (size builds, target opt-in, owner
     /// x86-m32, exit 2026-12-31): a counted loop whose copied
@@ -1221,8 +1222,20 @@ pub fn process_loop(
 /// rotated one and the driver derives it again before it reaches one of them;
 /// any other loop is read from the first.
 pub fn rotate_loops(run: &mut Run) -> bool {
+    rotate_loops_cached(run, None)
+}
+
+/// [`rotate_loops`], the first loops being `held` where the manager's stand
+/// for the function.
+fn rotate_loops_cached(
+    run: &mut Run,
+    held: Option<std::rc::Rc<LoopInfo>>,
+) -> bool {
     let analyze = |run: &Run| LoopInfo::analyze(run.function, || llrm_mir::domtree::DomTree::of(run.function));
-    let mut info = analyze(run);
+    let mut info = match held {
+        Some(held) => (*held).clone(),
+        None => analyze(run),
+    };
     // The loop pass manager's worklist is popped from the back: a loop's
     // children before it, siblings in program order.
     let mut headers: Vec<BlockId> =
@@ -1301,8 +1314,26 @@ impl FunctionPass for LoopRotate {
         // `FunctionToLoopPassAdaptor`'s `LoopCanonicalizationFPM`: the loops
         // reach the pass in simplified, LCSSA form; the rotation takes the
         // new header to have the old one as its only predecessor.
-        let canonical = crate::loopsimplify::simplified(unit.function);
-        let closed = crate::lcssa::closed(unit.context, unit.layout, unit.function).unwrap_or(false);
+        // The manager's dominator tree and loops stand for the function as it
+        // is (`LoopSimplifyPass::run`, LoopSimplify.cpp:817, reads them cached
+        // too): the first look asks them, and a function they say is
+        // canonical is not scanned again for what they already hold.
+        let cached = (
+            analyses.get::<llrm_mir::passes::Dominators>(unit.context, unit.layout, unit.function),
+            analyses.get::<llrm_mir::passes::Loops>(unit.context, unit.layout, unit.function),
+        );
+        let held = llrm_analysis::cfg::Shape {
+            dominance: llrm_analysis::cfg::Dominance::new(std::rc::Rc::clone(&cached.0)),
+            loops: llrm_analysis::cfg::natural(unit.function, &cached.1),
+        };
+        let canonical = crate::loopsimplify::simplified_given(unit.function, Some(held));
+        let closed = if canonical {
+            crate::lcssa::closed(unit.context, unit.layout, unit.function)
+        } else {
+            crate::lcssa::form_on_all_loops(unit.context, unit.layout, unit.function, &cached.0, &cached.1)
+        }
+        .unwrap_or(false);
+        let cached = (!canonical && !closed).then_some(cached.1);
         let outer = std::rc::Rc::clone(analyses.outer());
         let tti = target_tti(outer.target());
         let options = Options {
@@ -1331,7 +1362,11 @@ impl FunctionPass for LoopRotate {
             scev: Default::default(),
             dom: Default::default(),
         };
-        if rotate_loops(&mut run) || canonical || closed { PreservedAnalyses::none() } else { PreservedAnalyses::all() }
+        if rotate_loops_cached(&mut run, cached) || canonical || closed {
+            PreservedAnalyses::none()
+        } else {
+            PreservedAnalyses::all()
+        }
     }
 }
 
@@ -1403,3 +1438,7 @@ pub fn rotate_function_knowing(
 #[cfg(test)]
 #[path = "looprotate_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "looprotate_cached_tests.rs"]
+mod cached_tests;

@@ -483,7 +483,7 @@ const ROWS: &[Disposition] = &[
 const OURS_ONLY: &[(&str, &str)] = &[
     (
         "1243: backthread@1243",
-        "DEVIATE BACKTHREAD-REL (owner llrm-target-x86-m64-b, exit 2026-12-15): gcc's relation-oracle backward threading before the first select-forming SimplifyCFG, on x86-64; the pin has no such pass",
+        "DEVIATE BACKTHREAD-REL (owner llrm-target-x86-m64-b, exit 2027-02-15): gcc's relation-oracle backward threading before the first select-forming SimplifyCFG, on x86-64; the pin has no such pass",
     ),
     (
         "early: loop-unroll-and-jam@early",

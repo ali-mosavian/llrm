@@ -774,7 +774,10 @@ impl<'a> Analyzer<'a> {
         if indices.is_empty() {
             return !global_base;
         }
-        let (offset, variable) = self.site.layout.collect_offset(&self.context.types, *source, &indices);
+        let (offset, variable, indexed) = self.site.layout.collect_offset_typed(&self.context.types, *source, &indices);
+        // The access the address is asked for is the type the last index
+        // selects (`getGEPCost`: `AccessType = TargetType`).
+        let access_bytes = self.site.layout.store_size(&self.context.types, indexed);
         // The target's `isLegalAddressingMode` (the base is a register unless
         // it is a global), else the generic one: no global, no offset,
         // scale 0 or 1.
@@ -782,7 +785,7 @@ impl<'a> Analyzer<'a> {
             // A scaled index with instructions of its own is not free.
             Some(tti) => {
                 (scale <= 1 || tti.scaled_index_insns() == 0)
-                    && tti.is_legal_addressing_mode(global_base, offset as i64, !global_base, scale)
+                    && tti.is_legal_addressing_mode_for(access_bytes, global_base, offset as i64, !global_base, scale)
             }
             None => !global_base && offset == 0 && scale <= 1,
         };
@@ -2607,16 +2610,18 @@ impl<'a> Analyzer<'a> {
     /// is noted for a second compile that keeps the call, and kept there when
     /// the finished code is smaller. The units count a copy the lowering
     /// makes bigger (constants folded into a loop of byte stores). True in
-    /// that second compile for the sites it outlines.
+    /// that second compile for the sites it outlines. DEVIATE OS-OUTLINE-HOT
+    /// (`Tti::opt_size_inline_outline_hot_sites`): a site in a loop too.
     fn outlined_by_trial(&self) -> bool {
         let Some(tti) = self.site.tti else { return false };
+        let hot = self.site.relative_frequency.is_some_and(|ratio| ratio > 1.0);
         // a site in a loop is the speed side's
-        // (`inline_hot_dying_credit_at_os`)
+        // (`inline_hot_dying_credit_at_os`) unless the target tries it too
         if !tti.opt_size_inline_outline_trial()
             || self.site.caller_size == CallerSize::Speed
             || !self.site.callee_dies
             || self.site.callee_calls < 2
-            || self.site.relative_frequency.is_some_and(|ratio| ratio > 1.0)
+            || (hot && !tti.opt_size_inline_outline_hot_sites())
         {
             return false;
         }
@@ -2628,10 +2633,10 @@ impl<'a> Analyzer<'a> {
         }
         let name = |id: GlobalId| self.site.module.global(id).name.as_deref().unwrap_or_default().to_owned();
         let site = crate::trial::Site { caller: name(self.site.caller_id), callees: vec![name(self.site.callee_id)] };
-        if crate::trial::outlines(&site.caller, &site.callees) {
+        if crate::trial::outlines(&site.caller, &site.callees, hot) {
             return true;
         }
-        crate::trial::note_accepted(site);
+        crate::trial::note_accepted(site, hot);
         false
     }
 
@@ -3783,8 +3788,14 @@ pub fn sites_with_trials(
         }
     }
     let mut planned = IdSet::<InstId>::new();
+    // The calls each callee has lost to the sites taken above this one: the
+    // pin prices a call as it reaches it, after the splices before it erased
+    // theirs (`InlinerPass::run`), so the last of two calls of a private
+    // callee is its sole call.
+    let mut taken: llrm_support::hash::IndexMap<GlobalId, i64> = Default::default();
     for (_, inst) in caller.walk() {
-        let Some(decision) = decide(module, layout, caller_id, inst, &context, &frequencies, Some(&planned)) else {
+        let Some(decision) = decide(module, layout, caller_id, inst, &context, &frequencies, Some(&planned), &taken)
+        else {
             continue;
         };
         if decision.inline {
@@ -3831,6 +3842,12 @@ pub fn sites_with_trials(
             }),
         };
         if decision.inline {
+            // Not at -Os: `decide` prices the group there
+            // (`other_sites_inline`), and a trial may keep a site
+            // this counts as gone.
+            if size == CallerSize::Speed {
+                *taken.entry(decision.callee).or_default() += 1;
+            }
             out.insert(inst, candidate);
         } else if let Some(trials) = trials.as_deref_mut() {
             trials.insert(inst, candidate);
@@ -3888,9 +3905,10 @@ fn other_sites_inline(
         }
         let frequencies = caller_frequencies(module, layout, other);
         for one in calls {
-            let inlined = decide(module, layout, other_id, one, context, &frequencies, None).is_some_and(|decision| {
-                decision.inline && !matches!(decision.cost, InlineCost::Cost { blocked: true, .. })
-            });
+            let inlined = decide(module, layout, other_id, one, context, &frequencies, None, &Default::default())
+                .is_some_and(|decision| {
+                    decision.inline && !matches!(decision.cost, InlineCost::Cost { blocked: true, .. })
+                });
             if !inlined {
                 all = false;
                 break 'callers;
@@ -3921,6 +3939,7 @@ pub fn decide(
     context: &DecideContext,
     frequencies: &llrm_analysis::blockfreq::BlockFrequencies,
     planned: Option<&IdSet<InstId>>,
+    taken: &llrm_support::hash::IndexMap<GlobalId, i64>,
 ) -> Option<Decision> {
     let GlobalKind::Function(caller) = &module.global(caller_id).kind else { return None };
     let callee_id = llrm_mir::memory::callee(&module.context, caller, call)?;
@@ -3932,6 +3951,7 @@ pub fn decide(
         return None;
     }
     let entry_weight = || caller_entry_weight(module, layout, caller_id, context.addressed);
+    let calls_left = context.counts.get(&callee_id).map(|count| count - taken.get(&callee_id).copied().unwrap_or(0));
     let mut site = Site {
         module,
         layout,
@@ -3941,9 +3961,9 @@ pub fn decide(
         callee,
         callee_id,
         sole_call_to_local: local_linkage(callee_global.linkage)
-            && context.counts.get(&callee_id).copied() == Some(1)
+            && calls_left == Some(1)
             && !context.addressed.contains(&callee_id),
-        callee_calls: context.counts.get(&callee_id).copied().unwrap_or(0),
+        callee_calls: calls_left.unwrap_or(0),
         callee_dies: local_linkage(callee_global.linkage) && !context.addressed.contains(&callee_id),
         caller_recursive: context.recursive.contains(&caller_id),
         caller_size: context.size,

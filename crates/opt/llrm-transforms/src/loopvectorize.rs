@@ -31,10 +31,14 @@
 //!   trip count VF x IC divides there is none, as in the pin after SimplifyCFG.
 //!   Exit: the VPlan skeleton (VP1).
 //! - LVP2 a loop whose induction value is used after the loop, or whose exit
-//!   test is not `icmp eq`/`ne` of the stepped induction against a
-//!   loop-invariant bound, is left alone (the induction may start anywhere: the
-//!   pin's VPlan makes its own canonical IV). Exit: the middle block's fix-ups
-//!   of live-outs (LVP5) and the exit tests `ult`/`slt` against a bound.
+//!   test is not `icmp eq`/`ne`, or an `ult`/`slt` of the stepped up-counting
+//!   induction (the loop continuing while it holds) against a loop-invariant
+//!   bound, is left alone (the induction may start anywhere: the pin's VPlan
+//!   makes its own canonical IV). An `ult`/`slt` is taken where SCEV computes
+//!   the backedge-taken count (a step that may wrap has none, as the pin's,
+//!   which has no predicates here, LV-D3). Exit: the middle block's fix-ups of
+//!   live-outs (LVP5) and the exit tests `ult`/`slt` of a loop that counts
+//!   down.
 //! - LVP3 recipes are loads and stores of consecutive addresses and the loop
 //!   control (VP2 of the planner): a stored value is a loaded value or a
 //!   loop-invariant one (broadcast in the preheader, as the pin's
@@ -443,6 +447,13 @@ fn extract(
         .find(|(phi, _)| *phi == primary)
         .map(|(_, descriptor)| descriptor.start_value)
         .expect("the primary induction has a descriptor");
+    // DEVIATE LV-SYMSTRIDE x86-m64 2027-03-10: the pin versions a loop on its
+    // symbolic strides (`collectStridedAccess`: `stride == 1` speculated, a
+    // runtime check), so `tw[j * stride]` is one consecutive load on the
+    // checked path and the loop runs scalar otherwise. The map is empty here:
+    // the access stays strided and is scalarized (stft_single -O2: ours
+    // vectorizes the m >= 8 stages, the pin only m == 256; 15.5M against
+    // 21.5M instructions). Implement the speculation to match the pin.
     let strides = SymbolicStrideMap::default();
     let preheader = the_loop.get_loop_preheader(function).ok_or(Skipped("The loop has no preheader"))?;
     let exit = the_loop.get_unique_exit_block(function).ok_or(Skipped("The loop has no unique exit block"))?;
@@ -466,13 +477,20 @@ fn extract(
     };
     // An operand that is a `sext` or `zext` (wherever it is computed): what
     // the pin's widening costs read of `Args`.
-    let ext_of = |operand: Operand| -> Option<ExtOperand> {
+    let ext_of = |operand: Operand, other: Operand| -> Option<ExtOperand> {
         let Operand::Value(value) = operand else { return None };
         let llrm_mir::module::ValueDef::Instruction(def) = function.value(value).def else { return None };
         let extension = function.instruction(def);
         let Opcode::Cast(op @ (CastOp::SExt | CastOp::ZExt)) = extension.opcode else { return None };
         let src = function.operand_type(cx.context, extension.operands[0])?;
-        Some(ExtOperand { kind: interleave::cast_kind(op)?, src: element_ty(cx, src)? })
+        // The `umull` form reads what the other operand's known bits leave.
+        let other_zero_bits = if op == CastOp::ZExt {
+            let q = llrm_mir::valuetracking::Query::bare(cx.context, function, cx.layout);
+            llrm_mir::valuetracking::known::compute_known_bits(&q, other, 0).count_min_leading_zeros()
+        } else {
+            0
+        };
+        Some(ExtOperand { kind: interleave::cast_kind(op)?, src: element_ty(cx, src)?, other_zero_bits })
     };
     // Every use is a store's value or an operation of this loop: a binary
     // one, a cast, a compare or a select (the instruction itself is judged
@@ -498,6 +516,23 @@ fn extract(
             [Operand::Value(condition), ..] => Some(condition),
             _ => None,
         });
+    // Whether `one` reads the number itself, not an address built on it or the
+    // exit test of it against a bound (that arm judges it).
+    let reads_a_number = |user: InstId, index: u32| match function.instruction(user).opcode {
+        Opcode::GetElementPtr { .. } => false,
+        Opcode::ICmp(IntPredicate::Eq | IntPredicate::Ne) if function.instruction(user).result == exit_condition => {
+            !invariant(function.instruction(user).operands[1 - index as usize])
+        }
+        _ => !function.instruction(user).result.is_some_and(|result| address_arithmetic(function, header, result)),
+    };
+    // The induction's update read as a number (`a[i] = i + 1`): a widened add
+    // of its own, beside the scalar step the loop counts by.
+    let step_is_a_number = function
+        .instruction(step)
+        .result
+        .is_some_and(
+            |value| function.users(value).iter().any(|one| one.user != primary && reads_a_number(one.user, one.index)),
+        );
     // What an operand is: a value the loop widened, or a loop-invariant one.
     let source_of = |operand: Operand, widened: &[InstId]| -> Result<Source, Skipped> {
         if let Operand::Value(value) = operand
@@ -526,6 +561,7 @@ fn extract(
     let mut step_operand = None;
     let mut exit_compare = None;
     let mut tests_phi = false;
+    let mut below = false;
     let mut reductions: Vec<interleave::Reduction> = Vec::new();
     // The value each member of a store group stores, until its last member.
     let mut group_stores: Vec<(InstId, Source)> = Vec::new();
@@ -558,20 +594,14 @@ fn extract(
                     .iter()
                     .any(
                         |one| {
-                            one.user != step
-                                && match function.instruction(one.user).opcode {
-                                    Opcode::GetElementPtr { .. } | Opcode::Cast(CastOp::Trunc) => false,
-                                    // The exit test (its own arm judges it).
-                                    Opcode::ICmp(IntPredicate::Eq | IntPredicate::Ne)
-                                        if function.instruction(one.user).result == exit_condition =>
-                                    {
-                                        !invariant(function.instruction(one.user).operands[1 - one.index as usize])
-                                    }
-                                    _ => !function
-                                        .instruction(one.user)
-                                        .result
-                                        .is_some_and(|result| address_arithmetic(function, header, result)),
-                                }
+                            if one.user == step {
+                                return step_is_a_number;
+                            }
+                            !matches!(
+                                function.instruction(one.user).opcode,
+                                Opcode::Cast(CastOp::Trunc)
+                            )
+                                && reads_a_number(one.user, one.index)
                         },
                     );
                 if read_as_value {
@@ -822,7 +852,7 @@ fn extract(
                 {
                     return Err(Skipped("A division by a value that is not a safe non-zero constant"));
                 }
-                let ext = [ext_of(data.operands[0]), ext_of(data.operands[1])];
+                let ext = [ext_of(data.operands[0], data.operands[1]), ext_of(data.operands[1], data.operands[0])];
                 recipes.push(Recipe::Binary { op: arith, lane, ext, second });
                 widened.push(inst);
                 steps.push(Step::Operation(Operation {
@@ -961,7 +991,10 @@ fn extract(
                             ExtUser {
                                 op: arith,
                                 operands: if arith.is_some() {
-                                    [ext_of(user.operands[0]), ext_of(user.operands[1])]
+                                    [
+                                        ext_of(user.operands[0], user.operands[1]),
+                                        ext_of(user.operands[1], user.operands[0]),
+                                    ]
                                 } else {
                                     [None, None]
                                 },
@@ -1056,6 +1089,20 @@ fn extract(
                 if step_operand.is_none() {
                     return Err(Skipped("The induction step is not a constant"));
                 }
+                if step_is_a_number {
+                    let lane = element_ty(cx, data.ty).ok_or(Skipped("An element type the target has no vector of"))?;
+                    let operands = [source_of(a, &widened)?, source_of(b, &widened)?];
+                    recipes.push(Recipe::StepRead { lane });
+                    widened.push(inst);
+                    steps.push(Step::Operation(Operation {
+                        inst,
+                        op: WideOp::Binary(BinaryOp::Add),
+                        flags: data.flags,
+                        element: data.ty,
+                        operand_element: data.ty,
+                        operands: [operands[0], operands[1], operands[1]],
+                    }));
+                }
             }
             Opcode::ICmp(predicate) if data.result == exit_condition => {
                 // The exit test: the stepped induction against a loop-invariant
@@ -1074,8 +1121,21 @@ fn extract(
                     None
                 };
                 tests_phi = bound_operand.is_some_and(|at| data.operands[1 - at] == primary_phi);
+                // `ult`/`slt` of the stepped value, the loop continuing while
+                // it holds, counting up: the pin's exit count
+                // (SCEV, no wrap proved) is the trip count
+                // (LVP2).
+                let continues_on_true =
+                    function.instruction(function.terminator(header).expect("a terminated loop")).operands.get(1)
+                        == Some(&Operand::Block(header));
+                below = matches!(predicate, IntPredicate::Ult | IntPredicate::Slt)
+                    && bound_operand == Some(1)
+                    && !tests_phi
+                    && continues_on_true
+                    && !reverse
+                    && scale.is_power_of_two();
                 let Some(bound_operand) =
-                    bound_operand.filter(|_| matches!(predicate, IntPredicate::Eq | IntPredicate::Ne))
+                    bound_operand.filter(|_| matches!(predicate, IntPredicate::Eq | IntPredicate::Ne) || below)
                 else {
                     return Err(Skipped("The exit test is not the stepped induction against a loop-invariant bound"));
                 };
@@ -1117,7 +1177,8 @@ fn extract(
                     Opcode::FCmp(p) => (CmpSel::FCmp, Predicate::Float(p), WideOp::FCmp(p)),
                     _ => unreachable!("a compare"),
                 };
-                recipes.push(Recipe::Compare { op, lane, predicate });
+                let second_constant = matches!(operands[1], Source::Splat(Operand::Constant(_)));
+                recipes.push(Recipe::Compare { op, lane, predicate, second_constant });
                 widened.push(inst);
                 steps.push(Step::Operation(Operation {
                     inst,
@@ -1187,7 +1248,20 @@ fn extract(
     {
         return Err(Skipped("An induction read as a value beside the accesses of a loop that counts down"));
     }
-    let shape = Shape { header, preheader, exit, primary, compare, bound_operand, index_ty, reverse, scale, tests_phi };
+    let shape = Shape {
+        header,
+        preheader,
+        exit,
+        primary,
+        compare,
+        bound_operand,
+        index_ty,
+        reverse,
+        scale,
+        tests_phi,
+        below,
+        trip: None,
+    };
     // `VPDerivedIVRecipe`: the induction of the addresses is the canonical one
     // (from zero, by one) or `start + index * step`, an `add` of the scalar
     // type that is priced (`computeCost`).
@@ -2203,7 +2277,10 @@ fn execute(
                     parts.push(function.instruction(made).result.expect("a binary operation"));
                 }
                 wide.push((operation.inst, parts));
-                erased.push(operation.inst);
+                // The update stays: the loop counts by it.
+                if operation.inst != widening.step {
+                    erased.push(operation.inst);
+                }
             }
         }
     }
@@ -2709,6 +2786,30 @@ impl FunctionPass for LoopVectorize {
                 why(unit, &outer, header, "recipes: An exit phi of a value the loop defines");
                 continue;
             }
+            // A `below` loop's trip count: the SCEV one, before the memory
+            // checks (`getOrCreateTripCount`).
+            let mut shape = shape;
+            if shape.below {
+                let before = memory
+                    .as_ref()
+                    .map(|checks| checks.first)
+                    .unwrap_or_else(|| unit.function.terminator(shape.preheader).expect("a terminated preheader"));
+                let (se, env) = session.split(unit.layout, &outer.globals, &outer.metadata);
+                let mut rw = Rewriter {
+                    context: &mut *unit.context,
+                    declared: &mut *unit.declared,
+                    function: &mut *unit.function,
+                    se,
+                    env,
+                    callees: outer.callees(),
+                };
+                let bits = skeleton::bits_of(rw.context, shape.index_ty);
+                shape.trip = skeleton::add_trip_count(&mut rw, header, bits, before);
+                if shape.trip.is_none() {
+                    why(unit, &outer, header, "plan: The trip count is not computable");
+                    continue;
+                }
+            }
             // An exit test on the phi moves onto the step (before the
             // remainder is copied from the loop).
             let shape = skeleton::stepped_exit_test(
@@ -2752,6 +2853,21 @@ impl FunctionPass for LoopVectorize {
                         skeleton::check_epilogue_first(unit.context, unit.function, shape.preheader, header, &skeleton);
                     }
                     if let (Some(vf), Some((remainder, _))) = (epilogue, &skeleton.remainder) {
+                        // With both bounds known the main loop leaves into
+                        // the remainder itself: the pin's `scalar.ph` is
+                        // where the epilogue's checks go.
+                        let outside: Vec<BlockId> = unit
+                            .function
+                            .predecessors(*remainder)
+                            .into_iter()
+                            .filter(|block| block != remainder)
+                            .collect();
+                        if let [from] = outside[..]
+                            && unit.function.successors(from).len() > 1
+                        {
+                            let ph = llrm_analysis::edges::split_edge(unit.function, from, *remainder);
+                            unit.function.set_block_name(ph, "scalar.ph");
+                        }
                         worklist.push((*remainder, Some(vf)));
                     }
                 }
@@ -2879,7 +2995,7 @@ fn why(
 /// induction, when rotation could not merge the latch). `blocks` are of
 /// innermost loops, so no phi here is an inner loop's LCSSA phi.
 ///
-/// DEVIATE LV-PHI1 (owner llrm-target-x86-m64-b, review 2026-12-20): the pin
+/// DEVIATE LV-PHI1 (owner x86-m64, exit 2027-03-10, row LV-PHI1): the pin
 /// keeps the phi and VPlan reads through it (`simplifyBlends`); our planners
 /// read the IR, so it is folded before planning.
 fn folded_one_incoming_phis(
@@ -2913,3 +3029,7 @@ fn has_opt_size(function: &Function) -> bool {
 #[cfg(test)]
 #[path = "loopvectorize_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "loopvectorize_below_tests.rs"]
+mod below_tests;

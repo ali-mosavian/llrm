@@ -729,8 +729,6 @@ fn a_priced_unroll_line_names_the_arrays_trips_and_float_file() {
         unit_clocks: 3,
         constant_clocks: 0,
         runs: 1,
-        resource: 0,
-        chain: 0,
     }
     .line();
     for want in ["4 trips", "ints 0", "floats 4", "rmw 2", "spilled 3", "float file 8", "rate 312"] {
@@ -1229,56 +1227,14 @@ out:
     assert!(!out.contains("%i = phi"), "the outer loop is gone: {out}");
 }
 
-/// A counted loop over `ty` elements of `@a`, `n` run-time trips, `@f`'s body
-/// given by `body` (defining `%y`, the next `%x`; `%v` is the element), as the
-/// loop pass manager hands it over; whether the x86-64 loop unroller
-/// (`target_unrolling`) changed `@f`, with the recurrence veto as asked.
-fn runtime_unrolled(
-    ty: &str,
-    init: &str,
-    body: &str,
-    veto: bool,
-) -> bool {
-    runtime_unrolled_text(
-        &format!(
-            "define {ty} @f(ptr %a, i64 %n) {{
-entry:
-  %skip = icmp sle i64 %n, 0
-  br i1 %skip, label %out, label %loop
-
-loop:
-  %i = phi i64 [ 0, %entry ], [ %next, %latch ]
-  %x = phi {ty} [ {init}, %entry ], [ %y, %latch ]
-  %p = getelementptr {ty}, ptr %a, i64 %i
-  %v = load {ty}, ptr %p
-{body}
-  %next = add i64 %i, 1
-  %more = icmp ne i64 %next, %n
-  br i1 %more, label %loop, label %done
-
-done:
-  ret {ty} %y
-
-out:
-  ret {ty} {init}
-}}
-"
-        )
-        .replace("%latch", "%loop"),
-        veto,
-    )
-}
-
-fn runtime_unrolled_text(
-    text: &str,
-    veto: bool,
-) -> bool {
+/// Whether the x86-64 loop unroller (`target_unrolling`) changed `@f`, as the
+/// loop pass manager hands it over.
+fn runtime_unrolled_text(text: &str) -> bool {
     let mut module = parsed(text);
     let function = module.function_mut("f").expect("@f").1;
     crate::loopsimplify::simplified(function);
     crate::testing::closed(&mut module).expect("closes");
-    let tuning = llrm_mir::target::Tuning { unroll_recurrence_veto: veto, ..llrm_mir::target::Tuning::PIN };
-    let tti = X86::of_cpu("x86-64").expect("a cpu").with_tuning(tuning);
+    let tti = X86::of_cpu("x86-64").expect("a cpu").with_tuning(llrm_mir::target::Tuning::PIN);
     let options = Options {
         opt_level: 2,
         opt_size: false,
@@ -1292,31 +1248,12 @@ fn runtime_unrolled_text(
     unroll_function(&mut module, "f", &tti, options).expect("unrolls")
 }
 
-const CHAIN: &str = "  %m = mul i64 %x, 3\n  %y = add i64 %m, %v";
-const WIDE: &str = "  %m = mul i64 %v, 5\n  %w = add i64 %m, 7\n  %y = add i64 %x, %w";
-const FDIV: &str = "  %q = fdiv double %x, %v\n  %y = fadd double %q, 1.0";
-
-/// quicksort -O3 (`x = x * 25173 + 13849; values[i] = x & 0x7FFF`): an integer
-/// chain of constants is not a bound, the unrolled copies compose into one
-/// multiply and add per pair (instcombine), halving the chain. Its unroll was
-/// vetoed: 1731 -> 1708 B and +7.3% clocks (spread 4%).
+/// loop_countdown_sum `down_oracle` (`volatile unsigned s`): the chain runs
+/// through memory, a load of what the last trip stored. The pin runtime-unrolls
+/// it (`UP.Runtime`, nothing asked of the loop); a veto on the chain left it
+/// rolled: 625,886 instructions against the pin's 609,372.
 #[test]
-fn test_a_runtime_loop_of_integer_arithmetic_is_left_to_the_pin() {
-    assert!(runtime_unrolled("i64", "1", CHAIN, false), "premise: the pin's rule unrolls this loop");
-    assert!(runtime_unrolled("i64", "1", CHAIN, true), "an integer chain composes when unrolled");
-}
-
-/// The same for a divide chain, `s = s / a[i] + 1.0` (floats -O2, recfloat).
-#[test]
-fn test_a_runtime_loop_bound_by_a_divide_chain_is_not_unrolled() {
-    assert!(runtime_unrolled("double", "1.0", FDIV, false), "premise: the pin's rule unrolls this loop");
-    assert!(!runtime_unrolled("double", "1.0", FDIV, true));
-}
-
-/// floats -O2: `volatile double value` keeps the chain in memory, a load of
-/// what the last trip stored.
-#[test]
-fn test_a_runtime_loop_bound_by_a_chain_through_memory_is_not_unrolled() {
+fn test_a_runtime_loop_bound_by_a_chain_through_memory_is_unrolled() {
     let text = "define double @f(i64 %n) {
 entry:
   %slot = alloca double
@@ -1339,163 +1276,13 @@ out:
   ret double %r
 }
 ";
-    assert!(runtime_unrolled_text(text, false), "premise: the pin's rule unrolls this loop");
-    assert!(!runtime_unrolled_text(text, true));
-}
-
-/// The veto asks the loop, not the pass: a trip that is many independent
-/// operations around a one-cycle `add` chain is bound by the core's issue
-/// width and is unrolled as the pin does.
-#[test]
-fn test_a_runtime_loop_bound_by_issue_is_still_unrolled() {
-    assert!(runtime_unrolled("i64", "0", WIDE, true));
-}
-
-/// Known limit: only a single-block loop is priced (its operations all run each
-/// trip). A chain across a branch inside the loop keeps the pin's unroll.
-#[test]
-fn test_a_runtime_loop_of_several_blocks_is_left_to_the_pin() {
-    let text = "define i64 @f(ptr %a, i64 %n) {
-entry:
-  %skip = icmp sle i64 %n, 0
-  br i1 %skip, label %out, label %loop
-
-loop:
-  %i = phi i64 [ 0, %entry ], [ %next, %latch ]
-  %x = phi i64 [ 1, %entry ], [ %y, %latch ]
-  %p = getelementptr i64, ptr %a, i64 %i
-  %v = load i64, ptr %p
-  %odd = icmp slt i64 %v, 0
-  br i1 %odd, label %neg, label %latch
-
-neg:
-  br label %latch
-
-latch:
-  %m = mul i64 %x, 3
-  %y = add i64 %m, %v
-  %next = add i64 %i, 1
-  %more = icmp ne i64 %next, %n
-  br i1 %more, label %loop, label %done
-
-done:
-  ret i64 %y
-
-out:
-  ret i64 1
-}
-";
-    assert!(runtime_unrolled_text(text, false), "premise: the pin's rule unrolls this loop");
-    assert!(runtime_unrolled_text(text, true));
-}
-
-/// loop_interchange -O3 (`sum = (sum * 31 + t[i]) % 100003`, 1024 trips): the
-/// chain bounded a trip, so the partial unroll the pin makes was vetoed.
-/// Unrolled by 8, the copies after the first see a remainder in (-100003,
-/// 100003) and CVP narrows their divide to 32 bits: 49,000 instructions against
-/// the pin's 41,000 (clang).
-#[test]
-fn test_a_known_trip_loop_bound_by_its_chain_is_still_partially_unrolled() {
-    let text = "define i64 @f(ptr %a) {
-entry:
-  br label %loop
-
-loop:
-  %i = phi i64 [ 0, %entry ], [ %next, %loop ]
-  %x = phi i64 [ 0, %entry ], [ %y, %loop ]
-  %p = getelementptr i16, ptr %a, i64 %i
-  %v = load i16, ptr %p
-  %t = sext i16 %v to i64
-  %m = mul i64 %x, 31
-  %s = add i64 %m, %t
-  %y = srem i64 %s, 100003
-  %next = add i64 %i, 1
-  %more = icmp ne i64 %next, 1024
-  br i1 %more, label %loop, label %done
-
-done:
-  ret i64 %y
-}
-";
-    assert!(runtime_unrolled_text(text, false), "premise: the pin's rule unrolls this loop");
-    assert!(runtime_unrolled_text(text, true), "vetoed for a chain on a known trip count");
-}
-
-/// histo -O2/-O3 (`++counts[(data[i] * 7 + seed) & 255]`): the store of one
-/// trip was read as feeding the next trip's load because both name the same SSA
-/// address, a chain of 7 that the loop does not have. Its partial unroll was
-/// vetoed, +7% instructions. The address changes every trip.
-#[test]
-fn test_a_counter_in_memory_at_a_new_address_each_trip_is_still_unrolled() {
-    let text = "define i64 @f(ptr %counts, ptr %data) {
-entry:
-  br label %loop
-
-loop:
-  %i = phi i64 [ 0, %entry ], [ %next, %loop ]
-  %d = getelementptr i8, ptr %data, i64 %i
-  %b = load i8, ptr %d
-  %k = zext i8 %b to i64
-  %p = getelementptr i64, ptr %counts, i64 %k
-  %c = load i64, ptr %p
-  %c1 = add i64 %c, 1
-  store i64 %c1, ptr %p
-  %next = add i64 %i, 1
-  %more = icmp ne i64 %next, 4096
-  br i1 %more, label %loop, label %done
-
-done:
-  ret i64 0
-}
-";
-    assert!(runtime_unrolled_text(text, false), "premise: the pin's rule unrolls this loop");
-    assert!(runtime_unrolled_text(text, true), "vetoed for a chain through an address that moves");
-}
-
-/// SandyBridge's resources as the x86-64 `[schedule]` states them, for the
-/// operations a loop of integer arithmetic, loads and stores is made of:
-/// micro-ops over the issue width, the three ALU ports, the multiplier port,
-/// the two load/store address ports, the store-data port and the branch port.
-fn sandy_bridge_throughput() -> llrm_mir::target::Throughput {
-    use llrm_mir::target::{Resource, Throughput};
-    let costs = |add, multiply, load, store, branch, mv| OperationCosts {
-        add,
-        multiply,
-        load,
-        store,
-        branch,
-        r#move: mv,
-        ..OperationCosts::default()
-    };
-    Throughput {
-        latency: costs(1000, 4000, 5000, 1000, 1000, 1000),
-        resources: vec![
-            Resource { units: 4, costs: costs(1000, 3000, 1000, 1000, 1000, 1000) },
-            Resource { units: 3, costs: costs(1000, 1000, 0, 0, 0, 1000) },
-            Resource { units: 1, costs: costs(0, 1000, 0, 0, 0, 0) },
-            Resource { units: 2, costs: costs(0, 0, 1000, 1000, 0, 0) },
-            Resource { units: 1, costs: costs(0, 0, 0, 1000, 0, 0) },
-            Resource { units: 1, costs: costs(0, 0, 0, 0, 1000, 0) },
-        ],
-    }
+    assert!(runtime_unrolled_text(text));
 }
 
 /// A 16-trip fill of a global byte array whose value folds in every copy
-/// (`(i + 1) * 179 + 85 + zero`, the multiply and add of the counter), unrolled
-/// whole at `-O2` with the unroll priced at 600 milliclocks a byte (the test's
-/// knob: 55 B added; 87 clocks saved at a clock an instruction, about 20 on a
-/// core with the SandyBridge resources); with that core's throughput model, or
-/// without any; whether the loop is gone.
-fn fill_unrolled(
-    throughput: bool,
-    call: bool,
-) -> bool {
-    fill_unrolled_at(throughput, call, 600)
-}
-
-/// `fill_unrolled` at `rate` milliclocks a byte.
+/// (`(i + 1) * 179 + 85 + zero`), unrolled whole at `-O2` at `rate`
+/// milliclocks a byte; whether the loop is gone.
 fn fill_unrolled_at(
-    throughput: bool,
     call: bool,
     rate: i64,
 ) -> bool {
@@ -1545,7 +1332,7 @@ done:
 }}
 "
     ));
-    unroll_on_core(&mut module, throughput, !call, 2, rate);
+    unroll_on_core(&mut module, !call, 2, rate);
     !printed(&module).contains("%i = phi")
 }
 
@@ -1590,7 +1377,7 @@ done:
         r#move: 1,
         ..OperationCosts::default()
     };
-    unroll_on_costed_core(&mut module, false, Some(clocks), true, 2, rate);
+    unroll_on_costed_core(&mut module, Some(clocks), true, 2, rate);
     !printed(&module).contains("%i = phi")
 }
 
@@ -1610,27 +1397,25 @@ fn test_a_priced_unroll_converts_the_analysis_by_the_trip_it_counted_not_the_sta
 /// unrolls it, so the rate is read at all.
 #[test]
 fn test_an_absurd_rate_keeps_a_loop_rolled_that_a_real_one_unrolls() {
-    assert!(fill_unrolled_at(false, false, 600), "premise: unrolled at 600");
-    assert!(!fill_unrolled_at(false, false, 1_000_000_000), "a billion milliclocks a byte repays nothing");
+    assert!(fill_unrolled_at(false, 600), "premise: unrolled at 600");
+    assert!(!fill_unrolled_at(false, 1_000_000_000), "a billion milliclocks a byte repays nothing");
 }
 
 /// The unroll pass on `@f` of `module` for x86-64 at `rate` milliclocks a byte
-/// (the test's knob), with or without the SandyBridge throughput model.
+/// (the test's knob).
 fn unroll_on_core(
     module: &mut Module,
-    throughput: bool,
     target_unrolling: bool,
     opt_level: u32,
     rate: i64,
 ) {
-    unroll_on_costed_core(module, throughput, None, target_unrolling, opt_level, rate);
+    unroll_on_costed_core(module, None, target_unrolling, opt_level, rate);
 }
 
 /// `unroll_on_core` on a target that states `operations`' clocks (none: a
 /// target with no clock table).
 fn unroll_on_costed_core(
     module: &mut Module,
-    throughput: bool,
     operations: Option<OperationCosts>,
     target_unrolling: bool,
     opt_level: u32,
@@ -1651,41 +1436,30 @@ fn unroll_on_costed_core(
         inliner_follows: true,
         speed_rate: false,
     };
-    let target = (throughput || operations.is_some()).then(|| {
-        use llrm_target::Target;
-        let prices = llrm_target::CpuPrices {
-            costs: Vec::new(),
-            prefix: 1,
-            address_stall: 0,
-            registers: 6,
-            call_registers: 3,
-            float_registers: 0,
-            address_forms: Vec::new(),
-            operations: operations.unwrap_or_default(),
-            spaces: llrm_x86_m32::layout().spaces.roles,
-            private: None,
-            calling: None,
-            foreign: llrm_target::Foreign::none(),
-            ports: llrm_x86_m32::M32.flat_ports(),
-        };
-        llrm_target::described_throughput(&prices, None, None, None, throughput.then(sandy_bridge_throughput))
-    });
+    let target = operations
+        .is_some()
+        .then(
+            || {
+                use llrm_target::Target;
+                let prices = llrm_target::CpuPrices {
+                    costs: Vec::new(),
+                    prefix: 1,
+                    address_stall: 0,
+                    registers: 6,
+                    call_registers: 3,
+                    float_registers: 0,
+                    address_forms: Vec::new(),
+                    operations: operations.unwrap_or_default(),
+                    spaces: llrm_x86_m32::layout().spaces.roles,
+                    private: None,
+                    calling: None,
+                    foreign: llrm_target::Foreign::none(),
+                    ports: llrm_x86_m32::M32.flat_ports(),
+                };
+                llrm_target::described_with(&prices, None, None, None)
+            },
+        );
     unroll_function_on(module, "f", &tti, options, target).expect("unrolls");
-}
-
-/// huffman_decode -O2 at m64: a 16-trip fill of folded constants was priced
-/// "saves 97 clk" at one clock a folded instruction and unrolled, +208 B for 23
-/// clocks run (paired, 13 blocks, ratio spread 1.5%). Its trip is bound by the
-/// issue width and the ALU ports, not by a chain: the folded instructions free
-/// issue slots, about a clock for the three removed, so the 55 B stay rolled at
-/// 600 milliclocks a byte.
-#[test]
-fn test_a_fill_of_folded_constants_is_unrolled_only_where_the_core_is_priced_serially() {
-    assert!(fill_unrolled(false, false), "premise: priced at a clock an instruction, the unroll pays");
-    assert!(
-        !fill_unrolled(true, false),
-        "the SandyBridge resources: the folded instructions free issue slots, not clocks"
-    );
 }
 
 /// memfuncs_runtime arm64 -O2/-O3: a call in a loop named a callee the pipeline
@@ -2124,7 +1898,7 @@ done:
 }
 ";
     let mut module = parsed(text);
-    assert!(runtime_unrolled_text(text, false), "premise: the loop is partially unrolled");
+    assert!(runtime_unrolled_text(text), "premise: the loop is partially unrolled");
     let function = module.function_mut("f").expect("@f").1;
     crate::loopsimplify::simplified(function);
     crate::testing::closed(&mut module).expect("closes");
@@ -2197,4 +1971,306 @@ done:
     let priced = super::price::PRICED.with(|seen| seen.borrow().clone());
     assert!(!priced.is_empty(), "the scan was priced");
     assert!(priced.iter().all(|(bytes, _)| *bytes >= 24), "the folded loads credited twice: {priced:?}");
+}
+
+/// nbody_single -O3 (x86_64): a loop holding a `shufflevector` had no size
+/// (`getInstructionCost` of a shuffle was invalid), so `LoopUnrollPass` never
+/// unrolled or peeled any loop SLP had put a shuffle in, where the pin does
+/// (the inner loop of five trips: "Peeling with count: 1", 11 blocks to 23).
+#[test]
+fn a_loop_with_a_splat_shuffle_is_unrolled() {
+    let mut module = parsed(
+        "define void @f(ptr %p, <2 x float> %v) {\nentry:\n  br label %loop\nloop:\n  \
+%i = phi i32 [ 0, %entry ], [ %n, %loop ]\n  %acc = phi <2 x float> [ %v, %entry ], [ %a2, %loop ]\n  \
+%s = shufflevector <2 x float> %acc, <2 x float> poison, <2 x i32> zeroinitializer\n  \
+%a2 = fadd <2 x float> %acc, %s\n  %n = add i32 %i, 1\n  %c = icmp ult i32 %n, 3\n  \
+br i1 %c, label %loop, label %exit\nexit:\n  store <2 x float> %a2, ptr %p, align 8\n  ret void\n}\n",
+    );
+    let function = module.function_mut("f").expect("@f").1;
+    crate::loopsimplify::simplified(function);
+    crate::testing::closed(&mut module).expect("closes");
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = X86::of_cpu("x86-64").expect("a cpu").with_tuning(tuning);
+    let options = Options {
+        opt_level: 3,
+        opt_size: false,
+        min_size: false,
+        only_when_forced: false,
+        prepare_for_lto: false,
+        target_unrolling: false,
+        inliner_follows: true,
+        speed_rate: false,
+    };
+    assert!(unroll_function(&mut module, "f", &tti, options).expect("unrolls"), "{}", printed(&module));
+}
+
+/// object_extent_loop_f32 -O3 (x86_64): SLP's `shufflevector <4 x float> -> <2
+/// x float>` (mask `[1, 5]`) changes the width: the pin prices a permute plus
+/// the free extract of the low lanes, ours was invalid (e620ff1580 priced
+/// same-width masks; the x86 table priced no low-lane extract), so the loop was
+/// never sized: 451 instructions, the pin's 306.
+#[test]
+fn a_loop_with_a_narrowing_shuffle_is_unrolled() {
+    let mut module = parsed(
+        "define void @f(ptr %p, <4 x float> %v) {\nentry:\n  br label %loop\nloop:\n  \
+%i = phi i32 [ 0, %entry ], [ %n, %loop ]\n  %acc = phi <4 x float> [ %v, %entry ], [ %a2, %loop ]\n  \
+%s = shufflevector <4 x float> %acc, <4 x float> %v, <2 x i32> <i32 1, i32 5>\n  \
+store <2 x float> %s, ptr %p, align 8\n  %a2 = fadd <4 x float> %acc, %v\n  %n = add i32 %i, 1\n  \
+%c = icmp ult i32 %n, 3\n  br i1 %c, label %loop, label %exit\nexit:\n  ret void\n}\n",
+    );
+    let function = module.function_mut("f").expect("@f").1;
+    crate::loopsimplify::simplified(function);
+    crate::testing::closed(&mut module).expect("closes");
+    let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
+    let tti = X86::of_cpu("x86-64").expect("a cpu").with_tuning(tuning);
+    let options = Options {
+        opt_level: 3,
+        opt_size: false,
+        min_size: false,
+        only_when_forced: false,
+        prepare_for_lto: false,
+        target_unrolling: false,
+        inliner_follows: true,
+        speed_rate: false,
+    };
+    assert!(unroll_function(&mut module, "f", &tti, options).expect("unrolls"), "{}", printed(&module));
+}
+
+/// nbody_single -O3 (arm64): `getShuffleCost` was priced at `RecipThroughput`
+/// only, so a loop holding a splat `shufflevector` had no size at `CodeSize`
+/// and `LoopUnrollPass` left it alone ("loop size not computed"), where the
+/// pin unrolls it.
+#[test]
+fn a_loop_with_a_splat_shuffle_is_unrolled_on_arm64() {
+    let mut module = parsed(
+        "define void @f(ptr %p, <2 x float> %v) {\nentry:\n  br label %loop\nloop:\n  \
+%i = phi i32 [ 0, %entry ], [ %n, %loop ]\n  %acc = phi <2 x float> [ %v, %entry ], [ %a2, %loop ]\n  \
+%s = shufflevector <2 x float> %acc, <2 x float> poison, <2 x i32> zeroinitializer\n  \
+%a2 = fadd <2 x float> %acc, %s\n  %n = add i32 %i, 1\n  %c = icmp ult i32 %n, 3\n  \
+br i1 %c, label %loop, label %exit\nexit:\n  store <2 x float> %a2, ptr %p, align 8\n  ret void\n}\n",
+    );
+    let function = module.function_mut("f").expect("@f").1;
+    crate::loopsimplify::simplified(function);
+    crate::testing::closed(&mut module).expect("closes");
+    let tti = llrm_arm64::tti::AArch64::of_cpu("generic").expect("a cpu");
+    let options = Options {
+        opt_level: 3,
+        opt_size: false,
+        min_size: false,
+        only_when_forced: false,
+        prepare_for_lto: false,
+        target_unrolling: false,
+        inliner_follows: true,
+        speed_rate: false,
+    };
+    assert!(unroll_function(&mut module, "f", &tti, options).expect("unrolls"), "{}", printed(&module));
+}
+
+/// `getShuffleCost` (L7150): the splat of a vector load is one `ld1r`, so a
+/// `CodeSize` splat is free when the shuffle's source is a load and costs a
+/// `dup` when it is not. The port never priced either.
+#[test]
+fn a_splat_of_a_load_is_free_at_code_size_on_arm64() {
+    use llrm_mir::tti::CostKind;
+    let module = parsed(
+        "define <4 x i32> @f(ptr %p, <4 x i32> %v) {\nentry:\n  %l = load <4 x i32>, ptr %p, align 16\n  \
+%a = shufflevector <4 x i32> %l, <4 x i32> poison, <4 x i32> zeroinitializer\n  \
+%b = shufflevector <4 x i32> %v, <4 x i32> poison, <4 x i32> zeroinitializer\n  \
+%r = add <4 x i32> %a, %b\n  ret <4 x i32> %r\n}\n",
+    );
+    let (_, _, function) = module.functions().find(|(_, g, _)| g.name.as_deref() == Some("f")).expect("@f");
+    let tti = llrm_arm64::tti::AArch64::of_cpu("generic").expect("a cpu");
+    let layout = llrm_mir::datalayout::DataLayout::default();
+    let insts: Vec<_> = function.walk().map(|(_, inst)| inst).collect();
+    let price = |index: usize, kind| {
+        let inst = insts[index];
+        llrm_mir::instructioncost::instruction_cost(
+            &tti,
+            &module.context,
+            &layout,
+            &module.globals,
+            function,
+            inst,
+            kind,
+        )
+        .value
+    };
+    assert_eq!((price(1, CostKind::CodeSize), price(2, CostKind::CodeSize)), (0, 1));
+    assert_eq!(price(1, CostKind::RecipThroughput), 1);
+}
+
+/// paud_mix -O3 (x86_32): a loop of up to 8 trips (the object `streams[8]`'s
+/// extent, OB1; the pin knows none) around a loop that calls through
+/// `streams[s]` was unrolled by 8 ("saves 307 clk, adds 814 B"): the load's
+/// address, a constant in every copy, was credited a move for each of 32
+/// assumed inner trips, though the access already holds it. The unroll saved
+/// 0.016% of the instructions and added 1,392 B.
+#[test]
+fn test_a_loop_around_an_indirect_call_is_not_unrolled_for_its_address() {
+    let mut module = parsed(
+        "@streams = internal global [8 x ptr] zeroinitializer
+
+define void @f(i32 %n, i32 %m, ptr %buf) {
+entry:
+  br label %outer
+
+outer:
+  %s = phi i32 [ 0, %entry ], [ %sn, %latch ]
+  %g = getelementptr inbounds ptr, ptr @streams, i32 %s
+  br label %inner
+
+inner:
+  %at = phi i32 [ 0, %outer ], [ %an, %inner ]
+  %fp = load ptr, ptr %g
+  call void %fp(ptr %buf, i32 %at)
+  %q0 = getelementptr inbounds i32, ptr %buf, i32 0
+  store i32 %at, ptr %q0
+  %q1 = getelementptr inbounds i32, ptr %buf, i32 1
+  store i32 %at, ptr %q1
+  %q2 = getelementptr inbounds i32, ptr %buf, i32 2
+  store i32 %at, ptr %q2
+  %q3 = getelementptr inbounds i32, ptr %buf, i32 3
+  store i32 %at, ptr %q3
+  %q4 = getelementptr inbounds i32, ptr %buf, i32 4
+  store i32 %at, ptr %q4
+  %q5 = getelementptr inbounds i32, ptr %buf, i32 5
+  store i32 %at, ptr %q5
+  %q6 = getelementptr inbounds i32, ptr %buf, i32 6
+  store i32 %at, ptr %q6
+  %q7 = getelementptr inbounds i32, ptr %buf, i32 7
+  store i32 %at, ptr %q7
+  %q8 = getelementptr inbounds i32, ptr %buf, i32 8
+  store i32 %at, ptr %q8
+  %q9 = getelementptr inbounds i32, ptr %buf, i32 9
+  store i32 %at, ptr %q9
+  %q10 = getelementptr inbounds i32, ptr %buf, i32 10
+  store i32 %at, ptr %q10
+  %q11 = getelementptr inbounds i32, ptr %buf, i32 11
+  store i32 %at, ptr %q11
+  %an = add i32 %at, 256
+  %go = icmp slt i32 %an, %n
+  br i1 %go, label %inner, label %latch
+
+latch:
+  %sn = add nuw nsw i32 %s, 1
+  %more = icmp ult i32 %sn, %m
+  br i1 %more, label %outer, label %done
+
+done:
+  ret void
+}
+",
+    );
+    let function = module.function_mut("f").expect("@f").1;
+    crate::loopsimplify::simplified(function);
+    crate::testing::closed(&mut module).expect("closes");
+    let tuning = llrm_mir::target::Tuning {
+        unroll_milliclocks_per_byte: 312,
+        unroll_object_bound: Some(16),
+        ..llrm_mir::target::Tuning::PIN
+    };
+    let tti = X86::of_cpu("i486").expect("a cpu").with_tuning(tuning);
+    let options = Options {
+        opt_level: 3,
+        opt_size: false,
+        min_size: false,
+        only_when_forced: false,
+        prepare_for_lto: false,
+        target_unrolling: true,
+        inliner_follows: false,
+        speed_rate: true,
+    };
+    super::price::PRICED.with(|seen| seen.borrow_mut().clear());
+    super::unroll_function_hiding(&mut module, "f", &tti, options, None, 1).expect("unrolls");
+    let priced = super::price::PRICED.with(|seen| seen.borrow().clone());
+    assert!(!priced.is_empty(), "premise: the unroll was not priced: {}", printed(&module));
+    let calls = printed(&module).matches("call void").count();
+    assert_eq!(calls, 1, "{priced:?}\n{}", printed(&module));
+}
+
+/// The trips the pin knows (`for gap`, 6, in shellsort: the pin completely
+/// unrolls it, 146 < 300) weigh the loops inside as the pin's branch
+/// probabilities do (32 trips for an unknown one): only a bound the object
+/// gives is priced by the trips known inside.
+#[test]
+fn test_a_loop_of_exact_trips_around_an_indirect_call_keeps_the_assumed_weight() {
+    let mut module = parsed(
+        "@streams = internal global [8 x ptr] zeroinitializer
+
+define void @f(i32 %n, ptr %buf) {
+entry:
+  br label %outer
+
+outer:
+  %s = phi i32 [ 0, %entry ], [ %sn, %latch ]
+  %g = getelementptr inbounds ptr, ptr @streams, i32 %s
+  br label %inner
+
+inner:
+  %at = phi i32 [ 0, %outer ], [ %an, %inner ]
+  %fp = load ptr, ptr %g
+  call void %fp(ptr %buf, i32 %at)
+  %q0 = getelementptr inbounds i32, ptr %buf, i32 0
+  store i32 %at, ptr %q0
+  %q1 = getelementptr inbounds i32, ptr %buf, i32 1
+  store i32 %at, ptr %q1
+  %q2 = getelementptr inbounds i32, ptr %buf, i32 2
+  store i32 %at, ptr %q2
+  %q3 = getelementptr inbounds i32, ptr %buf, i32 3
+  store i32 %at, ptr %q3
+  %q4 = getelementptr inbounds i32, ptr %buf, i32 4
+  store i32 %at, ptr %q4
+  %q5 = getelementptr inbounds i32, ptr %buf, i32 5
+  store i32 %at, ptr %q5
+  %q6 = getelementptr inbounds i32, ptr %buf, i32 6
+  store i32 %at, ptr %q6
+  %q7 = getelementptr inbounds i32, ptr %buf, i32 7
+  store i32 %at, ptr %q7
+  %q8 = getelementptr inbounds i32, ptr %buf, i32 8
+  store i32 %at, ptr %q8
+  %q9 = getelementptr inbounds i32, ptr %buf, i32 9
+  store i32 %at, ptr %q9
+  %q10 = getelementptr inbounds i32, ptr %buf, i32 10
+  store i32 %at, ptr %q10
+  %q11 = getelementptr inbounds i32, ptr %buf, i32 11
+  store i32 %at, ptr %q11
+  %an = add i32 %at, 256
+  %go = icmp slt i32 %an, %n
+  br i1 %go, label %inner, label %latch
+
+latch:
+  %sn = add i32 %s, 1
+  %more = icmp ult i32 %sn, 8
+  br i1 %more, label %outer, label %done
+
+done:
+  ret void
+}
+",
+    );
+    let function = module.function_mut("f").expect("@f").1;
+    crate::loopsimplify::simplified(function);
+    crate::testing::closed(&mut module).expect("closes");
+    let tuning = llrm_mir::target::Tuning {
+        unroll_milliclocks_per_byte: 312,
+        unroll_object_bound: Some(16),
+        ..llrm_mir::target::Tuning::PIN
+    };
+    let tti = X86::of_cpu("i486").expect("a cpu").with_tuning(tuning);
+    let options = Options {
+        opt_level: 3,
+        opt_size: false,
+        min_size: false,
+        only_when_forced: false,
+        prepare_for_lto: false,
+        target_unrolling: true,
+        inliner_follows: false,
+        speed_rate: true,
+    };
+    super::price::PRICED.with(|seen| seen.borrow_mut().clear());
+    super::unroll_function_hiding(&mut module, "f", &tti, options, None, 1).expect("unrolls");
+    let priced = super::price::PRICED.with(|seen| seen.borrow().clone());
+    assert!(!priced.is_empty(), "premise: the unroll was not priced: {}", printed(&module));
+    let calls = printed(&module).matches("call void").count();
+    assert_eq!(calls, 8, "{priced:?}\n{}", printed(&module));
 }

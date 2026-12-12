@@ -5,7 +5,9 @@ mod common;
 use common::{Two, branch, op};
 use llrm_lir::registers::RegId;
 use llrm_spike_mf::regalloc::Assignment;
-use llrm_spike_mf::{Block, Inst, Kind, MFunction, Operand, branch_fold, branch_fold_hoisting_across_hot_loops};
+use llrm_spike_mf::{
+    Block, Inst, Kind, MFunction, Operand, branch_fold, branch_fold_hoisting_across_hot_loops, merge_tails_placed,
+};
 use llrm_support::hash::{HashMap, HashSet};
 
 fn jump(to: u32) -> Inst {
@@ -337,4 +339,103 @@ fn branch_edits_keep_the_edges_instead_of_reading_every_block_again() {
     branch_fold::<Two>(&mut function);
     let scans = llrm_spike_mf::tailmerge::layout_scans() - before;
     assert!(scans <= 8, "{scans} whole-function walks for 60 joins");
+}
+
+/// Two identical `y; jump` blocks, neither fallen into: placed, the pin merges
+/// them however short (`ProfitableToMerge`'s `AfterPlacement` rule); before
+/// placement two instructions are below its minimum. The shared pass had no
+/// placed mode, so arm64 carries a second copy of the rules.
+#[test]
+fn placed_identical_blocks_nothing_falls_into_merge_however_short() {
+    let shape = || {
+        layout(vec![
+            vec![branch(3), jump(1)],
+            vec![work("y"), jump(5)],
+            vec![work("x"), ret()],
+            vec![work("y"), jump(5)],
+            vec![work("z"), ret()],
+            vec![ret()],
+        ])
+    };
+    let mut before = shape();
+    llrm_spike_mf::merge_tails::<Two, ()>(&mut before, None);
+    assert_eq!(count(&before, "y"), 2);
+    let mut placed = shape();
+    assert!(merge_tails_placed::<Two, ()>(&mut placed, None));
+    assert_eq!(count(&placed, "y"), 1);
+}
+
+/// How many `y` are left before placement and placed.
+fn before_and_placed(blocks: fn() -> Vec<Vec<Inst>>) -> (usize, usize) {
+    let mut before = layout(blocks());
+    llrm_spike_mf::merge_tails::<Two, ()>(&mut before, None);
+    let mut placed = layout(blocks());
+    merge_tails_placed::<Two, ()>(&mut placed, None);
+    (count(&before, "y"), count(&placed, "y"))
+}
+
+/// Placed, the block laid out before the join takes a short tail only when the
+/// join is its one successor (`ProfitableToMerge`: `!AfterPlacement ||
+/// succ_size() == 1`).
+#[test]
+fn placed_a_two_way_block_before_the_join_keeps_its_short_tail() {
+    let blocks = || {
+        vec![
+            vec![branch(2)],
+            vec![work("a"), work("y"), branch(4), jump(3)],
+            vec![work("b"), work("y"), branch(4)],
+            vec![ret()],
+            vec![work("w"), ret()],
+        ]
+    };
+    assert_eq!(before_and_placed(blocks), (1, 2));
+}
+
+/// Placed, the jump taken off a block with two successors does not count as one
+/// more instruction in common (`ProfitableToMerge`'s `EffectiveTailLen`).
+#[test]
+fn placed_the_jump_off_a_two_way_block_is_not_counted_in_its_tail() {
+    let blocks = || {
+        vec![
+            vec![branch(2)],
+            vec![work("a"), work("y"), branch(4), jump(5)],
+            vec![work("b"), work("y"), branch(4), jump(5)],
+            vec![work("v"), ret()],
+            vec![work("w"), ret()],
+            vec![ret()],
+        ]
+    };
+    assert_eq!(before_and_placed(blocks), (1, 2));
+}
+
+/// Placed, a loop header's predecessors are left alone (`TailMergeBlocks`:
+/// moving them would undo the placement).
+#[test]
+fn placed_the_latches_of_a_loop_header_stay_apart() {
+    let blocks = || {
+        vec![
+            vec![work("entry")],
+            vec![work("h"), branch(3)],
+            vec![work("a"), work("y"), work("z"), jump(1)],
+            vec![work("b"), work("y"), work("z"), jump(1)],
+        ]
+    };
+    assert_eq!(before_and_placed(blocks), (1, 2));
+}
+
+/// Placed, only predecessors in the join's own loop are compared: two blocks
+/// of a loop that leave for the same join keep their tails.
+#[test]
+fn placed_predecessors_of_another_loop_than_the_join_stay_apart() {
+    let blocks = || {
+        vec![
+            vec![work("entry")],
+            vec![work("h"), branch(3)],
+            vec![work("a"), work("y"), work("z"), branch(1), jump(5)],
+            vec![work("b"), work("y"), work("z"), branch(1), jump(5)],
+            vec![work("v"), ret()],
+            vec![ret()],
+        ]
+    };
+    assert_eq!(before_and_placed(blocks), (1, 2));
 }

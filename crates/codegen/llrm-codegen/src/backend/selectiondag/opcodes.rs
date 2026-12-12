@@ -161,12 +161,13 @@ impl OpcodeMap {
         // `MOVSDrm_alt`: the load that may be rematerialised is the same form.
         let name = name.strip_suffix("_alt").unwrap_or(name);
         // The register moves merge into their first operand, unlike the loads;
-        // so does `movlpd`'s load, which the pin prints as the shorter
-        // `movlps`.
+        // so do `movlpd`'s and `movhpd`'s loads, which the pin prints as the
+        // shorter `movlps` and `movhps`.
         if let Some((merge, letters)) = match name {
             "MOVSSrr" => Some(("movss_low", ['r', 'r'])),
             "MOVSDrr" => Some(("movsd_low", ['r', 'r'])),
             "MOVLPDrm" | "MOVLPSrm" => Some(("movlps_low", ['r', 'm'])),
+            "MOVHPDrm" | "MOVHPSrm" => Some(("movhps_high", ['r', 'm'])),
             _ => None,
         }
         .filter(|(merge, _)| self.forms.iter().any(|f| f.name == *merge))
@@ -280,7 +281,7 @@ fn gpr_xmm_move(name: &str) -> Option<&'static str> {
 /// is `movsd_x`. `SQRTSDr` names its tied source too. A pin name that is none
 /// of these is `None`.
 fn sse(name: &str) -> Option<(String, Option<u32>, Option<u32>, Vec<char>)> {
-    const ARITHMETIC: [&str; 110] = [
+    const ARITHMETIC: [&str; 111] = [
         "ADDSS",
         "ADDSD",
         "SUBSS",
@@ -343,6 +344,7 @@ fn sse(name: &str) -> Option<(String, Option<u32>, Option<u32>, Vec<char>)> {
         "PADDUSW",
         "PADDSB",
         "PADDSW",
+        "PSADBW",
         "PSUBUSB",
         "PSUBUSW",
         "PSUBSB",
@@ -465,7 +467,10 @@ fn sse(name: &str) -> Option<(String, Option<u32>, Option<u32>, Vec<char>)> {
 pub fn memory_bytes(name: &str) -> Option<u32> {
     // `MOV8mr_NOREX` stores `AH`: the byte store it stands for.
     let name = name.strip_suffix("_NOREX").unwrap_or(name);
-    if matches!(name, "MOVQI2PQIrm" | "MOVPQI2QImr" | "MOVLPDrm" | "MOVLPSrm") {
+    if matches!(
+        name,
+        "MOVQI2PQIrm" | "MOVPQI2QImr" | "MOVLPDrm" | "MOVLPSrm" | "MOVHPDrm" | "MOVHPSrm"
+    ) {
         return Some(8);
     }
     if matches!(name, "MOVPDI2DImr" | "MOVDI2PDIrm") {

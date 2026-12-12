@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""vs_external.py OURS_DIST OUT.tsv LEVELS FILES...: x86_64 code bytes of ours, gcc and clang per cell.
+"""vs_external.py [--arch m64|m32] OURS_DIST OUT.tsv LEVELS FILES...: x86 code bytes of ours, gcc and clang per cell (m64: x86_64-linux,
+the default; m32: x86_32-linux, an i486: gcc defaults to i686 and clang to pentium4, which have cmov and SSE2).
 
 Both external columns take `external_flags.flags` (no distro defaults: canary, endbr64, frame pointer) and the program's own
-flags, gcc in the spelling `gcc_program_flags` gives. A program that splits on the compiler, or that gcc cannot take the flags
+flags, gcc in the spelling `gcc_program_flags` gives.
+The columns are the pin's clang and gcc-15 (`bar_compilers`), never PATH's; the file opens with two `# ` lines stamping them. A program that splits on the compiler, or that gcc cannot take the flags
 of, has no gcc column (0). Unreadable cells print EMPTY.
 
 An external .o that calls a libgcc helper (`__popcountdi2`, `__udivti3`) has the helper's code outside it: the program links
@@ -13,12 +15,14 @@ import subprocess
 import sys
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
+import bar_compilers  # noqa: E402
 import cell_flags  # noqa: E402
 import comparable  # noqa: E402
 import external_flags  # noqa: E402
@@ -28,22 +32,39 @@ INCLUDE = ["-I", str(ROOT / "runtime/shared/posix")]
 RELOC = ("-fPIE",)  # what ours emits for x86_64-linux
 
 
-def external_commands(source: str, level: str, include=INCLUDE, reloc=RELOC) -> dict[str, list[str] | None]:
+@dataclass(frozen=True)
+class Arch:
+    target: str  # LLRM_CC_TARGET and object_bytes' target
+    reloc: tuple[str, ...]  # what ours emits
+    machine: tuple[str, ...]  # the machine flags of both bars
+    ours: tuple[str, ...]  # and of ours
+
+
+ARCHES = {
+    "m64": Arch("x86_64-linux", RELOC, (), ()),
+    # `-isystem`: the 32-bit compile finds the multiarch headers (stdint.h) the distro keeps for the 64-bit one.
+    "m32": Arch("x86_32-linux", ("-fno-pic", "-fno-pie"), ("-m32", "-march=i486", "-isystem", "/usr/include/x86_64-linux-gnu"), ("-m32", "-march=i486")),
+}
+
+
+def external_commands(source: str, level: str, include=INCLUDE, reloc=None, arch="m64") -> dict[str, list[str] | None]:
     """The gcc and clang compile lines (without `-c SRC -o OUT`) for a source; None where a column cannot be quoted."""
     program = cell_flags.cell_flags(source)
-    common = list(external_flags.flags("x86", reloc=reloc))
+    target = ARCHES[arch]
+    common = [*target.machine, *external_flags.flags("x86", reloc=target.reloc if reloc is None else reloc)]
     try:
         gcc_program = external_flags.gcc_program_flags(program)
     except ValueError:
         gcc_program = None
     return {
-        "gcc": None if gcc_program is None or comparable.compiler_split(source) else ["gcc", level, "-w", *common, *gcc_program, *include],
-        "clang": ["clang", level, "-w", *common, *program, *include],
+        "gcc": None if gcc_program is None or comparable.compiler_split(source) else [bar_compilers.gcc(), level, "-w", *common, *gcc_program, *include],
+        "clang": [bar_compilers.clang(), level, "-w", *common, *program, *include],
     }
 
 
-def libgcc_path() -> Path:
-    return Path(subprocess.run(["gcc", "-print-libgcc-file-name"], capture_output=True, text=True).stdout.strip())
+def libgcc_path(arch="m64") -> Path:
+    machine = [flag for flag in ARCHES[arch].machine if flag == "-m32"]
+    return Path(subprocess.run([bar_compilers.gcc(), *machine, "-print-libgcc-file-name"], capture_output=True, text=True).stdout.strip())
 
 
 def libgcc_members(nm_output: str) -> dict[str, str]:
@@ -61,20 +82,20 @@ def undefined_helpers(nm_output: str, helpers: dict[str, str]) -> list[str]:
     return sorted({parts[-1] for line in nm_output.splitlines() if (parts := line.split()) and parts[0] == "U" and parts[-1] in helpers})
 
 
-def member_bytes(archive: Path, member: str) -> int:
+def member_bytes(archive: Path, member: str, arch="m64") -> int:
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / member
         with open(out, "wb") as fh:
             subprocess.run(["ar", "p", str(archive), member], stdout=fh, check=True)
-        return object_bytes.object_bytes("x86_64-linux", out)[0]
+        return object_bytes.object_bytes(ARCHES[arch].target, out)[0]
 
 
-def library_calls(obj: Path) -> str:
+def library_calls(obj: Path, arch="m64") -> str:
     """`name:bytes,...` of the libgcc helpers `obj` calls, or `-`."""
-    archive = libgcc_path()
+    archive = libgcc_path(arch)
     helpers = libgcc_members(subprocess.run(["nm", "-A", "--defined-only", str(archive)], capture_output=True, text=True).stdout)
     called = undefined_helpers(subprocess.run(["nm", "-u", str(obj)], capture_output=True, text=True).stdout, helpers)
-    return ",".join(f"{name}:{member_bytes(archive, helpers[name])}" for name in called) or "-"
+    return ",".join(f"{name}:{member_bytes(archive, helpers[name], arch)}" for name in called) or "-"
 
 
 def charged(
@@ -86,9 +107,10 @@ def charged(
 
 
 def one(job):
-    dist, level, src = job
+    dist, level, src, arch = job
     text = Path(src).read_text()
-    lines = {"ours": [f"{dist}/llrm-cc", level, "-w", *cell_flags.cell_flags(text), *INCLUDE], **external_commands(text, level)}
+    target = ARCHES[arch]
+    lines = {"ours": [f"{dist}/llrm-cc", level, "-w", *target.ours, *cell_flags.cell_flags(text), *INCLUDE], **external_commands(text, level, arch=arch)}
     sizes = {}
     calls = {"gcc": "-", "clang": "-"}
     with tempfile.TemporaryDirectory() as tmp:
@@ -97,20 +119,25 @@ def one(job):
                 sizes[name] = 0
                 continue
             out = Path(tmp) / f"{name}.o"
-            env = dict(os.environ, LLRM_CC_TARGET="x86_64-linux")
+            env = dict(os.environ, LLRM_CC_TARGET=target.target)
             run = subprocess.run([*line, "-c", src, "-o", str(out)], env=env, capture_output=True, text=True, timeout=600)
             if run.returncode or not out.exists():
                 return f"EMPTY\t{src}\t{level}\t{name}"
-            sizes[name] = object_bytes.object_bytes("x86_64-linux", out)[0]
+            sizes[name] = object_bytes.object_bytes(target.target, out)[0]
             if name in calls:
-                calls[name] = library_calls(out)
+                calls[name] = library_calls(out, arch)
                 sizes[name] = charged(sizes[name], calls[name])
     return f"{src}\t{level}\t{sizes['ours']}\t{sizes['gcc']}\t{sizes['clang']}\t{calls['gcc']}\t{calls['clang']}"
 
 
 if __name__ == "__main__":
+    arch = "m64"
+    if sys.argv[1] == "--arch":
+        arch = sys.argv[2]
+        del sys.argv[1:3]
     dist, out, levels = sys.argv[1:4]
-    jobs = [(dist, level, file) for file in sys.argv[4:] for level in levels.split(",")]
+    jobs = [(dist, level, file, arch) for file in sys.argv[4:] for level in levels.split(",")]
     with ProcessPoolExecutor(8) as pool, open(out, "w") as fh:
+        fh.write(bar_compilers.stamp())
         for row in pool.map(one, jobs):
             fh.write(row + "\n")

@@ -1858,6 +1858,44 @@ fn an_m64_build_vector_with_undef_lanes_unpacks_no_undef_group() {
     assert_eq!((named("punpckldq"), named("punpcklqdq")), (1, 0));
 }
 
+/// A `<4 x float>` of four variables was a round trip through the stack; the
+/// pin's `LowerBUILD_VECTOR` joins them with `unpcklps` and a 64-bit unpack.
+#[test]
+fn an_m64_v4f32_build_vector_of_variables_is_unpcklps_not_the_stack() {
+    let (unpcklps, unpcklpd, stores) = float_build(["%a", "%b", "%c", "%d"]);
+    assert_eq!((unpcklps, unpcklpd, stores), (2, 1, 1));
+}
+
+/// A `<4 x float>` of constants is one constant-pool load: the float lanes
+/// were taken for variables, so each was loaded and unpacked (nbody_single O3
+/// 680,493 to 689,490 instructions).
+#[test]
+fn an_m64_v4f32_build_vector_of_constants_is_not_unpacked() {
+    let (unpcklps, unpcklpd, _) = float_build(["1.0", "2.0", "3.0", "4.0"]);
+    assert_eq!((unpcklps, unpcklpd), (0, 0));
+}
+
+fn float_build(lanes: [&str; 4]) -> (usize, usize, usize) {
+    let layout =
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n";
+    let mut body = String::new();
+    for (at, lane) in lanes.iter().enumerate() {
+        let from = if at == 0 { "poison".to_owned() } else { format!("%v{}", at - 1) };
+        body += &format!("  %v{at} = insertelement <4 x float> {from}, float {lane}, i64 {at}\n");
+    }
+    let text = format!(
+        "{layout}define void @f(ptr %p, float %a, float %b, float %c, float %d) {{\n{body}  \
+         store <4 x float> %v3, ptr %p, align 16\n  ret void\n}}\n"
+    );
+    let module = llrm_mir::parse::module(&text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+    let named = |name: &str| {
+        done.body.insns().iter().filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some(name))).count()
+    };
+    (named("unpcklps"), named("unpcklpd"), named("movaps"))
+}
+
 /// A shuffle of two `<4 x i32>` or `<2 x i64>` that interleaves their low or
 /// high lanes was expanded to its lanes through the stack (eight moves and a
 /// reload); `lowerShuffleWithUNPCK` makes it one `punpck{l,h}{dq,qdq}`. A mask
@@ -2948,4 +2986,85 @@ fn an_m64_byte_extension_past_a_register_unpacks_the_bytes_once() {
         let names: Vec<&str> = insns.iter().filter_map(|i| i.what.as_ref()?.name.as_deref()).collect();
         assert_eq!(names.iter().filter(|&&name| name == once).count(), 1, "{op}: {names:?}");
     }
+}
+
+/// A loop-carried `<5 x float>` phi was refused ("vector with no register
+/// class"): a value of a lane count that is no power of two crossing a block
+/// has no register breakdown; the pin carries it as a register per lane.
+#[test]
+fn an_m64_five_lane_float_phi_is_selected() {
+    let text = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"
+define float @f(i32 %n, float %a) {
+entry:
+  %x0 = insertelement <5 x float> poison, float %a, i64 0
+  %x = shufflevector <5 x float> %x0, <5 x float> poison, <5 x i32> zeroinitializer
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %j, %loop ]
+  %p = phi <5 x float> [ %x, %entry ], [ %q, %loop ]
+  %q = fadd <5 x float> %p, %x
+  %j = add i32 %i, 1
+  %c = icmp ult i32 %j, %n
+  br i1 %c, label %loop, label %exit
+exit:
+  %r = extractelement <5 x float> %q, i64 3
+  ret float %r
+}
+";
+    let module = llrm_mir::parse::module(text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
+}
+
+/// `llvm.log.f64`, `llvm.exp.f64` and `llvm.atan.f64` at m64 were promoted to
+/// the x87 (`fln`, `fexp`, `fatan`: a result no libm gives, a sequence of
+/// x87 code for one call) where the pin calls libm.
+#[test]
+fn an_m64_log_exp_and_atan_are_libm_calls() {
+    let names = m64_names(
+        "target datalayout = \"e-p:64:64-i64:64-n8:16:32:64\"
+declare double @llvm.log.f64(double)
+declare double @llvm.exp.f64(double)
+declare double @llvm.atan.f64(double)
+define double @f(double %x) {
+entry:
+  %a = call double @llvm.log.f64(double %x)
+  %b = call double @llvm.exp.f64(double %a)
+  %c = call double @llvm.atan.f64(double %b)
+  ret double %c
+}
+",
+    );
+    assert!(names.iter().any(|n| n == "call"), "a call in {names:?}");
+    for x87 in ["fln", "fexp", "fatan"] {
+        assert!(!names.iter().any(|n| n.to_lowercase().starts_with(x87)), "no {x87} in {names:?}");
+    }
+}
+
+/// A search loop over a fixed `i32` or `i16` array failed to compile at -O2
+/// and -O3 (`Legalize(Unsupported VSelect v4i8 "widen select with a condition
+/// of another width")`, then `ConcatVectors v16i1 "promote result"`): the
+/// early-exit plan's `select <4 x i1>` of lane numbers took its mask from a
+/// phi, so the mask had no compare to be rebuilt at the select's width.
+#[test]
+fn an_m64_select_of_lane_numbers_by_a_phi_mask_is_selected() {
+    let text = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"
+define i8 @f(<4 x i32> %a, <4 x i32> %b, <4 x i32> %c, i1 %k) {
+entry:
+  %m1 = icmp eq <4 x i32> %a, %b
+  br i1 %k, label %x, label %y
+y:
+  %m2 = icmp eq <4 x i32> %a, %c
+  br label %x
+x:
+  %m = phi <4 x i1> [ %m1, %entry ], [ %m2, %y ]
+  %s = select <4 x i1> %m, <4 x i8> <i8 0, i8 1, i8 2, i8 3>, <4 x i8> <i8 -1, i8 -1, i8 -1, i8 -1>
+  %r = call i8 @llvm.vector.reduce.umin.v4i8(<4 x i8> %s)
+  ret i8 %r
+}
+declare i8 @llvm.vector.reduce.umin.v4i8(<4 x i8>)
+";
+    let module = llrm_mir::parse::module(text).expect("parses");
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
 }

@@ -58,6 +58,12 @@ pub struct WasmMachine;
 const REGISTERS: i64 = 8;
 
 impl Machine for WasmMachine {
+    /// No vector register: the type legalizer halves a vector down to its
+    /// lanes, so the pipeline takes one.
+    fn has_vector_mir(&self) -> bool {
+        true
+    }
+
     fn may_be_emitted_as_tail_call(&self) -> bool {
         false
     }

@@ -73,15 +73,13 @@ use llrm_mir::module::{
 };
 use llrm_mir::opcode::{BinaryOp, Flags, Opcode};
 use llrm_mir::passes::{Analyses, FunctionPass, PreservedAnalyses, Unit};
-use llrm_mir::tti::{Cost, CostKind, Tti, UnrollingPreferences};
+use llrm_mir::tti::{Cost, CostKind, TripSource, Tti, UnrollingPreferences};
 use llrm_mir::valuetracking::AssumptionCache;
 
 use crate::looppeel::PeelingPreferences;
 use crate::loopunroll::{Exit, Options as UnrollOptions, Unrolled, unroll_loop_blocks};
 
 mod price;
-mod recurrence;
-mod throughput;
 pub use crate::trial;
 
 /// The instructions `analyze_loop_unroll_cost` simulates before it gives up.
@@ -512,6 +510,7 @@ pub(crate) fn gather_unrolling_preferences_of_target(
         max_iterations_count_to_analyze: UNROLL_MAX_ITERATIONS_COUNT_TO_ANALYZE,
         unroll_and_jam: false,
         unroll_and_jam_inner_loop_threshold: 60,
+        trip_source: TripSource::Pin,
     };
     // Override with any target specific settings.
     run.tti.get_unrolling_preferences(has_calls, &mut up);
@@ -1748,10 +1747,6 @@ pub(crate) fn compute_unroll_count(
     if !up.runtime {
         return 0;
     }
-    if recurrence::recurrence_bound(run, lp) {
-        why(run, lp, "runtime unroll: the loop-carried chain bounds a trip (RU-REC)");
-        return 0;
-    }
 
     let mut count = up.default_unroll_runtime_count;
     // Reduce the count to the largest power-of-two factor of the original count
@@ -2057,6 +2052,7 @@ fn try_to_unroll_loop(
     // OB1: a bound the object gives is unrolled by in full, to the target's
     // cap.
     if let Some(cap) = object_bounded {
+        up.trip_source = TripSource::ObjectBound;
         up.upper_bound = true;
         up.max_upper_bound = up.max_upper_bound.max(cap);
     }
@@ -3130,8 +3126,8 @@ pub fn unroll_function(
     unroll_function_on(module, name, tti, options, None)
 }
 
-/// `unroll_function` for a program of its own for `target`: the machine's costs
-/// and throughput model.
+/// `unroll_function` for a program of its own for `target`: the machine's
+/// costs.
 pub fn unroll_function_on(
     module: &mut llrm_mir::module::Module,
     name: &str,
@@ -3200,3 +3196,7 @@ pub(crate) fn unroll_function_hiding(
 #[cfg(test)]
 #[path = "loopunrollpass_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "loopunrollpass_object_bound_tests.rs"]
+mod object_bound_tests;

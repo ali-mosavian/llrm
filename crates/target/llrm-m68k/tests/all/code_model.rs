@@ -203,11 +203,27 @@ fn no_model_given_a_small_module_stays_pc_relative() {
 /// small, and the `(d16,%pc)` reference to `g` was out of reach once the code
 /// is counted.
 fn big_function_ir() -> String {
+    stores_ir(6_000)
+}
+
+/// [`big_function_ir`] with `count` stores (6 B of code each).
+fn stores_ir(count: usize) -> String {
+    stores_calling_ir(count, "")
+}
+
+/// [`stores_ir`] with a call to the runtime routine `routine` (none when
+/// empty).
+fn stores_calling_ir(
+    count: usize,
+    routine: &str,
+) -> String {
     let stores: String =
-        (0..6_000).map(|n| format!("  store volatile i32 {}, ptr @g, align 4\n", 100_000 + n)).collect();
+        (0..count).map(|n| format!("  store volatile i32 {}, ptr @g, align 4\n", 100_000 + n)).collect();
+    let call = if routine.is_empty() { String::new() } else { format!("  call void @{routine}()\n") };
+    let declare = if routine.is_empty() { String::new() } else { format!("declare void @{routine}()\n") };
     format!(
         "target datalayout = \"E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16\"\n@g = global i32 0\n\
-         define void @big() {{\n{stores}  ret void\n}}\n"
+         {declare}define void @big() {{\n{stores}{call}  ret void\n}}\n"
     )
 }
 
@@ -219,5 +235,258 @@ fn auto_counts_the_code_with_the_data_against_the_reach() {
         let auto = object_in(&ir, cpu, Level::Os, "big", CodeModel::Auto).expect("auto compiles");
         let medium = object_in(&ir, cpu, Level::Os, "big", CodeModel::Medium).expect("medium compiles");
         assert_eq!(auto, medium, "text and data pass 32 KiB: absolute data, as medium");
+    }
+}
+
+/// `fcmp_all` at 68000 -O2 is 22.8 KB of code and 56 B of `.bss`, under the
+/// 32 KiB reach, yet did not link: its soft-float routines sit between its code
+/// and its `.bss` (`relocation truncated to fit: R_68K_PC16 against .bss`, 2
+/// cells of the corpus). `Auto` keeps `LIBRARY_ROOM` of the reach free.
+#[test]
+fn auto_leaves_room_for_the_runtime_the_module_pulls() {
+    for cpu in ["68000", "68020"] {
+        let cpu = cpu_of(cpu).unwrap();
+        let ir = stores_calling_ir(3_400, "__divsi3");
+        let auto = object_in(&ir, cpu, Level::Os, "big", CodeModel::Auto).expect("auto compiles");
+        let medium = object_in(&ir, cpu, Level::Os, "big", CodeModel::Medium).expect("medium compiles");
+        let small = object_in(&ir, cpu, Level::Os, "big", CodeModel::Small).expect("small compiles");
+        assert_ne!(small, medium, "the module is big enough to tell the models apart");
+        assert_eq!(auto, medium, "{cpu:?}: about 20 KB of code leaves under the room for the runtime");
+    }
+}
+
+#[test]
+fn auto_keeps_a_module_that_leaves_the_room_pc_relative() {
+    for cpu in ["68000", "68020"] {
+        let cpu = cpu_of(cpu).unwrap();
+        let ir = stores_ir(1_500);
+        let auto = object_in(&ir, cpu, Level::Os, "big", CodeModel::Auto).expect("auto compiles");
+        let small = object_in(&ir, cpu, Level::Os, "big", CodeModel::Small).expect("small compiles");
+        assert_eq!(auto, small, "{cpu:?}: about 9 KB of code leaves the room");
+    }
+}
+
+/// `early_exit_widths` (19,200 B of `.bss`, 0.5 KB of code, no runtime routine)
+/// went absolute once `LIBRARY_ROOM` was kept for every module: 3,879,818 ->
+/// 4,687,294 clocks at 68000 -O2 (+21%), 0.86 -> 1.04 of gcc. A module that
+/// refers to no runtime routine pulls none, so it keeps the whole reach.
+#[test]
+fn auto_keeps_the_whole_reach_for_a_module_that_pulls_no_runtime() {
+    for cpu in ["68000", "68020"] {
+        let cpu = cpu_of(cpu).unwrap();
+        let ir = stores_ir(3_400);
+        let auto = object_in(&ir, cpu, Level::Os, "big", CodeModel::Auto).expect("auto compiles");
+        let small = object_in(&ir, cpu, Level::Os, "big", CodeModel::Small).expect("small compiles");
+        assert_eq!(auto, small, "{cpu:?}: about 20 KB of code and no runtime routine stays pc-relative");
+    }
+}
+
+/// Only a routine the compiler's lowering introduces (its libcall tables)
+/// pulls the runtime: a call to the module's own `__`-named routine does not
+/// reserve the room, and renaming a runtime routine would not change that.
+#[test]
+fn auto_reserves_room_for_a_libcall_not_for_a_double_underscore_name() {
+    for cpu in ["68000", "68020"] {
+        let cpu = cpu_of(cpu).unwrap();
+        let ir = stores_calling_ir(3_400, "__user_hook");
+        let auto = object_in(&ir, cpu, Level::Os, "big", CodeModel::Auto).expect("auto compiles");
+        let small = object_in(&ir, cpu, Level::Os, "big", CodeModel::Small).expect("small compiles");
+        assert_eq!(auto, small, "{cpu:?}: a user routine is not the runtime");
+    }
+}
+
+/// `plat/synth/synth.c` (97 KB of code at 68000 -O2) was built twice, 99.6 Gi
+/// instructions of which half was the pc-relative build thrown away: the
+/// whole backend ran for data the code could not reach. A module the size
+/// table puts far past the reach (here 18 KB of code and 26 KB of data) is
+/// built once, as medium.
+/// `@g` and 26 KB of zeros beside it.
+const PADDED_G: &str = "@g = global i32 0\n@pad = global [26000 x i8] zeroinitializer\n";
+
+#[test]
+fn auto_builds_a_module_far_past_the_reach_once() {
+    for cpu in ["68000", "68020"] {
+        let cpu = cpu_of(cpu).unwrap();
+        let ir = stores_ir(3_000).replacen("@g = global i32 0\n", PADDED_G, 1);
+        let lowered = |model| {
+            let before = llrm_m68k::driver::lowerings();
+            let object = object_in(&ir, cpu, Level::Os, "big", model).expect("compiles");
+            (object, llrm_m68k::driver::lowerings() - before)
+        };
+        let (auto, built) = lowered(CodeModel::Auto);
+        let (medium, once) = lowered(CodeModel::Medium);
+        assert_eq!(auto, medium, "{cpu:?}: absolute data");
+        assert_eq!(built, once, "{cpu:?}: Auto built the function {built} times, medium {once}");
+    }
+}
+
+/// The estimate is a floor on a verdict, not the verdict: a module a little
+/// past what is left of the reach (the text known only once built) still
+/// takes the second build.
+#[test]
+fn auto_still_rebuilds_a_module_the_estimate_leaves_in_doubt() {
+    for cpu in ["68000", "68020"] {
+        let cpu = cpu_of(cpu).unwrap();
+        let ir = stores_calling_ir(3_400, "__divsi3");
+        let lowered = |model| {
+            let before = llrm_m68k::driver::lowerings();
+            let object = object_in(&ir, cpu, Level::Os, "big", model).expect("compiles");
+            (object, llrm_m68k::driver::lowerings() - before)
+        };
+        let (auto, built) = lowered(CodeModel::Auto);
+        let (_, once) = lowered(CodeModel::Small);
+        assert_eq!(auto, object_in(&ir, cpu, Level::Os, "big", CodeModel::Medium).unwrap(), "{cpu:?}: absolute data");
+        assert_eq!(built, 2 * once, "{cpu:?}: built {built} times, a small build is {once}");
+    }
+}
+
+/// The bytes of `.text` of an ELF32 big-endian object.
+fn text_size(elf: &[u8]) -> usize {
+    let word = |at: usize| u32::from_be_bytes(elf[at..at + 4].try_into().unwrap()) as usize;
+    let half = |at: usize| u16::from_be_bytes(elf[at..at + 2].try_into().unwrap()) as usize;
+    let (table, entry, count, names) = (word(0x20), half(0x2E), half(0x30), half(0x32));
+    let name_at = word(table + names * entry + 0x10);
+    (0..count)
+        .find_map(|n| {
+            let header = table + n * entry;
+            let start = name_at + word(header);
+            (elf[start..].starts_with(b".text\0")).then(|| word(header + 0x14))
+        })
+        .unwrap_or(0)
+}
+
+/// Whatever the estimate says, Auto ends where the rule on the built object
+/// puts it: small while text + data stay in what is left of the reach (all of
+/// it for a module that calls no libcall, 16 KiB less for one that does),
+/// else medium. The old rule, run on the small build, is the oracle; the
+/// fixtures take the estimate's skip, its doubt band and the small side.
+#[test]
+fn auto_ends_where_the_build_rule_puts_it_whatever_the_estimate_says() {
+    let padded = |stores: usize, pad: usize, routine: &str| {
+        let ir = stores_calling_ir(stores, routine).replacen(
+            "@g = global i32 0\n",
+            &format!("@g = global i32 0\n@pad = global [{pad} x i8] zeroinitializer\n"),
+            1,
+        );
+        (ir, 4 + pad, if routine.is_empty() { 0 } else { CodeModel::LIBRARY_ROOM })
+    };
+    // the module, its data and the room of the runtime it pulls
+    let cases = [
+        padded(1_500, 0, "__divsi3"),
+        padded(3_400, 0, ""),
+        padded(3_400, 0, "__divsi3"),
+        padded(3_000, 26_000, ""),
+        (band_ir(3_000, 17_000), 17_000, 0),
+        (band_ir(3_000, 14_000), 14_000, 0),
+    ];
+    for cpu in ["68000", "68020"] {
+        let cpu = cpu_of(cpu).unwrap();
+        for (ir, data, room) in &cases {
+            let auto = object_in(ir, cpu, Level::Os, "big", CodeModel::Auto).expect("auto compiles");
+            let small = object_in(ir, cpu, Level::Os, "big", CodeModel::Small).expect("small compiles");
+            let medium = object_in(ir, cpu, Level::Os, "big", CodeModel::Medium).expect("medium compiles");
+            let past = text_size(&small) + data > CodeModel::SMALL_REACH - room;
+            let want = if past { medium } else { small };
+            assert_eq!(auto, want, "{cpu:?}: {data} B of data, room {room}: past {past}");
+        }
+    }
+}
+
+/// A function whose trial builds run at -Os (a compare destination, a
+/// join order and a multiply are each tried both ways).
+const TRIAL_FN: &str = "declare i32 @ext(i32)
+define i32 @h(i32 %a, i32 %b, ptr %p, ptr %q) {
+entry:
+  %c = icmp sgt i32 %a, %b
+  br i1 %c, label %x, label %y
+x:
+  store i32 %a, ptr %p
+  %u = load i32, ptr %q
+  br label %z
+y:
+  store i32 %b, ptr %p
+  %v = load i32, ptr %q
+  %w = add i32 %v, 7
+  br label %z
+z:
+  %m = phi i32 [%u, %x], [%w, %y]
+  %s = mul i32 %m, 5
+  %r = call i32 @ext(i32 %s)
+  %t = add i32 %r, %a
+  %k = icmp slt i32 %t, 100
+  %j = zext i1 %k to i32
+  %o = sub i32 %t, %j
+  ret i32 %o
+}
+";
+
+/// `stores` stores and `pad` bytes of data beside [`TRIAL_FN`].
+fn band_ir(
+    stores: usize,
+    pad: usize,
+) -> String {
+    let global = format!("@g = global i32 0\n@pad = global [{pad} x i8] zeroinitializer\n");
+    stores_ir(stores).replacen("@g = global i32 0\n", &global, 1) + TRIAL_FN
+}
+
+/// `exec.c` (20 KB of code and a trial per function) at 68000 -O1 built each
+/// function 38 times: 19 trial builds for the pc-relative model, thrown away,
+/// and 19 for the absolute one. A module the size table leaves in doubt is
+/// measured by one build per function with no trials, and the trials run once.
+#[test]
+fn auto_measures_a_module_in_doubt_without_trials() {
+    for cpu in ["68000", "68020"] {
+        let cpu = cpu_of(cpu).unwrap();
+        let ir = band_ir(3_000, 17_000);
+        let counted = |model| {
+            let before = llrm_m68k::compile::runs().builds;
+            let object = object_in(&ir, cpu, Level::Os, "big", model).expect("compiles");
+            (object, llrm_m68k::compile::runs().builds - before)
+        };
+        let (auto, built) = counted(CodeModel::Auto);
+        let (medium, once) = counted(CodeModel::Medium);
+        assert!(once > 2, "{cpu:?}: premise: a trial fires ({once} builds of 2 functions)");
+        assert_eq!(auto, medium, "{cpu:?}: absolute data");
+        assert!(built <= once + 2, "{cpu:?}: {built} builds: the trials once ({once}), a measure per function");
+    }
+}
+
+/// A module far under the reach is not measured: its one build is the one kept.
+#[test]
+fn auto_builds_a_module_clearly_within_the_reach_once() {
+    for cpu in ["68000", "68020"] {
+        let cpu = cpu_of(cpu).unwrap();
+        let layout = "target datalayout = \"E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16\"";
+        let ir = format!("{layout}\n{TRIAL_FN}");
+        let counted = |model| {
+            let before = llrm_m68k::compile::runs().builds;
+            let object = object_in(&ir, cpu, Level::Os, "h", model).expect("compiles");
+            (object, llrm_m68k::compile::runs().builds - before)
+        };
+        let (auto, built) = counted(CodeModel::Auto);
+        let (small, once) = counted(CodeModel::Small);
+        assert_eq!(auto, small, "{cpu:?}: pc-relative data");
+        assert_eq!(built, once, "{cpu:?}: Auto built {built} times, small {once}");
+    }
+}
+
+/// A module the estimate leaves in doubt that stays pc-relative: the measuring
+/// build is the first build of each function's trials, and is not made again
+/// (`operands.c` at -O1 cost 20% more to compile than before the measure, and
+/// `control.c` 17%, for an object the measure did not change).
+#[test]
+fn auto_does_not_build_a_measured_module_that_stays_small_twice() {
+    for cpu in ["68000", "68020"] {
+        let cpu = cpu_of(cpu).unwrap();
+        let ir = band_ir(2_500, 4_000);
+        let counted = |model| {
+            let before = llrm_m68k::compile::runs().builds;
+            let object = object_in(&ir, cpu, Level::Os, "big", model).expect("compiles");
+            (object, llrm_m68k::compile::runs().builds - before)
+        };
+        let (auto, built) = counted(CodeModel::Auto);
+        let (small, once) = counted(CodeModel::Small);
+        assert_eq!(auto, small, "{cpu:?}: pc-relative data");
+        assert_eq!(built, once, "{cpu:?}: Auto built {built} times, small {once}");
     }
 }

@@ -8,6 +8,7 @@ mod data;
 pub mod flags;
 pub mod policy;
 pub mod trial;
+pub mod trialrun;
 
 use std::path::PathBuf;
 
@@ -97,6 +98,8 @@ pub struct Options {
     /// on an IR the mid-end already made (the pin's `llc` takes its input as it
     /// is).
     pub no_midend: bool,
+    /// Run only the pipeline's llc-side passes (`Applied::llc_side_only`).
+    pub llc_passes_only: bool,
     /// The library routines the target's runtime has, each with the calling
     /// convention (LLVM's number) a call of it is made in: `memcpy` is a call
     /// where it is named, the selector's `rep movs` where not; and the symbol
@@ -137,6 +140,7 @@ impl Options {
             stack_check: false,
             isel,
             no_midend: false,
+            llc_passes_only: false,
             libcalls: Vec::new(),
             wasm_exceptions: false,
         }
@@ -391,7 +395,15 @@ pub fn optimized_program(
         None => return Err(format!("the module states no datalayout; {}'s is `{layout}`", options.arch.name())),
     }
     let cpu = options.cpu()?;
-    let mut program = Program::new(vec![module], cpu.target_under(&*options.arch, options.abi.as_deref()))?;
+    let target = cpu.target_under(&*options.arch, options.abi.as_deref());
+    if let Some(tti) = target.tti() {
+        // -Os keeps the pair's two calls: they are fewer bytes than the
+        // multiply-subtract the pin's `DivRemPairs` writes (DR1).
+        tti.set_wide_divide_libcall(
+            !options.pipeline.for_size && options.libcalls.iter().any(|(name, ..)| name == "__divdi3"),
+        );
+    }
+    let mut program = Program::new(vec![module], target)?;
     if llrm_support::debug::verifying() {
         timed("mir verify frontend", || verified(&program, "the frontend"))?;
     }
@@ -590,8 +602,12 @@ pub fn optimized(
                 .try_for_each(|module| crate::backend::assignment_tracking::tracked(module).map(drop))
         })?;
     }
-    let applied =
-        llrm_transforms::pipeline::Applied { options: pipeline, dump: options.dump.clone(), ..Default::default() };
+    let applied = llrm_transforms::pipeline::Applied {
+        options: pipeline,
+        dump: options.dump.clone(),
+        llc_side_only: options.llc_passes_only,
+        ..Default::default()
+    };
     // The pipeline sees an atomic access as a call it cannot move.
     program.modules.iter_mut().try_for_each(llrm_mir::atomic::hidden)?;
     if !options.no_midend {
@@ -889,6 +905,7 @@ pub fn statement_table(
         entry: 0,
         stack_check: None,
         probe_stack: None,
+        unwind: true,
         registers,
     }
 }
