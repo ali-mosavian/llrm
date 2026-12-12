@@ -80,6 +80,7 @@ mod chain;
 mod class_split;
 mod cmp_carry;
 mod cmp_sel_price;
+mod cmp_shift;
 mod cmpa;
 mod cmpa_post_increment;
 mod cmpa_word;

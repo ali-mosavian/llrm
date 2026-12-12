@@ -19,6 +19,7 @@ pub mod classsplit;
 pub mod cmpcarry;
 pub mod cmpdup;
 pub mod cmpelim;
+pub mod cmpshift;
 pub mod commutative;
 pub mod compile;
 pub mod constreg;
