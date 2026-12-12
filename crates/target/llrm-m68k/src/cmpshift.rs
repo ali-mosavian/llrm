@@ -11,11 +11,11 @@
 //! `bne` and `beq`: `v - (2^s - 1)` is positive exactly when `v >> s` is not
 //! zero.
 //!
-//! DEVIATE ([`Options::reuse_shift_flags`], exit 2026-11-20): the pin has no
-//! such step; instcombine turns `(v >> s) != 0` into `v > 2^s - 1` and the
-//! backend keeps the compare (hex -Os at 68020: `cmpi.l #15` is 6 B, gcc's
-//! loop ends on the `lsr`). Reason: best of gcc and clang is the goal, and
-//! `while (v >>= s)` digit loops are common. Off for `Options::PINNED`.
+//! DEVIATE M68K-SHIFT-FLAGS m68k 2027-03-12
+//! ([`Options::reuse_shift_flags`]): the pin has no such step; instcombine
+//! turns `(v >> s) != 0` into `v > 2^s - 1` and the backend keeps the compare
+//! (gcc's loop ends on the `lsr`). Reason: best of gcc and clang is the goal,
+//! and `while (v >>= s)` digit loops are common. Off for `Options::PINNED`.
 //!
 //! # See also
 //! `X86InstrInfo::optimizeCompareInstr` (X86InstrInfo.cpp L5473, pin
