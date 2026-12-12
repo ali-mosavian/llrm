@@ -2394,7 +2394,7 @@ impl Builder<'_> {
         // `copy_is_longer_than_call`) decides a byval argument's copy too.
         // The pin's `CreateCopyOfByValArgument` is always inline.
         if self.has_opt_size()
-            && self.string_instructions().is_some()
+            && self.target.string_instructions
             && self.copy_is_longer_than_call(size, src)
             && self.rep_movsb_copy()
             && self.rep_movs_within_limit(size)
