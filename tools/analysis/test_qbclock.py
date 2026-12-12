@@ -623,3 +623,30 @@ def test_a_program_with_an_in_file_is_counted_fed_not_on_an_empty_stdin(tmp_path
     fed = qbclock.instructions_once(str(exe), str(prog), tmp_path)
     assert fed > unfed * 1.2, (fed, unfed)
     assert qbclock.program_stdin(str(prog), tmp_path) == b"seven\n" * 400
+
+
+def test_a_compile_is_counted_twice_under_perf_when_asked(tmp_path):
+    """The compile-time table: instructions:u of the whole compiler process tree, a first and an A/A run, one csv each."""
+    env, log = rig(tmp_path)
+    where = tmp_path / "counts"
+    where.mkdir()
+    env["QBCLOCK_COUNT"] = str(where)
+    for variant in ("gcc", "clang", "ours"):
+        assert compile_line(env, "m64", variant).returncode == 0
+        for tag in ("a", "b"):
+            text = (where / f"x.o.{variant}.{tag}.csv").read_text()
+            assert "instructions:u" in text, text
+    assert len(log.read_text().splitlines()) == 6, "each compile runs twice: counted and A/A"
+
+
+def test_two_units_of_one_basename_are_counted_apart(tmp_path):
+    """The Gi table keyed units by basename: QB has app/console.c and plat/host/console.c, one csv overwrote the other and 124 of 126 units were read."""
+    env, _ = rig(tmp_path)
+    where = tmp_path / "counts"
+    where.mkdir()
+    env["QBCLOCK_COUNT"] = str(where)
+    env = dict(env, QBA="m64", QBV="gcc", QBL="Os")
+    for sub in ("app", "plat"):
+        (tmp_path / sub).mkdir()
+        subprocess.run([QBCC, "-c", "x.c", "-o", f"{sub}/x.o"], env=env, capture_output=True, text=True)
+    assert sorted(p.name for p in where.glob("*.a.csv")) == ["app__x.o.gcc.a.csv", "plat__x.o.gcc.a.csv"]
