@@ -2057,10 +2057,10 @@ fn llc_side(
     program: &mut Program,
     applied: &Applied,
 ) {
-    // `buildModuleOptimizationPipeline` (PassBuilderPipelines.cpp:1567,
-    // d1106deb71cc). DEVIATE (owner w9, exit 2026-11-20): made even where not
-    // held, as GlobalDCE, which LLVM runs after this point, abandoned it
-    // here.
+    // `RecomputeGlobalsAAPass`, `buildModuleOptimizationPipeline`
+    // (PassBuilderPipelines.cpp:1567, d1106deb71cc): it makes GlobalsAA
+    // whether or not one is held. Without it the later stages make it again
+    // (`test_the_llvm_order_does_not_make_globals_aa_again_for_each_function_stage`).
     manager.recompute::<GlobalsAA>();
     manager.recompute::<GlobalsModRefAnalysis>();
     // The summaries are made. The passes below move and rewrite what a function
