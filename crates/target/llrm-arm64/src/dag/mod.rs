@@ -6,6 +6,7 @@ pub mod bitfield;
 pub mod call;
 pub mod ccmp;
 pub mod combine;
+pub mod condcombine;
 pub mod emit;
 pub mod f128;
 pub mod function;
