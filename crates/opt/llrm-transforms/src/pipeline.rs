@@ -292,9 +292,9 @@ pub struct Options {
     /// default pipelines (`enable-loopinterchange`) at every level but -O0.
     pub interchange: bool,
     /// `-floop-unroll-and-jam`: LLVM's `LoopUnrollAndJamPass`, in the Late
-    /// stage (L1474). DEVIATE (owner m64, exit 2026-11-30): the pin's default
-    /// pipelines have it off (`enable-unroll-and-jam`); it is on at -O3 and
-    /// -Omax, where the particle row gains from it.
+    /// stage (L1474). DEVIATE UJ-O3 (owner x86-m64, exit 2027-03-10): the pin's
+    /// default pipelines have it off (`enable-unroll-and-jam`); it is on at
+    /// -O3 and -Omax, where the particle row gains from it.
     pub unroll_and_jam: bool,
     /// `-f[no-]vectorize`, `PTO.LoopVectorization`: LLVM's
     /// `LoopVectorizePass`, which clang runs at -O2 and up.
