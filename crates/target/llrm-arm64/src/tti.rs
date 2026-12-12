@@ -1133,6 +1133,14 @@ impl Tti for AArch64 {
         vector_divide_by_constant_cost(op, ty, second, kind).or_else(|| self.vector_arithmetic_cost(op, ty, kind))
     }
 
+    /// The pin's `-enable-early-exit-vectorization` (on): a loop that leaves
+    /// where a loaded value says so (a byte compare, a `strlen`) runs in
+    /// vectors. Off, memfuncs_runtime -O2 ran 102,250,895 instructions against
+    /// the pin's 14,379,394.
+    fn vectorizes_early_exit(&self) -> bool {
+        true
+    }
+
     fn vectorizes_size_priced(&self) -> bool {
         true
     }
