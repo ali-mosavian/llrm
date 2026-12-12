@@ -57,7 +57,7 @@ impl Target for Arm64 {
         crate::expand_imm::cheap_move_immediate
     }
 
-    // DEVIATE LICM-SWITCH-ARM64 (owner arm64, exit 2026-12-31): the walk goes
+    // DEVIATE LICM-SWITCH-ARM64 (owner arm64, exit 2027-03-31): the walk goes
     // below a large switch at every level. Measured 2026-12-03 on tip
     // 8a956e0b0f and head 84c2ba2b34, with the pin's stop QB arm64 grew +344 B
     // to +400 B at O1-O3 and +504 B at -Os (exec.o), and all 13 programs
