@@ -157,17 +157,24 @@ def build(arch, level, variant, dist, src, out, detclock=False):
     return 0 if ok else 1
 
 
+def program_stdin(prog, cwd="."):
+    """The bytes a program reads: its sibling `.in`, else none. An empty stdin stopped every corpus game with a `.in` at its first
+    prompt (01_aceyducey 728,619 instructions against 1,045,878 fed; ftball ours/gcc +1.1% against +2.8%). Every column gets the same bytes."""
+    path = (Path(cwd) / prog).with_suffix(".in")
+    return path.read_bytes() if path.is_file() else b""
+
+
 def count(exe, prog, cwd="."):
     """Guest instructions executed by an arm64 `exe prog` under qemu-user (`execcount.count`). One side alone: an A/B
     is `count_ab`, never two of these from two build directories (the QB runtime reads its directory)."""
-    return execcount.count(("qemu-aarch64",), execcount.Run(Path(exe).resolve(), (prog,), Path(cwd)))
+    return execcount.count(("qemu-aarch64",), execcount.Run(Path(exe).resolve(), (prog,), Path(cwd), program_stdin(prog, cwd)))
 
 
 def count_ab(exe_a, exe_b, prog, cwd="."):
     """(a, b, a again) for `exe_a prog` and `exe_b prog`, all copied into one directory and run from `cwd`: an A/B and
     the A/A that is its noise."""
     with tempfile.TemporaryDirectory(prefix="qbclock-ab-") as tmp:
-        a, b, again = (execcount.Run(one, (prog,), Path(cwd)) for one in execcount.staged([Path(exe_a), Path(exe_b), Path(exe_a)], Path(tmp)))
+        a, b, again = (execcount.Run(one, (prog,), Path(cwd), program_stdin(prog, cwd)) for one in execcount.staged([Path(exe_a), Path(exe_b), Path(exe_a)], Path(tmp)))
         first, second = execcount.count_pair(("qemu-aarch64",), a, b)
         return first, second, execcount.count_pair(("qemu-aarch64",), a, again)[1]
 
@@ -176,7 +183,7 @@ def count_set(exe_a, others, prog, cwd="."):
     """(a, [each other], a at a copy): A at its own path and at a copy, each other build once, all staged into one
     directory and run from `cwd`; `execcount.count_set` refuses sides that start differently."""
     with tempfile.TemporaryDirectory(prefix="qbclock-set-") as tmp:
-        runs = [execcount.Run(one, (prog,), Path(cwd)) for one in execcount.staged([Path(exe_a), *map(Path, others), Path(exe_a)], Path(tmp))]
+        runs = [execcount.Run(one, (prog,), Path(cwd), program_stdin(prog, cwd)) for one in execcount.staged([Path(exe_a), *map(Path, others), Path(exe_a)], Path(tmp))]
         counts = execcount.count_set(("qemu-aarch64",), runs)
         return counts[0], counts[1:-1], counts[-1]
 
@@ -392,7 +399,7 @@ def launcher_of(prefix):
 
 def instructions_once(exe, prog, cwd, launcher=()):
     """instructions:u of one unpinned run of `exe prog`, main thread only (`execcount.count`); under `launcher` the guest instructions."""
-    got = execcount.count(launcher, execcount.Run(Path(exe), (prog,), Path(cwd)), timeout=300)
+    got = execcount.count(launcher, execcount.Run(Path(exe), (prog,), Path(cwd), program_stdin(prog, cwd)), timeout=300)
     if got is None:
         raise SystemExit(f"qbclock: perf read no instructions from {exe} {prog}")
     return float(got)
