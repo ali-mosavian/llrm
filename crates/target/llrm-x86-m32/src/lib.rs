@@ -406,7 +406,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // DEVIATE CS2 (owner x86-m32, exit 2027-03-10): see
         // `Tti::sinks_select_arms_needs_other_operand`.
         sink_select_arms_needs_other_operand: true,
-        // DEVIATE SELECT-OPT-I486 (owner x86-m32-b, exit 2026-12-20; the
+        // DEVIATE SELECT-OPT-I486 (owner x86-m32, exit 2027-03-12; the
         // pin's `llc` has
         // `-disable-select-optimize` on): the i486 has no `cmov`, so a select
         // is a branch whatever is done;
@@ -414,12 +414,11 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // into the arm. A taken `jcc` is 3 clocks, a fallen-through one 1
         // (`timings.times`).
         select_optimize_penalty: Some(2),
-        // DEVIATE IND-PREFIX (owner x86-m32, exit 2026-12-21): `short i` is a
+        // DEVIATE IND-PREFIX (owner x86-m32, exit 2027-03-12): `short i` is a
         // 32-bit counter; the 486 and P5 pay a prefix on every 16-bit
-        // operation (ring -O2: 67177 clk, gcc 61179). 2026-11-30: the pin
-        // emits `cmp cx, 30003` in ring where this emits `cmp ecx`; bytes
-        // -1 (ring) and +1 (tile). `modelclk.py` does not price the prefix
-        // (ring 60354 clk either way), so there is no clock re-measure yet.
+        // operation. 2026-12-12, 486 model, off against kept: ring -O2
+        // 66,154 -> 60,153 clk (-9.1%, instructions equal), tile -26 clk; QB
+        // m32 0 of 126 modules differ at -O1..-Os.
         prefixed_16_bit_counters: true,
         // DEVIATE REC5-1 (owner x86, exit 2026-12-31), not at -Os:
         // see `Tuning::ipsccp_widen_keeps_sign`.
