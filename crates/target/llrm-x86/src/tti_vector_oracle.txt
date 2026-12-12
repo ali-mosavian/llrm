@@ -85,8 +85,14 @@ code-size extract 2xdouble 0 0
 code-size extract 2xdouble 1 1
 code-size extract 2xfloat 0 0
 code-size extract 2xfloat 1 1
+code-size extract 2xi16 0 1
+code-size extract 2xi16 1 1
+code-size extract 2xi32 0 1
+code-size extract 2xi32 1 2
 code-size extract 2xi64 0 1
 code-size extract 2xi64 1 2
+code-size extract 2xi8 0 1
+code-size extract 2xi8 1 2
 code-size extract 2xptr 0 2
 code-size extract 2xptr 1 2
 code-size extract 32xfloat 0 0
@@ -129,10 +135,18 @@ code-size extract 4xfloat 0 0
 code-size extract 4xfloat 1 1
 code-size extract 4xfloat 2 1
 code-size extract 4xfloat 3 1
+code-size extract 4xi16 0 1
+code-size extract 4xi16 1 1
+code-size extract 4xi16 2 1
+code-size extract 4xi16 3 1
 code-size extract 4xi32 0 1
 code-size extract 4xi32 1 2
 code-size extract 4xi32 2 2
 code-size extract 4xi32 3 2
+code-size extract 4xi8 0 1
+code-size extract 4xi8 1 2
+code-size extract 4xi8 2 2
+code-size extract 4xi8 3 2
 code-size extract 4xptr 0 2
 code-size extract 4xptr 1 2
 code-size extract 4xptr 2 2
@@ -161,6 +175,14 @@ code-size extract 8xi16 4 1
 code-size extract 8xi16 5 1
 code-size extract 8xi16 6 1
 code-size extract 8xi16 7 1
+code-size extract 8xi8 0 1
+code-size extract 8xi8 1 2
+code-size extract 8xi8 2 2
+code-size extract 8xi8 3 2
+code-size extract 8xi8 4 2
+code-size extract 8xi8 5 2
+code-size extract 8xi8 6 2
+code-size extract 8xi8 7 2
 code-size extract 8xptr 0 2
 code-size extract 8xptr 1 2
 code-size extract 8xptr 2 2
@@ -492,12 +514,30 @@ code-size insert 2xfloat 0 poison 0
 code-size insert 2xfloat 0 vector 1
 code-size insert 2xfloat 1 poison 2
 code-size insert 2xfloat 1 vector 2
+code-size insert 2xi16 0 null 1
+code-size insert 2xi16 0 poison 1
+code-size insert 2xi16 0 vector 1
+code-size insert 2xi16 1 null 1
+code-size insert 2xi16 1 poison 1
+code-size insert 2xi16 1 vector 1
+code-size insert 2xi32 0 null 3
+code-size insert 2xi32 0 poison 1
+code-size insert 2xi32 0 vector 3
+code-size insert 2xi32 1 null 3
+code-size insert 2xi32 1 poison 3
+code-size insert 2xi32 1 vector 3
 code-size insert 2xi64 0 null 2
 code-size insert 2xi64 0 poison 1
 code-size insert 2xi64 0 vector 2
 code-size insert 2xi64 1 null 2
 code-size insert 2xi64 1 poison 2
 code-size insert 2xi64 1 vector 2
+code-size insert 2xi8 0 null 3
+code-size insert 2xi8 0 poison 1
+code-size insert 2xi8 0 vector 3
+code-size insert 2xi8 1 null 3
+code-size insert 2xi8 1 poison 3
+code-size insert 2xi8 1 vector 3
 code-size insert 32xfloat 0 poison 0
 code-size insert 32xfloat 0 vector 1
 code-size insert 32xfloat 1 poison 2
@@ -578,6 +618,18 @@ code-size insert 4xfloat 2 poison 2
 code-size insert 4xfloat 2 vector 2
 code-size insert 4xfloat 3 poison 2
 code-size insert 4xfloat 3 vector 2
+code-size insert 4xi16 0 null 1
+code-size insert 4xi16 0 poison 1
+code-size insert 4xi16 0 vector 1
+code-size insert 4xi16 1 null 1
+code-size insert 4xi16 1 poison 1
+code-size insert 4xi16 1 vector 1
+code-size insert 4xi16 2 null 1
+code-size insert 4xi16 2 poison 1
+code-size insert 4xi16 2 vector 1
+code-size insert 4xi16 3 null 1
+code-size insert 4xi16 3 poison 1
+code-size insert 4xi16 3 vector 1
 code-size insert 4xi32 0 null 3
 code-size insert 4xi32 0 poison 1
 code-size insert 4xi32 0 vector 3
@@ -590,6 +642,18 @@ code-size insert 4xi32 2 vector 3
 code-size insert 4xi32 3 null 3
 code-size insert 4xi32 3 poison 3
 code-size insert 4xi32 3 vector 3
+code-size insert 4xi8 0 null 5
+code-size insert 4xi8 0 poison 1
+code-size insert 4xi8 0 vector 5
+code-size insert 4xi8 1 null 5
+code-size insert 4xi8 1 poison 5
+code-size insert 4xi8 1 vector 5
+code-size insert 4xi8 2 null 5
+code-size insert 4xi8 2 poison 5
+code-size insert 4xi8 2 vector 5
+code-size insert 4xi8 3 null 5
+code-size insert 4xi8 3 poison 5
+code-size insert 4xi8 3 vector 5
 code-size insert 8xdouble 0 poison 0
 code-size insert 8xdouble 0 vector 1
 code-size insert 8xdouble 1 poison 1
@@ -646,6 +710,30 @@ code-size insert 8xi16 6 vector 1
 code-size insert 8xi16 7 null 1
 code-size insert 8xi16 7 poison 1
 code-size insert 8xi16 7 vector 1
+code-size insert 8xi8 0 null 8
+code-size insert 8xi8 0 poison 1
+code-size insert 8xi8 0 vector 8
+code-size insert 8xi8 1 null 8
+code-size insert 8xi8 1 poison 8
+code-size insert 8xi8 1 vector 8
+code-size insert 8xi8 2 null 8
+code-size insert 8xi8 2 poison 8
+code-size insert 8xi8 2 vector 8
+code-size insert 8xi8 3 null 8
+code-size insert 8xi8 3 poison 8
+code-size insert 8xi8 3 vector 8
+code-size insert 8xi8 4 null 8
+code-size insert 8xi8 4 poison 8
+code-size insert 8xi8 4 vector 8
+code-size insert 8xi8 5 null 8
+code-size insert 8xi8 5 poison 8
+code-size insert 8xi8 5 vector 8
+code-size insert 8xi8 6 null 8
+code-size insert 8xi8 6 poison 8
+code-size insert 8xi8 6 vector 8
+code-size insert 8xi8 7 null 8
+code-size insert 8xi8 7 poison 8
+code-size insert 8xi8 7 vector 8
 code-size load 16xdouble 1
 code-size load 16xfloat 1
 code-size load 2xdouble 1
@@ -1379,8 +1467,14 @@ latency extract 2xdouble 0 0
 latency extract 2xdouble 1 1
 latency extract 2xfloat 0 0
 latency extract 2xfloat 1 1
+latency extract 2xi16 0 1
+latency extract 2xi16 1 1
+latency extract 2xi32 0 1
+latency extract 2xi32 1 2
 latency extract 2xi64 0 1
 latency extract 2xi64 1 2
+latency extract 2xi8 0 1
+latency extract 2xi8 1 2
 latency extract 2xptr 0 2
 latency extract 2xptr 1 2
 latency extract 32xfloat 0 0
@@ -1423,10 +1517,18 @@ latency extract 4xfloat 0 0
 latency extract 4xfloat 1 1
 latency extract 4xfloat 2 1
 latency extract 4xfloat 3 1
+latency extract 4xi16 0 1
+latency extract 4xi16 1 1
+latency extract 4xi16 2 1
+latency extract 4xi16 3 1
 latency extract 4xi32 0 1
 latency extract 4xi32 1 2
 latency extract 4xi32 2 2
 latency extract 4xi32 3 2
+latency extract 4xi8 0 1
+latency extract 4xi8 1 2
+latency extract 4xi8 2 2
+latency extract 4xi8 3 2
 latency extract 4xptr 0 2
 latency extract 4xptr 1 2
 latency extract 4xptr 2 2
@@ -1455,6 +1557,14 @@ latency extract 8xi16 4 1
 latency extract 8xi16 5 1
 latency extract 8xi16 6 1
 latency extract 8xi16 7 1
+latency extract 8xi8 0 1
+latency extract 8xi8 1 2
+latency extract 8xi8 2 2
+latency extract 8xi8 3 2
+latency extract 8xi8 4 2
+latency extract 8xi8 5 2
+latency extract 8xi8 6 2
+latency extract 8xi8 7 2
 latency extract 8xptr 0 2
 latency extract 8xptr 1 2
 latency extract 8xptr 2 2
@@ -1786,12 +1896,30 @@ latency insert 2xfloat 0 poison 0
 latency insert 2xfloat 0 vector 1
 latency insert 2xfloat 1 poison 2
 latency insert 2xfloat 1 vector 2
+latency insert 2xi16 0 null 1
+latency insert 2xi16 0 poison 1
+latency insert 2xi16 0 vector 1
+latency insert 2xi16 1 null 1
+latency insert 2xi16 1 poison 1
+latency insert 2xi16 1 vector 1
+latency insert 2xi32 0 null 3
+latency insert 2xi32 0 poison 1
+latency insert 2xi32 0 vector 3
+latency insert 2xi32 1 null 3
+latency insert 2xi32 1 poison 3
+latency insert 2xi32 1 vector 3
 latency insert 2xi64 0 null 2
 latency insert 2xi64 0 poison 1
 latency insert 2xi64 0 vector 2
 latency insert 2xi64 1 null 2
 latency insert 2xi64 1 poison 2
 latency insert 2xi64 1 vector 2
+latency insert 2xi8 0 null 3
+latency insert 2xi8 0 poison 1
+latency insert 2xi8 0 vector 3
+latency insert 2xi8 1 null 3
+latency insert 2xi8 1 poison 3
+latency insert 2xi8 1 vector 3
 latency insert 32xfloat 0 poison 0
 latency insert 32xfloat 0 vector 1
 latency insert 32xfloat 1 poison 2
@@ -1872,6 +2000,18 @@ latency insert 4xfloat 2 poison 2
 latency insert 4xfloat 2 vector 2
 latency insert 4xfloat 3 poison 2
 latency insert 4xfloat 3 vector 2
+latency insert 4xi16 0 null 1
+latency insert 4xi16 0 poison 1
+latency insert 4xi16 0 vector 1
+latency insert 4xi16 1 null 1
+latency insert 4xi16 1 poison 1
+latency insert 4xi16 1 vector 1
+latency insert 4xi16 2 null 1
+latency insert 4xi16 2 poison 1
+latency insert 4xi16 2 vector 1
+latency insert 4xi16 3 null 1
+latency insert 4xi16 3 poison 1
+latency insert 4xi16 3 vector 1
 latency insert 4xi32 0 null 3
 latency insert 4xi32 0 poison 1
 latency insert 4xi32 0 vector 3
@@ -1884,6 +2024,18 @@ latency insert 4xi32 2 vector 3
 latency insert 4xi32 3 null 3
 latency insert 4xi32 3 poison 3
 latency insert 4xi32 3 vector 3
+latency insert 4xi8 0 null 5
+latency insert 4xi8 0 poison 1
+latency insert 4xi8 0 vector 5
+latency insert 4xi8 1 null 5
+latency insert 4xi8 1 poison 5
+latency insert 4xi8 1 vector 5
+latency insert 4xi8 2 null 5
+latency insert 4xi8 2 poison 5
+latency insert 4xi8 2 vector 5
+latency insert 4xi8 3 null 5
+latency insert 4xi8 3 poison 5
+latency insert 4xi8 3 vector 5
 latency insert 8xdouble 0 poison 0
 latency insert 8xdouble 0 vector 1
 latency insert 8xdouble 1 poison 1
@@ -1940,6 +2092,30 @@ latency insert 8xi16 6 vector 1
 latency insert 8xi16 7 null 1
 latency insert 8xi16 7 poison 1
 latency insert 8xi16 7 vector 1
+latency insert 8xi8 0 null 8
+latency insert 8xi8 0 poison 1
+latency insert 8xi8 0 vector 8
+latency insert 8xi8 1 null 8
+latency insert 8xi8 1 poison 8
+latency insert 8xi8 1 vector 8
+latency insert 8xi8 2 null 8
+latency insert 8xi8 2 poison 8
+latency insert 8xi8 2 vector 8
+latency insert 8xi8 3 null 8
+latency insert 8xi8 3 poison 8
+latency insert 8xi8 3 vector 8
+latency insert 8xi8 4 null 8
+latency insert 8xi8 4 poison 8
+latency insert 8xi8 4 vector 8
+latency insert 8xi8 5 null 8
+latency insert 8xi8 5 poison 8
+latency insert 8xi8 5 vector 8
+latency insert 8xi8 6 null 8
+latency insert 8xi8 6 poison 8
+latency insert 8xi8 6 vector 8
+latency insert 8xi8 7 null 8
+latency insert 8xi8 7 poison 8
+latency insert 8xi8 7 vector 8
 latency load 16xdouble 4
 latency load 16xfloat 4
 latency load 2xdouble 4
@@ -2673,8 +2849,14 @@ size-latency extract 2xdouble 0 0
 size-latency extract 2xdouble 1 1
 size-latency extract 2xfloat 0 0
 size-latency extract 2xfloat 1 1
+size-latency extract 2xi16 0 1
+size-latency extract 2xi16 1 1
+size-latency extract 2xi32 0 1
+size-latency extract 2xi32 1 2
 size-latency extract 2xi64 0 1
 size-latency extract 2xi64 1 2
+size-latency extract 2xi8 0 1
+size-latency extract 2xi8 1 2
 size-latency extract 2xptr 0 2
 size-latency extract 2xptr 1 2
 size-latency extract 32xfloat 0 0
@@ -2717,10 +2899,18 @@ size-latency extract 4xfloat 0 0
 size-latency extract 4xfloat 1 1
 size-latency extract 4xfloat 2 1
 size-latency extract 4xfloat 3 1
+size-latency extract 4xi16 0 1
+size-latency extract 4xi16 1 1
+size-latency extract 4xi16 2 1
+size-latency extract 4xi16 3 1
 size-latency extract 4xi32 0 1
 size-latency extract 4xi32 1 2
 size-latency extract 4xi32 2 2
 size-latency extract 4xi32 3 2
+size-latency extract 4xi8 0 1
+size-latency extract 4xi8 1 2
+size-latency extract 4xi8 2 2
+size-latency extract 4xi8 3 2
 size-latency extract 4xptr 0 2
 size-latency extract 4xptr 1 2
 size-latency extract 4xptr 2 2
@@ -2749,6 +2939,14 @@ size-latency extract 8xi16 4 1
 size-latency extract 8xi16 5 1
 size-latency extract 8xi16 6 1
 size-latency extract 8xi16 7 1
+size-latency extract 8xi8 0 1
+size-latency extract 8xi8 1 2
+size-latency extract 8xi8 2 2
+size-latency extract 8xi8 3 2
+size-latency extract 8xi8 4 2
+size-latency extract 8xi8 5 2
+size-latency extract 8xi8 6 2
+size-latency extract 8xi8 7 2
 size-latency extract 8xptr 0 2
 size-latency extract 8xptr 1 2
 size-latency extract 8xptr 2 2
@@ -3080,12 +3278,30 @@ size-latency insert 2xfloat 0 poison 0
 size-latency insert 2xfloat 0 vector 1
 size-latency insert 2xfloat 1 poison 2
 size-latency insert 2xfloat 1 vector 2
+size-latency insert 2xi16 0 null 1
+size-latency insert 2xi16 0 poison 1
+size-latency insert 2xi16 0 vector 1
+size-latency insert 2xi16 1 null 1
+size-latency insert 2xi16 1 poison 1
+size-latency insert 2xi16 1 vector 1
+size-latency insert 2xi32 0 null 3
+size-latency insert 2xi32 0 poison 1
+size-latency insert 2xi32 0 vector 3
+size-latency insert 2xi32 1 null 3
+size-latency insert 2xi32 1 poison 3
+size-latency insert 2xi32 1 vector 3
 size-latency insert 2xi64 0 null 2
 size-latency insert 2xi64 0 poison 1
 size-latency insert 2xi64 0 vector 2
 size-latency insert 2xi64 1 null 2
 size-latency insert 2xi64 1 poison 2
 size-latency insert 2xi64 1 vector 2
+size-latency insert 2xi8 0 null 3
+size-latency insert 2xi8 0 poison 1
+size-latency insert 2xi8 0 vector 3
+size-latency insert 2xi8 1 null 3
+size-latency insert 2xi8 1 poison 3
+size-latency insert 2xi8 1 vector 3
 size-latency insert 32xfloat 0 poison 0
 size-latency insert 32xfloat 0 vector 1
 size-latency insert 32xfloat 1 poison 2
@@ -3166,6 +3382,18 @@ size-latency insert 4xfloat 2 poison 2
 size-latency insert 4xfloat 2 vector 2
 size-latency insert 4xfloat 3 poison 2
 size-latency insert 4xfloat 3 vector 2
+size-latency insert 4xi16 0 null 1
+size-latency insert 4xi16 0 poison 1
+size-latency insert 4xi16 0 vector 1
+size-latency insert 4xi16 1 null 1
+size-latency insert 4xi16 1 poison 1
+size-latency insert 4xi16 1 vector 1
+size-latency insert 4xi16 2 null 1
+size-latency insert 4xi16 2 poison 1
+size-latency insert 4xi16 2 vector 1
+size-latency insert 4xi16 3 null 1
+size-latency insert 4xi16 3 poison 1
+size-latency insert 4xi16 3 vector 1
 size-latency insert 4xi32 0 null 3
 size-latency insert 4xi32 0 poison 1
 size-latency insert 4xi32 0 vector 3
@@ -3178,6 +3406,18 @@ size-latency insert 4xi32 2 vector 3
 size-latency insert 4xi32 3 null 3
 size-latency insert 4xi32 3 poison 3
 size-latency insert 4xi32 3 vector 3
+size-latency insert 4xi8 0 null 5
+size-latency insert 4xi8 0 poison 1
+size-latency insert 4xi8 0 vector 5
+size-latency insert 4xi8 1 null 5
+size-latency insert 4xi8 1 poison 5
+size-latency insert 4xi8 1 vector 5
+size-latency insert 4xi8 2 null 5
+size-latency insert 4xi8 2 poison 5
+size-latency insert 4xi8 2 vector 5
+size-latency insert 4xi8 3 null 5
+size-latency insert 4xi8 3 poison 5
+size-latency insert 4xi8 3 vector 5
 size-latency insert 8xdouble 0 poison 0
 size-latency insert 8xdouble 0 vector 1
 size-latency insert 8xdouble 1 poison 1
@@ -3234,6 +3474,30 @@ size-latency insert 8xi16 6 vector 1
 size-latency insert 8xi16 7 null 1
 size-latency insert 8xi16 7 poison 1
 size-latency insert 8xi16 7 vector 1
+size-latency insert 8xi8 0 null 8
+size-latency insert 8xi8 0 poison 1
+size-latency insert 8xi8 0 vector 8
+size-latency insert 8xi8 1 null 8
+size-latency insert 8xi8 1 poison 8
+size-latency insert 8xi8 1 vector 8
+size-latency insert 8xi8 2 null 8
+size-latency insert 8xi8 2 poison 8
+size-latency insert 8xi8 2 vector 8
+size-latency insert 8xi8 3 null 8
+size-latency insert 8xi8 3 poison 8
+size-latency insert 8xi8 3 vector 8
+size-latency insert 8xi8 4 null 8
+size-latency insert 8xi8 4 poison 8
+size-latency insert 8xi8 4 vector 8
+size-latency insert 8xi8 5 null 8
+size-latency insert 8xi8 5 poison 8
+size-latency insert 8xi8 5 vector 8
+size-latency insert 8xi8 6 null 8
+size-latency insert 8xi8 6 poison 8
+size-latency insert 8xi8 6 vector 8
+size-latency insert 8xi8 7 null 8
+size-latency insert 8xi8 7 poison 8
+size-latency insert 8xi8 7 vector 8
 size-latency load 16xdouble 1
 size-latency load 16xfloat 1
 size-latency load 2xdouble 1
@@ -3967,8 +4231,14 @@ throughput extract 2xdouble 0 0
 throughput extract 2xdouble 1 1
 throughput extract 2xfloat 0 0
 throughput extract 2xfloat 1 1
+throughput extract 2xi16 0 1
+throughput extract 2xi16 1 1
+throughput extract 2xi32 0 1
+throughput extract 2xi32 1 2
 throughput extract 2xi64 0 1
 throughput extract 2xi64 1 2
+throughput extract 2xi8 0 1
+throughput extract 2xi8 1 2
 throughput extract 2xptr 0 2
 throughput extract 2xptr 1 2
 throughput extract 32xfloat 0 0
@@ -4011,10 +4281,18 @@ throughput extract 4xfloat 0 0
 throughput extract 4xfloat 1 1
 throughput extract 4xfloat 2 1
 throughput extract 4xfloat 3 1
+throughput extract 4xi16 0 1
+throughput extract 4xi16 1 1
+throughput extract 4xi16 2 1
+throughput extract 4xi16 3 1
 throughput extract 4xi32 0 1
 throughput extract 4xi32 1 2
 throughput extract 4xi32 2 2
 throughput extract 4xi32 3 2
+throughput extract 4xi8 0 1
+throughput extract 4xi8 1 2
+throughput extract 4xi8 2 2
+throughput extract 4xi8 3 2
 throughput extract 4xptr 0 2
 throughput extract 4xptr 1 2
 throughput extract 4xptr 2 2
@@ -4043,6 +4321,14 @@ throughput extract 8xi16 4 1
 throughput extract 8xi16 5 1
 throughput extract 8xi16 6 1
 throughput extract 8xi16 7 1
+throughput extract 8xi8 0 1
+throughput extract 8xi8 1 2
+throughput extract 8xi8 2 2
+throughput extract 8xi8 3 2
+throughput extract 8xi8 4 2
+throughput extract 8xi8 5 2
+throughput extract 8xi8 6 2
+throughput extract 8xi8 7 2
 throughput extract 8xptr 0 2
 throughput extract 8xptr 1 2
 throughput extract 8xptr 2 2
@@ -4374,12 +4660,30 @@ throughput insert 2xfloat 0 poison 0
 throughput insert 2xfloat 0 vector 1
 throughput insert 2xfloat 1 poison 2
 throughput insert 2xfloat 1 vector 2
+throughput insert 2xi16 0 null 1
+throughput insert 2xi16 0 poison 1
+throughput insert 2xi16 0 vector 1
+throughput insert 2xi16 1 null 1
+throughput insert 2xi16 1 poison 1
+throughput insert 2xi16 1 vector 1
+throughput insert 2xi32 0 null 3
+throughput insert 2xi32 0 poison 1
+throughput insert 2xi32 0 vector 3
+throughput insert 2xi32 1 null 3
+throughput insert 2xi32 1 poison 3
+throughput insert 2xi32 1 vector 3
 throughput insert 2xi64 0 null 2
 throughput insert 2xi64 0 poison 1
 throughput insert 2xi64 0 vector 2
 throughput insert 2xi64 1 null 2
 throughput insert 2xi64 1 poison 2
 throughput insert 2xi64 1 vector 2
+throughput insert 2xi8 0 null 3
+throughput insert 2xi8 0 poison 1
+throughput insert 2xi8 0 vector 3
+throughput insert 2xi8 1 null 3
+throughput insert 2xi8 1 poison 3
+throughput insert 2xi8 1 vector 3
 throughput insert 32xfloat 0 poison 0
 throughput insert 32xfloat 0 vector 1
 throughput insert 32xfloat 1 poison 2
@@ -4460,6 +4764,18 @@ throughput insert 4xfloat 2 poison 2
 throughput insert 4xfloat 2 vector 2
 throughput insert 4xfloat 3 poison 2
 throughput insert 4xfloat 3 vector 2
+throughput insert 4xi16 0 null 1
+throughput insert 4xi16 0 poison 1
+throughput insert 4xi16 0 vector 1
+throughput insert 4xi16 1 null 1
+throughput insert 4xi16 1 poison 1
+throughput insert 4xi16 1 vector 1
+throughput insert 4xi16 2 null 1
+throughput insert 4xi16 2 poison 1
+throughput insert 4xi16 2 vector 1
+throughput insert 4xi16 3 null 1
+throughput insert 4xi16 3 poison 1
+throughput insert 4xi16 3 vector 1
 throughput insert 4xi32 0 null 3
 throughput insert 4xi32 0 poison 1
 throughput insert 4xi32 0 vector 3
@@ -4472,6 +4788,18 @@ throughput insert 4xi32 2 vector 3
 throughput insert 4xi32 3 null 3
 throughput insert 4xi32 3 poison 3
 throughput insert 4xi32 3 vector 3
+throughput insert 4xi8 0 null 5
+throughput insert 4xi8 0 poison 1
+throughput insert 4xi8 0 vector 5
+throughput insert 4xi8 1 null 5
+throughput insert 4xi8 1 poison 5
+throughput insert 4xi8 1 vector 5
+throughput insert 4xi8 2 null 5
+throughput insert 4xi8 2 poison 5
+throughput insert 4xi8 2 vector 5
+throughput insert 4xi8 3 null 5
+throughput insert 4xi8 3 poison 5
+throughput insert 4xi8 3 vector 5
 throughput insert 8xdouble 0 poison 0
 throughput insert 8xdouble 0 vector 1
 throughput insert 8xdouble 1 poison 1
@@ -4528,6 +4856,30 @@ throughput insert 8xi16 6 vector 1
 throughput insert 8xi16 7 null 1
 throughput insert 8xi16 7 poison 1
 throughput insert 8xi16 7 vector 1
+throughput insert 8xi8 0 null 8
+throughput insert 8xi8 0 poison 1
+throughput insert 8xi8 0 vector 8
+throughput insert 8xi8 1 null 8
+throughput insert 8xi8 1 poison 8
+throughput insert 8xi8 1 vector 8
+throughput insert 8xi8 2 null 8
+throughput insert 8xi8 2 poison 8
+throughput insert 8xi8 2 vector 8
+throughput insert 8xi8 3 null 8
+throughput insert 8xi8 3 poison 8
+throughput insert 8xi8 3 vector 8
+throughput insert 8xi8 4 null 8
+throughput insert 8xi8 4 poison 8
+throughput insert 8xi8 4 vector 8
+throughput insert 8xi8 5 null 8
+throughput insert 8xi8 5 poison 8
+throughput insert 8xi8 5 vector 8
+throughput insert 8xi8 6 null 8
+throughput insert 8xi8 6 poison 8
+throughput insert 8xi8 6 vector 8
+throughput insert 8xi8 7 null 8
+throughput insert 8xi8 7 poison 8
+throughput insert 8xi8 7 vector 8
 throughput load 100xi8 align 1 7
 throughput load 100xi8 align 16 7
 throughput load 100xi8 align 2 7

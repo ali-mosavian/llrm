@@ -1077,8 +1077,9 @@ fn test_one_site_is_decided_as_the_site_list_decides_it() {
             llrm_mir::opcode::Opcode::Call(_)
         ))
         .collect();
-    let one = crate::inlinecost::decide(&module, &layout, main, calls[0], &context, &frequencies, None)
-        .expect("leaf has a body");
+    let one =
+        crate::inlinecost::decide(&module, &layout, main, calls[0], &context, &frequencies, None, &Default::default())
+            .expect("leaf has a body");
     let mut listed = Vec::new();
     crate::inlinecost::sites(
         &module,
@@ -1094,7 +1095,10 @@ fn test_one_site_is_decided_as_the_site_list_decides_it() {
         Some(&mut listed),
     );
     assert_eq!((one.inline, &one.cost), (true, &listed[0].2));
-    assert_eq!(crate::inlinecost::decide(&module, &layout, main, calls[1], &context, &frequencies, None), None);
+    assert_eq!(
+        crate::inlinecost::decide(&module, &layout, main, calls[1], &context, &frequencies, None, &Default::default()),
+        None
+    );
 }
 
 /// `inlinehint` raises a callee's threshold to the hint threshold, not for a
