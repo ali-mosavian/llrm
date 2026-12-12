@@ -73,7 +73,8 @@ use crate::support::hash::{HashMap, HashSet};
 thread_local! {
     /// `MF->getFunction().hasOptSize()` for the body being allocated.
     pub static OPT_SIZE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// DEVIATE CSR-OS-TRIAL: the trial compile whose callee-saved first use is free.
+    /// DEVIATE CSR-OS-TRIAL: the trial compile whose callee-saved first use is
+    /// free.
     static CSR_FREE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The callee-saved first-use decisions an -Os body made.
     static CSR_DECIDED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
