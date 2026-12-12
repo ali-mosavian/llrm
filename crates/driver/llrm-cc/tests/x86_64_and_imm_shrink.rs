@@ -29,6 +29,6 @@ fn a_mask_with_high_zeros_over_a_zero_extended_value_is_a_sign_extended_immediat
     for level in ["-Os", "-O2"] {
         let text = asm(level);
         assert!(!text.contains("movabs"), "{level}: mask materialised:\n{text}");
-        assert!(text.contains("andq\t$-16") || text.contains("and\t") && text.contains("-16"), "{level}:\n{text}");
+        assert!(text.contains("and rax, -16"), "{level}:\n{text}");
     }
 }
