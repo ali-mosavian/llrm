@@ -1,8 +1,7 @@
 //! The passes are linear in the size of the function: doubling it must not
-//! quadruple the time. A quadratic scan per register (`use_empty`, `getVRegDef`
-//! over the whole function) did.
-
-use std::time::Instant;
+//! quadruple the work, counted in the thread's instructions (`work_of`): the
+//! seconds ratio moves with the load of the host. A quadratic scan per register
+//! (`use_empty`, `getVRegDef` over the whole function) did.
 
 use llrm_wasm::Width;
 use llrm_wasm::dag::Options;
@@ -22,20 +21,17 @@ fn chain(n: usize) -> String {
     text + &format!("d{n}:\n  ret i32 %a\n}}\n")
 }
 
-fn best_of_three(n: usize) -> f64 {
+fn best_of_three(n: usize) -> u64 {
     let text = chain(n);
     (0..3)
-        .map(|_| {
-            let start = Instant::now();
-            assembly(&text, Width::W32, Options::default()).expect("compiles");
-            start.elapsed().as_secs_f64()
-        })
-        .fold(f64::MAX, f64::min)
+        .map(|_| llrm_support::debug::work_of(|| assembly(&text, Width::W32, Options::default()).expect("compiles")).1)
+        .min()
+        .unwrap()
 }
 
 #[test]
 fn doubling_the_function_does_not_quadruple_the_time() {
     let (small, large) = (best_of_three(500), best_of_three(2000));
     // 4x the size: linear is 4x, quadratic 16x.
-    assert!(large / small < 8.0, "500 diamonds {small:.3}s, 2000 diamonds {large:.3}s: x{:.1}", large / small);
+    assert!(large < 8 * small, "500 diamonds {small}, 2000 diamonds {large}: x{:.1}", large as f64 / small as f64);
 }

@@ -3,14 +3,9 @@
 //! once for each function. Doubling the functions (and the globals) must not
 //! quadruple the work.
 //!
-//! The work is the bytes the pass allocates: a per-function walk or copy of the
-//! module's globals shows as quadratic growth, and the count is the same on
-//! every run. This test used to compare seconds; under load 37 the ratio read
-//! 1.99-3.37 on a head whose instruction count equalled its base, and it
-//! refused a merge batch (#11641).
-
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicU64, Ordering};
+//! The work is the thread's instructions (`llrm_support::debug::work_of`), not
+//! seconds: under load 37 the seconds ratio read 1.99-3.37 on a head whose
+//! instruction count equalled its base, and refused a merge batch (#11641).
 
 use llrm_mir::libfunc::Routine;
 use llrm_mir::passes::PassManager;
@@ -28,59 +23,27 @@ fn module(functions: usize) -> String {
     text
 }
 
-/// Counts the bytes requested from the allocator. The test binary holds one
-/// test, so nothing else allocates while the pass runs.
-struct Counting;
-
-static REQUESTED: AtomicU64 = AtomicU64::new(0);
-
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(
-        &self,
-        layout: Layout,
-    ) -> *mut u8 {
-        REQUESTED.fetch_add(layout.size() as u64, Ordering::Relaxed);
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn dealloc(
-        &self,
-        ptr: *mut u8,
-        layout: Layout,
-    ) {
-        unsafe { System.dealloc(ptr, layout) }
-    }
-
-    unsafe fn realloc(
-        &self,
-        ptr: *mut u8,
-        layout: Layout,
-        new_size: usize,
-    ) -> *mut u8 {
-        REQUESTED.fetch_add(new_size as u64, Ordering::Relaxed);
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-}
-
-#[global_allocator]
-static ALLOCATOR: Counting = Counting;
-
-/// Bytes the pass requests on a module of `functions` functions.
-fn requested(functions: usize) -> u64 {
-    let mut module = llrm_mir::parse::module(&module(functions)).expect("parses");
-    let mut manager = PassManager::default();
-    let memcmp = Routine { standard: "memcmp", symbol: "memcmp".into(), calling_convention: 0 };
-    manager.add(SimplifyLibCalls::with_routines(vec![memcmp]));
-    let before = REQUESTED.load(Ordering::Relaxed);
-    manager.run_module(&mut module, std::rc::Rc::new(Neutral)).expect("runs");
-    let work = REQUESTED.load(Ordering::Relaxed) - before;
-    assert!(llrm_mir::print::module(&module).contains("@memcmp(ptr %p, ptr @a, i64 4)"));
-    work
+fn work(functions: usize) -> u64 {
+    let text = module(functions);
+    (0..3)
+        .map(|_| {
+            let mut module = llrm_mir::parse::module(&text).expect("parses");
+            let mut manager = PassManager::default();
+            let memcmp = Routine { standard: "memcmp", symbol: "memcmp".into(), calling_convention: 0 };
+            manager.add(SimplifyLibCalls::with_routines(vec![memcmp]));
+            let (_, spent) = llrm_support::debug::work_of(|| {
+                manager.run_module(&mut module, std::rc::Rc::new(Neutral)).expect("runs");
+            });
+            assert!(llrm_mir::print::module(&module).contains("@memcmp(ptr %p, ptr @a, i64 4)"));
+            spent
+        })
+        .min()
+        .unwrap()
 }
 
 #[test]
 fn test_doubling_the_functions_does_not_quadruple_the_work() {
-    let (small, large) = (requested(600), requested(1200));
-    eprintln!("600: {small} B, 1200: {large} B, ratio {:.2}", large as f64 / small as f64);
-    assert!(large * 10 < 25 * small, "600 functions {small} B, 1200 functions {large} B");
+    let (small, large) = (work(600), work(1200));
+    eprintln!("600: {small}, 1200: {large}, ratio {:.2}", large as f64 / small as f64);
+    assert!(large * 10 < 25 * small, "600 functions {small}, 1200 functions {large}");
 }
