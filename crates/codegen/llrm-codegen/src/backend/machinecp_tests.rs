@@ -499,6 +499,39 @@ fn test_the_reverse_of_an_available_quadword_copy_is_dropped() {
     assert_eq!(lines(&got), ["mov R12,R14", "-"]);
 }
 
+/// `mov rbx, rdi; cmp [rbx+96], 0` kept the read of `rbx`: no 64-bit register
+/// was in the table that names the register holding a copy's source lanes, so
+/// no quadword copy was ever forwarded. The copy then pinned a callee-saved
+/// register at the entry and the pin's shrink-wrapped early return (QB native.c
+/// natv_stop 93 B against 79 B) was not made.
+#[test]
+fn test_a_read_of_a_quadword_copys_destination_reads_its_source() {
+    let got = propagated(&long_mode(
+        vec![mov(0, rl(RegId::RBX, 8), rl(RegId::RDI, 8)), add(1, rl(RegId::RCX, 8), rl(RegId::RBX, 8))],
+        &[RegId::RBX, RegId::RCX],
+    ));
+    assert_eq!(lines(&got), ["-", "add RCX,RCX,RDI"]);
+}
+
+/// `mov rdi, rax; rep movsq` read `rax` as its destination once quadword
+/// copies were forwarded: the string operation's `rdi` is implicit, it is in
+/// the semantics and not in the encoding, so the rename selected and the
+/// copy was dropped. QB exec.c's `exec_loop` then copied through a stale
+/// `rdi` and QuickrBasic crashed at once on a null call.
+#[test]
+fn test_an_implicit_register_of_a_string_move_is_not_renamed() {
+    use crate::model::ir::Mem;
+    let what = Semantics {
+        name: Some("movsq".into()),
+        dests: vec![Loc::Mem(Mem::new(None, 0)), rl(RegId::RSI, 8), rl(RegId::RDI, 8), rl(RegId::RCX, 8)],
+        sources: vec![rl(RegId::RCX, 8), rl(RegId::RSI, 8), rl(RegId::RDI, 8)],
+        ..Semantics::new(Operation::Copy)
+    };
+    let movsq = Arc::new(Insn::new(1, Some((1, 1)), Some(what), vec![], vec![]));
+    let got = propagated(&long_mode(vec![mov(0, rl(RegId::RDI, 8), rl(RegId::RAX, 8)), movsq], &[RegId::RDI]));
+    assert_eq!(lines(&got)[0], "mov RDI,RAX", "{:?}", lines(&got));
+}
+
 /// `mov r14d, r12d` zeroes r14's upper half, which `r12` keeps: the reverse
 /// quadword copy that follows is not a no-op.
 #[test]

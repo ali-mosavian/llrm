@@ -95,9 +95,11 @@ pub fn trial_bytes() -> OperationCosts {
 /// the allocator shuffles, `ld a,l; add a,c; ld l,a`). What the fit does not
 /// price stays structural here.
 ///
-/// DEVIATE (Z80-TRIAL-BYTES, owner z80, exit 2026-11-26): measured here, the
-/// pin has no byte model for the Z80. Exit: the generated scheduling
-/// description of the instruction tables.
+/// DEVIATE Z80-TRIAL-BYTES z80 2027-03-12: measured here, the pin has no byte
+/// model for the Z80; without this fit the Os, O1 and Oz inline trial prices
+/// by the description's bytes and grows 646 / 2,153 / 1,099 B over 139 cells
+/// (row Z80-TRIAL-BYTES). Exit: the generated scheduling description of the
+/// instruction tables.
 fn calibrate(costs: &mut OperationCosts) {
     costs.native_bits = 16;
     costs.width_scaled = true;
