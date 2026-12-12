@@ -1036,7 +1036,8 @@ impl ProgramPass for Walk {
                                             costs.function_scale = costs.function_scale * costs.size_caller_scale / 100;
                                         }
                                         let now = module.global(id).function().expect("a body");
-                                        // DEVIATE INL-SITE-BYTES m68k 2027-03-12: the
+                                        // DEVIATE INL-SITE-BYTES m68k
+                                        // 2027-03-12: the
                                         // callee's bytes are summed per
                                         // site off the byte gate's targets, as
                                         // the

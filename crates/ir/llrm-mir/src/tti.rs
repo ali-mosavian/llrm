@@ -4367,9 +4367,9 @@ pub trait Tti {
         basic_case_clusters(cases, index_bits, for_size)
     }
 
-    /// DEVIATE M68K-SWITCH-CODE-SIZE m68k 2027-03-12: the code size, in the unit of the
-    /// inliner's size view, of a switch's compares and jump table beyond its
-    /// one branch; `clusters` and `table` as
+    /// DEVIATE M68K-SWITCH-CODE-SIZE m68k 2027-03-12: the code size, in the
+    /// unit of the inliner's size view, of a switch's compares and jump
+    /// table beyond its one branch; `clusters` and `table` as
     /// [`Self::estimated_number_of_case_clusters`]. The pin counts a switch
     /// as one control-flow instruction in `CodeSize`, so a callee with a
     /// 7-compare switch looked to SZ1 like a branch. 0: the branch alone.

@@ -15,16 +15,17 @@
 //! compare. Reason: best of gcc and clang is the goal, and both reuse the
 //! codes of the instruction that made the value. Exit: none.
 //!
-//! DEVIATE M68K-HOIST-FLAGS m68k 2027-03-12 ([`Options::hoist_flag_setters`]): the walk back
-//! from the `tst` also passes instructions that set the codes, when each is
-//! independent of the definition and of what lies between, and hoists them
-//! above it. The pin's walk stops at the first instruction that modifies
-//! `EFLAGS` (X86InstrInfo.cpp L5557-5600, pin d1106deb71cc) and nothing there
-//! reorders. Reason: `move.b (%a0)+,%d1; addq.l #1,%d0; tst.b %d1; bne` is one
-//! instruction per iteration over gcc's `addq.l #1,%d0; tst.b (%a0,%d0.l);
-//! jne` (strlen at 68060: 52 clocks against 38). The same option lets a
-//! writeback load (`move.b (%a0)+,%d1`, `MOV8do_WB`) stand in for the `tst`,
-//! which the instruction's name hid from the table. Off for `Options::PINNED`.
+//! DEVIATE M68K-HOIST-FLAGS m68k 2027-03-12 ([`Options::hoist_flag_setters`]):
+//! the walk back from the `tst` also passes instructions that set the codes,
+//! when each is independent of the definition and of what lies between, and
+//! hoists them above it. The pin's walk stops at the first instruction that
+//! modifies `EFLAGS` (X86InstrInfo.cpp L5557-5600, pin d1106deb71cc) and
+//! nothing there reorders. Reason: `move.b (%a0)+,%d1; addq.l #1,%d0; tst.b
+//! %d1; bne` is one instruction per iteration over gcc's `addq.l #1,%d0; tst.b
+//! (%a0,%d0.l); jne` (strlen at 68060: 52 clocks against 38). The same option
+//! lets a writeback load (`move.b (%a0)+,%d1`, `MOV8do_WB`) stand in for the
+//! `tst`, which the instruction's name hid from the table. Off for
+//! `Options::PINNED`.
 //!
 //! The definition may not be one the allocator makes again where its register
 //! is read and drops where none is: a rematerializable instruction, or a load
