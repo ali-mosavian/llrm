@@ -2,7 +2,7 @@
 //! 35 to 84 B unrolled for 6 to 15 modelled clocks, stayed rolled under the
 //! byte price (500 mclk/B) where the pin's threshold unrolls it. The QB
 //! compiler's nine games ran +1.1% to +1.6% over the pin. At -O2,
-//! as at -O3 (UP1-O3), the pin's threshold alone decides.
+//! as at -O3 (arm64 prices no unroll), the pin's threshold alone decides.
 
 use llrm_arm64::driver::{self, Level};
 use llrm_arm64::machine::Platform;

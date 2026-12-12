@@ -2171,16 +2171,6 @@ pub trait Tti {
         0
     }
 
-    /// DEVIATE UP1-O3 (owner arm64, exit 2027-03-31): the rate at `opt_level`.
-    /// -O2 and -O3 are judged by clocks, not bytes, so a target may take the
-    /// pin's threshold alone there (0). Default: the rate of every level.
-    fn unroll_milliclocks_per_byte_at(
-        &self,
-        _opt_level: u32,
-    ) -> i64 {
-        self.unroll_milliclocks_per_byte()
-    }
-
     /// DEVIATE UNROLL-MUL-CALL (owner m68k, exit 2026-12-20): the clocks of an
     /// `i32` multiply by `factor` (`None`: not known) on a target that runs it
     /// as a call (the 68000 has no `muls.l`); 0 where it is an instruction or
