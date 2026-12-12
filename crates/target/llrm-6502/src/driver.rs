@@ -991,18 +991,9 @@ fn tail(
     let outlined = request.level != Level::O0
         && !request.passes.iter().any(|flag| flag == "-fno-outline")
         && !llrm_support::env_set("LLRM_6502_NO_OUTLINE");
-    // A place in a loop is given up for its clocks at -O1 and -Os: at -O2 and
-    // -O3 that takes div_constants_long and div_constants_ulong out of the
-    // bytes that beat the other compilers', and bytes come first (row
-    // 6502-OUTLINE-CLOCKS). At -Os the loop is a loop the function's callers
-    // make too (`outline::weights`).
-    //
-    // DEVIATE 6502-OUTLINE-OS-RATE (owner llrm-target-6502, review
-    // 2027-01-31): the pin's `MachineOutliner` prices bytes alone, and the pass
-    // was that at -Os. frameless -Os ran 54,218 clocks against llvm-mos's
-    // 46,669: `add4`'s `d * 4` was two calls of a 4-instruction shift in a
-    // function a loop calls. The rate is the one every size-reducing choice of
-    // the target is made at (`alloc::Tuning`).
+    // A place in a loop is given up for its clocks at -O1 to -O3
+    // (`outline_rate`) and not at -Os, where bytes come first: the pass is
+    // the pin's, bytes alone.
     let rate = outline_rate(request.level);
     // at -O1 to -O3 a place is given up by the share of the module's clocks its
     // calls add against the share of its bytes they save (`[share.speed]
@@ -1255,15 +1246,12 @@ fn instructions(program: &Program) -> usize {
 const TRIAL_GROWTH_LIMIT: i64 = 16 * 1024;
 
 /// The rate at which the outliner gives up a place inside a loop: a byte it
-/// saves may cost this many clocks. -O1 and -Os price at the rate of every
-/// size-reducing choice of the target (`alloc::Tuning`); -O2 and -O3 at the
-/// judge's, as the unroll and inline trials do (DEVIATE 6502-OUTLINE-RATE,
-/// owner llrm-target-6502, exit 2026-12-22): at 12 a loop body of 97 trips kept
-/// two calls a trip for 105 bytes, 23 clocks a byte (copy_runs -O2).
+/// saves may cost this many clocks, by the level's entry in `routines.toml`
+/// `[outline_rate]`; no entry (-Os, -Oz) prices bytes alone.
 pub fn outline_rate(level: Level) -> Option<u32> {
-    match level {
-        Level::O1 | Level::Os | Level::Oz => Some(level.tuning().clocks_per_byte),
-        Level::O2 | Level::O3 => Some(crate::routines::judge_clocks_per_byte()),
+    match crate::routines::outline_rate_kind(&format!("{level:?}")).as_deref() {
+        Some("size") => Some(level.tuning().clocks_per_byte),
+        Some("judge") => Some(crate::routines::judge_clocks_per_byte()),
         _ => None,
     }
 }

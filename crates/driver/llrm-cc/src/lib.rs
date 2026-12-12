@@ -624,8 +624,6 @@ const BACKEND_PASSES: &[&str] = &[
     "tree-dse",
     "tree-dce",
     "tree-sink",
-    "llrm-spares",
-    "llrm-homes",
     "llrm-stable-loads",
     "tree-sra",
     "move-loop-invariants",

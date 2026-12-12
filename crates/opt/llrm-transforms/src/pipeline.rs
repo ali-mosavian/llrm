@@ -227,22 +227,12 @@ pub struct Options {
     pub drop_stores: bool,
     /// Work read below a branch moves below it: gcc's `-ftree-sink`.
     pub sink: bool,
-    /// `Spares`: a fixed-cell load rematerialized past the writes alias proves
-    /// disjoint. llrm only (the pin rematerializes invariant loads alone); off
-    /// by default, `-fllrm-spares`. DEVIATE (no number; owner w2,
-    /// exit 2026-11-20: delete or justify with numbers), 8.0 M Ir at d_faces.
-    pub spare_loads: bool,
     /// A CFG simplification ahead of loop strength reduction, to tidy the
     /// compare-and-branch that follows a `cmpxchg`: the pin's
     /// `AArch64PassConfig` adds it (`EnableAtomicTidy`,
     /// AArch64TargetMachine.cpp#L666, d1106deb71cc), X86's does not. Set by
     /// the target's driver.
     pub atomic_cfg_tidy: bool,
-    /// `Homes`: a phi that also sits in a stored cell is spilled to that cell
-    /// (gcc `REG_EQUIV`). llrm only; off by default, `-fllrm-homes`. DEVIATE
-    /// (no number; owner w2, exit 2026-11-20: delete or justify with numbers),
-    /// 8.4 M Ir at d_faces.
-    pub stored_homes: bool,
     /// The spiller makes a load of a cell nothing writes again where it is read
     /// (D-I). llrm only; off by default, `-fllrm-stable-loads`. Read by the
     /// backend through the CPU profile.
@@ -371,9 +361,7 @@ impl Default for Options {
             backward_threading: true,
             drop_stores: true,
             sink: true,
-            spare_loads: false,
             atomic_cfg_tidy: false,
-            stored_homes: false,
             stable_loads: false,
             promote: true,
             strength: true,
@@ -2079,10 +2067,10 @@ fn llc_side(
     program: &mut Program,
     applied: &Applied,
 ) {
-    // `buildModuleOptimizationPipeline` (PassBuilderPipelines.cpp:1567,
-    // d1106deb71cc). DEVIATE (owner w9, exit 2026-11-20): made even where not
-    // held, as GlobalDCE, which LLVM runs after this point, abandoned it
-    // here.
+    // `RecomputeGlobalsAAPass`, `buildModuleOptimizationPipeline`
+    // (PassBuilderPipelines.cpp:1567, d1106deb71cc): it makes GlobalsAA
+    // whether or not one is held. Without it the later stages make it again
+    // (`test_the_llvm_order_does_not_make_globals_aa_again_for_each_function_stage`).
     manager.recompute::<GlobalsAA>();
     manager.recompute::<GlobalsModRefAnalysis>();
     // The summaries are made. The passes below move and rewrite what a function
@@ -2256,13 +2244,6 @@ fn llc_side(
         // what a late unroll or fold left unnamed goes before merging.
         manager.add_program(globaldce::GlobalDce);
         manager.add_program(constmerge::ConstantMerge);
-    }
-    // Last: what it names are the instructions selection sees.
-    if applied.options.spare_loads {
-        manager.add_module(crate::spares::Spares);
-    }
-    if applied.options.stored_homes {
-        manager.add_module(crate::homes::Homes);
     }
 }
 

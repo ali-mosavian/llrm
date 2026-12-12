@@ -297,28 +297,31 @@ fn five_calls_with_one_constant_are_inline_at_every_speed_level() {
     assert!(text.contains("__outl_"), "-Os outlines them for bytes\n{text}");
 }
 
-/// frameless -Os ran 54,218 clocks against llvm-mos's 46,669: `add4`'s `d * 4`
-/// was `jsr __outl_0` twice (a 4-instruction shift, 1 byte saved, 24 clocks a
-/// run) in a function a 12-trip loop calls. The pass saw no loop in `add4`; the
-/// share rule prices it by its callers' runs. Called once (cold) it stays
-/// outlined, for the byte.
+/// -Os prices bytes alone: frameless -Os kept `add4`'s `d * 4` inline in a
+/// function a 12-trip loop calls (a 4-instruction shift, 1 byte saved, 24
+/// clocks a run) and memory_expansion grew from 22,052 to 28,746 B (2026-11-23,
+/// #10712). The shift is outlined from the loop's function as well.
 #[test]
-fn a_function_a_loop_calls_keeps_its_shift_inline_at_os_and_a_cold_one_outlines_it() {
-    let ir = |hot: bool| {
-        let call = if hot {
-            "entry:\n  br label %l\nl:\n  %i = phi i32 [ 0, %entry ], [ %in, %l ]\n  %s = phi i32 [ 0, %entry ], [ %sn, %l ]\n  %r = call i32 @add4(i32 %s, i32 %i)\n  %sn = add i32 %r, 1\n  %in = add i32 %i, 1\n  %c = icmp ult i32 %in, 12\n  br i1 %c, label %l, label %done\ndone:\n  ret i32 %sn\n"
-        } else {
-            "entry:\n  %r = call i32 @add4(i32 %n, i32 3)\n  ret i32 %r\n"
-        };
-        format!(
-            "target datalayout = \"{}\"\ndefine internal i32 @add4(i32 %a, i32 %d) noinline {{\n  %x = shl i32 %d, 2\n  %y = add i32 %a, %x\n  ret i32 %y\n}}\ndefine i32 @chain(i32 %n) {{\n{call}}}\n",
-            datalayout()
-        )
-    };
-    let hot = assembly(&ir(true), &Request::new(Level::Os)).unwrap_or_else(|e| panic!("{e}"));
-    assert!(!hot.contains("__outl_"), "called from a loop:\n{hot}");
-    let cold = assembly(&ir(false), &Request::new(Level::Os)).unwrap_or_else(|e| panic!("{e}"));
-    assert!(cold.contains("__outl_") || !cold.contains("asl"), "called once:\n{cold}");
+fn a_function_a_loop_calls_outlines_its_shift_at_os() {
+    let ir = format!(
+        "target datalayout = \"{}\"\ndefine internal i32 @add4(i32 %a, i32 %d) noinline {{\n  %x = shl i32 %d, 2\n  %y = add i32 %a, %x\n  ret i32 %y\n}}\ndefine i32 @chain(i32 %n) {{\nentry:\n  br label %l\nl:\n  %i = phi i32 [ 0, %entry ], [ %in, %l ]\n  %s = phi i32 [ 0, %entry ], [ %sn, %l ]\n  %r = call i32 @add4(i32 %s, i32 %i)\n  %sn = add i32 %r, 1\n  %in = add i32 %i, 1\n  %c = icmp ult i32 %in, 12\n  br i1 %c, label %l, label %done\ndone:\n  ret i32 %sn\n}}\n",
+        datalayout()
+    );
+    let text = assembly(&ir, &Request::new(Level::Os)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(text.contains("jsr __outl_"), "bytes first at -Os:\n{text}");
+}
+
+/// The outliner's rate by level is the table's (`routines.toml`
+/// `[outline_rate]`): the size rate at -O1, the judge's at -O2 and -O3, none
+/// (bytes alone) at -Os and -Oz.
+#[test]
+fn the_outline_rate_by_level_is_the_tables() {
+    use llrm_6502::driver::outline_rate;
+    assert_eq!(outline_rate(Level::O1), Some(12));
+    assert_eq!(outline_rate(Level::O2), Some(llrm_6502::routines::judge_clocks_per_byte()));
+    assert_eq!(outline_rate(Level::O3), Some(llrm_6502::routines::judge_clocks_per_byte()));
+    assert_eq!(outline_rate(Level::Os), None, "-Os prices bytes alone");
+    assert_eq!(outline_rate(Level::Oz), None, "-Oz prices bytes alone");
 }
 
 /// Four volatile 32-bit adds of two globals, as one function writes them.
@@ -366,7 +369,7 @@ fn the_no_outline_request_flag_removes_every_outlined_routine() {
 /// every trip, 2,417 clocks for 105 bytes (23 a byte) against the judge's 3;
 /// the run took 58,281 clocks against llvm-mos's 48,561. A place in a loop is
 /// given up where a byte it saves would cost more clocks than the level's rate
-/// (`outline_rate`): the judge's 3 at -O2 and -O3, 12 at -O1 and -Os. 45 bytes
+/// (`outline_rate`): the judge's 3 at -O2 and -O3, 12 at -O1. 45 bytes
 /// of body, a place saves about 90 bytes and runs 32 times (the loop scale) at
 /// 12 clocks: 384 clocks against 12 * 87 at the size rate and 3 * 87 at the
 /// judge's.
