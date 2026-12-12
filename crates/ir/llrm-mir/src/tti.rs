@@ -2425,6 +2425,12 @@ pub trait Tti {
         false
     }
 
+    /// DEVIATE PINLESS-INLINE-CONSTARG:
+    /// `Tuning::inline_constarg_credit_percent`.
+    fn inline_constarg_credit_percent(&self) -> u32 {
+        0
+    }
+
     /// DEVIATE CSR-OS-TRIAL: `Tuning::csr_trial_at_size`.
     fn csr_trial_at_size(&self) -> bool {
         false
