@@ -554,7 +554,6 @@ SINK-COMMON-SIZE
 # Markers with an owner or exit and no id (NOID:<file>:<owner>:<exit>): a card list, not an acceptance. Each needs an id + row or removal by 2026-12-28.
 NOID:crates/codegen/llrm-codegen/src/backend/selectiondag/dag_combiner.rs:llrm-arm64-vec:2026-11-30
 NOID:crates/codegen/llrm-codegen/src/backend/selectiondag/dag_combiner.rs:m16-b:2026-12-31
-NOID:crates/codegen/llrm-codegen/src/backend/selectiondag/dag_combiner.rs:x86-m32:2026-11-14
 NOID:crates/ir/llrm-mir/src/target.rs:6502:2026-12-31
 NOID:crates/ir/llrm-mir/src/tti.rs:m68k:2026-11-24
 NOID:crates/ir/llrm-mir/src/tti.rs:wasm:2026-11-21
