@@ -10,10 +10,9 @@
 //! operand leave it there, so nothing may be scheduled between a carry's
 //! producer and its user.
 //!
-//! DEVIATE: the borrow of `USUBO` is the inverse of C (`SBC` clears it on a
-//! borrow). A chain of `SUBO*` to `SUBOC*` is exact; an `i1` borrow read as a
-//! value is not, and is not selected yet. Exit: when a `zext` of an overflow
-//! flag is selected.
+//! Not a deviation, a limit: the borrow of `USUBO` is the inverse of C (`SBC`
+//! clears it on a borrow). A chain of `SUBO*` to `SUBOC*` is exact; an `i1`
+//! borrow read as a value is not selected.
 
 use std::fmt::Write;
 
