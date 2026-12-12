@@ -5122,8 +5122,8 @@ fn built_halves(
 ///   unsigned saturation exact for any source lane;
 /// - 32 to 16 bits: `pslld 16` and `psrad 16` (a sign-extended word), then
 ///   `packssdw`;
-/// - 64 to 32 bits: `pshufd` of the even doublewords of each part, then
-///   `punpcklqdq`.
+/// - 64 to 32 bits: the shuffle of the even doublewords of a pair of parts
+///   (`shufps`).
 ///
 /// A result narrower than a register, from a source of at most one
 /// (`ReplaceNodeResults`): a shuffle of the narrow lanes, of the wide type.
@@ -5203,19 +5203,14 @@ fn lower_vector_truncate(
             .collect();
         regs = regs.chunks(2).map(|pair| dag.get_node(x86isd::PACKSS, v128(16), &[pair[0], pair[1]])).collect();
     } else {
-        let even = by(dag, 0b1000);
-        regs = regs
-            .into_iter()
-            .map(|reg| {
-                let doublewords = reinterpreted(dag, v128(32), reg);
-                dag.get_node(x86isd::PSHUFD, v128(32), &[doublewords, even])
-            })
-            .collect();
+        // The pin splits `trunc v4i64` and concatenates the halves, which
+        // combines to the shuffle `[0, 2, 4, 6]` of the halves: one `shufps`.
+        let doublewords = v128(32);
         regs = regs
             .chunks(2)
             .map(|pair| {
-                let (a, b) = (reinterpreted(dag, v128(64), pair[0]), reinterpreted(dag, v128(64), pair[1]));
-                dag.get_node(x86isd::UNPCKL, v128(64), &[a, b])
+                let (a, b) = (reinterpreted(dag, doublewords, pair[0]), reinterpreted(dag, doublewords, pair[1]));
+                dag.get_vector_shuffle(doublewords, a, b, &[0, 2, 4, 6])
             })
             .collect();
     }
