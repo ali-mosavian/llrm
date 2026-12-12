@@ -1537,6 +1537,10 @@ impl Tti for X86 {
         self.issue_width
     }
 
+    fn ctpop_libcall_at_size(&self) -> bool {
+        self.tuning.ctpop_libcall_at_size
+    }
+
     fn threads_by_relation(&self) -> bool {
         self.tuning.threads_by_relation
     }

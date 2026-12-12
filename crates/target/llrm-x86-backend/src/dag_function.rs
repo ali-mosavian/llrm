@@ -1142,6 +1142,13 @@ fn selected_in(
     };
     tli.set_small_divide(cpu.bytes_strict() && (cpu.size || arch.small_divide_at_o1()));
     tli.set_size_only(cpu.size);
+    if m64 && cpu.size && machine.tti().is_some_and(|tti| tti.ctpop_libcall_at_size()) {
+        // x86-64 libgcc has no `__popcountsi2`: an `i32` count is the `i64` one
+        // of its zero extension.
+        for vt in [MVT::I32, MVT::I64] {
+            tli.set_libcall_name(llrm_codegen::backend::selectiondag::isd::ISD::CtPop, vt, "__popcountdi2");
+        }
+    }
     // The soft-float routines are spelled as the C compiler spelled their
     // definitions.
     for (name, number, symbol) in libcalls {

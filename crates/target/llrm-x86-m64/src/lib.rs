@@ -571,6 +571,10 @@ impl llrm_target::Target for M64 {
                             // DEVIATE BACKTHREAD-REL (owner x86-m64, exit
                             // 2027-02-15): see Tuning.
                             threads_by_relation: true,
+                            // DEVIATE CTPOP-LIBCALL-OS (owner x86-m64, exit
+                            // 2027-03-12): see `Tuning::ctpop_libcall_at_size`.
+                            // gcc calls libgcc's `__popcountdi2` at -Os.
+                            ctpop_libcall_at_size: true,
                             // DEVIATE SZ2-M64 (owner x86-m64, exit 2026-12-31):
                             // the bound holds a callee with one site too; the
                             // pin copies it (crc, floats, tile -Os: gcc keeps
