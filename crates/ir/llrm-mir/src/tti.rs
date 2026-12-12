@@ -2425,6 +2425,11 @@ pub trait Tti {
         false
     }
 
+    /// DEVIATE PINLESS-INLINE-LOOPSITE: `Tuning::inline_loop_site_credit`.
+    fn inline_loop_site_credit(&self) -> Option<(u32, u32, u32)> {
+        None
+    }
+
     /// DEVIATE CSR-OS-TRIAL: `Tuning::csr_trial_at_size`.
     fn csr_trial_at_size(&self) -> bool {
         false

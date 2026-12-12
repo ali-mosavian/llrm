@@ -1281,6 +1281,10 @@ impl Tti for X86 {
         self.tuning.lsr_off_trial_at_size
     }
 
+    fn inline_loop_site_credit(&self) -> Option<(u32, u32, u32)> {
+        self.tuning.inline_loop_site_credit
+    }
+
     fn csr_trial_at_size(&self) -> bool {
         self.tuning.csr_trial_at_size
     }
