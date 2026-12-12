@@ -538,6 +538,9 @@ impl llrm_target::Target for M64 {
                             // peels a small loop at -Os when the code does not
                             // grow.
                             unroll_trial_at_size: Some(30),
+                            // DEVIATE CSR-OS-TRIAL (owner x86-m64, exit
+                            // 2027-03-10): see `Tuning::csr_trial_at_size`.
+                            csr_trial_at_size: true,
                             // DEVIATE CARRY-SI-M64 (owner x86-m64, exit
                             // 2026-12-31): see Tuning.
                             carry_slot_indexes: false,

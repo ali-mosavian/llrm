@@ -227,6 +227,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // DEVIATE LSR-OFF-TRIAL (owner x86-m32, exit 2027-03-10): see
         // `Tuning::lsr_off_trial_at_size`.
         lsr_off_trial_at_size: true,
+        // DEVIATE CSR-OS-TRIAL (owner x86-m64, exit 2027-03-10): see
+        // `Tuning::csr_trial_at_size`.
+        csr_trial_at_size: true,
         // DEVIATE JT-BYTES (owner x86-m32, exit 2026-12-21): see
         // `Tuning::jump_table_by_bytes`.
         jump_table_by_bytes: true,
