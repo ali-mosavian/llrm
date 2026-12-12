@@ -559,8 +559,6 @@ NOID:crates/ir/llrm-mir/src/tti.rs:wasm:2026-11-21
 NOID:crates/ir/llrm-mir/src/tti.rs:wasm:2026-11-21~2
 NOID:crates/opt/llrm-transforms/src/loopidiom/pass.rs:w2:-
 NOID:crates/opt/llrm-transforms/src/loopvectorizeplan.rs:arm64-vec:-
-NOID:crates/opt/llrm-transforms/src/pipeline.rs:w2:2026-11-20
-NOID:crates/opt/llrm-transforms/src/pipeline.rs:w2:2026-11-20~2
 NOID:crates/opt/llrm-transforms/src/pipeline.rs:wasm:2026-11-20
 NOID:crates/opt/llrm-transforms/src/walk.rs:softfloat:2026-11-20
 NOID:crates/target/llrm-m68k/src/cmpcarry.rs:-:2026-11-17
