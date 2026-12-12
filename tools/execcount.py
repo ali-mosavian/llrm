@@ -16,7 +16,9 @@ harness sha.
 """
 import os
 import shutil
+import signal
 import subprocess
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -42,6 +44,32 @@ TIME_SOURCES = frozenset({
 
 class Refused(Exception):
     pass
+
+
+class NonTerminating(Refused):
+    """A run that did not exit within its cap, killed with its process group: not a judge, listed and left out of every column."""
+
+
+def capped(command, run: "Run", timeout: int, stderr=subprocess.PIPE, **popen) -> tuple[subprocess.Popen, threading.Event]:
+    """`command` started in a session of its own, and a timer that kills that group at `timeout` seconds. `proc.wait(timeout=)` after
+    reading the stream never fired: a guest that never exits froze a counter for 1.5 h (55_life.bas with its .in)."""
+    proc = subprocess.Popen(
+        command, cwd=run.cwd, env=GUEST_ENV, stdin=subprocess.PIPE, stderr=stderr, start_new_session=True, **popen
+    )
+    hit = threading.Event()
+
+    def kill():
+        hit.set()
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)  # the group this call started, nobody else's
+        except ProcessLookupError:
+            pass
+
+    timer = threading.Timer(timeout, kill)
+    timer.daemon = True
+    timer.start()
+    proc.timer = timer
+    return proc, hit
 
 
 @dataclass(frozen=True)
@@ -79,11 +107,17 @@ class Counter:
 
 def threaded_natively(run: Run, timeout: int) -> bool:
     """Whether `run` starts a thread: a second run under strace, for its clone calls only."""
-    done = subprocess.run(
-        ["strace", "-f", "-qq", "-e", "trace=clone,clone3", "-o", "/dev/stderr", str(run.exe), *run.argv],
-        cwd=run.cwd, input=run.stdin, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=timeout, env=GUEST_ENV,
+    proc, hit = capped(
+        ["strace", "-f", "-qq", "-e", "trace=clone,clone3", "-o", "/dev/stderr", str(run.exe), *run.argv], run, timeout,
+        stdout=subprocess.DEVNULL,
     )
-    return b"CLONE_THREAD" in done.stderr
+    try:
+        _, err = proc.communicate(run.stdin)
+    finally:
+        proc.timer.cancel()
+    if hit.is_set():
+        raise NonTerminating(f"{run.exe} {' '.join(run.argv)} ran past {timeout} s")
+    return b"CLONE_THREAD" in err
 
 
 def count(launcher: tuple[str, ...], run: Run, timeout: int = 3600) -> int | None:
@@ -92,28 +126,39 @@ def count(launcher: tuple[str, ...], run: Run, timeout: int = 3600) -> int | Non
     if launcher:
         # GUEST_ENV's PATH may not hold the emulator: find it in the caller's.
         launcher = (shutil.which(launcher[0]) or launcher[0], *launcher[1:])
-        proc = subprocess.Popen(
-            trace_command(launcher, run.exe, run.argv),
-            cwd=run.cwd, env=GUEST_ENV, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-        )
-        proc.stdin.write(run.stdin)
-        proc.stdin.close()
+        proc, hit = capped(trace_command(launcher, run.exe, run.argv), run, timeout, stdout=subprocess.DEVNULL)
+        try:
+            proc.stdin.write(run.stdin)
+            proc.stdin.close()
+        except BrokenPipeError:
+            pass
         # qemu-user gives each guest thread its own CPU in the log; the main thread's is 0.
         every, main = Counter(b"Trace "), Counter(b"Trace 0: ")
-        while chunk := proc.stderr.read(1 << 22):
-            every.feed(chunk)
-            main.feed(chunk)
-        proc.wait(timeout=timeout)
+        try:
+            while chunk := proc.stderr.read(1 << 22):
+                every.feed(chunk)
+                main.feed(chunk)
+            proc.wait()
+        finally:
+            proc.timer.cancel()
+        if hit.is_set():
+            raise NonTerminating(f"{run.exe} {' '.join(run.argv)} ran past {timeout} s")
         if every.total != main.total:
             raise Refused(f"threaded: not a judge ({run.exe} {' '.join(run.argv)} ran a second thread)")
         return every.total or None
     if threaded_natively(run, timeout):
         raise Refused(f"threaded: not a judge ({run.exe} {' '.join(run.argv)} started a thread)")
-    done = subprocess.run(
-        [*NO_ASLR, "perf", "stat", "-x,", "-e", "instructions:u", "--", str(run.exe), *run.argv],
-        cwd=run.cwd, input=run.stdin, capture_output=True, timeout=timeout, env=GUEST_ENV,
+    proc, hit = capped(
+        [*NO_ASLR, "perf", "stat", "-x,", "-e", "instructions:u", "--", str(run.exe), *run.argv], run, timeout,
+        stdout=subprocess.DEVNULL,
     )
-    return retired(done.stderr.decode(errors="replace"))
+    try:
+        _, err = proc.communicate(run.stdin)
+    finally:
+        proc.timer.cancel()
+    if hit.is_set():
+        raise NonTerminating(f"{run.exe} {' '.join(run.argv)} ran past {timeout} s")
+    return retired(err.decode(errors="replace"))
 
 
 def same_setup(a: Run, b: Run) -> None:
