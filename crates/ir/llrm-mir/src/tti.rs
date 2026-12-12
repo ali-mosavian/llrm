@@ -2171,9 +2171,9 @@ pub trait Tti {
         0
     }
 
-    /// DEVIATE UP1-O3 (owner arm64, exit 2026-12-21): the rate at `opt_level`.
-    /// -O3 is judged by clocks, not bytes, so a target may take the pin's
-    /// threshold alone there (0). Default: the rate of every level.
+    /// DEVIATE UP1-O3 (owner arm64, exit 2027-03-31): the rate at `opt_level`.
+    /// -O2 and -O3 are judged by clocks, not bytes, so a target may take the
+    /// pin's threshold alone there (0). Default: the rate of every level.
     fn unroll_milliclocks_per_byte_at(
         &self,
         _opt_level: u32,
