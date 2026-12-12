@@ -1570,6 +1570,16 @@ pub fn timed() {
     });
 }
 
+/// Whether the vectorizer plans no loop that would end in a scalar epilogue,
+/// where no flag says: at -O2 where the target's cost model is gcc's
+/// `very-cheap` (`Tti::vect_very_cheap_at_o2`), never elsewhere.
+pub(crate) fn vect_very_cheap_by_default(
+    options: &Options,
+    target_at_o2: bool,
+) -> bool {
+    target_at_o2 && options.optimize && !options.prefers_size() && unroll_level(options) == 2
+}
+
 /// The level `LoopFullUnroll` is told: 1 at -O1 (`pre` off, as `ABSENT_AT_O1`
 /// reads it), else 3 or 2 by the target percent. It was always 2 or 3, so the
 /// -O1 rule `unroll_never_grows_at_o1` never ran.
@@ -1826,6 +1836,11 @@ pub fn recorded(
                     .map_or(crate::ipacp::DEFAULT_MAX_CLONES, |tti| tti.ipa_cp_max_clones()),
                 ..applied.options.inline
             },
+            vect_very_cheap: applied.options.vect_very_cheap
+                || vect_very_cheap_by_default(
+                    &applied.options,
+                    program.target.tti().is_some_and(|tti| tti.vect_very_cheap_at_o2()),
+                ),
             ..applied.options.clone()
         },
         ..applied.clone()
