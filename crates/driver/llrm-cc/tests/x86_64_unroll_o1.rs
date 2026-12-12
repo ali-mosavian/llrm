@@ -1,11 +1,9 @@
-//! x86-64 -O1 takes `-funroll-loops` (DEVIATE UNROLL-O1) where code never
-//! grows: a two-trip double loop that folds is unrolled on trial
-//! (float_in_place_update.c: 145 B, gcc 28), and a loop that would only be
-//! copied is not (a 64-trip dot product grew 125 -> 246 B when the pin's
-//! partial unroll ran). Needs `LLRM_LLC`.
+//! x86-64 -O1 takes `-funroll-loops` (DEVIATE UNROLL-O1) at the pin's unroll
+//! thresholds: a two-trip double loop that folds is unrolled
+//! (float_in_place_update.c: 145 B, gcc 28). The never-grows rule and its
+//! trial were retired 2026-12-12 (-O1 is judged by instructions). Needs
+//! `LLRM_LLC`.
 
-#[path = "common/code_bytes.rs"]
-mod code_bytes;
 #[path = "common/scratch.rs"]
 mod scratch;
 #[path = "common/tools.rs"]
@@ -35,19 +33,8 @@ fn assembly(source: &str) -> String {
     std::fs::read_to_string(compile(source, "-S")).unwrap()
 }
 
-fn text_bytes(source: &str) -> u32 {
-    let object = compile(source, "-c");
-    code_bytes::code_bytes(&object)
-}
-
 #[test]
 fn a_two_trip_double_loop_that_folds_is_unrolled_at_x86_64_o1() {
     let text = assembly("unroll_trial_os.c");
     assert!(!text.contains("divsd"), "the loop stayed rolled:\n{text}");
-}
-
-#[test]
-fn a_loop_that_would_only_be_copied_stays_rolled_at_x86_64_o1() {
-    let text = text_bytes("unroll_o1_partial.c");
-    assert!(text <= 140, ".text is {text} B, the rolled code is 137");
 }

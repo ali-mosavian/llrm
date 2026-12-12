@@ -66,19 +66,8 @@ pub enum Cpu {
 }
 
 impl Cpu {
-    /// DEVIATE INLINE-BAR-O2-ARM64 (owner arm64, exit 2026-12-31, hard):
-    /// the inliner's `DefaultThreshold` at -O2, where the pin's 225 left QB
-    /// text 30,104 B over the best of gcc and clang (86 of 126 modules); gcc
-    /// inlines less. Measured tuning, `generic` only: the smallest bar of
-    /// 150, 160, 175, 200 and 225 at which no bench program newly exceeds the
-    /// best in instructions (150 puts one over; 160: text +11,588 B over the
-    /// best, instructions 0.953 of it against 0.952). A profile with no entry
-    /// keeps the pin's bar.
-    fn inline_threshold_o2(self) -> Option<i64> {
-        match self {
-            Cpu::Generic => Some(160),
-            Cpu::AppleM1 => None,
-        }
+    fn vect_very_cheap_at_o2(self) -> bool {
+        matches!(self, Cpu::Generic)
     }
 
     fn name(self) -> &'static str {
@@ -650,6 +639,15 @@ impl Tti for AArch64 {
         false
     }
 
+    /// DEVIATE VECT-VERY-CHEAP-O2-ARM64 (owner arm64, exit 2026-12-31, hard):
+    /// gcc's -O2 vectorizes only a loop that needs no scalar epilogue; the
+    /// pin's scaffolding (a 16-wide main loop, a 4-wide one and a scalar tail)
+    /// is most of what QB arm64 -O2 text loses to the best of gcc and clang.
+    /// `generic` only: a profile with no entry keeps the pin's cost model.
+    fn vect_very_cheap_at_o2(&self) -> bool {
+        self.cpu.vect_very_cheap_at_o2()
+    }
+
     /// DEVIATE IPACP-DEPTH-ARM64 (owner arm64, exit 2026-12-31): gcc's depth.
     /// queens -O3 at 4: 106,088; 6: 82,148; 8: 59,543 (2 s to compile).
     fn ipa_cp_max_clones(&self) -> usize {
@@ -837,7 +835,6 @@ impl Tti for AArch64 {
     ) -> Option<i64> {
         match level {
             1 => self.inline_threshold_o1,
-            2 => self.cpu.inline_threshold_o2(),
             _ => None,
         }
     }

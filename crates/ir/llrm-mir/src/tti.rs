@@ -2101,6 +2101,11 @@ pub trait Tti {
         0
     }
 
+    /// `Tuning::ctpop_libcall_at_size`.
+    fn ctpop_libcall_at_size(&self) -> bool {
+        false
+    }
+
     /// `Tuning::threads_by_relation`.
     fn threads_by_relation(&self) -> bool {
         false
@@ -2759,6 +2764,14 @@ pub trait Tti {
     /// (on at -O3) does and the pin's pipeline does not;
     /// `-f[no-]ipa-cp-clone` decides when given.
     fn ipa_cp_clones_at_speed(&self) -> bool {
+        false
+    }
+
+    /// DEVIATE VECT-VERY-CHEAP-O2-ARM64: whether the loop vectorizer's -O2
+    /// cost model is gcc's `very-cheap` (no loop that would end in a scalar
+    /// epilogue), as gcc's -O2 has it; default: the pin's, which vectorizes
+    /// them.
+    fn vect_very_cheap_at_o2(&self) -> bool {
         false
     }
 
