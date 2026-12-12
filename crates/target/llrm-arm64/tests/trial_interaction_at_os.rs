@@ -31,7 +31,8 @@ fn a_trial_that_saves_only_on_the_others_code_is_kept_at_os() {
 /// two apart (#11369).
 ///
 /// The pin's trial defaults (caller limit 300, whole list) take 28 B more here
-/// (8,456 B); the QB -Os total is 428 B smaller.
+/// (8,456 B at 3a497aa11b; 8,460 B after the tip took 4 B more, #11606 and
+/// #11610); the QB -Os total is 428 B smaller.
 ///
 /// 8 B of the bound are `place`: since `biasPhysReg` reads fixed-register
 /// copies (#11446) the call's result is copied out before the stores through it
@@ -40,5 +41,5 @@ fn a_trial_that_saves_only_on_the_others_code_is_kept_at_os() {
 fn the_inlined_groups_are_chosen_on_the_others_code_at_os() {
     // Bytes decide at -Os, and every instruction is 4 B.
     let bytes = instructions_at_os(include_str!("data/qb_refs_os.ll")) * 4;
-    assert!(bytes <= 8456, "{bytes} B: the inline groups were chosen against the base");
+    assert!(bytes <= 8460, "{bytes} B: the inline groups were chosen against the base");
 }
