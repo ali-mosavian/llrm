@@ -70,7 +70,7 @@ def counted(cmd, env, run=subprocess.call):
     if not where or "-o" not in cmd:
         return run(cmd)
     at = cmd.index("-o") + 1
-    unit = os.path.basename(cmd[at])
+    unit = cmd[at].replace(os.sep, "__")  # the path: app/console.o and plat/host/console.o are two units
     stat = ["perf", "stat", "-x,", "-e", "instructions:u", "-o"]
     first = run([*stat, f"{where}/{unit}.{env['QBV']}.a.csv", "--", *cmd])
     with tempfile.TemporaryDirectory() as scratch:

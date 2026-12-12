@@ -368,6 +368,11 @@ impl ProgramPass for Walk {
             allow_recursive_call: recursion.is_some(),
             recursive_callee_limit: recursion.map_or(i64::MAX, |one| one.callee),
             recursive_edge_growth: edge_growth_bar(program.target.tti().as_deref(), self.inline.limit >= 250),
+            loop_site_credit: program
+                .target
+                .tti()
+                .and_then(|tti| tti.inline_loop_site_credit())
+                .filter(|_| self.inline.limit >= 250),
             last_call_to_static: self.inline.last,
             o1_bound: !self.speed_rate,
             cold_site_ignores_sinks: program.target.tti().is_some_and(|tti| tti.cold_site_ignores_sinks()),

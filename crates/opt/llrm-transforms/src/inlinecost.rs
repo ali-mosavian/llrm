@@ -224,6 +224,9 @@ pub struct InlineParams {
     /// With `allow_recursive_call`, the most a recursive callee may grow its
     /// caller (`recursive_edge_growth`, gcc's `max-inline-insns-auto`).
     pub recursive_edge_growth: i64,
+    /// DEVIATE PINLESS-INLINE-LOOPSITE: `Tuning::inline_loop_site_credit`, set
+    /// at -O3 only.
+    pub loop_site_credit: Option<(u32, u32, u32)>,
     /// The `LastCallToStatic` bonus applies. The pin's always does;
     /// `-fno-inline-functions-called-once` turns it off.
     pub last_call_to_static: bool,
@@ -277,6 +280,7 @@ impl InlineParams {
             allow_recursive_call: false,
             recursive_callee_limit: i64::MAX,
             recursive_edge_growth: i64::MAX,
+            loop_site_credit: None,
             last_call_to_static: true,
             cold_site_ignores_sinks: false,
             last_call_in_cold_site: false,
@@ -3129,6 +3133,30 @@ fn every_argument_is_constant(site: &Site) -> bool {
     !arguments.is_empty() && arguments.iter().all(|one| matches!(one, llrm_mir::module::Operand::Constant(_)))
 }
 
+/// DEVIATE PINLESS-INLINE-LOOPSITE: `params` for a speed site in a loop (its
+/// frequency over the caller's entry at least the target's bar): the callee's
+/// threshold and the recursive edge growth bar raised by the target's
+/// percents. The pin keeps one threshold for a site in a loop, and refuses a
+/// recursive callee outright; gcc inlines a small recursive function into the
+/// loop that calls it (`want_inline_small_function_p`).
+fn loop_site_credited(
+    site: &Site,
+    size: CallerSize,
+    params: InlineParams,
+) -> InlineParams {
+    let Some((frequency, threshold, bar)) = params.loop_site_credit else {
+        return params;
+    };
+    if size != CallerSize::Speed || site.relative_frequency.is_none_or(|one| one < f64::from(frequency)) {
+        return params;
+    }
+    InlineParams {
+        default_threshold: params.default_threshold * i64::from(threshold) / 100,
+        recursive_edge_growth: params.recursive_edge_growth.saturating_mul(i64::from(bar)) / 100,
+        ..params
+    }
+}
+
 /// DEVIATE PINLESS-INLINE-CONSTARG: the speed threshold of `site`, raised by
 /// the target's percent where a constant argument folds a branch, a switch or
 /// a select of the callee (gcc's ipa-fnsummary predicate: the callee's size
@@ -4010,7 +4038,8 @@ pub fn decide(
         planned,
         tti: context.tti,
     };
-    let mut cost = inline_cost(&site, context.params);
+    let params = loop_site_credited(&site, context.size, context.params);
+    let mut cost = inline_cost(&site, params);
     // gcc's `estimate_growth`: a private callee dies with its last call, and
     // the order the sites are met in does not change what is left. A site the
     // size bound alone refuses is priced as that last call when every other

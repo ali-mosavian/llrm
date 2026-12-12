@@ -2425,6 +2425,11 @@ pub trait Tti {
         false
     }
 
+    /// DEVIATE PINLESS-INLINE-LOOPSITE: `Tuning::inline_loop_site_credit`.
+    fn inline_loop_site_credit(&self) -> Option<(u32, u32, u32)> {
+        None
+    }
+
     /// DEVIATE PINLESS-INLINE-CONSTARG:
     /// `Tuning::inline_constarg_credit_percent`.
     fn inline_constarg_credit_percent(&self) -> u32 {
