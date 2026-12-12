@@ -69,7 +69,10 @@ def main(argv):
             count, out, rc = run(f"{prefix}-{col}/build/hostperf/basic", prog)
             cells.append((col, os.path.relpath(prog, src), count, out, rc))
             print(json.dumps({"col": col, "prog": cells[-1][1], "ins": count, "out": out, "rc": rc}), flush=True)
-    bad = disagreements(cells)
+    hung = sorted({prog for _, prog, _, out, _ in cells if out == "timeout"})
+    if hung:
+        print("non-terminating within the cap, left out of every column:", ", ".join(hung), file=sys.stderr)
+    bad = disagreements([cell for cell in cells if cell[1] not in hung])
     if bad:
         print("columns disagree:", ", ".join(sorted(bad)), file=sys.stderr)
         return 1

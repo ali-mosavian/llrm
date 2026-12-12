@@ -207,3 +207,21 @@ def test_the_set_and_pair_forms_count_a_b_and_the_spread_alike(tmp_path):
     spread = execcount.count_pair((), runs[0], runs[2])[1]
     counted = execcount.count_set((), runs)
     assert all(abs(x - y) <= 4 for x, y in zip(counted, (first, second, spread)))
+
+
+def test_a_run_that_never_exits_is_killed_at_the_cap_and_reported(tmp_path):
+    """`proc.wait(timeout=)` ran after the loop that reads the guest's stream to its end: a guest that never exits (55_life.bas
+    with its .in, 64_nicomachus.bas) froze a counter for 1.5 h. The cap kills the child's own group and says non-terminating."""
+    import time
+
+    spin = tmp_path / "spin"
+    spin.write_text("#!/bin/sh\nwhile :; do :; done\n")
+    spin.chmod(0o755)
+    fake = tmp_path / "qemu"
+    fake.write_text('#!/bin/sh\nwhile :; do sleep 1; done\n')
+    fake.chmod(0o755)
+    for launcher in ((), (str(fake),)):
+        start = time.monotonic()
+        with pytest.raises(execcount.NonTerminating):
+            execcount.count(launcher, Run(spin, (), tmp_path), timeout=3)
+        assert time.monotonic() - start < 15
