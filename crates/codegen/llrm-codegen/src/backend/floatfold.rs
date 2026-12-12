@@ -781,7 +781,7 @@ pub fn read_from_cell(
 /// The cells are the same two, so the bytes tie (also for size, where the
 /// clocks it saves are free); the pin keeps the float form (the DAG folds the
 /// cell before the integer load is seen), gcc takes the integer one. DEVIATE
-/// (owner x87, exit 2026-11-28).
+/// X87-FIMUL (owner x87, exit 2027-03-12).
 ///
 /// Returns the load's place, the `fld` that replaces it and the instruction
 /// that reads the integer cell.
