@@ -455,7 +455,8 @@ impl TailMergeFunction for Tails<'_> {
         let whole = &mut self.f.blocks[position];
         let tail = Lowered { label: label.clone(), insts: whole.insts.split_off(at), locs: whole.locs.split_off(at) };
         // The end of the block moved, and with it what its end does: the head
-        // no longer ends in the call that never returns, and falls into the tail.
+        // no longer ends in the call that never returns, and falls into the
+        // tail.
         if let Some(at) = self.f.dead_ends.iter().position(|one| *one == origin) {
             self.f.dead_ends[at].clone_from(&label);
         }

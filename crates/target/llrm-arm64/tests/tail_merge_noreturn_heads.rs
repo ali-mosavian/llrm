@@ -27,9 +27,15 @@ fn reaches_the_call(
     asm: &str,
     code: u32,
 ) -> bool {
-    let lines: Vec<&str> = asm.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('.') || line.starts_with(".L")).collect();
+    let lines: Vec<&str> = asm
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('.') || line.starts_with(".L"))
+        .collect();
     let label_at = |label: &str| lines.iter().position(|line| line.strip_suffix(':') == Some(label));
-    let Some(mut at) = lines.iter().position(|line| line.starts_with("movz w1, #") && line.contains(&format!("#{code},"))) else {
+    let Some(mut at) =
+        lines.iter().position(|line| line.starts_with("movz w1, #") && line.contains(&format!("#{code},")))
+    else {
         panic!("premise: no load of {code}:\n{asm}");
     };
     for _ in 0..lines.len() {
