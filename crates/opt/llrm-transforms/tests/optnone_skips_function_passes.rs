@@ -4,8 +4,7 @@
 use llrm_arm64::driver::{Level, optimized_at};
 use llrm_arm64::machine::Platform;
 
-/// The text of `name` after the arm64 -O3 pipeline (the -O2 default plans no
-/// vector loop of unknown trip count: VECT-VERY-CHEAP-O2-ARM64), from a module
+/// The text of `name` after the arm64 -O3 pipeline, from a module
 /// in which `@plain` and `@kept` (`optnone`) are the same -O0-shaped byte copy
 /// and `@caller` (`optnone`) calls a one-store `@leaf`.
 fn after_o3(name: &str) -> String {
