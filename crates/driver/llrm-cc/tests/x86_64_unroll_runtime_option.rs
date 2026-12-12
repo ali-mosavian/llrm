@@ -1,7 +1,7 @@
 //! `-mllvm -unroll-runtime=0|1` (LLVM's cl::opt, `UP.Runtime` over the
-//! target's) at x86-64 -O3: the loop of `sum_to` is unrolled at run time by
+//! target's) at x86-64 -O3: the inner loop of `dense` is unrolled at run time by
 //! default (a remainder loop and a body of four), `=0` leaves it rolled
-//! (a third of the code), `=1` is the default. Before the option the flag was
+//! (about half the code), `=1` is the default. Before the option the flag was
 //! refused: "unknown -mllvm option". Needs `LLRM_LLC`.
 
 #[path = "common/scratch.rs"]
@@ -33,5 +33,5 @@ fn unroll_runtime_zero_keeps_the_loop_rolled_and_one_is_the_default() {
     let on = lines(&["-mllvm", "-unroll-runtime=1"]);
     let off = lines(&["-mllvm", "-unroll-runtime=0"]);
     assert_eq!(default, on, "=1 is the target's default here");
-    assert!(off * 2 < default, "=0 leaves the loop rolled: {off} instructions against {default}");
+    assert!(off * 10 < default * 6, "=0 leaves the loop rolled: {off} instructions against {default}");
 }

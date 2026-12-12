@@ -771,6 +771,13 @@ pub fn parse(argv: &[String]) -> Result<(Option<String>, Job), String> {
                 build.clang.push("-D__watcall=".to_owned());
             }
             build.llc.push(flag.to_owned());
+        } else if flag == "-mllvm" {
+            // LLVM options of the middle end are the backend's (`-unroll-runtime`);
+            // the rest are clang's.
+            let option = value(&mut at)?;
+            let target = if option.starts_with("-unroll-runtime") { &mut build.llc } else { &mut build.clang };
+            target.push(flag.to_owned());
+            target.push(option);
         } else if flag == "-funroll-loops" || flag == "-fno-unroll-loops" {
             build.clang.push(flag.to_owned());
             build.llc.push(flag.to_owned());
