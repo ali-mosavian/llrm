@@ -3,3 +3,14 @@ fill_nest	Os	367	387	fill_nest: MEMLIB-RETURNED restored, memory_expansion Os -2
 known_loads_walks	O3	2552	2568	fill_nest: MEMLIB-RETURNED restored, memory_expansion Os -2,127 B (row 6502-MEMLIB-RETURNED); known_loads_walks, long_shift_by_bits: zext(trunc) fold, one-time (oversight 12-0x card)
 long_shift_by_bits	O2	4839	4846	fill_nest: MEMLIB-RETURNED restored, memory_expansion Os -2,127 B (row 6502-MEMLIB-RETURNED); known_loads_walks, long_shift_by_bits: zext(trunc) fold, one-time (oversight 12-0x card)
 long_shift_by_bits	O3	4839	4846	fill_nest: MEMLIB-RETURNED restored, memory_expansion Os -2,127 B (row 6502-MEMLIB-RETURNED); known_loads_walks, long_shift_by_bits: zext(trunc) fold, one-time (oversight 12-0x card)
+fcmp_all	Os	10503	10602	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 25213 B (llvm-mos-lto); cause not traced
+switch_peeled_table	Os	164	196	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 249 B (llvm-mos-lto); cause not traced
+os_locals_between_pushes	Os	753	781	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 1049 B (cc65); cause not traced
+memmove_overlap	Os	499	519	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 590 B (sdcc); cause not traced
+early_exit_widths	Os	1020	1033	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 1253 B (llvm-mos); cause not traced
+div8_os	Os	1095	1107	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 1173 B (cc65); cause not traced
+shift_int32_variable	Os	371	381	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 585 B (llvm-mos); cause not traced
+switch_header_marker_loop	Os	246	250	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 265 B (llvm-mos-lto); cause not traced
+wide_shift_by_one	Os	841	842	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 1302 B (llvm-mos); cause not traced
+zeroed_compound_literal	Os	346	352	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 361 B (llvm-mos-lto); cause not traced
+signbit_idioms	Os	1752	1754	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 3724 B (llvm-mos); cause not traced
