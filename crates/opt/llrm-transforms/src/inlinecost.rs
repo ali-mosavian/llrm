@@ -1718,7 +1718,12 @@ impl<'a> Analyzer<'a> {
             }
             return self.visit_default(inst);
         }
-        if lowered_to_call(self.site.module, target) {
+        // An inline-assembly block is `InlineAsm` in `opt`: argument setup
+        // only (`onInlineAsm` :797 is free, no `F` to lower to a call).
+        let inline_asm = name.as_deref().is_some_and(|name| llrm_mir::intrinsics::asm(name).is_some());
+        if inline_asm {
+            self.add_cost(arguments as i64 * INSTR_COST);
+        } else if lowered_to_call(self.site.module, target) {
             // onLoweredCall (:732).
             self.add_cost(arguments as i64 * INSTR_COST);
             if indirect && !self.nested {

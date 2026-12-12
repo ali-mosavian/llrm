@@ -74,33 +74,6 @@ impl Cpu {
     }
 }
 
-/// What a code byte costs a full unroll at -O2/-O3, in thousandths of a clock.
-/// A byte executed cold costs the refill of its 64 B line from L2, about 16
-/// clocks: 0.25 a byte, the floor (a Cortex-A72/M1-class core fetches 16 B a
-/// clock and runs 3-4 instructions a clock, so an instruction is about 0.3).
-/// The saving the model counts is the loop control and the folded operands
-/// only, so the price is set at twice the floor: 0.5 keeps every unroll that
-/// saves 0.5-23 clocks a byte, which the pin makes by size (150) alone
-/// (fpbench -O2 -33% instructions). It was 250, the median of the cells where
-/// gcc and clang differed, against a saving counted over assumed runs.
-///
-/// DEVIATE UP1-ARM64 (owner arm64, exit 2026-12-31), cells that grow bytes for
-/// little, against 1.0 (2026-11-08): nbody_fixed -O2 +32 B for -37 instructions
-/// and -O3 +20 B for -45; shellsort -O3 +704 B for -139; jpeg_fixed -O3 +152 B
-/// and jpeg_single +148 B for -722 and -168 instructions. A wash at the floor,
-/// and they run few times. jpeg -O2: +28 and +8 B for -33 and -42 instructions
-/// of 11.65 M and 8.49 M (measured, not 0): the 3-trip component loops of the
-/// header parse (`id[c] == want`, 16 B for 11 clocks a run) run once a program,
-/// so the saving is real and one-off. The model prices them right at 1.2
-/// instructions a byte, above the 0.8 break-even; it cannot know the code is
-/// cold.
-const UNROLL_MILLICLOCKS_PER_BYTE: i64 = 500;
-
-/// `unroll_milliclocks_per_byte` by optimization level (index; -Os runs at
-/// -O2's level): none keeps [`UNROLL_MILLICLOCKS_PER_BYTE`], 0 is the pin's
-/// threshold alone (DEVIATE UP1-O3).
-const UNROLL_RATE_BY_LEVEL: [Option<i64>; 4] = [None, None, Some(0), Some(0)];
-
 /// Bytes, in thousandths, one inliner cost unit (an instruction) stands for.
 const BYTES_PER_COST_UNIT_MILLI: i64 = 4000;
 
@@ -108,10 +81,6 @@ const BYTES_PER_COST_UNIT_MILLI: i64 = 4000;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AArch64 {
     pub cpu: Cpu,
-    /// `unroll_milliclocks_per_byte`; the tests' knob.
-    pub unroll_rate: i64,
-    /// [`UNROLL_RATE_BY_LEVEL`]; a test clears it to price at every level.
-    pub unroll_rate_by_level: [Option<i64>; 4],
     /// `Tuning::inline_threshold_o1`.
     pub inline_threshold_o1: Option<i64>,
     /// `Tuning::inline_trials_at_o1`.
@@ -130,8 +99,6 @@ impl AArch64 {
         };
         Some(AArch64 {
             cpu,
-            unroll_rate: UNROLL_MILLICLOCKS_PER_BYTE,
-            unroll_rate_by_level: UNROLL_RATE_BY_LEVEL,
             inline_threshold_o1: tuning.inline_threshold_o1,
             inline_trials_at_o1: tuning.inline_trials_at_o1,
         })
@@ -840,28 +807,6 @@ impl Tti for AArch64 {
     /// no price: it keeps the inliner's bytes ahead of clocks.)
     fn recursion_milliclocks_per_byte(&self) -> i64 {
         250
-    }
-
-    /// DEVIATE UP1 (arm64): a full unroll at -O2/-O3 must save
-    /// [`UNROLL_MILLICLOCKS_PER_BYTE`] for each byte it adds. Exit: the
-    /// per-target clock model (2026-11-20).
-    fn unroll_milliclocks_per_byte(&self) -> i64 {
-        self.unroll_rate
-    }
-
-    /// DEVIATE UP1-O3 (owner arm64, exit 2027-03-31): at -O2 and -O3 the pin's
-    /// threshold alone decides a full unroll ([`UNROLL_RATE_BY_LEVEL`]). -O3:
-    /// matmul's checksum nest saves 157 clk for 370 B, under the 500 mclk/B
-    /// rate, was kept rolled where the pin unrolls all six loops (+9.8%
-    /// clocks). -O2: the QB compiler's 3-trip loops (`select_op`, 35 to 84
-    /// B for 6 to 15 clk) stayed rolled where the pin unrolls them; nine
-    /// games +1.1% to +1.6% over the pin, with the price off +0.4% to +0.9%
-    /// (505 programs, none worse than 0.2%).
-    fn unroll_milliclocks_per_byte_at(
-        &self,
-        opt_level: u32,
-    ) -> i64 {
-        self.unroll_rate_by_level.get(opt_level as usize).copied().flatten().unwrap_or(self.unroll_rate)
     }
 
     /// DEVIATE IND-MASK arm64 2026-12-15 (closes when class row VEC lands): see
