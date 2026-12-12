@@ -351,6 +351,31 @@ impl CombineHooks for X86Lowering<'_> {
         self.cmov
     }
 
+    /// `X86TargetLowering::shouldFoldConstantShiftPairToMask` is the default
+    /// (true) unless the target has fast shift masks. DEVIATE X86-SHIFTPAIR-OS
+    /// (owner x86-m16, exit 2026-12-31): at `-Os` on m16 the pair stays where
+    /// the mask is dearer in bytes than the second shift: a 32-bit `shl 16;
+    /// shr 12` is 8 B, `shl 4` and a 32-bit `and` 11 B (the runtime's `ad`,
+    /// `far`: +16 B in every bench EXE). Exit: the pin's fold priced by bytes
+    /// at every x86 size build.
+    fn should_fold_constant_shift_pair_to_mask(
+        &self,
+        dag: &SelectionDAG,
+        shift: SDValue,
+    ) -> bool {
+        if !(self.for_size && self.i16_mul_chains) {
+            return true;
+        }
+        let inner = dag.operand(shift, 0);
+        let (Some(first), Some(second)) = (dag.constant(dag.operand(inner, 1)), dag.constant(dag.operand(shift, 1)))
+        else {
+            return true;
+        };
+        let bits = dag.value_type(shift).size_in_bits();
+        let (Ok(first), Ok(second)) = (u32::try_from(first), u32::try_from(second)) else { return true };
+        mask_form_is_no_larger(dag.opcode(inner) == ISD::Shl, first, second, bits, 16)
+    }
+
     /// DEVIATE: off at m16 (`i16_mul_chains`), see the trait.
     fn select_cc_to_shift_and(&self) -> bool {
         !self.i16_mul_chains
@@ -5806,3 +5831,40 @@ fn combine_shared_product(
     }
     None
 }
+
+/// Whether `and (shift x, |c1 - c2|), mask` is no more bytes than the pair
+/// `shift x, c1; shift ., c2` on a target whose own operand size is `native`
+/// bits (the other of 16 and 32 pays a prefix byte). `inner_is_shl`: the pair
+/// is `srl (shl x, c1), c2`, else `shl (srl x, c1), c2`.
+pub(crate) fn mask_form_is_no_larger(
+    inner_is_shl: bool,
+    c1: u32,
+    c2: u32,
+    bits: u32,
+    native: u32,
+) -> bool {
+    if c1 >= bits || c2 >= bits || bits > 32 {
+        return true;
+    }
+    let all = (1u128 << bits) - 1;
+    let mask = if inner_is_shl { ((all << c1) & all) >> c2 } else { ((all >> c1) << c2) & all };
+    // Encodings, from the m16 runtime's objects: `shl cx,4` c1 e1 04, `shr
+    // cx,1` d1 e9, `and cx,0x7ff8` 81 e1 f8 7f, `shl edx,16` 66 c1 e2 10,
+    // `and edx,0xffff0` 66 81 e2 f0 ff 0f 00. No encoder is reachable from
+    // the combiner, so the model is these forms.
+    let prefix = u32::from(bits != 8 && bits != native);
+    let shift = |amount: u32| if amount == 1 { 2 } else { 3 } + prefix;
+    let narrow = mask < 0x80 || mask >= all - 0x7f;
+    let and = if narrow || (mask == 0xff && bits > 8) || (mask == 0xffff && bits == 32) {
+        3 + prefix
+    } else {
+        2 + if bits == 16 { 2 } else { 4 } + prefix
+    };
+    let diff = c1.abs_diff(c2);
+    let folded = if diff == 0 { 0 } else { shift(diff) } + and;
+    folded <= shift(c1) + shift(c2)
+}
+
+#[cfg(test)]
+#[path = "x86_shift_pair_tests.rs"]
+mod shift_pair_tests;
