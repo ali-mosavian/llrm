@@ -520,23 +520,6 @@ impl llrm_target::Target for M64 {
                             // DEVIATE SD447 (owner x86-m64, exit 2026-12-31):
                             // see Tuning.
                             imul_over_chains: true,
-                            // DEVIATE INLINE-BARS-M64 (owner
-                            // llrm-target-x86-m64-b, exit 2027-03-10): see
-                            // `Tuning::inline_threshold_o1`. gcc's -O1 and -O2
-                            // inline less than the pin's 225: QB m64 text was
-                            // over the best of gcc and clang by 43390 B (O1, 94
-                            // of 126 modules) and 28798 B (O2, 76). Rule: the
-                            // smallest DefaultThreshold at which no bench
-                            // program newly exceeds the best bar in
-                            // instructions (the strict levels keep both axes at
-                            // or under it). O1 112: +4210 B, 78 cells,
-                            // instructions 0.806 of best; O2 150: +4865 B, 59
-                            // cells, 0.947. `strings` bounds both: O1 100 puts
-                            // it 1.5% and O2 125 and 138 put it 4.8% over best
-                            // (its string calls are what the bar admits),
-                            // though the bytes reach the bar there.
-                            inline_threshold_o1: Some(112),
-                            inline_threshold_o2: Some(150),
                             // TRIAL-CAP (`Tuning::trial_insts_max`), as
                             // m32: the pin builds once. A module with a
                             // function of more than `TRIAL_INSTS_MAX` IR
@@ -857,10 +840,11 @@ mod tests {
         assert_eq!(tti.recursive_inlining_depth(), Some((2, 2)));
     }
 
-    /// The inline bar was the pin's 225 at -O1 and -O2, 94 and 76 of the 126 QB
-    /// modules over the best of gcc and clang in text (+43057 B and +28798 B).
+    /// m64 states no inline bar at any level: the pin's 225 (250 at -O3) holds
+    /// where 112 and 150 had gcc's smaller inlining at -O1 and -O2
+    /// (instructions worse than the pin, QB text smaller).
     #[test]
-    fn test_m64_inlines_below_the_pins_bar_at_o1_and_o2_only() {
+    fn test_m64_inlines_at_the_pins_bar_at_every_level() {
         let layout = M64.layout();
         let prices = llrm_target::CpuPrices {
             costs: Vec::new(),
@@ -878,7 +862,7 @@ mod tests {
             ports: M64.flat_ports(),
         };
         let tti = (M64.cost_model())(&prices).tti().expect("m64 states its cost model");
-        assert_eq!([1, 2, 3].map(|level| tti.inline_threshold_at_level(level)), [Some(112), Some(150), None]);
+        assert_eq!([1, 2, 3].map(|level| tti.inline_threshold_at_level(level)), [None, None, None]);
     }
 
     /// The m64 sheet had a cache line and no line fill, so no byte rate was

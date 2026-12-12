@@ -66,21 +66,6 @@ pub enum Cpu {
 }
 
 impl Cpu {
-    /// DEVIATE INLINE-BAR-O2-ARM64 (owner arm64, exit 2026-12-31, hard):
-    /// the inliner's `DefaultThreshold` at -O2, where the pin's 225 left QB
-    /// text 30,104 B over the best of gcc and clang (86 of 126 modules); gcc
-    /// inlines less. Measured tuning, `generic` only: the smallest bar of
-    /// 150, 160, 175, 200 and 225 at which no bench program newly exceeds the
-    /// best in instructions (150 puts one over; 160: text +11,588 B over the
-    /// best, instructions 0.953 of it against 0.952). A profile with no entry
-    /// keeps the pin's bar.
-    fn inline_threshold_o2(self) -> Option<i64> {
-        match self {
-            Cpu::Generic => Some(160),
-            Cpu::AppleM1 => None,
-        }
-    }
-
     fn vect_very_cheap_at_o2(self) -> bool {
         matches!(self, Cpu::Generic)
     }
@@ -850,7 +835,6 @@ impl Tti for AArch64 {
     ) -> Option<i64> {
         match level {
             1 => self.inline_threshold_o1,
-            2 => self.cpu.inline_threshold_o2(),
             _ => None,
         }
     }
