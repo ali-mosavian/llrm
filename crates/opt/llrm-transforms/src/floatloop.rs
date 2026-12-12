@@ -166,7 +166,8 @@ impl FloatLoop {
         // With no float in the body no loop is a float loop.
         // Nor does a float loop exist unless some loop has `_planned`'s shape,
         // which is seen without the solve: that is for nothing where none has.
-        let none = !floatfacts::touches(unit.context, unit.function) || !self.float_loop(unit, analyses);
+        let touched = *analyses.get::<llrm_analysis::manager::HasFloats>(unit.context, unit.layout, unit.function);
+        let none = !touched || !self.float_loop(unit, analyses);
         if !none {
             return self.floated(unit, analyses);
         }
@@ -563,3 +564,7 @@ fn _rewritten(
 #[cfg(test)]
 #[path = "floatloop_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "floatloop_scans_tests.rs"]
+mod scans_tests;

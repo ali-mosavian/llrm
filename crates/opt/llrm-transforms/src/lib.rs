@@ -254,6 +254,8 @@ pub use llrm_analysis::edges;
 pub mod atomicexpand;
 pub mod backwardthreading;
 #[cfg(test)]
+mod backwardthreading_cost_tests;
+#[cfg(test)]
 mod backwardthreading_tests;
 pub mod emptyblocks;
 pub mod exitne;
