@@ -637,3 +637,16 @@ def test_a_compile_is_counted_twice_under_perf_when_asked(tmp_path):
             text = (where / f"x.o.{variant}.{tag}.csv").read_text()
             assert "instructions:u" in text, text
     assert len(log.read_text().splitlines()) == 6, "each compile runs twice: counted and A/A"
+
+
+def test_two_units_of_one_basename_are_counted_apart(tmp_path):
+    """The Gi table keyed units by basename: QB has app/console.c and plat/host/console.c, one csv overwrote the other and 124 of 126 units were read."""
+    env, _ = rig(tmp_path)
+    where = tmp_path / "counts"
+    where.mkdir()
+    env["QBCLOCK_COUNT"] = str(where)
+    env = dict(env, QBA="m64", QBV="gcc", QBL="Os")
+    for sub in ("app", "plat"):
+        (tmp_path / sub).mkdir()
+        subprocess.run([QBCC, "-c", "x.c", "-o", f"{sub}/x.o"], env=env, capture_output=True, text=True)
+    assert sorted(p.name for p in where.glob("*.a.csv")) == ["app__x.o.gcc.a.csv", "plat__x.o.gcc.a.csv"]
