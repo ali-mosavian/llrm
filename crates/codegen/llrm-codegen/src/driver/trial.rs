@@ -737,7 +737,13 @@ impl Trials for Size<'_> {
     ) -> Result<Option<Candidate<Vec<Dimension>, Variant>>, String> {
         let mut next = accepted.clone();
         next.push(dimension);
-        let program = compiled_with(&next, || optimized_program(self.module.clone(), self.again))?;
+        // A backend dimension leaves the mid-end's program as the code so far
+        // made it.
+        let program = if dimension.is_backend() {
+            best.program.clone()
+        } else {
+            compiled_with(&next, || optimized_program(self.module.clone(), self.again))?
+        };
         let _ = Noted::take();
         if alone && !dimension.is_backend() {
             let cut = differing(&best.program.modules[0], &program.modules[0]);
