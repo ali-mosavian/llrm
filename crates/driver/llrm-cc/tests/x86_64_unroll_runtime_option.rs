@@ -1,6 +1,6 @@
 //! `-mllvm -unroll-runtime=0|1` (LLVM's cl::opt, `UP.Runtime` over the
-//! target's) at x86-64 -O3: the inner loop of `dense` is unrolled at run time by
-//! default (a remainder loop and a body of four), `=0` leaves it rolled
+//! target's) at x86-64 -O3: the inner loop of `dense` is unrolled at run time
+//! by default (a remainder loop and a body of four), `=0` leaves it rolled
 //! (about half the code), `=1` is the default. Before the option the flag was
 //! refused: "unknown -mllvm option". Needs `LLRM_LLC`.
 

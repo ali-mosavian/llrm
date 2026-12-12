@@ -772,8 +772,8 @@ pub fn parse(argv: &[String]) -> Result<(Option<String>, Job), String> {
             }
             build.llc.push(flag.to_owned());
         } else if flag == "-mllvm" {
-            // LLVM options of the middle end are the backend's (`-unroll-runtime`);
-            // the rest are clang's.
+            // LLVM options of the middle end are the backend's
+            // (`-unroll-runtime`); the rest are clang's.
             let option = value(&mut at)?;
             let target = if option.starts_with("-unroll-runtime") { &mut build.llc } else { &mut build.clang };
             target.push(flag.to_owned());
