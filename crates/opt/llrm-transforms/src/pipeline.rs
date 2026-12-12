@@ -2174,7 +2174,7 @@ fn llc_side(
     if (applied.options.prices_bytes() || applied.options.for_size) && applied.options.wanted("cgpselectarms") {
         manager.add(crate::cgpselect::SelectArms { size: applied.options.for_size });
     }
-    // DEVIATE SELECT-OPT-I486 (owner x86-m32-b, exit 2026-12-20): after the
+    // DEVIATE SELECT-OPT-I486 (owner x86-m32, exit 2027-03-12): after the
     // arms are sunk, for a target without a conditional move.
     if applied.options.prices_bytes() && applied.options.wanted("selectoptimize") {
         manager.add(crate::selectoptimize::SelectOptimizePass { late: true });
