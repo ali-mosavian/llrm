@@ -802,8 +802,8 @@ pub struct Tuning {
     pub add_to_or_disjoint: bool,
     /// `LoopVectorize` widens an `optsize` loop whose trip count VF divides
     /// (`isScalarEpilogueAllowed`). false: DEVIATE LV-OS (owner
-    /// x86-m64, exit 2026-12-31), the loop stays scalar: the pin's rule is
-    /// +415 B on QB m64 -Os and +3,692 B on the C corpus (2026-12-07).
+    /// x86-m64, exit 2027-03-12), the loop stays scalar: the pin's rule is
+    /// +1,337 B on QB m64 -Os and +6,332 B on the C corpus (2026-12-12).
     pub vectorize_at_size: bool,
     /// The backend selects a vector `icmp`, `fcmp` and `select`
     /// (`Tti::selects_vector_compares`): the loop vectorizer widens the
