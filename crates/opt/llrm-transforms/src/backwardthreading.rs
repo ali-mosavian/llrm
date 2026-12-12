@@ -545,8 +545,15 @@ fn decided(
     by_range.or_else(|| if relations { decided_by_relation(function, dt, branch, block, edge) } else { None })
 }
 
-/// Instructions that a copy of the block cannot take: a `noduplicate` or
-/// `convergent` call, or an `alloca`.
+/// DEVIATE BACKTHREAD-CALL-COST (owner arm64, exit 2026-12-31): what a call
+/// costs in a copy, as the pin's `getJumpThreadDuplicationCost`
+/// (JumpThreading.cpp:428) prices a call that is not an intrinsic; every other
+/// instruction but a phi is 1. An intrinsic is priced as a call here too (the
+/// pin's is 2, or free).
+const CALL_COST: usize = 4;
+
+/// The size of a copy of the block; none where it holds what a copy cannot
+/// take: a `noduplicate` or `convergent` call, or an `alloca`.
 fn copyable(
     function: &Function,
     block: BlockId,
@@ -567,9 +574,11 @@ fn copyable(
         if matches!(instruction.opcode, Opcode::Alloca { .. }) {
             return None;
         }
-        if instruction.opcode != Opcode::Phi {
-            size += 1;
-        }
+        size += match instruction.opcode {
+            Opcode::Phi => 0,
+            Opcode::Call(_) => CALL_COST,
+            _ => 1,
+        };
     }
     Some(size)
 }

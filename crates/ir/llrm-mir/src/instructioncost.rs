@@ -818,6 +818,7 @@ fn shuffle_cost(
     if let Some(price) = tti.mask_shuffle_cost(source, mask) {
         return price;
     }
+    let folded = tti.shuffle_of_constants_is_free() && operands.iter().all(|one| matches!(one, Operand::Constant(_)));
     match classified {
         Priced::Free => Cost::FREE,
         Priced::Unpriced => Cost::INVALID,
@@ -829,8 +830,14 @@ fn shuffle_cost(
         {
             Cost::FREE
         }
+        Priced::Shuffle { .. } if folded => Cost::FREE,
         Priced::Shuffle { kind: shuffle, mask, wide } => {
             at(if wide { result } else { source }, shuffle, &mask).unwrap_or(Cost::INVALID)
+        }
+        // The widened shuffle is asked with the operands, the extract of its
+        // low lanes without.
+        Priced::Narrowing { mask: _, extract, .. } if folded => {
+            at(source, ShuffleKind::ExtractSubvector, &extract).unwrap_or(Cost::INVALID)
         }
         Priced::Narrowing { first, mask: widened, extract } => {
             match (at(source, first, &widened), at(source, ShuffleKind::ExtractSubvector, &extract)) {

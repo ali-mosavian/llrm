@@ -144,6 +144,7 @@ pub fn touches(
     context: &Context,
     function: &Function,
 ) -> bool {
+    llrm_mir::counts::bump(llrm_mir::counts::Event::FloatScans);
     function.walk().any(|(_, inst)| touches_instruction(context, function, inst))
 }
 

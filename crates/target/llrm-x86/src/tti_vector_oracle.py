@@ -88,10 +88,11 @@ for n in LANES:
         for o in ("zext", "sext"):
             casts.append((o, n, dn, "i1"))
 # The lanes: an `insertelement` into a vector or into poison, an `extractelement`, at each constant index.
-# Integer lanes of one register too: the gather of a counter that feeds a convert, and of a splat.
+# Integer lanes of one register too, and of the narrower vectors that widen to one (`<2 x i32>`: the lanes of a splat
+# or a counter, a store window's operand): the gather of a counter that feeds a convert, and of a splat.
 for n in LANES:
     for tn, tb in {**FLTS, **INTS}.items():
-        if tb * n > MAX_BITS or (tn in INTS and tb * n != 128):
+        if tb * n > MAX_BITS or (tn in INTS and not 16 <= tb * n <= 128):
             continue
         ty = f"<{n} x {tn}>"
         one = "1.0" if tn in FLTS else f"%s{tb}"  # an integer lane from a register: a constant costs more
@@ -102,8 +103,7 @@ for n in LANES:
 # The lanes of the integer vectors one register holds (what the 128-bit legalization of any wider or narrower one is
 # priced by): an `insertelement` into a zero vector (`getScalarizationOverhead` of `BaseT` passes the null constant, not
 # poison) and an `extractelement`, at each constant index.
-for tn, tb in INTS.items():
-    n = 128 // tb
+for tn, tb, n in [(tn, tb, n) for tn, tb in INTS.items() for n in LANES if 16 <= tb * n <= 128]:
     ty = f"<{n} x {tn}>"
     for idx in range(n):
         others.append((f"insertelement {ty} zeroinitializer, {tn} 1, i64 {idx}", ty, ("insert", f"{n}x{tn} {idx} null"), ty))
