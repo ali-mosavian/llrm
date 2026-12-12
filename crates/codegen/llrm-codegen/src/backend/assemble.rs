@@ -410,7 +410,12 @@ pub fn assembled_by(
         .then(
             || Keys::of(
                 module,
-                format!("{code} {elf} {selector:?} {:p} {} {segments:?} {libcalls:?} {cpu:?}", selection, arch.name()),
+                format!(
+                    "{code} {elf} {selector:?} {:p} {} {segments:?} {libcalls:?} {cpu:?} csr-free {}",
+                    selection,
+                    arch.name(),
+                    crate::greedy::greedy::csr_free()
+                ),
             ),
         );
     // Callees first, so what a function that takes part writes is known when

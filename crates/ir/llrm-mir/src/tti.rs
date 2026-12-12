@@ -2431,6 +2431,11 @@ pub trait Tti {
         0
     }
 
+    /// DEVIATE CSR-OS-TRIAL: `Tuning::csr_trial_at_size`.
+    fn csr_trial_at_size(&self) -> bool {
+        false
+    }
+
     /// DEVIATE LIR-COPY-TRIAL: `Tuning::loop_idiom_copy_trial_at_size`.
     fn loop_idiom_copy_trial_at_size(&self) -> bool {
         false

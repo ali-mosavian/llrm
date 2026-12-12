@@ -605,3 +605,21 @@ def test_the_clang_column_refuses_an_unset_pin_bin(tmp_path):
     made = compile_line(env, "m32", "clang")
     assert made.returncode != 0 and "PIN_BIN" in made.stderr, made.stderr
     assert not log.exists() or "clang" not in log.read_text(), log.read_text()
+
+
+def test_a_program_with_an_in_file_is_counted_fed_not_on_an_empty_stdin(tmp_path):
+    """count/count-ab/instructions_once ran `exe prog` on an empty stdin: every corpus game with a `.in` stopped at its first prompt
+    (01_aceyducey 728,619 instructions against 1,045,878 fed; ftball ours/gcc +1.1% against +2.8%)."""
+    sys.path.insert(0, HERE)
+    import qbclock
+
+    exe = tmp_path / "game"
+    exe.write_text('#!/bin/sh\nwhile read line; do echo "$line" > /dev/null; done\n')
+    exe.chmod(0o755)
+    prog = tmp_path / "ask.bas"
+    prog.write_text("INPUT a$\n")
+    unfed = qbclock.instructions_once(str(exe), str(prog), tmp_path)
+    prog.with_suffix(".in").write_text("seven\n" * 400)
+    fed = qbclock.instructions_once(str(exe), str(prog), tmp_path)
+    assert fed > unfed * 1.2, (fed, unfed)
+    assert qbclock.program_stdin(str(prog), tmp_path) == b"seven\n" * 400
