@@ -52,3 +52,41 @@ fn the_byte_trial_simplifies_its_copy_with_the_whole_list() {
     let light: Vec<&&str> = trials.iter().filter(|line| line.contains("cleanup list")).collect();
     assert!(light.is_empty(), "trials on the cleanup list: {light:?}");
 }
+
+/// qb_refs -Os, callers under the pin's 300-instruction trial limit: a callee
+/// the byte trial rejected was tried again in the next round of the same caller
+/// (`argnode` twice in `arrayarg` and `fieldarg`), each trial a simplifier run
+/// over the caller. One compile only (`LLRM_ARM64_NO_TRIAL`): the -Os trials
+/// compile the module again, and each compile tries a callee afresh.
+#[test]
+fn a_callee_the_trial_rejected_is_not_tried_again_in_the_same_caller_under_300() {
+    let dir = tempfile::tempdir().unwrap();
+    let ir = dir.path().join("qb_refs_os.ll");
+    std::fs::write(&ir, include_str!("data/qb_refs_os.ll")).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_llrm-arm64-llc"))
+        .env("LLRM_INLINE_REMARKS", "1")
+        .env("LLRM_ARM64_NO_TRIAL", "1")
+        .arg("-Os")
+        .arg("-o")
+        .arg(dir.path().join("o.o"))
+        .arg(&ir)
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&output.stderr);
+    let mut rejected = llrm_support::hash::HashSet::default();
+    let mut trials = 0;
+    for line in log.lines() {
+        let Some((caller, rest)) = line.split_once(' ') else { continue };
+        if let Some(callee) = line.split_once(" SZ2 trial rejected '").and_then(|(_, rest)| rest.strip_suffix('\'')) {
+            rejected.insert((caller.to_owned(), callee.to_owned()));
+        } else if let Some((_, callee)) = rest.rsplit_once("call(s) to '").filter(|_| line.contains("SZ2 trial of")) {
+            trials += 1;
+            let callee = callee.split('\'').next().unwrap();
+            assert!(
+                !rejected.contains(&(caller.to_owned(), callee.to_owned())),
+                "{caller} tried {callee} again:\n{log}"
+            );
+        }
+    }
+    assert!(trials > 0, "premise: trials run\n{log}");
+}
