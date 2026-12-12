@@ -277,7 +277,9 @@ fn run_function(
                 if vf > widest.min(run.len() as u64) {
                     vf /= 2;
                 }
-                let floor = tti.store_minimum_vf(2, lane, lane).max(2);
+                let floor = tti
+                    .store_minimum_vf(((tti.min_vector_register_bits() as u64 / (bytes * 8)).max(2)) as u32, lane, lane)
+                    .max(2);
                 let mut taken = vec![false; run.len()];
                 // `StoreChainContext::vectorizeOneVF`'s `TryWideSlice`: where a
                 // register holds two lanes, a window of two that does not pay
@@ -363,7 +365,9 @@ fn next_tree(
                 if vf > widest.min(run.len() as u64) {
                     vf /= 2;
                 }
-                let floor = tti.store_minimum_vf(2, lane, lane).max(2);
+                let floor = tti
+                    .store_minimum_vf(((tti.min_vector_register_bits() as u64 / (bytes * 8)).max(2)) as u32, lane, lane)
+                    .max(2);
                 while vf >= u64::from(floor).max(2) {
                     for window in run.windows(vf as usize) {
                         if window.iter().all(|seed| matches!(seed.value, Operand::Constant(_))) {
@@ -447,3 +451,7 @@ impl FunctionPass for SlpVectorize {
 #[cfg(test)]
 #[path = "slpvectorize_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "slpsubregister_tests.rs"]
+mod subregister_tests;

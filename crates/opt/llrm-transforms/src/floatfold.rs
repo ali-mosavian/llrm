@@ -130,7 +130,7 @@ pub(crate) fn _folded(
     // With no float in the body there is nothing to fold: neither the solve
     // nor the facts under it are asked for (d_faces -O2: 28 of 48 float
     // solves, a third of what `fold` costs there).
-    if !floatfacts::touches(context, function) {
+    if !*analyses.get::<manager::HasFloats>(context, layout, function) {
         return false;
     }
     let (facts, conversions) = {
