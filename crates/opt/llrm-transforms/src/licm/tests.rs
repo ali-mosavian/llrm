@@ -3152,3 +3152,21 @@ b2:
 ";
     applied_on(text, Addressing(llrm_mir::target::Neutral), &[vec![1]], true);
 }
+
+/// A run that moves nothing copied the manager's whole memory graph (4
+/// vectors an access) to edit a copy it then threw away: 10,309 copies in a
+/// QB suggest.c m32 -Os compile, 84% of them for a run that changed nothing,
+/// 0.36% of the compile. The pin edits the manager's graph in place.
+#[test]
+fn test_a_run_that_moves_nothing_copies_no_memory_graph() {
+    let text = looped(GLOBALS, "", "", "  %v = load i16, ptr @g\n  store i16 %i, ptr @g\n");
+    let mut module = parsed(&text);
+    let before = llrm_analysis::mssa::clones();
+    let mut passes = llrm_mir::passes::PassManager::default();
+    passes.add(Licm { apply: true, speculate: true });
+    passes
+        .run_module(&mut module, std::rc::Rc::new(llrm_mir::target::Neutral))
+        .unwrap_or_else(|error| panic!("{error}"));
+    let made = llrm_analysis::mssa::clones() - before;
+    assert_eq!(made, 0, "{made} graph copies for a loop with nothing to move");
+}

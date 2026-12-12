@@ -685,6 +685,12 @@ pub fn assembled_by(
                         .then(|| abi.stack_check().cloned())
                         .flatten(),
                     probe_stack: None,
+                    // `Function::needsUnwindTableEntry`: a function that cannot
+                    // throw and states no unwind table has no frame record
+                    // (clang's `-fno-asynchronous-unwind-tables`, C code).
+                    unwind: llrm_mir::opcode::unwind_table(&function.attrs).is_some()
+                        || !llrm_mir::memory::has(&function.attrs, "nounwind")
+                        || function.personality.is_some(),
                     registers,
                 };
                 // Copies of returns and split tails only make code better: -O0

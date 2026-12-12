@@ -514,6 +514,7 @@ pub fn inline_procedure(
         entry: 0,
         stack_check: None,
         probe_stack: None,
+        unwind: true,
         registers,
     }
 }

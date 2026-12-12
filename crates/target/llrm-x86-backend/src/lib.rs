@@ -101,3 +101,6 @@ mod tests {
         assert!(hooks::installed().is_some());
     }
 }
+
+#[cfg(test)]
+mod shift_pair_select_tests;

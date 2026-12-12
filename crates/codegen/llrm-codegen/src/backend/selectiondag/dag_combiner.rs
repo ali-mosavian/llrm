@@ -509,6 +509,17 @@ pub trait CombineHooks {
         !(dag.opcode(operand) == ISD::SignExtend && !dag.has_one_use(dag.operand(operand, 0).node))
     }
 
+    /// `shouldFoldConstantShiftPairToMask`: whether `visitSHL` and `visitSRL`
+    /// may turn a `shl`/`srl` pair of constant amounts into one shift and a
+    /// mask. The pin's default is true.
+    fn should_fold_constant_shift_pair_to_mask(
+        &self,
+        _dag: &SelectionDAG,
+        _shift: SDValue,
+    ) -> bool {
+        true
+    }
+
     /// Whether `combineShiftOfShiftedLogic` may split `shift` over its one-use
     /// logic operand. The pin always does; DEVIATE 6502-PAIR-SHIFT: a target
     /// whose word is two byte registers keeps a shift of a joined pair whole.
@@ -3919,6 +3930,11 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
                 return Some(folded);
             }
         }
+        if op == ISD::Srl && self.dag.opcode(n0) == ISD::Shl {
+            if let Some(folded) = self.srl_of_shl(node) {
+                return Some(folded);
+            }
+        }
         // `shl (sra x, c), c` is `and x, (-1 << c)` ([L11245][pin]).
         //
         // [pin]:
@@ -4130,6 +4146,9 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         if c1 >= width || c2 >= width || (c1 != c2 && !self.dag.has_one_use(inner.node)) {
             return None;
         }
+        if !self.hooks.should_fold_constant_shift_pair_to_mask(self.dag, node) {
+            return None;
+        }
         let x = self.dag.operand(inner, 0);
         let amount_vt = self.dag.value_type(n1);
         let all = super::fold::mask(vt.size_in_bits());
@@ -4149,6 +4168,50 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         let by = self.dag.get_constant(diff, amount_vt);
         let shifted = self.dag.get_node(ISD::Shl, vt, &[x, by]);
         let mask = self.dag.get_constant((all << c2) & all, vt);
+        Some(self.dag.get_node(ISD::And, vt, &[shifted, mask]))
+    }
+
+    /// `visitSRL`'s shift of a shift left ([L11823][pin]): `srl (shl nuw x, c),
+    /// c` is `x`; `srl (shl x, c1), c2` is `and (shl x, c1 - c2), (-1 >> c1 <<
+    /// c1 - c2)` when `c2 <= c1`, else `and (srl x, c2 - c1), (-1 >> c2)`; only
+    /// when the amounts are equal or the inner shift has no other use.
+    ///
+    /// [pin]:
+    /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L11823
+    fn srl_of_shl(
+        &mut self,
+        node: SDValue,
+    ) -> Option<SDValue> {
+        let (inner, n1) = (self.dag.operand(node, 0), self.dag.operand(node, 1));
+        let x = self.dag.operand(inner, 0);
+        let (c2, c1) = (self.dag.constant(n1)?, self.dag.constant(self.dag.operand(inner, 1))?);
+        let vt = self.dag.value_type(node);
+        if self.dag.operand(inner, 1) == n1 && self.dag.node(inner).flags.0 & SDNodeFlags::NO_UNSIGNED_WRAP.0 != 0 {
+            return Some(x);
+        }
+        let width = u128::from(vt.size_in_bits());
+        if c1 >= width || c2 >= width || (c1 != c2 && !self.dag.has_one_use(inner.node)) {
+            return None;
+        }
+        if !self.hooks.should_fold_constant_shift_pair_to_mask(self.dag, node) {
+            return None;
+        }
+        let amount_vt = self.dag.value_type(n1);
+        let all = super::fold::mask(vt.size_in_bits());
+        if c2 <= c1 {
+            let diff = c1 - c2;
+            let mask = self.dag.get_constant(((all >> c1) << diff) & all, vt);
+            let shifted = if diff == 0 {
+                x
+            } else {
+                let by = self.dag.get_constant(diff, amount_vt);
+                self.dag.get_node(ISD::Shl, vt, &[x, by])
+            };
+            return Some(self.dag.get_node(ISD::And, vt, &[shifted, mask]));
+        }
+        let by = self.dag.get_constant(c2 - c1, amount_vt);
+        let shifted = self.dag.get_node(ISD::Srl, vt, &[x, by]);
+        let mask = self.dag.get_constant(all >> c2, vt);
         Some(self.dag.get_node(ISD::And, vt, &[shifted, mask]))
     }
 

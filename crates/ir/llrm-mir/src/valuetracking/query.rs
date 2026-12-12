@@ -403,20 +403,20 @@ impl AssumptionCache {
         function: &Function,
         declared: bool,
     ) -> Self {
-        let layout = DataLayout::default();
-        let query = Query { globals, metadata, ..Query::bare(context, function, &layout) };
         let check = !declared && check_assume_skip();
-        let assumes: Vec<InstId> = if declared || check {
-            function
-                .walk()
-                .filter(|(_, inst)| query.intrinsic(*inst) == Some(Intrinsic::Assume))
-                .map(|(_, inst)| inst)
-                .collect()
-        } else {
+        if !declared && !check {
             #[cfg(test)]
             SKIPPED_WALKS.with(|walks| walks.set(walks.get() + 1));
-            Vec::new()
-        };
+            // No assume to find: no query, and no layout to make for one.
+            return Self { assumes: Vec::new(), affected: HashMap::default() };
+        }
+        let layout = DataLayout::default();
+        let query = Query { globals, metadata, ..Query::bare(context, function, &layout) };
+        let assumes: Vec<InstId> = function
+            .walk()
+            .filter(|(_, inst)| query.intrinsic(*inst) == Some(Intrinsic::Assume))
+            .map(|(_, inst)| inst)
+            .collect();
         assert!(!check || assumes.is_empty(), "an assume was found where none is declared");
         let mut cache = Self { assumes, affected: HashMap::default() };
         for assume in cache.assumes.clone() {
