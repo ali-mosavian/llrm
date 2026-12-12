@@ -638,7 +638,7 @@ pub fn address_only(
     value: ValueId,
     depth: u32,
 ) -> bool {
-    address_only_or(function, value, depth, &|_| false)
+    address_only_or(function, value, depth, &|_, _| false)
 }
 
 /// [`address_only`], where a use `also` admits counts as one.
@@ -646,7 +646,7 @@ pub fn address_only_or(
     function: &Function,
     value: ValueId,
     depth: u32,
-    also: &dyn Fn(InstId) -> bool,
+    also: &dyn Fn(InstId, u32) -> bool,
 ) -> bool {
     let users = function.users(value);
     !users.is_empty()
@@ -661,7 +661,7 @@ pub fn address_only_or(
                 Opcode::GetElementPtr { .. } => {
                     depth > 0 && user.result.is_some_and(|result| address_only_or(function, result, depth - 1, also))
                 }
-                _ => also(one.user),
+                _ => also(one.user, one.index),
             }
         })
 }

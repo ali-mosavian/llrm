@@ -1178,6 +1178,15 @@ pub trait Tti {
         false
     }
 
+    /// A shuffle whose operands are all constants is constant folded away and
+    /// costs nothing (`X86TTIImpl::getShuffleCost`, X86TargetTransformInfo.cpp
+    /// L1966: `all_of(Args, isa<Constant>)`). The unroll analysis shows it the
+    /// operands it simplified, so a vector loop of folded lanes is priced as
+    /// the pin prices it.
+    fn shuffle_of_constants_is_free(&self) -> bool {
+        false
+    }
+
     /// A price the target gives a shuffle of `source` by `mask` from the mask
     /// alone, before the kind of shuffle is looked at: AArch64's 4-lane
     /// perfect-shuffle table (`getShuffleCost` L7160). `None`: the mask is
