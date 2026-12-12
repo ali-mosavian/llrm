@@ -538,13 +538,6 @@ impl llrm_target::Target for M64 {
                             // peels a small loop at -Os when the code does not
                             // grow.
                             unroll_trial_at_size: Some(30),
-                            // DEVIATE UNROLL-O1-M64 (owner x86-m64, exit
-                            // 2026-12-31): the m32 entry, see
-                            // `Tuning::unroll_never_grows_at_o1`.
-                            unroll_never_grows_at_o1: true,
-                            // DEVIATE UNROLL-O1-TRIAL-M64 (owner x86-m64, exit
-                            // 2026-12-31): see `Tuning::unroll_trial_at_o1`.
-                            unroll_trial_at_o1: Some(150),
                             // DEVIATE CARRY-SI-M64 (owner x86-m64, exit
                             // 2026-12-31): see Tuning.
                             carry_slot_indexes: false,
@@ -693,6 +686,9 @@ impl llrm_target::Target for M64 {
         llrm_x86::calling::results(CALLING.native(), width)
     }
 }
+
+#[cfg(test)]
+mod o1_unroll_tests;
 
 #[cfg(test)]
 mod tests {
