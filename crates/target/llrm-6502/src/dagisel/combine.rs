@@ -52,6 +52,19 @@ impl CombineHooks for MosLateCombines {
         wide == EVT::I16 && narrow == EVT::I8
     }
 
+    /// DEVIATE 6502-SHIFTPAIR-MASK (owner llrm-target-6502, exit 2026-12-31):
+    /// the pin folds `(srl (shl x, c1), c2)` to a mask. Our isel has no cheap
+    /// `and (shl x, n)` for the 32-bit constant shift: a 4-iteration
+    /// `rol`/`dex`/`bne` loop where the pair stays an outlined `lsr` chain
+    /// (long_shift_by_bits -O2 +9 B, +186 clk). Exit: the isel shape.
+    fn should_fold_constant_shift_pair_to_mask(
+        &self,
+        _dag: &SelectionDAG,
+        _shift: SDValue,
+    ) -> bool {
+        false
+    }
+
     /// DEVIATE 6502-PAIR-SHIFT: see [`keeps_pair_shift_whole`].
     fn wants_shift_of_shifted_logic(
         &self,
@@ -165,6 +178,19 @@ impl CombineHooks for MosCombines {
         narrow: EVT,
     ) -> bool {
         wide == EVT::I16 && narrow == EVT::I8
+    }
+
+    /// DEVIATE 6502-SHIFTPAIR-MASK (owner llrm-target-6502, exit 2026-12-31):
+    /// the pin folds `(srl (shl x, c1), c2)` to a mask. Our isel has no cheap
+    /// `and (shl x, n)` for the 32-bit constant shift: a 4-iteration
+    /// `rol`/`dex`/`bne` loop where the pair stays an outlined `lsr` chain
+    /// (long_shift_by_bits -O2 +9 B, +186 clk). Exit: the isel shape.
+    fn should_fold_constant_shift_pair_to_mask(
+        &self,
+        _dag: &SelectionDAG,
+        _shift: SDValue,
+    ) -> bool {
+        false
     }
 
     /// DEVIATE 6502-PAIR-SHIFT: see [`keeps_pair_shift_whole`].
