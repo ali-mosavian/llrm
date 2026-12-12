@@ -1,9 +1,11 @@
 //! The pass is linear in the functions of a module: `strcmp(p, "x")` asks the
 //! sizes of the module's globals, which are measured once for the module, not
 //! once for each function. Doubling the functions (and the globals) must not
-//! quadruple the time.
-
-use std::time::Instant;
+//! quadruple the work.
+//!
+//! The work is the thread's instructions (`llrm_support::debug::work_of`), not
+//! seconds: under load 37 the seconds ratio read 1.99-3.37 on a head whose
+//! instruction count equalled its base, and refused a merge batch (#11641).
 
 use llrm_mir::libfunc::Routine;
 use llrm_mir::passes::PassManager;
@@ -21,7 +23,7 @@ fn module(functions: usize) -> String {
     text
 }
 
-fn seconds(functions: usize) -> f64 {
+fn work(functions: usize) -> u64 {
     let text = module(functions);
     (0..3)
         .map(|_| {
@@ -29,17 +31,19 @@ fn seconds(functions: usize) -> f64 {
             let mut manager = PassManager::default();
             let memcmp = Routine { standard: "memcmp", symbol: "memcmp".into(), calling_convention: 0 };
             manager.add(SimplifyLibCalls::with_routines(vec![memcmp]));
-            let start = Instant::now();
-            manager.run_module(&mut module, std::rc::Rc::new(Neutral)).expect("runs");
+            let (_, spent) = llrm_support::debug::work_of(|| {
+                manager.run_module(&mut module, std::rc::Rc::new(Neutral)).expect("runs");
+            });
             assert!(llrm_mir::print::module(&module).contains("@memcmp(ptr %p, ptr @a, i64 4)"));
-            start.elapsed().as_secs_f64()
+            spent
         })
-        .fold(f64::MAX, f64::min)
+        .min()
+        .unwrap()
 }
 
 #[test]
-fn test_doubling_the_functions_does_not_quadruple_the_time() {
-    let (small, large) = (seconds(600), seconds(1200));
-    eprintln!("600: {small:.4}s, 1200: {large:.4}s, ratio {:.2}", large / small);
-    assert!(large < 3.0 * small, "600 functions {small}s, 1200 functions {large}s");
+fn test_doubling_the_functions_does_not_quadruple_the_work() {
+    let (small, large) = (work(600), work(1200));
+    eprintln!("600: {small}, 1200: {large}, ratio {:.2}", large as f64 / small as f64);
+    assert!(large * 10 < 25 * small, "600 functions {small}, 1200 functions {large}");
 }
