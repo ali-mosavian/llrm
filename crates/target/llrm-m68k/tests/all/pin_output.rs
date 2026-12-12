@@ -66,7 +66,6 @@ const SOURCE_ORDER: Options = Options {
     push_arguments: false,
     short: false,
     hoist_flag_setters: false,
-    reuse_shift_flags: false,
     word_jump_tables: false,
     reuse_shift_out_flags: false,
     post_inc_across_blocks: false,

@@ -191,9 +191,6 @@ pub struct Options {
     /// the definition of its register, which move above the definition
     /// ([`crate::cmpelim`]).
     pub hoist_flag_setters: bool,
-    /// `cmpi.l #(2^s-1)` after the `lsr.l #s` of the same value is dropped
-    /// ([`crate::cmpshift`]).
-    pub reuse_shift_flags: bool,
     /// A table switch jumps through 16-bit offsets, gcc's `casesi` (DEVIATE
     /// M68K-WORD-TABLE, [`crate::wordtable`]).
     pub word_jump_tables: bool,
@@ -335,7 +332,6 @@ impl Options {
         push_arguments: false,
         short: false,
         hoist_flag_setters: false,
-        reuse_shift_flags: false,
         word_jump_tables: false,
         reuse_shift_out_flags: false,
         post_inc_across_blocks: false,
@@ -386,7 +382,6 @@ impl Default for Options {
             push_arguments: true,
             short: true,
             hoist_flag_setters: true,
-            reuse_shift_flags: true,
             word_jump_tables: true,
             reuse_shift_out_flags: true,
             post_inc_across_blocks: true,
@@ -1264,9 +1259,6 @@ fn items_once(
                     options.hoist_flag_setters,
                     options.rematerialize_arguments,
                 );
-                if options.reuse_shift_flags {
-                    crate::cmpshift::reuse_shift_flags(&mut function);
-                }
                 crate::shiftadd::shifts_to_adds(&mut function);
                 crate::negadd::negative_adds_to_subq(&mut function);
                 crate::boolbyte::scc_booleans(&mut function);

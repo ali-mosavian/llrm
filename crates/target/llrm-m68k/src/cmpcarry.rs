@@ -29,7 +29,7 @@
 //!
 //! # See also
 //! `X86InstrInfo::optimizeCompareInstr` (X86InstrInfo.cpp L5473, pin
-//! d1106deb71cc). [`crate::cmpshift`], the same step for `lsr` and a bound.
+//! d1106deb71cc).
 
 use llrm_spike_mf::{Inst, Kind, Operand, Reg};
 
