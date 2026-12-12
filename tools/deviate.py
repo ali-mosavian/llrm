@@ -4,6 +4,7 @@
     DEVIATE <id> <owner> <exit>                 e.g. `// DEVIATE DIV-HOT m68k 2026-12-15`
     DEVIATE <id> (owner <name>, exit <date>)    the older spelling, read the same (other fields may stand in the parenthesis, or `, owner ...` after the id)
 
+A marker that names an owner or an exit but no id (`DEVIATE (owner x, exit d)`) is a problem, `no id`: the scan cannot date it. It is known as `NOID:<file>:<owner>:<exit>`.
 `DEVIATE <id>:` and `DEVIATE <id> (...)` without both fields are declarations the scan cannot read: --list prints them `unparsed` with their text. Any other
 `DEVIATE <id>` (followed by a word, `,`, `.` or `)`) only mentions a deviation declared elsewhere. An owner is one word; `owners the three x86 sessions` names none.
 A session name maps to its role through the `session = role` lines of tools/deviate_owners.txt.
@@ -27,6 +28,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+NO_ID = "NOID:"  # the id a marker without one is known by: `NOID:<file>:<owner>:<exit>`, `~2` for the second of the same
 ROOT = Path(__file__).resolve().parent.parent
 GRACE_DAYS = 7  # an exit that passed this recently warns its owner; a refusal needs a week of notice, so a stale date in someone else's comment cannot stop every landing overnight
 BASELINE = ROOT / "tools/deviate_baseline.txt"
@@ -44,6 +46,8 @@ MORE = re.compile(rf"\s*(?:,|/|\band\b)\s*(?P<id>{ID})\b(?!-)")  # `DEVIATE LG1,
 OWNER = re.compile(rf"owners?[ :]+`?(?P<name>{NAME})`?")
 EXIT = re.compile(rf"exit[ :]+(?P<date>{DATE})\b")
 COST = re.compile(r"\bcost\s+(?P<cost>[+-]\d+(?:\.\d+)?\s*(?:B|clk|Ir)\b[^;.)]*)")
+IDLESS = re.compile(r"\bDEVIATE\s*(?=\()|\bDEVIATE\s+(?=(?:owner|exit)\b)")  # a marker that names an owner or an exit but no id before it
+IDLESS_TEXT = 200  # how far past the word its owner or exit clause is looked for
 COMMENT = re.compile(r"^\s*(?://[/!]?|#|\*|/\*+|--)\s?(?P<text>.*)$")
 
 
@@ -77,6 +81,8 @@ class Deviation:
 
     def problems(self, today: datetime.date, owners: set[str], rows: set[str]) -> list[str]:
         found = ["a numeric id is not unique across the tree: name it"] if self.id.isdigit() else []
+        if self.id.startswith(NO_ID):
+            return ["no id: the marker names an owner or an exit but no id, so the scan cannot date it: write `DEVIATE <ID> (owner .., exit ..)` and give it a row"]
         if not self.owner:
             found.append("no owner")
         elif self.owner not in owners:
@@ -160,6 +166,19 @@ def read(text: str, where: str) -> list[Deviation]:
             cost = COST.search(body)
             raw = "" if owner and exit_ else (mark[0] + body)[:120].strip()
             out += [Deviation(ident, f"{where}:{number}", owner, exit_, cost["cost"].strip() if cost else "", raw=raw) for ident in ids]
+    seen: dict[str, int] = {}
+    for number, block in blocks(text):
+        for mark in IDLESS.finditer(block):
+            clause = block[mark.end() : mark.end() + IDLESS_TEXT]
+            if clause.startswith("("):  # its own parenthesis only: prose after it may say `early exit`
+                clause = clause[: next((at for at, char in enumerate(clause) if char == ")"), len(clause))]
+            owner, exit_ = OWNER.search(clause), EXIT.search(clause)
+            if not (owner or exit_ or re.match(r"\s*exit\b", clause)):
+                continue
+            key = f"{NO_ID}{where}:{owner['name'] if owner else '-'}:{exit_['date'] if exit_ else '-'}"
+            seen[key] = seen.get(key, 0) + 1
+            ident = key if seen[key] == 1 else f"{key}~{seen[key]}"
+            out.append(Deviation(ident, f"{where}:{number}", owner["name"] if owner else "", exit_["date"] if exit_ else "", raw=(mark[0] + clause)[:120].strip()))
     return out
 
 

@@ -893,6 +893,65 @@ impl Analysis for ExposedFrames {
     }
 }
 
+/// Whether the function has any floating-point value or operand
+/// (`floatfacts::touches`), the gate of every float pass. A function with none
+/// is asked once, then kept past edits that bring none in; a scan per run
+/// (`FloatLoop`, `floatfold`) was 0.8% of lexer.c -O1, 3% of synth.c. This
+/// has no counterpart in the pin, which has no float-only passes.
+pub struct HasFloats;
+
+impl Analysis for HasFloats {
+    type Result = bool;
+    const NAME: &'static str = "has-floats";
+    const READS_OUTER: bool = false;
+    const INCREMENTAL: bool = true;
+
+    fn run(
+        context: &Context,
+        _layout: &DataLayout,
+        function: &Function,
+        _analyses: &mut Analyses,
+    ) -> Self::Result {
+        crate::floatfacts::touches(context, function)
+    }
+
+    /// A function with no float stays so unless an edit made or rewrote an
+    /// instruction with one; one that has a float is looked at again.
+    fn update(
+        previous: &Self::Result,
+        changes: &[Change],
+        context: &Context,
+        _layout: &DataLayout,
+        function: &Function,
+        _analyses: &mut Analyses,
+    ) -> Option<Self::Result> {
+        if *previous {
+            return None;
+        }
+        let mut made = Vec::new();
+        for change in changes {
+            match change {
+                Change::Parameters => return None,
+                Change::Inserted { inst, .. }
+                | Change::Moved { inst, .. }
+                | Change::Cloned { to: inst, .. }
+                | Change::Rewritten(inst) => {
+                    if !function.is_erased(*inst) {
+                        made.push(*inst);
+                    }
+                }
+                Change::Substituted { .. }
+                | Change::Operand { .. }
+                | Change::Operands { .. }
+                | Change::Erased { .. }
+                | Change::BlockCreated(_)
+                | Change::BlockErased(_) => {}
+            }
+        }
+        Some(crate::floatfacts::touches_in(context, function, &made))
+    }
+}
+
 /// Every pointer's objects, with no caller context: `alias::pointers`.
 pub struct Pointers;
 

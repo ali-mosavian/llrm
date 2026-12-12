@@ -5459,7 +5459,8 @@ fn a_128_byte_constant_fill_at_m64_os_is_rep_stosb_and_a_16_byte_one_is_stores()
 /// `x + 1` and `x + 2` of a live 64-bit source were `mov rax, rdi; inc rax` /
 /// `mov rax, rdi; add rax, 2` (6-7 B each); the pin's `convertToThreeAddress`
 /// makes an `ADD64ri` and an `INC64r` of a live source a `lea` (4 B)
-/// (os_locals_between_pushes O2 +27 B).
+/// (os_locals_between_pushes O2 +27 B). The base register is not pinned: the
+/// pin forwards `rdi` (`lea rsi, [rdi+1]`), as do we since the 64-bit copy fix.
 #[test]
 fn a_64_bit_add_of_a_live_source_is_a_lea_at_m64() {
     let text = "target datalayout = \"@m64-datalayout@\"\n\
@@ -5468,7 +5469,17 @@ fn a_64_bit_add_of_a_live_source_is_a_lea_at_m64() {
                 define void @f(i64 %x) {\n  %a = add i64 %x, 1\n  %b = add i64 %x, 2\n  call void @use(i64 %x, i64 %a, i64 %b)\n  call void @use(i64 %x, i64 %x, i64 %x)\n  ret void\n}\n";
     let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), text, "f").unwrap();
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
-    assert!(listing.contains("lea rsi, [rbx+1]") && listing.contains("lea rdx, [rbx+2]"), "{listing}");
+    let lea_of = |offset: &str| {
+        listing
+            .lines()
+            .any(
+                |line| {
+                    let line = line.trim();
+                    line.starts_with("lea r") && line.ends_with(&format!("+{offset}]"))
+                },
+            )
+    };
+    assert!(lea_of("1") && lea_of("2"), "{listing}");
     assert!(!listing.contains("add r") && !listing.contains("inc r"), "{listing}");
 }
 

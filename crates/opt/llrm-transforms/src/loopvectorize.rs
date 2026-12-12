@@ -718,10 +718,19 @@ fn extract(
                 // so it must be arithmetic of the induction and of
                 // loop-invariant values only.
                 let mut replicate = false;
+                // The address a lane of a scalarized access (a stride past 4)
+                // reads: the pin replicates the address arithmetic per lane
+                // (`VPReplicateRecipe`) rather than stepping the first lane's
+                // pointer, so each lane keeps its own indexed `gep`. The stride
+                // still prices it.
+                let mut replicate_address = false;
                 let stride = match get_ptr_stride(se, cx, value_ty, ptr, header, &strides, true) {
                     Some(1) if !reverse => 1,
                     Some(-1) if reverse => 1,
-                    Some(stride) if !reverse && !(-4..=4).contains(&stride) => stride,
+                    Some(stride) if !reverse && !(-4..=4).contains(&stride) => {
+                        replicate_address = address_slice(function, header, primary_phi, ptr).is_some();
+                        stride
+                    }
                     _ if reverse => return Err(Skipped("An access of a loop that counts down is not a reverse one")),
                     None if address_slice(function, header, primary_phi, ptr).is_some() => {
                         replicate = true;
@@ -765,7 +774,7 @@ fn extract(
                     stride,
                     stored,
                     reverse,
-                    replicate,
+                    replicate: replicate || replicate_address,
                 }));
             }
             Opcode::Binary(op) if inst != step => {
@@ -1335,6 +1344,12 @@ fn address_slice(
     walk(function, header, primary_phi, ptr, &mut seen, 0).then_some(seen)
 }
 
+/// The address arithmetic already copied for a lane: by the original result and
+/// the index. One `VPReplicateRecipe` of a `gep` serves every access that uses
+/// it, so the accesses of one lane share its copies.
+#[derive(Default)]
+struct LaneAddresses(Vec<((Operand, i128), Operand)>);
+
 /// `ptr`'s address at the `index`-th iteration after this one: the slice of
 /// [`address_slice`] copied before `before`, with the induction read as
 /// `phi + index`.
@@ -1342,6 +1357,7 @@ fn replicated_address(
     context: &mut llrm_mir::context::Context,
     function: &mut Function,
     widening: &Widening,
+    made: &mut LaneAddresses,
     before_inst: InstId,
     pointer: Operand,
     index: i128,
@@ -1361,21 +1377,36 @@ fn replicated_address(
             _ => unreachable!("the induction is a phi"),
         })
         .ty;
-    let shifted = function.create_instruction(
-        Opcode::Binary(BinaryOp::Add),
-        phi_ty,
-        vec![widening.primary_phi, Operand::Constant(context.int(phi_ty, index))],
-        Flags::default(),
-        Some("lane.index"),
-    );
-    function.insert(shifted, before).expect("the access's block");
-    let mut moved: Vec<(Operand, Operand)> =
-        vec![(widening.primary_phi, Operand::Value(function.instruction(shifted).result.expect("an add")))];
+    let known = |made: &LaneAddresses, of: Operand| {
+        made.0.iter().find(|((from, at), _)| *from == of && *at == index).map(|(_, to)| *to)
+    };
+    let shifted = match known(made, widening.primary_phi) {
+        Some(shifted) => shifted,
+        None => {
+            let add = function.create_instruction(
+                Opcode::Binary(BinaryOp::Add),
+                phi_ty,
+                vec![widening.primary_phi, Operand::Constant(context.int(phi_ty, index))],
+                Flags::default(),
+                Some("lane.index"),
+            );
+            function.insert(add, before).expect("the access's block");
+            let shifted = Operand::Value(function.instruction(add).result.expect("an add"));
+            made.0.push(((widening.primary_phi, index), shifted));
+            shifted
+        }
+    };
+    let mut moved: Vec<(Operand, Operand)> = vec![(widening.primary_phi, shifted)];
     let mut result = pointer;
     for def in slice {
         let original = function.instruction(def);
         let (opcode, ty, flags) = (original.opcode.clone(), original.ty, original.flags);
-        let original_result = original.result.expect("address arithmetic has a result");
+        let original_result = Operand::Value(original.result.expect("address arithmetic has a result"));
+        if let Some(copy) = known(made, original_result) {
+            moved.push((original_result, copy));
+            result = copy;
+            continue;
+        }
         let operands: Vec<Operand> = original
             .operands
             .iter()
@@ -1383,9 +1414,10 @@ fn replicated_address(
             .collect();
         let copy = function.create_instruction(opcode, ty, operands, flags, Some("lane.address"));
         function.insert(copy, before).expect("the access's block");
-        let made = Operand::Value(function.instruction(copy).result.expect("address arithmetic has a result"));
-        moved.push((Operand::Value(original_result), made));
-        result = made;
+        let copied = Operand::Value(function.instruction(copy).result.expect("address arithmetic has a result"));
+        made.0.push(((original_result, index), copied));
+        moved.push((original_result, copied));
+        result = copied;
     }
     result
 }
@@ -1513,6 +1545,7 @@ fn scalarize_access(
     access: Access,
     wide: &mut Vec<(InstId, Vec<ValueId>)>,
     splats: &mut Vec<(Operand, Operand)>,
+    lane_addresses: &mut LaneAddresses,
 ) {
     let before = Position::Before(access.inst);
     let vector_ty = context.types.intern(Type::Vector { element: access.element, count: plan.vf });
@@ -1546,7 +1579,7 @@ fn scalarize_access(
             let moved = (i128::from(part) * i128::from(plan.vf) + i128::from(lane)) * i128::from(access.stride);
             let address = if access.replicate {
                 let index = i128::from(part) * i128::from(plan.vf) + i128::from(lane);
-                replicated_address(context, function, widening, access.inst, pointer, index)
+                replicated_address(context, function, widening, lane_addresses, access.inst, pointer, index)
             } else if moved == 0 {
                 pointer
             } else {
@@ -1622,11 +1655,12 @@ fn widen_access(
     access: Access,
     wide: &mut Vec<(InstId, Vec<ValueId>)>,
     splats: &mut Vec<(Operand, Operand)>,
+    lane_addresses: &mut LaneAddresses,
 ) {
     let before = Position::Before(access.inst);
     let vector_ty = context.types.intern(Type::Vector { element: access.element, count: plan.vf });
     if access.stride != 1 {
-        scalarize_access(context, function, widening, plan, splat_block, void_ty, access, wide, splats);
+        scalarize_access(context, function, widening, plan, splat_block, void_ty, access, wide, splats, lane_addresses);
         return;
     }
     let pointer = if access.is_load {
@@ -2104,6 +2138,7 @@ fn execute(
     let mut wide: Vec<(InstId, Vec<ValueId>)> = Vec::new();
     let mut erased: Vec<InstId> = Vec::new();
     let mut splats: Vec<(Operand, Operand)> = Vec::new();
+    let mut lane_addresses = LaneAddresses::default();
     let mut made_before: llrm_support::hash::HashMap<(Opcode, TypeId, Vec<Operand>), InstId> = Default::default();
     let mut reduction_phis: Vec<Vec<InstId>> = Vec::new();
     // A loop of reductions has no store to take the type from.
@@ -2119,7 +2154,18 @@ fn execute(
     for step in &widening.steps {
         match step {
             &Step::Access(access) => {
-                widen_access(context, function, widening, plan, splat_block, void_ty, access, &mut wide, &mut splats);
+                widen_access(
+                    context,
+                    function,
+                    widening,
+                    plan,
+                    splat_block,
+                    void_ty,
+                    access,
+                    &mut wide,
+                    &mut splats,
+                    &mut lane_addresses,
+                );
                 erased.push(access.inst);
             }
             Step::Interleave(group) => {
