@@ -2399,6 +2399,20 @@ impl Builder<'_> {
         // load and store pairs of a `memcpy` (SD225); a byval argument is
         // three dword pushes where the table's 2 would make it `rep movs`
         // (tests/byval_copy_at_os.rs).
+        // DEVIATE BYVAL-COPY-OS (owner x86-m64, exit 2027-03-12): at -Os the
+        // byte price that makes a plain copy `rep movs` (MEM-OS,
+        // `copy_is_longer_than_call`) decides a byval argument's copy too.
+        // The pin's `CreateCopyOfByValArgument` is always inline.
+        if self.has_opt_size()
+            && self.target.string_instructions
+            && self.copy_is_longer_than_call(size, src)
+            && self.rep_movsb_copy()
+            && self.rep_movs_within_limit(size)
+            && !self.is_far(dst)
+            && !self.is_far(src)
+        {
+            return self.rep_movs(chain, dst, src, size, align.min(self.string_block()), align, align).map(Some);
+        }
         let pin = llrm_mir::target::Tuning::PIN;
         let limit = if self.has_opt_size() { pin.max_stores_per_memcpy_opt_size } else { pin.max_stores_per_memcpy };
         if let Some(copy) = self.inline_memcpy(chain, dst, src, size, limit, align, align)? {
