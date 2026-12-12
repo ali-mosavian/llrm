@@ -816,7 +816,7 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
             // lower is the routine's call in a function tuned for size.
             Action::Expand
                 if self.dag.opcode(node) == ISD::CtPop
-                    && self.tli.size_only()
+                    && self.tli.ctpop_libcall()
                     && self.tli.libcall_name(ISD::CtPop, vt).is_some() =>
             {
                 self.convert_node_to_libcall(node, vt)
