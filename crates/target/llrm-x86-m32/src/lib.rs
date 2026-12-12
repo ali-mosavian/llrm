@@ -227,6 +227,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // DEVIATE LSR-OFF-TRIAL (owner x86-m32, exit 2027-03-10): see
         // `Tuning::lsr_off_trial_at_size`.
         lsr_off_trial_at_size: true,
+        // DEVIATE PINLESS-INLINE-CONSTARG (owner x86-m64, exit 2027-03-12): see
+        // `Tuning::inline_constarg_credit_percent`.
+        inline_constarg_credit_percent: 150,
         // DEVIATE JT-BYTES (owner x86-m32, exit 2026-12-21): see
         // `Tuning::jump_table_by_bytes`.
         jump_table_by_bytes: true,

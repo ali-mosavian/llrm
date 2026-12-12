@@ -246,6 +246,13 @@ pub struct Tuning {
     /// LoopStrengthReduce skipped where it rewrote a loop, and the smaller
     /// object kept. false: the pin's.
     pub lsr_off_trial_at_size: bool,
+    /// DEVIATE PINLESS-INLINE-CONSTARG (owner x86-m64, exit 2027-03-12, row
+    /// PINLESS-INLINE-CONSTARG; measured 2026-12-12 QB m64 -O3: dbl_fn -11.3%,
+    /// 40 programs geomean 0.9968): the percent of the speed inline threshold
+    /// a callee gets at a site where a constant argument folds one of its
+    /// branches, switches or selects (gcc's ipa-fnsummary predicate). 0: the
+    /// pin's.
+    pub inline_constarg_credit_percent: u32,
     /// gcc `estimate_growth`: an -Os SZ2 trial that only the dying callee's
     /// credit made acceptable by the instruction count must also leave the
     /// bytes no larger (`Tti::opt_size_inline_credit_gate`).
@@ -1097,6 +1104,7 @@ impl Tuning {
         jump_threading_latch_trial_at_size: false,
         switch_lookup_trial_at_size: false,
         lsr_off_trial_at_size: false,
+        inline_constarg_credit_percent: 0,
         inline_trial_credit_gate: false,
         loop_idiom_copy_trial_at_size: false,
         unroll_object_bound: None,

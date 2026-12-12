@@ -2096,3 +2096,35 @@ b0:
     );
     assert_eq!(priced(&text, 0, false, CallerSize::Speed), (-20, 337));
 }
+
+/// QuickrBasic `by_function` (pfpu.c, -O3 m64): a constant `dbl` folded one
+/// select of a callee 1.2x over the speed threshold, and it stayed a call (+16%
+/// instructions against gcc, which inlines it on its ipa-fnsummary predicate).
+/// PINLESS-INLINE-CONSTARG: at a site where a constant argument folds a
+/// select the callee gets 1.5x the threshold; a site with a variable argument
+/// keeps the pin's.
+#[test]
+fn test_a_constant_argument_that_folds_a_select_raises_the_threshold_on_x86() {
+    let text = format!(
+        "{GLOBAL}define internal i32 @callee(i1 %c, i32 %x) {{
+b0:
+  %a = load i32, ptr @g
+  %s = select i1 %c, i32 %a, i32 %x
+  store i32 %s, ptr @g
+  ret i32 %s
+}}
+
+define i32 @f(i1 %v, i32 %y) {{
+b0:
+  %r = call i32 @callee(i1 true, i32 %y)
+  %s = call i32 @callee(i1 %v, i32 %r)
+  ret i32 %s
+}}
+"
+    );
+    let tti = x86_64_non_pie()
+        .with_tuning(llrm_mir::target::Tuning { inline_constarg_credit_percent: 150, ..llrm_mir::target::Tuning::PIN });
+    let (_, folded) = priced_with(&text, 0, false, CallerSize::Speed, Some(&tti));
+    let (_, plain) = priced_with(&text, 1, false, CallerSize::Speed, Some(&tti));
+    assert_eq!(folded, plain * 3 / 2, "folded {folded}, variable {plain}");
+}
