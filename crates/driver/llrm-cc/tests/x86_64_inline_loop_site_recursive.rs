@@ -1,8 +1,8 @@
 //! PINLESS-INLINE-LOOPSITE: a small self-recursive helper called from a loop
 //! is copied into the loop at -O3, as gcc does and the pin (which refuses a
 //! recursive callee) does not. QB `cons_putc` in `cons_putdesc`: football
-//! +6.4% instructions against gcc, six corpus games +4.6..8.1%. Not at -Os.
-//! Needs `LLRM_LLC`.
+//! +6.4% instructions against gcc, six corpus games +4.6..8.1%. Not at -O2 or
+//! -Os. Needs `LLRM_LLC`.
 
 #[path = "common/scratch.rs"]
 mod scratch;
@@ -39,8 +39,11 @@ fn a_small_recursive_helper_called_in_a_loop_is_copied_into_it_at_o3() {
     assert!(bytes >= 150, "the loop kept the call: {bytes} B (the copy is 251 B, the call 56 B)");
 }
 
+/// -O2 measured: no gain (54 programs 1.0001), +1,488 B of text.
 #[test]
-fn it_is_not_copied_at_os() {
-    let bytes = loop_bytes("-Os");
-    assert!(bytes < 120, "-Os copied a recursive helper into a loop: {bytes} B");
+fn it_is_not_copied_at_o2_or_os() {
+    for level in ["-O2", "-Os"] {
+        let bytes = loop_bytes(level);
+        assert!(bytes < 120, "{level} copied a recursive helper into a loop: {bytes} B");
+    }
 }

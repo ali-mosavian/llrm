@@ -224,6 +224,9 @@ pub struct InlineParams {
     /// With `allow_recursive_call`, the most a recursive callee may grow its
     /// caller (`recursive_edge_growth`, gcc's `max-inline-insns-auto`).
     pub recursive_edge_growth: i64,
+    /// DEVIATE PINLESS-INLINE-LOOPSITE: `Tuning::inline_loop_site_credit`, set
+    /// at -O3 only.
+    pub loop_site_credit: Option<(u32, u32, u32)>,
     /// The `LastCallToStatic` bonus applies. The pin's always does;
     /// `-fno-inline-functions-called-once` turns it off.
     pub last_call_to_static: bool,
@@ -277,6 +280,7 @@ impl InlineParams {
             allow_recursive_call: false,
             recursive_callee_limit: i64::MAX,
             recursive_edge_growth: i64::MAX,
+            loop_site_credit: None,
             last_call_to_static: true,
             cold_site_ignores_sinks: false,
             last_call_in_cold_site: false,
@@ -3136,7 +3140,7 @@ fn loop_site_credited(
     size: CallerSize,
     params: InlineParams,
 ) -> InlineParams {
-    let Some((frequency, threshold, bar)) = site.tti.and_then(|tti| tti.inline_loop_site_credit()) else {
+    let Some((frequency, threshold, bar)) = params.loop_site_credit else {
         return params;
     };
     if size != CallerSize::Speed || site.relative_frequency.is_none_or(|one| one < f64::from(frequency)) {
