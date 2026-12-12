@@ -15,7 +15,7 @@
 //! compare. Reason: best of gcc and clang is the goal, and both reuse the
 //! codes of the instruction that made the value. Exit: none.
 //!
-//! DEVIATE ([`Options::hoist_flag_setters`], exit 2026-11-20): the walk back
+//! DEVIATE M68K-HOIST-FLAGS m68k 2027-03-12 ([`Options::hoist_flag_setters`]): the walk back
 //! from the `tst` also passes instructions that set the codes, when each is
 //! independent of the definition and of what lies between, and hoists them
 //! above it. The pin's walk stops at the first instruction that modifies
