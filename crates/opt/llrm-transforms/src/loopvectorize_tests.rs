@@ -222,8 +222,9 @@ fn a_load_at_a_run_time_stride_is_scalarized_with_its_address_replicated() {
     let text = run(SYMBOLIC_STRIDE);
     // Two twiddle loads a lane, replicated address and all.
     assert_eq!(count(&text, "insertelement <4 x float>"), 8, "{text}");
-    // A copy of the address for each of the other three lanes, per load.
-    assert_eq!(count(&text, " = mul i64 %lane.index"), 6, "{text}");
+    // One copy of the index arithmetic for each of the other three lanes,
+    // shared by both loads (one `VPReplicateRecipe` of it).
+    assert_eq!(count(&text, " = mul i64 %lane.index"), 3, "{text}");
     assert_eq!(count(&text, "store <4 x float>"), 4, "{text}");
 }
 
@@ -1591,6 +1592,7 @@ fn a_load_at_a_shifted_index_is_scalarized_with_its_address_replicated() {
     let text = run(SHIFTED_ADDRESS);
     // Two twiddle loads a lane, replicated address and all.
     assert_eq!(count(&text, "insertelement <4 x float>"), 8, "{text}");
-    assert_eq!(count(&text, " = lshr i32 %lane.address"), 6, "{text}");
+    // The shift is one copy a lane, both loads read it.
+    assert_eq!(count(&text, " = lshr i32 %lane.address"), 3, "{text}");
     assert_eq!(count(&text, "store <4 x float>"), 4, "{text}");
 }

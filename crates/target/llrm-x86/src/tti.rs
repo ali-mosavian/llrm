@@ -1875,6 +1875,10 @@ impl Tti for X86 {
         self.tuning.vector_compares && self.vector_values()
     }
 
+    fn shuffle_of_constants_is_free(&self) -> bool {
+        true
+    }
+
     /// A word vector is a speed trade of a few bytes (the vector body, its
     /// remainder and the splat); at -Os the bytes rank first, as in gcc, which
     /// does not vectorize there.
@@ -1930,6 +1934,32 @@ impl Tti for X86 {
 
     fn word_vectors(&self) -> bool {
         self.word_vectors
+    }
+
+    /// `BasicTTIImpl::getStoreMinimumVF` (L492): `vf` halved while a store of
+    /// half as many lanes is legal or custom on SSE2 (`X86TargetLowering`
+    /// stores a vector of 32 to 128 bits whole; a `<2 x i8>` is scalarized),
+    /// so `i8` chains start at 4 lanes and wider lanes at 2.
+    fn store_minimum_vf(
+        &self,
+        vf: u32,
+        mem: Ty,
+        _value: Ty,
+    ) -> u32 {
+        let Some(bits) = (match mem {
+            Ty::Int(bits) => Some(bits),
+            Ty::Float => Some(32),
+            Ty::Double | Ty::Pointer => Some(64),
+            Ty::X87 => None,
+        }) else {
+            return vf;
+        };
+        let stored = |lanes: u32| (32..=128).contains(&(lanes * bits));
+        let mut vf = vf;
+        while vf > 2 && self.vector_values() && stored(vf / 2) {
+            vf /= 2;
+        }
+        vf
     }
 
     /// A word vector has no horizontal step: `vectorlower` takes no

@@ -766,6 +766,12 @@ pub const ANALYSES: &[AnalysisEntry] = &[
     ),
     old_analysis("shape", "Shape", "none", "bundle of dominators, loops and reaching; goes with its callers"),
     old_analysis(
+        "has-floats",
+        "HasFloats",
+        "none",
+        "none: gate of the float passes (FloatLoop, floatfold), which the pin has none of",
+    ),
+    old_analysis(
         "exposed-frames",
         "ExposedFrames",
         "CaptureTracking (PointerMayBeCaptured)",
