@@ -30,9 +30,10 @@ fn a_trial_that_saves_only_on_the_others_code_is_kept_at_os() {
 /// to that code gives 8,480 B for 8,428 B. The whole module stopped telling the
 /// two apart (#11369).
 ///
-/// The pin's trial defaults (caller limit 300, whole list) take 28 B more here
-/// (8,456 B at 3a497aa11b; 8,460 B after the tip took 4 B more, #11606 and
-/// #11610); the QB -Os total is 428 B smaller.
+/// The pin's trial defaults (caller limit 300, whole list) take 52 B more on
+/// this module (QB -Os in all is 428 B smaller): 8,404 B at 3a497aa11b and
+/// 8,408 B at the tip (#11606 added 4 B) without them; 8,456 B and 8,460 B
+/// with them.
 ///
 /// 8 B of the bound are `place`: since `biasPhysReg` reads fixed-register
 /// copies (#11446) the call's result is copied out before the stores through it
