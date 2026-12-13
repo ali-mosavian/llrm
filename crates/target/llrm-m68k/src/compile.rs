@@ -1301,6 +1301,7 @@ fn items_once(
                 crate::boolbyte::scc_booleans(&mut function);
                 crate::addrroles::address_roles(&mut function);
                 crate::addrarith::address_adds(&mut function, cpu, wants_size, options.compare_destinations, false);
+                crate::addrload::address_loads(&mut function);
                 // a trial only runs at a size or strict build: elsewhere the
                 // first build is the one kept
                 if options.address_data_uses && (wants_size || options.strict) {

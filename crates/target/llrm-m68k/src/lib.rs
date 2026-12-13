@@ -5,6 +5,7 @@ pub mod abi;
 pub mod addrarith;
 pub mod addrcmp;
 pub mod addrroles;
+mod addrload;
 mod addrweb;
 pub mod amiga;
 pub mod ariform;
