@@ -724,11 +724,15 @@ mod visited_tests {
                 ..Node::default()
             });
         }
-        let started = std::time::Instant::now();
+        let before = llrm_support::debug::work();
         let mut visited = Visited::new();
         let mut worklist = vec![last];
         assert!(!dag.has_predecessor_helper(u32::MAX - 1, &mut visited, &mut worklist, 0));
         assert!(visited.len() > 300_000);
-        assert!(started.elapsed().as_secs_f64() < 1.0, "{:?}", started.elapsed());
+        // Instructions of the thread, 3x the 122,626,277 a debug build counted
+        // (2026-12-13); the gate builds tests in debug.
+        const BUDGET: u64 = 370_000_000;
+        let spent = llrm_support::debug::work() - before;
+        assert!(spent <= BUDGET, "walking 400,000 nodes: {spent} instructions, budget {BUDGET}");
     }
 }
