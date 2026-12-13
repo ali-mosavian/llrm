@@ -1071,6 +1071,14 @@ impl Tti for X86 {
         self.tuning.inline_trial_keeps_shrinking_copy
     }
 
+    fn inline_trial_groups_sites(&self) -> bool {
+        self.tuning.inline_trial_groups_sites
+    }
+
+    fn inline_trial_skips_rejected(&self) -> bool {
+        self.tuning.inline_trial_skips_rejected
+    }
+
     fn frame_slot_add_with_saved(&self) -> bool {
         self.tuning.frame_slot_add_with_saved
     }

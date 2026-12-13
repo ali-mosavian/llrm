@@ -603,6 +603,12 @@ impl llrm_target::Target for M64 {
                             // and -O3. -O1 and -Os unchanged.
                             speed_inline_milliclocks_per_byte: 0,
                             inline_trial_keeps_shrinking_copy: true,
+                            // SZ2-M64's trial is run once per callee of a
+                            // caller, not per site and round: -Os QB 126
+                            // modules -36.1 Gi (-8.1%) and -174 B against a
+                            // trial per site.
+                            inline_trial_groups_sites: true,
+                            inline_trial_skips_rejected: true,
                             // DEVIATE INL-O1-TRIAL-M64 (owner x86-m64): see
                             // Tuning.
                             inline_trials_at_o1: true,
