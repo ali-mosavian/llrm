@@ -8,7 +8,7 @@
 //! one definition, a load, whose uses are mostly addresses and copies into
 //! address registers takes the address class; the copies into data registers
 //! that remain are `move.l %aN,%dM`, one each. A register an instruction reads in
-//! a data register itself, or a phi joins, stays as it is.
+//! a data register itself stays as it is.
 //!
 //! # See also
 //! gcc's `regclass`, which picks a pseudo's class by the cost of its uses;
@@ -43,13 +43,28 @@ pub fn address_loads(function: &mut MFunction) -> usize {
             }
         }
     }
+    // a register an instruction reads in a data register itself, not as a tied
+    // input (two-address copies it)
+    let mut in_data = vec![false; count];
+    for inst in function.blocks.iter().flat_map(|block| &block.insts) {
+        if let Kind::Op(name) = inst.kind {
+            for (index, operand) in inst.operands.iter().enumerate() {
+                if let Operand::Use(Reg::Virt(v)) = operand
+                    && operand_class(name, index) == Some(Class::Dr32)
+                    && !inst.ties.iter().any(|&(_, used)| used == index)
+                {
+                    in_data[*v as usize] = true;
+                }
+            }
+        }
+    }
     let mut changed = 0;
     for v in 0..count {
         let Some((b, at)) = site[v] else { continue };
-        if many[v] || b == usize::MAX || !matches!(function.classes[v], Class::Dr32 | Class::Xr32) {
+        if many[v] || in_data[v] || b == usize::MAX || !matches!(function.classes[v], Class::Dr32 | Class::Xr32) {
             continue;
         }
-        let (mut address, mut data) = (0usize, 0usize);
+        let (mut address, mut data) = (0, 0);
         for one in &uses[v] {
             match one {
                 Use::Address => address += 1,
@@ -59,8 +74,7 @@ pub fn address_loads(function: &mut MFunction) -> usize {
                     _ => {}
                 },
                 Use::Step(..) | Use::Either => {}
-                // an operand only a data register fills, or a join: stays
-                Use::Phi(_) | Use::Other => data = usize::MAX / 2,
+                Use::Phi(_) | Use::Other => data += 1,
             }
         }
         if address >= 2 && address > data && codes_unread(&function.blocks[b].insts, at) {
