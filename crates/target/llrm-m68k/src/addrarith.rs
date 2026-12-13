@@ -32,12 +32,12 @@
 //! function is built both ways and the cheaper kept ([`crate::trial`]), since
 //! one more address register live can cost a spill.
 //!
-//! DEVIATE: the pin keeps the add in a data register and leaves the class to
-//! its selector, which narrows a value's class to its uses and copies for the
-//! use that needs the other (`constrainRegClass`); the allocator splits live
-//! ranges, never classes. Reason: gcc chooses the class of a pointer family by
-//! the cost of its uses (`regclass`), and best of gcc and clang is the goal.
-//! Owner m68k. Exit: none.
+//! DEVIATE M68K-AN-WEB m68k 2027-03-12: the pin keeps the add in a data
+//! register and leaves the class to its selector, which narrows a value's
+//! class to its uses and copies for the use that needs the other
+//! (`constrainRegClass`); the allocator splits live ranges, never classes.
+//! Reason: gcc chooses the class of a pointer family by the cost of its uses
+//! (`regclass`), and best of gcc and clang is the goal.
 //!
 //! # See also
 //! `M68kInstrInfo::copyPhysReg`, which is what the copies become; gcc's
@@ -57,7 +57,7 @@ use crate::reg;
 use crate::regalloc::Assignment;
 
 /// A use of a virtual register: an instruction operand, or a phi's incoming.
-enum Use {
+pub(crate) enum Use {
     /// A copy into this register.
     Copy(u32),
     Phi(u32),
@@ -76,7 +76,7 @@ enum Use {
 }
 
 /// What operand `index` of `name` asks of the register it reads.
-fn operand_use(
+pub(crate) fn operand_use(
     name: &str,
     operands: &[Operand],
     index: usize,
@@ -94,7 +94,7 @@ fn operand_use(
 /// rewrite only removes the use of the copy it deletes and defines a register
 /// no one else uses, so the table stays right for the registers it is asked
 /// about.
-fn uses_by_register(
+pub(crate) fn uses_by_register(
     function: &MFunction,
     compare_in_address: bool,
     wide: bool,
@@ -297,11 +297,11 @@ fn reaches_addresses_only(
 
 /// The instruction that adds `value` to an address register by `name`'s form,
 /// as machine operands `[result, base, ...]`.
-struct Candidate {
-    opcode: &'static str,
+pub(crate) struct Candidate {
+    pub(crate) opcode: &'static str,
     /// The operands for a result `a` and a base `b`.
-    operands: fn(Reg, Reg, i64) -> Vec<Operand>,
-    value: i64,
+    pub(crate) operands: fn(Reg, Reg, i64) -> Vec<Operand>,
+    pub(crate) value: i64,
 }
 
 fn tied(
@@ -361,7 +361,7 @@ fn price(
     Some((clocks, bytes))
 }
 
-fn cheapest(
+pub(crate) fn cheapest(
     value: i64,
     cpu: Cpu,
     size: bool,
@@ -442,7 +442,7 @@ fn address_copy(
 }
 
 /// Whether no instruction reads the codes of the one at `at`.
-fn codes_unread(
+pub(crate) fn codes_unread(
     insts: &[Inst],
     at: usize,
 ) -> bool {
@@ -475,6 +475,9 @@ pub fn address_adds(
     wide: bool,
 ) -> usize {
     let mut made = 0;
+    if wide {
+        made += crate::addrweb::address_webs(function, cpu, size);
+    }
     let uses = uses_by_register(function, compare_in_address, wide);
     for b in 0..function.blocks.len() {
         let mut at = 0;
@@ -814,7 +817,7 @@ pub fn refine_lea_round_trips(
 
 /// The CPU whose tables the pin selects from: the 68000 for it and the 68010,
 /// the 68020 for the rest.
-fn selection_class(cpu: Cpu) -> Cpu {
+pub(crate) fn selection_class(cpu: Cpu) -> Cpu {
     if cpu.at_least(Cpu::M68020) { Cpu::M68020 } else { Cpu::M68000 }
 }
 
