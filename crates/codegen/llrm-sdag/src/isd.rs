@@ -247,6 +247,12 @@ pub enum ISD {
     AtomicLoadXor,
     /// `ATOMIC_LOAD_CLR`: and with the complement.
     AtomicLoadClr,
+    /// `ATOMIC_LOAD_MIN`, `_MAX`, `_UMIN` and `_UMAX`: the old value, the cell
+    /// made the signed or unsigned lesser or greater of it and the operand.
+    AtomicLoadMin,
+    AtomicLoadMax,
+    AtomicLoadUMin,
+    AtomicLoadUMax,
     /// `ATOMIC_LOAD` and `ATOMIC_STORE`.
     AtomicLoad,
     AtomicStore,
@@ -524,6 +530,10 @@ impl ISD {
             AtomicCmpSwapWithSuccess => "atomic_cmp_swap_with_success",
             AtomicLoadAdd => "atomic_load_add",
             AtomicLoadSub => "atomic_load_sub",
+            AtomicLoadMin => "atomic_load_min",
+            AtomicLoadMax => "atomic_load_max",
+            AtomicLoadUMin => "atomic_load_umin",
+            AtomicLoadUMax => "atomic_load_umax",
             AtomicLoadAnd => "atomic_load_and",
             AtomicLoadOr => "atomic_load_or",
             AtomicLoadXor => "atomic_load_xor",

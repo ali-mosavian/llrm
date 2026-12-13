@@ -217,6 +217,11 @@ pub fn pin_opcode(opcode: ISD) -> u16 {
         AtomicLoadClr => pin::ATOMIC_LOAD_ADD + 3,
         AtomicLoadOr => pin::ATOMIC_LOAD_ADD + 4,
         AtomicLoadXor => pin::ATOMIC_LOAD_ADD + 5,
+        // After `ATOMIC_LOAD_NAND` (6).
+        AtomicLoadMin => pin::ATOMIC_LOAD_ADD + 7,
+        AtomicLoadMax => pin::ATOMIC_LOAD_ADD + 8,
+        AtomicLoadUMin => pin::ATOMIC_LOAD_ADD + 9,
+        AtomicLoadUMax => pin::ATOMIC_LOAD_ADD + 10,
         CallSeqStart => pin::CALLSEQ_START,
         CallSeqEnd => pin::CALLSEQ_END,
         DynamicStackAlloc => pin::DYNAMIC_STACKALLOC,

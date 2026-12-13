@@ -200,6 +200,10 @@ pub struct BuilderTarget {
     /// read-modify-write nodes itself; x86 gets only the exchange its lock
     /// prefix covers.
     pub native_atomics: bool,
+    /// The target selects `ATOMIC_LOAD_MIN`/`MAX`/`UMIN`/`UMAX` too (AArch64's
+    /// LSE has `ldsmin` and its siblings); elsewhere those are a
+    /// compare-exchange loop made before selection.
+    pub native_minmax_atomics: bool,
     /// The weakest ordering whose system-scope fence the target has an
     /// instruction for; a weaker fence, a single-thread one, and every fence
     /// where this is none order only the compiler (`MEMBARRIER`: X86's
@@ -628,6 +632,7 @@ impl BuilderTarget {
             ordered_copies: false,
             string_instructions: true,
             native_atomics: false,
+            native_minmax_atomics: false,
             fence_instruction: Some(llrm_mir::opcode::AtomicOrdering::SeqCst),
             tail_calls: false,
             is_zext_free: |_, _, _| false,
@@ -2246,6 +2251,18 @@ impl Builder<'_> {
                     RmwOp::And => self.dag.get_atomic_rmw(ISD::AtomicLoadAnd, root, ptr, src, mem),
                     RmwOp::Or => self.dag.get_atomic_rmw(ISD::AtomicLoadOr, root, ptr, src, mem),
                     RmwOp::Xor => self.dag.get_atomic_rmw(ISD::AtomicLoadXor, root, ptr, src, mem),
+                    RmwOp::Min if self.target.native_minmax_atomics => {
+                        self.dag.get_atomic_rmw(ISD::AtomicLoadMin, root, ptr, src, mem)
+                    }
+                    RmwOp::Max if self.target.native_minmax_atomics => {
+                        self.dag.get_atomic_rmw(ISD::AtomicLoadMax, root, ptr, src, mem)
+                    }
+                    RmwOp::UMin if self.target.native_minmax_atomics => {
+                        self.dag.get_atomic_rmw(ISD::AtomicLoadUMin, root, ptr, src, mem)
+                    }
+                    RmwOp::UMax if self.target.native_minmax_atomics => {
+                        self.dag.get_atomic_rmw(ISD::AtomicLoadUMax, root, ptr, src, mem)
+                    }
                     _ => return Err(Refused("an atomic read-modify-write the DAG path does not take")),
                 };
                 self.dag.set_root(SDValue { node: old.node, res: 1 });

@@ -1989,6 +1989,10 @@ impl SelectionDAG {
                 | ISD::AtomicLoadClr
                 | ISD::AtomicLoadOr
                 | ISD::AtomicLoadXor
+                | ISD::AtomicLoadMin
+                | ISD::AtomicLoadMax
+                | ISD::AtomicLoadUMin
+                | ISD::AtomicLoadUMax
         ));
         let vt = self.value_type(value);
         let node =
