@@ -348,14 +348,17 @@ fn chain(n: u32) -> MFunc {
 /// Every conversion rebuilt the whole trace body: 40 conversions of a 81-block
 /// function made 40 x 81 block builds, so a large function (`voice` of QB's
 /// synth.c, 42 conversions) spent two thirds of the pass on the rebuilds. Only
-/// the blocks a conversion touches are rebuilt now.
+/// the blocks a conversion touches are rebuilt now. Each candidate head also
+/// rebuilt the map of live labels (a scan of every block per head): one map
+/// for the run now.
 #[test]
 fn the_trace_body_is_not_rebuilt_whole_per_conversion() {
     let mut f = chain(40);
     let blocks = f.blocks.len();
-    let before = blocks_built();
+    let (before, maps_before) = (blocks_built(), label_maps());
     let converted = run_with(&mut f, Mode::Stress, true);
     let built = blocks_built() - before;
+    assert_eq!(label_maps() - maps_before, 1, "one label map for the whole run, not one per candidate");
     assert_eq!(converted, 40, "the premise: every triangle converts");
     assert!(built <= blocks + 8 * converted, "{built} block builds for {converted} conversions of {blocks} blocks");
 }

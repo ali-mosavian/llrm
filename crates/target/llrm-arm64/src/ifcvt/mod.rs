@@ -86,6 +86,9 @@ pub(crate) struct Cfg {
     /// The blocks in layout order, removed ones out.
     pub(crate) order: Vec<usize>,
     pub(crate) labels: Vec<String>,
+    /// The block of each label, the removed ones out: what a branch's target
+    /// is looked up in.
+    pub(crate) by_label: HashMap<String, usize>,
 }
 
 impl Cfg {
@@ -111,6 +114,10 @@ impl Cfg {
             pred,
             order: (0..count).collect(),
             labels: function.blocks.iter().map(|block| block.label.clone()).collect(),
+            by_label: {
+                LABEL_MAPS.with(|c| c.set(c.get() + 1));
+                function.blocks.iter().enumerate().map(|(at, block)| (block.label.clone(), at)).collect()
+            },
         }
     }
 
@@ -152,9 +159,9 @@ pub(crate) fn first_terminator(ops: &[Op]) -> usize {
 /// `analyzeBranch`: the head's conditional branch, the block it goes to when
 /// the condition holds, and the other block if the head names it. `None`: not
 /// a block that ends in one conditional branch (and at most one jump).
-pub(crate) fn analyze_branch(
+pub(crate) fn analyze_branch<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
     ops: &[Op],
-    labels: &HashMap<&str, usize>,
+    labels: &HashMap<K, usize>,
 ) -> Option<(Test, usize, Option<usize>, usize)> {
     let first = first_terminator(ops);
     let terms = &ops[first..];
@@ -586,15 +593,8 @@ impl IfConv {
         if !matches!(tail_ops.first(), Some(Op::Phi { .. })) {
             return None;
         }
-        let labels: HashMap<&str, usize> = cfg
-            .labels
-            .iter()
-            .enumerate()
-            .filter(|(n, _)| cfg.order.contains(n))
-            .map(|(n, l)| (l.as_str(), n))
-            .collect();
         let head_ops = &function.blocks[head].ops;
-        let (cond, tbb, _, _) = analyze_branch(head_ops, &labels)?;
+        let (cond, tbb, _, _) = analyze_branch(head_ops, &cfg.by_label)?;
         let fbb = if tbb == s0 { s1 } else { s0 };
         let mut conv =
             IfConv { head, tail, tbb, fbb, cond, phis: Vec::new(), insertion: 0, forward: HashMap::default() };
@@ -892,6 +892,9 @@ impl IfConv {
         cfg.pred[self.tail].retain(|&p| p != head);
         cfg.succ[head].clear();
         cfg.order.retain(|n| !removed.contains(n));
+        for gone in &removed {
+            cfg.by_label.remove(&cfg.labels[*gone]);
+        }
         if !extra_preds && cfg.layout_successor(head) == Some(self.tail) {
             let tail_ops = function.blocks[self.tail].ops.take();
             for (op, loc) in tail_ops {
@@ -908,6 +911,7 @@ impl IfConv {
             function.joined.push((head_label.clone(), tail_label.clone()));
             cfg.pred[self.tail].clear();
             cfg.order.retain(|&n| n != self.tail);
+            cfg.by_label.remove(&cfg.labels[self.tail]);
             removed.push(self.tail);
         } else {
             function.blocks[head].ops.push(crate::mfunc::branch_to(&cfg.labels[self.tail]));
@@ -948,6 +952,8 @@ impl FuncCache {
 thread_local! {
     /// The blocks `build_block` made: the work the trace body costs.
     static BLOCKS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The label maps made: one per `Cfg`, not one per candidate.
+    static LABEL_MAPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The body as the trace metrics read it.
@@ -1359,6 +1365,9 @@ fn run_with(
                     let built = BLOCKS_BUILT.with(|c| c.get());
                     assert!(*func == build_func(function, &cfg, &model), "refresh differs from build_func");
                     BLOCKS_BUILT.with(|c| c.set(built));
+                    let live_labels: HashMap<String, usize> =
+                        cfg.order.iter().map(|&n| (cfg.labels[n].clone(), n)).collect();
+                    assert_eq!(cfg.by_label, live_labels, "by_label differs from the live blocks' labels");
                 }
             }
             converted += 1;
@@ -1389,4 +1398,10 @@ mod tests;
 #[cfg(test)]
 pub(crate) fn blocks_built() -> usize {
     BLOCKS_BUILT.with(|c| c.get())
+}
+
+/// The label maps made on this thread, for the tests.
+#[cfg(test)]
+pub(crate) fn label_maps() -> usize {
+    LABEL_MAPS.with(|c| c.get())
 }
