@@ -4471,7 +4471,8 @@ pub fn base_intrinsic_cost(name: &str) -> Option<Cost> {
 /// and the add it expands to; the `with.overflow` family is its add, sub or
 /// widened multiply and the compares that find the overflow; any other
 /// intrinsic "is going to be turned into a library call, make it expensive":
-/// `SingleCallCost`, 1 for code size, else 10, and `ctpop` `TCC_Expensive` (4).
+/// `SingleCallCost`, 1 for code size, else 10; one the pin names by a case not
+/// carried here (`fshl`, `ctpop`) stays INVALID.
 /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/include/llvm/CodeGen/BasicTTIImpl.h#L2835>
 pub fn basic_intrinsic_cost<T: Tti + ?Sized>(
     tti: &T,
@@ -4526,11 +4527,10 @@ pub fn basic_intrinsic_cost<T: Tti + ?Sized>(
             }
             cost + compare(narrow)
         }
-        // the final line: a library call
-        _ => {
-            let call = if kind == CostKind::CodeSize { 1 } else { 10 };
-            Cost::of(if is("ctpop") { 4 } else { call })
-        }
+        // the final line: a library call, for an intrinsic none of the pin's
+        // cases names; one it names by a case not carried here (`fshl`,
+        // `ctpop`...) stays unpriced for the caller's own expansion
+        _ => library_call_intrinsic_cost(name, kind).unwrap_or(Cost::INVALID),
     }
 }
 
@@ -5065,7 +5065,10 @@ mod intrinsic_cost_tests {
         assert_eq!(cost("llvm.uadd.with.overflow.i32", None, &i32s, size), Cost::of(2));
         assert_eq!(cost("llvm.stacksave.p0", Some(Ty::Pointer), &[], size), Cost::of(1));
         assert_eq!(cost("llvm.stacksave.p0", Some(Ty::Pointer), &[], CostKind::RecipThroughput), Cost::of(10));
-        assert_eq!(cost("llvm.ctpop.i32", Some(Ty::Int(32)), &[Ty::Int(32)], size), Cost::of(4));
+        // the pin names a case for these: unpriced here, the caller expands
+        // them (funnel_shift_cost)
+        assert!(!cost("llvm.ctpop.i32", Some(Ty::Int(32)), &[Ty::Int(32)], size).valid);
+        assert!(!cost("llvm.fshl.i8", Some(Ty::Int(8)), &[Ty::Int(8); 3], size).valid);
         assert!(cost("llvm.lifetime.start.p0", None, &[], size) == Cost::FREE);
     }
 }
