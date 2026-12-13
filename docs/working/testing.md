@@ -62,7 +62,8 @@ pattern. A test that reads sources and is not listed there fails `tools/gate/tes
 ## Pricing the -Os trials
 
 Each -Os trial and pass has an env switch that turns it off, so one build prices it: `LLRM_NO_IPRA_TRIAL`, `LLRM_NO_INLINEHINT_TRIAL`, `LLRM_NO_INLINEHINT_LOOP_TRIAL`,
-`LLRM_NO_CSR_TRIAL`, `LLRM_NO_OUTLINE_TRIAL`, `LLRM_NO_COMBINER_TRIAL`, `LLRM_NO_UNROTATE_TRIAL`, `LLRM_NO_ROTATE_MORE_TRIAL`, `LLRM_NO_SIZE_UNROLL_TRIAL`, and `LLRM_NO_EXT_TSP`
+`LLRM_NO_CSR_TRIAL`, `LLRM_NO_OUTLINE_TRIAL`, `LLRM_NO_COMBINER_TRIAL`, `LLRM_NO_UNROTATE_TRIAL`, `LLRM_NO_ROTATE_MORE_TRIAL`, `LLRM_NO_SIZE_UNROLL_TRIAL`, `LLRM_NO_UNROLL_TRIAL` (m68k: UNROLL-OS, -O1 and
+-NEST trials; test `m68k_unroll_trial_switch`), and `LLRM_NO_EXT_TSP`
 (D23, a placement pass). Build QB at -Os with one set (`QBCLOCK_COUNT=DIR tools/analysis/qbclock.py build m64 Os ours ...`): the Gi saved by the switch is the trial's
 compile cost, the `.text` difference its bytes. Switches are not additive. Test: `x86_64_os_trial_switches`.
 

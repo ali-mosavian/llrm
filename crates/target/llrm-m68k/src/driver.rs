@@ -461,6 +461,9 @@ fn lowered(
             .map(|_| llrm_transforms::loopunrollpass::pin_full_unroll_threshold(if level == Level::O3 { 3 } else { 2 }))
     };
     let plain = |module: Module, kept: Option<Kept>| Lowered { module, kept };
+    // `LLRM_NO_UNROLL_TRIAL=1` prices the module without the trial
+    // (UNROLL-OS-TRIAL, UNROLL-O1-TRIAL, UNROLL-NEST-TRIAL).
+    let limit = limit.filter(|_| !llrm_support::env_flag!("LLRM_NO_UNROLL_TRIAL"));
     let Some(limit) = limit.filter(|_| !noted.is_empty() && units <= TRIAL_MAX_UNITS) else {
         return Ok(plain(base, base_kept));
     };
