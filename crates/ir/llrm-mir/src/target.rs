@@ -206,6 +206,10 @@ pub struct Tuning {
     /// copy that leaves the module no larger and saves clocks, though no
     /// callee goes with it.
     pub inline_trial_keeps_shrinking_copy: bool,
+    /// `Tti::inline_trial_groups_sites`.
+    pub inline_trial_groups_sites: bool,
+    /// `Tti::inline_trial_skips_rejected`.
+    pub inline_trial_skips_rejected: bool,
     /// `Tti::frame_slot_add_with_saved`.
     pub frame_slot_add_with_saved: bool,
     /// `Tti::inline_trial_cold_margin`.
@@ -1113,6 +1117,8 @@ impl Tuning {
         ipra_trial_at_size: false,
         inline_dying_credit_at_os: true,
         inline_trial_keeps_shrinking_copy: false,
+        inline_trial_groups_sites: false,
+        inline_trial_skips_rejected: false,
         frame_slot_add_with_saved: false,
         inline_trial_cold_margin: 0,
         inline_trials_at_o1: false,
