@@ -365,9 +365,10 @@ fn sequence(
 /// The frame a callee with static allocas builds and tears down:
 /// `link.w %a6,#-n` and `unlk %a6`. None: a leaf with no locals has none.
 ///
-/// DEVIATE: the registers a callee saves are not in the call's shape; a
-/// `movem` pair is not counted. Reason: `CallShape` carries no register
-/// pressure. Exit 2026-11-20.
+/// The registers a callee saves are not in the call's shape, so a `movem`
+/// pair is not counted. Counting a flat 8 B pair changed no object in the
+/// corpus at -Os..-O3 (249 x 68000/68020) nor QB -Os (125 modules, both CPUs),
+/// 2026-12-14.
 pub fn callee_frame(
     cpu: Cpu,
     shape: &CallShape,

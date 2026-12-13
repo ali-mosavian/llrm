@@ -549,12 +549,7 @@ impl Tti for Z80Tti {
             return self.arithmetic_cost(ArithOp::FMul, ty, kind, any, any)
                 + self.arithmetic_cost(ArithOp::FAdd, ty, kind, any, any);
         }
-        let _ = ret;
-        if llrm_mir::tti::is_free_intrinsic(name) {
-            Cost::FREE
-        } else {
-            llrm_mir::tti::base_intrinsic_cost(name).unwrap_or(Cost::INVALID)
-        }
+        llrm_mir::tti::basic_intrinsic_cost(self, name, ret, args, kind)
     }
 
     /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2026-12-22):
