@@ -16,6 +16,9 @@ import verdict  # noqa: E402
 from m68k_worse_cells import settle_bounds  # noqa: E402
 
 
+NOT_APPLICABLE = "not applicable"  # a program whose `// targets:` line leaves m68k out: no cell, counted apart
+
+
 def number(text):
     """An exact clocks or bytes cell; a bound (`<=N`, `>=N`) is kept as text for `settle_bounds`."""
     text = text.strip()
@@ -53,6 +56,9 @@ def read(paths):
             if cells[0] == "cpu" or len(cells) < 7:
                 continue
             cpu, program, level = cells[:3]
+            if cells[3].startswith("not applicable"):
+                rows.append((cpu, program, level, NOT_APPLICABLE, None, None, None))
+                continue
             ours_bytes, ours_clocks, gcc_bytes, gcc_clocks = (number(cell) for cell in cells[3:7])
             ours_lib, gcc_lib = (number(cells[at]) if len(cells) > at else 0 for at in (7, 8))
             # each side's clocks are its own; the pair column says whether they compare
@@ -67,17 +73,20 @@ def read(paths):
 
 def card(rows):
     """{verdict: [(excess, cpu, program, level, ours_bytes, ours_clocks, gcc_bytes, gcc_clocks)]} over every row."""
-    found = {"at_or_below": [], "bytes_worse": [], "clocks_worse": [], "unmeasured": []}
+    found = {"at_or_below": [], "bytes_worse": [], "clocks_worse": [], "unmeasured": [], "not_applicable": []}
     for cpu, program, level, *figures in rows:
+        if figures[0] == NOT_APPLICABLE:
+            found["not_applicable"].append((0.0, cpu, program, level, *figures))
+            continue
         found[judge(level, *figures)].append((excess(level, *figures), cpu, program, level, *figures))
     return found
 
 
 def main(paths):
     found = card(read(paths))
-    total = sum(len(cells) for cells in found.values())
+    total = sum(len(cells) for name, cells in found.items() if name != "not_applicable")
     print(f"cells {total}: at_or_below {len(found['at_or_below'])}, bytes_worse {len(found['bytes_worse'])}, "
-          f"clocks_worse {len(found['clocks_worse'])}, unmeasured {len(found['unmeasured'])}")
+          f"clocks_worse {len(found['clocks_worse'])}, unmeasured {len(found['unmeasured'])}, not applicable {len(found['not_applicable'])}")
     for name in ("clocks_worse", "bytes_worse"):
         for e, cpu, program, level, ob, oc, gb, gc in sorted(found[name], reverse=True)[:5]:
             print(f"{name} {cpu} {program} {level} +{e:.1f}%  ours {ob} B {oc} clk, gcc {gb} B {gc} clk")

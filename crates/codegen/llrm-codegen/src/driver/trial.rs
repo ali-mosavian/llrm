@@ -159,7 +159,10 @@ impl Dimension {
         }
         let Some(tti) = options.cpu().ok().and_then(|cpu| cpu.target().tti()) else { return Vec::new() };
         let mut all = Vec::new();
-        if tti.rotation_guard_must_fold_at_size() && tti.rotation_trial_at_size() {
+        if tti.rotation_guard_must_fold_at_size()
+            && tti.rotation_trial_at_size()
+            && !llrm_support::env_flag!("LLRM_NO_UNROTATE_TRIAL")
+        {
             all.push(Dimension::Unrotate);
         }
         if tti.switch_lookup_trial_at_size() && !llrm_support::env_flag!("LLRM_NO_SWITCH_LOOKUP_TRIAL") {
@@ -177,10 +180,17 @@ impl Dimension {
                 all.push(Dimension::KeepLoopCalls);
             }
         }
-        if let Some(limit) = tti.unroll_trial_at_size().filter(|_| !NO_SIZE_UNROLL.with(|one| one.get())) {
+        if let Some(limit) = tti
+            .unroll_trial_at_size()
+            .filter(|_| !NO_SIZE_UNROLL.with(|one| one.get()) && !llrm_support::env_flag!("LLRM_NO_SIZE_UNROLL_TRIAL"))
+        {
             all.push(Dimension::Unroll { limit });
         }
-        if tti.rotation_guard_must_fold_at_size() && tti.rotation_trial_at_size() && tti.rotation_hot_at_size() {
+        if tti.rotation_guard_must_fold_at_size()
+            && tti.rotation_trial_at_size()
+            && tti.rotation_hot_at_size()
+            && !llrm_support::env_flag!("LLRM_NO_ROTATE_MORE_TRIAL")
+        {
             all.push(Dimension::RotateMore);
         }
         if tti.lsr_off_trial_at_size() && !llrm_support::env_flag!("LLRM_NO_LSR_OFF_TRIAL") {
