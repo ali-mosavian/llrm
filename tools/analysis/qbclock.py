@@ -13,6 +13,7 @@
   qbclock.py count-ab EXE_A EXE_B PROG                the same for two builds, copied into one directory and run from one cwd: an A/B (pair form: A counted three times)
   qbclock.py count-ab --set EXE_A EXE_B [EXE_C...] PROG  set form: A at its own path and at a copy (the noise), every other build once; `set (A×2, B, C)`
   qbclock.py table ARCH LEVEL DIST SRC OUT_PREFIX     the bytes table (qbbars.py) with the linked images of OUT_PREFIX-{ours,gcc,clang} and their link line's module set
+  qbclock.py symsets REF_OUT OUT                      the unit objects of two builds must define the same global symbols: a differing unit is named and its bytes or instructions are not comparable (rc 1)
   qbclock.py cc ARGS...                               the make's HOST_CC (env QBV, QBA, QBDIST, PIN_BIN)
 
 A module llrm-cc refuses fails the build: there is no gcc fallback, so a refused module cannot read as 'unchanged'.
@@ -35,6 +36,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import execcount  # noqa: E402
 import qbdrivers  # noqa: E402
 import qbrow  # noqa: E402
+import symbolset  # noqa: E402
 import stamp  # noqa: E402
 from bar_compilers import ARM64_GCC, GCC, gcc_major  # noqa: E402,F401  (the bar compilers: one resolver, `bar_compilers`)
 from external_flags import flags as external_flags  # noqa: E402
@@ -520,6 +522,21 @@ def bench(prefixes):
     return 0
 
 
+def symsets(ref_out, out):
+    """0 when every unit object of OUT defines the globals REF_OUT's does; else the units that differ (or exist on one side only), named."""
+    def objects(root):
+        return {os.path.relpath(p, root): p for p in glob.glob(f"{root}/build/hostperf/**/*.o", recursive=True)}
+
+    ref, var = objects(ref_out), objects(out)
+    bad = [f"symbol set differs: {k}: only in {'REF_OUT' if k in ref else 'OUT'}" for k in sorted(set(ref) ^ set(var))]
+    for k in sorted(set(ref) & set(var)):
+        missing, extra = symbolset.differs(ref[k], var[k])
+        if missing or extra:
+            bad.append(symbolset.message(k, missing, extra))
+    print("\n".join(bad) if bad else f"symbol sets equal on {len(ref)} units")
+    return 1 if bad else 0
+
+
 if __name__ == "__main__":
     command, rest = sys.argv[1], sys.argv[2:]
-    sys.exit({"cc": lambda: cc(rest), "build": lambda: build(*[a for a in rest if a != "--detclock"], detclock="--detclock" in rest), "bench": lambda: bench(rest), "count": lambda: count_command(rest), "count-ab": lambda: count_ab_command(rest), "table": lambda: table(*rest)}[command]())
+    sys.exit({"cc": lambda: cc(rest), "build": lambda: build(*[a for a in rest if a != "--detclock"], detclock="--detclock" in rest), "bench": lambda: bench(rest), "count": lambda: count_command(rest), "count-ab": lambda: count_ab_command(rest), "table": lambda: table(*rest), "symsets": lambda: symsets(*rest)}[command]())

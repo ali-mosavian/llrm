@@ -370,6 +370,37 @@ fn price_of(
     Some((bytes, u32::try_from((clocks + 500) / 1000).unwrap_or(u32::MAX)))
 }
 
+/// The symbols the items define: every label that is not a block's (`.L...`).
+fn defined_symbols(items: &[Item]) -> std::collections::BTreeSet<&str> {
+    items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Label(name) if !name.starts_with(".L") => Some(name.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether a trial's build `with` defines what the build it would replace
+/// defines. One that does not (a build that stopped early returns no items,
+/// which price as zero) is never taken: the function it dropped would reach the
+/// linker as an undefined symbol. Every trial's choice passes here, so no
+/// trial, present or future, can lose a function.
+fn replaces(
+    with: &[Item],
+    without: &[Item],
+) -> bool {
+    let same = defined_symbols(with) == defined_symbols(without);
+    if !same && llrm_support::debug::enabled("trial") {
+        eprintln!(
+            "trial rejected: defines {:?}, the build it replaces {:?}",
+            defined_symbols(with),
+            defined_symbols(without)
+        );
+    }
+    same
+}
+
 /// Whether `with` beats `without` under `price` on `cpu`; false when either
 /// cannot be priced.
 pub fn keeps(
@@ -378,6 +409,9 @@ pub fn keeps(
     cpu: Cpu,
     price: Price,
 ) -> bool {
+    if !replaces(with, without) {
+        return false;
+    }
     match (price_of(with, cpu, true), price_of(without, cpu, true)) {
         (Some(with_cost), Some(without_cost)) => {
             if llrm_support::debug::enabled("trial") {
@@ -397,6 +431,9 @@ pub fn keeps_faster(
     without: &[Item],
     cpu: Cpu,
 ) -> bool {
+    if !replaces(with, without) {
+        return false;
+    }
     match (price_of(with, cpu, true), price_of(without, cpu, true)) {
         (Some(with_cost), Some(without_cost)) => {
             if llrm_support::debug::enabled("trial") {
@@ -612,6 +649,9 @@ pub fn prefers_without_linking(
     cold_clocks: bool,
     routine_bytes: usize,
 ) -> bool {
+    if !replaces(with, without) {
+        return true;
+    }
     let (Some(mut with_cost), Some(mut without_cost)) =
         (price_of(with, cpu, cold_clocks), price_of(without, cpu, cold_clocks))
     else {
@@ -827,5 +867,43 @@ mod size_choice_tests {
             assert!(!keeps(&twice("NOP", 10), &twice("RTS", 10)), "{kind}: as small and slower kept");
             assert!(!keeps(&twice("NOP", 10), &twice("NOP", 10)), "{kind}: a full tie replaced the pass's result");
         }
+    }
+}
+
+#[cfg(test)]
+mod replacement_tests {
+    use super::{keeps, keeps_faster, prefers_without};
+    use crate::compile::Item;
+    use crate::dagisel::hooks::Cpu;
+    use crate::mc;
+    use crate::timing::Price;
+
+    fn function(
+        name: &str,
+        body: &[&'static str],
+    ) -> Vec<Item> {
+        let mut items = vec![Item::Label(name.into())];
+        items.extend(body.iter().map(|opcode| Item::Inst(mc::Inst { opcode, operands: vec![] })));
+        items
+    }
+
+    /// A build that stopped early returned no items, which price as zero: the
+    /// licm trial kept one over the real function (QB `suggest` -Os:
+    /// `sugg_compile`, 71 items, came out empty and the call to it was left
+    /// undefined). A build that defines other symbols than the one it replaces
+    /// is never taken, by any of the choosers.
+    #[test]
+    fn a_build_that_loses_a_function_is_never_taken() {
+        let kept = function("f", &["NOP", "NOP", "RTS"]);
+        let lost: [Vec<Item>; 2] = [Vec::new(), function("g", &["RTS"])];
+        for with in &lost {
+            for price in [Price::Size, Price::Rate] {
+                assert!(!keeps(with, &kept, Cpu::M68020, price));
+            }
+            assert!(!keeps_faster(with, &kept, Cpu::M68020));
+            assert!(prefers_without(with, &kept, Cpu::M68020, Price::Size, true));
+        }
+        let smaller = function("f", &["RTS"]);
+        assert!(keeps(&smaller, &kept, Cpu::M68020, Price::Size), "the guard must not refuse a real win");
     }
 }

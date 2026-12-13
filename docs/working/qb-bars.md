@@ -2,6 +2,8 @@
 
 Where the QB product stands against the best of gcc-15 and the pin's clang, per target and level. Regenerate with the commands below; the tables are one run, 2026-12-04.
 
+A module whose object defines different global symbols from a bar's (`nm --defined-only`, T D B R C; statics may be inlined away) is reported as `symbol set differs: ours vs gcc: lacks [...] extra [...]` and listed under `failed:`, never summed: a smaller sum from a lost function is not a better compile (`tools/symbolset.py`). `qbclock.py symsets REF_OUT OUT` does the same for two builds of one tree.
+
 ## Bytes
 
 `tools/analysis/qbbars.py ARCH LEVEL DIST` with `QB_TREE=qb-canonical`: every module the QB product build compiles, whole bytes (code plus rodata plus data), ours against the per-module best of gcc-15 and clang (m68k: gcc only, `-msoft-float`). "ratio" is the geomean of ours/best over the modules; "worse" counts modules where ours is larger than the best; "worst" is the module with the largest excess in bytes.
