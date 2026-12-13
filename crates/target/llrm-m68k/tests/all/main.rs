@@ -142,6 +142,7 @@ mod flag_window_load;
 mod flags;
 mod flags_schedule;
 mod flex_load;
+mod fmuladd_loop_unroll;
 mod foldarg;
 mod foldload;
 mod foldload_commute;
