@@ -180,6 +180,12 @@ pub trait Target {
         0
     }
 
+    /// `getCSRCost` where the compile is for size, which keeps the pin's:
+    /// a push and a pop are bytes however cold the call a value lives across.
+    fn csr_cost_at_size() -> u32 {
+        Self::csr_cost()
+    }
+
     /// `STI.enableJoinGlobalCopies()`: the coalescer's `JoinGlobalCopies`. The
     /// pin's is `enableMachineScheduler()`: x86 and AArch64 true; M68k and
     /// WebAssembly false (the default of a target that sets nothing). Here
