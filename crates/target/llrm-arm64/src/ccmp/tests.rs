@@ -206,3 +206,42 @@ fn the_body_is_modelled_only_for_a_candidate_the_size_does_not_decide() {
     run(&mut timed, false, false);
     assert!(metrics_built() > before, "premise: a candidate the clocks decide is modelled");
 }
+
+/// `n` independent `x == 7 || y == 9` shapes in a row.
+fn eithers(n: u32) -> MFunc {
+    let mut blocks = Vec::new();
+    for k in 0..n {
+        let next = if k + 1 == n { "end".to_owned() } else { format!("head{}", k + 1) };
+        blocks.push(block(
+            &format!("head{k}"),
+            vec![
+                Op::Copy { dst: Reg::Gpr(v(1)), src: Reg::Gpr(Gpr(0)) },
+                Op::Copy { dst: Reg::Gpr(v(2)), src: Reg::Gpr(Gpr(1)) },
+                cmp(v(1), 7),
+                branch_if(Cond::Eq, &format!("call{k}")),
+                jump(&format!("second{k}")),
+            ],
+        ));
+        blocks.push(block(
+            &format!("second{k}"),
+            vec![cmp(v(2), 9), branch_if(Cond::Eq, &format!("call{k}")), jump(&next)],
+        ));
+        blocks.push(block(
+            &format!("call{k}"),
+            vec![Op::Return { uses: vec![], tail: Some(crate::mfunc::Callee::Symbol("g".into())) }],
+        ));
+    }
+    blocks.push(block("end", vec![Op::Return { uses: vec![], tail: None }]));
+    function(blocks)
+}
+
+/// Each candidate head rebuilt the map of every live block's label (a scan of
+/// every block per head): quadratic in blocks on a large function. One map
+/// serves the run now.
+#[test]
+fn the_label_map_is_made_once_per_run() {
+    let mut f = eithers(30);
+    let before = crate::ifcvt::label_maps();
+    assert_eq!(run(&mut f, false, true), 30, "the premise: every shape converts");
+    assert_eq!(crate::ifcvt::label_maps() - before, 1);
+}

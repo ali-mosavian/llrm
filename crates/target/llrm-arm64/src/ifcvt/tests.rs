@@ -312,3 +312,53 @@ fn a_join_is_recorded_for_the_edge_odds() {
     run(&mut f, Mode::Stress);
     assert_eq!(f.joined, vec![("head".to_owned(), "tail".to_owned())]);
 }
+
+/// A chain of `n` independent triangles, each `if (x > 5) y = x + 2`, each
+/// join a phi in the next head.
+fn chain(n: u32) -> MFunc {
+    let (x, sum, joined) = (|k: u32| v(3 * k + 1), |k: u32| v(3 * k + 2), |k: u32| v(3 * k + 3));
+    let mut blocks = Vec::new();
+    for k in 0..n {
+        let mut head = Vec::new();
+        // The value is not carried on: a dependent chain makes the model keep
+        // the branches (the select would lengthen the critical path).
+        if k > 0 {
+            let from = [(x(k - 1), format!("h{}", k - 1)), (sum(k - 1), format!("t{}", k - 1))];
+            let from: Vec<(Gpr, &str)> = from.iter().map(|(r, l)| (*r, l.as_str())).collect();
+            head.push(phi(joined(k), &from));
+        }
+        let input = Gpr(0);
+        head.extend([
+            Op::Copy { dst: Reg::Gpr(x(k)), src: Reg::Gpr(input) },
+            cmp(x(k)),
+            branch_if(Cond::Hi, &format!("h{}", k + 1)),
+            jump(&format!("t{k}")),
+        ]);
+        blocks.push(block(&format!("h{k}"), head));
+        blocks.push(block(&format!("t{k}"), vec![add(sum(k), x(k), 2), jump(&format!("h{}", k + 1))]));
+    }
+    let from = [(x(n - 1), format!("h{}", n - 1)), (sum(n - 1), format!("t{}", n - 1))];
+    let from: Vec<(Gpr, &str)> = from.iter().map(|(r, l)| (*r, l.as_str())).collect();
+    blocks.push(block(&format!("h{n}"), vec![phi(joined(n), &from), Op::Return { uses: vec![], tail: None }]));
+    let mut f = function(blocks);
+    f.next_register = 64 + 3 * n + 8;
+    f
+}
+
+/// Every conversion rebuilt the whole trace body: 40 conversions of a 81-block
+/// function made 40 x 81 block builds, so a large function (`voice` of QB's
+/// synth.c, 42 conversions) spent two thirds of the pass on the rebuilds. Only
+/// the blocks a conversion touches are rebuilt now. Each candidate head also
+/// rebuilt the map of live labels (a scan of every block per head): one map
+/// for the run now.
+#[test]
+fn the_trace_body_is_not_rebuilt_whole_per_conversion() {
+    let mut f = chain(40);
+    let blocks = f.blocks.len();
+    let (before, maps_before) = (blocks_built(), label_maps());
+    let converted = run_with(&mut f, Mode::Stress, true);
+    let built = blocks_built() - before;
+    assert_eq!(label_maps() - maps_before, 1, "one label map for the whole run, not one per candidate");
+    assert_eq!(converted, 40, "the premise: every triangle converts");
+    assert!(built <= blocks + 8 * converted, "{built} block builds for {converted} conversions of {blocks} blocks");
+}
