@@ -665,6 +665,13 @@ pub struct Tuning {
     pub inline_threshold_o1: Option<i64>,
     pub inline_threshold_o2: Option<i64>,
     pub inline_threshold_o3: Option<i64>,
+    /// PINLESS PINLESS-X86-CSR-SCALE (owner x86-m64, review 2027-03-13):
+    /// `TargetRegisterInfo::getCSRCostScale`, the percentage of the push and
+    /// pop of a callee-saved register's first use that greedy charges before it
+    /// splits a range instead (the pin's default 30). x86-64 at -O1..-O3: 70,
+    /// so a call on a cold arm (cons_putc) no longer pushes three registers;
+    /// the size path keeps 30.
+    pub csr_cost_scale: u32,
     /// DEVIATE BFS-1 (owner x86-m16, exit 2026-12-31): the inliner's
     /// cold-call-site test reads the site's frequency from a flow in which
     /// edges into `unreachable`-ended failure blocks carry no mass, where the
@@ -1188,6 +1195,7 @@ impl Tuning {
         phiopt_one_feeding_statement: false,
         inline_threshold: None,
         inline_threshold_o1: None,
+        csr_cost_scale: 30,
         inline_threshold_o2: None,
         inline_threshold_o3: None,
         cold_site_ignores_sinks: false,

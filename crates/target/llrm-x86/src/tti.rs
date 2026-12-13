@@ -1055,6 +1055,10 @@ impl Tti for X86 {
         self.tuning.ipra_trial_at_size
     }
 
+    fn csr_cost_scale(&self) -> u32 {
+        self.tuning.csr_cost_scale
+    }
+
     fn unroll_trial_at_size(&self) -> Option<u32> {
         self.tuning.unroll_trial_at_size
     }
