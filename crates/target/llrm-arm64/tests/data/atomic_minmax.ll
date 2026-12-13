@@ -1,13 +1,9 @@
-; ModuleID = 'rmw.c'
-source_filename = "rmw.c"
+; ModuleID = 'aminmax.c'
+source_filename = "aminmax.c"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
 target triple = "aarch64-unknown-linux-gnu"
 
-@__const.main.tests = private unnamed_addr constant [14 x ptr] [ptr @t_nand32, ptr @t_nand8, ptr @t_nand16, ptr @t_nand64, ptr @max_neg, ptr @max_keep, ptr @umax_big, ptr @min_neg, ptr @umin_small, ptr @max8, ptr @umin8, ptr @min16, ptr @max64, ptr @umax64], align 8
-@t_nand32.cell = internal global i32 0, align 4
-@t_nand8.cell = internal global i8 0, align 4
-@t_nand16.cell = internal global i16 0, align 4
-@t_nand64.cell = internal global i64 0, align 8
+@__const.main.tests = private unnamed_addr constant [10 x ptr] [ptr @max_neg, ptr @max_keep, ptr @umax_big, ptr @min_neg, ptr @umin_small, ptr @max8, ptr @umin8, ptr @min16, ptr @max64, ptr @umax64], align 8
 @max_neg.cell = internal global i32 0, align 4
 @max_keep.cell = internal global i32 0, align 4
 @umax_big.cell = internal global i32 0, align 4
@@ -20,7 +16,7 @@ target triple = "aarch64-unknown-linux-gnu"
 @umax64.cell = internal global i64 0, align 8
 
 ; Function Attrs: nounwind uwtable
-define dso_local range(i32 -2147483647, 15) i32 @main() local_unnamed_addr #0 {
+define dso_local range(i32 -2147483647, 11) i32 @main() local_unnamed_addr #0 {
   br label %1
 
 1:                                                ; preds = %0, %10
@@ -38,60 +34,12 @@ define dso_local range(i32 -2147483647, 15) i32 @main() local_unnamed_addr #0 {
 
 10:                                               ; preds = %1
   %11 = add nuw nsw i64 %2, 1
-  %12 = icmp eq i64 %11, 14
+  %12 = icmp eq i64 %11, 10
   br i1 %12, label %13, label %1, !llvm.loop !18
 
 13:                                               ; preds = %10, %7
   %14 = phi i32 [ %9, %7 ], [ 0, %10 ]
   ret i32 %14
-}
-
-; Function Attrs: mustprogress noinline norecurse nounwind willreturn uwtable
-define internal range(i32 0, 2) i32 @t_nand32() #1 {
-  store i32 16711935, ptr @t_nand32.cell, align 4, !tbaa !21
-  %1 = atomicrmw nand ptr @t_nand32.cell, i32 267390960 seq_cst, align 4
-  %2 = icmp eq i32 %1, 16711935
-  %3 = load i32, ptr @t_nand32.cell, align 4
-  %4 = icmp eq i32 %3, -15728881
-  %5 = select i1 %2, i1 %4, i1 false
-  %6 = zext i1 %5 to i32
-  ret i32 %6
-}
-
-; Function Attrs: mustprogress noinline norecurse nounwind willreturn uwtable
-define internal range(i32 0, 2) i32 @t_nand8() #1 {
-  store i8 -16, ptr @t_nand8.cell, align 4, !tbaa !22
-  %1 = atomicrmw nand ptr @t_nand8.cell, i8 60 seq_cst, align 1
-  %2 = icmp eq i8 %1, -16
-  %3 = load i8, ptr @t_nand8.cell, align 4
-  %4 = icmp eq i8 %3, -49
-  %5 = select i1 %2, i1 %4, i1 false
-  %6 = zext i1 %5 to i32
-  ret i32 %6
-}
-
-; Function Attrs: mustprogress noinline norecurse nounwind willreturn uwtable
-define internal range(i32 0, 2) i32 @t_nand16() #1 {
-  store i16 4660, ptr @t_nand16.cell, align 4, !tbaa !23
-  %1 = atomicrmw nand ptr @t_nand16.cell, i16 4080 seq_cst, align 2
-  %2 = icmp eq i16 %1, 4660
-  %3 = load i16, ptr @t_nand16.cell, align 4
-  %4 = icmp eq i16 %3, -561
-  %5 = select i1 %2, i1 %4, i1 false
-  %6 = zext i1 %5 to i32
-  ret i32 %6
-}
-
-; Function Attrs: mustprogress noinline norecurse nounwind willreturn uwtable
-define internal range(i32 0, 2) i32 @t_nand64() #1 {
-  store i64 71777214294589695, ptr @t_nand64.cell, align 8, !tbaa !25
-  %1 = atomicrmw nand ptr @t_nand64.cell, i64 1148435428713435120 seq_cst, align 8
-  %2 = icmp eq i64 %1, 71777214294589695
-  %3 = load i64, ptr @t_nand64.cell, align 8
-  %4 = icmp eq i64 %3, -67555025218437361
-  %5 = select i1 %2, i1 %4, i1 false
-  %6 = zext i1 %5 to i32
-  ret i32 %6
 }
 
 ; Function Attrs: mustprogress noinline norecurse nounwind willreturn uwtable

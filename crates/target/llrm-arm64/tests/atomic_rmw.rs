@@ -25,29 +25,26 @@ fn single(
     )
 }
 
-#[test]
-fn min_and_max_are_the_lse_instructions_and_nand_a_compare_exchange_loop() {
+fn asm_has(
+    op: &str,
+    ty: &str,
+    wanted: &str,
+) {
     let directory = tempfile::tempdir().unwrap();
-    for (op, ty, wanted) in [
-        ("max", "i32", "ldsmaxal"),
-        ("min", "i64", "ldsminal"),
-        ("umax", "i16", "ldumaxalh"),
-        ("umin", "i8", "lduminalb"),
-        ("nand", "i32", "casal"),
-        ("nand", "i8", "casalb"),
-    ] {
-        let ir = directory.path().join("t.ll");
-        std::fs::write(&ir, single(op, ty)).unwrap();
-        let asm = directory.path().join("t.s");
-        let said = llc("-O1", &["-S"], &ir, &asm);
-        assert!(said.status.success(), "{op} {ty}: {}", String::from_utf8_lossy(&said.stderr));
-        let text = std::fs::read_to_string(&asm).unwrap();
-        assert!(text.contains(wanted), "{op} {ty} has no {wanted}:\n{text}");
-    }
+    let ir = directory.path().join("t.ll");
+    std::fs::write(&ir, single(op, ty)).unwrap();
+    let asm = directory.path().join("t.s");
+    let said = llc("-O1", &["-S"], &ir, &asm);
+    assert!(said.status.success(), "{op} {ty}: {}", String::from_utf8_lossy(&said.stderr));
+    let text = std::fs::read_to_string(&asm).unwrap();
+    assert!(text.contains(wanted), "{op} {ty} has no {wanted}:\n{text}");
 }
 
-#[test]
-fn nand_min_and_max_of_every_width_agree_with_the_pin_under_qemu() {
+/// The program's exit status is the number of the first case that failed.
+fn runs_clean(
+    ir_text: &str,
+    what: &str,
+) {
     for tool in ["aarch64-linux-gnu-gcc", "qemu-aarch64"] {
         assert!(
             Command::new(tool).arg("--version").output().is_ok_and(|said| said.status.success()),
@@ -57,7 +54,7 @@ fn nand_min_and_max_of_every_width_agree_with_the_pin_under_qemu() {
     for level in ["-O0", "-O1", "-O2", "-O3", "-Os"] {
         let directory = tempfile::tempdir().unwrap();
         let ir = directory.path().join("t.ll");
-        std::fs::write(&ir, include_str!("data/atomic_rmw.ll")).unwrap();
+        std::fs::write(&ir, ir_text).unwrap();
         let object = directory.path().join("t.o");
         let said = llc(level, &[], &ir, &object);
         assert!(said.status.success(), "{level}: {}", String::from_utf8_lossy(&said.stderr));
@@ -66,6 +63,42 @@ fn nand_min_and_max_of_every_width_agree_with_the_pin_under_qemu() {
             Command::new("aarch64-linux-gnu-gcc").arg("-static").arg(&object).arg("-o").arg(&elf).output().unwrap();
         assert!(said.status.success(), "{level}: {}", String::from_utf8_lossy(&said.stderr));
         let ran = Command::new("qemu-aarch64").arg(&elf).status().unwrap();
-        assert!(ran.success(), "{level}: case {:?} of the 14 gave a wrong old value or cell", ran.code());
+        assert!(ran.success(), "{level}: {what}: case {:?} gave a wrong old value or cell", ran.code());
     }
+}
+
+#[test]
+fn min_and_max_are_the_lse_instructions() {
+    for (op, ty, wanted) in [
+        ("max", "i32", "ldsmaxal"),
+        ("min", "i64", "ldsminal"),
+        ("umax", "i16", "ldumaxalh"),
+        ("umin", "i8", "lduminalb"),
+    ] {
+        asm_has(op, ty, wanted);
+    }
+}
+
+#[test]
+fn min_and_max_of_every_width_and_sign_agree_with_the_pin_under_qemu() {
+    runs_clean(include_str!("data/atomic_minmax.ll"), "min/max");
+}
+
+#[test]
+fn nand_is_a_compare_exchange_loop() {
+    asm_has("nand", "i32", "casal");
+    asm_has("nand", "i8", "casalb");
+}
+
+#[test]
+fn nand_of_every_width_agrees_with_the_pin_under_qemu() {
+    runs_clean(include_str!("data/atomic_nand.ll"), "nand");
+}
+
+/// A byte `cmpxchg` died with `Unsupported { op: AtomicCmpSwapWithSuccess,
+/// what: "promote result" }`: the old value of a 8 or 16 bit compare-exchange
+/// has no wider form.
+#[test]
+fn a_byte_and_a_halfword_compare_exchange_return_their_old_value_under_qemu() {
+    runs_clean(include_str!("data/cmpxchg_narrow.ll"), "cmpxchg");
 }
