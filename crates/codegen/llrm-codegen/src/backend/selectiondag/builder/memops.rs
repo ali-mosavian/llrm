@@ -219,6 +219,19 @@ impl Builder<'_> {
                 self.set_value(instruction.result.ok_or(Refused("a stacksave without a result"))?, node);
                 Ok(())
             }
+            // `case Intrinsic::frameaddress`: `FRAMEADDR` of the depth, where
+            // the target lowers it; else refused by name, as an intrinsic
+            // nobody lowered.
+            Intrinsic::FrameAddress => {
+                if !self.calling().is_some_and(|calling| calling.lowers_frame_address()) {
+                    return Err(Refused("intrinsic call llvm.frameaddress.p0"));
+                }
+                let depth = self.get_value(instruction.operands[0])?;
+                let pointer = self.target.dag.pointer;
+                let node = self.dag.get_node(ISD::FrameAddr, pointer, &[depth]);
+                self.set_value(instruction.result.ok_or(Refused("a frameaddress without a result"))?, node);
+                Ok(())
+            }
             Intrinsic::StackRestore => {
                 let saved = self.get_value(instruction.operands[0])?;
                 let root = self.root();

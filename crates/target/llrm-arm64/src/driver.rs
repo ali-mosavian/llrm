@@ -435,6 +435,7 @@ fn lower_function(
         platform != Platform::Darwin
             && !(machine.dynamic
                 || machine.realign().is_some()
+                || machine.frame_address_taken
                 || machine.outgoing > crate::frame::SAFE_SP_DISPLACEMENT
                 || llrm_codegen::backend::framefree::keeps_frame_pointer(
                     machine.frame_pointer.as_deref(),

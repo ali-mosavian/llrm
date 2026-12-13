@@ -68,3 +68,30 @@ fn over_aligned_objects_are_aligned_and_the_callers_arguments_are_read_under_qem
         );
     }
 }
+
+/// A realigned frame that also reads `x29` (`__builtin_frame_address`): the
+/// record the callee's depth 1 reaches is the caller's, and the locals the
+/// masked stack pointer addresses are below it.
+#[test]
+fn a_realigned_frame_keeps_the_frame_address_chain_under_qemu() {
+    for tool in ["aarch64-linux-gnu-gcc", "qemu-aarch64"] {
+        assert!(
+            Command::new(tool).arg("--version").output().is_ok_and(|said| said.status.success()),
+            "environment fault: {tool} is missing"
+        );
+    }
+    for level in ["-O0", "-O1", "-O2"] {
+        let directory = tempfile::tempdir().unwrap();
+        let ir = directory.path().join("t.ll");
+        std::fs::write(&ir, include_str!("data/realign_frame_address.ll")).unwrap();
+        let object = directory.path().join("t.o");
+        let said = llc(level, &[], &ir, &object);
+        assert!(said.status.success(), "{level}: {}", String::from_utf8_lossy(&said.stderr));
+        let elf = directory.path().join("t.elf");
+        let said =
+            Command::new("aarch64-linux-gnu-gcc").arg("-static").arg(&object).arg("-o").arg(&elf).output().unwrap();
+        assert!(said.status.success(), "{level}: {}", String::from_utf8_lossy(&said.stderr));
+        let ran = Command::new("qemu-aarch64").arg(&elf).status().unwrap();
+        assert!(ran.success(), "{level}: {ran} (1: depth 1 is not the caller's x29, 2: x29 is below the locals)");
+    }
+}

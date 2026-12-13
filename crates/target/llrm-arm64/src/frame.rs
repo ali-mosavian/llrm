@@ -416,6 +416,7 @@ fn layout(
     // Unreachable from clang, which gives Darwin `"frame-pointer"="all"`.
     let record = function.dynamic
         || function.realign().is_some()
+        || function.frame_address_taken
         || keeps
         || function.outgoing > SAFE_SP_DISPLACEMENT
         || (darwin && function.calls);

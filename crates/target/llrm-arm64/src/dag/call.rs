@@ -304,6 +304,10 @@ impl Aarch64Calling {
 }
 
 impl TargetCalling for Aarch64Calling {
+    fn lowers_frame_address(&self) -> bool {
+        true
+    }
+
     fn intrinsic(
         &self,
         name: &str,
