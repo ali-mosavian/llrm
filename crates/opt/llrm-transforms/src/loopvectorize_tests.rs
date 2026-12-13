@@ -1300,6 +1300,34 @@ fn two_stores_per_iteration_are_one_interleaved_store() {
     assert!(text.contains("add nuw nsw i64 %i, 32"), "{text}");
 }
 
+const INTERLEAVE_MIXED_LOAD: &str = include_str!("../tests/lv/interleave_mixed_load.ll");
+
+/// Fixture: `six_then_convert` of `m32_x87_status_word.c` as the mid-end hands
+/// it to LoopVectorize (V[i][0] read as an `i32`, V[i][1] as a `float`). A pair
+/// read as an `i32` and as a `float` was one group of `i32` lanes, and
+/// the `float` member kept the integer vector: `fcmp ogt <4 x i32>`, which no
+/// selector takes (arm64 `CannotSelect("SetCC")` on `m32_x87_status_word.c`).
+/// The pin casts each member back to its own type.
+#[test]
+fn a_float_member_of_an_integer_group_is_cast_back_to_float() {
+    let text = run_with_options(INTERLEAVE_MIXED_LOAD, true, true);
+    assert!(count(&text, "wide.vec") > 0, "the premise: the pair is one interleaved load\n{text}");
+    assert!(!text.contains("fcmp ogt <4 x i32>"), "{text}");
+    assert!(text.contains("fcmp ogt <4 x float>"), "{text}");
+}
+
+const INTERLEAVE_MIXED_STORE: &str = include_str!("../tests/lv/interleave_mixed_store.ll");
+
+/// The store side of the same pair: an `i32` and a `float` stored side by side
+/// joined into one vector of two element types, which verification refuses.
+/// The pin takes the group's type from its first member and casts the others
+/// (`createBitOrPointerCast`).
+#[test]
+fn a_float_and_an_integer_stored_side_by_side_are_one_interleaved_store() {
+    let text = run_with_options(INTERLEAVE_MIXED_STORE, true, true);
+    assert!(text.contains("interleaved.vec"), "the premise: one interleaved store\n{text}");
+}
+
 const INTERLEAVE_THREE: &str = include_str!("../tests/lv/interleave_three.ll");
 
 /// `p[3i] = x; p[3i+1] = y; p[3i+2] = z` over bytes: a group of three was left
