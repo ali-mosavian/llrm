@@ -32,3 +32,16 @@ fn an_o1_build_tries_only_its_trial_set() {
 fn a_size_build_still_tries_every_trial() {
     assert_eq!(builds(Level::Os, true), 11);
 }
+
+/// A relaxed build kept `stop_if_unchanged`, so a later trial build that left
+/// the relaxation untouched returned no items, and the empty build "beat" the
+/// function: `func_rtrim` (QuickrBasic funcs.c) lost its body and its global
+/// symbol at -O1 once the trial set changed which options the builds ended on.
+#[test]
+fn a_function_never_loses_its_body_to_an_empty_trial_build() {
+    let ir = include_str!("../fixtures/rtrim_raw.ll");
+    for cpu in ["68000", "68020"] {
+        let out = llrm_m68k::driver::assembly(ir, cpu_of(cpu).unwrap(), Level::O1).expect("compiles");
+        assert!(out.contains("\nfunc_rtrim:"), "{cpu} -O1: func_rtrim has no body:\n{out}");
+    }
+}
