@@ -27,6 +27,7 @@ mod addrarith;
 mod aliases;
 mod alloca_call_area;
 mod alloca_kept_alignment;
+mod an_web;
 mod and_mask_movzx;
 mod anyext_copy;
 mod arg_remat;

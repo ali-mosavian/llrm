@@ -250,7 +250,11 @@ impl Policy<Wrapped> for Arm64<'_> {
         if !pure {
             return false;
         }
-        if inst.rematerializable || (inst.may_load && inst.invariant_load) {
+        // `isTriviallyReMaterializable` (TargetInstrInfo.h#L183): no virtual
+        // register use. `add x, base, #imm` is rematerializable but reads
+        // one: it takes the cheap-op rule below, as the pin's does
+        // (MachineLICM.cpp#L1245, #L1349).
+        if (inst.rematerializable && one.uses.is_empty()) || (inst.may_load && inst.invariant_load) {
             // `CheapInstr && CreatesCopy`: a constant a phi takes would need a
             // copy.
             return !(inst.cheap_as_move && one.defs.iter().any(|value| facts.copied.contains(value)));
@@ -512,6 +516,40 @@ mod tests {
         assert!(hoist(&mut function, false));
         let loads = |at: usize| function.blocks[at].insts.iter().filter(|inst| inst.may_load).count();
         assert_eq!((loads(0), loads(1)), (1, 1), "{function:?}");
+    }
+
+    /// An `add x, base, #imm` is rematerializable but reads a register, so the
+    /// pin does not take it as trivially rematerializable: a cheap op, it
+    /// stays in the arm that uses it. Ours hoisted it into a callee-saved
+    /// register held across the loop's calls, ahead of values the hot path
+    /// reads (a music loop: +4.15% instructions at -O2).
+    #[test]
+    fn an_add_of_a_register_stays_in_its_arm_while_a_constant_moves() {
+        let add = |dst: u32| {
+            let mut inst = Inst::new(
+                Kind::Op("ADDXri"),
+                vec![Operand::Def(Reg::Virt(dst)), Operand::Use(Reg::Virt(10)), Operand::Imm(3617)],
+            );
+            inst.rematerializable = true;
+            inst.cheap_as_move = true;
+            inst
+        };
+        let mut cond = Inst::new(Kind::Op("BranchCond"), vec![Operand::Block(3)]);
+        cond.terminator = true;
+        let mut back = Inst::new(Kind::Op("BranchCond"), vec![Operand::Block(1)]);
+        back.terminator = true;
+        let mut function = MFunction::<Class>::new("f");
+        function.blocks = vec![
+            block(0, vec![page(10, "g")]),
+            block(1, vec![cond]),
+            block(2, vec![add(11), constant(12), jump(4)]),
+            block(3, vec![]),
+            block(4, vec![back]),
+            block(5, vec![]),
+        ];
+        hoist(&mut function, false);
+        let adds = |at: usize| function.blocks[at].insts.iter().filter(|inst| inst.kind == Kind::Op("ADDXri")).count();
+        assert_eq!((adds(0), adds(2)), (0, 1), "{function:?}");
     }
 
     fn constant(dst: u32) -> Inst {
