@@ -594,6 +594,39 @@ fn trial_won(
     }
 }
 
+/// The rewrites a build tries both ways (a trial set per level). A rewrite left
+/// out stands as the first build has it. -Os tries every one; -O1 keeps the
+/// multiply (its price counts the `__mulsi3` the program links, mul_synth.rs)
+/// and the two that win: over 13 units at -O1, compare_destinations won 426 of
+/// 561 builds and address_data_uses 53 of 246, against remat 4 of 335 and
+/// global_copies 16 of 408.
+#[derive(Clone, Copy)]
+struct TrialSet {
+    mul: bool,
+    address_data_uses: bool,
+    class_split: bool,
+    tail_dup: bool,
+    return_dup: bool,
+    global_copies: bool,
+    remat: bool,
+    compare_destinations: bool,
+}
+
+impl TrialSet {
+    fn at(wants_size: bool) -> TrialSet {
+        TrialSet {
+            mul: true,
+            address_data_uses: true,
+            class_split: wants_size,
+            tail_dup: wants_size,
+            return_dup: wants_size,
+            global_copies: wants_size,
+            remat: wants_size,
+            compare_destinations: true,
+        }
+    }
+}
+
 fn items_trials(
     module: &Module,
     name: &str,
@@ -638,9 +671,10 @@ fn items_trials(
         return Ok((kept, saved, options, (touched.shared_cse, touched.licm)));
     }
     let price = crate::timing::Price::of(wants_size);
+    let set = TrialSet::at(wants_size);
     // first: the multiply decides the shape of the rest, and its price counts
     // the library routine, which the other rewrites do not touch
-    if touched.mul_trial {
+    if touched.mul_trial && set.mul {
         use crate::dagisel::mulprice::Mode;
         let without = Options { mul: Mode::Kept, ..options };
         let (plain, _) = items_once(module, name, cpu, without, prefixes)?;
@@ -670,7 +704,7 @@ fn items_trials(
     }
     // before the rest: the other trials price their builds with this one's
     // choice made
-    if touched.address_data_uses {
+    if touched.address_data_uses && set.address_data_uses {
         let without = Options { address_data_uses: false, ..options };
         let (plain, _) = items_once(module, name, cpu, without, prefixes)?;
         if !crate::trial::keeps(&kept, &plain, cpu, price) {
@@ -679,7 +713,7 @@ fn items_trials(
             options = without;
         }
     }
-    if touched.class_split {
+    if touched.class_split && set.class_split {
         let without = Options { class_split: false, ..options };
         let (plain, _) = items_once(module, name, cpu, without, prefixes)?;
         if !crate::trial::keeps(&kept, &plain, cpu, price) {
@@ -688,7 +722,7 @@ fn items_trials(
             options = without;
         }
     }
-    if touched.tail_dup {
+    if touched.tail_dup && set.tail_dup {
         let without = Options { tail_duplicate: false, ..options };
         let (plain, _) = items_once(module, name, cpu, without, prefixes)?;
         if !crate::trial::keeps(&kept, &plain, cpu, price) {
@@ -697,7 +731,7 @@ fn items_trials(
             options = without;
         }
     }
-    if touched.return_dup {
+    if touched.return_dup && set.return_dup {
         let without = Options { return_dup: false, ..options };
         let (plain, _) = items_once(module, name, cpu, without, prefixes)?;
         if !crate::trial::keeps(&kept, &plain, cpu, price) {
@@ -706,7 +740,7 @@ fn items_trials(
             options = without;
         }
     }
-    if touched.global_copies {
+    if touched.global_copies && set.global_copies {
         // the default stands unless the other join order is cheaper
         let other = Options { global_copies: false, ..options };
         let (items, _) = items_once(module, name, cpu, other, prefixes)?;
@@ -719,7 +753,7 @@ fn items_trials(
     // The size build does not try it: over 165 programs at -Os the build
     // without rematerialisation was never smaller (0 of 164, same bytes with
     // the trial off) and the trial was one build in each of them.
-    if touched.remat_constants && !wants_size {
+    if touched.remat_constants && !wants_size && set.remat {
         let without = Options { remat_constants: false, ..options };
         let (plain, _) = items_once(module, name, cpu, without, prefixes)?;
         if !crate::trial::keeps(&kept, &plain, cpu, price) {
@@ -729,7 +763,7 @@ fn items_trials(
         }
     }
     // last: the two builds compared are final, the other choices made
-    if touched.compare_destinations {
+    if touched.compare_destinations && set.compare_destinations {
         let without = Options { compare_destinations: false, ..options };
         let (plain, _) = items_once(module, name, cpu, without, prefixes)?;
         if !crate::trial::keeps(&kept, &plain, cpu, price) {
