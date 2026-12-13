@@ -488,8 +488,9 @@ pub fn items_with(
     }
     let wants_slots = options.slot_registers;
     // DEVIATE M68K-ONE-BUILD, continued: a speed build is not built again for
-    // the relaxation, the shared `MachineCSE` or the slot registers (-O2 68020
-    // over 165 programs: no cell passes a gcc/clang clock bar either way).
+    // the relaxation or the shared `MachineCSE` (-O2 68020 over 165 programs:
+    // no cell passes a gcc/clang clock bar either way). The slot registers
+    // stay on in the one build.
     let one_build = !wants_size && !options.strict;
     let finished = |options: Options| -> Result<(Vec<Item>, (bool, bool), Options), String> {
         let (plain, saved, chosen, shared) =
@@ -503,11 +504,12 @@ pub fn items_with(
         Ok(if relax { (relaxed, shared, relaxed_options) } else { (plain, shared, chosen) })
     };
     // The trials run without the slot registers, so their choices are the
-    // pass's being off; it is tried once on the build they end on.
+    // pass's being off; it is tried once on the build they end on. A speed
+    // build is the one build, with the pass on.
     // the held constants are tried last, on the build every other choice ended
     // on
     let held = options.data_constants && wants_size;
-    let options = Options { slot_registers: false, data_constants: false, ..options };
+    let options = Options { slot_registers: options.slot_registers && one_build, data_constants: false, ..options };
     let (mut kept, (shared, licm_changes), mut kept_options) = finished(options)?;
     if prefixes.capped.get() {
         return Ok(kept);
