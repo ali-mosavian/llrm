@@ -7,6 +7,7 @@ A,L,D=sys.argv[1:4]; T=os.environ['QB_TREE']; b=os.environ.get('QB_SCRATCH',temp
 sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'..'))
 import qbrow
 import stamp
+import symbolset
 from external_flags import flags as bar_flags, gcc_float  # the one flag set every external bar is built with
 # One row per arch. cc: -m/-march words every column gets; gcc: the baseline compiler (gcc 15.2; the distro's plain `gcc` is 13.4);
 # gcc_cc: gcc-only words (float mode, excess precision, CPU); clang: the pin's clang target words, None = no clang bar; llc: the
@@ -78,6 +79,7 @@ def insns(o,objdump):
         f=l.split('\t')
         if len(f)>=3 and re.fullmatch(r'\s*[0-9a-f]+:',f[0]) and f[2].strip(): n+=1
     return n
+SYMDIFF={}  # source -> why its columns are not summed: a column built from an object that lost (or gained) a global function reads as failed
 def one(mod):
     f,own=mod
     out={}
@@ -85,6 +87,7 @@ def one(mod):
     try:
         ours_env=dict(os.environ,LLRM_CC_TARGET=tgt)
         if R['llc']: ours_env['LLRM_LLC']=f"{D}/{R['llc']}"
+        made_objs={}
         cmds=[('ours',[f'{D}/llrm-cc',*own,*CF,'-c',f,'-o',f'{t}/o.o'],ours_env),('gcc',[GCC,*own,*GCC_CF,'-c',f,'-o',f'{t}/g.o'],os.environ)]
         if CLANG: cmds.append(('clang',[CLANG,*R['clang'],*clang_headers(),*own,*CF,'-c',f,'-o',f'{t}/c.o'],os.environ))
         for v,cmd,env in cmds:
@@ -93,6 +96,13 @@ def one(mod):
             made=r.returncode==0 and os.path.exists(o)
             out[v]=text(o) if made else None; out[v+'_whole']=whole(o) if made else None
             if R.get('objdump'): out[v+'_insns']=insns(o,R['objdump']) if made else None
+            if made: made_objs[v]=o
+        for v,o in made_objs.items():
+            missing,extra=symbolset.differs(o,made_objs['ours']) if v!='ours' and 'ours' in made_objs else ([],[])
+            if missing or extra:
+                SYMDIFF[f]=symbolset.message(f'ours vs {v}',missing,extra)
+                out={k:None for k in out}
+                break
     finally: shutil.rmtree(t,ignore_errors=True)
     return f,out
 def best(o,k=''): return min(o[v+k] for v in BARS)
@@ -101,6 +111,7 @@ def report(res,note=''):
     ok=[(n,o) for n,o in res if all(v is not None for v in o.values())]
     cols=('ours',*BARS)
     lines=[f'{A} -{L}: {len(ok)}/{len(res)} files with all {('one','two','three')[len(cols)-1]}; failed: {[n for n,o in res if not all(v is not None for v in o.values())]}'+f" | best = per-module min({', '.join(BARS)})"+(f" | bar: {R['label']}" if R.get('label') else '')+('' if os.environ.get('QB_LINKED_IMAGES') else ' | linked: not measured')+(f' | {note}' if note else '')]
+    lines+=[f'{m} ({n})' for n,m in sorted(SYMDIFF.items())]  # reported, never summed
     rows=sorted(((o['ours_whole']-best(o,'_whole'),n,o) for n,o in ok),reverse=True)
     for k,label in (('','.text'),('_whole','whole')):
         lines.append(f'total {label} '+' '.join(f'{c} {sum(o[c+k] for _,o in ok)}' for c in cols)+f' sum(best) {sum(best(o,k) for _,o in ok)}')
