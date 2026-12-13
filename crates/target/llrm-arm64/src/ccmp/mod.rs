@@ -35,7 +35,7 @@
 //! # Used by
 //! [`crate::driver`], before early if-conversion.
 
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use rustc_hash::FxHashSet as HashSet;
 
 use crate::facts;
 use crate::ifcvt::{
