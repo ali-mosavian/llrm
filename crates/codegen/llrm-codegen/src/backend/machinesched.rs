@@ -1665,10 +1665,14 @@ mod tests {
             })
             .collect();
         let regs = llrm_lir::registers::Regs(&llrm_x86_m16::REGISTER_INFO);
-        let started = std::time::Instant::now();
+        let before = llrm_support::debug::work();
         let found = graph(&insns, regs, 16, &GenericModel, None);
         assert_eq!(found.preds.len(), insns.len());
-        assert!(started.elapsed().as_millis() < 1000, "{:?} for 40,000 adds", started.elapsed());
+        // Instructions of the thread, 3x the 2,554,791,883 a debug build
+        // counted (2026-12-13); the gate builds tests in debug.
+        const BUDGET: u64 = 7_670_000_000;
+        let spent = llrm_support::debug::work() - before;
+        assert!(spent <= BUDGET, "40,000 adds: {spent} instructions, budget {BUDGET}");
     }
 
     /// `copy_constrain` scanned the whole region for each value's ranges and
@@ -1694,9 +1698,13 @@ mod tests {
         }
         let regs = llrm_lir::registers::Regs(&llrm_x86_m16::REGISTER_INFO);
         let mut found = graph(&insns, regs, 16, &GenericModel, None);
-        let started = std::time::Instant::now();
+        let before = llrm_support::debug::work();
         copy_constrain(&insns, &mut found, &|_| false);
-        assert!(started.elapsed().as_millis() < 1000, "{:?} to constrain 6,000 copies", started.elapsed());
+        // Instructions of the thread, 3x the 315,431,067 a debug build counted
+        // (2026-12-13); the gate builds tests in debug.
+        const BUDGET: u64 = 950_000_000;
+        let spent = llrm_support::debug::work() - before;
+        assert!(spent <= BUDGET, "constraining 6,000 copies: {spent} instructions, budget {BUDGET}");
     }
 
     /// `l = g; g = x; t = l * 3; out = t + g` (x_iir's `%2 = COPY %8`, `%8 =

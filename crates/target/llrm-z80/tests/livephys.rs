@@ -86,7 +86,7 @@ fn every_position_of_a_long_block_is_asked_without_walking_to_its_end() {
     let insts: Vec<Inst> = (0..n).map(|at| if at % 2 == 0 { def(reg::B) } else { read(reg::B) }).collect();
     let f = function(vec![insts]);
     let assignment = Assignment(Vec::new());
-    let start = std::time::Instant::now();
+    let before = llrm_support::debug::work();
     let live = PhysLiveness::of::<Z80Registers>(&f, &assignment, &REGISTER_INFO);
     for at in 0..n {
         let before = live.live_before::<Z80Registers>(&f, &assignment, &REGISTER_INFO, 0, at);
@@ -94,7 +94,11 @@ fn every_position_of_a_long_block_is_asked_without_walking_to_its_end() {
         // before
         assert_eq!(before.is_live(&REGISTER_INFO, reg::B), at % 2 == 1, "at {at}");
     }
-    assert!(start.elapsed() < std::time::Duration::from_secs(3), "40,000 queries took {:?}", start.elapsed());
+    // Instructions of the thread, 3x the 719,670,100 a debug build counted
+    // (2026-12-13); the gate builds tests in debug.
+    const BUDGET: u64 = 2_160_000_000;
+    let spent = llrm_support::debug::work() - before;
+    assert!(spent <= BUDGET, "40,000 queries: {spent} instructions, budget {BUDGET}");
 }
 
 /// Solving the live-outs swept every block again to see that nothing moved: an

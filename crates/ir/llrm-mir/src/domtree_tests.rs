@@ -400,14 +400,14 @@ fn asking_whether_a_block_dominates_does_not_walk_the_tree() {
     let function = function(&format!("define void @f() {{\nentry:\n  br label %b0\n{body}b{depth}:\n  ret void\n}}\n"));
     let tree = DomTree::of(&function);
     let last = *function.layout().last().expect("blocks");
-    let start = std::time::Instant::now();
+    let before = llrm_support::debug::work();
     let asked = function.layout().iter().filter(|&&at| tree.dominates(at, last)).count();
     assert_eq!(asked, depth + 2);
-    assert!(
-        start.elapsed() < std::time::Duration::from_secs(1),
-        "{:?} for {depth} questions of depth {depth}",
-        start.elapsed()
-    );
+    // Instructions of the thread, 3x the 137,443,401 a debug build counted
+    // (2026-12-13); the gate builds tests in debug.
+    const BUDGET: u64 = 420_000_000;
+    let spent = llrm_support::debug::work() - before;
+    assert!(spent <= BUDGET, "questions of depth 20,000: {spent} instructions, budget {BUDGET}");
 }
 
 const DIAMOND_LOOP: &str = "define void @f(i1 %c) {\nentry:\n  br i1 %c, label %a, label %b\na:\n  br label %join\nb:\n  br i1 %c, label %join, label %loop\nloop:\n  br i1 %c, label %loop, label %out\njoin:\n  br label %out\nout:\n  ret void\n}\n";
