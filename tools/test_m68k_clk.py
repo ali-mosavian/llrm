@@ -3,7 +3,7 @@ import sys
 import unittest
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
-from m68k_clk import gcc_is_comparable, parse_clocks  # noqa: E402
+from m68k_clk import gcc_is_comparable, not_applicable_rows, parse_clocks  # noqa: E402
 
 TABLE = "| exe | insns | 68000 clk | 68000 clk/call |\n608\n| rc.exe | 5035 | 43404 | 14.5 |\n"
 
@@ -213,3 +213,16 @@ def test_memory_expansion_prints_no_blank_cell():
     assert len(row) == 10 and all(row), row
     assert row[4].isdigit() or row[4][:2] in ("<=", ">="), f"ours' clocks are ours alone: {row}"
     assert row[9] == "not compared: no gcc run", row
+
+
+class TargetsHeader(unittest.TestCase):
+    def test_an_x86_only_program_is_not_an_m68k_cell(self):
+        """call_area_below_saved (`// targets: x86-m16 x86-m32 x86-m64`, x86 `nop` asm) was run on m68k: the card read 'ours did not compile it' beside gcc's
+        number, a refusal that is no m68k defect (found by the 12-13 survey)."""
+        rows = not_applicable_rows("68020", "call_area_below_saved", "// flags: -O1\n// targets: x86-m16 x86-m32 x86-m64\nint f(void);\n", ("O1", "O2"))
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(row.split("\t")[3].startswith("not applicable") and row.split("\t")[-1] == "not applicable" for row in rows))
+
+    def test_a_program_for_every_target_is_measured(self):
+        self.assertEqual(not_applicable_rows("68020", "p", "// flags: -O1\nint f(void);\n", ("O1",)), [])
+        self.assertEqual(not_applicable_rows("68020", "p", "// targets: m68k\nint f(void);\n", ("O1",)), [])
