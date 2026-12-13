@@ -500,6 +500,9 @@ pub fn items_with(
         let relaxed_options = Options { relax_classes: true, stop_if_unchanged: true, ..chosen };
         let (relaxed, touched) = items_once(module, name, cpu, relaxed_options, prefixes)?;
         let relax = touched.relax_classes && crate::trial::keeps(&relaxed, &plain, cpu, price);
+        // the later trials inherit these options: an early stop would return
+        // them an empty build
+        let relaxed_options = Options { stop_if_unchanged: false, ..relaxed_options };
         Ok(if relax { (relaxed, shared, relaxed_options) } else { (plain, shared, chosen) })
     };
     // The trials run without the slot registers, so their choices are the

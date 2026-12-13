@@ -378,6 +378,9 @@ pub fn keeps(
     cpu: Cpu,
     price: Price,
 ) -> bool {
+    if with.is_empty() {
+        return false;
+    }
     match (price_of(with, cpu, true), price_of(without, cpu, true)) {
         (Some(with_cost), Some(without_cost)) => {
             if llrm_support::debug::enabled("trial") {
@@ -397,6 +400,9 @@ pub fn keeps_faster(
     without: &[Item],
     cpu: Cpu,
 ) -> bool {
+    if with.is_empty() {
+        return false;
+    }
     match (price_of(with, cpu, true), price_of(without, cpu, true)) {
         (Some(with_cost), Some(without_cost)) => {
             if llrm_support::debug::enabled("trial") {
@@ -827,5 +833,27 @@ mod size_choice_tests {
             assert!(!keeps(&twice("NOP", 10), &twice("RTS", 10)), "{kind}: as small and slower kept");
             assert!(!keeps(&twice("NOP", 10), &twice("NOP", 10)), "{kind}: a full tie replaced the pass's result");
         }
+    }
+}
+
+#[cfg(test)]
+mod empty_build_tests {
+    use super::{keeps, keeps_faster};
+    use crate::compile::Item;
+    use crate::dagisel::hooks::Cpu;
+    use crate::mc;
+    use crate::timing::Price;
+
+    /// A build that stopped early returns no items, and no items price as
+    /// zero: the licm trial kept one over the real function (QB `suggest` -Os:
+    /// `sugg_compile`, 71 items, came out empty and the call to it was left
+    /// undefined). An empty build never beats a function.
+    #[test]
+    fn an_empty_build_never_beats_a_function() {
+        let function = vec![Item::Inst(mc::Inst { opcode: "RTS", operands: vec![] })];
+        for price in [Price::Size, Price::Rate] {
+            assert!(!keeps(&[], &function, Cpu::M68020, price));
+        }
+        assert!(!keeps_faster(&[], &function, Cpu::M68020));
     }
 }
