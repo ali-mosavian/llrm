@@ -287,14 +287,7 @@ impl CmpConv {
         if matches!(function.blocks[cmp_bb].ops.first(), Some(Op::Phi { .. })) {
             return None;
         }
-        let labels: HashMap<&str, usize> = cfg
-            .labels
-            .iter()
-            .enumerate()
-            .filter(|(n, _)| cfg.order.contains(n))
-            .map(|(n, l)| (l.as_str(), n))
-            .collect();
-        let (head_test, head_taken, _, _) = analyze_branch(&function.blocks[head].ops, &labels)?;
+        let (head_test, head_taken, _, _) = analyze_branch(&function.blocks[head].ops, &cfg.by_label)?;
         let mut head_cc = parse_cond(head_test)?;
         if head_taken != cmp_bb {
             if head_taken != tail {
@@ -303,7 +296,7 @@ impl CmpConv {
             head_cc = head_cc.inverted();
         }
         let cmp_ops = &function.blocks[cmp_bb].ops;
-        let (cmp_test, cmp_taken, _, _) = analyze_branch(cmp_ops, &labels)?;
+        let (cmp_test, cmp_taken, _, _) = analyze_branch(cmp_ops, &cfg.by_label)?;
         let mut cmp_cc = parse_cond(cmp_test)?;
         if cmp_taken != tail {
             if cmp_taken != other {
@@ -416,6 +409,7 @@ impl CmpConv {
         cfg.succ[head] = std::mem::take(&mut cfg.succ[cmp_bb]);
         cfg.pred[cmp_bb].clear();
         cfg.order.retain(|&n| n != cmp_bb);
+        cfg.by_label.remove(&cfg.labels[cmp_bb]);
         rename_incoming(function, &cmp_label, &head_label);
         function.cmp_merged.push((head_label, cmp_label));
         cmp_bb
