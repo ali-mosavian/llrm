@@ -466,9 +466,13 @@ fn the_check_for_a_value_read_before_it_is_defined_is_linear_in_the_body() {
         })
         .collect();
     let succ: Vec<Vec<i64>> = (0..4000).map(|at| if at + 1 < 4000 { vec![at + 1] } else { vec![] }).collect();
-    let started = std::time::Instant::now();
+    let before = llrm_support::debug::work();
     assert_eq!(super::dag_function::read_before_defined(&blocks, &succ, None), None);
-    assert!(started.elapsed().as_secs_f64() < 2.0, "{:?}", started.elapsed());
+    // Instructions of the thread, 3x the 179,033,813 a debug build counted
+    // (2026-12-13); the gate builds tests in debug.
+    const BUDGET: u64 = 540_000_000;
+    let spent = llrm_support::debug::work() - before;
+    assert!(spent <= BUDGET, "read_before_defined over 4,000 blocks: {spent} instructions, budget {BUDGET}");
     // a use of a value no block defines is found
     let mut missing = blocks;
     missing[3999].insns.push(defining(3999, vec![], vec![999_999]));

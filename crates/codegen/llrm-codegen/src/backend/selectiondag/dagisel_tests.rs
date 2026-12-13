@@ -643,10 +643,14 @@ fn walking_a_long_chain_for_a_predecessor_is_linear() {
     }
     dag.set_root(chain);
     let adapter = DagisAdapter::new(&mut dag);
-    let started = std::time::Instant::now();
+    let before = llrm_support::debug::work();
     let found = adapter.has_predecessor_helper(u32::MAX, &mut Visited::new(), &mut vec![chain.node], 0);
     assert!(!found);
-    assert!(started.elapsed().as_secs() < 2, "{:?} to walk 200,000 nodes", started.elapsed());
+    // Instructions of the thread, 3x the 179,828,948 a debug build counted
+    // (2026-12-13); the gate builds tests in debug.
+    const BUDGET: u64 = 540_000_000;
+    let spent = llrm_support::debug::work() - before;
+    assert!(spent <= BUDGET, "walking 200,000 nodes: {spent} instructions, budget {BUDGET}");
 }
 
 /// `hasPredecessorHelper` ignored `TopologicalPrune`, which every caller in the
