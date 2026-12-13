@@ -1906,7 +1906,7 @@ pub struct OperationCosts {
     pub line_fill_clocks: i64,
     /// Block placement at -Os/-Oz is `MachineBlockPlacement`'s
     /// `-apply-ext-tsp-for-size` (Ext-TSP over unit counts), which the pin
-    /// ships off.
+    /// ships off. DEVIATE EXT-TSP-SIZE (owner x86-m32, exit 2027-03-12).
     pub ext_tsp_for_size: bool,
     /// With `ext_tsp_for_size`: weigh blocks and jumps by their static
     /// frequency (the profile path of `applyExtTsp`) instead of unit counts,

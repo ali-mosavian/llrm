@@ -1,8 +1,6 @@
 //! A loop of a great many trips is not simulated trip by trip to price an
 //! unroll.
 
-use std::time::Instant;
-
 use llrm_m68k::dagisel::hooks::Cpu;
 use llrm_m68k::driver::{Level, assembly};
 
@@ -132,15 +130,14 @@ declare void @report(i32 noundef) "no-builtins" "no-trapping-math"="true" "stack
 !13 = !{!"llvm.loop.mustprogress"}
 "#;
 
-fn seconds(trips: u32) -> f64 {
+/// The compile's work in the thread's instructions, not seconds: the ratio of
+/// two timings moves with the host's load.
+fn work(trips: u32) -> u64 {
     let text = IR.replace("@TRIPS@", &trips.to_string());
     (0..2)
-        .map(|_| {
-            let start = Instant::now();
-            assembly(&text, Cpu::M68000, Level::O2).expect("compiles");
-            start.elapsed().as_secs_f64()
-        })
-        .fold(f64::MAX, f64::min)
+        .map(|_| llrm_support::debug::work_of(|| assembly(&text, Cpu::M68000, Level::O2).expect("compiles")).1)
+        .min()
+        .unwrap()
 }
 
 /// 200000 trips compiled for 41 s of CPU, 49 s of wall time of it in the unroll
@@ -148,7 +145,7 @@ fn seconds(trips: u32) -> f64 {
 /// trips doubled the time. It must not.
 #[test]
 fn doubling_the_trips_does_not_double_the_compile() {
-    let (small, large) = (seconds(50_000), seconds(100_000));
-    eprintln!("50000: {small:.3}s, 100000: {large:.3}s");
-    assert!(large < 1.5 * small + 0.5, "50000 trips {small}s, 100000 trips {large}s");
+    let (small, large) = (work(50_000), work(100_000));
+    eprintln!("50000: {small}, 100000: {large}");
+    assert!(large * 2 < 3 * small, "50000 trips {small}, 100000 trips {large}");
 }
