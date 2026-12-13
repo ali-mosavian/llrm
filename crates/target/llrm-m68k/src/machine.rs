@@ -469,14 +469,15 @@ impl Tti for M68k {
 
     /// DEVIATE UNROLL-BAR-68000 (owner wasm-3, exit 2026-12-31): the 68000 at
     /// -O2/-O3 takes 400, over the pin's -O3 bar (300). It has no cache and
-    /// bytes are free at speed (ruling 2026-11-14). Measured 2026-12-02 (the
-    /// pin's bar vs 400, tests/run/c, qemu-traced modelled clocks, 68000
-    /// O2/O3): the pin's bar is slower in 72 of 78 measured cells (median
-    /// +3.3%; sum +5.7%, +5.6% without 10 cells over 3x) and ~48 KB smaller
-    /// over 358 cells. The 68020 keeps 32: its 256 B cache holds the rolled
-    /// loop (word_compares 49581 -> 61030 clk unrolled). -O1 and -Os do not
-    /// read it. Exit: re-measure at every pin move; the pin's bar when no
-    /// 68000 O2/O3 cell is slower by clocks.
+    /// bytes are free at speed (ruling 2026-11-14). Measured 2026-12-13 (bars
+    /// 150/200/300 vs 400, tests/run/c, qemu-traced clocks, 68000 O2/O3): the
+    /// pin's bar is slower in 38 of 53 cells; bar 300 in 22 of 55 (median
+    /// 0.00%, bytes -27..-40%, sum +9.1% of which 99% is one program). No
+    /// loop property (call, size, analysis) separates winners from losers. The
+    /// 68020 keeps 32: its 256 B cache holds the rolled loop (word_compares
+    /// 49581 -> 61030 clk unrolled). -O1 and -Os do not read it. Exit:
+    /// re-measure at every pin move; the pin's bar when no 68000 O2/O3 cell
+    /// is slower by clocks.
     fn unroll_threshold_at_speed(&self) -> Option<u32> {
         (self.cpu == crate::dagisel::hooks::Cpu::M68000).then_some(400)
     }
