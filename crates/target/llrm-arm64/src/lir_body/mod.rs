@@ -34,7 +34,7 @@ use llrm_codegen::support::hash::IndexMap;
 use llrm_lir::registers::{RegId, Regs};
 use llrm_lir::{Addr as LirAddr, AddressRef, Held, Imm, Loc, Mem, Operation, Reg as LirRegLoc, Semantics, Space};
 use llrm_spike_mf::mfunc::Reg as MfReg;
-use llrm_support::hash::HashMap;
+use llrm_support::hash::{HashMap, HashSet};
 
 use crate::lir_view::{from_lir as machine_register, to_lir as lir_register};
 use crate::mc::inst::{Gpr, Inst, MemObject, MemOperand, Memory, Shift, Target, Vreg, Width};
@@ -920,6 +920,7 @@ pub fn from_lir(
     }
     // Each value's class, from the operations that name it with one; a
     // generic copy or a phi takes the class of a value it joins.
+    let generic_places: HashSet<(usize, usize)> = generic.iter().copied().collect();
     let mut fpr: HashMap<u32, bool> = HashMap::default();
     let mut note = |register: Reg| {
         if let (true, MfReg::Virt(value)) = (register.is_virtual(), lir_register(register)) {
@@ -932,7 +933,10 @@ pub fn from_lir(
     }
     for (index, block) in function.blocks.iter().enumerate() {
         for (place, op) in block.ops.iter().enumerate() {
-            if !generic.contains(&(index, place)) {
+            if !{
+                LOOKUPS.with(|c| c.set(c.get() + 1));
+                generic_places.contains(&(index, place))
+            } {
                 let (defs, uses) = op.defs_and_uses();
                 defs.into_iter().chain(uses).for_each(&mut note);
             }
@@ -1051,6 +1055,8 @@ fn tied_values(
     // Where each value is read: (block, instruction), a phi's read at the end
     // of its predecessor.
     let mut reads: HashMap<u32, Vec<(usize, usize)>> = HashMap::default();
+    let block_index: HashMap<i64, usize> =
+        lowered.body.blocks.iter().enumerate().map(|(index, block)| (block.at, index)).collect();
     for (index, block) in lowered.body.blocks.iter().enumerate() {
         for (place, insn) in block.insns.iter().enumerate() {
             for value in &insn.uses {
@@ -1059,7 +1065,8 @@ fn tied_values(
         }
         for phi in block.phis.iter() {
             for (from, value) in &phi.incoming {
-                let from = lowered.body.blocks.iter().position(|block| block.at == *from).unwrap_or(usize::MAX);
+                LOOKUPS.with(|c| c.set(c.get() + 1));
+                let from = block_index.get(from).copied().unwrap_or(usize::MAX);
                 reads.entry(tied_old(value)).or_default().push((from, usize::MAX));
             }
         }
@@ -1127,6 +1134,9 @@ fn virtual_value(register: Reg) -> Option<u32> {
 }
 
 thread_local! {
+    /// Entries looked up (a set or map probe counts one, a scan its length) to
+    /// place generic copies and phi sources in `from_lir`/`tied_values`.
+    static LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static CHECK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static CHECKED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     static REFUSED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
@@ -1230,4 +1240,10 @@ pub fn round_trip(function: &MFunc) -> Result<MFunc, String> {
     let total: usize = function.blocks.iter().map(|block| block.ops.len()).sum();
     CHECKED.with(|checked| checked.set(checked.get() + total as u64));
     Ok(again)
+}
+
+/// The lookups made on this thread, for the tests.
+#[cfg(test)]
+pub(crate) fn lookups() -> usize {
+    LOOKUPS.with(std::cell::Cell::get)
 }
