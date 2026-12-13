@@ -807,6 +807,7 @@ fn convert<T: Target>(
             size_bytes: T::size_bytes(),
             csr_cost_scale: T::csr_cost_scale(),
             csr_cost: T::csr_cost(),
+            csr_cost_at_size: T::csr_cost_at_size(),
             csr_spill_first: T::csr_spill_first(),
             register_cost: T::register_cost,
         },
@@ -2293,6 +2294,7 @@ pub struct SpikeRegisterInfo {
     pub size_bytes: Option<llrm_codegen::greedy::targetinfo::SizeBytes>,
     pub csr_cost_scale: u32,
     pub csr_cost: u32,
+    pub csr_cost_at_size: u32,
     pub csr_spill_first: bool,
     pub register_cost: fn(RegId) -> u8,
 }
@@ -2314,7 +2316,11 @@ impl TargetRegisterInfo for SpikeRegisterInfo {
     }
 
     fn csr_cost(&self) -> u32 {
-        self.csr_cost
+        if llrm_codegen::greedy::greedy::OPT_SIZE.with(std::cell::Cell::get) {
+            self.csr_cost_at_size
+        } else {
+            self.csr_cost
+        }
     }
 
     fn size_bytes(&self) -> Option<&llrm_codegen::greedy::targetinfo::SizeBytes> {
