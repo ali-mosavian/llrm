@@ -37,8 +37,14 @@ pub struct Lowered {
 #[derive(Debug)]
 struct Layout {
     size: u64,
-    /// The stack pointer moves in the body: objects are addressed from `x29`.
+    /// The stack pointer moves in the body: objects are addressed from `x29`
+    /// (from `x19` where the frame is also realigned).
     dynamic: bool,
+    /// The alignment the prologue masks the stack pointer to, for an object
+    /// aligned past what the stack keeps; the frame record is the way back.
+    realign: Option<u64>,
+    /// `x19` addresses the objects of a frame that is both.
+    base: bool,
     /// Each frame object's offset from the stack pointer.
     slots: Vec<u64>,
     /// The register pairs saved and the frame record, lowest address first.
@@ -189,7 +195,7 @@ fn place_objects(function: &MFunc) -> (Vec<u64>, u64) {
         (uses[a] * size(b)).cmp(&(uses[b] * size(a))).then(function.slots[a].align.cmp(&function.slots[b].align))
     });
     let mut slots = vec![0; function.slots.len()];
-    if function.dynamic {
+    if function.dynamic && function.realign().is_none() {
         // From the frame pointer, at the top: the densest first.
         let mut down = 0;
         let mut from_top = vec![0; slots.len()];
@@ -409,12 +415,19 @@ fn layout(
     // without setting it up; here a Darwin call keeps the whole record.
     // Unreachable from clang, which gives Darwin `"frame-pointer"="all"`.
     let record = function.dynamic
+        || function.realign().is_some()
         || function.frame_address_taken
         || keeps
         || function.outgoing > SAFE_SP_DISPLACEMENT
         || (darwin && function.calls);
     let link = function.calls && !function.calls_never_return && !record;
-    let pairs = paired(&saved_list(allocation, record, link, darwin));
+    // The base pointer is saved with the callee-saved registers whether or not
+    // the body writes it (`determineCalleeSaves`).
+    let mut saved = Allocation { saved_gprs: allocation.saved_gprs.clone(), saved_fprs: allocation.saved_fprs.clone() };
+    if function.base_pointer() && !saved.saved_gprs.contains(&19) {
+        saved.saved_gprs.push(19);
+    }
+    let pairs = paired(&saved_list(&saved, record, link, darwin));
     let registers: u64 = pairs.iter().map(|(_, second)| 1 + u64::from(second.is_some())).sum();
     let area = (8 * registers).next_multiple_of(16);
     // Filled from the top; where the area has a spare word, the first single
@@ -431,6 +444,7 @@ fn layout(
     // its compact unwind names the saves below the frame record.
     let record_low = !darwin
         && !function.dynamic
+        && function.realign().is_none()
         && function.outgoing == 0
         && locals_end > 0
         && area > 0
@@ -467,7 +481,16 @@ fn layout(
             *slot += area;
         }
     }
-    Layout { size: locals_end + area, dynamic: function.dynamic, slots, saves, frame_record, locals: locals_end }
+    Layout {
+        size: locals_end + area,
+        dynamic: function.dynamic,
+        realign: function.realign(),
+        base: function.base_pointer(),
+        slots,
+        saves,
+        frame_record,
+        locals: locals_end,
+    }
 }
 
 impl Layout {
@@ -499,7 +522,11 @@ impl Layout {
     /// pin does not combine it either). Exit: 11-12.
     fn split_locals(&self) -> Option<u64> {
         let saved = !self.saves.is_empty() || self.frame_record.is_some();
-        (saved && !self.dynamic && self.locals > 0 && self.size >= 512).then_some(self.locals)
+        // A realigned frame is built in two steps whatever its size: the
+        // registers are pushed, then the stack pointer is masked down over the
+        // locals.
+        let split = self.realign.is_some() || (!self.dynamic && self.size >= 512);
+        (saved && split && self.locals > 0).then_some(self.locals)
     }
 
     /// The register and the offset from it that address byte `offset` of frame
@@ -511,7 +538,14 @@ impl Layout {
         offset: i64,
     ) -> (Gpr, i64) {
         let from_sp = if slot == INCOMING_ARGUMENTS { self.size } else { self.slots[slot as usize] };
-        if !self.dynamic {
+        // The caller's arguments are above the frame record; where the stack
+        // pointer is masked or moves, only the frame pointer reaches them.
+        if self.realign.is_some() && slot != INCOMING_ARGUMENTS {
+            // Masked down to a multiple of the alignment, the objects are
+            // offsets from it; `x19` holds it where the pointer then moves.
+            return (if self.base { Gpr(19) } else { Gpr::R31 }, from_sp as i64 + offset);
+        }
+        if !self.dynamic && self.realign.is_none() {
             return (Gpr::R31, from_sp as i64 + offset);
         }
         // `x29` is where the frame record is: that many bytes above the stack
@@ -634,7 +668,7 @@ pub fn variable_offsets(
     darwin: bool,
 ) -> Vec<(llrm_mir::MetadataId, i64)> {
     let frame = layout(function, allocation, darwin);
-    if frame.dynamic {
+    if frame.dynamic || frame.realign.is_some() {
         return Vec::new();
     }
     function
@@ -854,7 +888,27 @@ fn build_frame(
             emitter.cfi(Cfi::DefCfa { register: unwind::FP, offset: (frame.size - at) as i64 });
         }
         flush_saved(emitter);
-        emitter.adjust_sp(-(locals as i64));
+        if let Some(align) = frame.realign {
+            // `sub x9, sp, #locals; and sp, x9, #-align`, then the base
+            // pointer (`emitPrologue`, `NeedsRealignment`).
+            emitter.add_to(Gpr(9), Gpr::R31, true, locals, Gpr(16));
+            emitter
+                .insts
+                .push(
+                    Inst::LogicImm {
+                        op: Logic::And,
+                        width: Width::X,
+                        rd: Gpr::R31,
+                        rn: Gpr(9),
+                        imm: !(align - 1),
+                    },
+                );
+            if frame.base {
+                emitter.add_to(Gpr(19), Gpr::R31, false, 0, Gpr(16));
+            }
+        } else {
+            emitter.adjust_sp(-(locals as i64));
+        }
         if frame.frame_record.is_none() {
             emitter.cfi(Cfi::DefCfaOffset { offset: frame.size as i64 });
         }
@@ -925,12 +979,17 @@ fn take_down(
     emitter: &mut Emitter,
 ) {
     // A moving stack pointer is put back from the frame pointer first.
-    if let (true, Some(record)) = (frame.dynamic, frame.frame_record) {
-        emitter.add_to(Gpr::R31, Gpr::FP, true, record, Gpr(16));
+    if let (true, Some(record)) = (frame.dynamic || frame.realign.is_some(), frame.frame_record) {
+        // Back to the bottom of the registers where the locals are masked
+        // away below them, else of the frame.
+        let back = if frame.realign.is_some() { record - frame.locals } else { record };
+        emitter.add_to(Gpr::R31, Gpr::FP, back != 0, back, Gpr(16));
     }
     if let Some(locals) = frame.split_locals() {
         // The locals first, then the registers pushed ahead of them.
-        emitter.adjust_sp(locals as i64);
+        if frame.realign.is_none() {
+            emitter.adjust_sp(locals as i64);
+        }
         let area = (frame.size - locals) as i64;
         if frame.frame_record.is_some() {
             emitter.cfi(Cfi::DefCfa { register: unwind::SP, offset: area });
@@ -1094,7 +1153,16 @@ mod tests {
         size: u64,
         save: Save,
     ) -> Layout {
-        Layout { size, dynamic: false, slots: Vec::new(), saves: vec![(save, 0)], frame_record: None, locals: 0 }
+        Layout {
+            size,
+            dynamic: false,
+            realign: None,
+            base: false,
+            slots: Vec::new(),
+            saves: vec![(save, 0)],
+            frame_record: None,
+            locals: 0,
+        }
     }
 
     /// A pair's pre-index reaches -512 and its post-index 504: a 512 byte
