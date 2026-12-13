@@ -513,6 +513,19 @@ impl MFunc {
         self.slots.push(Slot { size, align });
         (self.slots.len() - 1) as u32
     }
+
+    /// The alignment the prologue realigns the stack pointer to: the most a
+    /// frame object asks, where it is more than the 16 the stack keeps
+    /// (`hasStackRealignment`).
+    pub fn realign(&self) -> Option<u64> {
+        self.slots.iter().map(|slot| slot.align).max().filter(|align| *align > 16)
+    }
+
+    /// `x19` addresses the frame objects where the stack pointer both moves
+    /// and was realigned (`AArch64RegisterInfo::hasBasePointer`).
+    pub fn base_pointer(&self) -> bool {
+        self.dynamic && self.realign().is_some()
+    }
 }
 
 /// The frame object that stands for the caller's outgoing argument area: an
