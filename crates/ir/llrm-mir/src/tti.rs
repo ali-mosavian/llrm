@@ -4408,8 +4408,7 @@ pub trait Tti {
         args: &[Ty],
         kind: CostKind,
     ) -> Cost {
-        let _ = (ret, args, kind);
-        if is_free_intrinsic(name) { Cost::FREE } else { base_intrinsic_cost(name).unwrap_or(Cost::INVALID) }
+        basic_intrinsic_cost(self, name, ret, args, kind)
     }
 
     /// `intrinsic_cost` of a `ctlz` or `cttz` whose `is_zero_poison` argument
@@ -4460,6 +4459,79 @@ pub fn base_intrinsic_cost(name: &str) -> Option<Cost> {
     const MEMSET_PATTERN: &str = "llvm.experimental.memset.pattern";
     (name == MEMSET_PATTERN || name.strip_prefix(MEMSET_PATTERN).is_some_and(|rest| rest.starts_with('.')))
         .then(|| Cost::of(4))
+}
+
+/// `BasicTTIImplBase::getTypeBasedIntrinsicInstrCost` for a target that names
+/// no operation legal (the generic profile, which `ISD`-mapped intrinsics need:
+/// `isOperationLegalOrPromote` is false for all of them). Targets with their
+/// own tables override it and are authoritative: x86, arm64 and wasm price from
+/// the pin's own numbers (`tti_intrinsics.txt`), m68k's integer rows from its
+/// lowering table; m68k, z80 and 6502 reach this for the rest. An intrinsic
+/// that makes no code is free; `fmuladd` is the fused operation or the multiply
+/// and the add it expands to; the `with.overflow` family is its add, sub or
+/// widened multiply and the compares that find the overflow; any other
+/// intrinsic "is going to be turned into a library call, make it expensive":
+/// `SingleCallCost`, 1 for code size, else 10, and `ctpop` `TCC_Expensive` (4).
+/// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/include/llvm/CodeGen/BasicTTIImpl.h#L2835>
+pub fn basic_intrinsic_cost<T: Tti + ?Sized>(
+    tti: &T,
+    name: &str,
+    ret: Option<Ty>,
+    args: &[Ty],
+    kind: CostKind,
+) -> Cost {
+    if is_free_intrinsic(name) {
+        return Cost::FREE;
+    }
+    if let Some(cost) = base_intrinsic_cost(name) {
+        return cost;
+    }
+    let arith = |op, ty| tti.arithmetic_cost(op, ty, kind, OperandInfo::ANY, OperandInfo::ANY);
+    let compare = |ty| tti.cmp_sel_cost(CmpSel::ICmp, ty, kind);
+    let family = name.strip_prefix("llvm.").unwrap_or(name);
+    let is = |stem: &str| family.strip_prefix(stem).is_some_and(|rest| rest.starts_with('.'));
+    match (ret, args.first().copied()) {
+        // `case Intrinsic::fmuladd`
+        (Some(ty @ (Ty::Float | Ty::Double | Ty::X87)), _) if is("fmuladd") => {
+            if tti.fmuladd_is_fused() {
+                arith(ArithOp::FMul, ty)
+            } else {
+                arith(ArithOp::FMul, ty) + arith(ArithOp::FAdd, ty)
+            }
+        }
+        // `case Intrinsic::sadd_with_overflow`, `ssub_with_overflow`: the sum,
+        // two compares and the xor of their results
+        (_, Some(sum @ Ty::Int(_))) if is("sadd.with.overflow") || is("ssub.with.overflow") => {
+            let op = if is("sadd.with.overflow") { ArithOp::Add } else { ArithOp::Sub };
+            arith(op, sum) + compare(sum) * 2 + arith(ArithOp::Xor, Ty::Int(1))
+        }
+        // `uadd_with_overflow`, `usub_with_overflow`
+        (_, Some(sum @ Ty::Int(_))) if is("uadd.with.overflow") || is("usub.with.overflow") => {
+            let op = if is("uadd.with.overflow") { ArithOp::Add } else { ArithOp::Sub };
+            arith(op, sum) + compare(sum)
+        }
+        // `smul_with_overflow`, `umul_with_overflow`: the product in twice
+        // the width, the two extensions and truncations, the shift, for a
+        // signed one the arithmetic shift of the low half, and the compare
+        (_, Some(Ty::Int(bits))) if is("smul.with.overflow") || is("umul.with.overflow") => {
+            let (narrow, wide) = (Ty::Int(bits), Ty::Int(bits.saturating_mul(2)));
+            let signed = is("smul.with.overflow");
+            let extend = if signed { CastKind::SExt } else { CastKind::ZExt };
+            let mut cost = tti.cast_cost(extend, wide, narrow, kind) * 2
+                + arith(ArithOp::Mul, wide)
+                + tti.cast_cost(CastKind::Trunc, narrow, wide, kind) * 2
+                + arith(ArithOp::LShr, wide);
+            if signed {
+                cost = cost + arith(ArithOp::AShr, narrow);
+            }
+            cost + compare(narrow)
+        }
+        // the final line: a library call
+        _ => {
+            let call = if kind == CostKind::CodeSize { 1 } else { 10 };
+            Cost::of(if is("ctpop") { 4 } else { call })
+        }
+    }
 }
 
 /// The intrinsics `BasicTTIImplBase::getIntrinsicInstrCost` and
@@ -4970,5 +5042,30 @@ mod size_model_tests {
         let m = LsrSizeModel::X86;
         assert_eq!((m.disp_global.bytes, m.disp_frame.bytes, m.disp_short.bytes, m.disp_long.bytes), (4, 2, 1, 4));
         assert_eq!((m.base_add.bytes, (m.step)(32, Some(1)), m.setup.bytes, m.setup_cap), (3, 3, 3, 4));
+    }
+}
+
+#[cfg(test)]
+mod intrinsic_cost_tests {
+    use super::*;
+
+    /// Every intrinsic but `memset.pattern` was INVALID on the generic profile:
+    /// a loop holding `fmuladd`, `with.overflow` or `stacksave` had no size and
+    /// the unroller kept it ("loop size not computed"). The pin prices each.
+    #[test]
+    fn a_default_intrinsic_has_the_pins_price() {
+        let tti = Basic;
+        let cost = |name: &str, ret, args: &[Ty], kind| tti.intrinsic_cost(name, ret, args, kind);
+        let fmul = Cost::BASIC;
+        assert_eq!(cost("llvm.fmuladd.f64", Some(Ty::Double), &[Ty::Double; 3], CostKind::CodeSize), fmul);
+        let (i32s, size) = ([Ty::Int(32); 2], CostKind::CodeSize);
+        // add + 2 compares + xor
+        assert_eq!(cost("llvm.sadd.with.overflow.i32", None, &i32s, size), Cost::of(4));
+        // add + compare
+        assert_eq!(cost("llvm.uadd.with.overflow.i32", None, &i32s, size), Cost::of(2));
+        assert_eq!(cost("llvm.stacksave.p0", Some(Ty::Pointer), &[], size), Cost::of(1));
+        assert_eq!(cost("llvm.stacksave.p0", Some(Ty::Pointer), &[], CostKind::RecipThroughput), Cost::of(10));
+        assert_eq!(cost("llvm.ctpop.i32", Some(Ty::Int(32)), &[Ty::Int(32)], size), Cost::of(4));
+        assert!(cost("llvm.lifetime.start.p0", None, &[], size) == Cost::FREE);
     }
 }
