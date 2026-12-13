@@ -1004,20 +1004,31 @@ impl AllocTarget for Arm64 {
         gprs.chain(fprs).collect()
     }
 
+    /// `AArch64RegisterInfo::getCSRFirstUseCost`: 2 (a push and a pop), read
+    /// only where `csr_cost` is 0.
     fn csr_first_use_cost() -> u32 {
-        1
+        2
     }
 
-    /// `AArch64RegisterInfo::getCSRCost`: 5 against an entry of 2^14, so only
-    /// a really cold path is split or spilled instead of taking one.
-    ///
-    /// `LLRM_ARM64_CSR_COST=N` replaces the 5 (read once; a value that is not
-    /// a number is the 5): the handle tests and tuning runs drive the
-    /// callee-saved cost with, as a fraction N/16384 of one entry execution.
+    /// PINLESS PINLESS-A64-CSR-COST (owner arm64, review 2027-03-13):
+    /// `AArch64RegisterInfo::getCSRCost`, against an entry of 2^14. The pin's
+    /// 5 splits only on a path colder than 1/3000 of the entry, so a value
+    /// live across a call on a cold arm (cons_putc) takes three callee-saved
+    /// registers on every call. 20000 (1.22 entries) splits wherever a call
+    /// costs less than a push and pop; nothing is gained below 1.0.
+    /// `LLRM_ARM64_CSR_COST=N` replaces it (read once; a value that is not a
+    /// number is the default): the handle tests and tuning runs drive it with.
+    /// Measured up to 20000 only.
     fn csr_cost() -> u32 {
         static COST: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-        *COST
-            .get_or_init(|| std::env::var("LLRM_ARM64_CSR_COST").ok().and_then(|value| value.parse().ok()).unwrap_or(5))
+        *COST.get_or_init(|| {
+            std::env::var("LLRM_ARM64_CSR_COST").ok().and_then(|value| value.parse().ok()).unwrap_or(20000)
+        })
+    }
+
+    /// The pin's 5 at -Os: bytes decide there and a push is bytes.
+    fn csr_cost_at_size() -> u32 {
+        5
     }
 
     /// `stp`/`ldp` save two registers in 4 bytes; a spill is one 4-byte
@@ -1069,6 +1080,15 @@ impl AllocTarget for Arm64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `getCSRFirstUseCost` is 2 (a push and a pop), as the pin's; it was 1,
+    /// unread while `csr_cost` is nonzero, and the cost of a register with no
+    /// `csr_cost` of its own.
+    #[test]
+    fn the_first_use_of_a_callee_saved_register_costs_a_push_and_a_pop() {
+        assert_eq!(<Arm64 as AllocTarget>::csr_first_use_cost(), 2);
+        assert_eq!(<Arm64 as AllocTarget>::csr_cost_at_size(), 5, "-Os keeps the pin's cost");
+    }
     use crate::mc::inst::{AddSub, Addr, Cond, MemOperand, Memory, Wide, Width};
     use crate::mfunc::{MBlock, OpList};
 

@@ -109,6 +109,18 @@ def stale(binary: str, rev: str, what: str, root: Path = ROOT) -> str | None:
     return None
 
 
+def backends_differ(old: str, new: str) -> tuple[int, int]:
+    """(backends whose bytes differ between the directories of OLD and NEW, backends in both): the control of this A/B. All equal means both
+    sides run one backend and 'identical' says nothing (llrm-cc ignored LLRM_LLC for every backend but llrm-llc, and an m68k A/B passed so)."""
+    import hashlib
+
+    def digest(path: Path) -> str:
+        return hashlib.md5(path.read_bytes()).hexdigest()
+
+    names = sorted(one.name for one in Path(old).parent.glob("llrm-*llc") if (Path(new).parent / one.name).is_file())
+    return sum(digest(Path(old).parent / n) != digest(Path(new).parent / n) for n in names), len(names)
+
+
 def bench_compiles(work: Path, levels: tuple[str, ...] = BENCH_LEVELS) -> dict[str, tuple[str, list[str], dict[str, str]]]:
     """Name -> (tool, arguments, environment the harness adds): every compile of llrm's own the bench harness makes of each program in each language, with the
     harness's flags (`bench.compiles`, the one place they are spelled), at each of `levels`. The programs of vsgcc and tests/run are
@@ -167,6 +179,7 @@ def main() -> int:
     parser.add_argument("--old-head", default="origin/main", help="the revision OLD was built from")
     parser.add_argument("--new-head", default="HEAD", help="the revision NEW was built from")
     parser.add_argument("--stale-ok", action="store_true", help="do not check the binaries' ages against the heads")
+    parser.add_argument("--same-ok", action="store_true", help="OLD and NEW may hold equal backends (a control run)")
     parser.add_argument("--no-bench", action="store_true", help="leave out the bench harness's own compiles")
     parser.add_argument("--show", type=int, default=20, help="how many differing objects to name")
     parser.add_argument("--jobs", type=int, default=int(os.environ.get("JOBS", "6")))
@@ -176,6 +189,9 @@ def main() -> int:
         why = stale(args.old, args.old_head, "OLD") or stale(args.new, args.new_head, "NEW")
         if why:
             sys.exit(f"identical: {why}; rebuild it, or say --old-head/--new-head, or --stale-ok")
+    differ, backends = backends_differ(args.old, args.new)
+    if backends and not differ and not args.same_ok:
+        sys.exit(f"identical: OLD and NEW hold {backends} byte-equal backends: the A/B would run one build on both sides; say --same-ok to run it as a control")
     qcport, headers = os.environ.get("QCPORT"), os.environ.get("QCPORT_INC")
     if qcport and not args.programs_only:
         qcport = str(corpora.resolve("qcport", qcport, args.allow_other_corpus))

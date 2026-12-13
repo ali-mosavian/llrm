@@ -69,6 +69,15 @@ impl Target for Flat {
     }
 }
 
+/// `csr_cost_at_size` is the speed cost unless a target states its own: every
+/// implementer that states none allocates at -Os as it did.
+#[test]
+fn the_cost_at_size_of_a_target_with_none_of_its_own_is_its_cost() {
+    assert_eq!(<Flat as Target>::csr_cost_at_size(), <Flat as Target>::csr_cost());
+    assert_eq!(<Bytes as Target>::csr_cost_at_size(), <Bytes as Target>::csr_cost());
+    assert_eq!(<HighFirst as Target>::csr_cost_at_size(), <HighFirst as Target>::csr_cost());
+}
+
 fn regs() -> Regs {
     Regs(&llrm_x86_m16::REGISTER_INFO)
 }
