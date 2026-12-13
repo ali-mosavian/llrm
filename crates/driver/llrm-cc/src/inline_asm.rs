@@ -445,7 +445,7 @@ fn flat_block(
     let mut named: Vec<String> = Vec::new();
     // First pass: the registers the block names, so an address register avoids
     // them.
-    for item in constraints.split(',') {
+    for item in constraint_items(constraints) {
         let inner = item.trim_start_matches(['=', '+', '&']);
         if let Some(name) = inner.strip_prefix('{').and_then(|one| one.strip_suffix('}')) {
             named.push(flat.root(&flat.register(name)?));
@@ -467,7 +467,7 @@ fn flat_block(
         one => vec![one.to_owned()],
     }
     .into_iter();
-    for item in constraints.split(',') {
+    for item in constraint_items(constraints) {
         let original = item;
         let mut item = item.to_owned();
         if let Some(immediates) = flat.facts.immediates
@@ -701,7 +701,7 @@ fn is_register_asm(line: &str) -> bool {
     }
     let Ok((_, next)) = quoted(line, at) else { return false };
     let Ok((constraints, _)) = quoted(line, next + 2) else { return false };
-    constraints.split(',').any(|one| one.starts_with("={") || one.starts_with('{'))
+    constraint_items(constraints).any(|one| one.starts_with("={") || one.starts_with('{'))
 }
 
 /// A register's name as the backend takes it, among those the target's `@asm`
@@ -748,7 +748,7 @@ fn register_block(
         .ok_or("asm: unclosed arguments")?;
     let arguments = &arguments[..end];
     let (mut inputs, mut outputs, mut clobbers, mut memory) = (Vec::new(), Vec::new(), Vec::new(), false);
-    for item in constraints.split(',') {
+    for item in constraint_items(constraints) {
         if let Some(name) = item.strip_prefix("={").and_then(|one| one.strip_suffix('}')) {
             outputs.push(register_name(name, asm)?.to_owned());
         } else if let Some(name) = item.strip_prefix('{').and_then(|one| one.strip_suffix('}')) {
@@ -857,7 +857,7 @@ fn empty_block(line: &str) -> Result<(String, String), String> {
         .map(|one| one.split_once(' ').map_or(one.as_str(), |(ty, _)| ty))
         .collect::<Vec<_>>()
         .join(", ");
-    let operands: Vec<&str> = constraints.split(',').filter(|one| !one.starts_with('~')).collect();
+    let operands: Vec<&str> = constraint_items(constraints).filter(|one| !one.starts_with('~')).collect();
     let (outputs, inputs) = tied_operands(&operands, constraints)?;
     let name = llrm_mir::intrinsics::asm_name(&llrm_mir::intrinsics::AsmBlock {
         bits: llrm_mir::intrinsics::NO_ISA,
@@ -865,7 +865,7 @@ fn empty_block(line: &str) -> Result<(String, String), String> {
         inputs,
         outputs,
         clobbers: Vec::new(),
-        memory: constraints.split(',').any(|one| one == "~{memory}"),
+        memory: constraint_items(constraints).any(|one| one == "~{memory}"),
         fixups: Vec::new(),
     });
     let returns = without_callee_address_space(returns.trim());
@@ -1392,4 +1392,12 @@ mod a64_tests {
         let modifier = "  call void asm sideeffect \"mov ${0:z}, #0\", \"r\"(i32 %0)\n";
         assert!(run(modifier).0.unwrap_err().contains("modifier z is not carried"), "modifier");
     }
+}
+
+/// The comma-separated items of an LLVM constraint string. An asm block with
+/// no operands and no clobbers has the empty string (aarch64's `nop` has no
+/// `~{dirflag}`), which has no items: `split` made it one empty item, refused
+/// as "constraint  is not carried".
+fn constraint_items(constraints: &str) -> impl Iterator<Item = &str> {
+    constraints.split(',').filter(|one| !one.is_empty())
 }
