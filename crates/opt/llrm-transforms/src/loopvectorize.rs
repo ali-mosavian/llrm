@@ -1808,19 +1808,51 @@ fn widen_interleave(
                     Some("strided.vec"),
                 );
                 function.insert(strided, before).expect("the access's block");
-                parts.push(function.instruction(strided).result.expect("a shufflevector"));
+                let mut value = function.instruction(strided).result.expect("a shufflevector");
+                // `VPInterleaveRecipe::execute`: a member of another type of
+                // the same size (an `i32` and a `float` of one
+                // pair) is the vector cast back to its own
+                // (`createBitOrPointerCast`).
+                let own = function.instruction(group.members[member]).ty;
+                if own != group.element {
+                    let own_vector = context.types.intern(Type::Vector { element: own, count: vf });
+                    let cast = function.create_instruction(
+                        Opcode::Cast(CastOp::BitCast),
+                        own_vector,
+                        vec![Operand::Value(value)],
+                        Flags::default(),
+                        None,
+                    );
+                    function.insert(cast, before).expect("the access's block");
+                    value = function.instruction(cast).result.expect("a cast");
+                }
+                parts.push(value);
             }
         } else {
-            let mut pieces: Vec<(Operand, u32)> = group
-                .stored
-                .iter()
-                .map(|&source| {
-                    (
-                        source_part(context, function, splat_block, vector_ty, vf, source, part as usize, wide, splats),
-                        vf,
-                    )
-                })
-                .collect();
+            let mut pieces: Vec<(Operand, u32)> = Vec::new();
+            for (&source, &member) in group.stored.iter().zip(&group.members) {
+                // A member of another type of the same size is made in its own
+                // and cast to the group's (`createBitOrPointerCast`).
+                let own = function.operand_type(context, function.instruction(member).operands[0]);
+                let own_vector = match own {
+                    Some(own) if own != group.element => context.types.intern(Type::Vector { element: own, count: vf }),
+                    _ => vector_ty,
+                };
+                let mut piece =
+                    source_part(context, function, splat_block, own_vector, vf, source, part as usize, wide, splats);
+                if own_vector != vector_ty {
+                    let cast = function.create_instruction(
+                        Opcode::Cast(CastOp::BitCast),
+                        vector_ty,
+                        vec![piece],
+                        Flags::default(),
+                        None,
+                    );
+                    function.insert(cast, before).expect("the access's block");
+                    piece = Operand::Value(function.instruction(cast).result.expect("a cast"));
+                }
+                pieces.push((piece, vf));
+            }
             // `concatenateVectors`: join the list by pairs until one vector;
             // an odd one out waits, and a shorter vector is padded with
             // poison to the length of the one it joins
