@@ -259,6 +259,8 @@ pub enum ISD {
     CallSeqStart,
     CallSeqEnd,
     DynamicStackAlloc,
+    /// `FRAMEADDR`: `(depth)`, the address of the frame `depth` callers up.
+    FrameAddr,
     Trap,
     DebugTrap,
     /// `INTRINSIC_WO_CHAIN`: `(id, args...)`; `INTRINSIC_W_CHAIN`:
@@ -533,6 +535,7 @@ impl ISD {
             CallSeqStart => "callseq_start",
             CallSeqEnd => "callseq_end",
             DynamicStackAlloc => "dynamic_stackalloc",
+            FrameAddr => "frameaddr",
             Trap => "trap",
             DebugTrap => "debugtrap",
             IntrinsicWoChain => "intrinsic_wo_chain",

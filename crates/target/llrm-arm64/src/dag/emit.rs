@@ -2386,6 +2386,7 @@ impl Emitter<'_> {
                     reg
                 } else if physical {
                     let dst = self.mf.gpr();
+                    self.mf.frame_address_taken |= reg == Gpr::FP;
                     self.ops.push(Op::Copy { dst: Reg::Gpr(dst), src: Reg::Gpr(reg) });
                     dst
                 } else {
