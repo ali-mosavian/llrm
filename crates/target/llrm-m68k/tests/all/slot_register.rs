@@ -2,9 +2,9 @@
 //! slot (`move.b %d2,(4,%sp)`, 4 B and 16 clocks a side at the 68000), where
 //! gcc keeps it in `a0` (`movea.l %d2,%a0`, 2 B and 4 clocks):
 //! known_loads_walks -Os, 92 frame references to gcc's 25 (DEVIATE SLOT-REG,
-//! `src/slotreg.rs`). A size build only: since #9994 (M68K-ONE-BUILD) a speed
-//! build is built once and tries no slot registers; this test built the
-//! fixture as a speed build and failed from then on.
+//! `src/slotreg.rs`). Since #9994 (M68K-ONE-BUILD) a speed build was built
+//! once with the pass off: known_loads_walks -O2 68000 `f` kept 152 frame
+//! references and no address register (gcc: 69 moves into a0-a2).
 
 use llrm_m68k::compile::{Options, text_with};
 use llrm_m68k::dagisel::hooks::Cpu;
@@ -12,8 +12,15 @@ use llrm_m68k::dagisel::hooks::Cpu;
 const IR: &str = include_str!("../fixtures/slot_register.ll");
 
 fn asm(slot_registers: bool) -> String {
+    build(slot_registers, true)
+}
+
+fn build(
+    slot_registers: bool,
+    size: bool,
+) -> String {
     let module = llrm_mir::parse::module(IR).expect("parses");
-    let options = Options { short: true, size: true, slot_registers, ..Options::default() };
+    let options = Options { short: true, size, slot_registers, ..Options::default() };
     text_with(&module, "f", Cpu::M68000, options).expect("compiles")
 }
 
@@ -29,6 +36,15 @@ fn a_spilled_byte_lives_in_a_free_address_register() {
     assert!(frame_references(&on) < frame_references(&off), "{on}");
     assert!(on.contains("%a0") || on.contains("%a1"), "{on}");
     assert!(frame_size(&on) < frame_size(&off), "a slot in a register still has a frame slot\n{on}");
+}
+
+#[test]
+fn a_speed_build_keeps_a_spilled_byte_in_an_address_register() {
+    let off = build(false, false);
+    let on = build(true, false);
+    assert!(frame_references(&off) > 0, "premise: the build spills\n{off}");
+    assert!(frame_references(&on) < frame_references(&off), "{on}");
+    assert!(on.contains("%a0") || on.contains("%a1"), "{on}");
 }
 
 /// The bytes the prologue's `lea (-N,%sp),%sp` opens.
