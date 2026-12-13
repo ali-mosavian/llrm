@@ -997,8 +997,14 @@ impl AllocTarget for Arm64 {
 
     /// `AArch64RegisterInfo::getCSRCost`: 5 against an entry of 2^14, so only
     /// a really cold path is split or spilled instead of taking one.
+    ///
+    /// `LLRM_ARM64_CSR_COST=N` replaces the 5 (read once; a value that is not
+    /// a number is the 5): the handle tests and tuning runs drive the
+    /// callee-saved cost with, as a fraction N/16384 of one entry execution.
     fn csr_cost() -> u32 {
-        5
+        static COST: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+        *COST
+            .get_or_init(|| std::env::var("LLRM_ARM64_CSR_COST").ok().and_then(|value| value.parse().ok()).unwrap_or(5))
     }
 
     /// `stp`/`ldp` save two registers in 4 bytes; a spill is one 4-byte

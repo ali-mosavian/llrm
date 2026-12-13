@@ -41,6 +41,7 @@ use super::virtregmap::{RegUnit, RegisterInfo, VirtRegMap};
 use crate::liveness::liveintervalunion::{LiveIntervalUnion, Query, VReg};
 use crate::liveness::liverange::{LiveInterval, LiveRange};
 use crate::liveness::slotindex::SlotIndex;
+use crate::support::hash::HashSet;
 
 /// `LiveRegMatrix::InterferenceKind`.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -186,6 +187,10 @@ pub struct LiveRegMatrix {
     reg_mask: Option<(VReg, u32, Option<llrm_lir::registers::RegSet>)>,
     num_assigned: usize,
     num_unassigned: usize,
+    /// Registers the map holds that no union does (`assign_outside`): fixed
+    /// ranges. They are never unassigned: LLVM has a physical register's
+    /// units here, not a virtual register.
+    outside: HashSet<u32>,
 }
 
 impl LiveRegMatrix {
@@ -203,6 +208,7 @@ impl LiveRegMatrix {
             reg_mask: None,
             num_assigned: 0,
             num_unassigned: 0,
+            outside: HashSet::default(),
         }
     }
 
@@ -264,6 +270,25 @@ impl LiveRegMatrix {
             self.union_of(unit).unify(virt.reg(), held.as_ref().unwrap_or(&virt.range));
         }
         self.num_assigned += 1;
+    }
+
+    /// Gives a fixed range its register in the map only: no union holds it.
+    pub fn assign_outside(
+        &mut self,
+        reg: u32,
+        phys: RegId,
+    ) {
+        self.vrm.assign_virt2phys(reg, phys);
+        self.outside.insert(reg);
+    }
+
+    /// `VRM->hasPhys(reg)` for a register the allocator may unassign: one a
+    /// union holds (a fixed range is not).
+    pub fn is_allocated(
+        &self,
+        reg: u32,
+    ) -> bool {
+        self.vrm.has_phys(reg) && !self.outside.contains(&reg)
     }
 
     /// `unassign` (LiveRegMatrix.cpp#L108): extracts the register from the
@@ -581,6 +606,24 @@ mod tests {
         let unit = matrix.tri().regunits(RegId::AL).next().expect("al has a unit");
         assert!(!matrix.query_check(1, &interval(1, 10, 20, &at).range, unit), "premise: nothing there");
         assert!(matrix.query_check(1, &interval(1, 32, 38, &at).range, unit), "the same register, another range");
+    }
+
+    /// A fixed range sits in the map but in no union; the spiller unassigned
+    /// it with the registers a dead def read, and `extract` removed the
+    /// segment of whatever register held that place ("Inconsistent
+    /// LiveInterval", voice at csr cost 20000).
+    #[test]
+    fn test_a_fixed_range_is_not_an_allocated_register() {
+        let at = indexes();
+        let mut matrix = LiveRegMatrix::new(info(), Box::new(NoFixed));
+        let held = interval(2, 10, 20, &at);
+        matrix.assign(&held, RegId::CX);
+        matrix.assign_outside(1, RegId::AX);
+        assert!(matrix.vrm.has_phys(1), "the map holds it");
+        assert!(!matrix.is_allocated(1), "no union does");
+        assert!(matrix.is_allocated(2));
+        matrix.invalidate_virt_regs();
+        assert_eq!(matrix.check_interference(&interval(3, 12, 18, &at), RegId::AX), InterferenceKind::Free);
     }
 
     #[test]
