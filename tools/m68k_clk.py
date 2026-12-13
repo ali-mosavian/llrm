@@ -131,6 +131,17 @@ def price(cycles, exe, cpu, gcc_root):
     return clocks_cell(run.stdout)
 
 
+def not_applicable_rows(cpu, name, source, levels):
+    """The table rows of a program whose `// targets:` line leaves m68k out (an x86-only program: x86 asm, far pointers): `not applicable`, never an
+    `ours did not compile it` that a card would count against the compiler. [] where the program is for this CPU."""
+    import corpus_targets
+
+    if corpus_targets.applies(f"m68k-{cpu}", source):
+        return []
+    cell = unmeasured("not applicable: this program's `// targets:` line leaves m68k out").replace("unmeasured: ", "", 1)
+    return ["\t".join([cpu, name, level, cell, cell, cell, cell, "", "", "not applicable"]) for level in levels]
+
+
 def columns(ours_only):
     """The compilers measured: ours alone for a base-against-head run of ours."""
     return ("ours",) if ours_only else ("ours", "gcc")
@@ -187,6 +198,10 @@ def main():
         support = sweep.build_support(args.cc, gcc_root, cpu, sweep.cache_dir(args.cc), args.jobs)
         for name in args.files:
             path = Path(name).resolve()
+            skipped = not_applicable_rows(cpu, path.stem, path.read_text(), args.levels.split(","))
+            if skipped:
+                print("\n".join(skipped), flush=True)
+                continue
             for level in args.levels.split(","):
                 cells, runs, libs = {}, {}, {}
                 with tempfile.TemporaryDirectory() as tmp:

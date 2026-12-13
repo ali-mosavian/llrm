@@ -268,7 +268,8 @@ pub fn optimized_folded(
         cpu.tail_dup_hot(),
         cpu.loop_top_clocks(),
         epilogue,
-        cpu.operations.ext_tsp_for_size.then_some(cpu.operations.ext_tsp_by_frequency),
+        (cpu.operations.ext_tsp_for_size && !llrm_support::env_flag!("LLRM_NO_EXT_TSP"))
+            .then_some(cpu.operations.ext_tsp_by_frequency),
         goto_copies,
     )?);
     // Tail duplication before the merge, as LLVM places with it: after, the
@@ -290,7 +291,8 @@ pub fn optimized_folded(
             cpu.tail_dup_hot(),
             cpu.loop_top_clocks(),
             epilogue,
-            cpu.operations.ext_tsp_for_size.then_some(cpu.operations.ext_tsp_by_frequency),
+            (cpu.operations.ext_tsp_for_size && !llrm_support::env_flag!("LLRM_NO_EXT_TSP"))
+                .then_some(cpu.operations.ext_tsp_by_frequency),
             goto_copies,
         )?);
     }
