@@ -6,6 +6,7 @@ import unittest
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
 from m68k_card import card, judge, read  # noqa: E402
+import tempfile  # noqa: E402
 
 
 class Rulings(unittest.TestCase):
@@ -34,7 +35,7 @@ class Rulings(unittest.TestCase):
     def test_the_card_counts_every_row_once(self):
         rows = [("68000", "a", "O2", 1, 100, 1, 100), ("68000", "b", "O2", 1, 200, 1, 100), ("68000", "c", "O1", 1, None, 1, 100)]
         found = card(rows)
-        self.assertEqual({name: len(cells) for name, cells in found.items()}, {"at_or_below": 1, "bytes_worse": 0, "clocks_worse": 1, "unmeasured": 1})
+        self.assertEqual({name: len(cells) for name, cells in found.items()}, {"at_or_below": 1, "bytes_worse": 0, "clocks_worse": 1, "unmeasured": 1, "not_applicable": 0})
 
     def test_a_libcall_the_other_side_links_counts_as_its_bytes(self):
         """shift64_variable -Os 68020: 416 B code against gcc's 330 B, but gcc links 216 B of `__ashldi3` and friends: the card read +26% worse (ours is smaller)."""
@@ -93,3 +94,14 @@ def test_clocks_of_a_pair_not_compared_are_unmeasured_on_the_card(tmp_path):
 def test_wired_at_os_fewer_bytes_pass_with_more_clocks():
     """Card judged -Os on both axes: 114 B against 122 B read clocks_worse."""
     assert judge("Os", 114, 120, 122, 100) == "at_or_below"
+
+
+class NotApplicable(unittest.TestCase):
+    def test_a_not_applicable_row_is_neither_worse_nor_unmeasured(self):
+        """x86-only programs sat in the card as 'unmeasured' (and 'ours refuses' where gcc compiled an asm `nop`): they are not m68k cells."""
+        row = "68020\tcall_area_below_saved\tO1\t" + "\t".join(["not applicable: targets: x86-m16 x86-m32 x86-m64"] * 4) + "\t\t\tnot applicable\n"
+        with tempfile.NamedTemporaryFile("w", suffix=".tsv", delete=False) as handle:
+            handle.write("cpu\tprogram\tlevel\tours_B\tours_clk\tgcc_B\tgcc_clk\tours_lib\tgcc_lib\tpair\n" + row)
+        found = card(read([handle.name]))
+        self.assertEqual({name: len(cells) for name, cells in found.items()},
+                         {"at_or_below": 0, "bytes_worse": 0, "clocks_worse": 0, "unmeasured": 0, "not_applicable": 1})
