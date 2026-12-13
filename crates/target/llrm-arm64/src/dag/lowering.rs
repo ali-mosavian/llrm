@@ -954,6 +954,35 @@ pub fn lower_atomic_load_and(
     Some(dag.get_atomic_rmw(ISD::AtomicLoadClr, chain, ptr, complement, info))
 }
 
+/// `LowerFRAMEADDR`: the frame pointer, and one load through it per caller
+/// above (the record's first word is the caller's frame pointer). Reading `x29`
+/// is what keeps the frame record (`isFrameAddressTaken`).
+pub fn lower_frame_address(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+) -> Option<SDValue> {
+    let depth = dag.constant(dag.operand(node, 0))?;
+    let fp = dag.get_phys_register(EVT::I64, crate::reg::X29);
+    let entry = dag.entry_node();
+    let mut chain = entry;
+    let mut address = dag.get_node_multi(ISD::CopyFromReg, &[EVT::I64, EVT::OTHER], &[entry, fp]);
+    for _ in 0..depth {
+        let info = MemInfo {
+            mem_vt: EVT::I64,
+            align: 8,
+            volatile: false,
+            base: MemBase::Unknown,
+            ext: None,
+            space: 0,
+            ordering: None,
+        };
+        let loaded = dag.get_load(EVT::I64, chain, SDValue { node: address.node, res: 0 }, info);
+        address = SDValue { node: loaded.node, res: 0 };
+        chain = SDValue { node: loaded.node, res: 1 };
+    }
+    Some(SDValue { node: address.node, res: 0 })
+}
+
 /// `LowerVAARG` (Apple's list: a pointer to the next 8-byte slot): the list is
 /// loaded, rounded up to the type's alignment when that exceeds a slot,
 /// stepped by the argument's size (an integer takes at least a slot, a float

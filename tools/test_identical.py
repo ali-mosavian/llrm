@@ -184,3 +184,15 @@ def test_a_bench_c_program_is_compiled_for_the_target_the_harness_builds_it_for(
     identical.same(job, str(tmp_path / "old/llrm-llc"), str(tmp_path / "new/llrm-llc"), work)
     assert (work / "bench_lru_c_O2#0.old.obj").read_text() == f"old {tmp_path}/old/llrm-llc x86_16-wat\n"
     assert (work / "bench_lru_c_O2#0.new.obj").read_text() == f"new {tmp_path}/new/llrm-llc x86_16-wat\n"
+
+
+def test_two_dirs_of_byte_equal_backends_are_not_an_identity_check(tmp_path):
+    """An m68k A/B named the other build in LLRM_LLC, which llrm-cc ignored for every backend but llrm-llc: both sides ran one llc and 0 of
+    2,554 objects 'differed'. The control is that the backends of the two sides differ."""
+    for tag, body in (("old", "a"), ("new", "a")):
+        (tmp_path / tag).mkdir()
+        (tmp_path / tag / "llrm-m68k-llc").write_text(body)
+        (tmp_path / tag / "llrm-cc").write_text("x")
+    assert identical.backends_differ(str(tmp_path / "old/llrm-cc"), str(tmp_path / "new/llrm-cc")) == (0, 1)
+    (tmp_path / "new" / "llrm-m68k-llc").write_text("b")
+    assert identical.backends_differ(str(tmp_path / "old/llrm-cc"), str(tmp_path / "new/llrm-cc")) == (1, 1)

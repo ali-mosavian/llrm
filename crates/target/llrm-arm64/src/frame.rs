@@ -408,7 +408,11 @@ fn layout(
     // pointer beside the link register on Darwin whatever `hasFP` says,
     // without setting it up; here a Darwin call keeps the whole record.
     // Unreachable from clang, which gives Darwin `"frame-pointer"="all"`.
-    let record = function.dynamic || keeps || function.outgoing > SAFE_SP_DISPLACEMENT || (darwin && function.calls);
+    let record = function.dynamic
+        || function.frame_address_taken
+        || keeps
+        || function.outgoing > SAFE_SP_DISPLACEMENT
+        || (darwin && function.calls);
     let link = function.calls && !function.calls_never_return && !record;
     let pairs = paired(&saved_list(allocation, record, link, darwin));
     let registers: u64 = pairs.iter().map(|(_, second)| 1 + u64::from(second.is_some())).sum();

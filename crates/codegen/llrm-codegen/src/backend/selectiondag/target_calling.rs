@@ -187,6 +187,13 @@ pub trait TargetCalling: Debug + Sync {
         None
     }
 
+    /// Whether the target lowers `FRAMEADDR` (`llvm.frameaddress`: the frame
+    /// register, loaded through once per caller above); none: the intrinsic is
+    /// refused by name.
+    fn lowers_frame_address(&self) -> bool {
+        false
+    }
+
     /// Whether a `byval` argument is passed as the address of a copy the
     /// caller makes in its own frame, the callee reading through the pointer.
     /// A target that puts the bytes in the argument area says no, and a call

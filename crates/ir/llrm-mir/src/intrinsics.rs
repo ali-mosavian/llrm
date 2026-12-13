@@ -250,6 +250,8 @@ pub enum Intrinsic {
     /// `llvm.stackrestore`: the stack pointer `stacksave` returned made the
     /// stack pointer again, releasing what was allocated since.
     StackRestore,
+    /// `llvm.frameaddress`: the frame register of the frame `depth` callers up.
+    FrameAddress,
     /// Inline machine code, laid down where it is called: its name carries
     /// the bytes, and each argument is a frame place whose displacement it
     /// reads at a byte offset the name gives. It answers what it leaves in
@@ -808,7 +810,7 @@ thread_local! {
     static PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-const TABLE: [Spec; 123] = [
+const TABLE: [Spec; 124] = [
     overflow("llvm.sadd.with.overflow", BinaryOp::Add, true),
     overflow("llvm.uadd.with.overflow", BinaryOp::Add, false),
     overflow("llvm.ssub.with.overflow", BinaryOp::Sub, true),
@@ -1187,6 +1189,20 @@ const TABLE: [Spec; 123] = [
         returns: Slot::Any(0),
         parameters: &[],
         own: None,
+    },
+    Spec {
+        name: "llvm.frameaddress",
+        intrinsic: Intrinsic::FrameAddress,
+        overloads: &[Kind::Pointer],
+        returns: Slot::Any(0),
+        parameters: &[Slot::Int(32)],
+        // `DefaultAttrsIntrinsic<[IntrNoMem, ImmArg<ArgIndex<0>>]>`: not
+        // speculatable, unlike the pure ones.
+        own: Some(Own {
+            attrs: &["nocallback", "nofree", "nosync", "nounwind", "willreturn"],
+            memory: NO_MEMORY,
+            parameters: &[&["immarg"]],
+        }),
     },
     Spec {
         name: "llvm.stackrestore",

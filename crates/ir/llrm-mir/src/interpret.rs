@@ -767,6 +767,7 @@ impl<'m> Machine<'m> {
                 return unsupported("a variadic argument list");
             }
             Intrinsic::StackSave | Intrinsic::StackRestore => return unsupported("a stack pointer"),
+            Intrinsic::FrameAddress => return unsupported("a frame address"),
             Intrinsic::Code => return unsupported("inline code"),
             Intrinsic::Asm => return unsupported("inline assembly"),
             Intrinsic::IsConstant => return unsupported("a test for a constant"),

@@ -678,6 +678,7 @@ impl LegalizeHooks for Aarch64Lowering {
             ISD::FpExtend | ISD::StrictFpExtend => super::lowering::lower_fp_extend(dag, node),
             ISD::FpRound | ISD::StrictFpRound => super::lowering::lower_fp_round(dag, node),
             ISD::AtomicLoadAnd => super::lowering::lower_atomic_load_and(dag, node),
+            ISD::FrameAddr => super::lowering::lower_frame_address(dag, node),
             // `LowerDYNAMIC_STACKALLOC` answers none off Windows without an
             // inline probe: the legalizer expands it, with the others.
             ISD::DynamicStackAlloc | ISD::StackSave | ISD::StackRestore => None,
