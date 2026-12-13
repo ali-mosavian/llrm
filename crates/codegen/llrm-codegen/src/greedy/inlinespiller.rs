@@ -1787,7 +1787,7 @@ impl InlineSpiller<'_> {
                 let mut again: Vec<(u32, RegId)> = Vec::new();
                 for key in &round {
                     for &read in &lis.instr(*key).uses {
-                        if lis.has_interval(read) && matrix.vrm.has_phys(read) {
+                        if lis.has_interval(read) && matrix.is_allocated(read) {
                             let phys = matrix.vrm.get_phys(read).expect("assigned");
                             matrix.unassign(lis.get_interval(read));
                             again.push((read, phys));
@@ -1903,7 +1903,7 @@ impl InlineSpiller<'_> {
             let round = std::mem::take(&mut dead);
             for key in &round {
                 for &read in &lis.instr(*key).uses {
-                    if read != self.reg && lis.has_interval(read) && matrix.vrm.has_phys(read) {
+                    if read != self.reg && lis.has_interval(read) && matrix.is_allocated(read) {
                         matrix.unassign(lis.get_interval(read));
                         shrunk.push(read);
                     }
@@ -2016,7 +2016,7 @@ impl Spiller for InlineSpiller<'_> {
         }
         // A snippet the allocator placed leaves its register while its interval
         // is as the union holds it (`LRE_CanEraseVirtReg`).
-        let placed: Vec<u32> = regs.iter().copied().skip(1).filter(|one| matrix.vrm.has_phys(*one)).collect();
+        let placed: Vec<u32> = regs.iter().copied().skip(1).filter(|one| matrix.is_allocated(*one)).collect();
         for &one in &placed {
             let interval = lis.get_interval(one).clone();
             matrix.unassign(&interval);
