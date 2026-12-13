@@ -420,6 +420,9 @@ pub struct MFunc {
     /// objects are addressed from the frame pointer and outgoing arguments are
     /// made room for around each call.
     pub dynamic: bool,
+    /// The body reads `x29` as a value (`llvm.frameaddress`): the frame record
+    /// stays (`MachineFrameInfo::isFrameAddressTaken`, which `hasFP` reads).
+    pub frame_address_taken: bool,
     /// The function's `"frame-pointer"` attribute (`all`, `non-leaf`, ...).
     pub frame_pointer: Option<String>,
     /// The function is `optnone`: nothing is scheduled.

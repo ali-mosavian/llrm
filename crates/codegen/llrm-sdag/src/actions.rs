@@ -1345,6 +1345,8 @@ impl TargetLowering {
         let words = [MVT::I32, MVT::I64];
         // Custom lowerings (`LowerOperation`).
         t.set_ops(&[GlobalAddress, ConstantPool, JumpTable, DynamicStackAlloc], &[MVT::I64], Custom);
+        // `setOperationAction(ISD::FRAMEADDR, MVT::i64, Custom)`.
+        t.set_operation_action(FrameAddr, MVT::I64, Custom);
         t.set_ops(&[SetCC, BrCC, Select, SelectCC, Xor], &words, Custom);
         t.set_ops(&[BrCond, BrJT, BrInd], &[MVT::Other], Custom);
         t.set_ops(&[SetCCCarry], &[MVT::I64], Custom);

@@ -220,6 +220,8 @@ pub fn pin_opcode(opcode: ISD) -> u16 {
         CallSeqStart => pin::CALLSEQ_START,
         CallSeqEnd => pin::CALLSEQ_END,
         DynamicStackAlloc => pin::DYNAMIC_STACKALLOC,
+        // Lowered by the target before selection; no pattern names it.
+        FrameAddr => u16::MAX,
         Trap => pin::TRAP,
         DebugTrap => pin::DEBUGTRAP,
         IntrinsicWoChain => pin::INTRINSIC_WO_CHAIN,
