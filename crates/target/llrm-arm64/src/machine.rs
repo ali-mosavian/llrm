@@ -128,6 +128,12 @@ impl Machine for Arm64Machine {
     }
 
     fn max_alloca_align(&self) -> Option<u64> {
+        None
+    }
+
+    /// An object aligned past 16 is kept at its alignment: the frame
+    /// realigns the stack pointer for it (`frame::Layout::realign`).
+    fn realigned_above(&self) -> Option<u64> {
         Some(16)
     }
 

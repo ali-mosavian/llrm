@@ -766,6 +766,7 @@ thread_local! {
     static DARWIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static FP_FREE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static SCRATCH_FREE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static BASE_POINTER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static QUAD_CSR_FREE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -803,6 +804,16 @@ pub fn set_frame_pointer_free(free: bool) {
     FP_FREE.with(|flag| flag.set(free));
 }
 
+/// Sets whether the next function addresses its frame from `x19`, which the
+/// allocator then leaves alone (`getReservedRegs`: `hasBasePointer`).
+pub fn set_base_pointer(on: bool) {
+    BASE_POINTER.with(|flag| flag.set(on));
+}
+
+fn base_pointer() -> bool {
+    BASE_POINTER.with(std::cell::Cell::get)
+}
+
 /// Sets whether `x16` and `x17` may be allocated: the frame needs no scratch.
 pub fn set_scratch_free(free: bool) {
     SCRATCH_FREE.with(|flag| flag.set(free));
@@ -825,6 +836,7 @@ fn gpr_order(
     darwin: bool,
     scratch_free: bool,
     frame_pointer_free: bool,
+    base_pointer: bool,
 ) -> Vec<RegId> {
     // The caller-saved registers first, then x19..x28. x16 and x17 are the
     // frame lowerer's scratch registers; x15 and, off Darwin, x18 are
@@ -839,13 +851,13 @@ fn gpr_order(
     (9..=14u32)
         .chain((0..=8).rev())
         .chain(extra)
-        .chain(19..=28)
+        .chain((19..=28).filter(|n| !(base_pointer && *n == 19)))
         .chain(frame_pointer_free.then_some(29))
         .map(|n| id(Class::Gpr, n))
         .collect()
 }
 
-type Flags = (Class, bool, bool, bool, bool);
+type Flags = (Class, bool, bool, bool, bool, bool);
 
 thread_local! {
     static ORDERS: std::cell::RefCell<Vec<(Flags, Vec<RegId>)>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -863,7 +875,7 @@ pub fn candidate_orders_built() -> usize {
 /// interval allocated, 4,274 times for shellsort's two functions: it is built
 /// once per such state.
 pub fn candidate_order(class: Class) -> Vec<RegId> {
-    cached_order((class, darwin(), scratch_free(), frame_pointer_free(), quad_callee_saved_free()))
+    cached_order((class, darwin(), scratch_free(), frame_pointer_free(), quad_callee_saved_free(), base_pointer()))
 }
 
 /// [`candidate_order`] for an explicit state; the cache is keyed by all of it.
@@ -880,9 +892,9 @@ fn cached_order(state: Flags) -> Vec<RegId> {
 }
 
 /// The order itself: a function of the class and the three flags only.
-fn built_order((class, darwin, scratch_free, frame_pointer_free, quad_free): Flags) -> Vec<RegId> {
+fn built_order((class, darwin, scratch_free, frame_pointer_free, quad_free, base_pointer): Flags) -> Vec<RegId> {
     match class {
-        Class::Gpr => gpr_order(darwin, scratch_free, frame_pointer_free),
+        Class::Gpr => gpr_order(darwin, scratch_free, frame_pointer_free, base_pointer),
         Class::Fpr => fpr_order(),
         Class::Quad => fpr_order().into_iter().filter(|id| quad_free || !callee_saved_fpr(*id)).collect(),
     }
@@ -982,6 +994,7 @@ impl AllocTarget for Arm64 {
         // register.
         [crate::reg::X30, crate::reg::SP, crate::reg::XZR].contains(&root)
             || (root == crate::reg::X29 && !frame_pointer_free())
+            || (root == crate::reg::X19 && base_pointer())
             || (darwin() && root == crate::reg::X18)
     }
 
@@ -1141,7 +1154,7 @@ mod tests {
     #[test]
     fn the_candidate_order_is_built_once_per_state() {
         let before = candidate_orders_built();
-        let base = (Class::Gpr, false, false, false, false);
+        let base = (Class::Gpr, false, false, false, false, false);
         let first = cached_order(base);
         for _ in 0..50 {
             assert_eq!(cached_order(base), first);
@@ -1155,11 +1168,11 @@ mod tests {
     #[test]
     fn every_input_of_the_candidate_order_is_in_the_cache_key() {
         let order = |state| cached_order(state);
-        let base = order((Class::Gpr, false, false, false, false));
+        let base = order((Class::Gpr, false, false, false, false, false));
         let (darwin, scratch, fp) = (
-            order((Class::Gpr, true, false, false, false)),
-            order((Class::Gpr, false, true, false, false)),
-            order((Class::Gpr, false, false, true, false)),
+            order((Class::Gpr, true, false, false, false, false)),
+            order((Class::Gpr, false, true, false, false, false)),
+            order((Class::Gpr, false, false, true, false, false)),
         );
         let x = |n: u32| id(Class::Gpr, n);
         assert!(base.contains(&x(18)) && !darwin.contains(&x(18)), "x18 is the platform register on Darwin");
@@ -1169,13 +1182,15 @@ mod tests {
         );
         assert!(!base.contains(&x(29)) && fp.contains(&x(29)), "x29 when there is no frame record");
         // Asking again returns each state's own order, not the last one's.
-        assert_eq!(order((Class::Gpr, false, false, false, false)), base);
-        assert_eq!(order((Class::Gpr, true, false, false, false)), darwin);
-        assert_eq!(order((Class::Gpr, false, false, true, false)), fp);
-        let (fpr, quad) =
-            (order((Class::Fpr, false, false, false, false)), order((Class::Quad, false, false, false, false)));
+        assert_eq!(order((Class::Gpr, false, false, false, false, false)), base);
+        assert_eq!(order((Class::Gpr, true, false, false, false, false)), darwin);
+        assert_eq!(order((Class::Gpr, false, false, true, false, false)), fp);
+        let (fpr, quad) = (
+            order((Class::Fpr, false, false, false, false, false)),
+            order((Class::Quad, false, false, false, false, false)),
+        );
         assert!(quad.len() < fpr.len(), "the classes have their own orders");
-        let quad_free = order((Class::Quad, false, false, false, true));
+        let quad_free = order((Class::Quad, false, false, false, true, false));
         assert_eq!(quad_free.len(), fpr.len(), "a call-free function may take v8..v15");
     }
 

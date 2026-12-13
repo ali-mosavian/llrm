@@ -1268,7 +1268,11 @@ impl<'a> TypeLegalizer<'a> {
             | ISD::AtomicLoadAnd
             | ISD::AtomicLoadClr
             | ISD::AtomicLoadOr
-            | ISD::AtomicLoadXor) => {
+            | ISD::AtomicLoadXor
+            | ISD::AtomicLoadMin
+            | ISD::AtomicLoadMax
+            | ISD::AtomicLoadUMin
+            | ISD::AtomicLoadUMax) => {
                 // `PromoteIntRes_Atomic1`: the access keeps its memory type,
                 // the operand is the promoted value, the result
                 // is wider and the chain follows.
@@ -1296,6 +1300,24 @@ impl<'a> TypeLegalizer<'a> {
                 self.replace_value_with(SDValue { node: value.node, res: 0 }, SDValue { node: new.node, res: 0 });
                 self.replace_value_with(SDValue { node: value.node, res: 2 }, SDValue { node: new.node, res: 2 });
                 SDValue { node: new.node, res: 1 }
+            }
+            ISD::AtomicCmpSwapWithSuccess if value.res == 0 => {
+                // `PromoteIntRes_AtomicCmpSwap`: the expected value is the one
+                // compared, so its bits above the memory type are cleared
+                // (`getExtendForAtomicCmpSwapArg`: AArch64 and x86
+                // zero-extend); the new value is only stored
+                // and stays any-extended.
+                let NodeData::Mem(info) = self.dag.node(value).data else {
+                    unreachable!("an atomic has a memory operand")
+                };
+                let (chain, ptr) = (self.dag.operand(value, 0), self.dag.operand(value, 1));
+                let expected = self.zext_promoted_integer(self.dag.operand(value, 2));
+                let new = self.promoted_integer(self.dag.operand(value, 3));
+                let flag = self.dag.value_type(SDValue { node: value.node, res: 1 });
+                let swap = self.dag.get_atomic_cmp_swap(Some(flag), chain, ptr, expected, new, info);
+                self.replace_value_with(SDValue { node: value.node, res: 1 }, SDValue { node: swap.node, res: 1 });
+                self.replace_value_with(SDValue { node: value.node, res: 2 }, SDValue { node: swap.node, res: 2 });
+                SDValue { node: swap.node, res: 0 }
             }
             ISD::AtomicLoad => {
                 // `PromoteIntRes_Atomic0`: a zero-extending atomic load.

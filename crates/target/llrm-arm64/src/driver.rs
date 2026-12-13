@@ -168,6 +168,18 @@ pub fn pass_flag(flag: &str) -> bool {
 /// `llvm.is.constant` and `llvm.objectsize` (LowerConstantIntrinsics).
 pub fn lowered_before_selection(program: &mut Program) -> Result<(), String> {
     program.modules.iter_mut().try_for_each(llrm_transforms::memsetpattern::expanded)?;
+    // `shouldExpandAtomicRMWInIR`: with LSE every operation but `nand` is an
+    // instruction (`ldadd`.. `ldumax`); `nand` is a loop. The pin's loop at -O1
+    // and up is `ldaxr`/`stlxr`, at -O0 a compare-exchange.
+    // DEVIATE A64-NAND-CAS arm64 2027-01-31 (closes when `nand` is the pin's
+    // `ldaxr`/`stlxr` loop at -O1 and up) cost +4 Ir per `fetch_nand`, i32, O1:
+    // ours is the -O0 compare-exchange loop at every level.
+    program
+        .modules
+        .iter_mut()
+        .try_for_each(
+            |module| llrm_transforms::atomicexpand::expanded(module, 64, |op, _| op != llrm_mir::opcode::RmwOp::Nand),
+        )?;
     program.modules.iter_mut().try_for_each(llrm_transforms::lowerconstantintrinsics::module_lowered)
 }
 
@@ -434,6 +446,7 @@ fn lower_function(
     crate::lir_view::set_frame_pointer_free(
         platform != Platform::Darwin
             && !(machine.dynamic
+                || machine.realign().is_some()
                 || machine.frame_address_taken
                 || machine.outgoing > crate::frame::SAFE_SP_DISPLACEMENT
                 || llrm_codegen::backend::framefree::keeps_frame_pointer(
@@ -441,6 +454,7 @@ fn lower_function(
                     machine.calls,
                 )),
     );
+    crate::lir_view::set_base_pointer(machine.base_pointer());
     crate::lir_view::set_quad_callee_saved_free(!machine.calls);
     machine.alloc_odds = llrm_support::debug::timed("arm64 edge odds", || {
         Some(crate::layout::edge_odds(module, function, &program.layout, &machine))
