@@ -919,78 +919,144 @@ impl IfConv {
     }
 }
 
+/// What every block of the trace-metrics body is built from, kept between
+/// the blocks so one can be rebuilt alone.
+pub(crate) struct FuncCache {
+    number: HashMap<String, usize>,
+    model: tracemetrics::Model,
+}
+
+impl FuncCache {
+    pub(crate) fn new(
+        cfg: &Cfg,
+        model: &crate::schedmodel::Arm64Model,
+    ) -> Self {
+        use llrm_codegen::backend::schedmodel::SchedulingModel;
+        let machine = model.machine();
+        let factors: Vec<u32> = (0..machine.resources.len()).map(|k| machine.resource_factor(k)).collect();
+        FuncCache {
+            number: cfg.labels.iter().enumerate().map(|(n, l)| (l.clone(), n)).collect(),
+            model: tracemetrics::Model {
+                issue_width: machine.issue_width,
+                latency_factor: machine.latency_factor(),
+                factors,
+            },
+        }
+    }
+}
+
+thread_local! {
+    /// The blocks `build_block` made: the work the trace body costs.
+    static BLOCKS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The body as the trace metrics read it.
 pub(crate) fn build_func(
     function: &MFunc,
     cfg: &Cfg,
     model: &crate::schedmodel::Arm64Model,
 ) -> tracemetrics::Func {
-    use llrm_codegen::backend::schedmodel::SchedulingModel;
-    let machine = model.machine();
-    let factors: Vec<u32> = (0..machine.resources.len()).map(|k| machine.resource_factor(k)).collect();
-    let number: HashMap<&str, usize> = cfg.labels.iter().enumerate().map(|(n, l)| (l.as_str(), n)).collect();
-    let count = function.blocks.len();
-    let mut blocks = vec![tracemetrics::Blk::default(); count];
-    let mut def: HashMap<u32, (usize, usize)> = HashMap::default();
+    let cache = FuncCache::new(cfg, model);
+    let mut live = vec![false; function.blocks.len()];
     for &b in &cfg.order {
-        blocks[b].pred = cfg.pred[b].clone();
-        blocks[b].succ = cfg.succ[b].clone();
-        for (at, op) in function.blocks[b].ops.iter().enumerate() {
-            let (defs, uses) = op.defs_and_uses();
-            let mut ins = tracemetrics::Ins { latency: 1, ..Default::default() };
-            for reg in defs.iter() {
-                match reg {
-                    r if r.is_virtual() => {
-                        let id = reg_id(*r);
-                        ins.defs.push(id);
-                        def.insert(id, (b, at));
-                    }
-                    r => ins.unit_defs.extend(unit_of(*r)),
-                }
-            }
-            let f = facts::of(op);
-            if f.sets_flags {
-                ins.unit_defs.push(FLAGS);
-            }
-            match op {
-                Op::Phi { incoming, .. } => {
-                    ins.transient = true;
-                    ins.phi = Some(
-                        incoming
-                            .iter()
-                            .filter_map(|(value, from)| Some((*number.get(from.as_str())?, reg_id(*value))))
-                            .collect(),
-                    );
-                }
-                _ => {
-                    for reg in uses.iter() {
-                        if reg.is_virtual() {
-                            ins.uses.push(reg_id(*reg));
-                        } else {
-                            ins.unit_uses.extend(unit_of(*reg));
-                        }
-                    }
-                    if f.reads_flags {
-                        ins.unit_uses.push(FLAGS);
-                    }
-                    ins.call = f.call;
-                    ins.transient = matches!(
-                        op,
-                        Op::Copy { .. } | Op::DbgValue { .. } | Op::I(Inst::Label(_) | Inst::Cfi(_) | Inst::Mark(_))
-                    );
-                    if !ins.transient {
-                        if let Some(insn) = crate::lir_body::insn_of(function, op) {
-                            ins.latency = model.def_latency(&insn);
-                            ins.writes = model.unit(&insn).writes.iter().map(|w| (w.idx, w.release_at_cycle)).collect();
-                        }
-                    }
-                }
-            }
-            blocks[b].ins.push(ins);
+        live[b] = true;
+    }
+    let blocks: Vec<tracemetrics::Blk> =
+        (0..function.blocks.len()).map(|b| build_block(function, cfg, model, &cache, b, live[b])).collect();
+    let mut def: HashMap<u32, (usize, usize)> = HashMap::default();
+    for (b, block) in blocks.iter().enumerate() {
+        add_defs(&mut def, b, block);
+    }
+    let loops = loops_of(&blocks);
+    tracemetrics::Func { blocks, def, loops, model: cache.model.clone() }
+}
+
+fn add_defs(
+    def: &mut HashMap<u32, (usize, usize)>,
+    b: usize,
+    block: &tracemetrics::Blk,
+) {
+    for (at, ins) in block.ins.iter().enumerate() {
+        for &id in &ins.defs {
+            def.insert(id, (b, at));
         }
     }
-    // Each block is its own number among the loop analysis's blocks; a block
-    // the pass removed is no node (it has no edges).
+}
+
+/// Block `b` as the trace metrics read it; a block the pass removed is empty
+/// and has no edges (`live` false).
+fn build_block(
+    function: &MFunc,
+    cfg: &Cfg,
+    model: &crate::schedmodel::Arm64Model,
+    cache: &FuncCache,
+    b: usize,
+    live: bool,
+) -> tracemetrics::Blk {
+    BLOCKS_BUILT.with(|c| c.set(c.get() + 1));
+    let mut block = tracemetrics::Blk::default();
+    if !live {
+        return block;
+    }
+    let number = &cache.number;
+    block.pred = cfg.pred[b].clone();
+    block.succ = cfg.succ[b].clone();
+    for op in function.blocks[b].ops.iter() {
+        let (defs, uses) = op.defs_and_uses();
+        let mut ins = tracemetrics::Ins { latency: 1, ..Default::default() };
+        for reg in defs.iter() {
+            match reg {
+                r if r.is_virtual() => ins.defs.push(reg_id(*r)),
+                r => ins.unit_defs.extend(unit_of(*r)),
+            }
+        }
+        let f = facts::of(op);
+        if f.sets_flags {
+            ins.unit_defs.push(FLAGS);
+        }
+        match op {
+            Op::Phi { incoming, .. } => {
+                ins.transient = true;
+                ins.phi = Some(
+                    incoming
+                        .iter()
+                        .filter_map(|(value, from)| Some((*number.get(from.as_str())?, reg_id(*value))))
+                        .collect(),
+                );
+            }
+            _ => {
+                for reg in uses.iter() {
+                    if reg.is_virtual() {
+                        ins.uses.push(reg_id(*reg));
+                    } else {
+                        ins.unit_uses.extend(unit_of(*reg));
+                    }
+                }
+                if f.reads_flags {
+                    ins.unit_uses.push(FLAGS);
+                }
+                ins.call = f.call;
+                ins.transient = matches!(
+                    op,
+                    Op::Copy { .. } | Op::DbgValue { .. } | Op::I(Inst::Label(_) | Inst::Cfi(_) | Inst::Mark(_))
+                );
+                if !ins.transient {
+                    use llrm_codegen::backend::schedmodel::SchedulingModel;
+                    if let Some(insn) = crate::lir_body::insn_of(function, op) {
+                        ins.latency = model.def_latency(&insn);
+                        ins.writes = model.unit(&insn).writes.iter().map(|w| (w.idx, w.release_at_cycle)).collect();
+                    }
+                }
+            }
+        }
+        block.ins.push(ins);
+    }
+    block
+}
+
+/// The loops of a body: each block is its own number among the loop
+/// analysis's blocks; a removed block is no node (it has no edges).
+fn loops_of(blocks: &[tracemetrics::Blk]) -> tracemetrics::Loops {
     struct N {
         at: i64,
         succ: Vec<i64>,
@@ -1004,6 +1070,7 @@ pub(crate) fn build_func(
             &self.succ
         }
     }
+    let count = blocks.len();
     let nodes: Vec<N> =
         (0..count).map(|b| N { at: b as i64, succ: blocks[b].succ.iter().map(|&s| s as i64).collect() }).collect();
     let forest = llrm_codegen::analysis::loops::forest_of(&nodes, Some(0));
@@ -1016,16 +1083,35 @@ pub(crate) fn build_func(
     for b in 0..count {
         loops.of[b] = forest.innermost(b as i64);
     }
-    tracemetrics::Func {
-        blocks,
-        def,
-        loops,
-        model: tracemetrics::Model {
-            issue_width: machine.issue_width,
-            latency_factor: machine.latency_factor(),
-            factors,
-        },
+    loops
+}
+
+/// After a conversion: rebuild the blocks it touched (`changed`) and what is
+/// derived from them, not the body. The pin's `EarlyIfConverter` likewise
+/// invalidates its traces for the blocks it changed (`Traces->invalidate`).
+fn refresh(
+    func: &mut tracemetrics::Func,
+    function: &MFunc,
+    cfg: &Cfg,
+    model: &crate::schedmodel::Arm64Model,
+    cache: &FuncCache,
+    live: &[bool],
+    changed: &[usize],
+) {
+    for &b in changed {
+        for (at, ins) in func.blocks[b].ins.iter().enumerate() {
+            for id in &ins.defs {
+                if func.def.get(id) == Some(&(b, at)) {
+                    func.def.remove(id);
+                }
+            }
+        }
     }
+    for &b in changed {
+        func.blocks[b] = build_block(function, cfg, model, cache, b, live[b]);
+        add_defs(&mut func.def, b, &func.blocks[b]);
+    }
+    func.loops = loops_of(&func.blocks);
 }
 
 fn reg_id(reg: Reg) -> u32 {
@@ -1194,6 +1280,16 @@ pub fn run(
     function: &mut MFunc,
     mode: Mode,
 ) -> usize {
+    run_with(function, mode, mode != Mode::Stress)
+}
+
+/// `run`; `body` builds the trace body (the model reads it; a test keeps it
+/// under `Stress` to count its work).
+fn run_with(
+    function: &mut MFunc,
+    mode: Mode,
+    body: bool,
+) -> usize {
     // The odds are kept by the selector's block ids.
     if function.blocks.len() < 3 || function.block_ids.is_empty() {
         return 0;
@@ -1206,9 +1302,16 @@ pub fn run(
     let mut converted = 0;
     let mut position = 0;
     let log = llrm_support::env_set("LLRM_ARM64_IFCVT_LOG");
+    // The body the trace metrics read is built once; a conversion rebuilds
+    // only the blocks it touched.
+    let cache = FuncCache::new(&cfg, &model);
+    let mut live = vec![false; function.blocks.len()];
+    for &b in &cfg.order {
+        live[b] = true;
+    }
+    let mut func = if body { Some(build_func(function, &cfg, &model)) } else { None };
     // The traces live until a conversion changes the body they read.
     'epoch: loop {
-        let func = if mode == Mode::Stress { None } else { Some(build_func(function, &cfg, &model)) };
         let mut traces = func.as_ref().map(tracemetrics::Traces::new);
         while position < order.len() {
             let head = order[position];
@@ -1221,7 +1324,9 @@ pub fn run(
                 continue;
             };
             let accept = match (&mut traces, &func) {
-                (Some(traces), Some(func)) => should_convert(&candidate, traces, func, function, &defs, penalty),
+                (Some(traces), Some(func)) if mode != Mode::Stress => {
+                    should_convert(&candidate, traces, func, function, &defs, penalty)
+                }
                 _ => true,
             };
             if !accept {
@@ -1237,7 +1342,25 @@ pub fn run(
                     candidate.phis.len()
                 );
             }
-            candidate.convert(function, &mut cfg, &mut defs);
+            let mut changed = vec![candidate.head, candidate.tbb, candidate.fbb, candidate.tail];
+            changed.extend(&cfg.succ[candidate.tail]);
+            let removed = candidate.convert(function, &mut cfg, &mut defs);
+            for &gone in &removed {
+                live[gone] = false;
+            }
+            changed.extend(&cfg.succ[candidate.head]);
+            changed.sort_unstable();
+            changed.dedup();
+            if let Some(func) = func.as_mut() {
+                refresh(func, function, &cfg, &model, &cache, &live, &changed);
+                // The rebuilt body is what the rebuild of the whole is.
+                #[cfg(test)]
+                {
+                    let built = BLOCKS_BUILT.with(|c| c.get());
+                    assert!(*func == build_func(function, &cfg, &model), "refresh differs from build_func");
+                    BLOCKS_BUILT.with(|c| c.set(built));
+                }
+            }
             converted += 1;
             continue 'epoch;
         }
@@ -1260,3 +1383,10 @@ pub fn run(
 
 #[cfg(test)]
 mod tests;
+
+/// The blocks `build_block` has made on this thread (the cost of the trace
+/// body), for the tests.
+#[cfg(test)]
+pub(crate) fn blocks_built() -> usize {
+    BLOCKS_BUILT.with(|c| c.get())
+}

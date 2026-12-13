@@ -38,7 +38,7 @@ use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 pub type Unit = u32;
 
 /// One instruction as the trace metrics read it.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Ins {
     /// `isTransient`: a phi or a copy, or a meta instruction. Costs nothing and
     /// is not counted.
@@ -58,7 +58,7 @@ pub struct Ins {
     pub writes: Vec<(usize, u32)>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Blk {
     pub pred: Vec<usize>,
     pub succ: Vec<usize>,
@@ -66,7 +66,7 @@ pub struct Blk {
 }
 
 /// What the machine model says (`TargetSchedModel`).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Model {
     pub issue_width: u32,
     /// `getLatencyFactor`: the unit cycles are scaled by.
@@ -76,7 +76,7 @@ pub struct Model {
 }
 
 /// The loops of the function, as the trace selection asks.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Loops {
     /// Each block's innermost loop, by header.
     pub of: Vec<Option<usize>>,
@@ -104,6 +104,7 @@ impl Loops {
 }
 
 /// The body: blocks, where each value is defined, the loops.
+#[derive(Debug, PartialEq)]
 pub struct Func {
     pub blocks: Vec<Blk>,
     /// The one definition of each virtual register: `(block, instruction)`.
