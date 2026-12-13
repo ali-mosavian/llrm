@@ -1150,13 +1150,25 @@ fn clang_path(target: &Target) -> PathBuf {
         )
 }
 
-/// `LLRM_LLC` names the default backend; another program is looked for beside
-/// this driver.
+/// `LLRM_LLC` names the default backend, and its directory is where every
+/// other backend is looked for. A set variable is never ignored: it was, for
+/// every backend but `llrm-llc`, and an A/B naming another build ran the same
+/// backend on both sides. Without it, a backend is looked for beside this
+/// driver.
 fn llc_path(program: &str) -> PathBuf {
-    let beside = || std::env::current_exe().ok().map(|one| one.with_file_name(program));
-    match std::env::var_os("LLRM_LLC").map(PathBuf::from).filter(|_| program == default_llc()) {
-        Some(path) => path,
-        None => beside().unwrap_or_else(|| program.into()),
+    let beside = std::env::current_exe().ok().map(|one| one.with_file_name(program));
+    llc_in(std::env::var_os("LLRM_LLC").map(PathBuf::from).as_deref(), program, beside)
+}
+
+fn llc_in(
+    named: Option<&Path>,
+    program: &str,
+    beside: Option<PathBuf>,
+) -> PathBuf {
+    match named {
+        Some(path) if program == default_llc() => path.to_path_buf(),
+        Some(path) => path.with_file_name(program),
+        None => beside.unwrap_or_else(|| program.into()),
     }
 }
 
@@ -1543,3 +1555,20 @@ pub fn run_main(argv: &[String]) -> i32 {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod llc_env_tests {
+    use super::*;
+
+    /// `LLRM_LLC` was read only for `llrm-llc`: an m68k A/B naming another
+    /// build's llc ran the sibling backend on both sides and reported 0
+    /// diffs.
+    #[test]
+    fn a_set_llrm_llc_moves_every_backend_not_only_the_default() {
+        let named = Path::new("/other/build/llrm-llc");
+        let beside = Some(PathBuf::from("/here/llrm-m68k-llc"));
+        assert_eq!(llc_in(Some(named), "llrm-m68k-llc", beside.clone()), Path::new("/other/build/llrm-m68k-llc"));
+        assert_eq!(llc_in(Some(named), "llrm-llc", beside.clone()), named);
+        assert_eq!(llc_in(None, "llrm-m68k-llc", beside), Path::new("/here/llrm-m68k-llc"));
+    }
+}
