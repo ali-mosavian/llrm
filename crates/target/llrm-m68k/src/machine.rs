@@ -349,7 +349,7 @@ impl Tti for M68k {
         &self,
         name: &str,
         ret: Option<Ty>,
-        _: &[Ty],
+        args: &[Ty],
         kind: CostKind,
     ) -> Cost {
         if let Some(Ty::Int(bits)) = ret {
@@ -369,11 +369,13 @@ impl Tti for M68k {
                 return Cost::of(cost);
             }
         }
-        if llrm_mir::tti::is_free_intrinsic(name) {
-            Cost::FREE
-        } else {
-            llrm_mir::tti::base_intrinsic_cost(name).unwrap_or(Cost::INVALID)
-        }
+        llrm_mir::tti::basic_intrinsic_cost(self, name, ret, args, kind)
+    }
+
+    /// `isFMAFasterThanFMulAndFAdd`: the 68000 family has no fused
+    /// multiply-add, so `llvm.fmuladd` is a multiply and an add.
+    fn fmuladd_is_fused(&self) -> bool {
+        false
     }
 
     fn opt_size_inline_byte_gate(&self) -> bool {
