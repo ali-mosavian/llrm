@@ -1781,6 +1781,12 @@ pub trait Tti {
         false
     }
 
+    /// PINLESS-X86-CSR-SCALE: `Tuning::csr_cost_scale`, the pin's 30 by
+    /// default.
+    fn csr_cost_scale(&self) -> u32 {
+        30
+    }
+
     /// Whether one wider store of constants may start off its own size
     /// (`allowsMemoryAccess` calls the unaligned store fast). False: it starts
     /// at a multiple of its size.

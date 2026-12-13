@@ -420,6 +420,9 @@ impl llrm_target::Target for M64 {
                     .map(|one| {
                         one.with_tuning(llrm_mir::target::Tuning {
                             inline_size_guard_at_size: true,
+                            // PINLESS PINLESS-X86-CSR-SCALE (owner x86-m64,
+                            // review 2027-03-13): see `Tuning::csr_cost_scale`.
+                            csr_cost_scale: 70,
                             // DEVIATE OS-OUTLINE-TRIAL (owner
                             // llrm-target-m68k, exit 2026-12-31): see Tuning.
                             // The pin inlines these copies too.
