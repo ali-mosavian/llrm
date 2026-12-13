@@ -109,6 +109,27 @@ impl TargetRegisterInfo for X86SizeRegisterInfo {
     }
 }
 
+/// `X86RegisterInfo` with the target's `getCSRCostScale`
+/// (`Tuning::csr_cost_scale`).
+pub struct X86TunedRegisterInfo(pub u32);
+
+impl TargetRegisterInfo for X86TunedRegisterInfo {
+    fn copy_cost(&self) -> u32 {
+        X86RegisterInfo.copy_cost()
+    }
+
+    fn csr_first_use_cost(
+        &self,
+        any_saved: bool,
+    ) -> u32 {
+        X86RegisterInfo.csr_first_use_cost(any_saved)
+    }
+
+    fn csr_cost_scale(&self) -> u32 {
+        self.0
+    }
+}
+
 /// `X86RegisterInfo`.
 pub struct X86RegisterInfo;
 
