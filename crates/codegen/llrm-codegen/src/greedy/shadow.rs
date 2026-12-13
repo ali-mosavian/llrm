@@ -1728,7 +1728,7 @@ pub fn decide_with_split(
     }
     for (reg, root) in &fixed_regs {
         greedy.fixed.insert(*reg);
-        greedy.matrix.vrm.assign_virt2phys(*reg, *root);
+        greedy.matrix.assign_outside(*reg, *root);
     }
     if llrm_support::env_flag!("LLRM_GREEDY_DECISIONS") {
         eprintln!("== {}", body.name);
