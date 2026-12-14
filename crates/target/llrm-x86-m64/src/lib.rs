@@ -428,8 +428,8 @@ impl llrm_target::Target for M64 {
                             // The pin inlines these copies too.
                             inline_outline_trial_at_size: true,
                             inline_outline_trial_max_callees: Some(8),
-                            // DEVIATE LATE-MEMCPYOPT-SIZE (owner x86-m32-b,
-                            // exit 2026-12-12): see Tuning. QB m64 Os -119 B
+                            // DEVIATE LATE-MEMCPYOPT-SIZE (owner x86-m32,
+                            // exit 2027-03-13): see Tuning. QB m64 Os -119 B
                             // (synth -63, dialog -56), no file worse.
                             late_memcpyopt_at_size: true,
                             // DEVIATE SINK-COMMON-SIZE-M64 (owner x86-m64, exit

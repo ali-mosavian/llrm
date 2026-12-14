@@ -1575,7 +1575,7 @@ fn simplified_clocks(
     crate::profit::operation(run.context, run.layout, run.function, run.callees, inst, costs)
 }
 
-/// DEVIATE PL6 (owner x86-m32; exit 2026-12-10: the pin's `computePeelCount`
+/// DEVIATE PL6 (owner x86-m32; exit 2027-03-13: the pin's `computePeelCount`
 /// grows a count for folding phis, or gcc's header threading is translated):
 /// the first iteration of an innermost loop is peeled where its entry
 /// constants fold away cost that, at the speed rate, repays the copy. gcc
@@ -1585,6 +1585,8 @@ fn simplified_clocks(
 /// over one iteration priced by the target's operation clocks (its folded
 /// share is `rolled - unrolled`);
 /// the copy is the loop's size at about `BYTES_PER_COST` bytes a unit.
+/// Renewed 2026-12-15 on the mandel figure above; re-measure (PL6 on/off, QB
+/// clocks and mandel) by 2027-02-15.
 fn peels_folded_entry(
     run: &mut Run,
     se: &mut ScalarEvolution,
