@@ -383,7 +383,9 @@ impl TargetInstrInfo for X86InstrInfo<'_> {
     /// pin: `split_lea_symbols.c` 13312 B and 121 rip-leas (pin 13400 B,
     /// 122); `memory_expansion.c` 154960 B and 1006 rip-leas (pin 129400 B,
     /// 724: 1.39x, 1.41x on 2026-12-08). The remake-at-both variant was not
-    /// rebuilt: its 2026-12-08 figures stand.
+    /// rebuilt: its 2026-12-08 figures stand. Recorded measure: those object
+    /// sizes and rip-lea counts; re-measure by 2027-01-07, owner
+    /// greedy-anyisa.
     fn remake_at_split(
         &self,
         def: &Insn,

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/earlytaildup.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/earlytaildup.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/earlytaildup.rs sha256:eca567416c52906e98445259c2c41fe628cfc37b791c06676f1206bd218f9938 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/earlytaildup.rs sha256:a89b7942f81e62c4f2d0ccf6c07a632208f73ce94bc9eb689119c0fd8e4a269f -->
 
 # earlytaildup
 
@@ -60,6 +60,7 @@ limit of one instruction. The pin raises it to `TailDupIndirectBranchSize`
 speed rule for branch prediction; at -Os bytes decide (computed_goto -Os
 arm64: 296 B kept, 348 B copied). Renewed 2026-12-15: computed_goto -Os
 arm64 is 65 instructions, 392 B of text here and 98, 580 B from the pin.
+Recorded measure: those two counts; re-measure by 2027-01-07, owner arm64.
 
 ## Example
 The unit tests: a join of two arms with one `mov` is a candidate;

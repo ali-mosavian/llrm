@@ -2383,6 +2383,8 @@ impl crate::model::passes::LIRTransform for FixedCopies {
 /// first half of the exit; the counter with the step removed is not yet
 /// measured (needs a gate run):
 /// docs/working/cr1-remove-step-card-2026-12-15.md.
+/// Recorded measure: the cold narrow-read counter; re-measure by 2027-01-07,
+/// owner greedy-anyisa.
 pub struct ColdReadCopies {
     pub classes: std::rc::Rc<RegisterClasses>,
     pub segments: crate::backend::target::Segments,

@@ -55,6 +55,7 @@
 //! speed rule for branch prediction; at -Os bytes decide (computed_goto -Os
 //! arm64: 296 B kept, 348 B copied). Renewed 2026-12-15: computed_goto -Os
 //! arm64 is 65 instructions, 392 B of text here and 98, 580 B from the pin.
+//! Recorded measure: those two counts; re-measure by 2027-01-07, owner arm64.
 //!
 //! # Example
 //! The unit tests: a join of two arms with one `mov` is a candidate;
