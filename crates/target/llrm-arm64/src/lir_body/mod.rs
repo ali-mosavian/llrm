@@ -34,7 +34,7 @@ use llrm_codegen::support::hash::IndexMap;
 use llrm_lir::registers::{RegId, Regs};
 use llrm_lir::{Addr as LirAddr, AddressRef, Held, Imm, Loc, Mem, Operation, Reg as LirRegLoc, Semantics, Space};
 use llrm_spike_mf::mfunc::Reg as MfReg;
-use llrm_support::hash::HashMap;
+use llrm_support::hash::{HashMap, HashSet};
 
 use crate::lir_view::{from_lir as machine_register, to_lir as lir_register};
 use crate::mc::inst::{Gpr, Inst, MemObject, MemOperand, Memory, Shift, Target, Vreg, Width};
@@ -414,16 +414,34 @@ fn back(
     cx: &Back,
     what: &Semantics,
 ) -> Result<Op, Unmapped> {
+    BACKS.with(|c| c.set(c.get() + 1));
     let name = what.name.as_deref().unwrap_or("");
     if let Some(op) = common_back(what, name) {
         return Ok(op);
     }
-    integer::back(cx, what)
-        .map(Op::I)
-        .or_else(|| memory::back(cx, what))
-        .or_else(|| float::back(what).map(Op::I))
-        .or_else(|| control::back(cx, what))
-        .ok_or_else(|| Unmapped(name.to_owned()))
+    let converters: [&dyn Fn() -> Option<Op>; 4] =
+        [&|| integer::back(cx, what).map(Op::I), &|| memory::back(cx, what), &|| float::back(what).map(Op::I), &|| {
+            control::back(cx, what)
+        }];
+    if checking() {
+        // The converters take disjoint names: no order is the right one.
+        OVERLAP_CHECKS.with(|c| c.set(c.get() + 1));
+        let matching: Vec<usize> = (0..converters.len()).filter(|&at| converters[at]().is_some()).collect();
+        assert!(matching.len() <= 1, "{name} converts in {matching:?}: the converters overlap");
+    }
+    // A name is one family's: the chain of converters runs once per name, then
+    // the name goes straight to the converter that took it.
+    let known = FAMILY.with(|family| family.borrow().get(name).copied());
+    if let Some(op) = known.and_then(|at| converters[at]()) {
+        return Ok(op);
+    }
+    for (at, convert) in converters.iter().enumerate() {
+        if let Some(op) = convert() {
+            FAMILY.with(|family| family.borrow_mut().insert(name.to_owned(), at));
+            return Ok(op);
+        }
+    }
+    Err(Unmapped(name.to_owned()))
 }
 
 fn common_back(
@@ -834,7 +852,7 @@ pub fn from_lir(
 ) -> Result<MFunc, Unmapped> {
     let mut function = template.clone();
     function.blocks = Vec::new();
-    let joined = tied_values(lowered, template)?;
+    let (joined, mut converted) = tied_values(lowered, template)?;
     // A shared phase numbers the values it makes past the body's last; a value
     // the producer numbered apart and the way back joined again is not one.
     let largest = lowered
@@ -855,13 +873,22 @@ pub fn from_lir(
     }
     let labels = labels(lowered, template);
     let mut generic = Vec::new();
-    for block in lowered.body.blocks.iter() {
+    for (at, block) in lowered.body.blocks.iter().enumerate() {
         let mut rebuilt = MBlock { label: labels[&block.at].clone(), ops: Default::default() };
-        for insn in block.insns.iter() {
+        for (place, insn) in block.insns.iter().enumerate() {
             let what = insn.what.as_ref().expect("a selected instruction");
             if what.name.as_deref() == Some("DBG_VALUE") {
                 let (variable, reg) = lowered.debug_values[&insn.at];
                 rebuilt.ops.push_at(Op::DbgValue { variable, reg }, insn.line);
+                continue;
+            }
+            if let Some(mut op) = converted[at][place].take() {
+                // `tied_values` made it from the tied numbering already.
+                if !joined.is_empty() {
+                    join_registers(&mut op, &joined);
+                }
+                OPERATIONS.with(|c| c.set(c.get() + 1));
+                rebuilt.ops.push_at(op, insn.line);
                 continue;
             }
             let mut again;
@@ -891,9 +918,7 @@ pub fn from_lir(
                     );
                 continue;
             }
-            let mmo = mmo_of(insn, &lowered.body.symbols);
-            let cx = Back { labels: &labels, symbols: &lowered.body.symbols, mmo: mmo.as_ref() };
-            rebuilt.ops.push_at(back(&cx, what)?, insn.line);
+            unreachable!("{:?} was neither converted nor generic", what.name);
         }
         function.blocks.push(rebuilt);
     }
@@ -920,6 +945,7 @@ pub fn from_lir(
     }
     // Each value's class, from the operations that name it with one; a
     // generic copy or a phi takes the class of a value it joins.
+    let generic_places: HashSet<(usize, usize)> = generic.iter().copied().collect();
     let mut fpr: HashMap<u32, bool> = HashMap::default();
     let mut note = |register: Reg| {
         if let (true, MfReg::Virt(value)) = (register.is_virtual(), lir_register(register)) {
@@ -932,7 +958,10 @@ pub fn from_lir(
     }
     for (index, block) in function.blocks.iter().enumerate() {
         for (place, op) in block.ops.iter().enumerate() {
-            if !generic.contains(&(index, place)) {
+            if !{
+                LOOKUPS.with(|c| c.set(c.get() + 1));
+                generic_places.contains(&(index, place))
+            } {
                 let (defs, uses) = op.defs_and_uses();
                 defs.into_iter().chain(uses).for_each(&mut note);
             }
@@ -1023,8 +1052,10 @@ fn generic_copy(what: &Semantics) -> bool {
 fn tied_values(
     lowered: &Lowered,
     template: &MFunc,
-) -> Result<HashMap<u32, u32>, Unmapped> {
+) -> Result<(HashMap<u32, u32>, Vec<Vec<Option<Op>>>), Unmapped> {
     let labels = labels(lowered, template);
+    let mut converted: Vec<Vec<Option<Op>>> =
+        lowered.body.blocks.iter().map(|block| vec![None; block.insns.len()]).collect();
     let mut parent: HashMap<u32, u32> = HashMap::default();
     fn root(
         parent: &HashMap<u32, u32>,
@@ -1051,6 +1082,8 @@ fn tied_values(
     // Where each value is read: (block, instruction), a phi's read at the end
     // of its predecessor.
     let mut reads: HashMap<u32, Vec<(usize, usize)>> = HashMap::default();
+    let block_index: HashMap<i64, usize> =
+        lowered.body.blocks.iter().enumerate().map(|(index, block)| (block.at, index)).collect();
     for (index, block) in lowered.body.blocks.iter().enumerate() {
         for (place, insn) in block.insns.iter().enumerate() {
             for value in &insn.uses {
@@ -1059,7 +1092,8 @@ fn tied_values(
         }
         for phi in block.phis.iter() {
             for (from, value) in &phi.incoming {
-                let from = lowered.body.blocks.iter().position(|block| block.at == *from).unwrap_or(usize::MAX);
+                LOOKUPS.with(|c| c.set(c.get() + 1));
+                let from = block_index.get(from).copied().unwrap_or(usize::MAX);
                 reads.entry(tied_old(value)).or_default().push((from, usize::MAX));
             }
         }
@@ -1082,7 +1116,9 @@ fn tied_values(
         };
         let mmo = mmo_of(insn, &lowered.body.symbols);
         let cx = Back { labels: &labels, symbols: &lowered.body.symbols, mmo: mmo.as_ref() };
-        let (defs, uses) = back(&cx, &what)?.defs_and_uses();
+        let op = back(&cx, &what)?;
+        let (defs, uses) = op.defs_and_uses();
+        converted[index][place] = Some(op);
         for (named, body) in [(numbers(defs), old(&insn.defines)), (numbers(uses), old(&insn.uses))] {
             let dropped: Vec<u32> = body.iter().copied().filter(|value| !named.contains(value)).collect();
             let added: Vec<u32> = named.iter().copied().filter(|value| !body.contains(value)).collect();
@@ -1116,7 +1152,7 @@ fn tied_values(
     // A later definition the producer numbered apart is its register again.
     let mut joined: HashMap<u32, u32> = lowered.tied.iter().map(|(&new, &old)| (new, root(&parent, old))).collect();
     joined.extend(parent.keys().map(|&value| (value, root(&parent, value))));
-    Ok(joined)
+    Ok((joined, converted))
 }
 
 fn virtual_value(register: Reg) -> Option<u32> {
@@ -1127,6 +1163,20 @@ fn virtual_value(register: Reg) -> Option<u32> {
 }
 
 thread_local! {
+    /// Operations the way back converted (`back`), and operations it placed
+    /// from a conversion.
+    static BACKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static OPERATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Operations the overlap check looked at.
+    static OVERLAP_CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The converter that took each operation name, found once.
+    static FAMILY: std::cell::RefCell<HashMap<String, usize>> = std::cell::RefCell::new(HashMap::default());
+    /// Operations that reached the float/vector converter (a long chain of
+    /// candidate names).
+    static FLOAT_PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Entries looked up (a set or map probe counts one, a scan its length) to
+    /// place generic copies and phi sources in `from_lir`/`tied_values`.
+    static LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static CHECK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static CHECKED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     static REFUSED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
@@ -1230,4 +1280,51 @@ pub fn round_trip(function: &MFunc) -> Result<MFunc, String> {
     let total: usize = function.blocks.iter().map(|block| block.ops.len()).sum();
     CHECKED.with(|checked| checked.set(checked.get() + total as u64));
     Ok(again)
+}
+
+/// The lookups made on this thread, for the tests.
+#[cfg(test)]
+pub(crate) fn lookups() -> usize {
+    LOOKUPS.with(std::cell::Cell::get)
+}
+
+/// The conversions made and the operations placed on this thread, for the
+/// tests.
+#[cfg(test)]
+pub(crate) fn conversions() -> (usize, usize) {
+    (BACKS.with(std::cell::Cell::get), OPERATIONS.with(std::cell::Cell::get))
+}
+
+/// `op`'s virtual registers as `joined` numbers them.
+fn join_registers(
+    op: &mut Op,
+    joined: &HashMap<u32, u32>,
+) {
+    use crate::lir_view::Class;
+    use crate::mc::visit::RegRef;
+    op.visit(&mut |register, _| {
+        let (key, class) = match &register {
+            RegRef::Gpr(_) => (register.key(), Class::Gpr),
+            RegRef::Fpr(_) => (register.key(), Class::Fpr),
+        };
+        let Some(&to) = virtual_value(key).and_then(|value| joined.get(&value)) else { return };
+        match (register, machine_register(MfReg::Virt(to), class)) {
+            (RegRef::Gpr(place), Reg::Gpr(new)) => *place = new,
+            (RegRef::Fpr(place), Reg::Fpr(new)) => *place = new,
+            _ => unreachable!("a class keeps its class"),
+        }
+    });
+}
+
+/// The operations that reached the float converter on this thread, for the
+/// tests.
+#[cfg(test)]
+pub(crate) fn float_probes() -> usize {
+    FLOAT_PROBES.with(std::cell::Cell::get)
+}
+
+/// The operations checked for converter overlap on this thread, for the tests.
+#[cfg(test)]
+pub(crate) fn overlap_checks() -> usize {
+    OVERLAP_CHECKS.with(std::cell::Cell::get)
 }

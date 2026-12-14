@@ -216,7 +216,7 @@ fn loop_depths(graph: &Graph) -> Vec<u32> {
 /// the entry and the end of every return.
 pub fn place(function: &MFunc) -> Option<Wrapped> {
     let count = function.blocks.len();
-    if function.dynamic || count < 2 {
+    if function.dynamic || function.realign().is_some() || count < 2 {
         return None;
     }
     let labels: HashMap<&str, usize> =

@@ -454,6 +454,11 @@ impl Declared {
             .collect()
     }
 
+    /// How many names this run has declared: a number that moves with each.
+    pub fn declared_count(&self) -> usize {
+        self.pending.len()
+    }
+
     /// The name of a function declared and not yet placed in the module.
     pub fn pending_name(
         &self,
@@ -3440,8 +3445,14 @@ pub fn run_checked(
     unit: &mut Unit,
     analyses: &mut Analyses,
 ) -> PreservedAnalyses {
-    let preserved = pass.run(unit, analyses);
+    let before = unit.function.mark();
+    let mut preserved = pass.run(unit, analyses);
     check_phi_arity(pass.name(), unit.function);
+    // A pass that names nothing kept but left every edge as it was keeps the
+    // CFG analyses: the next one does not build the loops and trees again.
+    if !preserved.cfg_preserved() && crate::depends::cfg_unchanged_since(unit.context, unit.function, before) {
+        preserved = preserved.preserve_cfg();
+    }
     preserved
 }
 

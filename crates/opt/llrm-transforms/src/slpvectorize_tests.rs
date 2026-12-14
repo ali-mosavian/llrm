@@ -529,6 +529,27 @@ fn seed_attempts_share_one_scalar_evolution_session_until_a_tree_is_emitted() {
     assert!(made <= 3, "{made} sessions");
 }
 
+/// A function of several blocks, each with two phis that do not pay: every
+/// block made its own scalar-evolution session (dominators and loops of the
+/// whole function; synth.c made 544 for 0.42 G of its 24 G Ir compile). One
+/// serves the function until a tree is emitted.
+#[test]
+fn the_blocks_of_a_function_share_one_scalar_evolution_session_until_a_tree_is_emitted() {
+    let mut text = String::from("define i32 @f(i1 %c, i32 %a, i32 %b, i32 %d, i32 %e2) {\nstart:\n  br label %t0\n");
+    let blocks = 6;
+    for at in 0..blocks {
+        text.push_str(&format!(
+            "t{at}:\n  br i1 %c, label %l{at}, label %r{at}\nl{at}:\n  br label %j{at}\nr{at}:\n  br label %j{at}\nj{at}:\n  %p{at} = phi i32 [ %a, %l{at} ], [ %b, %r{at} ]\n  %q{at} = phi i32 [ %d, %l{at} ], [ %e2, %r{at} ]\n  %s{at} = add i32 %p{at}, %q{at}\n  call void @use(i32 %s{at})\n  br label %t{}\n",
+            at + 1
+        ));
+    }
+    text.push_str(&format!("t{blocks}:\n  ret i32 0\n}}\ndeclare void @use(i32)\n"));
+    let before = llrm_analysis::scev::analysis::sessions_made();
+    run(&text);
+    let made = llrm_analysis::scev::analysis::sessions_made() - before;
+    assert!((1..=2).contains(&made), "{made} sessions for {blocks} blocks");
+}
+
 const TRIM_STORE_TREE: &str = include_str!("../tests/slp/trim_store_tree.ll");
 
 /// object_extent_loop (arm64 -O2): `store (fmul (uitofp (trunc i)), 0.5)` over

@@ -89,11 +89,12 @@ pub fn builder_target(platform: Platform) -> BuilderTarget {
         vector_registers: llrm_sdag::lowering::TargetLoweringInfo::aarch64().vector_registers(),
         soft_float: false,
         stack_align: Some(16),
-        max_alloca_align: Some(16),
+        max_alloca_align: None,
         // The inline expansion has no `q` type (SD13): the calling hook makes
         // every constant copy and fill within the pin's limits.
         tuning: tuning(),
         native_atomics: true,
+        native_minmax_atomics: true,
         // `dmb` for every system fence (a monotonic one is not IR).
         fence_instruction: Some(llrm_mir::opcode::AtomicOrdering::Acquire),
         jump_tables: true,

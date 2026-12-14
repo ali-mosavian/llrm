@@ -618,6 +618,7 @@ pub(crate) fn run_block(
     outer: &Outer,
     tti: &dyn Tti,
     block: BlockId,
+    scevs: &mut crate::slpphi::Scevs,
 ) -> bool {
     let mut changed = false;
     {
@@ -635,7 +636,7 @@ pub(crate) fn run_block(
                 groups.push(Vec::new());
             }
         }
-        let mut session = Session::new(context, layout, declared, outer, tti, block, Roots::Inserts);
+        let mut session = Session::new(context, layout, declared, outer, tti, block, Roots::Inserts, scevs);
         for group in groups {
             changed |= vectorize_inserts(&mut session, function, &group);
         }

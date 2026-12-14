@@ -877,6 +877,12 @@ impl FunctionPass for PerLoop {
 /// (`revisitCurrentLoop`); each of them goes through the whole of LPM1 again.
 ///
 /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/LoopPassManager.cpp#L270>
+///
+/// DEVIATE MSSA-LOOP-UPDATER (owner arm64, exit 2027-03-14): the pin's loop
+/// passes keep one MemorySSA across the group through `MemorySSAUpdater`
+/// (74 builds over 109 adaptors on synth.c); ours edit the CFG or memory
+/// without it, so the next `Licm` builds one again (245 builds, 1.01 G of
+/// 24.2 G Ir).
 struct LoopPassManager {
     /// The passes in order, the unswitch last.
     passes: Vec<Box<dyn FunctionPass>>,

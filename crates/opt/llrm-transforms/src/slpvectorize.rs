@@ -331,16 +331,48 @@ fn run_function(
     }
     let mut changed = !plan.is_empty();
     // One tree at a time, the function read again after each.
-    while let Some((tree, align)) = next_tree(context, layout, function, outer, tti) {
-        crate::slptree::emit(context, layout, declared, function, &tree, align);
-        changed = true;
+    // The scan resumes where the last tree was found: windows before it did not
+    // pay and their stores are untouched. When the rest has nothing, one scan
+    // from the first window decides whether the emitted trees made any pay.
+    let mut resume: Option<Cursor> = None;
+    loop {
+        match next_tree(context, layout, function, outer, tti, resume) {
+            Some((tree, align, at)) => {
+                crate::slptree::emit(context, layout, declared, function, &tree, align);
+                changed = true;
+                resume = Some(at);
+            }
+            None if resume.is_some() => resume = None,
+            None => break,
+        }
     }
     // `runImpl` takes a block's phis and inserts before the next block's.
+    let mut scevs = crate::slpphi::Scevs::default();
     for block in llrm_mir::blockorder::post_order_traversal(function) {
-        changed |= crate::slpphi::run_block(context, layout, declared, function, outer, tti, block);
-        changed |= crate::slpinsert::run_block(context, layout, declared, function, outer, tti, block);
+        changed |= crate::slpphi::run_block(context, layout, declared, function, outer, tti, block, &mut scevs);
+        changed |= crate::slpinsert::run_block(context, layout, declared, function, outer, tti, block, &mut scevs);
     }
     changed
+}
+
+/// Where a scan stands: block, chain, width (widest first) and window, in the
+/// order the scan visits them.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Cursor {
+    block: usize,
+    chain: usize,
+    vf: std::cmp::Reverse<u64>,
+    window: usize,
+}
+
+thread_local! {
+    static TRIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Windows tried on this thread, for the tests.
+#[cfg(test)]
+pub(crate) fn tries() -> usize {
+    TRIES.with(std::cell::Cell::get)
 }
 
 /// The first window of stores, by `vectorizeStores`' order, whose values make a
@@ -351,14 +383,15 @@ fn next_tree(
     function: &Function,
     outer: &Outer,
     tti: &dyn Tti,
-) -> Option<(crate::slptree::Tree, Option<u64>)> {
+    from: Option<Cursor>,
+) -> Option<(crate::slptree::Tree, Option<u64>, Cursor)> {
     let unit = MemUnit::within(context, layout, function, outer);
     let mut session = llrm_analysis::scev::analysis::ScevSession::of(context, function, outer);
-    let position = crate::slptree::positions(function);
+    let position = crate::slptree::standing(function, 0, || crate::slptree::positions(function));
     session.ask_within(context, layout, &outer.globals, &outer.metadata, function, |se, cx| {
         let scaler = crate::slptree::Scaler::new(se, cx);
-        for block in llrm_mir::blockorder::post_order_traversal(function) {
-            for (ty, run) in chains(&unit, function, block) {
+        for (block_at, block) in llrm_mir::blockorder::post_order_traversal(function).into_iter().enumerate() {
+            for (chain_at, (ty, run)) in chains(&unit, function, block).into_iter().enumerate() {
                 let (lane, bytes) = lane_of(unit.context, ty).expect("a lane type");
                 let widest = (u64::from(tti.vector_register_bits()) / (bytes * 8)).max(1);
                 let mut vf = (widest.min(run.len() as u64)).next_power_of_two();
@@ -369,10 +402,16 @@ fn next_tree(
                     .store_minimum_vf(((tti.min_vector_register_bits() as u64 / (bytes * 8)).max(2)) as u32, lane, lane)
                     .max(2);
                 while vf >= u64::from(floor).max(2) {
-                    for window in run.windows(vf as usize) {
+                    for (window_at, window) in run.windows(vf as usize).enumerate() {
+                        let here =
+                            Cursor { block: block_at, chain: chain_at, vf: std::cmp::Reverse(vf), window: window_at };
+                        if from.is_some_and(|from| here < from) {
+                            continue;
+                        }
                         if window.iter().all(|seed| matches!(seed.value, Operand::Constant(_))) {
                             continue;
                         }
+                        TRIES.with(|tries| tries.set(tries.get() + 1));
                         let stores: Vec<InstId> = window.iter().map(|seed| seed.store).collect();
                         let align = window[0].align;
                         if let Some(tree) = crate::slptree::try_window(
@@ -386,7 +425,7 @@ fn next_tree(
                             tti,
                             &scaler,
                         ) {
-                            return Some((tree, align));
+                            return Some((tree, align, here));
                         }
                     }
                     vf /= 2;

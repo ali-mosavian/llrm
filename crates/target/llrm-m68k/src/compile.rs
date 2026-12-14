@@ -599,7 +599,9 @@ fn trial_won(
 /// multiply (its price counts the `__mulsi3` the program links, mul_synth.rs)
 /// and the two that win: over 13 units at -O1, compare_destinations won 426 of
 /// 561 builds and address_data_uses 53 of 246, against remat 4 of 335 and
-/// global_copies 16 of 408.
+/// global_copies 16 of 408. QuickrBasic at -O1: -15% compile instructions,
+/// +0.2-0.3% bytes, corpus clocks geomean 0.996-0.998; known_loads_walks is
+/// +2-2.5%, carried by global_copies.
 #[derive(Clone, Copy)]
 struct TrialSet {
     mul: bool,

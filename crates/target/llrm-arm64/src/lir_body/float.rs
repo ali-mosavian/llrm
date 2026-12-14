@@ -754,6 +754,7 @@ const OP_ARRANGEMENTS: [Arrangement; 7] = [
 ];
 
 pub(super) fn back(what: &Semantics) -> Option<Inst> {
+    super::FLOAT_PROBES.with(|c| c.set(c.get() + 1));
     let name = what.name.as_deref()?;
     let (dest, s) = (what.dests.first(), &what.sources);
     if name == "NOTv16i8" || name == "NOTv8i8" {

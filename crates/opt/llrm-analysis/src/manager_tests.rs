@@ -274,8 +274,8 @@ b2:
     let seen = seen.take();
     assert_eq!(seen[0].loops.len(), 1);
     assert!(Rc::ptr_eq(&seen[0], &seen[1]), "found again though the CFG was kept");
-    assert!(!Rc::ptr_eq(&seen[1], &seen[2]));
-    assert_eq!(seen[1], seen[2]);
+    // A pass that names nothing but moves no edge keeps the CFG set too.
+    assert!(Rc::ptr_eq(&seen[1], &seen[2]), "built again though no edge moved");
 }
 
 /// Summaries and GlobalsAA ran points-to over every body with a shape of its

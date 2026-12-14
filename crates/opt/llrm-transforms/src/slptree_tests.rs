@@ -217,3 +217,113 @@ fn a_shuffle_of_a_trimmed_entry_is_a_plain_gather() {
     super::compact(&mut entries, &[true, true], &[0, 1]);
     assert_eq!(entries[1].source, None);
 }
+
+/// Every block of a function rebuilt the whole function's instruction
+/// positions and pure-call set for its first window (blocks x instructions:
+/// 7.9 M instruction visits over 608 builds on QB `synth.c`, 40% of SLP's
+/// instructions). They are made once for each state of the function.
+#[test]
+fn function_wide_facts_are_made_once_per_state_of_the_function_not_per_block() {
+    let mut module = parsed(
+        "define i32 @f(i32 %a) {\nentry:\n  %x = add i32 %a, 1\n  br label %b1\nb1:\n  %dead = add i32 %x, 9\n  %y = add i32 %x, 2\n  br label %b2\nb2:\n  %z = add i32 %y, 3\n  ret i32 %z\n}\n",
+    );
+    let function = crate::testing::f(&mut module);
+    let count = |function: &llrm_mir::module::Function| {
+        function.layout().iter().map(|block| function.iter_block(*block).count()).sum::<usize>()
+    };
+    let (before, instructions) = (super::standing_builds(), count(function));
+    for _ in 0..3 {
+        let facts = super::standing(function, 0, || super::positions(function));
+        assert_eq!(facts.len(), instructions);
+    }
+    assert_eq!(super::standing_builds() - before, 1, "one build for three blocks asking");
+    let dead = function.iter_block(function.layout()[1]).next().expect("%dead");
+    function.erase(dead).expect("nothing reads %dead");
+    let facts = super::standing(function, 0, || super::positions(function));
+    assert_eq!(facts.len(), instructions - 1, "the facts follow the function");
+    assert_eq!(super::standing_builds() - before, 2, "an edit makes them again, once");
+    super::standing(function, 1, || super::positions(function));
+    assert_eq!(super::standing_builds() - before, 3, "a name declared since makes them again");
+}
+
+/// `groups` stores of four consecutive floats that do not pay (four unrelated
+/// arguments), then `trees` of the `fmuladd` shape that does.
+fn failing_groups_then_trees(
+    groups: usize,
+    trees: usize,
+) -> String {
+    let mut text = String::from("declare float @llvm.fmuladd.f32(float, float, float)\n");
+    text += "define void @f(ptr %in, ptr %coef, ptr %out, ptr noalias %junk, float %x0, float %x1, float %x2, float %x3) {\n";
+    for group in 0..groups {
+        for lane in 0..4 {
+            text +=
+                &format!("  %j{group}_{lane} = getelementptr inbounds float, ptr %junk, i64 {}\n", group * 4 + lane);
+            text += &format!("  store float %x{lane}, ptr %j{group}_{lane}, align 4\n");
+        }
+    }
+    for tree in 0..trees {
+        text += &format!("  %a{tree} = load float, ptr %in, align 4\n");
+        for lane in 0..4 {
+            text += &format!("  %cp{tree}_{lane} = getelementptr inbounds float, ptr %coef, i64 {}\n", tree * 4 + lane);
+            text += &format!("  %c{tree}_{lane} = load float, ptr %cp{tree}_{lane}, align 4\n");
+            text += &format!(
+                "  %m{tree}_{lane} = call float @llvm.fmuladd.f32(float %a{tree}, float %c{tree}_{lane}, float 1.0)\n"
+            );
+            text += &format!("  %f{tree}_{lane} = fadd float %m{tree}_{lane}, 1.285000e+02\n");
+        }
+        for lane in 0..4 {
+            text += &format!("  %op{tree}_{lane} = getelementptr inbounds float, ptr %out, i64 {}\n", tree * 4 + lane);
+            text += &format!("  store float %f{tree}_{lane}, ptr %op{tree}_{lane}, align 4\n");
+        }
+    }
+    text + "  ret void\n}\n"
+}
+
+/// After each tree the scan began again at the first window, so the windows
+/// that did not pay were tried again for every tree (trees x windows: 26 trees
+/// made 3,500 tries of 308 windows on QB `synth.c`, 83% of SLP's store pass).
+/// The scan resumes where the tree was found, then once more from the start.
+#[test]
+fn a_window_that_does_not_pay_is_tried_once_per_scan_not_once_per_tree() {
+    let (groups, trees) = (6, 5);
+    let before = crate::slpvectorize::tries();
+    let text = run(&failing_groups_then_trees(groups, trees));
+    assert_eq!(text.matches("store <4 x float>").count(), trees, "{text}");
+    let tries = crate::slpvectorize::tries() - before;
+    let one_scan = {
+        let before = crate::slpvectorize::tries();
+        run(&failing_groups_then_trees(groups, 0));
+        crate::slpvectorize::tries() - before
+    };
+    assert!(one_scan > 0, "the failing groups are tried");
+    assert!(
+        tries <= 2 * one_scan + 3 * trees,
+        "{tries} tries for {trees} trees; one scan of the failing groups is {one_scan}"
+    );
+}
+
+/// A chain of `n` unrelated adds whose tree does not pay.
+fn failing_chain(n: usize) -> String {
+    let params: Vec<String> = (0..n).map(|i| format!("i32 %a{i}")).collect();
+    let mut text = format!("define i32 @f({}) {{\n", params.join(", "));
+    text += "  %s1 = add i32 %a0, %a1\n";
+    for i in 2..n {
+        text += &format!("  %s{i} = add i32 %s{}, %a{i}\n", i - 1);
+    }
+    text + &format!("  ret i32 %s{}\n}}\n", n - 1)
+}
+
+/// Every link of a reduction chain whose tree did not pay was tried again as a
+/// root of its own shorter chain (the pin's `AnalyzedReductionsRoots` skips
+/// them): a chain of 60 adds built trees for ~590-value sub-chains one by one,
+/// 460,000 windows in 100 s of `llc -O3` on `vector_divide_lanes_run.c`. One
+/// chain has at most `n` windows per width and fewer than `n` widths.
+#[test]
+fn the_links_of_a_chain_that_did_not_pay_are_not_tried_as_roots() {
+    let n = 60;
+    let before = crate::slpreduction::tries();
+    run(&failing_chain(n));
+    let tries = crate::slpreduction::tries() - before;
+    assert!(tries > 0, "the chain is tried");
+    assert!(tries <= n * n, "{tries} windows for one chain of {n} values");
+}

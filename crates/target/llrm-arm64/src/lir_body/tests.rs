@@ -1389,3 +1389,118 @@ fn a_split_edge_comes_back_with_its_edge_noted() {
         function.split_edges
     );
 }
+
+/// `n` handlers each taking a phi of two dispatches' values.
+fn phi_handlers(n: u32) -> MFunc {
+    let mut function = MFunc::new("t");
+    function.next_register = Gpr::FIRST_VIRTUAL + 4 * n + 8;
+    let handlers: Vec<String> = (0..n).map(|k| format!("h{k}")).collect();
+    let dispatch = |label: &str, base: u32, target: Gpr| {
+        let mut ops: Vec<Op> = (0..n).map(|k| Op::Imm { dst: g(base + k), bits: 64, value: k as u64 }).collect();
+        ops.push(Op::Imm { dst: target, bits: 64, value: 0 });
+        ops.push(Op::IndirectJump { rn: target, targets: handlers.clone() });
+        MBlock { label: label.into(), ops: ops.into() }
+    };
+    function.blocks = vec![
+        MBlock {
+            label: "entry".into(),
+            ops: vec![
+                Op::Imm { dst: g(3 * n), bits: 64, value: 0 },
+                Op::I(Inst::CompareBranch {
+                    nonzero: true,
+                    width: Width::X,
+                    rt: g(3 * n),
+                    target: Target::Label("d2".into()),
+                }),
+            ]
+            .into(),
+        },
+        dispatch("d1", 0, g(3 * n + 1)),
+        dispatch("d2", n, g(3 * n + 2)),
+    ];
+    for (k, label) in handlers.iter().enumerate() {
+        let k = k as u32;
+        function
+            .blocks
+            .push(
+                MBlock {
+                    label: label.clone(),
+                    ops: vec![
+                        Op::Phi {
+                            dst: Reg::Gpr(g(2 * n + k)),
+                            incoming: vec![(Reg::Gpr(g(k)), "d1".into()), (Reg::Gpr(g(n + k)), "d2".into())],
+                        },
+                        Op::Copy { dst: Reg::Gpr(Gpr(0)), src: Reg::Gpr(g(2 * n + k)) },
+                        Op::Return { uses: vec![Reg::Gpr(Gpr(0))], tail: None },
+                    ]
+                    .into(),
+                },
+            );
+    }
+    function
+}
+
+/// Every phi source is a copy in its predecessor, and `from_lir` found each
+/// copy among all the copies of the function by a scan (a phi source's
+/// block by a scan of all blocks): lookups grew with copies x operations, 6.2
+/// of the 13.9 Ginstr (debug) phi elimination took on QB `synth.c`.
+#[test]
+fn finding_copies_and_phi_blocks_takes_a_lookup_each_not_a_scan() {
+    let n = 60u32;
+    let mut function = phi_handlers(n);
+    let operations: usize = function.blocks.iter().map(|block| block.ops.len()).sum();
+    let before = lookups();
+    crate::lir_body::stages::eliminate_phis(&mut function, false).expect("lowers");
+    let copies: usize =
+        function.blocks.iter().map(|b| b.ops.iter().filter(|op| matches!(op, Op::Copy { .. })).count()).sum();
+    assert!(copies >= 2 * n as usize, "the premise: a copy per phi source ({copies})");
+    // Two runs of the way back (early SSA is not run here): each looks up once
+    // per operation and phi source.
+    assert!(
+        lookups() - before <= 4 * (operations + copies),
+        "{} lookups for {operations} operations",
+        lookups() - before
+    );
+}
+
+/// The way back converted every operation twice: once in `tied_values` to find
+/// the values one register must hold, again to place it (`back` is a chain of
+/// table scans per operation: 5.8 of the 13.9 Ginstr (debug) of phi
+/// elimination on QB `synth.c`, early SSA the same).
+#[test]
+fn the_way_back_converts_each_operation_once() {
+    let mut function = phi_handlers(40);
+    let (backs, placed) = conversions();
+    crate::lir_body::stages::eliminate_phis(&mut function, false).expect("lowers");
+    let (backs, placed) = (conversions().0 - backs, conversions().1 - placed);
+    assert!(placed >= 100, "the premise: operations were placed ({placed})");
+    assert_eq!(backs, placed, "{backs} conversions for {placed} operations");
+}
+
+/// Every branch, return and call was tried against the float and vector
+/// converter first (hundreds of candidate names built and compared per
+/// operation): a fifth of QB `synth.c`'s operations paid it. A name now finds
+/// its converter once.
+#[test]
+fn an_operation_name_finds_its_converter_once_not_per_operation() {
+    let mut function = phi_handlers(40);
+    let before = float_probes();
+    crate::lir_body::stages::eliminate_phis(&mut function, false).expect("lowers");
+    let probes = float_probes() - before;
+    assert!(probes <= 8, "{probes} float probes for 40 handlers: one per distinct name at most");
+}
+
+/// A check that looks at nothing passes: under the LIR check every operation
+/// is offered to all four converters and at most one may take it.
+#[test]
+fn the_lir_check_offers_each_operation_to_every_converter() {
+    set_check(true);
+    let mut function = phi_handlers(10);
+    let before = overlap_checks();
+    crate::lir_body::stages::eliminate_phis(&mut function, false).expect("lowers");
+    set_check(false);
+    // The converters see the operations that are not a copy or an immediate:
+    // the fixture's two dispatch jumps, its one compare-and-branch and a return
+    // per handler.
+    assert_eq!(overlap_checks() - before, 10 + 3, "operations checked");
+}

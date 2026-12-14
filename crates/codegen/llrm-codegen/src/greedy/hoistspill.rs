@@ -114,18 +114,22 @@ pub fn run_hoist_spills(
             work.extend(on_path);
         }
     }
-    let mut children: Vec<Vec<usize>> = vec![Vec::new(); tree.blocks];
-    for block in 0..tree.blocks {
+    // Only the blocks on the paths are visited, so only they are children
+    // here (`work` ascends, so the children of a block do too).
+    let mut children: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for &block in &work {
         if let Some(parent) = (tree.idom)(block) {
-            children[parent].push(block);
+            children.entry(parent).or_default().push(block);
         }
     }
+    let no_children: Vec<usize> = Vec::new();
+    let children_of = |block: usize| children.get(&block).unwrap_or(&no_children);
     let mut orders = vec![root];
     let mut at = 0;
     while at < orders.len() {
         let node = orders[at];
         at += 1;
-        orders.extend(children[node].iter().copied().filter(|child| work.contains(child)));
+        orders.extend(children_of(node).iter().copied());
     }
     // runHoistSpills: bottom up.
     let mut below: BTreeMap<usize, (BTreeSet<usize>, u128)> = BTreeMap::new();
@@ -136,7 +140,7 @@ pub fn run_hoist_spills(
             entry.1 = (tree.freq)(block);
             continue;
         }
-        for &child in &children[block] {
+        for &child in children_of(block) {
             if let Some((set, cost)) = below.remove(&child) {
                 let entry = below.entry(block).or_default();
                 entry.1 += cost;
@@ -214,5 +218,28 @@ mod tests {
         let out = diamond([12, 5, 5, 12], &spills);
         assert_eq!(out.remove, vec![2]);
         assert!(out.insert.is_empty());
+    }
+
+    /// A value defined in block 0, spilled in the arms 1 and 2, in a function
+    /// of `blocks` blocks (the rest are unrelated children of block 0): how
+    /// many times the dominator tree is asked. Every spilled value of a large
+    /// function (synth.c `voice`: 1,141 values over 1,724 blocks, 1.97 M asks,
+    /// 219 M instructions) paid for every block of the function, where the
+    /// pin's `getVisitOrders` walks only the blocks between its spills and
+    /// the definition.
+    fn asks(blocks: usize) -> usize {
+        let asked = std::cell::Cell::new(0usize);
+        let idom = |block: usize| {
+            asked.set(asked.get() + 1);
+            if block == 0 { None } else { Some(0) }
+        };
+        let tree = Tree { idom: &idom, blocks, freq: &|_| 10 };
+        let _ = run_hoist_spills(&tree, 0, &ARMS, &mut |_| Some(7));
+        asked.get()
+    }
+
+    #[test]
+    fn test_the_dominator_tree_is_asked_for_the_blocks_on_the_paths_not_for_every_block() {
+        assert_eq!(asks(4_000), asks(4), "asks grew with the blocks of the function");
     }
 }

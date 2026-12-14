@@ -74,6 +74,33 @@ fn test_a_block_may_clobber_callee_saved_registers_and_the_frame_saves_them() {
     }
 }
 
+/// `__asm__ volatile("nop")` has the empty constraint string on aarch64 (no
+/// `~{dirflag}`), which was split into one empty item and refused as
+/// "constraint  is not carried": `call_area_below_saved.c` did not compile at
+/// any level.
+#[test]
+fn test_a_block_with_no_operands_and_no_clobbers_compiles_and_runs() {
+    let clang = clang::clang().expect("this test needs the pin clang built with AArch64 and qemu-aarch64");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/a64_asm_no_operands.c");
+    for level in ["-O0", "-O1", "-O2", "-Os"] {
+        let dir = scratch::dir(&format!("a64asm-nop{level}"));
+        let (object, program) = (dir.join("a.o"), dir.join("a.out"));
+        let done = tools::cc("arm64-linux")
+            .env("LLRM_A64_CLANG", &clang)
+            .args([level, "-w", "-c", "-o"])
+            .arg(&object)
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{level}: {}", String::from_utf8_lossy(&done.stderr));
+        let linked =
+            Command::new("aarch64-linux-gnu-gcc").arg("-static").arg("-o").arg(&program).arg(&object).output().unwrap();
+        assert!(linked.status.success(), "{level}: {}", String::from_utf8_lossy(&linked.stderr));
+        let ran = Command::new("qemu-aarch64").arg(&program).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&ran.stdout), "45\n", "{level}");
+    }
+}
+
 /// A block was a call to the allocator, so a pointer kept across `udiv`/`msub`
 /// moved from `x2` to the callee-saved `x19` and the function saved and
 /// restored it (`divmod`: `str x19`, `ldr x19`). The block now destroys what

@@ -78,6 +78,8 @@
 //! [`unswitchAllTrivialConditions`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/SimpleLoopUnswitch.cpp#L1172),
 //! [`unswitchLoop`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/SimpleLoopUnswitch.cpp#L3431).
 
+use std::rc::Rc;
+
 use llrm_analysis::scev::backedge::ExitCountKind;
 use llrm_analysis::scev::{Cx, ScalarEvolution};
 use llrm_mir::context::{ConstantKind, Context};
@@ -118,9 +120,9 @@ pub struct Run<'a> {
 }
 
 struct Analyzed {
-    tree: DomTree,
-    loops: LoopInfo,
-    assumptions: AssumptionCache,
+    tree: Rc<DomTree>,
+    loops: Rc<LoopInfo>,
+    assumptions: Rc<AssumptionCache>,
 }
 
 impl Analyzed {
@@ -134,7 +136,20 @@ impl Analyzed {
             run.function,
             run.outer.assume_declared(),
         );
-        Self { tree, loops, assumptions }
+        Self { tree: Rc::new(tree), loops: Rc::new(loops), assumptions: Rc::new(assumptions) }
+    }
+
+    /// The manager's, as the pin's pass reads them from the analysis manager
+    /// at each loop: the function is as the pass before left it.
+    fn held(
+        run: &Run,
+        analyses: &mut Analyses,
+    ) -> Self {
+        Self {
+            tree: analyses.get::<llrm_mir::passes::Dominators>(run.context, run.layout, run.function),
+            loops: analyses.get::<llrm_mir::passes::Loops>(run.context, run.layout, run.function),
+            assumptions: analyses.get::<llrm_analysis::scev::analysis::Assumes>(run.context, run.layout, run.function),
+        }
     }
 }
 
@@ -445,8 +460,8 @@ fn build_partial_unswitch_conditional_branch(
                 metadata: run.metadata,
                 function: &*run.function,
                 layout: run.layout,
-                dt: judged_at.map(|(analyzed, _)| &analyzed.tree),
-                assumptions: judged_at.map(|(analyzed, _)| &analyzed.assumptions),
+                dt: judged_at.map(|(analyzed, _)| &*analyzed.tree),
+                assumptions: judged_at.map(|(analyzed, _)| &*analyzed.assumptions),
                 dom_conditions: None,
                 cond_context: None,
                 cxt: judged_at.map(|(_, at)| at),
@@ -1100,9 +1115,10 @@ fn unswitch_loop(
 /// changed.
 pub fn unswitch_loops(
     run: &mut Run,
+    analyses: &mut Analyses,
     non_trivial: bool,
 ) -> bool {
-    let mut analyzed = Analyzed::of(run);
+    let mut analyzed = Analyzed::held(run, analyses);
     let mut headers: Vec<BlockId> =
         analyzed.loops.get_loops_in_reverse_sibling_preorder().iter().rev().map(|one| one.get_header()).collect();
     crate::loopfilter::retain(&mut headers);
@@ -1176,7 +1192,11 @@ impl FunctionPass for SimpleLoopUnswitch {
             outer: &outer,
             partial_done: IdSet::new(),
         };
-        if unswitch_loops(&mut run, self.non_trivial) { PreservedAnalyses::none() } else { PreservedAnalyses::all() }
+        if unswitch_loops(&mut run, analyses, self.non_trivial) {
+            PreservedAnalyses::none()
+        } else {
+            PreservedAnalyses::all()
+        }
     }
 }
 

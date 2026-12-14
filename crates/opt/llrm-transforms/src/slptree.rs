@@ -174,7 +174,7 @@ pub(crate) struct Tree {
     pub(crate) reduction: Option<ReductionInfo>,
     block: BlockId,
     /// The calls of the block that are pure computations (`llvm.fmuladd`).
-    pure_calls: IdSet<InstId>,
+    pure_calls: std::rc::Rc<IdSet<InstId>>,
     /// The vectors stand where the block's order and what they read allow
     /// (`BlockScheduling`): a root with scalar users that stand before its
     /// last lane.
@@ -1893,7 +1893,7 @@ pub(crate) fn try_reduction(
     let tree = Tree {
         entries,
         block,
-        pure_calls: facts.divides.clone(),
+        pure_calls: std::rc::Rc::new(facts.divides.clone()),
         reschedule: false,
         windowed: false,
         reduction: Some(info.clone()),
@@ -2149,7 +2149,7 @@ fn bundles_are_acyclic(
         }
         bundles.push((block, entry.insts.clone(), gathered));
     }
-    if !bundles_order(function, &bundles, &tree.pure_calls, tree.windowed) {
+    if !bundles_order(function, &bundles, &*tree.pure_calls, tree.windowed) {
         llrm_support::debug!("slp", "phi tree: the bundles wait on each other");
         return false;
     }
@@ -3134,8 +3134,8 @@ fn last_phi(
 /// keeps a block's data across the bundles it tries; an attempt that made no
 /// tree leaves the function as it was, so these stand until one is emitted.
 pub(crate) struct BlockFacts {
-    pub(crate) position: IdMap<InstId, usize>,
-    pub(crate) pure_calls: IdSet<InstId>,
+    pub(crate) position: std::rc::Rc<IdMap<InstId, usize>>,
+    pub(crate) pure_calls: std::rc::Rc<IdSet<InstId>>,
     pub(crate) divides: IdSet<InstId>,
 }
 
@@ -3147,11 +3147,54 @@ impl BlockFacts {
         block: BlockId,
     ) -> Self {
         Self {
-            position: positions(function),
-            pure_calls: pure_instructions(unit, declared, function),
+            position: standing(function, 0, || positions(function)),
+            pure_calls: standing(function, declared.declared_count(), || pure_instructions(unit, declared, function)),
             divides: crate::slpschedule::safe_divides(unit.context, function, block),
         }
     }
+}
+
+type Standing = (llrm_mir::module::Mark, usize, std::rc::Rc<dyn std::any::Any>);
+
+thread_local! {
+    /// The function-wide facts of the last function asked, by kind.
+    static STANDING: std::cell::RefCell<Vec<(std::any::TypeId, Standing)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static STANDING_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// `build`'s result for `function` as it stands now (its change mark and the
+/// names declared so far), made once for every block that asks: each block's
+/// facts rebuilt every instruction of the function, so a function of many
+/// blocks paid blocks x instructions.
+pub(crate) fn standing<T: 'static>(
+    function: &Function,
+    declared: usize,
+    build: impl FnOnce() -> T,
+) -> std::rc::Rc<T> {
+    let (mark, kind) = (function.mark(), std::any::TypeId::of::<T>());
+    let held = STANDING.with(|held| {
+        held.borrow()
+            .iter()
+            .find(|(what, (at, count, _))| *what == kind && *at == mark && *count == declared)
+            .map(|(_, (.., value))| value.clone())
+    });
+    if let Some(value) = held {
+        return value.downcast::<T>().expect("the type asked");
+    }
+    STANDING_BUILDS.with(|c| c.set(c.get() + 1));
+    let made = std::rc::Rc::new(build());
+    STANDING.with(|held| {
+        let mut held = held.borrow_mut();
+        held.retain(|(what, _)| *what != kind);
+        held.push((kind, (mark, declared, made.clone())));
+    });
+    made
+}
+
+/// The facts built on this thread, for the tests.
+#[cfg(test)]
+pub(crate) fn standing_builds() -> usize {
+    STANDING_BUILDS.with(std::cell::Cell::get)
 }
 
 /// Where each instruction stands in its block.
@@ -3189,7 +3232,8 @@ pub(crate) fn emit(
     tree: &Tree,
     store_align: Option<u64>,
 ) {
-    let position = positions(function);
+    let standing_position = standing(function, 0, || positions(function));
+    let position = &*standing_position;
     let last_of = |entry: &Entry| *entry.insts.iter().max_by_key(|inst| position[*inst]).expect("a bundle");
     let mut placer = Placer::default();
     // The vector of each entry, children first.
@@ -3578,7 +3622,7 @@ fn reschedule(
     position: &IdMap<InstId, usize>,
 ) {
     for &home in blocks {
-        let mut pure_calls = tree.pure_calls.clone();
+        let mut pure_calls = (*tree.pure_calls).clone();
         pure_calls.extend(function.iter_block(home).filter(|inst| {
             matches!(function.instruction(*inst).opcode, Opcode::Call(_)) && !position.contains_key(inst)
         }));
