@@ -1389,3 +1389,70 @@ fn a_split_edge_comes_back_with_its_edge_noted() {
         function.split_edges
     );
 }
+
+/// Every phi source is a copy in its predecessor, and `from_lir` found each
+/// copy among all the copies of the function by a scan (a phi source's
+/// block by a scan of all blocks): lookups grew with copies x operations, 6.2
+/// of the 13.9 Ginstr (debug) phi elimination took on QB `synth.c`.
+#[test]
+fn finding_copies_and_phi_blocks_takes_a_lookup_each_not_a_scan() {
+    let n = 60u32;
+    let mut function = MFunc::new("t");
+    function.next_register = Gpr::FIRST_VIRTUAL + 4 * n + 8;
+    let handlers: Vec<String> = (0..n).map(|k| format!("h{k}")).collect();
+    let dispatch = |label: &str, base: u32, target: Gpr| {
+        let mut ops: Vec<Op> = (0..n).map(|k| Op::Imm { dst: g(base + k), bits: 64, value: k as u64 }).collect();
+        ops.push(Op::Imm { dst: target, bits: 64, value: 0 });
+        ops.push(Op::IndirectJump { rn: target, targets: handlers.clone() });
+        MBlock { label: label.into(), ops: ops.into() }
+    };
+    function.blocks = vec![
+        MBlock {
+            label: "entry".into(),
+            ops: vec![
+                Op::Imm { dst: g(3 * n), bits: 64, value: 0 },
+                Op::I(Inst::CompareBranch {
+                    nonzero: true,
+                    width: Width::X,
+                    rt: g(3 * n),
+                    target: Target::Label("d2".into()),
+                }),
+            ]
+            .into(),
+        },
+        dispatch("d1", 0, g(3 * n + 1)),
+        dispatch("d2", n, g(3 * n + 2)),
+    ];
+    for (k, label) in handlers.iter().enumerate() {
+        let k = k as u32;
+        function
+            .blocks
+            .push(
+                MBlock {
+                    label: label.clone(),
+                    ops: vec![
+                        Op::Phi {
+                            dst: Reg::Gpr(g(2 * n + k)),
+                            incoming: vec![(Reg::Gpr(g(k)), "d1".into()), (Reg::Gpr(g(n + k)), "d2".into())],
+                        },
+                        Op::Copy { dst: Reg::Gpr(Gpr(0)), src: Reg::Gpr(g(2 * n + k)) },
+                        Op::Return { uses: vec![Reg::Gpr(Gpr(0))], tail: None },
+                    ]
+                    .into(),
+                },
+            );
+    }
+    let operations: usize = function.blocks.iter().map(|block| block.ops.len()).sum();
+    let before = lookups();
+    crate::lir_body::stages::eliminate_phis(&mut function, false).expect("lowers");
+    let copies: usize =
+        function.blocks.iter().map(|b| b.ops.iter().filter(|op| matches!(op, Op::Copy { .. })).count()).sum();
+    assert!(copies >= 2 * n as usize, "the premise: a copy per phi source ({copies})");
+    // Two runs of the way back (early SSA is not run here): each looks up once
+    // per operation and phi source.
+    assert!(
+        lookups() - before <= 4 * (operations + copies),
+        "{} lookups for {operations} operations",
+        lookups() - before
+    );
+}
