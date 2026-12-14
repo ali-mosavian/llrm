@@ -242,4 +242,6 @@ fn function_wide_facts_are_made_once_per_state_of_the_function_not_per_block() {
     let facts = super::standing(function, 0, || super::positions(function));
     assert_eq!(facts.len(), instructions - 1, "the facts follow the function");
     assert_eq!(super::standing_builds() - before, 2, "an edit makes them again, once");
+    super::standing(function, 1, || super::positions(function));
+    assert_eq!(super::standing_builds() - before, 3, "a name declared since makes them again");
 }
