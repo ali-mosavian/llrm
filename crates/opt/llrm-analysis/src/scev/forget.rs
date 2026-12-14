@@ -140,6 +140,10 @@ impl ScalarEvolution {
         }
         let removed: Vec<Scev> = touched.values_removed.iter().filter_map(|v| self.value_expr_map.remove(&v)).collect();
         self.forget_memoized_results(&removed);
+        if keep_counts {
+            self.kept_past_operand
+                .extend(touched.operands_changed.iter().filter(|v| !touched.values_removed.contains(v)));
+        }
         for v in touched.operands_changed.iter().filter(|_| !keep_counts) {
             if !touched.values_removed.contains(&v) {
                 self.forget_value(cx, Operand::Value(v));
