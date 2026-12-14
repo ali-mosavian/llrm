@@ -640,3 +640,58 @@ fn a_not_beside_a_free_to_invert_compare_sinks_into_the_logic_and_swaps_the_sele
     assert!(text.contains("%0 = and i1 %z, %c"), "{text}");
     assert!(text.contains("select i1 %0, i64 -4616189618054758400, i64 %y"), "{text}");
 }
+
+thread_local! {
+    static VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A rewrite that never settles: a phi and the add that feeds it each report a
+/// change, so each puts the other back on the worklist. It panics itself far
+/// past the bound, so a missing guard fails the test, not the harness.
+fn restless(
+    c: &mut super::Combiner,
+    inst: llrm_mir::module::InstId,
+) -> super::Visit {
+    let visits = VISITS.with(|visits| {
+        visits.set(visits.get() + 1);
+        visits.get()
+    });
+    assert!(visits < 1_000_000, "UNGUARDED: {visits} visits and the worklist never settled");
+    match c.function.instruction(inst).opcode {
+        llrm_mir::opcode::Opcode::Phi | llrm_mir::opcode::Opcode::Binary(_) => super::Visit::Changed,
+        _ => super::Visit::None,
+    }
+}
+
+/// A rewrite pair that undoes itself hung `llc -O1` for good (`fcmp uno fp128
+/// %x, 0.0`, #11677). A debug build now stops the drain with the function and
+/// the instruction named, after 2000 steps per instruction (the corpus's worst
+/// is 5.3).
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "the combine worklist did not settle")]
+fn a_worklist_that_never_settles_stops_the_drain_in_a_debug_build() {
+    let mut module = parsed(
+        "define i32 @f(i32 %x) {\nb0:\n  br label %l\nl:\n  %p = phi i32 [ %x, %b0 ], [ %n, %l ]\n  %n = add i32 %p, 1\n  %c = icmp ult i32 %n, 100\n  br i1 %c, label %l, label %e\ne:\n  ret i32 %n\n}\n",
+    );
+    let globals = module.globals.clone();
+    let metadata = module.metadata.clone();
+    let (context, function) = module.function_mut("f").expect("@f");
+    super::combine_with(context, &globals, &metadata, &DataLayout::default(), function, restless);
+}
+
+/// The bound is per instruction, not flat: a function of 3,000 identity adds,
+/// each visited a few times, settles under it.
+#[cfg(debug_assertions)]
+#[test]
+fn a_large_function_that_settles_does_not_trip_the_bound() {
+    let n = 3000;
+    let mut text = String::from("define i32 @f(i32 %x) {\nb0:\n  %a0 = add i32 %x, 0\n");
+    for i in 1..n {
+        text += &format!("  %a{i} = add i32 %a{}, 0\n", i - 1);
+    }
+    text += &format!("  ret i32 %a{}\n}}\n", n - 1);
+    let mut module = parsed(&text);
+    assert!(combined(&mut module));
+    assert!(printed(&module).contains("ret i32 %x"), "{}", printed(&module));
+}
