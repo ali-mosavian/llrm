@@ -1390,13 +1390,8 @@ fn a_split_edge_comes_back_with_its_edge_noted() {
     );
 }
 
-/// Every phi source is a copy in its predecessor, and `from_lir` found each
-/// copy among all the copies of the function by a scan (a phi source's
-/// block by a scan of all blocks): lookups grew with copies x operations, 6.2
-/// of the 13.9 Ginstr (debug) phi elimination took on QB `synth.c`.
-#[test]
-fn finding_copies_and_phi_blocks_takes_a_lookup_each_not_a_scan() {
-    let n = 60u32;
+/// `n` handlers each taking a phi of two dispatches' values.
+fn phi_handlers(n: u32) -> MFunc {
     let mut function = MFunc::new("t");
     function.next_register = Gpr::FIRST_VIRTUAL + 4 * n + 8;
     let handlers: Vec<String> = (0..n).map(|k| format!("h{k}")).collect();
@@ -1442,6 +1437,17 @@ fn finding_copies_and_phi_blocks_takes_a_lookup_each_not_a_scan() {
                 },
             );
     }
+    function
+}
+
+/// Every phi source is a copy in its predecessor, and `from_lir` found each
+/// copy among all the copies of the function by a scan (a phi source's
+/// block by a scan of all blocks): lookups grew with copies x operations, 6.2
+/// of the 13.9 Ginstr (debug) phi elimination took on QB `synth.c`.
+#[test]
+fn finding_copies_and_phi_blocks_takes_a_lookup_each_not_a_scan() {
+    let n = 60u32;
+    let mut function = phi_handlers(n);
     let operations: usize = function.blocks.iter().map(|block| block.ops.len()).sum();
     let before = lookups();
     crate::lir_body::stages::eliminate_phis(&mut function, false).expect("lowers");
@@ -1455,4 +1461,18 @@ fn finding_copies_and_phi_blocks_takes_a_lookup_each_not_a_scan() {
         "{} lookups for {operations} operations",
         lookups() - before
     );
+}
+
+/// The way back converted every operation twice: once in `tied_values` to find
+/// the values one register must hold, again to place it (`back` is a chain of
+/// table scans per operation: 5.8 of the 13.9 Ginstr (debug) of phi
+/// elimination on QB `synth.c`, early SSA the same).
+#[test]
+fn the_way_back_converts_each_operation_once() {
+    let mut function = phi_handlers(40);
+    let (backs, placed) = conversions();
+    crate::lir_body::stages::eliminate_phis(&mut function, false).expect("lowers");
+    let (backs, placed) = (conversions().0 - backs, conversions().1 - placed);
+    assert!(placed >= 100, "the premise: operations were placed ({placed})");
+    assert_eq!(backs, placed, "{backs} conversions for {placed} operations");
 }
