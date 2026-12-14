@@ -454,6 +454,11 @@ impl Declared {
             .collect()
     }
 
+    /// How many names this run has declared: a number that moves with each.
+    pub fn declared_count(&self) -> usize {
+        self.pending.len()
+    }
+
     /// The name of a function declared and not yet placed in the module.
     pub fn pending_name(
         &self,

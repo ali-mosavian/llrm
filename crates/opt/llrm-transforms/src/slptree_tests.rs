@@ -217,3 +217,31 @@ fn a_shuffle_of_a_trimmed_entry_is_a_plain_gather() {
     super::compact(&mut entries, &[true, true], &[0, 1]);
     assert_eq!(entries[1].source, None);
 }
+
+/// Every block of a function rebuilt the whole function's instruction
+/// positions and pure-call set for its first window (blocks x instructions:
+/// 7.9 M instruction visits over 608 builds on QB `synth.c`, 40% of SLP's
+/// instructions). They are made once for each state of the function.
+#[test]
+fn function_wide_facts_are_made_once_per_state_of_the_function_not_per_block() {
+    let mut module = parsed(
+        "define i32 @f(i32 %a) {\nentry:\n  %x = add i32 %a, 1\n  br label %b1\nb1:\n  %dead = add i32 %x, 9\n  %y = add i32 %x, 2\n  br label %b2\nb2:\n  %z = add i32 %y, 3\n  ret i32 %z\n}\n",
+    );
+    let function = crate::testing::f(&mut module);
+    let count = |function: &llrm_mir::module::Function| {
+        function.layout().iter().map(|block| function.iter_block(*block).count()).sum::<usize>()
+    };
+    let (before, instructions) = (super::standing_builds(), count(function));
+    for _ in 0..3 {
+        let facts = super::standing(function, 0, || super::positions(function));
+        assert_eq!(facts.len(), instructions);
+    }
+    assert_eq!(super::standing_builds() - before, 1, "one build for three blocks asking");
+    let dead = function.iter_block(function.layout()[1]).next().expect("%dead");
+    function.erase(dead).expect("nothing reads %dead");
+    let facts = super::standing(function, 0, || super::positions(function));
+    assert_eq!(facts.len(), instructions - 1, "the facts follow the function");
+    assert_eq!(super::standing_builds() - before, 2, "an edit makes them again, once");
+    super::standing(function, 1, || super::positions(function));
+    assert_eq!(super::standing_builds() - before, 3, "a name declared since makes them again");
+}
