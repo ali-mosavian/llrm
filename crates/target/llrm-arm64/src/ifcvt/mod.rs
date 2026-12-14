@@ -1324,7 +1324,8 @@ fn run_with(
     for &b in &cfg.order {
         live[b] = true;
     }
-    let mut func = if body { Some(build_func(function, &cfg, &model)) } else { None };
+    // Built at the first candidate: a function with none never reads it.
+    let mut func: Option<tracemetrics::Func> = None;
     // The traces live until a conversion changes the body they read.
     'epoch: loop {
         let mut traces = func.as_ref().map(tracemetrics::Traces::new);
@@ -1338,6 +1339,10 @@ fn run_with(
                 position += 1;
                 continue;
             };
+            if body && func.is_none() {
+                func = Some(build_func(function, &cfg, &model));
+                continue 'epoch;
+            }
             let accept = match (&mut traces, &func) {
                 (Some(traces), Some(func)) if mode != Mode::Stress => {
                     should_convert(&candidate, traces, func, function, &defs, penalty)

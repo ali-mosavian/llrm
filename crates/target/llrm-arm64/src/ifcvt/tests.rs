@@ -398,3 +398,23 @@ fn the_loop_forest_is_not_rebuilt_per_conversion() {
     assert_eq!(converted, 40, "the premise: every triangle of the loop converts");
     assert_eq!(built, 1, "{built} loop forests for {converted} conversions");
 }
+
+/// The whole trace body was built for every function, candidate or not: 2.1 G
+/// of the 146 G debug compile of synth.c, most of it for functions with no
+/// triangle or diamond. It is built at the first candidate.
+#[test]
+fn a_function_with_nothing_to_convert_builds_no_trace_body() {
+    let mut f = function(vec![
+        block("a", vec![jump("b")]),
+        block("b", vec![jump("c")]),
+        block("c", vec![Op::Return { uses: vec![], tail: None }]),
+    ]);
+    let before = blocks_built();
+    let converted = run_with(&mut f, Mode::Stress, true);
+    assert_eq!(converted, 0);
+    assert_eq!(blocks_built() - before, 0, "block builds for a function with no candidate");
+    let mut g = chain(3);
+    let (before, blocks) = (blocks_built(), g.blocks.len());
+    assert_eq!(run_with(&mut g, Mode::Stress, true), 3, "the premise: the body is built when there is a candidate");
+    assert!(blocks_built() - before >= blocks, "the body is built whole once");
+}
