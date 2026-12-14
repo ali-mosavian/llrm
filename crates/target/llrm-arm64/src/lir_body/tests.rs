@@ -1499,5 +1499,7 @@ fn the_lir_check_offers_each_operation_to_every_converter() {
     let before = overlap_checks();
     crate::lir_body::stages::eliminate_phis(&mut function, false).expect("lowers");
     set_check(false);
-    assert!(overlap_checks() - before >= 10, "{} operations checked", overlap_checks() - before);
+    // The converters see the operations that are not a copy or an immediate:
+    // the fixture's two dispatch jumps, its one compare-and-branch and a return per handler.
+    assert_eq!(overlap_checks() - before, 10 + 3, "operations checked");
 }
