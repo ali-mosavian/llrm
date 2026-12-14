@@ -118,3 +118,20 @@ fn a_vector_compare_of_a_value_with_itself_is_ord_of_zero() {
     );
     assert!(after.contains("fcmp ord <4 x float> %x, zeroinitializer"), "{after}");
 }
+
+/// `fcmp uno fp128 %x, 0.0` is a NaN check on a non-NaN operand whose operand
+/// "became" 0.0 again on every visit: `is_pos_zero` read only `Float`
+/// constants, not an `fp128` `Float128(0)`, so the driver's worklist never
+/// settled and `llrm-arm64-llc -O1` ran forever on `b != b || rintl(b) == b`.
+/// It must settle.
+#[test]
+fn an_fp128_nan_check_against_zero_settles() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        tx.send(combined("define i1 @f(fp128 %x) {\nb0:\n  %c = fcmp uno fp128 %x, 0.0\n  ret i1 %c\n}\n")).ok();
+    });
+    let after = rx
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .expect("the combiner did not settle on `fcmp uno fp128 %x, 0.0`");
+    assert!(after.contains("fcmp uno fp128 %x, 0.000000e+00"), "{after}");
+}
