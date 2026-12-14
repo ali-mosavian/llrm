@@ -163,6 +163,12 @@ impl ScalarEvolution {
             }
             // As `verify` does (`SCEVMapper`): the kept expression is rebuilt
             // in the new universe.
+            // Kept past an operand replaced in place, as the pin keeps it: a
+            // fresh SE that cannot see through the value now is not a
+            // difference of value.
+            if self.kept_past_operand.contains(&value) && now_is_opaque(&mut fresh, cx, &labels, value) {
+                continue;
+            }
             let mapped = self.mapped_into(&mut fresh, cx, kept);
             let was = bare(fresh.print(cx, &labels, mapped));
             let new = fresh.get_scev(cx, Operand::Value(value));
@@ -173,7 +179,7 @@ impl ScalarEvolution {
                 let delta = fresh.get_minus_scev(cx, Use::of(mapped), Use::of(new), 0, 0);
                 fresh.as_constant(delta).is_some_and(|difference| difference.is_zero())
             };
-            if was != now && !same && !weaker(&was, &now) {
+            if was != now && !same && !weaker(&was, &now) && !narrowed(&was, &now) {
                 return Err(format!(
                     "{}: kept {was}, now {now}",
                     self.print_value_name(&labels, Operand::Value(value))
@@ -207,9 +213,64 @@ fn weaker(
     seqs(was) > seqs(now) && bag(was) == bag(now)
 }
 
+/// Whether a fresh SE takes `value` as an unknown: its own name.
+fn now_is_opaque(
+    fresh: &mut ScalarEvolution,
+    cx: &Cx,
+    labels: &Labels,
+    value: ValueId,
+) -> bool {
+    let new = fresh.get_scev(cx, Operand::Value(value));
+    fresh.print(cx, labels, new) == fresh.print_value_name(labels, Operand::Value(value))
+}
+
+/// Whether `now` is `was` where a fresh SE, proving by range that a value
+/// fits in fewer bits, wrote `zext (trunc X)` for `X`: a kept expression is not
+/// made again when ranges sharpen (the pin's cache is not either), and the two
+/// are the same value. Only that round trip is looked through; any other
+/// difference stays stale.
+fn narrowed(
+    was: &str,
+    now: &str,
+) -> bool {
+    let mut text = now.to_owned();
+    while let Some(next) = without_one_round_trip(&text) {
+        text = next;
+        if text == was {
+            return true;
+        }
+    }
+    false
+}
+
+/// `text` with the first `(zext iK (trunc iN (X) to iK) to iN)` replaced by
+/// `(X)`.
+fn without_one_round_trip(text: &str) -> Option<String> {
+    let at = text.find("zext i")?;
+    let open = text[..at].rfind('(')?;
+    let rest = &text[at + "zext i".len()..];
+    let (narrow, rest) = rest.split_once(" (trunc i")?;
+    let (wide, rest) = rest.split_once(' ')?;
+    if !rest.starts_with('(') {
+        return None;
+    }
+    let mut depth = 0;
+    let end = rest
+        .char_indices()
+        .find_map(
+            |(at, ch)| {
+                depth += i32::from(ch == '(') - i32::from(ch == ')');
+                (depth == 0).then_some(at + 1)
+            },
+        )?;
+    let (inner, tail) = rest.split_at(end);
+    let tail = tail.strip_prefix(&format!(" to i{narrow}) to i{wide})"))?;
+    Some(format!("{}{}{}", &text[..open], inner, tail))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::weaker;
+    use super::{narrowed, weaker};
 
     /// The oracle read a kept `umin_seq` that a fresh SE made `umin` as stale
     /// (queens -O3 under `LLRM_CHECK_PRESERVED`); the other way round, and
@@ -223,6 +284,22 @@ mod tests {
         assert!(!weaker(seq, seq));
         assert!(!weaker(seq, "(true + (((true + %32) umin (true + %34)) umin_seq (true + %35)))"));
     }
+    /// limit (arm64 -O2) under `LLRM_CHECK_PRESERVED`: a kept `%ind.end` of
+    /// `n /u 4` that a fresh SE, proving the quotient fits in 29 bits, writes
+    /// `zext (trunc (n /u 4))` was called stale though it is the same value.
+    #[test]
+    fn test_a_narrower_range_proof_is_the_same_value_not_a_stale_one() {
+        let was = "((4 * (%n.trip1 /u 4)) + %bc.resume.val2)";
+        let now = "((4 * (zext i29 (trunc i64 (%n.trip1 /u 4) to i29) to i64)) + %bc.resume.val2)";
+        assert!(narrowed(was, now));
+        // Another divisor, another width pair, and the round trip the other
+        // way are different values.
+        assert!(!narrowed(was, "((4 * (zext i29 (trunc i64 (%n.trip1 /u 5) to i29) to i64)) + %bc.resume.val2)"));
+        assert!(!narrowed(was, "((4 * (zext i29 (trunc i64 (%n.trip1 /u 4) to i28) to i64)) + %bc.resume.val2)"));
+        assert!(!narrowed(was, "((8 * (zext i29 (trunc i64 (%n.trip1 /u 4) to i29) to i64)) + %bc.resume.val2)"));
+        assert!(!narrowed(was, was));
+    }
+
     use llrm_mir::datalayout::DataLayout;
     use llrm_mir::domtree::DomTree;
     use llrm_mir::loopinfo::LoopInfo;
@@ -380,5 +457,80 @@ b0:
         module.function_mut("f").expect("@f").1.set_operand(inst, 1, two);
         let stale = with_cx(&module, |cx| se.verify_same(cx));
         assert!(stale.as_ref().is_err_and(|why| why.contains("kept")), "{stale:?}");
+    }
+
+    /// The same function with and without a proof that `%a` fits in 29 bits:
+    /// the expressions kept under the proof read `%a /u 4`, a fresh one
+    /// without it keeps the round trip through `i29`. The same value.
+    fn round_trip(ranged: bool) -> Module {
+        let (tag, meta) = if ranged { (", !range !0", "!0 = !{i64 0, i64 536870912}\n") } else { ("", "") };
+        llrm_mir::parse::module(&format!(
+            "define i64 @f(ptr %p, i64 %r) {{\nb0:\n  %a = load i64, ptr %p{tag}\n  %q = udiv i64 %a, 4\n  %t = trunc i64 %q to i29\n  %z = zext i29 %t to i64\n  %m = mul i64 %z, 4\n  %s = add i64 %m, %r\n  ret i64 %s\n}}\n{meta}"
+        ))
+        .expect("a module")
+    }
+
+    #[test]
+    fn test_an_expression_kept_under_a_range_proof_the_function_lost_is_not_stale() {
+        let mut se = ScalarEvolution::new();
+        let proved = round_trip(true);
+        let s = value_named(&proved, "s");
+        with_cx(&proved, |cx| se.get_scev(cx, s));
+        let lost = round_trip(false);
+        let verdict = with_cx(&lost, |cx| se.verify_same(cx));
+        assert_eq!(verdict, Ok(()));
+    }
+
+    fn opaque_or_sum(opaque: bool) -> Module {
+        let line = if opaque { "call i32 @opaque(i32 %a)" } else { "add i32 %a, 1" };
+        llrm_mir::parse::module(&format!(
+            "define i32 @f(i32 %a) {{\nb0:\n  %v = {line}\n  %w = add i32 %v, 7\n  ret i32 %w\n}}\n\ndeclare i32 @opaque(i32)\n"
+        ))
+        .expect("a module")
+    }
+
+    /// lsr (x div8_os, frameless -O2) kept `sext i8 {1,+,17}` for a value whose
+    /// operand it replaced in place, as the pin does; a fresh SE reads the
+    /// value as an unknown. Only a value kept past such a replacement may
+    /// be one.
+    #[test]
+    fn test_a_value_kept_past_a_replaced_operand_may_be_opaque_to_a_fresh_se() {
+        let kept = opaque_or_sum(false);
+        let fresh = opaque_or_sum(true);
+        let mut se = ScalarEvolution::new();
+        let v = value_named(&kept, "v");
+        with_cx(&kept, |cx| se.get_scev(cx, v));
+        let strict = with_cx(&fresh, |cx| se.verify_same(cx));
+        assert!(strict.is_err(), "not named as kept past an edit: {strict:?}");
+        let Operand::Value(id) = v else { unreachable!() };
+        se.kept_past_operand.insert(id);
+        assert_eq!(with_cx(&fresh, |cx| se.verify_same(cx)), Ok(()));
+    }
+
+    /// The same naming does not excuse a value that changed into another
+    /// expression of its own.
+    #[test]
+    fn test_a_value_kept_past_an_edit_that_changed_it_is_still_stale() {
+        let mut module = llrm_mir::parse::module(TEXT).expect("a module");
+        let mut se = ScalarEvolution::new();
+        let (x, y) = (value_named(&module, "x"), value_named(&module, "y"));
+        with_cx(&module, |cx| se.get_scev(cx, y));
+        for operand in [x, y] {
+            let Operand::Value(id) = operand else { unreachable!() };
+            se.kept_past_operand.insert(id);
+        }
+        let two = {
+            let ty = module.functions().next().unwrap().2.operand_type(&module.context, x).unwrap();
+            Operand::Constant(module.context.int(ty, 2))
+        };
+        let inst = {
+            let (_, _, function) = module.functions().next().unwrap();
+            let Operand::Value(value) = x else { unreachable!() };
+            let llrm_mir::module::ValueDef::Instruction(inst) = function.value(value).def else { unreachable!() };
+            inst
+        };
+        module.function_mut("f").expect("@f").1.set_operand(inst, 1, two);
+        let stale = with_cx(&module, |cx| se.verify_same(cx));
+        assert!(stale.is_err(), "{stale:?}");
     }
 }
