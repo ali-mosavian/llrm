@@ -316,6 +316,15 @@ fn a_join_is_recorded_for_the_edge_odds() {
 /// A chain of `n` independent triangles, each `if (x > 5) y = x + 2`, each
 /// join a phi in the next head.
 fn chain(n: u32) -> MFunc {
+    chain_with(n, false)
+}
+
+/// `chain`, its last block branching back to the first when `looped`: every
+/// triangle is in the one loop.
+fn chain_with(
+    n: u32,
+    looped: bool,
+) -> MFunc {
     let (x, sum, joined) = (|k: u32| v(3 * k + 1), |k: u32| v(3 * k + 2), |k: u32| v(3 * k + 3));
     let mut blocks = Vec::new();
     for k in 0..n {
@@ -339,7 +348,15 @@ fn chain(n: u32) -> MFunc {
     }
     let from = [(x(n - 1), format!("h{}", n - 1)), (sum(n - 1), format!("t{}", n - 1))];
     let from: Vec<(Gpr, &str)> = from.iter().map(|(r, l)| (*r, l.as_str())).collect();
-    blocks.push(block(&format!("h{n}"), vec![phi(joined(n), &from), Op::Return { uses: vec![], tail: None }]));
+    if looped {
+        blocks.push(block(
+            &format!("h{n}"),
+            vec![phi(joined(n), &from), cmp(joined(n)), branch_if(Cond::Hi, "h0"), jump("exit")],
+        ));
+        blocks.push(block("exit", vec![Op::Return { uses: vec![], tail: None }]));
+    } else {
+        blocks.push(block(&format!("h{n}"), vec![phi(joined(n), &from), Op::Return { uses: vec![], tail: None }]));
+    }
     let mut f = function(blocks);
     f.next_register = 64 + 3 * n + 8;
     f
@@ -361,4 +378,23 @@ fn the_trace_body_is_not_rebuilt_whole_per_conversion() {
     assert_eq!(label_maps() - maps_before, 1, "one label map for the whole run, not one per candidate");
     assert_eq!(converted, 40, "the premise: every triangle converts");
     assert!(built <= blocks + 8 * converted, "{built} block builds for {converted} conversions of {blocks} blocks");
+}
+
+fn looped_chain(n: u32) -> MFunc {
+    chain_with(n, true)
+}
+
+/// Every conversion built the loop forest again: 40 conversions made 54
+/// forests on synth.c's `voice` (0.28 G of the 24 G compile). The blocks a
+/// conversion removes leave their loops, as the pin's
+/// `MachineLoopInfo::removeBlock` does; the run's own check (the body equals a
+/// rebuild) proves the sets.
+#[test]
+fn the_loop_forest_is_not_rebuilt_per_conversion() {
+    let mut f = looped_chain(40);
+    let before = forests_built();
+    let converted = run_with(&mut f, Mode::Stress, true);
+    let built = forests_built() - before;
+    assert_eq!(converted, 40, "the premise: every triangle of the loop converts");
+    assert_eq!(built, 1, "{built} loop forests for {converted} conversions");
 }
