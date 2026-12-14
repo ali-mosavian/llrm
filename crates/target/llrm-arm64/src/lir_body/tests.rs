@@ -1489,3 +1489,15 @@ fn an_operation_name_finds_its_converter_once_not_per_operation() {
     let probes = float_probes() - before;
     assert!(probes <= 8, "{probes} float probes for 40 handlers: one per distinct name at most");
 }
+
+/// A check that looks at nothing passes: under the LIR check every operation
+/// is offered to all four converters and at most one may take it.
+#[test]
+fn the_lir_check_offers_each_operation_to_every_converter() {
+    set_check(true);
+    let mut function = phi_handlers(10);
+    let before = overlap_checks();
+    crate::lir_body::stages::eliminate_phis(&mut function, false).expect("lowers");
+    set_check(false);
+    assert!(overlap_checks() - before >= 10, "{} operations checked", overlap_checks() - before);
+}

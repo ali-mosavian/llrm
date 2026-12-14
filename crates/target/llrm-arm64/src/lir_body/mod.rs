@@ -425,6 +425,7 @@ fn back(
         }];
     if checking() {
         // The converters take disjoint names: no order is the right one.
+        OVERLAP_CHECKS.with(|c| c.set(c.get() + 1));
         let matching: Vec<usize> = (0..converters.len()).filter(|&at| converters[at]().is_some()).collect();
         assert!(matching.len() <= 1, "{name} converts in {matching:?}: the converters overlap");
     }
@@ -1166,6 +1167,8 @@ thread_local! {
     /// from a conversion.
     static BACKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static OPERATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Operations the overlap check looked at.
+    static OVERLAP_CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// The converter that took each operation name, found once.
     static FAMILY: std::cell::RefCell<HashMap<String, usize>> = std::cell::RefCell::new(HashMap::default());
     /// Operations that reached the float/vector converter (a long chain of
@@ -1318,4 +1321,10 @@ fn join_registers(
 #[cfg(test)]
 pub(crate) fn float_probes() -> usize {
     FLOAT_PROBES.with(std::cell::Cell::get)
+}
+
+/// The operations checked for converter overlap on this thread, for the tests.
+#[cfg(test)]
+pub(crate) fn overlap_checks() -> usize {
+    OVERLAP_CHECKS.with(std::cell::Cell::get)
 }
