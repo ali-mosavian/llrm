@@ -222,13 +222,26 @@ pub fn intervals(
     }
     let ends = |inst: InstId| marker(inst).filter(|one| !one.starts).map(|one| one.object);
     let mut violated: IdSet<ValueId> = IdSet::new();
+    // By instruction, the tracked locals it touches: asked per instruction
+    // of the walk, so that a function of many locals does not ask each of
+    // them about each instruction.
+    let mut touched_by: IdMap<InstId, Vec<ValueId>> = IdMap::new();
+    for (object, touching) in tracked.iter() {
+        for &inst in touching {
+            let objects = touched_by.get_or_insert_with(inst, Vec::new);
+            if !objects.contains(&object) {
+                objects.push(object);
+            }
+        }
+    }
     let mut by_markers = Runs::default();
     walk(function, layout, &by_marker, ends, |inst, state, started| {
         for object in state.iter().chain(started.iter().copied()) {
             by_markers.live_at(object, positions[&inst]);
         }
-        for (object, touching) in tracked.iter() {
-            if touching.contains(&inst) && !state.contains(&object) {
+        for &object in touched_by.get(&inst).into_iter().flatten() {
+            llrm_mir::counts::bump(llrm_mir::counts::Event::LifetimeTouchChecks);
+            if !state.contains(&object) {
                 violated.insert(object);
             }
         }

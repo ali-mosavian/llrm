@@ -82,6 +82,9 @@ pub enum Event {
     LirOperandListEdits,
     /// A SCEV expression made for a value (`create_scev_iter`).
     ScevNodes,
+    /// A tracked local checked as touched by an instruction
+    /// (`lifetimes::intervals`).
+    LifetimeTouchChecks,
     /// A phi `exitsink` looked at as a candidate.
     ExitSinkPhis,
     /// The edges leaving a loop found (`Around::exits`).
@@ -151,7 +154,7 @@ pub enum Event {
 
 const SLOTS: usize = 64;
 
-const NAMES: [&str; 54] = [
+const NAMES: [&str; 55] = [
     "function_clones",
     "function_forks",
     "machinings",
@@ -179,6 +182,7 @@ const NAMES: [&str; 54] = [
     "lir_rewrites",
     "lir_operand_list_edits",
     "scev_nodes",
+    "lifetime_touch_checks",
     "exitsink_phis",
     "loop_exit_scans",
     "lvi_icmp_patterns",
