@@ -324,11 +324,13 @@ pub(crate) fn is_alloca_in(
 /// instructions move between blocks or accesses leave a loop, and the pass
 /// makes no alloca nor a new use of one's address.
 pub struct Exposed {
-    frames: std::rc::Rc<std::collections::BTreeSet<ValueId>>,
+    frames: std::rc::Rc<<llrm_analysis::manager::ExposedFrames as llrm_mir::passes::Analysis>::Result>,
 }
 
 impl Exposed {
-    pub fn of(frames: &std::rc::Rc<std::collections::BTreeSet<ValueId>>) -> Self {
+    pub fn of(
+        frames: &std::rc::Rc<<llrm_analysis::manager::ExposedFrames as llrm_mir::passes::Analysis>::Result>
+    ) -> Self {
         Self { frames: std::rc::Rc::clone(frames) }
     }
 

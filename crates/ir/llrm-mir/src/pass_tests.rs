@@ -185,7 +185,25 @@ fn a_pass_preserving_the_cfg_keeps_loops_and_dominators() {
         (Rc::ptr_eq(&seen[0].0, &seen[1].0), Rc::ptr_eq(&seen[0].1, &seen[1].1))
     };
     assert_eq!(run(PreservedAnalyses::none().preserve_cfg()), (true, true), "the CFG set was not honoured");
-    assert_eq!(run(PreservedAnalyses::none()), (false, false), "premise: none drops both");
+    assert_eq!(
+        run(PreservedAnalyses::none()),
+        (true, true),
+        "a pass that named nothing but moved no edge dropped the loops and the tree"
+    );
+}
+
+/// The same pass that moves an edge and names nothing drops both: a synth.c
+/// compile built 523 loop analyses, 187 of them for a CFG no pass had moved.
+#[test]
+fn a_pass_that_names_nothing_and_moves_an_edge_drops_the_loops_and_dominators() {
+    let seen = Rc::default();
+    let mut passes = PassManager::default();
+    passes.add(LooksAtLoops { seen: Rc::clone(&seen), kept: PreservedAnalyses::all() });
+    passes.add(Retarget(PreservedAnalyses::none()));
+    passes.add(LooksAtLoops { seen: Rc::clone(&seen), kept: PreservedAnalyses::all() });
+    passes.run_module(&mut module(), Rc::new(Neutral)).unwrap();
+    let seen = seen.borrow();
+    assert!(!Rc::ptr_eq(&seen[0].0, &seen[1].0) && !Rc::ptr_eq(&seen[0].1, &seen[1].1));
 }
 
 /// A pass that claims the CFG and changes it is caught, as LLVM's
