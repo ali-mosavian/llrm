@@ -419,12 +419,28 @@ fn back(
     if let Some(op) = common_back(what, name) {
         return Ok(op);
     }
-    integer::back(cx, what)
-        .map(Op::I)
-        .or_else(|| memory::back(cx, what))
-        .or_else(|| float::back(what).map(Op::I))
-        .or_else(|| control::back(cx, what))
-        .ok_or_else(|| Unmapped(name.to_owned()))
+    let converters: [&dyn Fn() -> Option<Op>; 4] =
+        [&|| integer::back(cx, what).map(Op::I), &|| memory::back(cx, what), &|| float::back(what).map(Op::I), &|| {
+            control::back(cx, what)
+        }];
+    if checking() {
+        // The converters take disjoint names: no order is the right one.
+        let matching: Vec<usize> = (0..converters.len()).filter(|&at| converters[at]().is_some()).collect();
+        assert!(matching.len() <= 1, "{name} converts in {matching:?}: the converters overlap");
+    }
+    // A name is one family's: the chain of converters runs once per name, then
+    // the name goes straight to the converter that took it.
+    let known = FAMILY.with(|family| family.borrow().get(name).copied());
+    if let Some(op) = known.and_then(|at| converters[at]()) {
+        return Ok(op);
+    }
+    for (at, convert) in converters.iter().enumerate() {
+        if let Some(op) = convert() {
+            FAMILY.with(|family| family.borrow_mut().insert(name.to_owned(), at));
+            return Ok(op);
+        }
+    }
+    Err(Unmapped(name.to_owned()))
 }
 
 fn common_back(
@@ -1150,6 +1166,11 @@ thread_local! {
     /// from a conversion.
     static BACKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static OPERATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The converter that took each operation name, found once.
+    static FAMILY: std::cell::RefCell<HashMap<String, usize>> = std::cell::RefCell::new(HashMap::default());
+    /// Operations that reached the float/vector converter (a long chain of
+    /// candidate names).
+    static FLOAT_PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Entries looked up (a set or map probe counts one, a scan its length) to
     /// place generic copies and phi sources in `from_lir`/`tied_values`.
     static LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -1290,4 +1311,11 @@ fn join_registers(
             _ => unreachable!("a class keeps its class"),
         }
     });
+}
+
+/// The operations that reached the float converter on this thread, for the
+/// tests.
+#[cfg(test)]
+pub(crate) fn float_probes() -> usize {
+    FLOAT_PROBES.with(std::cell::Cell::get)
 }
