@@ -273,9 +273,9 @@ pub struct ScalarEvolution {
     pub(super) proving_split_predicate: bool,
     /// The values whose expression was kept though an operand was replaced
     /// (`forget_touched_keeping` with `keep_counts`): the pin forgets one only
-    /// on `forgetValue`. DEVIATE-free: what the kept-set check
-    /// (`verify_same`) lets a fresh SE not see through; card
-    /// SCEV-KEPT-PAST-OPERAND (owner arm64, review 2027-03-14).
+    /// on `forgetValue`. `verify_same` lets a fresh SE that cannot see through
+    /// such a value pass. DEVIATE SCEV-KEPT-PAST-OPERAND (owner arm64, exit
+    /// 2027-03-14): a wrong replacement on that path is not caught.
     pub(super) kept_past_operand: llrm_mir::dense::IdSet<llrm_mir::module::ValueId>,
     /// `UnsignedRanges`.
     pub(super) unsigned_ranges: HashMap<Scev, ConstantRange>,
