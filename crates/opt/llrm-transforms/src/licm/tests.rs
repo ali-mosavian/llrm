@@ -1978,7 +1978,22 @@ fn test_the_exposed_allocas_are_not_scanned_for_a_loop_that_cannot_throw() {
     passes.run_module(&mut module, std::rc::Rc::new(llrm_mir::target::Neutral)).expect("licm runs");
     // The manager's own `ExposedFrames` is the one scan; LICM made a second.
     let scans = llrm_mir::counts::get(llrm_mir::counts::Event::ExposedFrames) - before;
-    assert!(scans <= 1, "the function was scanned for exposed allocas {scans} times");
+    assert_eq!(scans, 1, "the manager's scan, and none of LICM's own: {scans} scans");
+}
+
+/// A loop that may throw asks whether the slot is visible on unwind: LICM
+/// then scanned the function for exposed allocas itself, a second scan beside
+/// the manager's (0.5 G of the 24 G Ir compile of synth.c, 48 scans).
+#[test]
+fn test_a_loop_that_may_throw_reads_the_managers_exposed_allocas() {
+    let text = slot_loop("declare void @may()\n\n", "  call void @may()\n", "load i16, ptr %s");
+    let before = llrm_mir::counts::get(llrm_mir::counts::Event::ExposedFrames);
+    let mut module = parsed(&text);
+    let mut passes = llrm_mir::passes::PassManager::default();
+    passes.add(Licm { apply: true, speculate: true });
+    passes.run_module(&mut module, std::rc::Rc::new(llrm_mir::target::Neutral)).expect("licm runs");
+    let scans = llrm_mir::counts::get(llrm_mir::counts::Event::ExposedFrames) - before;
+    assert_eq!(scans, 1, "the manager's scan, and none of LICM's own: {scans} scans");
 }
 
 /// A machine that states the i486's register count and nothing else.

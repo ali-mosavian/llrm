@@ -347,9 +347,10 @@ fn run_function(
         }
     }
     // `runImpl` takes a block's phis and inserts before the next block's.
+    let mut scevs = crate::slpphi::Scevs::default();
     for block in llrm_mir::blockorder::post_order_traversal(function) {
-        changed |= crate::slpphi::run_block(context, layout, declared, function, outer, tti, block);
-        changed |= crate::slpinsert::run_block(context, layout, declared, function, outer, tti, block);
+        changed |= crate::slpphi::run_block(context, layout, declared, function, outer, tti, block, &mut scevs);
+        changed |= crate::slpinsert::run_block(context, layout, declared, function, outer, tti, block, &mut scevs);
     }
     changed
 }

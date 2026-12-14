@@ -319,25 +319,26 @@ pub(crate) fn is_alloca_in(
     }
 }
 
-/// The allocas of the function whose address is exposed, found on the first
-/// ask: only a loop that may throw asks (`isNotVisibleOnUnwindInLoop`), and
-/// finding them scans the function. An alloca's exposure does not change as
-/// instructions move between blocks or accesses leave a loop.
-#[derive(Default)]
+/// The allocas of the function whose address is exposed: the manager's
+/// `ExposedFrames`, taken at entry. An alloca's exposure does not change as
+/// instructions move between blocks or accesses leave a loop, and the pass
+/// makes no alloca nor a new use of one's address.
 pub struct Exposed {
-    found: std::cell::OnceCell<IdSet<ValueId>>,
+    frames: std::rc::Rc<<llrm_analysis::manager::ExposedFrames as llrm_mir::passes::Analysis>::Result>,
 }
 
 impl Exposed {
-    fn get(
+    pub fn of(
+        frames: &std::rc::Rc<<llrm_analysis::manager::ExposedFrames as llrm_mir::passes::Analysis>::Result>
+    ) -> Self {
+        Self { frames: std::rc::Rc::clone(frames) }
+    }
+
+    fn contains(
         &self,
-        unit: &passes::Unit,
-        outer: &Outer,
-    ) -> &IdSet<ValueId> {
-        self.found.get_or_init(|| {
-            let memory = llrm_analysis::memory::Unit::within(unit.context, unit.layout, unit.function, outer);
-            llrm_analysis::memory::exposed_frames(&memory).into_iter().collect()
-        })
+        value: ValueId,
+    ) -> bool {
+        self.frames.contains(&value)
     }
 }
 
@@ -345,13 +346,11 @@ impl Exposed {
 /// function. DEVIATE: `PointerMayBeCapturedBefore` asks only before the loop
 /// header; this asks of the whole function, which captures more.
 fn is_captured(
-    unit: &passes::Unit,
-    outer: &Outer,
     exposed: &Exposed,
     object: Operand,
 ) -> bool {
     match object {
-        Operand::Value(value) => exposed.get(unit, outer).contains(&value),
+        Operand::Value(value) => exposed.contains(value),
         _ => true,
     }
 }
@@ -360,11 +359,10 @@ fn is_captured(
 /// unwind occurs inside the loop (an alloca whose address is not captured).
 fn is_not_visible_on_unwind_in_loop(
     unit: &passes::Unit,
-    outer: &Outer,
     exposed: &Exposed,
     object: Operand,
 ) -> bool {
-    is_alloca(unit, object) && !is_captured(unit, outer, exposed, object)
+    is_alloca(unit, object) && !is_captured(exposed, object)
 }
 
 /// [`isWritableObject`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Analysis/AliasAnalysis.cpp#L1000):
@@ -412,7 +410,7 @@ fn is_thread_local_object(
     exposed: &Exposed,
     object: Operand,
 ) -> bool {
-    (is_alloca(unit, object) && !is_captured(unit, outer, exposed, object)) || outer.target().single_threaded()
+    (is_alloca(unit, object) && !is_captured(exposed, object)) || outer.target().single_threaded()
 }
 
 /// [`promoteLoopAccessesToScalars`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/LICM.cpp#L1692):
@@ -467,7 +465,7 @@ pub fn promote_loop_accesses_to_scalars(
         // Therefore, we have to prove that the store is dead along the unwind
         // edge.
         let object = underlying_object(unit, first_pointer);
-        if !is_not_visible_on_unwind_in_loop(unit, outer, exposed, object) {
+        if !is_not_visible_on_unwind_in_loop(unit, exposed, object) {
             store_safety = StoreSafety::Unsafe;
         }
     }

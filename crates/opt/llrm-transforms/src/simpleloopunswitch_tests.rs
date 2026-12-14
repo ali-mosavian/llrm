@@ -189,3 +189,51 @@ fn unswitching_loops_in_sequence_scans_in_proportion_to_their_number() {
     let (a, b, c) = (scanned(64), scanned(128), scanned(256));
     assert!(b * 100 <= a * 250 && c * 100 <= b * 250, "64: {a}, 128: {b}, 256: {c}");
 }
+
+/// synth.c (arm64 -O2): every run of the pass made its own tree, loops and
+/// assumptions, 120 times 0.13 G of 24 G Ir, beside the ones the manager held
+/// (the pin reads them from the analysis manager).
+#[test]
+fn the_pass_reads_the_loops_the_manager_holds_instead_of_building_its_own() {
+    let mut module = parsed(
+        "define i16 @f(i16 %n) {
+b0:
+  br label %h
+
+h:
+  %i = phi i16 [ 0, %b0 ], [ %j, %h ]
+  %j = add i16 %i, 1
+  %c = icmp slt i16 %j, %n
+  br i1 %c, label %h, label %x
+
+x:
+  ret i16 %j
+}
+",
+    );
+    let before = llrm_mir::counts::get(llrm_mir::counts::Event::Forests);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(AsksLoops);
+    manager.add(SimpleLoopUnswitch { non_trivial: false });
+    manager.run_module(&mut module, std::rc::Rc::new(crate::testing::Tuned::default())).unwrap();
+    let built = llrm_mir::counts::get(llrm_mir::counts::Event::Forests) - before;
+    assert_eq!(built, 1, "the manager's loops, and none of the pass's own");
+}
+
+/// A pass before it that leaves the loops held.
+struct AsksLoops;
+
+impl llrm_mir::passes::FunctionPass for AsksLoops {
+    fn name(&self) -> &'static str {
+        "asks-loops"
+    }
+
+    fn run(
+        &mut self,
+        unit: &mut llrm_mir::passes::Unit,
+        analyses: &mut llrm_mir::passes::Analyses,
+    ) -> llrm_mir::passes::PreservedAnalyses {
+        analyses.get::<llrm_mir::passes::Loops>(unit.context, unit.layout, unit.function);
+        llrm_mir::passes::PreservedAnalyses::all()
+    }
+}
