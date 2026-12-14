@@ -1285,6 +1285,11 @@ fn hoist(
     // Innermost first, so a value hoisted out of an inner loop can go on out of
     // the outer one.
     loops.sort_by_key(|(_, body)| body.len());
+    // Where each block stands in the order; unreachable ones lead.
+    let mut rank: Vec<Option<usize>> = vec![None; function.blocks.len()];
+    for (at, &block) in cfg.order.iter().enumerate() {
+        rank[block].get_or_insert(at);
+    }
     for (header, body) in loops {
         let outside: Vec<usize> = cfg.predecessors[header].iter().copied().filter(|one| !body.contains(one)).collect();
         // The preheader `crate::licm::make_preheaders` made, or none
@@ -1302,11 +1307,16 @@ fn hoist(
             }
         }
         let mut order: Vec<usize> = body.iter().copied().collect();
-        order.sort_by_key(|block| cfg.order.iter().position(|one| one == block));
-        // What the loop would hoist, on a copy, and how much of it fits.
-        let mut probe = function.clone();
-        let candidates = invariants(&mut probe, &order, &definitions, inside_defs.clone(), None);
-        let chosen = within_pressure(&probe, &order, &candidates, cfg, &live);
+        order.sort_by_key(|&block| rank[block]);
+        // What the loop would hoist, on the loop's own blocks (the rest of the
+        // function is not read), and how much of it fits.
+        let saved: Vec<(usize, crate::mfunc::OpList)> =
+            order.iter().map(|&block| (block, function.blocks[block].ops.clone())).collect();
+        let candidates = invariants(function, &order, &definitions, inside_defs.clone(), None);
+        let chosen = within_pressure(function, &order, &candidates, cfg, &live);
+        for (block, ops) in saved {
+            function.blocks[block].ops = ops;
+        }
         let hoisted = invariants(function, &order, &definitions, inside_defs, Some(&chosen));
         if hoisted.is_empty() {
             continue;
@@ -1387,6 +1397,71 @@ mod tests {
             MBlock { label: "exit".into(), ops: vec![Op::Return { uses: vec![], tail: None }].into() },
         ];
         function
+    }
+
+    /// `filler` blocks that each make a constant, then `loops` loops that each
+    /// read the one made before them.
+    fn many_loops(
+        loops: usize,
+        filler: usize,
+    ) -> MFunc {
+        let mut function = MFunc::new("f");
+        function.next_register = 64 + 4 * (loops + filler) as u32;
+        let mut blocks = Vec::new();
+        for at in 0..filler {
+            let next = if at + 1 < filler { format!("fill{}", at + 1) } else { "pre0".to_owned() };
+            blocks.push(MBlock {
+                label: format!("fill{at}"),
+                ops: vec![movz(64 + at as u32, 5000), branch_to(&next)].into(),
+            });
+        }
+        for at in 0..loops {
+            let next = if at + 1 < loops { format!("pre{}", at + 1) } else { "exit".to_owned() };
+            let (a, b, c) =
+                (64 + (filler + 3 * at) as u32, 65 + (filler + 3 * at) as u32, 66 + (filler + 3 * at) as u32);
+            blocks.push(MBlock {
+                label: format!("pre{at}"),
+                ops: vec![movz(a, 0), branch_to(&format!("loop{at}"))].into(),
+            });
+            blocks.push(MBlock {
+                label: format!("loop{at}"),
+                ops: vec![
+                    movz(b, 5000),
+                    add(c, a, b),
+                    Op::I(Inst::CompareBranch {
+                        nonzero: true,
+                        width: Width::X,
+                        rt: Gpr(c),
+                        target: Target::Label(format!("loop{at}").into()),
+                    }),
+                    branch_to(&next),
+                ]
+                .into(),
+            });
+        }
+        blocks.push(MBlock { label: "exit".into(), ops: vec![Op::Return { uses: vec![], tail: None }].into() });
+        function.blocks = blocks;
+        function
+    }
+
+    /// A function of 600 blocks and 8 loops copied itself whole to try what
+    /// each loop would hoist, and looked each block's place up by a scan:
+    /// `hoist` was 0.62 G of the 9.9 G backend on synth.c. What a loop adds is
+    /// its own blocks' work, not the function's.
+    #[test]
+    fn a_loop_adds_the_work_of_its_own_blocks_to_the_hoist_not_of_the_function() {
+        let work = |loops: usize| {
+            (0..3)
+                .map(|_| {
+                    let mut function = many_loops(loops, 600);
+                    let cfg = cfg(&function);
+                    llrm_support::debug::work_of(|| hoist(&mut function, &cfg)).1 as f64
+                })
+                .fold(f64::MAX, f64::min)
+        };
+        let (one, nine) = (work(1), work(9));
+        let each = (nine - one) / 8.0;
+        assert!(each < one / 30.0, "one loop {one:.0} work, nine {nine:.0}: {each:.0} for each more");
     }
 
     /// Every stage of `run` built the block graph again (13 times in queens'
