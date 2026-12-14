@@ -569,6 +569,7 @@ pub fn natural(
     function: &Function,
     info: &LoopInfo,
 ) -> Vec<Loop> {
+    NATURALS.with(|count| count.set(count.get() + 1));
     let forest = std::rc::Rc::new(llrm_mir::forest::Forest::of_graph(
         function,
         info,
@@ -599,7 +600,14 @@ pub struct Shape {
 
 thread_local! {
     static DERIVED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static NATURALS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static GRAPHS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times `natural` has made the loops of a function on this thread
+/// (each a forest built again from the `LoopInfo`), for the tests.
+pub fn naturals_made() -> usize {
+    NATURALS.with(std::cell::Cell::get)
 }
 
 /// How many whole-body graphs `graph` has built on this thread, for a test
