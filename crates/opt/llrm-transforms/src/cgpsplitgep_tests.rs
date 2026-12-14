@@ -44,3 +44,36 @@ fn geps_of_one_base_at_large_offsets_share_a_new_base_and_a_far_one_starts_anoth
     assert_eq!(text.matches("getelementptr i8, ptr %s, i64 21000").count(), 1, "{text}");
     assert!(!text.contains("i64 12938"), "{text}");
 }
+
+/// QuickrBasic `exec_loop` -O3: constant offsets read in a loop were made
+/// once before it by `splitLargeGEPOffsets` (`add x22, x21, #2552`), three
+/// registers held across the loop where the pin reads `[x21, #2552]`: the
+/// pin goes round again and sinks the rebased `gep`s to the loop's block. The
+/// repro's loop held two extra values and ours spilled in the full function (16
+/// reloads against none).
+#[test]
+fn a_gep_rebased_by_the_split_is_sunk_to_the_loop_that_reads_it() {
+    let text = run(
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32\"
+
+define void @f(ptr %p, i32 %n) {
+entry:
+  %a = getelementptr i8, ptr %p, i64 30256
+  %b = getelementptr i8, ptr %p, i64 27704
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %j, %loop ]
+  %x = load i32, ptr %a, align 4
+  %y = load i32, ptr %b, align 4
+  %s = add i32 %x, %y
+  %j = add i32 %i, 1
+  %c = icmp eq i32 %j, %n
+  br i1 %c, label %exit, label %loop
+exit:
+  ret void
+}
+",
+    );
+    let body = text.split("loop:").nth(1).and_then(|rest| rest.split("exit:").next()).unwrap_or("");
+    assert!(body.contains("i64 2552"), "the rebased offset stays out of the loop:\n{text}");
+}

@@ -361,11 +361,12 @@ impl CgpAddr {
         };
         let cold = cold_calls(unit.context, &analyses.outer().globals, unit.function);
         let cold = &cold;
-        let addresses = match analyses.outer().target().tti() {
+        let sink_addresses = |unit: &mut passes::Unit| match analyses.outer().target().tti() {
             Some(tti) if tti.scaled_index_insns() == 0 => sunk(unit, cold, &*tti, true),
             Some(tti) => sunk_priced(unit, cold, analyses, &*tti),
             None => false,
         };
+        let addresses = sink_addresses(unit);
         // An address sunk into a loop reads the cast from where it was; made
         // again there, the far pointer's zero offset folds into the address.
         let resunk = addresses
@@ -385,6 +386,11 @@ impl CgpAddr {
             Some(tti) => crate::cgpsplitgep::large_offsets_split(unit.context, unit.layout, &*tti, unit.function),
             None => false,
         };
+        // The pin's `runOnFunction` goes round again after a split: an offset
+        // the split made small enough is sunk to its readers' blocks
+        // (the comment above `splitLargeGEPOffsets`, "%new_gep1 and
+        // %new_gep2 can be sunk").
+        let addresses = if split_gep { sink_addresses(unit) | addresses } else { addresses };
         if merged || converted || split_indirect {
             // A block went or came: the blocks and edges are not as they were.
             PreservedAnalyses::none()
