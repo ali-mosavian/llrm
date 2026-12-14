@@ -90,11 +90,11 @@ pub fn visit_fcmp(
     // A check for NaN alone, with a non-NaN operand: the operand becomes 0.0.
     if matches!(pred, FloatPredicate::Ord | FloatPredicate::Uno) {
         let q = query(c, Some(inst));
-        if !is_pos_zero(c, op0) && compute_known_fp_class(&q, op0, FC_NAN, 0).is_known_never_nan() {
+        if !is_pos_zero(c, op0, zero) && compute_known_fp_class(&q, op0, FC_NAN, 0).is_known_never_nan() {
             replace_operand(c, inst, 0, zero);
             return Visit::Changed;
         }
-        if !is_pos_zero(c, op1) && compute_known_fp_class(&q, op1, FC_NAN, 0).is_known_never_nan() {
+        if !is_pos_zero(c, op1, zero) && compute_known_fp_class(&q, op1, FC_NAN, 0).is_known_never_nan() {
             replace_operand(c, inst, 1, zero);
             return Visit::Changed;
         }
@@ -182,11 +182,14 @@ fn zero_of(
     Operand::Constant(c.context.constant(Constant { ty, kind }))
 }
 
+/// `m_PosZeroFP`: `zero` is the type's +0.0 as the context interns it, so an
+/// `fp128` zero (`Float128(0)`, which `float` does not read) is one too.
 fn is_pos_zero(
     c: &Combiner,
     v: Operand,
+    zero: Operand,
 ) -> bool {
-    float(c.context, v).is_some_and(|(_, value)| value == 0.0 && !value.is_sign_negative())
+    v == zero || float(c.context, v).is_some_and(|(_, value)| value == 0.0 && !value.is_sign_negative())
 }
 
 #[cfg(test)]
