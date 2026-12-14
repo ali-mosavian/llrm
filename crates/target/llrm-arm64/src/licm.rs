@@ -136,7 +136,7 @@ struct Arm64<'a> {
     /// The loop calls: a float it names is kept in `d8`-`d15` or not at all.
     calls: bool,
     /// The values live out of each block.
-    live: HashMap<i64, BTreeSet<u32>>,
+    live: LiveOut,
     /// The most values of each class live at once in the loop.
     peak: [usize; 2],
     /// The copies this loop has moved out, by class.
@@ -184,7 +184,7 @@ impl Policy<Wrapped> for Arm64<'_> {
         for block in facts.inside_blocks() {
             // `EnterScope`: the pin compares a hoist with the pressure at each
             // block's entry (`BackTrace`), not with the peak inside it.
-            let mut now: BTreeSet<u32> = self.live.get(&block.at).cloned().unwrap_or_default();
+            let mut now: BTreeSet<u32> = self.live.get(block.at);
             for one in block.insns.iter().rev() {
                 for value in &one.defs {
                     now.remove(value);
@@ -315,36 +315,91 @@ fn successors<C>(
     succ
 }
 
-/// The values live out of each block, by the usual backward dataflow.
-fn live_out(blocks: &[Block<Wrapped>]) -> HashMap<i64, BTreeSet<u32>> {
-    let place: HashMap<i64, usize> = blocks.iter().enumerate().map(|(number, block)| (block.at, number)).collect();
-    let mut live_in: Vec<BTreeSet<u32>> = vec![BTreeSet::new(); blocks.len()];
-    let mut out: Vec<BTreeSet<u32>> = vec![BTreeSet::new(); blocks.len()];
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for number in (0..blocks.len()).rev() {
-            let mut now: BTreeSet<u32> = BTreeSet::new();
-            for to in &blocks[number].succ {
-                if let Some(&next) = place.get(to) {
-                    now.extend(live_in[next].iter().copied());
-                }
-            }
-            let mut before = now.clone();
-            for one in blocks[number].insns.iter().rev() {
+/// The values live out of each block, by the usual backward dataflow: a
+/// block's upward-exposed uses and its defs are read once, and the rounds
+/// work on bit sets of the values, so a round costs a word per 64 values per
+/// edge, not a walk over every instruction (`live_out` was 1.65 G of the 24 G
+/// compile of synth.c, 8 calls).
+struct LiveOut {
+    place: HashMap<i64, usize>,
+    /// The values some block reads before it writes them: the only ones that
+    /// are ever live out of a block, numbered by their place here.
+    global: Vec<u32>,
+    out: Vec<Vec<u64>>,
+}
+
+impl LiveOut {
+    fn of(blocks: &[Block<Wrapped>]) -> LiveOut {
+        let place: HashMap<i64, usize> = blocks.iter().enumerate().map(|(number, block)| (block.at, number)).collect();
+        // Upward-exposed uses and defs of each block.
+        let mut exposed: Vec<BTreeSet<u32>> = Vec::with_capacity(blocks.len());
+        let mut killed: Vec<BTreeSet<u32>> = Vec::with_capacity(blocks.len());
+        for block in blocks {
+            let (mut up, mut down) = (BTreeSet::new(), BTreeSet::new());
+            for one in block.insns.iter().rev() {
                 for value in &one.defs {
-                    before.remove(value);
+                    up.remove(value);
+                    down.insert(*value);
                 }
-                before.extend(one.uses.iter().copied());
+                up.extend(one.uses.iter().copied());
             }
-            if before != live_in[number] {
-                live_in[number] = before;
-                changed = true;
-            }
-            out[number] = now;
+            exposed.push(up);
+            killed.push(down);
         }
+        let global: Vec<u32> = exposed.iter().flatten().copied().collect::<BTreeSet<u32>>().into_iter().collect();
+        let words = global.len().div_ceil(64);
+        let bit = |value: &u32| global.binary_search(value).ok();
+        let bits_of = |values: &BTreeSet<u32>| {
+            let mut bits = vec![0u64; words];
+            for index in values.iter().filter_map(bit) {
+                bits[index / 64] |= 1 << (index % 64);
+            }
+            bits
+        };
+        let exposed: Vec<Vec<u64>> = exposed.iter().map(bits_of).collect();
+        let killed: Vec<Vec<u64>> = killed.iter().map(bits_of).collect();
+        let mut live_in = vec![vec![0u64; words]; blocks.len()];
+        let mut out = vec![vec![0u64; words]; blocks.len()];
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for number in (0..blocks.len()).rev() {
+                let mut now = vec![0u64; words];
+                for to in &blocks[number].succ {
+                    if let Some(&next) = place.get(to) {
+                        for (word, from) in now.iter_mut().zip(&live_in[next]) {
+                            *word |= from;
+                        }
+                    }
+                }
+                let before: Vec<u64> =
+                    (0..words).map(|word| exposed[number][word] | (now[word] & !killed[number][word])).collect();
+                if before != live_in[number] {
+                    live_in[number] = before;
+                    changed = true;
+                }
+                out[number] = now;
+            }
+        }
+        LiveOut { place, global, out }
     }
-    blocks.iter().zip(out).map(|(block, live)| (block.at, live)).collect()
+
+    /// The values live out of the block at `at`.
+    fn get(
+        &self,
+        at: i64,
+    ) -> BTreeSet<u32> {
+        let Some(&number) = self.place.get(&at) else { return BTreeSet::new() };
+        let mut live = BTreeSet::new();
+        for (index, &word) in self.out[number].iter().enumerate() {
+            let mut bits = word;
+            while bits != 0 {
+                live.insert(self.global[index * 64 + bits.trailing_zeros() as usize]);
+                bits &= bits - 1;
+            }
+        }
+        live
+    }
 }
 
 /// A preheader on the edge into each loop that
@@ -413,7 +468,7 @@ pub fn hoist(
             classes: &function.classes,
             named: [0, 0],
             calls: false,
-            live: live_out(&blocks),
+            live: LiveOut::of(&blocks),
             peak: [0, 0],
             hoisted: [0, 0],
             large_switch: llrm_target::Target::licm_large_switch(&crate::description::Arm64)(size),
@@ -716,5 +771,71 @@ mod tests {
         hoist(&mut function, false);
         let copies = |at: usize| function.blocks[at].insts.iter().filter(|inst| inst.kind == Kind::Copy).count();
         assert_eq!((copies(0), copies(1)), (0, 1), "{function:?}");
+    }
+
+    /// The values live out of each block, by walking every instruction each
+    /// round (what `LiveOut` replaced): the answer to match and the work to
+    /// beat.
+    fn walked(blocks: &[Block<Wrapped>]) -> Vec<BTreeSet<u32>> {
+        let place: HashMap<i64, usize> = blocks.iter().enumerate().map(|(number, block)| (block.at, number)).collect();
+        let mut live_in: Vec<BTreeSet<u32>> = vec![BTreeSet::new(); blocks.len()];
+        let mut out: Vec<BTreeSet<u32>> = vec![BTreeSet::new(); blocks.len()];
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for number in (0..blocks.len()).rev() {
+                let mut now: BTreeSet<u32> = BTreeSet::new();
+                for to in &blocks[number].succ {
+                    if let Some(&next) = place.get(to) {
+                        now.extend(live_in[next].iter().copied());
+                    }
+                }
+                let mut before = now.clone();
+                for one in blocks[number].insns.iter().rev() {
+                    for value in &one.defs {
+                        before.remove(value);
+                    }
+                    before.extend(one.uses.iter().copied());
+                }
+                if before != live_in[number] {
+                    live_in[number] = before;
+                    changed = true;
+                }
+                out[number] = now;
+            }
+        }
+        out
+    }
+
+    /// A chain of `blocks` blocks, a back edge from the last to the first, each
+    /// block defining one value and using the one `span` blocks before it.
+    fn chain(
+        blocks: usize,
+        span: usize,
+    ) -> Vec<Block<Wrapped>> {
+        (0..blocks)
+            .map(|at| {
+                let mut one = Wrapped::new(Inst::new(Kind::Op("Add"), Vec::new()));
+                one.defs = vec![at as u32];
+                one.uses = vec![((at + blocks - span) % blocks) as u32];
+                Block { at: at as i64, succ: vec![((at + 1) % blocks) as i64], phis: Vec::new(), insns: vec![one] }
+            })
+            .collect()
+    }
+
+    /// `live_out` walked every instruction of the function each round and kept
+    /// a tree set per block: 206 M instructions a call on synth.c's `voice`
+    /// (8 calls, 1.65 G of the 24 G compile). The sets are the same, at a
+    /// fraction of the work.
+    #[test]
+    fn the_live_out_sets_are_the_walked_ones_for_a_fraction_of_the_work() {
+        let blocks = chain(300, 120);
+        let (new, fast) = llrm_support::debug::work_of(|| LiveOut::of(&blocks));
+        let (old, slow) = llrm_support::debug::work_of(|| walked(&blocks));
+        for (number, block) in blocks.iter().enumerate() {
+            assert_eq!(new.get(block.at), old[number], "block {number}");
+        }
+        assert!(old.iter().any(|set| set.len() > 100), "the premise: large live sets");
+        assert!(fast * 4 < slow, "{fast} instructions for the bit sets, {slow} for the walk");
     }
 }

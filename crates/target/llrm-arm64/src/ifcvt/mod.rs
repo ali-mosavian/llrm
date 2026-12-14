@@ -952,6 +952,8 @@ impl FuncCache {
 thread_local! {
     /// The blocks `build_block` made: the work the trace body costs.
     static BLOCKS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The loop forests `loops_of` made: one per body, not one per conversion.
+    static FORESTS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// The label maps made: one per `Cfg`, not one per candidate.
     static LABEL_MAPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
@@ -1076,6 +1078,7 @@ fn loops_of(blocks: &[tracemetrics::Blk]) -> tracemetrics::Loops {
             &self.succ
         }
     }
+    FORESTS_BUILT.with(|c| c.set(c.get() + 1));
     let count = blocks.len();
     let nodes: Vec<N> =
         (0..count).map(|b| N { at: b as i64, succ: blocks[b].succ.iter().map(|&s| s as i64).collect() }).collect();
@@ -1103,6 +1106,7 @@ fn refresh(
     cache: &FuncCache,
     live: &[bool],
     changed: &[usize],
+    removed: &[usize],
 ) {
     for &b in changed {
         for (at, ins) in func.blocks[b].ins.iter().enumerate() {
@@ -1117,7 +1121,12 @@ fn refresh(
         func.blocks[b] = build_block(function, cfg, model, cache, b, live[b]);
         add_defs(&mut func.def, b, &func.blocks[b]);
     }
-    func.loops = loops_of(&func.blocks);
+    // The blocks the conversion removed leave their loops; the loops are
+    // built again only when one of them was a header.
+    func.loops = match func.loops.without(removed) {
+        Some(loops) => loops,
+        None => loops_of(&func.blocks),
+    };
 }
 
 fn reg_id(reg: Reg) -> u32 {
@@ -1315,7 +1324,8 @@ fn run_with(
     for &b in &cfg.order {
         live[b] = true;
     }
-    let mut func = if body { Some(build_func(function, &cfg, &model)) } else { None };
+    // Built at the first candidate: a function with none never reads it.
+    let mut func: Option<tracemetrics::Func> = None;
     // The traces live until a conversion changes the body they read.
     'epoch: loop {
         let mut traces = func.as_ref().map(tracemetrics::Traces::new);
@@ -1329,6 +1339,10 @@ fn run_with(
                 position += 1;
                 continue;
             };
+            if body && func.is_none() {
+                func = Some(build_func(function, &cfg, &model));
+                continue 'epoch;
+            }
             let accept = match (&mut traces, &func) {
                 (Some(traces), Some(func)) if mode != Mode::Stress => {
                     should_convert(&candidate, traces, func, function, &defs, penalty)
@@ -1358,13 +1372,15 @@ fn run_with(
             changed.sort_unstable();
             changed.dedup();
             if let Some(func) = func.as_mut() {
-                refresh(func, function, &cfg, &model, &cache, &live, &changed);
+                refresh(func, function, &cfg, &model, &cache, &live, &changed, &removed);
                 // The rebuilt body is what the rebuild of the whole is.
                 #[cfg(test)]
                 {
                     let built = BLOCKS_BUILT.with(|c| c.get());
+                    let forests = FORESTS_BUILT.with(|c| c.get());
                     assert!(*func == build_func(function, &cfg, &model), "refresh differs from build_func");
                     BLOCKS_BUILT.with(|c| c.set(built));
+                    FORESTS_BUILT.with(|c| c.set(forests));
                     let live_labels: HashMap<String, usize> =
                         cfg.order.iter().map(|&n| (cfg.labels[n].clone(), n)).collect();
                     assert_eq!(cfg.by_label, live_labels, "by_label differs from the live blocks' labels");
@@ -1398,6 +1414,12 @@ mod tests;
 #[cfg(test)]
 pub(crate) fn blocks_built() -> usize {
     BLOCKS_BUILT.with(|c| c.get())
+}
+
+/// The loop forests `loops_of` has made on this thread, for the tests.
+#[cfg(test)]
+pub(crate) fn forests_built() -> usize {
+    FORESTS_BUILT.with(|c| c.get())
 }
 
 /// The label maps made on this thread, for the tests.
