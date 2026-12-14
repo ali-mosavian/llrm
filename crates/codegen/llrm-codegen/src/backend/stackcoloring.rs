@@ -272,6 +272,7 @@ define void @f() {{
         let _ = super::shared_allocas(&module, function, &sizes);
         let asks = get(Event::LifetimeTouchChecks) - before;
         // One ask per (instruction, local it touches): the `use` of each.
+        assert!(asks >= locals as u64, "the walk asked nothing: the counter is not reading the walk");
         assert!(asks <= 2 * locals as u64, "{asks} asks for {locals} locals");
     }
 }
