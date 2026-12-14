@@ -301,3 +301,29 @@ fn a_window_that_does_not_pay_is_tried_once_per_scan_not_once_per_tree() {
         "{tries} tries for {trees} trees; one scan of the failing groups is {one_scan}"
     );
 }
+
+/// A chain of `n` unrelated adds whose tree does not pay.
+fn failing_chain(n: usize) -> String {
+    let params: Vec<String> = (0..n).map(|i| format!("i32 %a{i}")).collect();
+    let mut text = format!("define i32 @f({}) {{\n", params.join(", "));
+    text += "  %s1 = add i32 %a0, %a1\n";
+    for i in 2..n {
+        text += &format!("  %s{i} = add i32 %s{}, %a{i}\n", i - 1);
+    }
+    text + &format!("  ret i32 %s{}\n}}\n", n - 1)
+}
+
+/// Every link of a reduction chain whose tree did not pay was tried again as a
+/// root of its own shorter chain (the pin's `AnalyzedReductionsRoots` skips
+/// them): a chain of 60 adds built trees for ~590-value sub-chains one by one,
+/// 460,000 windows in 100 s of `llc -O3` on `vector_divide_lanes_run.c`. One
+/// chain has at most `n` windows per width and fewer than `n` widths.
+#[test]
+fn the_links_of_a_chain_that_did_not_pay_are_not_tried_as_roots() {
+    let n = 60;
+    let before = crate::slpreduction::tries();
+    run(&failing_chain(n));
+    let tries = crate::slpreduction::tries() - before;
+    assert!(tries > 0, "the chain is tried");
+    assert!(tries <= n * n, "{tries} windows for one chain of {n} values");
+}
