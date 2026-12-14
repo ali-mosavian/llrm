@@ -1288,14 +1288,16 @@ pub struct GlobalMerge {
     /// anchors do: stft_fixed -Os 15 `adrp` against gcc's 5). False: the
     /// pin.
     pub optsize_counts: bool,
-    /// DEVIATE ARM64-GM-INDEXED arm64 2026-12-20 (closes when the skip is
+    /// DEVIATE ARM64-GM-INDEXED arm64 2027-01-14 (closes when the skip is
     /// weighed by loop frequency and huffman_decode O3 is within the pin's
     /// instructions; cost +10 Ir O3 arm64): a global stays unmerged when a
     /// loop indexes it by a value that is neither invariant nor an affine
     /// recurrence: `base + offset + index` has no addressing mode, so each
     /// access pays an `add` that an unmerged global's register-offset form
     /// does not (`grep` -O3: 20 instructions per iteration against 19 at
-    /// -O2; gcc keeps them apart). False: the pin.
+    /// -O2; gcc keeps them apart). Recorded measure: huffman_decode O3
+    /// instructions, +10 Ir; re-measure by 2027-01-07, owner arm64. False: the
+    /// pin.
     pub keep_data_indexed: bool,
     /// The object format is Mach-O: the merged struct is `internal`, not
     /// `private`.

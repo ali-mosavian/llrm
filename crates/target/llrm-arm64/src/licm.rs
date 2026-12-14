@@ -14,11 +14,12 @@
 //! cheap as a move. Nothing that reads memory or the flags, has an effect, or
 //! touches a physical register moves.
 //!
-//! DEVIATE ML3 (owner arm64, exit 2026-12-21): the pressure at each block's
+//! DEVIATE ML3 (owner arm64, exit 2027-01-14): the pressure at each block's
 //! entry, not the pin's running back trace; a loop with a call counts the
 //! values it names against `d8`-`d15`, the registers a call keeps; a block that
 //! does not run on every trip keeps its copies, `AvoidSpeculation` L1349
-//! without the peak.
+//! without the peak. Recorded measure: O1 instr:u against the tip on `sng_math`
+//! (row ML3); re-measure by 2027-01-07, owner arm64.
 //!
 //! # Example
 //! ```text
