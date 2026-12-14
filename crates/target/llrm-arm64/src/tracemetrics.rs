@@ -87,6 +87,26 @@ pub struct Loops {
 }
 
 impl Loops {
+    /// The loops once the blocks in `gone` have no edges (the pin's
+    /// `MachineLoopInfo::removeBlock`), or `None` when one of them is a loop
+    /// header and the forest has to be built again.
+    pub fn without(
+        &self,
+        gone: &[usize],
+    ) -> Option<Loops> {
+        if gone.iter().any(|block| self.headers.contains(block)) {
+            return None;
+        }
+        let mut loops = self.clone();
+        for &block in gone {
+            loops.of[block] = None;
+            for blocks in &mut loops.blocks {
+                blocks.remove(&block);
+            }
+        }
+        Some(loops)
+    }
+
     fn contains_loop(
         &self,
         outer: usize,
