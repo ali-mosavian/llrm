@@ -32,7 +32,28 @@ use super::expr::{Kind, Scev, Use};
 use super::print::Labels;
 use super::{Cx, Flags, ScalarEvolution};
 
+thread_local! {
+    /// Whether `mapped_into` writes a value taken as an unknown by the
+    /// expression the new universe has of it.
+    static UNFOLD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 impl ScalarEvolution {
+    /// [`Self::mapped_into`], each unknown replaced by what `into` makes of its
+    /// value: the same relation between the values, written through the ones a
+    /// fresh SE can see into.
+    fn unfolded_into(
+        &self,
+        into: &mut ScalarEvolution,
+        cx: &Cx,
+        s: Scev,
+    ) -> Scev {
+        UNFOLD.with(|on| on.set(true));
+        let mapped = self.mapped_into(into, cx, s);
+        UNFOLD.with(|on| on.set(false));
+        mapped
+    }
+
     /// `SCEVMapper`: `s`, an expression of `self`, as the same expression of
     /// `into`, a new universe.
     fn mapped_into(
@@ -46,6 +67,7 @@ impl ScalarEvolution {
         };
         match &self.node(s).kind {
             Kind::Constant(value) => into.get_constant(value.clone()),
+            Kind::Unknown(value) if UNFOLD.with(std::cell::Cell::get) => into.get_scev(cx, *value),
             Kind::Unknown(value) => into.get_unknown(cx, *value),
             Kind::CouldNotCompute => into.get_could_not_compute(),
             Kind::PtrToAddr(op) => {
@@ -204,7 +226,16 @@ impl ScalarEvolution {
                 let delta = fresh.get_minus_scev(cx, Use::of(mapped), Use::of(new), 0, 0);
                 fresh.as_constant(delta).is_some_and(|difference| difference.is_zero())
             };
-            if was != now && !same && !weaker(&was, &now) && !narrowed(&was, &now) {
+            // The kept form read through the values a fresh SE sees into is
+            // the fresh one: the cache held one the pin's holds too.
+            let unfolded = was != now && !same && {
+                let again = self.unfolded_into(&mut fresh, cx, kept);
+                fresh.type_of(again) == fresh.type_of(new) && {
+                    let delta = fresh.get_minus_scev(cx, Use::of(again), Use::of(new), 0, 0);
+                    fresh.as_constant(delta).is_some_and(|difference| difference.is_zero())
+                }
+            };
+            if was != now && !same && !unfolded && !weaker(&was, &now) && !narrowed(&was, &now) {
                 return Err(format!(
                     "{}: kept {was}, now {now}",
                     self.print_value_name(&labels, Operand::Value(value))
@@ -573,5 +604,26 @@ b0:
         assert!(before.is_err(), "{before:?}");
         se.kept_past_operand.insert(id);
         assert_eq!(with_cx(&fresh, |cx| se.verify_same(cx)), Ok(()));
+    }
+
+    /// io_native -O2 (arm64): a kept `1 + %27`, from when `%27` was an unknown
+    /// to the SE, is the `{{1,+,1},+,1}` a fresh SE writes once it sees into
+    /// `%27`. Not stale; the same sum with another constant is.
+    #[test]
+    fn test_a_kept_unknown_a_fresh_se_sees_into_is_not_stale() {
+        let text = |opaque: bool, add: u32| {
+            let def = if opaque { "call i32 @opaque(i32 %a)" } else { "add i32 %a, 5" };
+            llrm_mir::parse::module(&format!(
+                "define i32 @f(i32 %a) {{\nb0:\n  %v = {def}\n  %w = add i32 %v, {add}\n  ret i32 %w\n}}\n\ndeclare i32 @opaque(i32)\n"
+            ))
+            .expect("a module")
+        };
+        let mut se = ScalarEvolution::new();
+        let kept = text(true, 1);
+        let w = value_named(&kept, "w");
+        with_cx(&kept, |cx| se.get_scev(cx, w));
+        assert_eq!(with_cx(&text(false, 1), |cx| se.verify_same(cx)), Ok(()));
+        let changed = with_cx(&text(false, 2), |cx| se.verify_same(cx));
+        assert!(changed.is_err(), "{changed:?}");
     }
 }
