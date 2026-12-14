@@ -1476,3 +1476,31 @@ fn the_way_back_converts_each_operation_once() {
     assert!(placed >= 100, "the premise: operations were placed ({placed})");
     assert_eq!(backs, placed, "{backs} conversions for {placed} operations");
 }
+
+/// Every branch, return and call was tried against the float and vector
+/// converter first (hundreds of candidate names built and compared per
+/// operation): a fifth of QB `synth.c`'s operations paid it. A name now finds
+/// its converter once.
+#[test]
+fn an_operation_name_finds_its_converter_once_not_per_operation() {
+    let mut function = phi_handlers(40);
+    let before = float_probes();
+    crate::lir_body::stages::eliminate_phis(&mut function, false).expect("lowers");
+    let probes = float_probes() - before;
+    assert!(probes <= 8, "{probes} float probes for 40 handlers: one per distinct name at most");
+}
+
+/// A check that looks at nothing passes: under the LIR check every operation
+/// is offered to all four converters and at most one may take it.
+#[test]
+fn the_lir_check_offers_each_operation_to_every_converter() {
+    set_check(true);
+    let mut function = phi_handlers(10);
+    let before = overlap_checks();
+    crate::lir_body::stages::eliminate_phis(&mut function, false).expect("lowers");
+    set_check(false);
+    // The converters see the operations that are not a copy or an immediate:
+    // the fixture's two dispatch jumps, its one compare-and-branch and a return
+    // per handler.
+    assert_eq!(overlap_checks() - before, 10 + 3, "operations checked");
+}
