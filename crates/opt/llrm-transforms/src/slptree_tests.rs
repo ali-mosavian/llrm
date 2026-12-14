@@ -245,3 +245,59 @@ fn function_wide_facts_are_made_once_per_state_of_the_function_not_per_block() {
     super::standing(function, 1, || super::positions(function));
     assert_eq!(super::standing_builds() - before, 3, "a name declared since makes them again");
 }
+
+/// `groups` stores of four consecutive floats that do not pay (four unrelated
+/// arguments), then `trees` of the `fmuladd` shape that does.
+fn failing_groups_then_trees(
+    groups: usize,
+    trees: usize,
+) -> String {
+    let mut text = String::from("declare float @llvm.fmuladd.f32(float, float, float)\n");
+    text += "define void @f(ptr %in, ptr %coef, ptr %out, ptr noalias %junk, float %x0, float %x1, float %x2, float %x3) {\n";
+    for group in 0..groups {
+        for lane in 0..4 {
+            text +=
+                &format!("  %j{group}_{lane} = getelementptr inbounds float, ptr %junk, i64 {}\n", group * 4 + lane);
+            text += &format!("  store float %x{lane}, ptr %j{group}_{lane}, align 4\n");
+        }
+    }
+    for tree in 0..trees {
+        text += &format!("  %a{tree} = load float, ptr %in, align 4\n");
+        for lane in 0..4 {
+            text += &format!("  %cp{tree}_{lane} = getelementptr inbounds float, ptr %coef, i64 {}\n", tree * 4 + lane);
+            text += &format!("  %c{tree}_{lane} = load float, ptr %cp{tree}_{lane}, align 4\n");
+            text += &format!(
+                "  %m{tree}_{lane} = call float @llvm.fmuladd.f32(float %a{tree}, float %c{tree}_{lane}, float 1.0)\n"
+            );
+            text += &format!("  %f{tree}_{lane} = fadd float %m{tree}_{lane}, 1.285000e+02\n");
+        }
+        for lane in 0..4 {
+            text += &format!("  %op{tree}_{lane} = getelementptr inbounds float, ptr %out, i64 {}\n", tree * 4 + lane);
+            text += &format!("  store float %f{tree}_{lane}, ptr %op{tree}_{lane}, align 4\n");
+        }
+    }
+    text + "  ret void\n}\n"
+}
+
+/// After each tree the scan began again at the first window, so the windows
+/// that did not pay were tried again for every tree (trees x windows: 26 trees
+/// made 3,500 tries of 308 windows on QB `synth.c`, 83% of SLP's store pass).
+/// The scan resumes where the tree was found, then once more from the start.
+#[test]
+fn a_window_that_does_not_pay_is_tried_once_per_scan_not_once_per_tree() {
+    let (groups, trees) = (6, 5);
+    let before = crate::slpvectorize::tries();
+    let text = run(&failing_groups_then_trees(groups, trees));
+    assert_eq!(text.matches("store <4 x float>").count(), trees, "{text}");
+    let tries = crate::slpvectorize::tries() - before;
+    let one_scan = {
+        let before = crate::slpvectorize::tries();
+        run(&failing_groups_then_trees(groups, 0));
+        crate::slpvectorize::tries() - before
+    };
+    assert!(one_scan > 0, "the failing groups are tried");
+    assert!(
+        tries <= 2 * one_scan + 3 * trees,
+        "{tries} tries for {trees} trees; one scan of the failing groups is {one_scan}"
+    );
+}
