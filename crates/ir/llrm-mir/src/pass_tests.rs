@@ -1700,3 +1700,75 @@ fn a_carried_callee_map_is_not_taken_for_current_by_listing_zero() {
     let h = two.globals.iter().position(|global| global.name.as_deref() == Some("h")).expect("@h");
     assert!(outer.callees().contains_key(&GlobalId(h as u32)), "the carried map lacks @h: {}", outer.callees().len());
 }
+
+/// A pass that runs `edit` and names nothing kept.
+struct Edit(fn(&mut Function));
+
+impl FunctionPass for Edit {
+    fn name(&self) -> &'static str {
+        "edit"
+    }
+
+    fn run(
+        &mut self,
+        unit: &mut Unit,
+        _: &mut Analyses,
+    ) -> PreservedAnalyses {
+        (self.0)(unit.function);
+        PreservedAnalyses::none()
+    }
+}
+
+/// Whether the loops and the tree a pass saw stood for the one after `edit`,
+/// which names nothing kept.
+fn kept_across(edit: fn(&mut Function)) -> bool {
+    let text = "define i16 @f(i1 %c, i1 %d) {
+entry:
+  br i1 %c, label %a, label %b
+a:
+  br label %b
+b:
+  %p = phi i16 [ 1, %entry ], [ 2, %a ]
+  ret i16 %p
+}
+";
+    let seen = Rc::default();
+    let mut passes = PassManager::default();
+    passes.add(LooksAtLoops { seen: Rc::clone(&seen), kept: PreservedAnalyses::all() });
+    passes.add(Edit(edit));
+    passes.add(LooksAtLoops { seen: Rc::clone(&seen), kept: PreservedAnalyses::all() });
+    passes.run_module(&mut parse::module(text).unwrap(), Rc::new(Neutral)).unwrap();
+    let seen = seen.borrow();
+    Rc::ptr_eq(&seen[0].0, &seen[1].0) && Rc::ptr_eq(&seen[0].1, &seen[1].1)
+}
+
+/// The edits that move no edge keep the CFG analyses past a pass that named
+/// nothing; the ones that move or add one drop them (a swapped successor order
+/// and a split block are taken as moves, the safe side).
+#[test]
+fn the_cfg_analyses_stand_past_edits_that_move_no_edge_only() {
+    let phi_operand: fn(&mut Function) = |function| {
+        let b = function.layout()[2];
+        let phi = function.iter_block(b).next().unwrap();
+        let operands = function.instruction(phi).operands.clone();
+        let values: Vec<usize> = (0..operands.len()).filter(|&at| !matches!(operands[at], Operand::Block(_))).collect();
+        function.set_operand(phi, values[0], operands[values[1]]);
+    };
+    let condition: fn(&mut Function) = |function| {
+        let entry = function.entry().unwrap();
+        let branch = function.terminator(entry).unwrap();
+        let other = Operand::Value(function.parameters()[1]);
+        function.set_operand(branch, 0, other);
+    };
+    let swap_successors: fn(&mut Function) = |function| {
+        let entry = function.entry().unwrap();
+        let branch = function.terminator(entry).unwrap();
+        let mut operands = function.instruction(branch).operands.clone();
+        let n = operands.len();
+        operands.swap(n - 2, n - 1);
+        function.set_operands(branch, operands);
+    };
+    assert!(kept_across(phi_operand), "a phi operand edit dropped the CFG analyses");
+    assert!(kept_across(condition), "a branch condition edit dropped the CFG analyses");
+    assert!(!kept_across(swap_successors), "swapped successors kept the CFG analyses");
+}
