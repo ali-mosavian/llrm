@@ -47,7 +47,8 @@ r:
   ret i32 %res
 }";
 
-/// `move.l %dN, %aM` (or `movea.l`): a value copied from a data register to an address register.
+/// `move.l %dN, %aM` (or `movea.l`): a value copied from a data register to an
+/// address register.
 fn copies_data_to_address(line: &str) -> bool {
     let line = line.trim_start();
     (line.starts_with("move.l\t%d") || line.starts_with("movea.l\t%d")) && line.contains(", %a")

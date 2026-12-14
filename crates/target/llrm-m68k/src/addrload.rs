@@ -7,8 +7,8 @@
 //! [`address_loads`] runs after selection, before allocation. A register with
 //! one definition, a load, whose uses are mostly addresses and copies into
 //! address registers takes the address class; the copies into data registers
-//! that remain are `move.l %aN,%dM`, one each. A register an instruction reads in
-//! a data register itself stays as it is.
+//! that remain are `move.l %aN,%dM`, one each. A register an instruction reads
+//! in a data register itself stays as it is.
 //!
 //! # See also
 //! gcc's `regclass`, which picks a pseudo's class by the cost of its uses;
