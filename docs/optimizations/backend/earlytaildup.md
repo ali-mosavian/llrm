@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/earlytaildup.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/earlytaildup.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/earlytaildup.rs sha256:6ca080aa6c140c70477df9ca75f2ef6f43a08ecde8ca104fb33d043a45e1c133 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/earlytaildup.rs sha256:eca567416c52906e98445259c2c41fe628cfc37b791c06676f1206bd218f9938 -->
 
 # earlytaildup
 
@@ -53,12 +53,13 @@ record and a symbol, which only exist after allocation); the pin's
 `INLINEASM_BR`, EH pads or subregister phi operands, so those tests are not
 made.
 
-DEVIATE ET4 (owner arm64, exit 2026-12-14; row TAILDUP-INDIRECT-OS): under
+DEVIATE ET4 (owner arm64, exit 2027-01-14; row TAILDUP-INDIRECT-OS): under
 the function's optsize a block ending in an indirect jump keeps the size
 limit of one instruction. The pin raises it to `TailDupIndirectBranchSize`
 (20) before allocation whatever the size (TailDuplicator.cpp L582-L609), a
 speed rule for branch prediction; at -Os bytes decide (computed_goto -Os
-arm64: 296 B kept, 348 B copied).
+arm64: 296 B kept, 348 B copied). Renewed 2026-12-15: computed_goto -Os
+arm64 is 65 instructions, 392 B of text here and 98, 580 B from the pin.
 
 ## Example
 The unit tests: a join of two arms with one `mov` is a candidate;

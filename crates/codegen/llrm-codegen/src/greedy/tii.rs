@@ -369,7 +369,7 @@ impl TargetInstrInfo for X86InstrInfo<'_> {
             })
     }
 
-    /// DEVIATE SPLIT-REMAT-ENTER (owner greedy-anyisa, exit 2026-12-08): a
+    /// DEVIATE SPLIT-REMAT-ENTER (owner greedy-anyisa, exit 2027-01-14): a
     /// quadword symbol address (`LEA64r $rip`: `isReMaterializable` but not
     /// `isAsCheapAsAMove`, so the pin copies it) is made again where a piece
     /// starts and copied where it returns. Remade at both, as the code was,
@@ -379,7 +379,11 @@ impl TargetInstrInfo for X86InstrInfo<'_> {
     /// only: stft_fixed, jpeg_fixed and memory_expansion are all at or under
     /// both. Exit: a priced remake (the copy's register against the lea's
     /// bytes) that reaches these without naming the entry and the exit
-    /// apart.
+    /// apart. Renewed 2026-12-15, x86_64 -O1 -fPIE, debug llrm-cc against the
+    /// pin: `split_lea_symbols.c` 13312 B and 121 rip-leas (pin 13400 B,
+    /// 122); `memory_expansion.c` 154960 B and 1006 rip-leas (pin 129400 B,
+    /// 724: 1.39x, 1.41x on 2026-12-08). The remake-at-both variant was not
+    /// rebuilt: its 2026-12-08 figures stand.
     fn remake_at_split(
         &self,
         def: &Insn,
