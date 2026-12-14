@@ -314,7 +314,7 @@ pub fn decide(
     let aa = AliasQuery::new(&memory, &accesses);
     let innermost = innermost_loops(&shape);
     let state = State::default();
-    let exposed = promote::Exposed::default();
+    let exposed = promote::Exposed::of(&frames);
     let memo = safety::SafetyMemo::default();
     for one in shape.loops.iter() {
         if !crate::loopfilter::allows(cfg::block(one.header)) {
@@ -437,8 +437,7 @@ fn run_loops(
     // alloca or a new use of one's address.
     let frames = analyses.get::<llrm_analysis::manager::ExposedFrames>(unit.context, unit.layout, unit.function);
     let innermost = innermost_loops(&shape);
-    // Found on the first ask, once.
-    let exposed = promote::Exposed::default();
+    let exposed = promote::Exposed::of(&frames);
     // `LLRM_CHECK_LICM_GRAPH`: the graph the updater kept says what a graph
     // made afresh of the body says. (Phis left non-minimal in cycles of
     // irreducible control flow, as LLVM's updater leaves them, are not
