@@ -352,10 +352,16 @@ pub(crate) struct Session<'a> {
     /// `BlockScheduling` keeps its block's data across the bundles it
     /// tries.
     positions: Option<crate::slptree::BlockFacts>,
-    /// The expressions the attempts ask, made once and dropped when a tree is
-    /// emitted (a failed attempt leaves the function as it was).
-    scev: Option<llrm_analysis::scev::analysis::ScevSession>,
+    /// The expressions the attempts ask, made once for the function and
+    /// dropped when a tree is emitted (a failed attempt leaves the function as
+    /// it was): shared by the sessions of every block, which each built a
+    /// dominator tree and loops of the same function.
+    scevs: &'a mut Scevs,
 }
+
+/// The session of expressions the attempts over one function share.
+#[derive(Default)]
+pub(crate) struct Scevs(Option<llrm_analysis::scev::analysis::ScevSession>);
 
 impl<'a> Session<'a> {
     pub(crate) fn new(
@@ -366,6 +372,7 @@ impl<'a> Session<'a> {
         tti: &'a dyn Tti,
         block: BlockId,
         roots: Roots,
+        scevs: &'a mut Scevs,
     ) -> Self {
         Self {
             context,
@@ -377,7 +384,7 @@ impl<'a> Session<'a> {
             roots,
             analyzed: HashSet::default(),
             positions: None,
-            scev: None,
+            scevs,
         }
     }
 
@@ -445,7 +452,7 @@ impl<'a> Session<'a> {
         window: &[InstId],
     ) -> bool {
         let mut facts = self.positions.take();
-        let mut session = match self.scev.take() {
+        let mut session = match self.scevs.0.take() {
             Some(session) => session,
             None => llrm_analysis::scev::analysis::ScevSession::of(self.context, function, self.outer),
         };
@@ -482,7 +489,7 @@ impl<'a> Session<'a> {
             }
             None => {
                 self.positions = facts;
-                self.scev = Some(session);
+                self.scevs.0 = Some(session);
                 false
             }
         }
@@ -684,11 +691,12 @@ pub(crate) fn run_block(
     outer: &Outer,
     tti: &dyn Tti,
     block: BlockId,
+    scevs: &mut Scevs,
 ) -> bool {
     let mut changed = false;
     {
         let mut visited: IdSet<InstId> = IdSet::new();
-        let mut session = Session::new(context, layout, declared, outer, tti, block, Roots::Phis);
+        let mut session = Session::new(context, layout, declared, outer, tti, block, Roots::Phis, scevs);
         loop {
             let mut seeds = incoming(session.context, function, block, &visited);
             if seeds.len() <= 1 {

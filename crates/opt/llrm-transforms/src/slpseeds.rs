@@ -410,10 +410,11 @@ pub(crate) fn run_function(
     // `vectorizeChainsInBlock`, in the order the pass visits them.
     let mut blocks = reverse_post_order_traversal(function);
     blocks.reverse();
+    let mut scevs = crate::slpphi::Scevs::default();
     for block in &blocks {
         let operands = sorted(function, *block, operands_of(context, function, *block));
         if operands.len() > 1 {
-            let mut session = Session::new(context, layout, declared, outer, tti, *block, Roots::Operands);
+            let mut session = Session::new(context, layout, declared, outer, tti, *block, Roots::Operands, &mut scevs);
             changed |= sequence(&mut session, function, &operands, true, register_bits);
         }
     }
@@ -421,7 +422,7 @@ pub(crate) fn run_function(
     for block in &blocks {
         let seeds = sorted(function, *block, seeds_of(context, function, *block));
         if seeds.len() > 1 {
-            let mut session = Session::new(context, layout, declared, outer, tti, *block, Roots::Seeds);
+            let mut session = Session::new(context, layout, declared, outer, tti, *block, Roots::Seeds, &mut scevs);
             changed |= sequence(&mut session, function, &seeds, false, register_bits);
         }
     }

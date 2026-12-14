@@ -3464,6 +3464,93 @@ b4:
     assert_ne!(log[0].1, log[2].1, "{log:?}");
 }
 
+/// A pass of the loop group that edits instructions and names nothing kept
+/// dropped the loops, the dominators and the shape too, and the next pass of
+/// the group computed them again though no edge had moved (synth.c: 187 of 523
+/// loop analyses came out the same). The group keeps the CFG analyses past a
+/// member that left the CFG as it was.
+#[test]
+fn test_a_loop_pass_that_leaves_the_cfg_does_not_drop_the_cfg_analyses() {
+    use llrm_mir::passes::{Analyses, FunctionPass, PreservedAnalyses, Unit};
+
+    struct Edit;
+    impl FunctionPass for Edit {
+        fn name(&self) -> &'static str {
+            "edit"
+        }
+
+        fn run(
+            &mut self,
+            unit: &mut Unit,
+            _: &mut Analyses,
+        ) -> PreservedAnalyses {
+            let add = unit
+                .function
+                .layout()
+                .iter()
+                .flat_map(|&block| unit.function.iter_block(block))
+                .find(|&inst| matches!(
+                    unit.function.instruction(inst).opcode,
+                    llrm_mir::opcode::Opcode::Binary(_)
+                ))
+                .expect("an add");
+            let same = unit.function.instruction(add).operands[1];
+            unit.function.set_operand(add, 1, same);
+            PreservedAnalyses::none()
+        }
+    }
+    struct Ask;
+    impl FunctionPass for Ask {
+        fn name(&self) -> &'static str {
+            "ask"
+        }
+
+        fn run(
+            &mut self,
+            unit: &mut Unit,
+            analyses: &mut Analyses,
+        ) -> PreservedAnalyses {
+            analyses.get::<llrm_mir::passes::Loops>(unit.context, unit.layout, unit.function);
+            analyses.get::<llrm_mir::passes::Dominators>(unit.context, unit.layout, unit.function);
+            PreservedAnalyses::all()
+        }
+    }
+    let text = "define i16 @f(i16 %n) {
+b0:
+  br label %b1
+
+b1:
+  %i = phi i16 [ 0, %b0 ], [ %j, %b1 ]
+  %j = add i16 %i, 1
+  %c = icmp slt i16 %j, %n
+  br i1 %c, label %b1, label %b2
+
+b2:
+  br label %b3
+
+b3:
+  %k = phi i16 [ 0, %b2 ], [ %l, %b3 ]
+  %l = add i16 %k, 1
+  %d = icmp slt i16 %l, %n
+  br i1 %d, label %b3, label %b4
+
+b4:
+  ret i16 %l
+}
+";
+    let mut module = crate::testing::parsed(text);
+    let group = super::LoopPassManager { passes: vec![Box::new(Edit), Box::new(Ask)], fused: Default::default() };
+    llrm_mir::passes::trace_recomputes(true);
+    crate::testing::managed(&mut module, group);
+    let counts = llrm_mir::passes::recomputes();
+    llrm_mir::passes::trace_recomputes(false);
+    let built = |name: &str| {
+        counts.iter().filter(|(one, _, how, _)| *one == name && *how != "replayed").map(|(.., n)| n).sum::<usize>()
+    };
+    // The loops are built once, for the first loop: the edit moves no edge.
+    assert_eq!((built("loops"), built("dominators")), (1, 1), "{counts:?}");
+}
+
 /// The loops a pass hands on (`created`) go through LPM2's passes before the
 /// loops already waiting (`LPMUpdater::addSiblingLoops`). They were left
 /// to the end of the worklist, so the parent's unroll estimate saw them before
