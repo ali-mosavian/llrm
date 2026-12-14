@@ -55,6 +55,7 @@
 use llrm_analysis::memory::{MemRef, Unit as MemUnit};
 use llrm_mir::context::{Constant, ConstantKind, Context};
 use llrm_mir::datalayout::DataLayout;
+use llrm_mir::dense::IdSet;
 use llrm_mir::edit::Position;
 use llrm_mir::intrinsics::ReduceKind;
 use llrm_mir::module::{BlockId, Function, InstId, Operand, ValueDef};
@@ -682,6 +683,17 @@ fn reduce_call(
     result_of(function, call)
 }
 
+#[cfg(test)]
+thread_local! {
+    static TRIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The windows `try_tree` has built a tree for on this thread.
+#[cfg(test)]
+pub(crate) fn tries() -> usize {
+    TRIES.with(std::cell::Cell::get)
+}
+
 /// `tryToReduce` over the reduced values of `chain`, grouped by what they are
 /// (the same opcode and type, constants, and the rest): each group of
 /// [`REDUCTION_LIMIT`] or more is cut into windows, the width from
@@ -740,6 +752,8 @@ fn try_tree(
                 while width >= REDUCTION_LIMIT {
                     while pos + width <= n {
                         let window = &group[pos..pos + width];
+                        #[cfg(test)]
+                        TRIES.with(|tries| tries.set(tries.get() + 1));
                         if let Some(tree) = crate::slptree::try_reduction(
                             &unit, function, block, &info, window, facts_now, tti, &scaler,
                         ) {
@@ -786,10 +800,13 @@ pub fn run_function(
         // visits the roots that are not operands of another chain's link.
         let candidates: Vec<InstId> = function.iter_block(block).collect();
         let mut taken: Vec<InstId> = Vec::new();
+        // `AnalyzedReductionsRoots`: the links of a chain whose tree did not
+        // pay.
+        let mut analyzed: IdSet<InstId> = IdSet::new();
         // Read by every window tried, until a tree changes the function.
         let mut facts: Option<crate::slptree::BlockFacts> = None;
         for root in candidates.into_iter().rev() {
-            if function.is_erased(root) || taken.contains(&root) {
+            if function.is_erased(root) || taken.contains(&root) || analyzed.contains(&root) {
                 continue;
             }
             let Some(chain) = match_chain(context, function, block, root) else { continue };
@@ -829,6 +846,10 @@ pub fn run_function(
                     taken.extend(chain.links.iter().copied());
                     changed = true;
                     facts = None;
+                } else {
+                    for link in &chain.links {
+                        analyzed.insert(*link);
+                    }
                 }
                 continue;
             };
