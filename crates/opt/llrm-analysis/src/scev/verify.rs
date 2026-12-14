@@ -141,6 +141,27 @@ impl ScalarEvolution {
         Ok(())
     }
 
+    /// Whether `now` names a value kept past a replaced operand that a fresh SE
+    /// takes as an unknown.
+    fn reads_kept_opaque(
+        &self,
+        fresh: &mut ScalarEvolution,
+        cx: &Cx,
+        labels: &Labels,
+        now: &str,
+    ) -> bool {
+        let names: Vec<&str> =
+            now.split(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '%' | '.' | '_' | '-'))).collect();
+        self.kept_past_operand
+            .iter()
+            .any(
+                |value| {
+                    let name = self.print_value_name(labels, Operand::Value(value));
+                    names.contains(&name.as_str()) && now_is_opaque(fresh, cx, labels, value)
+                },
+            )
+    }
+
     /// Whether each expression `self` holds prints, flags aside, as a new
     /// `ScalarEvolution` prints the value's: a held expression of a value whose
     /// operands changed since is stale, though `verify` lets a difference that
@@ -173,6 +194,10 @@ impl ScalarEvolution {
             let was = bare(fresh.print(cx, &labels, mapped));
             let new = fresh.get_scev(cx, Operand::Value(value));
             let now = bare(fresh.print(cx, &labels, new));
+            // A value built over one of those: its kept form reads through it.
+            if was != now && self.reads_kept_opaque(&mut fresh, cx, &labels, &now) {
+                continue;
+            }
             // The same sum in another order: terms tied in complexity keep the
             // order they were made in, so the pin compares by the difference.
             let same = fresh.type_of(mapped) == fresh.type_of(new) && {
@@ -532,5 +557,21 @@ b0:
         module.function_mut("f").expect("@f").1.set_operand(inst, 1, two);
         let stale = with_cx(&module, |cx| se.verify_same(cx));
         assert!(stale.is_err(), "{stale:?}");
+    }
+
+    /// A value built over one kept past a replaced operand that a fresh SE
+    /// takes as unknown (`trunc %v`) is excused with it.
+    #[test]
+    fn test_a_value_over_a_kept_opaque_one_is_excused_with_it() {
+        let kept = opaque_or_sum(false);
+        let fresh = opaque_or_sum(true);
+        let mut se = ScalarEvolution::new();
+        let (v, w) = (value_named(&kept, "v"), value_named(&kept, "w"));
+        with_cx(&kept, |cx| se.get_scev(cx, w));
+        let Operand::Value(id) = v else { unreachable!() };
+        let before = with_cx(&fresh, |cx| se.verify_same(cx));
+        assert!(before.is_err(), "{before:?}");
+        se.kept_past_operand.insert(id);
+        assert_eq!(with_cx(&fresh, |cx| se.verify_same(cx)), Ok(()));
     }
 }
