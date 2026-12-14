@@ -2381,7 +2381,8 @@ impl crate::model::passes::LIRTransform for FixedCopies {
 /// narrow-read counter is unchanged on the 230-EXE Os gate. Renewed
 /// 2026-12-15: `tryInstructionSplit` is translated (`regionsplit.rs`), the
 /// first half of the exit; the counter with the step removed is not yet
-/// measured (needs a gate run), card CR-1-REMOVE-STEP, owner greedy-anyisa.
+/// measured (needs a gate run):
+/// docs/working/cr1-remove-step-card-2026-12-15.md.
 pub struct ColdReadCopies {
     pub classes: std::rc::Rc<RegisterClasses>,
     pub segments: crate::backend::target::Segments,
