@@ -232,4 +232,46 @@ define void @f() {{
         // `%a`'s and `%b`'s first uses.
         assert_eq!(second_starts(&overlapping), 2);
     }
+
+    /// Many locals, each used once: `lifetimes::intervals` asked every tracked
+    /// local about every instruction of the walk (80 locals over 400
+    /// instructions: 32,000 asks), 0.5 G of the 24 G compile of synth.c.
+    #[test]
+    fn the_walk_asks_each_instruction_only_of_the_locals_it_touches() {
+        use llrm_mir::counts::{Event, get};
+        let locals = 80;
+        let mut body = String::new();
+        for at in 0..locals {
+            body.push_str(&format!("  %l{at} = alloca [16 x i32]\n"));
+        }
+        for at in 0..locals {
+            body.push_str(&format!("  call void @llvm.lifetime.start.p0(i64 64, ptr %l{at})\n"));
+            body.push_str(&format!("  call void @use(ptr %l{at})\n"));
+            body.push_str(&format!("  call void @llvm.lifetime.end.p0(i64 64, ptr %l{at})\n"));
+        }
+        let text = format!(
+            "declare void @use(ptr)
+declare void @llvm.lifetime.start.p0(i64, ptr)
+declare void @llvm.lifetime.end.p0(i64, ptr)
+define void @f() {{
+{body}  ret void
+}}
+"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let function = module.functions().map(|(_, _, one)| one).find(|one| one.layout().len() == 1).expect("@f");
+        let sizes: Vec<_> = function
+            .iter_block(function.layout()[0])
+            .filter(|&inst| matches!(
+                function.instruction(inst).opcode,
+                llrm_mir::opcode::Opcode::Alloca { .. }
+            ))
+            .map(|inst| (function.instruction(inst).result.expect("an address"), 64, 4))
+            .collect();
+        let before = get(Event::LifetimeTouchChecks);
+        let _ = super::shared_allocas(&module, function, &sizes);
+        let asks = get(Event::LifetimeTouchChecks) - before;
+        // One ask per (instruction, local it touches): the `use` of each.
+        assert!(asks <= 2 * locals as u64, "{asks} asks for {locals} locals");
+    }
 }
