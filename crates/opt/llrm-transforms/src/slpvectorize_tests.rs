@@ -547,7 +547,7 @@ fn the_blocks_of_a_function_share_one_scalar_evolution_session_until_a_tree_is_e
     let before = llrm_analysis::scev::analysis::sessions_made();
     run(&text);
     let made = llrm_analysis::scev::analysis::sessions_made() - before;
-    assert!(made <= 2, "{made} sessions for {blocks} blocks");
+    assert!((1..=2).contains(&made), "{made} sessions for {blocks} blocks");
 }
 
 const TRIM_STORE_TREE: &str = include_str!("../tests/slp/trim_store_tree.ll");
