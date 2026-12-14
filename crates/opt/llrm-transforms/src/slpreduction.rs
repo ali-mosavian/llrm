@@ -55,6 +55,7 @@
 use llrm_analysis::memory::{MemRef, Unit as MemUnit};
 use llrm_mir::context::{Constant, ConstantKind, Context};
 use llrm_mir::datalayout::DataLayout;
+use llrm_mir::dense::IdSet;
 use llrm_mir::edit::Position;
 use llrm_mir::intrinsics::ReduceKind;
 use llrm_mir::module::{BlockId, Function, InstId, Operand, ValueDef};
@@ -801,7 +802,7 @@ pub fn run_function(
         let mut taken: Vec<InstId> = Vec::new();
         // `AnalyzedReductionsRoots`: the links of a chain whose tree did not
         // pay.
-        let mut analyzed: std::collections::HashSet<InstId> = Default::default();
+        let mut analyzed: IdSet<InstId> = IdSet::new();
         // Read by every window tried, until a tree changes the function.
         let mut facts: Option<crate::slptree::BlockFacts> = None;
         for root in candidates.into_iter().rev() {
@@ -846,7 +847,9 @@ pub fn run_function(
                     changed = true;
                     facts = None;
                 } else {
-                    analyzed.extend(chain.links.iter().copied());
+                    for link in &chain.links {
+                        analyzed.insert(*link);
+                    }
                 }
                 continue;
             };
