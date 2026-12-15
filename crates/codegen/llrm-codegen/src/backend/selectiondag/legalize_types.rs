@@ -3659,8 +3659,13 @@ impl<'a> TypeLegalizer<'a> {
             }
         }
         let wide = self.dag.constant(divisor_hi) != Some(0);
-        // DEVIATE DIVREM-HELPER (owner x86-m32, exit 2026-12-21; the pin's
-        // `useDivRem` for a target whose routine makes both, e.g. ARM's
+        // DEVIATE DIVREM-HELPER (owner x86-m32, exit 2026-12-31; measured #7614
+        // 2026-11-07: predicted -50k clk, unmeasured: measure or retire; owner
+        // m64b, decide by 2026-12-27, card
+        // docs/working/divrem-helper-card-2026-12-15.md; measured #7614
+        // 2026-11-07: predicted -50k clk, unmeasured: measure or retire; owner
+        // m64b, decide by 2026-12-27; the pin's `useDivRem` for a
+        // target whose routine makes both, e.g. ARM's
         // `__aeabi_uldivmod`; the pin's x86 has none for i64): the quotient and
         // the remainder of the same operands are one call of the routine, which
         // returns both. Measured 2026-11-30 on m32 DOS, 5 programs, 18 cells:
@@ -4284,10 +4289,11 @@ impl<'a> TypeLegalizer<'a> {
                 CondCode::SetULe => (CondCode::SetUGe, true),
                 other => (other, false),
             };
-            // DEVIATE CC1 (owner x86-m16, exit 2026-12-21; measured 2026-11-30:
-            // dropping it costs +22 B in 3 of 230 m16 -Os cells,
-            // jpeg_single +16, switch_i64 +4, wrapv_overflow_check
-            // +2, and wins none): against a constant, `x > c` is `x
+            // DEVIATE CC1 (owner x86-m16, exit 2027-03-13, re-measure by
+            // 2027-01-14; measured 2026-11-30: dropping it costs
+            // +22 B in 3 of 230 m16 -Os cells, jpeg_single +16,
+            // switch_i64 +4, wrapv_overflow_check +2, and wins
+            // none): against a constant, `x > c` is `x
             // >= c + 1` and `x <= c` is `x < c + 1`,
             // so the operands stay in place and the constant an immediate
             // (`cmp lo, c.lo; sbb hi, c.hi`); the pin swaps them and

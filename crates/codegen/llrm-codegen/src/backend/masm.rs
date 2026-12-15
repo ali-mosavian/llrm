@@ -1408,10 +1408,12 @@ pub fn saved_first(procedure: Procedure) -> Procedure {
     // than ours. Where the frame register is omitted the pad goes above the
     // locals instead, as the base layout had it, unless that moves them off
     // the widest object's alignment (below). DEVIATE M32-PAD-ABOVE (owner
-    // x86-m32, exit 2026-12-21): the same pad above the locals on m32 at
-    // -Os, where a byte is what counts and `[esp]` is one shorter than
-    // `[esp+4]`. The pin pads below. QuickrBasic m32 Os, whole bytes, 126
-    // modules: -512 B, none larger (measured 2026-12-01).
+    // x86-m32, exit 2027-03-13; measured #11120 2026-12-01: QB m32 Os -512 B
+    // whole, 72 of 126 modules smaller, none larger; re-measure by 2027-01-14):
+    // the same pad above the locals on m32 at -Os, where a byte is what
+    // counts and `[esp]` is one shorter than `[esp+4]`. The pin pads below.
+    // QuickrBasic m32 Os, whole bytes, 126 modules: -512 B, none larger
+    // (measured 2026-12-01).
     let pad_above = procedure.registers.object_aligned || (procedure.registers.pad_above && procedure.size);
     let pad = if pad_above && dropped && procedure.reserve != 0 && aligns_for_calls(&procedure) {
         let call = procedure.registers.align;

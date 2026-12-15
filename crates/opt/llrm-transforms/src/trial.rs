@@ -253,9 +253,11 @@ pub fn take_hint_yields() -> Vec<String> {
 }
 
 /// DEVIATE SWITCH-LOOKUP-TRIAL (beyond the pin; gcc's `-Os` keeps the compares
-/// of a sparse switch; owner x86-m32, exit 2026-12-21): whether the trial
-/// compile that builds no lookup table is running. The table is data bytes
-/// against the compares' code bytes, which only the object prices.
+/// of a sparse switch; owner x86-m32, exit 2027-03-13; measured #10225
+/// 2026-11-17: x_switch_ranges Os 207 -> 174 B, gcc 203; re-measure by
+/// 2027-01-14): whether the trial compile that builds no lookup table is
+/// running. The table is data bytes against the compares' code bytes, which
+/// only the object prices.
 pub fn refusing_lookup_tables() -> bool {
     LOOKUPS_REFUSED.with(Cell::get)
 }
@@ -303,10 +305,12 @@ pub fn take_lsr_rewrites() -> usize {
     LSR_REWROTE.with(|count| count.replace(0))
 }
 
-/// DEVIATE LIR-COPY-TRIAL (beyond the pin; owner x86-m32, exit 2026-12-21):
-/// whether the trial compile that keeps copy loops of an unknown count is
-/// running. The pin calls `memcpy` for them; whether the call is fewer bytes
-/// than the loop depends on the sequence around it, so the object decides.
+/// DEVIATE LIR-COPY-TRIAL (beyond the pin; owner x86-m32, exit 2027-03-13;
+/// measured #10220 2026-11-17: x_radix Os 310 -> 288 B, gcc 287; re-measure by
+/// 2027-01-14): whether the trial compile that keeps copy loops of an unknown
+/// count is running. The pin calls `memcpy` for them; whether the call is fewer
+/// bytes than the loop depends on the sequence around it, so the object
+/// decides.
 pub fn keeping_copy_loops() -> bool {
     COPY_LOOPS_KEPT.with(Cell::get)
 }
@@ -336,8 +340,10 @@ pub fn take_copy_calls() -> Vec<String> {
 }
 
 /// DEVIATE JT-LATCH-TRIAL (beyond the pin; gcc's `-Os` backward threader
-/// refuses a path through a loop latch; owner x86-m32, exit 2026-12-21):
-/// whether the trial compile that does not copy a loop latch is running.
+/// refuses a path through a loop latch; owner x86-m32, exit 2027-03-13;
+/// measured #10218 2026-11-17: x_radix Os 306 -> 294 B, x_prefix 167 -> 153; no
+/// cell worse; re-measure by 2027-01-14): whether the trial compile that does
+/// not copy a loop latch is running.
 pub fn keeping_latches() -> bool {
     LATCH_KEPT.with(Cell::get)
 }
@@ -503,11 +509,12 @@ pub fn take_rotated() -> Vec<String> {
     ROTATED.with(|list| std::mem::take(&mut *list.borrow_mut()))
 }
 
-/// DEVIATE ROTATION-HOT (beyond the pin; owner x86-m32, exit 2026-12-21):
-/// whether the trial compile that also rotates the loops of an unfolded guard
-/// and uncounted trips is running. The pin rotates them at -Os; RS1 leaves
-/// them, and the finished code decides which pays (hot loops: fewer executed
-/// instructions for a few bytes).
+/// DEVIATE ROTATION-HOT (beyond the pin; owner x86-m32, exit 2027-03-13;
+/// measured #9326 2026-11-12: m32 -Os 10 cells faster (-0.5..-10.6% clk),
+/// +0..+10 B; re-measure by 2027-01-14): whether the trial compile that also
+/// rotates the loops of an unfolded guard and uncounted trips is running. The
+/// pin rotates them at -Os; RS1 leaves them, and the finished code decides
+/// which pays (hot loops: fewer executed instructions for a few bytes).
 pub fn rotates_more() -> bool {
     MORE.with(Cell::get)
 }

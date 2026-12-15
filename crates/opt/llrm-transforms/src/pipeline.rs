@@ -1115,7 +1115,9 @@ pub(crate) fn llvm_order(
                         },
                     }),
                 ),
-                // DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-12-21): a
+                // DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2027-03-13;
+                // measured #8029 2026-11-07: m32 -Os sum/walk/after_struct
+                // 46/22/33 -> 27/9/20 B; re-measure by 2027-01-14): a
                 // one-pointer `va_list` is a slot SROA can promote.
                 slot("vastart@1178", Box::new(crate::vastart::VaStart)),
                 sroa("sroa@1179"),
@@ -1180,9 +1182,10 @@ pub(crate) fn llvm_order(
             // LoopInterchangePass (l.1631), in the loop pass manager after
             // LoopRotate (l.1621) and LoopDeletion (l.1628).
             slot("loop-interchange@1631", Box::new(loopinterchange::Interchange::default())),
-            // DEVIATE LSPLIT (owner wasm-3, exit 2026-12-17): GCC's
-            // `-fsplit-loops` runs after loop-invariant motion and before the
-            // vectorizer; the pin has no such pass.
+            // DEVIATE LSPLIT (owner wasm, exit 2026-12-31; no recorded measure,
+            // card docs/working/wasm-expiry-card.md, measure by 2026-12-27):
+            // GCC's `-fsplit-loops` runs after loop-invariant motion and before
+            // the vectorizer; the pin has no such pass.
             slot("loop-split@gcc", Box::new(crate::loopsplit::LoopSplit { cleanup: true })),
             // DEVIATE UJ-EARLY (owner arm64, exit 2026-12-31): GCC's
             // `pass_unroll_jam` runs before its vectorizer, where a nest is

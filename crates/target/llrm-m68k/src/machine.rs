@@ -322,10 +322,11 @@ impl Tti for M68k {
         bits == 64 && !self.cpu.has_wide_multiply()
     }
 
-    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-12-21; m68k joins it):
-    /// `va_list` is `char *`, so `va_start` is a store of the first
-    /// variadic argument's address and the list lives in a register, as gcc has
-    /// it.
+    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2027-03-13; measured #8029
+    /// 2026-11-07: m32 -Os sum/walk/after_struct 46/22/33 -> 27/9/20 B;
+    /// re-measure by 2027-01-14; m68k joins it): `va_list` is `char *`, so
+    /// `va_start` is a store of the first variadic argument's address and
+    /// the list lives in a register, as gcc has it.
     fn promote_va_list(&self) -> bool {
         true
     }
@@ -907,10 +908,11 @@ impl Tti for M68k {
         AddressingMode::PostIndexed
     }
 
-    /// DEVIATE LSPLIT (owner wasm-3, exit 2026-12-17): see `Tti::loop_split`.
-    /// A test of the counter against an invariant leaves the loop for a
-    /// second one (`split_loops` -O3 68000: gcc's four instructions a trip
-    /// against six).
+    /// DEVIATE LSPLIT (owner wasm, exit 2026-12-31; no recorded measure, card
+    /// docs/working/wasm-expiry-card.md, measure by 2026-12-27): see
+    /// `Tti::loop_split`. A test of the counter against an invariant leaves
+    /// the loop for a second one (`split_loops` -O3 68000: gcc's four
+    /// instructions a trip against six).
     fn loop_split(&self) -> bool {
         true
     }

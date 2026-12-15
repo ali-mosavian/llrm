@@ -802,9 +802,11 @@ fn negated_high_byte_minus(
 /// `lowbit`/`topbit` forms), where a word shift is `c` passes over two bytes.
 /// `y << 7` for a row of 128 bytes was a loop of seven `asl; rol`.
 ///
-/// DEVIATE 6502-SHL-PIECES (owner llrm-target-6502, exit 2026-12-15): the pin
+/// DEVIATE 6502-SHL-PIECES (owner 6502, exit 2026-12-31): the pin
 /// leaves a word shift to the legalizer, whose steps are the word's; it has no
 /// byte lanes to split into.
+/// No recorded measure: exit 2026-12-31, card docs/working/6502-expiry-card.md,
+/// measure by 2026-12-27, owner 6502.
 fn shifted_byte_in_pieces(
     dag: &mut SelectionDAG,
     node: SDValue,
@@ -840,9 +842,10 @@ fn shifted_byte_in_pieces(
 /// bytes first, then one bit at a time (`G_SHLE`/`G_LSHRE`) through all the
 /// bytes, or from 5 bits a byte more the other way (`shouldOverCorrect`).
 ///
-/// DEVIATE 6502-LONG-SHIFT (owner x87, exit 2026-12-15): up to two bits at
-/// every level, and the over-corrected form (5 to 7 bits) only in a function a
-/// speed level tunes (-O2, -O3).
+/// DEVIATE 6502-LONG-SHIFT (owner x87, exit 2026-12-31; no recorded measure,
+/// card docs/working/x87-expiry-card.md, measure by 2026-12-27): up to two bits
+/// at every level, and the over-corrected form (5 to 7 bits) only in a function
+/// a speed level tunes (-O2, -O3).
 ///
 /// The inequality is `shouldOverCorrect`'s with the form's own cost: `bits`
 /// steps over the four bytes against `8 - bits` the other way (the same four

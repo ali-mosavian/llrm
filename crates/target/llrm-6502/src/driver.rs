@@ -583,7 +583,7 @@ fn trial_inlined(
 }
 
 /// DEVIATE INLINE-SPEED-TRIAL (6502-INLINE-RATE; owner 6502, exit
-/// 2026-12-20): at -O2 and -O3 the copies the byte rate refused are priced on
+/// 2027-01-14): at -O2 and -O3 the copies the byte rate refused are priced on
 /// finished programs (unrolled, outlined, runtime linked), clocks against
 /// bytes (`inline_pays`). Sites that share a function are one group, tried on
 /// top of the groups already kept. Neither earlier price will do: bytes before
@@ -1258,8 +1258,9 @@ pub fn outline_rate(level: Level) -> Option<u32> {
 
 /// Thousandths of a clock a byte at -O2 and -O3: the judge's rate
 /// (`routines.toml` `[judge]`). DEVIATE 6502-UNROLL-RATE (owner x87, exit
-/// 2026-12-15): an infinite rate there refused every unroll that repays its
-/// bytes.
+/// 2026-12-31; no recorded measure, card docs/working/x87-expiry-card.md,
+/// measure by 2026-12-27): an infinite rate there refused every unroll that
+/// repays its bytes.
 fn trial_milliclocks_per_byte() -> i64 {
     1000 * i64::from(crate::routines::judge_clocks_per_byte())
 }
@@ -1588,12 +1589,14 @@ pub(crate) fn bytes_first_tuning() -> llrm_mir::target::Tuning {
 struct Mos6502Machine;
 
 impl llrm_mir::target::Machine for Mos6502Machine {
-    /// DEVIATE 6502-ALLOCA-ALIGN (owner llrm-target-6502, exit 2026-12-15): the
+    /// DEVIATE 6502-ALLOCA-ALIGN (owner 6502, exit 2026-12-31): the
     /// frame keeps `STACK_ALIGN` (1); an `align 2` local from the front end is
     /// clamped to it at pipeline entry, so `ptr & 1` is no longer folded to 0
     /// for an object on an odd frame. The pin states what a frame keeps the
     /// same way (`TargetFrameLowering::getStackAlignment`). Exit: even frames
     /// and argument areas, then 2.
+    /// No recorded measure: exit 2026-12-31, card
+    /// docs/working/6502-expiry-card.md, measure by 2026-12-27, owner 6502.
     fn kept_stack_align(&self) -> Option<u64> {
         Some(crate::frame::STACK_ALIGN as u64)
     }
