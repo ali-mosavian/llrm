@@ -1,5 +1,6 @@
-//! A byte-copy loop is one `ldir`. Before, `lz4`'s copy loops took 52 T a byte
-//! against `ldir`'s 21, 18 000 of its 38 000 T at -O2.
+//! A byte-copy loop stays a loop (DEVIATE Z80-LDIR-LOOP, retired 2026-12-15:
+//! z80 is bytes-first, and the `ldir` form of `lz4`'s copy loops was 6 and 8 B
+//! larger at -O2 for 18,786 T against 37,979 and 53,695 against 72,880).
 
 use std::process::Command;
 
@@ -68,22 +69,21 @@ fn run(
     (bytes("0x9000", 5), u16::from(end[0]) | u16::from(end[1]) << 8)
 }
 
-/// The loop was a test of the count, eight instructions and 52 T a byte; it is
-/// the copy, and a loop whose load is volatile (one access each, in order,
-/// which `ldir` does not promise) stays a loop.
+/// The loop was rewritten to `ldir`, 6 B (lz4) and 8 B (lz4c) larger at -O2
+/// than the loop it replaced: a byte-copy loop, volatile or not, is a loop.
 #[test]
-fn a_byte_copy_loop_is_an_ldir_and_a_volatile_one_is_not() {
+fn a_byte_copy_loop_stays_a_loop() {
     for level in [Level::O2, Level::Oz] {
-        let plain = text(&copy_loop("load"), "cp", 0, &Request::new(level)).expect("compiles");
-        assert!(plain.contains("ldir") && !plain.contains("jr nz"), "{plain}");
-        let volatile = text(&copy_loop("load volatile"), "cp", 0, &Request::new(level)).expect("compiles");
-        assert!(!volatile.contains("ldir") && volatile.contains("jr nz"), "{volatile}");
+        for load in ["load", "load volatile"] {
+            let body = text(&copy_loop(load), "cp", 0, &Request::new(level)).expect("compiles");
+            assert!(!body.contains("ldir") && body.contains("jr nz"), "{level:?} {load}:\n{body}");
+        }
     }
 }
 
 /// A destination one above the source repeats the first byte down the buffer,
 /// as the byte loop did and `memmove` would not; the destination's end after
-/// the loop is the one `ldir` leaves in `de`.
+/// the loop is the destination's one past its last byte.
 #[test]
 fn an_overlapping_copy_repeats_and_the_end_pointer_is_the_destinations() {
     if !["sdasz80", "sdldz80", "ucsim_z80"].into_iter().all(have) {
