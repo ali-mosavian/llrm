@@ -242,6 +242,7 @@ fn lowered(
     use llrm_transforms::trial;
     let _ = trial::take();
     let _ = trial::take_refused();
+    trial::clear_nested();
     let mut base = lowered_once(text, cpu, level, dump, policy)?;
     let backend = Options { code_model: model_of(&base, backend.code_model)?, ..backend };
     let (mut noted, mut units) = trial::take();
@@ -488,13 +489,22 @@ fn lowered(
             .collect();
         lower(&base, &rest).map_or(true, |kept| crate::trial::calls_mulsi3(&kept.items))
     };
-    let pays = crate::trial::keeps_linking(
-        &with.items,
-        &without.items,
-        rest_calls_mulsi3,
-        cpu,
-        crate::timing::Price::of(small),
-    );
+    // At -O1 an unrolled nest is kept only where the module does not grow: the
+    // trial's price is static, and a nest whose copies grow the code gained
+    // under 3% in it and nothing when run (memfuncs_runtime: +138 B, +691,494
+    // clk on the 68000), where the nests that shrink gained 93-99%.
+    let nest_grows = level == Level::O1
+        && M68kMachine { cpu }.tti().is_some_and(|tti| tti.unroll_trial_nests_at_o1())
+        && trial::nested().iter().any(|name| cut.contains(name))
+        && crate::trial::adds_bytes(&with.items, &without.items, cpu);
+    let pays = !nest_grows
+        && crate::trial::keeps_linking(
+            &with.items,
+            &without.items,
+            rest_calls_mulsi3,
+            cpu,
+            crate::timing::Price::of(small),
+        );
     if llrm_support::debug::enabled("trial") {
         eprintln!("trial unroll {level:?}: {} functions differ: {}", cut.len(), if pays { "kept" } else { "put back" });
     }

@@ -115,3 +115,21 @@ fn rotate_smalls_nest_over_its_tables_is_unrolled_at_o1_too() {
         assert!(!out.contains("words") && !out.contains("bytes"), "{cpu}: the tables are still read at -O1:\n{out}");
     }
 }
+
+/// A nest the trial priced 1.5% faster for +110 B was kept at -O1 and ran in
+/// the same clocks: 370 B and 5,044,512 clk against 260 B and 5,044,604 clk on
+/// the 68000 (the same shape in memfuncs_runtime: +138 B and +691,494 clk). An
+/// unrolled nest is kept at -O1 only where the module does not grow. The
+/// fixture is the module the driver hands the mid-end for a 12-case move loop
+/// (`up < 2`, `shift <= 5`, a call through a pointer, two inlined 70,100-trip
+/// loops): 84 instructions rolled, 119 unrolled.
+#[test]
+fn a_nest_whose_unroll_grows_the_code_stays_rolled_at_o1() {
+    let module = include_str!("../fixtures/nest_that_grows_o1.ll");
+    let mut policy = Policy::default();
+    assert!(policy.take("-funroll-loops"));
+    let out = assembly_flagged(module, cpu_of("68000").unwrap(), Level::O1, false, None, CodeModel::Small, &policy)
+        .expect("compiles");
+    let instructions = out.lines().filter(|line| line.starts_with('\t') && !line.starts_with("\t.")).count();
+    assert!(instructions <= 100, "{instructions} instructions, the nest was unrolled:\n{out}");
+}

@@ -482,6 +482,22 @@ pub fn keeps_linking(
     }
 }
 
+/// Whether `with` is larger than `without` in bytes, the functions priced as
+/// one list.
+pub fn adds_bytes(
+    with: &[(String, Vec<Item>)],
+    without: &[(String, Vec<Item>)],
+    cpu: Cpu,
+) -> bool {
+    let flat = |functions: &[(String, Vec<Item>)]| -> Vec<Item> {
+        functions.iter().flat_map(|(_, items)| items.iter().cloned()).collect()
+    };
+    match (price_of(&flat(with), cpu, true), price_of(&flat(without), cpu, true)) {
+        (Some(with_cost), Some(without_cost)) => with_cost.0 > without_cost.0,
+        _ => false,
+    }
+}
+
 /// Bytes and clocks of `functions` (name, items): each function's clocks run
 /// once per call from the others, by the number of call instructions that name
 /// it (one for a function nothing here calls). A callee priced once for four

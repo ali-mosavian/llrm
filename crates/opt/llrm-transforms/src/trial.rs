@@ -68,6 +68,9 @@ thread_local! {
     /// The functions with a loop the threshold refused that a trial may take,
     /// and the unrolled size of those loops together.
     static ELIGIBLE: RefCell<(Vec<String>, u64)> = const { RefCell::new((Vec::new(), 0)) };
+    /// The functions whose noted loop has a subloop (UNROLL-NEST-O1), kept
+    /// until [`clear_nested`].
+    static NESTED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// Set while the trial compile of ROTATION-TRIAL runs: a counted loop whose
     /// copied guard does not fold stays unrotated.
     static UNROTATED: Cell<bool> = const { Cell::new(false) };
@@ -407,6 +410,26 @@ pub(crate) fn note(
 /// loops together.
 pub fn take() -> (Vec<String>, u64) {
     ELIGIBLE.with(|list| std::mem::take(&mut *list.borrow_mut()))
+}
+
+/// Notes that the loop noted in `function` has a subloop.
+pub(crate) fn note_nested(function: &str) {
+    NESTED.with(|list| {
+        let mut list = list.borrow_mut();
+        if !list.iter().any(|one| one == function) {
+            list.push(function.to_owned());
+        }
+    });
+}
+
+/// The functions [`note_nested`] saw since [`clear_nested`].
+pub fn nested() -> Vec<String> {
+    NESTED.with(|list| list.borrow().clone())
+}
+
+/// Forgets the functions [`note_nested`] saw.
+pub fn clear_nested() {
+    NESTED.with(|list| list.borrow_mut().clear());
 }
 
 /// Puts back what [`take`] returned, for the compile whose candidates they

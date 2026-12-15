@@ -1456,6 +1456,9 @@ fn note_for_trial(
         && let Some(name) = run.globals[this.0 as usize].name.as_deref()
     {
         trial::note(name, unrolled_size);
+        if !lp.is_innermost() {
+            trial::note_nested(name);
+        }
     }
 }
 
