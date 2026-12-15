@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/schedboundary.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/schedboundary.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/schedboundary.rs sha256:d6753ddd2afd8302e55c0df2ed7aedecefa6406773246d3247eb860791a612b3 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/schedboundary.rs sha256:f323c5010f354a884bfe9dabccf7133215a21099b3bc01b6efb93023fd6c6c24 -->
 
 # schedboundary
 
@@ -30,7 +30,9 @@ factors of `TargetSchedModel::init` (TargetSchedule.cpp#L53-L66).
 ## Not translated
 `ScheduleHazardRecognizer` (the pre-RA AArch64 scheduler has none) and
 `ResourceSegments` (`enableIntervals`, off for A510 and Cyclone). DEVIATE
-SB1 arm64 2026-12-20 (closes with the first model that turns them on).
+SB1 arm64 2027-01-14 (closes with the first model that turns them on).
+Recorded measure: no model turns them on; re-measure by 2027-01-07, owner
+arm64.
 
 ## Example
 On an unbuffered machine a node released with a ready cycle after the
