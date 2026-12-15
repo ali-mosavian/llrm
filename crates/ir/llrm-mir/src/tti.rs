@@ -3402,7 +3402,9 @@ pub trait Tti {
         }
     }
 
-    /// DEVIATE LSR-PREFIX (owner anyisa, exit 2026-12-22): what stepping a
+    /// DEVIATE LSR-PREFIX (owner anyisa, exit 2027-03-13): measured -2.16%
+    /// modelled clocks, row LSR-PREFIX in docs/working/above-main-rows.md
+    /// (#10785, 2026-11-24); re-measure by 2027-01-14. What stepping a
     /// recurrence of type `ty` costs beyond one add. Real mode steps a 32-bit
     /// value with an operand-size prefix, a clock the pin's `LSRCost` does not
     /// see: a 16-bit counter built as a truncation of a wider recurrence
