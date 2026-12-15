@@ -2339,9 +2339,10 @@ fn schedulable(
 }
 
 /// `getScaleToLoopIterations`: how often an entry's cost is paid
-/// (`-slp-cost-loop-trip-count` 2). DEVIATE SLP4 arm64 2026-12-15 (closes when
-/// class row SLP lands): `getLoopEstimatedTripCount` (profile weights) is not
-/// read; a loop without a constant trip count counts 2.
+/// (`-slp-cost-loop-trip-count` 2). DEVIATE SLP4 arm64 2027-01-14 (closes when
+/// class row SLP lands; re-measure by 2027-01-07, owner arm64):
+/// `getLoopEstimatedTripCount` (profile weights) is not read; a loop without a
+/// constant trip count counts 2.
 pub(crate) struct Scaler<'a> {
     se: std::cell::RefCell<&'a mut ScalarEvolution>,
     cx: &'a Cx<'a>,

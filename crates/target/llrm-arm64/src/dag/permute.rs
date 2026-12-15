@@ -2,10 +2,10 @@
 //! `_v_undef_` forms, and the part of `LowerVECTOR_SHUFFLE` that turns a mask
 //! they match into `ZIP1`/`ZIP2`, `UZP1`/`UZP2` or `TRN1`/`TRN2`.
 //!
-//! DEVIATE S3-1 arm64 2026-12-15 (closes when class row VEC lands): the pin
-//! tries `EXT`, the 4-lane perfect-shuffle table, `INS`, `tryFormConcat`,
-//! `tryWidenMaskForShuffle`, `BSP` and `TBL` after these; here a mask no
-//! permute matches is declined.
+//! DEVIATE S3-1 arm64 2027-01-14 (closes when class row VEC lands; re-measure
+//! by 2027-01-07, owner arm64): the pin tries `EXT`, the 4-lane perfect-shuffle
+//! table, `INS`, `tryFormConcat`, `tryWidenMaskForShuffle`, `BSP` and `TBL`
+//! after these; here a mask no permute matches is declined.
 
 use llrm_codegen::backend::selectiondag::isd::ISD;
 use llrm_codegen::backend::selectiondag::{SDValue, SelectionDAG};

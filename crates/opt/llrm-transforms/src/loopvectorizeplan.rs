@@ -743,8 +743,9 @@ fn registers_of(
 /// read later, the registers of the values open across it (those made before
 /// and read after), the largest such sum, and the registers of the
 /// loop-invariant values. A value the loop makes and does not read again is
-/// not open. DEVIATE VP5 arm64 2026-12-15 (closes when class row VEC lands):
-/// the values are those the widening makes, not the VPlan's recipes.
+/// not open. DEVIATE VP5 arm64 2027-01-14 (closes when class row VEC lands;
+/// re-measure by 2027-01-07, owner arm64): the values are those the widening
+/// makes, not the VPlan's recipes.
 fn register_usage(
     tti: &dyn Tti,
     pressure: &Pressure,
