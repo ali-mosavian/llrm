@@ -794,8 +794,10 @@ pub(crate) fn shuffle_cost(
 /// a chain of 4 or more `i8` stores in a power-of-two count is cut to 4;
 /// else `BasicTTIImpl::getStoreMinimumVF` halves the VF while a store of half
 /// the lanes is a legal one (at most one register). DEVIATE VI2 arm64
-/// 2026-12-15 (closes when class row VEC lands): the pin's truncating-store
+/// 2027-01-14 (closes when class row VEC lands): the pin's truncating-store
 /// test for an illegal half is not made (no vector truncating store is priced).
+/// Recorded measure: the VF `store_minimum_vf` returns for i8 chains;
+/// re-measure by 2027-01-07, owner arm64.
 pub(crate) fn store_minimum_vf(
     vf: u32,
     mem: Ty,

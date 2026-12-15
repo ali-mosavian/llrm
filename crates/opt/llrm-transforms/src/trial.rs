@@ -185,8 +185,9 @@ pub fn with_kept_negative_calls<T>(body: impl FnOnce() -> T) -> T {
 }
 
 /// DEVIATE INLINEHINT-LOOP-TRIAL (beyond the pin, which has no loop exemption
-/// without a profile; owner x86-m32, exit 2026-12-21, measured 2026-11-30 QB
-/// m32 -Os: ours is -212 B vs the pin in 3 modules): whether the trial compile
+/// without a profile; owner x86-m32, exit 2027-01-14, measured 2026-11-30 QB
+/// m32 -Os: ours is -212 B vs the pin in 3 modules; not re-measured since,
+/// re-measure by 2027-01-07, owner x86-m32): whether the trial compile
 /// that keeps the calls the size guard's yields let through at a site in a loop
 /// is running. A loop site is its own bundle, so a bundle the clock cap refuses
 /// cannot put back the cold sites' bytes (see [`keeping_hinted_calls`]).
