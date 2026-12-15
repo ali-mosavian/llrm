@@ -805,7 +805,8 @@ fn negated_high_byte_minus(
 /// DEVIATE 6502-SHL-PIECES (owner 6502, exit 2026-12-31): the pin
 /// leaves a word shift to the legalizer, whose steps are the word's; it has no
 /// byte lanes to split into.
-/// No recorded measure: exit 2026-12-31, measure by 2026-12-27, owner 6502.
+/// No recorded measure: exit 2026-12-31, card docs/working/6502-expiry-card.md,
+/// measure by 2026-12-27, owner 6502.
 fn shifted_byte_in_pieces(
     dag: &mut SelectionDAG,
     node: SDValue,

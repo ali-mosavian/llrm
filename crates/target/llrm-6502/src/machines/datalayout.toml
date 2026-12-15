@@ -11,7 +11,8 @@ llvm_cpu = "mos6502"
 # Evidence (2026-11-09, stamped dists, rt 13780f855f): 176 corpus programs at -O2 and -Os, with and without `S8`: 128 compiled, identical bytes; 48 refused identically.
 # INFO 6502-DL-MOS (owner 6502, exit 2026-11-20): llvm-mos's string is "e-m:e-p:16:8-p1:8:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-Fi8-n8".
 # Ours lacks `m:e`, `p1:8:8` (a zero-page address space; this description models none) and `Fi8`: adopt or state why not.
-# No recorded measure: exit 2026-12-31, measure by 2026-12-27, owner 6502.
+# No recorded measure: exit 2026-12-31, card docs/working/6502-expiry-card.md, measure by
+# 2026-12-27, owner 6502.
 datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8-S8"
 
 # No multiply, divide, shift by a variable or bit count instruction: the compiler expands them (to libcalls

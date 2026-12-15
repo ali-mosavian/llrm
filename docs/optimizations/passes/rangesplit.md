@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/rangesplit.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/rangesplit.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/rangesplit.rs sha256:1c53c0f1d2d23fc77595f3d7f7d12669b441f42e33f9b89a05382d2d3168361f -->
+<!-- src: crates/opt/llrm-transforms/src/rangesplit.rs sha256:8dd0c5db9ecd2babd357495c3ee862337fd1a1a3fdb11d00b4949ca9a89c60fc -->
 
 # rangesplit
 
@@ -20,8 +20,8 @@ LLVM's. The pin has the join (`foldRangeChecks`,
 of `c >= 'a' && c <= 'z'` (k_strupper, 47 B / 412 clocks). Exit: the
 target's own cost for the join in SimplifyCFG's `FoldBranchToCommonDest`,
 once it can tell a branch from a value.
-Renewed 2026-12-15 on k_strupper 47 B / 412 clocks (figure undated in the
-marker); re-measure by 2027-01-07, owner 6502.
+Renewed 2026-12-15 on k_strupper 47 B / 412 clocks (first recorded in #9836,
+2026-11-14); re- measure by 2027-01-07, owner 6502.
 
 ## Runs
 In the 6502 driver, per function, priced with and without the split

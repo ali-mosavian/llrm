@@ -15,8 +15,8 @@
 //! of `c >= 'a' && c <= 'z'` (k_strupper, 47 B / 412 clocks). Exit: the
 //! target's own cost for the join in SimplifyCFG's `FoldBranchToCommonDest`,
 //! once it can tell a branch from a value.
-//! Renewed 2026-12-15 on k_strupper 47 B / 412 clocks (figure undated in the
-//! marker); re-measure by 2027-01-07, owner 6502.
+//! Renewed 2026-12-15 on k_strupper 47 B / 412 clocks (first recorded in #9836,
+//! 2026-11-14); re- measure by 2027-01-07, owner 6502.
 //!
 //! # Runs
 //! In the 6502 driver, per function, priced with and without the split

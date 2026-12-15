@@ -1594,7 +1594,8 @@ impl llrm_mir::target::Machine for Mos6502Machine {
     /// for an object on an odd frame. The pin states what a frame keeps the
     /// same way (`TargetFrameLowering::getStackAlignment`). Exit: even frames
     /// and argument areas, then 2.
-    /// No recorded measure: exit 2026-12-31, measure by 2026-12-27, owner 6502.
+    /// No recorded measure: exit 2026-12-31, card
+    /// docs/working/6502-expiry-card.md, measure by 2026-12-27, owner 6502.
     fn kept_stack_align(&self) -> Option<u64> {
         Some(crate::frame::STACK_ALIGN as u64)
     }

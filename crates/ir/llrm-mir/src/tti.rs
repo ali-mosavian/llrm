@@ -1957,8 +1957,8 @@ pub trait Tti {
     /// alone, not what it folds (a constant, a dead callee). Only with a
     /// byte rate (`speed_inline_milliclocks_per_byte`) and
     /// `opt_size_inline_trial_limits`.
-    /// Renewed 2026-12-15 on row 6502-INLINE-RATE (figure undated in the
-    /// marker); re-measure by 2027-01-07, owner 6502.
+    /// Renewed 2026-12-15 on row 6502-INLINE-RATE (first recorded in #10033,
+    /// 2026-11-15); re- measure by 2027-01-07, owner 6502.
     fn speed_inline_finished_trial(&self) -> bool {
         false
     }
