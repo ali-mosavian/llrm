@@ -221,15 +221,18 @@ impl Tti for Z80Tti {
         true
     }
 
-    /// DEVIATE MERGEFUNC-OS-Z80 (owner z80, exit 2026-12-22; x86 joins it):
+    /// DEVIATE MERGEFUNC-OS-Z80 (owner z80, exit 2027-01-14; x86 joins it):
     /// `MergeFunctions` is off in the pin's pipeline; at -Os/-Oz two
     /// functions of one body are one (shl_long_by_one: `twice` and
     /// `twice_signed`).
+    /// Renewed 2026-12-15 on row MERGEFUNC-OS-Z80
+    /// (docs/working/z80-deviation-rows.md); re-measure by 2027-01-07, owner
+    /// z80.
     fn merge_functions_at_size(&self) -> bool {
         true
     }
 
-    /// DEVIATE Z80-MERGEFUNC-LOCAL (owner z80, exit 2026-12-22): a local
+    /// DEVIATE Z80-MERGEFUNC-LOCAL (owner z80, exit 2027-01-14): a local
     /// function that is the same code as another is dropped at -O1, -O2 and
     /// -O3 too: fewer bytes, the same clocks (shl_long_by_one `twice_signed`,
     /// signbit_idioms `bit_i16`).
@@ -241,11 +244,13 @@ impl Tti for Z80Tti {
         "z80"
     }
 
-    /// DEVIATE z80-lsr-drop (owner z80, exit 2026-12-15): a loop without an
+    /// DEVIATE z80-lsr-drop (owner z80, exit 2027-01-14): a loop without an
     /// address keeps its code where LSR's own model rates the rewrite worse
     /// (`shouldDropLSRSolutionIfLessProfitable`, off in the pin's targets
     /// but the m16 X86). switch_empty_cases -Os/-O1: a count-down counter and
     /// the accumulator's old value for the exit took a frame (74 B, now 37 B).
+    /// Renewed 2026-12-15 on switch_empty_cases 74 B -> 37 B (first recorded in
+    /// #8688, 2026-11-09); re-measure by 2027-01-07, owner z80.
     fn should_drop_lsr_solution_if_less_profitable(&self) -> bool {
         true
     }
@@ -262,10 +267,12 @@ impl Tti for Z80Tti {
         true
     }
 
-    /// DEVIATE LU33 (owner z80, exit 2026-12-15): `ld hl,#sym` is an
+    /// DEVIATE LU33 (owner z80, exit 2026-12-31): `ld hl,#sym` is an
     /// immediate, not a register the loop keeps. Part of the alternate order
     /// (LSR-KEY-TRIAL): under Z80L3's order it moved lz4's match copy to a
     /// base add (the second `ldir` lost).
+    /// No recorded measure: exit 2026-12-31, card
+    /// docs/working/z80-expiry-card.md, measure by 2026-12-27, owner z80.
     fn lsr_global_address_is_free(&self) -> bool {
         llrm_transforms::trial::lsr_alternate_order()
     }
@@ -274,13 +281,15 @@ impl Tti for Z80Tti {
         true
     }
 
-    /// DEVIATE LICM-SPEC (owner z80, exit 2026-12-15): `bc`, `de`, `hl`, `ix`
+    /// DEVIATE LICM-SPEC (owner z80, exit 2027-01-14): `bc`, `de`, `hl`, `ix`
     /// and `iy` are the values a loop keeps; past them an invariant word the
     /// loop computes on some trips only is a frame slot stored once and
     /// reloaded each trip it is read, where the computation is an `inc` or an
     /// `add`. GCC's `loop-invariant.cc` with `-fira-loop-pressure` moves an
     /// invariant only while its class has registers left. queens -Os: `&q[row]`
     /// and `row + 1` hoisted out of the column loop, 379 B against 360 B.
+    /// Renewed 2026-12-15 on queens -Os 379 B against 360 B (first recorded in
+    /// #10267, 2026-11-19); re-measure by 2027-01-07, owner z80.
     fn licm_prices_speculated_values(&self) -> bool {
         true
     }
@@ -289,12 +298,14 @@ impl Tti for Z80Tti {
         Some(5)
     }
 
-    /// DEVIATE LSR-TIE (owner z80, exit 2026-12-15): a recurrence stepped by
+    /// DEVIATE LSR-TIE (owner z80, exit 2027-01-14): a recurrence stepped by
     /// a register is an `add hl, rr` through `hl` and a frame slot for the
     /// step, where a constant step is an `inc` of the pair itself; LSR counts
     /// both as one. Past four values (`bc`, `de`, `hl`, `iy`) a rewrite it
     /// rates equal costs frame traffic it does not see: shellsort -O1 664 B
     /// rewritten, 523 B as written (SDCC 445 B).
+    /// Renewed 2026-12-15 on shellsort -O1 664 B against 523 B (first recorded
+    /// in #10265, 2026-11-18); re-measure by 2027-01-07, owner z80.
     fn lsr_register_step_loses_a_tie_above(&self) -> Option<u32> {
         Some(4)
     }
@@ -417,7 +428,7 @@ impl Tti for Z80Tti {
         a: &LsrCost,
         b: &LsrCost,
     ) -> bool {
-        // DEVIATE LSR-KEY-TRIAL (owner z80, exit 2026-12-15): the pin's order,
+        // DEVIATE LSR-KEY-TRIAL (owner z80, exit 2027-01-14): the pin's order,
         // registers first, which the driver tries against the one below
         // (`compile::effective`): histo -O1 348 -> 291 B, and sum4 -O2 loses
         // its `djnz` (lz4's second `ldir`) where the registers tie.
@@ -552,7 +563,7 @@ impl Tti for Z80Tti {
         llrm_mir::tti::basic_intrinsic_cost(self, name, ret, args, kind)
     }
 
-    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2026-12-22):
+    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-01-14):
     /// `compile::effective` compiles the module under the unroll
     /// variants at -O2 and -O3 and keeps the one smaller in bytes, then clocks.
     fn unroll_speed_trial(&self) -> bool {
@@ -591,7 +602,7 @@ impl Tti for Z80Tti {
         SPEED_MILLICLOCKS_PER_BYTE
     }
 
-    /// DEVIATE INL-SPEED-OS-Z80 (owner z80, exit 2026-12-22): see
+    /// DEVIATE INL-SPEED-OS-Z80 (owner z80, exit 2027-01-14): see
     /// `Tti::inline_trial_speed_at_size`. A call in a loop of 16 trips or
     /// more is tried inlined at -Os and -Oz and kept where the module shrinks
     /// or the copy saves clocks for a few bytes.
@@ -607,11 +618,14 @@ impl Tti for Z80Tti {
     /// A loop whose bound the call's constants fix unrolls and folds in the
     /// copy, which the call's latency does not show (loop_fusion -O3 39,020
     /// T became 299,430 T without it). DEVIATE Z80-RATE (owner z80, exit
-    /// 2026-12-22): the rate sees the call's latency and no other gain of a
+    /// 2027-01-14): the rate sees the call's latency and no other gain of a
     /// copy. Two cells stay net worse at 1 B = 3 T: loop_fusion -O2
     /// (`clear` kept as 11 calls, +40,010 T for -869 B; the copies would
     /// meet the overwriting loops) and memmove_overlap -O3 (`fill` kept, +718 T
     /// for -100 B; the estimate saves 57 clocks, the copies fold more).
+    /// Renewed 2026-12-15 on loop_fusion -O3 39,020 T against 299,430 T without
+    /// it (first recorded in #8119, 2026-11-08); re-measure by 2027-01-07,
+    /// owner z80.
     fn inline_hints_known_loop_bound(&self) -> bool {
         true
     }
@@ -690,10 +704,12 @@ impl Tti for Z80Tti {
         Some(self.call_forms(shape, kind, true))
     }
 
-    /// DEVIATE INLINE-FRAME (owner z80, exit 2026-12-15): queens -Os inlined
+    /// DEVIATE INLINE-FRAME (owner z80, exit 2027-01-14): queens -Os inlined
     /// `bench_queens` (it stays, 37 B, a 24 B array) into a `main` with no
     /// frame: `main` grew a frame and a copy of the body, 410 B against SDCC's
     /// 342 B, 379 B without it.
+    /// Renewed 2026-12-15 on queens -Os 410 B against 379 B without it (first
+    /// recorded in #10266, 2026-11-18); re-measure by 2027-01-07, owner z80.
     fn inline_callee_that_stays_adds_a_caller_frame(&self) -> bool {
         true
     }

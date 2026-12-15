@@ -12,10 +12,12 @@
 //! reserve is paid once, so the form is chosen per call frame by price on the
 //! allocation already made: no second allocation.
 //!
-//! DEVIATE Z80-ARGPUSH-SPILL (owner z80, exit 2026-12-22): the pin
+//! DEVIATE Z80-ARGPUSH-SPILL (owner z80, exit 2027-01-14): the pin
 //! folds the reload into `push m`
 //! (`X86CallFrameOptimization::canFoldIntoRegPush`); the Z80 has no push from
 //! memory.
+//! Renewed 2026-12-15 on row Z80-ARGPUSH-SPILL
+//! (docs/working/z80-deviation-rows.md); re-measure by 2027-01-07, owner z80.
 //!
 //! Complexity: one backward scan per stored word, O(n) per frame.
 

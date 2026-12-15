@@ -533,6 +533,8 @@ pub struct LsrCost {
     pub scale_cost: u32,
     /// DEVIATE LU13: frame words a trip reloads or stores for the registers
     /// kept across a call that clobbers them (0 unless the target says so).
+    /// Renewed 2026-12-15 on row LU13 (docs/working/z80-deviation-rows.md);
+    /// re-measure by 2027-01-07, owner z80.
     pub spills: u32,
 }
 
@@ -2213,10 +2215,12 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2026-12-22): whether the
+    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-01-14): whether the
     /// driver compiles the module again under unroll variants at -O2 and
     /// -O3 (`llrm_transforms::trial::SpeedUnroll`), so the pass notes which of
     /// its decisions a variant would change.
+    /// Renewed 2026-12-15 on row Z80-UNROLL-SPEED-TRIAL
+    /// (docs/working/above-main-rows.md); re-measure by 2027-01-07, owner z80.
     fn unroll_speed_trial(&self) -> bool {
         false
     }
@@ -3451,7 +3455,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LU13 (owner z80, exit 2026-12-22: a per-class register model in
+    /// DEVIATE LU13 (owner z80, exit 2027-01-14: a per-class register model in
     /// the LSR cost): a call clobbers every register, so each register the
     /// loop keeps across one is a frame slot, reloaded each trip and, for a
     /// recurrence, stored each trip. The pin has no call term in
@@ -3462,10 +3466,13 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-KEY-TRIAL (owner z80, exit 2026-12-15): the target rates
+    /// DEVIATE LSR-KEY-TRIAL (owner z80, exit 2027-01-14): the target rates
     /// solutions by a second order (`is_lsr_cost_less` under
     /// `trial::lsr_alternate_order`) and its driver keeps the module that
     /// comes out cheaper where the two orders choose differently.
+    /// Renewed 2026-12-15 on row LSR-KEY-TRIAL
+    /// (docs/working/z80-deviation-rows.md); re-measure by 2027-01-07, owner
+    /// z80.
     fn lsr_alternate_order(&self) -> bool {
         false
     }
@@ -3477,13 +3484,16 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-CALL-SCALE (owner z80, exit 2026-12-22; no pin pass: GCC's
+    /// DEVIATE LSR-CALL-SCALE (owner z80, exit 2027-01-14; no pin pass: GCC's
     /// ivopts expresses a use as `candidate * ratio`,
     /// `get_computation_cost`): in a loop with a call and
     /// `lsr_call_clobbers_registers`, the largest shift of an induction
     /// variable a basic use may take instead of an induction variable of its
     /// own, which the call would leave in the frame (the pin's `isLegalUse`
     /// takes no scale for a basic use). 0: none.
+    /// Renewed 2026-12-15 on row LSR-CALL-SCALE
+    /// (docs/working/z80-deviation-rows.md); re-measure by 2027-01-07, owner
+    /// z80.
     fn lsr_basic_use_scale_shifts(&self) -> u32 {
         0
     }
@@ -3829,12 +3839,14 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LU15 (owner z80, exit 2026-12-15: a baseline that prices the
+    /// DEVIATE LU15 (owner z80, exit 2027-01-14: a baseline that prices the
     /// loop as written): with `should_drop_lsr_solution_if_less_profitable`,
     /// a loop that has an address use keeps LSR's solution. The baseline
     /// rates every address as one pointer register, so a solution that adds
     /// the pointer beside a count always looks worse, and dropping it keeps
     /// `base + i` (strlen: +17 B, a frame). The pin has no drop here.
+    /// Renewed 2026-12-15 on strlen +17 B and a frame without the drop (figure
+    /// undated in the marker); re-measure by 2027-01-07, owner z80.
     fn lsr_dropped_solution_spares_addresses(&self) -> bool {
         false
     }
