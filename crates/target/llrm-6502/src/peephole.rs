@@ -3039,8 +3039,10 @@ pub fn step_through_y(asm: &mut Asm) {
 /// Needs `a`, the carry and the sign and zero flags dead after: the chain
 /// ends on `q`, not on `w`.
 ///
-/// DEVIATE 6502-SHIFT-CHAIN (owner llrm-target-6502, exit 2026-12-15): the pin
+/// DEVIATE 6502-SHIFT-CHAIN (owner 6502, exit 2026-12-31): the pin
 /// has no funnel node; llvm-mos's `G_LSHRE` chain passes the carry on.
+/// No recorded measure: exit 2026-12-31, card docs/working/6502-expiry-card.md,
+/// measure by 2026-12-27, owner 6502.
 pub fn fuse_shift_chain(asm: &mut Asm) {
     let mut at = 0;
     while at + 6 <= asm.lines.len() {

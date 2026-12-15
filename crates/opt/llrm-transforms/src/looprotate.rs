@@ -532,13 +532,13 @@ fn profitable_to_rotate_loop_exiting_latch(
         }
         return true;
     }
-    // DEVIATE RL-EXITING-LATCH (target opt-in, owner x86-m32, exit 2026-12-22):
-    // a loop whose latch exits and whose header's copy folds away in the
-    // preheader, guard and all, is rotated: the first iteration runs without
-    // the header's work. gcc's `ch_base::copy_headers` copies the header of
-    // any loop whose exit test is in it, whatever the latch does; the pin
-    // returns "already rotated" (mandel -O1: x = y = 0 on entry, 2 `imul` per
-    // pixel).
+    // DEVIATE RL-EXITING-LATCH (target opt-in, owner x86-m32, exit 2027-03-13,
+    // re-measure by 2027-01-14): a loop whose latch exits and whose
+    // header's copy folds away in the preheader, guard and all, is rotated:
+    // the first iteration runs without the header's work. gcc's
+    // `ch_base::copy_headers` copies the header of any loop whose exit test
+    // is in it, whatever the latch does; the pin returns "already rotated"
+    // (mandel -O1: x = y = 0 on entry, 2 `imul` per pixel).
     if run.tti.rotation_of_exiting_latch_when_guard_folds()
         && let Some(preheader) = lp.get_loop_preheader(run.function)
         && guard_folds(run, header, preheader, branch).free()

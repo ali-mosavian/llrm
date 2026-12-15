@@ -471,10 +471,11 @@ impl llrm_target::Target for M64 {
                             // see `Tuning::sdiv_by_magnitude`.
                             sdiv_by_magnitude: true,
                             // DEVIATE MERGEFUNC-OS-M64 (owner x86-m64, exit
-                            // 2026-12-22): see `Tuning`. DEVIATE
-                            // GVN-PRE-OPTSIZE, REP-MOVS-OS (owner x86, exit
-                            // 2027-03-10): m32's -Os entries, see
-                            // their `Tuning` fields. QB -Os 11-24: m64 -778 /
+                            // 2027-03-13, re-measure by 2027-01-14):
+                            // see `Tuning`. DEVIATE GVN-PRE-OPTSIZE,
+                            // REP-MOVS-OS (owner x86, exit 2027-03-10):
+                            // m32's -Os entries, see their `Tuning` fields.
+                            // QB -Os 11-24: m64 -778 /
                             // -154 / -135 B, none crosses the best bar.
                             load_pre_off_at_size: true,
                             merge_functions_at_size: true,

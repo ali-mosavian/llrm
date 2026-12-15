@@ -837,9 +837,9 @@ pub trait Tti {
     /// Whether the vectorizer widens the remainder of a vector loop too
     /// (`EpilogueVectorizerMainLoop`; `preferEpilogueVectorization`, which
     /// the pin answers by `getMaxInterleaveFactor > 1`). DEVIATE LV-E1 arm64
-    /// 2026-12-15 (closes when class row VEC lands): opt-in, so a target's
-    /// vector backend is shown to select the epilogue's vectors before the
-    /// planner asks for them.
+    /// 2027-01-14 (closes when class row VEC lands; re-measure by 2027-01-07,
+    /// owner arm64): opt-in, so a target's vector backend is shown to
+    /// select the epilogue's vectors before the planner asks for them.
     fn vectorizes_epilogues(&self) -> bool {
         false
     }
@@ -870,8 +870,9 @@ pub trait Tti {
     /// Whether the backend selects the wide access and shuffles of an
     /// interleave group (`ld2`/`st2` and their zip/uzp fallbacks): the loop
     /// vectorizer widens a strided access only where it does. DEVIATE LV-I0
-    /// arm64 2026-12-15 (closes when class row VEC lands): the pin's
-    /// targets all do; here each backend says when its selector has them.
+    /// arm64 2027-01-14 (closes when class row VEC lands; re-measure by
+    /// 2027-01-07, owner arm64): the pin's targets all do; here each
+    /// backend says when its selector has them.
     fn selects_interleaved_accesses(&self) -> bool {
         false
     }
@@ -1112,9 +1113,10 @@ pub trait Tti {
 
     /// Whether the SLP vectorizer's tree and store chains run: only where the
     /// target's vector costs are priced against the pin (arm64, and x86-64
-    /// where it holds vector values). DEVIATE SLP2 arm64 2026-12-15 (closes
-    /// when class row SLP lands): a target with vector registers and no
-    /// priced hooks keeps its scalar code.
+    /// where it holds vector values). DEVIATE SLP2 arm64 2027-01-14 (closes
+    /// when class row SLP lands; re-measure by 2027-01-07, owner arm64): a
+    /// target with vector registers and no priced hooks keeps its scalar
+    /// code.
     fn slp_priced(&self) -> bool {
         false
     }
@@ -1815,28 +1817,29 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE ARM64-UNROLL-PRICE arm64 2026-12-15 (closes when class row LOOP
-    /// lands): whether a loop of a nest of known trips that reads no
-    /// counter of the loops around it is priced like any other full unroll
-    /// instead of following the nest's decision (unrolling the nest folds
-    /// nothing there), and a priced unroll counts the constant trips of the
-    /// loops around it, not 32 each. False: the nest bypass holds for every
-    /// such loop, the pin's threshold alone, and 32 a loop. A load's
-    /// address does not count as a counter read (2026-11-07, owner w15, exit
-    /// 2026-11-30: tile -O2 364 B and 2,155 instructions, rolled 68 B and
-    /// 4,181).
+    /// DEVIATE ARM64-UNROLL-PRICE arm64 2027-01-14 (closes when class row LOOP
+    /// lands; re-measure by 2027-01-07, owner arm64): whether a loop of a nest
+    /// of known trips that reads no counter of the loops around it is
+    /// priced like any other full unroll instead of following the nest's
+    /// decision (unrolling the nest folds nothing there), and a priced
+    /// unroll counts the constant trips of the loops around it, not 32
+    /// each. False: the nest bypass holds for every such loop, the pin's
+    /// threshold alone, and 32 a loop. A load's address does not count as a
+    /// counter read (2026-11-07, owner w15, exit 2026-11-30: tile -O2 364 B
+    /// and 2,155 instructions, rolled 68 B and 4,181).
     fn unroll_prices_nest_loops_without_outer_counter(&self) -> bool {
         false
     }
 
-    /// DEVIATE PHICONST-2 (owner x86-m32, exit 2026-12-22, measured 2026-12-01
-    /// by ablation (the pin's value for this id, stamp d41ccca1c3), the pin's
-    /// minus ours: x_cordic m32 -O3 +3.0% clk (+800), equal bytes; goes when
-    /// the pin's is no worse): a phi of constants is folded into the users
-    /// that fold, in a loop, and through a phi of constants behind a
-    /// diamond. A move per edge the fold adds is paid by the operation it
-    /// removes, which pays only where a byte is cheap against a clock: x86
-    /// m32 (x_cordic -O3 -800 clk); m16 grew 5 to 11 B (rate 2 B a clock).
+    /// DEVIATE PHICONST-2 (owner x86-m32, exit 2027-03-13, re-measure by
+    /// 2027-01-14, measured 2026-12-01 by ablation (the pin's value for
+    /// this id, stamp d41ccca1c3), the pin's minus ours: x_cordic m32 -O3
+    /// +3.0% clk (+800), equal bytes; goes when the pin's is no worse): a
+    /// phi of constants is folded into the users that fold, in a loop, and
+    /// through a phi of constants behind a diamond. A move per edge the
+    /// fold adds is paid by the operation it removes, which pays only where
+    /// a byte is cheap against a clock: x86 m32 (x_cordic -O3 -800 clk);
+    /// m16 grew 5 to 11 B (rate 2 B a clock).
     fn folds_phi_constant_chains(&self) -> bool {
         false
     }
@@ -1873,12 +1876,12 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LICM-FRAME arm64 2026-12-15 (closes when class row LOOP lands):
-    /// the speculative LICM does not hoist an instruction the loop might
-    /// never execute into the entry block of a function when the loop calls:
-    /// the value would live across the call in a callee-saved register and
-    /// the frame could no longer start after the guard (shrink wrapping).
-    /// False: the pin's rule.
+    /// DEVIATE LICM-FRAME arm64 2027-01-14 (closes when class row LOOP lands;
+    /// re-measure by 2027-01-07, owner arm64): the speculative LICM does
+    /// not hoist an instruction the loop might never execute into the entry
+    /// block of a function when the loop calls: the value would live across
+    /// the call in a callee-saved register and the frame could no longer
+    /// start after the guard (shrink wrapping). False: the pin's rule.
     fn licm_speculation_keeps_frame_late(&self) -> bool {
         false
     }
@@ -1955,13 +1958,15 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE INLINE-SPEED-TRIAL (owner 6502, exit 2026-12-20, row
+    /// DEVIATE INLINE-SPEED-TRIAL (owner 6502, exit 2027-01-14, row
     /// 6502-INLINE-RATE): whether a copy the -O2/-O3 byte rate
     /// refused within the trial's band is built inlined as well, the driver
     /// keeping the finished code that is smaller. The rate prices the copy
     /// alone, not what it folds (a constant, a dead callee). Only with a
     /// byte rate (`speed_inline_milliclocks_per_byte`) and
     /// `opt_size_inline_trial_limits`.
+    /// Renewed 2026-12-15 on row 6502-INLINE-RATE (first recorded in #10033,
+    /// 2026-11-15); re- measure by 2027-01-07, owner 6502.
     fn speed_inline_finished_trial(&self) -> bool {
         false
     }
@@ -2770,12 +2775,12 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE REC-1 arm64 2026-12-15 (closes when class row LOOP lands): the
-    /// bounds of the recursion the target takes by default when optimizing
-    /// for speed: (depth of a function's copies of itself, the largest
-    /// recursive body in `gcc_insns` that is copied); none: the pin's
-    /// inliner, which copies no recursive callee (`-finline-recursive` asks
-    /// for gcc's).
+    /// DEVIATE REC-1 arm64 2027-01-14 (closes when class row LOOP lands;
+    /// re-measure by 2027-01-07, owner arm64): the bounds of the recursion
+    /// the target takes by default when optimizing for speed: (depth of a
+    /// function's copies of itself, the largest recursive body in
+    /// `gcc_insns` that is copied); none: the pin's inliner, which copies
+    /// no recursive callee (`-finline-recursive` asks for gcc's).
     fn recursive_inlining(&self) -> Option<(u32, i64)> {
         None
     }
@@ -2854,12 +2859,13 @@ pub trait Tti {
         (false, false)
     }
 
-    /// DEVIATE REC-1 arm64 2026-12-15 (closes when class row LOOP lands): the
-    /// ceilings (depth, callee size in `gcc_insns`) within which a
-    /// tree-recursive function's copies of itself are chosen by price: each
-    /// level of copies is made while the clocks it saves, at
-    /// `speed_milliclocks_per_byte`, are worth the bytes it adds. None: the
-    /// bounds of `recursive_inlining` are the rule.
+    /// DEVIATE REC-1 arm64 2027-01-14 (closes when class row LOOP lands;
+    /// re-measure by 2027-01-07, owner arm64): the ceilings (depth, callee
+    /// size in `gcc_insns`) within which a tree-recursive function's copies
+    /// of itself are chosen by price: each level of copies is made while
+    /// the clocks it saves, at `speed_milliclocks_per_byte`, are worth the
+    /// bytes it adds. None: the bounds of `recursive_inlining` are the
+    /// rule.
     fn priced_self_inlining(&self) -> Option<(u32, i64)> {
         None
     }
@@ -4002,12 +4008,12 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE IND-MASK arm64 2026-12-15 (closes when class row VEC lands):
-    /// whether `indvars` also widens a counter of an illegal narrow width
-    /// whose chain is masked by a constant and then extended
-    /// (`(i*5+3)&1023` indexing a table, `short i`). The pin sees only an
-    /// extension of the counter's own recurrence, so the chain stays narrow
-    /// and `LSR` skips it.
+    /// DEVIATE IND-MASK arm64 2027-01-14 (closes when class row VEC lands;
+    /// re-measure by 2027-01-07, owner arm64): whether `indvars` also
+    /// widens a counter of an illegal narrow width whose chain is masked by
+    /// a constant and then extended (`(i*5+3)&1023` indexing a table,
+    /// `short i`). The pin sees only an extension of the counter's own
+    /// recurrence, so the chain stays narrow and `LSR` skips it.
     fn indvars_widens_narrow_counter_through_masks(&self) -> bool {
         false
     }
@@ -4042,13 +4048,14 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-PHI (owner x86-m32, exit 2026-12-22): whether `IVUsers`
-    /// makes a use of each incoming value of a phi that is a user, where
-    /// the pin's `Processed` check (`IVUsers.cpp` `AddUsersImpl`, "do not
-    /// recurse into a phi twice") keeps the first and drops the rest, so
-    /// `i*300+21472` and `i*300-81472` merging in one phi leave one of the
-    /// two a multiply chain. x_cordic m32 -O3: 100 trips of a 5-instruction
-    /// chain gcc does not pay.
+    /// DEVIATE LSR-PHI (owner x86-m32, exit 2027-03-13, re-measure by
+    /// 2027-01-14): whether `IVUsers` makes a use of each incoming value of
+    /// a phi that is a user, where the pin's `Processed` check
+    /// (`IVUsers.cpp` `AddUsersImpl`, "do not recurse into a phi twice")
+    /// keeps the first and drops the rest, so `i*300+21472` and
+    /// `i*300-81472` merging in one phi leave one of the two a multiply
+    /// chain. x_cordic m32 -O3: 100 trips of a 5-instruction chain gcc does
+    /// not pay.
     fn lsr_phi_operand_uses(&self) -> bool {
         false
     }

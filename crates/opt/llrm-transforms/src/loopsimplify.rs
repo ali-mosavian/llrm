@@ -500,6 +500,41 @@ pub fn simplified(function: &mut Function) -> bool {
     simplified_given(function, None)
 }
 
+/// A function's dominator tree and loops, as the last round of
+/// `simplified_keeping` built them.
+pub struct Held {
+    pub tree: std::rc::Rc<llrm_mir::domtree::DomTree>,
+    pub loops: llrm_mir::loopinfo::LoopInfo,
+}
+
+/// [`simplified`], and the tree and loops of the function when nothing
+/// changed: they are the ones the check built, true of the function as it
+/// stands, so the caller that needs them (a `ScevSession`) does not build
+/// them again. `None` when any loop changed: the caller builds afresh.
+pub fn simplified_keeping(function: &mut Function) -> (bool, Option<Held>) {
+    let (nested, shape, info) = separated_nested_loops_info(function, None);
+    let dominance = shape.dominance.clone();
+    let changed = _simplified(function, shape) | nested;
+    let held = (!changed).then(|| info.map(|loops| Held { tree: dominance.shared_tree(function), loops })).flatten();
+    (changed, held)
+}
+
+/// A `ScevSession` over `function`, on the tree and loops `simplified_keeping`
+/// held where it held them, else built.
+pub fn session_over(
+    context: &llrm_mir::context::Context,
+    function: &Function,
+    outer: &llrm_mir::passes::Outer,
+    held: Option<Held>,
+) -> llrm_analysis::scev::analysis::ScevSession {
+    match held {
+        Some(Held { tree, loops }) => {
+            llrm_analysis::scev::analysis::ScevSession::over(context, outer, function, tree, loops)
+        }
+        None => llrm_analysis::scev::analysis::ScevSession::of(context, function, outer),
+    }
+}
+
 /// [`simplified`], `first` being `function`'s shape where the caller holds one
 /// (the manager's dominator tree and loops): the first round asks it rather
 /// than building a new one.
@@ -528,15 +563,31 @@ const MAX_BACKEDGES_TO_SEPARATE: usize = 8;
 /// outer loop its own preheader); exit 2026-11-14.
 fn separated_nested_loops(
     function: &mut Function,
-    mut first: Option<cfg::Shape>,
+    first: Option<cfg::Shape>,
 ) -> (bool, cfg::Shape) {
+    let (changed, shape, _) = separated_nested_loops_info(function, first);
+    (changed, shape)
+}
+
+/// [`separated_nested_loops`], and the `LoopInfo` of the last round where it
+/// built the shape itself (`None` for a shape the caller held).
+fn separated_nested_loops_info(
+    function: &mut Function,
+    mut first: Option<cfg::Shape>,
+) -> (bool, cfg::Shape, Option<llrm_mir::loopinfo::LoopInfo>) {
     let mut changed = false;
     // Each separation removes a latch from a loop: the blocks bound it.
     // The shape of the last round, where nothing was separated, is that of the
     // function the caller goes on with.
     let mut last = None;
     for _ in 0..function.layout().len() {
-        let shape = first.take().unwrap_or_else(|| cfg::Shape::of(function));
+        let (shape, info) = match first.take() {
+            Some(held) => (held, None),
+            None => {
+                let (shape, info) = cfg::Shape::with_info(function);
+                (shape, Some(info))
+            }
+        };
         let separated = shape.loops.iter().any(|loop_| {
             if !(2..MAX_BACKEDGES_TO_SEPARATE).contains(&loop_.latches.len()) {
                 return false;
@@ -559,12 +610,18 @@ fn separated_nested_loops(
             !outer.is_empty() && grouped(function, loop_.header, &outer).is_some()
         });
         if !separated {
-            last = Some(shape);
+            last = Some((shape, info));
             break;
         }
         changed = true;
     }
-    (changed, last.unwrap_or_else(|| cfg::Shape::of(function)))
+    match last {
+        Some((shape, info)) => (changed, shape, info),
+        None => {
+            let (shape, info) = cfg::Shape::with_info(function);
+            (changed, shape, Some(info))
+        }
+    }
 }
 
 /// The first step of [`findPHIToPartitionLoops`]: "a degenerate PHI already,
