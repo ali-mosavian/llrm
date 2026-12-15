@@ -150,8 +150,9 @@ pub fn take_ipra_matters() -> bool {
 /// DEVIATE INLINEHINT-GROWTH-TRIAL (beyond the pin; gcc's `-Os` inliner takes
 /// a callee only while the unit does not grow, `ipa-inline.cc`
 /// `want_inline_small_function_p` over `estimate_edge_growth`; owner x86-m32,
-/// exit 2027-03-13; measured #10521 2026-11-21: QB -Os bytes m32 -1,696 B, m64 -2,168 B, 0 worse; re-measure by 2027-01-14, measured 2026-11-30 QB m32 -Os: both hint trials: ours is
-/// -1492 B vs the pin of it the loop one +212 B): whether the trial compile
+/// exit 2027-01-14, measured 2026-11-30 QB m32 -Os: both hint trials: ours is
+/// -1492 B vs the pin of it the loop one +212 B; arm64 and m68k share it:
+/// re-measure by 2027-01-07, owner x86-m32): whether the trial compile
 /// that keeps the call of an `inlinehint` callee the size guard would refuse is
 /// running. The pin's hint threshold (325) lets the callee in whatever it costs
 /// in bytes; the units cannot say what the copies fold to, so the finished
@@ -185,8 +186,9 @@ pub fn with_kept_negative_calls<T>(body: impl FnOnce() -> T) -> T {
 }
 
 /// DEVIATE INLINEHINT-LOOP-TRIAL (beyond the pin, which has no loop exemption
-/// without a profile; owner x86-m32, exit 2027-03-13; measured #10778 2026-11-24: QB Os .text m32 -198 B, m64 -789 B, 0 worse modules; re-measure by 2027-01-14, measured 2026-11-30 QB
-/// m32 -Os: ours is -212 B vs the pin in 3 modules): whether the trial compile
+/// without a profile; owner x86-m32, exit 2027-01-14, measured 2026-11-30 QB
+/// m32 -Os: ours is -212 B vs the pin in 3 modules; not re-measured since,
+/// re-measure by 2027-01-07, owner x86-m32): whether the trial compile
 /// that keeps the calls the size guard's yields let through at a site in a loop
 /// is running. A loop site is its own bundle, so a bundle the clock cap refuses
 /// cannot put back the cold sites' bytes (see [`keeping_hinted_calls`]).
