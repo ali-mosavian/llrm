@@ -1025,3 +1025,54 @@ exit:
         );
     }
 }
+
+/// A pass before `LoopRotate` that asks the manager for the function's shape.
+struct AsksShape;
+
+impl llrm_mir::passes::FunctionPass for AsksShape {
+    fn name(&self) -> &'static str {
+        "asks-shape"
+    }
+
+    fn run(
+        &mut self,
+        unit: &mut llrm_mir::passes::Unit,
+        analyses: &mut llrm_mir::passes::Analyses,
+    ) -> llrm_mir::passes::PreservedAnalyses {
+        analyses.get::<llrm_analysis::cfg::Shape>(unit.context, unit.layout, unit.function);
+        llrm_mir::passes::PreservedAnalyses::all()
+    }
+}
+
+/// `LoopRotate` made the function's loops again from the manager's `LoopInfo`
+/// (`cfg::natural`, a forest built per call: 96 calls, 0.41 G of the 142 G
+/// debug compile of synth.c) beside the `Shape` the manager holds.
+#[test]
+fn the_pass_reads_the_shape_the_manager_holds_instead_of_making_its_own() {
+    let mut module = parsed(
+        "define i32 @f(i32 %n) {
+entry:
+  br label %h
+
+h:
+  %i = phi i32 [ 0, %entry ], [ %j, %body ]
+  %c = icmp slt i32 %i, %n
+  br i1 %c, label %body, label %x
+
+body:
+  %j = add i32 %i, 1
+  br label %h
+
+x:
+  ret i32 %i
+}
+",
+    );
+    let before = llrm_analysis::cfg::naturals_made();
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(AsksShape);
+    manager.add(super::LoopRotate { duplicate_headers: true, size: false, check_exit_count: true });
+    manager.run_module(&mut module, std::rc::Rc::new(crate::testing::Tuned::default())).unwrap();
+    let made = llrm_analysis::cfg::naturals_made() - before;
+    assert_eq!(made, 1, "the manager's shape, and none of the pass's own");
+}
