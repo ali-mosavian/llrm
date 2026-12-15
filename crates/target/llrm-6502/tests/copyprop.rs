@@ -102,3 +102,14 @@ fn a_pointer_pair_is_not_forwarded_from_a_source_that_changed() {
     let text = "  lda rc0\n  sta rc4\n  lda rc1\n  sta rc5\n  inc rc0\n  ldy #3\n  lda (rc4),y\n  rts\n";
     assert_eq!(run(text), text);
 }
+
+/// MCP3: after a store through a pointer, a call or a label the cells are not
+/// known to hold what they held, so `lda rc4` is not rewritten to read `rc2`
+/// (a stale cell read otherwise).
+#[test]
+fn an_indexed_store_a_call_and_a_label_end_the_tracked_cells() {
+    for between in ["  sta (rc6),y\n", "  jsr f\n", "L1:\n"] {
+        let text = format!("  sta rc2\n  sta rc4\n{between}  lda rc4\n  rts\n");
+        assert_eq!(run(&text), text, "{between:?}");
+    }
+}
