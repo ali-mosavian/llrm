@@ -1,7 +1,7 @@
 //! The cheapest shift, add and subtract chain for a multiply by a constant,
 //! priced by the m68k tables.
 //!
-//! DEVIATE G2 (owner llrm-target-m68k, exit 2026-12-20): the pin's combine
+//! DEVIATE G2 (owner m68k, exit 2027-01-14): the pin's combine
 //! decomposes `(2^n +- 1) << k` alone, so `x * 1000` stays a `muls.l`. This is
 //! Bernstein's search ("Multiplication by Integer Constants", Software:
 //! Practice and Experience 16(7), 1986), written from the algorithm: a
@@ -11,6 +11,8 @@
 //! used twice costs a copy: each step carries the instructions it needs. The
 //! level's [`Price`] picks the cheapest chain and then compares it with the
 //! multiply.
+//! Renewed 2026-12-15 on tests/all/mul_synth.rs; re-measure by 2027-01-07,
+//! owner m68k.
 //!
 //! Complexity: O(32 * reached constants) per constant, memoized per call and
 //! capped at [`BUDGET`] constants.
