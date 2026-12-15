@@ -476,7 +476,7 @@ pub(crate) const REGISTRY: &[Entry] = &[
         "coldreadcopies@11",
         Backend,
         "isel MinRCSize copies (InstrEmitter.cpp AddRegisterOperand)",
-        "DEVIATE CR-1 greedy-anyisa 2027-01-14: made after the coalescer, whose joins make the cold narrow reads; criterion: the cold narrow-read counter on the 230-EXE Os gate; exit: closes when tryInstructionSplit is translated and the counter is unchanged",
+        "DEVIATE CR-1 (owner greedy-anyisa, exit 2027-03-13): made after the coalescer, whose joins make the cold narrow reads; row CR-1: without the step 19 of 235 m16 Os EXEs grow, +280 B, 2026-12-15; re-measure by 2027-01-14",
     ),
     entry("twoaddr@9", Backend, "two-address-instruction", Old, "lir-cleanup-poc"),
     partial(
