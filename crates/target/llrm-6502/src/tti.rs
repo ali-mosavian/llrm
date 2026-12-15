@@ -296,8 +296,8 @@ impl Tti for Mos6502 {
     /// row 6502-INLINE-RATE): a price in the inliner sees neither the outliner
     /// nor what the copy folds, and the pin's threshold alone does not price
     /// the bytes.
-    /// Renewed 2026-12-15 on its recorded figures above; re-measure by
-    /// 2027-01-07, owner 6502.
+    /// Renewed 2026-12-15 on row 6502-INLINE-RATE (figure undated in the
+    /// marker); re-measure by 2027-01-07, owner 6502.
     fn speed_inline_milliclocks_per_byte(&self) -> i64 {
         1 << 40
     }

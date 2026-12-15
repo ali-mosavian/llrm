@@ -68,8 +68,9 @@ pub fn builder_target() -> BuilderTarget {
         // (`a_compare_against_a_word_boundary_...`). The add stays up to 16
         // bits; wider, the sign bytes of the add read a cell (`adc rc22`, 3
         // clk) where the pin's `sbc #0` is 2.
-        // Renewed 2026-12-15 on no recorded figure: the re-measure decides;
-        // re-measure by 2027-01-07, owner 6502.
+        // Renewed 2026-12-15 on row 6502-SEXT-BOOL-ADD
+        // (docs/working/above-main-rows.md); re-measure by 2027-01-07,
+        // owner 6502.
         dag: DagConfig { sext_bool_add_max_bits: 16, ..BuilderTarget::for_pointer_bits(16).dag },
         // One thread and no fence instruction.
         fence_instruction: None,

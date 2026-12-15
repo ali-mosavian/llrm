@@ -108,8 +108,8 @@ pub fn counted_loops(
 /// copy has the constants and the call it is judged against did not, so the
 /// call's loops weighed ten trips against the copy's counted ones and the
 /// paying copy was put back.
-/// Renewed 2026-12-15 on its recorded figures above; re-measure by 2027-01-07,
-/// owner 6502.
+/// Renewed 2026-12-15 on row 6502-INLINE-SITE-TRIPS (figure undated in the
+/// marker); re-measure by 2027-01-07, owner 6502.
 #[derive(Default)]
 pub struct CallSites(HashMap<GlobalId, HashMap<Vec<Option<ConstantId>>, u64>>);
 

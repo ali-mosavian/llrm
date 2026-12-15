@@ -802,11 +802,10 @@ fn negated_high_byte_minus(
 /// `lowbit`/`topbit` forms), where a word shift is `c` passes over two bytes.
 /// `y << 7` for a row of 128 bytes was a loop of seven `asl; rol`.
 ///
-/// DEVIATE 6502-SHL-PIECES (owner 6502, exit 2027-01-14): the pin
+/// DEVIATE 6502-SHL-PIECES (owner 6502, exit 2026-12-31): the pin
 /// leaves a word shift to the legalizer, whose steps are the word's; it has no
 /// byte lanes to split into.
-/// Renewed 2026-12-15 on no recorded figure: the re-measure decides; re-measure
-/// by 2027-01-07, owner 6502.
+/// No recorded measure: exit 2026-12-31, measure by 2026-12-27, owner 6502.
 fn shifted_byte_in_pieces(
     dag: &mut SelectionDAG,
     node: SDValue,
