@@ -491,7 +491,7 @@ const OURS_ONLY: &[(&str, &str)] = &[
     ),
     (
         "gcc: loop-split@gcc",
-        "-O3, DEVIATE LSPLIT (owner wasm, exit 2026-12-31; no recorded measure, card docs/working/wasm-expiry-card.md, measure by 2026-12-27): gcc's `split_loop` (loopsplit.rs, #10391); the pin has no such pass",
+        "-O3, DEVIATE LSPLIT (owner wasm, exit 2027-03-13; row LSPLIT in docs/working/above-main-rows.md, 2026-12-15; re-measure by 2027-01-14): gcc's `split_loop` (loopsplit.rs, #10391); the pin has no such pass",
     ),
     ("1474: loop-unroll-and-jam@1474", "-O3: the pin's printed list has no unroll-and-jam in this fixture; unverified"),
     (

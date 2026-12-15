@@ -51,7 +51,6 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [m68k-areg-load-guard](m68k-areg-load-guard.md) | m68k address-register loads: the live-range-overlap guard, its fixture and measure |
 | [m68k-unroll-rejudge](m68k-unroll-rejudge.md) | m68k unroll markers: the re-judge plan, cells and harness |
 | [wasm-eh](wasm-eh.md) | Wasm exception handling for ON ERROR landing: the stages, the oracle, which touch shared crates |
-| [wasm-expiry-card](wasm-expiry-card.md) | wasm deviations with no recorded measure (LSPLIT, LSPLIT-SIZE): measure by 2026-12-27, else retire |
 | [testing](testing.md) | Running the tests |
 | [pr-rules](pr-rules.md) | The goal, what a PR carries, how it lands, how to measure, safety |
 | [gate](gate.md) | What CI and the gate run, the tiers, what must pass |
@@ -273,7 +272,6 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [z80-fshr1-ab-2026-11-11](z80-fshr1-ab-2026-11-11.md) | z80 FSHR1: a long shifted right by one, A/B (2026-11-11) |
 | [z80-long-order-ab-2026-11-10](z80-long-order-ab-2026-11-10.md) | z80 long argument/result order: A/B (2026-11-10) |
 | [z80-routine-pricing-card-2026-11-11](z80-routine-pricing-card-2026-11-11.md) | z80 module-level routine pricing: design card, 2026-11-11 |
-| [freestanding-mem-card-2026-12-15](freestanding-mem-card-2026-12-15.md) | FREESTANDING-MEM (no-builtins keeps mem routines folded): measure by 2026-12-27, exit 2026-12-31 |
 | [z80-shl32-ab-2026-11-11](z80-shl32-ab-2026-11-11.md) | z80 SHL32 over any two pairs: A/B (2026-11-11) |
 | [z80-sp-frame-ab-2026-11-12](z80-sp-frame-ab-2026-11-12.md) | z80 SP-addressed frames: A/B (2026-11-12) |
 | [z80-wshift-ab-2026-11-12](z80-wshift-ab-2026-11-12.md) | z80 WSHIFT: a variable i64 shift as an in-place loop, A/B (2026-11-12) |

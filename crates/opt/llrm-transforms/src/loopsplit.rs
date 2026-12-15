@@ -384,15 +384,15 @@ fn plan_for(
         return None;
     }
 
-    // DEVIATE LSPLIT-SIZE (owner wasm, exit 2026-12-31; no recorded measure,
-    // card docs/working/wasm-expiry-card.md, measure by 2026-12-27):
+    // DEVIATE LSPLIT-SIZE (owner wasm, exit 2027-03-13; row LSPLIT-SIZE in
+    // docs/working/above-main-rows.md, 2026-12-15; re-measure by 2027-01-14):
     // `split_loop` has no cap on the copy; its sister `split_loop_on_cond`
     // refuses where `compute_added_num_insns` passes
     // `param_max_peeled_insns` (100, params.opt), the bound GCC puts on a
     // loop copy in this file. The loop's instructions, as
     // `eni_size_weights` counts statements: phis and jumps
     // are free. Reason: idioms -O3 split its 6-trip outer loop of inlined
-    // bodies and doubled (m68k 1544 -> 3008 B, arm64 10052 -> 19184).
+    // bodies and doubled (m68k-68000 3644 -> 6668 B).
     let size = l
         .get_blocks()
         .iter()
