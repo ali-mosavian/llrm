@@ -412,6 +412,25 @@ pub fn take() -> (Vec<String>, u64) {
     ELIGIBLE.with(|list| std::mem::take(&mut *list.borrow_mut()))
 }
 
+thread_local! {
+    /// Set while a trial compile runs that leaves the loops with a subloop
+    /// to the threshold the target states.
+    static NESTS_REFUSED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs `body` with the nest trial's loops refused ([`nests_refused`]).
+pub fn with_nests_refused<T>(body: impl FnOnce() -> T) -> T {
+    let before = NESTS_REFUSED.with(|cell| cell.replace(true));
+    let value = body();
+    NESTS_REFUSED.with(|cell| cell.set(before));
+    value
+}
+
+/// Whether the compile running refuses the nest trial's loops.
+pub(crate) fn nests_refused() -> bool {
+    NESTS_REFUSED.with(Cell::get)
+}
+
 /// Notes that the loop noted in `function` has a subloop.
 pub(crate) fn note_nested(function: &str) {
     NESTED.with(|list| {

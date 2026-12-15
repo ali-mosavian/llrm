@@ -465,51 +465,77 @@ fn lowered(
     // `LLRM_NO_UNROLL_TRIAL=1` prices the module without the trial
     // (UNROLL-OS-TRIAL, UNROLL-O1-TRIAL, UNROLL-NEST-TRIAL).
     let limit = limit.filter(|_| !llrm_support::env_flag!("LLRM_NO_UNROLL_TRIAL"));
+    // the bar of the same trial without the nests' threshold
+    let limit_without_nests = M68kMachine { cpu }.tti().and_then(|tti| tti.unroll_trial_at_size()).or(limit);
     let Some(limit) = limit.filter(|_| !noted.is_empty() && units <= TRIAL_MAX_UNITS) else {
         return Ok(plain(base, base_kept));
-    };
-    let Ok(other) = trial::with_inlined(&inlined, || {
-        trial::with_outlined(&kept_outlined, || trial::with(limit, || lowered_once(text, cpu, level, None, policy)))
-    }) else {
-        return Ok(plain(base, base_kept));
-    };
-    let _ = (trial::take(), trial::take_accepted());
-    let cut = trial::differing(&base, &other);
-    if cut.is_empty() {
-        return Ok(plain(base, base_kept));
-    }
-    // A lowering that fails is the compile's error, not a verdict: it was once
-    // swallowed here and every trial put the unroll back.
-    let (with, without) = (lower(&other, &cut)?, lower(&base, &cut)?);
-    let rest_calls_mulsi3 = || {
-        let rest: std::collections::BTreeSet<String> = other
-            .functions()
-            .filter(|(_, _, function)| !function.is_declaration())
-            .filter_map(|(_, global, _)| global.name.owned().filter(|name| !cut.contains(name)))
-            .collect();
-        lower(&base, &rest).map_or(true, |kept| crate::trial::calls_mulsi3(&kept.items))
     };
     // At -O1 an unrolled nest is kept only where the module does not grow: the
     // trial's price is static, and a nest whose copies grow the code gained
     // under 3% in it and nothing when run (the unrolled copies lengthen the
     // live ranges of the hot loops around them), where the nests that shrink
-    // gained 93-99%.
-    let nest_grows = level == Level::O1
-        && M68kMachine { cpu }.tti().is_some_and(|tti| tti.unroll_trial_nests_at_o1())
-        && trial::nested().iter().any(|name| cut.contains(name))
-        && crate::trial::adds_bytes(&with.items, &without.items, cpu);
-    let pays = !nest_grows
-        && crate::trial::keeps_linking(
+    // gained 93-99%. A trial whose nests grow the module is run again with the
+    // nests refused, so the unrolls of the loops beside them are judged as
+    // they were without nests.
+    let nests_at_o1 = level == Level::O1 && M68kMachine { cpu }.tti().is_some_and(|tti| tti.unroll_trial_nests_at_o1());
+    let mut refuse_nests = false;
+    loop {
+        let build = || {
+            trial::with_inlined(&inlined, || {
+                trial::with_outlined(&kept_outlined, || {
+                    trial::with(if refuse_nests { limit_without_nests.unwrap_or(limit) } else { limit }, || {
+                        lowered_once(text, cpu, level, None, policy)
+                    })
+                })
+            })
+        };
+        let Ok(other) = (if refuse_nests { trial::with_nests_refused(build) } else { build() }) else {
+            return Ok(plain(base, base_kept));
+        };
+        let _ = (trial::take(), trial::take_accepted());
+        let cut = trial::differing(&base, &other);
+        if cut.is_empty() {
+            return Ok(plain(base, base_kept));
+        }
+        // A lowering that fails is the compile's error, not a verdict: it was
+        // once swallowed here and every trial put the unroll back.
+        let (with, without) = (lower(&other, &cut)?, lower(&base, &cut)?);
+        if nests_at_o1
+            && !refuse_nests
+            && trial::nested().iter().any(|name| cut.contains(name))
+            && crate::trial::adds_bytes(&with.items, &without.items, cpu)
+        {
+            refuse_nests = true;
+            continue;
+        }
+        let rest_calls_mulsi3 = || {
+            let rest: std::collections::BTreeSet<String> = other
+                .functions()
+                .filter(|(_, _, function)| !function.is_declaration())
+                .filter_map(|(_, global, _)| global.name.owned().filter(|name| !cut.contains(name)))
+                .collect();
+            lower(&base, &rest).map_or(true, |kept| crate::trial::calls_mulsi3(&kept.items))
+        };
+        let pays = crate::trial::keeps_linking(
             &with.items,
             &without.items,
             rest_calls_mulsi3,
             cpu,
             crate::timing::Price::of(small),
         );
-    if llrm_support::debug::enabled("trial") {
-        eprintln!("trial unroll {level:?}: {} functions differ: {}", cut.len(), if pays { "kept" } else { "put back" });
+        if llrm_support::debug::enabled("trial") {
+            eprintln!(
+                "trial unroll {level:?}: {} functions differ: {}",
+                cut.len(),
+                if pays { "kept" } else { "put back" }
+            );
+        }
+        return Ok(if pays {
+            Lowered { module: other, kept: Some(with) }
+        } else {
+            Lowered { module: base, kept: Some(without) }
+        });
     }
-    Ok(if pays { Lowered { module: other, kept: Some(with) } } else { Lowered { module: base, kept: Some(without) } })
 }
 
 /// `text` through the shared mid-end, the expansions m68k needs, and the

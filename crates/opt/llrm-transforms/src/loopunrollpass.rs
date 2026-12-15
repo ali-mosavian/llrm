@@ -1329,7 +1329,11 @@ fn nest_at_o1(
     run: &Run,
     lp: Loop,
 ) -> bool {
-    run.options.opt_level == 1 && !run.options.opt_size && !lp.is_innermost() && run.tti.unroll_trial_nests_at_o1()
+    run.options.opt_level == 1
+        && !run.options.opt_size
+        && !lp.is_innermost()
+        && run.tti.unroll_trial_nests_at_o1()
+        && !trial::nests_refused()
 }
 
 /// DEVIATE UNROLL-OS-TRIAL-ANALYZED: the size the -Os and -O1 trials hold a
