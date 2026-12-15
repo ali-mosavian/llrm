@@ -3500,13 +3500,14 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-POSTINC-WALKS (owner m68k, exit 2026-12-17; gcc's ivopts
+    /// DEVIATE LSR-POSTINC-WALKS (owner m68k, exit 2027-01-14; gcc's ivopts
     /// counts registers against the loop's pointers): a loop that indexes more
     /// objects than this keeps no post-indexed preference, since each walk
     /// holds an address register and the ones past the class are spilled
     /// and reloaded every trip (early_exit_widths `reset`: eight walks, six
     /// address registers). None: the preference holds at any count, as the
-    /// pin's.
+    /// pin's. Measure: #10375 (early_exit_widths `reset`). Renewed
+    /// 2026-12-15; re-measure by 2027-01-07, owner m68k.
     fn lsr_post_indexed_walk_limit(&self) -> Option<u32> {
         None
     }
