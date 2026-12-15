@@ -16,7 +16,7 @@
 //!   lda rc3; sta rc5; lda rc4  => txa; sta rc5; lda rc2        (rc4 is now dead)
 //! ```
 //!
-//! DEVIATE MCP1 (owner 6502, exit 2026-12-15): the pin asks the register
+//! DEVIATE MCP1 (owner 6502, exit 2026-12-31): the pin asks the register
 //! class whether a copy's source may replace its destination
 //! (`isForwardableRegClassCopy`, MachineCopyPropagation.cpp#L706). The 6502 has
 //! no classes: the question is which opcodes take which operand form (a memory
@@ -24,24 +24,32 @@
 //! register never is), and a substitute cell must be zero page when the old
 //! one is (`same_form`). Evidence: `tests/copyprop.rs`; exit when the allocator
 //! states operand forms as classes.
+//! No recorded measure: exit 2026-12-31, card docs/working/6502-expiry-card.md,
+//! measure by 2026-12-27, owner 6502.
 //!
-//! DEVIATE MCP2 (owner 6502, exit 2026-12-15): a copy sets the zero and
+//! DEVIATE MCP2 (owner 6502, exit 2026-12-31): a copy sets the zero and
 //! sign flags on the 6502. A transfer or load that is removed must leave the
 //! flags unread (`peephole::flags_unread_after`); a rewrite to another opcode
 //! that sets the same flags from the same value (`lda c` to `txa`) changes
 //! none. The pin's copies are flag-free.
+//! No recorded measure: exit 2026-12-31, card docs/working/6502-expiry-card.md,
+//! measure by 2026-12-27, owner 6502.
 //!
-//! DEVIATE MCP3 (owner 6502, exit 2026-12-15): a store through an index
+//! DEVIATE MCP3 (owner 6502, exit 2026-12-31): a store through an index
 //! or a pointer may write any cell, a call any register and any caller-saved
 //! cell, a label or a raw line starts a new block, a jump or return ends one:
 //! all end every tracked value (the pin has regmasks and walks one block).
+//! No recorded measure: exit 2026-12-31, card docs/working/6502-expiry-card.md,
+//! measure by 2026-12-27, owner 6502.
 //!
-//! DEVIATE MCP4 (owner 6502, exit 2026-12-15): the pin forwards a copy's
+//! DEVIATE MCP4 (owner 6502, exit 2026-12-31): the pin forwards a copy's
 //! source into an address operand (`MachineCopyPropagation` reads every use
 //! operand). The 6502's address is a zero-page pair read through `(rcN),y`, so
 //! the pair is forwarded as one: when `rcN` and `rcN+1` each hold what an
 //! adjacent pair `rcM`, `rcM+1` holds, the use reads `(rcM),y` and the copy
 //! dies (`tests/copyprop.rs`).
+//! No recorded measure: exit 2026-12-31, card docs/working/6502-expiry-card.md,
+//! measure by 2026-12-27, owner 6502.
 //!
 //! # Where it runs
 //! After allocation, as the pin does twice: after the register rewrite

@@ -38,7 +38,9 @@ clocks_per_byte = 3
 # What the outliner may give up for a byte, by level: "size" the rate of the target's size-reducing choices
 # (`alloc::Tuning`), "judge" the `[judge]` rate; a level not listed prices bytes alone. -Os and -Oz are not listed:
 # bytes decide there (user ruling 2026-11-27), and clocks per loop weight grew memory_expansion -Os from 22,052 to
-# 28,746 B (#10712). DEVIATE 6502-OUTLINE-RATE (owner llrm-target-6502, exit 2026-12-22): the pin prices bytes alone.
+# 28,746 B (#10712). DEVIATE 6502-OUTLINE-RATE (owner 6502, exit 2027-01-14): the pin prices bytes alone.
+# Renewed 2026-12-15 on #10712 (memory_expansion -Os 22,052 -> 28,746 B) (first recorded in
+# #10712, 2026-11-27); re-measure by 2027-01-07, owner 6502.
 O1 = "size"
 O2 = "judge"
 O3 = "judge"
