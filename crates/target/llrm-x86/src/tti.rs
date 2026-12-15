@@ -1264,7 +1264,7 @@ impl Tti for X86 {
         Cost::BASIC * (arguments + 1)
     }
 
-    /// DEVIATE INLINE-BODY-CALL (owner x86, exit 2026-12-15;
+    /// DEVIATE INLINE-BODY-CALL (owner x86, exit 2027-03-13; measured #10832 2026-11-25: QB Os 111 modules: m64 -1054 B, m32 -623 B; re-measure by 2027-01-14;
     /// the m68k and z80 entries; the pin prices a call as one instruction and
     /// inlines these wrappers): a call inside an inlined body costs what the
     /// site's own call does, its argument setup and `call_code_size_percent`.
