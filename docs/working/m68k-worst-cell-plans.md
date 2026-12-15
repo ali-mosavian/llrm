@@ -1,6 +1,6 @@
 # m68k worst-cell cards and measure plans (owner m68k)
 
-Two cards for cells where ours is slower than gcc, and the run plans for UNROLL-M68K-REJUDGE (due 2026-12-27) and the WORDCMP un-fold. Judge: Os bytes; O1-O3 corpus clocks (bytes tie-break); best = gcc only.
+Two cards for cells where ours is slower than gcc, and the run plan for UNROLL-M68K-REJUDGE (due 2026-12-27); the WORDCMP un-fold was tried and dropped. Judge: Os bytes; O1-O3 corpus clocks (bytes tie-break); best = gcc only.
 
 ## ROTATE-WORD (measure by 2026-12-28, review 2027-03-13)
 - Cell: `rotate_small` 68000 Os, 37,166 clk against gcc 28,510 (1.30x).
@@ -22,8 +22,8 @@ Markers: UNROLL-OS-TRIAL-M68K, UNROLL-O1-TRIAL, UNROLL-NEST-TRIAL (all by `LLRM_
 4. Compile cost: instructions:u of `llrm-cc -c` over the QB modules, on and off.
 5. Per marker one table (bytes, clocks, Gi on/off, worst module, worst cell) and a verdict: keep with a dated measure, or retire in the same head (knob to its off value, narrow test, identity).
 
-## WORDCMP un-fold: run plan (due 2026-12-27)
-- Cell: `word_compare_branches` (+58,959 clk, 28.5% of the gap, 3 cells): the compare is shared across 8 consumers; `sub.l`/`add.l`/`or.l` between branch tests clobber CCR, so the flags are saved once (`move.w %sr`) and restored before every later Bcc.
-- Fix (a): un-fold the memory operand of the shared `cmp.l (%aN),%dM` into a data register and re-emit `cmp.l %dB,%dA` (6 clk) at each restore site, in place of `move.w %dN,%ccr` (12) plus the save (6): about 6-12 clk per site, +4 clk for the load, one more live register. A volatile operand cannot be re-read, so only the register copy is re-emitted.
-- Where: `ccrcopy.rs` (copy against duplicate choice) and `cmpdup.rs`; the price model must say when the re-emit wins.
-- Run: `tools/m68k_clk.py` on `word_compare_branches.c` and `word_compares.c` (68000 and 68020, O1-O3) before and after; QB Os bytes both CPUs; `llrm-m68k --tests` (release). Regression test: the volatile fixture must keep exactly one load and no `%sr` save.
+## WORDCMP un-fold: tried 2026-12-15, mixed, dropped
+- Cell: `word_compare_branches`: eight branches read one compare of two words; the codes are saved once (`move.w %sr`) and restored (`move.w %dN, %ccr`, 12 clk) before each later branch.
+- Tried: `IsProfitableToFold` refuses a load into a compare whose codes have more than one reader, so the emitter runs the compare again (`cmp.l %dB, %dA`, 6 clk) per reader. The fixture function went from 6 restores and 3 saves to 2 and 2 (42 to 38 instructions); the two left cross a block edge, which the per-block re-emit does not reach.
+- Result, clocks (68000 / 68020): `word_compare_branches` -2.2% / -1.8% at O1, -2.2% (O2, O3) on the 68000, +3.4% at O2 and O3 on the 68020; `word_compares` +98 B and +1.2% at O2 and O3 on the 68000. The gap shrinks about 5%; keeping both operands live costs the restores back at O2 and O3.
+- Dropped: a reader-count floor would be tuned on these two cells. Next try: the restores that cross a block edge (rematerialize the compare in the successor), not the fold.
