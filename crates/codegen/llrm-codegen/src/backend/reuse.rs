@@ -119,6 +119,38 @@ impl<T: Clone, R: Clone> Memo<T, R> {
     }
 }
 
+/// A target's own stage results by the inputs that made them: a result made
+/// once in a compile is taken by every later build with the same key, under
+/// the same switches as [`Memo`] (`LLRM_NO_REUSE`, [`without`]). The hook for
+/// a target whose builds share stages a whole-function memo never hits (m68k's
+/// prefixes: a trial changes one option, the stages before it are the same).
+pub struct Keyed<K, V>(RefCell<HashMap<K, V>>);
+
+impl<K, V> Default for Keyed<K, V> {
+    fn default() -> Self {
+        Keyed(RefCell::new(HashMap::default()))
+    }
+}
+
+impl<K: Eq + std::hash::Hash, V: Clone> Keyed<K, V> {
+    /// The result kept under `key`, or `make`'s, which is kept.
+    pub fn get_or(
+        &self,
+        key: K,
+        make: impl FnOnce() -> Result<V, String>,
+    ) -> Result<V, String> {
+        if off() {
+            return make();
+        }
+        if let Some(found) = self.0.borrow().get(&key) {
+            return Ok(found.clone());
+        }
+        let made = make()?;
+        self.0.borrow_mut().insert(key, made.clone());
+        Ok(made)
+    }
+}
+
 /// The key text of the function `name` among the printed `texts` of a
 /// module's defined functions: its own text and the headers of the defined
 /// functions it names (a call reads its callee's signature, attributes and
