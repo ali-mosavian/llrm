@@ -21,3 +21,10 @@ With each switched off, do the m68k results stay within the gain the marker clai
 
 ## Output
 Verdict and renewal date in the marker text, the table in the PR body, in one head.
+
+## Results (2026-12-15)
+One build, a knob per id, `tests/run/c` clocks and QuickrBasic bytes, off minus on; A/A 0 cells.
+- UNROLL-O1-M68K: renewed, exit 2027-03-13, re-measure 2027-01-14. -O1 clocks: 68000 +9.08 M, 68020 +314 K with it off; QB code 4,568 / 5,402 B larger with it, compile +9.8 / +12.1%.
+- UNROLL-ANALYZE: renewed on the pair with the unroll trials off (they unroll the same loops: the knob reads zero with them on). 68020 O2 +3,591 clk, O3 +43,896 clk with it off; the 68000 is identical.
+- UNROLL-NEST-O1: net clocks favour off (68000 -251 K, 68020 -222 K) through one cell, memfuncs_runtime (+138 B, +691,494 clk with it on). Cause: the trial prices a nest 1-3% faster, the copies lengthen the live ranges of the hot inlined loops and spill, and the clocks do not move. The 4 nests that shrink gained 93-99%. Fix in progress: at -O1 a nest unroll is kept only where the module does not grow; retire head by 2026-12-28 if it does not land.
+
