@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/slpseeds.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/slpseeds.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/slpseeds.rs sha256:6da7c828dab1f5d916dcde265b08955ea611e861350c9293a53e905a57389501 -->
+<!-- src: crates/opt/llrm-transforms/src/slpseeds.rs sha256:8e3422278212d3e6a2f59dfc49ef0740068d098273c9f4a87abd8558dca2ba57 -->
 
 # slpseeds
 
@@ -32,7 +32,7 @@ identical lanes. The tree is the bundle of the seeds, its users read the
 lanes by extracts. The butterfly of an FFT, four `sdiv x, 2` stored to four
 different arrays, is one `<4 x i64>` `sdiv` of the four sums.
 
-DEVIATE SLP10 (owner arm64, exit 2026-12-21): the roots are the stores
+DEVIATE SLP10 (owner arm64, exit 2027-01-14): the roots are the stores
 alone (no return, call or atomic operand, no `ExtractsCost` gate, no
 reduction pass); calls, `freeze` and `extractelement` are not once-used
 seeds, and the poor-throughput seeds (`isPoorThroughputOp`) are taken with

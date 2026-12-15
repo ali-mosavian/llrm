@@ -27,7 +27,7 @@
 //! lanes by extracts. The butterfly of an FFT, four `sdiv x, 2` stored to four
 //! different arrays, is one `<4 x i64>` `sdiv` of the four sums.
 //!
-//! DEVIATE SLP10 (owner arm64, exit 2026-12-21): the roots are the stores
+//! DEVIATE SLP10 (owner arm64, exit 2027-01-14): the roots are the stores
 //! alone (no return, call or atomic operand, no `ExtractsCost` gate, no
 //! reduction pass); calls, `freeze` and `extractelement` are not once-used
 //! seeds, and the poor-throughput seeds (`isPoorThroughputOp`) are taken with
