@@ -1269,7 +1269,7 @@ pub fn select_optimize(
     !groups.is_empty()
 }
 
-/// DEVIATE SELOPT-MINMAX (owner x86-m32-b, exit 2026-12-20): `smax(x, y)`
+/// DEVIATE SELOPT-MINMAX (owner x86-m32-b, exit 2027-03-13; measured #10286 2026-11-18: x_heapsort -O3 38,726 -> 35,085 clk, 378 -> 365 B; re-measure by 2027-01-14): `smax(x, y)`
 /// beside `x < y ? p : q` is `x < y ? y : x`, a select of the compare already
 /// there. The pin's group is the selects of one condition, and an intrinsic is
 /// no select, so heapsort's `child = a[c] < a[c+1] ? c+1 : c; v = smax(a[c],

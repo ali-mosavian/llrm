@@ -503,7 +503,7 @@ impl llrm_target::Target for M32 {
         llrm_target::x86_uncheap_move_immediate_at_size
     }
 
-    // DEVIATE CSE-CMP (owner x86-m32-bytes, exit 2026-12-20): the pin's
+    // DEVIATE CSE-CMP (owner x86-m32-bytes, exit 2027-03-13; measured #8536 2026-11-09: x_isqrt m32 -O2 -7.7% clk, 180 -> 170 B; other 286 kernels identical; re-measure by 2027-01-14): the pin's
     // MachineCSE shares a branch-opening compare with the same subtract on
     // one side, moving the subtract in front of the branch and copying the
     // operand the other side reads. x_isqrt -O2: -7.7% clocks, -10 B (-O1

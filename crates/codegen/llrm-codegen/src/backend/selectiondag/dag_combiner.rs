@@ -768,7 +768,7 @@ pub trait CombineHooks {
     /// Whether `BuildUDIV`/`BuildSDIV` put the magic factor first in the
     /// multiply-high, so the dividend is the operand a target that reads one
     /// operand's length (the 486's `mul` early-out) reads. The pin's order is
-    /// (dividend, magic). DEVIATE SD444 (owner x86-m32, exit 2026-12-20;
+    /// (dividend, magic). DEVIATE SD444 (owner x86-m32, exit 2027-03-13; measured #9027 2026-11-11: m32 switch O2/O3 344,743 -> 284,895 clk, -16 B; re-measure by 2027-01-14;
     /// upstream check: gcc `expand_mult_highpart` and i386 `mult_bit` at
     /// each pin bump): off by default. Asked here, not at selection,
     /// because only here the dividend is still a node whose known bits give

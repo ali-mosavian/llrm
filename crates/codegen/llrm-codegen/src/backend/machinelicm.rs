@@ -431,7 +431,7 @@ impl licm::Inst for Wrapped {
         other: &Self,
     ) -> bool {
         let (Some(one), Some(two)) = (&self.0.what, &other.0.what) else { return false };
-        // DEVIATE X2 (owner m64, exit 2026-12-20): an x87 value is a stack
+        // DEVIATE X2 (owner m64, exit 2026-12-31; measured 2026-11-08 #7456: 0 of 80 x87 size cells change, so retire at the next identity run; owner m64b, decide by 2026-12-27): an x87 value is a stack
         // entry and the allocator gives each loop-carried entry its own
         // definition; the pin's RFP registers are virtual until the stackifier
         // (X86FloatingPoint), which copes with one register feeding two. Two
