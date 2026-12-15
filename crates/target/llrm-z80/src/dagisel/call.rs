@@ -17,13 +17,15 @@
 //! address and saved IX in front of the first argument
 //! (`first_argument_offset`) are the frame resolver's, added in one place.
 //!
-//! DEVIATE Z80-ARGPUSH (owner z80, exit 2026-12-31): the stores are not
+//! DEVIATE Z80-ARGPUSH (owner z80, exit 2027-03-13): the stores are not
 //! `PUSH`. Reason: the pin turns stores into pushes in a separate pass
 //! (`X86CallFrameOptimization`); `expand::push_arguments` is that pass, after
 //! allocation, and the stores are chained top word first (`LowerCall` joins
 //! them in a `TokenFactor`) so that every push stands at its store.
-//! No recorded measure: exit 2026-12-31, card docs/working/z80-expiry-card.md,
-//! measure by 2026-12-27, owner z80.
+//! Renewed 2026-12-15 (the push pass switched off, so an upper bound for the
+//! deviation, which is only where the pass runs): off minus on Os +12,171 B /
+//! +7.51 M T (67 of 149 cells), O2 +12,009 B / +10.99 M T (62). Re-measure by
+//! 2027-01-14, owner z80.
 //!
 //! # See also
 //! `llvm/lib/Target/AVR/AVRISelLowering.cpp`: `LowerCall` (L1311),

@@ -79,7 +79,7 @@ pub struct Request {
     /// The pin's block frequencies as they are, a loop of 10 trips weighing as
     /// a loop of 41 (DEVIATE Z80-BFI-TRIPS, `frequency.rs`, is the default).
     pub flat_loop_trips: bool,
-    /// DEVIATE z80-oz-best-of (owner z80, exit 2026-12-31): at -Oz the module
+    /// DEVIATE z80-oz-best-of (owner z80, exit 2027-03-13): at -Oz the module
     /// is compiled as -Oz, as -Os and as -Os without `minsize`
     /// (`optsize_only`) and the smallest is kept (module bytes, the runtime it
     /// reaches included, each candidate priced after its own unroll and LSR
@@ -94,8 +94,9 @@ pub struct Request {
     /// measured median +34 ms, p90 +212 ms, max +6.6 s over the corpus). The
     /// real fix is the rotation/LSR interplay; the exit date is the
     /// revisit.
-    /// No recorded measure: exit 2026-12-31, card
-    /// docs/working/z80-expiry-card.md, measure by 2026-12-27, owner z80.
+    /// Renewed 2026-12-15: -Oz off minus on +7,233 B / +65.1 M T (65 of 149
+    /// cells; worst memory_expansion +3,449 B); -Os and -O2 unchanged.
+    /// Re-measure by 2027-01-14, owner z80.
     pub oz_best_of: bool,
     /// DEVIATE Z80-SP-FRAME (owner z80, exit 2027-01-14): a function whose
     /// frame is addressed from SP is no larger and no slower than with IX

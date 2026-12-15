@@ -268,12 +268,13 @@ impl Tti for Z80Tti {
         true
     }
 
-    /// DEVIATE LU33 (owner z80, exit 2026-12-31): `ld hl,#sym` is an
+    /// DEVIATE LU33 (owner z80, exit 2027-03-13): `ld hl,#sym` is an
     /// immediate, not a register the loop keeps. Part of the alternate order
     /// (LSR-KEY-TRIAL): under Z80L3's order it moved lz4's match copy to a
     /// base add (the second `ldir` lost).
-    /// No recorded measure: exit 2026-12-31, card
-    /// docs/working/z80-expiry-card.md, measure by 2026-12-27, owner z80.
+    /// Renewed 2026-12-15: off minus on Os +2,378 B / +8.52 M T (27 of 149
+    /// cells; worst fcmp_all +1,285 B), O2 +1,524 B / +11.77 M T (26 cells).
+    /// Re-measure by 2027-01-14, owner z80.
     fn lsr_global_address_is_free(&self) -> bool {
         llrm_transforms::trial::lsr_alternate_order()
     }
