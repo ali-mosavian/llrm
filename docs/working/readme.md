@@ -42,7 +42,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [m68k-freestanding-clocks](m68k-freestanding-clocks.md) | m68k clocks of freestanding programs at 68000 and 68020: method, gates, `computed_goto` table |
 | [m68k-ecb-after-lsr-grown](m68k-ecb-after-lsr-grown.md) | m68k -Os: every module the empty-block merge after LSR grows, as (module, B, cause) |
 | [m68k-os-optsize-fold](m68k-os-optsize-fold.md) | m68k -Os: the branch folder sees optsize; QB bytes and every grown module |
-| [6502-expiry-card](6502-expiry-card.md) | 6502 deviations with no recorded measure: the measure to take by 2026-12-27 |
+| [z80-expiry-card](z80-expiry-card.md) | z80 deviations with no recorded measure: the measure to take by 2026-12-27 |
 | [m68k-isa](m68k-isa.md) | The 68k family opcode table: how it is checked against binutils and the manual, numbered limits, sources |
 | [m68k-timing](m68k-timing.md) | Clocks per CPU of the 68k family: tables used, how they were checked, numbered limits |
 | [m68k-timing-cycles](m68k-timing-cycles.md) | The kernels priced on each CPU of the 68k family |
@@ -196,6 +196,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [tail-dup-placement](tail-dup-placement.md) | Tail duplication and block placement: premise tests — w-3, 2026-10-22 |
 | [twoaddress-reschedule-plan](twoaddress-reschedule-plan.md) | TwoAddress: rescheduleMIBelowKill and rescheduleKillAboveMI |
 | [x86-fixup-passes-plan](x86-fixup-passes-plan.md) | X86 Fixup SetCC (48), EFLAGS copy lowering (54), Byte/Word Instruction Fixup (98): plan (2026-10-22) |
+| [6502-expiry-card](6502-expiry-card.md) | 6502 deviations with no recorded measure: the measure to take by 2026-12-27 |
 
 ## Docs with the change
 
@@ -217,6 +218,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 
 | Doc | Holds |
 |---|---|
+| [cr1-remove-step-card-2026-12-15](cr1-remove-step-card-2026-12-15.md) | CR-1 (`ColdReadCopies`): the counter with the step removed, owed on the 230-EXE Os gate (greedy-anyisa, 2026-12-15) |
 | [6502-alloca](6502-alloca.md) | 6502-ALLOCA: DynamicStackAlloc at 6502 |
 | [6502-frame-operand-lowering](6502-frame-operand-lowering.md) | 6502 frame-operand long ops (call_keeps at -Os): tried, no gain |
 | [6502-callkeeps-vehicle](6502-callkeeps-vehicle.md) | 6502-CALLKEEPS-SIZE: which pass closes the last cell over best |

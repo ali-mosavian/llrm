@@ -619,11 +619,13 @@ pub struct Tuning {
     /// (`backwardthreading.rs`). The pin has neither; gcc's `threadfull1` and
     /// `vrp1` do both. false: the pin's pipeline.
     pub threads_by_relation: bool,
-    /// DEVIATE BACKTHREAD-M32 (owner x87-b, exit 2026-12-15): backward
+    /// DEVIATE BACKTHREAD-M32 (owner x86-m32, exit 2027-01-14): backward
     /// threading (`backwardthreading.rs`, no LLVM pass) runs. false at m32:
     /// of 121 programs it changes 13 at -O2/-O3 and moves none by more than
     /// 0.2% in clocks, while its copies of a peeled ladder cost x_ld_matmul
-    /// -O3 +8.1% clocks and 1,615 B, queens -O3 +8.3% and 3,706 B.
+    /// -O3 +8.1% clocks and 1,615 B, queens -O3 +8.3% and 3,706 B (A/B
+    /// 2026-11-18, detail at the m32 target); re-measure by 2027-01-07, owner
+    /// x86-m32.
     pub backward_threading: bool,
     /// `sinkCommonInsts` in every `SimplifyCFG` of a function that is
     /// optimized for size, as the pin's `-sink-common-insts` (its default is
@@ -1295,14 +1297,16 @@ pub struct GlobalMerge {
     /// anchors do: stft_fixed -Os 15 `adrp` against gcc's 5). False: the
     /// pin.
     pub optsize_counts: bool,
-    /// DEVIATE ARM64-GM-INDEXED arm64 2026-12-20 (closes when the skip is
+    /// DEVIATE ARM64-GM-INDEXED arm64 2027-01-14 (closes when the skip is
     /// weighed by loop frequency and huffman_decode O3 is within the pin's
     /// instructions; cost +10 Ir O3 arm64): a global stays unmerged when a
     /// loop indexes it by a value that is neither invariant nor an affine
     /// recurrence: `base + offset + index` has no addressing mode, so each
     /// access pays an `add` that an unmerged global's register-offset form
     /// does not (`grep` -O3: 20 instructions per iteration against 19 at
-    /// -O2; gcc keeps them apart). False: the pin.
+    /// -O2; gcc keeps them apart). Recorded measure: huffman_decode O3
+    /// instructions, +10 Ir; re-measure by 2027-01-07, owner arm64. False: the
+    /// pin.
     pub keep_data_indexed: bool,
     /// The object format is Mach-O: the merged struct is `internal`, not
     /// `private`.

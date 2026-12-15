@@ -467,7 +467,7 @@ impl Tti for Mos6502 {
     /// `shouldDropLSRSolutionIfLessProfitable`: a loop keeps its code where
     /// LSR's own model rates the rewrite worse, as on the z80 (DEVIATE LU15):
     /// with 16-bit widths on, switch_empty_cases, switch_jump_table and
-    /// function_table grew by an extra counter (owner 6502-d, exit 2026-11-24).
+    /// function_table grew by an extra counter (owner z80, exit 2027-01-14).
     fn should_drop_lsr_solution_if_less_profitable(&self) -> bool {
         true
     }

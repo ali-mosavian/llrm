@@ -3808,7 +3808,7 @@ fn a_trial_whose_bytes_tie_is_decided_by_the_clocks_it_saves() {
     );
 }
 
-/// DEVIATE INL-SPEED-OS-Z80 (owner z80, exit 2026-12-22): jpeg_fixed -Os
+/// DEVIATE INL-SPEED-OS-Z80 (owner z80, exit 2027-01-14): jpeg_fixed -Os
 /// `receive` and `extend` (two sites each, 200,699 runs a call, +1 and -1
 /// bytes): the latency model priced each call as its callee's body, so the
 /// trial read 0 clocks saved and stayed refused, 375 k calls left. The call and

@@ -707,9 +707,10 @@ pub(crate) fn perfect_shuffle_cost(
 /// kind the mask is (`improveShuffleKindFromMask`), identity free, the
 /// one-instruction masks (a lane splat, `zip`, `trn`, `uzp`, `rev`) at one,
 /// then the rows of `ShuffleTbl` (L7194), by register for a vector that
-/// splits. DEVIATE SLP5D arm64 2026-12-24 (closes when class row SLP lands):
+/// splits. DEVIATE SLP5D arm64 2027-01-14 (closes when class row SLP lands):
 /// a mask of the sub-register vectors and the `BaseT` fall-through are not
-/// priced (no counted cell asks).
+/// priced (no counted cell asks). Recorded measure: the counted cells that ask
+/// for them (none); re-measure by 2027-01-07, owner arm64.
 pub(crate) fn shuffle_cost(
     kind: llrm_mir::tti::ShuffleKind,
     ty: VectorTy,
@@ -794,8 +795,10 @@ pub(crate) fn shuffle_cost(
 /// a chain of 4 or more `i8` stores in a power-of-two count is cut to 4;
 /// else `BasicTTIImpl::getStoreMinimumVF` halves the VF while a store of half
 /// the lanes is a legal one (at most one register). DEVIATE VI2 arm64
-/// 2026-12-15 (closes when class row VEC lands): the pin's truncating-store
+/// 2027-01-14 (closes when class row VEC lands): the pin's truncating-store
 /// test for an illegal half is not made (no vector truncating store is priced).
+/// Recorded measure: the VF `store_minimum_vf` returns for i8 chains;
+/// re-measure by 2027-01-07, owner arm64.
 pub(crate) fn store_minimum_vf(
     vf: u32,
     mem: Ty,

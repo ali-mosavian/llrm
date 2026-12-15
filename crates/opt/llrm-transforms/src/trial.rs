@@ -150,8 +150,9 @@ pub fn take_ipra_matters() -> bool {
 /// DEVIATE INLINEHINT-GROWTH-TRIAL (beyond the pin; gcc's `-Os` inliner takes
 /// a callee only while the unit does not grow, `ipa-inline.cc`
 /// `want_inline_small_function_p` over `estimate_edge_growth`; owner x86-m32,
-/// exit 2026-12-21, measured 2026-11-30 QB m32 -Os: both hint trials: ours is
-/// -1492 B vs the pin of it the loop one +212 B): whether the trial compile
+/// exit 2027-01-14, measured 2026-11-30 QB m32 -Os: both hint trials: ours is
+/// -1492 B vs the pin of it the loop one +212 B; arm64 and m68k share it:
+/// re-measure by 2027-01-07, owner x86-m32): whether the trial compile
 /// that keeps the call of an `inlinehint` callee the size guard would refuse is
 /// running. The pin's hint threshold (325) lets the callee in whatever it costs
 /// in bytes; the units cannot say what the copies fold to, so the finished
@@ -185,8 +186,9 @@ pub fn with_kept_negative_calls<T>(body: impl FnOnce() -> T) -> T {
 }
 
 /// DEVIATE INLINEHINT-LOOP-TRIAL (beyond the pin, which has no loop exemption
-/// without a profile; owner x86-m32, exit 2026-12-21, measured 2026-11-30 QB
-/// m32 -Os: ours is -212 B vs the pin in 3 modules): whether the trial compile
+/// without a profile; owner x86-m32, exit 2027-01-14, measured 2026-11-30 QB
+/// m32 -Os: ours is -212 B vs the pin in 3 modules; not re-measured since,
+/// re-measure by 2027-01-07, owner x86-m32): whether the trial compile
 /// that keeps the calls the size guard's yields let through at a site in a loop
 /// is running. A loop site is its own bundle, so a bundle the clock cap refuses
 /// cannot put back the cold sites' bytes (see [`keeping_hinted_calls`]).
@@ -971,7 +973,7 @@ mod moved_tests {
     }
 }
 
-/// DEVIATE Z80-UNROLL-SPEED-TRIAL (beyond the pin; owner z80, exit 2026-12-22):
+/// DEVIATE Z80-UNROLL-SPEED-TRIAL (beyond the pin; owner z80, exit 2027-01-14):
 /// a decision of the full unroll at -O2 and -O3 that a driver compiles the
 /// module again without, or with, and keeps the smaller object. Neither the
 /// pin's threshold nor the price (bytes added, clocks saved) can see what an
@@ -1078,7 +1080,7 @@ thread_local! {
 
 /// DEVIATE LSR-KEY-TRIAL (beyond the pin; gcc's ivopts totals its costs where
 /// LSR ranks `LsrCost` fields in order, `tree-ssa-loop-ivopts.cc`
-/// `iv_ca_cost`; owner z80, exit 2026-12-15): whether LSR rates solutions by
+/// `iv_ca_cost`; owner z80, exit 2027-01-14): whether LSR rates solutions by
 /// the target's alternate order (`Tti::lsr_alternate_order`). No order of the
 /// fields tells histo's loop (a count-down plus a base add, 291 B) from
 /// sum4's (the same deltas, 8 B worse): what differs is what the allocator

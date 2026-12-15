@@ -70,7 +70,7 @@ pub struct SplitGain {
 }
 
 /// Whether a phase may split an edge in a body built under optsize (`size`).
-/// DEVIATE EDGE-SPLIT-OS (owner arm64, exit 2026-12-28; row EDGE-SPLIT-OS): the
+/// DEVIATE EDGE-SPLIT-OS (owner arm64, exit 2027-01-14; row EDGE-SPLIT-OS): the
 /// pin splits at any size
 /// (`MachineSinking::isWorthBreakingCriticalEdge`,
 /// `MachineLoop::getOrCreatePreheader`, `SplitPHIEdges`) for speed, and the
@@ -80,7 +80,9 @@ pub struct SplitGain {
 /// more than the jump and the instructions made again, by the target's own
 /// sizes; the blocks of edges that sink one instruction into one successor
 /// are priced as one (`MachineSink::price_pending`). `bytes`: none where the
-/// phase has no copy to spare (a preheader).
+/// phase has no copy to spare (a preheader). Recorded measure: x86_32 -Os
+/// div_constants_long and arm64 QB gline.c, as above; re-measure by
+/// 2027-01-07, owner arm64.
 pub fn may_split_for_size(
     size: bool,
     bytes: Option<&SplitBytes>,

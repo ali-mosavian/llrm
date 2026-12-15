@@ -195,9 +195,11 @@ pub struct Options {
     /// callee is still recursive when the inliner prices it, so it is never
     /// inlined and a caller loop keeps the call and its argument frames.
     ///
-    /// DEVIATE TRE-O1 (owner z80, exit 2026-12-15, or when the pin's -O1 gains
+    /// DEVIATE TRE-O1 (owner z80, exit 2027-01-14, or when the pin's -O1 gains
     /// it): a target that ranks bytes first turns it on at -O1.
     /// idiv_loop_os -O1: 301 B, where the -Os pipeline's own order gives 257 B.
+    /// Renewed 2026-12-15 on idiv_loop_os -O1 301 B against 257 B (figure
+    /// undated in the marker); re-measure by 2027-01-07, owner z80.
     pub tail_recursion_early: bool,
     /// GCC's backward threader (`backthread@809`): a path into a join that
     /// decides a guard is copied. It grows code, so a target that ranks bytes

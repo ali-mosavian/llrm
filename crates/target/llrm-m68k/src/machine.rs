@@ -745,13 +745,15 @@ impl Tti for M68k {
         true
     }
 
-    /// DEVIATE BACKTHREAD-REL-M68K (owner wasm-3, exit 2026-12-15; row
+    /// DEVIATE BACKTHREAD-REL-M68K (owner m68k, exit 2027-01-14; row
     /// M68K-WORDCMP-O3): the compares of one pair of values decide each other
     /// along a path, as gcc's `threadfull1` and `vrp1` do. Not on the 68000:
     /// the threaded `word_compare_branches` loop falls under its full-unroll
     /// bar of 400 (`unroll_threshold_at_speed`) and grows 276 -> 2,224 B for
     /// clocks the harness can only bound; the bar's pricing is the finder item
     /// (`m68k/unroll-bar-68000`).
+    /// Renewed 2026-12-15 on row M68K-WORDCMP-O3 (word_compare_branches 276 ->
+    /// 2,224 B on the 68000); re-measure by 2027-01-07, owner m68k.
     fn threads_by_relation(&self) -> bool {
         self.cpu.at_least(crate::dagisel::hooks::Cpu::M68020)
     }

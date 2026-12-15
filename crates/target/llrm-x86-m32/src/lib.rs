@@ -235,7 +235,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         jump_table_by_bytes: true,
         inline_trial_credit_gate: true,
         loop_idiom_copy_trial_at_size: true,
-        // DEVIATE BACKTHREAD-M32 (owner x87-b, exit 2026-12-15): no backward
+        // DEVIATE BACKTHREAD-M32 (owner x86-m32, exit 2027-01-14): no backward
         // threading. A/B over the 121 m32 programs at -O1..-Os (2026-11-18):
         // 13 differ, none by more than +0.2% clocks with it off; x_ld_matmul
         // -O3 91,538 -> 84,103 clk and 2,155 -> 540 B (gcc 84,571, 1,356 B),
