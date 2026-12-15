@@ -47,6 +47,8 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [m68k-timing](m68k-timing.md) | Clocks per CPU of the 68k family: tables used, how they were checked, numbered limits |
 | [m68k-timing-cycles](m68k-timing-cycles.md) | The kernels priced on each CPU of the 68k family |
 | [narrowcycle-m68k](narrowcycle-m68k.md) | NARROW-CYCLE on m68k: the 11 cells it moved before its scope fix, its bench and QB cells after |
+| [m68k-areg-load-guard](m68k-areg-load-guard.md) | m68k address-register loads: the live-range-overlap guard, its fixture and measure |
+| [m68k-unroll-rejudge](m68k-unroll-rejudge.md) | m68k unroll markers: the re-judge plan, cells and harness |
 | [wasm-eh](wasm-eh.md) | Wasm exception handling for ON ERROR landing: the stages, the oracle, which touch shared crates |
 | [testing](testing.md) | Running the tests |
 | [pr-rules](pr-rules.md) | The goal, what a PR carries, how it lands, how to measure, safety |
@@ -196,8 +198,6 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [tail-dup-placement](tail-dup-placement.md) | Tail duplication and block placement: premise tests — w-3, 2026-10-22 |
 | [twoaddress-reschedule-plan](twoaddress-reschedule-plan.md) | TwoAddress: rescheduleMIBelowKill and rescheduleKillAboveMI |
 | [x86-fixup-passes-plan](x86-fixup-passes-plan.md) | X86 Fixup SetCC (48), EFLAGS copy lowering (54), Byte/Word Instruction Fixup (98): plan (2026-10-22) |
-| [m68k-areg-load-guard](m68k-areg-load-guard.md) | m68k address-register loads: the live-range-overlap guard, its fixture and measure |
-| [m68k-unroll-rejudge](m68k-unroll-rejudge.md) | m68k unroll markers: the re-judge plan, cells and harness |
 
 ## Docs with the change
 
