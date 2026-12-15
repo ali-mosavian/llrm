@@ -42,6 +42,8 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [m68k-freestanding-clocks](m68k-freestanding-clocks.md) | m68k clocks of freestanding programs at 68000 and 68020: method, gates, `computed_goto` table |
 | [m68k-ecb-after-lsr-grown](m68k-ecb-after-lsr-grown.md) | m68k -Os: every module the empty-block merge after LSR grows, as (module, B, cause) |
 | [m68k-os-optsize-fold](m68k-os-optsize-fold.md) | m68k -Os: the branch folder sees optsize; QB bytes and every grown module |
+| [m68k-areg-load-guard](m68k-areg-load-guard.md) | m68k address-register loads: the live-range-overlap guard, its fixture and measure |
+| [m68k-unroll-rejudge](m68k-unroll-rejudge.md) | m68k unroll markers: the re-judge plan, cells and harness |
 | [m68k-isa](m68k-isa.md) | The 68k family opcode table: how it is checked against binutils and the manual, numbered limits, sources |
 | [m68k-timing](m68k-timing.md) | Clocks per CPU of the 68k family: tables used, how they were checked, numbered limits |
 | [m68k-timing-cycles](m68k-timing-cycles.md) | The kernels priced on each CPU of the 68k family |
