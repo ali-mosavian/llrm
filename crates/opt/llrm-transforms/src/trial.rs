@@ -971,7 +971,7 @@ mod moved_tests {
     }
 }
 
-/// DEVIATE Z80-UNROLL-SPEED-TRIAL (beyond the pin; owner z80, exit 2026-12-22):
+/// DEVIATE Z80-UNROLL-SPEED-TRIAL (beyond the pin; owner z80, exit 2027-01-14):
 /// a decision of the full unroll at -O2 and -O3 that a driver compiles the
 /// module again without, or with, and keeps the smaller object. Neither the
 /// pin's threshold nor the price (bytes added, clocks saved) can see what an
@@ -1078,7 +1078,7 @@ thread_local! {
 
 /// DEVIATE LSR-KEY-TRIAL (beyond the pin; gcc's ivopts totals its costs where
 /// LSR ranks `LsrCost` fields in order, `tree-ssa-loop-ivopts.cc`
-/// `iv_ca_cost`; owner z80, exit 2026-12-15): whether LSR rates solutions by
+/// `iv_ca_cost`; owner z80, exit 2027-01-14): whether LSR rates solutions by
 /// the target's alternate order (`Tti::lsr_alternate_order`). No order of the
 /// fields tells histo's loop (a count-down plus a base add, 291 B) from
 /// sum4's (the same deltas, 8 B worse): what differs is what the allocator

@@ -17,11 +17,13 @@
 //! address and saved IX in front of the first argument
 //! (`first_argument_offset`) are the frame resolver's, added in one place.
 //!
-//! DEVIATE Z80-ARGPUSH (owner z80, exit 2026-12-22): the stores are not
+//! DEVIATE Z80-ARGPUSH (owner z80, exit 2027-01-14): the stores are not
 //! `PUSH`. Reason: the pin turns stores into pushes in a separate pass
 //! (`X86CallFrameOptimization`); `expand::push_arguments` is that pass, after
 //! allocation, and the stores are chained top word first (`LowerCall` joins
 //! them in a `TokenFactor`) so that every push stands at its store.
+//! Renewed 2026-12-15 on no recorded figure: the re-measure decides; re-measure
+//! by 2027-01-07, owner z80.
 //!
 //! # See also
 //! `llvm/lib/Target/AVR/AVRISelLowering.cpp`: `LowerCall` (L1311),

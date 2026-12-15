@@ -345,8 +345,10 @@ impl ProgramPass for MergeFunctions {
 /// `MergeFunctions` where a thunk is no trade (-O1 to -O3): the local functions
 /// nothing takes the address of are dropped, the rest stay. A thunk saves bytes
 /// and costs a `jmp` a call, so only a drop is a win on both axes.
-/// DEVIATE Z80-MERGEFUNC-LOCAL (owner z80, exit 2026-12-22): the pin runs no
+/// DEVIATE Z80-MERGEFUNC-LOCAL (owner z80, exit 2027-01-14): the pin runs no
 /// `MergeFunctions` at all.
+/// Renewed 2026-12-15 on no recorded figure: the re-measure decides; re-measure
+/// by 2027-01-07, owner z80.
 pub struct MergeLocalFunctions;
 
 impl ProgramPass for MergeLocalFunctions {

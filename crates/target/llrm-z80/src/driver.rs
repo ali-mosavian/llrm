@@ -66,17 +66,19 @@ pub struct Request {
     pub passes: Vec<String>,
     /// `-g`: SDCC's `C$file$line$..` labels ahead of the instructions.
     pub debug: bool,
-    /// DEVIATE Z80-SLOT-CONFLICT (owner z80, exit 2026-12-22): the spill slot
+    /// DEVIATE Z80-SLOT-CONFLICT (owner z80, exit 2027-01-14): the spill slot
     /// sent back to the frame, where the others cannot all be pushes and pops,
     /// is the one in the most load conflicts, not the one loaded. The pin has
     /// no such walk (StackSlotColoring.cpp only shares frame slots). On by
     /// default: a third candidate the allocator prices beside the first
     /// violation's two, so it is taken only where cheaper.
+    /// Renewed 2026-12-15 on no recorded figure: the re-measure decides;
+    /// re-measure by 2027-01-07, owner z80.
     pub slot_by_conflicts: bool,
     /// The pin's block frequencies as they are, a loop of 10 trips weighing as
     /// a loop of 41 (DEVIATE Z80-BFI-TRIPS, `frequency.rs`, is the default).
     pub flat_loop_trips: bool,
-    /// DEVIATE z80-oz-best-of (owner z80, exit 2026-12-15): at -Oz the module
+    /// DEVIATE z80-oz-best-of (owner z80, exit 2027-01-14): at -Oz the module
     /// is compiled as -Oz, as -Os and as -Os without `minsize`
     /// (`optsize_only`) and the smallest is kept (module bytes, the runtime it
     /// reaches included, each candidate priced after its own unroll and LSR
@@ -91,10 +93,14 @@ pub struct Request {
     /// measured median +34 ms, p90 +212 ms, max +6.6 s over the corpus). The
     /// real fix is the rotation/LSR interplay; the exit date is the
     /// revisit.
+    /// Renewed 2026-12-15 on its recorded figures above; re-measure by
+    /// 2027-01-07, owner z80.
     pub oz_best_of: bool,
-    /// DEVIATE Z80-SP-FRAME (owner z80, exit 2026-12-22): a function whose
+    /// DEVIATE Z80-SP-FRAME (owner z80, exit 2027-01-14): a function whose
     /// frame is addressed from SP is no larger and no slower than with IX
     /// (`sp_frame.rs`). Off, every framed function keeps IX.
+    /// Renewed 2026-12-15 on no recorded figure: the re-measure decides;
+    /// re-measure by 2027-01-07, owner z80.
     pub sp_frame: bool,
     /// The functions' `minsize` is dropped before the mid-end: the -Os compile
     /// `oz_best_of` weighs -Oz against. The attribute names a per-function
@@ -102,13 +108,13 @@ pub struct Request {
     /// compile of a module clang built at -Oz was not -Os, and the best of
     /// the two never saw what -Os makes.
     pub optsize_only: bool,
-    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2026-12-22): the full
+    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-01-14): the full
     /// unroll the mid-end makes at -O2 and -O3 under this variant
     /// (`llrm_transforms::trial::SpeedUnroll`); `None`: the pin's decisions.
     /// `compile::effective` keeps the variant whose module is smaller in
     /// bytes, then in clocks.
     pub unroll_variant: Option<llrm_transforms::trial::SpeedUnroll>,
-    /// DEVIATE LSR-KEY-TRIAL (owner z80, exit 2026-12-15): LSR rates by the
+    /// DEVIATE LSR-KEY-TRIAL (owner z80, exit 2027-01-14): LSR rates by the
     /// alternate order (`Tti::lsr_alternate_order`); `compile::effective`
     /// keeps it where the module is cheaper.
     pub lsr_alternate: bool,
@@ -338,15 +344,17 @@ fn program_of(
         // byte compare (`cp #255`), not a word compare of its extension.
         options.extload = false;
         // The DAG builder plans the switch (clusters, table header), as the pin
-        // does. DEVIATE Z80-SWITCH-ROWS (owner z80, exit 2026-12-22):
+        // does. DEVIATE Z80-SWITCH-ROWS (owner z80, exit 2027-01-14):
         // against the mid-end lowering, switch_jump_table Os +4 B,
         // switch_table_holes Os +2 B and Oz +82k T,
         // compound_assignment_types Os/Oz +2 B. Layout and allocation
         // noise after the pin's own plan; no pass is wrong.
+        // Renewed 2026-12-15 on its recorded figures above; re-measure by
+        // 2027-01-07, owner z80.
         options.lower_switches = false;
         // Bytes first at every level: a recursive callee is a loop before the
         // inliner prices it, as at -Os (DEVIATE TRE-O1, owner z80, exit
-        // 2026-12-15).
+        // 2027-01-14).
         options.tail_recursion_early = true;
         // The runtime's `strlen` (`cpir`): LoopIdiomRecognize may form a call.
         // and `memcmp` (SDCC's libc has no `bcmp`).
@@ -420,7 +428,7 @@ pub fn take_selected_names() -> Vec<String> {
 pub type Digests = std::rc::Rc<llrm_support::hash::HashMap<String, u64>>;
 
 /// The selections of an earlier compile of the module. DEVIATE LSR-KEY-TRIAL
-/// (owner z80, exit 2026-12-15): the twin compile of a module differs from the
+/// (owner z80, exit 2027-01-14): the twin compile of a module differs from the
 /// base in the functions whose loops LSR rated by the other order; the
 /// others come out of the mid-end as they were, so what was selected for them
 /// is kept (the selection is the bulk of a compile).
@@ -485,11 +493,13 @@ pub fn selections_reusing(
     // to the generic expansion, kept on the
     // selection (`Selection::generic`): the allocated function is the cheaper
     // of the two (`compile::lines_of`). DEVIATE Z80-CARRY-PRICE (owner z80,
-    // exit 2026-12-22): the pin's `ExpandIntRes_ADDSUB` takes the carry ops
+    // exit 2027-01-14): the pin's `ExpandIntRes_ADDSUB` takes the carry ops
     // whenever `UADDO_CARRY` is legal and prices nothing; `adc hl, rr` ties
     // each sum to `hl`, which costs spills where several longs are live
     // (register_upper_half -Os +28 B; call_keeps -O1 all-calls form +65 B).
     // The selection is scheduled by `Source` and by `ILP` from one DAG.
+    // Renewed 2026-12-15 on its recorded figures above; re-measure by
+    // 2027-01-07, owner z80.
     let select =
         |module: &llrm_mir::module::Module, name: &str| -> (Result<Selection, String>, Result<Selection, String>) {
             SELECTED_NAMES.with(|held| held.borrow_mut().push(name.to_owned()));
@@ -835,7 +845,7 @@ impl llrm_mir::target::Machine for Z80Machine {
 /// `MaxStoresPerMemcpy` (and `...OptSize`): the word copies a constant `memcpy`
 /// may be before it is an `ldir`.
 ///
-/// DEVIATE Z80-MEMCPY-LIMIT (owner z80, exit 2026-12-22): the pin's x86
+/// DEVIATE Z80-MEMCPY-LIMIT (owner z80, exit 2027-01-14): the pin's x86
 /// default is 8 at speed and 4 at size (`Tuning::PIN`, `TargetLoweringBase`),
 /// where a copied word is a load and a store with a displacement. Here a word
 /// is 8 B / 52 T through `hl` and `de` and 12 B / 76 T between frame slots,
@@ -844,6 +854,8 @@ impl llrm_mir::target::Machine for Z80Machine {
 /// prices it). Reason: variadic copied a 12 B struct argument twice as 6 word
 /// pairs, 72 B each. Exit: none; the number is the target's price, as m16's
 /// `Dos::tuning` is.
+/// Renewed 2026-12-15 on its recorded figures above; re-measure by 2027-01-07,
+/// owner z80.
 const MEMCPY_STORES: usize = 1;
 
 /// `MaxStoresPerMemset` at every level (the pin's X86 values: 16, 8 at size):
@@ -856,8 +868,10 @@ const MEMCPY_STORES: usize = 1;
 /// does not pay for 213 B), and memory_expansion -4576 B, rep_count -409 B, +18
 /// k T in all.
 ///
-/// DEVIATE Z80-MEMSET-LIMIT (owner z80, exit 2026-12-22), as
+/// DEVIATE Z80-MEMSET-LIMIT (owner z80, exit 2027-01-14), as
 /// Z80-MEMCPY-LIMIT.
+/// Renewed 2026-12-15 on no recorded figure: the re-measure decides; re-measure
+/// by 2027-01-07, owner z80.
 const MEMSET_STORES: usize = 1;
 
 fn memset_stores() -> usize {

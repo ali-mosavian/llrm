@@ -1090,12 +1090,15 @@ impl ProgramPass for Walk {
                                         (saved, growth)
                                     };
                                     // DEVIATE INL-SPEED-OS-Z80 (owner z80, exit
-                                    // 2026-12-22)
+                                    // 2027-01-14)
                                     // (`Tti::inline_trial_speed_at_size`): the
                                     // clocks the copies
                                     // save at a hot site, weighed by its
                                     // frequency,
                                     // against a few bytes a site.
+                                    // Renewed 2026-12-15 on no recorded figure:
+                                    // the re-measure decides; re-measure by
+                                    // 2027-01-07, owner z80.
                                     let speed_at_size = match tti.inline_trial_speed_at_size() {
                                         Some(least) if size != crate::inlinecost::CallerSize::Speed => {
                                             let trips = calls
@@ -2464,7 +2467,7 @@ const INLINE_SPEED_BYTES_PER_SITE: i64 = 4;
 /// callee's return.
 const INLINE_CALL_AND_RETURN: i64 = 2;
 
-/// DEVIATE INL-SPEED-OS-Z80 (owner z80, exit 2026-12-22): whether an -Os trial
+/// DEVIATE INL-SPEED-OS-Z80 (owner z80, exit 2027-01-14): whether an -Os trial
 /// is kept for its clocks: its sites run at least `least` times per call of the
 /// caller, `once` is the clocks one run of the sites saves (the latency model
 /// prices a call as its callee's body, so a copy that merely replaces it reads

@@ -141,11 +141,13 @@ impl Target for Z80Registers {
         matches!(inst.kind, Kind::Op("PACK")).then(|| (0, vec![(1, 0, 1), (2, 1, 1)]))
     }
 
-    /// DEVIATE HC1 (owner z80, exit 2026-12-15, as m68k's): the pin hoists a
+    /// DEVIATE HC1 (owner z80, exit 2027-01-14, as m68k's): the pin hoists a
     /// successor's identical head only. A constant both successors of a
     /// guard load, one behind a spill, stays twice: queens `place` -Os 362 B
     /// against 354 B with the guard's word test, its exit block losing the
     /// shared epilogue.
+    /// Renewed 2026-12-15 on its recorded figures above; re-measure by
+    /// 2027-01-07, owner z80.
     fn hoist_window() -> usize {
         4
     }

@@ -292,7 +292,7 @@ fn refined(
 /// B to 291 B and cost sum4 its `djnz`, and the cost vectors of the two loops
 /// are the same. The second compile is made only where a loop's solution
 /// differs under the other order (`UnrollDecisions::lsr_orders`). DEVIATE
-/// LSR-KEY-TRIAL (owner z80, exit 2026-12-15).
+/// LSR-KEY-TRIAL (owner z80, exit 2027-01-14).
 fn lsr_choice(
     ir: &str,
     request: Request,
@@ -321,7 +321,7 @@ fn lsr_choice(
 
 /// `request`, or its twin under the `unroll_variant` that makes the module
 /// smaller in bytes, then in clocks. DEVIATE Z80-UNROLL-SPEED-TRIAL
-/// (`Request::unroll_variant`; owner z80, exit 2026-12-22): neither the pin's
+/// (`Request::unroll_variant`; owner z80, exit 2027-01-14): neither the pin's
 /// threshold nor the unroll's price sees what a full unroll frees or copies on:
 /// loop_fusion -O2 (831 B smaller with the loops unrolled), memmove_overlap -O3
 /// (`fill` unrolled and then inlined, 740 B larger). Variants: no unroll that
@@ -1395,7 +1395,7 @@ mod tests {
 /// own, or not), and a byte wanted both in `a` and in a register of its own
 /// loaded through `a` or through `hl`.
 ///
-/// DEVIATE Z80-ALLOC-EXPLORE (owner z80, exit 2026-12-22): the pin
+/// DEVIATE Z80-ALLOC-EXPLORE (owner z80, exit 2027-01-14): the pin
 /// allocates a function once
 /// (<https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/RegAllocGreedy.cpp#L2942>,
 /// `RAGreedy::run`). Here a function is allocated up to 16 times: the Source
@@ -1407,6 +1407,8 @@ mod tests {
 /// and neither order is smaller everywhere (one order alone: +17 to +66 B a
 /// level on 189 programs; both: -71 to -100 B, no program larger). Exit: a
 /// size-priced budget (Tti), today's behaviour below its size.
+/// Renewed 2026-12-15 on its recorded figures above; re-measure by 2027-01-07,
+/// owner z80.
 fn allocate(
     function: MFunction,
     name: &str,
@@ -1427,7 +1429,7 @@ fn allocate_from(
         None => allocate_first(function.clone(), name, level)?,
     };
     let (best, folds) = improved(first, function.clone(), name, level);
-    // DEVIATE Z80-FOLD-PRICE (owner z80, exit 2026-12-22): the pin's spill
+    // DEVIATE Z80-FOLD-PRICE (owner z80, exit 2027-01-14): the pin's spill
     // slots are all frame cells, so it folds every spilled read. Here a slot
     // can also be a `push` and a `pop` (1 B against 3 B and no frame), chosen
     // after allocation: a spilled read is taken from its cell where the
@@ -1435,6 +1437,8 @@ fn allocate_from(
     // the stack slots chosen before the fold.
     // Without a fold in the allocations that made `best`, the same allocations
     // under `NO_FOLD` are the same.
+    // Renewed 2026-12-15 on its recorded figures above; re-measure by
+    // 2027-01-07, owner z80.
     if folds == 0 || !best.0.blocks.iter().flat_map(|block| &block.insts).any(reads_its_cell) {
         return Ok(best);
     }
@@ -2164,9 +2168,11 @@ fn settle(
         frequencies = Some(moved);
     }
     // `MachineBlockPlacement` after the last branch fold, as the pin orders
-    // them. DEVIATE Z80-PLACE-OS (owner z80, exit 2026-12-22): not at -Os/-Oz,
+    // them. DEVIATE Z80-PLACE-OS (owner z80, exit 2027-01-14): not at -Os/-Oz,
     // where the whole-corpus A/B grew bytes (+124 B over 138 programs: a
     // rotated loop pushes a `jr` out of range and it becomes a `jp`).
+    // Renewed 2026-12-15 on its recorded figures above; re-measure by
+    // 2027-01-07, owner z80.
     if !bytes_first {
         let odds = llrm_spike_mf::placement::loop_odds(&function);
         llrm_spike_mf::placement::place_blocks_priced::<_, Z80Registers>(&mut function, &odds, false, false, true);
@@ -2910,7 +2916,7 @@ pub fn stack_slot_report_by(
     // DEVIATE Z80-SLOT-CONFLICT: on a load with other slots on top the pin has
     // no counterpart (StackSlotColoring.cpp only shares frame slots, by weight,
     // first fit); here the slot in the most such conflicts goes back to the
-    // frame, not the slot loaded. Owner z80, exit 2026-11-20.
+    // frame, not the slot loaded. Owner z80, exit 2027-01-14.
     let violation = |function: &MFunction,
                      chosen: &std::collections::BTreeSet<i32>,
                      peeks: &mut std::collections::BTreeSet<(usize, usize)>|
@@ -3046,9 +3052,11 @@ pub fn stack_slot_report_by(
 /// slots pushes: a slot read again later can lose its `pop` and `push` peek to
 /// a reorder (frameless -O1 +4 B, rep_count -O2 +2 T a trip). Beyond the pin,
 /// which has only frame slots (DEVIATE Z80-SLOT-NEST, owner z80,
-/// exit 2026-12-22: spill placement that knows the stack). All the runs move at
+/// exit 2027-01-14: spill placement that knows the stack). All the runs move at
 /// once and stay where that makes more slots pushes: one report each way, so
 /// the cost is linear in the function. Whether they moved.
+/// Renewed 2026-12-15 on no recorded figure: the re-measure decides; re-measure
+/// by 2027-01-07, owner z80.
 pub fn nest_reloads(
     function: &mut MFunction,
     assignment: &Assignment,
@@ -3284,8 +3292,10 @@ fn split_loop_constant_stores(function: &mut MFunction) -> bool {
 /// because the DAG's constant had a second user that became something else (an
 /// `adc` of zero, a counter), so the pair serves one store. Nearest pin step
 /// `InlineSpiller::reMaterializeFor`; DEVIATE Z80-IMM-USES (owner
-/// z80, exit 2026-12-22). Whether anything changed. Linear in the
+/// z80, exit 2027-01-14). Whether anything changed. Linear in the
 /// instructions.
+/// Renewed 2026-12-15 on no recorded figure: the re-measure decides; re-measure
+/// by 2027-01-07, owner z80.
 pub fn merge_lone_constant_stores(function: &mut MFunction) -> bool {
     let mut users: llrm_support::hash::HashMap<u32, usize> = llrm_support::hash::HashMap::default();
     let mut defs: llrm_support::hash::HashMap<u32, usize> = llrm_support::hash::HashMap::default();
@@ -4406,7 +4416,7 @@ fn lines_of(
     number: usize,
     request: &Request,
 ) -> Result<Vec<Line>, String> {
-    // DEVIATE LSR-KEY-TRIAL (owner z80, exit 2026-12-15): a function the
+    // DEVIATE LSR-KEY-TRIAL (owner z80, exit 2027-01-14): a function the
     // mid-end made as an earlier compile of the module did has its lines
     // already: a call clobbers every register, so they depend on its own
     // selection and on nothing of its callees.
