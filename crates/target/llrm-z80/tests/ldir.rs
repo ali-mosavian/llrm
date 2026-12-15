@@ -82,8 +82,8 @@ fn a_byte_copy_loop_stays_a_loop() {
 }
 
 /// A destination one above the source repeats the first byte down the buffer,
-/// as the byte loop did and `memmove` would not; the destination's end after
-/// the loop is the destination's one past its last byte.
+/// as the byte loop does and `memmove` would not; the pointer returned is the
+/// destination's end.
 #[test]
 fn an_overlapping_copy_repeats_and_the_end_pointer_is_the_destinations() {
     if !["sdasz80", "sdldz80", "ucsim_z80"].into_iter().all(have) {
