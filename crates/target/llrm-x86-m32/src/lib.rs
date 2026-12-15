@@ -172,7 +172,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // No -O1 unroll trial (UNROLL-O1-TRIAL, dropped at m32 2026-12-03):
         // -O1 is judged by instructions, and it cost them.
         unroll_trial_nests_only: true,
-        // DEVIATE UNROLL-OS-TRIAL (owner x86-m32, exit 2026-12-21):
+        // DEVIATE UNROLL-OS-TRIAL (owner x86-m32, exit 2027-03-13):
         // see `Tuning::unroll_trial_at_size`. gcc completely peels a small loop
         // at -Os when the code does not grow (x_life: the 3x3 window, 360 ->
         // 347 B).
