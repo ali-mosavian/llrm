@@ -1808,7 +1808,9 @@ pub fn recorded(
         llc_side(&mut manager, program, applied);
         return manager.run(program);
     }
-    // DEVIATE IPACP-O3 (owner x86-m32-c, exit 2026-12-20): gcc's
+    // DEVIATE IPACP-O3 (owner x86-m32-c, exit 2027-03-13; measured #9183
+    // 2026-11-11: m32 -O3 queens -12.5% clk, frames -1.05% B;
+    // x_spill_store_order +21.9% clk priced; re-measure by 2027-01-14): gcc's
     // `-fipa-cp-clone` is on at -O3, the pin has no such pass; the target
     // states whether it copies at -O2 and -O3 (DEVIATE IPACP-O2 for -O2). A
     // flag given wins.
@@ -2165,8 +2167,9 @@ fn llc_side(
     if !applied.options.prefers_size() && applied.options.wanted("cgpcondsplit") {
         manager.add(crate::cgpcondsplit::CondSplit);
     }
-    // DEVIATE SELOPT-MINMAX (owner x86-m32-b, exit 2026-12-20): before the arms
-    // are sunk.
+    // DEVIATE SELOPT-MINMAX (owner x86-m32-b, exit 2027-03-13; measured #10286
+    // 2026-11-18: x_heapsort -O3 38,726 -> 35,085 clk, 378 -> 365 B; re-measure
+    // by 2027-01-14): before the arms are sunk.
     if applied.options.prices_bytes() && applied.options.wanted("selectoptimize") {
         manager.add(crate::selectoptimize::MinMaxToSelects);
     }

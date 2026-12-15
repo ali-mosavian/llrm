@@ -115,9 +115,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // keeps `sahf` too: the test is a tie at its speed rate.
         keeps_sahf_where_bytes_are_held: true,
         // DEVIATE RL-EXITING-LATCH (owner x86-m32, exit
-        // 2026-12-22): `LoopRotate` also rotates a loop whose latch exits when
-        // its header copy folds away in the preheader, as gcc's header copy
-        // does (mandel -O1: 2 `imul` a pixel).
+        // 2027-03-13, re-measure by 2027-01-14): `LoopRotate` also rotates a
+        // loop whose latch exits when its header copy folds away in the
+        // preheader, as gcc's header copy does (mandel -O1: 2 `imul` a pixel).
         rotate_exiting_latch_when_guard_folds: true,
         // DEVIATE SZ4 (owner x86-m32, exit 2026-12-21): -Os copies a loop
         // header of at most 4 instructions, not the pin's 16 (the copy is a
@@ -189,9 +189,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // DEVIATE LFTR1 (owner anyisa, review 2026-12-20):
         // see `Tuning::lftr_any_stride`.
         lftr_any_stride: true,
-        // DEVIATE SD103-M32 (owner x86-m32, exit 2026-12-22): the pin's cost
-        // rule, with the price of a merged `a && b` it omits taken from the
-        // table: two `setcc`, a logic op and a
+        // DEVIATE SD103-M32 (owner x86-m32, exit 2027-03-13, re-measure by
+        // 2027-01-14): the pin's cost rule, with the price of a merged `a && b`
+        // it omits taken from the table: two `setcc`, a logic op and a
         // `test`, less the branch saved. sieve -O1: `i <= 31 && i*i < n` merged
         // is `setb; setb; and; cmp 1; jne`, 20% more clocks; a pair the DAG
         // folds to one compare stays merged.
@@ -207,8 +207,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // dialog.c `find`: 38 B against 7).
         max_stores_per_memcpy_opt_size: 2,
         sdiv_pow2_stays_at_size: false,
-        // DEVIATE MERGEFUNC-OS (owner x86-m32, exit 2026-12-22):
-        // see `Tuning::merge_functions_at_size`.
+        // DEVIATE MERGEFUNC-OS (owner x86-m32, exit 2027-03-13; measured #8896
+        // 2026-11-11: m32 -Os 17 programs smaller, 0 larger, -2826 B;
+        // re-measure by 2027-01-14): see `Tuning::merge_functions_at_size`.
         merge_functions_at_size: true,
         x87_stack_slots: Some(8),
         x87_share_negated_products: true,
@@ -216,8 +217,8 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         lsr_size_order: true,
         // LLVM's order: `IVUsers` walks use lists.
         lsr_users_in_use_list_order: true,
-        // DEVIATE LSR-PHI (owner x86-m32, exit 2026-12-22):
-        // see `Tuning::lsr_phi_operand_uses`.
+        // DEVIATE LSR-PHI (owner x86-m32, exit 2027-03-13, re-measure by
+        // 2027-01-14): see `Tuning::lsr_phi_operand_uses`.
         lsr_phi_operand_uses: true,
         sink_spares_ranges: true,
         promote_va_list: true,
@@ -305,8 +306,8 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // CONST-PHI. Exit 2026-12-21: re-measured; it goes when the pin's is
         // no worse.
         keep_constant_arith_operands: true,
-        // DEVIATE PHICONST-2 (owner x86-m32, exit 2026-12-22):
-        // see `Tti::folds_phi_constant_chains`.
+        // DEVIATE PHICONST-2 (owner x86-m32, exit 2027-03-13, re-measure by
+        // 2027-01-14): see `Tti::folds_phi_constant_chains`.
         phi_constant_chains: true,
         size_fill: Some(llrm_mir::target::SizeFill {
             store: [[8, 7, 5], [10, 9, 7]],
@@ -503,12 +504,13 @@ impl llrm_target::Target for M32 {
         llrm_target::x86_uncheap_move_immediate_at_size
     }
 
-    // DEVIATE CSE-CMP (owner x86-m32-bytes, exit 2026-12-20): the pin's
-    // MachineCSE shares a branch-opening compare with the same subtract on
-    // one side, moving the subtract in front of the branch and copying the
-    // operand the other side reads. x_isqrt -O2: -7.7% clocks, -10 B (-O1
-    // -5.9%, -Os -4.7%); the other 286 non-m16 kernels at -O1/-O2/-O3/-Os
-    // are byte-identical.
+    // DEVIATE CSE-CMP (owner x86-m32-bytes, exit 2027-03-13; measured #8536
+    // 2026-11-09: x_isqrt m32 -O2 -7.7% clk, 180 -> 170 B; other 286 kernels
+    // identical; re-measure by 2027-01-14): the pin's MachineCSE shares a
+    // branch-opening compare with the same subtract on one side, moving the
+    // subtract in front of the branch and copying the operand the other
+    // side reads. x_isqrt -O2: -7.7% clocks, -10 B (-O1 -5.9%, -Os -4.7%);
+    // the other 286 non-m16 kernels at -O1/-O2/-O3/-Os are byte-identical.
     fn cse_keeps_compare_with_live_minuend(&self) -> bool {
         true
     }

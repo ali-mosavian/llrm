@@ -1210,10 +1210,11 @@ impl<'a> RAGreedy<'a> {
         Some(self.try_evict(virt, order, new_vregs, cost, fixed).unwrap_or(phys))
     }
 
-    /// DEVIATE C5 (owner greedy-subreg; exit 2026-12-21, measured 2026-11-30,
+    /// DEVIATE C5 (owner greedy-subreg; exit 2027-01-14, measured 2026-11-30,
     /// held to -Os functions: m32 no object differs in 126 QB modules, 239 C
     /// cells; m64 QB -Os ours is -292 B vs the pin; at -O2 it was +422 B with
-    /// no clock measured, so it is off there):
+    /// no clock measured, so it is off there; re-measure by 2027-01-07, owner
+    /// greedy-subreg):
     /// replaced by a general rule or kept with a new number). Without it
     /// the m32+m64 bench has 17 rows worse, +299 B (grep O2 +48, matmul
     /// +32, nbody_fixed +32); it costs 30.9 M Ir on memory_expansion O2
