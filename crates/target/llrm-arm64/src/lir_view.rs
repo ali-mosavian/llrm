@@ -775,9 +775,10 @@ thread_local! {
 /// the frame saves, and no call is there to take the rest. The pin lets a
 /// value that crosses no call have them (`RegisterClassInfo` puts the
 /// callee-saved registers last; a call's mask does not preserve `Q8`).
-/// DEVIATE QUAD-CSR arm64 2026-12-20 (closes when sfm16_float_cmp O2/O3 hold
+/// DEVIATE QUAD-CSR arm64 2027-01-14 (closes when sfm16_float_cmp O2/O3 hold
 /// 3,161 without it): a function with a call keeps them out for every value, as
-/// a call's mask is by root register here.
+/// a call's mask is by root register here. Recorded measure: sfm16_float_cmp
+/// O2/O3 instructions; re-measure by 2027-01-07, owner arm64.
 pub fn set_quad_callee_saved_free(free: bool) {
     QUAD_CSR_FREE.with(|flag| flag.set(free));
 }
