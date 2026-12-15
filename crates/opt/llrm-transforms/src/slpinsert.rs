@@ -11,11 +11,12 @@
 //! vector replaces (`getEntryCost`, l.16556) and made as the vector shuffled
 //! into the chain's first operand (`vectorizeTree`, l.23698).
 //!
-//! DEVIATE SLP10 (owner arm64, exit 2026-12-21): the insert of a
+//! DEVIATE SLP10 (owner arm64, exit 2027-01-14): the insert of a
 //! subvector (`InsertSubvector`, a vector wider than a register with inserts in
 //! more than one register) is not priced, so such a chain stays; the pass that
 //! tries reductions rooted at an insert (`vectorizeHorReduction`) is not run
-//! here.
+//! here. Recorded measure: the chains left unvectorised (row SLP10); re-measure
+//! by 2027-01-07, owner arm64.
 //!
 //! # Runs
 //! In `slpvectorize`, after the phis and before the store chains.
