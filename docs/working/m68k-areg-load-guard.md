@@ -37,4 +37,4 @@ The overlap guard was built (liveness over the promoted and existing address-reg
 | 3, 4 | 20,134 | 15,470 |
 | 5, 6, 7, 100 (the pass as landed) | 20,100 | 15,436 |
 
-`voice` grows (+68 B) with any promotion at all; the guard either promotes nothing there (N <= 2) or is worse (+102 B at 3 and 4) or does nothing (N >= 5). The cost is the allocator's reshuffle of one very large function, not pressure on the address registers. A 10-pointer loop fixture also showed no harm unguarded. M68K-AREG-LOAD keeps exit 2026-12-28; the +68 B stays as a known loss against -358 B (68000) and -280 B (68020) over the 125 modules.
+`voice` grows (+68 B) with any promotion at all; the guard either promotes nothing there (N <= 2) or is worse (+102 B at 3 and 4) or does nothing (N >= 5). The cost is the allocator's reshuffle of one very large function, not pressure on the address registers. A 10-pointer loop fixture also showed no harm unguarded. Negative result, kept: M68K-AREG-LOAD is renewed to exit 2027-01-14 (re-measure by 2027-01-07, owner m68k); the +68 B stays as a known loss against -358 B (68000) and -280 B (68020) over the 125 modules.
