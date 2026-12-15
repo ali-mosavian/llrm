@@ -2372,19 +2372,13 @@ impl crate::model::passes::LIRTransform for FixedCopies {
 
 /// `InstrEmitter.cpp`'s `MinRCSize` copies for cold reads: a read outside a
 /// value's deepest loop that would leave it fewer than four registers reads a
-/// copy of its own. DEVIATE CR-1 greedy-anyisa 2027-01-14: the pin makes them
-/// at selection; here they wait for the coalescer, whose joins make most of
-/// them (m16 `Dot%`: joining a counter with its start, read once as an index,
-/// left the counter in si and spilled both array offsets). `machined` keeps the
-/// cheaper of the function with and without them. Exit: closes when greedy's
-/// `tryInstructionSplit` (`regionsplit.rs`) is translated and the cold
-/// narrow-read counter is unchanged on the 230-EXE Os gate. Renewed
-/// 2026-12-15: `tryInstructionSplit` is translated (`regionsplit.rs`), the
-/// first half of the exit; the counter with the step removed is not yet
-/// measured (needs a gate run):
-/// docs/working/cr1-remove-step-card-2026-12-15.md.
-/// Recorded measure: the cold narrow-read counter; re-measure by 2027-01-07,
-/// owner greedy-anyisa.
+/// copy of its own. DEVIATE CR-1 (owner greedy-anyisa, exit 2027-03-13): the
+/// pin makes them at selection; here they wait for the coalescer, whose joins
+/// make most of them (m16 `Dot%`: joining a counter with its start, read once
+/// as an index, left the counter in si and spilled both array offsets).
+/// `machined` keeps the cheaper of the function with and without them.
+/// Row CR-1, 2026-12-15: without the step 19 of 235 m16 Os EXEs grow, +280 B
+/// (worst +16 B); re-measure by 2027-01-14.
 pub struct ColdReadCopies {
     pub classes: std::rc::Rc<RegisterClasses>,
     pub segments: crate::backend::target::Segments,
