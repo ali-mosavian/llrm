@@ -394,10 +394,11 @@ fn vector_memory_op_cost(
     kind: CostKind,
 ) -> Option<Cost> {
     let (first, lane) = vector_pieces(ty)?;
-    // DEVIATE VT3-MEM arm64 2026-12-15 (closes when class row VEC lands): a
-    // memory access under 64 bits (`<2 x i8>`, `<4 x i8>`, `<2 x i16>`) is
-    // not priced: the selector has no register class for it, and SLP's
-    // `store <2 x i8>` was refused by llc (jpeg -Os).
+    // DEVIATE VT3-MEM arm64 2027-01-14 (closes when class row VEC lands;
+    // re-measure by 2027-01-07, owner arm64): a memory access under 64 bits
+    // (`<2 x i8>`, `<4 x i8>`, `<2 x i16>`) is not priced: the selector has
+    // no register class for it, and SLP's `store <2 x i8>` was refused by
+    // llc (jpeg -Os).
     if u64::from(lane) * u64::from(ty.count) < 64 {
         return None;
     }
@@ -445,10 +446,10 @@ fn vector_memory_op_cost(
 /// `AArch64TTIImpl::getArithmeticInstrCost` for a fixed vector, throughput:
 /// `add`/`sub`/`mul` and the bitwise and shift operations of a legal type are
 /// one instruction per register (L4985-4990, then `BaseT`). DEVIATE VT3-ARITH
-/// arm64 2026-12-15 (closes when class row VEC lands): a `mul` of `<2 x i64>`
-/// (14 in the pin: no `mul.2d`) and the integer divisions are not priced, so a
-/// loop that has one is not vectorized; `frem` of a vector (24 to 52 in the
-/// pin: libcalls) is not priced either.
+/// arm64 2027-01-14 (closes when class row VEC lands; re-measure by 2027-01-07,
+/// owner arm64): a `mul` of `<2 x i64>` (14 in the pin: no `mul.2d`) and the
+/// integer divisions are not priced, so a loop that has one is not vectorized;
+/// `frem` of a vector (24 to 52 in the pin: libcalls) is not priced either.
 pub(crate) fn vector_arithmetic_cost(
     op: ArithOp,
     ty: VectorTy,
@@ -688,10 +689,11 @@ impl Tti for AArch64 {
         true
     }
 
-    /// DEVIATE LICM-FRAME arm64 2026-12-15 (closes when class row LOOP lands):
-    /// rectwo -Os (+25% instructions against clang): `n - 1`, hoisted into
-    /// the unguarded entry because rotation was refused, lived in x19
-    /// across the recursive call and kept the frame ahead of the base case.
+    /// DEVIATE LICM-FRAME arm64 2027-01-14 (closes when class row LOOP lands;
+    /// re-measure by 2027-01-07, owner arm64): rectwo -Os (+25%
+    /// instructions against clang): `n - 1`, hoisted into the unguarded
+    /// entry because rotation was refused, lived in x19 across the
+    /// recursive call and kept the frame ahead of the base case.
     fn licm_speculation_keeps_frame_late(&self) -> bool {
         true
     }
@@ -737,10 +739,11 @@ impl Tti for AArch64 {
         0
     }
 
-    /// DEVIATE UP1-RUNS arm64 2026-12-15 (closes when class row LOOP lands): an
-    /// unknown-count loop around an unroll counts once, not 32 times
-    /// (jpeg_fixed -O2 unrolled a 16-trip loop for 49,152 assumed clocks;
-    /// its instructions did not move).
+    /// DEVIATE UP1-RUNS arm64 2027-01-14 (closes when class row LOOP lands;
+    /// re-measure by 2027-01-07, owner arm64): an unknown-count loop around
+    /// an unroll counts once, not 32 times (jpeg_fixed -O2 unrolled a
+    /// 16-trip loop for 49,152 assumed clocks; its instructions did not
+    /// move).
     fn unroll_assumes_unknown_loops_run(&self) -> bool {
         false
     }
@@ -777,9 +780,10 @@ impl Tti for AArch64 {
         250_000
     }
 
-    /// DEVIATE REC-1 arm64 2026-12-15 (closes when class row LOOP lands): gcc's
-    /// recursive inlining as x86-m32 takes it, with the bars of m68k's
-    /// REC-2: bodies of 450 `gcc_insns`, edge growth bar 22 at -O2 and 30
+    /// DEVIATE REC-1 arm64 2027-01-14 (closes when class row LOOP lands;
+    /// re-measure by 2027-01-07, owner arm64): gcc's recursive inlining as
+    /// x86-m32 takes it, with the bars of m68k's REC-2: bodies of 450
+    /// `gcc_insns`, edge growth bar 22 at -O2 and 30
     /// at -O3 (`max-inline-insns-auto`), copies adding 450 and 150, depth
     /// 2. No bar on the share of clocks spent in calls: recchop and
     /// quicksort have loop bodies that the copies shorten too. recchop
@@ -809,21 +813,21 @@ impl Tti for AArch64 {
         250
     }
 
-    /// DEVIATE IND-MASK arm64 2026-12-15 (closes when class row VEC lands): see
-    /// the trait.
+    /// DEVIATE IND-MASK arm64 2027-01-14 (closes when class row VEC lands;
+    /// re-measure by 2027-01-07, owner arm64): see the trait.
     fn indvars_widens_narrow_counter_through_masks(&self) -> bool {
         true
     }
 
-    /// DEVIATE ARM64-UNROLL-PRICE arm64 2026-12-15 (closes when class row LOOP
-    /// lands): see the trait.
+    /// DEVIATE ARM64-UNROLL-PRICE arm64 2027-01-14 (closes when class row LOOP
+    /// lands; re-measure by 2027-01-07, owner arm64): see the trait.
     fn unroll_credits_immediate_operands(&self) -> bool {
         false
     }
 
-    /// DEVIATE ARM64-UNROLL-PRICE arm64 2026-12-15 (closes when class row LOOP
-    /// lands): see the trait. crc -O2: the bit loop of a byte loop, 152 B
-    /// against 88 B rolled.
+    /// DEVIATE ARM64-UNROLL-PRICE arm64 2027-01-14 (closes when class row LOOP
+    /// lands; re-measure by 2027-01-07, owner arm64): see the trait. crc -O2:
+    /// the bit loop of a byte loop, 152 B against 88 B rolled.
     fn unroll_prices_nest_loops_without_outer_counter(&self) -> bool {
         true
     }
