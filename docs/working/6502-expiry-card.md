@@ -11,3 +11,8 @@ Method for all eight: `tests/run/c` at Os, O1 and O2, code bytes first and then 
 | 6502-SHIFT-CHAIN | `peephole.rs` | off minus on over the programs with a constant shift chain |
 | 6502-SHL-PIECES | `dagisel/combine.rs` | off minus on over the programs with a wide shift |
 | MCP1, MCP2, MCP3, MCP4 | `copyprop.rs` | each rule off minus on over the corpus; the pin asks the register allocator for these copies |
+
+## Rulings (2026-12-15)
+- 6502-DL-S: renewed on the marker's figure (2026-11-09: 176 programs at -O2 and -Os with and without `S8`, 128 compiled with identical bytes, 48 refused identically); re-measure by 2027-01-14.
+- MCP2, MCP3: correctness constraints with no off arm, exit 2027-03-13. The pin's copies are flag-free, and its registers cannot be aliased by a store, so both stay deviations; the call clobber, block starts and jumps in MCP3 are the pin's own rules and are no longer claimed.
+- Still to measure by 2026-12-27: 6502-ALLOCA-ALIGN, 6502-SHIFT-CHAIN, 6502-SHL-PIECES, MCP1, MCP4.

@@ -27,20 +27,25 @@
 //! No recorded measure: exit 2026-12-31, card docs/working/6502-expiry-card.md,
 //! measure by 2026-12-27, owner 6502.
 //!
-//! DEVIATE MCP2 (owner 6502, exit 2026-12-31): a copy sets the zero and
+//! DEVIATE MCP2 (owner 6502, exit 2027-03-13): a copy sets the zero and
 //! sign flags on the 6502. A transfer or load that is removed must leave the
 //! flags unread (`peephole::flags_unread_after`); a rewrite to another opcode
 //! that sets the same flags from the same value (`lda c` to `txa`) changes
-//! none. The pin's copies are flag-free.
-//! No recorded measure: exit 2026-12-31, card docs/working/6502-expiry-card.md,
-//! measure by 2026-12-27, owner 6502.
+//! none. The pin's copies are flag-free. A correctness constraint: no off arm
+//! (a removed copy whose flags a branch reads miscompiles); evidence
+//! `tests/copyprop.rs`
+//! (`a_reload_of_the_value_a_holds_goes_when_the_flags_are_unread`).
+//! Renewed 2026-12-15, owner 6502.
 //!
-//! DEVIATE MCP3 (owner 6502, exit 2026-12-31): a store through an index
-//! or a pointer may write any cell, a call any register and any caller-saved
-//! cell, a label or a raw line starts a new block, a jump or return ends one:
-//! all end every tracked value (the pin has regmasks and walks one block).
-//! No recorded measure: exit 2026-12-31, card docs/working/6502-expiry-card.md,
-//! measure by 2026-12-27, owner 6502.
+//! DEVIATE MCP3 (owner 6502, exit 2027-03-13): a store through an index
+//! or a pointer may write any zero-page cell, so it ends every tracked cell
+//! (the pin tracks registers, which memory cannot alias). A call's clobbers, a
+//! label or raw line starting a block and a jump or return ending one are the
+//! pin's regmask and one-block walk, not part of this deviation. A correctness
+//! constraint: no off arm (the pass would read a stale cell); evidence
+//! `tests/copyprop.rs`
+//! (`an_indexed_store_a_call_and_a_label_end_the_tracked_cells`).
+//! Renewed 2026-12-15, owner 6502.
 //!
 //! DEVIATE MCP4 (owner 6502, exit 2026-12-31): the pin forwards a copy's
 //! source into an address operand (`MachineCopyPropagation` reads every use
