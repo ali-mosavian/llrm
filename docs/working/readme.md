@@ -281,6 +281,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [indirectbr-guards-2026-11-20](indirectbr-guards-2026-11-20.md) | indirectbr and blockaddress: each guard and the test that pins it (#10353) |
 | [m68k-class-splitting-plan](m68k-class-splitting-plan.md) | m68k register class splitting: scoping plan (2026-11-24) |
 | [m68k-trial-clock-estimate-plan](m68k-trial-clock-estimate-plan.md) | m68k trial clock estimate with a layout-dependent weight: scoping (2026-11-24) |
+| [m68k-worst-cell-plans](m68k-worst-cell-plans.md) | m68k worst cells ROTATE-WORD, DIV16-CONST and the run plans for the unroll re-judge and the WORDCMP un-fold |
 | [open-cells-os-x86](open-cells-os-x86.md) | x86 Os cells over the best bar, QB hostperf |
 | [m1-divide-probe-2026-12-02](m1-divide-probe-2026-12-02.md) | M1-MUL multiply chains on a divide-by-constant probe: instructions, clocks, bytes on and off |
 | [qb-clock-table-2026-12-02](qb-clock-table-2026-12-02.md) | QB m32 486-model clocks, SD446-MUL on/off and ours against gcc/clang, O1-O3, 14 programs and divide-path probes |
