@@ -533,6 +533,8 @@ pub struct LsrCost {
     pub scale_cost: u32,
     /// DEVIATE LU13: frame words a trip reloads or stores for the registers
     /// kept across a call that clobbers them (0 unless the target says so).
+    /// Renewed 2026-12-15 on row LU13 (docs/working/z80-deviation-rows.md);
+    /// re-measure by 2027-01-07, owner z80.
     pub spills: u32,
 }
 
@@ -1888,13 +1890,15 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LM2 arm64 2026-12-20 (closes when nbody_fixed -O3 stays at
+    /// DEVIATE LM2 arm64 2027-01-14 (closes when nbody_fixed -O3 stays at
     /// 645,136 instrs under the pin's rule; cost +68 B O3 arm64; row LM2): LICM
     /// may hoist a load behind a loop guard when SCEV bounds the offset of
     /// its pointer inside the object it is based on (`licm::range_deref`),
     /// not only where the pin's constant-offset rule proves it
     /// dereferenceable. Not at `optsize` or `minsize`: the hoisted value
-    /// costs a register for the loop's length. False: the pin's rule.
+    /// costs a register for the loop's length. Recorded measure: nbody_fixed
+    /// -O3 instructions and bytes; re-measure by 2027-01-07, owner arm64.
+    /// False: the pin's rule.
     fn licm_range_deref(&self) -> bool {
         false
     }
@@ -1919,12 +1923,13 @@ pub trait Tti {
         true
     }
 
-    /// DEVIATE LV-SIZE arm64 2026-12-20 (as in loopvectorizeplan.rs): at
+    /// DEVIATE LV-SIZE arm64 2027-01-14 (as in loopvectorizeplan.rs): at
     /// `optsize` a vector loop is taken only where its body and the work
     /// outside it (the accumulators' start, the reduction's horizontal
     /// step) cost less than the scalar loop. The pin prices the loop region
     /// alone (`VPlan::cost`, VPlan.cpp L1024) and, short of `minsize`, by
-    /// throughput. false: the pin.
+    /// throughput. Recorded measure: dot Os, 140 B under the pin; re-measure by
+    /// 2027-01-07, owner arm64. false: the pin.
     fn vectorizes_size_priced(&self) -> bool {
         false
     }
@@ -2177,12 +2182,14 @@ pub trait Tti {
         0
     }
 
-    /// DEVIATE UNROLL-MUL-CALL (owner m68k, exit 2026-12-20): the clocks of an
+    /// DEVIATE UNROLL-MUL-CALL (owner m68k, exit 2027-01-14): the clocks of an
     /// `i32` multiply by `factor` (`None`: not known) on a target that runs it
     /// as a call (the 68000 has no `muls.l`); 0 where it is an instruction or
     /// a short chain. A loop whose counter is multiplied by an invariant is
     /// rolled to an add by strength reduction; its copies keep one multiply
     /// each, so the unroll is priced on that loss, whatever the byte rate.
+    /// Renewed 2026-12-15 on #10911 (a 64-trip nest: 1,672 B and 199,200 clk
+    /// unrolled, 96 B and 96,556 rolled); re-measure by 2027-01-07, owner m68k.
     fn multiply_by_constant_clocks(
         &self,
         _factor: Option<i64>,
@@ -2208,10 +2215,12 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2026-12-22): whether the
+    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-01-14): whether the
     /// driver compiles the module again under unroll variants at -O2 and
     /// -O3 (`llrm_transforms::trial::SpeedUnroll`), so the pass notes which of
     /// its decisions a variant would change.
+    /// Renewed 2026-12-15 on row Z80-UNROLL-SPEED-TRIAL
+    /// (docs/working/above-main-rows.md); re-measure by 2027-01-07, owner z80.
     fn unroll_speed_trial(&self) -> bool {
         false
     }
@@ -3446,7 +3455,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LU13 (owner z80, exit 2026-12-22: a per-class register model in
+    /// DEVIATE LU13 (owner z80, exit 2027-01-14: a per-class register model in
     /// the LSR cost): a call clobbers every register, so each register the
     /// loop keeps across one is a frame slot, reloaded each trip and, for a
     /// recurrence, stored each trip. The pin has no call term in
@@ -3457,10 +3466,13 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-KEY-TRIAL (owner z80, exit 2026-12-15): the target rates
+    /// DEVIATE LSR-KEY-TRIAL (owner z80, exit 2027-01-14): the target rates
     /// solutions by a second order (`is_lsr_cost_less` under
     /// `trial::lsr_alternate_order`) and its driver keeps the module that
     /// comes out cheaper where the two orders choose differently.
+    /// Renewed 2026-12-15 on row LSR-KEY-TRIAL
+    /// (docs/working/z80-deviation-rows.md); re-measure by 2027-01-07, owner
+    /// z80.
     fn lsr_alternate_order(&self) -> bool {
         false
     }
@@ -3472,13 +3484,16 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-CALL-SCALE (owner z80, exit 2026-12-22; no pin pass: GCC's
+    /// DEVIATE LSR-CALL-SCALE (owner z80, exit 2027-01-14; no pin pass: GCC's
     /// ivopts expresses a use as `candidate * ratio`,
     /// `get_computation_cost`): in a loop with a call and
     /// `lsr_call_clobbers_registers`, the largest shift of an induction
     /// variable a basic use may take instead of an induction variable of its
     /// own, which the call would leave in the frame (the pin's `isLegalUse`
     /// takes no scale for a basic use). 0: none.
+    /// Renewed 2026-12-15 on row LSR-CALL-SCALE
+    /// (docs/working/z80-deviation-rows.md); re-measure by 2027-01-07, owner
+    /// z80.
     fn lsr_basic_use_scale_shifts(&self) -> u32 {
         0
     }
@@ -3488,38 +3503,41 @@ pub trait Tti {
         AddressingMode::None
     }
 
-    /// DEVIATE LSR-POSTINC-TRIPS arm64 2026-12-20 (closes when LSR-POSTINC's 13
+    /// DEVIATE LSR-POSTINC-TRIPS arm64 2027-01-14 (closes when LSR-POSTINC's 13
     /// O1 cells hold without it; gcc's ivopts divides what an invariant
     /// costs by the loop's average trip count, no pin pass): a loop that
     /// makes few trips keeps no post-indexed preference, since each of its
     /// pointers is started again on every entry to it (a copy and an add)
     /// and the walk saves one add a trip; a size build keeps none, as ARM's
-    /// `getPreferredAddressingMode` (the walk's setup is code). `false`:
-    /// the preference holds in every loop, as the pin's.
+    /// `getPreferredAddressingMode` (the walk's setup is code). Recorded
+    /// measure: LSR-POSTINC's 13 O1 cells; re-measure by 2027-01-07, owner
+    /// arm64. `false`: the preference holds in every loop, as the pin's.
     fn lsr_post_indexed_amortized(&self) -> bool {
         false
     }
 
-    /// DEVIATE LSR-POSTINC-WALKS (owner m68k, exit 2026-12-17; gcc's ivopts
+    /// DEVIATE LSR-POSTINC-WALKS (owner m68k, exit 2027-01-14; gcc's ivopts
     /// counts registers against the loop's pointers): a loop that indexes more
     /// objects than this keeps no post-indexed preference, since each walk
     /// holds an address register and the ones past the class are spilled
     /// and reloaded every trip (early_exit_widths `reset`: eight walks, six
     /// address registers). None: the preference holds at any count, as the
-    /// pin's.
+    /// pin's. Measure: #10375 (early_exit_widths `reset`). Renewed
+    /// 2026-12-15; re-measure by 2027-01-07, owner m68k.
     fn lsr_post_indexed_walk_limit(&self) -> Option<u32> {
         None
     }
 
-    /// DEVIATE LSR-POSTINC-PAIR arm64 2026-12-20 (closes when the pin's
+    /// DEVIATE LSR-POSTINC-PAIR arm64 2027-01-14 (closes when the pin's
     /// per-access imm_cost ties on the 37 cells it changes; row
     /// LSR-POSTINC-PAIR): the pair form of a load or store (`ldp`/`stp`)
     /// folds a pointer's bump only into its first access, so a post-indexed
     /// walk rates the lower access of an adjacent pair before the pointer
     /// (a negative offset) as costlier. The pin's two's complement
     /// `ImmCost` rates `-4` below `4` and starts the walk at the second
-    /// access (gcc's ivopts starts it at the first). `false`: the
-    /// pin's rating.
+    /// access (gcc's ivopts starts it at the first). Recorded measure: the
+    /// 37 cells' instructions; re-measure by 2027-01-07, owner arm64. `false`:
+    /// the pin's rating.
     fn lsr_pair_first_walk(&self) -> bool {
         false
     }
@@ -3821,12 +3839,14 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LU15 (owner z80, exit 2026-12-15: a baseline that prices the
+    /// DEVIATE LU15 (owner z80, exit 2027-01-14: a baseline that prices the
     /// loop as written): with `should_drop_lsr_solution_if_less_profitable`,
     /// a loop that has an address use keeps LSR's solution. The baseline
     /// rates every address as one pointer register, so a solution that adds
     /// the pointer beside a count always looks worse, and dropping it keeps
     /// `base + i` (strlen: +17 B, a frame). The pin has no drop here.
+    /// Renewed 2026-12-15 on strlen +17 B and a frame without the drop (figure
+    /// undated in the marker); re-measure by 2027-01-07, owner z80.
     fn lsr_dropped_solution_spares_addresses(&self) -> bool {
         false
     }

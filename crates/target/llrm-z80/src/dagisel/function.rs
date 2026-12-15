@@ -82,12 +82,14 @@ pub fn builder_target() -> BuilderTarget {
         fence_instruction: None,
         ..BuilderTarget::for_pointer_bits(16)
     }
-    // DEVIATE Z80-NARROW-DIV (owner z80, exit 2026-12-15, as the 6502's and
+    // DEVIATE Z80-NARROW-DIV (owner z80, exit 2027-01-14, as the 6502's and
     // m68k's): the pin's O1 has no correlated-propagation to narrow a divide of
     // values that fit 16 bits
     // (`narrowSDivOrSRem`, `narrowUDivOrURem`): `__udivsi3` where -O2
     // calls `__udivhi3` (nbody_fixed -O1, +375 B linked). `__divremhi4` gives 0
     // for `INT_MIN % -1`, so the narrow remainder is defined there.
+    // Renewed 2026-12-15 on nbody_fixed -O1 +375 B linked (first recorded
+    // in #10329, 2026-11-19); re-measure by 2027-01-07, owner z80.
     .with_narrow_divrem(EVT::I16, true)
 }
 

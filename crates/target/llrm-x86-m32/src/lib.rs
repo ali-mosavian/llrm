@@ -235,7 +235,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         jump_table_by_bytes: true,
         inline_trial_credit_gate: true,
         loop_idiom_copy_trial_at_size: true,
-        // DEVIATE BACKTHREAD-M32 (owner x87-b, exit 2026-12-15): no backward
+        // DEVIATE BACKTHREAD-M32 (owner x86-m32, exit 2027-01-14): no backward
         // threading. A/B over the 121 m32 programs at -O1..-Os (2026-11-18):
         // 13 differ, none by more than +0.2% clocks with it off; x_ld_matmul
         // -O3 91,538 -> 84,103 clk and 2,155 -> 540 B (gcc 84,571, 1,356 B),
@@ -503,12 +503,13 @@ impl llrm_target::Target for M32 {
         llrm_target::x86_uncheap_move_immediate_at_size
     }
 
-    // DEVIATE CSE-CMP (owner x86-m32-bytes, exit 2026-12-20): the pin's
-    // MachineCSE shares a branch-opening compare with the same subtract on
-    // one side, moving the subtract in front of the branch and copying the
-    // operand the other side reads. x_isqrt -O2: -7.7% clocks, -10 B (-O1
-    // -5.9%, -Os -4.7%); the other 286 non-m16 kernels at -O1/-O2/-O3/-Os
-    // are byte-identical.
+    // DEVIATE CSE-CMP (owner x86-m32-bytes, exit 2027-03-13; measured #8536
+    // 2026-11-09: x_isqrt m32 -O2 -7.7% clk, 180 -> 170 B; other 286 kernels
+    // identical; re-measure by 2027-01-14): the pin's MachineCSE shares a
+    // branch-opening compare with the same subtract on one side, moving the
+    // subtract in front of the branch and copying the operand the other
+    // side reads. x_isqrt -O2: -7.7% clocks, -10 B (-O1 -5.9%, -Os -4.7%);
+    // the other 286 non-m16 kernels at -O1/-O2/-O3/-Os are byte-identical.
     fn cse_keeps_compare_with_live_minuend(&self) -> bool {
         true
     }

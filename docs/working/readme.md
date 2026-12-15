@@ -4,7 +4,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 
 | Doc | Holds |
 |---|---|
-| [divrem-helper-card-2026-12-15](divrem-helper-card-2026-12-15.md) | DIVREM-HELPER (m32 i64 remainder): never measured; decide by 2026-12-27, else retire |
+| [x2-card-2026-12-15](x2-card-2026-12-15.md) | X2 (x87 constant merge): no measured benefit; decide by 2026-12-27, else retire |
 | [llrm-cc-measure](llrm-cc-measure.md) | What llrm-cc costs and emits beside the pin: `tools/cc_cost.py`, method, rows, withdrawn tables |
 | [early-taildup-plan](early-taildup-plan.md) | Early Tail Duplication translation: pin functions and lines, what LIR gives it, three steps with dates (2026-11-03..08) |
 | [constraint-elimination-plan](constraint-elimination-plan.md) | ConstraintElimination translation: why, the order CE-1 to CE-4 with dates, the oracle |
@@ -43,6 +43,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [m68k-freestanding-clocks](m68k-freestanding-clocks.md) | m68k clocks of freestanding programs at 68000 and 68020: method, gates, `computed_goto` table |
 | [m68k-ecb-after-lsr-grown](m68k-ecb-after-lsr-grown.md) | m68k -Os: every module the empty-block merge after LSR grows, as (module, B, cause) |
 | [m68k-os-optsize-fold](m68k-os-optsize-fold.md) | m68k -Os: the branch folder sees optsize; QB bytes and every grown module |
+| [z80-expiry-card](z80-expiry-card.md) | z80 deviations with no recorded measure: the measure to take by 2026-12-27 |
 | [m68k-isa](m68k-isa.md) | The 68k family opcode table: how it is checked against binutils and the manual, numbered limits, sources |
 | [m68k-timing](m68k-timing.md) | Clocks per CPU of the 68k family: tables used, how they were checked, numbered limits |
 | [m68k-timing-cycles](m68k-timing-cycles.md) | The kernels priced on each CPU of the 68k family |
@@ -196,6 +197,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [tail-dup-placement](tail-dup-placement.md) | Tail duplication and block placement: premise tests — w-3, 2026-10-22 |
 | [twoaddress-reschedule-plan](twoaddress-reschedule-plan.md) | TwoAddress: rescheduleMIBelowKill and rescheduleKillAboveMI |
 | [x86-fixup-passes-plan](x86-fixup-passes-plan.md) | X86 Fixup SetCC (48), EFLAGS copy lowering (54), Byte/Word Instruction Fixup (98): plan (2026-10-22) |
+| [divrem-helper-card-2026-12-15](divrem-helper-card-2026-12-15.md) | DIVREM-HELPER (m32 i64 remainder): never measured; decide by 2026-12-27, else retire |
 
 ## Docs with the change
 
@@ -217,6 +219,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 
 | Doc | Holds |
 |---|---|
+| [cr1-remove-step-card-2026-12-15](cr1-remove-step-card-2026-12-15.md) | CR-1 (`ColdReadCopies`): the counter with the step removed, owed on the 230-EXE Os gate (greedy-anyisa, 2026-12-15) |
 | [6502-alloca](6502-alloca.md) | 6502-ALLOCA: DynamicStackAlloc at 6502 |
 | [6502-frame-operand-lowering](6502-frame-operand-lowering.md) | 6502 frame-operand long ops (call_keeps at -Os): tried, no gain |
 | [6502-callkeeps-vehicle](6502-callkeeps-vehicle.md) | 6502-CALLKEEPS-SIZE: which pass closes the last cell over best |
@@ -266,6 +269,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [z80-fshr1-ab-2026-11-11](z80-fshr1-ab-2026-11-11.md) | z80 FSHR1: a long shifted right by one, A/B (2026-11-11) |
 | [z80-long-order-ab-2026-11-10](z80-long-order-ab-2026-11-10.md) | z80 long argument/result order: A/B (2026-11-10) |
 | [z80-routine-pricing-card-2026-11-11](z80-routine-pricing-card-2026-11-11.md) | z80 module-level routine pricing: design card, 2026-11-11 |
+| [freestanding-mem-card-2026-12-15](freestanding-mem-card-2026-12-15.md) | FREESTANDING-MEM (no-builtins keeps mem routines folded): measure by 2026-12-27, exit 2026-12-31 |
 | [z80-shl32-ab-2026-11-11](z80-shl32-ab-2026-11-11.md) | z80 SHL32 over any two pairs: A/B (2026-11-11) |
 | [z80-sp-frame-ab-2026-11-12](z80-sp-frame-ab-2026-11-12.md) | z80 SP-addressed frames: A/B (2026-11-12) |
 | [z80-wshift-ab-2026-11-12](z80-wshift-ab-2026-11-12.md) | z80 WSHIFT: a variable i64 shift as an in-place loop, A/B (2026-11-12) |

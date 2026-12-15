@@ -574,8 +574,10 @@ impl FunctionPass for SimplifyLibCalls {
     ) -> PreservedAnalyses {
         // `"no-builtins"` turns every library function off in the pin's TLI
         // (`TargetLibraryAnalysis::run`), as loop idioms read it. DEVIATE
-        // FREESTANDING-MEM (owner anyisa, exit 2026-12-20): `freestanding_mem`
-        // functions stay on, as GCC's `-ffreestanding` keeps them.
+        // FREESTANDING-MEM (owner anyisa, exit 2026-12-31; no measure
+        // recorded: card freestanding-mem-card-2026-12-15.md, measure by
+        // 2026-12-27): `freestanding_mem` functions stay on, as GCC's
+        // `-ffreestanding` keeps them.
         let no_builtins =
             unit.function.attrs.iter().any(|attr| matches!(attr, Attribute::Str(key, _) if key == "no-builtins"));
         let outer = analyses.outer().clone();

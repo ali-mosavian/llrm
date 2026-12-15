@@ -347,12 +347,14 @@ impl llrm_codegen::backend::selectiondag::dag_combiner::CombineHooks for M68kLow
     /// DEVIATE G2: the cheapest shift/add chain for any constant, priced
     /// ([`super::synth`]).
     ///
-    /// DEVIATE M68K-MUL-COLD (owner m68k, exit 2026-12-20): a chain beyond the
+    /// DEVIATE M68K-MUL-COLD (owner m68k, exit 2027-01-14): a chain beyond the
     /// pin's shape earns its clocks only in a block that runs more than once
     /// (as the function trial judged it), else its bytes alone decide; priced
     /// by clocks everywhere it won a site and lost the function (`urem_eq`
     /// -O2: +148 B, one build). Before the 68020 the multiply is a call that
     /// the chain beats on bytes and clocks at any frequency: priced as it was.
+    /// Renewed 2026-12-15 on urem_eq -O2 +148 B above; re-measure by
+    /// 2027-01-07, owner m68k.
     fn synth_mul_chain(
         &self,
         dag: &SelectionDAG,
