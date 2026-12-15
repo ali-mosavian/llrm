@@ -631,10 +631,13 @@ pub struct Tuning {
     /// copies' identical write-backs are one (gcc `-fcrossjumping`, on at
     /// size).
     pub sink_common_at_size: bool,
-    /// DEVIATE LATE-MEMCPYOPT-SIZE (owner x86-m32-b, exit 2026-12-12): at
+    /// DEVIATE LATE-MEMCPYOPT-SIZE (owner x86-m32, exit 2027-03-13): at
     /// size, `MemCpyOpt` and `DSE` run once more after the simplification
     /// pipeline (the pin: one `MemCpyOpt`, before the sink and phi folds
     /// shape a compound literal's `memset` and `memcpy`).
+    /// Renewed 2026-12-15 on the targets' QB Os figures (arm64 -116 B, m64 -119
+    /// B, no file worse); re-measure (on/off at m32, m64, arm64 Os) by
+    /// 2027-02-15.
     pub late_memcpyopt_at_size: bool,
     /// What each phi a size-optimized sink creates costs, in instructions per
     /// arm (`sink_common_at_size`): the sink pays where the instructions it

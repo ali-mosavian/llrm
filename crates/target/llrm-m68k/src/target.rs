@@ -31,12 +31,15 @@ static REGISTERS: LazyLock<Vec<llrm_target::registers::Register>> =
 /// The limit of every pressure set here (`computePSetLimit`): a register
 /// counts if its root is a `gpr`; `a6` and `sp` never.
 ///
-/// DEVIATE M68K-LICM-LIMIT (owner wasm-3, exit 2026-12-10, when
+/// DEVIATE M68K-LICM-LIMIT (owner m68k, exit 2027-03-13, when
 /// early_exit_index 68000 -O2/-O3 is under gcc with the limit at 9): the pin
 /// counts `a6` in a function with no frame pointer (`getReservedRegs`, AR16
 /// limit 9). With 9 the shared `MachineLICM` hoists one more value than ours
 /// keeps in a register: early_exit_index 68000 -O2/-O3 +4 B (over gcc),
 /// early_exit_widths +18 B, with `%a6` allocatable either way.
+/// Renewed 2026-12-15 on the row M68K-LICM-LIMIT's 12-12 A/B (limit 9: +6.9% /
+/// +9.4% clk); re-measure (limit 8 vs 9 on early_exit_widths and the QB) by
+/// 2027-02-15.
 pub fn pressure_limits() -> Vec<u32> {
     (0..PRESSURE.sets.len())
         // A set whose largest class the table leaves out holds no value

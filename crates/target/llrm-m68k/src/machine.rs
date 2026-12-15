@@ -734,11 +734,13 @@ impl Tti for M68k {
         Some(100)
     }
 
-    /// DEVIATE COMMON-INSTS-O1 (owner wasm-3, exit 2026-12-12, row
+    /// DEVIATE COMMON-INSTS-O1 (owner m68k, exit 2027-03-13, row
     /// COMMON-INSTS-O1): the -O2 function pipeline's hoisting and sinking
     /// SimplifyCFG (L832) also runs at -O1, as before the pin's plain one
     /// (L621) was mirrored; the flip is not measured here (computed_goto
     /// -O1 +369 B, word_compare_branches +265 B on 6502 without it).
+    /// Renewed 2026-12-15 on the row COMMON-INSTS-O1's A/B (6502 +436 B net if
+    /// off); re-measure (on/off on 6502, z80, m68k at O1) by 2027-02-15.
     fn common_insts_at_o1(&self) -> bool {
         true
     }
@@ -774,9 +776,11 @@ impl Tti for M68k {
         Some(0)
     }
 
-    /// DEVIATE UNROLL-NEST-O1 (owner wasm-3, exit 2026-12-12; row
+    /// DEVIATE UNROLL-NEST-O1 (owner m68k, exit 2027-03-13; row
     /// M68K-ROTATE-O1): rotate_small -O1 276 B against gcc's complete unroll
     /// and fold.
+    /// Renewed 2026-12-15 on the row M68K-ROTATE-O1's A/B (rotate_small 276 ->
+    /// 72 B); re-measure (on/off on tests/run/c) by 2027-02-15.
     fn unroll_trial_nests_at_o1(&self) -> bool {
         true
     }

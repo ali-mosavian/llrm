@@ -575,7 +575,7 @@ impl Tti for AArch64 {
         self.inline_trials_at_o1
     }
 
-    /// DEVIATE LATE-MEMCPYOPT-SIZE (owner x86-m32-b, exit 2026-12-12): see
+    /// DEVIATE LATE-MEMCPYOPT-SIZE (owner x86-m32, exit 2027-03-13): see
     /// `Tuning::late_memcpyopt_at_size`. QB arm64 Os -116 B (dialog -92), no
     /// file worse.
     fn late_memcpyopt_at_size(&self) -> bool {
