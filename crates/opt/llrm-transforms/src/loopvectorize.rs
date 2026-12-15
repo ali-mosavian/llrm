@@ -2450,8 +2450,8 @@ impl FunctionPass for LoopVectorize {
         if opt_size && !tti.vectorizes_at_size() {
             return PreservedAnalyses::all();
         }
-        let mut changed = crate::loopsimplify::simplified(unit.function);
-        let mut session = ScevSession::of(unit.context, unit.function, &outer);
+        let (mut changed, held) = crate::loopsimplify::simplified_keeping(unit.function);
+        let mut session = crate::loopsimplify::session_over(unit.context, unit.function, &outer, held);
         let inner: Vec<BlockId> = {
             let (_, env) = session.split(unit.layout, &outer.globals, &outer.metadata);
             let loops = env.loops.get_loops_in_preorder();

@@ -158,3 +158,31 @@ fn a_loop_an_earlier_pass_counted_is_not_counted_again() {
     assert_eq!(computed_counts(4), 4);
     assert_eq!(computed_counts(16), 16);
 }
+
+/// The forests `LoopLoadElim` built running over `text`.
+fn forests_built(text: &str) -> u64 {
+    let mut module = parsed(text);
+    let before = llrm_mir::counts::get(llrm_mir::counts::Event::Forests);
+    managed(&mut module, LoopLoadElim::default());
+    llrm_mir::counts::get(llrm_mir::counts::Event::Forests) - before
+}
+
+/// A function already in loop-simplify form: `simplify` checked it with one
+/// forest and the pass built a second for its session (2 per function over 75
+/// QB units). The check's forest is the session's now.
+#[test]
+fn the_pass_builds_one_forest_on_a_function_in_loop_simplify_form() {
+    let canonical = "define i16 @f(i16 %n) {\nb0:\n  br label %h\n\nh:\n  %i = phi i16 [ 0, %b0 ], [ %j, %h ]\n  %j = add i16 %i, 1\n  %c = icmp slt i16 %j, %n\n  br i1 %c, label %h, label %x\n\nx:\n  ret i16 %j\n}\n";
+    let built = forests_built(canonical);
+    assert_eq!(built, 1, "the check's forest is the session's (was 2)");
+}
+
+/// A loop entered from two blocks: `simplify` changes the CFG, so the forest it
+/// checked is stale and the session builds its own (a handed-back forest would
+/// describe the loop before the new bridge).
+#[test]
+fn the_pass_rebuilds_the_forest_when_loop_simplify_changed_the_function() {
+    let two_entries = "define i16 @f(i1 %c, i16 %s, i16 %t) {\nb0:\n  br i1 %c, label %b5, label %b4\n\nb5:\n  br label %b1\n\nb4:\n  br label %b1\n\nb1:\n  %carried = phi i16 [ %s, %b5 ], [ %t, %b4 ], [ %stepped, %b2 ]\n  br i1 %c, label %b2, label %b3\n\nb2:\n  %stepped = add i16 %carried, 1\n  br label %b1\n\nb3:\n  ret i16 %carried\n}\n";
+    let built = forests_built(two_entries);
+    assert_eq!(built, 3, "the check, the one after the bridge and the pass's own session: none handed back");
+}
