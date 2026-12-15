@@ -675,11 +675,11 @@ impl FunctionPass for LoopLoadElim {
     ) -> PreservedAnalyses {
         let outer = std::rc::Rc::clone(analyses.outer());
         // `eliminateLoadsAcrossLoops`: `simplifyLoop` on every loop first.
-        let mut changed = crate::loopsimplify::simplified(unit.function);
+        let (mut changed, held) = crate::loopsimplify::simplified_keeping(unit.function);
 
         // Build up a worklist of inner-loops to transform to avoid iterator
         // invalidation.
-        let mut session = ScevSession::of(unit.context, unit.function, &outer);
+        let mut session = crate::loopsimplify::session_over(unit.context, unit.function, &outer, held);
         // The expressions of the passes before stand while the function is as
         // they left it.
         let held = analyses.get::<Scevs>(unit.context, unit.layout, unit.function);

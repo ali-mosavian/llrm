@@ -269,6 +269,22 @@ impl ScevSession {
         }
     }
 
+    /// [`ScevSession::within_declared`] over a tree and loops the caller built
+    /// for `function` as it stands: they are not built again. The caller
+    /// changes no edge of the CFG between building them and this call.
+    pub fn over(
+        context: &llrm_mir::context::Context,
+        outer: &llrm_mir::passes::Outer,
+        function: &Function,
+        tree: Rc<DomTree>,
+        loops: LoopInfo,
+    ) -> Self {
+        SESSIONS_MADE.with(|made| made.set(made.get() + 1));
+        let assumptions =
+            AssumptionCache::of_declared(context, &outer.globals, &outer.metadata, function, outer.assume_declared());
+        Self { tree, loops: Rc::new(loops), assumptions: Rc::new(assumptions), scev: ScalarEvolution::new() }
+    }
+
     /// A session over the manager's cached tree, loops and assumptions, as the
     /// pin's loop passes read them from the analysis manager: nothing is
     /// rebuilt. Not counted by [`sessions_made`]. The caller changes no edge
