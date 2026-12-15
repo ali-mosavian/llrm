@@ -833,7 +833,7 @@ impl Cost {
                 let bits = 65 - (offset.0 ^ (offset.0 >> 63)).leading_zeros();
                 self.c.imm_cost += bits;
             }
-            // DEVIATE LSR-POSTINC-PAIR arm64 2026-12-20 (as in tti.rs): a
+            // DEVIATE LSR-POSTINC-PAIR arm64 2027-01-14 (as in tti.rs): a
             // walked pointer's writeback folds into the first access of an
             // adjacent pair (`ldp [p], #n`), so the walk starts there: a pair
             // that is all a pointer reaches, its lower access before the
@@ -1205,12 +1205,13 @@ pub fn may_use_post_inc_mode(
     let Some((start, step, _)) = se.match_affine_add_rec(s) else { return false };
     let Some(step_bytes) = se.as_constant(step).map(|c| c.sext_value() as i64) else { return false };
     let ty = crate::lsr_generate::tti_ty(se.type_of(s));
-    // DEVIATE LSR-POSTINC-COND arm64 2026-12-20 (closes when quicksort O2/O3
+    // DEVIATE LSR-POSTINC-COND arm64 2027-01-14 (closes when quicksort O2/O3
     // hold 119,494 without it; cost +12,000 Ir O2 arm64; where
     // `lsr_post_indexed_amortized`): a use with a conditional fixup cannot
     // fold the step into an access on every trip (`RateRegister` prices it as
     // a step), so the pointer walk is no better than the index with a scaled
-    // address, and reassociation still offers that one.
+    // address, and reassociation still offers that one. Recorded measure:
+    // quicksort O2/O3 instructions; re-measure by 2027-01-07, owner arm64.
     (lu.all_fixups_unconditional || !tti.lsr_post_indexed_amortized())
         && (tti.is_post_inc_load_legal(ty) || tti.is_post_inc_store_legal(ty))
         && tti.is_post_inc_step_legal(i64::from(access_bits / 8), step_bytes)
