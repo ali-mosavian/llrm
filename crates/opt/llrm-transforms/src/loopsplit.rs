@@ -384,7 +384,7 @@ fn plan_for(
         return None;
     }
 
-    // DEVIATE LSPLIT-SIZE (owner wasm-3, exit 2026-12-31; no recorded measure, card docs/working/wasm-expiry-card.md, measure by 2026-12-27): `split_loop` has no
+    // DEVIATE LSPLIT-SIZE (owner wasm, exit 2026-12-31; no recorded measure, card docs/working/wasm-expiry-card.md, measure by 2026-12-27): `split_loop` has no
     // cap on the copy; its sister `split_loop_on_cond` refuses where
     // `compute_added_num_insns` passes `param_max_peeled_insns` (100,
     // params.opt), the bound GCC puts on a loop copy in this file. The loop's

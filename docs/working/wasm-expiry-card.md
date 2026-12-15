@@ -1,4 +1,4 @@
-# wasm-3 deviations with no recorded measure (card, owner wasm-3, measure by 2026-12-27)
+# wasm deviations with no recorded measure (card, owner wasm, measure by 2026-12-27)
 
 Two markers name no dated, numbered measure. Each exits 2026-12-31 unless its measure below is taken by 2026-12-27 and the marker renewed (three months at most) or retired.
 
