@@ -55,8 +55,8 @@
 //! adjacent pair `rcM`, `rcM+1` holds, the use reads `(rcM),y` and the copy
 //! dies (`tests/copyprop.rs`).
 //! Off minus on, same programs: Os +24 B / +5 K clk (11 cells), O1 +7 B / +0.9
-//! K clk, O2 -1 B / +0.7 K clk (4 cells). Renewed 2026-12-15, exit 2027-03-13,
-//! re-measure by 2027-01-14, owner 6502.
+//! K clk, O2 -1 B / +0.7 K clk (4 cells): off is 1 B smaller there. Renewed
+//! 2026-12-15, exit 2027-03-13, re-measure by 2027-01-14, owner 6502.
 //!
 //! # Where it runs
 //! After allocation, as the pin does twice: after the register rewrite
