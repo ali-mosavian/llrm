@@ -14,14 +14,12 @@
 //! gcc's `regclass`, which picks a pseudo's class by the cost of its uses;
 //! [`crate::addrweb`], which does the same for a web that holds an add.
 //!
-//! DEVIATE M68K-AREG-LOAD (owner m68k, exit 2027-01-14): the pin leaves the
+//! DEVIATE M68K-AREG-LOAD (owner m68k, exit 2026-12-28): the pin leaves the
 //! class to its allocator, which keeps such a pointer in a data register and
 //! copies it at each use; gcc's `regclass` takes the address class by the
 //! uses' costs. Measured 2026-12-14, QB Os 125 modules: 68000 -358 B, 68020
 //! -280 B, 4 modules larger (synth.c `voice` +68 B: address-register pressure
 //! adds two spill slots).
-//! Renewed 2026-12-15 on #11685 (QB Os 68000 -358 B, 68020 -280 B); re-measure
-//! by 2027-01-07, owner m68k.
 
 use llrm_spike_mf::{Kind, Operand, Reg};
 

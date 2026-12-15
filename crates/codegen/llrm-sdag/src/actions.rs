@@ -345,11 +345,11 @@ impl TargetLowering {
         }
         // `RTLIB::CTLZ_I32` and the rest (RuntimeLibcalls.td): the pin names
         // clz and popcount at i32, i64 and i128, no cttz and no i16.
-        // DEVIATE BC1 (owner m68k; see `legalize_types`): `__ctz*2` for a
-        // zero-poison cttz, and libgcc's `__clzhi2`, `__ctzhi2`,
-        // `__popcounthi2` for the 8-bit targets' i16. A name is
-        // only called where the target's action for the op and type is
-        // `LibCall`. Upstream check: at each pin bump, grep
+        // DEVIATE BC1 (owner m68k, exit 2027-01-31; see `legalize_types`):
+        // `__ctz*2` for a zero-poison cttz, and libgcc's `__clzhi2`,
+        // `__ctzhi2`, `__popcounthi2` for the 8-bit targets' i16. A
+        // name is only called where the target's action for the op and
+        // type is `LibCall`. Upstream check: at each pin bump, grep
         // RuntimeLibcalls.td for CTTZ and an i16 count; where the pin names
         // one, take its name and drop the row.
         let counts: [(MVT, [&'static str; 3]); 4] = [
