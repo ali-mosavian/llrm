@@ -116,32 +116,36 @@ pub struct Tuning {
     pub narrow_divide_live_max_bits: u32,
     /// Whether `narrow_divide_live_limit` also holds at -Os (false: -O1 only).
     pub narrow_divide_live_at_size: bool,
-    /// DEVIATE SINK-EXT (owner x86-m32, exit 2027-03-13; measured #8008 2026-11-07: x_idioms -Os -61 B; other programs identical; re-measure by 2027-01-14): at size, MachineSink
-    /// leaves an instruction where it is when moving it would replace its one
-    /// result by more operands that die at it, across a later instruction that
-    /// clobbers registers (more values spilled). false: the pin's sink.
-    /// Measured 2026-12-01 by ablation (the pin's value for this id, stamp
-    /// 4d95b42c51), the pin's minus ours: QB m32 Os whole -3 B (link.c); vsgcc
-    /// Os x_idioms +6 B, clocks equal. Row M32-SINK-EXT. Exit 2026-12-21: re-
-    /// measured; it goes when the pin's is no worse.
+    /// DEVIATE SINK-EXT (owner x86-m32, exit 2027-03-13; measured #8008
+    /// 2026-11-07: x_idioms -Os -61 B; other programs identical; re-measure by
+    /// 2027-01-14): at size, MachineSink leaves an instruction where it is
+    /// when moving it would replace its one result by more operands that
+    /// die at it, across a later instruction that clobbers registers (more
+    /// values spilled). false: the pin's sink. Measured 2026-12-01 by
+    /// ablation (the pin's value for this id, stamp 4d95b42c51), the pin's
+    /// minus ours: QB m32 Os whole -3 B (link.c); vsgcc Os x_idioms +6 B,
+    /// clocks equal. Row M32-SINK-EXT. Exit 2026-12-21: re- measured; it
+    /// goes when the pin's is no worse.
     pub sink_spares_ranges: bool,
-    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2027-03-13; measured #8029 2026-11-07: m32 -Os sum/walk/after_struct 46/22/33 -> 27/9/20 B; re-measure by 2027-01-14): the target's
-    /// `va_list` is one pointer, so `llvm.va_start` of it is a store of the
-    /// first variadic argument's address (`llrm.vararg.address`) the mid-end
-    /// can keep in a register. false: the pin's `va_start`, which leaves the
-    /// list in memory.
+    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2027-03-13; measured #8029
+    /// 2026-11-07: m32 -Os sum/walk/after_struct 46/22/33 -> 27/9/20 B;
+    /// re-measure by 2027-01-14): the target's `va_list` is one pointer, so
+    /// `llvm.va_start` of it is a store of the first variadic argument's
+    /// address (`llrm.vararg.address`) the mid-end can keep in a register.
+    /// false: the pin's `va_start`, which leaves the list in memory.
     /// Measured 2026-12-01 by ablation (the pin's value for this id, stamp
     /// 4d95b42c51), the pin's minus ours: `os_va_list_promoted.c` (`sum`, a
     /// `va_arg` loop) .text 36 B against 23 B; no QB or vsgcc program has one
     /// (0 of 126 modules and 0 of 484 cells change). Exit 2026-12-21: re-
     /// measured; it goes when the pin's is no worse.
     pub promote_va_list: bool,
-    /// DEVIATE SETCC-TREE-BRANCH (owner x86-m32, exit 2027-03-13; measured #8034 2026-11-07: sfm16_dbg m32 -Os 3073 -> 3051 B, no cell worse; re-measure by 2027-01-14, measured
-    /// 2026-11-30 QB m32 -Os: ours is -41 B vs the pin in 4 modules): at -Os a
-    /// sum `x + zext(c)` whose `c` is an `and`/`or` of two or more word
-    /// compares is a branch around `x + 1` (the byte price of the `setcc`
-    /// chain decides), where the pin keeps the `setcc`/`or`/`movzx` chain.
-    /// false: the pin's lowering.
+    /// DEVIATE SETCC-TREE-BRANCH (owner x86-m32, exit 2027-03-13; measured
+    /// #8034 2026-11-07: sfm16_dbg m32 -Os 3073 -> 3051 B, no cell worse;
+    /// re-measure by 2027-01-14, measured 2026-11-30 QB m32 -Os: ours is
+    /// -41 B vs the pin in 4 modules): at -Os a sum `x + zext(c)` whose `c`
+    /// is an `and`/`or` of two or more word compares is a branch around `x
+    /// + 1` (the byte price of the `setcc` chain decides), where the pin
+    /// keeps the `setcc`/`or`/`movzx` chain. false: the pin's lowering.
     pub branch_compare_trees_at_size: bool,
     /// DEVIATE CTPOP-LIBCALL-OS (owner x86-m64, exit 2027-03-12): in a function
     /// tuned for size, a population count with no `popcnt` instruction is a
@@ -241,12 +245,13 @@ pub struct Tuning {
     /// (`Tti::inline_size_view`), not in the pin's units of one per
     /// instruction. false: the pin's units.
     pub inline_size_bytes: bool,
-    /// DEVIATE SWITCH-LOOKUP-TRIAL (owner x86-m32, exit 2027-03-13; measured #10225 2026-11-17: x_switch_ranges Os 207 -> 174 B, gcc 203; re-measure by 2027-01-14, measured
-    /// 2026-11-30 QB m32 -Os: ours is -24 B vs the pin 2 of 126 modules): at
-    /// -Os the module is compiled again with the switches
-    /// `simplifySwitchLookup` turned into a lookup table left as switches
-    /// (compares, or the backend's own jump table) and the smaller object
-    /// kept. false: the pin's.
+    /// DEVIATE SWITCH-LOOKUP-TRIAL (owner x86-m32, exit 2027-03-13; measured
+    /// #10225 2026-11-17: x_switch_ranges Os 207 -> 174 B, gcc 203; re-measure
+    /// by 2027-01-14, measured 2026-11-30 QB m32 -Os: ours is -24 B vs the
+    /// pin 2 of 126 modules): at -Os the module is compiled again with the
+    /// switches `simplifySwitchLookup` turned into a lookup table left as
+    /// switches (compares, or the backend's own jump table) and the smaller
+    /// object kept. false: the pin's.
     pub switch_lookup_trial_at_size: bool,
     /// DEVIATE LSR-OFF-TRIAL (owner x86-m32, exit 2027-03-10, row
     /// LSR-OFF-TRIAL; measured 2026-12-10 QB m32 -Os, 126 modules, whole
@@ -282,17 +287,20 @@ pub struct Tuning {
     /// credit made acceptable by the instruction count must also leave the
     /// bytes no larger (`Tti::opt_size_inline_credit_gate`).
     pub inline_trial_credit_gate: bool,
-    /// DEVIATE LIR-COPY-TRIAL (owner x86-m32, exit 2027-03-13; measured #10220 2026-11-17: x_radix Os 310 -> 288 B, gcc 287; re-measure by 2027-01-14, measured
-    /// 2026-11-30 QB m32 -Os: ours is -45 B vs the pin in 1 module): at -Os the
-    /// module is compiled again with the copy loops of a count the loop alone
-    /// knows left as loops (no `memcpy` call) and the smaller object kept.
-    /// false: the pin's, which always calls.
+    /// DEVIATE LIR-COPY-TRIAL (owner x86-m32, exit 2027-03-13; measured #10220
+    /// 2026-11-17: x_radix Os 310 -> 288 B, gcc 287; re-measure by 2027-01-14,
+    /// measured 2026-11-30 QB m32 -Os: ours is -45 B vs the pin in 1
+    /// module): at -Os the module is compiled again with the copy loops of
+    /// a count the loop alone knows left as loops (no `memcpy` call) and
+    /// the smaller object kept. false: the pin's, which always calls.
     pub loop_idiom_copy_trial_at_size: bool,
-    /// DEVIATE JT-LATCH-TRIAL (owner x86-m32, exit 2027-03-13; measured #10218 2026-11-17: x_radix Os 306 -> 294 B, x_prefix 167 -> 153; no cell worse; re-measure by 2027-01-14, measured
-    /// 2026-11-30 QB m32 -Os: ours is -55 B vs the pin in 4 modules): at -Os
-    /// the module is compiled again without the copies of a loop latch
-    /// JumpThreading made (gcc's backward threader refuses a path through the
-    /// latch) and the smaller object kept. false: the pin's.
+    /// DEVIATE JT-LATCH-TRIAL (owner x86-m32, exit 2027-03-13; measured #10218
+    /// 2026-11-17: x_radix Os 306 -> 294 B, x_prefix 167 -> 153; no cell worse;
+    /// re-measure by 2027-01-14, measured 2026-11-30 QB m32 -Os: ours is
+    /// -55 B vs the pin in 4 modules): at -Os the module is compiled again
+    /// without the copies of a loop latch JumpThreading made (gcc's
+    /// backward threader refuses a path through the latch) and the smaller
+    /// object kept. false: the pin's.
     pub jump_threading_latch_trial_at_size: bool,
     /// DEVIATE OB1: see `Tti::unroll_object_bound`.
     pub unroll_object_bound: Option<u32>,
@@ -382,8 +390,10 @@ pub struct Tuning {
     /// `rep_stos_at_size` takes; a larger one is the pin's `memset` call
     /// (`emitConstantSizeRepstos`: `Size > MaxInlineSizeThreshold`, 128). Like
     /// `rep_movs_at_size_max`. DEVIATE REP-STOS-OS (owner x86-m32, exit
-    /// 2027-03-13; measured #9750 2026-11-13: m32 -Os counted cells 25 -> 23, none lost; re-measure by 2027-01-14, measured 2026-11-30 QB m32 -Os: ours is -167 B vs the pin in
-    /// 12 modules, -O2 none): bounds itself to the pin's limit.
+    /// 2027-03-13; measured #9750 2026-11-13: m32 -Os counted cells 25 -> 23,
+    /// none lost; re-measure by 2027-01-14, measured 2026-11-30 QB m32 -Os:
+    /// ours is -167 B vs the pin in 12 modules, -O2 none): bounds itself to
+    /// the pin's limit.
     pub rep_stos_at_size_max: u64,
     /// DEVIATE TRIAL-CAP anyisa 2027-01-14 (recorded in rows
     /// X86-M32-TRIAL-CAP: d_faces 5,111 -> 5,215 B, compile instructions
@@ -727,9 +737,11 @@ pub struct Tuning {
     /// carries around a loop (`Tti::licm_float_register_limit`); none: both
     /// do every one, as the pin.
     pub licm_float_register_limit: Option<u32>,
-    /// DEVIATE JT-BYTES (owner x86-m32, exit 2027-03-13; measured #11105 2026-12-01: QB m32 Os whole -513 B, .text +591 (tables in .data); re-measure by 2027-01-14): tuned for size, a
-    /// jump table is built only where its bytes (slots and dispatch) are no
-    /// more than the compares of the clusters it replaces. A percentage of the
+    /// DEVIATE JT-BYTES (owner x86-m32, exit 2027-03-13; measured #11105
+    /// 2026-12-01: QB m32 Os whole -513 B, .text +591 (tables in .data);
+    /// re-measure by 2027-01-14): tuned for size, a jump table is built
+    /// only where its bytes (slots and dispatch) are no more than the
+    /// compares of the clusters it replaces. A percentage of the
     /// compares (GCC's `jump-table-max-growth-ratio-for-size`,
     /// SWITCH-SIZE-RATIO) is dropped: on QB m32 -Os it measured +67 B `.text`
     /// and -1 B whole, against -513 B whole for this. Exit 2026-12-21: the
@@ -825,7 +837,9 @@ pub struct Tuning {
     /// is 4). gcc keeps `i < n` where the zero-test form needs `smax(n, 1)`
     /// (fib `k`: cmp, mov, cmovl = 8 B before the loop).
     pub lftr_size_budget: u32,
-    /// DEVIATE LSR-SIZE-M32 (owner x86-m32, exit 2027-03-13; measured ablation 2026-12-01, stamp 4d95b42c51: dropping it: QB m32 Os whole +107 B (29 modules larger, 10 smaller); re-measure by 2027-01-14): see
+    /// DEVIATE LSR-SIZE-M32 (owner x86-m32, exit 2027-03-13; measured ablation
+    /// 2026-12-01, stamp 4d95b42c51: dropping it: QB m32 Os whole +107 B (29
+    /// modules larger, 10 smaller); re-measure by 2027-01-14): see
     /// `Tti::lsr_size_model` (`LsrSizeModel::X86`).
     /// Measured 2026-12-01 by ablation (the pin's value for this id, stamp
     /// 4d95b42c51), the pin's minus ours: QB m32 Os whole +107 B (39 modules:

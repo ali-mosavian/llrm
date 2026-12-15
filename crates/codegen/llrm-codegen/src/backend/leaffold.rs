@@ -25,9 +25,11 @@
 //! only at -Os, where the jump counts and the move on the path that does not
 //! branch does not.
 //!
-//! DEVIATE LEAF-FOLD-TRIAL (owner m32, exit 2027-03-13; measured #9319 2026-11-12: 4 m32 -Os cells smaller (-1..-16 B), none larger; re-measure by 2027-01-14): the fold changes the
-//! registers after it, so a module it folded is assembled again without it
-//! (`driver::trial`) and the smaller object is kept.
+//! DEVIATE LEAF-FOLD-TRIAL (owner m32, exit 2027-03-13; measured #9319
+//! 2026-11-12: 4 m32 -Os cells smaller (-1..-16 B), none larger; re-measure by
+//! 2027-01-14): the fold changes the registers after it, so a module it folded
+//! is assembled again without it (`driver::trial`) and the smaller object is
+//! kept.
 //!
 //! # Runs
 //! Phase 1 of the machine phases, after `SharedConstants`, before `SsaSpill`.

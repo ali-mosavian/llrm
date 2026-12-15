@@ -13,10 +13,12 @@
 //! value, the step by its size and the store the selector's `expandVAArg`
 //! makes, written here so the list slot has no user SROA cannot see through.
 //!
-//! DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2027-03-13; measured #8029 2026-11-07: m32 -Os sum/walk/after_struct 46/22/33 -> 27/9/20 B; re-measure by 2027-01-14; users: x86-m32,
-//! m68k with `va_arg_slot` = 4): the pin lowers the intrinsics in selection
-//! only. Off unless `Tuning::promote_va_list`. Exit: the target states
-//! `va_list` as a value the pin's mem2reg understands, or the pin does.
+//! DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2027-03-13; measured #8029
+//! 2026-11-07: m32 -Os sum/walk/after_struct 46/22/33 -> 27/9/20 B; re-measure
+//! by 2027-01-14; users: x86-m32, m68k with `va_arg_slot` = 4): the pin lowers
+//! the intrinsics in selection only. Off unless `Tuning::promote_va_list`.
+//! Exit: the target states `va_list` as a value the pin's mem2reg understands,
+//! or the pin does.
 //!
 //! # Example
 //! ```text
