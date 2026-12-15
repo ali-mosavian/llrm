@@ -26,9 +26,7 @@
 //! `goto *` of an interpreter's dispatch into one block. A target may keep
 //! it factored at `-Os` (DEVIATE TL4, in its timing table).
 //!
-//! DEVIATE TL1 (owner x87, exit 2026-12-22, measured 2026-12-01 by
-//! ablation (the pin's value for this id, stamp d41ccca1c3), the pin's minus
-//! ours: structural, no ablation: a copy keeps no callee; goes when the pin's
+//! DEVIATE TL1 (owner x87, exit 2026-12-31; no recorded measure, card docs/working/x87-expiry-card.md, measure by 2026-12-27; structural, no ablation: a copy keeps no callee; goes when the pin's
 //! is no worse): a tail with a call, a call's record, a group, a symbol, bytes
 //! spread over others, an indirect jump that is no computed goto or a sibling
 //! call is not copied. The pin copies a call or a return after allocation; here

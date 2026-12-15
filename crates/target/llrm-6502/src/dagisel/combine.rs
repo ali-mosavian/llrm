@@ -840,7 +840,7 @@ fn shifted_byte_in_pieces(
 /// bytes first, then one bit at a time (`G_SHLE`/`G_LSHRE`) through all the
 /// bytes, or from 5 bits a byte more the other way (`shouldOverCorrect`).
 ///
-/// DEVIATE 6502-LONG-SHIFT (owner x87, exit 2026-12-15): up to two bits at
+/// DEVIATE 6502-LONG-SHIFT (owner x87, exit 2026-12-31; no recorded measure, card docs/working/x87-expiry-card.md, measure by 2026-12-27): up to two bits at
 /// every level, and the over-corrected form (5 to 7 bits) only in a function a
 /// speed level tunes (-O2, -O3).
 ///

@@ -197,6 +197,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [tail-dup-placement](tail-dup-placement.md) | Tail duplication and block placement: premise tests — w-3, 2026-10-22 |
 | [twoaddress-reschedule-plan](twoaddress-reschedule-plan.md) | TwoAddress: rescheduleMIBelowKill and rescheduleKillAboveMI |
 | [x86-fixup-passes-plan](x86-fixup-passes-plan.md) | X86 Fixup SetCC (48), EFLAGS copy lowering (54), Byte/Word Instruction Fixup (98): plan (2026-10-22) |
+| [x87-expiry-card](x87-expiry-card.md) | x87 deviations with no recorded measure (TL1, WIDE-ZERO-REMAT, 6502-LONG-SHIFT, 6502-UNROLL-RATE): measure by 2026-12-27, else retire |
 
 ## Docs with the change
 

@@ -60,7 +60,7 @@
 //! rate on the 68000. Default off: the pin's order, output unchanged. Owner:
 //! m68k. Exit: 2026-11-22.
 //!
-//! DEVIATE C16 (owner x87, exit 2026-12-22, measured 2026-12-01 by
+//! DEVIATE C16 (owner x87, exit 2027-03-13, re-measure by 2027-01-14; measured 2026-12-01 by
 //! ablation (the pin's value for this id, stamp d41ccca1c3), the pin's minus
 //! ours: corpus m32 -Os +82 B, -O1 +67, -O2 -32, -O3 +192; m64 -Os -13, -O1
 //! -16, -O2 -32; m16 -Os -54, -O1/-O2/-O3 -41 (net +71 B over all rows); goes
