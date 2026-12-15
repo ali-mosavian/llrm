@@ -1,0 +1,13 @@
+# z80 deviations with no recorded measure (card, owner z80, measure by 2026-12-27)
+
+Five markers name no measured gain. Each exits 2026-12-31 unless its measure below is taken by 2026-12-27 and the marker renewed (three months at most) or retired.
+
+Method for all five: the z80 sweep matrix of `z80-deviation-rows.md` (bytes first, then T-states; Os and O2, `ours` only), the deviation switched off minus on, in one build with a knob per id.
+
+| Id | Where | Measure to take |
+|---|---|---|
+| LU33 | `lsr_use.rs`, `Tti::lsr_global_address_is_free` | off minus on over the matrix; lz4's match copy (the second `ldir`) is the cell it was added for |
+| Z80-ARGPUSH | `dagisel/call.rs`, `expand::push_arguments` | off minus on; the pin's call-frame pass runs before allocation, so compare against its pushes by hand on the variadic cells |
+| Z80-IMM-USES | `compile::merge_lone_constant_stores` | off minus on over the matrix |
+| Z80-LDIR-LOOP | `ldir.rs` | off minus on; the exit says it closes when the pin forms the overlapping copy |
+| z80-oz-best-of | `driver.rs` `Request::oz_best_of` | -Oz bytes with and without the best-of; its cost is three compiles (+34 ms median, +6.6 s max over the corpus) |

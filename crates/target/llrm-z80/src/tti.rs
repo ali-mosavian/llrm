@@ -249,8 +249,8 @@ impl Tti for Z80Tti {
     /// (`shouldDropLSRSolutionIfLessProfitable`, off in the pin's targets
     /// but the m16 X86). switch_empty_cases -Os/-O1: a count-down counter and
     /// the accumulator's old value for the exit took a frame (74 B, now 37 B).
-    /// Renewed 2026-12-15 on switch_empty_cases 74 B -> 37 B (figure undated in
-    /// the marker); re-measure by 2027-01-07, owner z80.
+    /// Renewed 2026-12-15 on switch_empty_cases 74 B -> 37 B (first recorded in
+    /// #8688, 2026-11-09); re-measure by 2027-01-07, owner z80.
     fn should_drop_lsr_solution_if_less_profitable(&self) -> bool {
         true
     }
@@ -271,7 +271,8 @@ impl Tti for Z80Tti {
     /// immediate, not a register the loop keeps. Part of the alternate order
     /// (LSR-KEY-TRIAL): under Z80L3's order it moved lz4's match copy to a
     /// base add (the second `ldir` lost).
-    /// No recorded measure: exit 2026-12-31, measure by 2026-12-27, owner z80.
+    /// No recorded measure: exit 2026-12-31, card
+    /// docs/working/z80-expiry-card.md, measure by 2026-12-27, owner z80.
     fn lsr_global_address_is_free(&self) -> bool {
         llrm_transforms::trial::lsr_alternate_order()
     }
@@ -287,8 +288,8 @@ impl Tti for Z80Tti {
     /// `add`. GCC's `loop-invariant.cc` with `-fira-loop-pressure` moves an
     /// invariant only while its class has registers left. queens -Os: `&q[row]`
     /// and `row + 1` hoisted out of the column loop, 379 B against 360 B.
-    /// Renewed 2026-12-15 on queens -Os 379 B against 360 B (figure undated in
-    /// the marker); re-measure by 2027-01-07, owner z80.
+    /// Renewed 2026-12-15 on queens -Os 379 B against 360 B (first recorded in
+    /// #10267, 2026-11-19); re-measure by 2027-01-07, owner z80.
     fn licm_prices_speculated_values(&self) -> bool {
         true
     }
@@ -303,8 +304,8 @@ impl Tti for Z80Tti {
     /// both as one. Past four values (`bc`, `de`, `hl`, `iy`) a rewrite it
     /// rates equal costs frame traffic it does not see: shellsort -O1 664 B
     /// rewritten, 523 B as written (SDCC 445 B).
-    /// Renewed 2026-12-15 on shellsort -O1 664 B against 523 B (figure undated
-    /// in the marker); re-measure by 2027-01-07, owner z80.
+    /// Renewed 2026-12-15 on shellsort -O1 664 B against 523 B (first recorded
+    /// in #10265, 2026-11-18); re-measure by 2027-01-07, owner z80.
     fn lsr_register_step_loses_a_tie_above(&self) -> Option<u32> {
         Some(4)
     }
@@ -623,8 +624,8 @@ impl Tti for Z80Tti {
     /// meet the overwriting loops) and memmove_overlap -O3 (`fill` kept, +718 T
     /// for -100 B; the estimate saves 57 clocks, the copies fold more).
     /// Renewed 2026-12-15 on loop_fusion -O3 39,020 T against 299,430 T without
-    /// it (figure undated in the marker); re-measure by 2027-01-07, owner
-    /// z80.
+    /// it (first recorded in #8119, 2026-11-08); re-measure by 2027-01-07,
+    /// owner z80.
     fn inline_hints_known_loop_bound(&self) -> bool {
         true
     }
@@ -707,8 +708,8 @@ impl Tti for Z80Tti {
     /// `bench_queens` (it stays, 37 B, a 24 B array) into a `main` with no
     /// frame: `main` grew a frame and a copy of the body, 410 B against SDCC's
     /// 342 B, 379 B without it.
-    /// Renewed 2026-12-15 on queens -Os 410 B against 379 B without it (figure
-    /// undated in the marker); re-measure by 2027-01-07, owner z80.
+    /// Renewed 2026-12-15 on queens -Os 410 B against 379 B without it (first
+    /// recorded in #10266, 2026-11-18); re-measure by 2027-01-07, owner z80.
     fn inline_callee_that_stays_adds_a_caller_frame(&self) -> bool {
         true
     }

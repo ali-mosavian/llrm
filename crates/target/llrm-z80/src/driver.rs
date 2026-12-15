@@ -94,7 +94,8 @@ pub struct Request {
     /// measured median +34 ms, p90 +212 ms, max +6.6 s over the corpus). The
     /// real fix is the rotation/LSR interplay; the exit date is the
     /// revisit.
-    /// No recorded measure: exit 2026-12-31, measure by 2026-12-27, owner z80.
+    /// No recorded measure: exit 2026-12-31, card
+    /// docs/working/z80-expiry-card.md, measure by 2026-12-27, owner z80.
     pub oz_best_of: bool,
     /// DEVIATE Z80-SP-FRAME (owner z80, exit 2027-01-14): a function whose
     /// frame is addressed from SP is no larger and no slower than with IX
@@ -350,7 +351,7 @@ fn program_of(
         // compound_assignment_types Os/Oz +2 B. Layout and allocation
         // noise after the pin's own plan; no pass is wrong.
         // Renewed 2026-12-15 on switch_jump_table Os +4 B, switch_table_holes
-        // Os +2 B (figure undated in the marker); re-measure by
+        // Os +2 B (first recorded in #8214, 2026-11-08); re-measure by
         // 2027-01-07, owner z80.
         options.lower_switches = false;
         // Bytes first at every level: a recursive callee is a loop before the
@@ -500,7 +501,8 @@ pub fn selections_reusing(
     // (register_upper_half -Os +28 B; call_keeps -O1 all-calls form +65 B).
     // The selection is scheduled by `Source` and by `ILP` from one DAG.
     // Renewed 2026-12-15 on register_upper_half -Os +28 B, call_keeps -O1 +65 B
-    // (figure undated in the marker); re-measure by 2027-01-07, owner z80.
+    // (first recorded in #8968, 2026-11-11); re-measure by 2027-01-07,
+    // owner z80.
     let select =
         |module: &llrm_mir::module::Module, name: &str| -> (Result<Selection, String>, Result<Selection, String>) {
             SELECTED_NAMES.with(|held| held.borrow_mut().push(name.to_owned()));
@@ -856,8 +858,8 @@ impl llrm_mir::target::Machine for Z80Machine {
 /// pairs, 72 B each. Exit: none; the number is the target's price, as m16's
 /// `Dos::tuning` is.
 /// Renewed 2026-12-15 on tests/memcpy_limit.rs prices it (a 12 B struct copy
-/// was 72 B) (figure undated in the marker); re-measure by 2027-01-07, owner
-/// z80.
+/// was 72 B) (first recorded in #8831, 2026-11-10); re-measure by 2027-01-07,
+/// owner z80.
 const MEMCPY_STORES: usize = 1;
 
 /// `MaxStoresPerMemset` at every level (the pin's X86 values: 16, 8 at size):

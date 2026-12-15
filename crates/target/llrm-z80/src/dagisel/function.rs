@@ -88,8 +88,8 @@ pub fn builder_target() -> BuilderTarget {
     // (`narrowSDivOrSRem`, `narrowUDivOrURem`): `__udivsi3` where -O2
     // calls `__udivhi3` (nbody_fixed -O1, +375 B linked). `__divremhi4` gives 0
     // for `INT_MIN % -1`, so the narrow remainder is defined there.
-    // Renewed 2026-12-15 on nbody_fixed -O1 +375 B linked (figure undated in
-    // the marker); re-measure by 2027-01-07, owner z80.
+    // Renewed 2026-12-15 on nbody_fixed -O1 +375 B linked (first recorded
+    // in #10329, 2026-11-19); re-measure by 2027-01-07, owner z80.
     .with_narrow_divrem(EVT::I16, true)
 }
 

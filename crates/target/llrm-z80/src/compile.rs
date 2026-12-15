@@ -1408,8 +1408,8 @@ mod tests {
 /// level on 189 programs; both: -71 to -100 B, no program larger). Exit: a
 /// size-priced budget (Tti), today's behaviour below its size.
 /// Renewed 2026-12-15 on one order alone +17 to +66 B a level on 189 programs,
-/// both -71 to -100 B (figure undated in the marker); re-measure by 2027-01-07,
-/// owner z80.
+/// both -71 to -100 B (first recorded in #11454, 2026-12-09); re-measure by
+/// 2027-01-07, owner z80.
 fn allocate(
     function: MFunction,
     name: &str,
@@ -2173,8 +2173,8 @@ fn settle(
     // them. DEVIATE Z80-PLACE-OS (owner z80, exit 2027-01-14): not at -Os/-Oz,
     // where the whole-corpus A/B grew bytes (+124 B over 138 programs: a
     // rotated loop pushes a `jr` out of range and it becomes a `jp`).
-    // Renewed 2026-12-15 on whole-corpus A/B +124 B over 138 programs (figure
-    // undated in the marker); re-measure by 2027-01-07, owner z80.
+    // Renewed 2026-12-15 on whole-corpus A/B +124 B over 138 programs (first
+    // recorded in #10528, 2026-11-21); re-measure by 2027-01-07, owner z80.
     if !bytes_first {
         let odds = llrm_spike_mf::placement::loop_odds(&function);
         llrm_spike_mf::placement::place_blocks_priced::<_, Z80Registers>(&mut function, &odds, false, false, true);
@@ -3296,7 +3296,8 @@ fn split_loop_constant_stores(function: &mut MFunction) -> bool {
 /// `InlineSpiller::reMaterializeFor`; DEVIATE Z80-IMM-USES (owner
 /// z80, exit 2026-12-31). Whether anything changed. Linear in the
 /// instructions.
-/// No recorded measure: exit 2026-12-31, measure by 2026-12-27, owner z80.
+/// No recorded measure: exit 2026-12-31, card docs/working/z80-expiry-card.md,
+/// measure by 2026-12-27, owner z80.
 pub fn merge_lone_constant_stores(function: &mut MFunction) -> bool {
     let mut users: llrm_support::hash::HashMap<u32, usize> = llrm_support::hash::HashMap::default();
     let mut defs: llrm_support::hash::HashMap<u32, usize> = llrm_support::hash::HashMap::default();

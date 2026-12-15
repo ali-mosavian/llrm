@@ -22,7 +22,8 @@
 //! (`X86CallFrameOptimization`); `expand::push_arguments` is that pass, after
 //! allocation, and the stores are chained top word first (`LowerCall` joins
 //! them in a `TokenFactor`) so that every push stands at its store.
-//! No recorded measure: exit 2026-12-31, measure by 2026-12-27, owner z80.
+//! No recorded measure: exit 2026-12-31, card docs/working/z80-expiry-card.md,
+//! measure by 2026-12-27, owner z80.
 //!
 //! # See also
 //! `llvm/lib/Target/AVR/AVRISelLowering.cpp`: `LowerCall` (L1311),
