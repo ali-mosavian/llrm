@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/slpvectorize.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/slpvectorize.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/slpvectorize.rs sha256:e0ef169a5109eb11783f48004eb9226576603f4f7f258ef45cba8daacfcbde3e -->
+<!-- src: crates/opt/llrm-transforms/src/slpvectorize.rs sha256:d12073303396f520b41f0a4b09072571f93368db54005247506146251c846980 -->
 
 # slpvectorize
 
@@ -25,7 +25,7 @@ arithmetic, casts, compares, selects and `llvm.fmuladd` that make them
 (`slptree`); the first such window that pays is made and the function is
 looked at again, so no plan names a scalar another has gone from.
 
-DEVIATE SLP1 midend 2026-12-20 (row SLP1): the narrower tree `slptree`
+DEVIATE SLP1 midend 2027-03-13 (row SLP1): the narrower tree `slptree`
 states.
 
 ## Runs
