@@ -238,7 +238,7 @@ def LD16ri : Z80Inst<(outs GR16:$d), (ins i16imm:$v), "ld $d, $v", [(set i16:$d,
 // (`shouldAvoidImmediateInstFormsForSize`, X86ISelDAGToDAG.cpp#L371) counts the users the same way, but only at
 // optsize and with the threshold 2: x86 prices an immediate store as a register one.
 // DEVIATE Z80-IMM-USES: the threshold is the encoding table's bytes and it is not gated on optsize (an immediate
-// store is also slower). Owner llrm-z80-c, exit 2026-12-31.
+// store is also slower). Owner z80, exit 2027-03-13.
 def imm_stored_in_immediate_form : PatLeaf<(imm), [{ return immStoredInImmediateForm(N); }]>;
 
 // ld r,(hl) / ld (hl),r / ld (hl),n: the pointer is HL.
