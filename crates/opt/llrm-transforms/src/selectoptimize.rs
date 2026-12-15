@@ -1269,14 +1269,16 @@ pub fn select_optimize(
     !groups.is_empty()
 }
 
-/// DEVIATE SELOPT-MINMAX (owner x86-m32-b, exit 2027-03-13; measured #10286 2026-11-18: x_heapsort -O3 38,726 -> 35,085 clk, 378 -> 365 B; re-measure by 2027-01-14): `smax(x, y)`
-/// beside `x < y ? p : q` is `x < y ? y : x`, a select of the compare already
-/// there. The pin's group is the selects of one condition, and an intrinsic is
-/// no select, so heapsort's `child = a[c] < a[c+1] ? c+1 : c; v = smax(a[c],
-/// a[c+1])` was two branches (and the second compare again, in a block of its
-/// own): gcc and the one-diamond form are 36.7k and 35.1k clk against 39.9k.
-/// Only for a compare of the operands the block has before the intrinsic, in
-/// either order and any strictness: the operands tie the same value.
+/// DEVIATE SELOPT-MINMAX (owner x86-m32-b, exit 2027-03-13; measured #10286
+/// 2026-11-18: x_heapsort -O3 38,726 -> 35,085 clk, 378 -> 365 B; re-measure by
+/// 2027-01-14): `smax(x, y)` beside `x < y ? p : q` is `x < y ? y : x`, a
+/// select of the compare already there. The pin's group is the selects of one
+/// condition, and an intrinsic is no select, so heapsort's `child = a[c] <
+/// a[c+1] ? c+1 : c; v = smax(a[c], a[c+1])` was two branches (and the second
+/// compare again, in a block of its own): gcc and the one-diamond form are
+/// 36.7k and 35.1k clk against 39.9k. Only for a compare of the operands the
+/// block has before the intrinsic, in either order and any strictness: the
+/// operands tie the same value.
 fn min_max_to_selects(
     env: &Env,
     function: &mut Function,
