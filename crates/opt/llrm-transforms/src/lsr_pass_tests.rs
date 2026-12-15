@@ -2309,3 +2309,31 @@ fn a_narrow_counter_is_not_a_truncation_of_a_wider_recurrence_in_real_mode() {
     let after = printed(&module);
     assert!(!after.contains("trunc i32"), "the counter stays 16 bits: {after}");
 }
+
+/// The forests one `reduced_on` of `text` built.
+fn forests_of(
+    text: &str,
+    inputs: &[&[i128]],
+) -> u64 {
+    let before = llrm_mir::counts::get(llrm_mir::counts::Event::Forests);
+    let _ = reduced_on(FLAT, text, "i486", inputs);
+    llrm_mir::counts::get(llrm_mir::counts::Event::Forests) - before
+}
+
+/// A loop in loop-simplify form: the check's forest is the session's. LSR built
+/// a second for its session (2 per function over 75 QB units, arm64 -O2).
+#[test]
+fn the_check_forest_is_the_session_of_a_function_in_loop_simplify_form() {
+    let text = "define i32 @f(i32 %n) {\ne0:\n  %buf = alloca [64 x i32]\n  br label %h\nh:\n  %i = phi i32 [ 0, %e0 ], [ %j, %h ]\n  %a = getelementptr i32, ptr %buf, i32 %i\n  store i32 %i, ptr %a\n  %j = add i32 %i, 1\n  %c = icmp slt i32 %j, %n\n  br i1 %c, label %h, label %x\nx:\n  ret i32 0\n}\n";
+    let built = forests_of(text, &[&[5]]);
+    assert_eq!(built, 1, "the check's forest is the session's (was 2)");
+}
+
+/// A loop entered from two blocks: the check changes the CFG, so its forest is
+/// stale and the session builds its own.
+#[test]
+fn the_session_builds_its_own_forest_when_loop_simplify_changed_the_function() {
+    let text = "define i32 @f(i1 %c, i32 %n) {\ne0:\n  %buf = alloca [64 x i32]\n  br i1 %c, label %p, label %q\np:\n  br label %h\nq:\n  br label %h\nh:\n  %i = phi i32 [ 0, %p ], [ 1, %q ], [ %j, %h ]\n  %a = getelementptr i32, ptr %buf, i32 %i\n  store i32 %i, ptr %a\n  %j = add i32 %i, 1\n  %d = icmp slt i32 %j, %n\n  br i1 %d, label %h, label %x\nx:\n  ret i32 0\n}\n";
+    let built = forests_of(text, &[&[1, 5], &[0, 5]]);
+    assert_eq!(built, 3, "the check, the one after the change and the session's own: none handed back");
+}
