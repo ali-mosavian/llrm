@@ -4284,7 +4284,7 @@ impl<'a> TypeLegalizer<'a> {
                 CondCode::SetULe => (CondCode::SetUGe, true),
                 other => (other, false),
             };
-            // DEVIATE CC1 (owner x86-m16, exit 2026-12-21; measured 2026-11-30:
+            // DEVIATE CC1 (owner x86-m16, exit 2027-03-13, re-measure by 2027-01-14; measured 2026-11-30:
             // dropping it costs +22 B in 3 of 230 m16 -Os cells,
             // jpeg_single +16, switch_i64 +4, wrapv_overflow_check
             // +2, and wins none): against a constant, `x > c` is `x

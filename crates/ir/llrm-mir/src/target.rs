@@ -903,7 +903,7 @@ pub struct Tuning {
     /// +1.9% clk (+500), +12 B; corpus m32 -O1 +38 B, -O2 +81, -Os -15;
     /// goes when the pin's is no worse): see `Tti::lsr_phi_operand_uses`.
     pub lsr_phi_operand_uses: bool,
-    /// DEVIATE LU14 (on a flat target; owner x86-m16, exit 2026-12-21; m32
+    /// DEVIATE LU14 (on a flat target; owner x86-m16, exit 2027-03-13, re-measure by 2027-01-14; m32
     /// dropped it 2026-11-30: with the pin's order QB m32 is -103 B at -O2
     /// and -53 B at -Os, clocks equal on 14 programs): LSR's
     /// search also takes the uses in the opposite order and keeps that
