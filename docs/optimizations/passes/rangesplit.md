@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/rangesplit.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/rangesplit.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/rangesplit.rs sha256:fe069d5a7bdcfe2a440f50c5ac3771eb7da0fdb7aeb6759c37e820829291c005 -->
+<!-- src: crates/opt/llrm-transforms/src/rangesplit.rs sha256:8dd0c5db9ecd2babd357495c3ee862337fd1a1a3fdb11d00b4949ca9a89c60fc -->
 
 # rangesplit
 
@@ -14,12 +14,14 @@ goes to `x` and back); two compares leave it alone. This pass undoes the
 join for the branches whose subtract feeds nothing else; the driver prices
 the function with and without it and keeps the cheaper.
 
-DEVIATE 6502-RANGE (owner llrm-target-6502, exit 2026-12-15): it is not
+DEVIATE 6502-RANGE (owner 6502, exit 2027-01-14): it is not
 LLVM's. The pin has the join (`foldRangeChecks`,
 `SimplifyBranchOnICmpChain`) and no inverse; llvm-mos keeps the two compares
 of `c >= 'a' && c <= 'z'` (k_strupper, 47 B / 412 clocks). Exit: the
 target's own cost for the join in SimplifyCFG's `FoldBranchToCommonDest`,
 once it can tell a branch from a value.
+Renewed 2026-12-15 on k_strupper 47 B / 412 clocks (first recorded in #9836,
+2026-11-14); re- measure by 2027-01-07, owner 6502.
 
 ## Runs
 In the 6502 driver, per function, priced with and without the split

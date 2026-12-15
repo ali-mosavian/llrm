@@ -333,6 +333,15 @@ impl Dominance {
         Self::new(Rc::new(DomTree::of(function)))
     }
 
+    /// The tree of `function` as a shared handle (see [`Dominance::tree`]).
+    pub fn shared_tree(
+        &self,
+        function: &Function,
+    ) -> Rc<DomTree> {
+        self.tree(function);
+        Rc::clone(self.0.tree.get().expect("tree was just resolved"))
+    }
+
     /// The tree of `function`: the edits queued since it was true applied now
     /// as one batch, or the tree built afresh where the log cannot tell them.
     pub fn tree(
@@ -634,11 +643,19 @@ pub fn loops_of(function: &Function) -> Vec<Loop> {
 impl Shape {
     /// Of a body no manager holds.
     pub fn of(function: &Function) -> Self {
+        Self::with_info(function).0
+    }
+
+    /// [`Shape::of`], and the `LoopInfo` it read the loops from: a caller that
+    /// goes on to need the tree and loops themselves (a `ScevSession`) does
+    /// not build them again.
+    pub fn with_info(function: &Function) -> (Self, LoopInfo) {
         DERIVED.with(|count| count.set(count.get() + 1));
         llrm_mir::counts::bump(llrm_mir::counts::Event::Shapes);
         let dominance = Dominance::of(function);
-        let loops = natural(function, &LoopInfo::analyze(function, || dominance.tree(function)));
-        Self { dominance, loops }
+        let info = LoopInfo::analyze(function, || dominance.tree(function));
+        let loops = natural(function, &info);
+        (Self { dominance, loops }, info)
     }
 }
 

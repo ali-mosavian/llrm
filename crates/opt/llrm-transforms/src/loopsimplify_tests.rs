@@ -1002,3 +1002,37 @@ declare i32 @next(i32)
     };
     assert_eq!((count(&before), count(&after)), (1, 1), "eight back edges are merged into one latch, not nested");
 }
+
+/// `simplified_keeping` on a function it changes (two entries to the loop)
+/// handed back the forest it had checked, true of the function before the
+/// change: a caller reading it saw a loop the new bridge had split. It hands
+/// nothing back, so the caller builds afresh.
+#[test]
+fn test_simplified_keeping_hands_back_nothing_when_a_loop_changed() {
+    let mut module = parsed(TWO_ENTRIES);
+    let (_, function) = module.function_mut("f").expect("@f");
+    let (changed, held) = super::simplified_keeping(function);
+    assert!(changed, "the two entries are grouped");
+    assert!(held.is_none(), "the forest of the function before the change is not handed back");
+}
+
+/// A function already in the form: `simplified_keeping` built one forest, not
+/// two (`simplified` built the check's and the caller built its own: 2 per
+/// function in LoopVectorize and LoopLoadElim over 75 QB units), and hands
+/// back the tree and loops it checked.
+#[test]
+fn test_simplified_keeping_builds_one_forest_and_hands_it_back_when_nothing_changed() {
+    let mut module = parsed(
+        "define i16 @f(i16 %n) {\nb0:\n  br label %h\n\nh:\n  %i = phi i16 [ 0, %b0 ], [ %j, %h ]\n  %j = add i16 %i, 1\n  %c = icmp slt i16 %j, %n\n  br i1 %c, label %h, label %x\n\nx:\n  ret i16 %j\n}\n",
+    );
+    let (_, function) = module.function_mut("f").expect("@f");
+    let forests = llrm_mir::counts::get(llrm_mir::counts::Event::Forests);
+    let (changed, held) = super::simplified_keeping(function);
+    let built = llrm_mir::counts::get(llrm_mir::counts::Event::Forests) - forests;
+    assert!(!changed);
+    let held = held.expect("nothing changed: the check's tree and loops are handed back");
+    assert_eq!(built, 1, "one forest built for the check");
+    assert_eq!(held.loops.top_level_loops().count(), 1);
+    let tail = *function.layout().last().expect("a block");
+    assert!(held.tree.dominates(function.entry().expect("entry"), tail), "the tree is the function's");
+}

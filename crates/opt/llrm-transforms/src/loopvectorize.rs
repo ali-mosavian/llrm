@@ -709,10 +709,11 @@ fn extract(
                 // is a reverse access (`CM_Widen_Reverse`), widened on the
                 // lowest address of its lanes. The pin's reverses cancel
                 // (`simplifyReverses`) when every access of the loop is one,
-                // and then no lane is permuted. DEVIATE LV-R1 arm64 2026-12-15
-                // (closes when class row VEC lands): any
-                // other access of such a loop would keep a reverse
-                // `shufflevector`, which the arm64 selector declines
+                // and then no lane is permuted. DEVIATE LV-R1 arm64 2027-01-14
+                // (closes when class row VEC lands; re-measure by 2027-01-07,
+                // owner arm64): any other access of such a loop
+                // would keep a reverse `shufflevector`, which
+                // the arm64 selector declines
                 // (VEC1). `CM_Scalarize` of an access whose stride is no
                 // constant: the address is replicated per lane,
                 // so it must be arithmetic of the induction and of
@@ -1249,8 +1250,8 @@ fn extract(
     }
     // The lanes of an induction count down in iteration order, those of a
     // reverse access in memory order: the pin reverses one of them.
-    // DEVIATE LV-R1 arm64 2026-12-15 (closes when class row VEC lands): left
-    // scalar.
+    // DEVIATE LV-R1 arm64 2027-01-14 (closes when class row VEC lands;
+    // re-measure by 2027-01-07, owner arm64): left scalar.
     if reverse
         && steps.iter().any(|one| matches!(one, Step::Induction(_)))
         && steps.iter().any(|one| matches!(one, Step::Access(_)))
@@ -2450,8 +2451,8 @@ impl FunctionPass for LoopVectorize {
         if opt_size && !tti.vectorizes_at_size() {
             return PreservedAnalyses::all();
         }
-        let mut changed = crate::loopsimplify::simplified(unit.function);
-        let mut session = ScevSession::of(unit.context, unit.function, &outer);
+        let (mut changed, held) = crate::loopsimplify::simplified_keeping(unit.function);
+        let mut session = crate::loopsimplify::session_over(unit.context, unit.function, &outer, held);
         let inner: Vec<BlockId> = {
             let (_, env) = session.split(unit.layout, &outer.globals, &outer.metadata);
             let loops = env.loops.get_loops_in_preorder();
@@ -2592,8 +2593,8 @@ impl FunctionPass for LoopVectorize {
                 let widen_compares = self.compares || tti.selects_vector_compares();
                 // The groups; a gapped load group needs a scalar epilogue,
                 // which the skeleton does not keep (DEVIATE LV-I3 arm64
-                // 2026-12-15 (closes when class row VEC lands)):
-                // released.
+                // 2027-01-14 (closes when class row VEC lands; re-measure by
+                // 2027-01-07, owner arm64)): released.
                 let groups = (self.interleaves || tti.selects_interleaved_accesses()).then(|| {
                     let mut groups = InterleavedAccessInfo::analyze(se, &cx, header, &lai, false);
                     groups.invalidate_groups_requiring_scalar_epilogue();

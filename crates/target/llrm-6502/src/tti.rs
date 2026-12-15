@@ -251,7 +251,7 @@ impl Tti for Mos6502 {
         true
     }
 
-    /// DEVIATE INLINE-SPEED-TRIAL (owner 6502, exit 2026-12-20, row
+    /// DEVIATE INLINE-SPEED-TRIAL (owner 6502, exit 2027-01-14, row
     /// 6502-INLINE-RATE): a copy the rate refused is built inlined as well
     /// and kept where the finished program wins in clocks at 3 a byte
     /// (`driver::inline_pays`). Exit: the inliner's own price sees what a copy
@@ -292,10 +292,12 @@ impl Tti for Mos6502 {
     /// The inliner itself refuses every copy that grows the code at -O2/-O3,
     /// at a rate no clocks repay; the refused copies it notes are judged on
     /// finished programs at 3 clocks a byte (`driver::inline_pays`, user
-    /// ruling 2026-11-25). DEVIATE 6502-RATE (owner 6502, exit 2026-12-20,
+    /// ruling 2026-11-25). DEVIATE 6502-RATE (owner 6502, exit 2027-01-14,
     /// row 6502-INLINE-RATE): a price in the inliner sees neither the outliner
     /// nor what the copy folds, and the pin's threshold alone does not price
     /// the bytes.
+    /// Renewed 2026-12-15 on row 6502-INLINE-RATE (first recorded in #9943,
+    /// 2026-11-15); re- measure by 2027-01-07, owner 6502.
     fn speed_inline_milliclocks_per_byte(&self) -> i64 {
         1 << 40
     }
