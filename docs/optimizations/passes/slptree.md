@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/slptree.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/slptree.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/slptree.rs sha256:838e444c6905f579f8fd9caed5cb2649d0465085e0cc56cc3a558470eda1d5ec -->
+<!-- src: crates/opt/llrm-transforms/src/slptree.rs sha256:12079b15cf6beb8644206f989aac15284eb852ef40199e8d70fed7acb64abd28 -->
 
 # slptree
 
@@ -25,7 +25,7 @@ extract of its lane; the tree is taken below the `slp-threshold` of 0.
 `vectorizeTree` makes each bundle's vector after its last scalar, and the
 vector store at the last store.
 
-DEVIATE SLP1 midend 2026-12-20 (closes with row SLP1, which documents the
+DEVIATE SLP1 midend 2027-03-13 (closes with row SLP1, which documents the
 gaps and the census): the tree has no reordered or reversed loads, no
 alternate-opcode or gather-of-loads entries. A scalar the tree uses as a
 gather lane makes a seed, insert or reduction tree not form; in a store tree
@@ -34,7 +34,7 @@ the lanes of one bundle are a shuffle of its vector. An external user placed
 before its bundle's last scalar is moved after the bundle (`slpschedule`),
 as `BlockScheduling` does.
 
-DEVIATE SLP3 midend 2026-12-20 cost +3 Ir matmul O3 x86_64 (closes
+DEVIATE SLP3 midend 2027-03-13 cost +3 Ir matmul O3 x86_64 (e65cec65bb 2026-12-20; re-measure by 2027-01-14) (closes
 with row SLP3): `slpschedule`'s memory edges are the order
 of the writes, with no alias analysis (`calculateDependencies`,
 `isAliased`), and the copyable elements of `buildInstructionsState`

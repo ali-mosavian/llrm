@@ -20,7 +20,7 @@
 //! `vectorizeTree` makes each bundle's vector after its last scalar, and the
 //! vector store at the last store.
 //!
-//! DEVIATE SLP1 midend 2026-12-20 (closes with row SLP1, which documents the
+//! DEVIATE SLP1 midend 2027-03-13 (closes with row SLP1, which documents the
 //! gaps and the census): the tree has no reordered or reversed loads, no
 //! alternate-opcode or gather-of-loads entries. A scalar the tree uses as a
 //! gather lane makes a seed, insert or reduction tree not form; in a store tree
@@ -29,7 +29,7 @@
 //! before its bundle's last scalar is moved after the bundle (`slpschedule`),
 //! as `BlockScheduling` does.
 //!
-//! DEVIATE SLP3 midend 2026-12-20 cost +3 Ir matmul O3 x86_64 (closes
+//! DEVIATE SLP3 midend 2027-03-13 cost +3 Ir matmul O3 x86_64 (e65cec65bb 2026-12-20; re-measure by 2027-01-14) (closes
 //! with row SLP3): `slpschedule`'s memory edges are the order
 //! of the writes, with no alias analysis (`calculateDependencies`,
 //! `isAliased`), and the copyable elements of `buildInstructionsState`
@@ -1276,7 +1276,7 @@ impl Builder<'_, '_, '_> {
     }
 
     /// `canReuseExtract`: the `extractelement`s read lane `i` of one vector of
-    /// their own count at `i`, in order (DEVIATE SLP1 midend 2026-12-20 (row
+    /// their own count at `i`, in order (DEVIATE SLP1 midend 2027-03-13 (row
     /// SLP1): no other order, no resize, no vector the
     /// tree makes); the vector.
     fn extracted_vector(
@@ -2740,7 +2740,7 @@ fn entry_costs(
                     None => gathered.then_some(tree.block),
                 };
                 if let Some(block) = place {
-                    // DEVIATE SLP1 midend 2026-12-20 (row SLP1): the extract
+                    // DEVIATE SLP1 midend 2027-03-13 (row SLP1): the extract
                     // of an extract (the
                     // pin keeps the scalar when it costs less) is not made.
                     if matches!(entry.kind, Kind::Extract(_)) {

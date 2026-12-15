@@ -13,7 +13,7 @@
 //! `getGatherCost` (l.21526) price the inserts, `finalize` (l.15683) the
 //! shuffle of the reuse mask over the packed lanes.
 //!
-//! DEVIATE SLP1 midend 2026-12-20 (row SLP1): no undef
+//! DEVIATE SLP1 midend 2027-03-13 (row SLP1): no undef
 //! lane, no `isGatherShuffledEntry` (a gather read from another entry's
 //! vector), no alternate-opcode bundles, loads that scatter or stride; a bundle
 //! the pin keeps unpacked with its repeats (`UseOriginal`) is a gather here; a
