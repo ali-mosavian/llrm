@@ -226,10 +226,11 @@ fn complaint(source: &str) -> Option<String> {
     (!said.status.success()).then(|| String::from_utf8_lossy(&said.stderr).trim().to_string())
 }
 
-/// DEVIATE VEC10 arm64 2026-12-15 (closes when class row VEC lands): the
-/// operations the compiler refuses, as `(operation, the refusal's text)`: a row
-/// covers every vector type that fails that way. A refusal not listed fails the
-/// test, and so does a row nothing needs. A panic is never listed.
+/// DEVIATE VEC10 arm64 2027-01-14 (closes when class row VEC lands; re-measure
+/// by 2027-01-07, owner arm64): the operations the compiler refuses, as
+/// `(operation, the refusal's text)`: a row covers every vector type that fails
+/// that way. A refusal not listed fails the test, and so does a row nothing
+/// needs. A panic is never listed.
 const REFUSED: &[(&str, &str)] = &[
     // `CLZ`, `RBIT` and the saturating arithmetic have no instruction; `CNT`
     // is bytes only, so `ctpop`, `cttz` and `bitreverse` of wider lanes have no
