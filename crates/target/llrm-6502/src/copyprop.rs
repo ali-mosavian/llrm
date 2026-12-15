@@ -16,7 +16,7 @@
 //!   lda rc3; sta rc5; lda rc4  => txa; sta rc5; lda rc2        (rc4 is now dead)
 //! ```
 //!
-//! DEVIATE MCP1 (owner 6502, exit 2026-12-31): the pin asks the register
+//! DEVIATE MCP1 (owner 6502, exit 2027-03-13): the pin asks the register
 //! class whether a copy's source may replace its destination
 //! (`isForwardableRegClassCopy`, MachineCopyPropagation.cpp#L706). The 6502 has
 //! no classes: the question is which opcodes take which operand form (a memory
@@ -24,8 +24,9 @@
 //! register never is), and a substitute cell must be zero page when the old
 //! one is (`same_form`). Evidence: `tests/copyprop.rs`; exit when the allocator
 //! states operand forms as classes.
-//! No recorded measure: exit 2026-12-31, card docs/working/6502-expiry-card.md,
-//! measure by 2026-12-27, owner 6502.
+//! Off minus on, 6502 sim65, tests/run/c, 162 programs: Os +108 B / +257 K clk
+//! (35 cells), O1 +116 B / +330 K clk, O2 +200 B / -621 K clk.
+//! Renewed 2026-12-15, exit 2027-03-13, re-measure by 2027-01-14, owner 6502.
 //!
 //! DEVIATE MCP2 (owner 6502, exit 2027-03-13): a copy sets the zero and
 //! sign flags on the 6502. A transfer or load that is removed must leave the
@@ -47,14 +48,15 @@
 //! (`an_indexed_store_a_call_and_a_label_end_the_tracked_cells`).
 //! Renewed 2026-12-15, owner 6502.
 //!
-//! DEVIATE MCP4 (owner 6502, exit 2026-12-31): the pin forwards a copy's
+//! DEVIATE MCP4 (owner 6502, exit 2027-03-13): the pin forwards a copy's
 //! source into an address operand (`MachineCopyPropagation` reads every use
 //! operand). The 6502's address is a zero-page pair read through `(rcN),y`, so
 //! the pair is forwarded as one: when `rcN` and `rcN+1` each hold what an
 //! adjacent pair `rcM`, `rcM+1` holds, the use reads `(rcM),y` and the copy
 //! dies (`tests/copyprop.rs`).
-//! No recorded measure: exit 2026-12-31, card docs/working/6502-expiry-card.md,
-//! measure by 2026-12-27, owner 6502.
+//! Off minus on, same programs: Os +24 B / +5 K clk (11 cells), O1 +7 B / +0.9
+//! K clk, O2 -1 B / +0.7 K clk (4 cells): off is 1 B smaller there. Renewed
+//! 2026-12-15, exit 2027-03-13, re-measure by 2027-01-14, owner 6502.
 //!
 //! # Where it runs
 //! After allocation, as the pin does twice: after the register rewrite
