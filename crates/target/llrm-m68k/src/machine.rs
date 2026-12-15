@@ -699,7 +699,7 @@ impl Tti for M68k {
         }
     }
 
-    /// DEVIATE UNROLL-OS-TRIAL-M68K (owner m68k, exit 2026-12-31): the unrolled
+    /// DEVIATE UNROLL-OS-TRIAL-M68K (owner m68k, exit 2027-03-13): the unrolled
     /// size up to which a loop the -Os threshold refused is unrolled on
     /// trial; the driver keeps it where the finished functions are smaller
     /// (as x86-m32's 30). The pin never unrolls at -Os past its threshold.
@@ -707,6 +707,11 @@ impl Tti for M68k {
     /// and 27 programs larger, none smaller), QuickrBasic unchanged. The
     /// speed trials read it too (-O2/-O3, judged by clocks): off, 57 of 62
     /// moved corpus cells are slower and QB 68020 is 1.6/1.8 KB smaller.
+    /// Renewed 2026-12-15 (trial on minus off, one binary,
+    /// `LLRM_NO_UNROLL_TRIAL`): corpus -Os -3,456/-3,212 B (68000/68020;
+    /// 23/24 programs smaller, none larger), QB -Os 0 B (29/30 trials run,
+    /// none kept), compile +13.5/+13.9%. Re-measure by 2027-01-14, owner
+    /// m68k.
     fn unroll_trial_at_size(&self) -> Option<u32> {
         Some(100)
     }
@@ -719,7 +724,7 @@ impl Tti for M68k {
         true
     }
 
-    /// DEVIATE UNROLL-O1-TRIAL (owner m68k, exit 2026-12-31): the same bar at
+    /// DEVIATE UNROLL-O1-TRIAL (owner m68k, exit 2027-03-13): the same bar at
     /// -O1, where the pin does not unroll past its threshold and gcc does:
     /// the driver keeps the unrolled module where its finished functions are
     /// no larger and no slower (float_in_memory_loop: 16 `fadd`s on a constant
@@ -731,6 +736,11 @@ impl Tti for M68k {
     /// mul_constants 13x), corpus +1.8/+0.9 KB. Against it: jpeg_fixed 68000
     /// is 10% faster without (enough to make the 68000 net 58 M clk faster),
     /// and QuickrBasic 1.5/1.9 KB smaller.
+    /// Renewed 2026-12-15 (trial on minus off, corpus -O1): 68000 -998 B, 40
+    /// cells changed, 3 slower (worst +2.8%), net -8.81 M clk; 68020 +178 B, 25
+    /// changed, 2 slower (worst +1.4%), net -314 K clk; QB -O1 +4,482/+5,298 B,
+    /// compile +10.7/+13.5%. The 68020 clock verdict covers 112 of 180 cells
+    /// (the rest are bounds). Re-measure by 2027-01-14, owner m68k.
     fn unroll_trial_threshold(&self) -> Option<u32> {
         Some(100)
     }
@@ -759,7 +769,7 @@ impl Tti for M68k {
         self.cpu.at_least(crate::dagisel::hooks::Cpu::M68020)
     }
 
-    /// DEVIATE UNROLL-NEST-TRIAL (owner m68k, exit 2026-12-31): without it
+    /// DEVIATE UNROLL-NEST-TRIAL (owner m68k, exit 2027-03-13): without it
     /// (2026-12-08) -O2 and -O3 are worse than -O1. With it, corpus clocks of
     /// the programs that change: 68000 all 5 faster (mul_constants 39x,
     /// recsum and sfm16_dbg fold); 68020 geomean -33%/-32% (-O2/-O3). Costs:
@@ -768,6 +778,13 @@ impl Tti for M68k {
     /// 68020 (68000: QuickrBasic unchanged, corpus 5.9 KB smaller); QuickrBasic
     /// clocks equal within noise (#11132); compiling the corpus at -O2 68020
     /// runs 24% more instructions (recdeep 7x).
+    /// Renewed 2026-12-15 (trial on minus off; outputs equal in 174-176 of 180
+    /// cells a level, big ratios are folds read in the asm): 68020 -O2/-O3
+    /// corpus +954/+10,350 B, 20/19 cells faster, no cell more than +1.3%
+    /// slower, net -323 K/-43.2 M clk; 68000 -O2/-O3 3 cells, -5,670 B,
+    /// -3.13 M clk; compile +24%. The clock verdict covers 88-119 of 180
+    /// cells on the 68020 (the rest are bounds). Re-measure by 2027-01-14,
+    /// owner m68k.
     fn unroll_trial_nests_at_speed(&self) -> bool {
         true
     }
