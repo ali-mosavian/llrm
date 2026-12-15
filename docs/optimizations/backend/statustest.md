@@ -1,11 +1,12 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/statustest.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/statustest.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/statustest.rs sha256:116f7c2c9fd5a45e801152e1e29097dcdffffcc2e761375c5a14578282112ef2 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/statustest.rs sha256:e313becae4dcacddc8db9008467bc50eafdee9f2560b8fc0a940ff31ee51d8a4 -->
 
 # statustest
 
 An x87 compare read from the status word: `fnstsw ax; test ah, mask; jcc`
-for `fnstsw ax; sahf; jcc`. DEVIATE X87-FCMP-AH (owner x87, exit
-2026-12-21; no pin pass: the pin's `SAHF` is kept everywhere; dropping it
+for `fnstsw ax; sahf; jcc`. DEVIATE X87-FCMP-AH (owner x87, exit 2026-12-31;
+no recorded measure, card docs/working/x87-expiry-card.md, measure by
+2026-12-27; no pin pass: the pin's `SAHF` is kept everywhere; dropping it
 costs a clock a compare on the 486, `sahf` 2 against `test r8, imm` 1, so it
 stays). gcc's
 `ix86_expand_fp_compare` makes the same choice; its code is not translated.

@@ -2376,10 +2376,12 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE UP1-CALL-O1 (owner x87, exit 2026-12-15: measured on m68k -O1,
-    /// renewed or dropped): the size-neutral rule above prices a call the
-    /// copies keep as one instruction with its operands, where the pin's
-    /// analysis gives up on a call (gcc's `estimate_num_insns` prices it).
+    /// DEVIATE UP1-CALL-O1 (owner x87, exit 2026-12-31; no recorded measure,
+    /// card docs/working/x87-expiry-card.md, measure by 2026-12-27: measured on
+    /// m68k -O1, renewed or dropped): the size-neutral rule above prices a
+    /// call the copies keep as one instruction with its operands, where the
+    /// pin's analysis gives up on a call (gcc's `estimate_num_insns` prices
+    /// it).
     fn unroll_o1_prices_calls(&self) -> bool {
         false
     }
@@ -3402,7 +3404,9 @@ pub trait Tti {
         }
     }
 
-    /// DEVIATE LSR-PREFIX (owner anyisa, exit 2026-12-22): what stepping a
+    /// DEVIATE LSR-PREFIX (owner anyisa, exit 2027-03-13): measured -2.16%
+    /// modelled clocks, row LSR-PREFIX in docs/working/above-main-rows.md
+    /// (#10785, 2026-11-24); re-measure by 2027-01-14. What stepping a
     /// recurrence of type `ty` costs beyond one add. Real mode steps a 32-bit
     /// value with an operand-size prefix, a clock the pin's `LSRCost` does not
     /// see: a 16-bit counter built as a truncation of a wider recurrence
