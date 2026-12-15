@@ -382,17 +382,21 @@ pub struct Tuning {
     /// 2026-12-21, measured 2026-11-30 QB m32 -Os: ours is -167 B vs the pin in
     /// 12 modules, -O2 none): bounds itself to the pin's limit.
     pub rep_stos_at_size_max: u64,
-    /// DEVIATE TRIAL-CAP anyisa 2026-12-20 bytes saved per G of compile
-    /// re-measured; where it is poor the trial set shrinks, the cap does not
-    /// move: a size bound on the trials, read through [`Tuning::trial_builds`].
-    /// A trial builds the module or the function again (8-14x a build on QB
-    /// arm64 -Os); a function past this many instructions in the first build
-    /// leaves fewer, by [`Tuning::trial_decay_milli`]. Each target counts in
-    /// its own unit: arm64 emitted words, x86 IR instructions, m68k machine
-    /// instructions. m68k: 5,000 (synth.c at -O1, 21 builds of a
-    /// 17,000-instruction function: 311 s, 20 s capped); x86 and arm64 2,000
-    /// (QB exec.c -Os built 7 times, 59.6 G against 2.5 G for clang). `None`:
-    /// the pin's, which builds once.
+    /// DEVIATE TRIAL-CAP anyisa 2027-01-14 (recorded in rows
+    /// X86-M32-TRIAL-CAP: d_faces 5,111 -> 5,215 B, compile instructions
+    /// 0.23x, and M68K-OS-TRIAL-CAP: suggest.c cap 3,000 -> 2,000 +160 B on
+    /// 68000, user ruling 2026-11-26; re-measure by 2027-01-07, owner anyisa):
+    /// bytes saved per G of compile re-measured; where it is poor the trial set
+    /// shrinks, the cap does not move: a size bound on the trials, read
+    /// through [`Tuning::trial_builds`]. A trial builds the module or the
+    /// function again (8-14x a build on QB arm64 -Os); a function past this
+    /// many instructions in the first build leaves fewer, by
+    /// [`Tuning::trial_decay_milli`]. Each target counts in its own unit:
+    /// arm64 emitted words, x86 IR instructions, m68k machine instructions.
+    /// m68k: 5,000 (synth.c at -O1, 21 builds of a 17,000-instruction
+    /// function: 311 s, 20 s capped); x86 and arm64 2,000 (QB exec.c -Os
+    /// built 7 times, 59.6 G against 2.5 G for clang). `None`: the pin's,
+    /// which builds once.
     pub trial_insts_max: Option<usize>,
     /// `trial_insts_max` for a build that wants size, where it differs: the
     /// speed builds' trials can pay for a big function what the size builds'
