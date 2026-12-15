@@ -619,11 +619,13 @@ pub struct Tuning {
     /// (`backwardthreading.rs`). The pin has neither; gcc's `threadfull1` and
     /// `vrp1` do both. false: the pin's pipeline.
     pub threads_by_relation: bool,
-    /// DEVIATE BACKTHREAD-M32 (owner x87-b, exit 2026-12-15): backward
+    /// DEVIATE BACKTHREAD-M32 (owner x86-m32, exit 2027-01-14): backward
     /// threading (`backwardthreading.rs`, no LLVM pass) runs. false at m32:
     /// of 121 programs it changes 13 at -O2/-O3 and moves none by more than
     /// 0.2% in clocks, while its copies of a peeled ladder cost x_ld_matmul
-    /// -O3 +8.1% clocks and 1,615 B, queens -O3 +8.3% and 3,706 B.
+    /// -O3 +8.1% clocks and 1,615 B, queens -O3 +8.3% and 3,706 B (A/B
+    /// 2026-11-18, detail at the m32 target); re-measure by 2027-01-07, owner
+    /// x86-m32.
     pub backward_threading: bool,
     /// `sinkCommonInsts` in every `SimplifyCFG` of a function that is
     /// optimized for size, as the pin's `-sink-common-insts` (its default is
