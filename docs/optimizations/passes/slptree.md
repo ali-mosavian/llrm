@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/slptree.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/slptree.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/slptree.rs sha256:12079b15cf6beb8644206f989aac15284eb852ef40199e8d70fed7acb64abd28 -->
+<!-- src: crates/opt/llrm-transforms/src/slptree.rs sha256:152b82cc590d4bae8ecd15dcf5c5eb367a660423b160e4e6eb3df8f4a046e81b -->
 
 # slptree
 
@@ -34,21 +34,22 @@ the lanes of one bundle are a shuffle of its vector. An external user placed
 before its bundle's last scalar is moved after the bundle (`slpschedule`),
 as `BlockScheduling` does.
 
-DEVIATE SLP3 midend 2027-03-13 cost +3 Ir matmul O3 x86_64 (e65cec65bb 2026-12-20; re-measure by 2027-01-14) (closes
-with row SLP3): `slpschedule`'s memory edges are the order
-of the writes, with no alias analysis (`calculateDependencies`,
-`isAliased`), and the copyable elements of `buildInstructionsState`
-(`slpcopyable`) are instruction lanes under an integer operation, fewer than
-half of a bundle of three or more: an extractelement lane (`e + 0`), a
-constant or argument lane, and a bundle with half or more copyable lanes
-(`CheckOperand`, L11290-11330) are a gather, so matmul O3 is 656 against
-the pin's 653 (`native.py`). `BlockScheduling`'s dependency graph is
-otherwise not built: a load that stands after one of the window's stores
-must be one that `BasicAA`, scoped-noalias and TBAA say cannot read its
-bytes, and nothing else between the first load and the last store may write
-memory, nor read it after the first store. A load or store between the
-window's stores that `BasicAA`, scoped-noalias and TBAA say cannot touch
-their bytes may stay (`StoreSeparation`); a call may not.
+DEVIATE SLP3 midend 2027-03-13 cost +3 Ir matmul O3 x86_64 (e65cec65bb
+2026-12-20; re-measure by 2027-01-14) (closes with row SLP3):
+`slpschedule`'s memory edges are the order of the writes, with no alias
+analysis (`calculateDependencies`, `isAliased`), and the copyable elements
+of `buildInstructionsState` (`slpcopyable`) are instruction lanes under an
+integer operation, fewer than half of a bundle of three or more: an
+extractelement lane (`e + 0`), a constant or argument lane, and a bundle
+with half or more copyable lanes (`CheckOperand`, L11290-11330) are a
+gather, so matmul O3 is 656 against the pin's 653 (`native.py`).
+`BlockScheduling`'s dependency graph is otherwise not built: a load that
+stands after one of the window's stores must be one that `BasicAA`,
+scoped-noalias and TBAA say cannot read its bytes, and nothing else between
+the first load and the last store may write memory, nor read it after the
+first store. A load or store between the window's stores that `BasicAA`,
+scoped-noalias and TBAA say cannot touch their bytes may stay
+(`StoreSeparation`); a call may not.
 
 ## Runs
 Under `slpvectorize`, on a window of stores whose values are not all
