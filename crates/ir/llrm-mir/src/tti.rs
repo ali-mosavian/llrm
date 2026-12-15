@@ -2371,10 +2371,12 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE UP1-CALL-O1 (owner x87, exit 2026-12-31; no recorded measure, card docs/working/x87-expiry-card.md, measure by 2026-12-27: measured on m68k -O1,
-    /// renewed or dropped): the size-neutral rule above prices a call the
-    /// copies keep as one instruction with its operands, where the pin's
-    /// analysis gives up on a call (gcc's `estimate_num_insns` prices it).
+    /// DEVIATE UP1-CALL-O1 (owner x87, exit 2026-12-31; no recorded measure,
+    /// card docs/working/x87-expiry-card.md, measure by 2026-12-27: measured on
+    /// m68k -O1, renewed or dropped): the size-neutral rule above prices a
+    /// call the copies keep as one instruction with its operands, where the
+    /// pin's analysis gives up on a call (gcc's `estimate_num_insns` prices
+    /// it).
     fn unroll_o1_prices_calls(&self) -> bool {
         false
     }
