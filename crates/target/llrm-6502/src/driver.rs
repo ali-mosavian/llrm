@@ -1589,14 +1589,16 @@ pub(crate) fn bytes_first_tuning() -> llrm_mir::target::Tuning {
 struct Mos6502Machine;
 
 impl llrm_mir::target::Machine for Mos6502Machine {
-    /// DEVIATE 6502-ALLOCA-ALIGN (owner 6502, exit 2026-12-31): the
+    /// DEVIATE 6502-ALLOCA-ALIGN (owner 6502, exit 2027-03-13): the
     /// frame keeps `STACK_ALIGN` (1); an `align 2` local from the front end is
     /// clamped to it at pipeline entry, so `ptr & 1` is no longer folded to 0
     /// for an object on an odd frame. The pin states what a frame keeps the
     /// same way (`TargetFrameLowering::getStackAlignment`). Exit: even frames
     /// and argument areas, then 2.
-    /// No recorded measure: exit 2026-12-31, card
-    /// docs/working/6502-expiry-card.md, measure by 2026-12-27, owner 6502.
+    /// Off minus on, 6502 sim65, tests/run/c, 162 programs: Os +2,835 B / -49 K
+    /// clk (39 cells), O1 +1,296 B / -622 K clk, O2 +803 B / +1.45 M clk.
+    /// Renewed 2026-12-15, exit 2027-03-13, re-measure by 2027-01-14, owner
+    /// 6502.
     fn kept_stack_align(&self) -> Option<u64> {
         Some(crate::frame::STACK_ALIGN as u64)
     }
