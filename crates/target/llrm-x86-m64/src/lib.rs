@@ -536,7 +536,7 @@ impl llrm_target::Target for M64 {
                             // object with `rep stosb`.
                             rep_stos_priced_unit: true,
                             // DEVIATE UNROLL-OS-TRIAL-M64 (owner x86-m64, exit
-                            // 2026-12-31): the m32 entry, see
+                            // 2027-03-13): the m32 entry, see
                             // `Tuning::unroll_trial_at_size`. gcc completely
                             // peels a small loop at -Os when the code does not
                             // grow.

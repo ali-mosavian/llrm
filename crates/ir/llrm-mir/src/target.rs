@@ -170,15 +170,19 @@ pub struct Tuning {
     /// and m68k trials were fit on (float_in_place_update: 9441 B at -O1
     /// against 19 B).
     pub unroll_trial_nests_only: bool,
-    /// DEVIATE UNROLL-OS-TRIAL (owner x86-m32, exit 2026-12-21): the unrolled
+    /// DEVIATE UNROLL-OS-TRIAL (owner x86-m32, exit 2027-03-13): the unrolled
     /// size, in the unroll units, up to which a loop the -Os threshold
     /// refused is unrolled on trial; kept where the finished object is
     /// smaller, or grows by a few bytes a function and runs less
     /// (`Tti::unroll_trial_at_size`). `None`: no trial.
     /// Measured 2026-12-01 by ablation (the pin's value for this id, stamp
     /// 4d95b42c51), the pin's minus ours: QB m32 Os whole +12 B (2 modules);
-    /// vsgcc Os +27 B, clocks x1.56 (x_life x2.05). Exit 2026-12-21: re-
-    /// measured; it goes when the pin's is no worse.
+    /// vsgcc Os +27 B, clocks x1.56 (x_life x2.05). Re-measured 2026-12-14
+    /// (tip f9e241400d, trial off by ablation, QB qb-canonical 126 modules):
+    /// the trial saves 12 B whole at m32 and at m64 (0.004%) and costs 3.2%
+    /// (m32) and 5.7% (m64) of the -Os compile; global symbol sets equal. Its
+    /// clocks are not re-measured. Exit 2027-03-13: it goes unless a clocks
+    /// run shows the vsgcc gain still stands.
     pub unroll_trial_at_size: Option<u32>,
     /// A function that binds locally (external linkage, hidden or protected,
     /// or default visibility in code that is not shared-library code) takes
