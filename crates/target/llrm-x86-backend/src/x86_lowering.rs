@@ -1328,7 +1328,7 @@ fn status_word_pays(
 /// The flags of `lhs` against `rhs` for the `sahf` condition `code` and the
 /// code that reads them: `FCMP` and `code`; with `status`, the compare's status
 /// word tested for that condition (DEVIATE X87-STATUS, owner x86-m32, exit
-/// 2026-12-21, gated by `Profile::tests_status_word`: the pin keeps `sahf`;
+/// 2027-03-13; measured #9921 2026-11-14: sfm16_float_cmp m32 O1-O3 -23.8% clk, -55 B; re-measure by 2027-01-14, gated by `Profile::tests_status_word`: the pin keeps `sahf`;
 /// gcc's `ix86_expand_fp_compare`, the `IX86_FPCMP_ARITH` strategy). Measured
 /// 2026-12-01 by ablation (stamp 96da9de292 plus a switch that makes
 /// `tests_status_word` false): vsgcc m32, 13 of 121 programs differ at each of

@@ -379,7 +379,7 @@ pub struct Tuning {
     /// `rep_stos_at_size` takes; a larger one is the pin's `memset` call
     /// (`emitConstantSizeRepstos`: `Size > MaxInlineSizeThreshold`, 128). Like
     /// `rep_movs_at_size_max`. DEVIATE REP-STOS-OS (owner x86-m32, exit
-    /// 2026-12-21, measured 2026-11-30 QB m32 -Os: ours is -167 B vs the pin in
+    /// 2027-03-13; measured #9750 2026-11-13: m32 -Os counted cells 25 -> 23, none lost; re-measure by 2027-01-14, measured 2026-11-30 QB m32 -Os: ours is -167 B vs the pin in
     /// 12 modules, -O2 none): bounds itself to the pin's limit.
     pub rep_stos_at_size_max: u64,
     /// DEVIATE TRIAL-CAP anyisa 2026-12-20 bytes saved per G of compile
