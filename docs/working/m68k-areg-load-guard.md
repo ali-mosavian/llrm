@@ -26,3 +26,15 @@ addressed at least twice and more often than it is used as data. QB bytes fell (
 ## Measure
 - QB Os 68020 `synth.c` back to its pre-pass size; all QB `.text` at Os and O1-O3 keeps the gains (-2 KB at O2/O3 on both CPUs).
 - Corpus clocks: no cell worse than the pass without the guard.
+
+## Result (2026-12-15): negative, the guard is dropped
+The overlap guard was built (liveness over the promoted and existing address-register vregs, promote while no point holds more than N) and run on QB `synth.c` at -Os, 68020, with N from 0 to 100 on one binary:
+
+| N | `.text` | `voice` |
+|---|---|---|
+| pass off (before #11685) | 20,032 | 15,368 |
+| 0, 1, 2 | 20,032 | 15,368 (nothing promoted in `voice`) |
+| 3, 4 | 20,134 | 15,470 |
+| 5, 6, 7, 100 (the pass as landed) | 20,100 | 15,436 |
+
+`voice` grows (+68 B) with any promotion at all; the guard either promotes nothing there (N <= 2) or is worse (+102 B at 3 and 4) or does nothing (N >= 5). The cost is the allocator's reshuffle of one very large function, not pressure on the address registers. A 10-pointer loop fixture also showed no harm unguarded. M68K-AREG-LOAD keeps exit 2026-12-28; the +68 B stays as a known loss against -358 B (68000) and -280 B (68020) over the 125 modules.
