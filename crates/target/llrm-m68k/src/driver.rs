@@ -491,8 +491,9 @@ fn lowered(
     };
     // At -O1 an unrolled nest is kept only where the module does not grow: the
     // trial's price is static, and a nest whose copies grow the code gained
-    // under 3% in it and nothing when run (memfuncs_runtime: +138 B, +691,494
-    // clk on the 68000), where the nests that shrink gained 93-99%.
+    // under 3% in it and nothing when run (the unrolled copies lengthen the
+    // live ranges of the hot loops around them), where the nests that shrink
+    // gained 93-99%.
     let nest_grows = level == Level::O1
         && M68kMachine { cpu }.tti().is_some_and(|tti| tti.unroll_trial_nests_at_o1())
         && trial::nested().iter().any(|name| cut.contains(name))
