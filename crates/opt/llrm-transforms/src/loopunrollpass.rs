@@ -1335,7 +1335,11 @@ fn nest_at_o1(
     run: &Run,
     lp: Loop,
 ) -> bool {
-    run.options.opt_level == 1 && !run.options.opt_size && !lp.is_innermost() && run.tti.unroll_trial_nests_at_o1()
+    run.options.opt_level == 1
+        && !run.options.opt_size
+        && !lp.is_innermost()
+        && run.tti.unroll_trial_nests_at_o1()
+        && !trial::nests_refused()
 }
 
 /// DEVIATE UNROLL-OS-TRIAL-ANALYZED: the size the -Os and -O1 trials hold a
@@ -1462,6 +1466,9 @@ fn note_for_trial(
         && let Some(name) = run.globals[this.0 as usize].name.as_deref()
     {
         trial::note(name, unrolled_size);
+        if !lp.is_innermost() {
+            trial::note_nested(name);
+        }
     }
 }
 
