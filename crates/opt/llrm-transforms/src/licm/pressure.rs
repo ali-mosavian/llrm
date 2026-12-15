@@ -1,6 +1,7 @@
-//! DEVIATE LP1 (owner x86-m32, exit 2026-12-21): a promotion that would hold
-//! one more value across the loop than the target has registers is refused.
-//! Fact: LLVM's LICM
+//! DEVIATE LP1 (owner x86-m32, exit 2027-03-13; measured 1b00c119f9 2026-10-26:
+//! nbody m16 -Os 1983 B main, 2568 B promoted, 2096 B with LP1; re-measure by
+//! 2027-01-14): a promotion that would hold one more value across the loop than
+//! the target has registers is refused. Fact: LLVM's LICM
 //! promotes every location it can (`promoteLoopAccessesToScalars`) and prices
 //! no registers; on m16's six word registers nbody.bas promotes 17 globals out
 //! of its loop nest, each a header phi the allocator then spills to the frame

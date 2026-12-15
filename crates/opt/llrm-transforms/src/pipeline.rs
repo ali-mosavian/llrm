@@ -1115,7 +1115,9 @@ pub(crate) fn llvm_order(
                         },
                     }),
                 ),
-                // DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-12-21): a
+                // DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2027-03-13;
+                // measured #8029 2026-11-07: m32 -Os sum/walk/after_struct
+                // 46/22/33 -> 27/9/20 B; re-measure by 2027-01-14): a
                 // one-pointer `va_list` is a slot SROA can promote.
                 slot("vastart@1178", Box::new(crate::vastart::VaStart)),
                 sroa("sroa@1179"),

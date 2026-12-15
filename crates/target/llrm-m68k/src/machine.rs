@@ -322,10 +322,11 @@ impl Tti for M68k {
         bits == 64 && !self.cpu.has_wide_multiply()
     }
 
-    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-12-21; m68k joins it):
-    /// `va_list` is `char *`, so `va_start` is a store of the first
-    /// variadic argument's address and the list lives in a register, as gcc has
-    /// it.
+    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2027-03-13; measured #8029
+    /// 2026-11-07: m32 -Os sum/walk/after_struct 46/22/33 -> 27/9/20 B;
+    /// re-measure by 2027-01-14; m68k joins it): `va_list` is `char *`, so
+    /// `va_start` is a store of the first variadic argument's address and
+    /// the list lives in a register, as gcc has it.
     fn promote_va_list(&self) -> bool {
         true
     }

@@ -133,15 +133,16 @@ fn succ_seen(
     index.get(&to).is_some_and(|to| seen.contains(to))
 }
 
-/// DEVIATE TAILDUP-HOT (owner x86-m32, exit 2026-12-21, measured 2026-11-30 QB
-/// m32 -O2: ours is +1819 B (bytes are not judged at -O2) and -0.40% model clk
-/// (judged) vs the pin, 42 of 126 modules on 14 programs, worst int_index
-/// +3.1%): a block of up to `size` instructions above the pin's bound
-/// (`TailDupSize`, 2 at -O2, 4 at -O3) is copied into the predecessors that
-/// jump to it when the jumps the copies save, at those predecessors' own run
-/// counts, are worth more than the copies' bytes at the speed rate. A loop
-/// latch is priced like any block, less the taken branch back its copy ends in
-/// (x_cordic -O2, x_collatz -O2).
+/// DEVIATE TAILDUP-HOT (owner x86-m32, exit 2027-03-13; measured #8042
+/// 2026-11-08: x_cordic -O3 31734 -> 28932 clk; frames -O3 -30060 clk;
+/// re-measure by 2027-01-14, measured 2026-11-30 QB m32 -O2: ours is +1819 B
+/// (bytes are not judged at -O2) and -0.40% model clk (judged) vs the pin, 42
+/// of 126 modules on 14 programs, worst int_index +3.1%): a block of up to
+/// `size` instructions above the pin's bound (`TailDupSize`, 2 at -O2, 4 at
+/// -O3) is copied into the predecessors that jump to it when the jumps the
+/// copies save, at those predecessors' own run counts, are worth more than the
+/// copies' bytes at the speed rate. A loop latch is priced like any block, less
+/// the taken branch back its copy ends in (x_cordic -O2, x_collatz -O2).
 /// Re-measured at the exit; profile-fed frequencies (program PGO) retire it.
 #[derive(Clone, Copy, Debug)]
 pub struct HotTailDup {

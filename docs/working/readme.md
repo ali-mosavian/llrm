@@ -199,6 +199,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [tail-dup-placement](tail-dup-placement.md) | Tail duplication and block placement: premise tests — w-3, 2026-10-22 |
 | [twoaddress-reschedule-plan](twoaddress-reschedule-plan.md) | TwoAddress: rescheduleMIBelowKill and rescheduleKillAboveMI |
 | [x86-fixup-passes-plan](x86-fixup-passes-plan.md) | X86 Fixup SetCC (48), EFLAGS copy lowering (54), Byte/Word Instruction Fixup (98): plan (2026-10-22) |
+| [divrem-helper-card-2026-12-15](divrem-helper-card-2026-12-15.md) | DIVREM-HELPER (m32 i64 remainder): never measured; decide by 2026-12-27, else retire |
 | [6502-expiry-card](6502-expiry-card.md) | 6502 deviations with no recorded measure: the measure to take by 2026-12-27 |
 
 ## Docs with the change
