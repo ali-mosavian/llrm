@@ -12,12 +12,13 @@
 //! the end of its block; the implied-condition constant of an `icmp` on a
 //! branch's edge.
 //!
-//! DEVIATE PHICONST (owner x86-m32, exit 2027-03-13; measured #8782 2026-11-10: m32 x_cordic -O3 -2.1% clk, +12 B; re-measure by 2027-01-14): a phi of constants that
-//! has several different users is folded into all of them at once when every
-//! user is a binary operator or cast that simplifies to a constant on every
-//! incoming. The pin refuses (the one-user rule above), so each user
-//! reads the phi and runs at run time; gcc folds them (x_cordic -O3 at m32:
-//! `ashr (phi [-39797, 39797]), 1` and `add (phi ..), 19898` ran 1746
+//! DEVIATE PHICONST (owner x86-m32, exit 2027-03-13; measured #8782 2026-11-10:
+//! m32 x_cordic -O3 -2.1% clk, +12 B; re-measure by 2027-01-14): a phi of
+//! constants that has several different users is folded into all of them at
+//! once when every user is a binary operator or cast that simplifies to a
+//! constant on every incoming. The pin refuses (the one-user rule above), so
+//! each user reads the phi and runs at run time; gcc folds them (x_cordic -O3
+//! at m32: `ashr (phi [-39797, 39797]), 1` and `add (phi ..), 19898` ran 1746
 //! instructions more than gcc's per-arm constants). N users become N phis of
 //! constants and no instruction is copied; the old phi has no user left. Work
 //! is O(users x incoming). DEVIATE PHICONST-2 (same owner and exit): an
