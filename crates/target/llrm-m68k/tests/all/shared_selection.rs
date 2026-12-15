@@ -28,3 +28,20 @@ fn trial_builds_of_a_function_share_their_common_stages() {
     assert!(early <= 7, "the early rewrites ran {early} times in {builds} builds");
     assert!(late < builds, "the late rewrites ran {late} times in {builds} builds");
 }
+
+/// `reuse::without` ("nothing taken from an earlier build", what
+/// `LLRM_NO_REUSE` asks of every target) left m68k's stage memo on: an identity
+/// A/B that turned reuse off still compared builds that took each other's
+/// stages, and the counters read the same with the switch off as on.
+#[test]
+fn reuse_off_builds_every_stage_of_every_build() {
+    let module = lowered_for(&CASE.replace(" optnone", ""), Cpu::M68020, Level::Os).expect("lowers");
+    let before = runs();
+    let options = Options { size: true, mid_end: false, ..Options::default() };
+    llrm_codegen::backend::reuse::without(|| items_with(&module, "c_ushort_3", Cpu::M68020, options))
+        .expect("compiles");
+    let after = runs();
+    let (builds, selections) = (after.builds - before.builds, after.selections - before.selections);
+    assert!(builds >= 8, "{builds} builds: the case no longer has the trials it tests");
+    assert!(selections >= builds, "selection ran {selections} times in {builds} builds with reuse off");
+}

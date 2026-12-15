@@ -1890,13 +1890,15 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LM2 arm64 2026-12-20 (closes when nbody_fixed -O3 stays at
+    /// DEVIATE LM2 arm64 2027-01-14 (closes when nbody_fixed -O3 stays at
     /// 645,136 instrs under the pin's rule; cost +68 B O3 arm64; row LM2): LICM
     /// may hoist a load behind a loop guard when SCEV bounds the offset of
     /// its pointer inside the object it is based on (`licm::range_deref`),
     /// not only where the pin's constant-offset rule proves it
     /// dereferenceable. Not at `optsize` or `minsize`: the hoisted value
-    /// costs a register for the loop's length. False: the pin's rule.
+    /// costs a register for the loop's length. Recorded measure: nbody_fixed
+    /// -O3 instructions and bytes; re-measure by 2027-01-07, owner arm64.
+    /// False: the pin's rule.
     fn licm_range_deref(&self) -> bool {
         false
     }
@@ -1921,12 +1923,13 @@ pub trait Tti {
         true
     }
 
-    /// DEVIATE LV-SIZE arm64 2026-12-20 (as in loopvectorizeplan.rs): at
+    /// DEVIATE LV-SIZE arm64 2027-01-14 (as in loopvectorizeplan.rs): at
     /// `optsize` a vector loop is taken only where its body and the work
     /// outside it (the accumulators' start, the reduction's horizontal
     /// step) cost less than the scalar loop. The pin prices the loop region
     /// alone (`VPlan::cost`, VPlan.cpp L1024) and, short of `minsize`, by
-    /// throughput. false: the pin.
+    /// throughput. Recorded measure: dot Os, 140 B under the pin; re-measure by
+    /// 2027-01-07, owner arm64. false: the pin.
     fn vectorizes_size_priced(&self) -> bool {
         false
     }
@@ -3491,38 +3494,41 @@ pub trait Tti {
         AddressingMode::None
     }
 
-    /// DEVIATE LSR-POSTINC-TRIPS arm64 2026-12-20 (closes when LSR-POSTINC's 13
+    /// DEVIATE LSR-POSTINC-TRIPS arm64 2027-01-14 (closes when LSR-POSTINC's 13
     /// O1 cells hold without it; gcc's ivopts divides what an invariant
     /// costs by the loop's average trip count, no pin pass): a loop that
     /// makes few trips keeps no post-indexed preference, since each of its
     /// pointers is started again on every entry to it (a copy and an add)
     /// and the walk saves one add a trip; a size build keeps none, as ARM's
-    /// `getPreferredAddressingMode` (the walk's setup is code). `false`:
-    /// the preference holds in every loop, as the pin's.
+    /// `getPreferredAddressingMode` (the walk's setup is code). Recorded
+    /// measure: LSR-POSTINC's 13 O1 cells; re-measure by 2027-01-07, owner
+    /// arm64. `false`: the preference holds in every loop, as the pin's.
     fn lsr_post_indexed_amortized(&self) -> bool {
         false
     }
 
-    /// DEVIATE LSR-POSTINC-WALKS (owner m68k, exit 2026-12-17; gcc's ivopts
+    /// DEVIATE LSR-POSTINC-WALKS (owner m68k, exit 2027-01-14; gcc's ivopts
     /// counts registers against the loop's pointers): a loop that indexes more
     /// objects than this keeps no post-indexed preference, since each walk
     /// holds an address register and the ones past the class are spilled
     /// and reloaded every trip (early_exit_widths `reset`: eight walks, six
     /// address registers). None: the preference holds at any count, as the
-    /// pin's.
+    /// pin's. Measure: #10375 (early_exit_widths `reset`). Renewed
+    /// 2026-12-15; re-measure by 2027-01-07, owner m68k.
     fn lsr_post_indexed_walk_limit(&self) -> Option<u32> {
         None
     }
 
-    /// DEVIATE LSR-POSTINC-PAIR arm64 2026-12-20 (closes when the pin's
+    /// DEVIATE LSR-POSTINC-PAIR arm64 2027-01-14 (closes when the pin's
     /// per-access imm_cost ties on the 37 cells it changes; row
     /// LSR-POSTINC-PAIR): the pair form of a load or store (`ldp`/`stp`)
     /// folds a pointer's bump only into its first access, so a post-indexed
     /// walk rates the lower access of an adjacent pair before the pointer
     /// (a negative offset) as costlier. The pin's two's complement
     /// `ImmCost` rates `-4` below `4` and starts the walk at the second
-    /// access (gcc's ivopts starts it at the first). `false`: the
-    /// pin's rating.
+    /// access (gcc's ivopts starts it at the first). Recorded measure: the
+    /// 37 cells' instructions; re-measure by 2027-01-07, owner arm64. `false`:
+    /// the pin's rating.
     fn lsr_pair_first_walk(&self) -> bool {
         false
     }

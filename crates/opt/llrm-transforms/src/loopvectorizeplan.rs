@@ -621,7 +621,7 @@ fn is_more_profitable(
     for_trip_count(vf_a, cost_a, scalar_a) < for_trip_count(vf_b, cost_b, scalar_b)
 }
 
-/// DEVIATE LV-SIZE arm64 2026-12-20 (closes when dot Os stays 140 B under the
+/// DEVIATE LV-SIZE arm64 2027-01-14 (closes when dot Os stays 140 B under the
 /// pin's VPlan::cost; row LV-SIZE): the work outside the vector loop at `vf`,
 /// which `VPlan::cost` leaves out (VPlan.cpp L1024: the loop region only). Each
 /// reduction starts one accumulator (an insert) and ends in a horizontal step

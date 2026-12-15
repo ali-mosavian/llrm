@@ -1065,10 +1065,11 @@ impl Tti for AArch64 {
         true
     }
 
-    /// DEVIATE LSR-POSTINC arm64 2026-12-20 (closes when tile O1 stays at 4,181
+    /// DEVIATE LSR-POSTINC arm64 2027-01-14 (closes when tile O1 stays at 4,181
     /// without it; the pin's AArch64 states no preference): post-indexed
     /// access is free on arm64 and gcc's ivopts walks a pointer where the
-    /// loop makes enough trips (tile -O1).
+    /// loop makes enough trips (tile -O1). Recorded measure: tile O1
+    /// instructions; re-measure by 2027-01-07, owner arm64.
     fn preferred_addressing_mode(&self) -> AddressingMode {
         AddressingMode::PostIndexed
     }
