@@ -266,14 +266,15 @@ pub struct Walk {
     pub rerun_unchanged: bool,
 }
 
-/// DEVIATE REC-1 arm64 2026-12-15 (closes when class row LOOP lands): the
-/// recursion a program is given. `-finline-recursive` asks for gcc's (copies of
-/// a function in itself to depth 3, any size); a target that states
-/// bounds (`Tti::recursive_inlining`) takes those by default when optimizing
-/// for speed (-O2 and -O3: gcc inlines no function at -O1) and inlining is on
-/// (`-fno-inline-functions` asks for no copies of a body, a recursive one
-/// included). `-fno-inline-recursive` or neither: the pin's inliner, which
-/// copies no recursive callee (`IsRecursiveCall`).
+/// DEVIATE REC-1 arm64 2027-01-14 (closes when class row LOOP lands; re-measure
+/// by 2027-01-07, owner arm64): the recursion a program is given.
+/// `-finline-recursive` asks for gcc's (copies of a function in itself to depth
+/// 3, any size); a target that states bounds (`Tti::recursive_inlining`) takes
+/// those by default when optimizing for speed (-O2 and -O3: gcc inlines no
+/// function at -O1) and inlining is on (`-fno-inline-functions` asks for no
+/// copies of a body, a recursive one included). `-fno-inline-recursive` or
+/// neither: the pin's inliner, which copies no recursive callee
+/// (`IsRecursiveCall`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Recursion {
     pub depth: usize,
@@ -1090,12 +1091,16 @@ impl ProgramPass for Walk {
                                         (saved, growth)
                                     };
                                     // DEVIATE INL-SPEED-OS-Z80 (owner z80, exit
-                                    // 2026-12-22)
+                                    // 2027-01-14)
                                     // (`Tti::inline_trial_speed_at_size`): the
                                     // clocks the copies
                                     // save at a hot site, weighed by its
                                     // frequency,
                                     // against a few bytes a site.
+                                    // Renewed 2026-12-15 on row
+                                    // INL-SPEED-OS-Z80
+                                    // (docs/working/z80-deviation-rows.md);
+                                    // re-measure by 2027-01-07, owner z80.
                                     let speed_at_size = match tti.inline_trial_speed_at_size() {
                                         Some(least) if size != crate::inlinecost::CallerSize::Speed => {
                                             let trips = calls
@@ -2464,7 +2469,7 @@ const INLINE_SPEED_BYTES_PER_SITE: i64 = 4;
 /// callee's return.
 const INLINE_CALL_AND_RETURN: i64 = 2;
 
-/// DEVIATE INL-SPEED-OS-Z80 (owner z80, exit 2026-12-22): whether an -Os trial
+/// DEVIATE INL-SPEED-OS-Z80 (owner z80, exit 2027-01-14): whether an -Os trial
 /// is kept for its clocks: its sites run at least `least` times per call of the
 /// caller, `once` is the clocks one run of the sites saves (the latency model
 /// prices a call as its callee's body, so a copy that merely replaces it reads

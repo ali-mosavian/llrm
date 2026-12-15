@@ -500,7 +500,8 @@ pub fn simplified(function: &mut Function) -> bool {
     simplified_given(function, None)
 }
 
-/// A function's dominator tree and loops, as the last round of `simplified_keeping` built them.
+/// A function's dominator tree and loops, as the last round of
+/// `simplified_keeping` built them.
 pub struct Held {
     pub tree: std::rc::Rc<llrm_mir::domtree::DomTree>,
     pub loops: llrm_mir::loopinfo::LoopInfo,

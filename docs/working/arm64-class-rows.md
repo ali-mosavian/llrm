@@ -60,3 +60,6 @@ Differing functions with computational vector ops: Os 8, O2 44, O3 41 on each si
 
 ## Caveat
 The -3.8% at Os includes our -Os trials and the deviations together, so a condition on it is class-level by design. Pin mid-end ids (LV-*, SLP*, VP5, UP1-RUNS, ARM64-UNROLL-PRICE, LICM-FRAME, REC-1/9, VI*, VT3) are not tested here: both sides compile our optimized IR.
+
+## ARM64-BYTE-COSTS: measure by 2026-12-27 (owner arm64)
+Cells: the functions of the 126 units with an `ADRP`+`ADD` global address or a `movz`/`movk` run of a wide constant; per function the bytes `function_bytes` prices against the bytes of the object (`objdump`), ours and the pin's llc on the same IR. A function whose price is under the object's by more than one instruction is a cell. No cell that moves a decision: the deviation is retired.

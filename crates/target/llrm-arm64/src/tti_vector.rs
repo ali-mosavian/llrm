@@ -604,10 +604,11 @@ pub(crate) fn reduction_cost(
 /// move; an insert of a one-use load is a `ld1` lane, free where the cpu has a
 /// fast one (`fast_ld1_single`).
 ///
-/// DEVIATE VI1 arm64 2026-12-15 (closes when class row VEC lands): an extract
-/// that fuses with a scalar `fmul` (`ExtractCanFuseWithFmul`, L4738) is priced
-/// as any other extract, since the hook is not given its users. Types the port
-/// does not price (`vector_pieces`) are `None`.
+/// DEVIATE VI1 arm64 2027-01-14 (closes when class row VEC lands; re-measure by
+/// 2027-01-07, owner arm64): an extract that fuses with a scalar `fmul`
+/// (`ExtractCanFuseWithFmul`, L4738) is priced as any other extract, since the
+/// hook is not given its users. Types the port does not price (`vector_pieces`)
+/// are `None`.
 pub(crate) fn vector_instr_cost(
     op: LaneOp,
     ty: VectorTy,

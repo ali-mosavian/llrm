@@ -128,13 +128,14 @@ pub struct RealMode {
     /// (trips, bar): an `optsize` loop of at most that many trips is fully
     /// unrolled under that unrolled size (DEVIATE U1). (0, 0): the pin's.
     pub unroll_size_few_trips: (u32, u32),
-    /// DEVIATE REC-1 arm64 2026-12-15 (closes when class row LOOP lands):
-    /// (depth, callee size) of the recursion taken at speed; none: the
-    /// pin's.
+    /// DEVIATE REC-1 arm64 2027-01-14 (closes when class row LOOP lands;
+    /// re-measure by 2027-01-07, owner arm64): (depth, callee size) of the
+    /// recursion taken at speed; none: the pin's.
     pub recursive_inlining: Option<(u32, i64)>,
-    /// DEVIATE REC-1 arm64 2026-12-15 (closes when class row LOOP lands): the
-    /// ceilings of the priced copies of a function in itself
-    /// (`Tti::priced_self_inlining`); none: `recursive_inlining`.
+    /// DEVIATE REC-1 arm64 2027-01-14 (closes when class row LOOP lands;
+    /// re-measure by 2027-01-07, owner arm64): the ceilings of the priced
+    /// copies of a function in itself (`Tti::priced_self_inlining`); none:
+    /// `recursive_inlining`.
     pub priced_self_inlining: Option<(u32, i64)>,
 }
 
@@ -1264,12 +1265,14 @@ impl Tti for X86 {
         Cost::BASIC * (arguments + 1)
     }
 
-    /// DEVIATE INLINE-BODY-CALL (owner x86, exit 2026-12-15;
-    /// the m68k and z80 entries; the pin prices a call as one instruction and
-    /// inlines these wrappers): a call inside an inlined body costs what the
-    /// site's own call does, its argument setup and `call_code_size_percent`.
-    /// Priced flat, a one-call wrapper looked smaller than the call it replaced
-    /// and was copied into every caller at -Os (gcc: growth <= 0 only).
+    /// DEVIATE INLINE-BODY-CALL (owner x86, exit 2027-03-13; measured #10832
+    /// 2026-11-25: QB Os 111 modules: m64 -1054 B, m32 -623 B; re-measure by
+    /// 2027-01-14; the m68k and z80 entries; the pin prices a call as one
+    /// instruction and inlines these wrappers): a call inside an inlined
+    /// body costs what the site's own call does, its argument setup and
+    /// `call_code_size_percent`. Priced flat, a one-call wrapper looked
+    /// smaller than the call it replaced and was copied into every caller
+    /// at -Os (gcc: growth <= 0 only).
     fn body_call_cost(
         &self,
         shape: &llrm_mir::tti::CallShape,

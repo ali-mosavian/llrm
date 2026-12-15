@@ -238,12 +238,14 @@ fn word_chain_price(chain: &[(&'static str, i64)]) -> (i64, i64) {
 /// the constant. Taken by the rate 1 B = 3 T, and 1 B = 40 T at -O1, -Os and
 /// -Oz (word_sign_zero_guard's `* 1000` is 12 B for 43% of the clocks).
 ///
-/// DEVIATE Z80-MUL-CHAIN (owner z80, exit 2026-12-22): the pin has no such
+/// DEVIATE Z80-MUL-CHAIN (owner z80, exit 2027-01-14): the pin has no such
 /// search; AArch64's `performMulCombine` and X86's `combineMul` are the
 /// table-driven analogues. The chain of shifts and adds for a word times `c`,
 /// with its bytes and T-states, and the `ld de, #c; call` it replaces; `None`
 /// where the call is no dearer. `forced` takes the chain whatever its bytes
 /// (the routine is paid for).
+/// Renewed 2026-12-15 on row Z80-MUL-CHAIN (docs/working/above-main-rows.md);
+/// re-measure by 2027-01-07, owner z80.
 pub(crate) fn word_chain(
     c: i64,
     strict: bool,
@@ -437,7 +439,10 @@ impl CombineHooks for Z80Combines {
             // the high byte is masked off) is a byte `and`, extended after: no
             // pair is made for the extension and read back. The pin
             // leaves it to isel. DEVIATE Z80-BYTE-SHIFT (owner z80,
-            // exit 2026-12-15): with the byte shift, huffman_decode `getbit`.
+            // exit 2027-01-14): with the byte shift, huffman_decode `getbit`.
+            // Renewed 2026-12-15 on row Z80-BYTE-SHIFT
+            // (docs/working/above-main-rows.md); re-measure by 2027-01-07,
+            // owner z80.
             let (value, mask) = (dag.operand(node, 0), dag.operand(node, 1));
             let byte = (dag.value_type(node) == EVT::I16
                 && matches!(dag.opcode(value), ISD::ZeroExtend | ISD::AnyExtend))
@@ -461,7 +466,7 @@ impl CombineHooks for Z80Combines {
         // byte, one instruction a step against two, and the extension is what
         // the demanded bits then fold away. The pin narrows only a
         // known amount (`SimplifyDemandedBits`, `SRL`).
-        // DEVIATE Z80-BYTE-SHIFT (owner z80, exit 2026-12-15): huffman_decode
+        // DEVIATE Z80-BYTE-SHIFT (owner z80, exit 2027-01-14): huffman_decode
         // `getbit`, `stream[i] >> (7 - n)`.
         if dag.opcode(node) == ISD::Srl {
             let width = dag.value_type(amount).size_in_bits();

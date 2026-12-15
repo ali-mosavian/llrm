@@ -15,10 +15,11 @@
 //! b2: %m = mul <8 x i64> %e, %s            =>     %m = mul <8 x i64> %e, %s
 //! ```
 //!
-//! DEVIATE SK1 arm64 2026-12-15 (closes when class row MISC lands): the other
-//! arms (the `smull`/`umull`/`sqdmull`/`fma` intrinsics, `FMul`, `Add`, `Sub`,
-//! the shifts, `Select`, `GetElementPtr`, the SVE and SME ones) are not
-//! translated: nothing here selects what they sink for.
+//! DEVIATE SK1 arm64 2027-01-14 (closes when class row MISC lands; re-measure
+//! by 2027-01-07, owner arm64): the other arms (the `smull`/`umull`/`sqdmull`/
+//! `fma` intrinsics, `FMul`, `Add`, `Sub`, the shifts, `Select`,
+//! `GetElementPtr`, the SVE and SME ones) are not translated: nothing here
+//! selects what they sink for.
 
 use llrm_mir::context::{ConstantKind, Context};
 use llrm_mir::module::{Function, InstId, Operand, Use, ValueDef};
