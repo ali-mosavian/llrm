@@ -1886,9 +1886,10 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSPLIT (owner wasm, exit 2026-12-31; no recorded measure, card docs/working/wasm-expiry-card.md, measure by 2026-12-27): `loopsplit`, GCC's
-    /// `-fsplit-loops` (`tree-ssa-loop-split.cc`), a pass the pin does not
-    /// have. False: the loop is left whole.
+    /// DEVIATE LSPLIT (owner wasm, exit 2026-12-31; no recorded measure, card
+    /// docs/working/wasm-expiry-card.md, measure by 2026-12-27): `loopsplit`,
+    /// GCC's `-fsplit-loops` (`tree-ssa-loop-split.cc`), a pass the pin
+    /// does not have. False: the loop is left whole.
     fn loop_split(&self) -> bool {
         false
     }

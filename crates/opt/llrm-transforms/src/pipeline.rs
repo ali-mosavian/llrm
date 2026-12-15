@@ -1180,9 +1180,10 @@ pub(crate) fn llvm_order(
             // LoopInterchangePass (l.1631), in the loop pass manager after
             // LoopRotate (l.1621) and LoopDeletion (l.1628).
             slot("loop-interchange@1631", Box::new(loopinterchange::Interchange::default())),
-            // DEVIATE LSPLIT (owner wasm, exit 2026-12-31; no recorded measure, card docs/working/wasm-expiry-card.md, measure by 2026-12-27): GCC's
-            // `-fsplit-loops` runs after loop-invariant motion and before the
-            // vectorizer; the pin has no such pass.
+            // DEVIATE LSPLIT (owner wasm, exit 2026-12-31; no recorded measure,
+            // card docs/working/wasm-expiry-card.md, measure by 2026-12-27):
+            // GCC's `-fsplit-loops` runs after loop-invariant motion and before
+            // the vectorizer; the pin has no such pass.
             slot("loop-split@gcc", Box::new(crate::loopsplit::LoopSplit { cleanup: true })),
             // DEVIATE UJ-EARLY (owner arm64, exit 2026-12-31): GCC's
             // `pass_unroll_jam` runs before its vectorizer, where a nest is
