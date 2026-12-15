@@ -216,6 +216,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 
 | Doc | Holds |
 |---|---|
+| [cr1-remove-step-card-2026-12-15](cr1-remove-step-card-2026-12-15.md) | CR-1 (`ColdReadCopies`): the counter with the step removed, owed on the 230-EXE Os gate (greedy-anyisa, 2026-12-15) |
 | [6502-alloca](6502-alloca.md) | 6502-ALLOCA: DynamicStackAlloc at 6502 |
 | [6502-frame-operand-lowering](6502-frame-operand-lowering.md) | 6502 frame-operand long ops (call_keeps at -Os): tried, no gain |
 | [6502-callkeeps-vehicle](6502-callkeeps-vehicle.md) | 6502-CALLKEEPS-SIZE: which pass closes the last cell over best |
