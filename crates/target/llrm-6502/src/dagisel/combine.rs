@@ -808,8 +808,7 @@ fn negated_high_byte_minus(
 /// Off minus on, 6502 sim65, tests/run/c, 162 programs: 0 cells at Os, O1 and
 /// O2; the corpus has no such shape; 86 vs 89 asm lines on 4 hand shapes
 /// (reach proven: the first case came out identical). Renewed 2026-12-15, exit
-/// 2027-03-13,
-/// re-measure by 2027-01-14, owner 6502.
+/// 2027-03-13, re-measure by 2027-01-14, owner 6502.
 fn shifted_byte_in_pieces(
     dag: &mut SelectionDAG,
     node: SDValue,
