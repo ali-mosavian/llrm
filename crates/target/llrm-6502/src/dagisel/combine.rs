@@ -806,8 +806,9 @@ fn negated_high_byte_minus(
 /// leaves a word shift to the legalizer, whose steps are the word's; it has no
 /// byte lanes to split into.
 /// Off minus on, 6502 sim65, tests/run/c, 162 programs: 0 cells at Os, O1 and
-/// O2; the corpus has no such shape. Hand shapes (`*p << 7`, `x << 6`, `x << 7
-/// | y`): 86 asm lines on, 89 off. Renewed 2026-12-15, exit 2027-03-13,
+/// O2; the corpus has no such shape; 86 vs 89 asm lines on 4 hand shapes
+/// (reach proven: the first case came out identical). Renewed 2026-12-15, exit
+/// 2027-03-13,
 /// re-measure by 2027-01-14, owner 6502.
 fn shifted_byte_in_pieces(
     dag: &mut SelectionDAG,
