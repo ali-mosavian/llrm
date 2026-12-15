@@ -437,7 +437,7 @@ impl Tti for M68k {
         llrm_mir::tti::Saving { clocks: zero + copy, bytes: 4 }
     }
 
-    /// DEVIATE UNROLL-O1-M68K (owner m68k, exit 2026-12-31, with `unroll_at_o1`
+    /// DEVIATE UNROLL-O1-M68K (owner m68k, exit 2027-03-13, with `unroll_at_o1`
     /// in `targets.toml`): clang marks every loop `unroll.disable` at -O1,
     /// so a two-trip float loop stayed rolled at 170 B where gcc's complete
     /// unroll folds it to 16 (float_in_place_update). At -O1 a loop is
@@ -450,6 +450,11 @@ impl Tti for M68k {
     /// its walk and go with it): corpus clocks of the -O1 programs that change
     /// +120%/+34% geomean (68000/68020; 49 of 53 and 38 of 41 slower). Against
     /// it: QuickrBasic -O1 is 4.9/5.5 KB smaller without.
+    /// Re-measured 2026-12-15 (off minus on, tests/run/c -O1): 68000 +1,754 B,
+    /// +9.08 M clk (43 of 157 cells change, 40 slower off); 68020 +1,484 B,
+    /// +314 K clk (26 of 110, 24 slower off); QuickrBasic -O1 off is 4,568 B /
+    /// 5,402 B smaller and its compile 9.8% / 12.1% cheaper. Renewed
+    /// 2026-12-15, exit 2027-03-13, re-measure by 2027-01-14, owner m68k.
     fn unroll_never_grows_at_o1(&self) -> bool {
         true
     }
