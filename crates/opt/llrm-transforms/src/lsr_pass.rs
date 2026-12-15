@@ -646,7 +646,7 @@ pub fn reduced_held(
     // entered by a conditional branch gets the preheader its invariants'
     // induction variables are made in.
     RUNS.with(|runs| runs.set(runs.get() + 1));
-    let mut changed = crate::loopsimplify::simplified(function);
+    let (mut changed, kept) = crate::loopsimplify::simplified_keeping(function);
     llrm_support::debug!("lsr-split", "loopsimplify before LSR: changed {changed}, {} blocks", function.layout().len());
     // The held expressions are read in the CFG they were made in.
     let mut stable = !changed;
@@ -658,7 +658,16 @@ pub fn reduced_held(
         SESSIONS.with(|made| made.set(made.get() + 1));
         ScevSession::within(context, &outer.globals, &outer.metadata, function)
     };
-    let mut session = new_session(context, function);
+    // Where the check found nothing to change, its tree and loops are the
+    // session's (`simplified_keeping`).
+    let mut session = match kept {
+        Some(kept) => {
+            #[cfg(test)]
+            SESSIONS.with(|made| made.set(made.get() + 1));
+            crate::loopsimplify::session_over(context, function, outer, Some(kept))
+        }
+        None => new_session(context, function),
+    };
     if let (Some(scev), true) = (held, stable) {
         session.adopt(scev);
     }
