@@ -1546,7 +1546,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE SZ2-COLD (owner x86-m32, exit 2026-12-21): the instruction
+    /// DEVIATE SZ2-COLD (owner x86-m32, exit 2027-03-13; measured #10038 2026-11-15: sfm16 -76 B each, Os counted 99 -> 100; re-measure by 2027-01-14): the instruction
     /// units an -Os trial must save, beyond a tie, for a copy that runs at most
     /// once per run of the program and whose callee stays. The units count a
     /// call as its arguments, not the argument and result moves it carries, so
@@ -1851,7 +1851,7 @@ pub trait Tti {
     /// also tried unrotated in a second compile, and the smaller object is
     /// kept. Needs [`Self::rotation_guard_must_fold_at_size`]. False: no
     /// trial. DEVIATE ROTATION-HOT (beyond the pin, owner x86-m32, exit
-    /// 2026-12-21): at a size build with the rotation trial, a loop RS1
+    /// 2027-03-13; measured #9326 2026-11-12: m32 -Os 10 cells faster (-0.5..-10.6% clk), +0..+10 B; re-measure by 2027-01-14): at a size build with the rotation trial, a loop RS1
     /// leaves (unfolded guard, trips not counted) is also tried rotated as the
     /// pin does, and kept where the finished code executes less for a few
     /// bytes a loop. False: RS1 alone.
@@ -2484,7 +2484,7 @@ pub trait Tti {
         1000
     }
 
-    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2026-12-21; users: x86-m32,
+    /// DEVIATE VASTART-PROMOTE (owner x86-m32, exit 2027-03-13; measured #8029 2026-11-07: m32 -Os sum/walk/after_struct 46/22/33 -> 27/9/20 B; re-measure by 2027-01-14; users: x86-m32,
     /// m68k with `va_arg_slot` = 4): `Tuning::promote_va_list`.
     fn promote_va_list(&self) -> bool {
         false
@@ -2506,7 +2506,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE SINK-EXT (owner x86-m32, exit 2026-12-21):
+    /// DEVIATE SINK-EXT (owner x86-m32, exit 2027-03-13; measured #8008 2026-11-07: x_idioms -Os -61 B; other programs identical; re-measure by 2027-01-14):
     /// `Tuning::sink_spares_ranges`.
     fn sink_spares_ranges(&self) -> bool {
         false

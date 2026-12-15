@@ -3659,7 +3659,7 @@ impl<'a> TypeLegalizer<'a> {
             }
         }
         let wide = self.dag.constant(divisor_hi) != Some(0);
-        // DEVIATE DIVREM-HELPER (owner x86-m32, exit 2026-12-21; the pin's
+        // DEVIATE DIVREM-HELPER (owner x86-m32, exit 2026-12-31; measured #7614 2026-11-07: predicted -50k clk, unmeasured: measure or retire; owner m64b, decide by 2026-12-27; measured #7614 2026-11-07: predicted -50k clk, unmeasured: measure or retire; owner m64b, decide by 2026-12-27; the pin's
         // `useDivRem` for a target whose routine makes both, e.g. ARM's
         // `__aeabi_uldivmod`; the pin's x86 has none for i64): the quotient and
         // the remainder of the same operands are one call of the routine, which

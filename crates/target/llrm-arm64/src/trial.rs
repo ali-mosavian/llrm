@@ -550,7 +550,7 @@ pub fn keeps_unrotated(
     chooses(kept, other, |price| price.laid_out)
 }
 
-/// DEVIATE INLINEHINT-GROWTH-TRIAL (owner arm64, exit 2026-12-20): whether the
+/// DEVIATE INLINEHINT-GROWTH-TRIAL (owner arm64, exit 2027-03-13; measured #10521 2026-11-21: QB -Os bytes m32 -1,696 B, m64 -2,168 B, 0 worse; re-measure by 2027-01-14): whether the
 /// compile that keeps the calls of `inlinehint` callees the -Os size guard
 /// would refuse is kept over `kept`. gcc's `-Os` inlines a declared-`inline`
 /// callee only where the unit does not grow; the pin's hint threshold lets it

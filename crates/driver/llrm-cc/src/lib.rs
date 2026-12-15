@@ -166,7 +166,7 @@ pub struct Target {
     /// (m64) without it.
     #[serde(default)]
     pub thread_jumps_at_o1: bool,
-    /// DEVIATE SPEED-O1 (owner x86-m32, exit 2026-12-21; user ruling
+    /// DEVIATE SPEED-O1 (owner x86-m32, exit 2027-03-13; measured #9860 2026-11-14: m32 -O1 counted cells 82 -> 104 of 121, net -9.7M clk, +21 KB; re-measure by 2027-01-14; user ruling
     /// 2026-11-14: -O1 to -O3 match the best compiler by clocks):
     /// `-fllrm-speed-rate` is the default at `-O1`, so the target's byte
     /// price at speed counts there as at -O2. The pin's -O1 gates every
@@ -186,7 +186,7 @@ pub struct Target {
     /// -37%, recfloat -14%, lru -9%).
     #[serde(default)]
     pub pre_at_o1: bool,
-    /// DEVIATE REC-O1 (owner x86-m32, exit 2026-12-21):
+    /// DEVIATE REC-O1 (owner x86-m32, exit 2027-03-13; measured #10101 2026-11-16: m32 -O1 bintree 995 -> 300 B, fib 205 -> 66 B; re-measure by 2027-01-14):
     /// `-fno-inline-recursive` is the default at `-O1`. gcc's recursive
     /// inlining is `-finline-small-functions` (-O2 and up), and neither bar
     /// compiler makes copies of a recursion at -O1; SPEED-O1 turned them on

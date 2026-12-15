@@ -2,7 +2,7 @@
 default = "watcom"
 
 # The convention a function nothing outside the program reaches takes under every ABI: no one else sees it. gcc's local
-# `regparm` (DEVIATE CC-LOCAL, owner x86-m32, exit 2026-12-21; CC1 in calleepop.rs had the pin's `fastcc32`);
+# `regparm` (DEVIATE CC-LOCAL, owner x86-m32, exit 2027-03-13; measured #10082 2026-11-15: m32 Os counted 107 -> 108, x_sf_i2d Os -2.6% clk; re-measure by 2027-01-14; CC1 in calleepop.rs had the pin's `fastcc32`);
 # `LLRM_PRIVATE_WATCALL=1` gives them `private_instrument` instead, to compare.
 # Measured 2026-12-01 by ablation (the pin's value for this id, stamp
 # 4d95b42c51), the pin's minus ours: QB m32 whole +2592 B O1, +83 B O2, +325 B

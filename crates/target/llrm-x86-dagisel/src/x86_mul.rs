@@ -74,7 +74,7 @@ pub fn magic_is_wider(
     // SD444 widened to the unsigned case, flat targets only (m16 unmeasured).
     let sign = u32::from(zeros == 0 && (signed || flat));
     let longest = width - zeros.min(width);
-    // DEVIATE SD444-HALF (owner x86-m32, exit 2026-12-21), flat targets: a
+    // DEVIATE SD444-HALF (owner x86-m32, exit 2027-03-13; measured #9311 2026-11-12: 13 m32 cells, clocks -1.1..-32%, bytes -7..0; re-measure by 2027-01-14), flat targets: a
     // variable whose length is not known is priced at half its width, the
     // mean of a log-uniform length, so a constant of that many bits goes to
     // EAX. One bit short of the full width left `x % 7`'s 30-bit magic the

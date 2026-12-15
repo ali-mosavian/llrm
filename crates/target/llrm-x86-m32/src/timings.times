@@ -69,7 +69,7 @@ three_address_to_known_register 1 0
 # DEVIATE UNORDERED-ODDS (owner x86-m32, exit 2026-12-22): see CpuTable::unordered_branch_odds.
 unordered_branch_odds 1 1
 share_congruent_phis   1    1
-# DEVIATE ISS1 (owner x86-m32, exit 2026-12-21): equal literal stores share a register outside loops at -Os (and at -O1 to -O3 on P5, unmeasured); pin: `MOV32mi`s. At -O1 to -O3 on the 486 the `xor` and register stores cost clocks (lru 143 -> 140 without, +49 B): off.
+# DEVIATE ISS1 (owner x86-m32, exit 2027-03-13; measured #8308 2026-11-08: m32 -O2 -380 B, -O3 -364 B; bintree -6.6% clk -O2; re-measure by 2027-01-14): equal literal stores share a register outside loops at -Os (and at -O1 to -O3 on P5, unmeasured); pin: `MOV32mi`s. At -O1 to -O3 on the 486 the `xor` and register stores cost clocks (lru 143 -> 140 without, +49 B): off.
 share_literal_stores    1    1
 share_literal_stores_at_speed 0 1
 # Pin: MOV32r1, `OptForSize, Not64BitMode` (m64 has `mov r,1`, m16 never reaches the DAG form).

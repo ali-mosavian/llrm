@@ -137,7 +137,7 @@ pub fn shared(
     if !cpu.size && cpu.has_speed_goal() && !cpu.speed_rate {
         return body.clone();
     }
-    // DEVIATE ISS1 (owner x86-m32, exit 2026-12-21, measured 2026-11-30 QB m32
+    // DEVIATE ISS1 (owner x86-m32, exit 2027-03-13; measured #8308 2026-11-08: m32 -O2 -380 B, -O3 -364 B; bintree -6.6% clk -O2; re-measure by 2027-01-14, measured 2026-11-30 QB m32
     // -Os: ours is -744 B vs the pin; -O2/-O3 sharing is off on the 486 per
     // timings.times 0 and reads 0 B in 126 modules and 239 cells): at -O2/-O3
     // the load costs a clock a run, so a run is shared only outside any

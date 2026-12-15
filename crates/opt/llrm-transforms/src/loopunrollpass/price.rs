@@ -1,4 +1,4 @@
-//! DEVIATE UP1 (owner x86-m32; exit 2026-12-21): a full unroll the pin's
+//! DEVIATE UP1 (owner x86-m32; exit 2027-03-13; measured #7260 2026-11-05: x_ld_max -O2 755 -> 232 B at -13 clk; 0 cells worse; re-measure by 2027-01-14): a full unroll the pin's
 //! threshold allows is made only where the clocks it saves repay the bytes it
 //! adds. The pin's bar counts instructions and never asks what a copy of the
 //! body costs in code (x_ld_max: the 8-trip inner loop, copied 8 times,

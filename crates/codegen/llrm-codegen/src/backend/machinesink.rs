@@ -1273,7 +1273,7 @@ impl Sinker {
         true
     }
 
-    /// DEVIATE SINK-EXT (owner x86-m32, exit 2026-12-21): moving the
+    /// DEVIATE SINK-EXT (owner x86-m32, exit 2027-03-13; measured #8008 2026-11-07: x_idioms -Os -61 B; other programs identical; re-measure by 2027-01-14): moving the
     /// instruction at `index` out of `block` trades its result for the
     /// operands that die at it, and an instruction that clobbers registers
     /// follows it in `block`: the extra values would stay live across that

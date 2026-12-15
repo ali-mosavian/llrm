@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/leaffold.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/leaffold.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/leaffold.rs sha256:d4bcb90cdb02e5125aa6c991d84a930a340a04c290c8c4691d05317a6837180f -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/leaffold.rs sha256:29919bef3c36ef1192794c1b9fd1fd3c8d2a0b4dec84166fdcb1210be853eb6d -->
 
 # leaffold
 
@@ -30,7 +30,7 @@ live out past the phis (L841, L858, L879), and clang -Os emits `mov $c,
 only at -Os, where the jump counts and the move on the path that does not
 branch does not.
 
-DEVIATE LEAF-FOLD-TRIAL (owner m32, exit 2026-12-21): the fold changes the
+DEVIATE LEAF-FOLD-TRIAL (owner m32, exit 2027-03-13; measured #9319 2026-11-12: 4 m32 -Os cells smaller (-1..-16 B), none larger; re-measure by 2027-01-14): the fold changes the
 registers after it, so a module it folded is assembled again without it
 (`driver::trial`) and the smaller object is kept.
 
