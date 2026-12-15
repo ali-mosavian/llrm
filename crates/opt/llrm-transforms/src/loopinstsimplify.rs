@@ -210,13 +210,30 @@ pub fn loop_instsimplify_declared(
 ) -> bool {
     let tree = DomTree::of(function);
     let loops = LoopInfo::analyze(function, || &tree);
+    loop_instsimplify_held(context, globals, metadata, layout, callees, function, assume_declared, &loops, &tree)
+}
+
+/// `loop_instsimplify_declared` over the loops and dominators the caller
+/// already holds for `function`.
+#[allow(clippy::too_many_arguments)]
+pub fn loop_instsimplify_held(
+    context: &mut Context,
+    globals: &[GlobalValue],
+    metadata: &[MetadataNode],
+    layout: &DataLayout,
+    callees: &Callees,
+    function: &mut Function,
+    assume_declared: bool,
+    loops: &LoopInfo,
+    tree: &DomTree,
+) -> bool {
     let analyses = FunctionAnalyses::of_declared(context, globals, metadata, layout, function, assume_declared);
     let mut headers: Vec<_> =
         loops.get_loops_in_reverse_sibling_preorder().iter().rev().map(|one| one.get_header()).collect();
     crate::loopfilter::retain(&mut headers);
     let mut changed = false;
     for header in headers {
-        changed |= simplify_loop_inst(context, globals, layout, callees, function, &loops, &tree, &analyses, header);
+        changed |= simplify_loop_inst(context, globals, layout, callees, function, loops, tree, &analyses, header);
     }
     changed
 }
@@ -242,7 +259,10 @@ impl FunctionPass for LoopInstSimplify {
         analyses: &mut Analyses,
     ) -> PreservedAnalyses {
         let outer = analyses.outer().clone();
-        if loop_instsimplify_declared(
+        // The manager's trees: a build per run was 0.50 G of the 0.81 G.
+        let loops = analyses.get::<Loops>(&*unit.context, unit.layout, unit.function);
+        let tree = analyses.get::<Dominators>(&*unit.context, unit.layout, unit.function);
+        if loop_instsimplify_held(
             unit.context,
             &outer.globals,
             unit.metadata,
@@ -250,6 +270,8 @@ impl FunctionPass for LoopInstSimplify {
             outer.callees(),
             unit.function,
             outer.assume_declared(),
+            &loops,
+            &tree,
         ) {
             PreservedAnalyses::none().preserve::<Dominators>().preserve::<Loops>()
         } else {

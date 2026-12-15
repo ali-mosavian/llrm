@@ -3,11 +3,13 @@
 //! bit beyond the divisor's, so a call is priced by the dividend it has, not
 //! a typical one.
 //!
-//! DEVIATE DIV-RANGE-NOTE (owner z80, exit 2026-12-13): the pin's libcall has
+//! DEVIATE DIV-RANGE-NOTE (owner z80, exit 2027-03-13): the pin's libcall has
 //! no operand facts but the DAG's known bits, which a loop-carried value has
 //! none of; the range comes from the middle end (`ValueFacts`) and rides on
 //! the call as a note (`runtime_size::split_note`). Exit: the ranges ride on
 //! the IR as metadata the builder reads and the DAG asserts.
+//! Renewed 2026-12-15 on the metadata-exit plan; re-measure (z80 div ranges vs
+//! the pin) by 2027-02-15.
 
 use llrm_codegen::backend::selectiondag::builder::DividendRange;
 use llrm_codegen::backend::valuefacts::ValueFacts;
