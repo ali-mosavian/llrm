@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/combine_phi.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/combine_phi.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/combine_phi.rs sha256:60a7c61b9d86924f96581a782fc3d6306219d78191dd05d481d0d35aeb4d3f52 -->
+<!-- src: crates/opt/llrm-transforms/src/combine_phi.rs sha256:969edbd231d2f30eeb865e0e9ad2cb73a52ec37e0c70d57f163dbe0f5b155c4a -->
 
 # combine_phi
 
@@ -17,7 +17,7 @@ an unconditional, reachable, non-back edge) gets a copy of the operation at
 the end of its block; the implied-condition constant of an `icmp` on a
 branch's edge.
 
-DEVIATE PHICONST (owner x86-m32, exit 2026-12-22): a phi of constants that
+DEVIATE PHICONST (owner x86-m32, exit 2027-03-13; measured #8782 2026-11-10: m32 x_cordic -O3 -2.1% clk, +12 B; re-measure by 2027-01-14): a phi of constants that
 has several different users is folded into all of them at once when every
 user is a binary operator or cast that simplifies to a constant on every
 incoming. The pin refuses (the one-user rule above), so each user

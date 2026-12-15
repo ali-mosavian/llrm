@@ -244,7 +244,7 @@ pub fn folded_with(
 /// that instruction's memory operand, the constant kept in the pool: `fld1;
 /// faddp` is `fadd dword [K]`.
 ///
-/// DEVIATE FF2 (owner x86-m32, exit 2026-12-22, measured 2026-12-01 by ablation
+/// DEVIATE FF2 (owner x86-m32, exit 2027-03-13, re-measure by 2027-01-14, measured 2026-12-01 by ablation
 /// (the pin's value for this id, stamp d41ccca1c3), the pin's minus ours:
 /// x_ld_sum m32 -O1/-O2/-O3 +0.3% clk (+32), the pin 4 B smaller, m16 -O1 and
 /// the corpus equal; goes when the pin's is no worse): the pin keeps

@@ -1827,7 +1827,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE PHICONST-2 (owner x86-m32, exit 2026-12-22, measured 2026-12-01
+    /// DEVIATE PHICONST-2 (owner x86-m32, exit 2027-03-13, re-measure by 2027-01-14, measured 2026-12-01
     /// by ablation (the pin's value for this id, stamp d41ccca1c3), the pin's
     /// minus ours: x_cordic m32 -O3 +3.0% clk (+800), equal bytes; goes when
     /// the pin's is no worse): a phi of constants is folded into the users
@@ -4022,7 +4022,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-PHI (owner x86-m32, exit 2026-12-22): whether `IVUsers`
+    /// DEVIATE LSR-PHI (owner x86-m32, exit 2027-03-13, re-measure by 2027-01-14): whether `IVUsers`
     /// makes a use of each incoming value of a phi that is a user, where
     /// the pin's `Processed` check (`IVUsers.cpp` `AddUsersImpl`, "do not
     /// recurse into a phi twice") keeps the first and drops the rest, so

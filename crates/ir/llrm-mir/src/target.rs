@@ -229,7 +229,7 @@ pub struct Tuning {
     /// (DEVIATE INL-O1-TRIAL-ARM64) has no byte view: the second round and the
     /// trial run in units.
     pub inline_trials_at_o1: bool,
-    /// DEVIATE RL-EXITING-LATCH (owner x86-m32, exit 2026-12-22, measured
+    /// DEVIATE RL-EXITING-LATCH (owner x86-m32, exit 2027-03-13, re-measure by 2027-01-14, measured
     /// 2026-12-01 by ablation (the pin's value for this id, stamp d41ccca1c3),
     /// the pin's minus ours: mandel m32 -O1 +1.9% clk (+11,253), -O2/-O3 +1.8%,
     /// the pin 40 B smaller; goes when the pin's is no worse):
@@ -371,7 +371,7 @@ pub struct Tuning {
     /// rule, which the pin applies at -Oz only): the chain is no smaller.
     /// A constant `memset` past the store limit is `rep stos` at `-Os`
     /// (alignment or not), not the library call: the setup is 9-11 B against
-    /// the call's 12-16. DEVIATE REP-OS (owner x86, exit 2026-12-22): the pin
+    /// the call's 12-16. DEVIATE REP-OS (owner x86, exit 2027-03-13; measured #8277 2026-11-08: os_more -Os Dag 228 -> 214 B or less at m32 and m64, no cell larger; re-measure by 2027-01-14): the pin
     /// calls `memset` unless the destination is dword aligned and the size
     /// within 128 bytes.
     pub rep_stos_at_size: bool,
@@ -458,7 +458,7 @@ pub struct Tuning {
     /// Functions with the same body become one at `-Os` (`MergeFunctions`,
     /// `llrm_transforms::mergefunc`): a local copy is dropped, an exported
     /// one is a `jmp` to the other. DEVIATE MERGEFUNC-OS (owner x86-m32, exit
-    /// 2026-12-22): the pin's default pipeline does not run the pass
+    /// 2027-03-13; measured #8896 2026-11-11: m32 -Os 17 programs smaller, 0 larger, -2826 B; re-measure by 2027-01-14): the pin's default pipeline does not run the pass
     /// (`-enable-merge-functions` is off), gcc folds them at `-Os`
     /// (`-fipa-icf`).
     pub merge_functions_at_size: bool,
@@ -729,7 +729,7 @@ pub struct Tuning {
     /// Two compares joined by `and`/`or` stay two branches at every level, as
     /// the pin does at optsize; false: the pin's cost rule decides.
     pub split_merged_conditions: bool,
-    /// DEVIATE SD103-M32 (owner x86-m32, exit 2026-12-22, measured 2026-12-01
+    /// DEVIATE SD103-M32 (owner x86-m32, exit 2027-03-13, re-measure by 2027-01-14, measured 2026-12-01
     /// by ablation (the pin's value for this id, stamp d41ccca1c3), the pin's
     /// minus ours: sieve m32 -O1/-O2/-O3 +20.7% clk (+5,095), +9 B; corpus m32
     /// -O3 +172 B, m64 -O2 +294, -O3 +384; goes when the pin's is no worse):
@@ -886,7 +886,7 @@ pub struct Tuning {
     pub pie_scaled_symbol: bool,
     /// `Tti::lsr_users_in_use_list_order`: LLVM's order.
     pub lsr_users_in_use_list_order: bool,
-    /// DEVIATE LSR-PHI (owner x86-m32, exit 2026-12-22, measured 2026-12-01 by
+    /// DEVIATE LSR-PHI (owner x86-m32, exit 2027-03-13, re-measure by 2027-01-14, measured 2026-12-01 by
     /// ablation (the pin's value for this id, stamp d41ccca1c3), the pin's
     /// minus ours: x_cordic m32 -O3 +1.9% clk (+500), +12 B; corpus m32 -O1 +38
     /// B, -O2 +81, -Os -15; goes when the pin's is no worse): see

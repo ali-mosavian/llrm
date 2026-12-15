@@ -23,7 +23,7 @@
 //! gives both the same register. Only a byte read once by the `movzx` is
 //! rewritten. Exit: sub-register values in LIR.
 //!
-//! DEVIATE F2 (owner x86-m32, exit 2026-12-22, measured 2026-12-01 by ablation
+//! DEVIATE F2 (owner x86-m32, exit 2027-03-13, re-measure by 2027-01-14, measured 2026-12-01 by ablation
 //! (the pin's value for this id, stamp d41ccca1c3), the pin's minus ours:
 //! fcmp_all m32 -Os +144 B, 1 file of 542; m16 -Os +2; goes when the pin's is
 //! no worse): at -O1, -Os and -Oz the pair after an x87 compare stays when its

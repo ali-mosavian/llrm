@@ -1159,7 +1159,7 @@ impl Builder<'_> {
         // value held in a register has no 16-byte form here.
         let widest = self.widest_mem_op_sse(size, self.dag.constant(value).is_none());
         let Some(ops) = Self::mem_ops(size, widest, limit, self.volatile_memory) else { return Ok(None) };
-        // DEVIATE X87-ZERO-FILL (owner x86-m32, exit 2026-12-22, measured
+        // DEVIATE X87-ZERO-FILL (owner x86-m32, exit 2027-03-13, re-measure by 2027-01-14, measured
         // 2026-12-01 by ablation (the pin's value for this id, stamp
         // d41ccca1c3), the pin's minus ours: nbody m32 -Os +33 B (400 against
         // 367), corpus -Os +66 B in 3 files; m16 -Os +5; goes when the pin's is
