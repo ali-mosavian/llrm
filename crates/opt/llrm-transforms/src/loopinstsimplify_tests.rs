@@ -86,3 +86,70 @@ b0:
     assert!(!changed);
     assert!(text.contains("%a = add i16 %x, 0"), "{text}");
 }
+
+/// A pass before it that leaves the loops and the dominator tree held.
+struct AsksTrees;
+
+impl llrm_mir::passes::FunctionPass for AsksTrees {
+    fn name(&self) -> &'static str {
+        "asks-trees"
+    }
+
+    fn run(
+        &mut self,
+        unit: &mut llrm_mir::passes::Unit,
+        analyses: &mut llrm_mir::passes::Analyses,
+    ) -> llrm_mir::passes::PreservedAnalyses {
+        analyses.get::<llrm_mir::passes::Loops>(unit.context, unit.layout, unit.function);
+        analyses.get::<llrm_mir::passes::Dominators>(unit.context, unit.layout, unit.function);
+        llrm_mir::passes::PreservedAnalyses::all()
+    }
+}
+
+/// (loop forests built, dominator trees asked for) by `passes` over `text`.
+fn tree_work(
+    text: &str,
+    with_pass: bool,
+) -> (u64, u64, String) {
+    use llrm_mir::counts::{Event, get};
+    let mut module = parsed(text);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(AsksTrees);
+    if with_pass {
+        manager.add(super::LoopInstSimplify);
+    }
+    let (forests, built, reused) = (get(Event::Forests), get(Event::Dominators), get(Event::DominatorsReused));
+    manager.run_module(&mut module, std::rc::Rc::new(crate::testing::Tuned::default())).unwrap();
+    (
+        get(Event::Forests) - forests,
+        get(Event::Dominators) + get(Event::DominatorsReused) - built - reused,
+        printed(&module),
+    )
+}
+
+/// The pass built its own dominator tree and loop forest on every run beside
+/// the manager's: 85 runs, 0.50 G of the 0.81 G the pass cost (debug synth).
+#[test]
+fn the_pass_builds_no_tree_the_manager_holds() {
+    let text = "declare void @use(i16)
+define void @f(i16 %x, i16 %n) {
+b0:
+  br label %b1
+b1:
+  %i = phi i16 [ 0, %b0 ], [ %i1, %b1 ]
+  %a = add i16 %x, 0
+  call void @use(i16 %a)
+  %i1 = add i16 %i, 1
+  %c = icmp slt i16 %i1, %n
+  br i1 %c, label %b1, label %b2
+b2:
+  ret void
+}
+";
+    let (forests, trees, _) = tree_work(text, false);
+    let (forests_with, trees_with, out) = tree_work(text, true);
+    assert!(out.contains("call void @use(i16 %x)"), "the pass ran: {out}");
+    assert!(forests >= 1 && trees >= 1, "the manager builds them once: {forests} {trees}");
+    // One ask of `of` stays: `FunctionAnalyses` keeps its own copy of the tree.
+    assert_eq!((forests_with, trees_with), (forests, trees + 1), "no forest and no tree of the pass's own");
+}
