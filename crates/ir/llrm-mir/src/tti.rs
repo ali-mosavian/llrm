@@ -2183,8 +2183,8 @@ pub trait Tti {
     /// a short chain. A loop whose counter is multiplied by an invariant is
     /// rolled to an add by strength reduction; its copies keep one multiply
     /// each, so the unroll is priced on that loss, whatever the byte rate.
-    /// Renewed 2026-12-15 on no recorded figure: the re-measure decides;
-    /// re-measure by 2027-01-07, owner m68k.
+    /// Renewed 2026-12-15 on #10911 (a 64-trip nest: 1,672 B and 199,200 clk
+    /// unrolled, 96 B and 96,556 rolled); re-measure by 2027-01-07, owner m68k.
     fn multiply_by_constant_clocks(
         &self,
         _factor: Option<i64>,
