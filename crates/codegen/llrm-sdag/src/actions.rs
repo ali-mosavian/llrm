@@ -232,8 +232,8 @@ pub struct TargetLowering {
     /// operands' bytes live beside the accumulator and spilled (div_constants
     /// +155 B), so they keep the pin's form. Exit: when the allocator holds
     /// that pressure.
-    /// Renewed 2026-12-15 on its recorded figures above; re-measure by
-    /// 2027-01-07, owner z80.
+    /// Renewed 2026-12-15 on div_constants +155 B with the byte form (figure
+    /// undated in the marker); re-measure by 2027-01-07, owner z80.
     byte_equality: bool,
     /// DEVIATE ASSERT-SEXT-HI (owner z80, exit 2027-01-14): an `AssertSext`
     /// inside the low half keeps the operand's high half when it is a copy
@@ -241,8 +241,9 @@ pub struct TargetLowering {
     /// `sra(lo, bits-1)`. The value is the same; the register already holds it
     /// (a call's result, an argument), and the shift is seven instructions on
     /// an 8-bit machine.
-    /// Renewed 2026-12-15 on no recorded figure: the re-measure decides;
-    /// re-measure by 2027-01-07, owner z80.
+    /// Renewed 2026-12-15 on row ASSERT-SEXT-HI
+    /// (docs/working/z80-deviation-rows.md); re-measure by 2027-01-07, owner
+    /// z80.
     assert_sext_keeps_high: bool,
     /// `getMinStackArgumentAlignment`: a `va_arg` rounds the list pointer
     /// only to an alignment above it. The pin's default is 1.

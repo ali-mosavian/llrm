@@ -146,8 +146,8 @@ impl Target for Z80Registers {
     /// guard load, one behind a spill, stays twice: queens `place` -Os 362 B
     /// against 354 B with the guard's word test, its exit block losing the
     /// shared epilogue.
-    /// Renewed 2026-12-15 on its recorded figures above; re-measure by
-    /// 2027-01-07, owner z80.
+    /// Renewed 2026-12-15 on queens `place` -Os 362 B against 354 B (figure
+    /// undated in the marker); re-measure by 2027-01-07, owner z80.
     fn hoist_window() -> usize {
         4
     }

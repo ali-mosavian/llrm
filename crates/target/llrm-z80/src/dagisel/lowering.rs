@@ -1050,8 +1050,8 @@ fn compare(
     // DEVIATE Z80-CMP16S-ROW (owner z80, exit 2027-01-14): compare_to_int64
     // +19 B / +416 T at -O1..-O3 (allocation after the one site; 917 B against
     // SDCC's 1589 B).
-    // Renewed 2026-12-15 on its recorded figures above; re-measure by
-    // 2027-01-07, owner z80.
+    // Renewed 2026-12-15 on compare_to_int64 +19 B / +416 T at -O1..-O3 (figure
+    // undated in the marker); re-measure by 2027-01-07, owner z80.
     if vt == EVT::I16 && dag.constant(op0).is_none() && dag.constant(op1).is_none() {
         let (code, a, b) = match cc {
             SetLt => (cond::C, op0, op1),

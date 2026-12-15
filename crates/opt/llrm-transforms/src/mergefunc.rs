@@ -347,8 +347,8 @@ impl ProgramPass for MergeFunctions {
 /// and costs a `jmp` a call, so only a drop is a win on both axes.
 /// DEVIATE Z80-MERGEFUNC-LOCAL (owner z80, exit 2027-01-14): the pin runs no
 /// `MergeFunctions` at all.
-/// Renewed 2026-12-15 on no recorded figure: the re-measure decides; re-measure
-/// by 2027-01-07, owner z80.
+/// Renewed 2026-12-15 on row Z80-MERGEFUNC-LOCAL
+/// (docs/working/z80-deviation-rows.md); re-measure by 2027-01-07, owner z80.
 pub struct MergeLocalFunctions;
 
 impl ProgramPass for MergeLocalFunctions {

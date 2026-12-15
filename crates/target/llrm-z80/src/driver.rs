@@ -72,13 +72,14 @@ pub struct Request {
     /// no such walk (StackSlotColoring.cpp only shares frame slots). On by
     /// default: a third candidate the allocator prices beside the first
     /// violation's two, so it is taken only where cheaper.
-    /// Renewed 2026-12-15 on no recorded figure: the re-measure decides;
-    /// re-measure by 2027-01-07, owner z80.
+    /// Renewed 2026-12-15 on row Z80-SLOT-CONFLICT
+    /// (docs/working/z80-deviation-rows.md); re-measure by 2027-01-07, owner
+    /// z80.
     pub slot_by_conflicts: bool,
     /// The pin's block frequencies as they are, a loop of 10 trips weighing as
     /// a loop of 41 (DEVIATE Z80-BFI-TRIPS, `frequency.rs`, is the default).
     pub flat_loop_trips: bool,
-    /// DEVIATE z80-oz-best-of (owner z80, exit 2027-01-14): at -Oz the module
+    /// DEVIATE z80-oz-best-of (owner z80, exit 2026-12-31): at -Oz the module
     /// is compiled as -Oz, as -Os and as -Os without `minsize`
     /// (`optsize_only`) and the smallest is kept (module bytes, the runtime it
     /// reaches included, each candidate priced after its own unroll and LSR
@@ -93,14 +94,13 @@ pub struct Request {
     /// measured median +34 ms, p90 +212 ms, max +6.6 s over the corpus). The
     /// real fix is the rotation/LSR interplay; the exit date is the
     /// revisit.
-    /// Renewed 2026-12-15 on its recorded figures above; re-measure by
-    /// 2027-01-07, owner z80.
+    /// No recorded measure: exit 2026-12-31, measure by 2026-12-27, owner z80.
     pub oz_best_of: bool,
     /// DEVIATE Z80-SP-FRAME (owner z80, exit 2027-01-14): a function whose
     /// frame is addressed from SP is no larger and no slower than with IX
     /// (`sp_frame.rs`). Off, every framed function keeps IX.
-    /// Renewed 2026-12-15 on no recorded figure: the re-measure decides;
-    /// re-measure by 2027-01-07, owner z80.
+    /// Renewed 2026-12-15 on row Z80-SP-FRAME
+    /// (docs/working/above-main-rows.md); re-measure by 2027-01-07, owner z80.
     pub sp_frame: bool,
     /// The functions' `minsize` is dropped before the mid-end: the -Os compile
     /// `oz_best_of` weighs -Oz against. The attribute names a per-function
@@ -349,7 +349,8 @@ fn program_of(
         // switch_table_holes Os +2 B and Oz +82k T,
         // compound_assignment_types Os/Oz +2 B. Layout and allocation
         // noise after the pin's own plan; no pass is wrong.
-        // Renewed 2026-12-15 on its recorded figures above; re-measure by
+        // Renewed 2026-12-15 on switch_jump_table Os +4 B, switch_table_holes
+        // Os +2 B (figure undated in the marker); re-measure by
         // 2027-01-07, owner z80.
         options.lower_switches = false;
         // Bytes first at every level: a recursive callee is a loop before the
@@ -498,8 +499,8 @@ pub fn selections_reusing(
     // each sum to `hl`, which costs spills where several longs are live
     // (register_upper_half -Os +28 B; call_keeps -O1 all-calls form +65 B).
     // The selection is scheduled by `Source` and by `ILP` from one DAG.
-    // Renewed 2026-12-15 on its recorded figures above; re-measure by
-    // 2027-01-07, owner z80.
+    // Renewed 2026-12-15 on register_upper_half -Os +28 B, call_keeps -O1 +65 B
+    // (figure undated in the marker); re-measure by 2027-01-07, owner z80.
     let select =
         |module: &llrm_mir::module::Module, name: &str| -> (Result<Selection, String>, Result<Selection, String>) {
             SELECTED_NAMES.with(|held| held.borrow_mut().push(name.to_owned()));
@@ -854,8 +855,9 @@ impl llrm_mir::target::Machine for Z80Machine {
 /// prices it). Reason: variadic copied a 12 B struct argument twice as 6 word
 /// pairs, 72 B each. Exit: none; the number is the target's price, as m16's
 /// `Dos::tuning` is.
-/// Renewed 2026-12-15 on its recorded figures above; re-measure by 2027-01-07,
-/// owner z80.
+/// Renewed 2026-12-15 on tests/memcpy_limit.rs prices it (a 12 B struct copy
+/// was 72 B) (figure undated in the marker); re-measure by 2027-01-07, owner
+/// z80.
 const MEMCPY_STORES: usize = 1;
 
 /// `MaxStoresPerMemset` at every level (the pin's X86 values: 16, 8 at size):
@@ -870,8 +872,8 @@ const MEMCPY_STORES: usize = 1;
 ///
 /// DEVIATE Z80-MEMSET-LIMIT (owner z80, exit 2027-01-14), as
 /// Z80-MEMCPY-LIMIT.
-/// Renewed 2026-12-15 on no recorded figure: the re-measure decides; re-measure
-/// by 2027-01-07, owner z80.
+/// Renewed 2026-12-15 on row Z80-MEMSET-LIMIT
+/// (docs/working/z80-deviation-rows.md); re-measure by 2027-01-07, owner z80.
 const MEMSET_STORES: usize = 1;
 
 fn memset_stores() -> usize {

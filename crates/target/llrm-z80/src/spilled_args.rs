@@ -16,8 +16,8 @@
 //! folds the reload into `push m`
 //! (`X86CallFrameOptimization::canFoldIntoRegPush`); the Z80 has no push from
 //! memory.
-//! Renewed 2026-12-15 on no recorded figure: the re-measure decides; re-measure
-//! by 2027-01-07, owner z80.
+//! Renewed 2026-12-15 on row Z80-ARGPUSH-SPILL
+//! (docs/working/z80-deviation-rows.md); re-measure by 2027-01-07, owner z80.
 //!
 //! Complexity: one backward scan per stored word, O(n) per frame.
 

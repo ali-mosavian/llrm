@@ -19,15 +19,14 @@
 //! kept or needed. A volatile access is not a candidate: `ldir` makes no
 //! promise of the loop's accesses, one each, in this order.
 //!
-//! DEVIATE Z80-LDIR-LOOP (owner z80, exit 2027-01-14: closes when the pin's
+//! DEVIATE Z80-LDIR-LOOP (owner z80, exit 2026-12-31: closes when the pin's
 //! `LoopIdiomRecognize` forms a forward-overlap copy and the z80 corpus is no
 //! larger without this pass): no LLVM pass. The pin's `LoopIdiomRecognize`
 //! forms a `memcpy` or `memmove` only where it proves no overlap or a
 //! direction, and the overlap of an LZ4 match copy is neither; `ldir` is the
 //! instruction whose semantics are this loop's (X86's `rep movsb` from a loop
 //! is the same wish).
-//! Renewed 2026-12-15 on no recorded figure: the re-measure decides; re-measure
-//! by 2027-01-07, owner z80.
+//! No recorded measure: exit 2026-12-31, measure by 2026-12-27, owner z80.
 //!
 //! # See also
 //! `llvm/lib/Transforms/Scalar/LoopIdiomRecognize.cpp`.
@@ -63,8 +62,8 @@ pub fn copy_loops_to_ldir(function: &mut MFunction) -> bool {
 /// on memory_expansion and -4..-8 B on four more at O2): no LLVM pass; X86's
 /// `rep movs` has no guard to drop. `ldir` of zero copies 65536, and the
 /// combine that sees the constant runs before the count is a register.
-/// Renewed 2026-12-15 on its recorded figures above; re-measure by 2027-01-07,
-/// owner z80.
+/// Renewed 2026-12-15 on memory_expansion -476 B, four more -4..-8 B at O2
+/// (figure undated in the marker); re-measure by 2027-01-07, owner z80.
 pub fn known_counts_to_bare_ldir(function: &mut MFunction) -> bool {
     let mut defs: HashMap<u32, u32> = HashMap::default();
     let mut constants: HashMap<u32, i64> = HashMap::default();

@@ -1096,9 +1096,10 @@ impl ProgramPass for Walk {
                                     // save at a hot site, weighed by its
                                     // frequency,
                                     // against a few bytes a site.
-                                    // Renewed 2026-12-15 on no recorded figure:
-                                    // the re-measure decides; re-measure by
-                                    // 2027-01-07, owner z80.
+                                    // Renewed 2026-12-15 on row
+                                    // INL-SPEED-OS-Z80
+                                    // (docs/working/z80-deviation-rows.md);
+                                    // re-measure by 2027-01-07, owner z80.
                                     let speed_at_size = match tti.inline_trial_speed_at_size() {
                                         Some(least) if size != crate::inlinecost::CallerSize::Speed => {
                                             let trips = calls
