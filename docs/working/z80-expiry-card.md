@@ -11,3 +11,6 @@ Method for all five: the z80 sweep matrix of `z80-deviation-rows.md` (bytes firs
 | Z80-IMM-USES | `compile::merge_lone_constant_stores` | off minus on over the matrix |
 | Z80-LDIR-LOOP | `ldir.rs` | off minus on; the exit says it closes when the pin forms the overlapping copy |
 | z80-oz-best-of | `driver.rs` `Request::oz_best_of` | -Oz bytes with and without the best-of; its cost is three compiles (+34 ms median, +6.6 s max over the corpus) |
+
+## Rulings (2026-12-15)
+- Z80-ARGPUSH: the deviation is where the push pass runs (after allocation); the pin's pass runs before it and is not here. An off arm switches the pass off, so its number is an upper bound for the deviation (the value of pushes), and the renewal says so.
