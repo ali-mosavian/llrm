@@ -927,9 +927,9 @@ impl Tti for M68k {
 
     /// DEVIATE LSPLIT (owner wasm, exit 2027-03-13; row LSPLIT in
     /// docs/working/above-main-rows.md, 2026-12-15; re-measure by
-    /// 2027-01-14): see `Tti::loop_split`. A test of the counter against an invariant leaves
-    /// the loop for a second one (`split_loops` -O3 68000: gcc's four
-    /// instructions a trip against six).
+    /// 2027-01-14): see `Tti::loop_split`. A test of the counter against an
+    /// invariant leaves the loop for a second one (`split_loops` -O3 68000:
+    /// gcc's four instructions a trip against six).
     fn loop_split(&self) -> bool {
         true
     }

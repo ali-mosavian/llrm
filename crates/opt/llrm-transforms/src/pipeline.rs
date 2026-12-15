@@ -1184,8 +1184,8 @@ pub(crate) fn llvm_order(
             slot("loop-interchange@1631", Box::new(loopinterchange::Interchange::default())),
             // DEVIATE LSPLIT (owner wasm, exit 2027-03-13; row LSPLIT in
             // docs/working/above-main-rows.md, 2026-12-15; re-measure by
-            // 2027-01-14): GCC's `-fsplit-loops` runs after loop-invariant motion and before
-            // the vectorizer; the pin has no such pass.
+            // 2027-01-14): GCC's `-fsplit-loops` runs after loop-invariant
+            // motion and before the vectorizer; the pin has no such pass.
             slot("loop-split@gcc", Box::new(crate::loopsplit::LoopSplit { cleanup: true })),
             // DEVIATE UJ-EARLY (owner arm64, exit 2026-12-31): GCC's
             // `pass_unroll_jam` runs before its vectorizer, where a nest is
