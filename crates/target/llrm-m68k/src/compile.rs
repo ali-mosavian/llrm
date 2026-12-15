@@ -1028,29 +1028,7 @@ fn counted(count: impl FnOnce(&mut Runs)) {
 /// took a chain beyond the pin's shape.
 type Emission = (crate::mfunc::MFunction, bool, bool);
 
-/// A result kept by the inputs that made it.
-struct Memo<K, V>(std::cell::RefCell<llrm_support::hash::HashMap<K, V>>);
-
-impl<K, V> Default for Memo<K, V> {
-    fn default() -> Self {
-        Memo(Default::default())
-    }
-}
-
-impl<K: Eq + std::hash::Hash, V: Clone> Memo<K, V> {
-    fn get_or(
-        &self,
-        key: K,
-        make: impl FnOnce() -> Result<V, String>,
-    ) -> Result<V, String> {
-        if let Some(found) = self.0.borrow().get(&key) {
-            return Ok(found.clone());
-        }
-        let made = make()?;
-        self.0.borrow_mut().insert(key, made.clone());
-        Ok(made)
-    }
-}
+type Memo<K, V> = llrm_codegen::backend::reuse::Keyed<K, V>;
 
 /// The call targets chosen, and the expansion that priced the choice.
 type Found = (Vec<(String, llrm_lir::registers::RegId)>, Option<Vec<Line>>);

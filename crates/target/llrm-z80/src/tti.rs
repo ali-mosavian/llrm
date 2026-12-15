@@ -176,7 +176,7 @@ impl Default for Z80Tti {
 pub const SPEED_MILLICLOCKS_PER_BYTE: i64 = 3000;
 
 impl Tti for Z80Tti {
-    /// DEVIATE COMMON-INSTS-O1 (owner wasm-3, exit 2026-12-12, row
+    /// DEVIATE COMMON-INSTS-O1 (owner m68k, exit 2027-03-13, row
     /// COMMON-INSTS-O1): the -O2 function pipeline's hoisting and sinking
     /// SimplifyCFG (L832) also runs at -O1, as before the pin's plain one
     /// (L621) was mirrored; the flip is not measured here (computed_goto

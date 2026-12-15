@@ -247,7 +247,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // crossjumping merges the tails of copies at size. QB synth.c m32 Os
         // 35,527 -> 11,814 B, identical output (row M32-SINK-COMMON-SIZE).
         sink_common_at_size: true,
-        // DEVIATE LATE-MEMCPYOPT-SIZE (owner x86-m32-b, exit 2026-12-12): see
+        // DEVIATE LATE-MEMCPYOPT-SIZE (owner x86-m32, exit 2027-03-13): see
         // `Tuning::late_memcpyopt_at_size`. QB m32 Os dialog.c `bind` 391 ->
         // 337 B (gcc 309), no file worse.
         late_memcpyopt_at_size: true,
