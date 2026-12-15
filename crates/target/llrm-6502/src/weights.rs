@@ -104,10 +104,12 @@ pub fn counted_loops(
 /// shape and how many calls have it. Collected once a module.
 ///
 /// DEVIATE INLINE-SITE-TRIPS (beyond the pin, whose `InlineCost` knows no trip
-/// counts; owner 6502, exit 2026-12-20, row 6502-INLINE-SITE-TRIPS): an inlined
+/// counts; owner 6502, exit 2027-01-14, row 6502-INLINE-SITE-TRIPS): an inlined
 /// copy has the constants and the call it is judged against did not, so the
 /// call's loops weighed ten trips against the copy's counted ones and the
 /// paying copy was put back.
+/// Renewed 2026-12-15 on its recorded figures above; re-measure by 2027-01-07,
+/// owner 6502.
 #[derive(Default)]
 pub struct CallSites(HashMap<GlobalId, HashMap<Vec<Option<ConstantId>>, u64>>);
 
