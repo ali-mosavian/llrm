@@ -695,7 +695,6 @@ fn machine_function_with(
     let mut function = emit(name, selection)?;
     function.returns_twice = selection.returns_twice;
     expand_cmov(&mut function)?;
-    crate::ldir::copy_loops_to_ldir(&mut function);
     crate::ldir::known_counts_to_bare_ldir(&mut function);
     if duplicate {
         tail_duplicate_returns(&mut function);
@@ -3294,10 +3293,11 @@ fn split_loop_constant_stores(function: &mut MFunction) -> bool {
 /// because the DAG's constant had a second user that became something else (an
 /// `adc` of zero, a counter), so the pair serves one store. Nearest pin step
 /// `InlineSpiller::reMaterializeFor`; DEVIATE Z80-IMM-USES (owner
-/// z80, exit 2026-12-31). Whether anything changed. Linear in the
+/// z80, exit 2027-03-13). Whether anything changed. Linear in the
 /// instructions.
-/// No recorded measure: exit 2026-12-31, card docs/working/z80-expiry-card.md,
-/// measure by 2026-12-27, owner z80.
+/// Renewed 2026-12-15: off minus on Os +31 B / +4.5 K T, O2 +31 B / +4.6 K T
+/// (5 of 149 cells; worst frameless +11 B). Re-measure by 2027-01-14, owner
+/// z80.
 pub fn merge_lone_constant_stores(function: &mut MFunction) -> bool {
     let mut users: llrm_support::hash::HashMap<u32, usize> = llrm_support::hash::HashMap::default();
     let mut defs: llrm_support::hash::HashMap<u32, usize> = llrm_support::hash::HashMap::default();
