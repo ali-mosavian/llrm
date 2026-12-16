@@ -22,7 +22,7 @@ PROBES = sorted(path for path in (dosbatch.ROOT / "tests" / "qbrt").glob("gfx_*.
 pytestmark = pytest.mark.slow_dos
 
 GRAPHICS_MODE = 0x10   # SCREEN 9: what the probes draw in, unless the name says
-BIOS_MODES = {"gfx_getput1": 4, "gfx_getput2": 6, "gfx_getput7": 0x0D, "gfx_getput13": 0x13, "gfx_screen7": 0x0D, "gfx_screen8": 0x0E, "gfx_screen12": 0x12, "gfx_screen13": 0x13, "gfx_screen1": 4, "gfx_screen1_default": 4, "gfx_text1": 4, "gfx_text2": 6, "gfx_text13": 0x13, "gfx_text12": 0x12, "gfx_text8": 0x0E, "gfx_screen2": 6}
+BIOS_MODES = {"gfx_getput1": 4, "gfx_getput2": 6, "gfx_getput7": 0x0D, "gfx_getput13": 0x13, "gfx_put_verbs13": 0x13, "gfx_screen7": 0x0D, "gfx_screen8": 0x0E, "gfx_screen12": 0x12, "gfx_screen13": 0x13, "gfx_screen1": 4, "gfx_screen1_default": 4, "gfx_text1": 4, "gfx_text2": 6, "gfx_text13": 0x13, "gfx_text12": 0x12, "gfx_text8": 0x0E, "gfx_screen2": 6}
 
 
 class Lazy:
@@ -73,6 +73,10 @@ def screenshot(exe: Path, work: Path, text: bool, mode: int = GRAPHICS_MODE, fil
     return work / "shot.png"
 
 
+# (probe, target) whose picture differs from real BC's today, strict: one that starts to match must leave this table.
+KNOWN: dict[tuple[str, str], str] = {}
+
+
 @pytest.mark.parametrize("name", [path.stem for path in PROBES])
 def test_graphics_probe_has_no_pixel_different_from_bcom45(programs, tmp_path, name: str):
     """BCOM45's picture is the oracle; ours, at m16 and at m32, must have no pixel that differs from it."""
@@ -81,4 +85,8 @@ def test_graphics_probe_has_no_pixel_different_from_bcom45(programs, tmp_path, n
     want = screenshot(reference, tmp_path / "ref", name in ENDS_IN_TEXT, mode)
     for target, built in candidates.items():
         got = screenshot(built.exe, tmp_path / f"cand{target}", name in ENDS_IN_TEXT, mode, built.files)
-        assert qbplay.differing_pixels(want, got) == 0, f"m{target}"
+        differing = qbplay.differing_pixels(want, got)
+        if (name, target) in KNOWN:
+            assert differing > 0, f"{name} {target} now matches real BC: remove it from KNOWN ({KNOWN[name, target]})"
+        else:
+            assert differing == 0, f"m{target}"
