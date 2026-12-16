@@ -115,8 +115,8 @@ int three(const float *p, int n) {
 
 /// One zero read by three compares (MachineCSE leaves one) is three `ftst`
 /// and no `fldz`. Only a zero of its own was tested: the zero stayed hoisted
-/// with `fxch` around it, and QCport d_alias's transform loop ran 22M more
-/// 486 clocks.
+/// with `fxch` around it, and QCport d_alias's transform loop ran 0.83M more
+/// 486 clocks at -Os.
 #[test]
 fn a_zero_read_by_several_compares_is_tested_by_each() {
     for (target, flags, header) in TARGETS {
