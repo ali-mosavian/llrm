@@ -129,17 +129,17 @@ pub struct Unit<'a> {
 }
 
 /// What a library routine's declaration states: its convention, its
-/// attributes and, on each pointer parameter, `parameter`.
+/// attributes and, on parameter `at`, `parameters[at]`.
 fn routine_facts(
     function: &mut crate::module::Function,
     convention: u32,
     attrs: &[crate::opcode::Attribute],
-    parameter: &[crate::opcode::Attribute],
+    parameters: &[Vec<crate::opcode::Attribute>],
 ) {
     function.calling_convention = convention;
     function.attrs.extend(attrs.iter().cloned());
-    for at in 0..function.parameter_attrs.len() {
-        function.parameter_attrs[at].extend(parameter.iter().cloned());
+    for (held, stated) in function.parameter_attrs.iter_mut().zip(parameters) {
+        held.extend(stated.iter().cloned());
     }
 }
 
@@ -148,7 +148,7 @@ fn routine_facts(
 enum Pending {
     Function(String, crate::types::TypeId),
     /// A library routine: its convention and what the library states of it.
-    Routine(String, crate::types::TypeId, u32, Vec<crate::opcode::Attribute>, Vec<crate::opcode::Attribute>),
+    Routine(String, crate::types::TypeId, u32, Vec<crate::opcode::Attribute>, Vec<Vec<crate::opcode::Attribute>>),
     Table(String, crate::module::GlobalVariable, crate::module::UnnamedAddr),
 }
 
@@ -429,10 +429,10 @@ impl Declared {
                         crate::build::function_declaration(context, name, *ty).expect("a declaration that places"),
                     )),
                 },
-                Pending::Routine(name, ty, convention, attrs, parameter) => {
+                Pending::Routine(name, ty, convention, attrs, parameters) => {
                     let mut function =
                         crate::build::function_declaration(context, name, *ty).expect("a declaration that places");
-                    routine_facts(&mut function, *convention, attrs, parameter);
+                    routine_facts(&mut function, *convention, attrs, parameters);
                     GlobalValue {
                         name: name.clone().into(),
                         linkage: crate::module::Linkage::External,
@@ -579,7 +579,7 @@ impl Declared {
 
     /// A library routine `name` of type `ty`, declared where the module has
     /// none (`getOrInsertFunction`): in calling convention `convention`, with
-    /// `attrs` on it and `parameter` on each pointer parameter, what the
+    /// `attrs` on it and `parameters[at]` on parameter `at`, what the
     /// library states of it (`inferNonMandatoryLibFuncAttrs`).
     pub fn routine(
         &mut self,
@@ -587,7 +587,7 @@ impl Declared {
         ty: crate::types::TypeId,
         convention: u32,
         attrs: Vec<crate::opcode::Attribute>,
-        parameter: Vec<crate::opcode::Attribute>,
+        parameters: Vec<Vec<crate::opcode::Attribute>>,
     ) -> GlobalId {
         if let Some(&id) = self.names().get(name) {
             return id;
@@ -595,7 +595,7 @@ impl Declared {
         let id = GlobalId(self.next);
         self.next += 1;
         self.names().insert(name.to_owned(), id);
-        self.pending.push(Pending::Routine(name.to_owned(), ty, convention, attrs, parameter));
+        self.pending.push(Pending::Routine(name.to_owned(), ty, convention, attrs, parameters));
         id
     }
 
