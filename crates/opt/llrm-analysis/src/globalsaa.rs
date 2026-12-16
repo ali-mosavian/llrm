@@ -146,7 +146,10 @@ pub struct Globals {
 impl Globals {
     /// Whether `self`, held past passes that add no memory operation, claims no
     /// more than `fresh` does: a global it takes to be reached by name only
-    /// is still so, and the rest of what it states is as it was.
+    /// is still so, and the rest of what it states is as it was. An entry it
+    /// still lists that `fresh` lacks is a body that was deleted: the pin's
+    /// held result shrinks on a deletion (`DeletionCallbackHandle::deleted`),
+    /// never grows.
     pub fn covers(
         &self,
         fresh: &Globals,
@@ -156,7 +159,7 @@ impl Globals {
             && self.named == fresh.named
             && self.writes == fresh.writes
             && fresh.bodies.iter().all(|one| self.bodies.contains(one) || one.0 >= self.known)
-            && self.entries == fresh.entries
+            && fresh.entries.is_subset(&self.entries)
     }
 
     /// Whether the module forges a pointer into the data segment.
