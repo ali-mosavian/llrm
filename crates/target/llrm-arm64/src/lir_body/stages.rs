@@ -52,6 +52,27 @@ pub enum Outcome {
 
 thread_local! {
     static WHERE: RefCell<String> = const { RefCell::new(String::new()) };
+    /// The target's register classes: they depend on the target alone, and
+    /// were rebuilt for each of the four phase runs of a function.
+    static CLASSES: Rc<RegisterClasses> = Rc::new(made());
+    #[cfg(test)]
+    static CLASSES_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn made() -> RegisterClasses {
+    #[cfg(test)]
+    CLASSES_BUILT.with(|built| built.set(built.get() + 1));
+    RegisterClasses::of(&Arm64)
+}
+
+/// How many times this thread made the classes, for the tests.
+#[cfg(test)]
+pub(super) fn classes_built() -> usize {
+    CLASSES_BUILT.with(std::cell::Cell::get)
+}
+
+fn classes() -> Rc<RegisterClasses> {
+    CLASSES.with(Rc::clone)
 }
 
 /// Run every kept phase over `body`; the last good body is returned with each
@@ -61,7 +82,7 @@ pub fn run(body: LirBody) -> Result<(LirBody, Vec<Stage>), String> {
     let profile = tuned_for(&arch, "generic", false)?;
     let regs = llrm_lir::registers::Regs(arch.registers());
     let segments = Segments::of(&arch.machine(), regs, arch.operand_bytes());
-    let classes = Rc::new(RegisterClasses::of(&arch));
+    let classes = classes();
     let omitted: Vec<&str> = arch.omitted_phases().iter().map(|(name, _)| *name).collect();
     let phases = flow::machine_with(
         &Default::default(),
@@ -178,7 +199,7 @@ fn run_shared(
     let profile = tuned_for(&arch, "generic", size)?;
     let regs = llrm_lir::registers::Regs(arch.registers());
     let segments = Segments::of(&arch.machine(), regs, arch.operand_bytes());
-    let classes = Rc::new(RegisterClasses::of(&arch));
+    let classes = classes();
     let omitted: Vec<&str> = arch.omitted_phases().iter().map(|(name, _)| *name).collect();
     let phases = flow::machine_with(
         &Default::default(),
