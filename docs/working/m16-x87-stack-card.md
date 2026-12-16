@@ -1,6 +1,6 @@
 # m16 x87: waits, control-word switches, fxch (card, owner w12, exit 2027-03-14)
 
-Compared with the pin only; the best-of-all table (gcc, clang, Open Watcom) is pending (docs/working/x87-best-of-all-card.md).
+Compared with the pin only; the best-of-all table (gcc, clang, Open Watcom) is not written yet.
 
 Measured on the QCport m16 -Os exe built at tip d9710a5db3 (static `ndisasm` counts, exe totals only: per-function counts of the Borland build are unusable, inlining differs). Pin d1106deb71cc. No deviation, no row.
 
