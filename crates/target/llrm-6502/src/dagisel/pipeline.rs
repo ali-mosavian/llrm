@@ -146,6 +146,7 @@ pub fn select_block(
             synthesize,
             call_multiply: super::function::call_multiply_here(),
             tuned_for_size: super::function::tuned_for_size(),
+            at_size_level: super::function::at_size_level(),
         },
         CombineLevel::BeforeLegalizeTypes,
     )

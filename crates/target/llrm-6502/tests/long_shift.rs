@@ -83,13 +83,15 @@ fn chain_problems(
     problems
 }
 
-/// The same at every level: a shift does not depend on it. A byte limit would
-/// follow the outliner's choices (`lshr` by 2 is 24 B outlined, 25 inline).
+/// The same at -O1 and above: a shift does not depend on the level. A byte
+/// limit would follow the outliner's choices (`lshr` by 2 is 24 B outlined, 25
+/// inline). -Os is bytes first and calls the routine (219 B smaller over 17
+/// programs; `driver.rs`).
 #[test]
 fn a_long_shifted_by_a_few_bits_is_a_chain() {
     let kernels = [("shl", 2), ("lshr", 2), ("shl", 9), ("lshr", 9), ("shl", 10), ("lshr", 10)];
     let mut over = Vec::new();
-    for level in [Level::O1, Level::O2, Level::O3, Level::Os] {
+    for level in [Level::O1, Level::O2, Level::O3] {
         for (op, by) in kernels {
             let (_, body) = bytes_of(op, by, level);
             let problems = chain_problems(&body, by);

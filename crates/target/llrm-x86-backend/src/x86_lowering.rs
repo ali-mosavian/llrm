@@ -1337,8 +1337,11 @@ fn status_word_pays(
 /// (geomean; sfm16_float_cmp +78%, the least x_jpeg_single +0.5%, every program
 /// slower) for 138 to 168 B less code. QuickrBasic m32 whole bytes without it:
 /// -248 B O1, -616 B O2, -632 B O3 (gfx.c -384 B at O2), Os none. O1-O3 are
-/// judged by clocks. Exit: at 2026-12-21, or when the pin's `sahf` path is no
-/// slower on those 13 programs. The word
+/// judged by the 486 clock model; instrs:u does not see this class. Renewed
+/// 2026-12-16 with X87-FCMP-AH, the same switch (`statustest.rs`): exit
+/// 2027-03-13, re-measure by 2027-01-14, owner x86-m32. tests/run/c m32, off
+/// minus on: 7 cells -132 B at -O1 and -O2, on costs +47 executed instructions
+/// and gains at most 170 clk. The word
 /// is one value for every reader of the pair; each reader tests it where it
 /// needs the flags, so no `setcc` byte is held across an instruction that kills
 /// them.

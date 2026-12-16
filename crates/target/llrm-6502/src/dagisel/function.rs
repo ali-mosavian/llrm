@@ -197,6 +197,7 @@ thread_local! {
     static CALL_MULTIPLY_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static TUNED_FOR_SIZE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static LONG_STEPS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    static AT_SIZE_LEVEL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static STEP_SITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
@@ -211,6 +212,16 @@ pub fn with_long_steps<R>(
     let result = run();
     LONG_STEPS.with(|flag| flag.set(before));
     result
+}
+
+/// Set by the driver for each compile: the level is -Os or -Oz, where bytes
+/// are judged before clocks.
+pub fn set_size_level(on: bool) {
+    AT_SIZE_LEVEL.with(|flag| flag.set(on));
+}
+
+pub(super) fn at_size_level() -> bool {
+    AT_SIZE_LEVEL.with(std::cell::Cell::get)
 }
 
 pub(super) fn long_steps() -> bool {
