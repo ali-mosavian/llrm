@@ -126,6 +126,17 @@ pub trait Abi {
         &self,
         name: &str,
     ) -> String;
+    /// The contract of `callee` for what a call destroys, not what it pops
+    /// (asked with no stack bytes). A runtime routine the ABI cannot cost that
+    /// way (PAINT pops 4) is not one that destroys nothing: it is `worst`.
+    fn clobber_contract(
+        &self,
+        callee: &str,
+    ) -> Contract {
+        self.contract(callee, false, 0).unwrap_or_else(|_| {
+            crate::abi::runtime::worst(callee.strip_prefix(crate::hir::mir::RUNTIME).unwrap_or(callee))
+        })
+    }
     /// Whether a call of a `llrm.qb.` routine has a contract of its own (stack
     /// arguments, flags results, the registers it keeps), which the DAG path
     /// checks against its convention call by call.

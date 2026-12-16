@@ -66,6 +66,25 @@ fn test_an_indexed_frame_cell_moves_below_the_runtime_header() {
     assert_eq!((cell.through, cell.addr.unwrap().disp), (RegId::BP, -30 - 10));
 }
 
+/// A flat frame was entered by `mov eax, size / call B$ENRA`, which destroyed
+/// the EAX a private function's first argument arrives in (an ON ERROR handler
+/// printed `error 0`): the size is now the dword after the call.
+#[test]
+fn test_a_flat_frame_entry_is_a_near_call_followed_by_the_size() {
+    let (framed, callees) =
+        _runtime_frame(&loading(indexed_frame_cell()), 46, model::RuntimeProfile::Qb45, 0, "B$ENRA", 32).unwrap();
+    let first = framed.blocks[0].insns[0].what.as_ref().unwrap();
+    assert_eq!(first.op, Operation::Call, "no register is set before the call");
+    let enter = callees.values().find(|one| one.name == "B$ENRA").unwrap();
+    assert_eq!(
+        enter.code,
+        Some(vec![
+            masm::InlinePart::Near(0xE8, "B$ENRA".into()),
+            masm::InlinePart::Bytes(48u32.to_le_bytes().to_vec())
+        ])
+    );
+}
+
 /// The module body's frame is static data, and an indexed frame cell there
 /// stayed BP-relative: the runtime's BP.
 #[test]
