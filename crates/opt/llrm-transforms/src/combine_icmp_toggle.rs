@@ -70,8 +70,7 @@ pub(crate) fn fold_icmp_toggle_range(
             let (probed, offset, _) = binop(&q, probe, BinaryOp::Add)?;
             let (offset, _) = pattern::apint(&q, offset)?;
             let (limit, _) = pattern::apint(&q, limit)?;
-            (cmp.pred == IntPredicate::Ult && probed == x && offset == a && limit == n)
-                .then_some((select, cond, a, b))
+            (cmp.pred == IntPredicate::Ult && probed == x && offset == a && limit == n).then_some((select, cond, a, b))
         };
         let (select, cond, a, b, x) = match shape(left, right) {
             Some((select, cond, a, b)) => (select, cond, a, b, right),

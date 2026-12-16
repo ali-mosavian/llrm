@@ -155,7 +155,9 @@ fn the_guard_matches_an_exhaustive_check_over_i8() {
         y < n
     };
     // (lo, start, n, mask kind, step): the cases above that fire.
-    for (lo, start, n, clear, k) in [(97i64, 65i64, 26u64, true, 32u64), (65, 97, 26, false, 32), (16, 0, 10, true, 16), (65, 1, 30, true, 64)] {
+    for (lo, start, n, clear, k) in
+        [(97i64, 65i64, 26u64, true, 32u64), (65, 97, 26, false, 32), (16, 0, 10, true, 16), (65, 1, 30, true, 64)]
+    {
         for x in 0..256u64 {
             let masked = if clear { x & !k & 0xff } else { x | k };
             let want = (masked as i64 - start) as u64 & 0xff;
