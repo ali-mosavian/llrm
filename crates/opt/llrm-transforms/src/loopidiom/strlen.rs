@@ -123,7 +123,7 @@ impl LoopIdiomRecognize {
                     llrm_mir::facts::Fact::NoUnwind.carrier(),
                     llrm_mir::facts::Fact::WillReturn.carrier(),
                 ],
-                vec![llrm_mir::facts::Fact::NoCapture.carrier()],
+                vec![vec![llrm_mir::facts::Fact::NoCapture.carrier()]],
             );
         let callee =
             Operand::Constant(run.context.constant(Constant { ty: pointer, kind: ConstantKind::Global(callee_id) }));
