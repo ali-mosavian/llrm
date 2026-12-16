@@ -1,10 +1,10 @@
 ;; name: B$ENRA, B$EXSA
 ;; desc: BASIC procedure frames, flat
 ;;
-;; args: B$ENRA [in] eax               | bytes of locals, a multiple of 4
+;; args: B$ENRA [in] dword after call   | bytes of locals, a multiple of 4
 ;;       B$EXSA [in] ebp               | the frame B$ENRA built
 ;;                   eax               | the function's result, kept
-;; retn: B$ENRA ebp -> the new frame, esp below its locals
+;; retn: B$ENRA ebp -> the new frame, esp below its locals, the rest as called
 ;;       B$EXSA ebx, ecx, edx, esi, edi, ebp and b_curframe as the caller had
 ;;       them
 ;;
@@ -57,20 +57,22 @@ _b_curframe     dd      0
 ;; caller called with, using no memory below esp.
 ;;
 ;; Args:
-;;     locals (eax): bytes of locals, a multiple of 4.
+;;     locals: bytes of locals, a multiple of 4, the dword the call is
+;;     followed by (`call B$ENRA` / `dd bytes`).  No register is an argument:
+;;     the procedure's own (eax edx ecx) arrive intact.
 ;;
 ;; Returns:
-;;     ebp: the new frame; esp is below its locals.
+;;     ebp: the new frame; esp is below its locals; every other register as
+;;     it was, to the way back past the dword.
 ;;
 ;; Saves:    ebx ecx edx esi edi in the frame (B$EXSA restores them)
-;; Clobbers: eax ecx edx edi, flags
+;; Clobbers: flags
 B$ENRA          proc
 
                 sub     esp, 4
-                mov     [esp], eax              ;; the bytes of locals
-                mov     eax, [esp+4]            ;; the way back
-                ;; the previous frame, where it was
-                mov     [esp+4], ebp
+                xchg    ebp, [esp+4]            ;; ebp: the way back; the
+                                                ;; previous frame, where it was
+                mov     [esp], ebp              ;; the way back waits here
                 lea     ebp, [esp+4]
                 sub     esp, FR_SIZE - 4
                 mov     [ebp+FR_EBX], ebx
@@ -78,21 +80,30 @@ B$ENRA          proc
                 mov     [ebp+FR_EDX], edx
                 mov     [ebp+FR_ESI], esi
                 mov     [ebp+FR_EDI], edi
-                mov     ecx, [ebp-4]
-                mov     [ebp+FR_LOCALS], ecx
-                mov     edx, _b_curframe        ;; chain this frame to the last
-                mov     [ebp+FR_BFRAME], edx
-                mov     dword ptr [ebp+FR_GOSUB], 0
+                mov     ebx, [ebp-4]
+                mov     esi, [ebx]              ;; the bytes of locals
+                add     ebx, 4                  ;; the way back, past them
+                mov     [ebp+FR_LOCALS], esi
+                mov     edi, _b_curframe        ;; chain this frame to the last
+                mov     [ebp+FR_BFRAME], edi
                 mov     _b_curframe, ebp
                 inc     _cur_level
+                mov     [ebp+FR_GOSUB], eax     ;; eax waits where the count is
 
-                sub     esp, ecx                ;; the locals, zeroed by dwords
-                mov     edx, eax
+                sub     esp, esi                ;; the locals, zeroed by dwords
+                mov     ecx, esi
+                mov     edi, esp
                 xor     eax, eax
                 shr     ecx, 2
-                mov     edi, esp
                 rep     stosd
-                jmp     edx
+                mov     eax, [ebp+FR_GOSUB]
+                mov     dword ptr [ebp+FR_GOSUB], 0
+                mov     ecx, [ebp+FR_ECX]
+                mov     esi, [ebp+FR_ESI]
+                mov     edi, [ebp+FR_EDI]
+                push    ebx
+                mov     ebx, [ebp+FR_EBX]
+                ret
 B$ENRA          endp
 
 ;; B$EXSA - take a BASIC procedure's frame apart.
