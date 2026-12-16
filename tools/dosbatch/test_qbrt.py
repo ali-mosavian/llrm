@@ -16,7 +16,7 @@ import dosbatch  # noqa: E402
 import qbbuild  # noqa: E402
 import qbruntime  # noqa: E402
 
-from qbrt_programs import BC_KNOWN, real_bc_text, not_real_bc  # noqa: E402
+from qbrt_programs import BC_KNOWN, real_bc_problems, real_bc_text  # noqa: E402
 from qbrt_programs import ALL_SOURCES, CHUNKS, EXAMPLES, INTERACTIVE, KNOWN, LLRM_ONLY, PROBES, SOURCES, differential  # noqa: E402,F401
 
 
@@ -120,11 +120,7 @@ CHECKED_AGAINST_BC = sorted(name for name, path in SOURCES.items() if real_bc_te
 def test_float_output_is_real_bcs_text(results, name: str):
     """The differential's reference is our compiler on BC's runtime, so a LOG/EXP/^ digit wrong in our expansion is wrong in both arms and passes it (real_print_wide printed 9 lines
     unlike BC with reference == candidate). The program's output is also compared with BC's own text."""
-    stored = real_bc_text(SOURCES[name])
-    problems = []
-    for target, result in results[name].items():
-        if why := not_real_bc(stored, result.reference.text, result.candidate.text) if target == qbbuild.REAL else None:
-            problems.append(f"{target}: {why}")
+    problems = [f"{target}: {why}" for target, why in real_bc_problems(name, SOURCES[name], results[name]).items()]
     if name in BC_KNOWN:
         assert problems, f"{name} now matches real BC: remove it from BC_KNOWN ({BC_KNOWN[name]})"
         return
