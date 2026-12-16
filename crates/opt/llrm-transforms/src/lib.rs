@@ -83,6 +83,8 @@ pub mod alwaysundef;
 pub mod argpromotion;
 #[cfg(test)]
 mod argpromotion_tests;
+#[cfg(test)]
+mod argpromotion_index_tests;
 pub mod availableexternally;
 #[cfg(test)]
 mod availableexternally_tests;
