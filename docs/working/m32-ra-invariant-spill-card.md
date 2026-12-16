@@ -10,5 +10,5 @@ TL;DR: QB `subcalls.bas` at m32 -O3 runs about 4% more cycles than gcc (min of 5
 
 ## Plan
 1. Re-measure cycles on a quiet box (A/A, >= 20 runs, load < 16). If the gap is inside A/A the row reads "not settled", not a loss.
-2. If it holds: count the sites with the same shape (a loop-carried invariant evicted by short temporaries across a hot dispatch loop) in QB and tests/run/c at m32 and m64 (`LLRM_GREEDY_DECISIONS`, scan `~/scratch/m64b-ra-sites.py`). At least 3 independent sites: a general weight trial (identity, QB cycles at all levels); else the card stands.
+2. If it holds: count the sites with the same shape (a loop-carried invariant evicted by short temporaries across a hot dispatch loop) in QB and tests/run/c at m32 and m64 (`LLRM_GREEDY_DECISIONS`, flag an argument vreg of weight >= 20 that a heavier interval of size <= 6 evicts from its register and a split follows). At least 3 independent sites: a general weight trial (identity, QB cycles at all levels); else the card stands.
 3. Any fix: general, in the allocator's weight code, with a counter test that fails first.
