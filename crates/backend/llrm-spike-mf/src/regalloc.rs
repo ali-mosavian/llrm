@@ -603,8 +603,10 @@ fn hoisted_point(
 /// the compare and saves `sr` around it. Reason: `move.w %sr` is privileged
 /// from the 68010 on. Exit: never; a target choice.
 pub fn split_flag_edges<T: Jump, C>(function: &mut MFunction<C>) {
+    // built once; each split patches it (a rebuild read every instruction of
+    // the function per split: 1,364 of them were 3% of QB synth.c's compile)
+    let mut succs = successors(function);
     'again: loop {
-        let succs = successors(function);
         // how many distinct blocks leave for each block
         let mut preds = vec![0usize; function.blocks.len()];
         let mut last = vec![usize::MAX; function.blocks.len()];
@@ -627,7 +629,8 @@ pub fn split_flag_edges<T: Jump, C>(function: &mut MFunction<C>) {
                     if pred >= to || succs[pred].len() < 2 || copy_point(insts, source) == first {
                         continue;
                     }
-                    if split_critical_edge(function, pred, to, &T::jump).is_some() {
+                    if let Some(new) = split_critical_edge(function, pred, to, &T::jump) {
+                        patch_after_split(function, &mut succs, new);
                         continue 'again;
                     }
                 }
@@ -635,6 +638,29 @@ pub fn split_flag_edges<T: Jump, C>(function: &mut MFunction<C>) {
         }
         return;
     }
+}
+
+/// `succs` after a block was made at `new`, right after the one that was cut
+/// from the graph: the blocks from `new` on moved one up, and the two
+/// around the cut are read again. What [`successors`] would return.
+fn patch_after_split<C>(
+    function: &MFunction<C>,
+    succs: &mut Vec<Vec<usize>>,
+    new: usize,
+) {
+    for out in succs.iter_mut() {
+        for to in out.iter_mut() {
+            if *to >= new {
+                *to += 1;
+            }
+        }
+    }
+    succs.insert(new, Vec::new());
+    let position = positions(function);
+    for at in [new - 1, new] {
+        succs[at] = block_successors(function, at, &position);
+    }
+    debug_assert_eq!(succs, &successors(function), "a patched table is the rebuilt one");
 }
 
 /// The `MFunction` form of the shared `PHIElimination` (`phielimination.rs`),
@@ -690,33 +716,53 @@ pub fn eliminate_phis_with<C: Copy>(
 /// The blocks control can go to from each block: the targets its branches
 /// name, and the next block unless the last instruction never falls through.
 pub fn successors<C>(function: &MFunction<C>) -> Vec<Vec<usize>> {
-    // block id to position, once: a branch names its target by id
+    BUILT.with(|count| count.set(count.get() + 1));
+    let position = positions(function);
+    (0..function.blocks.len()).map(|at| block_successors(function, at, &position)).collect()
+}
+
+thread_local! {
+    static BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times this thread built the table of [`successors`]; a test reads
+/// it to see a pass build one per function, not one per split.
+#[doc(hidden)]
+pub fn successor_tables_built_on_this_thread() -> usize {
+    BUILT.with(|count| count.get())
+}
+
+/// Block id to position, once: a branch names its target by id.
+fn positions<C>(function: &MFunction<C>) -> Vec<usize> {
     let size = function.blocks.iter().map(|block| block.id as usize + 1).max().unwrap_or(0);
     let mut position = vec![usize::MAX; size];
     for (at, block) in function.blocks.iter().enumerate() {
         position[block.id as usize] = at;
     }
-    function
-        .blocks
+    position
+}
+
+/// The blocks `function.blocks[at]` branches to, then the one it falls into.
+fn block_successors<C>(
+    function: &MFunction<C>,
+    at: usize,
+    position: &[usize],
+) -> Vec<usize> {
+    let block = &function.blocks[at];
+    let mut out: Vec<usize> = block
+        .insts
         .iter()
-        .enumerate()
-        .map(|(at, block)| {
-            let mut out: Vec<usize> = block
-                .insts
-                .iter()
-                .flat_map(|inst| &inst.operands)
-                .filter_map(|operand| match operand {
-                    Operand::Block(id) => position.get(*id as usize).copied().filter(|&at| at != usize::MAX),
-                    _ => None,
-                })
-                .collect();
-            let stops = block.insts.last().is_some_and(|inst| inst.barrier);
-            if !stops && at + 1 < function.blocks.len() {
-                out.push(at + 1);
-            }
-            out
+        .flat_map(|inst| &inst.operands)
+        .filter_map(|operand| match operand {
+            Operand::Block(id) => position.get(*id as usize).copied().filter(|&at| at != usize::MAX),
+            _ => None,
         })
-        .collect()
+        .collect();
+    let stops = block.insts.last().is_some_and(|inst| inst.barrier);
+    if !stops && at + 1 < function.blocks.len() {
+        out.push(at + 1);
+    }
+    out
 }
 
 /// `two_address`: a tied use is copied into the register the instruction
