@@ -47,6 +47,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [promoted-among-index-card](promoted-among-index-card.md) | Argument promotion rebuilds five module-wide indexes per component (135 Mi on exec.c); build once, update per promotion; due 2026-12-27 |
 | [m32-ra-invariant-spill-card](m32-ra-invariant-spill-card.md) | m32 -O3 subcalls: a loop-invariant pointer spilled across a dispatch loop (ours = pin, gcc keeps it in ebx); repro plan, due 2026-12-27 |
 | [emit-attrs-same-inlining-card](emit-attrs-same-inlining-card.md) | QB m64 -Os +33 B after the emit attrs: seven changed functions not shown pin-equal; controlled same-inlining test; decision 2027-01-14 |
+| [m64-worse-cells-card](m64-worse-cells-card.md) | m64 bench cells worse than best at d9710a5db3 (single O3, dbl_fn O3, localarr Os, strings Os note): causes, rows, re-measure 2027-01-14 |
 | [m68k-isa](m68k-isa.md) | The 68k family opcode table: how it is checked against binutils and the manual, numbered limits, sources |
 | [m68k-timing](m68k-timing.md) | Clocks per CPU of the 68k family: tables used, how they were checked, numbered limits |
 | [m68k-timing-cycles](m68k-timing-cycles.md) | The kernels priced on each CPU of the 68k family |
