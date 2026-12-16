@@ -44,6 +44,8 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [m68k-ecb-after-lsr-grown](m68k-ecb-after-lsr-grown.md) | m68k -Os: every module the empty-block merge after LSR grows, as (module, B, cause) |
 | [m68k-os-optsize-fold](m68k-os-optsize-fold.md) | m68k -Os: the branch folder sees optsize; QB bytes and every grown module |
 | [z80-expiry-card](z80-expiry-card.md) | z80 deviations with no recorded measure: the measure to take by 2026-12-27 |
+| [promoted-among-index-card](promoted-among-index-card.md) | Argument promotion rebuilds five module-wide indexes per component (135 Mi on exec.c); build once, update per promotion; due 2026-12-27 |
+| [m32-ra-invariant-spill-card](m32-ra-invariant-spill-card.md) | m32 -O3 subcalls: a loop-invariant pointer spilled across a dispatch loop (ours = pin, gcc keeps it in ebx); repro plan, due 2026-12-27 |
 | [m68k-isa](m68k-isa.md) | The 68k family opcode table: how it is checked against binutils and the manual, numbered limits, sources |
 | [m68k-timing](m68k-timing.md) | Clocks per CPU of the 68k family: tables used, how they were checked, numbered limits |
 | [m68k-timing-cycles](m68k-timing-cycles.md) | The kernels priced on each CPU of the 68k family |
@@ -241,7 +243,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [6502-varargs](6502-varargs.md) | 6502-VARARGS: va_start/va_arg/va_end/va_copy at 6502 |
 | [6502-whole-program-ab-2026-11-11](6502-whole-program-ab-2026-11-11.md) | 6502 -fwhole-program A/B, 2026-11-11 |
 | [6502-widening-multiply-ab-2026-11-12](6502-widening-multiply-ab-2026-11-12.md) | 6502: a product of two words is one 16 x 16 -> 32 multiply (-O2/-O3, 2026-11-12) |
-| [x87-expiry-card](x87-expiry-card.md) | x87 deviations with no recorded measure (TL1, WIDE-ZERO-REMAT, 6502-LONG-SHIFT, 6502-UNROLL-RATE, UP1-CALL-O1, X87-FCMP-AH) and their 2026-12-16 results |
+| [x87-expiry-card](x87-expiry-card.md) | x87 deviations with no recorded measure: measured 2026-12-16, results table inside |
 | [arm64-ldn-stn-rows](arm64-ldn-stn-rows.md) | arm64 ld2/st2/st4 selection (S4): what is left |
 | [arm64-vectorization-poc](arm64-vectorization-poc.md) | arm64 vectorization POC: card (2026-11-10, branch alim/arm64-vec-poc, local, no merge) |
 | [codegen-slot-table](codegen-slot-table.md) | Codegen slot table: pin pass, state, ours, why |

@@ -110,11 +110,11 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         extension_by_count: true,
         pops_arguments_cold_only_at_size: true,
         pushes_pad_at_size: true,
-        // DEVIATE X87-FCMP-AH at -O1 (owner x87, exit 2026-12-31; no recorded
-        // measure, card docs/working/x87-expiry-card.md, measure by
-        // 2026-12-27): `sahf`, not `test ah`, where bytes are held: x_ld_cmp3
-        // O1 184 -> 180 B. m16 keeps `sahf` too: the test is a tie at its speed
-        // rate.
+        // DEVIATE X87-FCMP-AH at -O1 (owner x86-m32, exit 2027-03-13,
+        // re-measure by 2027-01-14, card docs/working/x87-expiry-card.md; the
+        // measures are on `statustest.rs`): `sahf`, not `test ah`, where bytes
+        // are held: x_ld_cmp3 O1 184 -> 180 B. m16 keeps `sahf` too: the test
+        // is a tie at its speed rate.
         keeps_sahf_where_bytes_are_held: true,
         // DEVIATE RL-EXITING-LATCH (owner x86-m32, exit
         // 2027-03-13, re-measure by 2027-01-14): `LoopRotate` also rotates a
