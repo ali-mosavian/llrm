@@ -1,14 +1,19 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/statustest.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/statustest.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/statustest.rs sha256:e313becae4dcacddc8db9008467bc50eafdee9f2560b8fc0a940ff31ee51d8a4 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/statustest.rs sha256:9ad5eb553891ae7e0cc838220afb46ef1cbe54aac435c45e9dd61223d4aff1b7 -->
 
 # statustest
 
 An x87 compare read from the status word: `fnstsw ax; test ah, mask; jcc`
-for `fnstsw ax; sahf; jcc`. DEVIATE X87-FCMP-AH (owner x87, exit 2026-12-31;
-no recorded measure, card docs/working/x87-expiry-card.md, measure by
-2026-12-27; no pin pass: the pin's `SAHF` is kept everywhere; dropping it
-costs a clock a compare on the 486, `sahf` 2 against `test r8, imm` 1, so it
-stays). gcc's
+for `fnstsw ax; sahf; jcc`. DEVIATE X87-FCMP-AH (owner x86-m32, exit 2027-03-13,
+re-measure by 2027-01-14, card docs/working/x87-expiry-card.md; no pin pass:
+the pin's `SAHF` is kept everywhere; on the 486 `sahf` is 2 clocks, `test
+r8, imm` 1): one switch with X87-STATUS (`Profile::tests_status_word`), judged by the
+486 clock model; instrs:u does not see this class. 2026-12-01 ablation: vsgcc
+m32, 13 of 121 programs differ at -O1..-O3, off they are +7.8% clocks
+(geomean; sfm16_float_cmp +78%) for 138 to 168 B less code; QuickrBasic m32
+off is -248/-616/-632 B at -O1/-O2/-O3. tests/run/c m32, 2026-12-16, off
+minus on: 7 cells -132 B, on costs +47 executed instructions and gains at
+most 170 clk. gcc's
 `ix86_expand_fp_compare` makes the same choice; its code is not translated.
 
 ## How it works
