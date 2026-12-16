@@ -2,11 +2,12 @@
 
 Two cards for cells where ours is slower than gcc, and the run plan for UNROLL-M68K-REJUDGE (due 2026-12-27); the WORDCMP un-fold was tried and dropped. Judge: Os bytes; O1-O3 corpus clocks (bytes tie-break); best = gcc only.
 
-## ROTATE-WORD (measure by 2026-12-28, review 2027-03-13)
+## ROTATE-WORD (decision by 2027-01-14, review 2027-03-13)
 - Cell: `rotate_small` 68000 Os, 37,166 clk against gcc 28,510 (1.30x).
-- Cause: an i16 rotate by a register count expands to `lsl`/`lsr`/`or` plus `and.l #65535`; gcc emits `rol.w`/`ror.w %dN,%dM`. i8 already selects `rol.b`/`ror.b`.
-- Lever: select the word rotate for a funnel shift of one i16 value, as for i8.
-- Measure: `tools/m68k_clk.py --cc DIST/llrm-cc --cpus 68000,68020 --levels O1,O2,Os tests/run/c/rotate_small.c`, before and after; QB `.text` unchanged or smaller.
+- Cause, measured 2026-12-16: the word rotate never reaches the backend as a rotate. `rotl16` and `rotr16` of one value in a `for (n = 0; n < 16; ...)` loop leave the pin's InstCombine as `shl`/`lshr` on i32: the loop bound lets it drop `n & 15` from the `shl` amount, and its funnel-shift match (`matchFunnelShift`) wants both amounts masked, so it declines. With a runtime bound it forms `llvm.fshl.i16`/`fshr.i16`, which select `rol.w`/`ror.w`. The pin's IR is the same, so the pin's llc also emits shifts. Repro: the two helpers of `rotate_small.c` summed in a 16-trip loop.
+- Win, bytes only: forcing `__builtin_rotateleft16`/`right16` makes `-Os` 250 -> 216 B (68000) and 234 -> 204 B (68020); `-O1` to `-O3` fold the whole program to 72 B either way. The clock column waits for a `cycles` build.
+- Lever, beyond the pin and general to every target: accept one unmasked amount in the funnel match when known bits show `n < width`.
+- Measure: `tools/m68k_clk.py --cc DIST/llrm-cc --cpus 68000,68020 --levels O1,O2,O3,Os tests/run/c/rotate_small.c`, forced against current; QB `.text` unchanged or smaller. Do the lever only for a clock and byte win at both CPUs; otherwise retire the row on 2027-01-14.
 
 ## DIV16-CONST (measure by 2026-12-28, review 2027-03-13)
 - Cell: `counter_compare_after_step` 68000 O1 (clocks of `__divsi3` are data-dependent, so the ratio is a bound; the cause is not).

@@ -226,20 +226,22 @@ enum Rewrite {
 }
 
 /// The call of the stated routine `new`, placed at `at`; none where the
-/// compile does not state it.
+/// compile does not state it. A routine the module lacks is declared as the
+/// pin's `emitLibCall` does: with what the library states of it
+/// (`inferNonMandatoryLibFuncAttrs`, BuildLibCalls.cpp#L1664).
 pub(crate) fn emit(
     unit: &mut Unit,
     routines: &[Routine],
+    info: &TargetLibraryInfo,
     new: NewCall,
     at: Position,
 ) -> Option<InstId> {
     let routine = routines.iter().find(|one| one.standard == new.standard)?;
     let ty =
         unit.context.types.intern(Type::Function { returns: new.returns, parameters: new.params, variadic: false });
-    let attrs = vec![llrm_mir::facts::Fact::NoUnwind.carrier()];
     let pointer = unit.context.types.ptr(0);
-    let callee_id =
-        unit.declared.routine(&routine.symbol, ty, routine.calling_convention, attrs, Vec::<Attribute>::new());
+    let (attrs, parameters) = library_states(unit, info, routine, ty);
+    let callee_id = unit.declared.routine(&routine.symbol, ty, routine.calling_convention, attrs, parameters);
     let callee =
         Operand::Constant(unit.context.constant(Constant { ty: pointer, kind: ConstantKind::Global(callee_id) }));
     let info = CallInfo {
@@ -258,6 +260,29 @@ pub(crate) fn emit(
     Some(call)
 }
 
+/// What the library states of the routine `routine` of type `ty`: its
+/// attributes (`nounwind` first) and each parameter's.
+fn library_states(
+    unit: &Unit,
+    info: &TargetLibraryInfo,
+    routine: &Routine,
+    ty: llrm_mir::types::TypeId,
+) -> (Vec<Attribute>, Vec<Vec<Attribute>>) {
+    let mut declaration =
+        llrm_mir::build::function_declaration(unit.context, &routine.symbol, ty).expect("a function type");
+    declaration.attrs.push(llrm_mir::facts::Fact::NoUnwind.carrier());
+    if let Some(lib) = info.get_lib_func(&unit.context.types, routine.standard, ty) {
+        let Type::Function { returns, parameters, .. } = unit.context.types.get(ty) else { unreachable!("a function") };
+        crate::inferfunctionattrs::inferred(
+            &mut declaration,
+            lib,
+            unit.context.types.is_void(*returns),
+            parameters.len(),
+        );
+    }
+    (declaration.attrs, declaration.parameter_attrs)
+}
+
 /// What the rewrites need of the call and its target.
 struct Site<'a> {
     env: Env<'a>,
@@ -266,6 +291,8 @@ struct Site<'a> {
     int: llrm_mir::types::TypeId,
     size: llrm_mir::types::TypeId,
     optimize_size: bool,
+    /// The target's library: what a routine formed here is declared with.
+    info: &'a TargetLibraryInfo,
 }
 
 fn put_char(
@@ -623,7 +650,7 @@ impl FunctionPass for SimplifyLibCalls {
             if (no_builtins || marked) && !freestanding_mem(func) {
                 continue;
             }
-            let site = Site { env, call, int, size, optimize_size };
+            let site = Site { env, call, int, size, optimize_size, info: &info };
             let rewrite = match func {
                 LibFunc::Printf => print_f(unit, &site),
                 LibFunc::Fprintf => fprint_f(unit, &site),
@@ -661,7 +688,7 @@ impl FunctionPass for SimplifyLibCalls {
                     Operand::Constant(unit.context.int(ty, 0))
                 }
                 Rewrite::Value(value) => value,
-                Rewrite::Call(new) => match emit(unit, &self.routines, new, Position::Before(call)) {
+                Rewrite::Call(new) => match emit(unit, &self.routines, &info, new, Position::Before(call)) {
                     Some(new) => Operand::Value(unit.function.instruction(new).result.expect("a result")),
                     None => continue,
                 },
@@ -683,3 +710,7 @@ impl FunctionPass for SimplifyLibCalls {
 #[cfg(test)]
 #[path = "simplifylibcalls_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "simplifylibcalls_emit_tests.rs"]
+mod emit_tests;
