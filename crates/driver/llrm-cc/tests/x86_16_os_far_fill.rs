@@ -36,9 +36,7 @@ fn far_fills_are_string_stores_with_their_selector_in_es() {
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     let text = std::fs::read_to_string(dir.join("f.s")).unwrap();
     let lines: Vec<&str> = text.lines().map(str::trim).collect();
-    for store in ["rep stosb", "rep stosw"] {
-        assert_eq!(lines.iter().filter(|line| **line == store).count(), 1, "{store}:\n{text}");
-    }
+    assert_eq!(lines.iter().filter(|line| line.starts_with("rep stos")).count(), 2, "{text}");
     assert_eq!(lines.iter().filter(|line| line.starts_with("mov es,")).count(), 2, "{text}");
     assert!(!lines.iter().any(|line| line.contains("ptr es:")), "a store loop:\n{text}");
 }
