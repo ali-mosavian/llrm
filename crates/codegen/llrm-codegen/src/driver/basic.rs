@@ -182,6 +182,19 @@ pub fn _static_frame(
 pub const MAIN_FRAME: &str = "$QB$FRAME";
 pub const MAIN_FRAME_ID: i64 = i64::MAX;
 
+/// The flat frame entry: a near call followed by the bytes of locals as a
+/// dword, which B$ENRA reads at its way back and returns past.
+fn _flat_enter(
+    enter_by: &str,
+    size: i64,
+) -> masm::Callee {
+    let parts = vec![
+        masm::InlinePart::Near(0xE8, enter_by.to_owned()),
+        masm::InlinePart::Bytes((size as u32).to_le_bytes().to_vec()),
+    ];
+    masm::Callee { code: Some(parts), ..masm::Callee::new(enter_by, false) }
+}
+
 pub fn _runtime_frame(
     body: &lir::LirBody,
     size: i64,
@@ -191,8 +204,9 @@ pub fn _runtime_frame(
     bitness: u32,
 ) -> Result<(lir::LirBody, IndexMap<i64, masm::Callee>), String> {
     // A real-mode frame is entered with its bytes of locals in CX and its
-    // string slots in BX, and a far call; a flat one with the bytes in EAX
-    // (which a function's callers do not keep), and a near call.
+    // string slots in BX, and a far call; a flat one with the bytes in the
+    // dword after a near call, for no register is free at the entry: a private
+    // function's arguments (EAX, EDX, ECX) arrive there and B$ENRA keeps them.
     let flat = bitness == 32;
     let word = if flat { 4 } else { 2 };
     let size = (size + word - 1) / word * word;
@@ -206,11 +220,7 @@ pub fn _runtime_frame(
     let serial = body.blocks.iter().flat_map(|block| &block.insns).map(|one| one.at).max().unwrap_or(0) + 1;
     let imm = |value: i64| Loc::Imm(ir::Imm { value, width: word as u32, address: None });
     let enter: Vec<_> = if flat {
-        let eax = Loc::Reg(ir::Reg { register: RegId::EAX, width: 4 });
-        vec![
-            _insn(serial, _semantics(Operation::Move, "mov", vec![eax], vec![imm(size)])),
-            _insn(serial + 2, _semantics(Operation::Call, "call", vec![], vec![])),
-        ]
+        vec![_insn(serial + 2, _semantics(Operation::Call, "call", vec![], vec![]))]
     } else {
         vec![
             _insn(serial, _semantics(Operation::Move, "mov", vec![_reg(RegId::CX)], vec![imm(size)])),
@@ -294,7 +304,7 @@ pub fn _runtime_frame(
     Ok((
         lir::LirBody { variables, ..body.with_blocks(framed) },
         IndexMap::from_iter([
-            (serial + 2, masm::Callee::new(enter_by, !flat)),
+            (serial + 2, if flat { _flat_enter(enter_by, size) } else { masm::Callee::new(enter_by, true) }),
             (leave_at, masm::Callee::new("B$EXSA", !flat)),
         ]),
     ))
@@ -1052,10 +1062,21 @@ pub fn assembled(
                 })
             })?;
         main_frame += statics;
-        // A call laid down as inline code (the landing pad's `cld`) names
-        // no routine to link.
-        for callee in procedure.callees.values().filter(|callee| callee.code.is_none()) {
-            referenced.insert(callee.name.clone(), callee.far);
+        // A call laid down as inline code (the landing pad's `cld`) names no
+        // routine to link, unless the code itself calls one (the flat frame's).
+        for callee in procedure.callees.values() {
+            match &callee.code {
+                None => {
+                    referenced.insert(callee.name.clone(), callee.far);
+                }
+                Some(parts) => {
+                    for part in parts {
+                        if let masm::InlinePart::Near(_, name) = part {
+                            referenced.insert(name.clone(), false);
+                        }
+                    }
+                }
+            }
         }
         rows.extend(procedure.body.blocks.first().map(|entry| super::entry_row(procedures.len(), entry.at)));
         // RESUME NEXT (B$RESN) continues at the first row past the error:

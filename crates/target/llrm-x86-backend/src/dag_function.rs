@@ -345,7 +345,7 @@ impl CallConventions<'_> {
     ) -> Option<llrm_codegen::abi::runtime::Contract> {
         let (contracts, Some(Callee::Global(id))) = (self.contracts?, callee) else { return None };
         let name = self.module.global(llrm_mir::context::GlobalId(*id)).name.owned().unwrap_or_default();
-        contracts.abi.contract(&name, false, 0).ok()
+        Some(contracts.abi.clobber_contract(&name))
     }
 
     /// Whether `callee` is a function the module defines whose convention has
@@ -524,9 +524,8 @@ impl llrm_codegen::backend::selectiondag::emit_api::Conventions for CallConventi
         let real_mode = llrm_lir::registers::Regs(self.arch.registers()).width_of(self.arch.stack_pointer()) == Some(2);
         if let (true, Some(contracts), Some(Callee::Global(id))) = (real_mode, self.contracts, callee) {
             let name = self.module.global(llrm_mir::context::GlobalId(*id)).name.owned().unwrap_or_default();
-            if name.starts_with(llrm_codegen::hir::mir::RUNTIME)
-                && let Ok(contract) = contracts.abi.contract(&name, false, 0)
-            {
+            if name.starts_with(llrm_codegen::hir::mir::RUNTIME) {
+                let contract = contracts.abi.clobber_contract(&name);
                 out.extend(llrm_codegen::backend::callregs::call_clobbers(&contract, contracts.segments, self.general));
             }
         }
