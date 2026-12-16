@@ -112,6 +112,20 @@ impl ModulePass for InferFunctionAttrs {
     }
 }
 
+/// `inferNonMandatoryLibFuncAttrs` of the declaration `function` of `lib`, a
+/// routine a pass has just created: the attributes the library states of it.
+pub(crate) fn inferred(
+    function: &mut Function,
+    lib: llrm_mir::libfunc::LibFunc,
+    returns_void: bool,
+    parameters: usize,
+) {
+    let mut declaration = Declaration::new(function, returns_void, parameters);
+    if infer(lib, &mut declaration) {
+        declaration.does_not_free_memory_unless_freeing();
+    }
+}
+
 /// How much of one location a function may touch: bit 0 reads, bit 1 writes.
 const REF: u8 = 1;
 const MOD: u8 = 2;
