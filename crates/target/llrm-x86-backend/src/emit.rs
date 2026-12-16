@@ -100,9 +100,10 @@ struct Emitter<'a, 'd> {
     /// The nodes that read each value of a glue chain, from their operands (the
     /// matcher's nodes are not in the DAG's use lists).
     glue_users: HashMap<SDValue, Vec<u32>>,
-    /// The `fcom` operands of each float compare, by the `SAHF` that reads its
-    /// status word: the `fcom` is pushed there, next to the flag reader.
-    pending_fcom: HashMap<u32, (Held, Held, &'static str)>,
+    /// The operands and mnemonic of each float compare, by the `SAHF` that
+    /// reads its status word: the compare is pushed there, next to the flag
+    /// reader.
+    pending_fcom: HashMap<u32, (Vec<Loc>, &'static str)>,
     first_at: HashMap<u32, i64>,
     /// The floating constants loaded where they are read: (mnemonic, cell).
     lazy: HashMap<SDValue, (&'static str, Option<Mem>)>,
@@ -2292,6 +2293,17 @@ impl Emitter<'_, '_> {
             )
     }
 
+    /// Whether `value` is the x87's `+0.0` (`LD_Fp0*`, `fldz`).
+    fn is_zero_load(
+        &self,
+        value: SDValue,
+    ) -> bool {
+        matches!(
+            self.dag.node(value).opcode,
+            ISD::Machine(op) if self.ctx.names.get(&(op as u16)).is_some_and(|name| name.starts_with("LD_Fp0"))
+        )
+    }
+
     /// The `SAHF` that copies the status word `fnstsw` took from the compare
     /// `n` into the flags.
     fn status_reader(
@@ -3225,24 +3237,38 @@ impl Emitter<'_, '_> {
                 || name.starts_with("UCOM_FpIr")
                 || name.starts_with("COM_FpIr") =>
             {
-                let (Loc::Held(left), Loc::Held(right)) = (self.operand(node.ops[0])?, self.operand(node.ops[1])?)
-                else {
-                    return Err(EmitError::Unsupported(format!("{name}: an operand that is no register")));
-                };
-                // `UCOM_FpIr*` / `COM_FpIr*` (CMOV targets): `fucomi` / `fcomi`
-                // write the flags themselves: no status word, no `sahf`.
-                if name.contains("FpIr") {
-                    let flags = if name.starts_with("UCOM") { "fucomi" } else { "fcomi" };
-                    self.push(Operation::Compare, flags, Vec::new(), vec![Loc::Held(left), Loc::Held(right)]);
-                    return Ok(Some(()));
-                }
                 // A chained compare is a constrained one: the quiet one is
                 // `fucom`, which does not raise invalid on a quiet NaN, and the
                 // signaling one `fcom`. The plain compare is `fcom` as before.
-                let mnemonic = if name.starts_with("UCOM") && node.ops.len() > 2 { "fucom" } else { "fcom" };
+                let quiet = name.starts_with("UCOM") && node.ops.len() > 2;
+                let flags_set = name.contains("FpIr");
+                // A signaling status-word compare with +0.0 is `ftst`: the
+                // zero is never pushed, so no `fldz; fxch`, nor the `fstp` that
+                // drops it (gcc's `*cmpfp_0`). DEVIATE X87-FTST (owner x87,
+                // exit 2027-03-13): the pin has `TST_Fp*` with no pattern.
+                let zero_right =
+                    !quiet && !flags_set && self.is_zero_load(node.ops[1]) && !self.is_zero_load(node.ops[0]);
+                let Loc::Held(left) = self.operand(node.ops[0])? else {
+                    return Err(EmitError::Unsupported(format!("{name}: an operand that is no register")));
+                };
+                let (mnemonic, sources) = if zero_right {
+                    ("ftst", vec![Loc::Held(left)])
+                } else {
+                    let Loc::Held(right) = self.operand(node.ops[1])? else {
+                        return Err(EmitError::Unsupported(format!("{name}: an operand that is no register")));
+                    };
+                    (if quiet { "fucom" } else { "fcom" }, vec![Loc::Held(left), Loc::Held(right)])
+                };
+                // `UCOM_FpIr*` / `COM_FpIr*` (CMOV targets): `fucomi` / `fcomi`
+                // write the flags themselves: no status word, no `sahf`.
+                if flags_set {
+                    let flags = if name.starts_with("UCOM") { "fucomi" } else { "fcomi" };
+                    self.push(Operation::Compare, flags, Vec::new(), sources);
+                    return Ok(Some(()));
+                }
                 match self.status_reader(n) {
                     Some(sahf) => {
-                        self.pending_fcom.insert(sahf, (left, right, mnemonic));
+                        self.pending_fcom.insert(sahf, (sources, mnemonic));
                     }
                     // DEVIATE X87-STATUS: no `sahf` follows; the compare
                     // defines the status word as a value its readers test.
@@ -3252,16 +3278,9 @@ impl Emitter<'_, '_> {
                             // 32-bit copy carries no prefix.
                             let held = self.fresh(4);
                             self.values.insert(SDValue { node: word, res: 0 }, held.value);
-                            self.push(
-                                Operation::Compare,
-                                mnemonic,
-                                vec![Loc::Held(held)],
-                                vec![Loc::Held(left), Loc::Held(right)],
-                            );
+                            self.push(Operation::Compare, mnemonic, vec![Loc::Held(held)], sources);
                         }
-                        None => {
-                            self.push(Operation::Compare, mnemonic, Vec::new(), vec![Loc::Held(left), Loc::Held(right)])
-                        }
+                        None => self.push(Operation::Compare, mnemonic, Vec::new(), sources),
                     },
                 }
                 return Ok(Some(()));
@@ -3284,8 +3303,8 @@ impl Emitter<'_, '_> {
                 return Ok(Some(()));
             }
             "SAHF" => {
-                if let Some((left, right, mnemonic)) = self.pending_fcom.remove(&n) {
-                    self.push(Operation::Compare, mnemonic, Vec::new(), vec![Loc::Held(left), Loc::Held(right)]);
+                if let Some((sources, mnemonic)) = self.pending_fcom.remove(&n) {
+                    self.push(Operation::Compare, mnemonic, Vec::new(), sources);
                 }
                 return Ok(Some(()));
             }

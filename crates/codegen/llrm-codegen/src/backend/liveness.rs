@@ -190,16 +190,14 @@ pub fn with_effect<R>(
     if *was == bits { with(answer.as_ref()) } else { with(worked_out(regs, bits, one).as_ref()) }
 }
 
-/// An x87 compare pseudo (`fcom`, `ficom`, their pops).
+/// An x87 compare pseudo (`fcom`, `ficom`, their pops, `ftst`).
 pub fn is_x87_compare(one: &Insn) -> bool {
-    one.what
-        .as_ref()
-        .is_some_and(
-            |what| what.op == Operation::Compare
-                && what.name.as_deref().is_some_and(|name| {
-                    (name.starts_with("fcom") && !name.starts_with("fcomi")) || name.starts_with("ficom")
-                }),
-        )
+    one.what.as_ref().is_some_and(|what| {
+        what.op == Operation::Compare
+            && what.name.as_deref().is_some_and(|name| {
+                (name.starts_with("fcom") && !name.starts_with("fcomi")) || name.starts_with("ficom") || name == "ftst"
+            })
+    })
 }
 
 /// `one`'s effect as it decodes, else as its contract declares; None when

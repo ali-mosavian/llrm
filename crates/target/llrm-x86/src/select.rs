@@ -1463,6 +1463,7 @@ pub static BARE: LazyLock<IndexMap<&'static str, &'static str>> = LazyLock::new(
         ("fld1", "FLD1"),
         ("fldz", "FLDZ"),
         ("fcompp", "FCOMPP"),
+        ("ftst", "FTST"),
         ("fucompp", "FUCOMPP"),
         ("sahf", "SAHF"),
     ])
