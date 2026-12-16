@@ -243,7 +243,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [6502-varargs](6502-varargs.md) | 6502-VARARGS: va_start/va_arg/va_end/va_copy at 6502 |
 | [6502-whole-program-ab-2026-11-11](6502-whole-program-ab-2026-11-11.md) | 6502 -fwhole-program A/B, 2026-11-11 |
 | [6502-widening-multiply-ab-2026-11-12](6502-widening-multiply-ab-2026-11-12.md) | 6502: a product of two words is one 16 x 16 -> 32 multiply (-O2/-O3, 2026-11-12) |
-| [x87-expiry-card](x87-expiry-card.md) | x87 deviations with no recorded measure (TL1, WIDE-ZERO-REMAT, 6502-LONG-SHIFT, 6502-UNROLL-RATE): measure by 2026-12-27, else retire |
+| [x87-expiry-card](x87-expiry-card.md) | x87 deviations with no recorded measure: measured 2026-12-16, results table inside |
 | [arm64-ldn-stn-rows](arm64-ldn-stn-rows.md) | arm64 ld2/st2/st4 selection (S4): what is left |
 | [arm64-vectorization-poc](arm64-vectorization-poc.md) | arm64 vectorization POC: card (2026-11-10, branch alim/arm64-vec-poc, local, no merge) |
 | [codegen-slot-table](codegen-slot-table.md) | Codegen slot table: pin pass, state, ours, why |

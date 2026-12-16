@@ -26,14 +26,12 @@
 //! `goto *` of an interpreter's dispatch into one block. A target may keep
 //! it factored at `-Os` (DEVIATE TL4, in its timing table).
 //!
-//! DEVIATE TL1 (owner x87, exit 2026-12-31; no recorded measure, card
-//! docs/working/x87-expiry-card.md, measure by 2026-12-27; structural, no
-//! ablation: a copy keeps no callee; goes when the pin's is no worse): a tail
-//! with a call, a call's record, a group, a symbol, bytes spread over others,
-//! an indirect jump that is no computed goto or a sibling call is not copied.
-//! The pin copies a call or a return after allocation; here a copy keeps no
-//! callee (the callee is named by the instruction's id) and claims no source
-//! bytes of its own (placement's `copied` refuses the same).
+//! A tail with a call, a call's record, a group, a symbol, bytes spread over
+//! others, an indirect jump that is no computed goto or a sibling call is not
+//! copied: a copy keeps no callee (the callee is named by the instruction's id)
+//! and claims no source bytes of its own (placement's `copied` refuses the
+//! same). The pin's pass after allocation copied no tail holding a call in 417
+//! compiles of the test programs (i686 and x86_64, -O2 and -Os, 2026-12-15).
 //!
 //! DEVIATE TL3 (owner greedy-subreg, exit 2026-12-31): the pin's return block
 //! already holds the frame's teardown, so a framed function's is longer than
@@ -83,8 +81,7 @@ fn computed_goto(
 }
 
 /// The tail's instructions as they would be copied, or none where it may not
-/// be: [`shouldTailDuplicate`] after allocation, with this crate's refusals
-/// (TL1).
+/// be: [`shouldTailDuplicate`] after allocation, with this crate's refusals.
 fn copied(
     body: &LirBody,
     tail: &Block,
@@ -502,7 +499,7 @@ mod tests {
         assert!(!copied(true), "a kept frame's pop is in the return block: two instructions, kept at -Os");
     }
 
-    /// A call is not copied (TL1): a copy keeps no callee.
+    /// A call is not copied: a copy keeps no callee.
     #[test]
     fn test_a_tail_with_a_call_is_kept() {
         let kept = dup(join(vec![of("call", Operation::Call, Some(7))]), false);
