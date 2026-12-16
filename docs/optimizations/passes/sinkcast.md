@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/sinkcast.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/sinkcast.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/sinkcast.rs sha256:e740a5cc0b696dbdbb2ab46403fc950aeeaf7802e5466c1ff44bcf76bb1350ba -->
+<!-- src: crates/opt/llrm-transforms/src/sinkcast.rs sha256:c89f315914f64cb78ed73a3de136fe80948e49d340a4f55b8887354771c79c98 -->
 
 # sinkcast
 
@@ -36,6 +36,13 @@ left in one block the halves cross every block edge in registers
 (`xor ebx, ebx` and a base register per store, deedlines COPPER +398 B).
 Owner w12. Exit: a `isFreeAddrSpaceCast` hook on the target. Review
 2026-12-10.
+
+DEVIATE SD611 m16 2027-01-16 (exit: a pair `EVT`): a cast that makes a
+selector:offset pointer (`DataLayout::is_pair`) is not a noop, where the
+pin's `getValueType` reads it as the integer of its width. Isel splits it
+into its two registers where it is made, so sunk into a loop it set a
+segment register on every trip (QCport -Os -5.9 M clocks, -298 B). A cast
+out of a pair still sinks: its reader takes the halves (`push ss; push ax`).
 
 ## Example
 `test_a_pointer_cast_read_in_another_block_is_made_there` in
