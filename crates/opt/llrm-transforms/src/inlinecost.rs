@@ -555,6 +555,9 @@ struct Analyzer<'a> {
     simplified: IdMap<ValueId, Simple>,
     sroa_values: IdMap<ValueId, ValueId>,
     enabled_sroa: IdSet<ValueId>,
+    /// `folded_caller_stores` for the current `enabled_sroa`; cleared when that
+    /// changes.
+    folded_stores: std::cell::Cell<Option<i64>>,
     offsets: IdMap<ValueId, (Operand, i64)>,
     dead_blocks: BTreeSet<u32>,
     known_successors: HashMap<u32, BlockId>,
@@ -612,6 +615,7 @@ impl<'a> Analyzer<'a> {
             simplified: IdMap::new(),
             sroa_values: IdMap::new(),
             enabled_sroa: IdSet::new(),
+            folded_stores: std::cell::Cell::new(None),
             offsets: IdMap::new(),
             dead_blocks: BTreeSet::new(),
             known_successors: HashMap::default(),
@@ -717,6 +721,7 @@ impl<'a> Analyzer<'a> {
             self.add_cost(saved);
         }
         self.enabled_sroa.remove(&alloca);
+        self.folded_stores.set(None);
         self.disable_load_elimination();
     }
 
@@ -2221,6 +2226,7 @@ impl<'a> Analyzer<'a> {
                         // (D2).
                         self.sroa_values.insert(parameter, root);
                         self.enabled_sroa.insert(root);
+                        self.folded_stores.set(None);
                         self.sroa_arg_costs.insert(root, 0);
                     }
                 }
@@ -2660,6 +2666,17 @@ impl<'a> Analyzer<'a> {
     /// use in the caller is a store, an offset of it, this call or a lifetime
     /// marker: any other use keeps the stores.
     fn folded_caller_stores(&self) -> i64 {
+        if let Some(total) = self.folded_stores.get() {
+            return total;
+        }
+        let total = self.folded_caller_stores_scanned();
+        self.folded_stores.set(Some(total));
+        total
+    }
+
+    /// One scan of the caller per `enabled_sroa` root, to a fixed point.
+    fn folded_caller_stores_scanned(&self) -> i64 {
+        CALLER_SCANS.with(|count| count.set(count.get() + 1));
         let Some(tti) = self.site.tti else { return 0 };
         let view = self.size_view();
         let caller = self.site.caller;
@@ -3936,6 +3953,9 @@ pub struct DecideContext<'a> {
 }
 
 thread_local! {
+    /// Scans of a caller by `folded_caller_stores_scanned`, for the test that
+    /// holds them to one per analysis.
+    pub(crate) static CALLER_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Set while the other sites of a callee are being priced, so that their
     /// own verdicts do not ask the same question back.
     static PROBING_SITES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
