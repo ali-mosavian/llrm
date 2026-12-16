@@ -105,6 +105,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [arm64-class-rows](arm64-class-rows.md) | arm64 backend against the pin's llc on the 126 QB units, per DEVIATE class (2026-12-02) |
 | [arm64-inline-artifacts](arm64-inline-artifacts.md) | ctrl_stmt +3760 B and sugg_find +3560 B at arm64 Os: inlining across a cold site, LASTCALL-COLD (2026-12-02) |
 | [arm64-llsc-nand](arm64-llsc-nand.md) | arm64 `atomicrmw nand` as the pin's `ldaxr`/`stlxr` loop: what blocks it, what removes it (A64-NAND-CAS, 2026-12-13) |
+| [arm64-mssa-loop-updater](arm64-mssa-loop-updater.md) | MSSA-LOOP-UPDATER: the rotation telling MemorySSAUpdater, trial numbers on four QB units, the two oracle bugs (2026-12-16) |
 | [accesses-basicaa-plan](accesses-basicaa-plan.md) | MemorySSA Accesses: BasicAA per query (exit of DEVIATE AN1) |
 | [backend-rows-plan](backend-rows-plan.md) | Backend rows to translate: 82, 34/83, 90, 84, 42 — w-3, plan note 2026-10-22 |
 | [bpi-plan](bpi-plan.md) | BranchProbabilityInfo, MachineBranchProbabilityInfo, MBFI: plan (2026-10-22) |
