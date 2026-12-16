@@ -345,7 +345,20 @@ impl CallConventions<'_> {
     ) -> Option<llrm_codegen::abi::runtime::Contract> {
         let (contracts, Some(Callee::Global(id))) = (self.contracts?, callee) else { return None };
         let name = self.module.global(llrm_mir::context::GlobalId(*id)).name.owned().unwrap_or_default();
-        contracts.abi.contract(&name, false, 0).ok()
+        Some(Self::contract_or_worst(contracts.abi, &name))
+    }
+
+    /// The ABI's contract of `name`, called with no stack bytes: for what a
+    /// call destroys, not what it pops. A runtime routine the ABI cannot cost
+    /// that way (PAINT pops 4) has no contract here, and it is not a routine
+    /// that destroys nothing: it destroys everything (`worst`).
+    fn contract_or_worst(
+        abi: &dyn llrm_codegen::backend::assemble::Abi,
+        name: &str,
+    ) -> llrm_codegen::abi::runtime::Contract {
+        abi.contract(name, false, 0).unwrap_or_else(|_| {
+            llrm_codegen::abi::runtime::worst(name.strip_prefix(llrm_codegen::hir::mir::RUNTIME).unwrap_or(name))
+        })
     }
 
     /// Whether `callee` is a function the module defines whose convention has
@@ -524,9 +537,8 @@ impl llrm_codegen::backend::selectiondag::emit_api::Conventions for CallConventi
         let real_mode = llrm_lir::registers::Regs(self.arch.registers()).width_of(self.arch.stack_pointer()) == Some(2);
         if let (true, Some(contracts), Some(Callee::Global(id))) = (real_mode, self.contracts, callee) {
             let name = self.module.global(llrm_mir::context::GlobalId(*id)).name.owned().unwrap_or_default();
-            if name.starts_with(llrm_codegen::hir::mir::RUNTIME)
-                && let Ok(contract) = contracts.abi.contract(&name, false, 0)
-            {
+            if name.starts_with(llrm_codegen::hir::mir::RUNTIME) {
+                let contract = Self::contract_or_worst(contracts.abi, &name);
                 out.extend(llrm_codegen::backend::callregs::call_clobbers(&contract, contracts.segments, self.general));
             }
         }
