@@ -296,7 +296,6 @@ impl Machine for Dos {
                 // branches removed).
                 rotation_header_priced_at_size: true,
                 rep_stos_unit_min: 2,
-                csr_spill_bytes_at_size: true,
                 max_stores_per_memset: 4,
                 max_stores_per_memcpy: 2,
                 max_stores_per_memmove: 2,

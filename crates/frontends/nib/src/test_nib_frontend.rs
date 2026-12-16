@@ -3456,32 +3456,3 @@ fn test_a_failed_check_edge_carries_the_never_taken_weights() {
     assert!(value.lines().any(|line| line.contains("br i1 ") && line.contains("!prof")), "{value}");
     assert!(mir.contains("branch_weights\", i32 1048575, i32 1"), "{mir}");
 }
-
-/// A piece the split defined by remaking the argument's load at each switch
-/// was not remade when spilled: lru copied its argument into a new frame
-/// cell (`mov ax, [bp+6]; mov [bp-50], ax`) and grew 26 bytes at -Os.
-#[test]
-fn test_a_spilled_argument_piece_is_read_from_its_cell() {
-    let directory = tempfile::tempdir().expect("a directory");
-    let output = directory.path().join("lru.s");
-    let argv = [
-        root().join("bench/lru/lru.nib").display().to_string(),
-        "-Os".to_owned(),
-        "-S".to_owned(),
-        "-o".to_owned(),
-        output.display().to_string(),
-    ];
-    assert_eq!(crate::cli::main(&argv), 0);
-    let listing = std::fs::read_to_string(output).expect("the listing");
-    let lines: Vec<&str> = listing.lines().map(str::trim).collect();
-    for pair in lines.windows(2) {
-        let Some((register, _)) = pair[0].strip_prefix("mov ").and_then(|rest| rest.split_once(", word ptr [bp+"))
-        else {
-            continue;
-        };
-        assert!(
-            !(pair[1].starts_with("mov word ptr [bp-") && pair[1].ends_with(&format!(", {register}"))),
-            "an argument copied into a frame cell: {pair:?}\n{listing}"
-        );
-    }
-}

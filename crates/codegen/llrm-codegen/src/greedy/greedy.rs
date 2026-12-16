@@ -490,14 +490,12 @@ pub trait GreedyEnv: SpillWeightEnv {
     }
     /// DEVIATE CSR5: where code is sized in bytes, whether spilling `virt`
     /// (`reads` instructions read it, `writes` write it; `def_reads_registers`:
-    /// a definition of it reads a register; `original`: the register a split
-    /// made it from) is shorter than the first use of the callee-saved `phys`,
-    /// counted in static bytes, not frequency. None: the pin's rule. Exit:
-    /// none, a target knob.
+    /// a definition of it reads a register) is shorter than the
+    /// first use of the callee-saved `phys`, counted in static bytes, not
+    /// frequency. None: the pin's rule. Exit: none, a target knob.
     fn csr_spill_costs_less(
         &self,
         _virt: u32,
-        _original: u32,
         _phys: RegId,
         _reads: u32,
         _writes: u32,
@@ -1731,8 +1729,7 @@ impl<'a> RAGreedy<'a> {
         };
         if OPT_SIZE.with(std::cell::Cell::get) && virt.is_spillable() {
             let (reads, writes, def_reads) = splitter.static_accesses(virt);
-            let original = splitter.matrix.vrm.get_original(virt.reg());
-            if splitter.env.csr_spill_costs_less(virt.reg(), original, phys, reads, writes, def_reads) == Some(true) {
+            if splitter.env.csr_spill_costs_less(virt.reg(), phys, reads, writes, def_reads) == Some(true) {
                 // A split would only make the register this range is not
                 // worth: spill it.
                 splitter.extra.set_stage(virt.reg(), LiveRangeStage::Spill);

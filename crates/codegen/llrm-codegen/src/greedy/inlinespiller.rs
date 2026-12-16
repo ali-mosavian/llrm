@@ -411,20 +411,7 @@ impl<'a> InlineSpiller<'a> {
                         a.op == b.op && a.name == b.name && a.sources == b.sources && a.dests.len() == b.dests.len()
                     })
             };
-            // A piece of a remattable original that the split defined by
-            // remaking the original's literal: the same literal.
-            let of_original = || {
-                original_remat
-                    && self.tables.remat_roots.borrow().get(&self.original).is_some_and(|root| {
-                        root.uses.is_empty()
-                            && root
-                                .what
-                                .as_ref()
-                                .zip(first.what.as_ref())
-                                .is_some_and(|(a, b)| a.op == b.op && a.name == b.name && a.sources == b.sources)
-                    })
-            };
-            if !(own_remat || of_original()) || !defs.iter().all(|key| same(lis.instr(*key))) {
+            if !own_remat || !defs.iter().all(|key| same(lis.instr(*key))) {
                 return None;
             }
         }
@@ -624,7 +611,7 @@ impl<'a> InlineSpiller<'a> {
         } else {
             // A copy reads a register whose range it was holding up:
             // `eliminateDeadDefs` cuts it back (`spill` calls it).
-            self.dead.extend(defs.iter().copied());
+            self.dead.push(own.id());
         }
         Some(made)
     }
