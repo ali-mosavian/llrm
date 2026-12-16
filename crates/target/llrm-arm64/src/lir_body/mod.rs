@@ -14,6 +14,8 @@
 //! shared phases read it (the verifier compares it with the register's bytes);
 //! the producer's `bits` are converted at `loc`, `imm` and `bits_of`.
 
+#[cfg(test)]
+mod back_tests;
 mod control;
 mod float;
 mod integer;
@@ -21,6 +23,8 @@ mod memory;
 #[cfg(test)]
 mod opcode_tests;
 pub mod stages;
+#[cfg(test)]
+mod stages_tests;
 #[cfg(test)]
 mod tests;
 
