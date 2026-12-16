@@ -1,0 +1,16 @@
+//! The register classes of the target were rebuilt for each phase run of a
+//! function: 47 Mi of a 2.9 G compile of one module. They are made once per
+//! thread.
+
+use super::stages::{classes_built, eliminate_phis, run_early};
+use super::tests::function;
+
+#[test]
+fn the_register_classes_are_made_once_for_all_the_phase_runs() {
+    for _ in 0..3 {
+        let mut body = function(Vec::new());
+        run_early(&mut body, false).expect("the early phases run on an empty body");
+        eliminate_phis(&mut body, false).expect("the phi phases run on an empty body");
+    }
+    assert_eq!(classes_built(), 1, "the classes made for 6 phase runs");
+}

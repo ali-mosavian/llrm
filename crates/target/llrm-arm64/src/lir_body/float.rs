@@ -2,6 +2,8 @@
 //! the size letters (`S`, `D`, `H`; `W`, `X` for the general register of a
 //! conversion) and the form (`r` registers, `i` an immediate).
 
+use llrm_support::hash::HashMap;
+
 use super::*;
 use crate::mc::inst::Cond;
 use crate::mc::inst::{
@@ -753,6 +755,259 @@ const OP_ARRANGEMENTS: [Arrangement; 7] = [
     Arrangement::S2,
 ];
 
+/// A named form of the vector operations whose names are spelled from a
+/// mnemonic and an arrangement, with what it takes to make the instruction.
+#[derive(Clone, Copy)]
+enum Form {
+    MulAcc(MulAcc, Arrangement),
+    Fma(VectorFma, Arrangement),
+    FmaLane(VectorFma, Arrangement),
+    ScalarFmaLane(VectorFma, Arrangement),
+    Xtn(Arrangement, bool),
+    Shrn(Arrangement, bool),
+    Permute(Permute, Arrangement),
+    FmulLane(Arrangement),
+    ScalarFmulLane(Arrangement),
+    Reduce(VectorReduce, Arrangement),
+    InsGpr(Arrangement),
+    Umov(Arrangement),
+    InsLane(Arrangement),
+    DupScalar(Arrangement),
+    DupLane(Arrangement),
+    FpBinary(VectorFpOp, Arrangement),
+    FpUnary(VectorFpUnary, Arrangement),
+    Binary(VectorOp, Arrangement),
+    IntUnary(VectorIntUnary, Arrangement),
+    Long(VectorLongOp, NarrowLane, bool),
+    Shift(VectorShift, Arrangement),
+}
+
+/// Every name of [`Form`], spelled once. A name two forms spell goes to the
+/// one listed first, as the chain of comparisons it replaces answered.
+fn forms() -> &'static HashMap<String, Form> {
+    static FORMS: std::sync::OnceLock<HashMap<String, Form>> = std::sync::OnceLock::new();
+    FORMS.get_or_init(|| {
+        let mut table = HashMap::default();
+        let mut add = |name: String, form: Form| {
+            table.entry(name).or_insert(form);
+        };
+        for lanes in OP_ARRANGEMENTS.into_iter().filter(|lanes| *lanes != Arrangement::D2) {
+            for op in [MulAcc::Add, MulAcc::Sub] {
+                add(format!("{}v{}", op.mnemonic().to_uppercase(), lane_name(lanes)), Form::MulAcc(op, lanes));
+            }
+        }
+        for lanes in [Arrangement::S4, Arrangement::D2, Arrangement::S2] {
+            for op in [VectorFma::Add, VectorFma::Sub] {
+                add(vector_fp_name(op.mnemonic(), lanes), Form::Fma(op, lanes));
+            }
+        }
+        for lanes in [Arrangement::S4, Arrangement::S2, Arrangement::D2] {
+            for op in [VectorFma::Add, VectorFma::Sub] {
+                let lane = by_element(lanes);
+                add(format!("{}v{lane}_indexed", op.mnemonic().to_uppercase()), Form::FmaLane(op, lanes));
+            }
+        }
+        for lanes in [Arrangement::S4, Arrangement::D2] {
+            for op in [VectorFma::Add, VectorFma::Sub] {
+                let lane = if lanes == Arrangement::D2 { "i64" } else { "i32" };
+                add(format!("{}v1{lane}_indexed", op.mnemonic().to_uppercase()), Form::ScalarFmaLane(op, lanes));
+            }
+        }
+        for (wide, high) in [
+            (Arrangement::H8, false),
+            (Arrangement::H8, true),
+            (Arrangement::S4, false),
+            (Arrangement::S4, true),
+            (Arrangement::D2, false),
+            (Arrangement::D2, true),
+        ] {
+            let narrow = narrow_name(wide, high);
+            add(format!("XTN{narrow}"), Form::Xtn(wide, high));
+            add(format!("SHRN{narrow}_shift"), Form::Shrn(wide, high));
+        }
+        for kind in Permute::ALL {
+            for lanes in OP_ARRANGEMENTS {
+                add(permute_name(kind, lanes), Form::Permute(kind, lanes));
+            }
+        }
+        for lanes in [Arrangement::S4, Arrangement::S2, Arrangement::D2] {
+            add(format!("FMULv{}_indexed", by_element(lanes)), Form::FmulLane(lanes));
+        }
+        for lanes in [Arrangement::S4, Arrangement::D2] {
+            let lane = if lanes == Arrangement::D2 { "i64" } else { "i32" };
+            add(format!("FMULv1{lane}_indexed"), Form::ScalarFmulLane(lanes));
+        }
+        for op in VECTOR_REDUCES {
+            for lanes in OP_ARRANGEMENTS {
+                add(reduce_name(op, lanes), Form::Reduce(op, lanes));
+            }
+        }
+        for lanes in ARRANGEMENTS {
+            add(format!("INSv{}gpr", ins_lane(lanes)), Form::InsGpr(lanes));
+            add(format!("UMOVv{}", ins_lane(lanes)), Form::Umov(lanes));
+            add(format!("INSv{}lane", ins_lane(lanes)), Form::InsLane(lanes));
+            add(format!("DUP{}", ins_lane(lanes)), Form::DupScalar(lanes));
+        }
+        // Named by the whole arrangement, so the 64-bit forms are apart.
+        for lanes in OP_ARRANGEMENTS {
+            add(format!("DUPv{}lane", lane_name(lanes)), Form::DupLane(lanes));
+        }
+        for lanes in [Arrangement::S4, Arrangement::D2, Arrangement::S2] {
+            for op in VECTOR_FP_OPS {
+                add(vector_fp_name(op.mnemonic(), lanes), Form::FpBinary(op, lanes));
+            }
+            for op in VECTOR_FP_UNARY {
+                add(vector_fp_name(op.mnemonic(), lanes), Form::FpUnary(op, lanes));
+            }
+        }
+        for op in VECTOR_OPS {
+            for lanes in OP_ARRANGEMENTS.into_iter().filter(|lanes| op.has_lanes(*lanes)) {
+                add(vector_op_name(op, lanes), Form::Binary(op, lanes));
+            }
+        }
+        for op in VECTOR_INT_UNARY {
+            for lanes in OP_ARRANGEMENTS.into_iter().filter(|lanes| op.has_lanes(*lanes)) {
+                add(vector_int_unary_name(op, lanes), Form::IntUnary(op, lanes));
+            }
+        }
+        for op in LONG_OPS {
+            for lane in [NarrowLane::B, NarrowLane::H, NarrowLane::S] {
+                for high in [false, true] {
+                    add(long_name(op, lane, high), Form::Long(op, lane, high));
+                }
+            }
+        }
+        for (stem, op) in [
+            ("SHL", VectorShift::Shl),
+            ("USHR", VectorShift::Ushr),
+            ("SSHR", VectorShift::Sshr),
+            ("USRA", VectorShift::Usra),
+            ("SSRA", VectorShift::Ssra),
+        ] {
+            for lanes in OP_ARRANGEMENTS {
+                add(format!("{stem}v{}_shift", lane_name(lanes)), Form::Shift(op, lanes));
+            }
+        }
+        table
+    })
+}
+
+impl Form {
+    /// The instruction the form names, from the operation's `dest` and
+    /// sources `s`.
+    fn build(
+        self,
+        dest: Option<&Loc>,
+        s: &[Loc],
+    ) -> Option<Inst> {
+        Some(match self {
+            Form::MulAcc(op, lanes) => {
+                Inst::VectorMulAcc { op, lanes, rd: vreg_of(dest?), rn: vreg_of(&s[1]), rm: vreg_of(&s[2]) }
+            }
+            Form::Fma(op, lanes) => {
+                Inst::VectorFma { op, lanes, rd: vreg_of(dest?), rn: vreg_of(&s[1]), rm: vreg_of(&s[2]) }
+            }
+            Form::FmaLane(op, lanes) => Inst::VectorFmaLane {
+                op,
+                lanes,
+                rd: vreg_of(dest?),
+                rn: vreg_of(&s[1]),
+                rm: vreg_of(&s[2]),
+                index: value_of(&s[3]) as u8,
+            },
+            Form::ScalarFmaLane(op, lanes) => Inst::ScalarFmaLane {
+                op,
+                lanes,
+                rd: vreg_of(dest?),
+                rn: vreg_of(&s[1]),
+                rm: vreg_of(&s[2]),
+                index: value_of(&s[3]) as u8,
+            },
+            Form::Xtn(wide, high) => {
+                Inst::VectorNarrow { high, shift: None, wide, rd: vreg_of(dest?), rn: vreg_of(s.last()?) }
+            }
+            Form::Shrn(wide, high) => {
+                let at = usize::from(high);
+                Inst::VectorNarrow {
+                    high,
+                    shift: Some(value_of(&s[at + 1]) as u8),
+                    wide,
+                    rd: vreg_of(dest?),
+                    rn: vreg_of(&s[at]),
+                }
+            }
+            Form::Permute(kind, lanes) => {
+                Inst::VectorPermute { kind, lanes, rd: vreg_of(dest?), rn: vreg_of(&s[0]), rm: vreg_of(&s[1]) }
+            }
+            Form::FmulLane(lanes) => Inst::VectorFmulLane {
+                lanes,
+                rd: vreg_of(dest?),
+                rn: vreg_of(&s[0]),
+                rm: vreg_of(&s[1]),
+                index: value_of(&s[2]) as u8,
+            },
+            Form::ScalarFmulLane(lanes) => Inst::ScalarFmulLane {
+                lanes,
+                rd: vreg_of(dest?),
+                rn: vreg_of(&s[0]),
+                rm: vreg_of(&s[1]),
+                index: value_of(&s[2]) as u8,
+            },
+            Form::Reduce(op, lanes) => Inst::VectorReduce { op, lanes, rd: vreg_of(dest?), rn: vreg_of(&s[0]) },
+            Form::InsGpr(lanes) => {
+                Inst::VectorInsGpr { lanes, rd: vreg_of(dest?), rn: gpr_of(&s[2]), index: value_of(&s[1]) as u8 }
+            }
+            Form::Umov(lanes) => {
+                Inst::VectorUmov { lanes, rd: gpr_of(dest?), rn: vreg_of(&s[0]), index: value_of(&s[1]) as u8 }
+            }
+            Form::InsLane(lanes) => Inst::VectorInsLane {
+                lanes,
+                rd: vreg_of(dest?),
+                rn: vreg_of(&s[2]),
+                index: value_of(&s[1]) as u8,
+                src: value_of(&s[3]) as u8,
+            },
+            Form::DupScalar(lanes) => {
+                Inst::VectorDupScalar { lanes, rd: vreg_of(dest?), rn: vreg_of(&s[0]), index: value_of(&s[1]) as u8 }
+            }
+            Form::DupLane(lanes) => {
+                Inst::VectorDupLane { lanes, rd: vreg_of(dest?), rn: vreg_of(&s[0]), index: value_of(&s[1]) as u8 }
+            }
+            Form::FpBinary(op, lanes) => {
+                Inst::VectorFpBinary { op, lanes, rd: vreg_of(dest?), rn: vreg_of(&s[0]), rm: vreg_of(&s[1]) }
+            }
+            Form::FpUnary(op, lanes) => Inst::VectorFpUnary { op, lanes, rd: vreg_of(dest?), rn: vreg_of(&s[0]) },
+            Form::Binary(op, lanes) => {
+                Inst::VectorBinary { op, lanes, rd: vreg_of(dest?), rn: vreg_of(&s[0]), rm: vreg_of(&s[1]) }
+            }
+            Form::IntUnary(op, lanes) => Inst::VectorIntUnary { op, lanes, rd: vreg_of(dest?), rn: vreg_of(&s[0]) },
+            Form::Long(op, lane, high) if op.is_shift() => Inst::VectorLongShift {
+                op,
+                lane,
+                high,
+                rd: vreg_of(dest?),
+                rn: vreg_of(&s[0]),
+                amount: value_of(&s[1]) as u8,
+            },
+            Form::Long(op, lane, high) => {
+                // The accumulating forms list the tied `rd` first.
+                let at = usize::from(op.accumulates());
+                Inst::VectorLong { op, lane, high, rd: vreg_of(dest?), rn: vreg_of(&s[at]), rm: vreg_of(&s[at + 1]) }
+            }
+            Form::Shift(op, lanes) => {
+                let at = usize::from(op.accumulates());
+                Inst::VectorShift {
+                    op,
+                    lanes,
+                    rd: vreg_of(dest?),
+                    rn: vreg_of(&s[at]),
+                    amount: value_of(&s[at + 1]) as u8,
+                }
+            }
+        })
+    }
+}
+
 pub(super) fn back(what: &Semantics) -> Option<Inst> {
     super::FLOAT_PROBES.with(|c| c.set(c.get() + 1));
     let name = what.name.as_deref()?;
@@ -777,93 +1032,8 @@ pub(super) fn back(what: &Semantics) -> Option<Inst> {
             }
         });
     }
-    for lanes in OP_ARRANGEMENTS.into_iter().filter(|lanes| *lanes != Arrangement::D2) {
-        for op in [MulAcc::Add, MulAcc::Sub] {
-            if name == format!("{}v{}", op.mnemonic().to_uppercase(), lane_name(lanes)) {
-                return Some(Inst::VectorMulAcc {
-                    op,
-                    lanes,
-                    rd: vreg_of(dest?),
-                    rn: vreg_of(&s[1]),
-                    rm: vreg_of(&s[2]),
-                });
-            }
-        }
-    }
-    for lanes in [Arrangement::S4, Arrangement::D2, Arrangement::S2] {
-        for op in [VectorFma::Add, VectorFma::Sub] {
-            if name == vector_fp_name(op.mnemonic(), lanes) {
-                return Some(Inst::VectorFma { op, lanes, rd: vreg_of(dest?), rn: vreg_of(&s[1]), rm: vreg_of(&s[2]) });
-            }
-        }
-    }
-    for (lanes, op) in [Arrangement::S4, Arrangement::S2, Arrangement::D2]
-        .into_iter()
-        .flat_map(|lanes| [VectorFma::Add, VectorFma::Sub].map(|op| (lanes, op)))
-    {
-        let lane = by_element(lanes);
-        if name == format!("{}v{lane}_indexed", op.mnemonic().to_uppercase()) {
-            return Some(Inst::VectorFmaLane {
-                op,
-                lanes,
-                rd: vreg_of(dest?),
-                rn: vreg_of(&s[1]),
-                rm: vreg_of(&s[2]),
-                index: value_of(&s[3]) as u8,
-            });
-        }
-    }
-    for (lanes, op) in [Arrangement::S4, Arrangement::D2]
-        .into_iter()
-        .flat_map(|lanes| [VectorFma::Add, VectorFma::Sub].map(|op| (lanes, op)))
-    {
-        let lane = if lanes == Arrangement::D2 { "i64" } else { "i32" };
-        if name == format!("{}v1{lane}_indexed", op.mnemonic().to_uppercase()) {
-            return Some(Inst::ScalarFmaLane {
-                op,
-                lanes,
-                rd: vreg_of(dest?),
-                rn: vreg_of(&s[1]),
-                rm: vreg_of(&s[2]),
-                index: value_of(&s[3]) as u8,
-            });
-        }
-    }
-    for (wide, high) in [
-        (Arrangement::H8, false),
-        (Arrangement::H8, true),
-        (Arrangement::S4, false),
-        (Arrangement::S4, true),
-        (Arrangement::D2, false),
-        (Arrangement::D2, true),
-    ] {
-        let narrow = narrow_name(wide, high);
-        if name == format!("XTN{narrow}") {
-            return Some(Inst::VectorNarrow { high, shift: None, wide, rd: vreg_of(dest?), rn: vreg_of(s.last()?) });
-        }
-        if name == format!("SHRN{narrow}_shift") {
-            let at = usize::from(high);
-            return Some(Inst::VectorNarrow {
-                high,
-                shift: Some(value_of(&s[at + 1]) as u8),
-                wide,
-                rd: vreg_of(dest?),
-                rn: vreg_of(&s[at]),
-            });
-        }
-    }
-    for (kind, lanes) in
-        Permute::ALL.into_iter().flat_map(|kind| OP_ARRANGEMENTS.into_iter().map(move |lanes| (kind, lanes)))
-    {
-        if name == permute_name(kind, lanes) {
-            return Some(Inst::VectorPermute {
-                kind,
-                lanes,
-                rd: vreg_of(dest?),
-                rn: vreg_of(&s[0]),
-                rm: vreg_of(&s[1]),
-            });
-        }
+    if let Some(form) = forms().get(name) {
+        return form.build(dest, s);
     }
     if name == "MULv4i32_indexed" {
         return Some(Inst::VectorMulLane {
@@ -881,169 +1051,6 @@ pub(super) fn back(what: &Semantics) -> Option<Inst> {
             rn: vreg_of(&s[0]),
             index: value_of(&s[1]) as u8,
         });
-    }
-    for lanes in [Arrangement::S4, Arrangement::S2, Arrangement::D2] {
-        let lane = by_element(lanes);
-        if name == format!("FMULv{lane}_indexed") {
-            return Some(Inst::VectorFmulLane {
-                lanes,
-                rd: vreg_of(dest?),
-                rn: vreg_of(&s[0]),
-                rm: vreg_of(&s[1]),
-                index: value_of(&s[2]) as u8,
-            });
-        }
-    }
-    for lanes in [Arrangement::S4, Arrangement::D2] {
-        let lane = if lanes == Arrangement::D2 { "i64" } else { "i32" };
-        if name == format!("FMULv1{lane}_indexed") {
-            return Some(Inst::ScalarFmulLane {
-                lanes,
-                rd: vreg_of(dest?),
-                rn: vreg_of(&s[0]),
-                rm: vreg_of(&s[1]),
-                index: value_of(&s[2]) as u8,
-            });
-        }
-    }
-    for (op, lanes) in VECTOR_REDUCES.into_iter().flat_map(|op| OP_ARRANGEMENTS.map(|lanes| (op, lanes))) {
-        if name == reduce_name(op, lanes) {
-            return Some(Inst::VectorReduce { op, lanes, rd: vreg_of(dest?), rn: vreg_of(&s[0]) });
-        }
-    }
-    for lanes in ARRANGEMENTS {
-        if name == format!("INSv{}gpr", ins_lane(lanes)) {
-            return Some(Inst::VectorInsGpr {
-                lanes,
-                rd: vreg_of(dest?),
-                rn: gpr_of(&s[2]),
-                index: value_of(&s[1]) as u8,
-            });
-        }
-        if name == format!("UMOVv{}", ins_lane(lanes)) {
-            return Some(Inst::VectorUmov {
-                lanes,
-                rd: gpr_of(dest?),
-                rn: vreg_of(&s[0]),
-                index: value_of(&s[1]) as u8,
-            });
-        }
-        if name == format!("INSv{}lane", ins_lane(lanes)) {
-            return Some(Inst::VectorInsLane {
-                lanes,
-                rd: vreg_of(dest?),
-                rn: vreg_of(&s[2]),
-                index: value_of(&s[1]) as u8,
-                src: value_of(&s[3]) as u8,
-            });
-        }
-        if name == format!("DUP{}", ins_lane(lanes)) {
-            return Some(Inst::VectorDupScalar {
-                lanes,
-                rd: vreg_of(dest?),
-                rn: vreg_of(&s[0]),
-                index: value_of(&s[1]) as u8,
-            });
-        }
-    }
-    // Named by the whole arrangement, so the 64-bit forms are apart.
-    for lanes in OP_ARRANGEMENTS {
-        if name == format!("DUPv{}lane", lane_name(lanes)) {
-            return Some(Inst::VectorDupLane {
-                lanes,
-                rd: vreg_of(dest?),
-                rn: vreg_of(&s[0]),
-                index: value_of(&s[1]) as u8,
-            });
-        }
-    }
-    for lanes in [Arrangement::S4, Arrangement::D2, Arrangement::S2] {
-        for op in VECTOR_FP_OPS {
-            if name == vector_fp_name(op.mnemonic(), lanes) {
-                return Some(Inst::VectorFpBinary {
-                    op,
-                    lanes,
-                    rd: vreg_of(dest?),
-                    rn: vreg_of(&s[0]),
-                    rm: vreg_of(&s[1]),
-                });
-            }
-        }
-        for op in VECTOR_FP_UNARY {
-            if name == vector_fp_name(op.mnemonic(), lanes) {
-                return Some(Inst::VectorFpUnary { op, lanes, rd: vreg_of(dest?), rn: vreg_of(&s[0]) });
-            }
-        }
-    }
-    for op in VECTOR_OPS {
-        for lanes in OP_ARRANGEMENTS {
-            if name == vector_op_name(op, lanes) && op.has_lanes(lanes) {
-                return Some(Inst::VectorBinary {
-                    op,
-                    lanes,
-                    rd: vreg_of(dest?),
-                    rn: vreg_of(&s[0]),
-                    rm: vreg_of(&s[1]),
-                });
-            }
-        }
-    }
-    for op in VECTOR_INT_UNARY {
-        for lanes in OP_ARRANGEMENTS {
-            if name == vector_int_unary_name(op, lanes) && op.has_lanes(lanes) {
-                return Some(Inst::VectorIntUnary { op, lanes, rd: vreg_of(dest?), rn: vreg_of(&s[0]) });
-            }
-        }
-    }
-    for op in LONG_OPS {
-        for lane in [NarrowLane::B, NarrowLane::H, NarrowLane::S] {
-            for high in [false, true] {
-                if name != long_name(op, lane, high) {
-                    continue;
-                }
-                return Some(if op.is_shift() {
-                    Inst::VectorLongShift {
-                        op,
-                        lane,
-                        high,
-                        rd: vreg_of(dest?),
-                        rn: vreg_of(&s[0]),
-                        amount: value_of(&s[1]) as u8,
-                    }
-                } else {
-                    // The accumulating forms list the tied `rd` first.
-                    let at = usize::from(op.accumulates());
-                    Inst::VectorLong {
-                        op,
-                        lane,
-                        high,
-                        rd: vreg_of(dest?),
-                        rn: vreg_of(&s[at]),
-                        rm: vreg_of(&s[at + 1]),
-                    }
-                });
-            }
-        }
-    }
-    for (stem, op) in [
-        ("SHL", VectorShift::Shl),
-        ("USHR", VectorShift::Ushr),
-        ("SSHR", VectorShift::Sshr),
-        ("USRA", VectorShift::Usra),
-        ("SSRA", VectorShift::Ssra),
-    ] {
-        for lanes in OP_ARRANGEMENTS {
-            if name == format!("{stem}v{}_shift", lane_name(lanes)) {
-                let at = usize::from(op.accumulates());
-                return Some(Inst::VectorShift {
-                    op,
-                    lanes,
-                    rd: vreg_of(dest?),
-                    rn: vreg_of(&s[at]),
-                    amount: value_of(&s[at + 1]) as u8,
-                });
-            }
-        }
     }
     match name {
         "ORRv16b" => return Some(Inst::VectorMov { rd: vreg_of(dest?), rn: vreg_of(&s[0]) }),

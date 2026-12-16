@@ -56,6 +56,11 @@ pub mod vector_forms;
 
 use llrm_lir::registers::RegId;
 
+/// The lib tests count allocations (`llrm_support::alloc_count`).
+#[cfg(test)]
+#[global_allocator]
+static COUNTING: llrm_support::alloc_count::Counting = llrm_support::alloc_count::Counting;
+
 /// The register ids, numbered by `registers.regs`'s lines: `reg::X0`.
 pub mod reg {
     use super::RegId;
