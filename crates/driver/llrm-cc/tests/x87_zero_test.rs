@@ -104,6 +104,34 @@ fn a_zero_kept_in_a_loop_is_not_an_ftst_and_a_pop() {
     }
 }
 
+const SHARED: &str = r#"
+int three(const float *p, int n) {
+    int c = 0;
+    for (int i = 0; i < n; i++)
+        c += (p[i] > 0.0f) + (p[i + 1] * p[i] > 0.0f) * 2 + (p[i + 2] >= 0.0f) * 4;
+    return c;
+}
+"#;
+
+/// One zero read by three compares (MachineCSE leaves one) is three `ftst`
+/// and no `fldz`. Only a zero of its own was tested: the zero stayed hoisted
+/// with `fxch` around it, and QCport d_alias's transform loop ran 22M more
+/// 486 clocks.
+#[test]
+fn a_zero_read_by_several_compares_is_tested_by_each() {
+    for (target, flags, header) in TARGETS {
+        if !tools::needs(target) {
+            continue;
+        }
+        for level in ["-O2", "-Os"] {
+            let body = body(SHARED, target, flags, header, level, "three");
+            let count =
+                |mnemonic: &str| body.iter().filter(|line| line.split_whitespace().next() == Some(mnemonic)).count();
+            assert_eq!((count("ftst"), count("fldz")), (3, 0), "{target} {level}:\n{}", body.join("\n"));
+        }
+    }
+}
+
 const PROGRAM: &str = r#"
 #include <stdio.h>
 __attribute__((noinline)) int tests(float x) {
