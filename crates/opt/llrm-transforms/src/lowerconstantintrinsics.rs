@@ -63,10 +63,11 @@ impl FunctionPass for LowerConstantIntrinsics {
         analyses: &mut Analyses,
     ) -> PreservedAnalyses {
         let globals = &analyses.outer().globals;
-        if !lowered(unit.context, unit.layout, globals, unit.function) {
-            return PreservedAnalyses::all();
+        match lowered(unit.context, unit.layout, globals, unit.function) {
+            Lowering::Nothing => PreservedAnalyses::all(),
+            Lowering::Calls => PreservedAnalyses::none().preserve::<Dominators>().preserve::<Loops>(),
+            Lowering::Edges => PreservedAnalyses::none(),
         }
-        PreservedAnalyses::none().preserve::<Dominators>().preserve::<Loops>()
     }
 }
 
@@ -109,13 +110,24 @@ fn reachable(function: &Function) -> IdSet<BlockId> {
     reached
 }
 
+/// What [`lowered`] did to a function.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Lowering {
+    Nothing,
+    /// Calls were replaced and their users simplified; the blocks and edges
+    /// stand.
+    Calls,
+    /// A branch was folded or a block deleted: the dominators and loops moved.
+    Edges,
+}
+
 /// `lowerConstantIntrinsics`, for `is.constant`: whether any call was lowered.
 pub fn lowered(
     context: &Context,
     layout: &DataLayout,
     globals: &[GlobalValue],
     function: &mut Function,
-) -> bool {
+) -> Lowering {
     let reached = reachable(function);
     let calls: Vec<(InstId, Lowered)> = function
         .layout()
@@ -126,7 +138,7 @@ pub fn lowered(
         .filter_map(|inst| Some((inst, constant_intrinsic(context, globals, function, inst)?)))
         .collect();
     if calls.is_empty() {
-        return false;
+        return Lowering::Nothing;
     }
     let mut branches = Vec::new();
     for (call, which) in calls {
@@ -155,18 +167,20 @@ pub fn lowered(
         replaced_and_simplified(context, layout, globals, function, call, Operand::Constant(answer), &mut branches);
     }
     let mut dead_blocks = false;
+    let mut edges = false;
     for branch in branches {
         if function.is_erased(branch) {
             continue;
         }
         dead_blocks |= branch_folded(context, function, branch);
+        edges |= function.is_erased(branch);
     }
     if dead_blocks {
         let reached = reachable(function);
         let dead: Vec<BlockId> = function.layout().iter().copied().filter(|block| !reached.contains(block)).collect();
         dead_blocks_deleted(context, function, &dead);
     }
-    true
+    if edges { Lowering::Edges } else { Lowering::Calls }
 }
 
 /// `replaceAndRecursivelySimplify`: `inst` replaced by `with`, then each user
