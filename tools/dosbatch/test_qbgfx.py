@@ -38,7 +38,7 @@ class Lazy:
 
 
 def qplay_built(name: str, work: Path):
-    return qbplay.built({name: next(path for path in PROBES if path.stem == name)}, work)[name]
+    return qbplay.built({name: next(path for path in PROBES if path.stem == name)}, work, qbplay.real_bc)[name]
 
 
 @pytest.fixture(scope="module")
