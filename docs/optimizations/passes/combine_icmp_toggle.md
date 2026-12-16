@@ -1,14 +1,14 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/combine_icmp_toggle.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/combine_icmp_toggle.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/combine_icmp_toggle.rs sha256:3d128301d5b00f50a54fd327d35d20c795c25ffb0524d5767bfc4e2a9ecc0a7d -->
+<!-- src: crates/opt/llrm-transforms/src/combine_icmp_toggle.rs sha256:05ff45ac484a00039bc5a78c99153298b13d3f1e64c7131352f69eb65e11fcac -->
 
 # combine_icmp_toggle
 
 A range test over a value that is first moved by one power of two when it
 lies in a range: the test sees only the bit, so the select goes.
 
-DEVIATE TOGGLE-RANGE (beyond the pin, which keeps the select): gcc folds
-the same shape. Owner arm64-deviate, review 2027-01-14, exit 2027-03-13;
-row `TOGGLE-RANGE`.
+DEVIATE TOGGLE-RANGE (owner arm64, exit 2027-03-13): beyond the pin, which
+keeps the select; gcc folds the same shape. Review 2027-01-14; row
+`TOGGLE-RANGE`.
 
 With `K = 2^m` and the tested interval `S = [b, b + n)`:
 

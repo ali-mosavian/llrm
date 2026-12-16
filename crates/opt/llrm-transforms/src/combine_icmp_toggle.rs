@@ -1,9 +1,9 @@
 //! A range test over a value that is first moved by one power of two when it
 //! lies in a range: the test sees only the bit, so the select goes.
 //!
-//! DEVIATE TOGGLE-RANGE (beyond the pin, which keeps the select): gcc folds
-//! the same shape. Owner arm64-deviate, review 2027-01-14, exit 2027-03-13;
-//! row `TOGGLE-RANGE`.
+//! DEVIATE TOGGLE-RANGE (owner arm64, exit 2027-03-13): beyond the pin, which
+//! keeps the select; gcc folds the same shape. Review 2027-01-14; row
+//! `TOGGLE-RANGE`.
 //!
 //! With `K = 2^m` and the tested interval `S = [b, b + n)`:
 //!
