@@ -1853,17 +1853,17 @@ fn size_copy_of_def_is_remade_after(
 
 /// The target's encodings decide at size: a word zero (`xor` 2 B against a 66h
 /// copy, 3 B) is remade, a dword zero is a tie with the copy and stays one, and
-/// so does a constant dearer than the copy. A qword zero is left a copy
-/// (WIDE-ZERO-REMAT): its `xor` beat the REX.W copy (m64 `recgcd`, +2 B) but a
-/// remade zero that spills is a 9 B `movq $0, slot` (jpeg_fixed m64 -Os +42 B,
-/// over_aligned_local_after_even_pushes +9).
+/// so does a constant dearer than the copy. A qword zero is remade too, as the
+/// pin's coalescer does: its `xor` beats the REX.W copy. A guard that kept it a
+/// copy (WIDE-ZERO-REMAT) moved no cell of the corpus or of the 126
+/// QuickrBasic modules at m64 and m32 -Os when removed, 2026-12-16.
 #[test]
 fn test_for_size_a_zero_that_stays_read_is_made_again_where_the_target_prices_it() {
     let price = || Some(super::pass::remat_priced(flat_bytes()));
     assert!(size_copy_of_constant_is_remade(0, 2, price()), "xor 2 B against a 3 B copy");
     assert!(!size_copy_of_constant_is_remade(0, 4, price()), "a tie keeps the copy");
     assert!(!size_copy_of_constant_is_remade(7, 2, price()), "5 B against a 3 B copy");
-    assert!(!size_copy_of_constant_is_remade(0, 8, price()), "a qword zero may spill (WIDE-ZERO-REMAT)");
+    assert!(size_copy_of_constant_is_remade(0, 8, price()), "a qword zero's xor beats the REX.W copy");
 }
 
 /// A target that states no price keeps DEVIATE C10: at size no copy of a
