@@ -18,7 +18,7 @@ import dosbatch  # noqa: E402
 import qb32demos  # noqa: E402
 import qbplay  # noqa: E402
 
-PROBES = sorted(path for path in (dosbatch.ROOT / "tests" / "qbrt").glob("gfx_*.bas") if ".flat" not in path.name)
+PROBES = sorted(path for pattern in ("gfx_*.bas", "paint_sun.bas") for path in (dosbatch.ROOT / "tests" / "qbrt").glob(pattern) if ".flat" not in path.name)
 pytestmark = pytest.mark.slow_dos
 
 GRAPHICS_MODE = 0x10   # SCREEN 9: what the probes draw in, unless the name says
@@ -38,7 +38,12 @@ class Lazy:
 
 
 def qplay_built(name: str, work: Path):
-    return qbplay.built({name: next(path for path in PROBES if path.stem == name)}, work, qbplay.real_bc)[name]
+    source = next(path for path in PROBES if path.stem == name)
+    text = source.read_text(encoding="latin-1")
+    if "SLEEP" not in text.upper():  # a program that ends returns to text mode: it waits for the screenshot
+        source = work / source.name
+        source.write_bytes((text.rstrip() + "\r\nSLEEP\r\n").replace("\r\n", "\n").replace("\n", "\r\n").encode("latin-1"))
+    return qbplay.built({name: source}, work, qbplay.real_bc)[name]
 
 
 @pytest.fixture(scope="module")
