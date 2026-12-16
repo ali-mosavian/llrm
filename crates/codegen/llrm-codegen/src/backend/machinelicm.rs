@@ -1406,9 +1406,9 @@ mod tests {
     }
 
     /// A copy's source was counted over every block of the function, once per
-    /// candidate: a loop of n copies in a function of m blocks cost n*m. QB
-    /// `synth.c` at 68000 -O2 spent 1.9 Gi of 54 in `movable` for it. The
-    /// blocks that read the source are the only ones looked at.
+    /// candidate: a loop of n copies in a function of m blocks cost n*m, 3% of
+    /// the compile of a large m68k unit. The blocks that read the source are
+    /// the only ones looked at.
     #[test]
     fn test_a_copys_source_is_counted_in_the_blocks_that_read_it() {
         let at_block = |at: i64, insns: Vec<Arc<Insn>>| licm::Block {
