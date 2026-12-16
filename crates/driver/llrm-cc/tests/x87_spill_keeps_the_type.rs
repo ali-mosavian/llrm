@@ -3,7 +3,8 @@
 //! pool cells it read (16777216.0, 1.0, 1048576.0): spilled as a float, the
 //! count printed 16777217 three times and the growing value printed inf, at
 //! -O1, -O2 and -O3 on x86_32; at -Os seven doubles live across calls lost
-//! their low bits the same way.
+//! their low bits the same way. On x86_64 a long double counting from 2^53
+//! stayed at 9007199254740992.
 
 #[path = "common/scratch.rs"]
 mod scratch;
@@ -65,22 +66,63 @@ const REPORT: &str =
 /// What gcc's build prints.
 const EXPECTED: &str = "16777216\n16777217\n16777218\n16777219\n1.9999999999990905\n1.6069380442589903e+60\n16777214.5\n16777215.5\n16777216.5\n16777217\n16777218\n16777219\n16777220\n16777221\n16777222\n16777223\n";
 
+const LONG_PROGRAM: &str = r#"
+void report(long double value);
+__attribute__((noinline)) void count(int n) {
+    long double x = 9007199254740992.0L;
+    for (int i = 0; i < n; i++) {
+        report(x);
+        x += 1.0L;
+    }
+}
+int main(int argc, char **argv) {
+    (void)argv;
+    count(argc + 3);
+    return 0;
+}
+"#;
+
+const LONG_REPORT: &str = "#include <stdio.h>\nvoid report(long double value) { printf(\"%.21Lg\\n\", value); }\n";
+
+/// What gcc's build prints.
+const LONG_EXPECTED: &str = "9007199254740992\n9007199254740993\n9007199254740994\n9007199254740995\n";
+
 #[test]
 fn a_double_spilled_across_a_call_keeps_its_bits() {
+    runs_as_gcc("x86_32-linux", &["-march=i486", "-mabi=sysv"], &["-m32"], PROGRAM, REPORT, EXPECTED);
+}
+
+#[test]
+fn a_long_double_spilled_across_a_call_keeps_its_bits() {
+    runs_as_gcc("x86_64-linux", &[], &[], LONG_PROGRAM, LONG_REPORT, LONG_EXPECTED);
+}
+
+/// Builds `program` for `target` at each level, links it with gcc's build of
+/// `report` and checks it prints `expected`.
+fn runs_as_gcc(
+    target: &str,
+    flags: &[&str],
+    link: &[&str],
+    program: &str,
+    report: &str,
+    expected: &str,
+) {
     if !cfg!(target_arch = "x86_64") {
         return;
     }
-    let dir = scratch::dir("x87-spill-keeps-the-type");
+    let dir = scratch::dir(&format!("x87-spill-keeps-the-type-{target}"));
     std::fs::create_dir_all(&dir).unwrap();
-    let (source, report) = (dir.join("count.c"), dir.join("report.c"));
-    std::fs::write(&source, PROGRAM).unwrap();
-    std::fs::write(&report, REPORT).unwrap();
+    let (source, reporter) = (dir.join("count.c"), dir.join("report.c"));
+    std::fs::write(&source, program).unwrap();
+    std::fs::write(&reporter, report).unwrap();
     let llc = tools::llc();
     for level in ["-O1", "-O2", "-O3", "-Os"] {
         let object = dir.join(format!("count{level}.o"));
-        let made = tools::cc("x86_32-linux")
+        let made = tools::cc(target)
             .env("LLRM_LLC", &llc)
-            .args([level, "-w", "-c", "-march=i486", "-mabi=sysv", "-o"])
+            .args([level, "-w", "-c"])
+            .args(flags)
+            .arg("-o")
             .arg(&object)
             .arg(&source)
             .output()
@@ -88,14 +130,15 @@ fn a_double_spilled_across_a_call_keeps_its_bits() {
         assert!(made.status.success(), "{level}: {}", String::from_utf8_lossy(&made.stderr));
         let exe = dir.join(format!("count{level}.out"));
         let linked = Command::new("gcc")
-            .args(["-m32", "-static", "-no-pie", "-o"])
+            .args(link)
+            .args(["-static", "-no-pie", "-o"])
             .arg(&exe)
             .arg(&object)
-            .arg(&report)
+            .arg(&reporter)
             .output()
             .unwrap();
         assert!(linked.status.success(), "{level}: {}", String::from_utf8_lossy(&linked.stderr));
         let ran = Command::new(&exe).output().unwrap();
-        assert_eq!(String::from_utf8_lossy(&ran.stdout), EXPECTED, "{level}");
+        assert_eq!(String::from_utf8_lossy(&ran.stdout), expected, "{target} {level}");
     }
 }

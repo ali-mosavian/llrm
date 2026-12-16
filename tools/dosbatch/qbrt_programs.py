@@ -36,8 +36,6 @@ KNOWN: dict[tuple[str, str], str] = {
 
 # Programs whose output is not real BC's text today, strict: one that starts to match must leave this table.
 BC_KNOWN: dict[str, str] = {
-    "real_f24loop": "the x87 P1: a double spilled as a dword prints 16777216 from the fourth line, in both arms; goes with its fix",
-    "real_print": "line 19: a DOUBLE d*3.7#+i% chain prints 6494703.230768338 where real BC prints ...339 (last digit, both arms); cause not found yet",
     "real_print_wide": "#3506 (7a99c56e9): the range checks spill the operand as a double, ^ prints 15 digits; goes with its revert or fix-forward",
 }
 
