@@ -58,7 +58,7 @@ use llrm_mir::context::{Constant, ConstantKind, Context, mask, signed};
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::edit::Position;
 use llrm_mir::hash::HashMap;
-use llrm_mir::libfunc::Routine;
+use llrm_mir::libfunc::{Routine, TargetLibraryInfo};
 use llrm_mir::memory::Callees;
 use llrm_mir::module::{BlockId, Function, GlobalValue, InstId, MetadataNode, Operand, ValueDef};
 use llrm_mir::opcode::{Attribute, Flags, IntPredicate, Opcode};
@@ -611,6 +611,7 @@ fn merged_name(
 /// The types and routines `mergeComparisons` forms code with.
 struct Emit<'a> {
     routines: &'a [Routine],
+    info: &'a TargetLibraryInfo,
     int: TypeId,
     size: TypeId,
 }
@@ -668,6 +669,7 @@ fn merge_comparisons(
         let call = emit(
             unit,
             emitter.routines,
+            emitter.info,
             NewCall {
                 standard: "memcmp",
                 args: vec![lhs, rhs, size],
@@ -823,9 +825,10 @@ impl FunctionPass for MergeICmps {
             return PreservedAnalyses::all();
         }
         let size_bits = unit.layout.pointer(0).index_bits;
-        let int = unit.context.types.int(target_library_info(&outer, size_bits).int_bits());
+        let info = target_library_info(&outer, size_bits);
+        let int = unit.context.types.int(info.int_bits());
         let size = unit.context.types.int(size_bits);
-        let emitter = Emit { routines: &self.routines, int, size };
+        let emitter = Emit { routines: &self.routines, info: &info, int, size };
         let mut changed = false;
         // The entry block has no phi worth looking at (`drop_begin(F)`).
         let blocks: Vec<BlockId> = unit.function.layout().iter().skip(1).copied().collect();
