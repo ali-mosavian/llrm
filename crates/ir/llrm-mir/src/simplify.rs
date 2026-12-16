@@ -72,7 +72,7 @@ use crate::datalayout::DataLayout;
 use crate::knownbits::KnownBits;
 use crate::module::{Function, GlobalValue, InstId, Operand, ValueDef};
 use crate::opcode::{BinaryOp, CastOp, Flags, FloatPredicate, IntPredicate, Opcode};
-use crate::types::{Type, TypeId};
+use crate::types::{FloatKind, Type, TypeId};
 use crate::valuetracking::{
     FunctionAnalyses, Query as ValueQuery, context as conditions, guarantee, known, nonzero, pattern, power2, range,
     signbits,
@@ -3043,6 +3043,10 @@ fn simplify_cast(
     {
         return Some(src);
     }
+    // A rounding of a value its type already holds exactly rounds nothing.
+    if cast_opc == CastOp::FPRound && q.ty(op) == ty && exact_in_type(q, op, &mut Vec::new()) {
+        return Some(op);
+    }
     // zext/sext of a trunc that does not wrap back to its source.
     if matches!(cast_opc, CastOp::ZExt | CastOp::SExt)
         && let Some((CastOp::Trunc, src, flags)) = q.cast(op)
@@ -3052,6 +3056,58 @@ fn simplify_cast(
         return Some(src);
     }
     None
+}
+
+/// Whether `value` is a number its own float type holds exactly, so an
+/// `fpround` of it rounds nothing (a BASIC assignment's rounding): a constant,
+/// a load, a rounding or narrowing to the type, a widening of an exact value,
+/// an integer no wider than the significand, a sign change of an exact value,
+/// or a phi or select of exact values. An argument or a call's result is not:
+/// the x87 may hand it over in an 80-bit register.
+fn exact_in_type(
+    q: &Query,
+    value: Operand,
+    visiting: &mut Vec<InstId>,
+) -> bool {
+    if q.constant(value).is_some() {
+        return true;
+    }
+    let Some(inst) = q.definition(value) else { return false };
+    if visiting.contains(&inst) {
+        // A phi reached again: exact if every way into the cycle is.
+        return true;
+    }
+    if visiting.len() >= 8 {
+        return false;
+    }
+    let significand = |ty: TypeId| match q.context.types.get(ty) {
+        Type::Float(FloatKind::Float) => Some(24),
+        Type::Float(FloatKind::Double) => Some(53),
+        Type::Float(FloatKind::X86Fp80) => Some(64),
+        Type::Float(FloatKind::F128) => Some(113),
+        _ => None,
+    };
+    let instruction = q.function.instruction(inst);
+    let operands = instruction.operands.clone();
+    visiting.push(inst);
+    let exact = match &instruction.opcode {
+        Opcode::Load { volatile: false, .. } | Opcode::Cast(CastOp::FPRound | CastOp::FPTrunc) => true,
+        Opcode::Cast(CastOp::FPExt) | Opcode::FNeg => exact_in_type(q, operands[0], visiting),
+        Opcode::Cast(op @ (CastOp::SIToFP | CastOp::UIToFP)) => {
+            let bits = q.width(operands[0]).map(|bits| if *op == CastOp::SIToFP { bits.saturating_sub(1) } else { bits });
+            bits.zip(significand(instruction.ty)).is_some_and(|(bits, significand)| bits <= significand)
+        }
+        Opcode::Phi => {
+            let incoming: Vec<Operand> = operands.iter().step_by(2).copied().collect();
+            incoming.into_iter().all(|one| exact_in_type(q, one, visiting))
+        }
+        Opcode::Select => exact_in_type(q, operands[1], visiting) && exact_in_type(q, operands[2], visiting),
+        Opcode::Call(_) => pattern::intrinsic_call(&q.tracking(), value, "llvm.fabs")
+            .is_some_and(|(_, args)| exact_in_type(q, args[0], visiting)),
+        _ => false,
+    };
+    visiting.pop();
+    exact
 }
 
 /// `simplifySelectInst`
