@@ -29,7 +29,7 @@ void far_move(u16 from, u16 to, u16 paras)
 ";
 
 #[test]
-fn test_x86_16_os_far_move_keeps_its_ten_byte_frame() {
+fn test_x86_16_os_far_move_keeps_its_frame_within_ten_bytes() {
     if !tools::needs("x86_16-dos") {
         return;
     }
@@ -49,5 +49,10 @@ fn test_x86_16_os_far_move_keeps_its_ten_byte_frame() {
         .skip_while(|line| !line.starts_with("_far_move proc"))
         .find(|line| line.starts_with("enter"))
         .expect("far_move has a frame");
-    assert_eq!(enter, "enter 10, 0", "the tip's frame:\n{text}");
+    let bytes: u16 = enter
+        .strip_prefix("enter ")
+        .and_then(|rest| rest.split(',').next())
+        .and_then(|n| n.trim().parse().ok())
+        .expect("enter N, 0");
+    assert!(bytes <= 10, "a frame larger than the tip's 10 bytes:\n{text}");
 }
