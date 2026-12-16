@@ -1046,3 +1046,42 @@ fn the_condition_of_a_wide_compare_survives_the_wide_arithmetic_scheduled_before
     let all = names(I64_CLAMPED_DIFFERENCE).unwrap_or_else(|why| panic!("{why}"));
     assert!(all.iter().any(|name| name == "setl") && all.iter().any(|name| name == "test"), "{all:?}");
 }
+
+const QB_ORDERED_COMPARES: &str = "target datalayout = \"e-p:16:16-p1:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32\"
+define cc 1000 i16 @f(ptr %a, ptr %b, ptr %c, ptr %d) addrspace(1) {
+entry:
+  %r1 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %a, ptr %b)
+  %c1 = icmp sgt i16 %r1, 0
+  br i1 %c1, label %next, label %no
+next:
+  %r2 = call cc 1000 addrspace(1) i16 @llrm.qb.B$SCMP(ptr %c, ptr %d)
+  %c2 = icmp slt i16 %r2, 0
+  br i1 %c2, label %yes, label %no
+yes:
+  ret i16 1
+no:
+  ret i16 0
+}
+declare cc 1000 i16 @llrm.qb.B$SCMP(ptr, ptr) addrspace(1)
+";
+
+/// A string compare's flags are a REPE CMPSB's, which BC reads with JA and JB:
+/// `CHR$(200) > "a"` is true. They were read with JG and JL, so it was false
+/// (`str_slices` printed 0 where real BC prints -1).
+#[test]
+fn a_string_order_reads_the_flags_as_unsigned() {
+    let done = select_with_flags_answers(QB_ORDERED_COMPARES).unwrap_or_else(|why| panic!("{why}"));
+    let names: Vec<String> = done
+        .body
+        .insns()
+        .iter()
+        .filter_map(|i| i.what.as_ref())
+        .map(|w| w.name.as_deref().unwrap_or("").to_owned())
+        .collect();
+    assert!(!names.iter().any(|n| matches!(n.as_str(), "jg" | "jl" | "jge" | "jle")), "{names:?}");
+    assert!(
+        names.iter().any(|n| matches!(n.as_str(), "ja" | "jbe"))
+            && names.iter().any(|n| matches!(n.as_str(), "jb" | "jae")),
+        "{names:?}"
+    );
+}
