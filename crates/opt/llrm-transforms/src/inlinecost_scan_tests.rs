@@ -81,5 +81,5 @@ b0:
     let calls = CALL_SIZE_PRICES.with(|count| count.get());
     assert_eq!(calls, 1, "a priced site priced its call {calls} times (`exec.c`: 4212 for 1404 sites)");
     let frames = CALLEE_FRAME_PRICES.with(|count| count.get());
-    assert!(frames <= 2, "a priced site priced the callee's frame {frames} times: once per cost kind is two");
+    assert_eq!(frames, 1, "a priced site priced the callee's frame {frames} times for one cost kind");
 }
