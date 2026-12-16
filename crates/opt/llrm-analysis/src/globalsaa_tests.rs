@@ -824,3 +824,47 @@ fn read_by_hashes_the_whole_result_once() {
     }
     assert_eq!(super::base_hashes() - before, 1);
 }
+
+/// A module with `@keep`, an internal pointer, and `@f` that `body` fills; `@h`
+/// is `internal` when `with_h`.
+fn entry_module(
+    with_h: bool,
+    body: &str,
+) -> crate::globalsaa::Globals {
+    let h = if with_h { "define internal void @h() {\nb0:\n  ret void\n}\n" } else { "" };
+    globals_of(&format!(
+        "@keep = internal global ptr null
+
+{h}
+define void @f() {{
+b0:
+  {body}
+  ret void
+}}
+"
+    ))
+}
+
+/// `dead` deletes a function nobody calls any more: link.c's `raise_one` and
+/// gfxstmt.c's `gstm_double` stayed in the held result's entries and the old
+/// `==` on them refused 2 QB units under `LLRM_CHECK_STALE` though the pin's
+/// held result only shrinks on a deletion.
+#[test]
+fn an_entry_deleted_since_is_still_covered() {
+    let held = entry_module(true, "store ptr @h, ptr @keep");
+    let fresh = entry_module(false, "");
+    assert!(held.entries().contains("h"), "the address of @h is taken: an entry");
+    assert!(!fresh.entries().contains("h"));
+    assert!(held.covers(&fresh));
+}
+
+/// The converse: an entry `fresh` has that the held result lacks (an address
+/// taken since) is not covered, so the check is not vacuous.
+#[test]
+fn an_entry_added_since_is_not_covered() {
+    let held = entry_module(true, "call void @h()");
+    let fresh = entry_module(true, "store ptr @h, ptr @keep");
+    assert!(!held.entries().contains("h") && fresh.entries().contains("h"));
+    assert!(fresh.covers(&held), "nothing else differs");
+    assert!(!held.covers(&fresh));
+}
