@@ -320,6 +320,9 @@ pub fn visit_icmp(
     if let Some(r) = fold_sub_add_pair(c, inst, pred, op0, op1) {
         return r;
     }
+    if let Some(r) = crate::combine_icmp_toggle::fold_icmp_toggle_range(c, inst, pred, op0, op1) {
+        return r;
+    }
     if changed { Visit::Changed } else { Visit::None }
 }
 
