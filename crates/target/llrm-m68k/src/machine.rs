@@ -801,11 +801,14 @@ impl Tti for M68k {
         Some(0)
     }
 
-    /// DEVIATE UNROLL-NEST-O1 (owner m68k, exit 2027-03-13; row
+    /// DEVIATE UNROLL-NEST-O1 (owner m68k, exit 2027-01-14; row
     /// M68K-ROTATE-O1): rotate_small -O1 276 B against gcc's complete unroll
-    /// and fold.
-    /// Renewed 2026-12-15 on the row M68K-ROTATE-O1's A/B (rotate_small 276 ->
-    /// 72 B); re-measure (on/off on tests/run/c) by 2027-02-15.
+    /// and fold. The nest trial keeps an unrolled nest only where the module
+    /// does not grow (a trial whose nests grow it runs again without them):
+    /// off minus on, tests/run/c -O1, the 4 nests that shrink gain 93-99% in
+    /// clocks, and the unrolls that grew the code were 691,494 clk (68000) and
+    /// 4,344 clk slower. Card docs/working/m68k-nest-o1-card.md: decide the
+    /// refusal inside the first trial; fix or retire by 2027-01-14.
     fn unroll_trial_nests_at_o1(&self) -> bool {
         true
     }
