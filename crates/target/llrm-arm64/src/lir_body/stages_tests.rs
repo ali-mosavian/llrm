@@ -1,11 +1,9 @@
-//! The register classes of the target were built again for each of the phase
-//! runs of a function (`run_early`, `eliminate_phis`: four a function with the
-//! two before and after the arm64 passes): 47 Mi of a 2.9 G compile of one
-//! module. They are made once per thread.
+//! The register classes of the target were rebuilt for each phase run of a
+//! function: 47 Mi of a 2.9 G compile of one module. They are made once per
+//! thread.
 
 use super::stages::{classes_built, eliminate_phis, run_early};
 use super::tests::function;
-use super::*;
 
 #[test]
 fn the_register_classes_are_made_once_for_all_the_phase_runs() {
