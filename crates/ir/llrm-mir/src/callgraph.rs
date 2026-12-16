@@ -372,22 +372,20 @@ fn addressed_skipping(
     module: &Module,
     stale: &BTreeSet<u32>,
 ) -> BTreeSet<GlobalId> {
-    let context = &module.context;
-    let mut out = BTreeSet::new();
-    let mut work = Vec::new();
+    let mut out = module_named(module, stale);
     for (_, _, function) in module.functions() {
-        work.extend(function.personality);
-        for (_, inst) in function.walk() {
-            let instruction = function.instruction(inst);
-            let skip = usize::from(memory::callee(context, function, inst).is_some());
-            let kept = instruction.operands.len() - skip;
-            work.extend(
-                instruction.operands[..kept]
-                    .iter()
-                    .filter_map(|&operand| if let Operand::Constant(id) = operand { Some(id) } else { None }),
-            );
-        }
+        out.extend(body_calls(module, function).named);
     }
+    out
+}
+
+/// The functions the module's own tables name: a global's initializer, a
+/// metadata node outside `stale`.
+pub fn module_named(
+    module: &Module,
+    stale: &BTreeSet<u32>,
+) -> BTreeSet<GlobalId> {
+    let mut work = Vec::new();
     work.extend(module.globals.iter().filter_map(|global| {
         if let GlobalKind::Variable(variable) = &global.kind { variable.initializer } else { None }
     }));
@@ -401,6 +399,16 @@ fn addressed_skipping(
                 .filter_map(|operand| if let MetadataOperand::Constant(id) = operand { Some(*id) } else { None }),
         );
     }
+    named_through(&module.context, work)
+}
+
+/// The globals the constants in `work` name, through aggregates, address
+/// arithmetic and casts.
+fn named_through(
+    context: &crate::context::Context,
+    mut work: Vec<crate::context::ConstantId>,
+) -> BTreeSet<GlobalId> {
+    let mut out = BTreeSet::new();
     while let Some(id) = work.pop() {
         match &context.get(id).kind {
             ConstantKind::Global(global) => {
@@ -415,6 +423,68 @@ fn addressed_skipping(
     out
 }
 
+/// What one body says of the module's calls and names, the part of
+/// [`direct_calls`] and [`addressed`] that reads the body alone: a pass that
+/// keeps them across edits rereads the bodies it is told changed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BodyCalls {
+    /// Its plain direct calls: the callee and the call.
+    pub sites: Vec<(GlobalId, InstId)>,
+    /// The callees of its calls that are not plain (see [`DirectCalls`]).
+    pub refused: Vec<GlobalId>,
+    /// The functions it names but as a callee, and its personality.
+    pub named: BTreeSet<GlobalId>,
+}
+
+thread_local! {
+    static BODY_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many bodies this thread has read with [`body_calls`], for a test that
+/// a pass keeping the reads across edits does not read every body again.
+pub fn body_reads() -> usize {
+    BODY_READS.with(std::cell::Cell::get)
+}
+
+pub fn body_calls(
+    module: &Module,
+    function: &Function,
+) -> BodyCalls {
+    BODY_READS.with(|reads| reads.set(reads.get() + 1));
+    let context = &module.context;
+    let mut found = BodyCalls::default();
+    let mut work = Vec::new();
+    work.extend(function.personality);
+    for (_, inst) in function.walk() {
+        let instruction = function.instruction(inst);
+        let callee = memory::callee(context, function, inst);
+        let skip = usize::from(callee.is_some());
+        let kept = instruction.operands.len() - skip;
+        work.extend(
+            instruction.operands[..kept]
+                .iter()
+                .filter_map(|&operand| if let Operand::Constant(id) = operand { Some(id) } else { None }),
+        );
+        let Some(callee) = callee else { continue };
+        match &instruction.opcode {
+            // DeadArgumentElimination.cpp `surveyFunction`: a call whose
+            // function type is not the callee's own is a use that keeps
+            // the signature.
+            Opcode::Call(info)
+                if instruction.operands.len()
+                    == module.global(callee).function().map_or(0, |one| one.parameters().len()) + 1
+                    && module.global(callee).function().is_some_and(|one| one.ty == info.function_type) =>
+            {
+                found.sites.push((callee, inst));
+            }
+            Opcode::Call(_) | Opcode::Invoke(_) => found.refused.push(callee),
+            _ => {}
+        }
+    }
+    found.named = named_through(context, work);
+    found
+}
+
 /// A function attribute a frontend states: nothing outside the module's code
 /// enters this function by a far call, so where every call of it is direct, it
 /// may be entered near.
@@ -425,7 +495,14 @@ pub const NEAR_CODE: &str = "nearcode";
 /// may assume of its callers (where they are, what they pass) holds for every
 /// call there is.
 pub fn direct_only(module: &Module) -> BTreeSet<GlobalId> {
-    let named = addressed(module);
+    direct_only_naming(module, &addressed(module))
+}
+
+/// [`direct_only`] where `named` is what [`addressed`] gives.
+pub fn direct_only_naming(
+    module: &Module,
+    named: &BTreeSet<GlobalId>,
+) -> BTreeSet<GlobalId> {
     module
         .functions()
         .filter(|(id, global, function)| {
@@ -450,26 +527,11 @@ pub struct DirectCalls {
 pub fn direct_calls(module: &Module) -> DirectCalls {
     let mut found = DirectCalls { sites: BTreeMap::new(), refused: BTreeSet::new() };
     for (caller, _, function) in module.functions().filter(|(_, _, function)| !function.is_declaration()) {
-        for (_, inst) in function.walk() {
-            let instruction = function.instruction(inst);
-            let Some(callee) = memory::callee(&module.context, function, inst) else { continue };
-            match &instruction.opcode {
-                // DeadArgumentElimination.cpp `surveyFunction`: a call whose
-                // function type is not the callee's own is a use that keeps
-                // the signature.
-                Opcode::Call(info)
-                    if instruction.operands.len()
-                        == module.global(callee).function().map_or(0, |one| one.parameters().len()) + 1
-                        && module.global(callee).function().is_some_and(|one| one.ty == info.function_type) =>
-                {
-                    found.sites.entry(callee).or_default().push((caller, inst));
-                }
-                Opcode::Call(_) | Opcode::Invoke(_) => {
-                    found.refused.insert(callee);
-                }
-                _ => {}
-            }
+        let body = body_calls(module, function);
+        for (callee, inst) in body.sites {
+            found.sites.entry(callee).or_default().push((caller, inst));
         }
+        found.refused.extend(body.refused);
     }
     found
 }
