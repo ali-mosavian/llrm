@@ -43,10 +43,13 @@ pub fn tail_duplicate<C, J: Jump>(
     max_size: usize,
 ) -> bool {
     let mut changed = false;
+    // one graph per function, dropped when a copy changes the edges
+    let mut cfg: Option<Cfg> = None;
     let mut tail = 1;
     while tail < function.blocks.len() {
-        if duplicate_into_predecessors::<C, J>(function, tail, max_size) {
+        if duplicate_into_predecessors::<C, J>(function, tail, max_size, &mut cfg) {
             changed = true;
+            cfg = None;
             // nothing reaches the original once every way in was a copy
             if !reached(function, tail) {
                 function.blocks.remove(tail);
@@ -246,6 +249,7 @@ fn duplicate_into_predecessors<C, J: Jump>(
     function: &mut MFunction<C>,
     tail: usize,
     max_size: usize,
+    cfg: &mut Option<Cfg>,
 ) -> bool {
     let Some(branches) = analyze(function, tail) else { return false };
     // a block that goes one way is never copied
@@ -269,7 +273,7 @@ fn duplicate_into_predecessors<C, J: Jump>(
     if size > max_size {
         return false;
     }
-    let cfg = Cfg::new(function);
+    let cfg = cfg.get_or_insert_with(|| Cfg::new(function));
     let Some(cycle) = cfg.cycle(tail) else { return false };
     let mut copied = false;
     for pred in 0..function.blocks.len() {
