@@ -1063,7 +1063,7 @@ pub fn spill_bytes(
     if !extended {
         return types;
     }
-    let phis: std::collections::HashSet<u32> =
+    let phis: crate::support::hash::HashSet<u32> =
         body.blocks.iter().flat_map(|block| block.phis.iter()).map(|phi| phi.result).collect();
     types.into_iter().map(|(value, bytes)| (value, if phis.contains(&value) { bytes } else { 10 })).collect()
 }
