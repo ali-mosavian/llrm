@@ -1099,11 +1099,11 @@ impl Builder<'_> {
         // The unit `rep_stos` takes at -Os, and what its fill costs.
         let block = alignment.min(self.pointer_bytes());
         let unit = if self.target.tti.as_ref().is_some_and(|tti| tti.0.rep_stos_priced_unit()) {
-            Self::cheapest_fill_unit(block, length, byte as u64 & 255)
+            self.cheapest_fill_unit(block, length, byte as u64 & 255)
         } else {
             block
         };
-        let fill = Self::fill_unit_bytes(unit, length, byte as u64 & 255) + place.lea();
+        let fill = self.fill_unit_bytes(unit, length, byte as u64 & 255) + place.lea();
         let Some(ops) = Self::mem_ops(length, 16, usize::MAX, self.volatile_memory) else { return false };
         let wide = ops.iter().filter(|width| **width == 16).count() as u64;
         let setup = match (wide, byte) {
@@ -1679,6 +1679,13 @@ impl Builder<'_> {
                             && bytes % self.pointer_bytes() == 0 =>
                     {
                         self.rep_stos(root, dst, other, bytes, self.pointer_bytes())?
+                    }
+                    // DEVIATE REP-STOS-UNIT-MIN: whole units of the target's
+                    // narrowest at any alignment
+                    (None, Some(bytes))
+                        if strings_exist && !self.runtime_has("memset") && self.fill_unit_floor(bytes, other) > 1 =>
+                    {
+                        self.rep_stos(root, dst, other, bytes, alignment)?
                     }
                     _ if strings_exist && !self.runtime_has("memset") => self.rep_stosb(root, dst, other, size),
                     _ => self.mem_libcall(info, operands, "memset", root, &[dst, other], size)?,
@@ -2542,8 +2549,13 @@ impl Builder<'_> {
     /// Encodings at x86-64: the value in `eax` (`xor` 2, `mov al` 2,
     /// `mov ax` 4, `mov eax` 5, `mov rax, -1` 7, `movabs` 10), `mov ecx, count`
     /// 5, the string op (2, 3 with a prefix or REX), and each tail store at
-    /// its shortest (`mov [m], imm`: dword 6, word 7, byte 3).
+    /// its shortest (`mov [m], imm`: dword 6, word 7, byte 3). In 16-bit code
+    /// a dword takes the operand-size prefix a word takes in 32-bit code.
+    /// A fill of [`Self::fill_unit_floor`] is priced so without ERMS: at -Os
+    /// bytes decide (levels ruling 2026-11-27), so a non-zero fill of whole
+    /// words is `rep stosb`, a byte less at twice the trips.
     fn cheapest_fill_unit(
+        &self,
         block: u64,
         size: u64,
         byte: u64,
@@ -2554,7 +2566,7 @@ impl Builder<'_> {
         let mut unit = block;
         while unit > 1 {
             unit /= 2;
-            if Self::fill_unit_bytes(unit, size, byte) < Self::fill_unit_bytes(best, size, byte) {
+            if self.fill_unit_bytes(unit, size, byte) < self.fill_unit_bytes(best, size, byte) {
                 best = unit;
             }
         }
@@ -2565,20 +2577,44 @@ impl Builder<'_> {
     /// steps, less the `lea` of the destination: the value, `mov ecx`, the
     /// string op and the stores of the tail.
     fn fill_unit_bytes(
+        &self,
         unit: u64,
         size: u64,
         byte: u64,
     ) -> u64 {
+        let short = self.pointer_bytes() == 2;
+        // an operand-size prefix or REX
+        let prefixed = |width: u64| u64::from(width == 8 || (width == 2 && !short) || (width == 4 && short));
         let value = match (byte, unit) {
+            (0, 4) => XOR_OR_MOV_AL + u64::from(short),
             (0, _) | (_, 1) => XOR_OR_MOV_AL,
-            (_, 2) => MOV_AX,
-            (_, 4) => MOV_EAX,
+            (_, 2) => MOV_AX - u64::from(short),
+            (_, 4) => MOV_EAX + u64::from(short),
             (0xff, _) => MOV_RAX_MINUS_ONE,
             _ => MOVABS_RAX,
         };
-        let op = if unit == 1 || unit == 4 { 2 } else { 3 };
+        let op = 2 + prefixed(unit);
         let left = size % unit;
         value + 5 + op + left / 4 * 6 + (left % 4 / 2) * 7 + left % 2 * 3
+    }
+
+    /// DEVIATE REP-STOS-UNIT-MIN m16 2027-03-13 (exit: the pin's
+    /// `emitConstantSizeRepstos` widens past the alignment; review
+    /// 2027-01-16): the unit of a constant fill of `size` bytes of `value`
+    /// at any alignment, `Tuning::rep_stos_unit_min` where the size is whole
+    /// units of it, else 1 (the pin's alignment rule). A 16 KB clear at byte
+    /// alignment is 8192 `stosw` trips, not 16384 `stosb`.
+    fn fill_unit_floor(
+        &self,
+        size: u64,
+        value: SDValue,
+    ) -> u64 {
+        let floor = self.target.tti.as_ref().map_or(1, |tti| tti.0.rep_stos_unit_min());
+        if floor > 1 && size % floor == 0 && !self.has_min_size() && self.dag.constant(value).is_some() {
+            floor
+        } else {
+            1
+        }
     }
 
     /// `emitConstantSizeRepstos`.
@@ -2594,6 +2630,8 @@ impl Builder<'_> {
         let minsize = self.has_min_size();
         let word = u64::from(pointer.size_in_bits() / 8);
         let chain_in = chain;
+        let floor = self.fill_unit_floor(size, value);
+        let alignment = alignment.max(floor);
         let (block, count, mut val) = if minsize {
             match self.dag.constant(value) {
                 Some(byte) if size & 31 == 0 && byte & 255 == 0 => {
@@ -2606,12 +2644,12 @@ impl Builder<'_> {
             // registers, whatever its pointers; for size the pointer's width
             // (`mov eax, 0` is more bytes: fpbench.nib +3 at -Os).
             let block = alignment.min(if self.has_opt_size() { word } else { word.max(4) });
-            let block =
-                if self.has_opt_size() && self.target.tti.as_ref().is_some_and(|tti| tti.0.rep_stos_priced_unit()) {
-                    Self::cheapest_fill_unit(block, size, byte as u64 & 255)
-                } else {
-                    block
-                };
+            let priced = floor > 1 || self.target.tti.as_ref().is_some_and(|tti| tti.0.rep_stos_priced_unit());
+            let block = if self.has_opt_size() && priced {
+                self.cheapest_fill_unit(block, size, byte as u64 & 255)
+            } else {
+                block
+            };
             let mut pattern = byte as u64 & 255;
             if block >= 2 {
                 pattern |= pattern << 8;
