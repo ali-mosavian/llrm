@@ -2377,12 +2377,16 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE UP1-CALL-O1 (owner x87, exit 2026-12-31; no recorded measure,
-    /// card docs/working/x87-expiry-card.md, measure by 2026-12-27: measured on
-    /// m68k -O1, renewed or dropped): the size-neutral rule above prices a
-    /// call the copies keep as one instruction with its operands, where the
-    /// pin's analysis gives up on a call (gcc's `estimate_num_insns` prices
-    /// it).
+    /// DEVIATE UP1-CALL-O1 (owner m68k, exit 2027-03-13, re-measure by
+    /// 2027-01-14, card docs/working/x87-expiry-card.md): the size-neutral
+    /// rule above prices a call the copies keep as one instruction with its
+    /// operands, where the pin's analysis gives up on a call (gcc's
+    /// `estimate_num_insns` prices it). Without it a 16-trip loop around a call
+    /// is unrolled 16 times at -O1 (68000: 210 B rolled, 638 B unrolled; clocks
+    /// 3,968 rolled, 3,718 unrolled, 6.3% fewer; 68020: 212 B, 700 B; 1,575,
+    /// 1,463 clk, 7.1% fewer): the price of the ruled "an -O1 unroll never
+    /// grows" (UNROLL-O1-M68K). 2026-12-16: 0 of 280 corpus cells and 0 of 252
+    /// QuickrBasic module texts differ.
     fn unroll_o1_prices_calls(&self) -> bool {
         false
     }
