@@ -414,7 +414,8 @@ impl ProgramPass for Walk {
             let mut visited: BTreeSet<GlobalId> = BTreeSet::new();
             // SZ2 at speed: each callee's clocks after the list its copy gets.
             let mut settled: BTreeMap<(GlobalId, bool), i64> = BTreeMap::new();
-            // What argument promotion reads of each body, kept across components.
+            // What argument promotion reads of each body, kept across
+            // components.
             let mut promotion = crate::argpromotion::PromotionIndex::default();
             for members in components {
                 // The members of a component spliced and not yet simplified,

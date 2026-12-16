@@ -53,7 +53,9 @@ fn promoting_components_read_each_body_once_and_each_edit_again() {
     let before = body_reads();
     let mut edits = 0;
     for at in 0..PROMOTING {
-        let id = GlobalId(module.globals.iter().position(|g| g.name.as_deref() == Some(&format!("get{at}"))).unwrap() as u32);
+        let id = GlobalId(
+            module.globals.iter().position(|g| g.name.as_deref() == Some(&format!("get{at}"))).unwrap() as u32
+        );
         let changed = promoted_indexed(&mut module, &layout, &costs, false, Some(&[id]), &mut index, Some(&analyses));
         assert!(!changed.is_empty(), "get{at} was not promoted");
         for one in changed {
@@ -77,7 +79,9 @@ fn the_index_brought_up_to_date_is_the_index_read_afresh() {
     let mut analyses = ModuleAnalyses::of(&module, Rc::new(Neutral));
     let mut index = PromotionIndex::default();
     for at in 0..PROMOTING {
-        let id = GlobalId(module.globals.iter().position(|g| g.name.as_deref() == Some(&format!("get{at}"))).unwrap() as u32);
+        let id = GlobalId(
+            module.globals.iter().position(|g| g.name.as_deref() == Some(&format!("get{at}"))).unwrap() as u32
+        );
         for one in promoted_indexed(&mut module, &layout, &costs, false, Some(&[id]), &mut index, Some(&analyses)) {
             analyses.changed(one);
         }

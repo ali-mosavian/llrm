@@ -132,8 +132,8 @@ use llrm_mir::facts::Facts;
 use llrm_mir::loopinfo::LoopInfo;
 use llrm_mir::memory;
 use llrm_mir::module::{GlobalKind, InstId, MetadataId, Module, Operand, ValueDef};
-use llrm_mir::passes::ModuleAnalyses;
 use llrm_mir::opcode::{Flags, Opcode};
+use llrm_mir::passes::ModuleAnalyses;
 use llrm_mir::target::OperationCosts;
 use llrm_mir::types::{Type, TypeId};
 
