@@ -68,3 +68,51 @@ b0:
     assert!(!after.contains("llvm.objectsize.i64.p0(ptr %"), "{after}");
     assert!(after.contains("ret i64 -1"), "{after}");
 }
+
+/// Asks for the dominators, as a pass before would, and changes nothing.
+struct AsksDominators;
+
+impl llrm_mir::passes::FunctionPass for AsksDominators {
+    fn name(&self) -> &'static str {
+        "asks-dominators"
+    }
+
+    fn run(
+        &mut self,
+        unit: &mut llrm_mir::passes::Unit,
+        analyses: &mut llrm_mir::passes::Analyses,
+    ) -> llrm_mir::passes::PreservedAnalyses {
+        analyses.get::<llrm_mir::passes::Dominators>(unit.context, unit.layout, unit.function);
+        llrm_mir::passes::PreservedAnalyses::all()
+    }
+}
+
+/// A folded branch took the other block out of the function, so `join` is
+/// dominated by `slow` and no longer by `b0`, yet the pass said it kept the
+/// dominator tree: every later pass read the tree of the
+/// function before (`LLRM_CHECK_PRESERVED`: "lower-constant-intrinsics left
+/// dominators, shape held but stale", nhstutil.c and ad.c at -O2).
+#[test]
+fn a_folded_branch_does_not_keep_the_dominator_tree() {
+    let mut module = parsed(&format!(
+        "{DOS}declare i1 @llvm.is.constant.i16(i16)
+define i16 @f(i16 %x) {{
+b0:
+  %c = call i1 @llvm.is.constant.i16(i16 %x)
+  br i1 %c, label %fast, label %slow
+fast:
+  br label %join
+slow:
+  br label %join
+join:
+  ret i16 %x
+}}
+"
+    ));
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.verify_invalidation = true;
+    manager.add(AsksDominators);
+    manager.add(LowerConstantIntrinsics);
+    let ran = manager.run_module(&mut module, std::rc::Rc::new(crate::testing::Tuned::default()));
+    assert_eq!(ran.err(), None);
+}
