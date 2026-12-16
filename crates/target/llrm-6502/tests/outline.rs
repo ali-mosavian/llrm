@@ -300,7 +300,8 @@ fn five_calls_with_one_constant_are_inline_at_every_speed_level() {
 /// -Os prices bytes alone: frameless -Os kept `add4`'s `d * 4` inline in a
 /// function a 12-trip loop calls (a 4-instruction shift, 1 byte saved, 24
 /// clocks a run) and memory_expansion grew from 22,052 to 28,746 B (2026-11-23,
-/// #10712). The shift is outlined from the loop's function as well.
+/// #10712). The shift is outlined from the loop's function as well; since the
+/// long-shift chain is off at -Os it is the call of the shift routine.
 #[test]
 fn a_function_a_loop_calls_outlines_its_shift_at_os() {
     let ir = format!(
@@ -308,7 +309,8 @@ fn a_function_a_loop_calls_outlines_its_shift_at_os() {
         datalayout()
     );
     let text = assembly(&ir, &Request::new(Level::Os)).unwrap_or_else(|e| panic!("{e}"));
-    assert!(text.contains("jsr __outl_"), "bytes first at -Os:\n{text}");
+    assert!(text.contains("jsr __outl_") || text.contains("jsr __ashlsi3"), "bytes first at -Os:\n{text}");
+    assert!(!text.contains("rol rc"), "an inline shift chain at -Os:\n{text}");
 }
 
 /// The outliner's rate by level is the table's (`routines.toml`
