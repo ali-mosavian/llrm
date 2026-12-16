@@ -1,0 +1,22 @@
+# A64-DBLFN-O3: dbl_fn at -O3 against gcc
+
+**TL;DR:** arm64 -O3 `dbl_fn` runs +11.8 M instructions (+0.31%) over gcc. gcc inlines one function that ours and the pin keep as a call; no pin rule is missing for it.
+
+## Numbers
+
+Guest instructions under qemu, `dbl_fn`, -O3: ours 3,848,865,076; gcc 3,837,064,938; clang 3,878,870,974. A/A 0.
+
+## Trace
+
+A 2,000-iteration run, one instruction per translation block, counted per function against the gcc build: the program functions differ by +23.5 instructions an iteration, and 23.5 x 500,000 iterations is the +11.8 M above.
+
+- Ours: `pfpu_dfn` 48, `by_function` 46, `__letf2` 26 an iteration (the software fp128 compare in `trig_range`).
+- gcc: `pfpu_dfn` 68; no `by_function` symbol.
+
+## Cause
+
+`by_function` is a switch over seven `long double` functions, called from `pfpu_fn` and `pfpu_dfn` with a constant `dbl`. gcc inlines it into both; the compare against a widened double then narrows. Ours prices the call 300 (`pfpu_dfn`) and 315 (`pfpu_fn`) against the threshold 250 and keeps it; the pinned `opt -O3` on the same IR refuses it too (380, 400). The inline cost of an fp128 operation was 25 short of the pin's (an fp128 operation is a libcall there); that is a separate fix and does not flip this decision.
+
+## Status
+
+Open loss row `A64-DBLFN-O3`. No pin rule closes it; re-measure by 2027-01-14.
