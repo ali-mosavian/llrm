@@ -106,6 +106,8 @@ struct BodyEnv<'a> {
     exiting: Vec<bool>,
     saved: Vec<RegId>,
     registers: Regs,
+    /// The sets an operand confines a value to, where the target has them.
+    sets: Option<Rc<crate::backend::regclass::Sets>>,
 }
 
 impl SpillWeightEnv for BodyEnv<'_> {
@@ -246,6 +248,19 @@ impl GreedyEnv for BodyEnv<'_> {
         insn: &crate::model::lir::Insn,
         virt: u32,
     ) -> bool {
+        // A target with confinement sets (x86): an operand constrains the
+        // value when it allows fewer than every register, as
+        // `recomputeRegClass` would narrow it; an address pair always does.
+        if let Some(sets) = self.sets.as_deref() {
+            use crate::backend::regclass::{Confinement, confinement_of};
+            return match confinement_of(self.registers, std::iter::once(insn), virt, sets) {
+                Confinement::Free => false,
+                Confinement::Unknown => true,
+                Confinement::Only(allowed) => {
+                    !sets.available.iter().all(|one| allowed.iter().any(|a| self.registers.root(*a) == *one))
+                }
+            };
+        }
         let Some(larger) = self.orders.orders.borrow().get(&virt).and_then(|order| self.tii.larger_order(order)) else {
             return false;
         };
@@ -262,6 +277,17 @@ impl GreedyEnv for BodyEnv<'_> {
         &self,
         virt: u32,
     ) -> bool {
+        // With confinement sets the larger class is every available register.
+        if let Some(sets) = self.sets.as_deref() {
+            return self
+                .orders
+                .orders
+                .borrow()
+                .get(&virt)
+                .is_some_and(
+                    |order| order.len() < sets.available.len() && order.iter().all(|one| sets.available.contains(one)),
+                );
+        }
         self.orders.orders.borrow().get(&virt).is_some_and(|order| self.tii.larger_order(order).is_some())
     }
 
@@ -1524,6 +1550,7 @@ pub fn decide_with_split(
         exiting,
         saved: inputs.saved.iter().map(|one| inputs.registers.root(*one)).collect(),
         registers: inputs.registers,
+        sets: inputs.sets.map(|sets| Rc::new(sets.clone())),
     };
     // The calls.
     let mut calls = Vec::new();
