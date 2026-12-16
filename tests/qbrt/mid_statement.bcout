@@ -1,0 +1,19 @@
+123456|ABCDEF
+1xyz56
+1xyzQR
+ABpqEF
+1xyzQR
+1xyzQR
+oooooooo
+start 0
+error 5 
+start 7
+error 5 
+start 7 fixed
+error 5 
+count -1
+error 5 
+empty target
+error 5 
+after
+1xyzQR|ABpqEF|

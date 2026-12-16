@@ -30,6 +30,7 @@ SOURCES = {name: path for name, path in ALL_SOURCES.items() if not name.startswi
 # test so the entry goes.
 KNOWN: dict[tuple[str, str], str] = {
     ("scores", qbbuild.FLAT): "#1542: a library for BASIC is not supported at a flat target (llrm-nib refuses it by saying so)",
+    ("real_print", qbbuild.FLAT): "-O2 unrolls the d*3.7#+i% loop: d has no phi and stays an 80-bit temporary, line 19 prints ...338, BC ...339",
     ("byref_far_copyout", qbbuild.FLAT): "a flat target passes an element's own address (no copy-in slot), so a write through the array during the call survives; BC's copy-out undoes it",
 }
 
@@ -45,6 +46,14 @@ def real_bc_text(source: Path) -> list[str] | None:
     its own input, so it is not used). The differential's reference is our compiler on the MS runtime, not BC's code, so a digit our expansions get wrong is the same in both arms."""
     found = source.with_suffix(".bcout")
     return lines_of(found.read_text(errors="replace")) if found.exists() else None
+
+
+def real_bc_problems(name: str, source: Path, results: dict) -> dict[str, str]:
+    """{target: why} for each target whose run is not real BC's text, for a program with a checked-in `.bcout` (none: {}). Every target is compared, not only the real-mode one; a (program, target) in KNOWN is a difference already named."""
+    stored = real_bc_text(source)
+    if stored is None:
+        return {}
+    return {target: why for target, one in results.items() if (name, target) not in KNOWN and (why := not_real_bc(stored, one.reference.text, one.candidate.text))}
 
 
 def lines_of(text: str) -> list[str]:

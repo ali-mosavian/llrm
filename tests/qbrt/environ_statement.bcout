@@ -1,0 +1,11 @@
+[]
+[hello]
+[a longer value]
+[spaced]
+[short][spaced]
+[][spaced]
+[]
+error 5 
+error 5 
+error 5 
+done

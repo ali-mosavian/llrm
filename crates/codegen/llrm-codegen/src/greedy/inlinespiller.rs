@@ -74,7 +74,7 @@ use crate::backend::frame::FrameInfo;
 use crate::liveness::liveintervals::LiveIntervals;
 use crate::liveness::liverange::{LiveRange, Vn};
 use crate::liveness::slotindex::InstrKey;
-use crate::model::ir::{Held, Loc, Operation, Semantics};
+use crate::model::ir::{Held, Loc, Mem, Operation, Semantics};
 use crate::model::lir::{Insn, LirBody};
 use crate::support::hash::HashMap;
 
@@ -550,11 +550,7 @@ impl<'a> InlineSpiller<'a> {
             // (`canFoldAsLoad`, `foldMemoryOperand` with the load as LoadMI),
             // which asks for no register.
             if let ([key], [Loc::Mem(cell)]) = (members.as_slice(), what.sources.as_slice())
-                && self.tii.can_fold_as_load(&what)
-                && let Some(mut folded) =
-                    self.tii.fold_memory_operand_classed(&Arc::clone(lis.instr(*key)), reg, cell, &|value| {
-                        self.is_xmm(value)
-                    })
+                && let Some(mut folded) = self.fold_load_into(lis.instr(*key), reg, &what, cell)
             {
                 let reads = Arc::make_mut(&mut folded);
                 for read in &def.uses {
@@ -991,12 +987,36 @@ impl InlineSpiller<'_> {
     /// assignment, Nib has no row that shows it). Exit: a Nib row that
     /// fails, then rounding where promotion splits a copy.
     ///
-    /// DEVIATE D-RFP2 (#TBD, RFP-4): an arithmetic instruction that only reads
-    /// the value reads the cell as its memory operand (`fadd qword ptr [m]`),
-    /// with no `fld`. Fact: X86GenFoldTables.inc has no x87 arithmetic entry,
-    /// so LLVM reloads; floatassign folded, and nbody -O3 ran 36% more
-    /// instructions without it. Exit: remove if a clang-parity row shows it
-    /// unnecessary, or when the pin gains the fold.
+    /// DEVIATE D-RFP2 (owner x87, exit 2027-03-13, review 2027-01-14): an
+    /// arithmetic instruction, or a compare as its right operand, that only
+    /// reads the value reads the cell as its memory operand (`fadd qword ptr
+    /// [m]`, `fcomp dword ptr [m]`), with no `fld`. Fact: `LD_Fp32m` and
+    /// `LD_Fp64m` are `canFoldAsLoad` (X86InstrFPStack.td:387), but
+    /// X86GenFoldTables.inc has no x87 entry, so LLVM reloads. nbody -O3 ran
+    /// 36% more instructions without the arithmetic fold; the compare saves
+    /// QCport m16 187 B at -O2. Exit: when the pin gains the fold.
+    /// `foldMemoryOperand` with the load `what` of `cell` as LoadMI: `one`
+    /// reading `cell` in place of `reg`. An x87 `fld` folds as a reload of
+    /// the value does (`floatfold::read_from_cell`).
+    fn fold_load_into(
+        &self,
+        one: &Arc<Insn>,
+        reg: u32,
+        what: &Semantics,
+        cell: &Mem,
+    ) -> Option<Arc<Insn>> {
+        if what.op == Operation::FloatLoad && what.name.as_deref() == Some("fld") {
+            if one.group.is_some() || one.defines.contains(&reg) {
+                return None;
+            }
+            return crate::backend::floatfold::read_from_cell(one, reg, cell).map(Arc::new);
+        }
+        if !self.tii.can_fold_as_load(what) {
+            return None;
+        }
+        self.tii.fold_memory_operand_classed(one, reg, cell, &|value| self.is_xmm(value))
+    }
+
     fn spill_float_unit(
         &mut self,
         lis: &mut LiveIntervals,
@@ -1051,13 +1071,59 @@ impl InlineSpiller<'_> {
     }
 }
 
-/// The bytes of the float type of every x87 value of `body` that selection's
-/// numbering, or a copy or phi of such a value, gives: the type's own where
-/// a value is the program's, else that of the values it is copied from or
-/// to. A web joined to values of two types has the wider.
+/// What a spill of each float value of `body` keeps, from its type's bytes:
+/// the type's, or with `extended` (BASIC, D-RFP5) all ten bytes of a
+/// temporary. A phi is a variable, which BC rounds to its type at every
+/// assignment.
+pub fn spill_bytes(
+    types: std::collections::BTreeMap<u32, u32>,
+    body: &LirBody,
+    extended: bool,
+) -> std::collections::BTreeMap<u32, u32> {
+    if !extended {
+        return types;
+    }
+    let phis: crate::support::hash::HashSet<u32> =
+        body.blocks.iter().flat_map(|block| block.phis.iter()).map(|phi| phi.result).collect();
+    types.into_iter().map(|(value, bytes)| (value, if phis.contains(&value) { bytes } else { 10 })).collect()
+}
+
+/// The bytes of the float type of every x87 value of `body`: `float_types`,
+/// and all ten bytes of the register for a value of no known type.
 pub fn float_precisions(body: &LirBody) -> HashMap<u32, u32> {
     // No width table: the target does not round a spill
     // (`rounds_float_spills`).
+    if body.float_bytes.is_empty() {
+        return HashMap::default();
+    }
+    let floating = |loc: &Loc| match loc {
+        Loc::Held(held) if held.width == 10 => Some(held.value),
+        _ => None,
+    };
+    let mut bytes = float_types(body);
+    for value in body
+        .blocks
+        .iter()
+        .flat_map(|block| block.insns.iter())
+        .filter_map(|one| one.what.as_ref())
+        .flat_map(|what| what.dests.iter().chain(&what.sources))
+        .filter_map(floating)
+    {
+        bytes.entry(value).or_insert(10);
+    }
+    bytes
+}
+
+/// The bytes of the float type of the x87 values of `body` whose type is
+/// known: the type's own where a value is the program's, else that of the
+/// values it is copied from or to, joined by a phi with, or whose class a pass
+/// made it in (`class_like`). Such a web is a variable: it has its phis'
+/// width, else the widest of its values. A wider value in it is a BASIC
+/// temporary (D-RFP5) or an `fpext` of a phi's value, which is a copy on the
+/// x87 (an `fptrunc` goes through memory). An operand says nothing of a type:
+/// a pool cell is its constant's narrowest form (16777216.0 is 4 bytes in a
+/// double), and an x87 operation reads a float into a double.
+pub fn float_types(body: &LirBody) -> HashMap<u32, u32> {
     if body.float_bytes.is_empty() {
         return HashMap::default();
     }
@@ -1109,54 +1175,27 @@ pub fn float_precisions(body: &LirBody) -> HashMap<u32, u32> {
             }
         }
     }
+    // A coalesced web keeps the number of a value a pass made, such as a
+    // phi's temporary, and no longer holds the copies that tied it to the
+    // program's values.
+    for (&value, &like) in body.class_like.iter() {
+        join(&mut parent, value, like);
+    }
     let mut bytes: HashMap<u32, u32> = HashMap::default();
     for (&value, &size) in body.float_bytes.iter() {
         let top = root(&mut parent, value);
         let widest = bytes.entry(top).or_insert(0);
         *widest = (*widest).max(size);
     }
-    // A value a pass made after selection is in no table: it is as wide as
-    // what it is computed from, down to the memory a `fld` reads.
-    loop {
-        let mut changed = false;
-        for block in &body.blocks {
-            for one in &block.insns {
-                let Some(what) = &one.what else { continue };
-                // `fild` reads an integer: its width says nothing of the float.
-                if what.name.as_deref().is_some_and(|name| name.starts_with("fild"))
-                    || !matches!(
-                        what.op,
-                        Operation::FloatLoad | Operation::FloatArith | Operation::FloatUnary
-                    )
-                {
-                    continue;
-                }
-                let Some(Loc::Held(dest)) = what.dests.first().filter(|dest| floating(dest).is_some()) else {
-                    continue;
-                };
-                let mut known = 0;
-                for source in &what.sources {
-                    known = known.max(match source {
-                        Loc::Held(held) if held.width == 10 => {
-                            let top = root(&mut parent, held.value);
-                            bytes.get(&top).copied().unwrap_or(0)
-                        }
-                        Loc::Mem(cell) if matches!(cell.width, 4 | 8 | 10) => cell.width,
-                        _ => 0,
-                    });
-                }
-                let top = root(&mut parent, dest.value);
-                let widest = bytes.entry(top).or_insert(0);
-                if known > *widest {
-                    *widest = known;
-                    changed = true;
-                }
-            }
-        }
-        if !changed {
-            break;
+    let mut variables: HashMap<u32, u32> = HashMap::default();
+    for phi in body.blocks.iter().flat_map(|block| block.phis.iter()) {
+        if let Some(&size) = body.float_bytes.get(&phi.result) {
+            let top = root(&mut parent, phi.result);
+            let widest = variables.entry(top).or_insert(0);
+            *widest = (*widest).max(size);
         }
     }
+    bytes.extend(variables);
     let members: Vec<u32> = parent.keys().copied().collect();
     members
         .into_iter()

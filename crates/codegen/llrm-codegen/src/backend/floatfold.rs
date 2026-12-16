@@ -105,7 +105,7 @@ use crate::backend::constpool;
 use crate::backend::floatalloc::{_loads_memory, _reversed, _two_values, cell_of, name_is, semantics};
 use crate::backend::select;
 use crate::backend::storedhomes::may_write;
-use crate::model::ir::{Addr, Loc, Mem, Operation, Space};
+use crate::model::ir::{Addr, Loc, Mem, Operation, Semantics, Space};
 use crate::model::lir::{Insn, LirBody};
 use crate::model::passes::LIRTransform;
 use crate::support::hash::{HashMap, HashSet, IndexMap, IndexSet};
@@ -747,15 +747,19 @@ fn _fused(
     Arc::new(fused)
 }
 
-/// `one`, an arithmetic instruction reading the float `value`, with the cell
-/// `cell` where it spilled as its memory operand, if x87 has that form: the
-/// reload folded (D-RFP2 of the inline spiller). The value is the right
-/// operand, or the left with the operation reversed.
+/// `one`, an arithmetic instruction or a compare reading the float `value`,
+/// with the cell `cell` where it spilled as its memory operand, if x87 has
+/// that form: the reload folded (D-RFP2 of the inline spiller). The value is
+/// the right operand, or, in arithmetic, the left with the operation
+/// reversed. A compare's flags keep their order: `fcom st, [m]` only.
 pub fn read_from_cell(
     one: &Insn,
     value: u32,
     cell: &Mem,
 ) -> Option<Insn> {
+    if let Some(compared) = compare_with_cell(one, value, cell) {
+        return Some(compared);
+    }
     let what = one.what.as_ref().filter(|what| what.op == Operation::FloatArith && what.dests.len() == 1)?;
     let (name, left, right) = _two_values(Some(what)).filter(|(_, left, right)| left.value != right.value)?;
     let (cell_is_left, other) = match value {
@@ -769,6 +773,26 @@ pub fn read_from_cell(
         semantics(Operation::FloatArith, name, what.dests.clone(), vec![Loc::Held(other), Loc::Mem(cell.clone())]);
     let mut made = one.clone();
     made.what = Some(fused);
+    made.uses.retain(|used| *used != value);
+    made.undefs.retain(|used| *used != value);
+    made.widths.retain(|(used, _)| *used != value);
+    Some(made)
+}
+
+/// `fcom v, w` with `w` read from `cell`: `fcom v, [m]`. `fucom` has no
+/// memory form.
+fn compare_with_cell(
+    one: &Insn,
+    value: u32,
+    cell: &Mem,
+) -> Option<Insn> {
+    let what = one.what.as_ref().filter(|what| what.op == Operation::Compare && name_is(what, "fcom"))?;
+    let [Loc::Held(left), Loc::Held(right)] = what.sources.as_slice() else { return None };
+    if right.value != value || left.value == value || !matches!(cell.width, 4 | 8) {
+        return None;
+    }
+    let mut made = one.clone();
+    made.what = Some(Semantics { sources: vec![Loc::Held(*left), Loc::Mem(cell.clone())], ..what.clone() });
     made.uses.retain(|used| *used != value);
     made.undefs.retain(|used| *used != value);
     made.widths.retain(|(used, _)| *used != value);
