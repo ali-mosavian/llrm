@@ -68,7 +68,6 @@ use llrm_mir::opcode::{BinaryOp, CastOp, Flags, IntPredicate, Opcode};
 use llrm_mir::passes::Outer;
 use llrm_mir::tti::{Saving, Tti};
 use llrm_mir::types::TypeId;
-use llrm_support::hash::HashSet;
 
 use crate::lcssa::{arms, from_arms};
 
@@ -177,16 +176,13 @@ fn member_shape(
 }
 
 /// Whether the bits of `operand` from `bits` up are zero, by the shapes this
-/// pass makes: a cycle of phis is assumed so while it is asked. `asking` is the
-/// set of instructions being asked: a bitset over every instruction of the
-/// function was zeroed per call (3.2 Gi of QB `synth.c`'s 68000 -O2 compile).
-#[doc(hidden)]
-pub fn zero_above(
+/// pass makes: a cycle of phis is assumed so while it is asked.
+fn zero_above(
     context: &Context,
     function: &Function,
     operand: Operand,
     bits: u32,
-    asking: &mut HashSet<InstId>,
+    asking: &mut IdSet<InstId>,
 ) -> bool {
     if let Some(value) = constant_of(context, operand) {
         return value >> bits == 0;
@@ -220,10 +216,39 @@ fn fits(
     function: &Function,
     inst: InstId,
     bits: u32,
+    asking: &mut IdSet<InstId>,
 ) -> bool {
     let Some(result) = function.instruction(inst).result else { return false };
-    demanded_width(demanded, environment, function, inst) <= bits
-        || zero_above(environment.context, function, Operand::Value(result), bits, &mut HashSet::default())
+    // Every question must leave the shared set empty on each exit path.
+    debug_assert!(asking.is_empty(), "a question left the shared set non-empty");
+    let answer = demanded_width(demanded, environment, function, inst) <= bits
+        || zero_above(environment.context, function, Operand::Value(result), bits, asking);
+    debug_assert!(asking.is_empty(), "a question left the shared set non-empty");
+    answer
+}
+
+/// The members: the shapes this pass carries whose result is read at `bits`
+/// bits or fewer. The demanded bits are the fixpoint over the cycle. One set
+/// of the instructions being asked serves every question (each leaves it
+/// empty): a set made per question was zeroed over every instruction of the
+/// function each time, 3.2 Gi of QB `synth.c`'s 68000 -O2 compile.
+#[doc(hidden)]
+pub fn members(
+    environment: &Environment,
+    demanded: &DemandedBits,
+    function: &Function,
+    bits: u32,
+) -> IdSet<InstId> {
+    let context = environment.context;
+    let mut asking: IdSet<InstId> = IdSet::new();
+    function
+        .walk()
+        .map(|(_, inst)| inst)
+        .filter(|&inst| {
+            member_shape(context, function, inst, bits)
+                && fits(environment, demanded, function, inst, bits, &mut asking)
+        })
+        .collect()
 }
 
 /// The next piece to narrow at `bits`, if there is one.
@@ -235,15 +260,7 @@ fn plan(
     bits: u32,
 ) -> Option<Plan> {
     let context = environment.context;
-    // The members: the shapes this pass carries whose result is read at `bits`
-    // bits or fewer. The demanded bits are the fixpoint over the cycle.
-    let members: IdSet<InstId> = function
-        .walk()
-        .map(|(_, inst)| inst)
-        .filter(|&inst| {
-            member_shape(context, function, inst, bits) && fits(environment, demanded, function, inst, bits)
-        })
-        .collect();
+    let members = members(environment, demanded, function, bits);
     // Connected pieces of members, through operands and users.
     let mut seen: IdSet<InstId> = IdSet::new();
     for start in members.iter() {

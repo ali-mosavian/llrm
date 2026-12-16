@@ -1,13 +1,12 @@
-//! `zero_above` kept the instructions it was asking about in a bitset over
-//! every instruction of the function, zeroed afresh per question: 3.2 Gi, 5.9%
-//! of QB `synth.c`'s 68000 -O2 compile, in `memset`. It keeps a small set of
-//! them.
+//! `fits` asked `zero_above` with a set made for the question, a bitset over
+//! every instruction of the function zeroed afresh each time: 3.2 Gi, 5.9% of
+//! QB `synth.c`'s 68000 -O2 compile, in `memset`. One set serves the pass.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
-use llrm_mir::module::Operand;
-use llrm_transforms::narrowcycle::zero_above;
+use llrm_analysis::demandedbits::{DemandedBits, Environment};
+use llrm_transforms::narrowcycle::members;
 
 struct Counting;
 
@@ -46,40 +45,74 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static COUNTING: Counting = Counting;
 
-/// Bytes allocated by 200 questions about the last value of a function of
-/// `filler` other instructions.
-fn bytes(filler: usize) -> usize {
-    let mut text = String::from("define i32 @f(i32 %x) {\nb0:\n");
-    for k in 0..filler {
-        text += &format!("  %t{k} = add i32 %x, {k}\n");
+/// Bytes allocated finding the members of a function of `n` sums, each read
+/// in full by a store: every one is a question `zero_above` answers.
+fn bytes(n: usize) -> usize {
+    let mut text = String::from("define void @f(ptr %p, i32 %x) {\nb0:\n");
+    for k in 0..n {
+        text += &format!("  %t{k} = add i32 %x, {k}\n  store i32 %t{k}, ptr %p\n");
     }
-    text += "  %r = and i32 %x, 255\n  ret i32 %r\n}\n";
+    text += "  ret void\n}\n";
     let module = llrm_mir::parse::module(&text).unwrap_or_else(|why| panic!("{why:?}"));
+    let callees = llrm_mir::memory::callees(&module);
+    let layout = llrm_mir::datalayout::DataLayout::default();
+    let environment = Environment {
+        context: &module.context,
+        layout: &layout,
+        callees: &callees,
+        globals: &module.globals,
+        metadata: &module.metadata,
+    };
     let (_, _, function) = module.functions().next().expect("@f");
-    let (_, last) = function
-        .walk()
-        .filter(|(_, inst)| function.instruction(*inst).result.is_some())
-        .last()
-        .expect("an instruction");
-    let result = function.instruction(last).result.expect("a result");
+    let demanded = DemandedBits::of(&environment, function);
     let before = BYTES.with(Cell::get);
-    for _ in 0..200 {
-        assert!(zero_above(
-            &module.context,
-            function,
-            Operand::Value(result),
-            8,
-            &mut llrm_support::hash::HashSet::default()
-        ));
-    }
+    let found = members(&environment, &demanded, function, 8);
+    assert!(found.iter().next().is_none(), "a sum read in full is no member at 8 bits");
     BYTES.with(Cell::get) - before
 }
 
 #[test]
-fn a_question_about_one_value_allocates_nothing_of_the_functions_size() {
-    let (small, large) = (bytes(50), bytes(20_000));
-    assert!(
-        large <= small * 2 && large < 200 * 64,
-        "{small} B at 50 instructions, {large} B at 20,000 (200 questions)"
-    );
+fn the_members_of_a_function_cost_no_set_per_question() {
+    let total = bytes(3000);
+    assert!(total < 64 * 1024, "{total} B for 3,000 questions");
+}
+
+/// A true, a false and a cycle answer in one pass, in this order and the
+/// reverse: the shared set must come out of each empty, so each answer is
+/// what a fresh set gives (`fits` asserts it empty in debug builds).
+#[test]
+fn true_false_and_cycle_answers_interleave_on_one_set() {
+    let text = "define void @f(ptr %p, i8 %b, i32 %x, i1 %c) {
+b0:
+  %z = zext i8 %b to i32
+  store i32 %z, ptr %p
+  %w = add i32 %x, 1
+  store i32 %w, ptr %p
+  br label %l
+l:
+  %i = phi i32 [ %z, %b0 ], [ %o, %l ]
+  %o = or i32 %i, %z
+  store i32 %o, ptr %p
+  br i1 %c, label %l, label %e
+e:
+  ret void
+}
+";
+    let module = llrm_mir::parse::module(text).unwrap_or_else(|why| panic!("{why:?}"));
+    let callees = llrm_mir::memory::callees(&module);
+    let layout = llrm_mir::datalayout::DataLayout::default();
+    let environment = Environment {
+        context: &module.context,
+        layout: &layout,
+        callees: &callees,
+        globals: &module.globals,
+        metadata: &module.metadata,
+    };
+    let (_, _, function) = module.functions().next().expect("@f");
+    let demanded = DemandedBits::of(&environment, function);
+    let found = members(&environment, &demanded, function, 8);
+    let names: Vec<_> = found.iter().map(|inst| function.instruction(inst).opcode.clone()).collect();
+    // %i and %o (a cycle over a zext of i8: true) are members; %w (false) is
+    // not.
+    assert_eq!(found.iter().count(), 2, "{names:?}");
 }
