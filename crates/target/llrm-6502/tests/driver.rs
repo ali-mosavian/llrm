@@ -1260,6 +1260,27 @@ define i32 @sar(i32 %x, i32 %n) {
     assert!(!small.contains("_fast"), "a speed variant at -Os:\n{small}");
 }
 
+/// `x << 2` of a 32-bit value was a 13-instruction carry chain at every level,
+/// 219 B larger over 17 programs at `-Os` than the call to the shift routine
+/// (162 programs, 2026-12-16). At `-Os` it is the call; at `-O1` and above it
+/// is still the chain, which is 547 B smaller and 11,537 clk faster at `-O1`.
+#[test]
+fn a_long_shift_by_two_is_the_routine_call_at_os_and_a_chain_above() {
+    let ir = module(
+        r#"define i32 @h(i32 %x) {
+  %r = shl i32 %x, 2
+  ret i32 %r
+}"#,
+    );
+    let small = assembly(&ir, &Request::new(Level::Os)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(small.contains("__ashlsi3"), "no call to the shift routine at -Os:\n{small}");
+    for level in [Level::O1, Level::O2] {
+        let text = assembly(&ir, &Request::new(level)).unwrap_or_else(|e| panic!("{e}"));
+        assert!(!text.contains("__ashlsi3"), "a call to the shift routine at {level:?}:\n{text}");
+        assert!(text.contains("rol rc2"), "no carry chain at {level:?}:\n{text}");
+    }
+}
+
 /// Bytes first at every level (user ruling 2026-11-14, #9928): a full unroll
 /// that adds a byte is refused at `-O2`. `sum4` unrolled is 20 B and 28
 /// clocks, the loop 18 B and 142 clocks, so it stays a loop. `-O2` unrolled it

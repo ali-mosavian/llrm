@@ -857,6 +857,7 @@ fn tail(
     } else {
         crate::dagisel::function::Widen::Off
     });
+    crate::dagisel::function::set_size_level(matches!(request.level, Level::Os | Level::Oz));
     let alternatives = Alternatives {
         looped: looped.as_ref(),
         paged: paged.as_ref().map(|(_, one)| one),

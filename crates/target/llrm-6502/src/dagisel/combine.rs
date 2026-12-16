@@ -31,6 +31,9 @@ pub struct MosCombines {
     /// with `sized` cleared: a long shifted by 3 to 7 bits is a chain only
     /// where it is not (`long_shift_in_bytes`).
     pub tuned_for_size: bool,
+    /// The level is -Os or -Oz: no long shift is a chain
+    /// (`long_shift_in_bytes`).
+    pub at_size_level: bool,
 }
 
 /// The combines after legalization: only the shared-shift answer, which every
@@ -259,11 +262,11 @@ impl CombineHooks for MosCombines {
             ISD::Sub => borrow_of_ult(dag, node)
                 .or_else(|| negated_high_byte_minus(dag, node))
                 .or_else(|| word_with_loaded_byte(dag, node)),
-            ISD::Srl => half_of_pair(dag, node).or_else(|| long_shift_in_bytes(dag, node, self.tuned_for_size)),
+            ISD::Srl => half_of_pair(dag, node)
+                .or_else(|| long_shift_in_bytes(dag, node, self.tuned_for_size, self.at_size_level)),
             ISD::Truncate => half_of_pair(dag, node),
-            ISD::Shl => {
-                shifted_byte_in_pieces(dag, node).or_else(|| long_shift_in_bytes(dag, node, self.tuned_for_size))
-            }
+            ISD::Shl => shifted_byte_in_pieces(dag, node)
+                .or_else(|| long_shift_in_bytes(dag, node, self.tuned_for_size, self.at_size_level)),
             ISD::Or => funnel_by_one(dag, node),
             ISD::SetCC => range_on_low_byte(dag, node),
             ISD::Mul => decompose_mul(dag, node, self.sized || self.call_multiply, self.synthesize),
@@ -845,12 +848,12 @@ fn shifted_byte_in_pieces(
 /// bytes, or from 5 bits a byte more the other way (`shouldOverCorrect`).
 ///
 /// DEVIATE 6502-LONG-SHIFT (owner 6502, exit 2027-03-13, re-measure by
-/// 2027-01-14): up to two bits at every level, and the over-corrected form (5
-/// to 7 bits) only in a function a speed level tunes (-O2, -O3). Renewed
-/// 2026-12-16, 162 programs, off minus on: -O1 20 cells +547 B / +11,537 clk,
-/// -O2 29 cells +953 B / +17,156,085 clk, -O3 29 cells +1,109 B / +17,155,999
-/// clk. At -Os (bytes first) 17 cells are 219 B larger with the chain, +50,342
-/// clk off: the -Os form goes in a code head, owed by 2026-12-28.
+/// 2027-01-14): up to two bits at -O1 and above (none at -Os), and the
+/// over-corrected form (5 to 7 bits) only in a function a speed level tunes
+/// (-O2, -O3). Renewed 2026-12-16, 162 programs, off minus on: -O1 20 cells
+/// +547 B / +11,537 clk, -O2 29 cells +953 B / +17,156,085 clk, -O3 29 cells
+/// +1,109 B / +17,155,999 clk. At -Os (bytes first) 17 cells were 219 B larger
+/// with the chain, +50,342 clk off: no long shift is a chain at -Os.
 ///
 /// The inequality is `shouldOverCorrect`'s with the form's own cost: `bits`
 /// steps over the four bytes against `8 - bits` the other way (the same four
@@ -867,8 +870,9 @@ fn long_shift_in_bytes(
     dag: &mut SelectionDAG,
     node: SDValue,
     sized: bool,
+    at_size_level: bool,
 ) -> Option<SDValue> {
-    if dag.value_type(node) != EVT::I32 {
+    if at_size_level || dag.value_type(node) != EVT::I32 {
         return None;
     }
     let c = dag.constant(dag.operand(node, 1))?;
