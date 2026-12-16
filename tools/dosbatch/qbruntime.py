@@ -194,7 +194,12 @@ def chunked(names: list[str], chunks: int) -> list[list[str]]:
 
 
 def differential_batch(
-    objects: dict[str, tuple[Path, ...]], candidates: dict[str, dict], work: Path, screens: set[str] | None = None, chunks: int = 1
+    objects: dict[str, tuple[Path, ...]],
+    candidates: dict[str, dict],
+    work: Path,
+    screens: set[str] | None = None,
+    chunks: int = 1,
+    real: dict[str, Path] | None = None,
 ) -> dict[str, dict[str, Differential]]:
     """Each program as BCOM45 builds it against ours at each target.
 
@@ -207,7 +212,11 @@ def differential_batch(
     one directory `work/cK/run` and run in the same order, so the mount lines on the DOS screen are the same text on both
     sides of a comparison. Jobs are named J000, J001, ...: a source name is not always an 8.3 basename, or unique in 8
     characters.
+
+    A program in `real` (name: source) has as its reference what BC.EXE, LINK and BCOM45 make of the source, not our compiler on the
+    Microsoft runtime, which shares our mistakes.
     """
+    real = real or {}
     names = {name: f"J{at:03d}" for at, name in enumerate(objects)}
     # V: is mounted when any job of the session has a screen compared, and the mount lines are on that screen: a run's share of the
     # programs must mount it as the whole set would, or its screens differ from the oracle's (which always mounts it) in those lines.
@@ -221,7 +230,14 @@ def differential_batch(
                 for at, (name, job) in enumerate(pairs)
             }
 
-        ref = session([(n, dosbatch.Job(names[n], "obj", objects[n][0], objects=extras(objects[n][1:], False), screen=draws_screen(n), stdin=typed_input(n), budget_ms=budget(n))) for n in group])
+        def reference_job(n: str) -> dosbatch.Job:
+            if n in real:
+                text = real[n].read_text(encoding="latin-1").upper()
+                switches = "/O /FPi" + (" /E /X" if "ON ERROR" in text or "RESUME" in text else "")
+                return dosbatch.Job(names[n], "bas", real[n], screen=draws_screen(n), stdin=typed_input(n), budget_ms=budget(n), switches=switches)
+            return dosbatch.Job(names[n], "obj", objects[n][0], objects=extras(objects[n][1:], False), screen=draws_screen(n), stdin=typed_input(n), budget_ms=budget(n))
+
+        ref = session([(n, reference_job(n)) for n in group])
         got = {}
         for target, built in candidates.items():
             got[target] = session(
