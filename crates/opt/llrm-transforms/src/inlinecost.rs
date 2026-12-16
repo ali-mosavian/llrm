@@ -555,6 +555,13 @@ struct Analyzer<'a> {
     simplified: IdMap<ValueId, Simple>,
     sroa_values: IdMap<ValueId, ValueId>,
     enabled_sroa: IdSet<ValueId>,
+    /// `folded_caller_stores` for the current `enabled_sroa`; cleared when that
+    /// changes.
+    folded_stores: std::cell::Cell<Option<i64>>,
+    /// `call_size`, a function of the site alone.
+    call_size_memo: std::cell::Cell<Option<i64>>,
+    /// `callee_frame` by cost kind with the `allocated_size` it was priced at.
+    frame_memo: std::cell::Cell<[Option<(u64, i64)>; 4]>,
     offsets: IdMap<ValueId, (Operand, i64)>,
     dead_blocks: BTreeSet<u32>,
     known_successors: HashMap<u32, BlockId>,
@@ -612,6 +619,9 @@ impl<'a> Analyzer<'a> {
             simplified: IdMap::new(),
             sroa_values: IdMap::new(),
             enabled_sroa: IdSet::new(),
+            folded_stores: std::cell::Cell::new(None),
+            call_size_memo: std::cell::Cell::new(None),
+            frame_memo: std::cell::Cell::new([None; 4]),
             offsets: IdMap::new(),
             dead_blocks: BTreeSet::new(),
             known_successors: HashMap::default(),
@@ -717,6 +727,7 @@ impl<'a> Analyzer<'a> {
             self.add_cost(saved);
         }
         self.enabled_sroa.remove(&alloca);
+        self.folded_stores.set(None);
         self.disable_load_elimination();
     }
 
@@ -2221,6 +2232,7 @@ impl<'a> Analyzer<'a> {
                         // (D2).
                         self.sroa_values.insert(parameter, root);
                         self.enabled_sroa.insert(root);
+                        self.folded_stores.set(None);
                         self.sroa_arg_costs.insert(root, 0);
                     }
                 }
@@ -2385,6 +2397,16 @@ impl<'a> Analyzer<'a> {
     /// where the target says a call is bigger than the instruction it is
     /// counted as.
     fn call_size(&self) -> i64 {
+        if let Some(size) = self.call_size_memo.get() {
+            return size;
+        }
+        let size = self.call_size_priced();
+        self.call_size_memo.set(Some(size));
+        size
+    }
+
+    fn call_size_priced(&self) -> i64 {
+        CALL_SIZE_PRICES.with(|count| count.set(count.get() + 1));
         let Some(tti) = self.site.tti else { return 0 };
         if let Some(sequence) = self.call_sequence(llrm_mir::tti::CostKind::CodeSize) {
             return sequence;
@@ -2562,6 +2584,23 @@ impl<'a> Analyzer<'a> {
         &self,
         kind: llrm_mir::tti::CostKind,
     ) -> i64 {
+        let mut memo = self.frame_memo.get();
+        if let Some((allocated, cost)) = memo[kind.index()]
+            && allocated == self.allocated_size
+        {
+            return cost;
+        }
+        let cost = self.callee_frame_priced(kind);
+        memo[kind.index()] = Some((self.allocated_size, cost));
+        self.frame_memo.set(memo);
+        cost
+    }
+
+    fn callee_frame_priced(
+        &self,
+        kind: llrm_mir::tti::CostKind,
+    ) -> i64 {
+        CALLEE_FRAME_PRICES.with(|count| count.set(count.get() + 1));
         let Some(tti) = self.site.tti else { return 0 };
         let Some(shape) = self.call_shape() else { return 0 };
         if shape.caller_frame_bytes == 0 {
@@ -2660,6 +2699,17 @@ impl<'a> Analyzer<'a> {
     /// use in the caller is a store, an offset of it, this call or a lifetime
     /// marker: any other use keeps the stores.
     fn folded_caller_stores(&self) -> i64 {
+        if let Some(total) = self.folded_stores.get() {
+            return total;
+        }
+        let total = self.folded_caller_stores_scanned();
+        self.folded_stores.set(Some(total));
+        total
+    }
+
+    /// One scan of the caller per `enabled_sroa` root, to a fixed point.
+    fn folded_caller_stores_scanned(&self) -> i64 {
+        CALLER_SCANS.with(|count| count.set(count.get() + 1));
         let Some(tti) = self.site.tti else { return 0 };
         let view = self.size_view();
         let caller = self.site.caller;
@@ -3936,6 +3986,13 @@ pub struct DecideContext<'a> {
 }
 
 thread_local! {
+    /// Scans of a caller by `folded_caller_stores_scanned`, for the test that
+    /// holds them to one per analysis.
+    pub(crate) static CALLER_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Prices of the call and of the callee's frame, held to one per kind by
+    /// the same test.
+    pub(crate) static CALL_SIZE_PRICES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(crate) static CALLEE_FRAME_PRICES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Set while the other sites of a callee are being priced, so that their
     /// own verdicts do not ask the same question back.
     static PROBING_SITES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
