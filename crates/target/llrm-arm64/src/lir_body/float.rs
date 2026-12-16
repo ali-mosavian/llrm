@@ -2,6 +2,8 @@
 //! the size letters (`S`, `D`, `H`; `W`, `X` for the general register of a
 //! conversion) and the form (`r` registers, `i` an immediate).
 
+use llrm_support::hash::HashMap;
+
 use super::*;
 use crate::mc::inst::Cond;
 use crate::mc::inst::{
@@ -782,10 +784,10 @@ enum Form {
 
 /// Every name of [`Form`], spelled once. A name two forms spell goes to the
 /// one listed first, as the chain of comparisons it replaces answered.
-fn forms() -> &'static std::collections::HashMap<String, Form> {
-    static FORMS: std::sync::OnceLock<std::collections::HashMap<String, Form>> = std::sync::OnceLock::new();
+fn forms() -> &'static HashMap<String, Form> {
+    static FORMS: std::sync::OnceLock<HashMap<String, Form>> = std::sync::OnceLock::new();
     FORMS.get_or_init(|| {
-        let mut table = std::collections::HashMap::new();
+        let mut table = HashMap::default();
         let mut add = |name: String, form: Form| {
             table.entry(name).or_insert(form);
         };
