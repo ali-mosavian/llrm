@@ -1953,8 +1953,8 @@ fn selected_in(
     // (`pow_unrolled.bas` lost 11 bits of log2(10) across a call).
     if cpu.rounds_float_spills || cpu.spills_extended {
         let table =
-            state.float_bytes.iter().map(|(number, bytes)| (*number, if cpu.spills_extended { 10 } else { *bytes }));
-        body.float_bytes = std::sync::Arc::new(table.collect());
+            llrm_codegen::greedy::inlinespiller::spill_bytes(state.float_bytes.clone(), &body, cpu.spills_extended);
+        body.float_bytes = std::sync::Arc::new(table);
     } else {
         // Nib keeps the qword (D-RFP1), but not for what is exactly an f32:
         // a dword holds it whole (`fld dword` and back), and is what the
