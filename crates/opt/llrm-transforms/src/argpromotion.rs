@@ -123,7 +123,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use llrm_analysis::pointerfacts::offsets;
-use llrm_mir::callgraph::{CallGraph, direct_calls, direct_only};
+use llrm_mir::callgraph::{BodyCalls, CallGraph, DirectCalls, body_calls, direct_only_naming, module_named};
 use llrm_mir::context::GlobalId;
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::domtree::DomTree;
@@ -133,6 +133,7 @@ use llrm_mir::loopinfo::LoopInfo;
 use llrm_mir::memory;
 use llrm_mir::module::{GlobalKind, InstId, MetadataId, Module, Operand, ValueDef};
 use llrm_mir::opcode::{Flags, Opcode};
+use llrm_mir::passes::ModuleAnalyses;
 use llrm_mir::target::OperationCosts;
 use llrm_mir::types::{Type, TypeId};
 
@@ -179,6 +180,106 @@ pub fn promoted_among(
     size: bool,
     among: Option<&[GlobalId]>,
 ) -> Vec<GlobalId> {
+    let mut index = PromotionIndex::default();
+    promoted_indexed(module, layout, costs, size, among, &mut index, None)
+}
+
+/// What the module-wide scans of a promotion read of each body, kept across
+/// the components of one walk: a body is read again only where the walk
+/// reported it edited (`ModuleAnalyses::changed`), as LLVM's call graph and
+/// use lists are kept up to date by the edits and not rebuilt per SCC.
+#[derive(Default)]
+pub struct PromotionIndex {
+    bodies: BTreeMap<GlobalId, BodyCalls>,
+    /// Where the log of edits stood at the last refresh: its epoch, length,
+    /// the resets, and the number of globals.
+    seen: Option<(u64, usize, u64, usize)>,
+}
+
+impl PromotionIndex {
+    /// Reads the bodies edited since the last call, or all of them where the
+    /// log cannot say which moved.
+    fn refresh(
+        &mut self,
+        module: &Module,
+        analyses: &ModuleAnalyses,
+    ) {
+        let now = (analyses.log_epoch(), analyses.edit_log().len(), analyses.resets(), module.globals.len());
+        match self.seen.replace(now) {
+            Some(then) if then.0 == now.0 && then.2 == now.2 && then.3 <= now.3 => {
+                let mut moved: BTreeSet<GlobalId> = analyses.edit_log()[then.1..].iter().copied().collect();
+                moved.extend((then.3..now.3).map(|at| GlobalId(at as u32)));
+                for id in moved {
+                    self.read(module, id);
+                }
+            }
+            _ => {
+                self.bodies.clear();
+                for (id, _, _) in module.functions() {
+                    self.read(module, id);
+                }
+            }
+        }
+    }
+
+    fn read(
+        &mut self,
+        module: &Module,
+        id: GlobalId,
+    ) {
+        match module.global(id).function() {
+            Some(function) if !function.is_declaration() => {
+                self.bodies.insert(id, body_calls(module, function));
+            }
+            _ => {
+                self.bodies.remove(&id);
+            }
+        }
+    }
+
+    /// Whether the bodies held are what reading every body gives.
+    #[cfg(test)]
+    pub(crate) fn agrees_with_afresh(
+        &self,
+        module: &Module,
+    ) -> bool {
+        let mut fresh = PromotionIndex::default();
+        for (id, _, _) in module.functions() {
+            fresh.read(module, id);
+        }
+        self.bodies == fresh.bodies
+    }
+
+    /// `direct_only` and `direct_calls` of `module`, from the bodies read.
+    fn scans(
+        &self,
+        module: &Module,
+    ) -> (BTreeSet<GlobalId>, DirectCalls) {
+        let mut named = module_named(module, &BTreeSet::new());
+        let mut found = DirectCalls { sites: BTreeMap::new(), refused: BTreeSet::new() };
+        for (caller, _, _) in module.functions() {
+            let Some(body) = self.bodies.get(&caller) else { continue };
+            named.extend(body.named.iter().copied());
+            for &(callee, inst) in &body.sites {
+                found.sites.entry(callee).or_default().push((caller, inst));
+            }
+            found.refused.extend(body.refused.iter().copied());
+        }
+        (direct_only_naming(module, &named), found)
+    }
+}
+
+/// [`promoted_among`] with the bodies' reads kept in `index`, brought up to
+/// date from `analyses`' log of edits; without `analyses` read afresh.
+pub fn promoted_indexed(
+    module: &mut Module,
+    layout: &DataLayout,
+    costs: &OperationCosts,
+    size: bool,
+    among: Option<&[GlobalId]>,
+    index: &mut PromotionIndex,
+    analyses: Option<&ModuleAnalyses>,
+) -> Vec<GlobalId> {
     // The module-wide scans below are made for a function whose own uses of a
     // pointer parameter allow a promotion, and only then.
     if let Some(ids) = among
@@ -190,11 +291,24 @@ pub fn promoted_among(
     {
         return Vec::new();
     }
-    let only = direct_only(module);
-    let llrm_mir::callgraph::DirectCalls { sites, refused } = direct_calls(module);
-    let callees = memory::callees(module);
+    match analyses {
+        Some(analyses) => index.refresh(module, analyses),
+        None => {
+            *index = PromotionIndex::default();
+            for (id, _, _) in module.functions() {
+                index.read(module, id);
+            }
+        }
+    }
+    let (only, DirectCalls { sites, refused }) = index.scans(module);
+    let callees = std::cell::OnceCell::new();
+    let order = match among {
+        // One function has no order to find.
+        Some(&[one]) => vec![one],
+        _ => CallGraph::new(module).bottom_up(),
+    };
     let mut changed = BTreeSet::new();
-    for id in CallGraph::new(module).bottom_up() {
+    for id in order {
         if !only.contains(&id) || refused.contains(&id) || among.is_some_and(|ids| !ids.contains(&id)) {
             continue;
         }
@@ -309,7 +423,7 @@ fn shaped(
 fn planned(
     module: &Module,
     layout: &DataLayout,
-    callees: &memory::Callees,
+    callees: &std::cell::OnceCell<memory::Callees>,
     id: GlobalId,
     parameter: usize,
     calls: &[(GlobalId, InstId)],
@@ -325,6 +439,8 @@ fn planned(
     // that the bytes are there (`dereferenceable`) and that nothing writes them
     // holds.
     let entry = function.entry()?;
+    // Summarized once, before the first promotion of the call changes a body.
+    let callees = callees.get_or_init(|| memory::callees(module));
     let early: BTreeSet<InstId> = function
         .iter_block(entry)
         .take_while(|&inst| {
