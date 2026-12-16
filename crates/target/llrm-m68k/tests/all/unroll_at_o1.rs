@@ -85,52 +85,93 @@ fn a_loop_whose_copies_cost_more_bytes_is_unrolled_at_o1_for_its_clocks() {
 }
 
 const SUM_OF_CALLS: &str = "target datalayout = \"E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16\"
-@v = global i32 0
-declare i32 @g(i32)
+@v = external global i32, align 2
 define i32 @f2(ptr %p) {
 entry:
-  br label %loop
-loop:
-  %i = phi i32 [0, %entry], [%n, %loop]
-  %s = phi i32 [0, %entry], [%s2, %loop]
-  %a = getelementptr i32, ptr %p, i32 %i
-  %x = load i32, ptr %a
-  %r = call i32 @g(i32 %x)
-  %s2 = add i32 %s, %r
-  %n = add i32 %i, 1
-  %c = icmp ult i32 %n, 2
-  br i1 %c, label %loop, label %exit
-exit:
-  ret i32 %s2
+  %p.addr = alloca ptr, align 2
+  %s = alloca i32, align 2
+  %i = alloca i32, align 2
+  store ptr %p, ptr %p.addr, align 2
+  store i32 0, ptr %s, align 2
+  store i32 0, ptr %i, align 2
+  br label %for.cond
+for.cond:
+  %0 = load i32, ptr %i, align 2
+  %cmp = icmp slt i32 %0, 2
+  br i1 %cmp, label %for.body, label %for.cond.cleanup
+for.cond.cleanup:
+  br label %for.end
+for.body:
+  %1 = load ptr, ptr %p.addr, align 2
+  %2 = load i32, ptr %i, align 2
+  %arrayidx = getelementptr inbounds i32, ptr %1, i32 %2
+  %3 = load i32, ptr %arrayidx, align 2
+  %call = call i32 @g(i32 %3)
+  %4 = load i32, ptr %s, align 2
+  %add = add nsw i32 %4, %call
+  store i32 %add, ptr %s, align 2
+  br label %for.inc
+for.inc:
+  %5 = load i32, ptr %i, align 2
+  %inc = add nsw i32 %5, 1
+  store i32 %inc, ptr %i, align 2
+  br label %for.cond
+for.end:
+  %6 = load i32, ptr %s, align 2
+  ret i32 %6
 }
-define i32 @f(ptr %p) {
+declare i32 @g(i32 noundef)
+define i32 @f16(ptr %p) {
 entry:
-  br label %loop
-loop:
-  %i = phi i32 [0, %entry], [%n, %loop]
-  %s = phi i32 [0, %entry], [%s2, %loop]
-  %a = getelementptr i32, ptr %p, i32 %i
-  %x = load i32, ptr %a
-  %r = call i32 @g(i32 %x)
-  %s2 = add i32 %s, %r
-  %t = mul i32 %x, 3
-  %o = load volatile i32, ptr @v
-  %w = add i32 %o, %t
-  store volatile i32 %w, ptr @v
-  %n = add i32 %i, 1
-  %c = icmp ult i32 %n, 16
-  br i1 %c, label %loop, label %exit
-exit:
-  ret i32 %s2
+  %p.addr = alloca ptr, align 2
+  %s = alloca i32, align 2
+  %i = alloca i32, align 2
+  store ptr %p, ptr %p.addr, align 2
+  store i32 0, ptr %s, align 2
+  store i32 0, ptr %i, align 2
+  br label %for.cond
+for.cond:
+  %0 = load i32, ptr %i, align 2
+  %cmp = icmp slt i32 %0, 16
+  br i1 %cmp, label %for.body, label %for.cond.cleanup
+for.cond.cleanup:
+  br label %for.end
+for.body:
+  %1 = load ptr, ptr %p.addr, align 2
+  %2 = load i32, ptr %i, align 2
+  %arrayidx = getelementptr inbounds i32, ptr %1, i32 %2
+  %3 = load i32, ptr %arrayidx, align 2
+  %call = call i32 @g(i32 %3)
+  %4 = load i32, ptr %s, align 2
+  %add = add nsw i32 %4, %call
+  store i32 %add, ptr %s, align 2
+  %5 = load ptr, ptr %p.addr, align 2
+  %6 = load i32, ptr %i, align 2
+  %arrayidx1 = getelementptr inbounds i32, ptr %5, i32 %6
+  %7 = load i32, ptr %arrayidx1, align 2
+  %mul = mul nsw i32 %7, 3
+  %8 = load volatile i32, ptr @v, align 2
+  %add2 = add nsw i32 %8, %mul
+  store volatile i32 %add2, ptr @v, align 2
+  br label %for.inc
+for.inc:
+  %9 = load i32, ptr %i, align 2
+  %inc = add nsw i32 %9, 1
+  store i32 %inc, ptr %i, align 2
+  br label %for.cond
+for.end:
+  %10 = load i32, ptr %s, align 2
+  ret i32 %10
 }
 ";
 
-/// DEVIATE UP1-CALL-O1: a 16-trip loop around a call (beside a 2-trip one)
-/// was unrolled 16 times at -O1 (68000: 210 B rolled, 638 B unrolled, 6.3%
-/// fewer clocks) where the pin's cost analysis gives up at the call and the
-/// threshold lets it through. The call is priced as one instruction the copies
+/// DEVIATE UP1-CALL-O1: a 16-trip loop around a call (clang's IR before its
+/// passes, beside a 2-trip loop) was unrolled 16 times at -O1
+/// (68000: 210 B rolled, 638 B unrolled, 6.3% fewer clocks) where the pin's
+/// cost analysis gives up at the call and the threshold lets it through. The
+/// call is priced as one instruction the copies
 /// keep (`unroll_o1_prices_calls`), so "an -O1 unroll never grows" holds for it
-/// too: the 2-trip loop is unrolled (2 calls), the 16-trip one is not (1).
+/// too: 3 calls to `g` in all, the 2 of `f2` and the loop's 1 (18 unrolled).
 #[test]
 fn a_sixteen_trip_loop_around_a_call_stays_rolled_at_o1() {
     for cpu in [Cpu::M68000, Cpu::M68020] {
@@ -138,7 +179,7 @@ fn a_sixteen_trip_loop_around_a_call_stays_rolled_at_o1() {
         assert!(policy.take("-funroll-loops"));
         let text =
             assembly_flagged(SUM_OF_CALLS, cpu, Level::O1, false, None, CodeModel::Small, &policy).expect("compiles");
-        let calls = text.lines().filter(|line| line.trim_start().starts_with("jsr") && line.contains('g')).count();
-        assert_eq!(calls, 3, "{cpu:?}: {calls} calls to g, want 2 + 1\n{text}");
+        let calls = text.lines().filter(|line| line.trim_start().starts_with("jsr")).count();
+        assert_eq!(calls, 3, "{cpu:?}: {calls} calls, want 2 + 1\n{text}");
     }
 }
