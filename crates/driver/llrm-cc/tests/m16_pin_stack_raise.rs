@@ -19,7 +19,7 @@ fn has(
 /// names no `S`, so it raised the local to 4; with `S16` the raise stops at 2
 /// bytes of stack alignment. The test was pinned to the unbounded raise and
 /// failed from #8570 on. Its 70-byte clear shows the alignment: `rep stosd`
-/// and `stosw` at 4, `rep stosw` below.
+/// at 4, `rep stosw` below.
 #[test]
 fn a_packed_local_is_not_raised_past_the_stack_alignment() {
     if !tools::needs("x86_16-wat") {

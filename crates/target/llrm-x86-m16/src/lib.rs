@@ -761,7 +761,7 @@ mod tuning_tests {
         assert!(table.spill_fold.is_some(), "DEVIATE SPILL-FOLD: a folded spill is priced in clocks");
         assert_eq!(
             table.rep_stos_unit_min, 2,
-            "DEVIATE REP-STOS-COMBO: a misaligned word store has no penalty on 486/P5"
+            "DEVIATE REP-STOS-UNIT-MIN: a misaligned word store has no penalty on 486/P5"
         );
         assert!(
             table.read_only_in_code,

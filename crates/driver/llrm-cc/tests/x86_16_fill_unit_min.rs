@@ -1,7 +1,6 @@
-//! m16: a constant fill at byte alignment was `rep stosb`. At -O2 a 1003-byte
-//! fill ran 1003 trips where 501 `stosw` and a `stosb` store the same bytes;
-//! at -Os a 16 KB clear ran 16384 trips where 8192 `stosw` take the same code
-//! bytes.
+//! m16: a constant fill of whole words at byte alignment was `rep stosb`: a
+//! 1002-byte fill at -O2 ran 1002 trips where 501 `stosw` store the same bytes;
+//! a 16 KB clear at -Os ran 16384 where 8192 `stosw` take the same code bytes.
 
 #[path = "common/scratch.rs"]
 mod scratch;
@@ -21,8 +20,8 @@ define void @even(ptr addrspace(1) %p) {
   ret void
 }
 
-define void @odd(ptr %p) {
-  call void @llvm.memset.p0.i16(ptr align 1 %p, i8 0, i16 1003, i1 false)
+define void @words(ptr %p) {
+  call void @llvm.memset.p0.i16(ptr align 1 %p, i8 0, i16 1002, i1 false)
   ret void
 }
 ";
@@ -63,15 +62,13 @@ fn of<'a>(
 }
 
 #[test]
-fn at_speed_a_byte_aligned_fill_is_words_then_a_byte() {
+fn at_speed_a_byte_aligned_fill_of_whole_words_is_words() {
     let functions = stores("-O2");
-    assert_eq!(of(&functions, "odd"), ["mov cx, 501", "rep stosw", "stosb"]);
+    assert_eq!(of(&functions, "words"), ["mov cx, 501", "rep stosw"]);
 }
 
 #[test]
 fn for_size_a_zero_fill_of_whole_words_is_words() {
     let functions = stores("-Os");
     assert_eq!(of(&functions, "even"), ["mov cx, 8192", "rep stosw"]);
-    // a word unit would take a `stosb` more than bytes alone
-    assert_eq!(of(&functions, "odd"), ["mov cx, 1003", "rep stosb"]);
 }

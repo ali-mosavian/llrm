@@ -1680,13 +1680,10 @@ impl Builder<'_> {
                     {
                         self.rep_stos(root, dst, other, bytes, self.pointer_bytes())?
                     }
-                    // DEVIATE REP-STOS-COMBO: any other constant fill of a
-                    // constant byte, its tail glued
+                    // DEVIATE REP-STOS-UNIT-MIN: whole units of the target's
+                    // narrowest at any alignment
                     (None, Some(bytes))
-                        if strings_exist
-                            && !self.runtime_has("memset")
-                            && self.glues_fill_tail()
-                            && self.dag.constant(other).is_some() =>
+                        if strings_exist && !self.runtime_has("memset") && self.fill_unit_floor(bytes, other) > 1 =>
                     {
                         self.rep_stos(root, dst, other, bytes, alignment)?
                     }
@@ -2553,11 +2550,10 @@ impl Builder<'_> {
     /// `mov ax` 4, `mov eax` 5, `mov rax, -1` 7, `movabs` 10), `mov ecx, count`
     /// 5, the string op (2, 3 with a prefix or REX), and each tail store at
     /// its shortest (`mov [m], imm`: dword 6, word 7, byte 3). In 16-bit code
-    /// a dword takes the operand-size prefix a word takes in 32-bit code,
-    /// and a glued tail ([`Self::glues_fill_tail`]) is a `stosw` or `stosb`.
-    /// A glued fill is priced so without ERMS: at -Os bytes decide (levels
-    /// ruling 2026-11-27), so a non-zero fill of whole words is `rep stosb`,
-    /// a byte less at twice the trips.
+    /// a dword takes the operand-size prefix a word takes in 32-bit code.
+    /// A fill of [`Self::fill_unit_floor`] is priced so without ERMS: at -Os
+    /// bytes decide (levels ruling 2026-11-27), so a non-zero fill of whole
+    /// words is `rep stosb`, a byte less at twice the trips.
     fn cheapest_fill_unit(
         &self,
         block: u64,
@@ -2599,19 +2595,26 @@ impl Builder<'_> {
         };
         let op = 2 + prefixed(unit);
         let left = size % unit;
-        let tail = if self.glues_fill_tail() {
-            [4u64, 2, 1].into_iter().filter(|width| left & width != 0).map(|width| 1 + prefixed(width)).sum()
-        } else {
-            left / 4 * 6 + (left % 4 / 2) * 7 + left % 2 * 3
-        };
-        value + 5 + op + tail
+        value + 5 + op + left / 4 * 6 + (left % 4 / 2) * 7 + left % 2 * 3
     }
 
-    /// Whether the bytes past a constant fill's last unit are string stores
-    /// glued after it, no count: only the segmented emitter continues a
-    /// `rep stos` (as SD224 continues a `rep movs`).
-    fn glues_fill_tail(&self) -> bool {
-        self.string_instructions().is_some()
+    /// DEVIATE REP-STOS-UNIT-MIN m16 2027-03-13 (exit: the pin's
+    /// `emitConstantSizeRepstos` widens past the alignment; review
+    /// 2027-01-16): the unit of a constant fill of `size` bytes of `value`
+    /// at any alignment, `Tuning::rep_stos_unit_min` where the size is whole
+    /// units of it, else 1 (the pin's alignment rule). A 16 KB clear at byte
+    /// alignment is 8192 `stosw` trips, not 16384 `stosb`.
+    fn fill_unit_floor(
+        &self,
+        size: u64,
+        value: SDValue,
+    ) -> u64 {
+        let floor = self.target.tti.as_ref().map_or(1, |tti| tti.0.rep_stos_unit_min());
+        if floor > 1 && size % floor == 0 && !self.has_min_size() && self.dag.constant(value).is_some() {
+            floor
+        } else {
+            1
+        }
     }
 
     /// `emitConstantSizeRepstos`.
@@ -2627,19 +2630,8 @@ impl Builder<'_> {
         let minsize = self.has_min_size();
         let word = u64::from(pointer.size_in_bits() / 8);
         let chain_in = chain;
-        // DEVIATE REP-STOS-COMBO m16 2027-03-13 (exit: the pin's
-        // `emitConstantSizeRepstos` glues string stores after the fill;
-        // review 2027-01-16): with a glued tail ([`Self::glues_fill_tail`])
-        // the unit is at least `Tuning::rep_stos_unit_min`, and the bytes
-        // past it are `stosw`, `stosb`, where the pin's tail is moves. A
-        // 1003-byte fill at byte alignment is `rep stosw` and `stosb`, not
-        // 1003 `stosb` trips.
-        let glued = !minsize && self.glues_fill_tail() && self.dag.constant(value).is_some();
-        let alignment = if glued {
-            alignment.max(self.target.tti.as_ref().map_or(1, |tti| tti.0.rep_stos_unit_min()))
-        } else {
-            alignment
-        };
+        let floor = self.fill_unit_floor(size, value);
+        let alignment = alignment.max(floor);
         let (block, count, mut val) = if minsize {
             match self.dag.constant(value) {
                 Some(byte) if size & 31 == 0 && byte & 255 == 0 => {
@@ -2652,7 +2644,7 @@ impl Builder<'_> {
             // registers, whatever its pointers; for size the pointer's width
             // (`mov eax, 0` is more bytes: fpbench.nib +3 at -Os).
             let block = alignment.min(if self.has_opt_size() { word } else { word.max(4) });
-            let priced = glued || self.target.tti.as_ref().is_some_and(|tti| tti.0.rep_stos_priced_unit());
+            let priced = floor > 1 || self.target.tti.as_ref().is_some_and(|tti| tti.0.rep_stos_priced_unit());
             let block = if self.has_opt_size() && priced {
                 self.cheapest_fill_unit(block, size, byte as u64 & 255)
             } else {
@@ -2704,20 +2696,6 @@ impl Builder<'_> {
         let left = size % block;
         if left == 0 {
             return Ok(rep);
-        }
-        if glued {
-            let mut last = rep;
-            for width in [4u64, 2, 1].into_iter().filter(|width| left & width != 0) {
-                let kind = self.dag.get_value_type_node(EVT::integer(width as u32 * 8));
-                last = self
-                    .dag
-                    .get_node_multi(
-                        self.target.dag.nodes.string_store.expect("a target with string store"),
-                        &[EVT::OTHER, EVT::GLUE],
-                        &[SDValue { node: last.node, res: 0 }, kind, SDValue { node: last.node, res: 1 }],
-                    );
-            }
-            return Ok(SDValue { node: last.node, res: 0 });
         }
         let offset = size - left;
         let to = self.ptr_plus(dst, offset);
