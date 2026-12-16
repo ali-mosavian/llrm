@@ -2589,13 +2589,10 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         let result = match op {
             ISD::SIntToFp | ISD::UIntToFp => {
                 let src = self.dag.operand(node, 0);
-                let EVT::Simple(from) = self.dag.value_type(src) else {
-                    unreachable!("promotion applies to simple types")
-                };
-                let to: EVT = self.tli.type_to_promote_to(op, from).into();
-                let widened =
-                    self.dag.get_node(if op == ISD::SIntToFp { ISD::SignExtend } else { ISD::ZeroExtend }, to, &[src]);
-                self.dag.get_node(op, vt, &[widened])
+                let signed = op == ISD::SIntToFp;
+                let (to, signed_wide) = self.int_to_fp_promotion(self.dag.value_type(src), signed, false);
+                let widened = self.dag.get_node(if signed { ISD::SignExtend } else { ISD::ZeroExtend }, to, &[src]);
+                self.dag.get_node(if signed_wide { ISD::SIntToFp } else { ISD::UIntToFp }, vt, &[widened])
             }
             _ => {
                 let EVT::Simple(from) = vt else { unreachable!("promotion applies to simple types") };
@@ -2621,12 +2618,15 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         let into_float = matches!(op, ISD::StrictSIntToFp | ISD::StrictUIntToFp);
         let narrow = if into_float { self.dag.value_type(input) } else { vt };
         let EVT::Simple(from) = narrow else { unreachable!("promotion applies to simple types") };
-        let to: EVT = self.tli.type_to_promote_to(op, from).into();
         let (wide, value) = if into_float {
-            let extend = if op == ISD::StrictSIntToFp { ISD::SignExtend } else { ISD::ZeroExtend };
+            let signed = op == ISD::StrictSIntToFp;
+            let (to, signed_wide) = self.int_to_fp_promotion(narrow, signed, true);
+            let extend = if signed { ISD::SignExtend } else { ISD::ZeroExtend };
             let widened = self.dag.get_node(extend, to, &[input]);
-            (self.dag.get_node_multi(op, &[vt, EVT::OTHER], &[chain, widened]), None)
+            let conversion = if signed_wide { ISD::StrictSIntToFp } else { ISD::StrictUIntToFp };
+            (self.dag.get_node_multi(conversion, &[vt, EVT::OTHER], &[chain, widened]), None)
         } else {
+            let to: EVT = self.tli.type_to_promote_to(op, from).into();
             let wide = self.dag.get_node_multi(op, &[to, EVT::OTHER], &[chain, input]);
             let narrowed = self.dag.get_node(ISD::Truncate, vt, &[SDValue { node: wide.node, res: 0 }]);
             (wide, Some(narrowed))
@@ -2635,6 +2635,32 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         self.replace_node(SDValue { node: node.node, res: 0 }, value);
         self.replace_node(SDValue { node: node.node, res: 1 }, SDValue { node: wide.node, res: 1 });
         Ok(())
+    }
+
+    /// `PromoteLegalINT_TO_FP`'s type: the first wider integer type with a
+    /// legal or custom SINT_TO_FP (a zero-extended unsigned source fits it),
+    /// else, for an unsigned source, with a UINT_TO_FP; and whether the
+    /// conversion there is the signed one. A u8 is converted as an i16 where
+    /// the target has a 16-bit `fild`.
+    fn int_to_fp_promotion(
+        &self,
+        from: EVT,
+        signed: bool,
+        strict: bool,
+    ) -> (EVT, bool) {
+        let (sint, uint) =
+            if strict { (ISD::StrictSIntToFp, ISD::StrictUIntToFp) } else { (ISD::SIntToFp, ISD::UIntToFp) };
+        let mut bits = from.size_in_bits();
+        loop {
+            bits = if bits == 1 { 8 } else { bits * 2 };
+            let wide: EVT = MVT::integer(bits).expect("ran out of possibilities").into();
+            if self.tli.is_operation_legal_or_custom(sint, wide) {
+                return (wide, true);
+            }
+            if !signed && self.tli.is_operation_legal_or_custom(uint, wide) {
+                return (wide, false);
+            }
+        }
     }
 
     /// `ReplaceNode(Old, New)` for a node with one value result.
