@@ -414,6 +414,9 @@ impl ProgramPass for Walk {
             let mut visited: BTreeSet<GlobalId> = BTreeSet::new();
             // SZ2 at speed: each callee's clocks after the list its copy gets.
             let mut settled: BTreeMap<(GlobalId, bool), i64> = BTreeMap::new();
+            // What argument promotion reads of each body, kept across
+            // components.
+            let mut promotion = crate::argpromotion::PromotionIndex::default();
             for members in components {
                 // The members of a component spliced and not yet simplified,
                 // with the calls each holds.
@@ -1377,9 +1380,15 @@ impl ProgramPass for Walk {
                         Some(rate) if rate > 0 => (&clocks, false),
                         _ => (&costs, true),
                     };
-                    for id in
-                        crate::argpromotion::promoted_among(module, &program.layout, priced, bytes, Some(&members))
-                    {
+                    for id in crate::argpromotion::promoted_indexed(
+                        module,
+                        &program.layout,
+                        priced,
+                        bytes,
+                        Some(&members),
+                        &mut promotion,
+                        Some(&modules[at]),
+                    ) {
                         modules[at].changed(id);
                         function_mut(module, id)
                             .1
