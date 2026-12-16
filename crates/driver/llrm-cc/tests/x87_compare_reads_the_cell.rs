@@ -30,26 +30,14 @@ void fog(char *w, void *p, float now, float *at, V *org)
 /// `now < at[k]` compares with the argument's cell, on m16 and m32.
 #[test]
 fn a_reloaded_value_is_compared_from_its_cell() {
-    let targets: [(&str, &[&str]); 2] = [("x86_16-dos", &[]), ("x86_32-linux", &["-march=i486", "-mabi=sysv"])];
-    for (target, flags) in targets {
+    for (target, flags) in TARGETS {
         if !tools::needs(target) {
             continue;
         }
         let dir = scratch::dir(&format!("x87-compare-cell-{target}"));
         std::fs::write(dir.join("fog.c"), FOG).unwrap();
         for level in ["-O2", "-Os"] {
-            let listing = dir.join(format!("fog{level}.s"));
-            let run = tools::cc(target)
-                .env("LLRM_LLC", tools::llc())
-                .args([level, "-w", "-S"])
-                .args(flags)
-                .arg("-o")
-                .arg(&listing)
-                .arg(dir.join("fog.c"))
-                .output()
-                .unwrap();
-            assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-            let text = std::fs::read_to_string(&listing).unwrap();
+            let text = listing(&dir, "fog", target, flags, level);
             let compares = text.lines().filter(|line| line.trim_start().starts_with("fcomp dword ptr")).count();
             assert_eq!(compares, 1, "{target} {level}:\n{text}");
         }
@@ -78,23 +66,119 @@ const EXPECTED: &str = "106 1\n106 3\n106 4\n106 5\n";
 
 #[test]
 fn a_compare_from_the_cell_keeps_its_order() {
+    assert_runs("fog", FOG, MAIN, EXPECTED);
+}
+
+/// The cells a compare must not read: `g` after a store, `now` after the
+/// loop writes it.
+const WRITTEN: &str = r#"
+float g;
+void tick(void);
+int before_store(float x, float y) { float a = g; g = x; tick(); return a < y; }
+int written_argument(float now, float *at, int n) {
+    int seen = 0;
+    for (int k = 0; k < n; k++) {
+        if (now < at[k]) { seen++; now = at[k] * 2.0f; }
+        tick();
+    }
+    return seen;
+}
+"#;
+
+const WRITTEN_MAIN: &str = r#"
+#include <stdio.h>
+extern float g;
+int before_store(float x, float y);
+int written_argument(float now, float *at, int n);
+void tick(void) {}
+int main(void) {
+    float at[5] = { 2.0f, 3.0f, 5.0f, 9.0f, 19.0f };
+    g = 1.0f;
+    printf("%d %d\n", before_store(5.0f, 3.0f), written_argument(1.0f, at, 5));
+    return 0;
+}
+"#;
+
+/// By hand: `a` is g's old 1 (1 < 3); `now` 1 -> 4 at 2, 10 at 5, 38 at 19.
+const WRITTEN_EXPECTED: &str = "1 3\n";
+
+#[test]
+fn a_written_cell_is_not_compared_from() {
+    assert_runs("written", WRITTEN, WRITTEN_MAIN, WRITTEN_EXPECTED);
+}
+
+/// A volatile read happens once: the value kept across a call is not read
+/// again from `v` for its compares.
+const VOLATILE: &str = r#"
+volatile float v;
+void tick(void);
+int twice(float x, float y) { float a = v; tick(); return (a < x) + (a > y); }
+"#;
+
+#[test]
+fn a_volatile_load_is_read_once() {
+    for (target, flags) in TARGETS {
+        if !tools::needs(target) {
+            continue;
+        }
+        let dir = scratch::dir(&format!("x87-compare-volatile-{target}"));
+        std::fs::write(dir.join("v.c"), VOLATILE).unwrap();
+        for level in ["-O2", "-Os"] {
+            let text = listing(&dir, "v", target, flags, level);
+            let reads = text.lines().filter(|line| line.ends_with("ptr v") || line.ends_with("ptr _v")).count();
+            assert_eq!(reads, 1, "{target} {level}:\n{text}");
+        }
+    }
+}
+
+const TARGETS: [(&str, &[&str]); 2] = [("x86_16-dos", &[]), ("x86_32-linux", &["-march=i486", "-mabi=sysv"])];
+
+fn listing(
+    dir: &std::path::Path,
+    name: &str,
+    target: &str,
+    flags: &[&str],
+    level: &str,
+) -> String {
+    let out = dir.join(format!("{name}{level}.s"));
+    let run = tools::cc(target)
+        .env("LLRM_LLC", tools::llc())
+        .args([level, "-w", "-S"])
+        .args(flags)
+        .arg("-o")
+        .arg(&out)
+        .arg(dir.join(format!("{name}.c")))
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    std::fs::read_to_string(&out).unwrap()
+}
+
+/// `source` built at -O1/-O2/-Os for m32, linked with `main` by gcc, prints
+/// `expected`.
+fn assert_runs(
+    name: &str,
+    source: &str,
+    main: &str,
+    expected: &str,
+) {
     if !cfg!(target_arch = "x86_64") || !tools::needs("x86_32-linux") {
         return;
     }
-    let dir = scratch::dir("x87-compare-cell-run");
-    std::fs::write(dir.join("fog.c"), FOG).unwrap();
-    std::fs::write(dir.join("main.c"), MAIN).unwrap();
+    let dir = scratch::dir(&format!("x87-compare-cell-{name}"));
+    std::fs::write(dir.join("f.c"), source).unwrap();
+    std::fs::write(dir.join("main.c"), main).unwrap();
     for level in ["-O1", "-O2", "-Os"] {
-        let object = dir.join(format!("fog{level}.o"));
+        let object = dir.join(format!("f{level}.o"));
         let made = tools::cc("x86_32-linux")
             .env("LLRM_LLC", tools::llc())
             .args([level, "-w", "-c", "-march=i486", "-mabi=sysv", "-o"])
             .arg(&object)
-            .arg(dir.join("fog.c"))
+            .arg(dir.join("f.c"))
             .output()
             .unwrap();
         assert!(made.status.success(), "{level}: {}", String::from_utf8_lossy(&made.stderr));
-        let exe = dir.join(format!("fog{level}.out"));
+        let exe = dir.join(format!("f{level}.out"));
         let linked = Command::new("gcc")
             .args(["-m32", "-static", "-no-pie", "-o"])
             .arg(&exe)
@@ -104,6 +188,6 @@ fn a_compare_from_the_cell_keeps_its_order() {
             .unwrap();
         assert!(linked.status.success(), "{level}: {}", String::from_utf8_lossy(&linked.stderr));
         let ran = Command::new(&exe).output().unwrap();
-        assert_eq!(String::from_utf8_lossy(&ran.stdout), EXPECTED, "{level}");
+        assert_eq!(String::from_utf8_lossy(&ran.stdout), expected, "{name} {level}");
     }
 }

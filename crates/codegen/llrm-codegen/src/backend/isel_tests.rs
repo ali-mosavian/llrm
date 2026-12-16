@@ -1633,6 +1633,8 @@ small:
             "fstp dword ptr [bp-4]",
             "push dword ptr [bp-4]",
             "call far ptr show",
+            // `%b`, spilled across the calls, is compared from its cell
+            // (D-RFP2): `fld; fld; fcompp; ...; fld` before.
             "fld qword ptr [bp-36]",
             "fcom qword ptr [bp-26]",
             "fnstsw ax",

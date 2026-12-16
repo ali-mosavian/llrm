@@ -987,12 +987,14 @@ impl InlineSpiller<'_> {
     /// assignment, Nib has no row that shows it). Exit: a Nib row that
     /// fails, then rounding where promotion splits a copy.
     ///
-    /// DEVIATE D-RFP2 (#TBD, RFP-4): an arithmetic instruction that only reads
-    /// the value reads the cell as its memory operand (`fadd qword ptr [m]`),
-    /// with no `fld`. Fact: X86GenFoldTables.inc has no x87 arithmetic entry,
-    /// so LLVM reloads; floatassign folded, and nbody -O3 ran 36% more
-    /// instructions without it. Exit: remove if a clang-parity row shows it
-    /// unnecessary, or when the pin gains the fold.
+    /// DEVIATE D-RFP2 (owner x87, exit 2027-03-13, review 2027-01-14): an
+    /// arithmetic instruction, or a compare as its right operand, that only
+    /// reads the value reads the cell as its memory operand (`fadd qword ptr
+    /// [m]`, `fcomp dword ptr [m]`), with no `fld`. Fact: `LD_Fp32m` and
+    /// `LD_Fp64m` are `canFoldAsLoad` (X86InstrFPStack.td:387), but
+    /// X86GenFoldTables.inc has no x87 entry, so LLVM reloads. nbody -O3 ran
+    /// 36% more instructions without the arithmetic fold; the compare saves
+    /// QCport m16 187 B at -O2. Exit: when the pin gains the fold.
     /// `foldMemoryOperand` with the load `what` of `cell` as LoadMI: `one`
     /// reading `cell` in place of `reg`. An x87 `fld` folds as a reload of
     /// the value does (`floatfold::read_from_cell`).
