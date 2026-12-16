@@ -1397,12 +1397,17 @@ impl<'a> Analyzer<'a> {
     }
 
     /// `getFPOpCost(ty) == TCC_Expensive` (D2): an FP type the target has no
-    /// legal `FADD` on (`Tti::fp_op_expensive`); none: generic, legal.
+    /// legal `FADD` on (`Tti::fp_op_expensive`); none: generic, legal. `fp128`
+    /// has none on any target here: the pinned `opt` prices a callee holding
+    /// one `fadd fp128` as a call on AArch64, X86 (x86-64 and i386) and M68k.
     fn fp_expensive(
         &self,
         ty: llrm_mir::types::TypeId,
     ) -> bool {
         let Some(tti) = self.site.tti else { return false };
+        if matches!(self.context.types.get(ty), Type::Float(FloatKind::F128)) {
+            return true;
+        }
         Ty::of(&self.context.types, ty).is_some_and(|ty| tti.fp_op_expensive(ty))
     }
 

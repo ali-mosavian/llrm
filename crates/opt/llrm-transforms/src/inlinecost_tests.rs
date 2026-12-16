@@ -1963,6 +1963,38 @@ b0:
     assert_eq!(soft_cost - hard_cost, 2 * crate::inlinecost::CALL_PENALTY, "hard {hard_cost}, soft {soft_cost}");
 }
 
+/// No target llrm has a legal `FADD` on `fp128` (the pin's AArch64, X86, M68k
+/// and Wasm make it a libcall), so `getFPOpCost` is `TCC_Expensive` and an
+/// `fp128` operation costs `CALL_PENALTY` more than a `double` one even on a
+/// hard-float target (`opt`: a callee with one `fadd fp128` is cost=-10 where
+/// the `double` one is cost=-35). Before, QB `by_function` priced 300 against
+/// the pin's 380 (arm64 -O3).
+#[test]
+fn test_an_fp128_operation_costs_a_call_on_a_hard_float_target() {
+    let callee = |ty: &str| {
+        format!(
+            "{GLOBAL}define internal {ty} @callee({ty} %x, {ty} %y) {{
+b0:
+  %a = fadd {ty} %x, %y
+  %c = fmul {ty} %a, %y
+  ret {ty} %c
+}}
+
+define {ty} @f({ty} %p, {ty} %q) {{
+b0:
+  %r = call {ty} @callee({ty} %p, {ty} %q)
+  %s = call {ty} @callee({ty} %r, {ty} %q)
+  ret {ty} %s
+}}
+"
+        )
+    };
+    let hard = crate::testing::Flagged::default();
+    let (double, _) = priced_with(&callee("double"), 0, false, CallerSize::Speed, Some(&hard));
+    let (quad, _) = priced_with(&callee("fp128"), 0, false, CallerSize::Speed, Some(&hard));
+    assert_eq!(quad - double, 2 * crate::inlinecost::CALL_PENALTY, "double {double}, fp128 {quad}");
+}
+
 /// An indirect call through an argument the site makes a function is priced
 /// as the pin's `onLoweredCall` does: the target pretend-inlined at
 /// `IndirectCallThreshold`, what that leaves of 100 comes off the cost. We took
