@@ -89,3 +89,15 @@ def test_a_reference_and_candidate_that_agree_but_are_not_real_bcs_text_are_name
     assert "agree but are not real BC's text" in q.not_real_bc(stored, wrong, wrong)
     assert "candidate is not real BC's text" in q.not_real_bc(stored, " 9999999.999999994\n", wrong)
     assert q.not_real_bc(stored, " 9999999.999999994 \r\n", " 9999999.999999994\n") is None
+
+
+def test_the_color_programs_are_known_oracle_differences_with_their_reason():
+    """The four tip reds of `qbrt_run --all`: byte 6 of the output, `mode 1` against the oracle's `mode 50` / `mode 0`. Removing the PAINT statement alone makes the oracle equal ours on both targets (a two-mode color_masks and color_ranges, 2 and 7 blocks): BC's PAINT with an out-of-range border corrupts the program's own variables, so its text is not the program's. The PAINT result itself has no oracle here; the pictures of PAINT are test_qbgfx's. Each cell is expected to differ and a pass removes the row."""
+    import qbbuild
+    import qbrt_programs as q
+
+    for name in ("color_masks", "color_ranges"):
+        for target in (qbbuild.REAL, qbbuild.FLAT):
+            assert "oracle" in q.KNOWN[name, target] and "PAINT" in q.KNOWN[name, target]
+            assert qbrt_run.unexpected(q.KNOWN, name, target, run_of("byte 6: want 53 got 49")) is None
+            assert "remove it from KNOWN" in qbrt_run.unexpected(q.KNOWN, name, target, run_of())
