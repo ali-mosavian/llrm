@@ -9,9 +9,16 @@ The pin never recomputes GlobalsAA between its recompute points: it is required 
 
 Everything else still trips: a new load or store of a tracked global, a tracked global's address escaping, a function that has come to write, a call to a declaration that lacks the attributes its library states (a new `bcmp` without them). The relation is by memory effects and `constant`, never by name.
 
-What the relation can no longer see: a callee declared `memory(inaccessiblemem: ...)` that in fact reads or writes a named global, and a write to a global declared `constant`. Both break the attribute's or the linkage's contract (LangRef: inaccessible memory is not reachable by name; a write to constant memory is undefined). The pin takes the same word: its declaration arm reads only the attributes (GlobalsModRef.cpp:538-556) and its held result is never rechecked against a body, so it cannot see either. A wrong attribute is a frontend or declaration bug; the verifier does not check it and neither does this oracle.
+Why the default excuses them. Recomputed from scratch, the pin's declaration arm gives a declaration that is neither `readnone` nor `readonly` `ModRef`, plus `mayReadAnyGlobal` unless it only accesses argument memory (GlobalsModRef.cpp:538-556), and so it would widen a function that gained an `llvm.assume`. The pin never does that recompute between its points (above): it keeps the held result across the insertion. The default oracle compares with the result the pin would hold, so it does not demand more than the pin gives. This rests on the pin's behaviour, not on what a corpus happens to trip. Strict mode is the recompute.
 
-`LLRM_CHECK_STALE=strict` compares with the pin's result, as before; a sweep that wants every divergence runs strict.
+Known limits of the default (the oracle cannot see them):
+
+- A callee declared `memory(inaccessiblemem: ...)` that in fact reads or writes a named global.
+- A write to a global declared `constant`.
+
+Both break a contract (LangRef: inaccessible memory is not reachable by name; a write to constant memory is undefined). The pin's held result is never rechecked against a body either (the declaration arm reads only attributes, GlobalsModRef.cpp:538-556), so neither does ours. A wrong attribute is a frontend or declaration bug; the verifier does not check it. A sweep that wants every divergence runs strict.
+
+`LLRM_CHECK_STALE=strict` compares with the pin's recompute, as before.
 
 | Case | Strict | Default |
 |---|---|---|
