@@ -1,6 +1,7 @@
 //! `zero_above` kept the instructions it was asking about in a bitset over
 //! every instruction of the function, zeroed afresh per question: 3.2 Gi, 5.9%
-//! of QB `synth.c`'s 68000 -O2 compile, in `memset`. It keeps a stack of them.
+//! of QB `synth.c`'s 68000 -O2 compile, in `memset`. It keeps a small set of
+//! them.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -63,7 +64,13 @@ fn bytes(filler: usize) -> usize {
     let result = function.instruction(last).result.expect("a result");
     let before = BYTES.with(Cell::get);
     for _ in 0..200 {
-        assert!(zero_above(&module.context, function, Operand::Value(result), 8, &mut Vec::new()));
+        assert!(zero_above(
+            &module.context,
+            function,
+            Operand::Value(result),
+            8,
+            &mut llrm_support::hash::HashSet::default()
+        ));
     }
     BYTES.with(Cell::get) - before
 }

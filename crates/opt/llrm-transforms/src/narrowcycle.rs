@@ -68,6 +68,7 @@ use llrm_mir::opcode::{BinaryOp, CastOp, Flags, IntPredicate, Opcode};
 use llrm_mir::passes::Outer;
 use llrm_mir::tti::{Saving, Tti};
 use llrm_mir::types::TypeId;
+use llrm_support::hash::HashSet;
 
 use crate::lcssa::{arms, from_arms};
 
@@ -177,7 +178,7 @@ fn member_shape(
 
 /// Whether the bits of `operand` from `bits` up are zero, by the shapes this
 /// pass makes: a cycle of phis is assumed so while it is asked. `asking` is the
-/// stack of instructions being asked: a bitset over every instruction of the
+/// set of instructions being asked: a bitset over every instruction of the
 /// function was zeroed per call (3.2 Gi of QB `synth.c`'s 68000 -O2 compile).
 #[doc(hidden)]
 pub fn zero_above(
@@ -185,16 +186,15 @@ pub fn zero_above(
     function: &Function,
     operand: Operand,
     bits: u32,
-    asking: &mut Vec<InstId>,
+    asking: &mut HashSet<InstId>,
 ) -> bool {
     if let Some(value) = constant_of(context, operand) {
         return value >> bits == 0;
     }
     let Some(inst) = defining(function, operand) else { return false };
-    if asking.contains(&inst) {
+    if !asking.insert(inst) {
         return true;
     }
-    asking.push(inst);
     let instruction = function.instruction(inst);
     let operands = instruction.operands.clone();
     let result = match instruction.opcode {
@@ -207,7 +207,7 @@ pub fn zero_above(
         Opcode::Phi => operands.chunks(2).all(|pair| zero_above(context, function, pair[0], bits, asking)),
         _ => false,
     };
-    asking.pop();
+    asking.remove(&inst);
     result
 }
 
@@ -223,7 +223,7 @@ fn fits(
 ) -> bool {
     let Some(result) = function.instruction(inst).result else { return false };
     demanded_width(demanded, environment, function, inst) <= bits
-        || zero_above(environment.context, function, Operand::Value(result), bits, &mut Vec::new())
+        || zero_above(environment.context, function, Operand::Value(result), bits, &mut HashSet::default())
 }
 
 /// The next piece to narrow at `bits`, if there is one.
