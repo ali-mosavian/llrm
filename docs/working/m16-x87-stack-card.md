@@ -1,5 +1,7 @@
 # m16 x87: waits, control-word switches, fxch (card, owner w12, exit 2027-03-14)
 
+Compared with the pin only; the best-of-all table (gcc, clang, Open Watcom) is pending (docs/working/x87-best-of-all-card.md).
+
 Measured on the QCport m16 -Os exe built at tip d9710a5db3 (static `ndisasm` counts, exe totals only: per-function counts of the Borland build are unusable, inlining differs). Pin d1106deb71cc. No deviation, no row.
 
 - **`wait`**: our C output has none; the only emitter is the BASIC-module `fistp` bracket (`floatassign.rs:210`, [native-fpu-waits](../reference/semantics/native-fpu-waits.md)). The 183 `wait` in the exe are in the linked library code; Borland's 2,425 are its per-operation `fwait`. No option is built until the user answers whether BASIC is meant.
