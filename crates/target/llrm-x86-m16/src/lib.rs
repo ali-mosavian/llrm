@@ -763,6 +763,7 @@ mod tuning_tests {
             table.rep_stos_unit_min, 2,
             "DEVIATE REP-STOS-UNIT-MIN: a misaligned word store has no penalty on 486/P5"
         );
+        assert!(table.csr_spill_bytes_at_size, "DEVIATE CSR5: at -Os a push and a pop are bytes");
         assert!(
             table.read_only_in_code,
             "#9694: a table one procedure reads follows it into its code segment (not at -Os, #9695)"
@@ -815,6 +816,7 @@ mod tuning_tests {
                 ext_load_extra_clocks: 0,
                 spill_fold: None,
                 rep_stos_unit_min: 1,
+                csr_spill_bytes_at_size: false,
                 ..table
             },
             Tuning::PIN

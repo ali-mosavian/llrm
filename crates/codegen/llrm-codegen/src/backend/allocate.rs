@@ -305,6 +305,14 @@ pub fn greedy_rewritten(
             .and_then(|profile| profile.target().tti().map(|tti| tti.csr_cost_scale()))
             .unwrap_or(llrm_mir::target::Tuning::PIN.csr_cost_scale)
     };
+    // DEVIATE CSR5: the target prices a callee-saved first use in bytes at -Os.
+    let csr_bytes = targets::profile(cpu)
+        .ok()
+        .filter(|profile| {
+            crate::greedy::greedy::OPT_SIZE.with(std::cell::Cell::get)
+                && profile.target().tuning().csr_spill_bytes_at_size
+        })
+        .map(|_| crate::greedy::targetinfo::SizeBytes::x86(current.bits / 8));
     let inputs = crate::greedy::shadow::ShadowInputs {
         body: &current,
         registers: classes.registers,
@@ -328,7 +336,7 @@ pub fn greedy_rewritten(
                 .filter(|profile| !profile.bytes_strict())
                 .and_then(|profile| profile.target().tuning().spill_fold),
         },
-        tri: &crate::greedy::targetinfo::X86TunedRegisterInfo(csr_cost_scale),
+        tri: &crate::greedy::targetinfo::X86TunedRegisterInfo(csr_cost_scale, csr_bytes),
         size: crate::greedy::greedy::OPT_SIZE.with(std::cell::Cell::get),
         lane_pins: false,
         carry_slot_indexes: targets::profile(cpu).map_or(true, |profile| {

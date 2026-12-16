@@ -110,8 +110,16 @@ impl TargetRegisterInfo for X86SizeRegisterInfo {
 }
 
 /// `X86RegisterInfo` with the target's `getCSRCostScale`
-/// (`Tuning::csr_cost_scale`).
-pub struct X86TunedRegisterInfo(pub u32);
+/// (`Tuning::csr_cost_scale`) and, where it opts in, CSR5's byte prices.
+pub struct X86TunedRegisterInfo(pub u32, pub Option<SizeBytes>);
+
+impl SizeBytes {
+    /// x86 with `word` bytes in a register: a one-byte `push`/`pop`, a
+    /// `[bp+d8]` load or store of 3 bytes, a `mov r, imm` of one plus a word.
+    pub fn x86(word: u32) -> Self {
+        Self { push: 1, pop: 1, load: 3, store: 3, constant: 1 + word, extended_prefix: 1 }
+    }
+}
 
 impl TargetRegisterInfo for X86TunedRegisterInfo {
     fn copy_cost(&self) -> u32 {
@@ -127,6 +135,10 @@ impl TargetRegisterInfo for X86TunedRegisterInfo {
 
     fn csr_cost_scale(&self) -> u32 {
         self.0
+    }
+
+    fn size_bytes(&self) -> Option<&SizeBytes> {
+        self.1.as_ref()
     }
 }
 

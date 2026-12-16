@@ -360,6 +360,7 @@ impl GreedyEnv for BodyEnv<'_> {
     fn csr_spill_costs_less(
         &self,
         virt: u32,
+        original: u32,
         phys: RegId,
         reads: u32,
         writes: u32,
@@ -371,7 +372,17 @@ impl GreedyEnv for BodyEnv<'_> {
         // takes the place of its definition; one whose definition reads a
         // register is made again only where that register holds, which the
         // spill cannot count on.
-        Some(if !def_reads_registers && self.orders.remat.borrow().contains(&virt) {
+        // A piece a split made holds its original's value through copies:
+        // spilled, it is made again from the original's definition where that
+        // reads no register (`VirtRegAuxInfo::isRematerializable` follows the
+        // copies to `VRM.getOriginal`, CalcSpillWeights.cpp#L88). Counted for a
+        // piece with one definition only: the spiller remakes one that several
+        // definitions write only when each is the original's literal.
+        let from_original = original != virt
+            && writes == 1
+            && self.orders.remat.borrow().contains(&original)
+            && self.orders.remat_roots.borrow().get(&original).is_some_and(|def| def.uses.is_empty());
+        Some(if from_original || (!def_reads_registers && self.orders.remat.borrow().contains(&virt)) {
             reads.saturating_sub(1) * bytes.constant < hold
         } else {
             reads * bytes.load + writes * bytes.store < hold

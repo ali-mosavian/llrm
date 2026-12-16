@@ -705,6 +705,11 @@ pub struct Tuning {
     /// so a call on a cold arm (cons_putc) no longer pushes three registers;
     /// the size path keeps 30.
     pub csr_cost_scale: u32,
+    /// DEVIATE CSR5 (owner x86-m16, review 2027-01-16): at -Os a callee-saved
+    /// register's first use is priced in bytes (its push and pop) against
+    /// the bytes of spilling the range; the pin prices it in entry-block
+    /// frequency. false: the pin's.
+    pub csr_spill_bytes_at_size: bool,
     /// DEVIATE BFS-1 (owner x86-m16, exit 2026-12-31): the inliner's
     /// cold-call-site test reads the site's frequency from a flow in which
     /// edges into `unreachable`-ended failure blocks carry no mass, where the
@@ -1235,6 +1240,7 @@ impl Tuning {
         inline_threshold: None,
         inline_threshold_o1: None,
         csr_cost_scale: 30,
+        csr_spill_bytes_at_size: false,
         inline_threshold_o2: None,
         inline_threshold_o3: None,
         cold_site_ignores_sinks: false,
