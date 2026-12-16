@@ -1501,6 +1501,10 @@ impl Tti for X86 {
         self.tuning.rep_stos_priced_unit
     }
 
+    fn rep_stos_unit_min(&self) -> u64 {
+        self.tuning.rep_stos_unit_min
+    }
+
     fn has_cmov(&self) -> bool {
         self.cmov
     }
