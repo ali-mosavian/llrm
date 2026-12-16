@@ -27,5 +27,5 @@ Design due 2026-12-27: say why gcc inlines `by_function` and whether a general r
 
 - The pin's `CallAnalyzer::visitSwitchInst` (`InlineCost.cpp:2657`) makes a switch free only when its selector simplifies to a constant (`:2660`). Branches on a constant argument are likewise free, so the constant `dbl` flag already removes one arm's branch.
 - Here the switch selector is not constant at either call site (only the `i1` `dbl` flag is), so no switch folds. The flag is worth 15: cost 315 with `dbl` false, 300 with it true, against a threshold of 250.
-- A constant-argument bonus or cloning would have to find 50 more points at the `dbl` site. The flag cannot supply them: the body is eight calls with `fp128` arguments, so the cost is call and argument setup, not the compare.
+- A constant-argument bonus or cloning would have to find 50 more points at the `dbl` site. The flag cannot obviously supply them: the body holds eight calls with `fp128` arguments; the split of the 300 between those and the rest is not measured.
 - The pin's own costs are higher (380/400), so a pin-equal rule does not close it. gcc's reason is not established; read its inline report for this call before proposing anything.
