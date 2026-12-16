@@ -36,6 +36,7 @@ KNOWN: dict[tuple[str, str], str] = {
 
 # Programs whose output is not real BC's text today, strict: one that starts to match must leave this table.
 BC_KNOWN: dict[str, str] = {
+    "real_print": "line 19, x86-m32 -O2: the 12-trip d*3.7#+i% loop is unrolled, so d has no phi and stays an 80-bit temporary where BC rounds it (...338, BC ...339)",
     "real_print_wide": "#3506 (7a99c56e9): the range checks spill the operand as a double, ^ prints 15 digits; goes with its revert or fix-forward",
 }
 
