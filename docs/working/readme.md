@@ -106,6 +106,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [arm64-class-rows](arm64-class-rows.md) | arm64 backend against the pin's llc on the 126 QB units, per DEVIATE class (2026-12-02) |
 | [arm64-inline-artifacts](arm64-inline-artifacts.md) | ctrl_stmt +3760 B and sugg_find +3560 B at arm64 Os: inlining across a cold site, LASTCALL-COLD (2026-12-02) |
 | [arm64-llsc-nand](arm64-llsc-nand.md) | arm64 `atomicrmw nand` as the pin's `ldaxr`/`stlxr` loop: what blocks it, what removes it (A64-NAND-CAS, 2026-12-13) |
+| [arm64-mssa-loop-updater](arm64-mssa-loop-updater.md) | MSSA-LOOP-UPDATER: the rotation telling MemorySSAUpdater, trial numbers on four QB units, the two oracle bugs (2026-12-16) |
 | [accesses-basicaa-plan](accesses-basicaa-plan.md) | MemorySSA Accesses: BasicAA per query (exit of DEVIATE AN1) |
 | [backend-rows-plan](backend-rows-plan.md) | Backend rows to translate: 82, 34/83, 90, 84, 42 — w-3, plan note 2026-10-22 |
 | [bpi-plan](bpi-plan.md) | BranchProbabilityInfo, MachineBranchProbabilityInfo, MBFI: plan (2026-10-22) |
@@ -283,6 +284,8 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [m68k-trial-clock-estimate-plan](m68k-trial-clock-estimate-plan.md) | m68k trial clock estimate with a layout-dependent weight: scoping (2026-11-24) |
 | [m68k-worst-cell-plans](m68k-worst-cell-plans.md) | m68k worst cells ROTATE-WORD, DIV16-CONST and the run plans for the unroll re-judge and the WORDCMP un-fold |
 | [m68k-nest-o1-card](m68k-nest-o1-card.md) | UNROLL-NEST-O1: decide the nest refusal in the first trial (no second compile); fix or retire by 2027-01-14 |
+| [m68k-dead-store-loop-card](m68k-dead-store-loop-card.md) | DEAD-STORE-LOOP: `zeroed_compound_literal`, a store loop a later memset overwrites; the pin keeps it; survey 1 site; decide by 2027-01-14 |
+| [m68k-known-loads-card](m68k-known-loads-card.md) | KNOWN-LOADS-WALKS: name the allocation cause of the extra moves in `known_loads_walks`; first cause by 2027-01-14 |
 | [open-cells-os-x86](open-cells-os-x86.md) | x86 Os cells over the best bar, QB hostperf |
 | [m1-divide-probe-2026-12-02](m1-divide-probe-2026-12-02.md) | M1-MUL multiply chains on a divide-by-constant probe: instructions, clocks, bytes on and off |
 | [qb-clock-table-2026-12-02](qb-clock-table-2026-12-02.md) | QB m32 486-model clocks, SD446-MUL on/off and ours against gcc/clang, O1-O3, 14 programs and divide-path probes |
