@@ -4235,14 +4235,23 @@ fn _instruction_unprefixed(
             vec![format!("{name} {}, {}", dests[0], sources[0])]
         }
         Operation::Unary => vec![format!("{name} {}", dests[0])],
+        // The operand other than st(0): a memory cell, or st(i) where i is not
+        // the 1 a bare `fcom` means. `fcompp` and `fucompp` take none.
         Operation::Compare if name.starts_with('f') => {
-            let memory: Vec<&String> = sources
+            let other = sources
                 .iter()
                 .zip(&what.sources)
-                .filter(|(_, source)| matches!(source, Loc::Mem(_)))
-                .map(|(text, _)| text)
-                .collect();
-            vec![if memory.is_empty() { name.to_owned() } else { format!("{name} {}", memory[0]) }]
+                .find(
+                    |(_, source)| match source {
+                        Loc::Mem(_) => true,
+                        Loc::Reg(one) => !name.ends_with("pp") && one.st_index().is_some_and(|index| index > 1),
+                        _ => false,
+                    },
+                );
+            vec![match other {
+                Some((text, _)) => format!("{name} {text}"),
+                None => name.to_owned(),
+            }]
         }
         Operation::Compare => {
             vec![format!("{} {}, {}", if name.is_empty() { "cmp" } else { name }, sources[0], sources[1])]
@@ -4592,6 +4601,29 @@ mod tests {
 
     fn ax() -> Loc {
         Loc::Reg(ir::Reg { register: RegId::AX, width: 2 })
+    }
+
+    /// An x87 compare with st(2) printed as bare `fcom`, which means st(1):
+    /// the object compared the right register, the listing the wrong one.
+    #[test]
+    fn test_an_x87_compare_names_its_stack_register() {
+        let regs = crate::backend::registerinfo::test_regs();
+        let compare = |name: &str, other: u32| Semantics {
+            name: Some(name.into()),
+            sources: vec![Loc::st(0), Loc::st(other)],
+            ..Semantics::new(Operation::Compare)
+        };
+        for name in ["fcom", "fcomp", "fucom", "fucomp"] {
+            for index in 1..8 {
+                let what = compare(name, index);
+                let text = _instruction(regs, &what, &no_names(), 0).unwrap().join("; ");
+                let printed = text.strip_prefix(&format!("{name} st(")).map_or(1, |rest| rest[..1].parse().unwrap());
+                let encoded =
+                    select::emit(&what, 0, None, false, false, None).unwrap().code.last().copied().unwrap() & 7;
+                assert_eq!(printed, encoded as u32, "{text}");
+            }
+        }
+        assert_eq!(_instruction(regs, &compare("fcompp", 1), &no_names(), 0).unwrap(), ["fcompp"]);
     }
 
     /// A copy between xmm registers printed as `mov xmm0, xmm2`, which no
