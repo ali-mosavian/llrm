@@ -660,7 +660,7 @@ fn patch_after_split<C>(
     for at in [new - 1, new] {
         succs[at] = block_successors(function, at, &position);
     }
-    debug_assert_eq!(succs, &successors(function), "a patched table is the rebuilt one");
+    debug_assert_eq!(succs, &rebuilt_successors(function), "a patched table is the rebuilt one");
 }
 
 /// The `MFunction` form of the shared `PHIElimination` (`phielimination.rs`),
@@ -717,6 +717,10 @@ pub fn eliminate_phis_with<C: Copy>(
 /// name, and the next block unless the last instruction never falls through.
 pub fn successors<C>(function: &MFunction<C>) -> Vec<Vec<usize>> {
     BUILT.with(|count| count.set(count.get() + 1));
+    rebuilt_successors(function)
+}
+
+fn rebuilt_successors<C>(function: &MFunction<C>) -> Vec<Vec<usize>> {
     let position = positions(function);
     (0..function.blocks.len()).map(|at| block_successors(function, at, &position)).collect()
 }
