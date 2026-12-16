@@ -36,6 +36,8 @@ KNOWN: dict[tuple[str, str], str] = {
 
 # Programs whose output is not real BC's text today, strict: one that starts to match must leave this table.
 BC_KNOWN: dict[str, str] = {
+    "real_f24loop": "the x87 P1: a double spilled as a dword prints 16777216 from the fourth line, in both arms; goes with its fix",
+    "real_print": "line 19: a DOUBLE d*3.7#+i% chain prints 6494703.230768338 where real BC prints ...339 (last digit, both arms); cause not found yet",
     "real_print_wide": "#3506 (7a99c56e9): the range checks spill the operand as a double, ^ prints 15 digits; goes with its revert or fix-forward",
 }
 
@@ -45,6 +47,14 @@ def real_bc_text(source: Path) -> list[str] | None:
     its own input, so it is not used). The differential's reference is our compiler on the MS runtime, not BC's code, so a digit our expansions get wrong is the same in both arms."""
     found = source.with_suffix(".bcout")
     return lines_of(found.read_text(errors="replace")) if found.exists() else None
+
+
+def real_bc_problems(name: str, source: Path, results: dict) -> dict[str, str]:
+    """{target: why} for each target whose run is not real BC's text, for a program with a checked-in `.bcout` (none: {}). Every target is compared, not only the real-mode one; a (program, target) in KNOWN is a difference already named."""
+    stored = real_bc_text(source)
+    if stored is None:
+        return {}
+    return {target: why for target, one in results.items() if (name, target) not in KNOWN and (why := not_real_bc(stored, one.reference.text, one.candidate.text))}
 
 
 def lines_of(text: str) -> list[str]:
