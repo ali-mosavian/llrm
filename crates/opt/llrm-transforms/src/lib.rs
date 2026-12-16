@@ -306,6 +306,8 @@ mod inlinealias;
 mod inlineattrs;
 pub mod inlinecost;
 #[cfg(test)]
+mod inlinecost_scan_tests;
+#[cfg(test)]
 mod inlinecost_tests;
 mod inlinemetadata;
 mod inlineprune;
