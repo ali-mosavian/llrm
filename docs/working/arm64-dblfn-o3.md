@@ -20,3 +20,12 @@ A 2,000-iteration run, one instruction per translation block, counted per functi
 ## Status
 
 Open loss row `A64-DBLFN-O3`. No pin rule closes it; re-measure by 2027-01-14.
+
+## Lever
+
+Design due 2026-12-27: say why gcc inlines `by_function` and whether a general rule closes it.
+
+- The pin's `CallAnalyzer::visitSwitchInst` (`InlineCost.cpp:2657`) makes a switch free only when its selector simplifies to a constant (`:2660`). Branches on a constant argument are likewise free, so the constant `dbl` flag already removes one arm's branch.
+- Here the switch selector is not constant at either call site (only the `i1` `dbl` flag is), so no switch folds. The flag is worth 15: cost 315 with `dbl` false, 300 with it true, against a threshold of 250.
+- A constant-argument bonus or cloning would have to find 50 more points at the `dbl` site. The flag cannot supply them: the body is eight calls with `fp128` arguments, so the cost is call and argument setup, not the compare.
+- The pin's own costs are higher (380/400), so a pin-equal rule does not close it. gcc's reason is not established; read its inline report for this call before proposing anything.
