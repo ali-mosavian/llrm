@@ -186,7 +186,7 @@ pub fn folded_with(
                 at += 1;
                 continue;
             }
-            let compared = _compare_with_integer(&insns, at, &uses, cpu);
+            let compared = _compare_with_load(&insns, at, &uses, cpu);
             let arithmetic = one
                 .what
                 .as_ref()
@@ -867,14 +867,7 @@ fn _home_of(
     at: usize,
     value: u32,
 ) -> Option<usize> {
-    let home = (0..at)
-        .rev()
-        .find(
-            |&back| insns[back]
-                .what
-                .as_ref()
-                .is_some_and(|made| made.dests.iter().any(|d| matches!(d, Loc::Held(held) if held.value == value))),
-        )?;
+    let home = _nearest_definition(insns, at, value)?;
     let load = &insns[home];
     if !_loads_memory(load.what.as_ref()) || !load.clobbers.is_empty() || load.group.is_some() {
         return None;
@@ -895,12 +888,34 @@ fn _home_of(
     Some(home)
 }
 
+/// The instruction before `at` in the block that last defines `value`.
+fn _nearest_definition(
+    insns: &[Arc<Insn>],
+    at: usize,
+    value: u32,
+) -> Option<usize> {
+    (0..at)
+        .rev()
+        .find(
+            |&back| insns[back]
+                .what
+                .as_ref()
+                .is_some_and(|made| made.dests.iter().any(|d| matches!(d, Loc::Held(held) if held.value == value))),
+        )
+}
+
 /// A compare of a value with a load nothing else reads is `fcom [m]`; with an
 /// integer load, `ficom [m]` where the target prices it below the `fild` and
 /// the compare it replaces: gcc's and clang's `ficomp`. The cell is the right
 /// operand, as `fcom st, [m]` has it. DEVIATE: the pin pushes a float cell
 /// and compares the pair (`fld m; fcomp`), 2 to 8 bytes more.
-fn _compare_with_integer(
+///
+/// With an `fldz` of its own it is `ftst`: no `fldz; fxch`, nor the `fstp`
+/// that drops the zero (gcc's `*cmpfp_0`). A zero kept in a register, as
+/// machine LICM leaves one in a loop, stays: `fcomp st(1)` pops the value
+/// where `ftst` needs `fstp st(0)`. DEVIATE X87-FTST (owner x87, exit
+/// 2027-03-13, review 2027-01-14): the pin has `TST_Fp*` with no pattern.
+fn _compare_with_load(
     insns: &[Arc<Insn>],
     at: usize,
     uses: &HashMap<u32, usize>,
@@ -920,6 +935,15 @@ fn _compare_with_integer(
     let [Loc::Held(left), Loc::Held(right)] = what.sources.as_slice() else { return None };
     if left.value == right.value || uses.get(&right.value) != Some(&1) {
         return None;
+    }
+    if let Some(zero) = _nearest_definition(insns, at, right.value).filter(|&home| {
+        let load = &insns[home];
+        load.what.as_ref().is_some_and(|made| name_is(made, "fldz")) && load.clobbers.is_empty() && load.group.is_none()
+    }) {
+        let mut made = what.clone();
+        made.name = Some("ftst".into());
+        made.sources = vec![Loc::Held(*left)];
+        return Some((zero, right.value, made));
     }
     let home = _home_of(insns, at, right.value)?;
     let load = &insns[home];

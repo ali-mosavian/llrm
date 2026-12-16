@@ -17,38 +17,52 @@ int eq(float a, float b) { return a * b == 0.0f; }
 void keep(float a, float b, float *o) { float x = a * b; if (x > 0.0f) *o = x; }
 "#;
 
+const TARGETS: [(&str, &[&str], &str); 2] =
+    [("x86_16-dos", &[], "proc far"), ("x86_32-linux", &["-march=i486", "-mabi=sysv"], "proc near")];
+
+/// The lines of function `name` in `source` compiled for `target` at `level`.
+fn body(
+    source: &str,
+    target: &str,
+    flags: &[&str],
+    header: &str,
+    level: &str,
+    name: &str,
+) -> Vec<String> {
+    let dir = scratch::dir(&format!("x87-zero-test-{target}-{name}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("t.c"), source).unwrap();
+    let listing = dir.join(format!("t{level}.s"));
+    let run = tools::cc(target)
+        .env("LLRM_LLC", tools::llc())
+        .args([level, "-w", "-S"])
+        .args(flags)
+        .arg("-o")
+        .arg(&listing)
+        .arg(dir.join("t.c"))
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    std::fs::read_to_string(&listing)
+        .unwrap()
+        .lines()
+        .map(str::trim)
+        .skip_while(|line| !line.ends_with(header) || !line.trim_start_matches('_').starts_with(name))
+        .take_while(|line| !line.ends_with("endp"))
+        .map(String::from)
+        .collect()
+}
+
 /// Each of the four functions has an `ftst` and no `fldz` or `fxch`.
 #[test]
 fn a_test_against_zero_is_ftst_on_m16_and_m32() {
-    let targets: [(&str, &[&str], &str); 2] =
-        [("x86_16-dos", &[], "proc far"), ("x86_32-linux", &["-march=i486", "-mabi=sysv"], "proc near")];
-    for (target, flags, header) in targets {
+    for (target, flags, header) in TARGETS {
         if !tools::needs(target) {
             continue;
         }
-        let dir = scratch::dir(&format!("x87-zero-test-{target}"));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("t.c"), TESTS).unwrap();
         for level in ["-O2", "-Os"] {
-            let listing = dir.join(format!("t{level}.s"));
-            let run = tools::cc(target)
-                .env("LLRM_LLC", tools::llc())
-                .args([level, "-w", "-S"])
-                .args(flags)
-                .arg("-o")
-                .arg(&listing)
-                .arg(dir.join("t.c"))
-                .output()
-                .unwrap();
-            assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-            let text = std::fs::read_to_string(&listing).unwrap();
             for name in ["gt", "ge", "eq", "keep"] {
-                let body: Vec<&str> = text
-                    .lines()
-                    .map(str::trim)
-                    .skip_while(|line| !line.ends_with(header) || !line.trim_start_matches('_').starts_with(name))
-                    .take_while(|line| !line.ends_with("endp"))
-                    .collect();
+                let body = body(TESTS, target, flags, header, level, name);
                 let count = |mnemonic: &str| {
                     body.iter().filter(|line| line.split_whitespace().next() == Some(mnemonic)).count()
                 };
@@ -58,6 +72,34 @@ fn a_test_against_zero_is_ftst_on_m16_and_m32() {
                     body.join("\n")
                 );
             }
+        }
+    }
+}
+
+const LOOP: &str = r#"
+int signs(const float *p, int n) {
+    int c = 0;
+    for (int i = 0; i < n; i++) {
+        if (p[i] < 0.0f) c++;
+        if (p[i] * 2.0f > 0.0f) c += 2;
+    }
+    return c;
+}
+"#;
+
+/// A zero machine LICM keeps in a register pops the dying value with `fcomp
+/// st(1)`. `ftst; fstp st(0)` there ran one more instruction per trip (QCport
+/// d_alias's plane loop, 685k trips).
+#[test]
+fn a_zero_kept_in_a_loop_is_not_an_ftst_and_a_pop() {
+    for (target, flags, header) in TARGETS {
+        if !tools::needs(target) {
+            continue;
+        }
+        for level in ["-O2", "-Os"] {
+            let body = body(LOOP, target, flags, header, level, "signs");
+            let pairs = body.windows(2).filter(|pair| pair[0] == "ftst" && pair[1] == "fstp st(0)").count();
+            assert_eq!(pairs, 0, "{target} {level}:\n{}", body.join("\n"));
         }
     }
 }
