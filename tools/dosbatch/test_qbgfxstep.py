@@ -19,11 +19,10 @@ import dosbatch  # noqa: E402
 import qbbuild  # noqa: E402
 
 pytestmark = pytest.mark.slow_dos
-# the programs that write their findings to L.TXT: the last point, the pixels a PAINT tile laid, PMAP's mapping. paint_tile1 and paint_tile7 are not here:
-# at m16 they lay other pixels than BC (m32 and paint_tile13 match), cause not found yet
+# the programs that write their findings to L.TXT: the last point, the pixels a PAINT tile laid, PMAP's mapping
 SOURCES = sorted(
     path
-    for pattern in ("lastpoint_*.bas", "paint_omitted.bas", "paint_tile13.bas", "pmap_window.bas")
+    for pattern in ("lastpoint_*.bas", "paint_omitted.bas", "paint_tile*.bas", "pmap_window.bas")
     for path in (dosbatch.ROOT / "tests" / "qbrt").glob(pattern)
     if "L.TXT" in path.read_text(encoding="latin-1")
 )
