@@ -86,6 +86,9 @@ struct Emitter<'a, 'd> {
     /// The segments of the last string move: a move glued after it goes on
     /// through them.
     string_segments: Option<(Loc, Loc)>,
+    /// The value and segment of the last string fill: a store glued after it
+    /// goes on with them.
+    string_fill: Option<(Held, Held)>,
     /// The arguments passed in registers to the call being built.
     arguments: Vec<(Held, llrm_lir::registers::RegId)>,
     /// The values copied to the return registers, which the `RET` requires.
@@ -184,6 +187,7 @@ pub fn emit_in(
         sp_values: Default::default(),
         accumulator: HashMap::default(),
         string_segments: None,
+        string_fill: None,
         arguments: Vec::new(),
         returns: Vec::new(),
         calls: Vec::new(),
@@ -3057,6 +3061,31 @@ impl Emitter<'_, '_> {
             // segments the pointers live in, values of their own.
             "REP_STOSB_16" | "REP_STOSW_16" | "REP_STOSD_16" => {
                 use llrm_lir::registers::RegId;
+                // DEVIATE REP-STOS-COMBO: a store glued after a fill stores
+                // the bytes past its last unit, with no count.
+                let continued = node
+                    .ops
+                    .last()
+                    .is_some_and(
+                        |&glue| matches!(
+                            self.dag.opcode(glue),
+                            ISD::Machine(op) if self.ctx.names.get(&(op as u16)).is_some_and(|name| name.starts_with("REP_STOS"))
+                        ),
+                    );
+                if continued {
+                    let Some((value, segment)) = self.string_fill else {
+                        return Err(EmitError::Unsupported("a string store glued to none".to_owned()));
+                    };
+                    let (destination, destination_after) = (self.accumulated(RegId::DI)?, self.fresh(2));
+                    self.push(
+                        Operation::Fill,
+                        &name[4..9].to_ascii_lowercase(),
+                        vec![Loc::Mem(Mem::new(None, 0)), Loc::Held(destination_after)],
+                        vec![Loc::Held(value), Loc::Held(destination), Loc::Held(segment)],
+                    );
+                    self.accumulator.insert(RegId::DI, destination_after);
+                    return Ok(Some(()));
+                }
                 let stored = match name.as_bytes()[8] {
                     b'B' => RegId::AL,
                     b'W' => RegId::AX,
@@ -3073,6 +3102,8 @@ impl Emitter<'_, '_> {
                     vec![Loc::Held(value), Loc::Held(count), Loc::Held(destination), Loc::Held(segment)],
                 );
                 self.values.insert(SDValue { node: n, res: 0 }, destination_after.value);
+                self.string_fill = Some((value, segment));
+                self.accumulator.insert(RegId::DI, destination_after);
                 return Ok(Some(()));
             }
             "REP_MOVSB_16" | "REP_MOVSW_16" | "REP_MOVSD_16" => {

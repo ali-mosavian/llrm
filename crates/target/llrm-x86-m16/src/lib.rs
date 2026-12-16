@@ -759,6 +759,10 @@ mod tuning_tests {
             "DEVIATE EXT-LOAD-COST: a widening load costs the extend's clocks over a load"
         );
         assert!(table.spill_fold.is_some(), "DEVIATE SPILL-FOLD: a folded spill is priced in clocks");
+        assert_eq!(
+            table.rep_stos_unit_min, 2,
+            "DEVIATE REP-STOS-COMBO: a misaligned word store has no penalty on 486/P5"
+        );
         assert!(
             table.read_only_in_code,
             "#9694: a table one procedure reads follows it into its code segment (not at -Os, #9695)"
@@ -810,6 +814,7 @@ mod tuning_tests {
                 read_only_in_code: false,
                 ext_load_extra_clocks: 0,
                 spill_fold: None,
+                rep_stos_unit_min: 1,
                 ..table
             },
             Tuning::PIN

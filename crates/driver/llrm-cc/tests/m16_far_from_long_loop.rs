@@ -41,7 +41,7 @@ fn loop_body(level: &str) -> Vec<String> {
     let dir = scratch::dir("m16farlong");
     let (source, asm) = (dir.join("copy.ll"), dir.join("copy.s"));
     std::fs::write(&source, format!("{LAYOUT}\n{COPY}")).unwrap();
-    let out = Command::new(target_dir::of(&root).join("release/llrm-llc"))
+    let out = Command::new(target_dir::llc(&root))
         .args(["-march=i386", level, "-S", "-o"])
         .arg(&asm)
         .arg(&source)
