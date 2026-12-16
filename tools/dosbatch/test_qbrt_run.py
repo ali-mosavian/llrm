@@ -89,3 +89,29 @@ def test_a_reference_and_candidate_that_agree_but_are_not_real_bcs_text_are_name
     assert "agree but are not real BC's text" in q.not_real_bc(stored, wrong, wrong)
     assert "candidate is not real BC's text" in q.not_real_bc(stored, " 9999999.999999994\n", wrong)
     assert q.not_real_bc(stored, " 9999999.999999994 \r\n", " 9999999.999999994\n") is None
+
+
+def test_a_wrong_output_both_arms_share_is_flagged_at_every_target(tmp_path):
+    """real_f24loop: a DOUBLE loop past 2^24 printed 16777216 six times at m16 and m32, reference and candidate alike (our backend on both sides), and the run read PASS: the real-BC text was
+    compared at the real-mode target only. Every target is compared now."""
+    import qbrt_programs as q
+
+    source = tmp_path / "p.bas"
+    source.with_suffix(".bcout").write_text(" 1\n 2\n 3\n")
+    wrong = type("Text", (), {"text": " 1\n 2\n 2\n"})
+    run = type("Run", (), {"reference": wrong, "candidate": wrong})
+    assert set(q.real_bc_problems("p", source, {"x86-m16": run, "x86-m32": run})) == {"x86-m16", "x86-m32"}
+    right = type("Run", (), {"reference": type("T", (), {"text": " 1\n 2\n 3\n"}), "candidate": type("T", (), {"text": " 1\n 2\n 3\n"})})
+    assert q.real_bc_problems("p", source, {"x86-m16": right, "x86-m32": right}) == {}
+    assert q.real_bc_problems("p", tmp_path / "none.bas", {"x86-m16": run}) == {}
+
+
+def test_a_known_target_difference_is_not_reported_again_as_not_real_bc(tmp_path):
+    """byref_far_copyout at the flat target is in KNOWN (BC's copy-out); the per-target real-BC check named it a second time and the identity run read 21 of 24."""
+    import qbrt_programs as q
+
+    source = tmp_path / "byref_far_copyout.bas"
+    source.with_suffix(".bcout").write_text(" 5\n")
+    wrong = type("T", (), {"text": " 99\n"})
+    run = type("Run", (), {"reference": wrong, "candidate": wrong})
+    assert set(q.real_bc_problems("byref_far_copyout", source, {"x86-m16": run, q.qbbuild.FLAT: run})) == {"x86-m16"}
