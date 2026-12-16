@@ -42,11 +42,32 @@ pub fn tail_duplicate<C, J: Jump>(
     function: &mut MFunction<C>,
     max_size: usize,
 ) -> bool {
+    tail_duplicate_graphs::<C, J>(function, max_size, false)
+}
+
+/// [`tail_duplicate`] building the graph for every candidate, the order a copy
+/// cannot make stale; a test compares the two.
+#[doc(hidden)]
+pub fn tail_duplicate_rebuilding<C, J: Jump>(
+    function: &mut MFunction<C>,
+    max_size: usize,
+) -> bool {
+    tail_duplicate_graphs::<C, J>(function, max_size, true)
+}
+
+fn tail_duplicate_graphs<C, J: Jump>(
+    function: &mut MFunction<C>,
+    max_size: usize,
+    rebuild: bool,
+) -> bool {
     let mut changed = false;
     // one graph per function, dropped when a copy changes the edges
     let mut cfg: Option<Cfg> = None;
     let mut tail = 1;
     while tail < function.blocks.len() {
+        if rebuild {
+            cfg = None;
+        }
         if duplicate_into_predecessors::<C, J>(function, tail, max_size, &mut cfg) {
             changed = true;
             cfg = None;
