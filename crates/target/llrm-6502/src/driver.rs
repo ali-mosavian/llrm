@@ -1257,10 +1257,11 @@ pub fn outline_rate(level: Level) -> Option<u32> {
 }
 
 /// Thousandths of a clock a byte at -O2 and -O3: the judge's rate
-/// (`routines.toml` `[judge]`). DEVIATE 6502-UNROLL-RATE (owner x87, exit
-/// 2026-12-31; no recorded measure, card docs/working/x87-expiry-card.md,
-/// measure by 2026-12-27): an infinite rate there refused every unroll that
-/// repays its bytes.
+/// (`routines.toml` `[judge]`). DEVIATE 6502-UNROLL-RATE (owner 6502, exit
+/// 2027-03-13, re-measure by 2027-01-14): an infinite rate there refused every
+/// unroll that repays its bytes. Renewed 2026-12-16, 162 programs, off minus
+/// on: -O2 19 cells -10,820 B / +1,089,214 clk, -O3 19 cells -10,752 B /
+/// +1,106,527 clk: the rate buys 100 clk a byte against the judge's 3.
 fn trial_milliclocks_per_byte() -> i64 {
     1000 * i64::from(crate::routines::judge_clocks_per_byte())
 }

@@ -844,10 +844,13 @@ fn shifted_byte_in_pieces(
 /// bytes first, then one bit at a time (`G_SHLE`/`G_LSHRE`) through all the
 /// bytes, or from 5 bits a byte more the other way (`shouldOverCorrect`).
 ///
-/// DEVIATE 6502-LONG-SHIFT (owner x87, exit 2026-12-31; no recorded measure,
-/// card docs/working/x87-expiry-card.md, measure by 2026-12-27): up to two bits
-/// at every level, and the over-corrected form (5 to 7 bits) only in a function
-/// a speed level tunes (-O2, -O3).
+/// DEVIATE 6502-LONG-SHIFT (owner 6502, exit 2027-03-13, re-measure by
+/// 2027-01-14): up to two bits at every level, and the over-corrected form (5
+/// to 7 bits) only in a function a speed level tunes (-O2, -O3). Renewed
+/// 2026-12-16, 162 programs, off minus on: -O1 20 cells +547 B / +11,537 clk,
+/// -O2 29 cells +953 B / +17,156,085 clk, -O3 29 cells +1,109 B / +17,155,999
+/// clk. At -Os (bytes first) 17 cells are 219 B larger with the chain, +50,342
+/// clk off: the -Os form goes in a code head, owed by 2026-12-28.
 ///
 /// The inequality is `shouldOverCorrect`'s with the form's own cost: `bits`
 /// steps over the four bytes against `8 - bits` the other way (the same four
