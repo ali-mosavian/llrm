@@ -1,6 +1,6 @@
 //! `fits` asked `zero_above` with a set made for the question, a bitset over
-//! every instruction of the function zeroed afresh each time: 3.2 Gi, 5.9% of
-//! QB `synth.c`'s 68000 -O2 compile, in `memset`. One set serves the pass.
+//! every instruction of the function zeroed afresh each time: 6% of the compile
+//! of a large m68k unit, in `memset`. One set serves the pass.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;

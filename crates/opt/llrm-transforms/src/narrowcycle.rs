@@ -231,7 +231,7 @@ fn fits(
 /// bits or fewer. The demanded bits are the fixpoint over the cycle. One set
 /// of the instructions being asked serves every question (each leaves it
 /// empty): a set made per question was zeroed over every instruction of the
-/// function each time, 3.2 Gi of QB `synth.c`'s 68000 -O2 compile.
+/// function each time: 6% of the compile of a large m68k unit.
 #[doc(hidden)]
 pub fn members(
     environment: &Environment,
