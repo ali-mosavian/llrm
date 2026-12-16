@@ -1757,6 +1757,80 @@ define cc 1000 i16 @f(i16 %a) {
     assert!(disturbs.contains(&RegId::ESI) && disturbs.contains(&RegId::EDI), "{disturbs:?}");
 }
 
+/// At m16 a value kept in SI across `B$PAIN` (qb45 runtime, no row in
+/// runtime.toml) was wrong code: the backend asked the ABI for the contract
+/// with no stack bytes, the ABI refused (PAINT pops 4), and the refusal was
+/// dropped, so the call clobbered nothing. color_masks and color_ranges
+/// printed "mode 0" and stopped.
+#[test]
+fn at_m16_a_runtime_routine_the_abi_cannot_cost_still_destroys_si_and_di() {
+    use llrm_lir::registers::RegId;
+    let ir = "target datalayout = \"e-p:16:16-i32:16-n8:16\"
+declare cc 1000 void @llrm.qb.B$PAIN(i16, i16) addrspace(1)
+define cc 1000 void @f(i16 %a, i16 %b) {
+  call cc 1000 addrspace(1) void @llrm.qb.B$PAIN(i16 %a, i16 %b)
+  ret void
+}
+";
+    let module = crate::testing::module(ir).expect("parses");
+    let abi = crate::abi::qb::HirAbi {
+        runtime: crate::hir::model::RuntimeProfile::Qb45,
+        objects: Default::default(),
+        preserved: Default::default(),
+        stack_check: None,
+        hosted: false,
+    };
+    let contracts = super::dag_function::RuntimeContracts {
+        hole: 0,
+        abi: &abi,
+        segments: &crate::backend::target::BASIC,
+        runtime: true,
+        frame_zeroed: false,
+        facts: None,
+    };
+    let pool = &mut crate::backend::constpool::Pool::new(module.globals.len() as i64);
+    let done = super::dag_function::selected_in_pool(
+        &module,
+        "f",
+        &llrm_x86_m16::M16,
+        crate::backend::cpu::profile("386").expect("a cpu"),
+        &[],
+        Some(&contracts),
+        pool,
+    )
+    .unwrap_or_else(|why| panic!("{}", why.0));
+    let insns = done.body.insns();
+    let call = insns.iter().find(|one| one.call.is_some()).expect("a call");
+    assert!(call.clobbers.contains(&RegId::ESI) && call.clobbers.contains(&RegId::EDI), "{:?}", call.clobbers);
+}
+
+/// `kept_across` and the m16 clobber merge asked the ABI for a contract with
+/// no stack bytes and dropped its refusal, so a routine it could not cost kept
+/// every register. The one rule is `clobber_contract`: a refusal destroys all.
+#[test]
+fn a_contract_the_abi_refuses_destroys_every_register() {
+    struct Refuses;
+    impl crate::backend::assemble::Abi for Refuses {
+        fn contract(
+            &self,
+            _: &str,
+            _: bool,
+            _: i64,
+        ) -> Result<crate::abi::runtime::Contract, String> {
+            Err("pops 4".to_owned())
+        }
+
+        fn linked(
+            &self,
+            name: &str,
+        ) -> String {
+            name.to_owned()
+        }
+    }
+    let contract = crate::backend::assemble::Abi::clobber_contract(&Refuses, "llrm.qb.B$PAIN");
+    assert_eq!(crate::abi::runtime::disturbs(&contract), *crate::abi::runtime::EVERY);
+}
+
 const UREM_BY_251: &str = "target datalayout = \"e-p:32:32-i64:32-n8:16:32\"
 define i32 @f(i32 %a) {
   %r = urem i32 %a, 251

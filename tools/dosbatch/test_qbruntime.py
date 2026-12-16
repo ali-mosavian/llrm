@@ -95,3 +95,13 @@ def test_missing_demo_directory_says_which_environment_variable_to_set():
         found, reason = qbruntime.demo_sources(Path(work))
     assert found == {}
     assert reason == "QB45_DEMOS_DIR is unset or lacks NIBBLES.BAS and GORILLA.BAS"
+
+
+def test_a_lowercase_demo_tree_is_found():
+    """The demos are shipped as nibbles.bas and gorilla.bas: the case-sensitive "*.BAS" glob found neither on Linux, and both demo tests skipped."""
+    with tempfile.TemporaryDirectory() as work:
+        for name in ("nibbles.bas", "gorilla.bas"):
+            (Path(work) / name).write_text("PRINT 1\n")
+        found, reason = qbruntime.demo_sources(Path(work))
+    assert reason == ""
+    assert set(found) == {"NIBBLES.BAS", "GORILLA.BAS"}
