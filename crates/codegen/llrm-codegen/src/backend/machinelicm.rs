@@ -300,19 +300,25 @@ fn copy_freeing_its_source(
     else {
         return false;
     };
-    let readers = facts
-        .blocks
-        .iter()
-        .map(|block| {
-            block.insns.iter().filter(|other| other.0.uses.contains(&from.value)).count()
-                + block.phis.iter().filter(|phi| phi.incoming.contains(&from.value)).count()
-        })
-        .scan(0, |seen, here| {
-            *seen += here;
-            Some(*seen)
-        })
-        .find(|seen| *seen > 1);
-    readers.is_none()
+    // the blocks that read it, not the function: a copy per candidate walked
+    // every block of it
+    let mut seen = 0;
+    for &number in facts.readers.get(&from.value).into_iter().flatten() {
+        #[cfg(test)]
+        EXAMINED.with(|count| count.set(count.get() + 1));
+        let block = &facts.blocks[number];
+        seen += block.insns.iter().filter(|other| other.0.uses.contains(&from.value)).count()
+            + block.phis.iter().filter(|phi| phi.incoming.contains(&from.value)).count();
+        if seen > 1 {
+            break;
+        }
+    }
+    seen <= 1
+}
+
+#[cfg(test)]
+thread_local! {
+    static EXAMINED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// `IsLICMCandidate` for what this pass moves. `loads`: the loop has nothing
@@ -1366,6 +1372,7 @@ mod tests {
         let inside: std::collections::BTreeSet<i64> = [1].into_iter().collect();
         let members = [1usize];
         let (named, copied, defs) = (HashSet::default(), HashSet::default(), HashMap::default());
+        let readers = HashMap::default();
         let every_trip = |_: i64| true;
         let facts = licm::Facts {
             inside: &inside,
@@ -1374,6 +1381,7 @@ mod tests {
             named: &named,
             copied: &copied,
             defs: &defs,
+            readers: &readers,
             every_trip: &every_trip,
         };
         let mut model = crate::backend::regpressure::Model::new(vec![1000]);
@@ -1395,6 +1403,42 @@ mod tests {
             pressure.hoisted(one);
         }
         assert_eq!(pressure.counted, 1, "the loop was counted again after a hoist");
+    }
+
+    /// A copy's source was counted over every block of the function, once per
+    /// candidate: a loop of n copies in a function of m blocks cost n*m. QB
+    /// `synth.c` at 68000 -O2 spent 1.9 Gi of 54 in `movable` for it. The
+    /// blocks that read the source are the only ones looked at.
+    #[test]
+    fn test_a_copys_source_is_counted_in_the_blocks_that_read_it() {
+        let at_block = |at: i64, insns: Vec<Arc<Insn>>| licm::Block {
+            at,
+            succ: vec![],
+            phis: Vec::new(),
+            insns: insns.into_iter().map(Wrapped).collect(),
+        };
+        let copy = insn(1, Operation::Move, "mov", vec![held(8)], vec![held(7)], vec![8], vec![7]);
+        let mut blocks: Vec<_> = (0..60).map(|at| at_block(at, vec![])).collect();
+        blocks[3] = at_block(3, vec![copy.clone()]);
+        let inside: std::collections::BTreeSet<i64> = [3].into_iter().collect();
+        let members = [3usize];
+        let (named, copied, defs) = (HashSet::default(), HashSet::default(), HashMap::default());
+        let readers: HashMap<u32, std::collections::BTreeSet<usize>> =
+            [(7, [3usize].into_iter().collect())].into_iter().collect();
+        let every_trip = |_: i64| true;
+        let facts = licm::Facts {
+            inside: &inside,
+            blocks: &blocks,
+            members: &members,
+            named: &named,
+            copied: &copied,
+            defs: &defs,
+            readers: &readers,
+            every_trip: &every_trip,
+        };
+        EXAMINED.with(|count| count.set(0));
+        assert!(copy_freeing_its_source(&facts, &copy), "the only reader of its source frees it");
+        assert_eq!(EXAMINED.with(|count| count.get()), 1, "blocks looked at, of 60");
     }
 
     /// `HoistOutOfLoop` does not walk below a block of 25 or more successors.
