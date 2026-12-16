@@ -880,11 +880,13 @@ impl FunctionPass for PerLoop {
 ///
 /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/LoopPassManager.cpp#L270>
 ///
-/// DEVIATE MSSA-LOOP-UPDATER (owner arm64, exit 2027-03-14): the pin's loop
+/// DEVIATE MSSA-LOOP-UPDATER (owner arm64, exit 2027-03-13): the pin's loop
 /// passes keep one MemorySSA across the group through `MemorySSAUpdater`
 /// (74 builds over 109 adaptors on synth.c); ours edit the CFG or memory
 /// without it, so the next `Licm` builds one again (245 builds, 1.01 G of
-/// 24.2 G Ir).
+/// 24.2 G Ir). Tried for the rotation alone (2026-12-16): synth -1.11%, array
+/// +0.16%, suggest +0.23%, exec +0.08% compile Ir, and synth's code changed:
+/// not kept. Card: `docs/working/arm64-mssa-loop-updater.md`.
 struct LoopPassManager {
     /// The passes in order, the unswitch last.
     passes: Vec<Box<dyn FunctionPass>>,
