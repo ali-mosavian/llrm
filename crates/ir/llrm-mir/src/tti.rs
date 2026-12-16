@@ -2656,6 +2656,11 @@ pub trait Tti {
         false
     }
 
+    /// `Tuning::rep_stos_unit_min`.
+    fn rep_stos_unit_min(&self) -> u64 {
+        1
+    }
+
     /// `Subtarget.canUseCMOV()`: false where a `select` is lowered to a branch.
     fn has_cmov(&self) -> bool {
         true
