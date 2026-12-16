@@ -155,6 +155,9 @@ pub struct Facts<'a, I> {
     pub copied: &'a HashSet<u32>,
     /// How many instructions define each value in the whole function.
     pub defs: &'a HashMap<u32, usize>,
+    /// The positions in `blocks` of the blocks that read each value, or did:
+    /// a superset (the use list of the pin's `MachineRegisterInfo`).
+    pub readers: &'a HashMap<u32, BTreeSet<usize>>,
     /// Whether the block runs on every trip of the loop
     /// (`IsGuaranteedToExecute`).
     pub every_trip: &'a dyn Fn(i64) -> bool,
@@ -431,6 +434,7 @@ pub fn hoist<I: Inst, P: Policy<I>>(
             named: &named,
             copied: &copied,
             defs: &defs,
+            readers: &readers,
             every_trip: &every_trip,
         });
         loop {
@@ -450,6 +454,7 @@ pub fn hoist<I: Inst, P: Policy<I>>(
                         named: &named,
                         copied: &copied,
                         defs: &defs,
+                        readers: &readers,
                         every_trip: &every_trip,
                     };
                     if invariant && policy.movable(&facts, at, &insns, index) {
