@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/narrowcycle.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/narrowcycle.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/narrowcycle.rs sha256:cd991c10ad871203aee26147f59853abc66cd7ae1bbb9a269242509a1abf1d7b -->
+<!-- src: crates/opt/llrm-transforms/src/narrowcycle.rs sha256:817863457be21f4c997d6552c32446189555fa5b55d9ec39e3188ce8c9df9182 -->
 
 # narrowcycle
 
@@ -63,4 +63,4 @@ cycle.
 ```
 
 ## Used by
-Named by `indvars`.
+Named by `indvars`, `narrowcycle_zero_above_allocates_little`.

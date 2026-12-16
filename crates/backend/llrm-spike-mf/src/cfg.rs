@@ -86,6 +86,17 @@ fn immediate_dominators(
     idom
 }
 
+thread_local! {
+    static BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many graphs this thread has built; a test reads it to see a pass
+/// build one per function, not one per block.
+#[doc(hidden)]
+pub fn builds_on_this_thread() -> usize {
+    BUILDS.with(|count| count.get())
+}
+
 impl Cfg {
     pub fn new<C>(function: &MFunction<C>) -> Cfg {
         Cfg::from_successors(successors(function))
@@ -93,6 +104,7 @@ impl Cfg {
 
     /// The graph of blocks numbered `0..succs.len()`, block 0 the entry.
     pub fn from_successors(mut succs: Vec<Vec<usize>>) -> Cfg {
+        BUILDS.with(|count| count.set(count.get() + 1));
         let count = succs.len();
         for list in &mut succs {
             let mut seen = Vec::new();

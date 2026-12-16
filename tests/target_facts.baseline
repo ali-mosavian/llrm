@@ -56,7 +56,7 @@
 1 crates/codegen/llrm-codegen/src/backend/upperzero.rs
 1 crates/codegen/llrm-codegen/src/backend/valuetrack.rs
 3 crates/codegen/llrm-codegen/src/backend/verify.rs
-4 crates/codegen/llrm-codegen/src/driver/basic.rs
+3 crates/codegen/llrm-codegen/src/driver/basic.rs
 1 crates/codegen/llrm-codegen/src/greedy/inlinespiller.rs
 1 crates/codegen/llrm-codegen/src/greedy/remat.rs
 3 crates/codegen/llrm-codegen/src/greedy/tii.rs

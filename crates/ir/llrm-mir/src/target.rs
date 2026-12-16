@@ -435,6 +435,12 @@ pub struct Tuning {
     /// than `rep stosq` plus a tail (measured 24..4000 B, Zen 5); a target
     /// whose CPUs lack it must not set this. false: the pin's.
     pub rep_stos_priced_unit: bool,
+    /// The narrowest unit (bytes) a constant `rep stos` of whole such units
+    /// takes at any alignment, where the pin's is the alignment's: 2 at m16,
+    /// where a misaligned word store counts as no penalty on 486/P5 (a 16 KB
+    /// clear at byte alignment is 8192 `stosw` trips, not 16384 `stosb`).
+    /// DEVIATE REP-STOS-UNIT-MIN (owner m16). 1: the pin's.
+    pub rep_stos_unit_min: u64,
     /// A constant `memcpy` is `rep movsb` at `-Os` (any alignment, up to
     /// `rep_movs_at_size_max`), not the library call: the setup is a few
     /// bytes against the call's push and pop. DEVIATE REP-MOVS-OS (owner
@@ -1194,6 +1200,7 @@ impl Tuning {
         trial_insts_max_at_size: None,
         trial_decay_milli: None,
         rep_stos_priced_unit: false,
+        rep_stos_unit_min: 1,
         rep_movs_at_size: false,
         rep_movs_at_size_max: 128,
         rep_movs_at_speed_max: 0,

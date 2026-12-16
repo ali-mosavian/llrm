@@ -216,10 +216,39 @@ fn fits(
     function: &Function,
     inst: InstId,
     bits: u32,
+    asking: &mut IdSet<InstId>,
 ) -> bool {
     let Some(result) = function.instruction(inst).result else { return false };
-    demanded_width(demanded, environment, function, inst) <= bits
-        || zero_above(environment.context, function, Operand::Value(result), bits, &mut IdSet::new())
+    // Every question must leave the shared set empty on each exit path.
+    debug_assert!(asking.is_empty(), "a question left the shared set non-empty");
+    let answer = demanded_width(demanded, environment, function, inst) <= bits
+        || zero_above(environment.context, function, Operand::Value(result), bits, asking);
+    debug_assert!(asking.is_empty(), "a question left the shared set non-empty");
+    answer
+}
+
+/// The members: the shapes this pass carries whose result is read at `bits`
+/// bits or fewer. The demanded bits are the fixpoint over the cycle. One set
+/// of the instructions being asked serves every question (each leaves it
+/// empty): a set made per question was zeroed over every instruction of the
+/// function each time: 6% of the compile of a large m68k unit.
+#[doc(hidden)]
+pub fn members(
+    environment: &Environment,
+    demanded: &DemandedBits,
+    function: &Function,
+    bits: u32,
+) -> IdSet<InstId> {
+    let context = environment.context;
+    let mut asking: IdSet<InstId> = IdSet::new();
+    function
+        .walk()
+        .map(|(_, inst)| inst)
+        .filter(|&inst| {
+            member_shape(context, function, inst, bits)
+                && fits(environment, demanded, function, inst, bits, &mut asking)
+        })
+        .collect()
 }
 
 /// The next piece to narrow at `bits`, if there is one.
@@ -231,15 +260,7 @@ fn plan(
     bits: u32,
 ) -> Option<Plan> {
     let context = environment.context;
-    // The members: the shapes this pass carries whose result is read at `bits`
-    // bits or fewer. The demanded bits are the fixpoint over the cycle.
-    let members: IdSet<InstId> = function
-        .walk()
-        .map(|(_, inst)| inst)
-        .filter(|&inst| {
-            member_shape(context, function, inst, bits) && fits(environment, demanded, function, inst, bits)
-        })
-        .collect();
+    let members = members(environment, demanded, function, bits);
     // Connected pieces of members, through operands and users.
     let mut seen: IdSet<InstId> = IdSet::new();
     for start in members.iter() {

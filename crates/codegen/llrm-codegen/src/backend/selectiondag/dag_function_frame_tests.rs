@@ -1679,10 +1679,11 @@ entry:
 }
 
 /// matmul bas/bq16 -O2 grew 4 bytes when a 66-byte constant `memset` took
-/// `rep stosw`: only a size that is not a constant widens.
+/// `rep stosw` through the size-unknown path; whole words take it at no
+/// growth (`tools/sizes.py -O2`: matmul unchanged).
 #[test]
-fn a_fill_of_a_constant_size_that_is_not_a_dword_multiple_stays_bytes() {
-    assert_eq!(dynamic_fill_unit_of("%s = add i16 66, 0", 0, "486").as_deref(), Some("1"));
+fn a_fill_of_a_constant_size_that_is_not_a_dword_multiple_is_words() {
+    assert_eq!(dynamic_fill_unit_of("%s = add i16 66, 0", 0, "486").as_deref(), Some("2"));
 }
 
 /// The `rep stos` unit of a constant `memset` of `size` bytes at `align`, in a
@@ -1729,11 +1730,12 @@ fn a_constant_fill_of_whole_words_at_word_alignment_is_rep_stosw() {
     assert_eq!(constant_fill_unit(202, 2).as_deref(), Some("2"));
 }
 
-/// An odd size, or a byte-aligned buffer, stays bytes.
+/// An odd size stays bytes; whole words at byte alignment were `rep stosb`, a
+/// trip a byte, and are words.
 #[test]
-fn a_constant_fill_of_odd_size_or_byte_alignment_stays_rep_stosb() {
+fn a_constant_fill_of_odd_size_is_bytes_and_of_whole_words_at_byte_alignment_words() {
     assert_eq!(constant_fill_unit(203, 2).as_deref(), Some("1"));
-    assert_eq!(constant_fill_unit(202, 1).as_deref(), Some("1"));
+    assert_eq!(constant_fill_unit(202, 1).as_deref(), Some("2"));
 }
 
 /// `d / 1000` on a u64 at m32: the high-multiply expansion added its partial

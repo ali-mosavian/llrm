@@ -46,6 +46,8 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [z80-expiry-card](z80-expiry-card.md) | z80 deviations with no recorded measure: the measure to take by 2026-12-27 |
 | [promoted-among-index-card](promoted-among-index-card.md) | Argument promotion rebuilds five module-wide indexes per component (135 Mi on exec.c); build once, update per promotion; due 2026-12-27 |
 | [m32-ra-invariant-spill-card](m32-ra-invariant-spill-card.md) | m32 -O3 subcalls: a loop-invariant pointer spilled across a dispatch loop (ours = pin, gcc keeps it in ebx); repro plan, due 2026-12-27 |
+| [emit-attrs-same-inlining-card](emit-attrs-same-inlining-card.md) | QB m64 -Os +33 B after the emit attrs: seven changed functions not shown pin-equal; controlled same-inlining test; decision 2027-01-14 |
+| [m64-worse-cells-card](m64-worse-cells-card.md) | m64 bench cells worse than best at d9710a5db3 (single O3, dbl_fn O3, localarr Os, strings Os note): causes, rows, re-measure 2027-01-14 |
 | [m68k-isa](m68k-isa.md) | The 68k family opcode table: how it is checked against binutils and the manual, numbered limits, sources |
 | [m68k-timing](m68k-timing.md) | Clocks per CPU of the 68k family: tables used, how they were checked, numbered limits |
 | [m68k-timing-cycles](m68k-timing-cycles.md) | The kernels priced on each CPU of the 68k family |
@@ -103,8 +105,10 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [pin-comparison-checklist](pin-comparison-checklist.md) | Five lines every pin comparison states (input stage, target header, optsize, convention, pre-RA difference), and the internal-function convention as a DEVIATE |
 | [above-main-rows](above-main-rows.md) | Rows above main |
 | [arm64-class-rows](arm64-class-rows.md) | arm64 backend against the pin's llc on the 126 QB units, per DEVIATE class (2026-12-02) |
+| [arm64-dblfn-o3](arm64-dblfn-o3.md) | A64-DBLFN-O3: dbl_fn -O3 +0.31% over gcc, traced to one inlining choice (2026-12-16) |
 | [arm64-inline-artifacts](arm64-inline-artifacts.md) | ctrl_stmt +3760 B and sugg_find +3560 B at arm64 Os: inlining across a cold site, LASTCALL-COLD (2026-12-02) |
 | [arm64-llsc-nand](arm64-llsc-nand.md) | arm64 `atomicrmw nand` as the pin's `ldaxr`/`stlxr` loop: what blocks it, what removes it (A64-NAND-CAS, 2026-12-13) |
+| [arm64-mssa-loop-updater](arm64-mssa-loop-updater.md) | MSSA-LOOP-UPDATER: the rotation telling MemorySSAUpdater, trial numbers on four QB units, the two oracle bugs (2026-12-16) |
 | [accesses-basicaa-plan](accesses-basicaa-plan.md) | MemorySSA Accesses: BasicAA per query (exit of DEVIATE AN1) |
 | [backend-rows-plan](backend-rows-plan.md) | Backend rows to translate: 82, 34/83, 90, 84, 42 — w-3, plan note 2026-10-22 |
 | [bpi-plan](bpi-plan.md) | BranchProbabilityInfo, MachineBranchProbabilityInfo, MBFI: plan (2026-10-22) |
@@ -282,6 +286,10 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [m68k-trial-clock-estimate-plan](m68k-trial-clock-estimate-plan.md) | m68k trial clock estimate with a layout-dependent weight: scoping (2026-11-24) |
 | [m68k-worst-cell-plans](m68k-worst-cell-plans.md) | m68k worst cells ROTATE-WORD, DIV16-CONST and the run plans for the unroll re-judge and the WORDCMP un-fold |
 | [m68k-nest-o1-card](m68k-nest-o1-card.md) | UNROLL-NEST-O1: decide the nest refusal in the first trial (no second compile); fix or retire by 2027-01-14 |
+| [m68k-dead-store-loop-card](m68k-dead-store-loop-card.md) | DEAD-STORE-LOOP: `zeroed_compound_literal`, a store loop a later memset overwrites; the pin keeps it; survey 1 site; decide by 2027-01-14 |
+| [m68k-known-loads-card](m68k-known-loads-card.md) | KNOWN-LOADS-WALKS: name the allocation cause of the extra moves in `known_loads_walks`; first cause by 2027-01-14 |
+| [m68k-shift-two-counts-card](m68k-shift-two-counts-card.md) | SHIFT-TWO-COUNTS: `shift_two_counts` 68020 -O2/-O3 1.11x gcc; pin-equal, gcc keeps 0xFF in a register; price by 2027-01-14 |
+| [m68k-word-sign-zero-guard-card](m68k-word-sign-zero-guard-card.md) | SIGN-ZERO-GUARD: `word_sign_zero_guard` 68020 -O2/-O3 +13 clk at 18% fewer bytes; three shapes to price by 2027-01-14 |
 | [open-cells-os-x86](open-cells-os-x86.md) | x86 Os cells over the best bar, QB hostperf |
 | [m1-divide-probe-2026-12-02](m1-divide-probe-2026-12-02.md) | M1-MUL multiply chains on a divide-by-constant probe: instructions, clocks, bytes on and off |
 | [qb-clock-table-2026-12-02](qb-clock-table-2026-12-02.md) | QB m32 486-model clocks, SD446-MUL on/off and ours against gcc/clang, O1-O3, 14 programs and divide-path probes |

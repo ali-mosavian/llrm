@@ -603,9 +603,9 @@ impl llrm_mir::target::Wraps for LoweredTarget {
         callee: Option<&str>,
     ) -> i64 {
         use crate::backend::assemble::Abi;
-        match callee.map(|name| self.abi.contract(name, false, 0)) {
-            Some(Ok(contract)) => crate::backend::callregs::call_keeps(&contract, &self.cpu.general).len() as i64,
-            _ => self.machine.call_registers(),
+        match callee.map(|name| self.abi.clobber_contract(name)) {
+            Some(contract) => crate::backend::callregs::call_keeps(&contract, &self.cpu.general).len() as i64,
+            None => self.machine.call_registers(),
         }
     }
 }

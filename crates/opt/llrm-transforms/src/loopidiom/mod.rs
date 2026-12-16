@@ -270,10 +270,19 @@ impl LoopIdiomRecognize {
         if (self.has_memset_pattern || self.options.force_memset_pattern_intrinsic)
             && !self.options.disable_memset
             // Don't create memset_pattern16s with address spaces.
-            && matches!(
-                query.type_of(store_ptr).map(|ty| context.types.get(ty)),
-                Some(Type::Pointer(0))
-            )
+            && match query.type_of(store_ptr).map(|ty| context.types.get(ty)) {
+                Some(Type::Pointer(0)) => true,
+                // DEVIATE LIR-FAR-FILL m16 2027-03-13 (exit: the pin forms
+                // the intrinsic in any space; review 2027-01-16): the forced
+                // intrinsic is no libcall, and a far fill is one `rep stos`
+                // with its selector in es.
+                Some(Type::Pointer(space)) => {
+                    self.options.force_memset_pattern_intrinsic
+                        && cx.layout.is_pair(*space)
+                        && !cx.layout.carries(*space)
+                }
+                _ => false,
+            }
             && get_mem_set_pattern_value(cx, stored_val).is_some()
         {
             // It looks like we can use PatternValue!
