@@ -76,7 +76,7 @@ fn priced_hot(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn inline_cost_hot(
+pub(crate) fn inline_cost_hot(
     text: &str,
     at: usize,
     sole: bool,
