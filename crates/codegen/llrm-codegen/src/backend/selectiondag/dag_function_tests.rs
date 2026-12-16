@@ -1804,6 +1804,33 @@ define cc 1000 void @f(i16 %a, i16 %b) {
     assert!(call.clobbers.contains(&RegId::ESI) && call.clobbers.contains(&RegId::EDI), "{:?}", call.clobbers);
 }
 
+/// `kept_across` and the m16 clobber merge asked the ABI for a contract with
+/// no stack bytes and dropped its refusal, so a routine it could not cost kept
+/// every register. The one rule is `clobber_contract`: a refusal destroys all.
+#[test]
+fn a_contract_the_abi_refuses_destroys_every_register() {
+    struct Refuses;
+    impl crate::backend::assemble::Abi for Refuses {
+        fn contract(
+            &self,
+            _: &str,
+            _: bool,
+            _: i64,
+        ) -> Result<crate::abi::runtime::Contract, String> {
+            Err("pops 4".to_owned())
+        }
+
+        fn linked(
+            &self,
+            name: &str,
+        ) -> String {
+            name.to_owned()
+        }
+    }
+    let contract = crate::backend::assemble::Abi::clobber_contract(&Refuses, "llrm.qb.B$PAIN");
+    assert_eq!(crate::abi::runtime::disturbs(&contract), *crate::abi::runtime::EVERY);
+}
+
 const UREM_BY_251: &str = "target datalayout = \"e-p:32:32-i64:32-n8:16:32\"
 define i32 @f(i32 %a) {
   %r = urem i32 %a, 251
