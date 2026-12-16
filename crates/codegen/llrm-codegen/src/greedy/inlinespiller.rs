@@ -74,7 +74,7 @@ use crate::backend::frame::FrameInfo;
 use crate::liveness::liveintervals::LiveIntervals;
 use crate::liveness::liverange::{LiveRange, Vn};
 use crate::liveness::slotindex::InstrKey;
-use crate::model::ir::{Held, Loc, Operation, Semantics};
+use crate::model::ir::{Held, Loc, Mem, Operation, Semantics};
 use crate::model::lir::{Insn, LirBody};
 use crate::support::hash::HashMap;
 
@@ -550,11 +550,7 @@ impl<'a> InlineSpiller<'a> {
             // (`canFoldAsLoad`, `foldMemoryOperand` with the load as LoadMI),
             // which asks for no register.
             if let ([key], [Loc::Mem(cell)]) = (members.as_slice(), what.sources.as_slice())
-                && self.tii.can_fold_as_load(&what)
-                && let Some(mut folded) =
-                    self.tii.fold_memory_operand_classed(&Arc::clone(lis.instr(*key)), reg, cell, &|value| {
-                        self.is_xmm(value)
-                    })
+                && let Some(mut folded) = self.fold_load_into(lis.instr(*key), reg, &what, cell)
             {
                 let reads = Arc::make_mut(&mut folded);
                 for read in &def.uses {
@@ -991,12 +987,36 @@ impl InlineSpiller<'_> {
     /// assignment, Nib has no row that shows it). Exit: a Nib row that
     /// fails, then rounding where promotion splits a copy.
     ///
-    /// DEVIATE D-RFP2 (#TBD, RFP-4): an arithmetic instruction that only reads
-    /// the value reads the cell as its memory operand (`fadd qword ptr [m]`),
-    /// with no `fld`. Fact: X86GenFoldTables.inc has no x87 arithmetic entry,
-    /// so LLVM reloads; floatassign folded, and nbody -O3 ran 36% more
-    /// instructions without it. Exit: remove if a clang-parity row shows it
-    /// unnecessary, or when the pin gains the fold.
+    /// DEVIATE D-RFP2 (owner x87, exit 2027-03-13, review 2027-01-14): an
+    /// arithmetic instruction, or a compare as its right operand, that only
+    /// reads the value reads the cell as its memory operand (`fadd qword ptr
+    /// [m]`, `fcomp dword ptr [m]`), with no `fld`. Fact: `LD_Fp32m` and
+    /// `LD_Fp64m` are `canFoldAsLoad` (X86InstrFPStack.td:387), but
+    /// X86GenFoldTables.inc has no x87 entry, so LLVM reloads. nbody -O3 ran
+    /// 36% more instructions without the arithmetic fold; the compare saves
+    /// QCport m16 187 B at -O2. Exit: when the pin gains the fold.
+    /// `foldMemoryOperand` with the load `what` of `cell` as LoadMI: `one`
+    /// reading `cell` in place of `reg`. An x87 `fld` folds as a reload of
+    /// the value does (`floatfold::read_from_cell`).
+    fn fold_load_into(
+        &self,
+        one: &Arc<Insn>,
+        reg: u32,
+        what: &Semantics,
+        cell: &Mem,
+    ) -> Option<Arc<Insn>> {
+        if what.op == Operation::FloatLoad && what.name.as_deref() == Some("fld") {
+            if one.group.is_some() || one.defines.contains(&reg) {
+                return None;
+            }
+            return crate::backend::floatfold::read_from_cell(one, reg, cell).map(Arc::new);
+        }
+        if !self.tii.can_fold_as_load(what) {
+            return None;
+        }
+        self.tii.fold_memory_operand_classed(one, reg, cell, &|value| self.is_xmm(value))
+    }
+
     fn spill_float_unit(
         &mut self,
         lis: &mut LiveIntervals,

@@ -16,10 +16,10 @@ fn has(
 }
 
 /// The m16 clang gives a packed local `align 1`. The pin's backend datalayout
-/// names no `S`, so it raised the local to 4 and zeroed it with
-/// `mov cx, 8; rep stosw`; with `S16` the raise stops at 2 bytes of stack
-/// alignment, the local stays at 1 and `mov cx, 16; rep stosb` zeroes it. The
-/// test was pinned to the unbounded raise and failed from #8570 on.
+/// names no `S`, so it raised the local to 4; with `S16` the raise stops at 2
+/// bytes of stack alignment. The test was pinned to the unbounded raise and
+/// failed from #8570 on. Its 70-byte clear shows the alignment: `rep stosd`
+/// at 4, `rep stosw` below.
 #[test]
 fn a_packed_local_is_not_raised_past_the_stack_alignment() {
     if !tools::needs("x86_16-wat") {
@@ -28,27 +28,25 @@ fn a_packed_local_is_not_raised_past_the_stack_alignment() {
     let dir = scratch::dir("m16raise");
     std::fs::write(
         dir.join("d.c"),
-        "typedef struct { float x, y, z; } Vec3;\n\
-         typedef struct { Vec3 norm; float dist; } Plane;\n\
+        "typedef struct { float x, y, z; short d; } Plane;\n\
          extern void use(Plane *);\n\
          void f(void)\n\
          {\n\
-             Plane planes[2];\n\
-             planes[0].norm.x = 1.0f; planes[0].norm.y = 0.0f; planes[0].norm.z = 0.0f; planes[0].dist = 0.0f;\n\
-             planes[1].norm.x = 0.0f; planes[1].norm.y = 1.0f; planes[1].norm.z = 0.0f; planes[1].dist = 0.0f;\n\
+             Plane planes[5] = {0};\n\
+             planes[1].y = 1.0f;\n\
              use(planes);\n\
          }\n",
     )
     .unwrap();
     let run = tools::cc("x86_16-wat")
         .env("LLRM_LLC", tools::llc())
-        .args(["-Os", "-w", "-c", "-march=i386", "-o"])
+        .args(["-O2", "-w", "-c", "-march=i386", "-o"])
         .arg(dir.join("d.o"))
         .arg(dir.join("d.c"))
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     let code = std::fs::read(dir.join("d.o")).unwrap();
-    assert!(has(&code, &[0xf3, 0xaa]), "no `rep stosb`");
-    assert!(!has(&code, &[0xf3, 0xab]), "a `rep stosw` zeroes the local: the raise passed the stack alignment");
+    assert!(has(&code, &[0xf3, 0xab]), "no `rep stosw`");
+    assert!(!has(&code, &[0xf3, 0x66, 0xab]), "a `rep stosd` zeroes the local: the raise passed the stack alignment");
 }
