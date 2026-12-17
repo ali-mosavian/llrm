@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/switchvalue.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/switchvalue.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/switchvalue.rs sha256:1e4a529a73cd325abdcd5cb6825b4eb50b8170f457fa5005dda43b37dc0fd408 -->
+<!-- src: crates/opt/llrm-transforms/src/switchvalue.rs sha256:718d0a868aa4988838a80446e991ab50ec96785a30571e68ac8a3f83bc6fc1e5 -->
 
 # switchvalue
 
@@ -50,10 +50,16 @@ to the folded block goes to a new block that loops.
   b1: switch i16 %x, label %cd [ 3, %cc ]    ==>                                  3, %cc ]
 ```
 
-| # | DEVIATE |
-|---|---|
-| D1 | No branch weights, no `DomTreeUpdater`. |
-| D2 | A pointer compared with `inttoptr` of a constant is not a value comparison (`getConstantInt`'s `inttoptr` arm); `null` is. |
+DEVIATE SWITCHVALUE-D1 (owner midend, exit 2027-03-13): no branch weights.
+Measured 2026-12-17: 0 of 201 switches in the 153 QB modules (-O0 IR) carry
+`!prof`, and the corpus's one `__builtin_expect` test has no switch: an
+input with weights (`__builtin_expect`, PGO) loses them here and keeps them
+in the pin.
+
+DEVIATE SWITCHVALUE-D2 (owner midend, exit 2027-03-13): a pointer compared
+with `inttoptr` of a constant is not a value comparison (`getConstantInt`'s
+`inttoptr` arm); `null` is. Not ablated (an omission): 9 `inttoptr` in the
+153 QB modules at -O0.
 
 ## Used by
 `switchopt::simplified`, the first step, and `simplifycfg::block_simplified`

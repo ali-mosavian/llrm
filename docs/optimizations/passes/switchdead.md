@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/switchdead.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/switchdead.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/switchdead.rs sha256:9015de9d10b341ccf390e7408393c027ebfe11386e35441ec672d039cbe7cc32 -->
+<!-- src: crates/opt/llrm-transforms/src/switchdead.rs sha256:66e2288079ec70f52574d9d72cd2b8c22a863740594823075cdfd57c248f2ec4 -->
 
 # switchdead
 
@@ -33,10 +33,16 @@ and a conditional branch.
     i32 5, label %z ]
 ```
 
-| # | DEVIATE |
-|---|---|
-| D1 | No branch weights, no `DomTreeUpdater`, no assumption cache. |
-| D2 | `collectPossibleValues` takes only integer, zero, null, undef and poison constants as constants. |
+DEVIATE SWITCHDEAD-D1 (owner midend, exit 2027-03-13): no branch weights, no
+assumption cache. Measured 2026-12-17: 0 of 201 switches in the 153 QB
+modules (-O0 IR) carry `!prof`, and the corpus's one `__builtin_expect` test
+has no switch: an input with weights (`__builtin_expect`, PGO) loses them
+here and keeps them in the pin. 6 `llvm.assume` in the 153 QB modules; not
+ablated (an omission).
+
+DEVIATE SWITCHDEAD-D2 (owner midend, exit 2027-03-13):
+`collectPossibleValues` takes only integer, zero, null, undef and poison
+constants as constants.
 
 ## Used by
 `switchopt::simplified`.
