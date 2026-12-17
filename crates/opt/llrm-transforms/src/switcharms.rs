@@ -28,11 +28,18 @@
 //!     i16 3, label %b3 ]
 //! ```
 //!
-//! | # | DEVIATE |
-//! |---|---|
-//! | D1 | No branch weights, no `DomTreeUpdater`. |
-//! | D2 | Step 3 has no `AssumptionCache`, so only bits the value itself fixes are known. |
-//! | D3 | Step 2 also removes the replaced default edge from the phis of the old default. |
+//! DEVIATE SWITCHARMS-D1 (owner midend, exit 2027-03-13): no branch weights.
+//! Measured 2026-12-17: 0 of 201 switches in the 153 QB modules (-O0 IR) carry
+//! `!prof`, and the corpus's one `__builtin_expect` test has no switch: an
+//! input with weights (`__builtin_expect`, PGO) loses them here and keeps them
+//! in the pin.
+//!
+//! DEVIATE SWITCHARMS-D2 (owner midend, exit 2027-03-13): step 3 has no
+//! `AssumptionCache`, so only bits the value itself fixes are known. 6
+//! `llvm.assume` in the 153 QB modules; not ablated (an omission).
+//!
+//! DEVIATE SWITCHARMS-D3 (owner midend, exit 2027-03-13): step 2 also removes
+//! the replaced default edge from the phis of the old default.
 //!
 //! # Used by
 //! `switchopt::simplified`.

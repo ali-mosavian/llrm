@@ -1042,6 +1042,10 @@ pub struct Tuning {
     /// `sink_select_arms`, only an arm that reads the select's other operand is
     /// sunk.
     pub sink_select_arms_needs_other_operand: bool,
+    /// DEVIATE SELBR-SPEED (`Tti::sinks_select_arms_at_speed`): at speed, where
+    /// there is a conditional move, a select's arm on its other operand is made
+    /// on its own path. false: the pin's, a `cmov` after both operands.
+    pub sink_select_arms_at_speed: bool,
     /// DEVIATE SELOPT-SIZE (`Tti::select_branch_smaller_at_size`): at -Os,
     /// where there is a conditional move, a select's arm only it reads is made
     /// on its own path. false: the pin's, a `cmov` after both operands.
@@ -1304,6 +1308,7 @@ impl Tuning {
         phi_constant_chains: false,
         sink_select_arms: false,
         sink_select_arms_needs_other_operand: false,
+        sink_select_arms_at_speed: false,
         select_branch_smaller_at_size: false,
         branch_constant_arm_selects: false,
         select_optimize_penalty: None,

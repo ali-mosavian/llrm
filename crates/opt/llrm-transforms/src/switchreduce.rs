@@ -23,9 +23,11 @@
 //! A rotate right by the shift puts the bits shifted off in the top, so a
 //! value that did not divide cleanly is large and takes the default.
 //!
-//! | # | DEVIATE |
-//! |---|---|
-//! | D1 | No branch weights (the pin keeps the switch's own). |
+//! DEVIATE SWITCHREDUCE-D1 (owner midend, exit 2027-03-13): no branch weights
+//! (the pin keeps the switch's own). Measured 2026-12-17: 0 of 201 switches in
+//! the 153 QB modules (-O0 IR) carry `!prof`, and the corpus's one
+//! `__builtin_expect` test has no switch: an input with weights
+//! (`__builtin_expect`, PGO) loses them here and keeps them in the pin.
 //!
 //! # Used by
 //! `switchopt::simplified`.
