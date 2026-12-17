@@ -4310,7 +4310,7 @@ impl Compiler {
                     operands.push(Operand::Constant(INTEGER, Number::Integer(files.len() as i64)));
                     self.emit_runtime_call("B$CLOS", Vec::new(), operands);
                 }
-                Statement::LineInput { file, prompt, destination, .. } => {
+                Statement::LineInput { file, prompt, keep_cursor, destination, .. } => {
                     if let Some(file) = file {
                         let (file, file_type) = self.expression(file)?;
                         let file = self.convert(file, file_type, INTEGER)?;
@@ -4334,7 +4334,7 @@ impl Compiler {
                             prompt,
                             Operand::Value(destination),
                             Operand::Constant(INTEGER, Number::Integer(0)),
-                            Operand::Constant(INTEGER, Number::Integer(1)),
+                            Operand::Constant(INTEGER, Number::Integer(i64::from(!keep_cursor))),
                         ],
                     );
                 }

@@ -624,6 +624,22 @@ fn fold_with_classes(
     if dests + sources != 1 && !tied {
         return None;
     }
+    // DEVIATE PI-4 (processimpdefs.rs): `sbb r, r` is `v := sbb v, w` with both
+    // reads undef. Its result does not depend on them only as one register,
+    // so `sbb [cell], w` would read the cell and a register the allocator gave
+    // `w` (`neg ecx; sbb [slot], eax`). The pin has `SETB_C32r`, with no
+    // operand to fold; the value is stored after the `sbb`.
+    if tied
+        && one.undefs.contains(&reg)
+        && what.sources.iter().skip(1).any(|loc| {
+            matches!(
+                loc,
+                Loc::Held(held) if held.value != reg && one.undefs.contains(&held.value)
+            )
+        })
+    {
+        return None;
+    }
     // The cell is the width of the value's slot. An operand named wider than
     // it (a dword zero defining a word value) would write the next slot too
     // (grep.c: `mov dword ptr [bp-20], 0` zeroed a neighbour): a move of a
@@ -1004,6 +1020,27 @@ mod tests {
         let cell = Mem::new(Some(Addr::new(Space::Frame, -2)), 2);
         let folded = fold_memory_operand(&Arc::new(add), 1, &cell, 16, &RegisterClasses::m16()).expect("folds");
         assert!(folded.undefs.is_empty(), "the folded add still names v1: {folded:?}");
+    }
+
+    /// `x ? -1 : 0` in a spilled function at m32 (the same at m16) -O1/-O2/-Os
+    /// was `neg ecx; sbb dword ptr [slot], eax`: both reads of `sbb v, v`
+    /// are undef, the fold put the destination in a cell nothing wrote and left
+    /// the source any register, so the flip mask of gd_put (SCREEN 13 PUT
+    /// PRESET, OR, XOR) was garbage.
+    #[test]
+    fn test_an_sbb_of_one_undef_register_is_not_folded_into_a_cell() {
+        let held = |value: u32| Loc::Held(Held { value, width: 2, offset: 0 });
+        let what = Semantics {
+            name: Some("sbb".into()),
+            dests: vec![held(1)],
+            sources: vec![held(1), held(2)],
+            ..Semantics::new(Operation::Binary)
+        };
+        let mut sbb = Insn::new(0, None, Some(what), vec![1], vec![]);
+        sbb.undefs = vec![1, 2];
+        let cell = Mem::new(Some(Addr::new(Space::Frame, -2)), 2);
+        let folded = fold_memory_operand(&Arc::new(sbb), 1, &cell, 16, &RegisterClasses::m16());
+        assert!(folded.is_none(), "{folded:?}");
     }
 
     /// rectwo -O1 m16 (88 B against main's 79): the loop's `test v, v` of a
