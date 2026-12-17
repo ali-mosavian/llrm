@@ -2278,7 +2278,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE UNROLL-OS-TRIAL-ANALYZED (owner x87, exit 2026-12-31): whether
+    /// DEVIATE UNROLL-OS-TRIAL-ANALYZED (owner m68k, exit 2026-12-31): whether
     /// the -Os trial measures a loop by the cost `analyzeLoopUnrollCost`
     /// finds once the trips' constants fold (a switch on the counter keeps
     /// one arm a trip), not by the copies' size. gcc's `cunroll`
