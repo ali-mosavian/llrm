@@ -4,7 +4,6 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 
 | Doc | Holds |
 |---|---|
-| [qb-round-os-card-2026-12-17](qb-round-os-card-2026-12-17.md) | QB rounding at -Os: +192 B over six benches, the stores no fold removes; user decision by 2027-01-14 |
 | [x2-card-2026-12-15](x2-card-2026-12-15.md) | X2 (x87 constant merge): no measured benefit; decide by 2026-12-27, else retire |
 | [llrm-cc-measure](llrm-cc-measure.md) | What llrm-cc costs and emits beside the pin: `tools/cc_cost.py`, method, rows, withdrawn tables |
 | [early-taildup-plan](early-taildup-plan.md) | Early Tail Duplication translation: pin functions and lines, what LIR gives it, three steps with dates (2026-11-03..08) |
