@@ -314,15 +314,12 @@ procedure's own `DIM` or `REDIM` states a bound, `UBOUND` is that value and read
 lets the inliner take it; by reference it stays a call
 ([#114](https://github.com/ali-mosavian/llrm/issues/114)).
 
-C and BASIC compile to a reduced loop. Loop strength reduction
+All three compile to a reduced loop. Loop strength reduction
 ([#98](https://github.com/ali-mosavian/llrm/issues/98)) biases each array's base to
 its end, so one counter, running up to zero, indexes both arrays and its flags end
-the loop. C's counter is the byte offset: six instructions. BASIC's counts elements,
+the loop. C's counter is the byte offset: six instructions. BASIC's and Nib's count elements,
 so a `lea` doubles it on each pass: seven. The product is a 32-bit `imul` in `eax`,
 without a runtime call.
-
-Nib's loop is not reduced. It indexes from 1, tests both lengths, spills `total` and
-reloads each array's data offset on every pass: fifteen instructions in two blocks.
 
 ## Validate
 
