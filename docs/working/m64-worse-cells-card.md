@@ -4,6 +4,7 @@ TL;DR: QB bench instrs:u at tip d9710a5db3, m64: four cells worse than best beyo
 
 ## single.bas, -O3, 156.73M vs gcc 149.20M (+5.0%): row QB-O3-SINGLE-IFCVT
 Traced: see `qb-o3-cause-cards-2026-12-06.md`. One handler (`sngl_cmp` in `exec_loop`): gcc keeps `test; js`, we and the pin emit `cmovns`. gcc's choice is RTL if-conversion (`noce_*`), a pass outside the pin.
+Counted at 8a4e3b03e4 (callgrind, per mnemonic): the handler runs 1,504,500 times and costs +5.0 instructions per dispatch (156.46M v 148.94M). Ours runs the abs-select as `mov; neg; test; cmovns` twice, always; gcc `test; js` and skips the `neg`. Ours also has the tail-merged `jmp` into the shared cell (one more `jmp` per dispatch). A cheap-arm select-to-branch rule would be fitted to instrs:u (clocks may favour the cmov): parked, owner m64b, re-measure 2027-01-14.
 
 ## dbl_fn.bas, -O3, 122.89M vs gcc 121.41M (+1.2%): row QB-O3-DBLFN-BODY
 FUNCSPEC-O3 took it from 141.39M (+16.5%). Residual: `by_function` is inlined into `pfpu_fn` and `pfpu_dfn` by both compilers (no `by_function` symbol in either binary). `pfpu_dfn` is 115.1M ours against gcc 101.8M plus its `control.constprop` clones 7.3M (clones of `control`, not of `by_function`): the inlined body is +5.5% on ours, hidden in the total by cheaper `dubl_fn` and `exec_loop`. Untraced beyond that perf split; no first differing pass.
