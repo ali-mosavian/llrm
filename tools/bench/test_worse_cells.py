@@ -92,7 +92,7 @@ def test_a_cell_equal_in_clocks_but_worse_priced_is_listed(tmp_path):
     ours = {"code_bytes": 100, "clocks": 100, "priced_clocks": 103}
     rows, _, missing = worse_cells.worse({"p/c/O2": ours}, tmp_path)
     assert [key for key, _ in rows] == ["p/c/O2"] and "clk 103 vs 100(bcc)" in rows[0][1][0], rows
-    assert not [line for line in missing if not line.startswith("note: ")], missing
+    assert not [line for line in missing if line.startswith("note: ")], missing
 
 
 def test_stored_references_without_priced_clocks_are_judged_on_clocks_and_say_so(tmp_path):
