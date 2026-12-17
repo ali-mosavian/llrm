@@ -507,7 +507,7 @@ impl FunctionPass for SelectArms {
                     in_place = true;
                     keeps_select = true;
                     wide = !size && tti.sinks_select_arms_at_speed();
-                    size && tti.select_branch_smaller_at_size()
+                    (size && tti.select_branch_smaller_at_size()) || wide
                 } else {
                     in_place = tti.sinks_select_arms_needs_other_operand();
                     tti.sinks_select_arms() && (!size || tti.sinks_select_arms_for_size())
