@@ -7459,6 +7459,26 @@ fn constrained_narrow_and_unsigned_conversions_select_to_sse_at_m64() {
     }
 }
 
+/// `*out = (double)long_double` under `FENV_ACCESS ON` (QuickrBasic
+/// `pfpu_dfn`): the constrained `fptrunc` went through a stack slot and an xmm
+/// register, `fstp [slot]; movsd xmm0, [slot]; movsd [out], xmm0`, 2
+/// instructions too many per call (dbl_fn -O3: +2.0M of 123.6M). It is one
+/// `fstp` into `*out` (DEVIATE SD227).
+#[test]
+fn a_constrained_long_double_narrowed_into_a_store_is_one_fst() {
+    for ty in ["double", "float"] {
+        let short = if ty == "double" { "f64" } else { "f32" };
+        let text = format!(
+            "target datalayout = \"@m64-datalayout@\"\ndefine void @f(x86_fp80 %x, ptr %p) strictfp {{\n  %t = call {ty} @llvm.experimental.constrained.fptrunc.{short}.f80(x86_fp80 %x, metadata !\"round.dynamic\", metadata !\"fpexcept.strict\") strictfp\n  store {ty} %t, ptr %p\n  ret void\n}}\ndeclare {ty} @llvm.experimental.constrained.fptrunc.{short}.f80(x86_fp80, metadata, metadata)\n"
+        );
+        let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag"]), &text, "f")
+            .unwrap_or_else(|error| panic!("{ty}: {error:?}"));
+        let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+        assert!(listing.contains("fstp"), "{ty}: no fstp\n{listing}");
+        assert!(!listing.contains("movs"), "{ty}: the value went through an xmm register\n{listing}");
+    }
+}
+
 /// A constrained `rint` of a `float` or `double` at m64 was refused ("floating
 /// instruction has no conversion rule: frndint"): the x87's instruction was
 /// chosen for a value in an SSE register. The pin calls `rintf`/`rint` (no
