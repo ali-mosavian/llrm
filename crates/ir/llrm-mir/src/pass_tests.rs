@@ -1072,6 +1072,60 @@ fn a_late_pass_that_adds_what_it_said_it_would_not_fails_the_stale_check() {
     assert!(message.contains("lies added a memory operation"), "{message}");
 }
 
+/// `Size`, whose fresh result for the oracle drops the one instruction a pass
+/// added (what `settled` is for: facts no pass can contradict).
+struct SizeLessOne;
+
+impl ModuleAnalysis for SizeLessOne {
+    type Result = usize;
+    const NAME: &'static str = "size-less-one";
+    fn run(
+        module: &Module,
+        analyses: &mut ModuleAnalyses,
+    ) -> usize {
+        Size::run(module, analyses)
+    }
+    fn settled(
+        module: &Module,
+        analyses: &mut ModuleAnalyses,
+    ) -> usize {
+        Size::run(module, analyses).saturating_sub(1)
+    }
+    fn covers(
+        stale: &usize,
+        fresh: &usize,
+    ) -> bool {
+        fresh <= stale
+    }
+}
+
+/// `LLRM_CHECK_STALE` compares a held result with `settled`, and
+/// `LLRM_CHECK_STALE=strict` with `run`: the facts `settled` leaves out are
+/// excused by default and refused when strict.
+#[test]
+fn the_stale_check_compares_with_the_settled_result_and_strict_with_the_run() {
+    let lies = |passes: &mut PassManager| {
+        passes.require::<SizeLessOne>();
+        passes.freeze::<SizeLessOne>();
+        passes.add(Lies);
+    };
+    crate::passes::check_stale(true);
+    let mut passes = PassManager::default();
+    lies(&mut passes);
+    let default = passes.run_module(&mut module(), Rc::new(Neutral));
+    crate::passes::check_stale_strict(true);
+    let strict = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut passes = PassManager::default();
+        lies(&mut passes);
+        passes.run_module(&mut module(), Rc::new(Neutral))
+    }));
+    crate::passes::check_stale_strict(false);
+    crate::passes::check_stale(false);
+    assert!(default.is_ok(), "the settled result excuses the added instruction");
+    let message = *strict.expect_err("strict compares with run").downcast::<String>().expect("a message");
+    assert!(message.contains("lies added a memory operation"), "{message}");
+}
+
 /// A module pass that changes the module.
 struct Edits;
 

@@ -1542,6 +1542,32 @@ pub(super) fn lower_and_to_bt(
     Some((flags, if cc == CondCode::SetEq { cond::AE } else { cond::B }))
 }
 
+/// The unsigned order of a runtime routine's flags answer that a signed compare
+/// of it with zero asks: `x > 0`, `x >= 0`, `x < 0` and `x <= 0`,
+/// whichever bound (0, -1 or 1) the combiner left them with. The zero it
+/// compares with is the second value.
+fn flags_order(
+    dag: &mut SelectionDAG,
+    op0: SDValue,
+    op1: SDValue,
+    cc: CondCode,
+) -> Option<(CondCode, SDValue)> {
+    if dag.opcode(op0) != super::x86isd::LLRM_CALL_FLAGS {
+        return None;
+    }
+    let vt = dag.value_type(op1);
+    let bits = dag.constant(op1)?;
+    let all_ones = bits == llrm_codegen::backend::selectiondag::fold::mask(vt.size_in_bits());
+    let order = match (cc, bits, all_ones) {
+        (CondCode::SetGt, 0, _) | (CondCode::SetGe, 1, _) => CondCode::SetUGt,
+        (CondCode::SetGe, 0, _) | (CondCode::SetGt, _, true) => CondCode::SetUGe,
+        (CondCode::SetLt, 0, _) | (CondCode::SetLe, _, true) => CondCode::SetULt,
+        (CondCode::SetLe, 0, _) | (CondCode::SetLt, 1, _) => CondCode::SetULe,
+        _ => return None,
+    };
+    Some((order, dag.get_constant(0, vt)))
+}
+
 /// `emitFlagsForSetcc`: the flags and the condition-code constant.
 fn emit_flags_for_setcc(
     dag: &mut SelectionDAG,
@@ -1586,6 +1612,14 @@ fn emit_flags_for_setcc(
         let code = if cc == CondCode::SetEq { cond::AE } else { cond::B };
         return (SDValue { node: new.node, res: 1 }, cond_code(dag, code));
     }
+    // A runtime routine's flags are a REPE CMPSB's, which BC reads with JA and
+    // JB: a string orders as unsigned bytes. The IR compares the
+    // answer's sign with 0 (signed: an unsigned `< 0` would fold to false), and
+    // the combiner may have moved the bound to -1 or 1.
+    let (cc, op1) = match flags_order(dag, op0, op1, cc) {
+        Some((cc, zero)) => (cc, zero),
+        None => (cc, op1),
+    };
     let mut rhs = op1;
     let code = translate_cc(dag, cc, &mut rhs);
     let flags = emit_cmp(dag, op0, rhs, code);

@@ -112,3 +112,15 @@ fn cubic_work_is_over_the_floor() {
     });
     assert!(ratio > CUBIC_FLOOR, "4x the input took {ratio:.1}x the CPU time");
 }
+
+/// Each split built the whole successor table again, reading every
+/// instruction of the function: 1,364 builds were 1.6 Gi, 3% of QB `synth.c`'s
+/// 68000 -O2 compile. One build, patched at each split.
+#[test]
+fn the_successor_table_is_built_once_however_many_edges_are_split() {
+    let mut function = diamonds(50);
+    let (before, blocks) = (llrm_spike_mf::regalloc::successor_tables_built_on_this_thread(), function.blocks.len());
+    split_flag_edges::<Two, _>(&mut function);
+    assert!(function.blocks.len() >= blocks + 50, "{} edges were split", function.blocks.len() - blocks);
+    assert_eq!(llrm_spike_mf::regalloc::successor_tables_built_on_this_thread() - before, 1);
+}

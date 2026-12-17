@@ -566,9 +566,12 @@ impl Fps<'_> {
         } else if what.op == Operation::Compare
             && operands.len() == 1
             && results.is_empty()
-            && matches!(what.sources.as_slice(), [Loc::Held(_), Loc::Mem(_)])
+            && matches!(
+                what.sources.as_slice(),
+                [Loc::Held(_)] | [Loc::Held(_), Loc::Mem(_)]
+            )
         {
-            self.handle_compare_memory(step, operands[0], what.sources[1].clone())?;
+            self.handle_compare_one(step, operands[0], what.sources.get(1).cloned())?;
         } else if what.op == Operation::FloatLoad && operands.is_empty() && !results.is_empty() {
             // `handleZeroArgFP`.
             self.emit(Semantics { dests: vec![st(0)], ..what });
@@ -1065,18 +1068,23 @@ impl Fps<'_> {
         Ok(())
     }
 
-    /// `left` against a cell: `fcom m`.
-    fn handle_compare_memory(
+    /// `left` against a cell, `fcom m`, or against +0.0, `ftst`.
+    fn handle_compare_one(
         &mut self,
         step: &Step,
         left: u32,
-        cell: Loc,
+        cell: Option<Loc>,
     ) -> Result<(), Raised> {
         self.move_to_top(left)?;
         let what = self.one().what.clone().expect("a floating instruction has semantics");
         let integer = what.name.as_deref().is_some_and(|name| name.starts_with("fi"));
-        let name = if integer { "ficom" } else { "fcom" };
-        self.emit(Semantics { name: Some(name.into()), dests: Vec::new(), sources: vec![st(0), cell], ..what });
+        let name = match &cell {
+            None => "ftst",
+            Some(_) if integer => "ficom",
+            Some(_) => "fcom",
+        };
+        let sources = std::iter::once(st(0)).chain(cell).collect();
+        self.emit(Semantics { name: Some(name.into()), dests: Vec::new(), sources, ..what });
         if step.kills(left) {
             self.pop_stack_after();
         }
