@@ -143,9 +143,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // x_primes 100 -> 85), gap to best(gcc, clang) 4361 -> 4102 B. Os is
         // strict bytes, clocks not bound:
         // shellsort/x_isqrt/x_popcount/x_collatz +9..11%, 8 others +-1%. ROW
-        // M32-RS1-COLLATZ (owner x86-m32-bytes, exit 2026-11-27): x_collatz
-        // 84 -> 85 B (best 74), an unrotated inner loop changes the outer
-        // loop's registers (cause card to the greedy owners).
+        // M32-RS1-COLLATZ closed 2026-12-17: it asked why RS1 made x_collatz
+        // one byte larger (84 -> 85 B, best 74); at a3feec213c x_collatz is 87
+        // B with RS1 and 91 B without, so RS1 no longer costs it a byte.
         // Renewed 2026-12-17 (tip a3feec213c, off minus on, one A/A each):
         // m32 -Os
         // `tests/run/c` 236 linked cells, 5 larger off (+120 B, worst idioms
