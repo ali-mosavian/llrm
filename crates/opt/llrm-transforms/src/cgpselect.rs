@@ -497,6 +497,7 @@ impl FunctionPass for SelectArms {
         let size = self.size;
         let mut in_place = false;
         let mut keeps_select = false;
+        let mut wide = false;
         let wanted = analyses
             .outer()
             .target()
@@ -505,6 +506,7 @@ impl FunctionPass for SelectArms {
                 |tti| if tti.has_cmov() {
                     in_place = true;
                     keeps_select = true;
+                    wide = !size && tti.sinks_select_arms_at_speed();
                     size && tti.select_branch_smaller_at_size()
                 } else {
                     in_place = tti.sinks_select_arms_needs_other_operand();
@@ -514,7 +516,7 @@ impl FunctionPass for SelectArms {
         let fused = |bits: u32, signed: bool| {
             analyses.outer().target().tti().is_some_and(|tti| tti.has_div_rem_op(bits, signed))
         };
-        if wanted && select_arms_sunk(unit.context, unit.function, in_place, keeps_select, &fused) {
+        if wanted && select_arms_sunk(unit.context, unit.function, in_place, keeps_select, wide, &fused) {
             PreservedAnalyses::none()
         } else {
             PreservedAnalyses::all()
@@ -545,10 +547,11 @@ pub fn select_arms_sunk(
     function: &mut Function,
     in_place: bool,
     keeps_select: bool,
+    wide: bool,
     fused: &dyn Fn(u32, bool) -> bool,
 ) -> bool {
     let mut changed = false;
-    while let Some((select, yes, no)) = sinkable(context, function, in_place, keeps_select, fused) {
+    while let Some((select, yes, no)) = sinkable(context, function, in_place, keeps_select, wide, fused) {
         sunk(function, select, yes, no);
         changed = true;
     }
@@ -561,12 +564,14 @@ fn sinkable(
     function: &Function,
     in_place: bool,
     keeps_select: bool,
+    wide: bool,
     fused: &dyn Fn(u32, bool) -> bool,
 ) -> Option<(InstId, Option<InstId>, Option<InstId>)> {
     for &block in function.layout() {
         for select in function.iter_block(block) {
             let one = function.instruction(select);
-            if one.opcode != Opcode::Select || !matches!(context.types.int_bits(one.ty), Some(8 | 16 | 32)) {
+            let bits = context.types.int_bits(one.ty);
+            if one.opcode != Opcode::Select || !(matches!(bits, Some(8 | 16 | 32)) || (wide && bits == Some(64))) {
                 continue;
             }
             let [Operand::Value(_), yes, no] = one.operands[..] else { continue };
@@ -587,7 +592,7 @@ fn sinkable(
                     arm.is_some_and(|arm| function.instruction(arm).operands.contains(&other))
                 };
                 if !(yes_arm.is_some() != no_arm.is_some() && (on_other(yes_arm, no) || on_other(no_arm, yes)))
-                    || (keeps_select && splits_folded_address(function, block, select))
+                    || (keeps_select && !wide && splits_folded_address(function, block, select))
                 {
                     continue;
                 }

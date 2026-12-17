@@ -1715,6 +1715,10 @@ impl Tti for X86 {
         self.tuning.sink_select_arms_needs_other_operand
     }
 
+    fn sinks_select_arms_at_speed(&self) -> bool {
+        self.tuning.sink_select_arms_at_speed
+    }
+
     fn select_branch_smaller_at_size(&self) -> bool {
         self.tuning.select_branch_smaller_at_size
     }

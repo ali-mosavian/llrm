@@ -2703,6 +2703,19 @@ pub trait Tti {
         false
     }
 
+    /// DEVIATE SELBR-SPEED (owner m64, exit 2027-03-13; measured 2026-12-17,
+    /// m64 instructions:u: `single` -3.8%, arrays -2.4%, locelem -2.4%; none of
+    /// the 14 programs worse): at speed, with a conditional move, a select
+    /// whose single-use arm is one operation on its other operand (`c ? x >> 29
+    /// : x`, `c ? x : -x`) is a branch around the operation, at the width of a
+    /// register and even where it parts an address from its access. The pin's
+    /// `X86CmovConversion` visits only innermost loops (X86CmovConversion.cpp:
+    /// 246-249): a select in a loop with an inner loop stays a `cmov` after
+    /// both operands. false: the pin's.
+    fn sinks_select_arms_at_speed(&self) -> bool {
+        false
+    }
+
     /// `Tuning::select_optimize_penalty`: `SelectOptimize` runs (the pin's
     /// `llc` leaves it off) and a mispredicted branch costs this many
     /// clocks.
