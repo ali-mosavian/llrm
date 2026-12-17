@@ -544,6 +544,21 @@ fn two_zero_tails(inserted: bool) -> LirBody {
     )
 }
 
+/// `LLRM_TAILMERGE_TRACE`: a merge made says which block kept the tail, which
+/// went into it, how long the common tail is and the rule that allowed it;
+/// untraced, no line. Without the line, the cmov tail-merge gap on `exec_loop`
+/// could not be compared with the pin's `branch-folder` output.
+#[test]
+fn test_a_traced_merge_names_the_blocks_length_and_rule() {
+    let source = placed(&two_zero_tails(true)).unwrap();
+    let (merged, lines) = tailmerge::folded(&source, false, None, true, false, true).unwrap();
+    assert!(merged.is_some());
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0], "TAILMERGE placed=true min=3 keep=10(1) into=[20(1)] len=1 because=pred");
+    let (_, silent) = tailmerge::folded(&source, false, None, true, false, false).unwrap();
+    assert!(silent.is_empty());
+}
+
 /// Every arm of a join was seen whole (`Seq` of 41 items) to hash its last
 /// instruction, 82 items built where the pin reads three per arm
 /// (`HashEndOfMBB`, BranchFolding.cpp:362).
