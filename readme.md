@@ -1,54 +1,72 @@
 # llrm -- Low Level Real Machine
 
-`llrm` is a compiler suite for 16-bit real-mode DOS (and a flat 32-bit DOS target) that aims at GCC/LLVM-quality
-code. Every frontend raises to one SSA IR (MIR), shares one optimizer and x86 backend, and writes linkable OMF
-`.OBJ` files. For people who build llrm, use its compilers or work on it; documentation starts at [docs](docs/readme.md), and
-[comparison](docs/comparison/readme.md) sets its output beside other compilers'.
+`llrm` is a compiler suite that aims at GCC/LLVM-quality code, from 16-bit real-mode DOS to x86-64, arm64, m68k, 6502, z80 and WebAssembly. QuickBASIC-family source, Nib and BC-built objects raise to one SSA IR (MIR), and C comes from clang as LLVM IR. One optimizer and one backend per target write the object. The optimizer and backend are translated from LLVM at one pinned commit ([`toolchain/clang/pin`](toolchain/clang/pin)), in LLVM's order ([target architecture](docs/architecture/target-architecture.md)). For people who build llrm, use its compilers or work on it; documentation starts at [docs](docs/readme.md), and [comparison](docs/comparison/readme.md) sets its output beside other compilers'.
 
-![llrm pipeline: QuickBASIC, Nib and C raise through HIR and BC objects straight to MIR; one target-neutral optimizer; one x86 real-mode backend](docs/architecture/pipeline.svg)
+![llrm pipeline: source frontends and BC objects raise to MIR; one target-neutral optimizer; one backend per target writes the object](docs/architecture/pipeline.svg)
 
 MIR passes are machine-independent; only lowering, allocation and peephole see registers or instructions
 ([the MIR boundary](docs/architecture/split.md)). The goal is output within 1.5x of a hand-derived modern-compiler
-listing for every suite program; [measurement](docs/working/measurement/readme.md) says how it is measured.
+listing for every suite program, and compile time within 1.5x of clang's;
+[measurement](docs/working/measurement/readme.md) says how each is measured.
 
 ## Programs
 
-Each is built from `src/bin`. `llrm-qb` is the default `cargo run` target.
+Each is built from `src/bin`, except the per-target backends, which come from their targets' crates. `llrm-qb` is the default `cargo run` target.
 
 | Program | Does |
 |---|---|
-| `llrm-qb` | QuickBASIC-family source (QB 4.5, QBasic 1.1, PDS 7.1, VBDOS, QuickrBASIC) to an object; see [the dialects](docs/frontends/qb/dialects.md) |
-| `llrm-c` | C, through a patched Open Watcom front end (`toolchain/owshim/`), to an object; see [the front end](docs/frontends/c/ow-contract.md) |
+| `llrm-qb` | QuickBASIC-family source (QB 4.5, QBasic 1.1, PDS 7.1, VBDOS, QuickrBASIC) to an object, for x86 at 16, 32 and 64 bits, or with `--arm64=linux\|darwin` or `--wasm32`; see [the dialects](docs/frontends/qb/dialects.md) |
+| `llrm-cc` | A `cc`-compatible driver: C through the pinned clang, then the target's backend, to an object or an executable; see [C through clang](docs/frontends/c/clang-route.md) |
+| `llrm-llc` | LLVM IR text to an object for the x86 targets, the backend `llrm-cc` runs after clang: `llrm-llc [-O2] [-m64] [-S] [-o OUT] FILE.ll` |
+| `llrm-arm64-llc`, `llrm-m68k-llc`, `llrm-z80-llc`, `llrm-6502-llc`, `llrm-wasm-llc` | The same for each other target; `llrm-cc` picks the one its target row names |
 | `llrm-nib` | Nib, llrm's own language, to an object; see [the language](docs/frontends/nib/readme.md) |
-| `llrm-omf` | A small input route: objects written by QuickBASIC's BC, raised to MIR and compiled afresh; see [BC objects](docs/frontends/bc.md) |
-| `llrm-mir` | Reads and verifies MIR text and writes it back; `--run [--entry NAME] [--fuel N]` runs `@main` on the interpreter; `--ivs` prints each innermost loop's induction-variable count |
+| `llrm-omf` | A small input route: objects written by QuickBASIC's BC, raised to MIR and compiled afresh for x86 real mode; see [BC objects](docs/frontends/bc.md) |
+| `llrm-mir` | Reads and verifies MIR text and writes it back; `--run [--entry NAME] [--fuel N]` runs `@main` on the interpreter; `--ivs` prints each innermost loop's induction-variable count; the other modes are listed at the top of `src/bin/llrm-mir.rs` |
+| `llrm-pass` | Runs one MIR pass once on each function of a MIR file and writes the module back: `llrm-pass [-On] PASS FILE`; `--order PASS@SLOT` runs one slot of LLVM's order |
 | `llrm-run` | Runs a Nib module's entry on the host HIR interpreter: `llrm-run [-m16\|-m32] SOURCE.nib [ENTRY] [INTEGER...]` |
 | `nibfront` | Nib's front end alone: `--tokens`, `--syntax`, or `--declare h\|bi\|inc` for C, QuickBASIC and assembler declarations of a module |
 | `nib-lsp` | Nib's language server; see [the server](docs/frontends/nib/lsp.md) |
 
-Floating point is native x87, so a coprocessor is required. The crates behind these programs are in
+On the DOS targets floating point is native x87, so a coprocessor is required. The crates behind these programs are in
 [crates](docs/reference/crates.md).
+
+## Targets
+
+| Target | What it is | Crate |
+|---|---|---|
+| `x86-m16` | 16-bit real-mode DOS, far calls, 386+ instructions under prefixes; OMF objects | [`llrm-x86-m16`](crates/target/llrm-x86-m16) |
+| `x86-m32` | Flat 32-bit, DOS under DOS/32A; OMF objects | [`llrm-x86-m32`](crates/target/llrm-x86-m32) |
+| `x86-m64` | x86-64, ELF objects; `llrm-cc`'s default target; see [the spike](docs/architecture/x86-64-spike.md) | [`llrm-x86-m64`](crates/target/llrm-x86-m64) |
+| `arm64` | arm64, ELF on Linux and Mach-O on macOS; see [parity with the pin](crates/target/llrm-arm64/PARITY.md) | [`llrm-arm64`](crates/target/llrm-arm64) |
+| `m68k` | 68000 to 68060, ELF on Linux; see [parity with the pin](crates/target/llrm-m68k/PARITY.md) | [`llrm-m68k`](crates/target/llrm-m68k) |
+| `6502` | 6502 and 65C02, ca65 assembly text for sim65 and cc65 | [`llrm-6502`](crates/target/llrm-6502) |
+| `z80` | Z80, sdasz80 assembly text | [`llrm-z80`](crates/target/llrm-z80) |
+| `wasm32` | WebAssembly with 32-bit linear memory, a freestanding object for `wasm-ld`; see [the libc plan](docs/working/wasm-libc-plan.md) | [`llrm-wasm`](crates/target/llrm-wasm) |
+
+The x86 targets are described in [targets](docs/machine/targets.md), their calling conventions in [abi](docs/abi/readme.md), and the `llrm-cc` rows of every target in [targets.toml](crates/driver/llrm-cc/targets.toml). [QuickrBASIC bars](docs/working/qb-bars.md) sets the QuickrBASIC product's modules beside gcc and clang, per target and level.
 
 ## Build
 
 ```sh
-cargo build --release
+cargo build --release --workspace --bins
 ```
 
-The default feature `toolchain` bootstraps what the compilers and tests need:
+The default feature `toolchain` bootstraps what the tests need:
 
 | Feature | Builds |
 |---|---|
-| `wccq` | Open Watcom's front end for `llrm-c` (`toolchain/owshim/`) |
 | `jw` | `jwasm` and `jwlink` |
 | `dosrun` | the headless DOSBox-X the DOS tests run on |
 
 Their binaries land in `target/<profile>`. Sources are cloned under `$XDG_CACHE_HOME/llrm` (`~/.cache/llrm` when
 unset), one tree per pinned commit, made whole or not at all, so worktrees and parallel builds share them safely.
-`$OWROOT` names an existing Open Watcom tree to use instead of cloning one. The scripts need a Unix host.
+The scripts need a Unix host. Without default features the build bootstraps nothing. `gcc-gpl` adds gcc-derived
+estimates under GPL-3.0-or-later and is off by default.
 
-`--no-default-features --features wccq` builds only the front end the library tests need. Without any feature the
-build bootstraps nothing; `llrm-c` then has no Open Watcom front end.
+`llrm-cc` needs a clang. `sh toolchain/clangbuild.sh pin` builds the pinned one and prints its directory;
+`LLRM_PIN_CLANG` names its `bin/clang`. The m16 and m68k rows need the patched clangs `clangbuild.sh m16` and `m68k`
+build, named by `LLRM_CLANG_M16` and `LLRM_CLANG_M68K`; the wasm32 row takes a clang with the WebAssembly target in
+`LLRM_CLANG_WASM`.
 
 On Debian or Ubuntu the toolchain needs:
 
@@ -63,33 +81,34 @@ The Rust toolchain is pinned by `rust-toolchain.toml`. Python tools run through 
 
 ```sh
 target/release/llrm-qb PROGRAM.BAS --dialect qb45 --runtime qb45 -o PROGRAM.OBJ
-target/release/llrm-c program.c -o PROGRAM.OBJ
+target/release/llrm-cc --target=x86_16-dos-rp3 -O2 -c program.c -o PROGRAM.OBJ
+target/release/llrm-cc -O2 program.c -o program
 target/release/llrm-nib program.nib -o PROGRAM.OBJ
 target/release/llrm-omf MAIN.OBJ DRAW.OBJ -o build/optimized -march=i486
 ```
 
 `llrm-qb`'s default runtime is llrm's own; `--runtime qb45|pds71|vbdos` selects a Microsoft one, and the default
-dialect is `vbdos`. `llrm-omf` takes every object of a program in LINK order, ignores `.LIB` arguments, writes
-`-o` as the object (one input) or a directory (several), and writes nothing unless every object succeeds.
+dialect is `vbdos`. `llrm-cc --target=NAME` names a row of `targets.toml`, `x86_64-linux` by default; the `-O` level
+and `-f[no-]unroll-loops` are its own and everything else is clang's. `llrm-omf` takes every object of a program in
+LINK order, ignores `.LIB` arguments, writes `-o` as the object (one input) or a directory (several), and writes
+nothing unless every object succeeds.
 
-`llrm-qb`, `llrm-c`, `llrm-nib` and `llrm-omf` share gcc-named options:
+`llrm-qb`, `llrm-nib`, `llrm-llc` and `llrm-omf` share gcc-named options:
 
 | Option | Does |
 |---|---|
 | `-O0` `-O1` `-O2` `-O3` `-Omax` `-Os` `-Oz` `-Og` | Optimization level; `-O2` is the default. What each level turns on: [levels](docs/reference/levels.md) |
 | `-f[no-]PASS` | One pass on or off by gcc's name, for example `unroll-loops`, `inline-functions`, `strength-reduce`, `gcse`, `tree-dse`; the names are the `PASSES` table in `crates/codegen/llrm-codegen/src/driver/flags.rs` |
-| `-march=CPU`, `-mtune=CPU` | The processor, gcc's name for it (`i386` through `core2`) |
-| `-m16`, `-m32` | The target; `-fobject-format=omf\|elf\|macho\|coff` its object format |
+| `-march=CPU`, `-mtune=CPU` | The processor, gcc's name for it, for example `i486`, `pentium` or `core2` |
+| `-m16`, `-m32`, `-m64` | The x86 target; `-fobject-format=omf\|elf\|macho\|coff` its object format |
+| `-mabi=ABI` | The calling convention, where a target has several; see [selection](docs/abi/selection.md) |
 | `-fsanitize=CHECKS`, `-ftrapv`, `-fwrapv` | Run-time checks: `bounds`, `integer-divide-by-zero`, `signed-integer-overflow`, `stack`, or `undefined` (the first three); see [semantic switches](docs/reference/semantics/readme.md) |
 | `-g` | Debug information; see [formats](docs/formats/readme.md) |
 | `-S` | Writes the assembly listing instead of an object |
-| `--dump DIR` | Writes every stage to `DIR`, for diffing; `llrm-qb`, `llrm-c` and `llrm-nib` take it, and `LLRM_MIR_STAGES=DIR` does the same for any of them |
+| `--dump DIR` | Writes every stage to `DIR`, for diffing; `llrm-qb`, `llrm-nib`, `llrm-cc` and `llrm-llc` take it, and `LLRM_MIR_STAGES=DIR` does the same for any of them |
 
 `llrm-qb --runtime-frames` calls the runtime's frame entry and exit in every procedure, so its frame chain, stack check
 and event poll are there to debug against. `--own-frames` is accepted and does nothing.
-
-One loop in three languages, compiled with `-S` and compared: [examples/dot](examples/dot).
-[Loop strength reduction](docs/optimizations/passes/lsr_pass.md) says what the backend does with it.
 
 ## Example
 
@@ -206,7 +225,7 @@ in `ax` and `cx`. `zip` pairs the elements until the shorter slice ends, so ther
 `cx` runs from -n up to 0 and both arrays are addressed from their ends.
 Indexing, `a[i]`, checks every access and calls `N$EBND` on a bad one.
 
-BASIC, `llrm-qb dot.bas --dialect pds71 --runtime qb45 -march=i486 -O3 --whole-program -fno-inline=DOT -S` (DOT is called once, and would go into its caller):
+BASIC, `llrm-qb dot.bas --dialect pds71 --runtime qb45 -march=i486 -Omax --whole-program -fno-inline=DOT -S` (DOT is called once, and would go into its caller):
 
 ```basic
 DECLARE FUNCTION Min% (BYVAL x AS INTEGER, BYVAL y AS INTEGER)
