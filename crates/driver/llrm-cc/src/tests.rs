@@ -797,3 +797,21 @@ fn the_watcom_regcall_row_places_inreg_and_a_regparm_build_under_watcom_does_not
     assert!(!places_inreg(&table["x86_32-linux"], &built("-mabi=watcom -mregparm=3 -c x.c")));
     assert!(places_inreg(&table["x86_32-linux"], &built("-mabi=sysv -c x.c")));
 }
+
+/// DEVIATE OMIT-FP: the arm64 Linux rows take `-fomit-frame-pointer` above -O0
+/// (the pin's clang built an x29 frame in every non-leaf function: -30,152 B of
+/// 532,651 over QuickrBasic -Os), unless the command line says either way; the
+/// macOS row and -O0 keep clang's default.
+#[test]
+fn the_arm64_linux_rows_omit_the_frame_pointer_when_optimizing() {
+    let table = targets(TARGETS).unwrap();
+    let omits = |row: &str, line: &str| clang_flags(&table[row], &built(line)).iter().any(|f| f == "-fomit-frame-pointer");
+    for row in ["arm64-linux", "arm64-glibc"] {
+        for line in ["-O1 -c x.c", "-O2 -c x.c", "-O3 -c x.c", "-Os -c x.c"] {
+            assert!(omits(row, line), "{row} {line}");
+        }
+        assert!(!omits(row, "-O0 -c x.c"), "{row} -O0");
+        assert!(!omits(row, "-Os -fno-omit-frame-pointer -c x.c"), "{row} explicit");
+    }
+    assert!(!omits("arm64-macos", "-Os -c x.c"));
+}
