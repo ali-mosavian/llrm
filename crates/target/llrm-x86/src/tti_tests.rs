@@ -340,6 +340,7 @@ fn real_mode_drops_an_lsr_solution_the_model_rates_worse_and_flat_code_keeps_it(
         unroll_size_few_trips: (0, 0),
         recursive_inlining: None,
         priced_self_inlining: None,
+        loop_term_fold: false,
     };
     assert!(X86::of_cpu("i486").unwrap().in_real_mode(real).should_drop_lsr_solution_if_less_profitable());
     assert!(!X86::of_cpu("i486").unwrap().should_drop_lsr_solution_if_less_profitable());
@@ -361,6 +362,7 @@ fn real_mode_solves_lsr_in_both_use_orders_and_flat_code_in_one() {
         unroll_size_few_trips: (0, 0),
         recursive_inlining: None,
         priced_self_inlining: None,
+        loop_term_fold: false,
     };
     assert!(X86::of_cpu("i486").unwrap().in_real_mode(real.clone()).lsr_solves_both_use_orders());
     assert!(!X86::of_cpu("i486").unwrap().lsr_solves_both_use_orders());
@@ -407,6 +409,7 @@ fn only_flat_32_bit_code_has_an_i64_divide_remainder_op() {
         unroll_size_few_trips: (0, 0),
         recursive_inlining: None,
         priced_self_inlining: None,
+        loop_term_fold: false,
     };
     assert!(flat.has_div_rem_op(64, false) && flat.has_div_rem_op(64, true));
     assert!(!flat.in_real_mode(real).has_div_rem_op(64, false), "16-bit code");
@@ -682,6 +685,7 @@ fn real_mode_keeps_the_pins_copy_tail_and_flat_code_overlaps_it() {
         unroll_size_few_trips: (0, 0),
         recursive_inlining: None,
         priced_self_inlining: None,
+        loop_term_fold: false,
     };
     assert!(!X86::of_cpu("i486").unwrap().in_real_mode(real).overlapping_copy_tail());
     assert!(X86::of_cpu("i486").unwrap().overlapping_copy_tail());

@@ -257,6 +257,7 @@ fn real_mode_x86() -> X86 {
         unroll_size_few_trips: (0, 0),
         recursive_inlining: None,
         priced_self_inlining: None,
+        loop_term_fold: false,
     };
     X86::of_cpu("i486").unwrap().in_real_mode(real)
 }
@@ -554,6 +555,7 @@ fn a_scaled_index_costs_its_instructions_once_for_each_scaled_register() {
             unroll_size_few_trips: (0, 0),
             recursive_inlining: None,
             priced_self_inlining: None,
+            loop_term_fold: false,
         };
         let real = X86::of_cpu("i486").unwrap().in_real_mode(real);
         let flat = X86::of_cpu("i486").unwrap();
@@ -1028,6 +1030,7 @@ fn fewer_address_registers_win_before_fewer_bytes_when_sized() {
         unroll_size_few_trips: (0, 0),
         recursive_inlining: None,
         priced_self_inlining: None,
+        loop_term_fold: false,
     };
     let tti = X86::of_cpu("i486")
         .unwrap()
