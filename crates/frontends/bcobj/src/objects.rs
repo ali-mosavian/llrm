@@ -567,7 +567,7 @@ fn accesses(
     let effects = node.effects();
     for cell in effects.loads.iter().chain(&effects.stores) {
         let Some(addr) = cell.addr else { continue };
-        if addr.space != Space::Segment || cell.width <= 0 {
+        if addr.space != Space::Segment || cell.width == 0 {
             continue;
         }
         if addr.base == iced_x86::Register::None {

@@ -33,8 +33,8 @@ def test_the_gate_judges_data_and_static_at_every_level(level, grown):
 
 
 def test_the_m16_owner_table_counts_data_in_os_bytes():
-    ours = {"total": 111, "clocks": 1, "code": 100}
-    assert m16_owner_table.findings("Os", ours, {"ow": {"total": 110, "clocks": 1000, "code": 100}}) == ["total 111>110(ow)"]
+    ours = {"total": 111, "clocks": 1, "priced": 1, "code": 100}
+    assert m16_owner_table.findings("Os", ours, {"ow": {"total": 110, "clocks": 1000, "priced": 1000, "code": 100}}) == ["total 111>110(ow)"]
     assert m16_owner_table.counts({"code_bytes": 100, "data_bytes": 11, "clocks": 1})["total"] == 111
 
 
