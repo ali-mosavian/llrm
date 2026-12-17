@@ -47,6 +47,7 @@ pub mod kernels;
 pub mod latefold;
 pub mod libcalls;
 pub mod loopinc;
+mod lowered;
 pub mod lowering;
 pub mod mac;
 pub mod machine;
