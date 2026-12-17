@@ -16,11 +16,12 @@ The pin lowers a function once (SelectionDAG, then one register allocation).
 
 ## Reuse today
 - Module trials lower only differing functions: a function whose IR did not change is not lowered again.
-- Nothing remembers a lowering. The base side of every module trial, and every function the kept side shares, is recomputed. A function's lowering is a pure function of its IR and `Options`.
+- `compile.rs` keeps each function's stages (`Prefixes`: emitted, early, late, first build) for its own rewrite trials.
+- m68k is the one backend that does not use `crates/codegen/llrm-codegen/src/backend/reuse.rs` (`Memo::lowered`, keyed on the function's printed IR, the headers of the functions it names, the module surroundings and the build's settings, with `LLRM_MEMO_VERIFY=1` as the assert mode and `LLRM_NO_REUSE=1` as the oracle). x86 (`assemble::memoized`), arm64 and the 6502 use it for their -Os trial builds. The base side of every m68k module trial, and every function the kept side shares, is recomputed.
 
 ## Options
-1. **Memo of function lowerings** at the trial layer: key = (function body fingerprint, cpu, `Options`), value = the items. Output is identical by construction; an assert mode recomputes and compares (byte-for-byte), the same way the m64 worker's rotation memo does. Share one mechanism (`llrm_transforms::trial`), not two. Byte-bar risk: none. Gain: the repeated base-side lowerings (about one of two per module trial), measured as memo hit rate before it is claimed.
-2. **ONE-BUILD at -O1**: the -O2/-O3 ruling applied to -O1. Changes the output (rewrites no longer tried both ways): O1 bytes and clocks must be ablated over QB 68000/68020 and the corpus; any cell that grows past the known +540 B (68000 O1) is a refusal.
-3. **Shared prefix for the rewrite trials**: build instruction selection once and run only allocation and later per rewrite; the rewrites that change selection (`mul`, `compare_destinations`) keep their own build. Larger change; output identical if the split is exact; needs the same assert mode.
+1. **Put the module trials' `lower` on `backend::reuse::Memo`** (the layer below the m64 worker's mid-end StepMemo; one type per layer, no m68k copy). Output identical by construction; `LLRM_MEMO_VERIFY=1` over QB 68000/68020 at -O1/-Os must show 0 mismatches. Byte-bar risk: none. Gain: the repeated base-side lowerings, measured (hits, builds) before it is claimed. Fail-first test: a fixture module with two trials asserts the lowering count equals the distinct inputs.
+2. **ONE-BUILD at -O1**: the -O2/-O3 ruling applied to -O1. Changes the output (rewrites no longer tried both ways): O1 bytes and clocks ablated over QB 68000/68020 and the corpus; the M68K-ONE-BUILD marker renewed with the numbers.
+3. **Rewrite trials from one shared state at -Os**: `Prefixes` already shares the stages before the options each rewrite reads (`before_allocation`, `before_late_stage`); what remains per rewrite is allocation and later. Measure what the rewrites change (Os bytes identical on QB and the corpus, or each difference explained per function) before cutting more.
 
-Order: 1 (no byte risk, shared with m64), then 2 measured, 3 only if the gap remains.
+Oversight order: 2 (O1), then 3 (Os); 1 is the shared reuse the m64 worker's card names.
