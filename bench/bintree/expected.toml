@@ -5,7 +5,8 @@ corpus = "75b4c384fd4bf24cbb92c073dbec2063"
 [ow.O1]
 instructions = 99429
 memory_operands = 30234
-clocks = 304321
+clocks = 300721
+priced_clocks = 300721
 code_bytes = 345
 helper_bytes = 24
 data_bytes = 0
@@ -15,7 +16,8 @@ kernel_ms = 1.3276
 [ow.O2]
 instructions = 109307
 memory_operands = 23057
-clocks = 287709
+clocks = 284109
+priced_clocks = 284109
 code_bytes = 359
 helper_bytes = 24
 data_bytes = 0
@@ -25,7 +27,8 @@ kernel_ms = 1.4594
 [ow.Os]
 instructions = 99429
 memory_operands = 30234
-clocks = 304321
+clocks = 300721
+priced_clocks = 300721
 code_bytes = 345
 helper_bytes = 24
 data_bytes = 0

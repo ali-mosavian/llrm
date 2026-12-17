@@ -26,7 +26,7 @@ def instrs(cmd, env=None, cwd=None):
 
 
 # What a column may differ in: the language-standard spelling, the driver's own target and header words, and gcc's one extra.
-DRIVER_WORDS = ("-std=", "-D__cdecl=", "-fzero-init-padding-bits=", "--target=", "-target", "-nostdinc")
+DRIVER_WORDS = ("-std=", "-D__cdecl=", "-fzero-init-padding-bits=", "--target=", "-target", "-nostdinc", "-m68000", "-m68020", "-msoft-float")
 
 
 def flag_set(cmd):
@@ -70,6 +70,36 @@ def summary(rows, has_clang=True):
             f"modules {len(rows)} dearer {len(dearer)} worst {worst}")
 
 
+def measure(cmds, envs, cwd, again, count=instrs):
+    """The counts [ours, gcc, (clang), (ours again)] of one module, or `Refused` holding the columns that could not compile it:
+    that module has no row and `measured` names it."""
+    row, refused = [], []
+    for name, cmd in cmds.items():
+        try:
+            row.append(count(cmd, envs.get(name), cwd))
+        except SystemExit:
+            refused.append(name)
+    if refused:
+        return Refused(refused)
+    if again:
+        row.append(count(cmds["ours"], envs.get("ours"), cwd))
+    return row
+
+
+class Refused(list):
+    """The columns that refused a module."""
+
+
+def measured(rows):
+    """(rows that have counts, the lines naming the modules left out); no module measured at all ends the run: that is a broken
+    setup, not a refusal."""
+    kept = [(m, r) for m, r in rows if not isinstance(r, Refused)]
+    left = [f"qbcompiletime: {m} left out: refused by {', '.join(r)}" for m, r in rows if isinstance(r, Refused)]
+    if not kept:
+        sys.exit("qbcompiletime: every module was refused:\n" + "\n".join(left))
+    return kept, left
+
+
 def main():
     arch, level, dist = sys.argv[1:4]
     again = "--aa" in sys.argv[4:]  # ours twice: the noise of the instrument
@@ -85,15 +115,12 @@ def main():
             if Q.CLANG:
                 cmds["clang"] = [Q.CLANG, *Q.R["clang"], *Q.clang_headers(), *own, *Q.CF, "-c", src, "-o", f"{t}/c.o"]
             check_parity(cmds, level, own)
-            row = [instrs(cmds["ours"], ours_env, Q.T), instrs(cmds["gcc"], cwd=Q.T)]
-            if Q.CLANG:
-                row.append(instrs(cmds["clang"], cwd=Q.T))
-            if again:
-                row.append(instrs(cmds["ours"], ours_env, Q.T))
-            return src, row
+            return src, measure(cmds, {"ours": ours_env}, Q.T, again)
 
     with ThreadPoolExecutor(3) as pool:
         rows = list(pool.map(one, Q.product_modules()))
+    rows, left = measured(rows)
+    print("\n".join(left), file=sys.stderr)
     for src, row in rows:
         print(src, *row)
     if again:
