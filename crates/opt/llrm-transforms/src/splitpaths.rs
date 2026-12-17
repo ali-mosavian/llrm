@@ -19,11 +19,23 @@
 //! uses (a use that is only a compare does not count), or a header phi with an
 //! unchanged path, or an equality the dominating branch decides.
 //!
-//! | # | DEVIATE |
-//! |---|---|
-//! | SP-1 | gcc 15.2 treats a join of arms of at most one statement each, and at most three phis, as an if-conversion candidate (`poor_ifcvt_pred`) and does not split it. gcc 13.4, which the bars use, takes only two arms of exactly one assignment each that feed the same phi. Here the narrow form: an empty arm (`side = c ? 1 : 2`) is split, as gcc 13 does (phi_slot_unknown_arm: gcc 15 does not split, 13 does, 205,539 against 207,458 Ir). Owner llrm-target-x86-m64-b; exit when the bars use gcc 15. |
-//! | SP-2 | Done on MIR before isel, not on GIMPLE: the copy is merged into its arm at once (gcc merges after `cleanup_cfg`), and the values the join defined that are read beyond it are repaired with an `SsaUpdater`. Owner llrm-target-x86-m64-b; exit 2026-11-30. |
-//! | SP-3 | Run only where the target says so (`Tti::split_paths_at_o3`) and at -O3, as gcc's `-fsplit-paths` is on at -O3: a target is measured before it takes it. Owner llrm-target-x86-m64-b; exit 2026-11-30. |
+//! DEVIATE SPLITPATHS-1 (owner m64, exit 2027-03-13): gcc 15.2 treats a join of
+//! arms of at most one statement each, and at most three phis, as an if-
+//! conversion candidate (`poor_ifcvt_pred`) and does not split it. gcc 13.4,
+//! which the bars use, takes only two arms of exactly one assignment each that
+//! feed the same phi. Here the narrow form: an empty arm (`side = c ? 1 : 2`)
+//! is split, as gcc 13 does (phi_slot_unknown_arm: gcc 15 does not split, 13
+//! does, 205,539 against 207,458 Ir).
+//!
+//! DEVIATE SPLITPATHS-2 (owner m64, exit 2027-03-13): done on MIR before isel,
+//! not on GIMPLE: the copy is merged into its arm at once (gcc merges after
+//! `cleanup_cfg`), and the values the join defined that are read beyond it are
+//! repaired with an `SsaUpdater`.
+//!
+//! DEVIATE SPLITPATHS-3 (owner m64, exit 2027-03-13): run only where the target
+//! says so (`Tti::split_paths_at_o3`) and at -O3, as gcc's `-fsplit-paths` is
+//! on at -O3: a target is measured before it takes it. Row `SPLITPATHS-1`;
+//! review 2027-01-14.
 //!
 //! # Example
 //! Before, `%j` joins the arms of `%d`, the loop's latch:

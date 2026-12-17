@@ -1060,7 +1060,7 @@ def write_expected(directory: Path, measured: dict, name: str, reason: str) -> b
     for (benchmark, language, opt), counts in measured.items():
         if benchmark != name or "error" in counts or "skip" in counts:
             continue
-        new = {one: counts[one] for one in (*COUNTERS, "clocks", "layout_clocks", "pad_nops", *SIZES, "helper_bytes", "kernel_ms") if one in counts}
+        new = {one: counts[one] for one in (*COUNTERS, "clocks", "layout_clocks", "pad_nops", "priced_clocks", *SIZES, "helper_bytes", "kernel_ms") if one in counts}
         old = tables.get(language, {}).get(opt, {})
         if "kernel_ms" not in new and "kernel_ms" in old and old.get("instructions") == new.get("instructions"):
             new["kernel_ms"] = old["kernel_ms"]
