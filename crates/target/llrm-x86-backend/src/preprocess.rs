@@ -56,6 +56,12 @@ fn truncating_stores(
     let mut folded = Vec::new();
     for node in dag.node_ids().collect::<Vec<_>>() {
         let value = SDValue { node, res: 0 };
+        if dag.opcode(value) == ISD::StrictFpRound {
+            if strict_truncating_store(dag, node, sse2) {
+                folded.push(node);
+            }
+            continue;
+        }
         if dag.opcode(value) != ISD::FpRound || dag.node(value).ops.len() != 2 || !dag.has_one_use(node) {
             continue;
         }
@@ -79,6 +85,60 @@ fn truncating_stores(
         folded.push(node);
     }
     folded
+}
+
+/// DEVIATE SD260 (owner m64, exit 2027-03-13): a constrained `fptrunc` from the
+/// x87 stack whose value only a store reads is one truncating store (`fst`),
+/// as SD226 does for the plain `fp_round`. The pin lowers the strict node
+/// through a stack temporary (`fstp tmp; movsd xmm0, tmp; movsd [p], xmm0`)
+/// with the comment "FIXME: optimize the case where the src/dest is a load or
+/// store?" (X86ISelDAGToDAG.cpp:1537): `truncstoref64` (X86InstrFPStack.td:433)
+/// only matches the plain node. `fst` rounds and raises as the `fptrunc` does,
+/// at the same place in the chain: the new store follows the strict node's
+/// chain and the store's, and what followed the strict chain result follows it.
+/// Abstraction: the strict node and its store are one memory operation.
+fn strict_truncating_store(
+    dag: &mut SelectionDAG,
+    node: u32,
+    sse2: bool,
+) -> bool {
+    let value = SDValue { node, res: 0 };
+    let chain_out = SDValue { node, res: 1 };
+    if dag.node(value).ops.len() != 3
+        || !dag.has_one_use_of_value(value)
+        || dag.constant(dag.operand(value, 2)) != Some(0)
+    {
+        return false;
+    }
+    let source = dag.operand(value, 1);
+    let (from, to) = (dag.value_type(source), dag.value_type(value));
+    if !matches!(from, EVT::Simple(MVT::F80)) || !matches!(to, EVT::Simple(MVT::F32 | MVT::F64)) || in_sse(from, sse2) {
+        return false;
+    }
+    let Some(user) = dag.users(value).next() else { return false };
+    let store = SDValue { node: user, res: 0 };
+    if dag.opcode(store) != ISD::Store || dag.operand(store, 1) != value {
+        return false;
+    }
+    let NodeData::Mem(info) = dag.node(store).data else { return false };
+    if info.volatile || info.mem_vt != to {
+        return false;
+    }
+    // The builder keeps a constrained node on the pending chain, apart from the
+    // store's own: the new store follows both, and takes the strict node's
+    // place in the pending chain.
+    let (strict_chain, store_chain, ptr) = (dag.operand(value, 0), dag.operand(store, 0), dag.operand(store, 2));
+    let chain = if strict_chain == store_chain || strict_chain == dag.entry_node() {
+        store_chain
+    } else if store_chain == dag.entry_node() {
+        strict_chain
+    } else {
+        dag.get_token_factor(&[strict_chain, store_chain])
+    };
+    let truncating = dag.get_store(chain, source, ptr, info);
+    dag.replace_all_uses_with(store, truncating);
+    dag.replace_all_uses_with(chain_out, truncating);
+    true
 }
 
 /// Rewrite the `fp_round`s and `fp_extend`s that cross between the x87 stack
