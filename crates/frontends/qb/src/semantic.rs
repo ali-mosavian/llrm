@@ -10745,7 +10745,8 @@ impl Compiler {
     /// stores through memory), while HIR evaluates floating expressions in
     /// extended precision and the optimizer may keep a variable in a register:
     /// the stored value is made a `round` of itself, which a promoted
-    /// variable keeps. A value that is a load or a round already is one.
+    /// variable keeps. One that is exact in its type already loses the round
+    /// in the optimizer (`simplify`'s `exact_in_type`).
     fn rounded_store(
         &mut self,
         mut operands: Vec<Operand>,
@@ -10756,15 +10757,6 @@ impl Compiler {
         let Some(&Operand::Value(value)) = operands.get(1) else { return operands };
         let Some(&(_, type_id)) = self.values.iter().find(|(id, _)| *id == value) else { return operands };
         if !matches!(type_id, SINGLE | DOUBLE) {
-            return operands;
-        }
-        let exact = self.blocks[self.current_block]
-            .instructions
-            .iter()
-            .rev()
-            .find(|one| one.results.contains(&value))
-            .is_some_and(|one| matches!(one.op, "load" | "round"));
-        if exact {
             return operands;
         }
         let rounded = self.value(type_id);

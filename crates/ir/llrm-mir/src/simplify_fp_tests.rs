@@ -5,7 +5,12 @@ use crate::parse;
 /// What `simplify_instruction` makes of `%r` in `@f(float %x, float %y)`:
 /// `%x` for a value, the float, `poison`, `NaN`; None where it finds nothing.
 fn simplified(body: &str) -> Option<String> {
-    let text = format!("define float @f(float %x, float %y, i32 %k) {{\nb0:\n{body}  ret float %x\n}}\n");
+    simplified_in(&format!("define float @f(float %x, float %y, i32 %k) {{\nb0:\n{body}  ret float %x\n}}\n"))
+}
+
+/// What `simplify_instruction` makes of `%r` in the module `text`'s `@f`.
+fn simplified_in(text: &str) -> Option<String> {
+    let text = text.to_owned();
     let mut module: Module = parse::module(&text).unwrap_or_else(|why| panic!("{why:?}\n{text}"));
     let id = module.named("f").expect("@f");
     let crate::module::GlobalKind::Function(function) = &module.globals[id.0 as usize].kind else {
@@ -254,4 +259,28 @@ fn constant_vectors_fold_lane_by_lane() {
         "  %r = fadd <2 x float> <float 1.5, float 2.5>, <float 2.5, float 1.5>\n  %v = extractelement <2 x float> %r, i32 0\n",
     );
     assert!(folded.is_some_and(|text| text.starts_with("Aggregate")), "a vector fadd of constants did not fold");
+}
+
+/// A BASIC assignment rounds what it stores (`fpround`); one of a value its
+/// type holds exactly cost a store and a load each (QB -Os m16 +1748 B with
+/// every rounding kept).
+#[test]
+fn a_rounding_of_a_value_its_type_holds_exactly_is_dropped() {
+    let load = "  %p = alloca float\n  %a = load float, ptr %p\n";
+    check(&format!("{load}  %r = fpround float %a to float\n"), Some("%a"));
+    check(&format!("{load}  %n = fneg float %a\n  %r = fpround float %n to float\n"), Some("%n"));
+    check(&format!("{load}  %d = fpext float %a to double\n  %r = fpround double %d to double\n"), Some("%d"));
+    check("  %n = trunc i32 %k to i16\n  %a = sitofp i16 %n to float\n  %r = fpround float %a to float\n", Some("%a"));
+    check("  %a = sitofp i32 %k to float\n  %r = fpround float %a to float\n", None);
+    check("  %r = fpround float %x to float\n", None);
+    check(&format!("{load}  %s = fadd float %a, %a\n  %r = fpround float %s to float\n"), None);
+
+    // An accumulator: a phi with arithmetic on its cycle keeps its rounding.
+    let loop_of = |next: &str| {
+        format!(
+            "define float @f(float %x, float %y, i32 %k) {{\nb0:\n  %p = alloca float\n  %a = load float, ptr %p\n  br label %b1\nb1:\n  %s = phi float [ %a, %b0 ], [ %n, %b1 ]\n  %r = fpround float %s to float\n  {next}\n  %c = fcmp olt float %n, %y\n  br i1 %c, label %b1, label %b2\nb2:\n  ret float %r\n}}\n"
+        )
+    };
+    assert_eq!(simplified_in(&loop_of("%n = fadd float %r, %x")), None);
+    assert_eq!(simplified_in(&loop_of("%n = fneg float %r")).as_deref(), Some("%s"));
 }
