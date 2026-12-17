@@ -8,6 +8,9 @@ pub mod diagnostic;
 pub mod graph;
 pub mod hash;
 pub mod leaf;
+pub mod memo;
+#[cfg(test)]
+mod memo_tests;
 pub mod pyjson;
 pub mod pypath;
 pub mod pyrepr;
