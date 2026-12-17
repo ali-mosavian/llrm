@@ -44,6 +44,7 @@ fn combined(build: impl FnOnce(&mut SelectionDAG, SDValue) -> SDValue) -> (Selec
         min_size: false,
         three_address_adds: false,
         i16_mul_chains: false,
+        packs_by_push: false,
         imul_over_chains: false,
         sext_load: false,
         zext_free: false,

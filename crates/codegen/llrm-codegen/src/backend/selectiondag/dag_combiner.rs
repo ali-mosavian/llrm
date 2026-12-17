@@ -600,6 +600,13 @@ pub trait CombineHooks {
         false
     }
 
+    /// DEVIATE PACK-PUSH: the target node `pack_words_by_shrd` makes of a
+    /// join instead of its `shl` and `shrd` (`hi, lo`, giving the dword), or
+    /// none. Default none.
+    fn word_pack(&self) -> Option<ISD> {
+        None
+    }
+
     /// Whether `user` compares its first operand with its second, so an `or`
     /// feeding it against zero sets the flags it reads. Default false.
     fn is_compare_with_flags(
