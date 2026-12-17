@@ -388,3 +388,17 @@ def test_prose_around_a_marker_is_not_an_idless_marker():
 def test_two_idless_markers_of_one_owner_and_exit_stay_two_ids():
     ids = [one.id for one in deviate.read(IDLESS + "fn f() {}\n" + IDLESS, "a.rs")]
     assert ids == ["NOID:a.rs:wasm:2026-11-20", "NOID:a.rs:wasm:2026-11-20~2"]
+
+
+TABLE = (
+    "//! | # | DEVIATE |\n//! |---|---|\n"
+    "//! | D1 | Done on MIR before isel. Owner m32; exit 2026-11-01. |\n"
+    "//! | D2 | A structural note that names no owner and no exit. |\n"
+)
+
+
+def test_a_module_doc_table_row_with_an_owner_or_exit_is_a_problem_not_a_blind_spot():
+    """ree.rs D1 (`Owner llrm-target-x86-m64-b; exit 2026-11-30`) sat in a table row the scan never read: its exit lapsed unseen for a week."""
+    found = deviate.read(TABLE, "x.rs")
+    assert [d.id for d in found] == ["TABLE:x.rs:D1"]
+    assert problems(found[0])[0].startswith("table-form DEVIATE row")
