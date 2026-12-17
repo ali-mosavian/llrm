@@ -75,9 +75,10 @@ def strict(ours: dict, found: dict) -> list[str]:
     return findings
 
 
-def point(row: dict, program: str, name: str) -> tuple[int | None, int | None]:
+def point(row: dict, program: str, name: str, priced: bool = False) -> tuple[int | None, int | None]:
+    """(bytes, clocks) of a cell; `priced`: the clocks with each misaligned operand at 3 clk (`priced_clocks`), the verdict column (oversight, 2026-12-17)."""
     counted = m16_owner_table.counts({**row, "clocks": row.get("clocks", 0)}, program, name)
-    return (counted["total"] if counted else None), row.get("clocks")
+    return (counted["total"] if counted else None), row.get("priced_clocks" if priced else "clocks")
 
 
 def worse(results: dict, bench: Path) -> tuple[list[tuple], list[str], list[str]]:
@@ -97,7 +98,11 @@ def worse(results: dict, bench: Path) -> tuple[list[tuple], list[str], list[str]
             missing.append(f"{key}: no stored {', '.join(absent)}")
         if not found:
             continue
-        judged = verdict.judge("x86-m16", level, point(ours, program, language), {name: point(numbers, program, name) for name, numbers in found.items()})
+        # Ours and every reference in one unit: priced where all carry it; a stored reference measured before `priced_clocks` is read on clocks, with a note.
+        priced = "priced_clocks" in ours and all("priced_clocks" in numbers for numbers in found.values())
+        if "priced_clocks" in ours and not priced:
+            missing.append(f"note: {key}: a stored reference has no priced_clocks (re-bless with bench.py --references --bless): judged on clocks")
+        judged = verdict.judge("x86-m16", level, point(ours, program, language, priced), {name: point(numbers, program, name, priced) for name, numbers in found.items()})
         findings = []
         if judged.sign is None:
             missing.append(f"{key}: unmeasured {judged.axis}")
@@ -125,5 +130,5 @@ if __name__ == "__main__":
         print("no ref:", ", ".join(none) or "-")
         for line in missing:
             print("MISSING", line)
-        failed = failed or bool(missing)
+        failed = failed or any(not line.startswith("note: ") for line in missing)
     sys.exit(2 if failed else 0)
