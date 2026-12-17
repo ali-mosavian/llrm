@@ -20,10 +20,10 @@
 //! with it, and its copies are deleted at the end.
 //!
 //! DEVIATE D-B2: a load or store of the snippet's stack slot counts as its one
-//! other instruction (the pin accepts them without counting), and a register
-//! that `rematerialize_all` takes collects no snippets (the pin skips the
-//! snippet copies there and deletes them if they are dead). Exit: the stack
-//! accesses recognised, the remat path given the snippet copies.
+//! other instruction (the pin accepts them without counting), and on the
+//! remat path only a snippet that copies from the register is made again (the
+//! pin also skips copies into it and deletes them if they are dead). Exit:
+//! the stack accesses recognised, the remat path given every snippet copy.
 //!
 //! `hoistAllSpills`
 //! (`HoistSpillHelper`: spills of one value in several blocks merged up the
@@ -1973,6 +1973,50 @@ impl InlineSpiller<'_> {
 }
 
 impl InlineSpiller<'_> {
+    /// `reMaterializeAll` (InlineSpiller.cpp#L834) walks `RegsToSpill`, the
+    /// register and its snippets: a snippet that `reg` copies into has its
+    /// one other use made again from the original's definition (folded into
+    /// that use where it can be), and its copy dies. A snippet the allocator
+    /// placed leaves its register.
+    fn rematerialize_snippets(
+        &mut self,
+        lis: &mut LiveIntervals,
+        matrix: &mut LiveRegMatrix,
+        vrai: &mut crate::liveness::calcspillweights::VirtRegAuxInfo<'_>,
+        shrunk: &mut Vec<u32>,
+        reg: u32,
+        new_vregs: &mut Vec<u32>,
+    ) {
+        let (regs, _) = self.collect_regs_to_spill(lis, matrix, reg);
+        for snip in regs.into_iter().skip(1) {
+            let copied_from_reg =
+                lis.operands(snip).iter().filter(|operand| operand.is_def).all(|operand| {
+                    lis.instr(operand.instr).copy_of().is_some_and(|(dst, src)| dst == snip && src == reg)
+                });
+            if !copied_from_reg {
+                continue;
+            }
+            let interval = lis.get_interval(snip).clone();
+            let Some(made) = self.rematerialize_all(lis, snip, vrai) else { continue };
+            if matrix.is_allocated(snip) {
+                matrix.unassign(&interval);
+            }
+            let mut delegate = NoDelegate;
+            let mut edit = LiveRangeEdit::new(snip, &mut delegate);
+            let first = new_vregs.len();
+            for value in made {
+                edit.create_from(lis, &mut matrix.vrm, value, snip);
+                let mut li = lis.compute_virt_reg_interval(value);
+                vrai.calculate_spill_weight_and_hint(&mut li, lis);
+                lis.insert_interval(li);
+                new_vregs.push(value);
+            }
+            self.eliminate_dead_defs(lis, matrix, shrunk);
+            edit.erase_virt_reg(lis, snip);
+            self.recomputed(lis, &new_vregs[first..]);
+        }
+    }
+
     /// `Edit->calculateRegClassAndHint`'s `recomputeRegClass` for `made`.
     fn recomputed(
         &self,
@@ -2017,6 +2061,25 @@ impl Spiller for InlineSpiller<'_> {
         let mut delegate = NoDelegate;
         let mut edit = LiveRangeEdit::new(reg, &mut delegate);
         let range = lis.has_interval(reg).then(|| lis.get_interval(reg).range.clone());
+        self.rematerialize_snippets(lis, matrix, vrai, shrunk, reg, new_vregs);
+        // Its snippets made again, a register nothing reads any more has only
+        // dead definitions left: no slot.
+        if lis.has_interval(reg)
+            && lis.operands(reg).iter().all(|operand| {
+                let one = lis.instr(operand.instr);
+                operand.is_def
+                    && !operand.reads_reg
+                    && one.defines == [reg]
+                    && (one.copy_of().is_some() || self.tii.remat_shape(one))
+            })
+        {
+            let defs: Vec<InstrKey> = lis.operands(reg).iter().map(|operand| operand.instr).collect();
+            self.dead.extend(defs);
+            self.eliminate_dead_defs(lis, matrix, shrunk);
+            let mut delegate = NoDelegate;
+            LiveRangeEdit::new(reg, &mut delegate).erase_virt_reg(lis, reg);
+            return;
+        }
         if let Some(made) = self.rematerialize_all(lis, reg, vrai) {
             for value in made {
                 edit.create_from(lis, &mut matrix.vrm, value, reg);

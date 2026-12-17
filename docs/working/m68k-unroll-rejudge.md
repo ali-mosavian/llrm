@@ -1,6 +1,6 @@
 # m68k unroll markers: the re-judge (card UNROLL-M68K-REJUDGE, owner m68k, due 2026-12-27)
 
-Markers: UNROLL-OS-TRIAL-M68K, UNROLL-O1-TRIAL, UNROLL-O1-M68K, UNROLL-NEST-TRIAL, UNROLL-ANALYZE (exit 2026-12-31), UNROLL-MUL-CALL (exit 2026-12-20).
+Markers: UNROLL-OS-TRIAL-M68K, UNROLL-O1-TRIAL, UNROLL-O1-M68K, UNROLL-NEST-TRIAL, UNROLL-ANALYZE, UNROLL-MUL-CALL (exit 2027-01-14), UNROLL-OS-TRIAL-ANALYZED (exit 2026-12-31: no result yet).
 
 ## Question
 With each switched off, do the m68k results stay within the gain the marker claims? Keep, renew with a review date of three months or less, or retire.

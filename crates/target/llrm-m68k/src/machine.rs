@@ -721,7 +721,7 @@ impl Tti for M68k {
         Some(100)
     }
 
-    /// DEVIATE UNROLL-OS-TRIAL-ANALYZED (owner x87, exit 2026-12-31): the -Os
+    /// DEVIATE UNROLL-OS-TRIAL-ANALYZED (owner m68k, exit 2026-12-31): the -Os
     /// trial's bar is met by a loop whose copies fold to under it
     /// (switch_jump_table: ten trips of a switch on a constant counter are
     /// ten calls), not only by one whose copies are that small.
