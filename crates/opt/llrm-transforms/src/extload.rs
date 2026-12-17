@@ -18,10 +18,16 @@
 //! be lost). `E` is moved to just after `L`, so that it precedes the compares
 //! it now feeds.
 //!
-//! | # | DEVIATE |
-//! |---|---|
-//! | D1 | Done on MIR before isel, not in the DAG: isel selects one instruction at a time (`isel/combined.rs`) and has no combine stage. Owner mir-undef; revisit when isel gains one. |
-//! | D2 | A reader of the load that is neither a compare with a constant in the load's block, the same extension again nor in the load's own block (a store or a call in another block) leaves the load alone. The pin gives it `trunc E` (`isTruncateFree`); there the narrow value lives beside the wide one: bench/grep.nib `_main` grew 58 B of spills. Owner mir-undef; revisit when isel can fold the trunc. |
+//! DEVIATE EXTLOAD-D1 (owner midend, exit 2027-03-13): done on MIR before isel,
+//! not in the DAG: isel selects one instruction at a time (`isel/combined.rs`)
+//! and has no combine stage. Revisit when isel gains one.
+//!
+//! DEVIATE EXTLOAD-D2 (owner midend, exit 2027-03-13): a reader of the load
+//! that is neither a compare with a constant in the load's block, the same
+//! extension again nor in the load's own block (a store or a call in another
+//! block) leaves the load alone. The pin gives it `trunc E` (`isTruncateFree`);
+//! there the narrow value lives beside the wide one: bench/grep.nib `_main`
+//! grew 58 B of spills. Revisit when isel can fold the trunc.
 //!
 //! # Example
 //! Before:

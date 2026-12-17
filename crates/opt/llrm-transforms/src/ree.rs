@@ -17,9 +17,9 @@
 //! requires every reaching definition to take the extension
 //! (`combine_reaching_defs`).
 //!
-//! | # | DEVIATE |
-//! |---|---|
-//! | D1 | Done on MIR before isel, not on RTL after it: the arms are loads and constants, which isel selects as one extending load and an immediate. Owner llrm-target-x86-m64-b; exit 2026-11-30. |
+//! DEVIATE REE-D1 (owner m64, exit 2027-03-13): done on MIR before isel, not on
+//! RTL after it: the arms are loads and constants, which isel selects as one
+//! extending load and an immediate. Row `REE-D1`; review 2027-01-14.
 //!
 //! DEVIATE WIDE-CMP-REE x86-m16 2027-01-14: a load arm read by a compare is
 //! left where `Tti::wide_compare_dear` says the wide compare costs more (x86
