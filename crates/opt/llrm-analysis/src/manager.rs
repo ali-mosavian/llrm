@@ -252,6 +252,16 @@ impl ModuleAnalysis for GlobalsModRefAnalysis {
     ) -> Self::Result {
         crate::globalsmodref::compute_with(module, globalsaa::unexported(module, analyses))
     }
+    fn settled(
+        module: &Module,
+        analyses: &mut ModuleAnalyses,
+    ) -> Self::Result {
+        crate::globalsmodref::compute_as(
+            module,
+            globalsaa::unexported(module, analyses),
+            crate::globalsmodref::Fresh::Settled,
+        )
+    }
 }
 
 /// Whether the module forges a pointer into the data segment
