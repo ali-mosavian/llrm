@@ -108,7 +108,7 @@ fn foldable(
     member: impl Fn(u32) -> bool,
 ) -> Option<usize> {
     let what = one.what.as_ref()?;
-    if what.op != Operation::FloatArith || what.sources.iter().any(|arg| matches!(arg, Loc::Mem(_))) {
+    if what.op != Operation::FloatArith || one.names_a_cell() {
         return None;
     }
     let (name, left, right) = _two_values(Some(what))?;
