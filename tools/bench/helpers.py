@@ -13,6 +13,7 @@ from pathlib import Path
 import sizes
 
 STARTUP_SYMBOLS = {"_big_code_", "_cstart_"}  # Open Watcom's start-up pulls, not helpers the program calls
+FP_FIXUP = re.compile(r"^(F[IJ][A-Z]RQQ|__8087)$")  # floating-point presence externs (Borland's fixups, Watcom's `__8087` flag): no code of their own; every float object and helper lists them
 
 
 class HelperUnresolved(Exception):
@@ -80,7 +81,7 @@ def linked_helpers(obj: Path, listing: Path, written: set[str]) -> list[tuple[st
     found, seen = [], set()
     with tempfile.TemporaryDirectory(prefix="helpers-") as scratch:
         for name in sizes.externs(obj):
-            if name in STARTUP_SYMBOLS or written_by_the_program(name, written):
+            if name in STARTUP_SYMBOLS or FP_FIXUP.match(name) or written_by_the_program(name, written):
                 continue
             if name not in symbols:
                 raise HelperUnresolved(name)
@@ -89,7 +90,7 @@ def linked_helpers(obj: Path, listing: Path, written: set[str]) -> list[tuple[st
             seen.add(symbols[name])
             library, module = symbols[name]
             part = omf_library_module(library, module, Path(scratch) / f"{len(seen)}.obj")
-            if any(symbols.get(one) for one in sizes.externs(part)):
+            if any(symbols.get(one) for one in sizes.externs(part) if not FP_FIXUP.match(one)):
                 continue  # it pulls in more library (the floating-point set-up, the string-to-double reader): a runtime service, not a routine
             found.append((module, sizes.code_bytes(part)))
     return found
