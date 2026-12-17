@@ -89,7 +89,7 @@ fn the_pointer_store_a_va_arg_becomes_has_no_result() {
                 stack.push(path);
             } else if let Ok(text) = std::fs::read_to_string(&path) {
                 seen += 1;
-                for line in text.lines().filter(|line| line.contains("= store")) {
+                if let Some(line) = text.lines().find(|line| line.contains("= store")) {
                     panic!("{}: a store with a result: {line}", path.display());
                 }
             }
