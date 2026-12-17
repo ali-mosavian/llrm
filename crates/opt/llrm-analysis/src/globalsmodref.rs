@@ -470,13 +470,21 @@ pub fn escaping_among_joins(
 /// DEVIATE G6: `MaySyncOrCallIntoModule` asks `nosync` as well as
 /// `nocallback`; MIR has no `nosync` and the targets have no threads, so
 /// `nocallback` is enough.
-fn declaration_info(function: &Function) -> Option<FunctionInfo> {
+fn declaration_info(
+    function: &Function,
+    fresh: Fresh,
+) -> Option<FunctionInfo> {
     let effects = MemoryEffects::of_attrs(&function.attrs);
     let mut info = FunctionInfo::default();
+    let may_call_into_module = !Facts::of(&function.attrs).no_callback();
+    // Inaccessible memory is no global's (LangRef): a call that touches only
+    // it does nothing to any global, whatever the pin's arm says of it.
+    if fresh == Fresh::Settled && effects.only_accesses_inaccessible_mem() && !may_call_into_module {
+        return Some(info);
+    }
     if effects.does_not_access_memory() {
         return Some(info);
     }
-    let may_call_into_module = !Facts::of(&function.attrs).no_callback();
     if effects.only_reads_memory() {
         info.add_mod_ref(ModRefInfo::Ref);
         if !effects.only_accesses_arg_memory() && may_call_into_module {
@@ -495,6 +503,17 @@ pub fn compute(module: &Module) -> GlobalsModRef {
     compute_with(module, BTreeSet::new())
 }
 
+/// What a result is worked out as: as the pin does, or `Settled`, the same
+/// less what no pass can contradict (`LLRM_CHECK_STALE` compares a held result
+/// with it; the compile never asks for it). A call that touches only
+/// inaccessible memory reaches no global, and a constant global is never
+/// written, so what is read of it, or where its address goes, claims nothing.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Fresh {
+    Pin,
+    Settled,
+}
+
 /// `compute`, the variables `unexported` taken as local too. DEVIATE G8: the
 /// pin's `hasLocalLinkage`
 /// ([GlobalsModRef.cpp#L276](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Analysis/GlobalsModRef.cpp#L276))
@@ -504,6 +523,15 @@ pub fn compute(module: &Module) -> GlobalsModRef {
 pub fn compute_with(
     module: &Module,
     unexported: BTreeSet<GlobalId>,
+) -> GlobalsModRef {
+    compute_as(module, unexported, Fresh::Pin)
+}
+
+/// `compute_with`, as `fresh` says.
+pub fn compute_as(
+    module: &Module,
+    unexported: BTreeSet<GlobalId>,
+    fresh: Fresh,
 ) -> GlobalsModRef {
     COMPUTES.with(|made| made.set(made.get() + 1));
     let sites = std::rc::Rc::new(Sites::of(module));
@@ -532,6 +560,10 @@ pub fn compute_with(
     for (at, global) in module.globals.iter().enumerate() {
         let (id, GlobalKind::Variable(variable)) = (GlobalId(at as u32), &global.kind) else { continue };
         if !local(global.linkage) && !result.unexported.contains(&id) {
+            continue;
+        }
+        if fresh == Fresh::Settled && variable.constant {
+            result.non_address_taken.insert(id);
             continue;
         }
         let (mut readers, mut writers) = (BTreeSet::new(), BTreeSet::new());
@@ -607,7 +639,7 @@ pub fn compute_with(
             }
             for callee in graph.callees_of(id) {
                 if let Some(declared) = module.global(callee).function().filter(|one| one.is_declaration()) {
-                    match declaration_info(declared) {
+                    match declaration_info(declared, fresh) {
                         Some(declared) => info.add_function_info(&declared),
                         None => {
                             know_nothing = true;
@@ -678,7 +710,7 @@ pub fn compute_with(
     // give (the `isDeclaration()` arm of `AnalyzeCallGraph`), where it may not
     // call back into the module.
     for (id, _, function) in module.functions().filter(|(_, _, function)| function.is_declaration()) {
-        if let Some(info) = declaration_info(function) {
+        if let Some(info) = declaration_info(function, fresh) {
             infos.insert(id, info);
         }
     }
@@ -1078,6 +1110,10 @@ impl crate::aa::AAResults for GlobalsAAResult<'_> {
 #[cfg(test)]
 #[path = "globalsmodref_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "globalsmodref_settled_tests.rs"]
+mod settled_tests;
 
 thread_local! {
     static COMPUTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
