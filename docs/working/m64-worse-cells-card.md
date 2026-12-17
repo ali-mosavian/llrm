@@ -19,3 +19,6 @@ Bytes win on its units (`string.c` 1864 B vs gcc 2019 and pin 2328; whole host t
 
 ## switch* rows kept without ablation (owner midend, review 2027-01-28)
 switchlookup D1 and D4, switchvalue D2, switchdead D2, switchpow2 D2, switcharms D3 change behaviour, but no QB or corpus input exercises them and no knob ablates them (0 of 201 QB -O0 switches carry `!prof`). Measure when an input exists; drop the row if it never changes an object.
+
+## m32 select of two constants (diff 2) as setcc arithmetic (review 2027-01-28)
+`setcc; add r,r; add r,K` where gcc branches; the pin emits the same as ours (`llc -mcpu=i486 -O3`), so pin parity. Saves 2 to 3 model clocks per execution against a branch: `single` 0.99-1.48% of its clocks (1,504,507 executions), `arrays` 0.57-0.85%, `locelem` 0.56-0.83%, `arrparam` 0.40-0.60%, `localarr` 0.21-0.32%, the other nine 0%. One interpreter code shape (the compare handlers of `exec_loop`), not three programs: no head. Taken ratio of the select's condition is not in callgrind's data; the range is the assumption.
