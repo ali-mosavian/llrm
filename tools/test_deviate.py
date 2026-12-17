@@ -400,5 +400,14 @@ TABLE = (
 def test_a_module_doc_table_row_with_an_owner_or_exit_is_a_problem_not_a_blind_spot():
     """ree.rs D1 (`Owner llrm-target-x86-m64-b; exit 2026-11-30`) sat in a table row the scan never read: its exit lapsed unseen for a week."""
     found = deviate.read(TABLE, "x.rs")
-    assert [d.id for d in found] == ["TABLE:x.rs:D1"]
-    assert problems(found[0])[0].startswith("table-form DEVIATE row")
+    assert [d.id for d in found] == ["TABLE:x.rs:D1", "TABLE:x.rs:D2"]
+    assert all(problems(d)[0].startswith("table-form DEVIATE row") for d in found)
+
+
+def test_a_dated_baseline_line_covers_a_table_row_until_its_day_then_is_refused():
+    """The 32 rows of 13 modules name no owner and no exit: the scan reads them, and each is baselined with its own `until` date."""
+    row = deviate.read(TABLE, "x.rs")[1]
+    allowed = {row.id}
+    assert deviate.check({row.id: row}, TODAY, OWNERS, set(), allowed, untils={row.id: "2026-12-01"})[0] == []
+    late = datetime.date(2026, 12, 2)
+    assert deviate.check({row.id: row}, late, OWNERS, set(), allowed, untils={row.id: "2026-12-01"})[0] != []
