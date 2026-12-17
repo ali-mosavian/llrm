@@ -49,7 +49,9 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [stale-oracle-relation](stale-oracle-relation.md) | `LLRM_CHECK_STALE`: what a held GlobalsAA result is compared with; default settled, `=strict` the pin's |
 | [emit-attrs-same-inlining-card](emit-attrs-same-inlining-card.md) | QB m64 -Os +33 B after the emit attrs: seven changed functions not shown pin-equal; controlled same-inlining test; decision 2027-01-14 |
 | [m64-worse-cells-card](m64-worse-cells-card.md) | m64 bench cells worse than best at d9710a5db3 (single O3, dbl_fn O3, localarr Os, strings Os note): causes, rows, re-measure 2027-01-14 |
+| [trial-layer-reuse](trial-layer-reuse.md) | -Os trial builds: the two reuse layers (backend lowering, mid-end walk step) share one `Memo` type and the `LLRM_MEMO_VERIFY` / `LLRM_NO_REUSE` switches; code order and tests |
 | [qb-table-m64m32-12-17](qb-table-m64m32-12-17.tsv) | QB against the best of gcc-15 and clang, m64 and m32, O1/O2/O3/Os: bytes, instructions:u, 486 model clocks (m32), compile cost; tip 18b87e7357, one command per cell |
+| [qb-table-arm64-12-17](qb-table-arm64-12-17.tsv) | QB against the best of gcc-15 and clang, arm64, O1/O2/O3/Os: bytes, compile cost, bench instructions (pending); tip 74b1a3d260 |
 | [os-trial-recompile-scoping-2026-12-17](os-trial-recompile-scoping-2026-12-17.md) | -Os trials compile a module up to 16 times (QB -Os compile 10-20x the best): which trials, measured counts, three options, the byte bar |
 | [m68k-isa](m68k-isa.md) | The 68k family opcode table: how it is checked against binutils and the manual, numbered limits, sources |
 | [m68k-timing](m68k-timing.md) | Clocks per CPU of the 68k family: tables used, how they were checked, numbered limits |
@@ -82,6 +84,8 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [qb-float-rows](qb-float-rows.md) | The 41 QB float rows above main after BC's per-assignment rounding (#3352): the numbers, owner and exit |
 | [qb-bars](qb-bars.md) | QB against gcc and clang per target and level: bytes and executed instructions, geomean and worst module (2026-12-04) |
 | [slp-multiblock-plan](slp-multiblock-plan.md) | SLP schedules each bundle in its own block in the pin, ours one block per tree: the one-block lift is flat on every cell; the tree builder is the gap; three stages (2026-12-05) |
+| [qb-m68k-clock-scoping](qb-m68k-clock-scoping.md) | QB m68k has no clock path for the 14 benches: what they need at runtime, a freestanding subset, the effort (2026-12-17) |
+| [qb-table-m68k-12-17](qb-table-m68k-12-17.tsv) | QB m68k table at one tip: bytes, compile instructions and corpus clocks against gcc-15, per CPU and level (2026-12-17) |
 | [m68k-trial-recompile-scoping](m68k-trial-recompile-scoping.md) | Why m68k -O1 and -Os cost 7x gcc to compile: module trials re-lower the base side, rewrite trials rebuild each function; three options (2026-12-17) |
 | [qb-lalr-handoff](qb-lalr-handoff.md) | The QB front takeover: what landed and what is left |
 | [qb-unsupported-lowering](qb-unsupported-lowering.md) | BC output for the lowerings the QB front refused: PALETTE USING, ON ERROR RESUME NEXT, REDIM PRESERVE |
