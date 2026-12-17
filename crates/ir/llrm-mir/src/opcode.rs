@@ -977,6 +977,9 @@ pub enum Clause {
 /// callee` and `call args.., callee`, as LLVM's CallBase keeps them;
 /// `phi (v, block)*`; `alloca [count]`; `store value, ptr`; `gep ptr,
 /// indices..`; `landingpad clauses..`.
+// The manual `PartialEq` below is the derived one, field by field
+// (`eq_fields`), written for speed: the derived `Hash` agrees with it.
+#[allow(clippy::derived_hash_with_manual_eq)]
 #[derive(Clone, Debug, Eq, Hash)]
 pub enum Opcode {
     Ret,
@@ -1219,3 +1222,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "opcode_hash_tests.rs"]
+mod hash_tests;

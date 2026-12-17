@@ -342,7 +342,7 @@ def demo_sources(directory: Path | None = None) -> tuple[dict[str, Path], str]:
     root = directory or Path(os.environ.get("QB45_DEMOS_DIR", ""))
     if not root.is_dir():
         return {}, "QB45_DEMOS_DIR is unset or lacks NIBBLES.BAS and GORILLA.BAS"
-    found = {path.name.upper(): path for path in root.rglob("*.BAS") if path.name.upper() in DEMO_NAMES}
+    found = {path.name.upper(): path for path in root.rglob("*") if path.name.upper() in DEMO_NAMES}
     if set(found) != set(DEMO_NAMES):
         return {}, "QB45_DEMOS_DIR is unset or lacks NIBBLES.BAS and GORILLA.BAS"
     return found, ""

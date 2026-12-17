@@ -2494,3 +2494,19 @@ fn shell_calls_b_sshl_with_the_command_or_an_empty_string() {
     let hir = compile(&module, "shell", Dialect::QuickBasic45, "qb45").unwrap();
     assert_eq!(hir.matches("\"callee\":\"B$SSHL\"").count(), 2, "{hir}");
 }
+
+/// `LINE INPUT ; text` leaves the cursor where Enter was typed: B$LNIN's last
+/// argument is 0, not 1. It was always 1, and screen_lineinput's empty `LINE
+/// INPUT ; c$` left `[]` one row below real BC's.
+#[test]
+fn line_input_with_a_semicolon_passes_no_newline_flag() {
+    let last_argument = |source: &str| {
+        let module = parse(source, Dialect::VbDos).unwrap();
+        let hir = compile(&module, "line_input", Dialect::VbDos, "vbdos").unwrap();
+        let at = hir.find("\"callee\":\"B$LNIN\"").unwrap();
+        let operands = &hir[at..at + hir[at..].find("],\"pure\"").unwrap()];
+        operands.rsplit("\"value\":").next().unwrap().trim_end_matches(['}', ']']).to_string()
+    };
+    assert_eq!(last_argument("dim text as string\nline input text\n"), "1");
+    assert_eq!(last_argument("dim text as string\nline input ; text\n"), "0");
+}

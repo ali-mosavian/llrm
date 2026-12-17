@@ -105,7 +105,7 @@ use crate::backend::constpool;
 use crate::backend::floatalloc::{_loads_memory, _reversed, _two_values, cell_of, name_is, semantics};
 use crate::backend::select;
 use crate::backend::storedhomes::may_write;
-use crate::model::ir::{Addr, Loc, Mem, Operation, Space};
+use crate::model::ir::{Addr, Loc, Mem, Operation, Semantics, Space};
 use crate::model::lir::{Insn, LirBody};
 use crate::model::passes::LIRTransform;
 use crate::support::hash::{HashMap, HashSet, IndexMap, IndexSet};
@@ -154,6 +154,8 @@ pub fn folded_with(
     registers: usize,
     pool: Option<&mut crate::backend::constpool::Pool>,
 ) -> LirBody {
+    let tested = zero_tests(body);
+    let body = tested.as_ref().unwrap_or(body);
     let mut uses: HashMap<u32, usize> = HashMap::default();
     let mut defs: HashMap<u32, usize> = HashMap::default();
     let mut floating: HashSet<u32> = HashSet::default();
@@ -186,7 +188,7 @@ pub fn folded_with(
                 at += 1;
                 continue;
             }
-            let compared = _compare_with_integer(&insns, at, &uses, cpu);
+            let compared = _compare_with_load(&insns, at, &uses, cpu);
             let arithmetic = one
                 .what
                 .as_ref()
@@ -709,6 +711,99 @@ impl Integers {
     }
 }
 
+/// A signaling compare of a value with `+0.0` (`fldz`) is `ftst`: no `fldz;
+/// fxch`, nor the `fstp` that drops the zero (gcc's `*cmpfp_0`); the `fldz`
+/// goes once nothing reads it. A zero read by several compares is tested by
+/// each (MachineCSE leaves one): QCport d_alias's transform loop ran 0.83M
+/// more 486 clocks when only a zero of its own became `ftst`. One compare keeps
+/// the zero: where the value dies there and something else keeps the zero
+/// live, `fcomp st(1)` pops the value where `ftst` needs `fstp st(0)`.
+///
+/// DEVIATE X87-FTST (owner x87, exit 2027-03-13, review 2027-01-14): the pin
+/// has `TST_Fp*` with no pattern.
+fn zero_tests(body: &LirBody) -> Option<LirBody> {
+    let mut floating: HashSet<u32> = HashSet::default();
+    let mut uses: HashMap<u32, usize> = HashMap::default();
+    let mut defs: HashMap<u32, usize> = HashMap::default();
+    let mut zeros: HashMap<u32, (usize, usize)> = HashMap::default();
+    for (b, block) in body.blocks.iter().enumerate() {
+        for (i, one) in block.insns.iter().enumerate() {
+            let Some(what) = one.what.as_ref() else { continue };
+            for source in &what.sources {
+                if let Loc::Held(held) = source
+                    && held.width == 10
+                {
+                    floating.insert(held.value);
+                    *uses.entry(held.value).or_default() += 1;
+                }
+            }
+            for dest in &what.dests {
+                if let Loc::Held(held) = dest
+                    && held.width == 10
+                {
+                    floating.insert(held.value);
+                    *defs.entry(held.value).or_default() += 1;
+                    if name_is(what, "fldz") && one.clobbers.is_empty() && one.group.is_none() {
+                        zeros.insert(held.value, (b, i));
+                    }
+                }
+            }
+        }
+    }
+    zeros.retain(|value, _| defs.get(value) == Some(&1));
+    if zeros.is_empty() {
+        return None;
+    }
+    let tested = |one: &Insn| {
+        let what = one
+            .what
+            .as_ref()
+            .filter(|what| what.op == Operation::Compare && matches!(what.dests.as_slice(), [] | [Loc::Held(_)]))
+            .filter(|what| name_is(what, "fcom"))?;
+        let [Loc::Held(left), Loc::Held(right)] = what.sources.as_slice() else { return None };
+        (zeros.contains_key(&right.value) && !zeros.contains_key(&left.value)).then_some((left.value, right.value))
+    };
+    // The zeros a reader other than such a compare keeps live.
+    let mut compares: HashMap<u32, usize> = HashMap::default();
+    for one in body.blocks.iter().flat_map(|block| &block.insns) {
+        if let Some((_, zero)) = tested(one) {
+            *compares.entry(zero).or_default() += 1;
+        }
+    }
+    let kept: HashSet<u32> = zeros.keys().copied().filter(|zero| uses.get(zero) > compares.get(zero)).collect();
+    let mut insns: Vec<Vec<Arc<Insn>>> = body.blocks.iter().map(|block| block.insns.to_vec()).collect();
+    let mut changed = false;
+    for one in insns.iter_mut().flatten() {
+        let Some((left, zero)) = tested(one) else { continue };
+        if kept.contains(&zero) && uses.get(&left) == Some(&1) {
+            continue;
+        }
+        let what = one.what.as_ref().expect("a compare");
+        let mut made = (**one).clone();
+        made.what = Some(crate::model::ir::Semantics {
+            name: Some("ftst".into()),
+            sources: vec![what.sources[0].clone()],
+            ..what.clone()
+        });
+        made.uses.retain(|used| *used != zero);
+        made.undefs.retain(|used| *used != zero);
+        made.widths.retain(|(used, _)| *used != zero);
+        *one = Arc::new(made);
+        *uses.get_mut(&zero).expect("a read zero") -= 1;
+        changed = true;
+    }
+    if !changed {
+        return None;
+    }
+    let mut dead: Vec<(usize, usize)> =
+        zeros.iter().filter(|(value, _)| uses.get(value).is_none_or(|count| *count == 0)).map(|(_, at)| *at).collect();
+    dead.sort_unstable_by(|a, b| b.cmp(a));
+    for (b, i) in dead {
+        insns[b].remove(i);
+    }
+    Some(body.with_blocks(body.blocks.iter().zip(insns).map(|(block, insns)| block.with_insns(insns)).collect()))
+}
+
 /// `one` with `value`, read from `load`'s cell, replaced by the cell: what the
 /// fused instruction takes over from the load and drops of the value.
 fn _fused(
@@ -747,15 +842,19 @@ fn _fused(
     Arc::new(fused)
 }
 
-/// `one`, an arithmetic instruction reading the float `value`, with the cell
-/// `cell` where it spilled as its memory operand, if x87 has that form: the
-/// reload folded (D-RFP2 of the inline spiller). The value is the right
-/// operand, or the left with the operation reversed.
+/// `one`, an arithmetic instruction or a compare reading the float `value`,
+/// with the cell `cell` where it spilled as its memory operand, if x87 has
+/// that form: the reload folded (D-RFP2 of the inline spiller). The value is
+/// the right operand, or, in arithmetic, the left with the operation
+/// reversed. A compare's flags keep their order: `fcom st, [m]` only.
 pub fn read_from_cell(
     one: &Insn,
     value: u32,
     cell: &Mem,
 ) -> Option<Insn> {
+    if let Some(compared) = compare_with_cell(one, value, cell) {
+        return Some(compared);
+    }
     let what = one.what.as_ref().filter(|what| what.op == Operation::FloatArith && what.dests.len() == 1)?;
     let (name, left, right) = _two_values(Some(what)).filter(|(_, left, right)| left.value != right.value)?;
     let (cell_is_left, other) = match value {
@@ -769,6 +868,26 @@ pub fn read_from_cell(
         semantics(Operation::FloatArith, name, what.dests.clone(), vec![Loc::Held(other), Loc::Mem(cell.clone())]);
     let mut made = one.clone();
     made.what = Some(fused);
+    made.uses.retain(|used| *used != value);
+    made.undefs.retain(|used| *used != value);
+    made.widths.retain(|(used, _)| *used != value);
+    Some(made)
+}
+
+/// `fcom v, w` with `w` read from `cell`: `fcom v, [m]`. `fucom` has no
+/// memory form.
+fn compare_with_cell(
+    one: &Insn,
+    value: u32,
+    cell: &Mem,
+) -> Option<Insn> {
+    let what = one.what.as_ref().filter(|what| what.op == Operation::Compare && name_is(what, "fcom"))?;
+    let [Loc::Held(left), Loc::Held(right)] = what.sources.as_slice() else { return None };
+    if right.value != value || left.value == value || !matches!(cell.width, 4 | 8) {
+        return None;
+    }
+    let mut made = one.clone();
+    made.what = Some(Semantics { sources: vec![Loc::Held(*left), Loc::Mem(cell.clone())], ..what.clone() });
     made.uses.retain(|used| *used != value);
     made.undefs.retain(|used| *used != value);
     made.widths.retain(|(used, _)| *used != value);
@@ -867,14 +986,7 @@ fn _home_of(
     at: usize,
     value: u32,
 ) -> Option<usize> {
-    let home = (0..at)
-        .rev()
-        .find(
-            |&back| insns[back]
-                .what
-                .as_ref()
-                .is_some_and(|made| made.dests.iter().any(|d| matches!(d, Loc::Held(held) if held.value == value))),
-        )?;
+    let home = _nearest_definition(insns, at, value)?;
     let load = &insns[home];
     if !_loads_memory(load.what.as_ref()) || !load.clobbers.is_empty() || load.group.is_some() {
         return None;
@@ -895,12 +1007,28 @@ fn _home_of(
     Some(home)
 }
 
+/// The instruction before `at` in the block that last defines `value`.
+fn _nearest_definition(
+    insns: &[Arc<Insn>],
+    at: usize,
+    value: u32,
+) -> Option<usize> {
+    (0..at)
+        .rev()
+        .find(
+            |&back| insns[back]
+                .what
+                .as_ref()
+                .is_some_and(|made| made.dests.iter().any(|d| matches!(d, Loc::Held(held) if held.value == value))),
+        )
+}
+
 /// A compare of a value with a load nothing else reads is `fcom [m]`; with an
 /// integer load, `ficom [m]` where the target prices it below the `fild` and
 /// the compare it replaces: gcc's and clang's `ficomp`. The cell is the right
 /// operand, as `fcom st, [m]` has it. DEVIATE: the pin pushes a float cell
 /// and compares the pair (`fld m; fcomp`), 2 to 8 bytes more.
-fn _compare_with_integer(
+fn _compare_with_load(
     insns: &[Arc<Insn>],
     at: usize,
     uses: &HashMap<u32, usize>,

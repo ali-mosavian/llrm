@@ -440,6 +440,13 @@ impl MemoryEffects {
             .into_iter()
             .all(|at| self.mod_ref(at).is_no_mod_ref())
     }
+
+    /// `onlyAccessesInaccessibleMem`.
+    pub fn only_accesses_inaccessible_mem(self) -> bool {
+        [IRMemLocation::ArgMem, IRMemLocation::ErrnoMem, IRMemLocation::Other]
+            .into_iter()
+            .all(|at| self.mod_ref(at).is_no_mod_ref())
+    }
 }
 
 /// What the queries of one batch keep (`AAQueryInfo`): the locations asked

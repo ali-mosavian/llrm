@@ -1472,7 +1472,8 @@ pub fn selected_with<'c>(
         body = entry_stores_unlined(body, &selector.homes);
     }
     if cpu.rounds_float_spills || cpu.spills_extended {
-        body.float_bytes = Arc::new(float_bytes(module, function, &selector.values, cpu.spills_extended));
+        let types = float_bytes(module, function, &selector.values);
+        body.float_bytes = Arc::new(crate::greedy::inlinespiller::spill_bytes(types, &body, cpu.spills_extended));
     }
     body.variables = parameters(module, function, name, &convention, &selector.homes);
     body.cfa_variables = true;
@@ -1590,13 +1591,11 @@ fn float_bytes(
     module: &Module,
     function: &Function,
     values: &IndexMap<ValueId, u32>,
-    extended: bool,
 ) -> std::collections::BTreeMap<u32, u32> {
     let mut bytes = std::collections::BTreeMap::new();
     for (&id, &number) in values {
         let Type::Float(kind) = module.context.types.get(function.value(id).ty) else { continue };
-        // D-RFP5: BASIC spills every x87 value at the register's width.
-        let size = match if extended { &FloatKind::X86Fp80 } else { kind } {
+        let size = match kind {
             FloatKind::Float => 4,
             FloatKind::Double => 8,
             FloatKind::X86Fp80 => 10,
@@ -8128,7 +8127,15 @@ impl Selector<'_, '_, '_> {
             let Some(predicate) = against_zero.filter(|_| self.flags_reach(value, inst)) else {
                 return refuse("a call's flags read apart from its compare with zero");
             };
-            return Ok(Test::One(condition_code(predicate)));
+            // The flags are a REPE CMPSB's, which BC reads with JA and JB: the
+            // signed order of the sign stands for the unsigned one.
+            return Ok(Test::One(condition_code(match predicate {
+                IntPredicate::Slt => IntPredicate::Ult,
+                IntPredicate::Sle => IntPredicate::Ule,
+                IntPredicate::Sgt => IntPredicate::Ugt,
+                IntPredicate::Sge => IntPredicate::Uge,
+                other => other,
+            })));
         }
         if let Operand::Value(value) = a
             && let ValueDef::Instruction(and) = self.function.value(value).def
