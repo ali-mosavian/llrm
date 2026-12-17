@@ -11,6 +11,12 @@
 //! tail (split off its block if none is only the tail) and the others end in a
 //! jump to it.
 //!
+//! # Trace
+//! `LLRM_TAILMERGE_TRACE=<fn>` prints one `TAILMERGE` line per merge on stderr
+//! (kept block, blocks merged into it with their instruction counts, common
+//! length, the `ProfitableToMerge` rule): to set beside the pin's `llc
+//! -print-after=branch-folder`.
+//!
 //! # Deviations
 //! See `docs/architecture/jumps-tailmerge-check.md`.
 //!
@@ -275,6 +281,9 @@ struct Folder {
     /// The candidates now being merged: seen without their jump to `onward`.
     stripped: HashSet<i64>,
     changed: bool,
+    /// `LLRM_TAILMERGE_TRACE`: one line per merge made, for comparing with the
+    /// pin's `-print-after=branch-folder`.
+    trace: Option<Vec<String>>,
 }
 
 #[cfg(test)]
@@ -707,6 +716,10 @@ impl Folder {
                 same[keep].at = made;
                 same[keep].start = 0;
             }
+            if self.trace.is_some() {
+                let line = self.trace_line(&pots, &same, keep, _longest, onward, pred);
+                self.trace.as_mut().expect("tracing").push(line);
+            }
             self.merge(&pots, &same, keep);
             let mut gone: Vec<usize> =
                 same.iter().enumerate().filter(|(index, _)| *index != keep).map(|(_, one)| one.pot).collect();
@@ -720,6 +733,38 @@ impl Folder {
 
     /// `setCommonTailEdgeWeights`, `mergeCommonTails` and
     /// `replaceTailWithBranchTo`: the others end in a jump to the kept tail.
+    /// `merge`'s decision as one line: the kept tail's block, the others, the
+    /// common length, and which `ProfitableToMerge` rule allowed it (blocks
+    /// are `Lblock`; `items` the instructions each holds).
+    fn trace_line(
+        &self,
+        pots: &[Pot],
+        same: &[Same],
+        keep: usize,
+        length: usize,
+        onward: Option<i64>,
+        pred: Option<i64>,
+    ) -> String {
+        let others: Vec<String> = same
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index != keep)
+            .map(|(_, one)| format!("{}({})", one.at, pots[one.pot].seq.items.len()))
+            .collect();
+        let because =
+            same.iter().enumerate().find(|(index, _)| *index != keep).map_or("none", |(_, one)| {
+                self.profitable_because(&pots[same[keep].pot], &pots[one.pot], onward, pred).1
+            });
+        format!(
+            "TAILMERGE placed={} min={} keep={}({}) into=[{}] len={length} because={because}",
+            self.after_placement,
+            self.minimum,
+            same[keep].at,
+            pots[same[keep].pot].seq.items.len(),
+            others.join(" ")
+        )
+    }
+
     fn merge(
         &mut self,
         pots: &[Pot],
@@ -978,16 +1023,33 @@ pub fn merged_in(
     after_placement: bool,
     faithful: bool,
 ) -> Result<Option<LirBody>, masm::Unprintable> {
+    let tracing = llrm_support::env_var("LLRM_TAILMERGE_TRACE").is_some_and(|name| name == &*body.name);
+    let (out, lines) = folded(body, size, calls, after_placement, faithful, tracing)?;
+    for line in lines {
+        eprintln!("{} {line}", body.name);
+    }
+    Ok(out)
+}
+
+/// `merged_in`, and the merges made as `trace` lines when `tracing`.
+pub(crate) fn folded(
+    body: &LirBody,
+    size: bool,
+    calls: Option<&IndexMap<i64, String>>,
+    after_placement: bool,
+    faithful: bool,
+    tracing: bool,
+) -> Result<(Option<LirBody>, Vec<String>), masm::Unprintable> {
     // A body presented before `_placed` has jumps that are fall-throughs.
     for block in &body.blocks {
         if masm::_falls_to(block, &body.name)?.is_some() {
-            return Ok(None);
+            return Ok((None, Vec::new()));
         }
     }
     // T14: `BranchFolding.cpp` has no minimum on the blocks; `faithful` (m64)
     // lifts it, and D1.
     if body.blocks.len() <= 3 && !faithful {
-        return Ok(None);
+        return Ok((None, Vec::new()));
     }
     let mut folder = Folder {
         calls: calls.cloned().unwrap_or_default(),
@@ -1015,6 +1077,7 @@ pub fn merged_in(
         entry: body.entry,
         stripped: HashSet::default(),
         changed: false,
+        trace: tracing.then(Vec::new),
     };
     folder.reindex();
     let mut any = false;
@@ -1028,7 +1091,7 @@ pub fn merged_in(
         any = true;
     }
     if !any {
-        return Ok(None);
+        return Ok((None, folder.trace.unwrap_or_default()));
     }
     let mut order = folder.order;
     if !folder.rename.is_empty() {
@@ -1056,5 +1119,5 @@ pub fn merged_in(
         out.frequencies = Some(Arc::new(crate::model::lir::BlockFrequencies(table)));
         super::_forget_moved_inflow(body, &mut out);
     }
-    Ok(Some(out))
+    Ok((Some(out), folder.trace.unwrap_or_default()))
 }
