@@ -45,10 +45,16 @@
 //!   b1: switch i16 %x, label %cd [ 3, %cc ]    ==>                                  3, %cc ]
 //! ```
 //!
-//! | # | DEVIATE |
-//! |---|---|
-//! | D1 | No branch weights, no `DomTreeUpdater`. |
-//! | D2 | A pointer compared with `inttoptr` of a constant is not a value comparison (`getConstantInt`'s `inttoptr` arm); `null` is. |
+//! DEVIATE SWITCHVALUE-D1 (owner midend, exit 2027-03-13): no branch weights.
+//! Measured 2026-12-17: 0 of 201 switches in the 153 QB modules (-O0 IR) carry
+//! `!prof`, and the corpus's one `__builtin_expect` test has no switch: an
+//! input with weights (`__builtin_expect`, PGO) loses them here and keeps them
+//! in the pin.
+//!
+//! DEVIATE SWITCHVALUE-D2 (owner midend, exit 2027-03-13): a pointer compared
+//! with `inttoptr` of a constant is not a value comparison (`getConstantInt`'s
+//! `inttoptr` arm); `null` is. Not ablated (an omission): 9 `inttoptr` in the
+//! 153 QB modules at -O0.
 //!
 //! # Used by
 //! `switchopt::simplified`, the first step, and `simplifycfg::block_simplified`
