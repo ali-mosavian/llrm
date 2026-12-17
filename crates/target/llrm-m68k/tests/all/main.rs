@@ -238,6 +238,7 @@ mod memory_push;
 mod memset_stores_limit;
 mod mergefunc_os;
 mod mid_end_once;
+mod module_trial_memo;
 mod moveq_data_register;
 mod moveq_remat;
 mod moveq_remat_flags;
