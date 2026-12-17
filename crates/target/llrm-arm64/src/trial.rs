@@ -1,5 +1,5 @@
 //! DEVIATE ROTATION-TRIAL-ARM64 and ROTATION-HOT-ARM64 (beyond the pin; owner
-//! arm64, exit 2026-12-31): the x86 driver's trial
+//! arm64, exit 2027-03-13, review 2027-01-14): the x86 driver's trial
 //! (`llrm_codegen::driver::trial`) for the arm64 driver.
 //!
 //! # How it works
@@ -460,7 +460,7 @@ struct Guard {
     latch: (String, String),
 }
 
-/// DEVIATE ROTATION-TRIAL-ARM64 (beyond the pin; owner arm64, exit 2026-12-31):
+/// DEVIATE ROTATION-TRIAL-ARM64 (beyond the pin; owner arm64, exit 2027-03-13):
 /// the guard in front of a loop enters it as often as the loop continues. The
 /// pin's odds give a copied guard's test its zero heuristic (5 in 8) and the
 /// header test of an unrotated loop its loop-exit odds (31 in 32), so one loop
