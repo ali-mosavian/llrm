@@ -791,6 +791,9 @@ fn instruction(
             writeln!(out, "    UCOM_FpIr80 {}, {}, implicit-def $eflags, implicit-def dead $fpsw, implicit $fpcw", vreg(a)?, vreg(b)?)
                 .unwrap()
         }
+        ("ftst", None, [Loc::Held(a)]) => {
+            writeln!(out, "    TST_Fp80 {}, implicit-def $eflags, implicit-def dead $fpsw, implicit $fpcw", vreg(a)?).unwrap()
+        }
         (op @ ("fst" | "fstp" | "fistp"), Some(Loc::Mem(m)), [Loc::Held(s)]) => {
             let form = match (op, m.width) {
                 ("fst" | "fstp", 4) => "ST_Fp80m32",
