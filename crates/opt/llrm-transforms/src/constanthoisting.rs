@@ -61,10 +61,6 @@ use llrm_mir::types::TypeId;
 
 use crate::twoentryphi::Speculation;
 
-/// `MinNumOfDependentToRebase`
-/// ([L66](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/ConstantHoisting.cpp#L89)).
-const MIN_NUM_OF_DEPENDENT_TO_REBASE: usize = 0;
-
 /// `OptForSize`'s cap on a range the quadratic base search reads
 /// ([L568](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/ConstantHoisting.cpp#L568)).
 const MAX_RANGE_FOR_SIZE: usize = 100;
@@ -826,13 +822,11 @@ impl Hoister<'_> {
                         }
                     }
                 }
-                // Few depend on this base: the base and the rebased are
-                // assumed to cost the same.
-                if to_be_rebased.len() < MIN_NUM_OF_DEPENDENT_TO_REBASE {
-                    continue;
-                }
-                // The base, hidden behind a `bitcast` so nothing folds it into
-                // its uses.
+                // The pin's `MinNumOfDependentToRebase`
+                // (`-consthoist-min-num-to-rebase`,
+                // ConstantHoisting.cpp:89) is 0, so its `size() <` test (L865)
+                // never fires. The base, hidden behind a
+                // `bitcast` so nothing folds it into its uses.
                 let base = function.create_instruction(
                     Opcode::Cast(CastOp::BitCast),
                     info.ty,

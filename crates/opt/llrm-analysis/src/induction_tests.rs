@@ -1540,10 +1540,6 @@ fn evaluated(
     masked(&total, sum.width)
 }
 
-/// Values the generated loops make that are affine in the counter but
-/// that have no recurrence: the form's reach, counted so it can only grow.
-const REFUSED_BASELINE: usize = 0;
-
 /// A recurrence's form at trip `k` is what the interpreter computes there,
 /// wrapping included, for random loops of sums, products, shifts and
 /// extensions. A wrong form here was a wrong address or exit value.
@@ -1585,7 +1581,7 @@ fn test_generated_recurrences_match_the_interpreter() {
         }
     }
     eprintln!("affine values {affine}, with a recurrence {found}, refused {}, checked {checked}", affine - found);
-    assert!(affine - found <= REFUSED_BASELINE, "refusals grew");
+    assert_eq!(affine, found, "an affine value was refused");
 }
 
 fn random_sum(

@@ -622,41 +622,43 @@ impl Run<'_> {
                     _ => false,
                 },
             );
-        while safe_to_hoist {
-            let invariant = {
-                let cx = cx!(self);
-                self.se.is_loop_invariant(&cx, s, l)
-            };
-            if invariant {
-                let Some(header) = l else { break };
-                let cx = cx!(self);
-                let l_ref = self.env.loops.get_loop_for(header).expect("a loop");
-                at = match l_ref.get_loop_preheader(cx.function) {
-                    Some(preheader) => self.function.terminator(preheader).expect("a terminator"),
-                    // LSR puts the insert point of an addrec's start and step
-                    // at the start of the block; correct it to a valid
-                    // position.
-                    None => self.first_insertion_pt(header),
-                };
-            } else {
-                // Not in a loop it is expanded post-incremented for: its
-                // increment is below the header's start, and
-                // does not dominate it.
-                let computable = {
+        if safe_to_hoist {
+            loop {
+                let invariant = {
                     let cx = cx!(self);
-                    l.is_some_and(|header| !self.x.post_inc_loops.contains(&header))
-                        && self.se.has_computable_loop_evolution(&cx, s, l)
+                    self.se.is_loop_invariant(&cx, s, l)
                 };
-                if computable {
-                    at = self.first_insertion_pt(l.expect("a loop"));
+                if invariant {
+                    let Some(header) = l else { break };
+                    let cx = cx!(self);
+                    let l_ref = self.env.loops.get_loop_for(header).expect("a loop");
+                    at = match l_ref.get_loop_preheader(cx.function) {
+                        Some(preheader) => self.function.terminator(preheader).expect("a terminator"),
+                        // LSR puts the insert point of an addrec's start and
+                        // step at the start of the block; correct it to a valid
+                        // position.
+                        None => self.first_insertion_pt(header),
+                    };
+                } else {
+                    // Not in a loop it is expanded post-incremented for: its
+                    // increment is below the header's start, and
+                    // does not dominate it.
+                    let computable = {
+                        let cx = cx!(self);
+                        l.is_some_and(|header| !self.x.post_inc_loops.contains(&header))
+                            && self.se.has_computable_loop_evolution(&cx, s, l)
+                    };
+                    if computable {
+                        at = self.first_insertion_pt(l.expect("a loop"));
+                    }
+                    while at != here && self.x.is_inserted_instruction(&at) {
+                        let block = self.function.parent(at).expect("placed");
+                        at = self.function.iter_block(block).skip_while(|&one| one != at).nth(1).expect("in its block");
+                    }
+                    break;
                 }
-                while at != here && self.x.is_inserted_instruction(&at) {
-                    let block = self.function.parent(at).expect("placed");
-                    at = self.function.iter_block(block).skip_while(|&one| one != at).nth(1).expect("in its block");
-                }
-                break;
+                l = l.and_then(|header| self.env.loops.get_loop_for(header)?.get_parent_loop()).map(|p| p.get_header());
             }
-            l = l.and_then(|header| self.env.loops.get_loop_for(header)?.get_parent_loop()).map(|p| p.get_header());
         }
         if let Some(&found) = self.x.expressions.get(&(s, at)) {
             return found;

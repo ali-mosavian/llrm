@@ -450,7 +450,7 @@ impl Construction<'_> {
         for (i, &successor) in successors.iter().enumerate() {
             weight_sum += u64::from(weights[i]);
             match self.estimated_edge_weight((block, successor)) {
-                Some(estimated) if estimated <= weight::UNREACHABLE => unreachable.push(i),
+                Some(estimated) if estimated == weight::UNREACHABLE => unreachable.push(i),
                 _ => reachable.push(i),
             }
         }
@@ -851,7 +851,7 @@ impl Construction<'_> {
                 }
                 let exits = loop_exits.entry(cycle).or_insert_with(|| self.exit_blocks(cycle)).clone();
                 if let Some(mut weight) = self.max_estimated_edge_weight(loop_block, exits) {
-                    if weight <= weight::UNREACHABLE {
+                    if weight == weight::UNREACHABLE {
                         weight = weight::LOWEST_NON_ZERO;
                     }
                     self.loop_weight.insert(cycle, weight);
