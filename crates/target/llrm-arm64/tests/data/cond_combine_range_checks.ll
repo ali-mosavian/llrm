@@ -26,11 +26,11 @@ if.else81:
   %k = select i1 %t1, i8 -97, i8 -65
   %u = add i8 %k, %c.0
   %t2 = icmp ult i8 %u, 26
-  br i1 %t2, label %b, label %c
-b:
+  br i1 %t2, label %bb1, label %cc1
+bb1:
   call void @use(i32 2)
   ret void
-c:
+cc1:
   call void @use(i32 3)
   ret void
 }
