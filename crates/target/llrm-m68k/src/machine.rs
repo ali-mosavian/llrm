@@ -715,13 +715,14 @@ impl Tti for M68k {
     /// Renewed 2026-12-15 (trial on minus off, one binary,
     /// `LLRM_NO_UNROLL_TRIAL`): corpus -Os -3,456/-3,212 B (68000/68020;
     /// 23/24 programs smaller, none larger), QB -Os 0 B (29/30 trials run,
-    /// none kept), compile +13.5/+13.9%. Re-measure by 2027-01-14, owner
-    /// m68k.
+    /// none kept), compile +13.5/+13.9%. Renewed 2026-12-17 (knob off, tip
+    /// a5caae9350): Os +996/+320 B, 68020 QB -O2/-O3 -1.7/-1.9 KB off (the
+    /// cost of the knob). Exit 2027-03-13, owner m68k.
     fn unroll_trial_at_size(&self) -> Option<u32> {
         Some(100)
     }
 
-    /// DEVIATE UNROLL-OS-TRIAL-ANALYZED (owner m68k, exit 2026-12-31): the -Os
+    /// DEVIATE UNROLL-OS-TRIAL-ANALYZED (owner m68k, exit 2027-03-13): the -Os
     /// trial's bar is met by a loop whose copies fold to under it
     /// (switch_jump_table: ten trips of a switch on a constant counter are
     /// ten calls), not only by one whose copies are that small.
