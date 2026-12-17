@@ -352,7 +352,7 @@ fn plan_loop(
         Default::default()
     };
     let safe_to_expand = |se: &mut ScalarEvolution, s: Scev| rewriter.is_safe_to_expand(&cx, se, s);
-    // DEVIATE LU1b x86-m16 2027-06-30: whether `looptermfold` can move the exit
+    // DEVIATE LU1b x86-m16 2027-03-13: whether `looptermfold` can move the exit
     // test to an address recurrence, asked once a scale can fail to fold.
     let machine = MachineCosts { tti: outer.target().tti(), minimum_size: false };
     let term_costs = crate::looptermfold::Costs { tti: &machine, size: None };

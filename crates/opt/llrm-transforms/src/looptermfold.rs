@@ -301,7 +301,7 @@ pub(crate) fn end_value(
     // consider is a candidate IV which is narrower than the trip count
     // (and thus original IV), but this can also happen due to non-unit
     // strides on the candidate IVs.
-    // DEVIATE LTF2 x86-m16 2027-06-30: a pointer accessed on every trip lies in
+    // DEVIATE LTF2 x86-m16 2027-03-13: a pointer accessed on every trip lies in
     // the one allocated object it is based on, and an object does not wrap
     // its space's index range, so the pointer takes no value twice: gcc's
     // ivopts reads the same from pointer arithmetic not overflowing
@@ -319,7 +319,7 @@ pub(crate) fn end_value(
     if rewriter.is_high_cost_expansion(cx, se, &[term_local], header, exit.budget, costs.tti, exit.insert_pt) {
         return None;
     }
-    // DEVIATE LTF3 x86-m16 2027-06-30: the fold is taken only where it costs no
+    // DEVIATE LTF3 x86-m16 2027-03-13: the fold is taken only where it costs no
     // more than the counter it kills (gcc's
     // `determine_group_iv_cost_cond`): its bound may be no dearer to test
     // against (gcc prefers the candidate compared with zero). For size, the
