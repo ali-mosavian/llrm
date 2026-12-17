@@ -52,10 +52,10 @@ pub(super) fn parse_args(argv: &[String]) -> Result<Arguments, String> {
     // The runtime is llrm's unless `--runtime` or `-fqb-runtime=` names a
     // Microsoft one.
     let mut frontend = Frontend::new("vbdos", "llrm");
-    // An assignment to a SINGLE or DOUBLE variable is not rounded to its type,
-    // as in C: `-fexcess-precision=standard` asks for BC's rounding.
+    // An assignment to a SINGLE or DOUBLE variable is rounded to its type, as
+    // BC rounds it: `-fexcess-precision=fast` keeps C's excess precision.
     let mut flags = Flags::default();
-    flags.float_store = false;
+    flags.float_store = true;
     let (mut dump_hir, mut dump) = (None, None);
     let mut arm64 = None;
     let mut wasm32 = false;
@@ -308,15 +308,14 @@ mod tests {
         (parsed.frontend.float_store, parsed.flags.float_store)
     }
 
-    /// The default was BC's rounding on every store, which cost fpbench/bas
-    /// 28% of its clocks against main; the default is C's fast mode.
-    /// nbody_single/bas still prints BC's 86016 under it (bench.py's output
-    /// check fails the row otherwise).
+    /// The default was C's fast mode: an unrolled DOUBLE loop kept 80 bits
+    /// where BC rounds at each assignment, and real_print printed
+    /// 6494703.230768338 for BC's ...339.
     #[test]
-    fn a_single_assignment_is_not_rounded_unless_standard_excess_precision_is_asked() {
-        assert_eq!(float_stores(&["p.bas"]), (false, false));
-        assert_eq!(float_stores(&["p.bas", "-fexcess-precision=fast"]), (false, false));
+    fn an_assignment_is_rounded_unless_fast_excess_precision_is_asked() {
+        assert_eq!(float_stores(&["p.bas"]), (true, true));
         assert_eq!(float_stores(&["p.bas", "-fexcess-precision=standard"]), (true, true));
+        assert_eq!(float_stores(&["p.bas", "-fexcess-precision=fast"]), (false, false));
     }
 
     /// llrm-qb called the Microsoft VB-DOS runtime unless told otherwise; the
