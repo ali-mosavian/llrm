@@ -1174,6 +1174,15 @@ fn before_allocation(options: Options) -> Options {
     }
 }
 
+/// The function's place among the module's defined functions: the number of
+/// its `.LBB` labels.
+pub fn function_number(
+    module: &Module,
+    id: llrm_mir::context::GlobalId,
+) -> usize {
+    module.functions().filter(|(_, _, one)| !one.is_declaration()).position(|(one, _, _)| one == id).unwrap_or(0)
+}
+
 /// One build of the function, and the optional rewrites that changed it.
 fn items_once(
     module: &Module,
@@ -1190,8 +1199,7 @@ fn items_once(
         eprintln!("[builds] {name}");
     }
     let id = module.named(name).ok_or_else(|| format!("no function @{name}"))?;
-    let number =
-        module.functions().filter(|(_, _, one)| !one.is_declaration()).position(|(one, _, _)| one == id).unwrap_or(0);
+    let number = function_number(module, id);
     let wants_size =
         module.global(id).function().is_some_and(|one| llrm_spike_mf::mfunc::built_for_size(options.size, one));
     // DEVIATE M68K-SIZE-LIBCALL (`crate::libcalls`): the 68000 and 68010 always

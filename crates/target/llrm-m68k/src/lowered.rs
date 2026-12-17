@@ -63,7 +63,9 @@ pub fn functions(
         .iter()
         .map(|name| {
             let text = reuse::text(name, &texts).ok_or_else(|| format!("@{name}: not printed"))?;
-            let key = Key { text, surroundings: surroundings.clone(), settings: settings.clone() };
+            // the function's labels are numbered by its place in the module
+            let number = module.named(name).map_or(0, |id| crate::compile::function_number(module, id));
+            let key = Key { text, surroundings: surroundings.clone(), settings: format!("{settings} number {number}") };
             let got = memo.lowered(
                 name,
                 key,
