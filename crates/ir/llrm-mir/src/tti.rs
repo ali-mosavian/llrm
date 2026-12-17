@@ -770,6 +770,20 @@ pub trait Tti {
         false
     }
 
+    /// Whether a compare with a constant of a `dst`-wide value costs more
+    /// than the `src`-wide compare of the same value (x86 real mode: a 32-bit
+    /// operand takes a prefix, a byte tests in a byte register or `cmp byte
+    /// [m], 0`). `ree` leaves a load whose reader is such a compare: the pin
+    /// has no `ree`, and the extension it makes beside the load is what
+    /// lets `extload` widen the compare.
+    fn wide_compare_dear(
+        &self,
+        _dst: Ty,
+        _src: Ty,
+    ) -> bool {
+        false
+    }
+
     /// Whether the target's pipeline takes vector values
     /// (`Machine::has_vector_mir`): a function holding one is refused
     /// before the mid-end where it does not. Independent of
@@ -1853,7 +1867,7 @@ pub trait Tti {
         false
     }
 
-    /// Deviations ROTATION-TRIAL (exit 2026-12-31) and ROTATION-TRIAL-ARM64
+    /// Deviations ROTATION-TRIAL (exit 2027-03-13) and ROTATION-TRIAL-ARM64
     /// (beyond the pin): at a size build a counted loop RS1 still rotates is
     /// also tried unrotated in a second compile, and the smaller object is
     /// kept. Needs [`Self::rotation_guard_must_fold_at_size`]. False: no
@@ -2193,14 +2207,17 @@ pub trait Tti {
         0
     }
 
-    /// DEVIATE UNROLL-MUL-CALL (owner m68k, exit 2027-01-14): the clocks of an
+    /// DEVIATE UNROLL-MUL-CALL (owner m68k, exit 2027-03-13): the clocks of an
     /// `i32` multiply by `factor` (`None`: not known) on a target that runs it
     /// as a call (the 68000 has no `muls.l`); 0 where it is an instruction or
     /// a short chain. A loop whose counter is multiplied by an invariant is
     /// rolled to an add by strength reduction; its copies keep one multiply
     /// each, so the unroll is priced on that loss, whatever the byte rate.
     /// Renewed 2026-12-15 on #10911 (a 64-trip nest: 1,672 B and 199,200 clk
-    /// unrolled, 96 B and 96,556 rolled); re-measure by 2027-01-07, owner m68k.
+    /// unrolled, 96 B and 96,556 rolled). Renewed 2026-12-17: no corpus or QB
+    /// cell exercises it (0 of every cell moved with it off); it pays only
+    /// on that loop (552 B against 1,272 B at -O2/-O3). Retire at the next
+    /// review if still zero in the corpus. Exit 2027-03-13, owner m68k.
     fn multiply_by_constant_clocks(
         &self,
         _factor: Option<i64>,
@@ -2278,7 +2295,7 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE UNROLL-OS-TRIAL-ANALYZED (owner m68k, exit 2026-12-31): whether
+    /// DEVIATE UNROLL-OS-TRIAL-ANALYZED (owner m68k, exit 2027-03-13): whether
     /// the -Os trial measures a loop by the cost `analyzeLoopUnrollCost`
     /// finds once the trips' constants fold (a switch on the counter keeps
     /// one arm a trip), not by the copies' size. gcc's `cunroll`
@@ -2697,6 +2714,36 @@ pub trait Tti {
     /// range (m32 -O3 spill_store_order +0.2% from one such site). false: any
     /// single-use arm.
     fn sinks_select_arms_needs_other_operand(&self) -> bool {
+        false
+    }
+
+    /// DEVIATE SELBR-SPEED (owner m64, exit 2027-03-13; measured 2026-12-17,
+    /// m64 instructions:u: `single` -3.8%, arrays -2.4%, locelem -2.4%; none of
+    /// the 14 programs worse): at speed, with a conditional move, a select
+    /// whose single-use arm is one operation on its other operand (`c ? x >> 29
+    /// : x`, `c ? x : -x`) is a branch around the operation, at the width of a
+    /// register and even where it parts an address from its access. The pin's
+    /// `X86CmovConversion` visits only innermost loops (X86CmovConversion.cpp:
+    /// 246-249): a select in a loop with an inner loop stays a `cmov` after
+    /// both operands. false: the pin's.
+    fn sinks_select_arms_at_speed(&self) -> bool {
+        false
+    }
+
+    /// Whether the target makes `x op K` of `bits` bits in one instruction
+    /// that needs no copy of `x` (x86's `lea r, [x + K]`), so that as the arm
+    /// of a select a branch around it saves nothing
+    /// (`sinks_select_arms_at_speed` leaves such a select).
+    /// `constant_operand`: the operation is `x op K` (a commutative one
+    /// with K first is the same); `disjoint`: an `or` of bits that are
+    /// never both set. false: no arm is one.
+    fn select_arm_is_one_instruction(
+        &self,
+        _op: crate::opcode::BinaryOp,
+        _bits: u32,
+        _constant_operand: bool,
+        _disjoint: bool,
+    ) -> bool {
         false
     }
 

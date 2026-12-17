@@ -859,3 +859,17 @@ fn the_recipes_a_loop_of_fneg_minmax_compares_and_casts_is_made_of_are_priced_as
     assert_eq!(value(cast_cost(CastKind::UIToFP, v(Ty::Double, 2), v(Ty::Int(32), 2), kind)), Some(7));
     assert_eq!(value(cast_cost(CastKind::SIToFP, v(Ty::Float, 2), v(Ty::Int(64), 2), kind)), Some(8));
 }
+
+/// `lea` makes `x + K`, `x - K` and a disjoint `x | K` of 32 or 64 bits in one
+/// instruction; a 16-bit one, `x - y` and an overlapping `or` are not it.
+#[test]
+fn test_lea_is_one_instruction_for_a_constant_add_sub_or_disjoint_or() {
+    use llrm_mir::opcode::BinaryOp;
+    let tti = X86::of_cpu("i486").unwrap();
+    let one = |op, bits, constant, disjoint| tti.select_arm_is_one_instruction(op, bits, constant, disjoint);
+    assert!(
+        one(BinaryOp::Add, 32, true, false) && one(BinaryOp::Sub, 64, true, false) && one(BinaryOp::Or, 32, true, true)
+    );
+    assert!(!one(BinaryOp::Add, 16, true, false) && !one(BinaryOp::Sub, 32, false, false));
+    assert!(!one(BinaryOp::Or, 32, true, false) && !one(BinaryOp::Shl, 32, true, false));
+}

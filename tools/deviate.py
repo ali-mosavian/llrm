@@ -28,6 +28,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+TABLE_ID = "TABLE:"  # the id of a module-doc table row that names an owner or an exit: `TABLE:<file>:<row>`
 NO_ID = "NOID:"  # the id a marker without one is known by: `NOID:<file>:<owner>:<exit>`, `~2` for the second of the same
 ROOT = Path(__file__).resolve().parent.parent
 GRACE_DAYS = 7  # an exit that passed this recently warns its owner; a refusal needs a week of notice, so a stale date in someone else's comment cannot stop every landing overnight
@@ -48,6 +49,10 @@ EXIT = re.compile(rf"exit[ :]+(?P<date>{DATE})\b")
 COST = re.compile(r"\bcost\s+(?P<cost>[+-]\d+(?:\.\d+)?\s*(?:B|clk|Ir)\b[^;.)]*)")
 IDLESS = re.compile(r"\bDEVIATE\s*(?=\()|\bDEVIATE\s+(?=(?:owner|exit)\b)")  # a marker that names an owner or an exit but no id before it
 IDLESS_TEXT = 200  # how far past the word its owner or exit clause is looked for
+TABLE_HEAD = re.compile(r"^\s*//[/!]\s*\|\s*#\s*\|\s*DEVIATE\s*\|\s*$")
+TABLE_ROW = re.compile(r"^\s*//[/!]\s*\|\s*(?P<row>[^|\s-][^|]*?)\s*\|(?P<text>.*)\|\s*$")
+TABLE_OWNER = re.compile(rf"\bowners?[ :]+`?(?P<name>{NAME})`?(?=\s*[;.,|)]|\s*$)", re.I)  # `Owner mir-undef;`, not prose such as `names no owner and no exit`
+TABLE_EXIT = re.compile(rf"\bexit[ :]+(?P<date>{DATE})\b", re.I)
 COMMENT = re.compile(r"^\s*(?://[/!]?|#|\*|/\*+|--)\s?(?P<text>.*)$")
 
 
@@ -81,6 +86,8 @@ class Deviation:
 
     def problems(self, today: datetime.date, owners: set[str], rows: set[str]) -> list[str]:
         found = ["a numeric id is not unique across the tree: name it"] if self.id.isdigit() else []
+        if self.id.startswith(TABLE_ID):
+            return ["table-form DEVIATE row: the scan reads markers, so its exit is never enforced: write `DEVIATE <ID> (owner .., exit ..)` and give it a row"]
         if self.id.startswith(NO_ID):
             return ["no id: the marker names an owner or an exit but no id, so the scan cannot date it: write `DEVIATE <ID> (owner .., exit ..)` and give it a row"]
         if not self.owner:
@@ -179,6 +186,22 @@ def read(text: str, where: str) -> list[Deviation]:
             seen[key] = seen.get(key, 0) + 1
             ident = key if seen[key] == 1 else f"{key}~{seen[key]}"
             out.append(Deviation(ident, f"{where}:{number}", owner["name"] if owner else "", exit_["date"] if exit_ else "", raw=(mark[0] + clause)[:120].strip()))
+    return out + table_rows(text, where)
+
+
+def table_rows(text: str, where: str) -> list[Deviation]:
+    """Every row of a module doc's `| # | DEVIATE |` table: a declaration the marker grammar never read (ree.rs D1 lapsed 2026-11-30 unseen), with the owner and exit it names, if any."""
+    out, inside = [], False
+    for number, line in enumerate(text.splitlines(), 1):
+        if TABLE_HEAD.match(line):
+            inside = True
+            continue
+        row = TABLE_ROW.match(line) if inside else None
+        if not row:
+            inside = inside and bool(re.match(r"^\s*//[/!]\s*\|", line))
+            continue
+        owner, exit_ = TABLE_OWNER.search(row["text"]), TABLE_EXIT.search(row["text"])
+        out.append(Deviation(f"{TABLE_ID}{where.split(':')[0]}:{row['row']}", f"{where}:{number}", owner["name"] if owner else "", exit_["date"] if exit_ else "", raw=row["text"][:120].strip()))
     return out
 
 

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/switchrange.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/switchrange.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/switchrange.rs sha256:2286387e689b1e62139b3575bd057d9b7f8c5a87d7b51368ee5893cc51a13f4d -->
+<!-- src: crates/opt/llrm-transforms/src/switchrange.rs sha256:9e311924a09344a69f0721e93a609d30490603aa82eb21e527af793da0f47500 -->
 
 # switchrange
 
@@ -28,10 +28,11 @@ the inputs of the cases that merged into one edge.
     i16 3, label %a ]
 ```
 
-| # | DEVIATE |
-|---|---|
-| D1 | No branch weights. |
-| D2 | No `DomTreeUpdater`. |
+DEVIATE SWITCHRANGE-D1 (owner midend, exit 2027-03-13): no branch weights.
+Measured 2026-12-17: 0 of 201 switches in the 153 QB modules (-O0 IR) carry
+`!prof`, and the corpus's one `__builtin_expect` test has no switch: an
+input with weights (`__builtin_expect`, PGO) loses them here and keeps them
+in the pin.
 
 ## Used by
 `switchopt::simplified`.

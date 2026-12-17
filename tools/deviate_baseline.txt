@@ -558,3 +558,16 @@ NOID:crates/opt/llrm-transforms/src/pipeline.rs:wasm:2026-11-20
 NOID:crates/target/llrm-m68k/src/machine.rs:m68k:-
 NOID:crates/target/llrm-wasm/src/dag/pipeline.rs:wasm:2026-12-31
 NOID:crates/target/llrm-x86-m16/src/target.rs:x86-m16:-
+TABLE:crates/opt/llrm-transforms/src/condtocond.rs:D1 until 2027-01-28  # table-form row, owner midend: converted or retired per family
+TABLE:crates/opt/llrm-transforms/src/condtocond.rs:D2 until 2027-01-28  # table-form row, owner midend: converted or retired per family
+TABLE:crates/opt/llrm-transforms/src/condtocond.rs:D3 until 2027-01-28  # table-form row, owner midend: converted or retired per family
+TABLE:crates/opt/llrm-transforms/src/icmpchain.rs:D1 until 2027-01-28  # table-form row, owner midend: converted or retired per family
+TABLE:crates/opt/llrm-transforms/src/icmpchain.rs:D2 until 2027-01-28  # table-form row, owner midend: converted or retired per family
+TABLE:crates/opt/llrm-transforms/src/icmpchain.rs:D3 until 2027-01-28  # table-form row, owner midend: converted or retired per family
+TABLE:crates/opt/llrm-transforms/src/knownpred.rs:D1 until 2027-01-28  # table-form row, owner midend: converted or retired per family
+TABLE:crates/opt/llrm-transforms/src/knownpred.rs:D2 until 2027-01-28  # table-form row, owner midend: converted or retired per family
+TABLE:crates/opt/llrm-transforms/src/knownpred.rs:D3 until 2027-01-28  # table-form row, owner midend: converted or retired per family
+TABLE:crates/opt/llrm-transforms/src/knownpred.rs:D4 until 2027-01-28  # table-form row, owner midend: converted or retired per family
+TABLE:crates/opt/llrm-transforms/src/knownpred.rs:D5 until 2027-01-28  # table-form row, owner midend: converted or retired per family
+TABLE:crates/opt/llrm-transforms/src/uncondicmp.rs:D1 until 2027-01-28  # table-form row, owner midend: converted or retired per family
+TABLE:crates/opt/llrm-transforms/src/uncondicmp.rs:D2 until 2027-01-28  # table-form row, owner midend: converted or retired per family
