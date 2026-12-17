@@ -805,7 +805,8 @@ fn the_watcom_regcall_row_places_inreg_and_a_regparm_build_under_watcom_does_not
 #[test]
 fn the_arm64_linux_rows_omit_the_frame_pointer_when_optimizing() {
     let table = targets(TARGETS).unwrap();
-    let omits = |row: &str, line: &str| clang_flags(&table[row], &built(line)).iter().any(|f| f == "-fomit-frame-pointer");
+    let omits =
+        |row: &str, line: &str| clang_flags(&table[row], &built(line)).iter().any(|f| f == "-fomit-frame-pointer");
     for row in ["arm64-linux", "arm64-glibc"] {
         for line in ["-O1 -c x.c", "-O2 -c x.c", "-O3 -c x.c", "-Os -c x.c"] {
             assert!(omits(row, line), "{row} {line}");
