@@ -301,10 +301,29 @@ def reference(sources: dict[str, Path], work: Path) -> dict[str, Path]:
     return out
 
 
-def built(sources: dict[str, Path], work: Path) -> dict[str, tuple[Path, dict]]:
-    """`reference` and ours at each target (qbbuild: the llrm runtime, jwlink): (reference exe, {target: Built}) by name."""
+def real_bc(sources: dict[str, Path], work: Path) -> dict[str, Path]:
+    """Each program as BC.EXE itself builds it (BC, LINK, BCOM45): not our compiler on the Microsoft runtime, which shares our mistakes. A program that
+    needs a library or data files is not built here: it has to be a self-contained source."""
+    import shutil
+
+    jobs = []
+    for at, source in enumerate(sources.values()):
+        text = source.read_text(encoding="latin-1").upper()
+        assert "' LINK:" not in text and "' DATA:" not in text, f"{source.name} needs more than BC and LINK"
+        jobs.append(dosbatch.Job(f"J{at:03d}", "bas", source, budget_ms=200, switches="/O /FPi" + (" /E /X" if "ON ERROR" in text else "")))
+    run = work / "bc_ref"
+    dosbatch.run(jobs, run)
+    out = {}
+    for name, job in zip(sources, jobs):
+        out[name] = work / f"{name}.bc.exe"
+        shutil.copy(run / f"{job.stem.upper()}.EXE", out[name])
+    return out
+
+
+def built(sources: dict[str, Path], work: Path, oracle=reference) -> dict[str, tuple[Path, dict]]:
+    """`oracle` (`reference`, or `real_bc`) and ours at each target (qbbuild: the llrm runtime, jwlink): (reference exe, {target: Built}) by name."""
     import qbbuild
 
-    refs = reference(sources, work)
+    refs = oracle(sources, work)
     objects = qbbuild.runtimes(work)
     return {name: (refs[name], qbbuild.build(source, work / f"b_{name}", objects)) for name, source in sources.items()}
