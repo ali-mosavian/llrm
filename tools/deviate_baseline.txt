@@ -558,6 +558,3 @@ NOID:crates/opt/llrm-transforms/src/pipeline.rs:wasm:2026-11-20
 NOID:crates/target/llrm-m68k/src/machine.rs:m68k:-
 NOID:crates/target/llrm-wasm/src/dag/pipeline.rs:wasm:2026-12-31
 NOID:crates/target/llrm-x86-m16/src/target.rs:x86-m16:-
-TABLE:crates/opt/llrm-transforms/src/splitpaths.rs:SP-1 until 2027-01-14  # table-form rows: head 2 converts them with the splitpaths ablation
-TABLE:crates/opt/llrm-transforms/src/splitpaths.rs:SP-2 until 2027-01-14  # table-form rows: head 2 converts them with the splitpaths ablation
-TABLE:crates/opt/llrm-transforms/src/splitpaths.rs:SP-3 until 2027-01-14  # table-form rows: head 2 converts them with the splitpaths ablation
