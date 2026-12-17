@@ -26,17 +26,18 @@
 //!   a call with 12 outgoing bytes: 24 + 12 = 36 -> 48 (16), size 44
 //! ```
 //!
-//! DEVIATE FO-1 (exit: frame indices, owner llrm-target-x86-m16, 2026-11-20):
-//! nothing calls this yet. `frame::Frame` hands out a slot when the spiller
-//! asks and the displacement goes into the instruction at once; the pin names a
-//! frame index and `replaceFrameIndices` fills the offset after this runs.
+//! DEVIATE FO-1 (owner x86-m32, exit 2027-03-13, review 2027-01-14): nothing
+//! calls this yet (plan: `docs/working/fo1-scoping.md`). `frame::Frame` hands
+//! out a slot when the spiller asks and the displacement goes into the
+//! instruction at once; the pin names a frame index and `replaceFrameIndices`
+//! fills the offset after this runs.
 //!
 //! DEVIATE FO-1 also covers `order_frame_objects`
 //! (`X86FrameLowering::orderFrameObjects`): translated, used by
 //! `relayout::ordered` on the finished body, not yet between objects and
-//! `calculate_frame_object_offsets` (owner llrm-target-x86-m16, 2026-11-20).
+//! `calculate_frame_object_offsets` (same owner and exit).
 //!
-//! DEVIATE FO-2 (exit: with FO-1, owner llrm-target-x86-m16): the stack
+//! DEVIATE FO-2 (owner x86-m32, exit 2027-03-13, with FO-1): the stack
 //! protector, the local stack allocation block, scavenging slots,
 //! `computeFreeStackSlots` and `StackSymbolOrdering` are not translated; i486
 //! enables none (`enableStackSlotScavenging` is false, no register scavenger,
