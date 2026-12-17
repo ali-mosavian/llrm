@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/switchphi.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/switchphi.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/switchphi.rs sha256:ff1a02300f47c3113e8369add3eff2b627842b73bce5cfb0736efbfbcb165257 -->
+<!-- src: crates/opt/llrm-transforms/src/switchphi.rs sha256:3a756e3fd375370fff76d80e179ba833a2a59eb183ec5d105d58c91b08e13da9 -->
 
 # switchphi
 
@@ -25,10 +25,6 @@ if two of its inputs are collected or it already has the switched value.
   m:                                                   %r = phi i16 [ %x, %b0 ], [ 0, %d ]
     %r = phi i16 [ 1, %b0 ], [ 0, %d ]
 ```
-
-| # | DEVIATE |
-|---|---|
-| D1 | The forwarding phis are visited in the order they were found; LLVM keys a `DenseMap` by phi, and the phis are independent. |
 
 ## Used by
 `switchopt::simplified`.

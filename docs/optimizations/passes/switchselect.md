@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/switchselect.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/switchselect.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/switchselect.rs sha256:2bfbd6ad3a853d260f827c809777b330dc0821d7cb145f2f59b0612a7cf12da3 -->
+<!-- src: crates/opt/llrm-transforms/src/switchselect.rs sha256:1b6227fe719ceebfd5ca64e68d10bd077ef85d8d1220ce7f62e4367d1cb523da -->
 
 # switchselect
 
@@ -35,10 +35,11 @@ Each case block may hold constant-foldable instructions on its way to the
 common destination; at most two distinct results (and a default) are
 taken.
 
-| # | DEVIATE |
-|---|---|
-| D1 | No branch weights on the selects. |
-| D2 | No names on the new values. |
+DEVIATE SWITCHSELECT-D1 (owner midend, exit 2027-03-13): no branch weights
+on the selects. Measured 2026-12-17: 0 of 201 switches in the 153 QB modules
+(-O0 IR) carry `!prof`, and the corpus's one `__builtin_expect` test has no
+switch: an input with weights (`__builtin_expect`, PGO) loses them here and
+keeps them in the pin.
 
 ## Used by
 `switchopt::simplified`.
