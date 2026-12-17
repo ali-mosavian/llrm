@@ -154,12 +154,19 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // off, 5 smaller (net +1,541 B; synth -752, suggest +363); O1-O3 every
         // object identical (0 cells).
         rotation_guard_must_fold_at_size: true,
-        // DEVIATE ROTATION-TRIAL (owner x86-m32, exit 2026-12-31, with
+        // DEVIATE ROTATION-TRIAL (owner x86-m32, exit 2027-03-13, re-measure by
+        // 2027-01-14, with
         // RS1): a counted loop RS1 rotates is also tried unrotated in a second
         // compile, kept only if the object is smaller. Os, 98 cells, unrotated
         // everywhere: 21 smaller (x_jpeg_fixed -213 B, x_radix -20,
         // x_idioms -16, x_prefix -12), 64 larger (x_transpose +34,
         // x_matmul_f +29, x_life +25).
+        // Renewed 2026-12-17 (tip f7ae3b2f7c, trial off minus on, A/A 0
+        // unstable): m32 -Os `tests/run/c` 236 linked cells, 4 larger off
+        // (+116 B, worst idioms +36), none smaller; objects 201 of 216 same,
+        // 14 larger off (+260 B, worst idioms +82), none smaller; QB 126
+        // modules 51 differ, 50 larger off, 1 smaller (net +1,340 B; suggest
+        // +234, blocks -8); O1-O3 every object identical.
         rotation_trial_at_size: true,
         // DEVIATE ROTATION-HOT (owner x86-m32, exit 2027-03-13; measured #9326
         // 2026-11-12: m32 -Os 10 cells faster (-0.5..-10.6% clk), +0..+10 B;
