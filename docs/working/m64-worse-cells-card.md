@@ -16,3 +16,6 @@ The pin's llc -O2 on our final IR is larger: `array.c` 8675 B v ours 8137, `stmt
 
 ## strings.bas, -Os, 295.11M vs pin 284.23M (+3.8%): no row
 Bytes win on its units (`string.c` 1864 B vs gcc 2019 and pin 2328; whole host text 324712 vs gcc 366110 and pin 420810). The instruction cost is the D11 size guard: `exec_pop`, a 5-instruction accessor with 20 call sites, stays out of line (18% of the instructions) where the pin inlines it. Family: QB-OS-STRINGS-INLINE, D11-MEM.
+
+## switch* rows kept without ablation (owner midend, review 2027-01-28)
+switchlookup D1 and D4, switchvalue D2, switchdead D2, switchpow2 D2, switcharms D3 change behaviour, but no QB or corpus input exercises them and no knob ablates them (0 of 201 QB -O0 switches carry `!prof`). Measure when an input exists; drop the row if it never changes an object.
