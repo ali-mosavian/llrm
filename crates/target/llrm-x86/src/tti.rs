@@ -3208,6 +3208,16 @@ impl Tti for X86 {
             )
     }
 
+    /// DEVIATE WIDE-CMP-REE (declared in `ree.rs`): real mode prefixes a
+    /// 32-bit compare (see `Tti::wide_compare_dear`).
+    fn wide_compare_dear(
+        &self,
+        dst: Ty,
+        src: Ty,
+    ) -> bool {
+        self.real_mode.is_some() && matches!((src, dst), (Ty::Int(8 | 16), Ty::Int(32 | 64)))
+    }
+
     /// `X86TTIImpl::getCastInstrCost`, scalars:
     /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86TargetTransformInfo.cpp#L2772
     /// (T4: no instruction context, so the `zext` folded into a GEP index and

@@ -191,6 +191,8 @@ pub struct Tuned {
     pub second_ipsccp: bool,
     /// `Tti::ext_load_free`: the target extends a narrow load as it loads.
     pub ext_loads_free: bool,
+    /// `Tti::wide_compare_dear`.
+    pub wide_compare_dear: bool,
     /// `Tti::split_paths_at_o3`.
     pub split_paths: bool,
     /// `Tti::avoids_cold_outer_addrec_expansion`.
@@ -224,6 +226,7 @@ pub struct Flagged {
     /// No legal `FADD` on `float` or `double` (a soft-float target).
     pub soft_float: bool,
     pub ext_loads_free: bool,
+    pub wide_compare_dear: bool,
     pub split_paths: bool,
     pub cold_outer_chrec: bool,
 }
@@ -247,6 +250,14 @@ impl llrm_mir::tti::Tti for Flagged {
         _src: tti::Ty,
     ) -> bool {
         self.ext_loads_free
+    }
+
+    fn wide_compare_dear(
+        &self,
+        _dst: tti::Ty,
+        _src: tti::Ty,
+    ) -> bool {
+        self.wide_compare_dear
     }
 
     fn split_paths_at_o3(&self) -> bool {
@@ -483,6 +494,7 @@ impl llrm_mir::target::Machine for Tuned {
             || self.ord_dear
             || self.unswitch_threshold.is_some()
             || self.ext_loads_free
+            || self.wide_compare_dear
             || self.split_paths
             || self.cold_outer_chrec)
             .then(|| {
@@ -505,6 +517,7 @@ impl llrm_mir::target::Machine for Tuned {
                     ord_dear: self.ord_dear,
                     soft_float: false,
                     ext_loads_free: self.ext_loads_free,
+                    wide_compare_dear: self.wide_compare_dear,
                     split_paths: self.split_paths,
                     cold_outer_chrec: self.cold_outer_chrec,
                 }) as _
