@@ -285,12 +285,18 @@ pub fn assembly(
     long_step_trial(kept, steps, request).map(|done| done.text)
 }
 
-/// DEVIATE ROTATION-6502 (owner 6502, exit 2026-12-31), at -Os: the pin
+/// DEVIATE ROTATION-6502 (owner 6502, exit 2027-03-13, re-measure by
+/// 2027-01-14), at -Os: the pin
 /// rotates every loop whose header is small enough. Here an uncounted loop
 /// whose copied guard does not fold stays (RS1), and a module with a counted
 /// one is compiled again with it left, the program of fewer bytes kept (gcc's
 /// `ch_base::copy_headers`). recursive_stack_args 638 B rotated, 534 B left;
-/// loop_fusion 119 B rotated, 923 B left.
+/// Renewed 2026-12-17 (tip 2f29705470, linked image bytes, off minus on, 162
+/// `tests/run/c` cells, none refused): both knobs off, 9 programs larger, none
+/// smaller, +174 B (recursive_stack_args +103, gapped_insertion_sort_words
+/// +26); the trial alone 7 larger, +141 B; -O1..-O3 identical. sim65 clocks at
+/// -Os are 36 K fewer off (7 faster, 2 slower; loop_versioning +2,331), bytes
+/// first at -Os. loop_fusion no longer differs.
 ///
 /// Compile time: only such a module compiles twice.
 fn rotation_trial(
