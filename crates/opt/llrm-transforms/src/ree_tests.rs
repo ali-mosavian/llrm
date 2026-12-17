@@ -121,3 +121,36 @@ b2:
     );
     assert!(after.contains("phi i16") && !after.contains("phi i32"), "{after}");
 }
+
+/// grep~bounds at m16 -O2: a loaded byte, compared with zero and zero-extended
+/// on the arm of a phi, was extended beside its load, so `extload` widened the
+/// compare (`xor edx, edx; mov dl, [hit]; test edx, edx`, two prefixes a byte).
+/// Where the wide compare costs more the phi is left.
+#[test]
+fn test_a_loaded_byte_compared_with_zero_keeps_its_phi_where_the_wide_compare_is_dear() {
+    let body = "define i32 @f(ptr %t, i32 %n) {
+b0:
+  br label %b1
+b1:
+  %p = phi i8 [ 1, %b0 ], [ %v, %b1 ]
+  %e = zext i8 %p to i32
+  %q = getelementptr i8, ptr %t, i32 %e
+  %v = load i8, ptr %q
+  %z = icmp eq i8 %v, 0
+  br i1 %z, label %b2, label %b1
+b2:
+  ret i32 %e
+}
+";
+    let run = |wide_compare_dear| {
+        managed_on(
+            &mut parsed(&format!("{DOS}{body}")),
+            Ree,
+            Tuned { ext_loads_free: true, wide_compare_dear, ..Default::default() },
+        )
+    };
+    let free = run(false);
+    assert!(free.contains("phi i32") && !free.contains("phi i8"), "{free}");
+    let dear = run(true);
+    assert!(dear.contains("phi i8") && !dear.contains("phi i32"), "{dear}");
+}

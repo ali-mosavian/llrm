@@ -770,6 +770,20 @@ pub trait Tti {
         false
     }
 
+    /// Whether a compare with a constant of a `dst`-wide value costs more
+    /// than the `src`-wide compare of the same value (x86 real mode: a 32-bit
+    /// operand takes a prefix, a byte tests in a byte register or `cmp byte
+    /// [m], 0`). `ree` leaves a load whose reader is such a compare: the pin
+    /// has no `ree`, and the extension it makes beside the load is what
+    /// lets `extload` widen the compare.
+    fn wide_compare_dear(
+        &self,
+        _dst: Ty,
+        _src: Ty,
+    ) -> bool {
+        false
+    }
+
     /// Whether the target's pipeline takes vector values
     /// (`Machine::has_vector_mir`): a function holding one is refused
     /// before the mid-end where it does not. Independent of
@@ -1853,7 +1867,7 @@ pub trait Tti {
         false
     }
 
-    /// Deviations ROTATION-TRIAL (exit 2026-12-31) and ROTATION-TRIAL-ARM64
+    /// Deviations ROTATION-TRIAL (exit 2027-03-13) and ROTATION-TRIAL-ARM64
     /// (beyond the pin): at a size build a counted loop RS1 still rotates is
     /// also tried unrotated in a second compile, and the smaller object is
     /// kept. Needs [`Self::rotation_guard_must_fold_at_size`]. False: no
