@@ -105,6 +105,7 @@ const UNOPTIMIZED: &[&str] = &[
     "LeafFold",
     "SplitParamRanges",
     "FloatUnhoist",
+    "FloatHome",
     "FloatFold",
     "FloatSink",
 ];
@@ -141,6 +142,7 @@ const SLOTS: &[(&str, &str)] = &[
     ("FlagsCopy", "flagscopy@5"),
     ("X86OptimizeLEAs", "leaopt@5"),
     ("FloatUnhoist", "floatunhoist@6"),
+    ("FloatHome", "floathome@6"),
     ("FloatFold", "floatfold@6"),
     ("FloatSink", "floatsink@6"),
     ("PushFold", "pushfold@6"),
@@ -329,6 +331,9 @@ pub fn machine_with<'a>(
         // A float load a loop only reads is made again where it is read (so
         // the next step can fold it).
         Box::new(crate::backend::floatunhoist::FloatUnhoist { cpu: target, basic_semantics }),
+        // A float variable rounded through a cell is read from it (so the
+        // next step can fold the reads).
+        Box::new(crate::backend::floathome::FloatHome { cpu: target }),
         // A float load only one arithmetic instruction reads is its memory
         // operand.
         Box::new(crate::backend::floatfold::FloatFold {

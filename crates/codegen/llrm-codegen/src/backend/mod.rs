@@ -170,6 +170,7 @@ pub mod farload;
 pub mod floatalloc;
 pub mod floatassign;
 pub mod floatfold;
+pub mod floathome;
 pub mod floatregions;
 pub mod floatsink;
 pub mod floatunhoist;
