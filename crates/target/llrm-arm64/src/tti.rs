@@ -713,7 +713,7 @@ impl Tti for AArch64 {
     }
 
     /// DEVIATE ROTATION-TRIAL-ARM64 and ROTATION-HOT-ARM64 (owner arm64, exit
-    /// 2026-12-31): see `crate::trial`.
+    /// 2027-03-13): see `crate::trial`.
     fn rotation_trial_at_size(&self) -> bool {
         true
     }
