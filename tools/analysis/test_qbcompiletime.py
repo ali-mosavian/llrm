@@ -28,3 +28,29 @@ def test_the_summary_names_the_dearest_module_against_the_best_column():
     rows = [("a.c", [10, 8, 20]), ("b.c", [30, 20, 15]), ("c.c", [5, 9, 9])]
     line = qbcompiletime.summary(rows)
     assert "sum(best) 32" in line and "dearer 2" in line and "worst b.c 2.000" in line, line
+
+
+def _plain():
+    return {"ours": ["llrm-cc", "-DX", "-Oi", "-O2", "-c", "a.c"], "gcc": ["gcc", "-DX", "-O2", "-c", "a.c"]}
+
+
+def test_parity_accepts_the_same_work():
+    qbcompiletime.check_parity(_plain(), "O2", ["-DX"])
+
+
+@pytest.mark.parametrize("bad", ["-fsyntax-only", "-S", "-E"])
+def test_a_column_that_is_not_a_full_compile_is_refused(bad):
+    cmds = _plain()
+    cmds["gcc"] = [*cmds["gcc"], bad]
+    with pytest.raises(SystemExit):
+        qbcompiletime.check_parity(cmds, "O2", ["-DX"])
+
+
+def test_a_cache_wrapper_or_another_level_or_other_words_is_refused():
+    for edit in (lambda c: c.__setitem__("gcc", ["ccache", *c["gcc"]]),
+                 lambda c: c.__setitem__("gcc", [w.replace("-O2", "-O1") for w in c["gcc"]]),
+                 lambda c: c.__setitem__("gcc", [w for w in c["gcc"] if w != "-DX"])):
+        cmds = _plain()
+        edit(cmds)
+        with pytest.raises(SystemExit):
+            qbcompiletime.check_parity(cmds, "O2", ["-DX"])

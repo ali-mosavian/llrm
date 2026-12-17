@@ -25,6 +25,18 @@ def instrs(cmd, env=None, cwd=None):
     return next(int(line.split(",")[0]) for line in done.stderr.splitlines() if ",instructions" in line)
 
 
+def check_parity(cmds, level, own):
+    """The three compile lines must measure the same work: each is a plain `-c` at `-LEVEL` (no `-fsyntax-only`, no
+    cache wrapper) and carries the module's own -D/-I/-isystem words (`own`)."""
+    for name, cmd in cmds.items():
+        if "-c" not in cmd or f"-{level}" not in cmd:
+            sys.exit(f"qbcompiletime: {name} is not a `-c` at -{level}: {cmd[:6]}")
+        if "-fsyntax-only" in cmd or "-S" in cmd or "-E" in cmd or "ccache" in os.path.basename(cmd[0]):
+            sys.exit(f"qbcompiletime: {name} is not a full compile: {cmd[:6]}")
+    if any(not set(own) <= set(cmd) for cmd in cmds.values()):
+        sys.exit("qbcompiletime: a compile line lacks the module's own -D/-I/-isystem words")
+
+
 def summary(rows, has_clang=True):
     """The totals line of `rows` = [(module, [ours, gcc, clang])]."""
     ours = sum(r[0] for _, r in rows)
@@ -38,6 +50,7 @@ def summary(rows, has_clang=True):
 
 def main():
     arch, level, dist = sys.argv[1:4]
+    again = "--aa" in sys.argv[4:]  # ours twice: the noise of the instrument
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import qbbars as Q  # noqa: E402  (reads sys.argv[1:4] and the env; runs nothing at import)
 
@@ -45,16 +58,26 @@ def main():
         src, own = mod
         with tempfile.TemporaryDirectory(dir=Q.b) as t:
             ours_env = {"LLRM_CC_TARGET": Q.tgt, **({"LLRM_LLC": f"{Q.D}/{Q.R['llc']}"} if Q.R["llc"] else {})}
-            row = [instrs([f"{Q.D}/llrm-cc", *own, *Q.CF, "-c", src, "-o", f"{t}/o.o"], ours_env, Q.T),
-                   instrs([Q.GCC, *own, *Q.GCC_CF, "-c", src, "-o", f"{t}/g.o"], cwd=Q.T)]
+            cmds = {"ours": [f"{Q.D}/llrm-cc", *own, *Q.CF, "-c", src, "-o", f"{t}/o.o"],
+                    "gcc": [Q.GCC, *own, *Q.GCC_CF, "-c", src, "-o", f"{t}/g.o"]}
             if Q.CLANG:
-                row.append(instrs([Q.CLANG, *Q.R["clang"], *Q.clang_headers(), *own, *Q.CF, "-c", src, "-o", f"{t}/c.o"], cwd=Q.T))
+                cmds["clang"] = [Q.CLANG, *Q.R["clang"], *Q.clang_headers(), *own, *Q.CF, "-c", src, "-o", f"{t}/c.o"]
+            check_parity(cmds, level, own)
+            row = [instrs(cmds["ours"], ours_env, Q.T), instrs(cmds["gcc"], cwd=Q.T)]
+            if Q.CLANG:
+                row.append(instrs(cmds["clang"], cwd=Q.T))
+            if again:
+                row.append(instrs(cmds["ours"], ours_env, Q.T))
             return src, row
 
     with ThreadPoolExecutor(3) as pool:
         rows = list(pool.map(one, Q.product_modules()))
     for src, row in rows:
         print(src, *row)
+    if again:
+        spread = max(abs(r[-1] - r[0]) / r[0] for _, r in rows)
+        print(f"A/A ours twice over {len(rows)} modules: largest difference {spread:.6f}")
+        rows = [(m, r[:-1]) for m, r in rows]
     print(summary(rows, bool(Q.CLANG)))
 
 
