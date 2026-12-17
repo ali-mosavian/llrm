@@ -8127,7 +8127,15 @@ impl Selector<'_, '_, '_> {
             let Some(predicate) = against_zero.filter(|_| self.flags_reach(value, inst)) else {
                 return refuse("a call's flags read apart from its compare with zero");
             };
-            return Ok(Test::One(condition_code(predicate)));
+            // The flags are a REPE CMPSB's, which BC reads with JA and JB: the
+            // signed order of the sign stands for the unsigned one.
+            return Ok(Test::One(condition_code(match predicate {
+                IntPredicate::Slt => IntPredicate::Ult,
+                IntPredicate::Sle => IntPredicate::Ule,
+                IntPredicate::Sgt => IntPredicate::Ugt,
+                IntPredicate::Sge => IntPredicate::Uge,
+                other => other,
+            })));
         }
         if let Operand::Value(value) = a
             && let ValueDef::Instruction(and) = self.function.value(value).def
