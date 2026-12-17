@@ -681,6 +681,7 @@ fn items_trials(
         let without = Options { mul: Mode::Kept, ..options };
         let (plain, _) = items_once(module, name, cpu, without, prefixes)?;
         let linked = crate::routine::mulsi3_share(module, name, cpu, price);
+        crate::lowered::read_mulsi3_share(price, linked);
         if touched.mul_synthesized {
             // DEVIATE G2: the pin's shapes are judged as before (clocks
             // count wherever they run); a chain beyond them only against
