@@ -144,8 +144,8 @@ B$FILLB         proc uses ecx edx edi
                 ret
 B$FILLB         endp
 
-;; B$CMPB - compare `count` bytes at `first` and `second`, as signed bytes: BCOM45
-;; compares so (CHR$(200) < "a"), the flags of its REPE CMPSB read with JG and JL.
+;; B$CMPB - compare `count` bytes at `first` and `second`, as unsigned bytes: BCOM45
+;; compares so (CHR$(200) > "a"), the flags of its REPE CMPSB read with JA and JB.
 ;;
 ;; By dwords until one differs, then the four bytes it is in.
 ;;
@@ -178,7 +178,7 @@ lastbytes:
                 mov     eax, 0
                 je      @F
                 mov     eax, 1
-                jg      @F
+                ja      @F
                 mov     eax, -1
 @@:
                 ret
