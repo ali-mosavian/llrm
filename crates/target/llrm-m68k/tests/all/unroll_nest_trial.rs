@@ -134,23 +134,3 @@ fn a_nest_whose_unroll_grows_the_code_stays_rolled_at_o1() {
     let instructions = out.lines().filter(|line| line.starts_with('\t') && !line.starts_with("\t.")).count();
     assert!(instructions <= 100, "{instructions} instructions, the nest was unrolled:\n{out}");
 }
-
-/// `NEST` with a second function the trial leaves alone and a divide by a
-/// constant at the 68000, where the trial asks whether the rest of the module
-/// calls `__mulsi3` and lowers it for the answer.
-const NEST_WITH_REST: &str = concat!(
-    "target datalayout = \"E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16\"\n",
-    "define i32 @rest(i32 %x) {\n  %m = mul i32 %x, 1000\n  ret i32 %m\n}\n",
-);
-
-/// A function the trial lowered to answer a question about the module is the
-/// function the output prints: lowering it again for the output doubled the
-/// lowerings of every function outside the trial's cut.
-#[test]
-fn a_function_outside_the_cut_is_lowered_once() {
-    let source = format!("{}{}", NEST, NEST_WITH_REST.split_once('\n').unwrap().1);
-    let before = llrm_m68k::driver::lowerings();
-    let out = assembly(&source, cpu_of("68000").unwrap(), Level::Os).expect("compiles");
-    assert!(out.contains("rest"), "premise: both functions are printed:\n{out}");
-    eprintln!("LOWERINGS {}", llrm_m68k::driver::lowerings() - before);
-}
