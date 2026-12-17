@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/ree.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/ree.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/ree.rs sha256:44e87bb3108a5ddabae8fb69d29fc08c4bed8453c27e93f21780a993f51a3888 -->
+<!-- src: crates/opt/llrm-transforms/src/ree.rs sha256:70df1c66642f6033404a70ec78ee3fea06666a9b1f4c450d1c41739ec5bf1e23 -->
 
 # ree
 
@@ -24,6 +24,13 @@ requires every reaching definition to take the extension
 DEVIATE REE-D1 (owner m64, exit 2027-03-13): done on MIR before isel, not on
 RTL after it: the arms are loads and constants, which isel selects as one
 extending load and an immediate. Row `REE-D1`; review 2027-01-14.
+
+DEVIATE WIDE-CMP-REE x86-m16 2027-01-14: a load arm read by a compare is
+left where `Tti::wide_compare_dear` says the wide compare costs more (x86
+real mode, 32-bit: an operand-size prefix). gcc's `ree` runs after isel,
+where the compare stays narrow; here the extension beside the load lets
+`extload` widen it, `movzx edi, byte [hit]; test edi, edi` against the pin's
+`cmp byte [hit], 0` (bench/grep~bounds -O2 m16).
 
 ## Example
 Before:
