@@ -374,6 +374,37 @@ fn vector_of(
     }
 }
 
+/// The predicate of a compare, which is what the target prices a vector
+/// compare, or the select it feeds, by.
+fn compare_predicate(opcode: &Opcode) -> Option<Predicate> {
+    match opcode {
+        Opcode::ICmp(predicate) => Some(Predicate::Int(*predicate)),
+        Opcode::FCmp(predicate) => Some(Predicate::Float(*predicate)),
+        _ => None,
+    }
+}
+
+/// `getCmpSelInstrCost` of a `select` of vectors: the type the select chooses
+/// between and the predicate of the compare that feeds it
+/// (`BasicTTIImplBase::getInstructionCost` matches `m_Cmp` on the condition).
+/// Invalid where the target prices no such select.
+fn vector_select_cost(
+    function: &Function,
+    tti: &dyn Tti,
+    vector: VectorTy,
+    condition: Operand,
+    kind: CostKind,
+) -> Cost {
+    let predicate = match condition {
+        Operand::Value(value) => match function.value(value).def {
+            ValueDef::Instruction(def) => compare_predicate(&function.instruction(def).opcode),
+            _ => None,
+        },
+        _ => None,
+    };
+    tti.vector_cmp_sel_cost(CmpSel::Select, vector, predicate, kind).unwrap_or(Cost::INVALID)
+}
+
 /// `llvm.fmuladd` of a vector: one `fmul` where the target fuses
 /// (`isFMAFasterThanFMulAndFAdd`), else a multiply and an add
 /// (`BasicTTIImpl::getIntrinsicInstrCost`).
@@ -746,7 +777,10 @@ pub fn instruction_cost_known(
                 }
             }
         }
-        Opcode::Select => select_cost(context, tti, operation.ty, operands[0], operands[1], operands[2], kind),
+        Opcode::Select => match vector_of(context, operation.ty) {
+            Some(vector) => vector_select_cost(function, tti, vector, operands[0], kind),
+            None => select_cost(context, tti, operation.ty, operands[0], operands[1], operands[2], kind),
+        },
         Opcode::ICmp(_) | Opcode::FCmp(_) => {
             let op = if matches!(operation.opcode, Opcode::ICmp(_)) { CmpSel::ICmp } else { CmpSel::FCmp };
             match modelled(operands[0]) {
@@ -754,14 +788,10 @@ pub fn instruction_cost_known(
                 // A compare of vectors: `getCmpSelInstrCost` of the operand
                 // type, with the predicate.
                 None => {
-                    let predicate = match operation.opcode {
-                        Opcode::ICmp(predicate) => Predicate::Int(predicate),
-                        Opcode::FCmp(predicate) => Predicate::Float(predicate),
-                        _ => unreachable!("a compare"),
-                    };
+                    let predicate = compare_predicate(&operation.opcode);
                     operand_type(context, function, operands[0])
                         .and_then(|ty| vector_of(context, ty))
-                        .and_then(|vector| tti.vector_cmp_sel_cost(op, vector, Some(predicate), kind))
+                        .and_then(|vector| tti.vector_cmp_sel_cost(op, vector, predicate, kind))
                         .unwrap_or(Cost::INVALID)
                 }
             }
