@@ -1,5 +1,5 @@
 //! UNROLL-O1-TRIAL (the targets that state it carry the deviation) and
-//! DEVIATE ROTATION-TRIAL (beyond the pin; owner x86-m32, exit 2026-12-31): a
+//! DEVIATE ROTATION-TRIAL (beyond the pin; owner x86-m32, exit 2027-03-13): a
 //! module compiled again with one decision of a pass reversed, kept only if the
 //! finished object prices better.
 //!
