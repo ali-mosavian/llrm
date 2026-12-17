@@ -43,7 +43,9 @@ def counts(row: dict | None, program: str = "", name: str = "") -> dict | None:
     static = bench.with_footprint({"data_bytes": row.get("data_bytes", 0), "bss_bytes": row.get("bss_bytes", 0)}, bench.run_time_arrays(program, name))["static_bytes"]
     # Total bytes at -Os: code and initialised data, and for BASIC (11-13 ruling) code and static: data, bss and the arrays allocated at run time, of both sides.
     total = row["code_bytes"] + (static if name in ("bas", "bq16", *BAS_REFS) else row.get("data_bytes", 0))
-    return {"code": row["code_bytes"], "total": total, "clocks": row["clocks"], "data": row.get("data_bytes", 0), "static": static}
+    # `priced`: the clocks with each misaligned operand priced at 3 clk (`priced_clocks`; the i486 data sheet), the column the verdict reads (oversight, 2026-12-17);
+    # `clocks` assumes every access aligned. A run without `priced_clocks` falls back to `clocks`.
+    return {"code": row["code_bytes"], "total": total, "clocks": row["clocks"], "priced": row.get("priced_clocks", row["clocks"]), "data": row.get("data_bytes", 0), "static": static}
 
 
 def limit_bound(row: dict | None) -> str:
@@ -71,7 +73,7 @@ def no_references(program: str) -> bool:
 def findings(level: str, ours: dict, refs: dict) -> list[str]:
     """Where `ours` is worse than the best of `refs`, by tools/verdict.py. Bytes are total bytes (code + initialised data; BASIC code +
     static: data, bss and run-time arrays); at O1/O2/O3 the code bytes over the bar are reported (`bytes_over`) and not judged."""
-    found = judge.judge("x86-m16", level, (ours["total"], ours["clocks"]), {name: (r["total"], r["clocks"]) for name, r in refs.items()})
+    found = judge.judge("x86-m16", level, (ours["total"], ours["priced"]), {name: (r["total"], r["priced"]) for name, r in refs.items()})
     if found.sign != 1:
         return []
     return [f"{'total' if found.axis == 'bytes' else found.axis} {found.ours}>{found.best}({found.who})"]
@@ -157,7 +159,8 @@ def rows(table: dict) -> tuple[list[tuple], collections.Counter]:
         tally[(level, row[10])] += 1
         plain_code = min((r["code"] for r in plain.values()), default="")
         net = net_code(ours, language, program, level)
-        out.append((*row, plain_code, min((r["clocks"] for r in plain.values()), default=""), net, net - plain_code if net != "" and plain_code != "" else ""))
+        out.append((*row, plain_code, min((r["clocks"] for r in plain.values()), default=""), net, net - plain_code if net != "" and plain_code != "" else "",
+                    ours["priced"] if ours else "", min((r["priced"] for r in have.values()), default="")))
     return out, tally
 
 
@@ -189,13 +192,13 @@ def render(table: dict, dist: Path, harness: str, now: datetime.datetime) -> str
         f"# dist {dist}; md5: {md5_lines(dist)}",
         f"# harness commit {harness}; bench.py --opt {' '.join(sorted({key.rsplit('/', 1)[1] for key in table if key.rsplit('/', 2)[1] in OURS}))} --references --no-judge; no -march: the default CPU ({OURS_ISA})",
         "# net_code: a Nib cell with file I/O less the std.io skeleton's fixed bytes (io_skeleton/fixed.toml, not this build's measure); net_vs_plain_code: net_code less plain_ext_code",
-        "# bytes: code (CODE), data (initialised), static (data+bss); judged (ruling 2026-11-14): Os on total bytes (code+data; BASIC code+static), clocks only on a byte tie (tools/verdict.py); O1/O2/O3 on clocks only, bytes reported in findings; C and Nib O3 cells against the references' O2 build (they have no O3);"
+        "# bytes: code (CODE), data (initialised), static (data+bss); judged (ruling 2026-11-14): Os on total bytes (code+data; BASIC code+static), clocks only on a byte tie (tools/verdict.py); O1/O2/O3 on priced clocks only (each misaligned operand 3 clk; `clk` assumes every access aligned), bytes reported in findings; C and Nib O3 cells against the references' O2 build (they have no O3);"
         " best external per language: C = ow/bcc/tc/tcpp, Nib = the C compilers on the C twin with the Nib semantics (NAME~init, NAME~bounds; the plain source's best in plain_ext_*), BASIC = bc/pds71/vbdos (O2 key)",
         "# verdicts: OK, WORSE, CONVENTION (a reference stores the zeros ours holds in bss: shown, not counted a win or a loss), WORSE_LB (a reference lacks a cell: lower bound), NO_BAR (no reference), NO_BAR_BY_CONSTRUCTION (bench.toml `references = false`: listed for regression tracking, never counted in the bar), NO_TWIN (a Nib program whose twin is not measured: unproven, never OK), TWIN (a reference twin, not judged), UNMEASURED/REFUSED (counted, never OK)",
         "# reference cells measured/asked: " + " ".join(f"{name}={got}/{asked}" for name, (got, asked) in reference_coverage(table).items()) + "; a cell without a bar reads NO_BAR or WORSE_LB",
         "# counts: " + ", ".join(f"{level}:{verdict}={n}" for (level, verdict), n in sorted(tally.items())),
     ]
-    columns = "prog\tlang\tlevel\tcode_B\tdata_B\tstatic_B\tclk\tbest_ext_code\tbest_ext_clk\trefs_missing\tverdict\tfindings\tplain_ext_code\tplain_ext_clk\tnet_code\tnet_vs_plain_code\tours_isa\trefs_isa"
+    columns = "prog\tlang\tlevel\tcode_B\tdata_B\tstatic_B\tclk\tbest_ext_code\tbest_ext_clk\trefs_missing\tverdict\tfindings\tplain_ext_code\tplain_ext_clk\tnet_code\tnet_vs_plain_code\tpriced_clk\tbest_ext_priced_clk\tours_isa\trefs_isa"
     lines = ["\t".join(str(x) for x in (*row, OURS_ISA, "ow486/bcc386/tc186/tcpp286" if row[1] in ("c", "nib") else "bc86/pds86/vbdos86")) for row in body]
     return "\n".join(header) + "\n" + columns + "\n" + "\n".join(lines) + "\n"
 

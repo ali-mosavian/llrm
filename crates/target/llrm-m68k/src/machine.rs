@@ -789,7 +789,9 @@ impl Tti for M68k {
     /// corpus +954/+10,350 B, 20/19 cells faster, no cell more than +1.3%
     /// slower, net -323 K/-43.2 M clk; 68000 -O2/-O3 3 cells, -5,670 B,
     /// -3.13 M clk; compile +24%. The clock verdict covers 88-119 of 180
-    /// cells on the 68020 (the rest are bounds). Re-measure by 2027-01-14,
+    /// cells on the 68020 (the rest are bounds). Renewed 2026-12-17 (knob off,
+    /// tip a5caae9350): 68020 -O3 off +43.2 M clk (memfuncs_runtime +42.5 M),
+    /// -1,572 B; QB 68020 -O2/-O3 off 2.6/3.7 KB smaller. Exit 2027-03-13,
     /// owner m68k.
     fn unroll_trial_nests_at_speed(&self) -> bool {
         true
