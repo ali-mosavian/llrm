@@ -28,7 +28,7 @@
 //! induction variable (m16 listed `lea bx,[ecx+ecx]` for one array) or lost to
 //! six of them (particle's six far arrays, which the narrowing then left only
 //! the pointer forms of). 0 elsewhere, so the pin's rule. Owner
-//! laa-runtime-checks-loadelim; exit: when the target description prices the
+//! x86-m16; exit: when the target description prices the
 //! prefixed `lea` itself or the pin gains a real-mode model; reviewed
 //! 2026-11-30.
 //!
@@ -42,7 +42,7 @@
 //! (both forms need the same) nor sparing each use's cheapest formula in the
 //! narrowing (tried: the pointer form was kept and still lost) separates the
 //! two; only a tuned charge (7 to 8) does, which is not derived. Owner
-//! laa-runtime-checks-loadelim; exit: a fill cost for near pointer bases past
+//! x86-m16; exit: a fill cost for near pointer bases past
 //! the four addressing registers; reviewed 2026-11-30.
 //!
 //! Its -O2 cost is measured, not counted statically (static counts said
