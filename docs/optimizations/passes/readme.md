@@ -2,7 +2,7 @@
 
 # Passes
 
-From the `//!` headers of `crates/opt/llrm-transforms/src`: 331 documented, 0 undocumented.
+From the `//!` headers of `crates/opt/llrm-transforms/src`: 332 documented, 0 undocumented.
 
 The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipeline every driver runs: the order of the passes, the per-body fixed point, and which options switch them off.
 
@@ -80,6 +80,7 @@ The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipel
 | combine_icmp_ranges | Range folds of `foldAndOrOfICmps`: two compares of one value, each a range of it, are one compare. | `combine_icmp_logic::fold_boolean_and_or`. | [combine_icmp_ranges](combine_icmp_ranges.md) |
 | combine_icmp_selects | `visitICmpInst`'s compare of two selects on one condition: when the compare of one pair of arms simplifies, only the other pair is compared and the condition picks the result. | Named by `combine_compares`. | [combine_icmp_selects](combine_icmp_selects.md) |
 | combine_icmp_table | `icmp pred (load (gep @table, i)), C`: the compare of an element of a constant table with a constant, as a compare of the index. | `combine_icmp_const::fold_icmp_and_constant` (the masked load) and | [combine_icmp_table](combine_icmp_table.md) |
+| combine_icmp_toggle | A range test over a value that is first moved by one power of two when it lies in a range: the test sees only the bit, so the select goes. | Named by `combine_compares`. | [combine_icmp_toggle](combine_icmp_toggle.md) |
 | combine_invert | InstCombine's `getFreelyInverted` (`getFreelyInvertedImpl` of InstructionCombining.cpp at d1106deb71cc): the `~V` of a value whose inversion costs nothing, when every use of it is being rewritten to read `~V`. | The equality folds of `combine_icmp_binop.rs` that turn an `and` of a freely | [combine_invert](combine_invert.md) |
 | combine_loadstore | InstCombine's stores and allocas: the store that cannot matter is erased, the one that cannot execute stores poison; an alloca's count is an array type and a zero-size alloca is one at the top of the entry block. | `combine` (its `visit`). | [combine_loadstore](combine_loadstore.md) |
 | combine_memintrinsics | InstCombine's memory intrinsics: a `memcpy` or `memmove` of 1, 2, 4 or 8 bytes is one integer load and one store. | `combine` (its `visit`, the `Call` opcode). | [combine_memintrinsics](combine_memintrinsics.md) |
