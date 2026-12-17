@@ -106,6 +106,7 @@ def measured(rows):
 def main():
     arch, level, dist = sys.argv[1:4]
     again = "--aa" in sys.argv[4:]  # ours twice: the noise of the instrument
+    check_only = "--check-parity" in sys.argv[4:]  # the command lines only: nothing is compiled or counted
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import qbbars as Q  # noqa: E402  (reads sys.argv[1:4] and the env; runs nothing at import)
 
@@ -123,8 +124,14 @@ def main():
             if Q.CLANG:
                 cmds["clang"] = [Q.CLANG, *Q.R["clang"], *Q.clang_headers(), *own, *Q.CF, "-c", src, "-o", f"{t}/c.o"]
             check_parity(cmds, level, own, gcc_only)
+            if check_only:
+                return src, []
             return src, measure(cmds, {"ours": ours_env}, Q.T, again)
 
+    if check_only:
+        lines = [one(mod) for mod in Q.product_modules()]
+        print(f"parity holds on {len(lines)} command lines of {len(lines)} modules at {arch} -{level}")
+        return
     with ThreadPoolExecutor(3) as pool:
         rows = list(pool.map(one, Q.product_modules()))
     rows, left = measured(rows)
