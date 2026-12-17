@@ -94,4 +94,6 @@ def differential(sources: dict[str, Path], work: Path) -> dict[str, dict]:
         for target, built in qbbuild.build(source, work / f"b_{name}", runtime, tolerant=True).items():
             candidates[target][name] = built  # or why it did not build: that program's test says so
     # a flat program runs behind DOS/32A's banner: the raw bytes are compared there, the screens in real mode
-    return qbruntime.differential_batch(objects, candidates, work / "differential", screens={qbbuild.REAL}, chunks=CHUNKS)
+    # a screen probe is compared with the screen real BC leaves; the reference of the others is ours on the Microsoft runtime
+    real = {name: source for name, source in sources.items() if name.startswith("screen_") and "' link:" not in source.read_text(encoding="latin-1").lower()}
+    return qbruntime.differential_batch(objects, candidates, work / "differential", screens={qbbuild.REAL}, chunks=CHUNKS, real=real)
