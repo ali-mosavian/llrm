@@ -87,6 +87,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [slp-multiblock-plan](slp-multiblock-plan.md) | SLP schedules each bundle in its own block in the pin, ours one block per tree: the one-block lift is flat on every cell; the tree builder is the gap; three stages (2026-12-05) |
 | [qb-m68k-clock-scoping](qb-m68k-clock-scoping.md) | QB m68k has no clock path for the 14 benches: what they need at runtime, a freestanding subset, the effort (2026-12-17) |
 | [qb-table-m68k-12-17](qb-table-m68k-12-17.tsv) | QB m68k table at one tip: bytes, compile instructions and corpus clocks against gcc-15, per CPU and level (2026-12-17) |
+| [fo1-scoping](fo1-scoping.md) | FO-1: what the pin's frame layout does that ours lacks, the evidence needed, the smallest PR sequence, dated exit |
 | [m68k-trial-recompile-scoping](m68k-trial-recompile-scoping.md) | Why m68k -O1 and -Os cost 7x gcc to compile: module trials re-lower the base side, rewrite trials rebuild each function; three options (2026-12-17) |
 | [qb-lalr-handoff](qb-lalr-handoff.md) | The QB front takeover: what landed and what is left |
 | [qb-unsupported-lowering](qb-unsupported-lowering.md) | BC output for the lowerings the QB front refused: PALETTE USING, ON ERROR RESUME NEXT, REDIM PRESERVE |
