@@ -1,8 +1,8 @@
 //! A module trial lowers the functions of two builds of the module to price
 //! them, and a function it lowered is the function the output prints. Taken
 //! from the compile's memo (`llrm_codegen::backend::reuse`) it is lowered once:
-//! `byval_struct` -Os 68000 lowered 4 times for 3 functions, `int64_divmod_edges`
-//! 15 for 6.
+//! `byval_struct` -Os 68000 lowered 4 times for 3 functions,
+//! `int64_divmod_edges` 15 for 6.
 
 use llrm_m68k::driver::{Level, assembly, cpu_of};
 
