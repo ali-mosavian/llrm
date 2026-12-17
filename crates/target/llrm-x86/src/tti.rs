@@ -1719,6 +1719,20 @@ impl Tti for X86 {
         self.tuning.sink_select_arms_at_speed
     }
 
+    fn select_arm_is_one_instruction(
+        &self,
+        op: llrm_mir::opcode::BinaryOp,
+        bits: u32,
+        constant_operand: bool,
+        disjoint: bool,
+    ) -> bool {
+        use llrm_mir::opcode::BinaryOp;
+        // `lea` adds a displacement to a 32- or 64-bit register.
+        matches!(bits, 32 | 64)
+            && constant_operand
+            && (matches!(op, BinaryOp::Add | BinaryOp::Sub) || (op == BinaryOp::Or && disjoint))
+    }
+
     fn select_branch_smaller_at_size(&self) -> bool {
         self.tuning.select_branch_smaller_at_size
     }

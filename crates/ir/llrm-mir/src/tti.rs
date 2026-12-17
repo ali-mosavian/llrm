@@ -2730,6 +2730,23 @@ pub trait Tti {
         false
     }
 
+    /// Whether the target makes `x op K` of `bits` bits in one instruction
+    /// that needs no copy of `x` (x86's `lea r, [x + K]`), so that as the arm
+    /// of a select a branch around it saves nothing
+    /// (`sinks_select_arms_at_speed` leaves such a select).
+    /// `constant_operand`: the operation is `x op K` (a commutative one
+    /// with K first is the same); `disjoint`: an `or` of bits that are
+    /// never both set. false: no arm is one.
+    fn select_arm_is_one_instruction(
+        &self,
+        _op: crate::opcode::BinaryOp,
+        _bits: u32,
+        _constant_operand: bool,
+        _disjoint: bool,
+    ) -> bool {
+        false
+    }
+
     /// `Tuning::select_optimize_penalty`: `SelectOptimize` runs (the pin's
     /// `llc` leaves it off) and a mispredicted branch costs this many
     /// clocks.

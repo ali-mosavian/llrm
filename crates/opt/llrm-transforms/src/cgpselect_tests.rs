@@ -1,4 +1,5 @@
 use llrm_mir::datalayout::DataLayout;
+use llrm_mir::opcode::BinaryOp;
 
 use super::casts_branched;
 use crate::testing::{parsed, printed};
@@ -160,7 +161,7 @@ b0:
     );
     let llrm_mir::module::Module { context, globals, .. } = &mut module;
     let llrm_mir::module::GlobalKind::Function(function) = &mut globals[0].kind else { panic!("a function") };
-    assert!(super::select_arms_sunk(context, function, false, false, false, &|_, _| false));
+    assert!(super::select_arms_sunk(context, function, false, false, false, &|_, _| false, &|_, _, _, _| false));
     let text = printed(&module);
     assert!(!text.contains("select"), "{text}");
     let (before, after) = text.split_once("add i32").expect("the subtraction");
@@ -184,12 +185,12 @@ b0:
     let mut module = parsed(source);
     let llrm_mir::module::Module { context, globals, .. } = &mut module;
     let llrm_mir::module::GlobalKind::Function(function) = &mut globals[0].kind else { panic!("a function") };
-    assert!(!super::select_arms_sunk(context, function, true, false, false, &|_, _| false));
+    assert!(!super::select_arms_sunk(context, function, true, false, false, &|_, _| false, &|_, _, _, _| false));
     let mut module = parsed(source);
     let llrm_mir::module::Module { context, globals, .. } = &mut module;
     let llrm_mir::module::GlobalKind::Function(function) = &mut globals[0].kind else { panic!("a function") };
     assert!(
-        super::select_arms_sunk(context, function, false, false, false, &|_, _| false),
+        super::select_arms_sunk(context, function, false, false, false, &|_, _| false, &|_, _, _, _| false),
         "control: any arm sinks without it"
     );
 }
@@ -210,7 +211,7 @@ b0:
     );
     let llrm_mir::module::Module { context, globals, .. } = &mut module;
     let llrm_mir::module::GlobalKind::Function(function) = &mut globals[0].kind else { panic!("a function") };
-    assert!(super::select_arms_sunk(context, function, true, false, false, &|_, _| false));
+    assert!(super::select_arms_sunk(context, function, true, false, false, &|_, _| false, &|_, _, _, _| false));
 }
 
 /// Control: an arm another instruction reads stays before the branch.
@@ -229,7 +230,7 @@ b0:
     );
     let llrm_mir::module::Module { context, globals, .. } = &mut module;
     let llrm_mir::module::GlobalKind::Function(function) = &mut globals[0].kind else { panic!("a function") };
-    assert!(!super::select_arms_sunk(context, function, false, false, false, &|_, _| false));
+    assert!(!super::select_arms_sunk(context, function, false, false, false, &|_, _| false, &|_, _, _, _| false));
 }
 
 /// `x & 1 ? 3 * x + 1 : x >> 1`: the multiply moved with the add, or the
@@ -252,7 +253,7 @@ b0:
     );
     let llrm_mir::module::Module { context, globals, .. } = &mut module;
     let llrm_mir::module::GlobalKind::Function(function) = &mut globals[0].kind else { panic!("a function") };
-    assert!(super::select_arms_sunk(context, function, false, false, false, &|_, _| false));
+    assert!(super::select_arms_sunk(context, function, false, false, false, &|_, _| false, &|_, _, _, _| false));
     let text = printed(&module);
     let branch = text.find("br i1 %c").expect("the branch");
     for what in ["mul i32", "add i32 %m", "lshr i32"] {
@@ -341,7 +342,7 @@ fn sunk_with_cmov(source: &str) -> (bool, String) {
     let mut module = parsed(source);
     let llrm_mir::module::Module { context, globals, .. } = &mut module;
     let llrm_mir::module::GlobalKind::Function(function) = &mut globals[0].kind else { panic!("a function") };
-    let changed = super::select_arms_sunk(context, function, true, true, false, &|_, _| false);
+    let changed = super::select_arms_sunk(context, function, true, true, false, &|_, _| false, &|_, _, _, _| false);
     (changed, printed(&module))
 }
 
@@ -435,7 +436,7 @@ b0:
     let mut module = parsed(source);
     let llrm_mir::module::Module { context, globals, .. } = &mut module;
     let llrm_mir::module::GlobalKind::Function(function) = &mut globals[0].kind else { panic!("a function") };
-    assert!(super::select_arms_sunk(context, function, true, false, false, &|_, _| false));
+    assert!(super::select_arms_sunk(context, function, true, false, false, &|_, _| false, &|_, _, _, _| false));
     assert!(!printed(&module).contains("select"));
 }
 
@@ -444,11 +445,12 @@ b0:
 fn sunk_at_speed(
     source: &str,
     wide: bool,
+    one_instruction: &dyn Fn(BinaryOp, u32, bool, bool) -> bool,
 ) -> (bool, String) {
     let mut module = parsed(source);
     let llrm_mir::module::Module { context, globals, .. } = &mut module;
     let llrm_mir::module::GlobalKind::Function(function) = &mut globals[0].kind else { panic!("a function") };
-    let changed = super::select_arms_sunk(context, function, true, true, wide, &|_, _| false);
+    let changed = super::select_arms_sunk(context, function, true, true, wide, &|_, _| false, one_instruction);
     (changed, printed(&module))
 }
 
@@ -465,9 +467,9 @@ b0:
   ret i64 %r
 }
 ";
-    let (changed, text) = sunk_at_speed(source, true);
+    let (changed, text) = sunk_at_speed(source, true, &|_, _, _, _| false);
     assert!(changed && !text.contains("select"), "{text}");
-    let (changed, text) = sunk_at_speed(source, false);
+    let (changed, text) = sunk_at_speed(source, false, &|_, _, _, _| false);
     assert!(!changed && text.contains("select"), "{text}");
 }
 
@@ -488,8 +490,21 @@ b0:
   ret i32 %t
 }
 ";
-    let (changed, text) = sunk_at_speed(source, true);
+    let (changed, text) = sunk_at_speed(source, true, &|_, _, _, _| false);
     assert!(changed && !text.contains("select"), "{text}");
+}
+
+/// x86's answer for `Tti::select_arm_is_one_instruction`, as the pass is
+/// given it (the real one is tested in llrm-x86).
+fn lea(
+    op: BinaryOp,
+    bits: u32,
+    constant_operand: bool,
+    disjoint: bool,
+) -> bool {
+    matches!(bits, 32 | 64)
+        && constant_operand
+        && (matches!(op, BinaryOp::Add | BinaryOp::Sub) || (op == BinaryOp::Or && disjoint))
 }
 
 /// `c ? x | (1 << 26) : x` is `lea; cmov` (no copy): a branch saves nothing
@@ -502,12 +517,25 @@ fn test_at_speed_an_arm_the_target_makes_without_a_copy_stays_a_select() {
         let source = format!(
             "define i32 @f(i32 %x, i1 %c) {{\nb0:\n  %d = {arm}\n  %r = select i1 %c, i32 %d, i32 %x\n  ret i32 %r\n}}\n"
         );
-        let (changed, text) = sunk_at_speed(&source, true);
+        let (changed, text) = sunk_at_speed(&source, true, &lea);
         assert!(!changed && text.contains("select"), "{arm}: {text}");
     }
     let (changed, text) = sunk_at_speed(
         "define i32 @f(i32 %x, i1 %c) {\nb0:\n  %d = sub i32 0, %x\n  %r = select i1 %c, i32 %d, i32 %x\n  ret i32 %r\n}\n",
         true,
+        &lea,
+    );
+    assert!(changed && !text.contains("select"), "{text}");
+}
+
+/// A target that does not make the arm in one instruction sinks it: the pass
+/// held x86's `lea` knowledge, so a target without it kept the select.
+#[test]
+fn test_at_speed_an_arm_no_target_makes_in_one_instruction_is_sunk() {
+    let (changed, text) = sunk_at_speed(
+        "define i32 @f(i32 %x, i1 %c) {\nb0:\n  %d = add i32 %x, 64\n  %r = select i1 %c, i32 %d, i32 %x\n  ret i32 %r\n}\n",
+        true,
+        &|_, _, _, _| false,
     );
     assert!(changed && !text.contains("select"), "{text}");
 }

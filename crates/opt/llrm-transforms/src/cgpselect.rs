@@ -516,7 +516,16 @@ impl FunctionPass for SelectArms {
         let fused = |bits: u32, signed: bool| {
             analyses.outer().target().tti().is_some_and(|tti| tti.has_div_rem_op(bits, signed))
         };
-        if wanted && select_arms_sunk(unit.context, unit.function, in_place, keeps_select, wide, &fused) {
+        let one_instruction = |op, bits, constant_operand, disjoint| {
+            analyses
+                .outer()
+                .target()
+                .tti()
+                .is_some_and(|tti| tti.select_arm_is_one_instruction(op, bits, constant_operand, disjoint))
+        };
+        if wanted
+            && select_arms_sunk(unit.context, unit.function, in_place, keeps_select, wide, &fused, &one_instruction)
+        {
             PreservedAnalyses::none()
         } else {
             PreservedAnalyses::all()
@@ -549,9 +558,12 @@ pub fn select_arms_sunk(
     keeps_select: bool,
     wide: bool,
     fused: &dyn Fn(u32, bool) -> bool,
+    one_instruction: &dyn Fn(BinaryOp, u32, bool, bool) -> bool,
 ) -> bool {
     let mut changed = false;
-    while let Some((select, yes, no)) = sinkable(context, function, in_place, keeps_select, wide, fused) {
+    while let Some((select, yes, no)) =
+        sinkable(context, function, in_place, keeps_select, wide, fused, one_instruction)
+    {
         sunk(function, select, yes, no);
         changed = true;
     }
@@ -566,6 +578,7 @@ fn sinkable(
     keeps_select: bool,
     wide: bool,
     fused: &dyn Fn(u32, bool) -> bool,
+    one_instruction: &dyn Fn(BinaryOp, u32, bool, bool) -> bool,
 ) -> Option<(InstId, Option<InstId>, Option<InstId>)> {
     for &block in function.layout() {
         for select in function.iter_block(block) {
@@ -593,7 +606,11 @@ fn sinkable(
                 };
                 if !(yes_arm.is_some() != no_arm.is_some() && (on_other(yes_arm, no) || on_other(no_arm, yes)))
                     || (keeps_select && !wide && splits_folded_address(function, block, select))
-                    || (wide && [yes_arm, no_arm].into_iter().flatten().any(|arm| is_lea_arm(context, function, arm)))
+                    || (wide
+                        && [yes_arm, no_arm]
+                            .into_iter()
+                            .flatten()
+                            .any(|arm| arm_is_one_instruction(context, function, arm, one_instruction)))
                 {
                     continue;
                 }
@@ -607,31 +624,29 @@ fn sinkable(
     None
 }
 
-/// An arm the target makes in one instruction without a copy (`lea r, [x +
-/// K]`): a 32- or 64-bit `x + K`, `x - K` or disjoint `x | K`. As a branch it
-/// saves nothing and adds a jump (sfm16_* +296 instructions:u, +330 B at -O3).
-fn is_lea_arm(
+/// What an arm is, for `Tti::select_arm_is_one_instruction`: `x op K` (a
+/// commutative `op` with K on either side, `sub` with K second).
+fn arm_is_one_instruction(
     context: &Context,
     function: &Function,
     arm: InstId,
+    one_instruction: &dyn Fn(BinaryOp, u32, bool, bool) -> bool,
 ) -> bool {
     let one = function.instruction(arm);
-    let Opcode::Binary(op) = one.opcode else { return false };
-    if !matches!(context.types.int_bits(one.ty), Some(32 | 64)) {
-        return false;
-    }
+    let (Opcode::Binary(op), Some(bits)) = (&one.opcode, context.types.int_bits(one.ty)) else { return false };
+    let op = *op;
     let constant = |operand: Operand| {
         matches!(
             operand,
             Operand::Constant(id) if matches!(context.get(id).kind, ConstantKind::Int(_))
         )
     };
-    match (op, &one.operands[..]) {
-        (BinaryOp::Add, [a, b]) => constant(*a) || constant(*b),
-        (BinaryOp::Sub, [_, b]) => constant(*b),
-        (BinaryOp::Or, [a, b]) => one.flags.contains(Flags::DISJOINT) && (constant(*a) || constant(*b)),
+    let constant_operand = match (op, &one.operands[..]) {
+        (BinaryOp::Add | BinaryOp::Or, [a, b]) => constant(*a) || constant(*b),
+        (_, [_, b]) => constant(*b),
         _ => false,
-    }
+    };
+    one_instruction(op, bits, constant_operand, one.flags.contains(Flags::DISJOINT))
 }
 
 /// Whether the branch made at `select` would part an address from its access:
