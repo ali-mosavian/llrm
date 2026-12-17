@@ -140,6 +140,15 @@ pub struct Target {
     /// nbody_fixed +0.5%; matmul -38%, crc -27%), +4396 B.
     #[serde(default)]
     pub unroll_at_o1: bool,
+    /// DEVIATE OMIT-FP (owner arm64, exit 2027-03-13): `-fomit-frame-pointer`
+    /// is the default above -O0, as gcc's is from -O1. The pin's clang drops
+    /// the frame pointer when optimizing on Linux x86, arm and systemz and on
+    /// riscv, ppc, mips and m68k, but not on aarch64 Linux
+    /// (`CommonArgs.cpp:143`, `default: return true`): every non-leaf function
+    /// there builds an x29 frame. Over QuickrBasic -Os: -30,152 B of 532,651,
+    /// 135 objects smaller, none larger.
+    #[serde(default)]
+    pub omit_frame_pointer_when_optimizing: bool,
     /// DEVIATE DIRECT-EXTERN-PIE (owner anyisa, review 2027-01-31): clang's
     /// `-fdirect-access-external-data` is the default under `-fPIE` (an
     /// executable), never `-fPIC`. The pin's clang reads an external variable
@@ -875,6 +884,9 @@ pub fn clang_flags(
     if unrolls_at_o1(target, build) {
         flags.push("-funroll-loops".into());
     }
+    if omits_frame_pointer(target, build) {
+        flags.push("-fomit-frame-pointer".into());
+    }
     if directs_extern_data(target, build) {
         flags.push("-fdirect-access-external-data".into());
     }
@@ -903,6 +915,17 @@ fn directs_extern_data(
             .clang
             .iter()
             .any(|flag| flag == "-fdirect-access-external-data" || flag == "-fno-direct-access-external-data")
+}
+
+/// Whether the target takes `-fomit-frame-pointer` as its default: above -O0,
+/// unless the command line states either `-f[no-]omit-frame-pointer`.
+fn omits_frame_pointer(
+    target: &Target,
+    build: &Build,
+) -> bool {
+    target.omit_frame_pointer_when_optimizing
+        && build.level != "0"
+        && !build.clang.iter().any(|flag| flag == "-fomit-frame-pointer" || flag == "-fno-omit-frame-pointer")
 }
 
 /// Whether the target's `-O1` takes `-funroll-loops` as its default: unless the
