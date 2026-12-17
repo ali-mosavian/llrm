@@ -170,10 +170,10 @@ pub mod combine_icmp_logic;
 pub mod combine_icmp_minmax;
 pub mod combine_icmp_ranges;
 pub mod combine_icmp_selects;
-pub mod combine_icmp_toggle;
 pub mod combine_icmp_table;
 #[cfg(test)]
 mod combine_icmp_table_tests;
+pub mod combine_icmp_toggle;
 pub mod combine_invert;
 pub mod combine_loadstore;
 pub mod combine_memintrinsics;
