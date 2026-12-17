@@ -593,6 +593,7 @@ fn sinkable(
                 };
                 if !(yes_arm.is_some() != no_arm.is_some() && (on_other(yes_arm, no) || on_other(no_arm, yes)))
                     || (keeps_select && !wide && splits_folded_address(function, block, select))
+                    || (wide && [yes_arm, no_arm].into_iter().flatten().any(|arm| is_lea_arm(context, function, arm)))
                 {
                     continue;
                 }
@@ -604,6 +605,33 @@ fn sinkable(
         }
     }
     None
+}
+
+/// An arm the target makes in one instruction without a copy (`lea r, [x +
+/// K]`): a 32- or 64-bit `x + K`, `x - K` or disjoint `x | K`. As a branch it
+/// saves nothing and adds a jump (sfm16_* +296 instructions:u, +330 B at -O3).
+fn is_lea_arm(
+    context: &Context,
+    function: &Function,
+    arm: InstId,
+) -> bool {
+    let one = function.instruction(arm);
+    let Opcode::Binary(op) = one.opcode else { return false };
+    if !matches!(context.types.int_bits(one.ty), Some(32 | 64)) {
+        return false;
+    }
+    let constant = |operand: Operand| {
+        matches!(
+            operand,
+            Operand::Constant(id) if matches!(context.get(id).kind, ConstantKind::Int(_))
+        )
+    };
+    match (op, &one.operands[..]) {
+        (BinaryOp::Add, [a, b]) => constant(*a) || constant(*b),
+        (BinaryOp::Sub, [_, b]) => constant(*b),
+        (BinaryOp::Or, [a, b]) => one.flags.contains(Flags::DISJOINT) && (constant(*a) || constant(*b)),
+        _ => false,
+    }
 }
 
 /// Whether the branch made at `select` would part an address from its access:

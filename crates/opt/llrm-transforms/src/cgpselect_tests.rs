@@ -491,3 +491,23 @@ b0:
     let (changed, text) = sunk_at_speed(source, true);
     assert!(changed && !text.contains("select"), "{text}");
 }
+
+/// `c ? x | (1 << 26) : x` is `lea; cmov` (no copy): a branch saves nothing
+/// and adds a jump (sfm16_* +296 instructions:u, +330 B at -O3 with every
+/// such select sunk). The arm that needs a copy (`-x`, `x >> 29`) is still
+/// sunk.
+#[test]
+fn test_at_speed_an_arm_the_target_makes_without_a_copy_stays_a_select() {
+    for arm in ["or disjoint i32 %x, 67108864", "add i32 %x, 64", "sub i32 %x, 64"] {
+        let source = format!(
+            "define i32 @f(i32 %x, i1 %c) {{\nb0:\n  %d = {arm}\n  %r = select i1 %c, i32 %d, i32 %x\n  ret i32 %r\n}}\n"
+        );
+        let (changed, text) = sunk_at_speed(&source, true);
+        assert!(!changed && text.contains("select"), "{arm}: {text}");
+    }
+    let (changed, text) = sunk_at_speed(
+        "define i32 @f(i32 %x, i1 %c) {\nb0:\n  %d = sub i32 0, %x\n  %r = select i1 %c, i32 %d, i32 %x\n  ret i32 %r\n}\n",
+        true,
+    );
+    assert!(changed && !text.contains("select"), "{text}");
+}
