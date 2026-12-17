@@ -4196,6 +4196,16 @@ pub trait Tti {
         0
     }
 
+    /// Whether an index scaled by `scale` is part of the access it addresses:
+    /// one with instructions of its own (`scaled_index_insns`) is formed apart
+    /// from the access, wherever the address is made.
+    fn scale_folds(
+        &self,
+        scale: i64,
+    ) -> bool {
+        scale <= 1 || self.scaled_index_insns() == 0
+    }
+
     /// DEVIATE GEP-BYTE-INDEX (owner 6502, exit 2026-12-31): measured
     /// 2026-12-01 against the pin's value by a switch (81 programs, 6502
     /// product link, llc 0d2de4a353): no change on the corpus at any level; the
