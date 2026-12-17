@@ -129,6 +129,7 @@ impl Target for Arm64 {
             ("FlagsCopy", "X86FlagsCopyLowering; AArch64 keeps NZCV in a register the allocator sees"),
             ("FixupSetCC", "X86FixupSetCC, setcc then movzx; AArch64 has cset"),
             ("FloatUnhoist", "x87 stack"),
+            ("FloatHome", "x87 stack"),
             ("FloatFold", "x87 stack"),
             ("FloatSink", "x87 stack"),
             ("FloatPrep", "x87 stack"),
