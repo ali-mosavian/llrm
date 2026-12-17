@@ -190,7 +190,7 @@ def read(text: str, where: str) -> list[Deviation]:
 
 
 def table_rows(text: str, where: str) -> list[Deviation]:
-    """The rows of a module doc's `| # | DEVIATE |` table that name an owner or an exit: a declaration the marker grammar never read (ree.rs D1, exit 2026-11-30)."""
+    """Every row of a module doc's `| # | DEVIATE |` table: a declaration the marker grammar never read (ree.rs D1 lapsed 2026-11-30 unseen), with the owner and exit it names, if any."""
     out, inside = [], False
     for number, line in enumerate(text.splitlines(), 1):
         if TABLE_HEAD.match(line):
@@ -201,8 +201,7 @@ def table_rows(text: str, where: str) -> list[Deviation]:
             inside = inside and bool(re.match(r"^\s*//[/!]\s*\|", line))
             continue
         owner, exit_ = TABLE_OWNER.search(row["text"]), TABLE_EXIT.search(row["text"])
-        if owner or exit_:
-            out.append(Deviation(f"{TABLE_ID}{where.split(':')[0]}:{row['row']}", f"{where}:{number}", owner["name"] if owner else "", exit_["date"] if exit_ else "", raw=row["text"][:120].strip()))
+        out.append(Deviation(f"{TABLE_ID}{where.split(':')[0]}:{row['row']}", f"{where}:{number}", owner["name"] if owner else "", exit_["date"] if exit_ else "", raw=row["text"][:120].strip()))
     return out
 
 
