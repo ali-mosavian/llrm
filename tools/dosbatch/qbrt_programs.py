@@ -30,15 +30,13 @@ SOURCES = {name: path for name, path in ALL_SOURCES.items() if not name.startswi
 # test so the entry goes.
 KNOWN: dict[tuple[str, str], str] = {
     ("scores", qbbuild.FLAT): "#1542: a library for BASIC is not supported at a flat target (llrm-nib refuses it by saying so)",
-    ("real_f24loop", qbbuild.FLAT): "the x87 P1 at -O2: the flat build and BCOM45's runtime build spill the DOUBLE with different widths, so they print different values from the fourth line; goes with its fix",
+    ("real_print", qbbuild.FLAT): "-O2 unrolls the d*3.7#+i% loop: d has no phi and stays an 80-bit temporary, line 19 prints ...338, BC ...339",
     ("byref_far_copyout", qbbuild.FLAT): "a flat target passes an element's own address (no copy-in slot), so a write through the array during the call survives; BC's copy-out undoes it",
 }
 
 
 # Programs whose output is not real BC's text today, strict: one that starts to match must leave this table.
 BC_KNOWN: dict[str, str] = {
-    "real_f24loop": "the x87 P1: a double spilled as a dword prints 16777216 from the fourth line, in both arms; goes with its fix",
-    "real_print": "line 19: a DOUBLE d*3.7#+i% chain prints 6494703.230768338 where real BC prints ...339 (last digit, both arms); cause not found yet",
     "real_print_wide": "#3506 (7a99c56e9): the range checks spill the operand as a double, ^ prints 15 digits; goes with its revert or fix-forward",
 }
 

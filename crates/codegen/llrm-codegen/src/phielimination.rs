@@ -412,6 +412,18 @@ pub fn lowered_split(
         }
     }
     let mut out = body.clone();
+    // The phis are the last place a value a pass made (a tail copy's phi,
+    // the temporaries made here) is tied to a typed one, and a variable to
+    // its type: once coalesced, a spill could only guess its width.
+    if !body.float_bytes.is_empty() {
+        let mut typed = crate::greedy::inlinespiller::float_types(body);
+        for (&made, like) in &born {
+            if let Some(&bytes) = typed.get(like) {
+                typed.insert(made, bytes);
+            }
+        }
+        Arc::make_mut(&mut out.float_bytes).extend(typed);
+    }
     if !born.is_empty() {
         Arc::make_mut(&mut out.class_like).extend(born);
     }
