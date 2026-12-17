@@ -20,10 +20,10 @@
 //! ```
 //!
 //! DEVIATE D-RS1: `RegClassInfo.isProperSubClass` is false unless the target
-//! says a value's order has a larger one (`TargetInstrInfo::larger_order`), so
-//! `SingleInstrs` is false for the shadow allocator's roots and
-//! `tryInstructionSplit` returns at once; a value is one class here (no
-//! subranges).
+//! says a value's order has a larger one (`TargetInstrInfo::larger_order`, or
+//! on x86 an order narrower than the confinement sets' available registers);
+//! otherwise `tryInstructionSplit` returns at once. A value is one class here
+//! (no subranges).
 //!
 //! DEVIATE D-RS2: no `IMPLICIT_DEF`: `addSplitConstraints`' test of the last
 //! instruction for an implicit def is dropped, LIR has none.

@@ -42,3 +42,10 @@ SINGLE constant at compile time: `.5 * (w / 7) * 1#` with `w% = -1` is the
 SINGLE -(.5 / 7) in BC and the full-precision quotient in llrm, a last-bit
 difference. llrm folds the constant subexpressions it is given (`(.5 / 7) * w`)
 and does not reassociate. Not pinned: BC's rewrite is its optimizer's.
+
+## What real BC rejects or needs a switch for
+
+Programs of `tests/qbrt` that BC 4.5 does not build as they are. llrm-qb accepts all of them; no code change is planned.
+
+- `idiv_const_small`: a `DECLARE` after an executable statement. BC stops with "Nested function definition".
+- `bc_nodevices`, `events_play`, `events_timer`, `keys_trap`: `ON PLAY`, `ON TIMER`, `KEY(n) ON` and `STRIG(n) ON` build in BC only with `/V` (or `/W`); llrm-qb needs no switch.

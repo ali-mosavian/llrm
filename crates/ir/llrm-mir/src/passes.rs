@@ -893,6 +893,17 @@ pub trait ModuleAnalysis: 'static {
         analyses: &mut ModuleAnalyses,
     ) -> Self::Result;
 
+    /// What `LLRM_CHECK_STALE` compares a held result with: `run`, as the
+    /// pin would give it, less what no pass of the pipeline can contradict
+    /// (a call that touches only inaccessible memory reaches no global). `run`
+    /// by default; `LLRM_CHECK_STALE=strict` asks for `run`.
+    fn settled(
+        module: &Module,
+        analyses: &mut ModuleAnalyses,
+    ) -> Self::Result {
+        Self::run(module, analyses)
+    }
+
     /// Whether `stale`, a result held past passes that add no memory operation
     /// (`freeze`), still says no more than `fresh`, what `run` gives now,
     /// does: whatever it states of the module, `fresh` states too. Equal by
@@ -2740,6 +2751,7 @@ pub(crate) struct Kind {
     id: TypeId,
     name: &'static str,
     run: fn(&Module, &mut ModuleAnalyses) -> Rc<dyn Any>,
+    settled: fn(&Module, &mut ModuleAnalyses) -> Rc<dyn Any>,
     agree: fn(&dyn Any, &dyn Any) -> bool,
     covers: fn(&dyn Any, &dyn Any) -> bool,
     unchanged: fn(&Module, &mut ModuleAnalyses, &dyn Any) -> bool,
@@ -2751,6 +2763,7 @@ impl Kind {
             id: TypeId::of::<M>(),
             name: M::NAME,
             run: computed::<M>,
+            settled: settled::<M>,
             agree: agree::<M>,
             covers: covers::<M>,
             unchanged: unchanged::<M>,
@@ -2792,6 +2805,13 @@ fn computed<M: ModuleAnalysis>(
 ) -> Rc<dyn Any> {
     RUNS.with(|runs| runs.set(runs.get() + 1));
     Rc::new(spanned_as("analysis", M::NAME, || M::run(module, analyses)))
+}
+
+fn settled<M: ModuleAnalysis>(
+    module: &Module,
+    analyses: &mut ModuleAnalyses,
+) -> Rc<dyn Any> {
+    Rc::new(M::settled(module, analyses))
 }
 
 fn agree<M: ModuleAnalysis>(
@@ -4010,11 +4030,25 @@ thread_local! {
     /// (`LLRM_CHECK_CAPTURES`).
     pub static MODULE_SNAPSHOT: std::cell::RefCell<Option<Rc<Module>>> = const { std::cell::RefCell::new(None) };
     static CHECK_STALE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static CHECK_STALE_STRICT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// `LLRM_CHECK_STALE` for this thread, for a test.
 pub fn check_stale(on: bool) {
     CHECK_STALE.with(|check| check.set(on));
+}
+
+/// `LLRM_CHECK_STALE=strict` for this thread, for a test.
+pub fn check_stale_strict(on: bool) {
+    CHECK_STALE_STRICT.with(|check| check.set(on));
+}
+
+/// `LLRM_CHECK_STALE=strict`: the held result is compared with `run`, not
+/// `settled`.
+fn stale_strict() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    CHECK_STALE_STRICT.with(std::cell::Cell::get)
+        || *ON.get_or_init(|| std::env::var("LLRM_CHECK_STALE").is_ok_and(|value| value == "strict"))
 }
 
 /// `LLRM_CHECK_STALE`, or `check_stale(true)` on this thread.
@@ -4049,7 +4083,9 @@ fn checked_stale(
     for kind in frozen {
         let Some((_, held)) = analyses.results.get(&kind.id) else { continue };
         let held = Rc::clone(held);
-        let fresh = (kind.run)(module, &mut ModuleAnalyses::new(Rc::clone(analyses.program())));
+        let mut scratch = ModuleAnalyses::new(Rc::clone(analyses.program()));
+        let fresh =
+            if stale_strict() { (kind.run)(module, &mut scratch) } else { (kind.settled)(module, &mut scratch) };
         assert!(
             (kind.covers)(&*held, &*fresh),
             "{pass} added a memory operation: the frozen {} no longer covers the module",
