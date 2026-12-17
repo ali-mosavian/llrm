@@ -3094,7 +3094,8 @@ fn exact_in_type(
         Opcode::Load { volatile: false, .. } | Opcode::Cast(CastOp::FPRound | CastOp::FPTrunc) => true,
         Opcode::Cast(CastOp::FPExt) | Opcode::FNeg => exact_in_type(q, operands[0], visiting),
         Opcode::Cast(op @ (CastOp::SIToFP | CastOp::UIToFP)) => {
-            let bits = q.width(operands[0]).map(|bits| if *op == CastOp::SIToFP { bits.saturating_sub(1) } else { bits });
+            let bits =
+                q.width(operands[0]).map(|bits| if *op == CastOp::SIToFP { bits.saturating_sub(1) } else { bits });
             bits.zip(significand(instruction.ty)).is_some_and(|(bits, significand)| bits <= significand)
         }
         Opcode::Phi => {
