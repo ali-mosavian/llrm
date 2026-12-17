@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/switchpow2.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/switchpow2.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/switchpow2.rs sha256:44d7ead27d4cb70614832cab674d4717b6a6d33f0484ba960c45960c7e77b57f -->
+<!-- src: crates/opt/llrm-transforms/src/switchpow2.rs sha256:22e3e27d8832097480c9b59d80b01ed777817b0179bc0e42a82e28fb6344673c -->
 
 # switchpow2
 
@@ -22,10 +22,15 @@ never reaches the `cttz`.
                                  ==> switch i32 %n [ 0, 1, 6, 7 ]
 ```
 
-| # | DEVIATE |
-|---|---|
-| D1 | No branch weights, no `DomTreeUpdater`. |
-| D2 | The block split off for a reachable default is placed last, not after the switch's block. |
+DEVIATE SWITCHPOW2-D1 (owner midend, exit 2027-03-13): no branch weights.
+Measured 2026-12-17: 0 of 201 switches in the 153 QB modules (-O0 IR) carry
+`!prof`, and the corpus's one `__builtin_expect` test has no switch: an
+input with weights (`__builtin_expect`, PGO) loses them here and keeps them
+in the pin.
+
+DEVIATE SWITCHPOW2-D2 (owner midend, exit 2027-03-13): the block split off
+for a reachable default is placed last, not after the switch's block. Block
+layout is redone by block placement; not ablated.
 
 ## Used by
 `switchopt::simplified`.

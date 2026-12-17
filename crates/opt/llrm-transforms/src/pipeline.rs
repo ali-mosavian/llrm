@@ -2178,8 +2178,13 @@ fn llc_side(
     if applied.options.prices_bytes() && applied.options.wanted("selectoptimize") {
         manager.add(crate::selectoptimize::MinMaxToSelects);
     }
-    // DEVIATE CS2 (owner x86-m32, exit 2027-03-10), at the speed rate.
-    if (applied.options.prices_bytes() || applied.options.for_size) && applied.options.wanted("cgpselectarms") {
+    // DEVIATE CS2 (owner x86-m32, exit 2027-03-10), at the speed rate; and
+    // DEVIATE SELBR-SPEED (owner m64, exit 2027-03-13), see
+    // `Tti::sinks_select_arms_at_speed`.
+    let selects_at_speed = program.target.tti().is_some_and(|tti| tti.sinks_select_arms_at_speed());
+    if (applied.options.prices_bytes() || applied.options.for_size || selects_at_speed)
+        && applied.options.wanted("cgpselectarms")
+    {
         manager.add(crate::cgpselect::SelectArms { size: applied.options.for_size });
     }
     // DEVIATE SELECT-OPT-I486 (owner x86-m32, exit 2027-03-12): after the

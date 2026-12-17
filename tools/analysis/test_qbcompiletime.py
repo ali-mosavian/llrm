@@ -72,10 +72,10 @@ def test_the_driver_words_of_a_column_are_not_a_difference():
 
 
 def test_m68k_target_words_are_the_drivers_not_a_flag_difference():
-    """m68k: gcc needs -m68020 -msoft-float where llrm-cc takes its CPU from LLRM_CC_TARGET; the parity check refused the pair."""
+    """m68k: gcc needs -m68020 -msoft-float where llrm-cc takes its CPU from LLRM_CC_TARGET; the table names those words as gcc's alone (`gcc_cc`)."""
     cmds = _plain()
     cmds["gcc"] = ["gcc", "-DX", "-m68020", "-msoft-float", "-O2", "-c", "a.c"]
-    qbcompiletime.check_parity(cmds, "O2", ["-DX"])
+    qbcompiletime.check_parity(cmds, "O2", ["-DX"], gcc_only=["-m68020", "-msoft-float"])
 
 
 def _count(refusing):
@@ -102,3 +102,24 @@ def test_every_module_refused_still_ends_the_run():
     with pytest.raises(SystemExit) as why:
         qbcompiletime.measured(rows)
     assert "every module was refused" in str(why.value) and "a.c" in str(why.value)
+
+
+def test_gcc_may_carry_exactly_the_words_the_table_names():
+    cmds = _plain()
+    cmds["gcc"] = ["gcc", "-DX", "-O2", "-fexcess-precision=fast", "-c", "a.c"]
+    qbcompiletime.check_parity(cmds, "O2", ["-DX"], gcc_only=["-fexcess-precision=fast"])
+    with pytest.raises(SystemExit) as why:
+        qbcompiletime.check_parity(cmds, "O2", ["-DX"])
+    assert "-fexcess-precision=fast" in str(why.value)
+
+
+def test_an_undocumented_gcc_word_or_a_gcc_only_word_on_ours_still_refuses():
+    cmds = _plain()
+    cmds["gcc"] = ["gcc", "-DX", "-O2", "-fexcess-precision=fast", "-ffast-math", "-c", "a.c"]
+    with pytest.raises(SystemExit) as why:
+        qbcompiletime.check_parity(cmds, "O2", ["-DX"], gcc_only=["-fexcess-precision=fast"])
+    assert "-ffast-math" in str(why.value)
+    cmds = _plain()
+    cmds["ours"] = [*cmds["ours"], "-fexcess-precision=fast"]
+    with pytest.raises(SystemExit):
+        qbcompiletime.check_parity(cmds, "O2", ["-DX"], gcc_only=["-fexcess-precision=fast"])

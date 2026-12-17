@@ -17,10 +17,15 @@
 //!                                  ==> switch i32 %n [ 0, 1, 6, 7 ]
 //! ```
 //!
-//! | # | DEVIATE |
-//! |---|---|
-//! | D1 | No branch weights, no `DomTreeUpdater`. |
-//! | D2 | The block split off for a reachable default is placed last, not after the switch's block. |
+//! DEVIATE SWITCHPOW2-D1 (owner midend, exit 2027-03-13): no branch weights.
+//! Measured 2026-12-17: 0 of 201 switches in the 153 QB modules (-O0 IR) carry
+//! `!prof`, and the corpus's one `__builtin_expect` test has no switch: an
+//! input with weights (`__builtin_expect`, PGO) loses them here and keeps them
+//! in the pin.
+//!
+//! DEVIATE SWITCHPOW2-D2 (owner midend, exit 2027-03-13): the block split off
+//! for a reachable default is placed last, not after the switch's block. Block
+//! layout is redone by block placement; not ablated.
 //!
 //! # Used by
 //! `switchopt::simplified`.

@@ -21,10 +21,6 @@
 //!     %r = phi i16 [ 1, %b0 ], [ 0, %d ]
 //! ```
 //!
-//! | # | DEVIATE |
-//! |---|---|
-//! | D1 | The forwarding phis are visited in the order they were found; LLVM keys a `DenseMap` by phi, and the phis are independent. |
-//!
 //! # Used by
 //! `switchopt::simplified`.
 
