@@ -4,8 +4,8 @@ from pathlib import Path
 import m16_owner_table as table
 
 
-def cell(code, clocks, data=0, bss=0):
-    return {"code_bytes": code, "clocks": clocks, "data_bytes": data, "bss_bytes": bss}
+def cell(code, clocks, data=0, bss=0, priced=None):
+    return {"code_bytes": code, "clocks": clocks, "data_bytes": data, "bss_bytes": bss, **({"priced_clocks": priced} if priced is not None else {})}
 
 
 def refs(program, level, code, clocks):
@@ -262,4 +262,14 @@ def test_an_o3_cell_is_judged_against_the_references_o2_build():
 
 def test_wired_at_os_fewer_total_bytes_pass_with_more_clocks():
     """m16 -Os required both axes: a smaller, slower program read WORSE."""
-    assert table.findings("Os", {"total": 90, "clocks": 900, "code": 90}, {"ow": {"total": 100, "clocks": 100, "code": 100}}) == []
+    assert table.findings("Os", {"total": 90, "clocks": 900, "priced": 900, "code": 90}, {"ow": {"total": 100, "clocks": 100, "priced": 100, "code": 100}}) == []
+
+
+def test_o2_is_judged_on_priced_clocks_not_the_clocks_that_assume_every_access_aligned():
+    """bench/grep~bounds -O2: ours 47,562,211 clk against ow 46,654,929 (+1.9%) but 50,774,785 priced against 46,661,082 (+8.8%): 1,070,858 misaligned dword accesses at 3 clk each
+    (the i486 data sheet). Oversight 2026-12-17: the verdict reads the priced column. Equal clocks with 3 clk of misalignment over the bar was OK."""
+    only = {"sieve/c/O2": cell(110, 4800, priced=4803), **refs("sieve", "O2", 100, 4800)}
+    only |= {f"sieve/{name}/O2": cell(100 + at, 4800 + at, priced=4800 + at) for at, name in enumerate(table.C_REFS)}
+    row = by_row(only)[("sieve", "c", "O2")]
+    assert row[10] == "WORSE" and row[11].startswith("clocks 4803>4800(ow)"), row
+    assert tuple(row[-2:]) == (4803, 4800), row
