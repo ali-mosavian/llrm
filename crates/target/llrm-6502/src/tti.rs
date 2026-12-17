@@ -310,9 +310,9 @@ impl Tti for Mos6502 {
         1 << 40
     }
 
-    /// DEVIATE ROTATION-6502: see `driver::rotation_trial`. A rotated loop's
-    /// exit merges the guard's values with the loop's, each merged value
-    /// copies on two edges.
+    /// DEVIATE ROTATION-6502 (exit 2027-03-13): see `driver::rotation_trial`. A
+    /// rotated loop's exit merges the guard's values with the loop's, each
+    /// merged value copies on two edges.
     fn rotation_guard_must_fold_at_size(&self) -> bool {
         true
     }
