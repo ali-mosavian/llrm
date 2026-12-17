@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/switchlookup.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/switchlookup.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/switchlookup.rs sha256:02674bdfb0b0417e9ec346694c7cb5aa52b5e378abb453cbcf8985527802d655 -->
+<!-- src: crates/opt/llrm-transforms/src/switchlookup.rs sha256:e1ac705389cd4f17f055c9d9f1a50a846ab8915ae0ab0acd92e39347a2cf06ee -->
 
 # switchlookup
 
@@ -39,12 +39,22 @@ that is not a constant, a bit mask.
                                                         br i1 %0, label %lookup, label %d
 ```
 
-| # | DEVIATE |
-|---|---|
-| D1 | A table is a private constant from `Declared::table`, named `switch.table.N`, deduplicated, without the function's name; `shouldBuildLookupTablesForConstant` is not asked and a constant MIR cannot hold is not offered. |
-| D2 | No branch weights on the range check (`setFittedBranchWeights`). |
-| D3 | No `DomTreeUpdater`: callers recompute the tree. |
-| D4 | A hole at index 0 of a table whose holes are poison takes the first result as the linear offset; the pin `cast<ConstantInt>`s the poison. |
+DEVIATE SWITCHLOOKUP-D1 (owner midend, exit 2027-03-13): a table is a
+private constant from `Declared::table`, named `switch.table.N`,
+deduplicated, without the function's name (the pin's is
+`switch.table.<function>`); `shouldBuildLookupTablesForConstant` is not
+asked and a constant MIR cannot hold is not offered. Only the symbol name
+differs in the object; no byte of code changes in QB or the corpus.
+
+DEVIATE SWITCHLOOKUP-D2 (owner midend, exit 2027-03-13): no branch weights
+on the range check (`setFittedBranchWeights`). Measured 2026-12-17: 0 of 201
+switches in the 153 QB modules (-O0 IR) carry `!prof`, and the corpus's one
+`__builtin_expect` test has no switch: an input with weights
+(`__builtin_expect`, PGO) loses them here and keeps them in the pin.
+
+DEVIATE SWITCHLOOKUP-D4 (owner midend, exit 2027-03-13): a hole at index 0
+of a table whose holes are poison takes the first result as the linear
+offset; the pin `cast<ConstantInt>`s the poison and faults.
 
 ## Used by
 [`crate::switchopt`](switchopt.md), step 6 of `simplifySwitch`, under
