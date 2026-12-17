@@ -489,6 +489,14 @@ pub fn is_always_foldable_scev(
 
 // ---- the collection ----
 
+/// The default of [`Collection::exit_follows`]: no exit test moves.
+fn no_exit_follows(
+    _: &mut ScalarEvolution,
+    _: Scev,
+) -> bool {
+    false
+}
+
 /// What `LSRInstance` holds while it collects: the uses, which registers they
 /// use, the interesting factors and types, and the baseline cost.
 pub struct Collection<'a, 'b> {
@@ -498,6 +506,10 @@ pub struct Collection<'a, 'b> {
     pub l: BlockId,
     /// `Rewriter.isSafeToExpand`.
     pub safe_to_expand: &'a dyn Fn(&mut ScalarEvolution, Scev) -> bool,
+    /// Whether the loop's exit test can be moved to the address recurrence
+    /// given, and its counter then dies
+    /// (`looptermfold`, DEVIATE LU1b).
+    pub exit_follows: &'a dyn Fn(&mut ScalarEvolution, Scev) -> bool,
     pub hardware_loop_profitable: bool,
     /// Where the IV increments go: the latch's terminator, or a point that
     /// dominates the post-increment tests.
@@ -557,6 +569,7 @@ impl<'a, 'b> Collection<'a, 'b> {
             tti: self.tti,
             l: self.l,
             safe_to_expand: self.safe_to_expand,
+            exit_follows: self.exit_follows,
             hardware_loop_profitable: self.hardware_loop_profitable,
             iv_inc_insert_pos: self.iv_inc_insert_pos,
             iv_inc_block: self.iv_inc_block,
@@ -600,6 +613,7 @@ impl<'a, 'b> Collection<'a, 'b> {
             tti,
             l,
             safe_to_expand,
+            exit_follows: &no_exit_follows,
             hardware_loop_profitable,
             iv_inc_block,
             iv_inc_insert_pos,
@@ -981,7 +995,17 @@ impl<'a, 'b> Collection<'a, 'b> {
             fixup.offset = offset;
             let outside = fixup.is_use_fully_outside_loop(cx, self.l);
             let unconditional = self.is_fixup_executed_each_increment(&fixup);
+            // Asked of the address, not the fixup: the fold needs an access
+            // on every trip, which another fixup of the use may be.
+            let follows = kind == Kind::Address
+                && !self.uses[lu_idx].exit_follows
+                && se.is_value_scevable(cx, fixup.operand)
+                && {
+                    let address = se.get_scev(cx, fixup.operand);
+                    (self.exit_follows)(se, address)
+                };
             let lu = &mut self.uses[lu_idx];
+            lu.exit_follows |= follows;
             lu.push_fixup(fixup);
             lu.all_fixups_outside_loop &= outside;
             lu.all_fixups_unconditional &= unconditional;

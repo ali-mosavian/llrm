@@ -31,6 +31,7 @@ fn x86_real() -> llrm_x86::tti::X86 {
                 unroll_size_few_trips: (0, 0),
                 recursive_inlining: None,
                 priced_self_inlining: None,
+                loop_term_fold: false,
             },
         )
 }
