@@ -113,3 +113,25 @@ def test_a_basic_reference_is_not_refused_for_a_helper_its_map_cannot_place(monk
     measured = bench.measure(bench.reference_job(("a", "bc", "O2"), "a", (tmp_path / "a.exe", listing), None, [], tmp_path / "a.obj", (), tmp_path / "a.bas"))
     assert measured.get("code_bytes") == 703 and "error" not in measured
     assert bench.reference_job(("a", "ow", "O2"), "a", (tmp_path / "a.exe", listing), None, [], tmp_path / "a.obj", (), tmp_path / "a.bas")[7]
+
+
+def test_a_helper_whose_only_externs_are_float_fixups_is_counted(monkeypatch, tmp_path):
+    """bcc's floats -Os read 89 B: F_FTOL@ (module FFTOL, 44 B) was skipped as "a runtime service" because it lists FIDRQQ/FIWRQQ, the fixups every float object lists. Linked, it is 133."""
+    listing = tmp_path / "a.map"
+    listing.write_text(MAP + "Module: /t/FP87.LIB(FP87INIT)\n0000:16f6*     __fpuint\n0000:0000      FIDRQQ\n0000:0000      FIWRQQ\nModule: /t/MATHM.LIB(FFTOL)\n0000:1c32      F_FTOL@\n")
+    externs = {"floats.obj": ["FIDRQQ", "FIWRQQ", "F_FTOL@"], "1.obj": ["FIDRQQ", "FIWRQQ"], "2.obj": ["FIDRQQ", "FIWRQQ"]}
+    monkeypatch.setattr(helpers.sizes, "externs", lambda path: externs.get(path.name, []))
+    monkeypatch.setattr(helpers.sizes, "code_bytes", lambda path: 44)
+    monkeypatch.setattr(helpers, "omf_library_module", lambda library, module, out: (out.write_text(module), out)[1])
+    assert helpers.linked_helpers(tmp_path / "floats.obj", listing, {"bench_floats"}) == [("FFTOL", 44)]
+
+
+def test_watcoms_chop_helper_is_counted_though_it_lists_the_fp_flag(monkeypatch, tmp_path):
+    """ow's floats -Os read 98 B: `__CHP` (module fchop87, 39 B) was skipped as "a runtime service" because it lists `__8087`, the flag every float object lists."""
+    listing = tmp_path / "a.map"
+    listing.write_text(MAP + "Module: /w/clibm.lib(_8087086.asm)\n0000:00e6      __8087\nModule: /w/math87m.lib(fchop87.asm)\n0000:0ea2      __CHP\n")
+    externs = {"floats.obj": ["__8087", "__CHP"], "1.obj": ["__8087"], "2.obj": ["__8087"]}
+    monkeypatch.setattr(helpers.sizes, "externs", lambda path: externs.get(path.name, []))
+    monkeypatch.setattr(helpers.sizes, "code_bytes", lambda path: 39)
+    monkeypatch.setattr(helpers, "omf_library_module", lambda library, module, out: (out.write_text(module), out)[1])
+    assert helpers.linked_helpers(tmp_path / "floats.obj", listing, {"bench_floats"}) == [("fchop87.asm", 39)]
