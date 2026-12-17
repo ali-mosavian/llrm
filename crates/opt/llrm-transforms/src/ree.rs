@@ -21,6 +21,13 @@
 //! |---|---|
 //! | D1 | Done on MIR before isel, not on RTL after it: the arms are loads and constants, which isel selects as one extending load and an immediate. Owner llrm-target-x86-m64-b; exit 2026-11-30. |
 //!
+//! DEVIATE WIDE-CMP-REE x86-m16 2027-01-14: a load arm read by a compare is
+//! left where `Tti::wide_compare_dear` says the wide compare costs more (x86
+//! real mode, 32-bit: an operand-size prefix). gcc's `ree` runs after isel,
+//! where the compare stays narrow; here the extension beside the load lets
+//! `extload` widen it, `movzx edi, byte [hit]; test edi, edi` against the pin's
+//! `cmp byte [hit], 0` (bench/grep~bounds -O2 m16).
+//!
 //! # Example
 //! Before:
 //!
@@ -152,10 +159,13 @@ fn plan(
                 if !free {
                     return None;
                 }
+                let dear = Ty::of(&context.types, narrow)
+                    .zip(Ty::of(&context.types, wide))
+                    .is_some_and(|(src, dst)| tti.wide_compare_dear(dst, src));
                 for reader in function.users(made) {
                     let other = function.instruction(reader.user);
                     let ok = reader.user == phi
-                        || matches!(other.opcode, Opcode::ICmp(_))
+                        || (matches!(other.opcode, Opcode::ICmp(_)) && !dear)
                         || (other.opcode == Opcode::Cast(kind) && other.ty == wide);
                     if !ok {
                         return None;
