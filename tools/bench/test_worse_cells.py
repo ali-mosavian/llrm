@@ -83,3 +83,23 @@ def test_wired_at_os_bytes_decide_and_at_o1_clocks_do(tmp_path):
     folder(tmp_path, "p", f"[bcc.Os]\n{cell}[bcc.O1]\n{cell}")
     rows = worse_cells.worse({"p/c/Os": {"code_bytes": 90, "clocks": 900}, "p/c/O1": {"code_bytes": 900, "clocks": 90}}, tmp_path)[0]
     assert rows == []
+
+
+def test_a_cell_equal_in_clocks_but_worse_priced_is_listed(tmp_path):
+    """bench/grep~bounds -O2: 3 clk per misaligned operand (priced_clocks) is the verdict column (oversight, 2026-12-17). Equal clocks, ours 3 priced over: listed."""
+    cell = "code_bytes = 100\nhelper_bytes = 0\nclocks = 100\npriced_clocks = 100\n"
+    folder(tmp_path, "p", f"[bcc.O2]\n{cell}")
+    ours = {"code_bytes": 100, "clocks": 100, "priced_clocks": 103}
+    rows, _, missing = worse_cells.worse({"p/c/O2": ours}, tmp_path)
+    assert [key for key, _ in rows] == ["p/c/O2"] and "clk 103 vs 100(bcc)" in rows[0][1][0], rows
+    assert not [line for line in missing if not line.startswith("note: ")], missing
+
+
+def test_stored_references_without_priced_clocks_are_judged_on_clocks_and_say_so(tmp_path):
+    """Both sides must be read in one unit: ours priced against a reference's unpriced clocks would call every misaligned cell worse. Until the references are
+    re-blessed with priced_clocks the cell is judged on clocks, and the report says so."""
+    cell = "code_bytes = 100\nhelper_bytes = 0\nclocks = 100\n"
+    folder(tmp_path, "p", f"[bcc.O2]\n{cell}")
+    rows, _, missing = worse_cells.worse({"p/c/O2": {"code_bytes": 100, "clocks": 100, "priced_clocks": 103}}, tmp_path)
+    assert rows == []
+    assert any(line.startswith("note: ") and "priced_clocks" in line for line in missing), missing
