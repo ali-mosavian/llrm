@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/loopvectorizeplan.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/loopvectorizeplan.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/loopvectorizeplan.rs sha256:04ee481bad523e1ae55cafc89cebdf5639a0c011683d1f75f8d92e540a4ec9c2 -->
+<!-- src: crates/opt/llrm-transforms/src/loopvectorizeplan.rs sha256:ea124928a58fa8798b4614979678a8d437ec94acb361064abed541d4abd96ca2 -->
 
 # loopvectorizeplan
 
@@ -67,6 +67,9 @@ trip count allows 120 trips of 16).
   `composite[1024]`), the winners' small. A bound from the indexed array's
   extent would separate `table.c` (6 entries), not `array.c` (255 dimensions);
   the pin has no such bound (OB1).
+  As an -O2 default it was landed once and retired (#11632, row
+  VECT-VERY-CHEAP-O2-ARM64) and refused again on 2026-12-17 (row
+  ARM64-QB-O2-GAP); the text above stays current: the flag is opt-in.
 - VP8 closed: the loop-control prices are the pin's. The scalar loop pays
   its `add` and exit `icmp` (the phis, the branch and the address
   computations are free at throughput), the vector loop its
