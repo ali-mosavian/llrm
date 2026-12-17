@@ -6,30 +6,33 @@ corpus = "12c6e09e8425ab49369492c3c33eaab9"
 instructions = 355
 memory_operands = 131
 clocks = 1231
+priced_clocks = 1360
 code_bytes = 406
 helper_bytes = 24
-data_bytes = 0
-bss_bytes = 4
+data_bytes = 4
+bss_bytes = 0
 kernel_ms = 0.0186
 
 [ow.O2]
 instructions = 387
 memory_operands = 133
 clocks = 1161
+priced_clocks = 1299
 code_bytes = 418
 helper_bytes = 24
-data_bytes = 0
-bss_bytes = 4
+data_bytes = 4
+bss_bytes = 0
 kernel_ms = 0.019
 
 [ow.Os]
 instructions = 355
 memory_operands = 131
 clocks = 1231
+priced_clocks = 1360
 code_bytes = 406
 helper_bytes = 24
-data_bytes = 0
-bss_bytes = 4
+data_bytes = 4
+bss_bytes = 0
 kernel_ms = 0.0186
 
 [bcc.O1]
