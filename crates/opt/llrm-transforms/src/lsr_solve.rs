@@ -69,6 +69,33 @@ impl Collection<'_, '_> {
                 .is_some_and(|margin| self.pressure_units() >= self.tti.number_of_gpr_registers() + margin)
     }
 
+    /// Whether the formulae of `lu` are rated without the required-register
+    /// rule of `SolveRecurse`: an address use where the pin favors
+    /// post-increment, as the pin does.
+    /// DEVIATE LU24: an address use that runs every trip where the target says
+    /// its base add costs more than a recurrence (`gep p, n` against a pointer
+    /// that steps): a pointer that steps costs an add on trips that do not use
+    /// it.
+    /// DEVIATE LU1b: an address use with a formula of a scale the access cannot
+    /// hold (`Tti::scale_folds`): the rule takes the register scaled as shared,
+    /// where the backend forms it apart (LU1 prices it so), and the use's
+    /// pointer formula was never rated (`a[j]` under the exit `j < hi` kept
+    /// `lea di,[esi+esi]` each trip at m16). The pin's scales all fold. Only
+    /// where the exit test can move to the pointer (`Use::exit_follows`):
+    /// elsewhere the pointer keeps the counter alive, a register more. Not
+    /// where bytes count: the moved test's end value is made in them.
+    fn left_to_cost_model(
+        &self,
+        lu: &crate::lsr_use::Use,
+    ) -> bool {
+        lu.kind == Kind::Address
+            && (self.amk.has_post_indexed()
+                || self.tti.lsr_address_left_to_cost_model() && lu.all_fixups_unconditional
+                || !self.bytes_counted
+                    && lu.exit_follows
+                    && lu.formulae.iter().any(|f| f.scaled_reg.is_some() && !self.tti.scale_folds(f.scale)))
+    }
+
     /// `SolveRecurse`: decide use `workspace.len()`, then the rest.
     #[allow(clippy::too_many_arguments)]
     fn solve_recurse(
@@ -93,14 +120,7 @@ impl Collection<'_, '_> {
             // set and try again; it gives up.
             // Favoring post-increment, an address use is left to the cost
             // model: the required registers can mislead it.
-            // DEVIATE LU24: so is an address use that runs every trip where
-            // the target says its base add costs more than a recurrence (`gep
-            // p, n` against a pointer that steps): a pointer that steps costs
-            // an add on trips that do not use it.
-            if !(self.amk.has_post_indexed()
-                || self.tti.lsr_address_left_to_cost_model() && lu.all_fixups_unconditional)
-                || lu.kind != Kind::Address
-            {
+            if !self.left_to_cost_model(lu) {
                 let mut to_find = f.num_regs().min(req_regs.len());
                 for reg in &req_regs {
                     if f.scaled_reg == Some(*reg) || f.base_regs.contains(reg) {
@@ -168,11 +188,7 @@ impl Collection<'_, '_> {
                         }
                     }
                 }
-                if to_find != 0
-                    && !(lu.kind == Kind::Address
-                        && lu.all_fixups_unconditional
-                        && this.tti.lsr_address_left_to_cost_model())
-                {
+                if to_find != 0 && !this.left_to_cost_model(lu) {
                     continue;
                 }
                 let mut new_cost = cur_cost.clone();

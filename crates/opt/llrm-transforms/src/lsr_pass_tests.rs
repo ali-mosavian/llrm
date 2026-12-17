@@ -2337,3 +2337,78 @@ fn the_session_builds_its_own_forest_when_loop_simplify_changed_the_function() {
     let built = forests_of(text, &[&[1, 5], &[0, 5]]);
     assert_eq!(built, 3, "the check, the one after the change and the session's own: none handed back");
 }
+
+/// A partition step (part3.c at m16): `a[j]` read every trip and swapped with
+/// `a[i]` on some, `j` from `n & 7` while below `(n & 63) + 8`, the pivot
+/// `a[hi]`.
+const PARTITION: &str = "@g = global [80 x i16] [i16 5, i16 -3, i16 9, i16 0, i16 7, i16 -8, i16 2, i16 6, i16 1, i16 -1, i16 4, i16 3, i16 8, i16 -6, i16 5, i16 2, i16 9, i16 -4, i16 7, i16 1, i16 0, i16 3, i16 -2, i16 6, i16 8, i16 -5, i16 4, i16 2, i16 7, i16 -7, i16 1, i16 9, i16 3, i16 -9, i16 6, i16 0, i16 5, i16 -1, i16 2, i16 8, i16 4, i16 -3, i16 7, i16 1, i16 9, i16 -6, i16 3, i16 5, i16 0, i16 2, i16 -8, i16 6, i16 4, i16 1, i16 8, i16 -2, i16 9, i16 3, i16 7, i16 -4, i16 5, i16 0, i16 2, i16 6, i16 -7, i16 1, i16 8, i16 4, i16 3, i16 -5, i16 9, i16 2, i16 7, i16 0, i16 6, i16 -9, i16 5, i16 1, i16 3, i16 8]
+define i16 @f(i16 %n) {
+entry:
+  %lo = and i16 %n, 7
+  %m = and i16 %n, 63
+  %hi = add nuw nsw i16 %m, 8
+  %ph = getelementptr inbounds [2 x i8], ptr @g, i16 %hi
+  %pivot = load i16, ptr %ph
+  br label %loop
+loop:
+  %j = phi i16 [ %lo, %entry ], [ %inc, %latch ]
+  %i = phi i16 [ %lo, %entry ], [ %i.1, %latch ]
+  %aj = getelementptr inbounds [2 x i8], ptr @g, i16 %j
+  %v = load i16, ptr %aj
+  %less = icmp slt i16 %v, %pivot
+  br i1 %less, label %swap, label %latch
+swap:
+  %ai = getelementptr inbounds [2 x i8], ptr @g, i16 %i
+  %w = load i16, ptr %ai
+  store i16 %v, ptr %ai
+  store i16 %w, ptr %aj
+  %i.next = add nsw i16 %i, 1
+  br label %latch
+latch:
+  %i.1 = phi i16 [ %i.next, %swap ], [ %i, %loop ]
+  %inc = add nsw i16 %j, 1
+  %c = icmp slt i16 %inc, %hi
+  br i1 %c, label %loop, label %exit
+exit:
+  %r = getelementptr inbounds [2 x i8], ptr @g, i16 %i.1
+  %x = load i16, ptr %r
+  %y = add i16 %x, %i.1
+  ret i16 %y
+}
+";
+
+/// `text` through `lsr` and `looptermfold` for m16 at -O2, printed; the
+/// results must not change.
+fn reduced_then_folded(text: &str) -> String {
+    let mut module = parsed(&format!("{DOS}{text}"));
+    let before = module.clone();
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(crate::lsr_pass::LoopStrengthReduce { size: false, bytes_strict: false });
+    manager.add(crate::looptermfold::LoopTermFold { size: false });
+    manager.run_module(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::default())).unwrap();
+    let after = printed(&module);
+    let inputs: &[&[i128]] = &[&[0], &[9], &[63], &[100]];
+    assert_eq!(results(&module, inputs), results(&before, inputs), "{after}");
+    after
+}
+
+/// DEVIATE LU1b: a scale real mode cannot hold (`lea si,[edx+edx]` a trip at
+/// m16) gives way to a pointer where the exit test moves to it and the
+/// counter dies. The address's fixups are the load, made every trip, and the
+/// store, made on some: asked per fixup, the store hid the load and part3.c
+/// kept its `lea`.
+#[test]
+fn a_scaled_index_gives_way_to_a_pointer_that_takes_the_exit_test() {
+    let after = reduced_then_folded(PARTITION);
+    assert!(!after.contains("%j = phi"), "the counter stays:\n{after}");
+    assert!(after.contains("icmp eq ptr"), "{after}");
+}
+
+/// Where the counter is read as a value too, it stays, and a pointer beside it
+/// is a register more (m16 r_walk spilled it every trip, +3% clocks): the
+/// scaled index stays.
+#[test]
+fn a_counter_read_as_a_value_keeps_the_scaled_index() {
+    let after = reduced_then_folded(&PARTITION.replace("%y = add i16 %x, %i.1", "%y = add i16 %x, %inc"));
+    assert!(after.contains("%aj = getelementptr inbounds [2 x i8], ptr @g, i16 %j"), "{after}");
+}

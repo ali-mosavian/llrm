@@ -3207,6 +3207,13 @@ impl Tti for X86 {
         self.real_mode.as_ref().map_or(0, |real| real.scaled_index_insns)
     }
 
+    fn enables_loop_term_fold(
+        &self,
+        _optsize: bool,
+    ) -> bool {
+        self.real_mode.is_some()
+    }
+
     /// i8 and i16 extending loads are legal, and free when the result
     /// legalizes to as many registers as the loaded type does.
     fn ext_load_free(

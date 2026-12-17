@@ -27,6 +27,7 @@
 
 use llrm_analysis::scev::ScalarEvolution;
 use llrm_analysis::scev::analysis::{ScevSession, Scevs};
+use llrm_analysis::scev::expand_cost::MachineCosts;
 use llrm_analysis::scev::expander::{Env as ExpandEnv, Expander};
 use llrm_analysis::scev::expr::{Scev, Type};
 use llrm_mir::context::{ConstantKind, Context};
@@ -249,6 +250,7 @@ fn plan_loop(
     context: &Context,
     layout: &DataLayout,
     function: &Function,
+    declared: &Declared,
     outer: &Outer,
     tti: &dyn Tti,
     se: &mut ScalarEvolution,
@@ -350,6 +352,39 @@ fn plan_loop(
         Default::default()
     };
     let safe_to_expand = |se: &mut ScalarEvolution, s: Scev| rewriter.is_safe_to_expand(&cx, se, s);
+    // DEVIATE LU1b x86-m16 2027-06-30: whether `looptermfold` can move the exit
+    // test to an address recurrence, asked once a scale can fail to fold.
+    let machine = MachineCosts { tti: outer.target().tti(), minimum_size: false };
+    let term_costs = crate::looptermfold::Costs { tti: &machine, size: None };
+    let term_rewriter = Expander::new("lsr_fold_term_cond");
+    let exit = std::cell::OnceCell::new();
+    let exit_follows = |se: &mut ScalarEvolution, address: Scev| {
+        let follows = exit
+            .get_or_init(|| {
+                crate::looptermfold::exit_of(context, function, declared, outer, se, &cx, header).filter(|exit| {
+                    crate::looptermfold::dies_with_its_addresses(function, exit.counter, exit.latch, exit.cond)
+                })
+            })
+            .as_ref()
+            .map(|exit| {
+                let dereferenced = |se: &mut ScalarEvolution| {
+                    crate::looptermfold::dereferenced_every_trip(&cx, se, &lp, exit.latch, address)
+                };
+                crate::looptermfold::end_value(
+                    &cx,
+                    se,
+                    &term_rewriter,
+                    &term_costs,
+                    exit,
+                    header,
+                    address,
+                    dereferenced,
+                )
+                .is_some()
+            });
+        llrm_support::debug!("lsr", "  exit follows {address:?}: {follows:?}");
+        follows == Some(true)
+    };
     // DEVIATE LU13: the loop calls and the target's call takes every register.
     let across_call = tti.lsr_call_clobbers_registers() && crate::lsr_collect::loop_calls(&cx, tti, header);
     // The loop's register units do not change between the two builds.
@@ -358,6 +393,9 @@ fn plan_loop(
         // The setup costs held are of one loop's rating on this target.
         se.reset_setup_costs();
         let mut lsr = Collection::new(&cx, tti, header, &safe_to_expand, false, iv_inc_insert_pos);
+        if tti.scaled_index_insns() > 0 {
+            lsr.exit_follows = &exit_follows;
+        }
         lsr.other_register_units = match units.get() {
             Some(counted) => counted,
             None => {
@@ -712,6 +750,7 @@ pub fn reduced_held(
                     context,
                     layout,
                     function,
+                    declared,
                     outer,
                     tti,
                     se,

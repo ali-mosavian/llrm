@@ -51,7 +51,7 @@ use llrm_analysis::scev::analysis::{ScevSession, Scevs};
 use llrm_analysis::scev::backedge::ExitCountKind;
 use llrm_analysis::scev::expand_cost::{ExpansionTti, MachineCosts};
 use llrm_analysis::scev::expander::{Env, Expander};
-use llrm_analysis::scev::expr::{Kind, Scev, Ty};
+use llrm_analysis::scev::expr::{Kind, Scev, Ty, Use};
 use llrm_mir::context::Context;
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::edit::Position;
@@ -66,6 +66,10 @@ use crate::lftr::{branch_of, def_of, is_almost_dead_iv};
 
 /// The pin's `SCEVCheapExpansionBudget` (`cl::opt`, default 4).
 const SCEV_CHEAP_EXPANSION_BUDGET: u32 = 4;
+
+/// The code a counter costs, in `TCC_Basic` units: its increment and the copy
+/// that starts it (gcc's `determine_iv_cost`, step and base).
+const COUNTER_SIZE_COST: u32 = 2;
 
 /// `LLRM_NO_LOOP_TERM_FOLD`, read once; set, the pass is skipped (an A/B of one
 /// build).
@@ -103,7 +107,7 @@ impl FunctionPass for LoopTermFold {
         }
         let held = analyses.get::<Scevs>(unit.context, unit.layout, unit.function);
         let (changed, scev) =
-            folded_held(unit.context, unit.layout, unit.function, unit.declared, &outer, Some(held.take()));
+            folded_held(unit.context, unit.layout, unit.function, unit.declared, &outer, optsize, Some(held.take()));
         held.put(scev);
         if changed { PreservedAnalyses::none().preserve::<Scevs>() } else { PreservedAnalyses::all() }
     }
@@ -119,14 +123,15 @@ struct Fold {
 }
 
 /// [`LoopTermFold`] over every loop of `function`, innermost first, reading
-/// `held` (valid for `function`); whether anything changed, and the
-/// expressions, current again.
+/// `held` (valid for `function`), `optsize` the compile being for size;
+/// whether anything changed, and the expressions, current again.
 pub fn folded_held(
     context: &mut Context,
     layout: &DataLayout,
     function: &mut Function,
     declared: &mut Declared,
     outer: &Outer,
+    optsize: bool,
     held: Option<ScalarEvolution>,
 ) -> (bool, ScalarEvolution) {
     let mut session = ScevSession::within(context, &outer.globals, &outer.metadata, function);
@@ -141,7 +146,9 @@ pub fn folded_held(
         headers
     };
     let minimum_size = function.attrs.iter().any(|attr| matches!(attr, Attribute::Flag(flag) if flag == "minsize"));
-    let costs = MachineCosts { tti: outer.target().tti(), minimum_size };
+    let machine = MachineCosts { tti: outer.target().tti(), minimum_size };
+    let size_costs = optsize.then(|| MachineCosts { tti: outer.target().tti(), minimum_size: true });
+    let costs = Costs { tti: &machine, size: size_costs.as_ref().map(|one| one as &dyn ExpansionTti) };
     let mut changed = false;
     for header in headers {
         session.forget_since_keeping(context, layout, &outer.globals, &outer.metadata, function, mark, true);
@@ -160,22 +167,41 @@ pub fn folded_held(
     (changed, session.into_scev())
 }
 
+/// The costs the fold is priced in: the pin's, and, compiling for size, code
+/// size (DEVIATE LTF3).
+pub(crate) struct Costs<'a> {
+    pub tti: &'a dyn ExpansionTti,
+    pub size: Option<&'a dyn ExpansionTti>,
+}
+
+/// A loop's exit as the fold takes it: the latch's compare of a counter's
+/// increment with an invariant.
+pub(crate) struct Exit {
+    pub latch: BlockId,
+    pub cond: Operand,
+    /// The counter's header phi.
+    pub counter: InstId,
+    pub rhs: Operand,
+    pub be_count: Scev,
+    /// The most the end value may cost to make, in `TCC_Basic` units.
+    pub budget: u32,
+    pub insert_pt: InstId,
+    pub latch_term: InstId,
+}
+
 // https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/LoopTermFold.cpp#L51
-/// `canFoldTermCondOfLoop`: the phi that can take the loop's exit test, if
-/// the loop is of the required form.
-#[allow(clippy::too_many_arguments)]
-fn can_fold_term_cond_of_loop(
+/// The loop half of `canFoldTermCondOfLoop`: the exit of the loop at
+/// `header`, if the loop is of the required form. Whether the counter dies is
+/// the caller's.
+pub(crate) fn exit_of(
     context: &Context,
     function: &Function,
     declared: &Declared,
     outer: &Outer,
-    tti: &dyn ExpansionTti,
     se: &mut ScalarEvolution,
-    env: &Env,
-    rewriter: &Expander,
+    cx: &llrm_analysis::scev::Cx,
     header: BlockId,
-) -> Option<Fold> {
-    let cx = env.cx(context, function);
+) -> Option<Exit> {
     let l = cx.loops.get_loop_for(header)?;
     if !l.is_innermost() {
         return None;
@@ -184,11 +210,11 @@ fn can_fold_term_cond_of_loop(
     if !l.is_loop_simplify_form(function) {
         return None;
     }
-    if !se.has_loop_invariant_backedge_taken_count(&cx, header) {
+    if !se.has_loop_invariant_backedge_taken_count(cx, header) {
         return None;
     }
     let latch = l.get_loop_latch(function)?;
-    let (latch_branch, cond) = branch_of(function, latch)?;
+    let (_, cond) = branch_of(function, latch)?;
     let term_cond =
         def_of(function, cond).filter(|&one| matches!(function.instruction(one).opcode, Opcode::ICmp(_)))?;
     let cond_value = function.instruction(term_cond).result?;
@@ -203,22 +229,16 @@ fn can_fold_term_cond_of_loop(
         return None;
     }
     // Find the IV used by the current exit condition.
-    let query = cx.query(None);
-    let (to_fold, _, _) = match_simple_recurrence_of(&query, lhs)?;
+    let (counter, _, _) = match_simple_recurrence_of(&cx.query(None), lhs)?;
     // Ensure the simple recurrence is a part of the current loop.
-    if function.parent(to_fold) != Some(header) {
-        return None;
-    }
-    // If that IV isn't dead after we rewrite the exit condition in terms of
-    // another IV, there's no point in doing the transform.
-    if !is_almost_dead_iv(function, to_fold, latch, cond) {
+    if function.parent(counter) != Some(header) {
         return None;
     }
     // Inserting instructions in the preheader has a runtime cost, scale the
     // allowed cost with the loops trip count as best we can.
     let budget = {
         let budget = 2 * SCEV_CHEAP_EXPANSION_BUDGET;
-        match se.get_small_constant_max_trip_count(&cx, header) {
+        match se.get_small_constant_max_trip_count(cx, header) {
             0 => match estimated_trip_count(context, outer, declared, function, &l, latch) {
                 Some(count) => budget.min(count),
                 // Unknown trip count, assume long running by default.
@@ -227,15 +247,120 @@ fn can_fold_term_cond_of_loop(
             small => budget.min(small),
         }
     };
-    let be_count = se.get_backedge_taken_count(&cx, header, ExitCountKind::Exact);
+    let be_count = se.get_backedge_taken_count(cx, header, ExitCountKind::Exact);
     let preheader = l.get_loop_preheader(function)?;
     let insert_pt = function.terminator(preheader)?;
     let latch_term = function.terminator(latch)?;
+    Some(Exit { latch, cond, counter, rhs, be_count, budget, insert_pt, latch_term })
+}
+
+/// The candidate half of `canFoldTermCondOfLoop`: the value the recurrence
+/// `ar` holds after the last trip of `exit`'s loop, where the exit test can be
+/// moved to it. `dereferenced` says whether `ar` is accessed on every trip
+/// (DEVIATE LTF2).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn end_value(
+    cx: &llrm_analysis::scev::Cx,
+    se: &mut ScalarEvolution,
+    rewriter: &Expander,
+    costs: &Costs,
+    exit: &Exit,
+    header: BlockId,
+    ar: Scev,
+    dereferenced: impl FnOnce(&mut ScalarEvolution) -> bool,
+) -> Option<Scev> {
+    // Only speculate on affine AddRec.
+    if !matches!(se.node(ar).kind, Kind::AddRec(..)) || !se.is_affine(ar) {
+        return None;
+    }
+    // Check that we can compute the value of AddRec on the exiting
+    // iteration without soundness problems. evaluateAtIteration
+    // internally needs to multiply the stride of the iteration number -
+    // which may wrap around. The issue here is subtle because computing
+    // the result accounting for wrap is insufficient. In order to use the
+    // result in an exit test, we must also know that AddRec doesn't take
+    // the same value on any previous iteration. The simplest case to
+    // consider is a candidate IV which is narrower than the trip count
+    // (and thus original IV), but this can also happen due to non-unit
+    // strides on the candidate IVs.
+    // DEVIATE LTF2 x86-m16 2027-06-30: a pointer accessed on every trip lies in
+    // the one allocated object it is based on, and an object does not wrap
+    // its space's index range, so the pointer takes no value twice: gcc's
+    // ivopts reads the same from pointer arithmetic not overflowing
+    // (`nowrap_type_p`, `iv_period`).
+    let step = se.get_step_recurrence(cx, ar);
+    if !(se.has_no_self_wrap(ar) || se.type_of(ar).is_pointer() && dereferenced(se)) || !se.is_known_non_zero(cx, step)
+    {
+        return None;
+    }
+    let post_inc = se.get_post_inc_expr(cx, ar);
+    let term_local = se.evaluate_at_iteration(cx, post_inc, exit.be_count);
+    if !rewriter.is_safe_to_expand(cx, se, term_local) {
+        return None;
+    }
+    if rewriter.is_high_cost_expansion(cx, se, &[term_local], header, exit.budget, costs.tti, exit.insert_pt) {
+        return None;
+    }
+    // DEVIATE LTF3 x86-m16 2027-06-30: the fold is taken only where it costs no
+    // more than the counter it kills (gcc's
+    // `determine_group_iv_cost_cond`): its bound may be no dearer to test
+    // against (gcc prefers the candidate compared with zero). For size, the
+    // end value is made once in the bytes of the loop and is not repaid by
+    // the trips (`adjust_setup_cost` does not divide at size).
+    let bound = se.get_scev(cx, exit.rhs);
+    if bound_rank(se, term_local) > bound_rank(se, bound) {
+        return None;
+    }
+    if let Some(size) = costs.size
+        && rewriter.is_high_cost_expansion(cx, se, &[term_local], header, COUNTER_SIZE_COST, size, exit.insert_pt)
+    {
+        return None;
+    }
+    Some(term_local)
+}
+
+/// How dear an exit test against `bound` is, cheapest first: zero (the step's
+/// flags test it), another constant (an immediate), anything else (a
+/// register).
+fn bound_rank(
+    se: &ScalarEvolution,
+    bound: Scev,
+) -> u8 {
+    match se.as_constant(bound) {
+        Some(value) if value.is_zero() => 0,
+        Some(_) => 1,
+        None => 2,
+    }
+}
+
+/// `canFoldTermCondOfLoop`: the phi that can take the loop's exit test, if
+/// the loop is of the required form.
+#[allow(clippy::too_many_arguments)]
+fn can_fold_term_cond_of_loop(
+    context: &Context,
+    function: &Function,
+    declared: &Declared,
+    outer: &Outer,
+    costs: &Costs,
+    se: &mut ScalarEvolution,
+    env: &Env,
+    rewriter: &Expander,
+    header: BlockId,
+) -> Option<Fold> {
+    let cx = env.cx(context, function);
+    let exit = exit_of(context, function, declared, outer, se, &cx, header)?;
+    // If that IV isn't dead after we rewrite the exit condition in terms of
+    // another IV, there's no point in doing the transform.
+    if !is_almost_dead_iv(function, exit.counter, exit.latch, exit.cond) {
+        return None;
+    }
+    let l = cx.loops.get_loop_for(header)?;
+    let query = cx.query(None);
     let phis: Vec<InstId> =
         function.iter_block(header).take_while(|&inst| function.instruction(inst).opcode == Opcode::Phi).collect();
     let mut found: Option<Fold> = None;
     for pn in phis {
-        if pn == to_fold {
+        if pn == exit.counter {
             continue;
         }
         let value = Operand::Value(function.instruction(pn).result?);
@@ -243,35 +368,13 @@ fn can_fold_term_cond_of_loop(
             continue;
         }
         let ar = se.get_scev(&cx, value);
-        // Only speculate on affine AddRec.
-        if !matches!(se.node(ar).kind, Kind::AddRec(..)) || !se.is_affine(ar) {
+        let dereferenced = |se: &mut ScalarEvolution| dereferenced_every_trip(&cx, se, &l, exit.latch, ar);
+        let Some(term_local) = end_value(&cx, se, rewriter, costs, &exit, header, ar, dereferenced) else {
             continue;
-        }
-        // Check that we can compute the value of AddRec on the exiting
-        // iteration without soundness problems. evaluateAtIteration
-        // internally needs to multiply the stride of the iteration number -
-        // which may wrap around. The issue here is subtle because computing
-        // the result accounting for wrap is insufficient. In order to use the
-        // result in an exit test, we must also know that AddRec doesn't take
-        // the same value on any previous iteration. The simplest case to
-        // consider is a candidate IV which is narrower than the trip count
-        // (and thus original IV), but this can also happen due to non-unit
-        // strides on the candidate IVs.
-        let step = se.get_step_recurrence(&cx, ar);
-        if !se.has_no_self_wrap(ar) || !se.is_known_non_zero(&cx, step) {
-            continue;
-        }
-        let post_inc = se.get_post_inc_expr(&cx, ar);
-        let term_local = se.evaluate_at_iteration(&cx, post_inc, be_count);
-        if !rewriter.is_safe_to_expand(&cx, se, term_local) {
-            continue;
-        }
-        if rewriter.is_high_cost_expansion(&cx, se, &[term_local], header, budget, tti, insert_pt) {
-            continue;
-        }
+        };
         // The candidate IV may have been otherwise dead and poison from the
         // very first iteration. If we can't disprove that, we can't use the IV.
-        if !must_execute_ub_if_poison_on_path_to(&query, pn, latch_term, cx.tree) {
+        if !must_execute_ub_if_poison_on_path_to(&query, pn, exit.latch_term, cx.tree) {
             continue;
         }
         // The candidate IV may become poison on the last iteration. If this
@@ -281,12 +384,12 @@ fn can_fold_term_cond_of_loop(
         let mut must_drop_poison = false;
         let Some(post_inc_v) = arms(function, pn)
             .into_iter()
-            .find(|(_, from)| *from == latch)
+            .find(|(_, from)| *from == exit.latch)
             .and_then(|(incoming, _)| def_of(function, incoming))
         else {
             continue;
         };
-        if !must_execute_ub_if_poison_on_path_to(&query, post_inc_v, latch_term, cx.tree) {
+        if !must_execute_ub_if_poison_on_path_to(&query, post_inc_v, exit.latch_term, cx.tree) {
             // If this is a complex recurrence with multiple instructions
             // computing the backedge value, we might need to strip poison
             // flags from all of them.
@@ -301,8 +404,78 @@ fn can_fold_term_cond_of_loop(
         // optimal alternate IV if we had a decent heuristic to do so.
         found = Some(Fold { help: pn, term_value: term_local, ty: se.type_of(ar), must_drop_poison });
     }
-    let _ = latch_branch;
     found
+}
+
+/// Whether `ar`, a pointer recurrence, is the address, give or take a
+/// constant, of a load or store made on every trip (its block dominates the
+/// latch).
+pub(crate) fn dereferenced_every_trip(
+    cx: &llrm_analysis::scev::Cx,
+    se: &mut ScalarEvolution,
+    l: &Loop,
+    latch: BlockId,
+    ar: Scev,
+) -> bool {
+    let function = cx.function;
+    l.get_blocks()
+        .iter()
+        .filter(|&&block| cx.tree.dominates(block, latch))
+        .any(
+            |&block| function
+                .iter_block(block)
+                .any(
+                    |inst| {
+                        let instruction = function.instruction(inst);
+                        let address = match instruction.opcode {
+                            Opcode::Load { .. } => instruction.operands[0],
+                            Opcode::Store { .. } => instruction.operands[1],
+                            _ => return false,
+                        };
+                        if !se.is_value_scevable(cx, address) {
+                            return false;
+                        }
+                        let at = se.get_scev(cx, address);
+                        let offset = se.get_minus_scev(cx, Use::of(at), Use::of(ar), 0, 0);
+                        matches!(se.node(offset).kind, Kind::Constant(_))
+                    },
+                ),
+        )
+}
+
+/// Whether the counter phi `counter` dies once the loop's addresses are made
+/// from other recurrences: besides its increment and the exit test `cond`, it
+/// is read only by `getelementptr`s that are only the addresses of loads and
+/// stores.
+pub(crate) fn dies_with_its_addresses(
+    function: &Function,
+    counter: InstId,
+    latch: BlockId,
+    cond: Operand,
+) -> bool {
+    let Some((inc, _)) = arms(function, counter).into_iter().find(|(_, from)| *from == latch) else { return false };
+    let (Some(phi), Operand::Value(inc_value)) = (function.instruction(counter).result, inc) else { return false };
+    let (cond, inc_inst) = (def_of(function, cond), def_of(function, inc));
+    let address_only = |gep: InstId| {
+        matches!(function.instruction(gep).opcode, Opcode::GetElementPtr { .. })
+            && function.instruction(gep).result.is_some_and(|value| {
+                function
+                    .users(value)
+                    .iter()
+                    .all(
+                        |one| {
+                            let user = function.instruction(one.user);
+                            match user.opcode {
+                                Opcode::Load { .. } => one.index == 0,
+                                Opcode::Store { .. } => one.index == 1,
+                                _ => false,
+                            }
+                        },
+                    )
+            })
+    };
+    function.users(phi).iter().all(|one| Some(one.user) == cond || Some(one.user) == inc_inst || address_only(one.user))
+        && function.users(inc_value).iter().all(|one| Some(one.user) == cond || one.user == counter)
 }
 
 // https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/LoopUtils.cpp#L862
