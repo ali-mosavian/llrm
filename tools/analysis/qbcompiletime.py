@@ -25,6 +25,24 @@ def instrs(cmd, env=None, cwd=None):
     return next(int(line.split(",")[0]) for line in done.stderr.splitlines() if ",instructions" in line)
 
 
+# What a column may differ in: the language-standard spelling, the driver's own target and header words, and gcc's one extra.
+DRIVER_WORDS = ("-std=", "-D__cdecl=", "-fzero-init-padding-bits=", "--target=", "-target", "-nostdinc")
+
+
+def flag_set(cmd):
+    """The flags of a compile line: not the driver, the `-o` pair, the source, the driver words or the header paths that
+    follow `-isystem`/`-idirafter`."""
+    out, skip = set(), False
+    for word in cmd[1:]:
+        if skip:
+            skip = False
+        elif word in ("-o", "-isystem", "-idirafter"):
+            skip = True
+        elif not word.startswith(DRIVER_WORDS) and not word.endswith(".c"):
+            out.add(word)
+    return out
+
+
 def check_parity(cmds, level, own):
     """The three compile lines must measure the same work: each is a plain `-c` at `-LEVEL` (no `-fsyntax-only`, no
     cache wrapper) and carries the module's own -D/-I/-isystem words (`own`)."""
@@ -33,6 +51,10 @@ def check_parity(cmds, level, own):
             sys.exit(f"qbcompiletime: {name} is not a `-c` at -{level}: {cmd[:6]}")
         if "-fsyntax-only" in cmd or "-S" in cmd or "-E" in cmd or "ccache" in os.path.basename(cmd[0]):
             sys.exit(f"qbcompiletime: {name} is not a full compile: {cmd[:6]}")
+    ours = flag_set(cmds["ours"])
+    for name, cmd in cmds.items():
+        if flag_set(cmd) != ours:
+            sys.exit(f"qbcompiletime: {name} differs from ours in {sorted(flag_set(cmd) ^ ours)}")
     if any(not set(own) <= set(cmd) for cmd in cmds.values()):
         sys.exit("qbcompiletime: a compile line lacks the module's own -D/-I/-isystem words")
 

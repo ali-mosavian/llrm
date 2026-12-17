@@ -31,7 +31,7 @@ def test_the_summary_names_the_dearest_module_against_the_best_column():
 
 
 def _plain():
-    return {"ours": ["llrm-cc", "-DX", "-Oi", "-O2", "-c", "a.c"], "gcc": ["gcc", "-DX", "-O2", "-c", "a.c"]}
+    return {"ours": ["llrm-cc", "-DX", "-O2", "-c", "a.c"], "gcc": ["gcc", "-DX", "-O2", "-c", "a.c"]}
 
 
 def test_parity_accepts_the_same_work():
@@ -54,3 +54,18 @@ def test_a_cache_wrapper_or_another_level_or_other_words_is_refused():
         edit(cmds)
         with pytest.raises(SystemExit):
             qbcompiletime.check_parity(cmds, "O2", ["-DX"])
+
+
+def test_a_column_at_another_level_names_the_differing_flag():
+    cmds = _plain()
+    cmds["gcc"] = ["gcc", "-DX", "-Os", "-O2", "-c", "a.c"]
+    with pytest.raises(SystemExit) as why:
+        qbcompiletime.check_parity(cmds, "O2", ["-DX"])
+    assert "-Os" in str(why.value)
+
+
+def test_the_driver_words_of_a_column_are_not_a_difference():
+    cmds = _plain()
+    cmds["gcc"] = ["gcc", "-std=c2x", "-D__cdecl=", "-DX", "-O2", "-c", "a.c", "-o", "g.o"]
+    cmds["clang"] = ["clang", "--target=aarch64-linux-gnu", "-nostdinc", "-isystem", "/inc", "-DX", "-O2", "-c", "a.c"]
+    qbcompiletime.check_parity(cmds, "O2", ["-DX"])
