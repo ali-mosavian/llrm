@@ -393,7 +393,7 @@ fn plan_loop(
         // The setup costs held are of one loop's rating on this target.
         se.reset_setup_costs();
         let mut lsr = Collection::new(&cx, tti, header, &safe_to_expand, false, iv_inc_insert_pos);
-        if tti.scaled_index_insns() > 0 {
+        if tti.scaled_index_insns() > 0 && crate::looptermfold::runs(tti, function, size) {
             lsr.exit_follows = &exit_follows;
         }
         lsr.other_register_units = match units.get() {

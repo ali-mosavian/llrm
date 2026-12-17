@@ -470,6 +470,7 @@ fn a_scaled_address_is_not_formed_in_real_mode_and_the_fill_steps_a_pointer() {
         unroll_size_few_trips: (0, 0),
         recursive_inlining: None,
         priced_self_inlining: None,
+        loop_term_fold: false,
     };
     let tti = X86::of_cpu("i486").unwrap().in_real_mode(real);
     let mut module = parsed(&format!("{DOS}{FILL}"));
@@ -681,6 +682,7 @@ b3:
         unroll_size_few_trips: (0, 0),
         recursive_inlining: None,
         priced_self_inlining: None,
+        loop_term_fold: false,
     };
     let tti = X86::of_cpu("i486").unwrap().in_real_mode(real);
     let mut module = parsed(&text);
@@ -745,6 +747,7 @@ b5:
         unroll_size_few_trips: (0, 0),
         recursive_inlining: None,
         priced_self_inlining: None,
+        loop_term_fold: false,
     };
     let tti = X86::of_cpu("i486").unwrap().in_real_mode(real);
     let mut module = parsed(&text);
@@ -806,6 +809,7 @@ exit:
         unroll_size_few_trips: (0, 0),
         recursive_inlining: None,
         priced_self_inlining: None,
+        loop_term_fold: false,
     };
     let tti = X86::of_cpu("i486").unwrap().in_real_mode(real);
     let mut module = parsed(&text);
@@ -1166,6 +1170,7 @@ b6:
         unroll_size_few_trips: (0, 0),
         recursive_inlining: None,
         priced_self_inlining: None,
+        loop_term_fold: false,
     };
     let tti = X86::of_cpu("i486").unwrap().in_real_mode(real);
     let mut module = parsed(&text);
@@ -1265,6 +1270,11 @@ e:
 ";
 
 fn six_registers() -> llrm_x86::tti::X86 {
+    six_registers_folding(false)
+}
+
+/// [`six_registers`], LoopTermFold running where `loop_term_fold` says.
+fn six_registers_folding(loop_term_fold: bool) -> llrm_x86::tti::X86 {
     let real = RealMode {
         scale_costs: vec![(1, 0), (2, 2), (4, 2), (8, 2)],
         registers: 6,
@@ -1276,6 +1286,7 @@ fn six_registers() -> llrm_x86::tti::X86 {
         unroll_size_few_trips: (0, 0),
         recursive_inlining: None,
         priced_self_inlining: None,
+        loop_term_fold,
     };
     X86::of_cpu("i486").unwrap().in_real_mode(real)
 }
@@ -1755,6 +1766,7 @@ fn three_address_registers() -> llrm_x86::tti::X86 {
         unroll_size_few_trips: (0, 0),
         recursive_inlining: None,
         priced_self_inlining: None,
+        loop_term_fold: false,
     };
     X86::of_cpu("i486").unwrap().in_real_mode(real)
 }
@@ -2410,5 +2422,15 @@ fn a_scaled_index_gives_way_to_a_pointer_that_takes_the_exit_test() {
 #[test]
 fn a_counter_read_as_a_value_keeps_the_scaled_index() {
     let after = reduced_then_folded(&PARTITION.replace("%y = add i16 %x, %i.1", "%y = add i16 %x, %inc"));
+    assert!(after.contains("%aj = getelementptr inbounds [2 x i8], ptr @g, i16 %j"), "{after}");
+}
+
+/// Where LoopTermFold does not run, a pointer for a scaled index leaves the
+/// counter beside it, a register more each trip: the scaled index stays.
+#[test]
+fn a_scaled_index_stays_where_no_fold_moves_the_exit_test() {
+    let folding = reduced_real(PARTITION, &six_registers_folding(true));
+    assert!(!folding.contains("ptr @g, i16 %j"), "{folding}");
+    let after = reduced_real(PARTITION, &six_registers_folding(false));
     assert!(after.contains("%aj = getelementptr inbounds [2 x i8], ptr @g, i16 %j"), "{after}");
 }

@@ -59,6 +59,7 @@ use llrm_mir::loopinfo::Loop;
 use llrm_mir::module::{BlockId, Function, InstId, Operand};
 use llrm_mir::opcode::{Attribute, Flags, IntPredicate, Opcode};
 use llrm_mir::passes::{Analyses, Declared, FunctionPass, Outer, PreservedAnalyses, Unit};
+use llrm_mir::tti::Tti;
 use llrm_mir::valuetracking::guarantee::{Operator, has_poison_generating_flags, must_execute_ub_if_poison_on_path_to};
 use llrm_mir::valuetracking::pattern::match_simple_recurrence_of;
 
@@ -75,6 +76,28 @@ const COUNTER_SIZE_COST: u32 = 2;
 /// build).
 pub fn enabled() -> bool {
     !llrm_support::env_flag!("LLRM_NO_LOOP_TERM_FOLD")
+}
+
+/// Whether `function` is compiled for size, `size` the compile's choice.
+fn optsize(
+    function: &Function,
+    size: bool,
+) -> bool {
+    size || function.attrs.iter().any(|attr| {
+        matches!(
+            attr,
+            Attribute::Flag(flag) if flag == "minsize" || flag == "optsize"
+        )
+    })
+}
+
+/// Whether the pass runs on `function` for `tti`, `size` the compile's choice.
+pub(crate) fn runs(
+    tti: &dyn Tti,
+    function: &Function,
+    size: bool,
+) -> bool {
+    enabled() && tti.enables_loop_term_fold(optsize(function, size))
 }
 
 /// `LoopTermFoldPass`, for the targets whose TTI enables it.
@@ -95,16 +118,10 @@ impl FunctionPass for LoopTermFold {
     ) -> PreservedAnalyses {
         let outer = std::rc::Rc::clone(analyses.outer());
         let Some(tti) = outer.target().tti() else { return PreservedAnalyses::all() };
-        let optsize = self.size
-            || unit.function.attrs.iter().any(|attr| {
-                matches!(
-                    attr,
-                    Attribute::Flag(flag) if flag == "minsize" || flag == "optsize"
-                )
-            });
-        if !enabled() || !tti.enables_loop_term_fold(optsize) {
+        if !runs(&*tti, unit.function, self.size) {
             return PreservedAnalyses::all();
         }
+        let optsize = optsize(unit.function, self.size);
         let held = analyses.get::<Scevs>(unit.context, unit.layout, unit.function);
         let (changed, scev) =
             folded_held(unit.context, unit.layout, unit.function, unit.declared, &outer, optsize, Some(held.take()));
