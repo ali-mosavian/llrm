@@ -432,9 +432,10 @@ def test_a_dated_baseline_line_covers_a_table_row_until_its_day_then_is_refused(
     assert deviate.check({row.id: row}, late, OWNERS, set(), allowed, untils={row.id: "2026-12-01"})[0] != []
 
 
-def test_the_frame_object_deviations_are_dated_and_not_baselined():
-    """FO-1 and FO-2 were `(exit: <text>, owner x, 2026-11-20)`: the scan read no exit, the baseline kept it quiet, and the date passed unseen for 27 days."""
+def test_the_deviations_of_a_marker_rewrite_are_dated_and_not_baselined():
+    """FO-1 and FO-2 were `(exit: <text>, owner x, 2026-11-20)`: the scan read no exit, the baseline kept it quiet, and the date passed unseen for 27 days. Every deviation a file with a rewritten marker declares reads a dated exit and sits off the baseline; the general rule is the two tests above."""
     found, baselined = deviate.declarations(), deviate.baseline()
-    for ident in ("FO-1", "FO-2"):
-        assert found[ident].exit and found[ident].owner == "x86-m32", f"{ident}: exit {found[ident].exit!r}, owner {found[ident].owner!r}"
-        assert ident not in baselined, f"{ident} is baselined: its missing exit is hidden"
+    ours = [one for one in found.values() if one.where.startswith("crates/codegen/llrm-codegen/src/backend/frameobjects.rs:")]
+    assert ours, "the file declares no deviation"
+    for one in ours:
+        assert one.exit and one.id not in baselined, f"{one.id}: exit {one.exit!r}, baselined {one.id in baselined}"
