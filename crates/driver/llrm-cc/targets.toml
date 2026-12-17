@@ -9,6 +9,7 @@
 # `llc_mcmodel` (default false) says the backend takes `-mcmodel=` and clang does not (the pin's clang refuses it for m68k): the flag goes to the backend alone.
 # `llc_reloc` (default false) says the backend takes `-relocation-model=`: the driver gives it what clang's `-f[no-]pic` chose.
 # `unroll_at_o1` (default false) makes `-funroll-loops` the default at -O1 (DEVIATE UNROLL-O1: clang marks every loop unroll-disable there, so the pin's -O1 never unrolls).
+# `omit_frame_pointer_when_optimizing` (default false) makes `-fomit-frame-pointer` the default above -O0 (DEVIATE OMIT-FP: the pin's clang keeps x29 frames on aarch64 Linux; gcc omits them from -O1).
 # `direct_extern_at_pie` (default false) makes `-fdirect-access-external-data` the default under `-fPIE`, never `-fPIC` (DEVIATE DIRECT-EXTERN-PIE: the pin's clang reads an external variable through the GOT; gcc uses a copy relocation).
 # `thread_jumps_at_o1` (default false) makes `-fthread-jumps` the default at -O1 for the backend (DEVIATE JUMPTHREAD-O1: the pin's -O1 pipeline has no JumpThreadingPass).
 # `speed_rate_at_o1` (default false) makes `-fllrm-speed-rate` the default at -O1 for the backend (DEVIATE SPEED-O1: the byte price at speed counts at -O1 as at -O2; user ruling 2026-11-14, O1-O3 by clocks).
@@ -61,6 +62,7 @@ triple = "aarch64-unknown-linux-gnu"
 datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
 clang = ["-target", "aarch64-unknown-linux-gnu", "-ffreestanding", "-idirafter", "{root}/toolchain/clang/os/posix"]
 llc = []
+omit_frame_pointer_when_optimizing = true
 thread_jumps_at_o1 = true
 llc_program = "llrm-arm64-llc"
 llc_level = true
@@ -182,6 +184,7 @@ datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i1
 # win over glibc (error.h).
 clang = ["-target", "aarch64-unknown-linux-gnu", "-nostdlibinc", "-idirafter", "{env:LLRM_ARM64_SYSROOT}/usr/aarch64-linux-gnu/include", "-idirafter", "{root}/toolchain/clang/os/posix"]
 llc = []
+omit_frame_pointer_when_optimizing = true
 thread_jumps_at_o1 = true
 llc_program = "llrm-arm64-llc"
 llc_level = true
