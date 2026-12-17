@@ -533,6 +533,21 @@ class TimedOnlyTests(unittest.TestCase):
             bench.write_expected(Path(where), {("g", "c", "O2"): counts}, "g", "t")
             self.assertEqual(tomllib.loads((Path(where) / "expected.toml").read_text())["c"]["O2"], counts)
 
+    def test_priced_clocks_are_blessed_beside_the_old_numbers_and_move_none_of_them(self):
+        """The stored references had no priced_clocks (47 of 47), so the m16 verdict column (3 clk per misaligned operand, oversight 2026-12-17) could not be read
+        against them: worse_cells fell back to clocks with a note. A bless of the same counts adds the key and leaves every stored value as it was."""
+        import tempfile
+        import tomllib
+
+        old = {"instructions": 100, "memory_operands": 40, "clocks": 900, "layout_clocks": 899, "pad_nops": 1, "code_bytes": 50, "data_bytes": 0, "bss_bytes": 0}
+        with tempfile.TemporaryDirectory() as where:
+            bench.write_expected(Path(where), {("g", "ow", "O2"): old}, "g", "first")
+            now = {**old, "priced_clocks": 912}
+            self.assertTrue(bench.write_expected(Path(where), {("g", "ow", "O2"): now}, "g", "priced"))
+            stored = tomllib.loads((Path(where) / "expected.toml").read_text())["ow"]["O2"]
+            self.assertEqual(stored, now)
+            self.assertFalse(bench.write_expected(Path(where), {("g", "ow", "O2"): now}, "g", "again"), "a second bless of the same numbers rewrites nothing")
+
     def run_timed(self, text: str, inputs: dict):
         import tempfile
         from unittest import mock
