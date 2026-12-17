@@ -362,7 +362,7 @@ fn plan_loop(
         let follows = exit
             .get_or_init(|| {
                 crate::looptermfold::exit_of(context, function, declared, outer, se, &cx, header).filter(|exit| {
-                    crate::looptermfold::dies_with_its_addresses(function, exit.counter, exit.latch, exit.cond)
+                    crate::looptermfold::read_only_as_addresses(function, exit.counter, exit.latch, exit.cond)
                 })
             })
             .as_ref()
@@ -379,6 +379,7 @@ fn plan_loop(
                     header,
                     address,
                     dereferenced,
+                    None,
                 )
                 .is_some()
             });

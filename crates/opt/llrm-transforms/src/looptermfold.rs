@@ -274,7 +274,7 @@ pub(crate) fn exit_of(
 /// The candidate half of `canFoldTermCondOfLoop`: the value the recurrence
 /// `ar` holds after the last trip of `exit`'s loop, where the exit test can be
 /// moved to it. `dereferenced` says whether `ar` is accessed on every trip
-/// (DEVIATE LTF2).
+/// (DEVIATE LTF2); `phi`, the recurrence's phi where it has one.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn end_value(
     cx: &llrm_analysis::scev::Cx,
@@ -285,6 +285,7 @@ pub(crate) fn end_value(
     header: BlockId,
     ar: Scev,
     dereferenced: impl FnOnce(&mut ScalarEvolution) -> bool,
+    phi: Option<InstId>,
 ) -> Option<Scev> {
     // Only speculate on affine AddRec.
     if !matches!(se.node(ar).kind, Kind::AddRec(..)) || !se.is_affine(ar) {
@@ -325,7 +326,9 @@ pub(crate) fn end_value(
     // end value is made once in the bytes of the loop and is not repaid by
     // the trips (`adjust_setup_cost` does not divide at size).
     let bound = se.get_scev(cx, exit.rhs);
-    if bound_rank(se, term_local) > bound_rank(se, bound) {
+    let (candidate_moves, counter_moves) =
+        (phi.is_some_and(|phi| ends_at_zero(cx, se, exit, phi)), ends_at_zero(cx, se, exit, exit.counter));
+    if bound_rank(se, term_local, candidate_moves) > bound_rank(se, bound, counter_moves) {
         return None;
     }
     if let Some(size) = costs.size
@@ -336,18 +339,45 @@ pub(crate) fn end_value(
     Some(term_local)
 }
 
-/// How dear an exit test against `bound` is, cheapest first: zero (the step's
-/// flags test it), another constant (an immediate), anything else (a
-/// register).
+/// How dear an exit test against `bound` is, cheapest first: zero, which the
+/// step's flags test, or a constant where the recurrence `ends_at_zero`;
+/// another constant, an immediate; anything else, a register.
 fn bound_rank(
     se: &ScalarEvolution,
     bound: Scev,
+    ends_at_zero: bool,
 ) -> u8 {
     match se.as_constant(bound) {
-        Some(value) if value.is_zero() => 0,
+        Some(value) if value.is_zero() || ends_at_zero => 0,
         Some(_) => 1,
         None => 2,
     }
+}
+
+/// Whether `ivzero` moves the constant end of the recurrence `phi` to zero:
+/// `phi` starts at a constant and is read only as addresses of a global or
+/// a frame slot, whose displacement takes the shift.
+fn ends_at_zero(
+    cx: &llrm_analysis::scev::Cx,
+    se: &mut ScalarEvolution,
+    exit: &Exit,
+    phi: InstId,
+) -> bool {
+    let function = cx.function;
+    let Some(value) = function.instruction(phi).result else { return false };
+    let ar = se.get_scev(cx, Operand::Value(value));
+    if !matches!(se.node(ar).kind, Kind::AddRec(..)) || se.as_constant(se.addrec_start(ar)).is_none() {
+        return false;
+    }
+    let (cond, inc) =
+        (def_of(function, exit.cond), arms(function, phi).into_iter().find(|(_, from)| *from == exit.latch));
+    let inc = inc.and_then(|(inc, _)| def_of(function, inc));
+    read_only_as_addresses(function, phi, exit.latch, exit.cond)
+        && function.users(value).iter().filter(|one| Some(one.user) != cond && Some(one.user) != inc).all(|one| {
+            let Some(address) = function.instruction(one.user).result else { return false };
+            let address = se.get_scev(cx, Operand::Value(address));
+            crate::lsr_collect::extract_symbol(se, cx, address, true).0.is_some()
+        })
 }
 
 /// `canFoldTermCondOfLoop`: the phi that can take the loop's exit test, if
@@ -386,7 +416,7 @@ fn can_fold_term_cond_of_loop(
         }
         let ar = se.get_scev(&cx, value);
         let dereferenced = |se: &mut ScalarEvolution| dereferenced_every_trip(&cx, se, &l, exit.latch, ar);
-        let Some(term_local) = end_value(&cx, se, rewriter, costs, &exit, header, ar, dereferenced) else {
+        let Some(term_local) = end_value(&cx, se, rewriter, costs, &exit, header, ar, dereferenced, Some(pn)) else {
             continue;
         };
         // The candidate IV may have been otherwise dead and poison from the
@@ -460,11 +490,11 @@ pub(crate) fn dereferenced_every_trip(
         )
 }
 
-/// Whether the counter phi `counter` dies once the loop's addresses are made
-/// from other recurrences: besides its increment and the exit test `cond`, it
-/// is read only by `getelementptr`s that are only the addresses of loads and
-/// stores.
-pub(crate) fn dies_with_its_addresses(
+/// Whether the recurrence phi `counter` is read only as addresses: besides its
+/// increment and the exit test `cond`, by `getelementptr`s that are only the
+/// addresses of loads and stores. A counter read so dies once the loop's
+/// addresses are made from other recurrences.
+pub(crate) fn read_only_as_addresses(
     function: &Function,
     counter: InstId,
     latch: BlockId,

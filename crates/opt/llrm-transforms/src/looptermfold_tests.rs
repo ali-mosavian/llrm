@@ -30,7 +30,7 @@ fn folded_for(
 }
 
 /// Ten trips: `%i` only counts (its test is the exit), `%j` steps by four and
-/// addresses a store (poison in it is UB, which the pass requires of the
+/// only addresses a store (poison in it is UB, which the pass requires of the
 /// phi it tests), so the test can read `%j.next == 40`.
 fn counted(exit: &str) -> String {
     format!(
@@ -42,7 +42,7 @@ loop:
   %i = phi i16 [ 0, %entry ], [ %inc, %loop ]
   %j = phi i16 [ 0, %entry ], [ %j.next, %loop ]
   %s = phi i16 [ 0, %entry ], [ %s2, %loop ]
-  %s2 = add i16 %s, %j
+  %s2 = add i16 %s, %n
   %a = getelementptr i8, ptr @g, i16 %j
   store i16 %s2, ptr %a
   %j.next = add nuw i16 %j, 4
@@ -90,7 +90,7 @@ fn test_an_exit_on_true_keeps_its_successors() {
 #[test]
 fn test_a_counter_that_is_read_elsewhere_is_left() {
     let (changed, after) =
-        folded(&counted(LOOP_ON_NE).replace("%s2 = add i16 %s, %j", "%t = add i16 %s, %j\n  %s2 = add i16 %t, %i"));
+        folded(&counted(LOOP_ON_NE).replace("%s2 = add i16 %s, %n", "%t = add i16 %s, %n\n  %s2 = add i16 %t, %i"));
     assert!(!changed, "{after}");
 }
 
@@ -163,7 +163,8 @@ fn test_a_counter_ending_at_a_constant_keeps_its_test() {
 }
 
 /// LTF3: a counter tested against zero needs no compare, which another
-/// constant would (QB SHIFT got `cmp bx, -1534` each trip for `add; jnz`).
+/// constant would where `ivzero` cannot move it to zero (`%x` is read after
+/// the loop; QB SHIFT got `cmp bx, -1534` each trip for `add; jnz`).
 #[test]
 fn test_a_counter_ending_at_zero_keeps_its_test_against_another_constant() {
     let (changed, after) = folded(
@@ -187,6 +188,36 @@ exit:
 ",
     );
     assert!(!changed, "{after}");
+}
+
+/// LTF3: a constant end that `ivzero` moves to zero tests as cheaply as the
+/// counter's zero: `%x` starts at a constant and only addresses `@g` (m16
+/// mod_tex kept `dec eax` beside the offset, 7 B more).
+#[test]
+fn test_a_constant_end_moved_to_zero_takes_the_test_from_a_counter_ending_at_zero() {
+    let (changed, after) = folded(
+        "@g = global [64 x i16] zeroinitializer
+define i16 @f(i16 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i32 [ 10, %entry ], [ %inc, %loop ]
+  %x = phi i16 [ 0, %entry ], [ %x.next, %loop ]
+  %a = getelementptr inbounds i8, ptr @g, i16 %x
+  store i16 %n, ptr %a
+  %x.next = add nuw nsw i16 %x, 2
+  %inc = add nsw i32 %i, -1
+  %c = icmp ne i32 %inc, 0
+  br i1 %c, label %loop, label %exit
+exit:
+  %p = getelementptr inbounds i8, ptr @g, i16 6
+  %r = load i16, ptr %p
+  ret i16 %r
+}
+",
+    );
+    assert!(changed, "{after}");
+    assert!(after.contains("icmp eq i16 %x.next, 20"), "{after}");
 }
 
 /// LTF3: for size, an end value dearer than the counter it kills (here
