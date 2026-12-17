@@ -2,7 +2,7 @@
 
 # Backend phases
 
-From the `//!` headers of `crates/codegen/llrm-codegen/src/backend`: 168 documented, 0 undocumented.
+From the `//!` headers of `crates/codegen/llrm-codegen/src/backend`: 169 documented, 0 undocumented.
 
 | Name | Summary | Runs | Page |
 |---|---|---|---|
@@ -60,6 +60,7 @@ From the `//!` headers of `crates/codegen/llrm-codegen/src/backend`: 168 documen
 | floatalloc | The x87 phase after register allocation: copy propagation, the stackifier and the `fisttp` mode switching, with the helpers they share. | After `RegAlloc` in the machine phases, once per function, on bodies with | [floatalloc](floatalloc.md) |
 | floatassign | Makes the floating code ready for register allocation: x87 integer conversions and compares go through memory, and loads of one cell are one value. | Machine phase after `floatfold` and `phielim`, before `RegAlloc`, once per | [floatassign](floatassign.md) |
 | floatfold | A float load that only one arithmetic instruction reads becomes that instruction's memory operand: `fld [m]; faddp` is `fadd [m]`. | Machine phase after `machinesched` and before `floatassign`, once per | [floatfold](floatfold.md) |
+| floathome | A float variable rounded through a cell lives in that cell. | After `FloatUnhoist`, before `FloatFold` (which folds the loads it makes). | [floathome](floathome.md) |
 | floatregions | Where the x87 stack cannot reach, and the error type the x87 allocator raises. | `floatassign`, `floatalloc`. | [floatregions](floatregions.md) |
 | floatsink | A float load moves down to the instruction that reads it. | After `FloatFold` (so a load that folds has folded), before `FloatAssign`. | [floatsink](floatsink.md) |
 | floatslotcopy | A float copied from one cell to another is copied through a free general register where that is cheaper than the x87 pair. | A sub-pass of [`crate::backend::peephole`](peephole.md), once per body, after | [floatslotcopy](floatslotcopy.md) |

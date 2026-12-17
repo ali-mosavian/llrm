@@ -458,6 +458,13 @@ pub(crate) const REGISTRY: &[Entry] = &[
         Old,
         "",
     ),
+    entry(
+        "floathome@6",
+        Backend,
+        "x86 float variable read from the cell it is rounded through (target; DEVIATE X87-HOME, no pin pass)",
+        Old,
+        "",
+    ),
     partial(
         "pushfold@6",
         Backend,
