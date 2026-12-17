@@ -6,6 +6,7 @@ corpus = "986ef1d39222ea0ac0b0b7b248476f9a"
 instructions = 6714616
 memory_operands = 885005
 clocks = 17098115
+priced_clocks = 17098115
 code_bytes = 511
 helper_bytes = 235
 data_bytes = 80400
@@ -16,6 +17,7 @@ kernel_ms = 89.5657
 instructions = 6756017
 memory_operands = 925604
 clocks = 16857490
+priced_clocks = 16857490
 code_bytes = 530
 helper_bytes = 235
 data_bytes = 80400
@@ -26,6 +28,7 @@ kernel_ms = 90.1179
 instructions = 6714616
 memory_operands = 885005
 clocks = 17098115
+priced_clocks = 17098115
 code_bytes = 511
 helper_bytes = 235
 data_bytes = 80400
@@ -36,60 +39,66 @@ kernel_ms = 89.5657
 instructions = 4986412
 memory_operands = 120602
 clocks = 15298551
+priced_clocks = 15298551
 code_bytes = 338
 helper_bytes = 119
-data_bytes = 0
-bss_bytes = 80400
+data_bytes = 80400
+bss_bytes = 0
 kernel_ms = 66.5142
 
 [bcc.O2]
 instructions = 4986414
 memory_operands = 120602
 clocks = 15298540
+priced_clocks = 15298540
 code_bytes = 340
 helper_bytes = 119
-data_bytes = 0
-bss_bytes = 80400
+data_bytes = 80400
+bss_bytes = 0
 kernel_ms = 66.5142
 
 [bcc.Os]
 instructions = 4986412
 memory_operands = 120602
 clocks = 15298551
+priced_clocks = 15298551
 code_bytes = 338
 helper_bytes = 119
-data_bytes = 0
-bss_bytes = 80400
+data_bytes = 80400
+bss_bytes = 0
 kernel_ms = 66.5142
 
 [tcpp.O1]
 instructions = 7118219
 memory_operands = 321604
 clocks = 18990114
+priced_clocks = 18990114
 code_bytes = 533
 helper_bytes = 293
-data_bytes = 0
-bss_bytes = 80400
+data_bytes = 80400
+bss_bytes = 0
 kernel_ms = 94.9493
 
 [tcpp.O2]
 instructions = 7118221
 memory_operands = 321604
 clocks = 18990103
+priced_clocks = 18990103
 code_bytes = 535
 helper_bytes = 293
-data_bytes = 0
-bss_bytes = 80400
+data_bytes = 80400
+bss_bytes = 0
 kernel_ms = 94.9494
 
 [tcpp.Os]
 instructions = 7118219
 memory_operands = 321604
 clocks = 18990114
+priced_clocks = 18990114
 code_bytes = 533
 helper_bytes = 293
-data_bytes = 0
-bss_bytes = 80400
+data_bytes = 80400
+bss_bytes = 0
 kernel_ms = 94.9493
 
 [bc.O2]
@@ -98,6 +107,7 @@ memory_operands = 2895698
 clocks = 27543622
 layout_clocks = 27543622
 pad_nops = 0
+priced_clocks = 28026028
 code_bytes = 354
 data_bytes = 17
 bss_bytes = 0
@@ -109,6 +119,7 @@ memory_operands = 3016302
 clocks = 27825056
 layout_clocks = 27825056
 pad_nops = 0
+priced_clocks = 27825062
 code_bytes = 359
 data_bytes = 17
 bss_bytes = 0
@@ -120,6 +131,7 @@ memory_operands = 3096729
 clocks = 28227190
 layout_clocks = 28227190
 pad_nops = 0
+priced_clocks = 28227208
 code_bytes = 361
 data_bytes = 17
 bss_bytes = 0
