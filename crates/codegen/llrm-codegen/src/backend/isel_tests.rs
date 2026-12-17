@@ -1971,8 +1971,9 @@ other:
 ";
     let got = listing(text, "f");
     let call = got.iter().position(|line| line == "call far ptr B$SCMP").expect("the call");
-    // Either polarity: the branch reads the call's flags, no compare between.
-    assert!(got[call + 1].starts_with("jg ") || got[call + 1].starts_with("jle "), "{got:?}");
+    // Either polarity: the branch reads the call's flags, no compare between,
+    // as unsigned (BC reads a REPE CMPSB with JA and JB).
+    assert!(got[call + 1].starts_with("ja ") || got[call + 1].starts_with("jbe "), "{got:?}");
 }
 
 /// InstCombine's canonical `icmp slt %s, 1` for `sle %s, 0` (and `sgt %s, -1`
@@ -1983,7 +1984,7 @@ other:
 #[test]
 fn test_the_canonical_strict_compares_of_a_flags_result_read_its_flags() {
     for (predicate, constant, jumps, inverse) in
-        [("slt", 1, "jle ", "jg "), ("sgt", -1, "jge ", "jl "), ("slt", 0, "jl ", "jge "), ("sge", 0, "jge ", "jl ")]
+        [("slt", 1, "jbe ", "ja "), ("sgt", -1, "jae ", "jb "), ("slt", 0, "jb ", "jae "), ("sge", 0, "jae ", "jb ")]
     {
         let text = format!(
             "declare cc1000 i16 @llrm.qb.B$SCMP(ptr, ptr) addrspace(1)
