@@ -51,7 +51,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [m64-worse-cells-card](m64-worse-cells-card.md) | m64 bench cells worse than best at d9710a5db3 (single O3, dbl_fn O3, localarr Os, strings Os note): causes, rows, re-measure 2027-01-14 |
 | [trial-layer-reuse](trial-layer-reuse.md) | -Os trial builds: the two reuse layers (backend lowering, mid-end walk step) share one `Memo` type and the `LLRM_MEMO_VERIFY` / `LLRM_NO_REUSE` switches; code order and tests |
 | [qb-table-m64m32-12-17](qb-table-m64m32-12-17.tsv) | QB against the best of gcc-15 and clang, m64 and m32, O1/O2/O3/Os: bytes, instructions:u, 486 model clocks (m32), compile cost; tip 18b87e7357, one command per cell |
-| [qb-table-arm64-12-17](qb-table-arm64-12-17.tsv) | QB against the best of gcc-15 and clang, arm64, O1/O2/O3/Os: bytes, compile cost, bench instructions (pending); tip 74b1a3d260 |
+| [qb-table-arm64-12-17](qb-table-arm64-12-17.tsv) | QB against the best of gcc-15 and clang, arm64, O1/O2/O3/Os: bytes, compile cost, bench instructions; tip 74b1a3d260; the O2 gap is the row ARM64-QB-O2-GAP |
 | [os-trial-recompile-scoping-2026-12-17](os-trial-recompile-scoping-2026-12-17.md) | -Os trials compile a module up to 16 times (QB -Os compile 10-20x the best): which trials, measured counts, three options, the byte bar |
 | [os-trial-cost-cards-2026-12-17](os-trial-cost-cards-2026-12-17.md) | -Os compile cost cards: walk memo refuted by raw time, m32 opcode fetch kept as movzx, trial pruning (nothing general beyond 1%) |
 | [m68k-isa](m68k-isa.md) | The 68k family opcode table: how it is checked against binutils and the manual, numbered limits, sources |
