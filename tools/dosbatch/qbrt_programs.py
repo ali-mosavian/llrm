@@ -30,14 +30,12 @@ SOURCES = {name: path for name, path in ALL_SOURCES.items() if not name.startswi
 # test so the entry goes.
 KNOWN: dict[tuple[str, str], str] = {
     ("scores", qbbuild.FLAT): "#1542: a library for BASIC is not supported at a flat target (llrm-nib refuses it by saying so)",
-    ("real_print", qbbuild.FLAT): "-O2 unrolls the d*3.7#+i% loop: d has no phi and stays an 80-bit temporary, line 19 prints ...338, BC ...339",
     ("byref_far_copyout", qbbuild.FLAT): "a flat target passes an element's own address (no copy-in slot), so a write through the array during the call survives; BC's copy-out undoes it",
 }
 
 
 # Programs whose output is not real BC's text today, strict: one that starts to match must leave this table.
 BC_KNOWN: dict[str, str] = {
-    "real_print_wide": "#3506 (7a99c56e9): the range checks spill the operand as a double, ^ prints 15 digits; goes with its revert or fix-forward",
 }
 
 
@@ -96,4 +94,6 @@ def differential(sources: dict[str, Path], work: Path) -> dict[str, dict]:
         for target, built in qbbuild.build(source, work / f"b_{name}", runtime, tolerant=True).items():
             candidates[target][name] = built  # or why it did not build: that program's test says so
     # a flat program runs behind DOS/32A's banner: the raw bytes are compared there, the screens in real mode
-    return qbruntime.differential_batch(objects, candidates, work / "differential", screens={qbbuild.REAL}, chunks=CHUNKS)
+    # a screen probe is compared with the screen real BC leaves; the reference of the others is ours on the Microsoft runtime
+    real = {name: source for name, source in sources.items() if name.startswith("screen_") and "' link:" not in source.read_text(encoding="latin-1").lower()}
+    return qbruntime.differential_batch(objects, candidates, work / "differential", screens={qbbuild.REAL}, chunks=CHUNKS, real=real)

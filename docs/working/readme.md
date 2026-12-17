@@ -105,6 +105,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [unroll-o1-rows](unroll-o1-rows.md) | x_life and x_isqrt against main: the -O1 unroll mechanism and the select diamond, both the pin's |
 | [pin-comparison-checklist](pin-comparison-checklist.md) | Five lines every pin comparison states (input stage, target header, optsize, convention, pre-RA difference), and the internal-function convention as a DEVIATE |
 | [above-main-rows](above-main-rows.md) | Rows above main |
+| [instcombine-toggle-range](instcombine-toggle-range.md) | TOGGLE-RANGE: a masked range test for a one-bit toggle, measured and bounded (2026-12-16) |
 | [arm64-class-rows](arm64-class-rows.md) | arm64 backend against the pin's llc on the 126 QB units, per DEVIATE class (2026-12-02) |
 | [arm64-dblfn-o3](arm64-dblfn-o3.md) | A64-DBLFN-O3: dbl_fn -O3 +0.31% over gcc, traced to one inlining choice (2026-12-16) |
 | [arm64-os-gcc-gaps-card](arm64-os-gcc-gaps-card.md) | ARM64-OS-QB: 33 of 95 -Os objects above gcc, causes and what is not traced (2026-12-16) |
@@ -257,6 +258,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [m16-x87-stack-card](m16-x87-stack-card.md) | m16 x87: `wait`, control-word switches and fxch against Borland and the pin: counts, no code (2026-12-16) |
 | [looprotate-analyses-plan](looprotate-analyses-plan.md) | LoopRotate keeps its analyses: port plan |
 | [m16-open-rows](m16-open-rows.md) | m16 open rows vs the best external (2026-11-08) |
+| [m16-stack-check-os-card](m16-stack-check-os-card.md) | m16 -Os stack-check programs above Open Watcom; CSR5 byte-price POC (fix or retire by 2027-01-14) |
 | [m32-io-clocks](m32-io-clocks.md) | m32 file programs: clocks against main and gcc/clang |
 | [m68k-alloca](m68k-alloca.md) | M68K-ALLOCA: DynamicStackAlloc at m68k |
 | [m68k-bitcount-cells](m68k-bitcount-cells.md) | M68K-BITCOUNT: whole-program bytes against the gcc-style call form (68020) |

@@ -131,7 +131,6 @@ void B_PNTC(SD *pattern, short border, short background)
     (void)background;
     if (pattern->len == 0 || pattern->len > 255)
         qb_error(BE_ILLFUN);
-    tile = (const byte *)pattern->ptr;
     tile_length = pattern->len;
     tile_height = (tile_length - 1) / gfx_current->planes + 1;
     if (tile_height > 64)
@@ -143,6 +142,8 @@ void B_PNTC(SD *pattern, short border, short background)
         return;
     }
     seen = (byte *)qb_paint_queue_open(&bytes);
+    /* the queue takes all the free string space, which moves the tile string: the pointer is read after */
+    tile = (const byte *)pattern->ptr;
     if (bytes <= bitmap)
         qb_error(BE_MEMORY);
     for (x = 0; (unsigned long)x < bitmap; x++)

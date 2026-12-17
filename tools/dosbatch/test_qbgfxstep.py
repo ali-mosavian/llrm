@@ -19,7 +19,13 @@ import dosbatch  # noqa: E402
 import qbbuild  # noqa: E402
 
 pytestmark = pytest.mark.slow_dos
-SOURCES = sorted((dosbatch.ROOT / "tests" / "qbrt").glob("lastpoint_*.bas"))
+# the programs that write their findings to L.TXT: the last point, the pixels a PAINT tile laid, PMAP's mapping
+SOURCES = sorted(
+    path
+    for pattern in ("lastpoint_*.bas", "paint_omitted.bas", "paint_tile*.bas", "pmap_window.bas")
+    for path in (dosbatch.ROOT / "tests" / "qbrt").glob(pattern)
+    if "L.TXT" in path.read_text(encoding="latin-1")
+)
 
 
 @pytest.fixture(scope="module")
@@ -42,7 +48,7 @@ def test_graphics_statement_matches_bc(tmp_path, objects, source: Path):
     reference = tmp_path / "LASTPT.BAS"
     reference.write_bytes(source.read_text().replace("\n", "\r\n").encode())
     want = run_text(dosbatch.Job("BCREF", "bas", reference, screen=True, budget_ms=30000), tmp_path / "BCREF")
-    assert want.count("\n") > 150, "BC's reference is missing"
+    assert want.count("\n") > (150 if source.stem.startswith("lastpoint") else 1), "BC's reference is missing"
     for target in qbbuild.TARGETS:
         one = built[target]
         got = run_text(dosbatch.Job("LLRM", "exe", one.exe, files=one.files, screen=True, budget_ms=30000), tmp_path / f"LLRM{target}")
