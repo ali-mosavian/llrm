@@ -134,9 +134,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // -1.1%. Exit 2026-12-21: re-measured; it goes when the pin's is no
         // worse.
         size_rotation_header_limit: Some(4),
-        // DEVIATE RS1 at m32 (owners x86-m32-bytes, exit 2026-12-20, as m64 and
-        // arm64): -Os rotates a loop only if its copied exit test folds in the
-        // preheader or counts its trips, as gcc's
+        // DEVIATE RS1 at m32 (owner x86-m32, exit 2027-03-13, re-measure by
+        // 2027-01-14, as m64 and arm64): -Os rotates a loop only if its copied
+        // exit test folds in the preheader or counts its trips, as gcc's
         // `ch_base::copy_headers` does at -Os (the copy is a compare and a
         // branch, more than the jump it removes). 296 kernels, -Os: 17 shrink
         // (-296 B: x_jpeg_fixed 2995 -> 2898, x_jpeg_single 3041 -> 2960,
@@ -146,6 +146,13 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // M32-RS1-COLLATZ (owner x86-m32-bytes, exit 2026-11-27): x_collatz
         // 84 -> 85 B (best 74), an unrotated inner loop changes the outer
         // loop's registers (cause card to the greedy owners).
+        // Renewed 2026-12-17 (tip a3feec213c, off minus on, one A/A each):
+        // m32 -Os
+        // `tests/run/c` 236 linked cells, 5 larger off (+120 B, worst idioms
+        // +36), none smaller; 199 of 216 objects the same, 17 larger off
+        // (+289 B, worst idioms +82); QB 126 modules -Os 77 differ, 72 larger
+        // off, 5 smaller (net +1,541 B; synth -752, suggest +363); O1-O3 every
+        // object identical (0 cells).
         rotation_guard_must_fold_at_size: true,
         // DEVIATE ROTATION-TRIAL (owner x86-m32, exit 2026-12-31, with
         // RS1): a counted loop RS1 rotates is also tried unrotated in a second
