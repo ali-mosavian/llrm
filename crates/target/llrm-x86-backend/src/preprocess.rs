@@ -87,7 +87,7 @@ fn truncating_stores(
     folded
 }
 
-/// DEVIATE SD227 (owner m64, exit 2027-03-13): a constrained `fptrunc` from the
+/// DEVIATE SD260 (owner m64, exit 2027-03-13): a constrained `fptrunc` from the
 /// x87 stack whose value only a store reads is one truncating store (`fst`),
 /// as SD226 does for the plain `fp_round`. The pin lowers the strict node
 /// through a stack temporary (`fstp tmp; movsd xmm0, tmp; movsd [p], xmm0`)
