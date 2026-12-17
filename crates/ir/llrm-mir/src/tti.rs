@@ -2200,10 +2200,10 @@ pub trait Tti {
     /// rolled to an add by strength reduction; its copies keep one multiply
     /// each, so the unroll is priced on that loss, whatever the byte rate.
     /// Renewed 2026-12-15 on #10911 (a 64-trip nest: 1,672 B and 199,200 clk
-    /// unrolled, 96 B and 96,556 rolled). Renewed 2026-12-17: no corpus or QB cell
-    /// exercises it (0 of every cell moved with it off); it pays only on that
-    /// loop (552 B against 1,272 B at -O2/-O3). Retire at the next review if
-    /// still zero in the corpus. Exit 2027-03-13, owner m68k.
+    /// unrolled, 96 B and 96,556 rolled). Renewed 2026-12-17: no corpus or QB
+    /// cell exercises it (0 of every cell moved with it off); it pays only
+    /// on that loop (552 B against 1,272 B at -O2/-O3). Retire at the next
+    /// review if still zero in the corpus. Exit 2027-03-13, owner m68k.
     fn multiply_by_constant_clocks(
         &self,
         _factor: Option<i64>,
