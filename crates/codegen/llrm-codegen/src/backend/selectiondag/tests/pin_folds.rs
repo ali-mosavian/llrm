@@ -160,7 +160,7 @@ fn the_other_users_of_an_extending_load_read_the_new_sign_extending_load() {
     let add = dag.get_node(ISD::Add, EVT::I32, &[load, five]);
     let root = dag.get_node(ISD::Xor, EVT::I32, &[sext, add]);
     dag.set_root(root);
-    let tli = TargetLowering::x86_32(Features::default(), MVT::I32);
+    let tli = TargetLowering::x86_32(Features::default(), super::super::mvt::MVT::I32);
     DagCombiner::new(&mut dag, &mut Asks, CombineLevel::AfterLegalizeDag).with_tli(&tli).run();
     let root = dag.get_root();
     let (left, right) = (dag.operand(root, 0), dag.operand(dag.operand(root, 1), 0));
@@ -226,7 +226,7 @@ fn two_byte_stores(dag: &mut SelectionDAG) {
 
 /// A target with no 16-bit register that can still store one from an `i32`.
 fn no_halfword_register() -> TargetLowering {
-    let mut tli = TargetLowering::x86_32(Features::default(), MVT::I32);
+    let mut tli = TargetLowering::x86_32(Features::default(), super::super::mvt::MVT::I32);
     tli.types = TargetLoweringInfo::new(&[MVT::I8, MVT::I32], false);
     tli.set_trunc_store_action(MVT::I32, MVT::I16, Action::Legal);
     tli
@@ -1281,34 +1281,39 @@ fn an_add_of_a_mul_of_an_add_keeps_no_flag_when_an_input_lacks_nuw() {
     assert_eq!(dag.node(root).flags, SDNodeFlags::default());
 }
 
-fn disjoint_add(dag: &mut SelectionDAG) {
-    let x = dag.get_register(EVT::I32, 5);
-    let (sixteen, three) = (dag.get_constant(16, EVT::I32), dag.get_constant(3, EVT::I32));
-    let shifted = dag.get_node(ISD::Shl, EVT::I32, &[x, sixteen]);
-    let root = dag.get_node(ISD::Add, EVT::I32, &[shifted, three]);
+fn disjoint_root(
+    vt: EVT,
+    level: CombineLevel,
+) -> ISD {
+    use crate::backend::selectiondag::Features;
+    use crate::backend::selectiondag::dag::DagConfig;
+    let tli = TargetLowering::x86_32(Features::default(), super::super::mvt::MVT::I32);
+    let mut dag = SelectionDAG::new(DagConfig { add_to_or_disjoint: true, ..Default::default() });
+    let x = dag.get_register(vt, 5);
+    let (sixteen, three) = (dag.get_constant(16, vt), dag.get_constant(3, vt));
+    let shifted = dag.get_node(ISD::Shl, vt, &[x, sixteen]);
+    let root = dag.get_node(ISD::Add, vt, &[shifted, three]);
     dag.set_root(root);
+    DagCombiner::new(&mut dag, &mut NoCombines, level).with_tli(&tli).run();
+    dag.opcode(dag.get_root())
 }
 
-fn disjoint_dag() -> SelectionDAG {
-    SelectionDAG::new(crate::backend::selectiondag::dag::DagConfig { add_to_or_disjoint: true, ..Default::default() })
-}
-
-/// `(x << 16) + 3` is an `or disjoint` before legalization; after it the pin
-/// asks `isOperationLegal(OR, VT)` first (DAGCombiner.cpp:3317), and with no
-/// legal `or` the add stays: ours made the `or` at any level.
+/// `(x << 16) + 3` after legalization: the pin asks `isOperationLegal(OR, VT)`
+/// first (DAGCombiner.cpp:3317), and an i64 on a 32-bit target has no legal
+/// `or`, so the add stays. Ours made the `or` at any level.
 #[test]
 fn an_add_of_disjoint_bits_stays_an_add_when_or_is_not_legal_after_legalization() {
-    let mut dag = disjoint_dag();
-    disjoint_add(&mut dag);
-    DagCombiner::new(&mut dag, &mut NoCombines, CombineLevel::AfterLegalizeDag).run();
-    assert_eq!(dag.opcode(dag.get_root()), ISD::Add);
+    assert_eq!(disjoint_root(EVT::I64, CombineLevel::AfterLegalizeDag), ISD::Add);
 }
 
-/// Control: before legalization the or is made.
+/// Control: where `or` is legal, the legalized add still becomes the `or`.
+#[test]
+fn an_add_of_disjoint_bits_is_an_or_when_or_is_legal_after_legalization() {
+    assert_eq!(disjoint_root(EVT::I32, CombineLevel::AfterLegalizeDag), ISD::Or);
+}
+
+/// Control: before legalization any type gets the `or`.
 #[test]
 fn an_add_of_disjoint_bits_is_an_or_before_legalization() {
-    let mut dag = disjoint_dag();
-    disjoint_add(&mut dag);
-    DagCombiner::new(&mut dag, &mut NoCombines, CombineLevel::BeforeLegalizeTypes).run();
-    assert_eq!(dag.opcode(dag.get_root()), ISD::Or);
+    assert_eq!(disjoint_root(EVT::I64, CombineLevel::BeforeLegalizeTypes), ISD::Or);
 }
