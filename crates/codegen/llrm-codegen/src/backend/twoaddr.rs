@@ -1931,16 +1931,19 @@ mod tests {
     /// textfill at m16 looped `add ax,2; cmp bx,3997; mov bx,ax; jb`: a word
     /// add was never a `lea`, so its result needed the copy back. A prefixed
     /// target converts it (`cmp bx,3997; lea bx,[bx+2]; jb`); a word add of
-    /// two registers stays an add (only bx+si and bx+di address).
+    /// two registers stays an add (only bx+si and bx+di address). A unit step
+    /// converts at speed (recgcd: `lea ax,[si+1]; cmp si,[bp+6]; mov si,ax`)
+    /// and keeps its INC at size (the regparm3 `_incs` listing at -Os).
     #[test]
     fn test_a_word_add_of_a_live_source_is_a_lea_on_a_prefixed_target() {
-        use crate::twoaddress::ThreeAddress::{AddSub, AddSubWords};
+        use crate::twoaddress::ThreeAddress::{AddSub, AddSubWords, AddSubWordsSized};
         let lea = |got: &LirBody| names_of(got).contains(&"lea".to_owned());
         assert!(lea(&tied(&of(live_source_add_of(2, "add", 2)), AddSubWords)));
+        assert!(lea(&tied(&of(live_source_add_of(2, "add", 2)), AddSubWordsSized)));
         assert!(!lea(&tied(&of(live_source_add_of(2, "add", 2)), AddSub)));
-        // A unit step keeps its INC (the regparm3 `_incs` listing at -Os).
         for (step, name) in [(1, "add"), (1, "sub"), (-1, "add")] {
-            assert!(!lea(&tied(&of(live_source_add_of(step, name, 2)), AddSubWords)), "{name} {step}");
+            assert!(lea(&tied(&of(live_source_add_of(step, name, 2)), AddSubWords)), "{name} {step}");
+            assert!(!lea(&tied(&of(live_source_add_of(step, name, 2)), AddSubWordsSized)), "{name} {step}");
         }
     }
 
