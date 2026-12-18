@@ -37,7 +37,7 @@ Units: the tables count the 126 modules of the perf build (`build/hostperf/basic
 
 ## Hang bar
 
-`tools/analysis/qbhang.py ARCH LEVEL DIST`: every unit above, compiled by `DIST/llrm-cc` under a time cap (120 s) and a memory cap (8 GB); a unit that times out, runs out of memory or crashes fails the bar (exit 1), and one over 10 s is listed. A crash is a signal or an abort or panic in a child's message, as `llrm-cc` exits 1 for a child it lost. Run it for m64, m32 and arm64 at O2, O3 and Os.
+`tools/analysis/qbhang.py ARCH LEVEL DIST`: every unit above, compiled by `DIST/llrm-cc` under a time cap (120 s) and a memory cap (8 GB); a unit that times out, runs out of memory or crashes fails the bar (exit 1), and one over 10 s is listed. A crash is a signal or an abort or panic in a child's message, as `llrm-cc` exits 1 for a child it lost. Run it for m64, m32 and arm64 at O2, O3 and Os. arm64 needs `LLRM_A64_CLANG` naming a clang with the AArch64 target (one unit has inline asm; the pin build here has no AArch64 and reads it as a refusal).
 
 ## Instructions
 

@@ -71,6 +71,12 @@ def compile_capped(cmd, env, cwd, timeout, memory):
     return code, time.monotonic() - start, tail
 
 
+def lacks_aarch64(clang):
+    """True when `clang` cannot assemble AArch64: the inline asm of one unit then reads as a refusal of the compiler under test."""
+    out = subprocess.run([clang, "--print-targets"], capture_output=True, text=True).stdout
+    return "aarch64" not in out.lower()
+
+
 def option(name, default):
     return type(default)(sys.argv[sys.argv.index(name) + 1]) if name in sys.argv else default
 
@@ -82,6 +88,10 @@ def main():
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import qbbars as Q  # noqa: E402  (reads sys.argv[1:4] and the env; runs nothing at import)
 
+    if Q.A == "arm64":
+        assembler = os.environ.get("LLRM_A64_CLANG", "")
+        if not assembler or lacks_aarch64(assembler):
+            sys.exit("qbhang: arm64 units with inline asm need LLRM_A64_CLANG naming a clang with the AArch64 target; without one they read as refusals")
     per_target = []
     for target in TARGETS:
         os.environ["QB_MAKE_TARGET"] = target
