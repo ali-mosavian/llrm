@@ -275,6 +275,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [m16-scale-sink-card](m16-scale-sink-card.md) | m16: a scaled index sunk into an inner loop it cannot fold into; making it apart grew -Os (review 2027-01-14) |
 | [m16-far-winner-card](m16-far-winner-card.md) | m16: far arrays at one index keep a scaled index past the LSR complexity limit; a held-register vote spilled (review 2027-01-14) |
 | [m16-index-pointer-card](m16-index-pointer-card.md) | m16: four loop indices on three index registers; one pointer for `i+j` estimated 6% (design only, review 2027-01-14) |
+| [m16-wide-address-card](m16-wide-address-card.md) | m16: a 32-bit address in place of index-register juggling; 2 certain sites, both cold (design only, review 2027-01-14) |
 | [m32-io-clocks](m32-io-clocks.md) | m32 file programs: clocks against main and gcc/clang |
 | [m68k-alloca](m68k-alloca.md) | M68K-ALLOCA: DynamicStackAlloc at m68k |
 | [m68k-bitcount-cells](m68k-bitcount-cells.md) | M68K-BITCOUNT: whole-program bytes against the gcc-style call form (68020) |
