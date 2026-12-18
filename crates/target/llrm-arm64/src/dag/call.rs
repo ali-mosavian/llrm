@@ -44,10 +44,28 @@ use llrm_sdag::actions::LoadExt;
 use crate::reg;
 
 /// The registers a call clobbers that the scheduler's live-register check reads
-/// (`CheckForLiveRegDefMasked`): the condition flags. The AAPCS caller-saved
-/// registers are not listed: nothing but a glued argument copy holds one across
-/// a call. DEVIATE: the pin's mask lists them; owner arm64, exit 2026-11-30.
-const CALL_CLOBBERS: [u16; 1] = [llrm_dagisel::generated::aarch64::ids::reg::NZCV];
+/// (`CheckForLiveRegDefMasked`, ScheduleDAGRRList.cpp:1289: every live physical
+/// register the mask clobbers; the mask of the pin is the complement of
+/// CSR_AArch64_AAPCS, AArch64CallingConvention.td:594: `x19`-`x28`, `lr`, `fp`,
+/// `d8`-`d15`). Listed: the flags and `x0`-`x18`, `w0`-`w18`.
+/// Premise: our scheduler tracks only registers that have a pin number
+/// (`Aarch64Ids::pin_register`: the general registers and the flags; `v3` has
+/// none, `dag/ids.rs` test), so a caller-saved vector register (`v0`-`v7`,
+/// `v16`-`v31`, the upper halves of `v8`-`v15`) can never be a live definition
+/// here and is not listed.
+const CALL_CLOBBERS: [u16; 39] = call_clobbers();
+
+const fn call_clobbers() -> [u16; 39] {
+    use llrm_dagisel::generated::aarch64::ids::reg;
+    let mut out = [reg::NZCV; 39];
+    let mut at = 0;
+    while at < 19 {
+        out[1 + at] = reg::W0 + at as u16;
+        out[20 + at] = reg::X0 + at as u16;
+        at += 1;
+    }
+    out
+}
 
 /// `AArch64ISD::RET_GLUE`, the pin's number.
 pub const RET_GLUE: u16 = llrm_dagisel::generated::aarch64::ids::isd::RET_GLUE;
@@ -818,5 +836,24 @@ impl TargetCalling for Aarch64Calling {
         operands[0] = chain;
         operands.extend(glue);
         dag.get_node(llrm_codegen::backend::selectiondag::isd::ISD::Target(RET_GLUE), EVT::OTHER, &operands)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CALL_CLOBBERS;
+    use llrm_dagisel::generated::aarch64::ids::reg;
+
+    /// The pin's call mask lists the caller-saved registers, not the flags
+    /// alone (ScheduleDAGRRList.cpp:1387 reads it for a call): `x0`, `w0`, `x18`
+    /// were missing; `x19` and the frame and link registers are preserved.
+    #[test]
+    fn a_call_mask_lists_the_caller_saved_general_registers() {
+        for one in [reg::NZCV, reg::X0, reg::W0, reg::X17, reg::W17, reg::X18, reg::W18] {
+            assert!(CALL_CLOBBERS.contains(&one), "{one} missing");
+        }
+        for kept in [reg::X19, reg::W19, reg::X28, reg::FP, reg::LR] {
+            assert!(!CALL_CLOBBERS.contains(&kept), "{kept} is preserved by a call");
+        }
     }
 }
