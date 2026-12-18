@@ -42,7 +42,8 @@ fn one(body: &str) -> String {
 }
 
 /// Rule 1 (`AArch64ISelLowering.cpp:20480`): a shift pair whose inner shift
-/// has another use stays two shifts: not an `and` (equal amounts are another fold, not covered here).
+/// has another use stays two shifts: not an `and` (equal amounts are another
+/// fold, not covered here).
 #[test]
 fn a_shared_inner_shift_keeps_the_pair() {
     let text = one("  %s = lshr i32 %x, 7\n  store i32 %s, ptr %p\n  %l = shl i32 %s, 3\n  ret i32 %l");
@@ -61,9 +62,8 @@ fn a_shl_then_srl_is_a_bitfield_extract() {
 /// [t, w, uxtw #2]`, no mask.
 #[test]
 fn an_int_table_index_keeps_its_shift_for_the_scaled_load() {
-    let text = one(
-        "  %s = lshr i32 %x, 7\n  %z = zext i32 %s to i64\n  %a = getelementptr inbounds i32, ptr %t, i64 %z\n  \
-         %v = load i32, ptr %a\n  ret i32 %v",
-    );
+    let text =
+        one("  %s = lshr i32 %x, 7\n  %z = zext i32 %s to i64\n  %a = getelementptr inbounds i32, ptr %t, i64 %z\n  \
+         %v = load i32, ptr %a\n  ret i32 %v");
     assert!(text.contains("uxtw #2]") && !text.contains("and "), "{text}");
 }
