@@ -1285,8 +1285,8 @@ fn disjoint_root(
     vt: EVT,
     level: CombineLevel,
 ) -> ISD {
-    use crate::backend::selectiondag::dag::DagConfig;
     use crate::backend::selectiondag::Features;
+    use crate::backend::selectiondag::dag::DagConfig;
     let tli = TargetLowering::x86_32(Features::default(), super::super::mvt::MVT::I32);
     let mut dag = SelectionDAG::new(DagConfig { add_to_or_disjoint: true, ..Default::default() });
     let x = dag.get_register(vt, 5);
