@@ -105,6 +105,7 @@ const COVERAGE: &[(&str, Shown)] = &[
             "test_a_small_leaf_the_callers_check_covers_goes_unchecked",
         ]),
     ),
+    ("runtimeframe", By(&["a_function_framed_by_its_runtime_keeps_its_convention"])),
     ("dereferenceable", By(&["test_a_reference_parameter_is_dereferenceable"])),
     (
         "align",
