@@ -272,6 +272,10 @@ pub struct Calling {
     /// states its own (`[abi.<family>] private = "..."`): Win64 has one
     /// convention for every function, `fastcc` included.
     pub abi_private: BTreeMap<String, String>,
+    /// The conventions a private function must have to take its family's
+    /// `private`, where the family names them (`private_from`): by default
+    /// every family's own convention, which a marked one is not.
+    pub abi_private_from: BTreeMap<String, Vec<String>>,
     /// The convention an instrument gives private functions in place of
     /// `private` (`LLRM_PRIVATE_WATCALL`), to compare the two. Never a default.
     pub private_instrument: Option<String>,
@@ -358,6 +362,7 @@ impl Calling {
             .to_owned();
         let mut abis = BTreeMap::new();
         let mut abi_private = BTreeMap::new();
+        let mut abi_private_from = BTreeMap::new();
         for (family, one) in
             table.get("abi").and_then(toml::Value::as_table).ok_or("calling.toml: no [abi.<family>]")?
         {
@@ -371,6 +376,15 @@ impl Calling {
                 let private =
                     private.as_str().ok_or_else(|| format!("calling.toml: abi.{family}.private is not a name"))?;
                 abi_private.insert(family.clone(), private.to_owned());
+            }
+            if let Some(from) = one.as_table().and_then(|one| one.get("private_from")) {
+                let names = from
+                    .as_array()
+                    .and_then(|names| {
+                        names.iter().map(|one| one.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>()
+                    })
+                    .ok_or_else(|| format!("calling.toml: abi.{family}.private_from is not a list of names"))?;
+                abi_private_from.insert(family.clone(), names);
             }
         }
         for (name, value) in table
@@ -407,7 +421,7 @@ impl Calling {
             .get("private_instrument")
             .map(|one| one.as_str().map(str::to_owned).ok_or("calling.toml: `private_instrument` names a convention"))
             .transpose()?;
-        let calling = Self { conventions, abis, default, private, abi_private, private_instrument };
+        let calling = Self { conventions, abis, default, private, abi_private, abi_private_from, private_instrument };
         for (key, name) in [("private", &calling.private), ("private_instrument", &calling.private_instrument)] {
             if let Some(name) = name {
                 calling
@@ -415,7 +429,7 @@ impl Calling {
                     .ok_or_else(|| format!("calling.toml: {key} is the convention {name}, which is not given"))?;
             }
         }
-        for name in calling.abi_private.values() {
+        for name in calling.abi_private.values().chain(calling.abi_private_from.values().flatten()) {
             calling
                 .named(name)
                 .ok_or_else(
@@ -449,6 +463,20 @@ impl Calling {
         match self.abi_private.get(family) {
             Some(name) => self.named(name),
             None => self.private(),
+        }
+    }
+
+    /// The conventions a private function may leave for
+    /// `private_under(family)`: the family's `private_from`, else every
+    /// convention some family has.
+    pub fn private_from_under(
+        &self,
+        family: Option<&str>,
+    ) -> Vec<&Convention> {
+        let family = family.unwrap_or(&self.default);
+        match self.abi_private_from.get(family) {
+            Some(names) => names.iter().filter_map(|name| self.named(name)).collect(),
+            None => self.conventions.iter().filter(|one| self.replaceable(one)).collect(),
         }
     }
 
@@ -556,6 +584,8 @@ impl Calling {
     pub fn number_of(cc: Option<&str>) -> Option<u32> {
         match cc? {
             "cdecl" => Some(0),
+            // BASIC's own has no MIR name (`by_number`).
+            "basic" => Some(llrm_mir::opcode::BASIC),
             other => llrm_mir::opcode::CONVENTIONS
                 .iter()
                 .find(|(name, _)| name.strip_suffix("cc") == Some(other))

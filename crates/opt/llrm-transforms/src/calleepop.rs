@@ -302,6 +302,7 @@ fn privately(
             let Some(function) = module.global(*callee).function() else { return false };
             let (_, _, variadic) = module.signature(function.ty);
             !variadic
+                && !llrm_mir::facts::Facts::of(&function.attrs).runtime_frame()
                 && !refused.contains(callee)
                 && function.calling_convention != private.to
                 && private.from.contains(&function.calling_convention)

@@ -14,6 +14,10 @@ convention = "ia16"
 
 [abi.regparm3]
 convention = "regparm3"
+# A BASIC procedure nothing outside the program reaches takes registers too: BASIC's convention is the language's own, not a
+# marker the source chose. Only it: a C function marked cdecl16, watcall16 or ia16 keeps its marker.
+private = "regparm3"
+private_from = ["pascal16"]
 
 # cdecl16, m16's C ABI: Borland's medium model as `wccq` is asked for it (-mm -ecc; `_name`
 # symbols). A far call (a procedure that is exported) leaves a 4-byte return address.
