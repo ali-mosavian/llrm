@@ -581,16 +581,19 @@ fn module_listing(
 #[test]
 fn private_procedures_are_near_and_not_public() {
     // Recursive, so the pipeline cannot inline ADD away.
-    let source = "PRINT add&(40, 2); pub&(1)\n\
-        PRIVATE FUNCTION add& (a AS LONG, b AS LONG)\nIF a > 0 THEN add& = add&(a - 1, b + 1) ELSE add& = b\nEND FUNCTION\n\
+    let source = "PRINT add&(40, 2, 3, 4); pub&(1)\n\
+        PRIVATE FUNCTION add& (a AS LONG, b AS LONG, c AS LONG, d AS LONG)\n\
+        IF a > 0 THEN add& = add&(a - 1, b + 1, c + 1, d + 1) ELSE add& = b + c + d\nEND FUNCTION\n\
         FUNCTION pub& (x AS LONG)\npub& = x + 1\nEND FUNCTION\n";
     let listing = module_listing(source, "quickr");
     assert!(listing.contains("ADD proc near") && listing.contains("PUB proc far"), "{listing}");
     assert!(!listing.contains("public ADD") && listing.contains("public PUB"), "{listing}");
     assert!(listing.contains("call ADD\n") && !listing.contains("call far ptr ADD"), "{listing}");
-    // A near return address puts the first of two parameters at bp+6, not bp+8.
+    // A private procedure takes regparm3 (calling.toml `private_from`): three
+    // parameters in registers, the fourth behind a near return address at
+    // bp+4, not bp+6.
     let add = super::test_hir::between(&listing, "ADD proc near", "ADD endp");
-    assert!(add.contains("[bp+6]") && add.contains("[bp+4]") && add.contains("ret 4"), "{add}");
+    assert!(add.contains("[bp+4]") && !add.contains("[bp+6]") && add.contains("ret 2"), "{add}");
 }
 
 #[test]
