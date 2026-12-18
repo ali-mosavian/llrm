@@ -1148,8 +1148,9 @@ x:
 
 /// The new block's phi read the edges in the old phi's order, where
 /// `SplitBlockPredecessors` reads them from the back (`UpdatePHINodes`,
-/// BasicBlockUtils.cpp:1292): the preheader's phi was `[ 0, %p1 ], [ 1, %p2 ]`
-/// and the outer header's `[ %i2, %b ], [ %1, %0 ]`, the pin's the reverse.
+/// BasicBlockUtils.cpp:1292), and the outer header was split off before the
+/// preheader was made: the preheader's phi was `[ 0, %p1 ], [ 1, %p2 ]` and
+/// the outer header's `[ %i2, %b ], [ %1, %0 ]`, the pin's the reverse.
 #[test]
 fn test_a_new_blocks_phi_reads_the_edges_from_the_back_as_the_pin_does() {
     let mut module = parsed(TWO_ENTRY_NEST);
@@ -1160,8 +1161,8 @@ fn test_a_new_blocks_phi_reads_the_edges_from_the_back_as_the_pin_does() {
     assert!(text.contains("phi i32 [ %1, %0 ], [ %i2, %b ]"), "the outer header's phi:\n{text}");
 }
 
-/// The preheader and exits are grouped after the nested loop is separated,
-/// where the pin groups them first: the end CFG is the same (the outer header
+/// The preheader and exits are made before the nested loop is separated, as
+/// the pin does: the end CFG is the same (the outer header
 /// stands after the preheader, the exits are dedicated, one outer back edge).
 #[test]
 fn test_a_nest_with_two_entries_ends_as_the_pin_has_it() {

@@ -610,9 +610,8 @@ const MAX_BACKEDGES_TO_SEPARATE: usize = 8;
 /// loop, or carrying another value) go through one new block, the header of the
 /// outer loop, and the loop is left with the edges that carry the phi
 /// unchanged, which are the inner loop's. The loops are not updated but found
-/// again from the CFG, which the next round does. The preheader and exits are
-/// grouped after, not before as in `simplifyOneLoop`: the end CFG is the pin's
-/// (`test_a_nest_with_two_entries_ends_as_the_pin_has_it`).
+/// again from the CFG, which the next round does. The preheader and the exits
+/// come first, as in the pin's `simplifyOneLoop`.
 fn separated_nested_loops(
     env: Env,
     function: &mut Function,
@@ -654,6 +653,17 @@ fn separated_nested_loops_info(
             let Some(phi) = find_phi_to_partition_loops(env, &mut analyses, function, header, &in_loop) else {
                 return false;
             };
+            // `simplifyOneLoop` makes the preheader and the dedicated exits
+            // before `separateNestedLoop` (LoopSimplify.cpp:533, :544), which
+            // then splits the outer header off the preheader's edge. The batch
+            // design is kept: the round is run again for the shapes.
+            if let Some(before) = grouping_plan(function, loop_, false)
+                && !before.is_empty()
+                && before.iter().all(|(target, sources, _)| groupable(function, *target, sources))
+            {
+                group_edges(function, loop_, before);
+                return true;
+            }
             let result = function.instruction(phi).result;
             let outer: BTreeSet<i64> = function
                 .instruction(phi)
@@ -731,6 +741,70 @@ pub(crate) fn find_phi_to_partition_loops(
     None
 }
 
+/// What is to be grouped around `original`, as (target, sources, order),
+/// worked out from the loop and the edges of its blocks alone: the groupings
+/// of the header do not touch the exits' predecessors, and the blocks they
+/// make are in the loop and branch to its header. The preheader, the latch
+/// where `with_latches`, then the dedicated exits; `None` for a loop no block
+/// outside enters.
+fn grouping_plan(
+    function: &Function,
+    original: &loops::Loop,
+    with_latches: bool,
+) -> Option<Vec<(i64, BTreeSet<i64>, Order)>> {
+    let mut plan = Vec::new();
+    let outside = _outside(function, original);
+    let &parent = outside.first()?;
+    if outside.len() != 1 || function.successors(cfg::block(parent)) != [cfg::block(original.header)] {
+        plan.push((original.header, outside, Order::Split));
+    }
+    if with_latches && original.latches.len() != 1 {
+        plan.push((original.header, original.latches.clone(), Order::Backedge));
+    }
+    for target in _exits(function, original) {
+        if !_reached_only_from(function, target, &original.body) {
+            let sources = function
+                .predecessors(cfg::block(target))
+                .into_iter()
+                .map(cfg::id)
+                .filter(|from| original.body.contains(from))
+                .collect::<BTreeSet<_>>();
+            plan.push((target, sources, Order::Split));
+        }
+    }
+    Some(plan)
+}
+
+/// The groupings of `plan` made, as (bridge, target, sources): the order LLVM
+/// visits the header's predecessors in places the new blocks, so it is taken
+/// before any is grouped.
+fn group_edges(
+    function: &mut Function,
+    original: &loops::Loop,
+    plan: Vec<(i64, BTreeSet<i64>, Order)>,
+) -> Vec<(i64, i64, BTreeSet<i64>)> {
+    let header = cfg::block(original.header);
+    let (entries, latches): (Vec<BlockId>, Vec<BlockId>) =
+        function.predecessors(header).into_iter().partition(|&one| !original.body.contains(&cfg::id(one)));
+    let mut bridges = Vec::new();
+    for (target, sources, order) in plan {
+        let Some(bridge) = grouped(function, target, &sources, order) else {
+            unreachable!("groupable said it could be made");
+        };
+        if target == original.header {
+            if sources.contains(&cfg::id(entries[0])) {
+                place_carefully(function, bridge, &entries, &original.body);
+            } else if let Some(&last) = latches.last() {
+                // `insertUniqueBackedgeBlock`: right after the last backedge
+                // block.
+                function.move_block_after(bridge, last).expect("placed blocks");
+            }
+        }
+        bridges.push((cfg::id(bridge), target, sources));
+    }
+    bridges
+}
+
 /// `simplified`, `shape` being `function`'s.
 fn _simplified(
     function: &mut Function,
@@ -756,55 +830,12 @@ fn _simplified(
         if !_needs_grouping(function, &original) {
             continue;
         }
-        // What is to be grouped, as (target, sources), worked out from the loop
-        // and the edges of its blocks alone: the groupings of the
-        // header do not touch the exits' predecessors, and the
-        // blocks they make are in the loop and branch to its header.
-        let mut plan: Vec<(i64, BTreeSet<i64>, Order)> = Vec::new();
-        let outside = _outside(function, &original);
-        let Some(&parent) = outside.first() else { continue };
-        if outside.len() != 1 || function.successors(cfg::block(parent)) != [cfg::block(original.header)] {
-            plan.push((original.header, outside, Order::Split));
-        }
-        if original.latches.len() != 1 {
-            plan.push((original.header, original.latches.clone(), Order::Backedge));
-        }
-        for target in _exits(function, &original) {
-            if !_reached_only_from(function, target, &original.body) {
-                let sources = function
-                    .predecessors(cfg::block(target))
-                    .into_iter()
-                    .map(cfg::id)
-                    .filter(|from| original.body.contains(from))
-                    .collect::<BTreeSet<_>>();
-                plan.push((target, sources, Order::Split));
-            }
-        }
+        let Some(plan) = grouping_plan(function, &original, true) else { continue };
         // All or none: a grouping that cannot be made leaves the loop as it is.
         if plan.is_empty() || !plan.iter().all(|(target, sources, _)| groupable(function, *target, sources)) {
             continue;
         }
-        // The order LLVM visits the header's predecessors in places the new
-        // blocks, so it is taken before any is grouped.
-        let header = cfg::block(original.header);
-        let (entries, latches): (Vec<BlockId>, Vec<BlockId>) =
-            function.predecessors(header).into_iter().partition(|&one| !original.body.contains(&cfg::id(one)));
-        let mut bridges: Vec<(i64, i64, BTreeSet<i64>)> = Vec::new();
-        for (target, sources, order) in plan {
-            let Some(bridge) = grouped(function, target, &sources, order) else {
-                unreachable!("groupable said it could be made");
-            };
-            if target == original.header {
-                if sources.contains(&cfg::id(entries[0])) {
-                    place_carefully(function, bridge, &entries, &original.body);
-                } else if let Some(&last) = latches.last() {
-                    // `insertUniqueBackedgeBlock`: right after the last
-                    // backedge block.
-                    function.move_block_after(bridge, last).expect("placed blocks");
-                }
-            }
-            bridges.push((cfg::id(bridge), target, sources));
-        }
+        let bridges = group_edges(function, &original, plan);
         changed = true;
         for (bridge, target, sources) in &bridges {
             for index in around.get(target).cloned().unwrap_or_default() {
