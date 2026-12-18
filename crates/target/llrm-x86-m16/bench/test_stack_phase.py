@@ -14,6 +14,8 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from iced_x86 import Register
+
 REPO = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(REPO / "tools" / "dosbatch"))
@@ -91,20 +93,26 @@ def run(units: list[str], level: str, names: tuple[str, ...]) -> tuple[icount.Ru
 
 
 def traced_run(exe: Path, work: Path, where: dict[int, str], entry: int | None = None) -> tuple[icount.Run, dict[str, collections.Counter]]:
-    """The run of `exe`, counted from `entry` (the whole run where None), and SP modulo 4 each time an address of `where` runs, by its name."""
+    """The run of `exe`, counted from `entry` (the whole run where None), and SP modulo 4 each time an address of `where` runs, by its name;
+    under "frame", the counted misaligned operands addressed off BP or SP."""
     seen = collections.defaultdict(collections.Counter)
-    make = icount.Uc
+    make, misaligned = icount.Uc, icount._misaligned
+
+    def framed(uc, one):
+        on486, onp5 = misaligned(uc, one)
+        seen["frame"]["misaligned"] += on486 and one.memory_base in (Register.BP, Register.SP)
+        return on486, onp5
 
     def traced(*args):
         uc = make(*args)
         uc.hook_add(icount.UC_HOOK_CODE, lambda uc, address, _size, _data: seen[where[address]].update([uc.reg_read(icount.UC_X86_REG_SP) % 4]) if address in where else None)
         return uc
 
-    icount.Uc = traced
+    icount.Uc, icount._misaligned = traced, framed
     try:
         result = icount.run(exe, entry, work, whole=entry is None)
     finally:
-        icount.Uc = make
+        icount.Uc, icount._misaligned = make, misaligned
     if result.error:
         raise RuntimeError(result.error)
     return result, seen
@@ -181,6 +189,33 @@ class StackPhase(unittest.TestCase):
             result, seen = run_basic(source, level, counted=False)
             self.assertEqual(result.output.strip(), b"h\r\n 891", level)
             self.assertEqual(sum(seen["KERNEL"].values()), 2, level)
+
+    def test_a_procedure_called_from_a_frame_the_runtime_builds_is_laid_from_that_frame(self):
+        """A Kernel with a string local gets its frame from the runtime's entry (B$ENRA), which no instruction shows: the walk
+        counted none of it, gave Inner the wrong phase and laid its SINGLEs across dwords (82 at -O1 here; jpeg_fixed/bq16 -O2:
+        IDCT and CONVERT, +938,688 misaligned). Frame operands only: the runtime's string copies misalign data of their own."""
+        source = BASIC.replace("DECLARE FUNCTION Kernel&", "DECLARE FUNCTION Inner% (k AS INTEGER)\nDECLARE FUNCTION Kernel&", 1)
+        # A frame of 22 bytes of locals: with BP and the runtime's 10-byte header, 34 below the entry SP, 2 modulo a dword. A third
+        # argument enters Kernel at 2, where its own frame, which the walk leaves as the runtime lays it, lies on dwords.
+        source = source.replace("m AS INTEGER)", "m AS INTEGER, w AS INTEGER)").replace("(20, 1000)", "(20, 1000, 0)")
+        source = source.replace("  DIM x AS SINGLE", "  DIM t AS STRING, f AS STRING * 2\n  t = STR$(n): f = t\n  DIM x AS SINGLE", 1)
+        source = source.replace("  Kernel& = CLNG(s * m)", "  Kernel& = CLNG(s * m) + Inner%(n) + LEN(t) + ASC(f)", 1)
+        source += """
+FUNCTION Inner% (k AS INTEGER)
+  DIM a AS SINGLE, b AS SINGLE, j AS INTEGER
+  a = .5: b = 0
+  FOR j = 1 TO k
+    b = b + a * a
+    a = a + .125
+  NEXT
+  Inner% = CINT(b)
+END FUNCTION
+"""
+        for level in ("-O1", "-O2", "-O3"):
+            result, seen = run_basic(source, level)
+            self.assertEqual(result.output.strip(), b"993 \r\n 993", level)
+            self.assertEqual(sum(seen["KERNEL"].values()), 2, level)
+            self.assertEqual(seen["frame"]["misaligned"], 0, (level, seen))
 
     def test_the_basic_module_is_entered_at_the_phase_its_runtime_states(self):
         """The walk starts the module body at `basic_module_call_phase.llrm` (datalayout.toml), which start.asm's stack gives."""

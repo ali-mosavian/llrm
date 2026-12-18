@@ -81,7 +81,15 @@ fn sites(
     slot: i64,
     shelled: bool,
 ) -> Vec<Site> {
-    let entry = if shelled { entry_bytes(procedure, slot) } else { 0 };
+    // A frame the runtime's entry call builds (B$ENRA) is BP pushed and
+    // `procedure.entry` below it, which no instruction shows.
+    let entry = if procedure.entry != 0 {
+        slot + procedure.entry
+    } else if shelled {
+        entry_bytes(procedure, slot)
+    } else {
+        0
+    };
     let mut found = Vec::new();
     for block in &procedure.body.blocks {
         let mut held = 0_i64;
