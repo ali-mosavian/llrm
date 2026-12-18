@@ -609,7 +609,7 @@ fn separated_nested_loops(
 /// [`separated_nested_loops`], and the `LoopInfo` of the last round where it
 /// built the shape itself (`None` for a shape the caller held).
 fn separated_nested_loops_info(
-    _env: Env,
+    env: Env,
     function: &mut Function,
     mut first: Option<cfg::Shape>,
 ) -> (bool, cfg::Shape, Option<llrm_mir::loopinfo::LoopInfo>) {
@@ -626,14 +626,18 @@ fn separated_nested_loops_info(
                 (shape, Some(info))
             }
         };
+        // The pin's `DT` and `AC`, built where a header phi is first asked
+        // about: no round edits the CFG before it ends in a separation.
+        let mut analyses = None;
         let separated = shape.loops.iter().any(|loop_| {
             if !(2..MAX_BACKEDGES_TO_SEPARATE).contains(&loop_.latches.len()) {
                 return false;
             }
             let header = cfg::block(loop_.header);
             let in_loop = |block: BlockId| loop_.body.contains(&cfg::id(block));
-            fold_degenerate_header_phis(function, header, &in_loop);
-            let Some(phi) = find_phi_to_partition_loops(function, header, &in_loop) else { return false };
+            let Some(phi) = find_phi_to_partition_loops(env, &mut analyses, function, header, &in_loop) else {
+                return false;
+            };
             let result = function.instruction(phi).result;
             let outer: BTreeSet<i64> = function
                 .instruction(phi)
@@ -662,85 +666,53 @@ fn separated_nested_loops_info(
     }
 }
 
-/// The first step of [`findPHIToPartitionLoops`]: "a degenerate PHI already,
-/// don't modify it!" (`simplifyInstruction(PN)`: the phi is replaced by its
-/// value and erased). The case that matters for the partition is a header phi
-/// whose every incoming value but itself is one value `v`: the phi that keeps
-/// a value through the inner loop once the outer edges are split off. Without
-/// it the partition finds the same phi again and splits again, one empty block
-/// a round (`computed_goto` wasm: eleven in front of the dispatch). `v` is a
-/// constant, an argument or a value defined outside the loop, so it dominates
-/// the header; the other simplifications `simplifyInstruction` knows are left
-/// to the instsimplify before.
-fn fold_degenerate_header_phis(
+/// [`findPHIToPartitionLoops`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/LoopSimplify.cpp#L170):
+/// the phis of `header` in order: one `simplifyInstruction` folds is replaced
+/// by its value and erased ("a degenerate PHI already, don't modify it!"),
+/// the first that a backedge carries unchanged (an incoming value of itself
+/// from a block of the loop) is the mark of an inner loop whose back edge
+/// `separateNestedLoop` splits from the outer loop's. `analyses` are the
+/// query's `DT` and `AC`, built on first use.
+pub(crate) fn find_phi_to_partition_loops(
+    env: Env,
+    analyses: &mut Option<llrm_mir::valuetracking::FunctionAnalyses>,
     function: &mut Function,
     header: BlockId,
     in_loop: &dyn Fn(BlockId) -> bool,
-) {
+) -> Option<InstId> {
     for phi in edges::phis(function, header) {
-        let Some(result) = function.instruction(phi).result else { continue };
-        let mut unique: Option<Operand> = None;
-        let mut degenerate = true;
-        for pair in function.instruction(phi).operands.chunks(2) {
-            if pair[0] == Operand::Value(result) {
-                continue;
-            }
-            match unique {
-                None => unique = Some(pair[0]),
-                Some(one) if one == pair[0] => {}
-                Some(_) => {
-                    degenerate = false;
-                    break;
-                }
-            }
-        }
-        let Some(value) = unique.filter(|_| degenerate) else { continue };
-        let outside = match value {
-            Operand::Constant(_) => true,
-            Operand::Value(id) => match function.value(id).def {
-                llrm_mir::module::ValueDef::Argument(_) => true,
-                llrm_mir::module::ValueDef::Instruction(inst) => {
-                    function.parent(inst).is_some_and(|block| !in_loop(block))
-                }
-            },
-            _ => false,
-        };
-        if outside {
+        let held = analyses.get_or_insert_with(|| {
+            llrm_mir::valuetracking::FunctionAnalyses::of(env.context, env.globals, env.metadata, env.layout, function)
+        });
+        let folded = llrm_mir::simplify::simplify_instruction_in(
+            env.context,
+            env.globals,
+            env.layout,
+            Some(&*held),
+            function,
+            phi,
+        );
+        let result = function.instruction(phi).result;
+        if let (Some(value), Some(result)) = (folded, result) {
             function.replace_all_uses_with(result, value);
             function.erase(phi).expect("its uses were replaced");
+            continue;
+        }
+        let carried = function
+            .instruction(phi)
+            .operands
+            .chunks(2)
+            .any(
+                |pair| matches!(
+                    (pair[0], pair[1]),
+                    (Operand::Value(value), Operand::Block(from)) if Some(value) == result && in_loop(from)
+                ),
+            );
+        if carried {
+            return Some(phi);
         }
     }
-}
-
-/// [`findPHIToPartitionLoops`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/LoopSimplify.cpp#L297):
-/// a phi of `header` that a backedge carries unchanged (an incoming value of
-/// itself from a block of the loop), the mark of an inner loop whose back edge
-/// `separateNestedLoop` splits from the outer loop's. First of the translation
-/// (rank 22, w12): the pass still gives a loop one latch. DEVIATE: the pin
-/// first replaces a phi `simplifyInstruction` folds; that is left to the
-/// instsimplify the pipeline runs before (exit 2026-11-14).
-pub(crate) fn find_phi_to_partition_loops(
-    function: &Function,
-    header: BlockId,
-    in_loop: &dyn Fn(BlockId) -> bool,
-) -> Option<InstId> {
-    edges::phis(function, header)
-        .into_iter()
-        .find(
-            |&phi| {
-                let result = function.instruction(phi).result;
-                function
-                    .instruction(phi)
-                    .operands
-                    .chunks(2)
-                    .any(
-                        |pair| matches!(
-                            (pair[0], pair[1]),
-                            (Operand::Value(value), Operand::Block(from)) if Some(value) == result && in_loop(from)
-                        ),
-                    )
-            },
-        )
+    None
 }
 
 /// `simplified`, `shape` being `function`'s.

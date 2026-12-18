@@ -750,7 +750,7 @@ out:
 /// one latch. `findPHIToPartitionLoops` names the phi that tells them apart.
 #[test]
 fn test_a_header_phi_a_backedge_carries_unchanged_partitions_the_loops() {
-    let module = parsed(
+    let mut module = parsed(
         "define i32 @f(i32 %n, ptr %p) {
 entry:
   br label %h
@@ -777,15 +777,17 @@ x:
 }
 ",
     );
-    let (_, _, function) = module.functions().next().unwrap();
+    let (context, function) = module.function_mut("f").expect("@f");
     let block =
         |name: &str| *function.layout().iter().find(|&&one| function.block(one).name.as_deref() == Some(name)).unwrap();
     let (h, a, b) = (block("h"), block("a"), block("b"));
     let in_loop = |one| one == h || one == a || one == b;
-    let found = super::find_phi_to_partition_loops(function, h, &in_loop).expect("a phi");
+    let layout = Default::default();
+    let env = Env::bare(context, &layout);
+    let found = super::find_phi_to_partition_loops(env, &mut None, function, h, &in_loop).expect("a phi");
     assert_eq!(function.value(function.instruction(found).result.unwrap()).name.as_deref(), Some("i"));
     // From outside the loop, or as another value, it is no mark.
-    assert_eq!(super::find_phi_to_partition_loops(function, h, &|one| one == h || one == b), None);
+    assert_eq!(super::find_phi_to_partition_loops(env, &mut None, function, h, &|one| one == h || one == b), None);
 }
 
 /// n1 (rank 22): the pin nests the loops of `h` (`a` carries `%i` back to it,
@@ -1043,4 +1045,71 @@ fn test_simplified_keeping_builds_one_forest_and_hands_it_back_when_nothing_chan
     assert_eq!(held.loops.top_level_loops().count(), 1);
     let tail = *function.layout().last().expect("a block");
     assert!(held.tree.dominates(function.entry().expect("entry"), tail), "the tree is the function's");
+}
+
+/// `%p` below is `phi [7, undef, itself]`: `simplifyPHI` folds it to 7 (the
+/// constant is not poison), so `findPHIToPartitionLoops` finds no phi that
+/// partitions and the loop keeps one latch. llrm kept `%p`, split a nested
+/// loop off it and left a block and a second loop where the pin has none.
+#[test]
+fn test_a_header_phi_of_a_constant_and_undef_is_folded_before_the_partition() {
+    let mut module = parsed(&with_header_phi("[ 7, %entry ], [ undef, %l1 ], [ %p, %l2 ]"));
+    let (context, function) = module.function_mut("f").expect("@f");
+    assert!(simplified(context, function));
+    let shape = cfg::Shape::of(function);
+    assert_eq!(shape.loops.len(), 1, "{}", printed(&module));
+    assert!(shape.loops[0].latches.len() == 1, "{}", printed(&module));
+    assert!(!printed(&module).contains("%p = phi"), "{}", printed(&module));
+}
+
+/// `phi [%x, undef, itself]` with `%x` defined in a loop block does not fold:
+/// `%x` does not dominate the header, and `simplifyPHI` asks it
+/// (`valueDominatesPHI`). The loops are nested as before.
+#[test]
+fn test_a_header_phi_of_a_value_the_header_does_not_dominate_is_not_folded() {
+    let mut module = parsed(&with_header_phi("[ %x, %l1 ], [ undef, %entry ], [ %p, %l2 ]"));
+    let (context, function) = module.function_mut("f").expect("@f");
+    assert!(simplified(context, function));
+    let shape = cfg::Shape::of(function);
+    assert_eq!(shape.loops.len(), 2, "{}", printed(&module));
+    assert!(printed(&module).contains("%p = phi"), "{}", printed(&module));
+}
+
+/// @f: a loop with two latches `l1` and `l2` and the header phi `%p` built
+/// from `incoming`, a counter phi `%i` that both latches advance.
+fn with_header_phi(incoming: &str) -> String {
+    format!(
+        "define i32 @f(i32 %n, i1 %c1, i1 %c2) {{
+entry:
+  br label %h
+
+h:
+  %p = phi i32 {incoming}
+  %i = phi i32 [ 0, %entry ], [ %i1, %l1 ], [ %i2, %l2 ]
+  %e = icmp eq i32 %i, %n
+  br i1 %e, label %out, label %b
+
+b:
+  br i1 %c1, label %l1, label %m
+
+m:
+  br i1 %c2, label %l2, label %out2
+
+l1:
+  %x = add i32 %i, 1
+  %i1 = add i32 %i, 1
+  br label %h
+
+l2:
+  %i2 = add i32 %i, 2
+  br label %h
+
+out:
+  ret i32 %p
+
+out2:
+  ret i32 0
+}}
+"
+    )
 }
