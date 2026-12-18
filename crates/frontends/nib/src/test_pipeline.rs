@@ -53,8 +53,9 @@ fn test_a_frame_larger_than_the_start_stack_adds_a_stack_segment() {
     let (listing, object) = _stack_of("bigframe").unwrap();
     // `print` takes its integer in AX: the chain is a word shorter than with
     // the stack convention. The listing saves `di` alone: both fills are `rep
-    // stos`, one word of saves, 4616.
-    assert!(listing.contains(".stack 4616"), "{listing}");
+    // stos`, one word of saves, 4616; and 4 more where the array's slot is
+    // laid on a dword (stackphase.rs).
+    assert!(listing.contains(".stack 4620"), "{listing}");
     assert!(object.windows(5).any(|one| one == b"STACK"));
 }
 

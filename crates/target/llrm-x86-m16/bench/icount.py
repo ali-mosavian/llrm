@@ -16,6 +16,7 @@ import io
 import os
 import struct
 import sys
+import tomllib
 from pathlib import Path
 from dataclasses import field
 from dataclasses import dataclass
@@ -33,8 +34,8 @@ LOAD = PSP + 0x10  # the image's first paragraph
 MEMORY_KINDS = {OpKind.MEMORY, OpKind.MEMORY_SEG_SI, OpKind.MEMORY_SEG_ESI, OpKind.MEMORY_SEG_RSI, OpKind.MEMORY_ESDI, OpKind.MEMORY_ESEDI, OpKind.MEMORY_ESRDI}
 RETURNS = {Mnemonic.RET, Mnemonic.RETF}
 
-# The 486's extra clocks for an operand across a dword boundary (i486 data sheet 240440-002, 10.1, assumption 2).
-MISALIGNED_CLOCKS = 3
+# The 486's extra clocks for an operand across a dword boundary, as its CPU file states them (the compiler's price too).
+MISALIGNED_CLOCKS = tomllib.loads((Path(__file__).resolve().parents[4] / "machine/tune/x86/i486.toml").read_text())["misaligned_dword_clocks"]
 
 
 @dataclass

@@ -301,6 +301,7 @@ pub mod slotcopies;
 pub mod slots;
 pub mod splitparams;
 pub mod stackcoloring;
+pub mod stackphase;
 pub mod stackusage;
 pub mod stepflags;
 pub mod valuetrack;
