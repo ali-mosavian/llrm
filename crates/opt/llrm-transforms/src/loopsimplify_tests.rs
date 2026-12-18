@@ -11,7 +11,15 @@ use llrm_analysis::cfg;
 use llrm_analysis::graph::loops;
 use llrm_mir::module::Module;
 
-use super::{grouped, simplified};
+use super::{Env, grouped};
+
+/// `super::simplified` on a function that names no global and no metadata.
+fn simplified(
+    context: &llrm_mir::context::Context,
+    function: &mut llrm_mir::module::Function,
+) -> bool {
+    super::simplified(Env::bare(context, &Default::default()), function)
+}
 
 fn parsed(text: &str) -> Module {
     llrm_mir::parse::module(text).unwrap_or_else(|error| panic!("{error}\n{text}"))
@@ -147,11 +155,11 @@ b3:
         );
         let mut module = parsed(&text);
         let (header_at, exit_at) = (at(&module, "b1"), at(&module, "b3"));
-        let (_, function) = module.function_mut("f").expect("@f");
-        let changed = simplified(function);
+        let (context, function) = module.function_mut("f").expect("@f");
+        let changed = simplified(context, function);
         assert!(changed);
         assert_eq!(llrm_mir::verify::verify(&module), Vec::<String>::new());
-        let (_, function) = module.function_mut("f").expect("@f");
+        let (context, function) = module.function_mut("f").expect("@f");
         let graph = cfg::graph(function);
         let found = loops::loops(&graph, Some(cfg::id(function.entry().unwrap())));
         assert_eq!(found.len(), 1);
@@ -169,7 +177,7 @@ b3:
             .collect::<BTreeSet<_>>();
         assert_ne!(exits, BTreeSet::from([exit_at]));
         assert!(exits.iter().all(|at| predecessors[at].iter().all(|a| loop_.body.contains(a))));
-        assert!(!simplified(function));
+        assert!(!simplified(context, function));
         printed(&module);
     }
 }
@@ -338,9 +346,9 @@ out:
 }
 ";
     let mut module = parsed(text);
-    let (_, function) = module.function_mut("f").expect("@f");
+    let (context, function) = module.function_mut("f").expect("@f");
     let before = function.clone();
-    assert!(!simplified(function));
+    assert!(!simplified(context, function));
     assert_eq!(*function, before);
 }
 
@@ -369,15 +377,15 @@ out:
 }
 ";
     let mut module = parsed(text);
-    let (_, function) = module.function_mut("f").expect("@f");
-    assert!(simplified(function), "the self loop at %head gets a preheader");
+    let (context, function) = module.function_mut("f").expect("@f");
+    assert!(simplified(context, function), "the self loop at %head gets a preheader");
     let after = printed(&module);
     // %b0 no longer branches to %head: a block of its own does, and it is
     // %head's only way in from outside.
     assert!(!after.contains("b0:\n  br i1 %c, label %head,"), "{after}");
     assert_eq!(after.matches("label %head").count(), 2, "the preheader's branch and the self loop's: {after}");
-    let (_, function) = module.function_mut("f").expect("@f");
-    assert!(!simplified(function), "a second run changes nothing");
+    let (context, function) = module.function_mut("f").expect("@f");
+    assert!(!simplified(context, function), "a second run changes nothing");
 }
 
 #[test]
@@ -396,9 +404,9 @@ b2:
 }
 ",
     );
-    let (_, function) = module.function_mut("f").expect("@f");
+    let (context, function) = module.function_mut("f").expect("@f");
     let before = function.clone();
-    assert!(!simplified(function));
+    assert!(!simplified(context, function));
     assert_eq!(*function, before);
 }
 
@@ -442,7 +450,7 @@ fn corpus_simplified() -> Vec<(String, Vec<usize>, Vec<usize>, bool)> {
             .filter_map(|(_, global, _)| global.name.owned())
             .collect();
         for function_name in names {
-            let (_, function) = module.function_mut(&function_name).unwrap();
+            let (context, function) = module.function_mut(&function_name).unwrap();
             // DEVIATE: a loop whose header is a landing pad (ON ERROR and
             // RESUME) is left alone (`ehprepare` takes one pad); it
             // is not counted.
@@ -454,9 +462,9 @@ fn corpus_simplified() -> Vec<(String, Vec<usize>, Vec<usize>, bool)> {
                     .collect::<Vec<_>>()
             };
             let before = latches(function);
-            simplified(function);
+            simplified(context, function);
             let after = latches(function);
-            let again = simplified(function);
+            let again = simplified(context, function);
             out.push((format!("{name}/@{function_name}"), before, after, again));
         }
         assert_eq!(llrm_mir::verify::verify(&module), Vec::<String>::new(), "{name}");
@@ -504,7 +512,7 @@ fn loops_already_in_simplified_form_make_no_copy_of_the_function() {
         let llrm_mir::GlobalKind::Function(function) = &mut module.globals[function.0 as usize].kind else {
             panic!("a function")
         };
-        simplified(function)
+        simplified(&module.context, function)
     };
     assert!(!changed, "a loop in the form was changed");
 }
@@ -533,8 +541,8 @@ guard:
 }
 ",
     );
-    let (_, function) = module.function_mut("f").expect("@f");
-    assert!(simplified(function));
+    let (context, function) = module.function_mut("f").expect("@f");
+    assert!(simplified(context, function));
     let order: Vec<&str> =
         function.layout().iter().map(|&one| function.block(one).name.as_deref().unwrap_or("new")).collect();
     assert_eq!(order, ["entry", "side", "new", "head", "new", "guard"]);
@@ -576,8 +584,8 @@ exit:
 }
 ",
     );
-    let (_, function) = module.function_mut("f").expect("@f");
-    assert!(simplified(function));
+    let (context, function) = module.function_mut("f").expect("@f");
+    assert!(simplified(context, function));
     let order: Vec<&str> =
         function.layout().iter().map(|&one| function.block(one).name.as_deref().unwrap_or("new")).collect();
     assert_eq!(order, ["entry", "h1", "new", "b1", "h2", "b2", "exit"]);
@@ -656,15 +664,15 @@ lp:
 }
 ";
     let mut module = parsed(text);
-    let (_, function) = module.function_mut("f").expect("@f");
-    assert!(simplified(function), "the two invoke latches get one backedge block");
+    let (context, function) = module.function_mut("f").expect("@f");
+    assert!(simplified(context, function), "the two invoke latches get one backedge block");
     let after = printed(&module);
     assert_eq!(after.matches("to label %head unwind").count(), 0, "{after}");
     assert_eq!(after.matches("unwind label %lp").count(), 2, "{after}");
-    let (_, function) = module.function_mut("f").expect("@f");
+    let (context, function) = module.function_mut("f").expect("@f");
     let shape = cfg::Shape::of(function);
     assert_eq!(shape.loops.iter().map(|one| one.latches.len()).collect::<Vec<_>>(), [1]);
-    assert!(!simplified(function), "a second run changes nothing");
+    assert!(!simplified(context, function), "a second run changes nothing");
 }
 
 /// A loop headed by a landing pad (ON ERROR, RESUME) is left alone: the pin
@@ -699,8 +707,8 @@ out:
 }
 ";
     let mut module = parsed(text);
-    let (_, function) = module.function_mut("f").expect("@f");
-    assert!(!simplified(function), "a pad is not split");
+    let (context, function) = module.function_mut("f").expect("@f");
+    assert!(!simplified(context, function), "a pad is not split");
     let after = printed(&module);
     assert_eq!(after.matches("landingpad").count(), 1, "one pad in the function: {after}");
 }
@@ -731,10 +739,10 @@ out:
 }
 ",
     );
-    let (_, function) = module.function_mut("f").expect("@f");
+    let (context, function) = module.function_mut("f").expect("@f");
     // `simplified` checks the kept loops against a new shape's under
     // `cfg!(test)`.
-    simplified(function);
+    simplified(context, function);
 }
 
 /// n1 (rank 22): `a` carries `%i` unchanged to the header, `b` carries the
@@ -812,8 +820,8 @@ x:
 }
 ",
     );
-    let function = module.function_mut("f").expect("@f").1;
-    assert!(simplified(function));
+    let (context, function) = module.function_mut("f").expect("@f");
+    assert!(simplified(context, function));
     let shape = cfg::Shape::of(function);
     assert_eq!(shape.loops.len(), 2, "{}", printed(&module));
     let (small, large) = if shape.loops[0].body.len() < shape.loops[1].body.len() { (0, 1) } else { (1, 0) };
@@ -831,9 +839,9 @@ fn test_a_simplified_function_derives_one_shape() {
     let mut module = parsed(
         "define i16 @f(i16 %n) {\nb0:\n  br label %l\n\nl:\n  %i = phi i16 [ 0, %b0 ], [ %j, %l ]\n  %j = add i16 %i, 1\n  %g = icmp slt i16 %j, %n\n  br i1 %g, label %l, label %x\n\nx:\n  ret i16 %j\n}\n",
     );
-    let function = module.function_mut("f").expect("@f").1;
+    let (context, function) = module.function_mut("f").expect("@f");
     let before = get(Event::Shapes);
-    assert!(!simplified(function));
+    assert!(!simplified(context, function));
     let derived = get(Event::Shapes) - before;
     assert_eq!(derived, 1, "{derived} shapes derived for a function that needed nothing");
 }
@@ -901,9 +909,9 @@ b5:
 }
 ";
     let mut module = parsed(text);
-    let (_, function) = module.function_mut("f").expect("@f");
+    let (context, function) = module.function_mut("f").expect("@f");
     let before = function.layout().len();
-    simplified(function);
+    simplified(context, function);
     let after = function.layout().len();
     assert!(after <= before + 1, "{before} blocks became {after}: the unique back edge is one block");
 }
@@ -1010,8 +1018,8 @@ declare i32 @next(i32)
 #[test]
 fn test_simplified_keeping_hands_back_nothing_when_a_loop_changed() {
     let mut module = parsed(TWO_ENTRIES);
-    let (_, function) = module.function_mut("f").expect("@f");
-    let (changed, held) = super::simplified_keeping(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    let (changed, held) = super::simplified_keeping(Env::bare(context, &Default::default()), function);
     assert!(changed, "the two entries are grouped");
     assert!(held.is_none(), "the forest of the function before the change is not handed back");
 }
@@ -1025,9 +1033,9 @@ fn test_simplified_keeping_builds_one_forest_and_hands_it_back_when_nothing_chan
     let mut module = parsed(
         "define i16 @f(i16 %n) {\nb0:\n  br label %h\n\nh:\n  %i = phi i16 [ 0, %b0 ], [ %j, %h ]\n  %j = add i16 %i, 1\n  %c = icmp slt i16 %j, %n\n  br i1 %c, label %h, label %x\n\nx:\n  ret i16 %j\n}\n",
     );
-    let (_, function) = module.function_mut("f").expect("@f");
+    let (context, function) = module.function_mut("f").expect("@f");
     let forests = llrm_mir::counts::get(llrm_mir::counts::Event::Forests);
-    let (changed, held) = super::simplified_keeping(function);
+    let (changed, held) = super::simplified_keeping(Env::bare(context, &Default::default()), function);
     let built = llrm_mir::counts::get(llrm_mir::counts::Event::Forests) - forests;
     assert!(!changed);
     let held = held.expect("nothing changed: the check's tree and loops are handed back");

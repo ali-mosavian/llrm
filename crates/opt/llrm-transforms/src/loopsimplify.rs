@@ -200,7 +200,14 @@ impl FunctionPass for LoopSimplify {
         #[cfg(test)]
         SHAPE_COPIES.with(|count| count.set(count.get() + 1));
         let shape = (*held).clone();
-        if simplified_given(unit.function, Some(shape)) { PreservedAnalyses::none() } else { PreservedAnalyses::all() }
+        let outer = analyses.outer();
+        let env =
+            Env { context: &*unit.context, globals: &outer.globals, metadata: unit.metadata, layout: unit.layout };
+        if simplified_given(env, unit.function, Some(shape)) {
+            PreservedAnalyses::none()
+        } else {
+            PreservedAnalyses::all()
+        }
     }
 }
 
@@ -495,9 +502,34 @@ fn visit_order(
     order
 }
 
+/// What `simplifyInstruction` reads besides the function, the inputs of the
+/// pin's `SimplifyQuery{DL, DT, AC}`: the loop passes hold them already, and
+/// the tree and assumptions are built from them where a round asks.
+#[derive(Clone, Copy)]
+pub struct Env<'a> {
+    pub context: &'a llrm_mir::context::Context,
+    pub globals: &'a [llrm_mir::module::GlobalValue],
+    pub metadata: &'a [llrm_mir::module::MetadataNode],
+    pub layout: &'a llrm_mir::datalayout::DataLayout,
+}
+
+impl<'a> Env<'a> {
+    /// An environment with no globals and no metadata, for a function that
+    /// calls and names none.
+    pub fn bare(
+        context: &'a llrm_mir::context::Context,
+        layout: &'a llrm_mir::datalayout::DataLayout,
+    ) -> Self {
+        Self { context, globals: &[], metadata: &[], layout }
+    }
+}
+
 /// Whether any loop changed.
-pub fn simplified(function: &mut Function) -> bool {
-    simplified_given(function, None)
+pub fn simplified(
+    env: Env,
+    function: &mut Function,
+) -> bool {
+    simplified_given(env, function, None)
 }
 
 /// A function's dominator tree and loops, as the last round of
@@ -511,8 +543,11 @@ pub struct Held {
 /// changed: they are the ones the check built, true of the function as it
 /// stands, so the caller that needs them (a `ScevSession`) does not build
 /// them again. `None` when any loop changed: the caller builds afresh.
-pub fn simplified_keeping(function: &mut Function) -> (bool, Option<Held>) {
-    let (nested, shape, info) = separated_nested_loops_info(function, None);
+pub fn simplified_keeping(
+    env: Env,
+    function: &mut Function,
+) -> (bool, Option<Held>) {
+    let (nested, shape, info) = separated_nested_loops_info(env, function, None);
     let dominance = shape.dominance.clone();
     let changed = _simplified(function, shape) | nested;
     let held = (!changed).then(|| info.map(|loops| Held { tree: dominance.shared_tree(function), loops })).flatten();
@@ -539,10 +574,11 @@ pub fn session_over(
 /// (the manager's dominator tree and loops): the first round asks it rather
 /// than building a new one.
 pub fn simplified_given(
+    env: Env,
     function: &mut Function,
     first: Option<cfg::Shape>,
 ) -> bool {
-    let (nested, shape) = separated_nested_loops(function, first);
+    let (nested, shape) = separated_nested_loops(env, function, first);
     _simplified(function, shape) | nested
 }
 
@@ -562,16 +598,18 @@ const MAX_BACKEDGES_TO_SEPARATE: usize = 8;
 /// takes the edges the preheader would have (the later grouping gives the
 /// outer loop its own preheader); exit 2026-11-14.
 fn separated_nested_loops(
+    env: Env,
     function: &mut Function,
     first: Option<cfg::Shape>,
 ) -> (bool, cfg::Shape) {
-    let (changed, shape, _) = separated_nested_loops_info(function, first);
+    let (changed, shape, _) = separated_nested_loops_info(env, function, first);
     (changed, shape)
 }
 
 /// [`separated_nested_loops`], and the `LoopInfo` of the last round where it
 /// built the shape itself (`None` for a shape the caller held).
 fn separated_nested_loops_info(
+    _env: Env,
     function: &mut Function,
     mut first: Option<cfg::Shape>,
 ) -> (bool, cfg::Shape, Option<llrm_mir::loopinfo::LoopInfo>) {

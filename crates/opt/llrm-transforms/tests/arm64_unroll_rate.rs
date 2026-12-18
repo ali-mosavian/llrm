@@ -15,7 +15,7 @@ fn a_loop_that_saves_most_of_a_clock_a_byte_is_unrolled() {
     let layout = program.layout.clone();
     let module = &mut program.modules[0];
     let (context, function) = module.function_mut("shape").expect("function");
-    llrm_transforms::loopsimplify::simplified(function);
+    llrm_transforms::loopsimplify::simplified(llrm_transforms::loopsimplify::Env::bare(context, &layout), function);
     llrm_transforms::lcssa::closed(context, &layout, function).expect("closes");
     let tti = AArch64::of_cpu("generic").expect("a cpu");
     let options = Options {

@@ -675,7 +675,15 @@ impl FunctionPass for LoopLoadElim {
     ) -> PreservedAnalyses {
         let outer = std::rc::Rc::clone(analyses.outer());
         // `eliminateLoadsAcrossLoops`: `simplifyLoop` on every loop first.
-        let (mut changed, held) = crate::loopsimplify::simplified_keeping(unit.function);
+        let (mut changed, held) = crate::loopsimplify::simplified_keeping(
+            crate::loopsimplify::Env {
+                context: &*unit.context,
+                globals: &outer.globals,
+                metadata: &outer.metadata,
+                layout: unit.layout,
+            },
+            unit.function,
+        );
 
         // Build up a worklist of inner-loops to transform to avoid iterator
         // invalidation.

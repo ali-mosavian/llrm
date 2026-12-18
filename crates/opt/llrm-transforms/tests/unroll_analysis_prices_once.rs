@@ -27,7 +27,7 @@ fn analysing_a_loop_prices_each_instruction_once_not_once_per_trip() {
     let layout =
         llrm_mir::datalayout::DataLayout::parse("e-m:e-p:32:32-f64:32:64-f80:32-n8:16:32-S128").expect("layout");
     let (context, function) = module.function_mut("f").expect("@f");
-    llrm_transforms::loopsimplify::simplified(function);
+    llrm_transforms::loopsimplify::simplified(llrm_transforms::loopsimplify::Env::bare(context, &layout), function);
     llrm_transforms::lcssa::closed(context, &layout, function).expect("closes");
     let tti = X86::of_cpu("x86-64").expect("a cpu");
     let options = Options {
