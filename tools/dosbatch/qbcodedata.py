@@ -1,5 +1,5 @@
 """Code and data of each bench program as linked, from the linker maps: Microsoft's BC with BCOM45.LIB; llrm-qb with
-BCOM45.LIB (our compiler, Microsoft's runtime); the llrm runtime in real mode (MS LINK with LLRMQB.LIB); and flat (jwlink, LE
+BCOM45.LIB (our compiler, Microsoft's runtime); the llrm runtime in real mode (jwlink); and flat (jwlink, LE
 under DOS/32A).
 
     python tools/dosbatch/qbcodedata.py [--work DIR] [SOURCE.BAS ...]
@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import re
-import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -18,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import dosbatch  # noqa: E402
 import qb32  # noqa: E402
+import qbbuild  # noqa: E402
 import qbruntime  # noqa: E402
 
 
@@ -39,44 +39,29 @@ def ms_map(path: Path) -> dict[str, int]:
 
 
 def jw_map(path: Path) -> dict[str, int]:
-    """Segment sizes of a jwlink map by kind."""
+    """Segment sizes of a jwlink map by kind; its offsets are 4 digits in real mode, 8 in flat."""
     totals = {"code": 0, "data": 0, "stack": 0}
     for line in path.read_text(errors="replace").splitlines():
-        match = re.match(r"(\S+)\s+(\S+)\s+\S+\s+[0-9a-f]{4}:[0-9a-f]{8}\s+([0-9a-f]{8})\s*$", line)
+        match = re.match(r"(\S+)\s+(\S+)\s+\S+\s+[0-9a-f]{4}:[0-9a-f]{4,8}\s+([0-9a-f]{8})\s*$", line)
         if match:
             totals[classify(match.group(1), match.group(2))] += int(match.group(3), 16)
     return totals
 
 
 def real_mode(work: Path, sources: list[Path]) -> tuple[dict, dict]:
-    """BCOM45's and the llrm runtime's maps, from one differential run: the maps are copied after each session."""
-    kept = {"ref": {}, "cand": {}}
-    original = dosbatch.run
-    sessions = iter(("ref", "cand"))
-
-    def run(jobs, where, **options):
-        results = original(jobs, where, **options)
-        side = next(sessions)
-        for job in jobs:
-            shutil.copy(where / f"{job.stem}.MAP", work / f"{side}_{job.stem}.MAP")
-            kept[side][job.stem] = work / f"{side}_{job.stem}.MAP"
-        return results
-
-    dosbatch.run = run
-    try:
-        objects = {}
-        for source in sources:
-            pair = (work / f"{source.stem}.qb45.obj", work / f"{source.stem}.llrm.obj")
-            for runtime, obj in zip(("qb45", "llrm"), pair):
-                if reason := qbruntime.compile_basic(source, obj, runtime):
-                    raise SystemExit(f"{source}: {reason}")
-            objects[source.stem] = pair
-        archive, _ = qbruntime.build(work / "archive")
-        qbruntime.differential_batch(objects, archive, work / "differential")
-    finally:
-        dosbatch.run = original
-    names = {source.stem: f"J{at:03d}" for at, source in enumerate(sources)}
-    return {n: ms_map(kept["ref"][s]) for n, s in names.items()}, {n: ms_map(kept["cand"][s]) for n, s in names.items()}
+    """The maps of llrm-qb's object linked with BCOM45 by MS LINK, and of the llrm runtime's real-mode link."""
+    jobs = []
+    for at, source in enumerate(sources):
+        obj, *libs = qbbuild.bcom45_objects(source, work)
+        jobs.append(dosbatch.Job(f"R{at:03d}", "obj", obj, objects=tuple(libs), map=True, budget_ms=2000))
+    dosbatch.run(jobs, work / "ref_run")
+    runtime = {qbbuild.REAL: qbbuild.runtime16(work / "real")}
+    ours = {}
+    for source in sources:
+        listing = work / f"{source.stem}.map16"
+        qbbuild.one_target(source, work / f"b_{source.stem}", runtime, ("-O2",), qbbuild.REAL, listing=listing)
+        ours[source.stem] = jw_map(listing)
+    return {source.stem: ms_map(work / "ref_run" / f"{job.stem}.MAP") for source, job in zip(sources, jobs)}, ours
 
 
 def bc(work: Path, sources: list[Path]) -> dict:
