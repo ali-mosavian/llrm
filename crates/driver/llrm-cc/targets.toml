@@ -215,7 +215,7 @@ datalayout = "{datalayout:x86-m32}"
 clang = ["-target", "i486-unknown-linux-gnu", "-fno-pic", "-fno-stack-protector", "-fno-asynchronous-unwind-tables", "-idirafter", "{root}/toolchain/clang/os/posix"]
 llc = ["-fobject-format=elf", "-mabi=sysv", "-mstack-alignment=16"]
 object = "elf"
-link = ["clang", "-m32", "-no-pie", "-o", "{output}", "{objects}", "-lm"]
+link = ["clang", "-m32", "-no-pie", "-o", "{output}", "{objects}", "-Wl,--as-needed", "-lm"]
 run = []
 unroll_at_o1 = true
 thread_jumps_at_o1 = true
