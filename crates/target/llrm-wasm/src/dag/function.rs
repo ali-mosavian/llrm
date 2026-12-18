@@ -81,6 +81,7 @@ pub fn builder_target(
             int_div_cheap: true,
             sdiv_pow2_stays: true,
             add_to_or_disjoint: true,
+            sub_algebra_folds: true,
             // `WebAssemblySubtarget::useAA`
             use_aa: true,
             fp_stack: false,

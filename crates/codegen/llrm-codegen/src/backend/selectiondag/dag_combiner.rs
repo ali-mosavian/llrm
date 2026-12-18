@@ -718,16 +718,6 @@ pub trait CombineHooks {
         false
     }
 
-    /// `visitSUB`'s algebraic folds (`a - (b - c)` is `a + (c - b)`, the
-    /// cancelling pairs, the constants that meet). The pin folds on every
-    /// target; here arm64 and wasm turn them on through this hook and x86-64
-    /// through `DagConfig::sub_algebra_folds`. DEVIATE SUB-ALGEBRA (owner
-    /// x86-m64, exit 2027-03-13, row SUB-ALGEBRA): off for m16, m32, 6502,
-    /// z80 and m68k; see `Tuning::sub_algebra_folds` for the numbers.
-    fn sub_algebra_folds(&self) -> bool {
-        false
-    }
-
     /// `visitSUB`'s hoists of a one-use constant out of an operand
     /// (`(x + C) - y` is `(x - y) + C`, `y - (x + C)` is `(y - x) - C`, and
     /// the two for `x - C` and `C - x`), so the constant meets the final add
@@ -4591,7 +4581,7 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         if let Some(saturated) = self.fold_sub_to_usub_sat(vt, node) {
             return Some(saturated);
         }
-        if (self.hooks.sub_algebra_folds() || self.dag.config().sub_algebra_folds)
+        if self.dag.config().sub_algebra_folds
             && let Some(folded) = self.fold_sub_algebra(vt, n0, n1)
         {
             return Some(folded);
