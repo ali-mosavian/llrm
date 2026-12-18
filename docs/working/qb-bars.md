@@ -33,6 +33,12 @@ A module whose object defines different global symbols from a bar's (`nm --defin
 
 The m68k rows read 125 of 126 at both CPUs, from different columns: `pfpu.c` needs `FE_DOWNWARD` and the other fenv modes, which the m68k `fenv.h` declares only with an FPU. At 68000 it is not buildable by gcc soft-float, the pin's clang (rc 1, same error) or ours, so the 68000 bar excludes it. At 68020 ours and the pin's clang compile it and gcc soft-float does not, so the module has no gcc cell and is excluded there too. The m68k gcc bar is mixed: `pfpu.c` goes through llrm-cc and `align8.h` is shared. The m68k libc floor is the 68020, and both columns link the same compiler-rt archive (llrm's), so neither column carries a libgcc. A 68000 build counted on a 68020 CPU is a known limit of the m68k instruction column (none exists yet); no 68000 clocks are claimed.
 
+Units: the tables count the 126 modules of the perf build (`build/hostperf/basic`). The unit-test build (`build/host/unit_tests`) compiles 217 sources, the UI modules with the Makefile's default `-DAC=1` among them; with the perf build that is 219 distinct sources, 312 compiles with their own flags. A combiner hang in a UI module at -O3 sat outside the 126 and no byte bar saw it, so the hang bar below compiles all 312.
+
+## Hang bar
+
+`tools/analysis/qbhang.py ARCH LEVEL DIST`: every unit above, compiled by `DIST/llrm-cc` under a time cap (120 s) and a memory cap (8 GB); a unit that times out, runs out of memory or crashes fails the bar (exit 1), and one over 10 s is listed. A crash is a signal or an abort or panic in a child's message, as `llrm-cc` exits 1 for a child it lost. Run it for m64, m32 and arm64 at O2, O3 and Os.
+
 ## Instructions
 
 `tools/analysis/qbclock.py build ARCH LEVEL VARIANT DIST QB_TREE OUT` for ours, gcc and clang, then `qbclock.py bench --instructions OUT_PREFIX` over the 14 `tools/bench/*.bas` programs: executed instructions (x86: `instructions:u` under perf; arm64: guest instructions under `qemu-aarch64`, one per block, the fixed-clock build), median of 3 runs (arm64: one run, the fixed-clock guest count does not move; the A/A column is the check), one cwd, equal-length exe paths, same environment, ASLR off. "ratio" is the geomean of ours/best over the programs; "worse" counts programs above 1 beyond the A/A noise of the same binary under another name; "noise" is the largest A/A spread of the level. Cycles are not judged here.
@@ -58,4 +64,5 @@ Os is not measured for instructions (it is judged by bytes).
 QB_TREE=<qb-canonical> PIN_BIN=<pin clang bin> LLRM_EXPECT_SHA=<sha of the dist> python3 tools/analysis/qbbars.py m64 O2 <dist>
 python3 tools/analysis/qbclock.py build [--detclock] m64 O2 ours <dist> <qb tree> <out>-ours   # and gcc, clang; --detclock for arm64
 python3 tools/analysis/qbclock.py bench --instructions <out>
+QB_TREE=<qb-canonical> PIN_BIN=<pin clang bin> LLRM_EXPECT_SHA=<sha of the dist> python3 tools/analysis/qbhang.py m64 O3 <dist>   # the hang bar
 ```
