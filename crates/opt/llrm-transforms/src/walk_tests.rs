@@ -4452,3 +4452,38 @@ fn test_a_list_walk_called_from_a_branch_is_not_copied_into_itself_or_its_caller
     let indirect = text.matches("call void %").count();
     assert!(indirect <= 2, "{indirect} copies of the body run `f`:\n{text}");
 }
+
+/// `depth` functions each calling the next on the path a zero argument takes
+/// (the rest of each body is too big to inline unless the argument is known),
+/// and a `@top` calling the first with zero.
+fn chain_of_calls_opened_by_a_constant(depth: usize) -> String {
+    let mut text = String::new();
+    for k in 0..depth {
+        let next = if k + 1 < depth {
+            format!("  %r = call i32 @f{}(i32 %x)\n  ret i32 %r", k + 1)
+        } else {
+            "  ret i32 1".into()
+        };
+        let work: String = (0..40)
+            .map(|i| {
+                let prev = if i == 0 { "%y".to_owned() } else { format!("%w{}", i - 1) };
+                format!("  %w{i} = xor i32 {prev}, {}\n  %q{i} = mul i32 %w{i}, {}\n", i + 7, i + 3)
+            })
+            .collect();
+        text += &format!(
+            "define i32 @f{k}(i32 %x) {{\nb0:\n  %c = icmp eq i32 %x, 0\n  br i1 %c, label %z, label %big\nz:\n{next}\nbig:\n  %y = add i32 %x, 5\n{work}  %t = add i32 %q39, %y\n  ret i32 %t\n}}\n\n"
+        );
+    }
+    text += "define i32 @top() {\nb0:\n  %r = call i32 @f0(i32 0)\n  ret i32 %r\n}\n";
+    text
+}
+
+/// The inliner's worklist of the calls a splice brings has no round cap (the
+/// pin's `Calls` in `InlinerPass::run`): nine calls opened one after another
+/// by a constant argument were inlined only four deep, `@top` still calling
+/// `@f4`, where the pin leaves `ret i32 1`.
+#[test]
+fn test_a_chain_of_calls_each_opened_by_the_last_splice_is_inlined_to_its_end() {
+    let top = walked_top(&chain_of_calls_opened_by_a_constant(9));
+    assert!(!top.contains("call"), "{top}");
+}

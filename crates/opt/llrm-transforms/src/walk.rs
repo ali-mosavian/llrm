@@ -631,9 +631,6 @@ impl ProgramPass for Walk {
                             // The calls the splice brought go to the inliner's
                             // worklist, priced and spliced before the function
                             // passes run once (`InlinerPass::run`'s `Calls`).
-                            // DEVIATE: bounded by `DEVIRT_REPEATS` rounds; the
-                            // pin's worklist has no cap. Owner w2, exit
-                            // 2026-11-12.
                             // The pin pushes every site the splice brings
                             // (`InlinedCallSites`, Inliner.cpp#L422-L444); a
                             // count against `was`
@@ -653,7 +650,6 @@ impl ProgramPass for Walk {
                                 .collect();
                             let worklisted = spliced
                                 && trials.is_empty()
-                                && repeats + 1 < DEVIRT_REPEATS
                                 && mid.iter().any(|(callee, count)| {
                                     let before =
                                         was.iter().find(|(seen, _)| seen == callee).map_or(0, |&(_, count)| count);
