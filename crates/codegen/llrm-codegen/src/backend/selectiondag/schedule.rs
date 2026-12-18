@@ -139,9 +139,10 @@ pub trait SchedInfo {
     /// `CheckForPhysRegDependency`'s `Cost < 0` (ScheduleDAGSDNodes.cpp:134,
     /// `expensiveOrImpossibleToCopy`): only a register that is costly to copy
     /// is a physical-register dependency; the pin drops the edge of every
-    /// other register (:499). DEVIATE: true for every register, the targets
-    /// that predate the rule (x86, m68k) keep all their edges. Exit: they say
-    /// which registers are costly to copy, as arm64 does.
+    /// other register (:499). DEVIATE EXTRA-PHYS-EDGES (owner x86, exit
+    /// 2027-03-13, row EXTRA-PHYS-EDGES): true for every register, so the
+    /// targets that predate the rule (x86, m68k) keep the extra edges until
+    /// their own A/B; arm64 says NZCV only.
     fn expensive_to_copy(
         &self,
         _reg: u16,
