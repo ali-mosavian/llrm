@@ -4,6 +4,12 @@ use super::{Bound, Usage, stack_to_add};
 
 const RESERVE: i64 = 512;
 const DOS: llrm_x86_m16::M16 = llrm_x86_m16::M16;
+
+/// `bytes` rounded up to a dword: m16 states the phase its start-up calls
+/// `main` at, which what an object adds to the stack keeps.
+fn dword(bytes: i64) -> i64 {
+    (bytes + 3) & !3
+}
 use crate::backend::masm::{Callee, Module, Procedure};
 use crate::model::ir::{self, Loc, Operation, Semantics};
 use crate::model::lir::{Insn, LirBlock, LirBody};
@@ -180,11 +186,22 @@ fn test_a_frame_is_counted_in_the_targets_words() {
 fn test_the_stack_to_add_is_what_the_chain_needs_beyond_the_base() {
     let one = |entry| module(vec![Procedure { entry, ..procedure("big", 0, 0, &[]) }]);
     assert_eq!(stack_to_add(&one(100), 0x800, RESERVE, Some(0xF000), &DOS), Ok(0));
-    assert_eq!(stack_to_add(&one(6010), 0x800, RESERVE, Some(0xF000), &DOS), Ok(4 + 6010 + RESERVE - 0x800));
+    assert_eq!(stack_to_add(&one(6010), 0x800, RESERVE, Some(0xF000), &DOS), Ok(dword(4 + 6010 + RESERVE - 0x800)));
     assert!(stack_to_add(&one(0xF000), 0x800, RESERVE, Some(0xF000), &DOS).unwrap_err().contains("bytes of stack"));
     // A target without segments has no such limit: a 70 KB frame was refused on
     // m32.
-    assert_eq!(stack_to_add(&one(70000), 0x800, RESERVE, None, &DOS), Ok(4 + 70000 + RESERVE - 0x800));
+    assert_eq!(stack_to_add(&one(70000), 0x800, RESERVE, None, &DOS), Ok(dword(4 + 70000 + RESERVE - 0x800)));
+}
+
+/// The bench's `frames` (nib) needed 538 bytes past the linked stack: the
+/// segment ended on a word, `main` was entered at 2 modulo a dword against the
+/// 0 the target states, and every frame the phase walk laid from it had its
+/// dword locals off a dword (jpeg_fixed -O3 +8.0% priced clocks). What is
+/// added is a dword multiple.
+#[test]
+fn test_the_stack_added_keeps_mains_phase() {
+    let program = module(vec![Procedure { entry: 2070, ..procedure("main", 0, 0, &[]) }]);
+    assert_eq!(stack_to_add(&program, 0x800, RESERVE, Some(0xF000), &DOS), Ok(540));
 }
 
 fn checked(
@@ -261,5 +278,5 @@ fn test_a_small_leaf_the_callers_check_covers_goes_unchecked() {
 fn test_a_recursive_entry_adds_the_frames_above_its_recursion() {
     let main = Procedure { entry: 6010, ..procedure("main", 0, 0, &["ping"]) };
     let program = module(vec![main, procedure("ping", 0, 0, &["pong"]), procedure("pong", 0, 0, &["ping"])]);
-    assert_eq!(stack_to_add(&program, 0x800, RESERVE, Some(0xF000), &DOS), Ok(4 + 6010 + 8 + RESERVE));
+    assert_eq!(stack_to_add(&program, 0x800, RESERVE, Some(0xF000), &DOS), Ok(dword(4 + 6010 + 8 + RESERVE)));
 }

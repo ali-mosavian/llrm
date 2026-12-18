@@ -420,6 +420,15 @@ pub fn pushed_down(
     moved_body(body, &Moves { frame: None, homes: &homes, hole: bytes })
 }
 
+/// `body` with each slot of `homes` (first byte, old to new) moved there and
+/// every other cell where it was; None where a cell names no slot.
+pub fn rehomed(
+    body: &LirBody,
+    homes: &IndexMap<i64, i64>,
+) -> Option<LirBody> {
+    moved_body(body, &Moves { frame: None, homes, hole: 0 })
+}
+
 /// The frame `frame` would be with `hole`: the same floor lowered by the hole,
 /// the selector's slots moved, and the spill slots handed out again in the
 /// order they were first made.
@@ -492,10 +501,10 @@ impl Moves<'_> {
         if home == 0 {
             return Some(0);
         }
-        let Some(frame) = self.frame else { return Some(home - self.hole) };
         if let Some(found) = self.homes.get(&home) {
             return Some(*found);
         }
+        let Some(frame) = self.frame else { return Some(home - self.hole) };
         frame.extents.iter().any(|(start, _)| *start == home).then_some(home - self.hole)
     }
 
@@ -509,12 +518,12 @@ impl Moves<'_> {
         if home == 0 {
             return Some(disp);
         }
-        let Some(frame) = self.frame else { return Some(disp - self.hole) };
         // A spill slot: where the replay put the slot, and the cell's place in
         // it.
         if let Some(found) = self.homes.get(&home) {
             return Some(disp - home + found);
         }
+        let Some(frame) = self.frame else { return Some(disp - self.hole) };
         if frame.extents.iter().any(|(start, _)| *start == home) {
             return Some(disp - self.hole);
         }

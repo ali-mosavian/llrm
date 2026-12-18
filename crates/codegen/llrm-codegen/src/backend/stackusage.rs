@@ -99,7 +99,7 @@ pub struct Usage {
 
 /// The bytes a push or an `add sp` of `at` moves; a push of what has no width
 /// is a stack slot.
-fn moved(
+pub(crate) fn moved(
     what: &crate::model::ir::Semantics,
     slot: i64,
 ) -> i64 {
@@ -120,6 +120,18 @@ pub fn frame(
     target: &dyn llrm_target::Target,
 ) -> i64 {
     let slot = target.stack_slot_bytes();
+    target.return_address_bytes(procedure.far)
+        + entry_bytes(procedure, slot)
+        + procedure.entry
+        + outgoing(procedure, slot)
+}
+
+/// Bytes `procedure`'s entry puts on the stack below its return address: the
+/// pushes, the saved BP and the locals.
+pub fn entry_bytes(
+    procedure: &masm::Procedure,
+    slot: i64,
+) -> i64 {
     let (enter, _) = masm::_frame_parts(procedure);
     let entry: i64 = enter
         .iter()
@@ -137,7 +149,7 @@ pub fn frame(
             _ => 0,
         })
         .sum();
-    target.return_address_bytes(procedure.far) + entry + procedure.entry + outgoing(procedure, slot)
+    entry
 }
 
 /// What `procedure`'s call sites have pushed when they call, the deepest.
@@ -218,7 +230,10 @@ pub fn stack_to_add(
             "the deepest chain of calls needs {need} bytes of stack, more than the {limit} a stack segment can hold"
         ));
     }
-    Ok((need - base).max(0))
+    let added = (need - base).max(0);
+    // Where the target states the phase the start-up calls `main` at, the
+    // stack it links is a dword multiple and what is added keeps it one.
+    Ok(if target.start_up_call_phase().is_some() { (added + 3) & !3 } else { added })
 }
 
 impl Usage {
