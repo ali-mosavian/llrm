@@ -192,3 +192,38 @@ m:
     let after = crate::testing::printed(&module);
     assert!(!after.contains("phi double"), "{after}");
 }
+
+const MIN_MAX: &str =
+    "declare i32 @llvm.smax.i32(i32, i32) nocallback nofree nosync nounwind speculatable willreturn memory(none)
+declare i32 @llvm.smin.i32(i32, i32) nocallback nofree nosync nounwind speculatable willreturn memory(none)
+";
+
+fn combined_f(body: &str) -> String {
+    let mut module = parsed(&format!("{MIN_MAX}\ndefine i32 @f(i32 %x, i32 %y, i1 %c, i1 %d) {{\nb0:\n{body}}}\n"));
+    let globals = module.globals.clone();
+    let metadata = module.metadata.clone();
+    let (context, function) = module.function_mut("f").expect("@f");
+    combine_with(context, &globals, &metadata, &DataLayout::default(), function, crate::combine::visit);
+    printed(&module)
+}
+
+/// `smax (select c, x, y), (select c, y, x)` is `smax x, y`
+/// (`matchSymmetricPair`, InstCombineCalls.cpp:2143): the two selects swap the
+/// same pair, so the call reads the pair. It stayed a `smax` of two selects.
+#[test]
+fn a_min_max_of_two_selects_that_swap_their_arms_reads_the_pair() {
+    let out = combined_f(
+        "  %a = select i1 %c, i32 %x, i32 %y\n  %b = select i1 %c, i32 %y, i32 %x\n  %r = call i32 @llvm.smax.i32(i32 %a, i32 %b)\n  ret i32 %r\n",
+    );
+    assert!(out.contains("call i32 @llvm.smax.i32(i32 %x, i32 %y)"), "{out}");
+    assert!(!out.contains("select"), "{out}");
+}
+
+/// Two selects on different conditions are not a pair.
+#[test]
+fn a_min_max_of_selects_on_different_conditions_keeps_them() {
+    let out = combined_f(
+        "  %a = select i1 %c, i32 %x, i32 %y\n  %b = select i1 %d, i32 %y, i32 %x\n  %r = call i32 @llvm.smax.i32(i32 %a, i32 %b)\n  ret i32 %r\n",
+    );
+    assert_eq!(out.matches("select").count(), 2, "{out}");
+}

@@ -40,7 +40,7 @@ use llrm_mir::opcode::{Attribute, Flags, Opcode};
 use llrm_mir::valuetracking::known::pointer_alignment;
 
 use crate::combine::{Combiner, Visit};
-use crate::combine_shared::query;
+use crate::combine_shared::{match_symmetric_pair, query, replace_operand};
 
 impl Combiner<'_> {
     /// `InstCombinerImpl::visitCallInst`, for the intrinsics translated so far.
@@ -48,7 +48,7 @@ impl Combiner<'_> {
         &mut self,
         call: InstId,
     ) -> Visit {
-        if self.canonicalize_constant_arg0(call) {
+        if self.visit_commutative_intrinsic(call) {
             return Visit::Changed;
         }
         if self.is_stack_restore(call) {
@@ -78,13 +78,13 @@ impl Combiner<'_> {
         if folded == Visit::None { self.replace_call_with_returned_argument(call) } else { folded }
     }
 
-    /// `canonicalizeConstantArg0ToArg1`
-    /// ([pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/InstCombine/InstCombineCalls.cpp#L920)),
-    /// for the commutative intrinsics here: `min`/`max`, the `add` and `mul`
-    /// overflow forms and `uadd.sat`/`sadd.sat`. DEVIATE: `matchSymmetricPair`
-    /// (the assume-bundle pair) is not made. Exit: with the rest of
-    /// `visitCallInst`'s commutative step, 2026-11-20.
-    fn canonicalize_constant_arg0(
+    /// `if (II->isCommutative())` of `visitCallInst`
+    /// ([pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/InstCombine/InstCombineCalls.cpp#L2143)):
+    /// the operands a pair of swapped selects (or a `smin` and `smax`) take
+    /// between them, else `canonicalizeConstantArg0ToArg1`. The commutative
+    /// intrinsics here: `min`/`max`, the `add` and `mul` overflow forms and
+    /// `uadd.sat`/`sadd.sat`.
+    fn visit_commutative_intrinsic(
         &mut self,
         call: InstId,
     ) -> bool {
@@ -99,10 +99,30 @@ impl Combiner<'_> {
         if !commutative {
             return false;
         }
-        let mut operands = self.function.instruction(call).operands.clone();
+        let operands = self.function.instruction(call).operands.clone();
+        if operands.len() < 2 {
+            return false;
+        }
+        if let Some((first, second)) = match_symmetric_pair(&query(self, Some(call)), operands[0], operands[1]) {
+            replace_operand(self, call, 0, first);
+            replace_operand(self, call, 1, second);
+            self.function.drop_poison_generating_annotations(call);
+            self.function.drop_ub_implying_attrs(call);
+            return true;
+        }
+        self.canonicalize_constant_arg0(call, operands)
+    }
+
+    /// `canonicalizeConstantArg0ToArg1`
+    /// ([pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/InstCombine/InstCombineCalls.cpp#L920)).
+    fn canonicalize_constant_arg0(
+        &mut self,
+        call: InstId,
+        mut operands: Vec<Operand>,
+    ) -> bool {
         let constant =
             |this: &Self, v: Operand| matches!(v, Operand::Constant(_)) || query(this, None).int_constant(v).is_some();
-        if operands.len() < 2 || !constant(self, operands[0]) || constant(self, operands[1]) {
+        if !constant(self, operands[0]) || constant(self, operands[1]) {
             return false;
         }
         operands.swap(0, 1);
