@@ -1894,6 +1894,23 @@ pub trait Tti {
         false
     }
 
+    /// DEVIATE PACK-PUSH (beyond the pin, owner x86-m16, review 2027-01-14,
+    /// exit 2027-03-13): at a size build a dword joined from two word
+    /// registers (a `long` in `dx:ax`) is `push hi; push lo; pop r32`, 4
+    /// bytes against `shl`/`shrd`'s 9, two clocks more on the 486. The pin's
+    /// size-over-speed push/pop is `MOV32ImmSExti8`
+    /// ([X86InstrCompiler.td:353], expanded by `ExpandMOVImmSExti8`,
+    /// [X86InstrInfo.cpp:6236]): at `minsize` only, and of an immediate.
+    /// False: the `shl`/`shrd` pack.
+    ///
+    /// [X86InstrCompiler.td:353]:
+    /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86InstrCompiler.td#L353
+    /// [X86InstrInfo.cpp:6236]:
+    /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86InstrInfo.cpp#L6236
+    fn packs_words_by_push_at_size(&self) -> bool {
+        false
+    }
+
     /// DEVIATE LICM-FRAME arm64 2027-01-14 (closes when class row LOOP lands;
     /// re-measure by 2027-01-07, owner arm64): the speculative LICM does
     /// not hoist an instruction the loop might never execute into the entry

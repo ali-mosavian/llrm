@@ -53,6 +53,11 @@ pub const LLRM_PORT: ISD = ISD::Target(24586);
 /// `chain`, giving the chain; no register is read or written.
 /// DEVIATE: the pin never calls an interrupt handler. Owner x86-m16.
 pub const LLRM_PUSHF: ISD = ISD::Target(24588);
+/// A dword joined from two words: `hi, lo` (both `i16`), giving the `i32`.
+/// Selected as a pseudo the emitter makes `push hi; push lo; pop r32` (4 bytes
+/// against `shl`/`shrd`'s 9).
+/// DEVIATE PACK-PUSH: see `Tti::packs_words_by_push_at_size`. Owner x86-m16.
+pub const LLRM_PACK: ISD = ISD::Target(24597);
 /// `llrm.x86.udiv64by32`: `hi, lo, divisor` (all `i32`), giving the quotient
 /// and the remainder of `hi:lo / divisor`. Selected as `DIV32r` with `hi` in
 /// `EDX` and `lo` in `EAX`; a quotient over 32 bits is the hardware's `#DE`.
@@ -108,6 +113,7 @@ pub fn private_name(code: u16) -> Option<&'static str> {
         24593 => "X86ISD::LLRM_UDIV64BY32",
         24595 => "X86ISD::LLRM_FSTATUS",
         24596 => "X86ISD::LLRM_STATUS_TEST",
+        24597 => "X86ISD::LLRM_PACK",
         _ => return None,
     })
 }

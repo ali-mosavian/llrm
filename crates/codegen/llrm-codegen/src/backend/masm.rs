@@ -1255,13 +1255,7 @@ pub fn realign_refusal(procedure: &Procedure) -> Option<String> {
     } else if body.insns().iter().any(|one| {
         one.what
             .as_ref()
-            .is_some_and(
-                |what| (what.dests.iter().any(writes_stack_pointer) && stack_adjustment(what).is_none())
-                    || matches!(
-                        what.op,
-                        Operation::Pop if matches!(what.dests[..], [Loc::Mem(_)])
-                    ),
-            )
+            .is_some_and(|what| what.dests.iter().any(writes_stack_pointer) && stack_adjustment(what).is_none())
     }) {
         "with the stack pointer written in the body"
     } else {
@@ -3016,14 +3010,19 @@ fn built(
                 Item::Label(_) => leaving = false,
                 Item::Callee(callee) => pushed -= callee.pops,
                 Item::Semantics(what) => {
+                    // `pop` to memory addresses the cell with the stack already
+                    // taken back.
+                    let depth = match (what.op, &what.dests[..]) {
+                        (Operation::Pop, [Loc::Mem(_)]) => pushed - pushed_bytes(&what.dests, procedure),
+                        _ => pushed,
+                    };
                     let shifted: Vec<(usize, Loc)> = what
                         .dests
                         .iter()
                         .chain(what.sources.iter())
                         .enumerate()
                         .filter_map(|(index, place)| {
-                            below_top(place, bytes + pushed, procedure.registers.realigned)
-                                .map(|placed| (index, placed))
+                            below_top(place, bytes + depth, procedure.registers.realigned).map(|placed| (index, placed))
                         })
                         .collect();
                     if procedure.registers.realigned.is_some()

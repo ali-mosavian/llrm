@@ -2933,6 +2933,17 @@ impl Emitter<'_, '_> {
                 self.push(Operation::Nothing, "pushf", Vec::new(), Vec::new());
                 return Ok(Some(()));
             }
+            // DEVIATE PACK-PUSH (`Tti::packs_words_by_push_at_size`): the dword
+            // `hi:lo` through the stack; the second push is the low word.
+            "PACK_WORDS" => {
+                let (high, low) = (self.operand(node.ops[0])?, self.operand(node.ops[1])?);
+                let held = self.result_register(result, width);
+                self.values.insert(result, held.value);
+                self.push(Operation::Push, "push", Vec::new(), vec![high]);
+                self.push(Operation::Push, "push", Vec::new(), vec![low]);
+                self.push(Operation::Pop, "pop", vec![Loc::Held(held)], Vec::new());
+                return Ok(Some(()));
+            }
             // `llrm.ia16.in`/`out`: a barrier the later passes give `in`/`out`
             // forms; the port is an immediate byte or `dx`. A node with a
             // value result reads.

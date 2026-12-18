@@ -11,8 +11,20 @@ mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
-/// `source` compiled at m16: the assembly, or the refusal.
+/// `source` compiled at m16 (Open Watcom, `regparm3`): the assembly, or the
+/// refusal.
 fn compiled(
+    source: &str,
+    level: &str,
+) -> Result<String, String> {
+    compiled_as("x86_16-wat", &["-mabi=regparm3"], source, level)
+}
+
+/// `source` compiled for the m16 `target` with `flags`: the assembly, or the
+/// refusal.
+fn compiled_as(
+    target: &str,
+    flags: &[&str],
     source: &str,
     level: &str,
 ) -> Result<String, String> {
@@ -20,9 +32,11 @@ fn compiled(
     let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = scratch::dir(&format!("m16realign-{call}"));
     std::fs::write(dir.join("f.c"), source).unwrap();
-    let done = tools::cc("x86_16-wat")
+    let done = tools::cc(target)
         .env("LLRM_LLC", tools::llc())
-        .args([level, "-w", "-mabi=regparm3", "-S", "-march=i486", "-o"])
+        .args([level, "-w", "-S", "-march=i486"])
+        .args(flags)
+        .arg("-o")
         .arg(dir.join("f.s"))
         .arg(dir.join("f.c"))
         .output()
@@ -86,4 +100,23 @@ fn an_aligned_local_beside_an_alloca_is_refused() {
     let alloca = "void use(void *, void *);\nvoid f(int n) { __attribute__((aligned(16))) char a[16]; use(a, __builtin_alloca(n)); }\n";
     let refused = compiled(alloca, "-O2").expect_err("with a dynamic alloca");
     assert!(refused.contains("with a dynamic alloca is not realigned"), "{refused}");
+}
+
+/// A long returned in `dx:ax` and spilled is `push dx; push ax; pop dword
+/// [cell]` at -Os; in a realigned frame the cell is addressed from the stack
+/// pointer after the pop takes its bytes back. The pop was refused ("with the
+/// stack pointer written in the body"), so `main` failed to compile
+/// (over_aligned_local_after_even_pushes -Os). tests/run/c
+/// over_aligned_local_pop_to_memory runs it.
+#[test]
+fn a_pop_to_memory_in_a_realigned_frame_is_addressed_after_the_pop() {
+    if !tools::needs("x86_16-dos") {
+        return;
+    }
+    let source = include_str!("../../../../tests/run/c/over_aligned_local_pop_to_memory.c");
+    let asm = compiled_as("x86_16-dos", &[], source, "-Os").unwrap_or_else(|why| panic!("{why}"));
+    let body = function(&asm, "main");
+    let text = body.join("\n");
+    assert!(body.contains(&"and esp, 65520"), "premise, realigned:\n{text}");
+    assert!(body.iter().any(|line| line.starts_with("pop dword ptr [esp")), "premise, a pop to a cell:\n{text}");
 }

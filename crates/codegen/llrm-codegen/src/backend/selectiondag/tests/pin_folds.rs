@@ -1280,3 +1280,35 @@ fn an_add_of_a_mul_of_an_add_keeps_no_flag_when_an_input_lacks_nuw() {
     assert_eq!(dag.constant(dag.operand(root, 1)), Some(22));
     assert_eq!(dag.node(root).flags, SDNodeFlags::default());
 }
+
+fn disjoint_add(dag: &mut SelectionDAG) {
+    let x = dag.get_register(EVT::I32, 5);
+    let (sixteen, three) = (dag.get_constant(16, EVT::I32), dag.get_constant(3, EVT::I32));
+    let shifted = dag.get_node(ISD::Shl, EVT::I32, &[x, sixteen]);
+    let root = dag.get_node(ISD::Add, EVT::I32, &[shifted, three]);
+    dag.set_root(root);
+}
+
+fn disjoint_dag() -> SelectionDAG {
+    SelectionDAG::new(crate::backend::selectiondag::dag::DagConfig { add_to_or_disjoint: true, ..Default::default() })
+}
+
+/// `(x << 16) + 3` is an `or disjoint` before legalization; after it the pin
+/// asks `isOperationLegal(OR, VT)` first (DAGCombiner.cpp:3317), and with no
+/// legal `or` the add stays: ours made the `or` at any level.
+#[test]
+fn an_add_of_disjoint_bits_stays_an_add_when_or_is_not_legal_after_legalization() {
+    let mut dag = disjoint_dag();
+    disjoint_add(&mut dag);
+    DagCombiner::new(&mut dag, &mut NoCombines, CombineLevel::AfterLegalizeDag).run();
+    assert_eq!(dag.opcode(dag.get_root()), ISD::Add);
+}
+
+/// Control: before legalization the or is made.
+#[test]
+fn an_add_of_disjoint_bits_is_an_or_before_legalization() {
+    let mut dag = disjoint_dag();
+    disjoint_add(&mut dag);
+    DagCombiner::new(&mut dag, &mut NoCombines, CombineLevel::BeforeLegalizeTypes).run();
+    assert_eq!(dag.opcode(dag.get_root()), ISD::Or);
+}
