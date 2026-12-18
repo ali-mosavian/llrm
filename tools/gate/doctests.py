@@ -14,7 +14,7 @@ FENCE = re.compile(r"^\s*//[/!]\s?(\s*)```(.*)$")
 
 def runs(info: str) -> bool:
     tokens = [t.strip() for t in re.split(r"[,\s]+", info.strip()) if t.strip()]
-    return all(t in RUNS or t.startswith("edition") for t in tokens)
+    return all(t in RUNS or t.startswith("edition") or re.fullmatch(r"E\d{4}", t) for t in tokens)
 
 
 DOC = re.compile(r"^\s*//[/!] ?(.*)$")
