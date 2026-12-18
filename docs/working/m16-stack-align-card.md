@@ -1,6 +1,6 @@
 # M16-STACK-ALIGN: dword frame slots on a 4-aligned stack, refused by the all-8 bar
 
-- Owner: w12. Opened 2026-12-17. Design only; review 2027-01-14. No head: the POC was built twice and is not landed.
+- Owner: x86-m16 (from w12, 2026-12-18). Opened 2026-12-17. Design only; review 2027-01-14. No head: the POC was built twice and is not landed.
 - Cost it targets: m16 charges 3 clocks per dword operand across a 4-byte boundary (priced clocks). The entry `sp` is 0 mod 4 in all 15 C programs and in nib's grep, mandel and stft_fixed; a nib program whose stack segment is 2 mod 4 (frames: 4634) starts misaligned, so the segment size needs rounding to 4.
 - POC (one speed-level decision `keeps_stack_dword_aligned`; the return address counted as it is, 4 B for a far callee; frame slots laid from the aligned call; far functions padded too; allocas biased alike; nib stack rounded to 4), priced clocks against the parent at O1-O3:
 
@@ -17,6 +17,9 @@
 
 - Refused: the bar is every program equal or better at O1, O2 and O3.
 - grep O1: its 1,025 misaligned accesses are one site, `lds dx,[bp+8]`, a far-pointer argument at offset 2 behind a word. The callee reads it at `S_c + 2`; with `S_c` = 0 mod 4 it sits at 2 mod 4. The parent had `S_c` = 2 mod 4 by luck. The model 1,025 x 3 priced - 1,020 `pad_nops` = +1,347 reproduces the counted +1,347.
+- Stake at O2, priced clocks lost to misaligned operands (2026-12-18): rectwo (c) +25.3%, sfm16_float* (c) +21%, nbody_single (bas) +20.3%, nbody (c) +16.0%; fpbench (c) is 6.8% below Open Watcom unpriced and 0.5% priced.
+- Where the misaligned operands are (O2, by segment and base): rectwo, fpbench, nbody and sfm16_float all frame dwords below BP; nbody_single 444,015 frame and 180,048 DS data; grep (nib) 2,100,463 frame; jpeg_fixed (nib) 223,203 frame and 1,843,200 DS data; jpeg_single (c) 663,552 DS data, 24 frame, 210 arguments. No dword `push` or `pop` runs in any of these kernels.
+- Cause: dword slots lie at multiples of 4 below BP, as if BP were 0 mod 4; BP is the entry SP less the return address and 2. `main` enters at 0 mod 4, and 12 of the C kernels enter at 0, so their BP is 2 mod 4. In rectwo, fpbench, nbody and sfm16_float every execution of a frame dword is misaligned; in bintree and recchop half are, as the self-recursion moves the phase by 2 a level.
 - jpeg_single: no misaligned access leaves (663,787 -> 663,794; the hot frame sites `mov [bp-8],ebx` x 9,216 x 2 are in the parent and the POC alike), so the added pad instructions (+93,742) are all cost.
 - Call pad costs at speed, seen in the asm: a padded call turns `push cx; push ax; push bx` into `sub sp,8` and three `mov [bx+n]` stores, and a frameless function gains `push bp; mov bp,sp; sub sp,4 ... leave` only to carry a pad. jpeg_fixed's +2.1M instructions are not separated between these and the argument effect: unproven, not a finding.
 - Next decision (design, not a patch to the pad): choose the call phase from the callee's dword argument offsets and its frame together (callee first, interprocedural), or load a dword argument at an odd-word offset as two words.
