@@ -277,6 +277,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [m16-index-pointer-card](m16-index-pointer-card.md) | m16: four loop indices on three index registers; one pointer for `i+j` estimated 6% (design only, review 2027-01-14) |
 | [m16-wide-address-card](m16-wide-address-card.md) | m16: a 32-bit address in place of index-register juggling; 2 certain sites, both cold (design only, review 2027-01-14) |
 | [m16-segment-reload-card](m16-segment-reload-card.md) | m16 -Os: a selector reloaded inside a loop; 0 public sites, no public repro (design only, review 2027-01-14) |
+| [qb-runtime-bundles-card](qb-runtime-bundles-card.md) | QB runtime objects whose entries link each other's needs: 12 left, upper bounds, 540 B in the bench (design only, review 2027-01-14) |
 | [m32-io-clocks](m32-io-clocks.md) | m32 file programs: clocks against main and gcc/clang |
 | [m68k-alloca](m68k-alloca.md) | M68K-ALLOCA: DynamicStackAlloc at m68k |
 | [m68k-bitcount-cells](m68k-bitcount-cells.md) | M68K-BITCOUNT: whole-program bytes against the gcc-style call form (68020) |
