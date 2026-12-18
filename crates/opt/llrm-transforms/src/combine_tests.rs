@@ -680,6 +680,70 @@ fn a_worklist_that_never_settles_stops_the_drain_in_a_debug_build() {
     super::combine_with(context, &globals, &metadata, &DataLayout::default(), function, restless);
 }
 
+/// A rewrite that makes an instruction per visit: each new add is visited and
+/// makes another. It panics itself far past the bound, so a missing guard
+/// fails the test, not the harness.
+fn growing(
+    c: &mut super::Combiner,
+    inst: llrm_mir::module::InstId,
+) -> super::Visit {
+    let visits = VISITS.with(|visits| {
+        visits.set(visits.get() + 1);
+        visits.get()
+    });
+    assert!(visits < 100_000, "UNGUARDED: {visits} visits and the worklist never settled");
+    let instruction = c.function.instruction(inst);
+    if !matches!(instruction.opcode, llrm_mir::opcode::Opcode::Binary(_)) {
+        return super::Visit::None;
+    }
+    let (ty, operands) = (instruction.ty, instruction.operands.clone());
+    c.insert_after(inst, llrm_mir::opcode::Opcode::Binary(llrm_mir::opcode::BinaryOp::Add), ty, operands);
+    super::Visit::Changed
+}
+
+/// The guard bounded the steps by the function's size as it grew, so a rewrite
+/// that made an instruction per visit moved its own bound and ran out of
+/// memory (a corpus module at -O3 never terminated) instead of stopping. The
+/// bound is the size when the drain began.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "the combine worklist did not settle")]
+fn a_worklist_that_grows_with_every_visit_stops_the_drain_in_a_debug_build() {
+    VISITS.with(|visits| visits.set(0));
+    let mut module = parsed("define i32 @f(i32 %x) {\nb0:\n  %a = add i32 %x, 1\n  ret i32 %a\n}\n");
+    let globals = module.globals.clone();
+    let metadata = module.metadata.clone();
+    let (context, function) = module.function_mut("f").expect("@f");
+    super::combine_with(context, &globals, &metadata, &DataLayout::default(), function, growing);
+}
+
+/// `a | ~k` over vectors sank the `not` into the other hand, then back, for
+/// ever: the `xor <N x i1>` it made is never folded (COMBINE-VEC visits no
+/// vector xor), so the pin's termination argument did not hold. A corpus
+/// module at -O3 never terminated.
+#[test]
+fn a_vector_logical_or_with_a_not_operand_settles() {
+    let mut module = parsed(
+        "define void @f(<2 x i8> %w, <2 x i64> %v, <2 x i64> %b, ptr %t) {\nb0:\n  %a = icmp ult <2 x i64> %v, %b\n  %k = icmp ult <2 x i8> %w, <i8 26, i8 26>\n  %n = xor <2 x i1> %k, <i1 true, i1 true>\n  %c = select <2 x i1> %a, <2 x i1> <i1 true, i1 true>, <2 x i1> %n\n  %r = select <2 x i1> %c, <2 x i8> %w, <2 x i8> <i8 3, i8 4>\n  store <2 x i8> %r, ptr %t, align 2\n  ret void\n}\n",
+    );
+    combined(&mut module);
+    let out = printed(&module);
+    assert!(out.contains("select <2 x i1> %a, <2 x i1> <i1 true, i1 true>, <2 x i1> %n"), "{out}");
+    assert_eq!(out.matches("xor").count(), 1, "{out}");
+}
+
+/// The scalar twin of the vector logical or: its `not` is folded into the
+/// compare, so the sink settles to one compare and one select.
+#[test]
+fn a_scalar_logical_or_with_a_not_operand_settles_to_a_compare() {
+    let mut module = parsed(
+        "define void @f(i8 %w, i64 %v, i64 %b, ptr %t) {\nb0:\n  %a = icmp ult i64 %v, %b\n  %k = icmp ult i8 %w, 26\n  %n = xor i1 %k, true\n  %c = select i1 %a, i1 true, i1 %n\n  %r = select i1 %c, i8 %w, i8 3\n  store i8 %r, ptr %t, align 2\n  ret void\n}\n",
+    );
+    combined(&mut module);
+    let out = printed(&module);
+    assert!(!out.contains("xor"), "{out}");
+}
+
 /// The bound is per instruction, not flat: a function of 3,000 identity adds,
 /// each visited a few times, settles under it.
 #[cfg(debug_assertions)]
