@@ -15,6 +15,10 @@
 //! calls: a caller in another module is a guess, and a wrong one costs clocks,
 //! never correctness.
 //!
+//! A frame the BASIC runtime's entry call builds (B$ENRA) is BP and
+//! `Procedure::entry` below the entry SP, which no instruction shows: its
+//! callees' phases count it, and the frame keeps the runtime's layout.
+//!
 //! A procedure with a phase has its slots below BP laid again from BP down
 //! (`relayout::rehomed`): a slot with a dword cell, or whose address is taken,
 //! on a dword, the rest on their old parity; the frame grows by a multiple of
