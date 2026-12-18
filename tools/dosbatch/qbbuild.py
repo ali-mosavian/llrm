@@ -86,6 +86,23 @@ def build(source: Path, work: Path, objects: dict[str, dict[str, Path]], flags: 
     return built
 
 
+def bcom45_objects(source: Path, work: Path) -> tuple[Path, ...]:
+    """`source` for Microsoft's runtime (linked with BCOM45: the oracle), then the objects its `' link:` line names."""
+    obj = work / f"{source.stem}.qb45.obj"
+    if reason := qbruntime.compile_basic(source, obj, "qb45"):
+        raise dosbatch.BuildError(f"{source.name}: {reason}")
+    return (obj, *qbruntime.linked_objects(source, work, "qb45"))
+
+
+def real_mode_differential(sources: list[Path], work: Path) -> dict[str, qbruntime.Differential]:
+    """Each source as BCOM45 links it against ours in real mode, run and compared, by the source's stem."""
+    runtime = {REAL: runtime16(work / "real")}
+    objects = {source.stem: bcom45_objects(source, work) for source in sources}
+    built = {source.stem: one_target(source, work / f"b_{source.stem}", runtime, ("-O2",), REAL) for source in sources}
+    found = qbruntime.differential_batch(objects, {REAL: built}, work / "differential")
+    return {name: by_target[REAL] for name, by_target in found.items()}
+
+
 def compile_arguments(source: Path, flags: tuple[str, ...], target: str, obj: Path) -> list[str]:
     """llrm-qb's arguments for `source` (already the target's port) on `target`: the one place they are spelled, for the build and for
     whatever must compile what the build compiles."""
@@ -95,6 +112,7 @@ def compile_arguments(source: Path, flags: tuple[str, ...], target: str, obj: Pa
 
 def one_target(source: Path, work: Path, objects: dict[str, dict[str, Path]], flags: tuple[str, ...], target: str, name: str | None = None, listing: Path | None = None, before: tuple[str, ...] = (), image: Path | None = None) -> Built:
     """`source` for one target; its files are `name`'s (the source's stem) in `work`."""
+    work.mkdir(parents=True, exist_ok=True)
     stem = name or source.stem
     obj, exe = work / f"{stem}.{target}.obj", work / f"{stem}.{target}.EXE"
     # a program that needs hand porting to the flat target (DEF SEG is ignored there) has NAME.flat.bas beside it
@@ -109,7 +127,7 @@ def one_target(source: Path, work: Path, objects: dict[str, dict[str, Path]], fl
             qb32.TARGET, obj, exe, work, listing, before=before, runtime=(qb32.START_FILES, []), objects_after=(*libs, *needed((obj, *libs), objects[target])), image=image, defines=dosbatch.os_defines(qb32.TARGET, "qb")
         )
         return Built(exe, tuple(loaders))
-    link16(obj, objects[target], exe, libs)
+    link16(obj, objects[target], exe, libs, listing)
     return Built(exe)
 
 

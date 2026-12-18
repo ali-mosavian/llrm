@@ -670,16 +670,16 @@ pub struct Tuning {
     /// saves (`arms - 1` per column) outnumber the moves of its phis (one per
     /// arm each). 0: any sink (the pin).
     pub sink_common_phi_cost: usize,
-    /// DEVIATE SPILL-FOLD (owner x86-m16, exit 2026-12-31): the clocks a
-    /// spilled value costs where its references fold into memory operands,
-    /// which `tryRegionSplit` weighs against the split's copies. The pin
-    /// splits any range with a compact region and never prices the spill,
-    /// which charges a reload and a store per reference (`calcSpillCost`)
-    /// even where `foldMemoryOperand` makes them memory operands. none: the
-    /// pin's. Re-measured 2026-12-01 against none: not reached at -O1 or size
-    /// (bytes strict); C and Nib bench -O2 28 of 110 cells, +62 B, clocks
-    /// geomean 0.20% better (-O3: 27 cells, +59 B); best grep C -12.4% clk,
-    /// -11 B; worst frames C +4.2% clk, +7 B (row M16-SPILL-FOLD-1).
+    /// DEVIATE SPILL-FOLD (owner x86-m16, review 2027-01-14, exit 2027-03-13):
+    /// the clocks a spilled value costs where its references fold into
+    /// memory operands, which `tryRegionSplit` weighs against the split's
+    /// copies. The pin splits any range with a compact region and never
+    /// prices the spill, which charges a reload and a store per reference
+    /// (`calcSpillCost`) even where `foldMemoryOperand` makes them memory
+    /// operands. none: the pin's. Re-measured 2026-12-18 against none: not
+    /// reached at -O1 or size (bytes strict); bench -O2 (C and BAS, 110
+    /// cells) priced clocks geomean 0.24% better, 30 cells changed; best grep
+    /// C -27.9%, worst lru C +8.7% (row SPILL-FOLD).
     pub spill_fold: Option<SpillFoldClocks>,
     /// `-unswitch-threshold` of the non-trivial loop unswitch (-O3): the cost
     /// (loop size times copies) a candidate must stay under; none: 50.
@@ -869,9 +869,17 @@ pub struct Tuning {
     /// `visitADD`'s `(add a, b)` -> `(or disjoint a, b)` for operands that
     /// share no bits, which runs before the target's `combineAdd` (so
     /// `pushAddIntoCmovOfConsts` meets only the adds that stay adds). Off:
-    /// x86's rows until judged per target (DEVIATE, owner
-    /// llrm-target-x86-m64 at m64, exit 2026-11-24).
+    /// x86's rows until judged per target (DEVIATE ADD-TO-OR-DISJOINT-OFF,
+    /// owner anyisa, exit 2027-01-14).
     pub add_to_or_disjoint: bool,
+    /// `visitSUB`'s algebraic folds (`a - (b - c)` is `a + (c - b)`, the
+    /// cancelling pairs, the constants that meet). The pin folds on every
+    /// target. DEVIATE SUB-ALGEBRA (owner x86-m64, exit 2027-03-13): off for
+    /// x86 m16/m32 and 6502 (m16: +14% instrs on one program; 6502: Os +86 B;
+    /// m32: +3,000 instrs:u on one divide program against our default, at or
+    /// below the pin); m68k: turning them on costs bytes, 68000 +2 B at Os/O1,
+    /// 68020 +2..+8 B (QB 126), clocks unchanged.
+    pub sub_algebra_folds: bool,
     /// `LoopVectorize` widens an `optsize` loop whose trip count VF divides
     /// (`isScalarEpilogueAllowed`). false: DEVIATE LV-OS (owner
     /// x86-m64, exit 2027-03-12), the loop stays scalar: the pin's rule is
@@ -954,6 +962,8 @@ pub struct Tuning {
     pub rotation_hot_at_size: bool,
     /// DEVIATE GVN-PRE-OPTSIZE: see `Tti::load_pre_off_at_size`.
     pub load_pre_off_at_size: bool,
+    /// DEVIATE PACK-PUSH: see `Tti::packs_words_by_push_at_size`.
+    pub packs_words_by_push_at_size: bool,
     /// A size build rotates a loop only when the copied header is no bigger
     /// than the branches the rotation removes (the loop-closing jump and
     /// the exit test), in `CodeSize` (arm64's w15 rule). false: the header
@@ -1268,6 +1278,7 @@ impl Tuning {
         interleave_groups: false,
         lsr_drop_worse_at_size: false,
         add_to_or_disjoint: false,
+        sub_algebra_folds: false,
         vectorize_at_size: true,
         vector_compares: false,
         maximize_vector_bandwidth: false,
@@ -1284,6 +1295,7 @@ impl Tuning {
         rotation_trial_at_size: false,
         rotation_hot_at_size: false,
         load_pre_off_at_size: false,
+        packs_words_by_push_at_size: false,
         rotation_header_priced_at_size: false,
         size_rotation_header_limit: None,
         keep_constant_displacements: false,

@@ -23,7 +23,7 @@ typedef struct DimCall {
 
 enum DimMode { DIM_ALLOCATE, DIM_REALLOCATE, DIM_PRESERVE };
 
-/* B$DDIM, B$RDIM and B$RDMP: the asm entries (varargs.asm) call this. */
+/* B$DDIM, B$RDIM and B$RDMP: the asm entries (blockdim.asm) call this. */
 void array_dim(enum DimMode mode, const DimCall *call);
 
 /* B$ERAS */

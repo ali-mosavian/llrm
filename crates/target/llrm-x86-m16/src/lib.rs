@@ -767,6 +767,7 @@ mod tuning_tests {
             table.read_only_in_code,
             "#9694: a table one procedure reads follows it into its code segment (not at -Os, #9695)"
         );
+        assert!(table.packs_words_by_push_at_size, "DEVIATE PACK-PUSH: -Os joins two words by push/pop");
         assert_eq!(
             Tuning {
                 max_stores_per_memset: 16,
@@ -815,6 +816,7 @@ mod tuning_tests {
                 ext_load_extra_clocks: 0,
                 spill_fold: None,
                 rep_stos_unit_min: 1,
+                packs_words_by_push_at_size: false,
                 ..table
             },
             Tuning::PIN

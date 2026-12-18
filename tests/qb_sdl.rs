@@ -69,9 +69,9 @@ fn smoke(sanitize: Option<&str>) {
         build.arg("-I").arg(qb.join(include));
     }
     let runtime = [
-        "console", "cntext", "cngfx", "gfx", "gline", "gcirc", "gpaint", "gputget", "gdraw", "play", "inkey", "sleep",
-        "timer", "datetime", "events", "screen", "varptr", "fout", "i8out", "bigint", "ifout", "fin", "rtinit",
-        "rtterm", "error", "nhstutil", "stcore", "nheap", "strcase", "string",
+        "console", "bell", "cntext", "cngfx", "gfx", "gline", "gcirc", "gpaint", "gputget", "gdraw", "play", "inkey",
+        "sleep", "timer", "datetime", "events", "screen", "varptr", "fout", "i8out", "bigint", "ifout", "fin",
+        "rtinit", "rtterm", "error", "nhstutil", "stcore", "nheap", "strcase", "string",
     ];
     for module in runtime {
         build.arg(qb.join(format!("{module}.c")));

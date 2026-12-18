@@ -391,10 +391,16 @@ pub struct DagConfig {
     /// `isFMAFasterThanFMulAndFAdd`: `llvm.fmuladd` is one `FMA`.
     pub fma_faster: bool,
     /// `visitADD`'s `(add a, b)` -> `(or disjoint a, b)` where the operands
-    /// share no bits. DEVIATE: off by default so x86's rows stay as they are
-    /// until the judge has seen them. Exit: x86 judged, no later than
-    /// 2026-11-20.
+    /// share no bits. DEVIATE ADD-TO-OR-DISJOINT-OFF (owner anyisa, exit
+    /// 2027-01-14): on for arm64, wasm and x86-64, off elsewhere; the pin has
+    /// it on. The other targets' numbers are unmeasured.
     pub add_to_or_disjoint: bool,
+    /// `visitSUB`'s algebraic folds (`a - (b - c)` is `a + (c - b)`, the
+    /// cancelling pairs, the constants that meet). The pin folds on every
+    /// target. DEVIATE SUB-ALGEBRA (owner x86-m64, exit 2027-03-13, row
+    /// SUB-ALGEBRA): on for arm64, wasm and x86-64 (x86 through
+    /// `Tuning::sub_algebra_folds`); off for m16, m32, 6502, z80 and m68k.
+    pub sub_algebra_folds: bool,
     /// `aggressivelyPreferBuildVectorSources`: `visitINSERT_VECTOR_ELT` also
     /// rebuilds from a `BUILD_VECTOR` that has other users.
     pub prefers_build_vector_sources: bool,
@@ -463,6 +469,7 @@ impl Default for DagConfig {
             big_endian: false,
             fma_faster: false,
             add_to_or_disjoint: false,
+            sub_algebra_folds: false,
             prefers_build_vector_sources: false,
             narrow_divrem: None,
             narrow_srem_overflow_defined: false,

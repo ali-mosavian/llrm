@@ -44,25 +44,38 @@ use llrm_sdag::actions::LoadExt;
 use crate::reg;
 
 /// The registers a call clobbers that the scheduler's live-register check reads
-/// (`CheckForLiveRegDefMasked`, ScheduleDAGRRList.cpp:1289: every live physical
-/// register the mask clobbers; the mask of the pin is the complement of
-/// CSR_AArch64_AAPCS, AArch64CallingConvention.td:594: `x19`-`x28`, `lr`, `fp`,
-/// `d8`-`d15`). Listed: the flags and `x0`-`x18`, `w0`-`w18`.
-/// Premise: our scheduler tracks only registers that have a pin number
-/// (`Aarch64Ids::pin_register`: the general registers and the flags; `v3` has
-/// none, `dag/ids.rs` test), so a caller-saved vector register (`v0`-`v7`,
-/// `v16`-`v31`, the upper halves of `v8`-`v15`) can never be a live definition
-/// here and is not listed.
-const CALL_CLOBBERS: [u16; 39] = call_clobbers();
+/// (`CheckForLiveRegDefMasked`, ScheduleDAGRRList.cpp:1289): the complement of
+/// the pin's `CSR_AArch64_AAPCS` (AArch64CallingConvention.td:594: `x19`-`x28`,
+/// `lr`, `fp`, `d8`-`d15`). Listed: the flags, `x0`-`x18`, `w0`-`w18`, the
+/// `b`/`h`/`s`/`d` views of `v0`-`v7` and `v16`-`v31`, and every `q`.
+pub(super) const CALL_CLOBBERS: [u16; CLOBBERED] = call_clobbers();
 
-const fn call_clobbers() -> [u16; 39] {
+/// 1 flags + 2 x 19 general + 4 views x 24 + 32 `q`.
+const CLOBBERED: usize = 1 + 2 * 19 + 4 * 24 + 32;
+
+const fn call_clobbers() -> [u16; CLOBBERED] {
     use llrm_dagisel::generated::aarch64::ids::reg;
-    let mut out = [reg::NZCV; 39];
-    let mut at = 0;
-    while at < 19 {
-        out[1 + at] = reg::W0 + at as u16;
-        out[20 + at] = reg::X0 + at as u16;
+    let mut out = [reg::NZCV; CLOBBERED];
+    let mut at = 1;
+    let mut n = 0;
+    while n < 19 {
+        out[at] = reg::W0 + n;
+        out[at + 1] = reg::X0 + n;
+        at += 2;
+        n += 1;
+    }
+    n = 0;
+    while n < 32 {
+        out[at] = reg::Q0 + n;
         at += 1;
+        if n < 8 || n >= 16 {
+            out[at] = reg::B0 + n;
+            out[at + 1] = reg::H0 + n;
+            out[at + 2] = reg::S0 + n;
+            out[at + 3] = reg::D0 + n;
+            at += 4;
+        }
+        n += 1;
     }
     out
 }
@@ -841,19 +854,29 @@ impl TargetCalling for Aarch64Calling {
 
 #[cfg(test)]
 mod tests {
-    use super::CALL_CLOBBERS;
     use llrm_dagisel::generated::aarch64::ids::reg;
 
-    /// The pin's call mask lists the caller-saved registers, not the flags
-    /// alone (ScheduleDAGRRList.cpp:1387 reads it for a call): `x0`, `w0`, `x18`
-    /// were missing; `x19` and the frame and link registers are preserved.
+    use super::CALL_CLOBBERS;
+
+    fn named(name: &str) -> u16 {
+        reg::REGISTERS.iter().find(|(_, n)| *n == name).unwrap().0
+    }
+
+    /// A call's mask listed only the flags and the general registers, so `d0`
+    /// held across a call was not a clobber: a QB module grew 12 B at -Os.
+    /// The mask is the complement of `CSR_AArch64_AAPCS`: 167 of the pin's ids.
     #[test]
-    fn a_call_mask_lists_the_caller_saved_general_registers() {
-        for one in [reg::NZCV, reg::X0, reg::W0, reg::X17, reg::W17, reg::X18, reg::W18] {
-            assert!(CALL_CLOBBERS.contains(&one), "{one} missing");
+    fn a_call_mask_lists_what_the_pin_does_not_preserve() {
+        let listed = |name: &str| CALL_CLOBBERS.contains(&named(name));
+        for name in ["NZCV", "X0", "W0", "X18", "W18", "Q0", "D0", "S7", "H16", "B31", "Q16", "Q8", "Q15"] {
+            assert!(listed(name), "{name}");
         }
-        for kept in [reg::X19, reg::W19, reg::X28, reg::FP, reg::LR] {
-            assert!(!CALL_CLOBBERS.contains(&kept), "{kept} is preserved by a call");
+        for name in ["X19", "W19", "X28", "W30", "FP", "LR", "SP", "D8", "S8", "H15", "B12", "D15"] {
+            assert!(!listed(name), "{name}");
         }
+        assert_eq!(CALL_CLOBBERS.len(), 167);
+        let mut sorted = CALL_CLOBBERS;
+        sorted.sort_unstable();
+        assert!(sorted.windows(2).all(|w| w[0] != w[1]), "an id is listed twice");
     }
 }

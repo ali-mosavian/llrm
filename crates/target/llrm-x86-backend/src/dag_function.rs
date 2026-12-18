@@ -590,6 +590,7 @@ fn tables(arch: &dyn Target) -> std::sync::Arc<Tables> {
                         (llrm_x86_dagisel::x86_llrm::CODE_OPCODE, "CALL_CODE"),
                         (llrm_x86_dagisel::x86_llrm::PORT_OPCODE, "PORT_IO"),
                         (llrm_x86_dagisel::x86_llrm::PUSHF_OPCODE, "PUSH_FLAGS"),
+                        (llrm_x86_dagisel::x86_llrm::PACK_OPCODE, "PACK_WORDS"),
                         (llrm_x86_dagisel::x86_llrm::TC_RETURN_OPCODE, "TCRETURN_16"),
                         (llrm_x86_dagisel::x86_llrm::FLN_OPCODE, "LN_Fp80"),
                         (llrm_x86_dagisel::x86_llrm::FEXP_OPCODE, "EXP_Fp80"),
@@ -1195,6 +1196,7 @@ fn selected_in(
     builder_target.vector_registers = tli.types.vector_registers();
     builder_target.dag.vectors = !builder_target.legal_vectors.is_empty();
     builder_target.dag.add_to_or_disjoint = machine.tti().is_some_and(|tti| tti.add_to_or_disjoint());
+    builder_target.dag.sub_algebra_folds = machine.tti().is_some_and(|tti| tti.sub_algebra_folds());
     // `computeKnownBits` of `BUILD_PAIR`, as the pin: a value read across
     // blocks keeps its halves' bits.
     builder_target.dag.known_bits_of_build_pair = true;
@@ -1661,6 +1663,8 @@ fn selected_in(
                                 | llrm_codegen::twoaddress::ThreeAddress::AddSubWords
                         ),
                     i16_mul_chains: !super::x86_lowering::promotes_i16(&tli),
+                    packs_by_push: (cpu.size || cpu.min_size)
+                        && machine.tti().is_some_and(|tti| tti.packs_words_by_push_at_size()),
                     sext_load: true,
                     zext_free: m64,
                     locked_stack_op: super::x86_lowering::LockedStackOp {

@@ -76,6 +76,10 @@ pub fn builder_target(platform: Platform) -> BuilderTarget {
             vector_boolean_contents: Some(BooleanContents::ZeroOrNegativeOne),
             known_bits_for_target_node: Some(known_bits_for_target_node),
             fma_faster: true,
+            // `visitADD`: an add of operands that share no bits is an `or
+            // disjoint` (the `orr`/`bfi` patterns take it).
+            add_to_or_disjoint: true,
+            sub_algebra_folds: true,
             vectors: crate::machine::vectors_enabled(),
             nodes: llrm_codegen::backend::selectiondag::builder::LoweringNodes {
                 asm: Some(ISD::Machine(super::call::LLRM_ASM)),
@@ -246,6 +250,7 @@ pub fn select_function_in(
             )
     };
     let opt_for_size = flagged(&["optsize", "minsize"]);
+    let min_size = flagged(&["minsize"]);
     let divide_cheap = flagged(&["minsize"]) || (flagged(&["optsize"]) && crate::trial::divides_kept());
     let mut target = builder_target(platform).with_int_div_cheap(divide_cheap);
     // `AArch64TargetLowering::BuildSDIVPow2`: where a divide is cheap, a divide
@@ -311,8 +316,9 @@ pub fn select_function_in(
         let parent_updates = built.phi_updates.clone();
         // The branches are read before selection turns them into machine nodes.
         let exits = (branch_targets(&built.dag, &info.jump_tables), ends_in_jump(&built.dag));
-        let units = select_block(&mut built.dag, &globals, &mut info, opt_for_size, platform == Platform::Linux)
-            .map_err(|why| format!("{why:?}"))?;
+        let units =
+            select_block(&mut built.dag, &globals, &mut info, opt_for_size, min_size, platform == Platform::Linux)
+                .map_err(|why| format!("{why:?}"))?;
         work.push((block.0, made, built, units, exits));
         for (id, mut extra) in extras {
             // `FinishBasicBlock`: a block the lowering made is a predecessor
@@ -320,8 +326,9 @@ pub fn select_function_in(
             // that made it does.
             extra.phi_updates = parent_updates.clone();
             let exits = (branch_targets(&extra.dag, &info.jump_tables), ends_in_jump(&extra.dag));
-            let units = select_block(&mut extra.dag, &globals, &mut info, opt_for_size, platform == Platform::Linux)
-                .map_err(|why| format!("{why:?}"))?;
+            let units =
+                select_block(&mut extra.dag, &globals, &mut info, opt_for_size, min_size, platform == Platform::Linux)
+                    .map_err(|why| format!("{why:?}"))?;
             work.push((id.0, true, extra, units, exits));
         }
     }

@@ -600,6 +600,13 @@ pub trait CombineHooks {
         false
     }
 
+    /// DEVIATE PACK-PUSH: the target node `pack_words_by_shrd` makes of a
+    /// join instead of its `shl` and `shrd` (`hi, lo`, giving the dword), or
+    /// none. Default none.
+    fn word_pack(&self) -> Option<ISD> {
+        None
+    }
+
     /// Whether `user` compares its first operand with its second, so an `or`
     /// feeding it against zero sets the flags it reads. Default false.
     fn is_compare_with_flags(
@@ -708,16 +715,6 @@ pub trait CombineHooks {
     /// targets do (`c ? 4 : 5` at i16 is `setl; xor 5`), so x86 is the pin;
     /// the others turn it on after their sweeps.
     fn sub_without_borrow_is_xor(&self) -> bool {
-        false
-    }
-
-    /// `visitSUB`'s algebraic folds (`a - (b - c)` is `a + (c - b)`, the
-    /// cancelling pairs, the constants that meet). DEVIATE: off by default.
-    /// On x86 the regrouped remainder `x - (8q - q)` keeps `q` live longer and
-    /// moved `div_constants_long` at x86_16 -O2 from 2062 to 2066 instructions
-    /// through a different spill. Exit: 2026-11-20, the x86_16 spill is fixed
-    /// (or the fold is judged with it) and this default turns on.
-    fn sub_algebra_folds(&self) -> bool {
         false
     }
 
@@ -3867,7 +3864,12 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         //
         // [pin]:
         // https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L3318
-        if self.dag.config().add_to_or_disjoint && super::dagisel_adapter::no_common_bits(self.dag, n0, n1) {
+        // The pin guards it with `!LegalOperations || isOperationLegal(OR,
+        // VT)`.
+        if self.dag.config().add_to_or_disjoint
+            && (!self.legal_operations() || self.fp_op_legal(ISD::Or, vt))
+            && super::dagisel_adapter::no_common_bits(self.dag, n0, n1)
+        {
             return Some(self.dag.get_node_flags(ISD::Or, vt, &[n0, n1], SDNodeFlags::DISJOINT));
         }
         None
@@ -4579,7 +4581,7 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         if let Some(saturated) = self.fold_sub_to_usub_sat(vt, node) {
             return Some(saturated);
         }
-        if self.hooks.sub_algebra_folds()
+        if self.dag.config().sub_algebra_folds
             && let Some(folded) = self.fold_sub_algebra(vt, n0, n1)
         {
             return Some(folded);

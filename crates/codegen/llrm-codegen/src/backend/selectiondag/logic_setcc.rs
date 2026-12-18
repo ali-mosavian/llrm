@@ -271,10 +271,16 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         if tested {
             return None;
         }
+        let kept = self.dag.node(node).flags;
+        if let Some(pack) = self.hooks.word_pack() {
+            let hi = self.dag.operand(shifted, 0);
+            if self.dag.value_type(hi) == EVT::I16 {
+                return Some(self.dag.get_node_flags(pack, vt, &[hi, lo], kept));
+            }
+        }
         let sixteen = self.dag.get_constant(16, EVT::I8);
         let lo_wide = self.dag.get_node(ISD::AnyExtend, vt, &[lo]);
         let lo_high = self.dag.get_node(ISD::Shl, vt, &[lo_wide, sixteen]);
-        let kept = self.dag.node(node).flags;
         Some(self.dag.get_node_flags(ISD::FShr, vt, &[shifted, lo_high, sixteen], kept))
     }
 

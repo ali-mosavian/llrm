@@ -296,6 +296,8 @@ impl Machine for Dos {
                 // Trial: arm64's -Os unrotate rule (header priced against the
                 // branches removed).
                 rotation_header_priced_at_size: true,
+                // DEVIATE PACK-PUSH (see `Tti::packs_words_by_push_at_size`).
+                packs_words_by_push_at_size: true,
                 rep_stos_unit_min: 2,
                 max_stores_per_memset: 4,
                 max_stores_per_memcpy: 2,
@@ -376,8 +378,8 @@ impl Machine for Dos {
                 carry_slot_indexes: false,
                 // DEVIATE RA-CLK (owner x86-m16, exit 2026-12-31): see Tuning.
                 address_reference_milliweight: 3000,
-                // DEVIATE SPILL-FOLD (owner x86-m16, exit 2026-12-31): see
-                // Tuning.
+                // DEVIATE SPILL-FOLD (owner x86-m16, review 2027-01-14, exit
+                // 2027-03-13): see Tuning.
                 spill_fold: Some(llrm_mir::target::SpillFoldClocks {
                     read: self.costs.load,
                     update: (self.costs.memory_update - self.costs.add).max(0),

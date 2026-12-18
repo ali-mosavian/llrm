@@ -70,6 +70,8 @@ pub mod x86isd {
     pub const BSR: ISD = ISD::Target(496);
     pub const CMOV: ISD = ISD::Target(507);
     pub const CMP: ISD = ISD::Target(508);
+    /// `X86ISD::LLRM_PACK` (`crate::x86isd`): a dword from two words.
+    pub const LLRM_PACK: ISD = ISD::Target(24597);
     /// `X86ISD::MUL_IMM`: a multiply by 3, 5 or 9 that is one `lea`.
     pub const MUL_IMM: ISD = ISD::Target(694);
     /// `X86ISD::VSHLI`, `VSRAI`, `VSRLI`: a vector shifted by an `i8` target
@@ -254,6 +256,9 @@ pub struct X86Lowering<'a> {
     /// [promote]:
     /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L64277
     pub i16_mul_chains: bool,
+    /// DEVIATE PACK-PUSH: a size build's word joins are `LLRM_PACK`
+    /// (`Tti::packs_words_by_push_at_size`).
+    pub packs_by_push: bool,
     /// `visitSIGN_EXTEND_INREG`'s `(sext_inreg (extload x))` is `(sextload x)`
     /// (`movsx r, [m]`, not a load, `movsx`, `movsxd`). On for the x86 targets
     /// (the 2026-11-03 A/B at m16, m32 and m64 has no larger cell from it).
@@ -611,6 +616,10 @@ impl CombineHooks for X86Lowering<'_> {
 
     fn pack_word_pairs(&self) -> bool {
         true
+    }
+
+    fn word_pack(&self) -> Option<ISD> {
+        self.packs_by_push.then_some(x86isd::LLRM_PACK)
     }
 
     fn push_freeze_through_operands(&self) -> bool {

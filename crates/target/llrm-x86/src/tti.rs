@@ -1827,6 +1827,10 @@ impl Tti for X86 {
         self.tuning.add_to_or_disjoint
     }
 
+    fn sub_algebra_folds(&self) -> bool {
+        self.tuning.sub_algebra_folds
+    }
+
     fn fused_multiply_add(&self) -> bool {
         false
     }
@@ -2498,6 +2502,10 @@ impl Tti for X86 {
 
     fn rotation_trial_at_size(&self) -> bool {
         self.tuning.rotation_trial_at_size
+    }
+
+    fn packs_words_by_push_at_size(&self) -> bool {
+        self.tuning.packs_words_by_push_at_size
     }
 
     fn rotation_hot_at_size(&self) -> bool {
