@@ -1432,9 +1432,10 @@ fn laid_out(
                         // The padding, then, past a word, the alignment it
                         // reaches (no byte more): the segment is aligned as its
                         // widest item asks (`objbuild`), so the offset is an
-                        // address.
+                        // address. A placed one keeps its segment as it was.
                         let padded = (padding != 0).then(|| masm::Datum::Bytes(vec![0; padding as usize]));
-                        let stated = (align > 2).then_some(masm::Datum::Align(masm::Align { to: align }));
+                        let stated =
+                            (align > 2 && at.is_none()).then_some(masm::Datum::Align(masm::Align { to: align }));
                         padded.into_iter().chain(stated).chain(globals::datums(module, id, names)?).collect()
                     }
                     // One the frontend placed nowhere in particular goes with
