@@ -555,12 +555,11 @@ fn is_or_xor_chain(
 
 /// `performOrXorChainCombine`: `(or (xor a b) (xor c d)) ==/!= 0` as
 /// `a == b && c == d` (a `cmp` and `ccmp`s), for integers of up to 64 bits.
-/// DEVIATE: `hasMinSize` is not told apart from `optsize`, so `-Oz` keeps the
-/// default limit (the pin raises it to `-aarch64-max-xors`). Owner arm64, exit
-/// 2026-11-30.
+/// At `minsize` the limit is `-aarch64-max-xors`.
 pub fn or_xor_chain(
     dag: &mut SelectionDAG,
     node: SDValue,
+    min_size: bool,
 ) -> Option<SDValue> {
     let (lhs, rhs) = (dag.operand(node, 0), dag.operand(node, 1));
     let lvt = dag.value_type(lhs);
@@ -597,6 +596,9 @@ pub fn or_xor_chain(
         if xors == leaves {
             limit = xors.min(8);
         }
+    }
+    if min_size {
+        limit = MAX_XORS;
     }
     if work.len() as u32 > limit {
         return None;
