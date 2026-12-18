@@ -28,7 +28,7 @@
 //! induction variable (m16 listed `lea bx,[ecx+ecx]` for one array) or lost to
 //! six of them (particle's six far arrays, which the narrowing then left only
 //! the pointer forms of). 0 elsewhere, so the pin's rule. Owner
-//! laa-runtime-checks-loadelim; exit: when the target description prices the
+//! x86-m16; exit: when the target description prices the
 //! prefixed `lea` itself or the pin gains a real-mode model; reviewed
 //! 2026-11-30.
 //!
@@ -42,7 +42,7 @@
 //! (both forms need the same) nor sparing each use's cheapest formula in the
 //! narrowing (tried: the pointer form was kept and still lost) separates the
 //! two; only a tuned charge (7 to 8) does, which is not derived. Owner
-//! laa-runtime-checks-loadelim; exit: a fill cost for near pointer bases past
+//! x86-m16; exit: a fill cost for near pointer bases past
 //! the four addressing registers; reviewed 2026-11-30.
 //!
 //! Its -O2 cost is measured, not counted statically (static counts said
@@ -61,7 +61,8 @@
 
 use llrm_analysis::scev::expr::{Scev, Ty, Type, Use as ScevUse};
 use llrm_analysis::scev::{Cx, ScalarEvolution};
-use llrm_mir::module::{BlockId, InstId, Operand};
+use llrm_mir::context::{ConstantKind, signed};
+use llrm_mir::module::{BlockId, InstId, Operand, ValueDef};
 use llrm_mir::opcode::{CastOp, Opcode};
 use llrm_mir::tti::{AddressingMode, Cost as TtiCost, LsrBytes, LsrCost, Tti};
 use llrm_mir::valuetracking::pattern::{phi_incoming, result_of};
@@ -148,6 +149,9 @@ pub struct Use {
     /// The use has the one formula that first matched: some SCEVs cannot be
     /// expanded again, and their registers are still counted.
     pub rigid_formula: bool,
+    /// An address use whose recurrence the loop's exit test can be moved to
+    /// once the counter it reads dies (`Collection::exit_follows`).
+    pub exit_follows: bool,
     pub formulae: Vec<Formula>,
     /// The registers of all the formulae, first inserted first.
     pub regs: IndexSet<Scev>,
@@ -168,6 +172,7 @@ impl Use {
             all_fixups_outside_loop: true,
             all_fixups_unconditional: true,
             rigid_formula: false,
+            exit_follows: false,
             formulae: Vec::new(),
             regs: IndexSet::default(),
         }
@@ -553,6 +558,31 @@ pub struct Rating<'a, 'b> {
     pub amk: AddressingMode,
 }
 
+/// The index and scale of `address` as written: a `gep` of one variable index.
+fn written_scaled_index(
+    cx: &Cx,
+    address: Operand,
+) -> Option<(Operand, i64)> {
+    let Operand::Value(value) = address else { return None };
+    let ValueDef::Instruction(gep) = cx.function.value(value).def else { return None };
+    let instruction = cx.function.instruction(gep);
+    let Opcode::GetElementPtr { source } = instruction.opcode else { return None };
+    let known: Vec<Option<i128>> = instruction.operands[1..]
+        .iter()
+        .map(|&one| {
+            let Operand::Constant(id) = one else { return None };
+            let constant = cx.context.get(id);
+            match constant.kind {
+                ConstantKind::Int(bits) => Some(signed(bits, cx.context.types.int_bits(constant.ty)?)),
+                _ => None,
+            }
+        })
+        .collect();
+    let (_, variable) = cx.layout.collect_offset(&cx.context.types, source, &known);
+    let &[(at, scale)] = &variable[..] else { return None };
+    Some((instruction.operands[1 + at], i64::try_from(scale).ok()?))
+}
+
 /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/LoopStrengthReduce.cpp#L1232
 /// Measures and compares candidate formulae.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -818,6 +848,23 @@ impl Cost {
                 if !self.scaled.contains(&(reg, f.scale)) {
                     self.scaled.push((reg, f.scale));
                     self.c.insns += scaled_insns;
+                }
+            }
+        }
+        // DEVIATE LU1: so does the loop as written, whose address scales an
+        // index the access cannot hold, where a pointer can take the exit
+        // test and the counter dies: the formula rates it one register. Not
+        // where bytes count, as LU1b.
+        if scaled_insns > 0 && !r.bytes_counted && r.as_written && lu.exit_follows {
+            for fixup in &lu.fixups {
+                if let Some((index, scale)) = written_scaled_index(r.cx, fixup.operand)
+                    && !r.tti.scale_folds(scale)
+                {
+                    let reg = r.se.get_scev(r.cx, index);
+                    if !self.scaled.contains(&(reg, scale)) {
+                        self.scaled.push((reg, scale));
+                        self.c.insns += scaled_insns;
+                    }
                 }
             }
         }

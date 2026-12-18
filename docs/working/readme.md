@@ -49,6 +49,11 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [stale-oracle-relation](stale-oracle-relation.md) | `LLRM_CHECK_STALE`: what a held GlobalsAA result is compared with; default settled, `=strict` the pin's |
 | [emit-attrs-same-inlining-card](emit-attrs-same-inlining-card.md) | QB m64 -Os +33 B after the emit attrs: seven changed functions not shown pin-equal; controlled same-inlining test; decision 2027-01-14 |
 | [m64-worse-cells-card](m64-worse-cells-card.md) | m64 bench cells worse than best at d9710a5db3 (single O3, dbl_fn O3, localarr Os, strings Os note): causes, rows, re-measure 2027-01-14 |
+| [trial-layer-reuse](trial-layer-reuse.md) | -Os trial builds: the two reuse layers (backend lowering, mid-end walk step) share one `Memo` type and the `LLRM_MEMO_VERIFY` / `LLRM_NO_REUSE` switches; code order and tests |
+| [qb-table-m64m32-12-17](qb-table-m64m32-12-17.tsv) | QB against the best of gcc-15 and clang, m64 and m32, O1/O2/O3/Os: bytes, instructions:u, 486 model clocks (m32), compile cost; tip 18b87e7357, one command per cell |
+| [qb-table-arm64-12-17](qb-table-arm64-12-17.tsv) | QB against the best of gcc-15 and clang, arm64, O1/O2/O3/Os: bytes, compile cost, bench instructions; tip 74b1a3d260; the O2 gap is the row ARM64-QB-O2-GAP |
+| [os-trial-recompile-scoping-2026-12-17](os-trial-recompile-scoping-2026-12-17.md) | -Os trials compile a module up to 16 times (QB -Os compile 10-20x the best): which trials, measured counts, three options, the byte bar |
+| [os-trial-cost-cards-2026-12-17](os-trial-cost-cards-2026-12-17.md) | -Os compile cost cards: walk memo refuted by raw time, m32 opcode fetch kept as movzx, trial pruning (nothing general beyond 1%); per-stage cost, flat profile, allocations, startup parse, unroll verdicts, chai_chain -Os |
 | [m68k-isa](m68k-isa.md) | The 68k family opcode table: how it is checked against binutils and the manual, numbered limits, sources |
 | [m68k-timing](m68k-timing.md) | Clocks per CPU of the 68k family: tables used, how they were checked, numbered limits |
 | [m68k-timing-cycles](m68k-timing-cycles.md) | The kernels priced on each CPU of the 68k family |
@@ -80,6 +85,10 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [qb-float-rows](qb-float-rows.md) | The 41 QB float rows above main after BC's per-assignment rounding (#3352): the numbers, owner and exit |
 | [qb-bars](qb-bars.md) | QB against gcc and clang per target and level: bytes and executed instructions, geomean and worst module (2026-12-04) |
 | [slp-multiblock-plan](slp-multiblock-plan.md) | SLP schedules each bundle in its own block in the pin, ours one block per tree: the one-block lift is flat on every cell; the tree builder is the gap; three stages (2026-12-05) |
+| [qb-m68k-clock-scoping](qb-m68k-clock-scoping.md) | QB m68k has no clock path for the 14 benches: what they need at runtime, a freestanding subset, the effort (2026-12-17) |
+| [qb-table-m68k-12-17](qb-table-m68k-12-17.tsv) | QB m68k table at one tip: bytes, compile instructions and corpus clocks against gcc-15, per CPU and level (2026-12-17) |
+| [fo1-scoping](fo1-scoping.md) | FO-1: what the pin's frame layout does that ours lacks, the evidence needed, the smallest PR sequence, dated exit |
+| [m68k-trial-recompile-scoping](m68k-trial-recompile-scoping.md) | Why m68k -O1 and -Os cost 7x gcc to compile: module trials re-lower the base side, rewrite trials rebuild each function; three options (2026-12-17) |
 | [qb-lalr-handoff](qb-lalr-handoff.md) | The QB front takeover: what landed and what is left |
 | [qb-unsupported-lowering](qb-unsupported-lowering.md) | BC output for the lowerings the QB front refused: PALETTE USING, ON ERROR RESUME NEXT, REDIM PRESERVE |
 | [qb-currency](qb-currency.md) | The CURRENCY type: what PDS BC calls, the design, three phases |
@@ -108,6 +117,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [instcombine-toggle-range](instcombine-toggle-range.md) | TOGGLE-RANGE: a masked range test for a one-bit toggle, measured and bounded (2026-12-16) |
 | [arm64-class-rows](arm64-class-rows.md) | arm64 backend against the pin's llc on the 126 QB units, per DEVIATE class (2026-12-02) |
 | [arm64-dblfn-o3](arm64-dblfn-o3.md) | A64-DBLFN-O3: dbl_fn -O3 +0.31% over gcc, traced to one inlining choice (2026-12-16) |
+| [expired-marker-card-2026-12-18](expired-marker-card-2026-12-18.md) | eleven expired id-less DEVIATE markers: decision per marker by 2027-01-14, none renewed without a number |
 | [arm64-os-gcc-gaps-card](arm64-os-gcc-gaps-card.md) | ARM64-OS-QB: 33 of 95 -Os objects above gcc, causes and what is not traced (2026-12-16) |
 | [arm64-inline-artifacts](arm64-inline-artifacts.md) | ctrl_stmt +3760 B and sugg_find +3560 B at arm64 Os: inlining across a cold site, LASTCALL-COLD (2026-12-02) |
 | [arm64-llsc-nand](arm64-llsc-nand.md) | arm64 `atomicrmw nand` as the pin's `ldaxr`/`stlxr` loop: what blocks it, what removes it (A64-NAND-CAS, 2026-12-13) |
@@ -259,7 +269,11 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [looprotate-analyses-plan](looprotate-analyses-plan.md) | LoopRotate keeps its analyses: port plan |
 | [m16-open-rows](m16-open-rows.md) | m16 open rows vs the best external (2026-11-08) |
 | [m16-stack-check-os-card](m16-stack-check-os-card.md) | m16 -Os stack-check programs above Open Watcom; CSR5 byte-price POC (fix or retire by 2027-01-14) |
+| [m16-stack-align-card](m16-stack-align-card.md) | m16 dword frame slots on a 4-aligned stack: POC table, refused by the all-8 bar (design only, review 2027-01-14) |
+| [m16-reference-cells-card](m16-reference-cells-card.md) | m16 reference cells that print no number: huge/tc, stft_single tc/ow (cause not narrowed) |
 | [m16-far-long-pack-card](m16-far-long-pack-card.md) | m16 -Os: a `long` made a far pointer packed and taken apart again; retired (2 sites) |
+| [m16-scale-sink-card](m16-scale-sink-card.md) | m16: a scaled index sunk into an inner loop it cannot fold into; making it apart grew -Os (review 2027-01-14) |
+| [m16-far-winner-card](m16-far-winner-card.md) | m16: far arrays at one index keep a scaled index past the LSR complexity limit; a held-register vote spilled (review 2027-01-14) |
 | [m32-io-clocks](m32-io-clocks.md) | m32 file programs: clocks against main and gcc/clang |
 | [m68k-alloca](m68k-alloca.md) | M68K-ALLOCA: DynamicStackAlloc at m68k |
 | [m68k-bitcount-cells](m68k-bitcount-cells.md) | M68K-BITCOUNT: whole-program bytes against the gcc-style call form (68020) |

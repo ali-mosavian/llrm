@@ -3548,9 +3548,24 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         n0: SDValue,
         n1: SDValue,
         vt: EVT,
+        flags: SDNodeFlags,
     ) -> Option<SDValue> {
         let ones = super::fold::mask(vt.size_in_bits());
         let cb = self.dag.constant(n1)?;
+        // "If all the inputs are nuw, the outputs can be nuw. If all the
+        // inputs are also nsw the outputs can be too": `chain` is the add
+        // `n`, the one-use add of the second form, the mul and the inner add.
+        let kept = |this: &Self, chain: &[SDValue]| {
+            let all = |flag: SDNodeFlags| chain.iter().all(|&v| this.dag.node(v).flags.has(flag));
+            if !flags.has(SDNodeFlags::NO_UNSIGNED_WRAP) || !all(SDNodeFlags::NO_UNSIGNED_WRAP) {
+                return SDNodeFlags::default();
+            }
+            if flags.has(SDNodeFlags::NO_SIGNED_WRAP) && all(SDNodeFlags::NO_SIGNED_WRAP) {
+                SDNodeFlags::NO_UNSIGNED_WRAP.union(SDNodeFlags::NO_SIGNED_WRAP)
+            } else {
+                SDNodeFlags::NO_UNSIGNED_WRAP
+            }
+        };
         let bits = vt.size_in_bits();
         // `TLI.isLegalAddImmediate((CA * CM + CB).getSExtValue())`
         let legal = |this: &Self, imm: u128| {
@@ -3575,8 +3590,9 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
                 return None;
             }
             let (cm, imm) = (self.dag.get_constant(cm, vt), self.dag.get_constant(imm, vt));
-            let mul = self.dag.get_node(ISD::Mul, vt, &[a, cm]);
-            return Some(self.dag.get_node(ISD::Add, vt, &[mul, imm]));
+            let kept = kept(self, &[n0, self.dag.operand(n0, 0)]);
+            let mul = self.dag.get_node_flags(ISD::Mul, vt, &[a, cm], kept);
+            return Some(self.dag.get_node_flags(ISD::Add, vt, &[mul, imm], kept));
         }
         if self.dag.opcode(n0) == ISD::Add && self.dag.has_one_use(n0.node) {
             let (x, y) = (self.dag.operand(n0, 0), self.dag.operand(n0, 1));
@@ -3587,9 +3603,10 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
                         continue;
                     }
                     let (cm, imm) = (self.dag.get_constant(cm, vt), self.dag.get_constant(imm, vt));
-                    let product = self.dag.get_node(ISD::Mul, vt, &[a, cm]);
-                    let sum = self.dag.get_node(ISD::Add, vt, &[product, b]);
-                    return Some(self.dag.get_node(ISD::Add, vt, &[sum, imm]));
+                    let kept = kept(self, &[n0, mul, self.dag.operand(mul, 0)]);
+                    let product = self.dag.get_node_flags(ISD::Mul, vt, &[a, cm], kept);
+                    let sum = self.dag.get_node_flags(ISD::Add, vt, &[product, b], kept);
+                    return Some(self.dag.get_node_flags(ISD::Add, vt, &[sum, imm], kept));
                 }
             }
         }
@@ -3737,10 +3754,8 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
             // CM), CM*CA + CB)`, also through an intermediate add; "this can
             // help if the inner add has multiple uses"
             // ([pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L3179)).
-            // DEVIATE: the wrap flags of the result are not kept. Exit
-            // 2026-11-12.
             if vt.size_in_bits() <= 64 {
-                if let Some(found) = self.fold_add_of_mul_of_add(n0, n1, vt) {
+                if let Some(found) = self.fold_add_of_mul_of_add(n0, n1, vt, flags) {
                     return Some(found);
                 }
             }

@@ -25,8 +25,9 @@ def instrs(cmd, env=None, cwd=None):
     return next(int(line.split(",")[0]) for line in done.stderr.splitlines() if ",instructions" in line)
 
 
-# What a column may differ in: the language-standard spelling, the driver's own target and header words, and gcc's one extra.
-DRIVER_WORDS = ("-std=", "-D__cdecl=", "-fzero-init-padding-bits=", "--target=", "-target", "-nostdinc", "-m68000", "-m68020", "-msoft-float")
+# What every column may differ in: the language-standard spelling and the driver's own target and header words. The words only
+# gcc takes are named by the caller (`gcc_only`), from qbbars' table, not listed here.
+DRIVER_WORDS = ("-std=", "-D__cdecl=", "--target=", "-target", "-nostdinc")
 
 
 def flag_set(cmd):
@@ -43,9 +44,10 @@ def flag_set(cmd):
     return out
 
 
-def check_parity(cmds, level, own):
+def check_parity(cmds, level, own, gcc_only=()):
     """The three compile lines must measure the same work: each is a plain `-c` at `-LEVEL` (no `-fsyntax-only`, no
-    cache wrapper) and carries the module's own -D/-I/-isystem words (`own`)."""
+    cache wrapper), carries the module's own -D/-I/-isystem words (`own`), and has the flags of ours except, on gcc's line, the
+    words in `gcc_only`; any other difference is named."""
     for name, cmd in cmds.items():
         if "-c" not in cmd or f"-{level}" not in cmd:
             sys.exit(f"qbcompiletime: {name} is not a `-c` at -{level}: {cmd[:6]}")
@@ -53,8 +55,9 @@ def check_parity(cmds, level, own):
             sys.exit(f"qbcompiletime: {name} is not a full compile: {cmd[:6]}")
     ours = flag_set(cmds["ours"])
     for name, cmd in cmds.items():
-        if flag_set(cmd) != ours:
-            sys.exit(f"qbcompiletime: {name} differs from ours in {sorted(flag_set(cmd) ^ ours)}")
+        theirs = flag_set(cmd) - (set(gcc_only) if name == "gcc" else set())
+        if theirs != ours:
+            sys.exit(f"qbcompiletime: {name} differs from ours in {sorted(theirs ^ ours)}")
     if any(not set(own) <= set(cmd) for cmd in cmds.values()):
         sys.exit("qbcompiletime: a compile line lacks the module's own -D/-I/-isystem words")
 
@@ -103,8 +106,14 @@ def measured(rows):
 def main():
     arch, level, dist = sys.argv[1:4]
     again = "--aa" in sys.argv[4:]  # ours twice: the noise of the instrument
+    check_only = "--check-parity" in sys.argv[4:]  # the command lines only: nothing is compiled or counted
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import qbbars as Q  # noqa: E402  (reads sys.argv[1:4] and the env; runs nothing at import)
+
+    import external_flags  # noqa: E402
+
+    # the words qbbars gives gcc alone: its table's `gcc_cc` and external_flags' padding word (gcc 15 and later)
+    gcc_only = [*Q.R["gcc_cc"], external_flags.ZERO_INIT_PADDING]
 
     def one(mod):
         src, own = mod
@@ -114,9 +123,15 @@ def main():
                     "gcc": [Q.GCC, *own, *Q.GCC_CF, "-c", src, "-o", f"{t}/g.o"]}
             if Q.CLANG:
                 cmds["clang"] = [Q.CLANG, *Q.R["clang"], *Q.clang_headers(), *own, *Q.CF, "-c", src, "-o", f"{t}/c.o"]
-            check_parity(cmds, level, own)
+            check_parity(cmds, level, own, gcc_only)
+            if check_only:
+                return src, []
             return src, measure(cmds, {"ours": ours_env}, Q.T, again)
 
+    if check_only:
+        lines = [one(mod) for mod in Q.product_modules()]
+        print(f"parity holds on {len(lines)} command lines of {len(lines)} modules at {arch} -{level}")
+        return
     with ThreadPoolExecutor(3) as pool:
         rows = list(pool.map(one, Q.product_modules()))
     rows, left = measured(rows)

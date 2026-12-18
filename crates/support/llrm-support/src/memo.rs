@@ -1,0 +1,131 @@
+//! The lowerings one compile keeps for the builds its trials make, by the
+//! inputs that made them: one memo type for every target's trial layer.
+//!
+//! `LLRM_MEMO_VERIFY=1`: every result a build would take is made again and
+//! must come out equal; a difference panics. `LLRM_NO_REUSE=1`: nothing is
+//! taken, what a build with reuse must give the same bytes as.
+//!
+//! # Used by
+//! `llrm_codegen::backend::reuse` (re-exported there), and through it x86,
+//! arm64, 6502 and m68k.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use crate::hash::HashMap;
+
+/// What a function's lowering reads of itself, its module and the build.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Key {
+    pub text: String,
+    pub surroundings: Rc<str>,
+    pub settings: String,
+}
+
+struct Entry<T, R> {
+    key: Key,
+    reads: Vec<R>,
+    made: T,
+}
+
+/// Each function's lowerings by name, one per distinct input; `T` the
+/// target's lowered function, `R` one read of another function's facts.
+pub struct Memo<T, R> {
+    entries: RefCell<HashMap<String, Vec<Entry<T, R>>>>,
+}
+
+impl<T, R> Default for Memo<T, R> {
+    fn default() -> Self {
+        Self { entries: RefCell::new(HashMap::default()) }
+    }
+}
+
+thread_local! {
+    static OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether nothing is taken: `LLRM_NO_REUSE`, or inside `without`.
+fn off() -> bool {
+    crate::env_flag!("LLRM_NO_REUSE") || OFF.with(std::cell::Cell::get)
+}
+
+/// `run` with nothing taken from an earlier build, on this thread.
+pub fn without<T>(run: impl FnOnce() -> T) -> T {
+    let was = OFF.with(|one| one.replace(true));
+    let made = run();
+    OFF.with(|one| one.set(was));
+    made
+}
+
+/// A lowering, and whether it was taken from an earlier build.
+pub struct Lowered<T> {
+    pub made: T,
+    pub taken: bool,
+}
+
+impl<T: Clone, R: Clone> Memo<T, R> {
+    /// `name` under `key`: an earlier lowering whose reads `stands` still
+    /// holds for, or `make`'s (the lowering and the reads it made). Under
+    /// `LLRM_MEMO_VERIFY`, a take is made again and checked by `same`.
+    pub fn lowered(
+        &self,
+        name: &str,
+        key: Key,
+        stands: impl Fn(&R) -> bool,
+        same: impl Fn(&T, &T) -> bool,
+        make: impl FnOnce() -> Result<(T, Vec<R>), String>,
+    ) -> Result<Lowered<T>, String> {
+        if off() {
+            return Ok(Lowered { made: make()?.0, taken: false });
+        }
+        let found = self.entries.borrow().get(name).and_then(|all| {
+            all.iter().find(|entry| entry.key == key && entry.reads.iter().all(&stands)).map(|entry| entry.made.clone())
+        });
+        if let Some(made) = found {
+            if !crate::env_flag!("LLRM_MEMO_VERIFY") {
+                return Ok(Lowered { made, taken: true });
+            }
+            let (again, _) = make()?;
+            assert!(
+                same(&made, &again),
+                "LLRM_MEMO_VERIFY: @{name} taken from an earlier build differs from its lowering"
+            );
+            return Ok(Lowered { made: again, taken: false });
+        }
+        let (made, reads) = make()?;
+        self.entries.borrow_mut().entry(name.to_owned()).or_default().push(Entry { key, reads, made: made.clone() });
+        Ok(Lowered { made, taken: false })
+    }
+}
+
+/// A target's own stage results by the inputs that made them: a result made
+/// once in a compile is taken by every later build with the same key, under
+/// the same switches as [`Memo`] (`LLRM_NO_REUSE`, [`without`]). The hook for
+/// a target whose builds share stages a whole-function memo never hits (m68k's
+/// prefixes: a trial changes one option, the stages before it are the same).
+pub struct Keyed<K, V>(RefCell<HashMap<K, V>>);
+
+impl<K, V> Default for Keyed<K, V> {
+    fn default() -> Self {
+        Keyed(RefCell::new(HashMap::default()))
+    }
+}
+
+impl<K: Eq + std::hash::Hash, V: Clone> Keyed<K, V> {
+    /// The result kept under `key`, or `make`'s, which is kept.
+    pub fn get_or(
+        &self,
+        key: K,
+        make: impl FnOnce() -> Result<V, String>,
+    ) -> Result<V, String> {
+        if off() {
+            return make();
+        }
+        if let Some(found) = self.0.borrow().get(&key) {
+            return Ok(found.clone());
+        }
+        let made = make()?;
+        self.0.borrow_mut().insert(key, made.clone());
+        Ok(made)
+    }
+}

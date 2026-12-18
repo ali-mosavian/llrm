@@ -146,8 +146,6 @@ FL-2
 FL1
 FL2
 FNEG-ALIGN
-FO-1
-FO-2
 FP1
 FP2
 FPTOINT-CHECKED
@@ -179,8 +177,8 @@ LE1
 LFTR1
 LG3
 LM1
-LO-1
-LO-2
+LO-1 until 2027-01-14
+LO-2 until 2027-01-14
 LO-3
 LP-1
 LP-2
@@ -221,7 +219,7 @@ LU8
 LV-D3a
 LV-D4
 LV-D6
-LV-F1
+LV-F1 until 2027-01-14
 LV-S1
 LV-SPLIT
 LV-X4
@@ -448,7 +446,7 @@ SHL2
 SINK-NONSSA-1
 SINK-SSA-1
 SLP-RDX2
-SOFT-CMP-CSE
+SOFT-CMP-CSE until 2027-01-14
 SP1
 SPILL-FOLD-M68K
 SPLIT1
@@ -550,11 +548,11 @@ SINK-COMMON-SIZE
 # Markers with an owner or exit and no id (NOID:<file>:<owner>:<exit>): a card list, not an acceptance. Each needs an id + row or removal by 2026-12-28.
 NOID:crates/codegen/llrm-codegen/src/backend/selectiondag/dag_combiner.rs:m16-b:2026-12-31
 NOID:crates/ir/llrm-mir/src/target.rs:6502:2026-12-31
-NOID:crates/ir/llrm-mir/src/tti.rs:wasm:2026-11-21
-NOID:crates/ir/llrm-mir/src/tti.rs:wasm:2026-11-21~2
+NOID:crates/ir/llrm-mir/src/tti.rs:wasm:2026-11-21 until 2027-01-14
+NOID:crates/ir/llrm-mir/src/tti.rs:wasm:2026-11-21~2 until 2027-01-14
 NOID:crates/opt/llrm-transforms/src/loopidiom/pass.rs:w2:-
 NOID:crates/opt/llrm-transforms/src/loopvectorizeplan.rs:arm64-vec:-
-NOID:crates/opt/llrm-transforms/src/pipeline.rs:wasm:2026-11-20
+NOID:crates/opt/llrm-transforms/src/pipeline.rs:wasm:2026-11-20 until 2027-01-14
 NOID:crates/target/llrm-m68k/src/machine.rs:m68k:-
 NOID:crates/target/llrm-wasm/src/dag/pipeline.rs:wasm:2026-12-31
 NOID:crates/target/llrm-x86-m16/src/target.rs:x86-m16:-

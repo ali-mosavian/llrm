@@ -137,6 +137,9 @@ pub struct RealMode {
     /// copies of a function in itself (`Tti::priced_self_inlining`); none:
     /// `recursive_inlining`.
     pub priced_self_inlining: Option<(u32, i64)>,
+    /// LoopTermFold runs (the pin's x86 leaves it off): a loop's exit test
+    /// moves to the pointer it steps, where that kills the counter.
+    pub loop_term_fold: bool,
 }
 
 impl RealMode {
@@ -3209,6 +3212,13 @@ impl Tti for X86 {
 
     fn scaled_index_insns(&self) -> u32 {
         self.real_mode.as_ref().map_or(0, |real| real.scaled_index_insns)
+    }
+
+    fn enables_loop_term_fold(
+        &self,
+        _optsize: bool,
+    ) -> bool {
+        self.real_mode.as_ref().is_some_and(|real| real.loop_term_fold)
     }
 
     /// i8 and i16 extending loads are legal, and free when the result

@@ -100,7 +100,7 @@ def test_the_registry_names_targets_and_roles_never_sessions():
 
 def test_the_tree_has_no_new_deviation_without_an_owner_and_an_exit():
     """The scan itself, on the repository: a new comment-only deviation fails the gate."""
-    new, stale = deviate.check(deviate.declarations(), datetime.date.today(), deviate.owners(), deviate.row_ids(), deviate.baseline(), deviate.baseline_marks())
+    new, stale = deviate.check(deviate.declarations(), datetime.date.today(), deviate.owners(), deviate.row_ids(), deviate.baseline(), deviate.baseline_marks(), deviate.baseline_untils())
     assert new == [] and stale == []
 
 
@@ -183,13 +183,32 @@ def test_a_shared_x86_site_is_owned_by_the_x86_role_not_a_session():
     assert [d.id for d in shared if d.owner.startswith(("llrm-target", "x87-"))] == []
 
 
-def test_a_baselined_id_is_told_to_convert_not_that_it_will_be_refused():
-    """The grace WARN said `refused from <date>` for all 274 expired ids, which are baselined and never refused: owners read a refusal that could not come."""
+def test_a_baselined_id_with_no_until_is_refused_a_week_after_its_exit():
+    """The baseline hid FO-1 and the wasm exits: 274 expired ids, baselined, were warned `convert or renew` and never refused. Like any id, a week of grace, then a refusal; an `until` still covers it."""
     found = {"GRACE-4": deviate.Deviation("GRACE-4", "crates/a.rs:9", "m68k", "2026-11-30")}
     today = datetime.date(2026, 12, 3)
-    assert deviate.warnings(found, today, OWNERS) == ["GRACE-4 | crates/a.rs:9 | owner m68k: exit 2026-11-30 passed 3 days ago; refused from 2026-12-08"]
-    (line,) = deviate.warnings(found, today, OWNERS, {"GRACE-4"})
-    assert "refused" not in line and "baselined" in line and "convert or renew" in line
+    assert deviate.warnings(found, today, OWNERS, {"GRACE-4"}) == ["GRACE-4 | crates/a.rs:9 | owner m68k: exit 2026-11-30 passed 3 days ago; refused from 2026-12-08"]
+    assert deviate.check(found, today, OWNERS, set(), {"GRACE-4"}) == ([], [])
+    (late,) = deviate.check(found, datetime.date(2026, 12, 8), OWNERS, set(), {"GRACE-4"})[0]
+    assert "exit 2026-11-30 has passed" in late
+    assert deviate.check(found, datetime.date(2026, 12, 8), OWNERS, set(), {"GRACE-4"}, None, {"GRACE-4": "2027-01-14"}) == ([], [])
+
+
+def test_a_baselined_id_with_a_future_dated_exit_is_clean_and_may_wait():
+    found = {"FUT-1": deviate.Deviation("FUT-1", "crates/a.rs:9", "m68k", "2027-02-01")}
+    new, _ = deviate.check(found, datetime.date(2026, 12, 20), OWNERS, set(), {"FUT-1"})
+    assert new == []
+
+
+def test_an_exit_after_free_text_is_read_as_dated():
+    """FO-1 and LO-1 were `(exit: <what ends it>, owner x, 2026-11-20)`: the scan read no exit, and the baseline kept them quiet past their date."""
+    found = one("//! DEVIATE FO-X (exit: frame indices, owner m68k, 2026-11-20): nothing calls it yet.\n")
+    assert (found.owner, found.exit) == ("m68k", "2026-11-20")
+    assert problems(found) == ["exit 2026-11-20 has passed"]
+    undated = one("//! DEVIATE FO-Y (exit: when the pin's pass lands, owner m68k): nothing calls it yet.\n")
+    assert undated.exit == "" and problems(undated) == ["no exit"]
+    review = one("//! DEVIATE FD-X (the pin has no CVP; exit: CVP at -O1, owner m68k, review 2026-11-20): x\n")
+    assert review.exit == "", "a review date is not an exit"
 
 
 def test_translate_is_a_role_and_owns_every_deviation_that_is_pin_code_not_yet_translated():
@@ -411,3 +430,12 @@ def test_a_dated_baseline_line_covers_a_table_row_until_its_day_then_is_refused(
     assert deviate.check({row.id: row}, TODAY, OWNERS, set(), allowed, untils={row.id: "2026-12-01"})[0] == []
     late = datetime.date(2026, 12, 2)
     assert deviate.check({row.id: row}, late, OWNERS, set(), allowed, untils={row.id: "2026-12-01"})[0] != []
+
+
+def test_the_deviations_of_a_marker_rewrite_are_dated_and_not_baselined():
+    """FO-1 and FO-2 were `(exit: <text>, owner x, 2026-11-20)`: the scan read no exit, the baseline kept it quiet, and the date passed unseen for 27 days. Every deviation a file with a rewritten marker declares reads a dated exit and sits off the baseline; the general rule is the two tests above."""
+    found, baselined = deviate.declarations(), deviate.baseline()
+    ours = [one for one in found.values() if one.where.startswith("crates/codegen/llrm-codegen/src/backend/frameobjects.rs:")]
+    assert ours, "the file declares no deviation"
+    for one in ours:
+        assert one.exit and one.id not in baselined, f"{one.id}: exit {one.exit!r}, baselined {one.id in baselined}"
