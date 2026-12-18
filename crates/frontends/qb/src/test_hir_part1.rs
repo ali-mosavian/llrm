@@ -185,6 +185,32 @@ fn test_the_microsoft_runtimes_get_a_module_that_zeroes_its_own_bss() {
     assert!(!listing(&little).contains("$QB$ZBSS"), "and nothing zeroes them");
 }
 
+/// The alignment `segment`'s SEGDEF states (OMF: 1 byte, 2 word, 3
+/// paragraph, 5 dword).
+fn segment_alignment(
+    records: &[std::rc::Rc<omf::Record>],
+    wanted: &str,
+) -> u8 {
+    let (index, _) = segment(records, wanted);
+    records.iter().filter(|one| one.r#type & 0xFE == omf::SEGDEF).nth(index as usize - 1).expect("its SEGDEF").body[0]
+        >> 5
+}
+
+/// BASIC's constant pool aligned only its 8-byte entries: a SINGLE constant
+/// after a string's descriptor lay at 2 modulo a dword, and every read of it
+/// crossed one (jpeg_single -O2: 688,126 such reads).
+#[test]
+fn test_a_single_constant_lies_on_a_dword() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let source =
+        written(&tmp, "k.bas", b"DIM s AS SINGLE\r\nPRINT \"ab\"\r\ns = CSNG(VAL(COMMAND$))\r\nPRINT s * 1.25!\r\n");
+    let records = records(&parsed(&source), "k.bas");
+    let pool = image(&records, "BC_CN");
+    let at = pool.windows(4).position(|bytes| bytes == 1.25f32.to_le_bytes()).expect("1.25 is pooled");
+    assert_eq!(at % 4, 0, "1.25 at {at:#x} of BC_CN");
+    assert!(matches!(segment_alignment(&records, "BC_CN"), 3 | 5), "BC_CN starts on a dword");
+}
+
 /// The zeroing routine is called far (`push cs; call near` once linked) and
 /// returned near: each call left CS on the stack, so every frame after it sat
 /// two bytes off the phase the stack-phase walk gives it.
