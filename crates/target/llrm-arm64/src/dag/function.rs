@@ -76,6 +76,9 @@ pub fn builder_target(platform: Platform) -> BuilderTarget {
             vector_boolean_contents: Some(BooleanContents::ZeroOrNegativeOne),
             known_bits_for_target_node: Some(known_bits_for_target_node),
             fma_faster: true,
+            // `visitADD`: an add of operands that share no bits is an `or
+            // disjoint` (the `orr`/`bfi` patterns take it).
+            add_to_or_disjoint: true,
             vectors: crate::machine::vectors_enabled(),
             nodes: llrm_codegen::backend::selectiondag::builder::LoweringNodes {
                 asm: Some(ISD::Machine(super::call::LLRM_ASM)),

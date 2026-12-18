@@ -3867,7 +3867,11 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         //
         // [pin]:
         // https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L3318
-        if self.dag.config().add_to_or_disjoint && super::dagisel_adapter::no_common_bits(self.dag, n0, n1) {
+        // The pin guards it with `!LegalOperations || isOperationLegal(OR, VT)`.
+        if self.dag.config().add_to_or_disjoint
+            && (!self.legal_operations() || self.fp_op_legal(ISD::Or, vt))
+            && super::dagisel_adapter::no_common_bits(self.dag, n0, n1)
+        {
             return Some(self.dag.get_node_flags(ISD::Or, vt, &[n0, n1], SDNodeFlags::DISJOINT));
         }
         None
