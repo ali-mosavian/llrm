@@ -869,8 +869,8 @@ pub struct Tuning {
     /// `visitADD`'s `(add a, b)` -> `(or disjoint a, b)` for operands that
     /// share no bits, which runs before the target's `combineAdd` (so
     /// `pushAddIntoCmovOfConsts` meets only the adds that stay adds). Off:
-    /// x86's rows until judged per target (DEVIATE, owner
-    /// llrm-target-x86-m64 at m64, exit 2026-11-24).
+    /// x86's rows until judged per target (DEVIATE ADD-TO-OR-DISJOINT-OFF,
+    /// owner anyisa, exit 2027-01-14).
     pub add_to_or_disjoint: bool,
     /// `LoopVectorize` widens an `optsize` loop whose trip count VF divides
     /// (`isScalarEpilogueAllowed`). false: DEVIATE LV-OS (owner
