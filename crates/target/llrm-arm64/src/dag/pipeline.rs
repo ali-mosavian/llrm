@@ -830,6 +830,15 @@ impl SchedInfo for Aarch64Sched {
         true
     }
 
+    /// `CCR` has `CopyCost = -1` (AArch64RegisterInfo.td:309): the one register
+    /// the pin schedules as a physical dependency.
+    fn expensive_to_copy(
+        &self,
+        reg: u16,
+    ) -> bool {
+        reg == llrm_dagisel::generated::aarch64::ids::reg::NZCV
+    }
+
     /// NZCV is copied only through a GPR.
     fn has_cross_copy_class(
         &self,
