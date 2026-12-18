@@ -34,6 +34,20 @@ use super::isd::ISD;
 
 /// `BatchAA`: whether two accesses cannot touch the same bytes, from their IR
 /// pointers and `!tbaa` tags.
+///
+/// An oracle answers both questions: one that leaves `same_underlying_object`
+/// to a default, as a target once did, merges its stores with no pointer info.
+///
+/// ```compile_fail,E0046
+/// use llrm_codegen::backend::selectiondag::chain_combine::AliasOracle;
+/// use llrm_codegen::backend::selectiondag::dag::MemLocation;
+/// struct NoOpinion;
+/// impl AliasOracle for NoOpinion {
+///     fn no_alias(&self, _: MemLocation, _: MemLocation) -> bool {
+///         false
+///     }
+/// }
+/// ```
 pub trait AliasOracle {
     fn no_alias(
         &self,
@@ -43,16 +57,10 @@ pub trait AliasOracle {
 
     /// `hasSameUnderlyingObj`: whether every location's pointer has one
     /// underlying object.
-    ///
-    /// DEVIATE: false unless a target answers, so a merged store keeps no
-    /// pointer info there; only wasm is measured with it. Owner
-    /// llrm-wasm-b, exit 2026-11-24: each target measures and opts in.
     fn same_underlying_object(
         &self,
-        _locations: &[MemLocation],
-    ) -> bool {
-        false
-    }
+        locations: &[MemLocation],
+    ) -> bool;
 }
 
 /// `GatherAllAliasesMaxDepth`: 18, `TargetLoweringBase`; x86 does not set its

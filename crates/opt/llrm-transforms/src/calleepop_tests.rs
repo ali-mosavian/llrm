@@ -183,6 +183,18 @@ fn what_something_else_may_reach_keeps_its_convention() {
     assert!(!handler.contains("cc 1002"), "{handler}");
 }
 
+/// A function whose frame its runtime's entry builds (`runtimeframe`: QB's
+/// B$ENRA, which takes CX and BX) keeps its stack arguments: in registers they
+/// were overwritten on entry (a BASIC SUB with a local STRING printed
+/// `v 0  10  0`, tests/run/qb/private_registers.bas).
+#[test]
+fn a_function_framed_by_its_runtime_keeps_its_convention() {
+    let framed = SYSV_CALLEE.replace("i16 %b)", "i16 %b) runtimeframe");
+    let after = run_private(&format!("{framed}{SYSV_CALLER}"));
+    assert!(after.contains("runtimeframe"), "premise, the fact is read back:\n{after}");
+    assert!(!after.contains("cc 1002"), "{after}");
+}
+
 /// A function that calls itself is private too: its own calls are among the
 /// calls of it.
 #[test]

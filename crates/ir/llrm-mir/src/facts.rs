@@ -374,6 +374,10 @@ facts! {
         // (`-fsanitize=stack`). The runtime's description says where the limit
         // is.
         StackCheck stack_check "stackcheck" on [Callable];
+        // Of a routine: its runtime's entry builds its frame (QB's B$ENRA),
+        // reading registers the routine's arguments would arrive in, so it
+        // keeps the convention it is declared with.
+        RuntimeFrame runtime_frame "runtimeframe" on [Callable];
         // Of a loop's back edge: nothing the loop reaches, in it or through the
         // routines it calls, allocates, moves or frees a far array (QB's DIM,
         // REDIM, ERASE, SHELL), so a far array's descriptor keeps its words

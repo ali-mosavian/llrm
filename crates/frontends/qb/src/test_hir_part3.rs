@@ -2098,14 +2098,17 @@ fn test_a_loop_to_a_symbolic_bound_keeps_its_counter_and_compare() {
     // `-n TO n` is not a constant bound, so no pointer takes over: the pin's
     // indvars leaves ADVANCE an up-counter tested `icmp eq %counter, n`
     // (`opt -passes='default<O2>'` on our early IR), which is the compare
-    // against the bound below.
+    // against the bound below. The counter steps after its compare by a `lea`
+    // of itself: as `mov cx,bx; inc cx` it was copied back every trip, and in
+    // this loop, where DS holds a selector, the `lea` took a dead `ss:` byte.
     let basic = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/inputs/qb/particle.bas");
     let program = qb_driver::parsed(&basic, &qb_driver::Frontend::new("qb45", "qb45"), None).expect("parses");
     let text = listing(&program);
     let start = text.find("ADVANCE proc").expect("ADVANCE proc");
     let end = text.find("ADVANCE endp").expect("ADVANCE endp");
     let body = backward_loop(&text[start..end]);
-    assert!(regex::Regex::new(r"\binc \w+\n").unwrap().is_match(&body) && body.contains("cmp cx, ax"), "{body}");
+    let stepped = regex::Regex::new(r"cmp (\w+), \w+\n\s*lea (\w+), \[(\w+)\+1\]\n").unwrap().captures(&body);
+    assert!(stepped.is_some_and(|step| step[1] == step[2] && step[2] == step[3]), "{body}");
 }
 
 #[test]
@@ -3509,7 +3512,8 @@ fn two_dynamic_arrays_are_apart_but_a_parameters_array_is_not() {
     };
     let loads_of_b = |text: &str| {
         let mir = optimized_mir(&parsed_as(&written(&directory, "arrays.bas", text.as_bytes()), "qb45", "qb45"));
-        let at = mir.find("define internal cc 1000 void @__main").expect("the body");
+        // The convention is the private one where nothing outside calls it.
+        let at = mir.find("void @__main(").expect("the body");
         let body = &mir[at..at + mir[at..].find("\n}\n").expect("its end")];
         // b's tag is the first array's: the one loaded first.
         let first = body

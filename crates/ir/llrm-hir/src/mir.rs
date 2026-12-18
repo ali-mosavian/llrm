@@ -851,6 +851,14 @@ fn emit_module<'h>(
             placed.attrs.push(Fact::Inline(Inlining::Never).carrier());
         }
     }
+    for (function, global) in &functions {
+        let Some(global) = global.filter(|_| !promises.hosted && !hir.frames_itself(program.frames, function)) else {
+            continue;
+        };
+        if let llrm_mir::GlobalKind::Function(placed) = &mut module.globals[global.0 as usize].kind {
+            placed.attrs.push(Fact::RuntimeFrame.carrier());
+        }
+    }
     // What changes what the code after a call means is not a fact a pass may
     // drop.
     for callable in hir.callables.iter().filter(|one| one.returns_twice) {
