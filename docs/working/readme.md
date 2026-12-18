@@ -269,7 +269,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [looprotate-analyses-plan](looprotate-analyses-plan.md) | LoopRotate keeps its analyses: port plan |
 | [m16-open-rows](m16-open-rows.md) | m16 open rows vs the best external (2026-11-08) |
 | [m16-stack-check-os-card](m16-stack-check-os-card.md) | m16 -Os stack-check programs above Open Watcom; CSR5 byte-price POC (fix or retire by 2027-01-14) |
-| [m16-stack-align-card](m16-stack-align-card.md) | m16 dword frame slots on a 4-aligned stack: POC table, refused by the all-8 bar (design only, review 2027-01-14) |
+| [m16-stack-align-card](m16-stack-align-card.md) | m16 dword frame slots on a 4-aligned stack: stake, cause, POC table refused by the all-8 bar (design only, review 2027-01-14) |
 | [m16-reference-cells-card](m16-reference-cells-card.md) | m16 reference cells that print no number: huge/tc, stft_single tc/ow (cause not narrowed) |
 | [m16-far-long-pack-card](m16-far-long-pack-card.md) | m16 -Os: a `long` made a far pointer packed and taken apart again; retired (2 sites) |
 | [m16-scale-sink-card](m16-scale-sink-card.md) | m16: a scaled index sunk into an inner loop it cannot fold into; making it apart grew -Os (review 2027-01-14) |
@@ -277,6 +277,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [m16-index-pointer-card](m16-index-pointer-card.md) | m16: four loop indices on three index registers; one pointer for `i+j` estimated 6% (design only, review 2027-01-14) |
 | [m16-wide-address-card](m16-wide-address-card.md) | m16: a 32-bit address in place of index-register juggling; 2 certain sites, both cold (design only, review 2027-01-14) |
 | [m16-segment-reload-card](m16-segment-reload-card.md) | m16 -Os: a selector reloaded inside a loop; 0 public sites, no public repro (design only, review 2027-01-14) |
+| [qb-runtime-bundles-card](qb-runtime-bundles-card.md) | QB runtime objects whose entries link each other's needs: 12 left, upper bounds, 540 B in the bench (design only, review 2027-01-14) |
 | [m32-io-clocks](m32-io-clocks.md) | m32 file programs: clocks against main and gcc/clang |
 | [m68k-alloca](m68k-alloca.md) | M68K-ALLOCA: DynamicStackAlloc at m68k |
 | [m68k-bitcount-cells](m68k-bitcount-cells.md) | M68K-BITCOUNT: whole-program bytes against the gcc-style call form (68020) |
