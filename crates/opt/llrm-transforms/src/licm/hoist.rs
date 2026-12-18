@@ -606,9 +606,9 @@ fn hoist_bo_association(
 /// [`hoistAddSub`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/LICM.cpp#L2538)
 /// with `hoistAdd` and `hoistSub`: `LV + C1 < C2` to `LV < C2 - C1`,
 /// `LV - C1 < C2` to `LV < C1 + C2`, `C1 - LV < C2` to `LV > C1 - C2`, where
-/// the overflow checks prove the move. DEVIATE: the operation is an `add` or
-/// `sub` with the wrap flag, not `m_NSWAddLike` (`or disjoint`), and the
-/// overflow queries have no dominator tree or assumptions (exit 2026-11-20).
+/// the overflow checks prove the move. DEVIATE: the overflow queries have no
+/// dominator tree or assumptions, so an `llvm.assume` or a dominating
+/// condition does not prove the move (exit 2027-01-14).
 fn hoist_add_sub(
     unit: &passes::Unit,
     ctx: &LoopCtx,
