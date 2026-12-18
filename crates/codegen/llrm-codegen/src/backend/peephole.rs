@@ -2034,6 +2034,29 @@ pub fn fused(
     peep::rewritten(rules.fused, body, &Facts::new(body, None))
 }
 
+/// `fused` once more after the block passes: tail merging joins the reloads
+/// that end two predecessors into the block that reads them.
+pub struct LateFused {
+    pub rules: &'static peep::Rules,
+}
+
+impl crate::model::passes::LIRTransform for LateFused {
+    fn class_name(&self) -> &'static str {
+        "LateFused"
+    }
+
+    fn name(&self) -> &str {
+        "latefused"
+    }
+
+    fn transform(
+        &mut self,
+        body: LirBody,
+    ) -> Result<LirBody, String> {
+        Ok(fused(self.rules, &body))
+    }
+}
+
 /// Fold a load that only an indirect call reads into the call
 /// (`peephole.peep`).
 pub fn fused_calls(

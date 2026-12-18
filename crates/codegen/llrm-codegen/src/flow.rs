@@ -78,6 +78,7 @@ const UNOPTIMIZED: &[&str] = &[
     "LoadFold",
     "FixupSetCC",
     "CopyPropagation",
+    "LateFused",
     "KnownZero",
     "BreakFalseDeps",
     "LiveRangeShrink",
@@ -168,6 +169,7 @@ const SLOTS: &[(&str, &str)] = &[
     ("TailDuplicate", "jumps@17"),
     ("ControlFlow", "jumps@17"),
     ("CopyPropagation", "copyprop@18"),
+    ("LateFused", "copyprop@18"),
     ("KnownZero", "copyprop@18"),
     ("BreakFalseDeps", "breakfalsedeps@19"),
 ];
@@ -488,6 +490,9 @@ pub fn machine_with<'a>(
         }),
         // The pin runs MachineCopyPropagation again after tail duplication.
         Box::new(crate::backend::machinecp::CopyPropagation),
+        // Beyond the pin: the peephole's fused rules again, for the reloads
+        // tail merging joined into the block that reads them.
+        Box::new(peephole::LateFused { rules }),
         // Beyond the pin (GCC's postreload-cse): a move of a zero the register
         // holds.
         Box::new(crate::backend::knownzero::KnownZero),
