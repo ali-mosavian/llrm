@@ -211,6 +211,37 @@ fn test_a_single_constant_lies_on_a_dword() {
     assert!(matches!(segment_alignment(&records, "BC_CN"), 3 | 5), "BC_CN starts on a dword");
 }
 
+/// A static SINGLE array was typed as bytes at a word, so the alignment the
+/// pin gives globals (`getGVAlignment`: a float array at 4) never saw it: its
+/// cells lay across dwords (jpeg_single -O2: 606,285 reads). Typed as clang
+/// types a `float[16]`, it is raised as C's is.
+#[test]
+fn test_a_single_array_is_typed_and_aligned_as_a_float_array() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let source =
+        written(&tmp, "a.bas", b"DIM SHARED w%(2), v!(15)\r\nv!(VAL(COMMAND$)) = 1\r\nPRINT v!(3) + w%(1)\r\n");
+    let mir = optimized_mir(&parsed(&source));
+    assert!(mir.contains("[16 x float] zeroinitializer, align 4"), "{mir}");
+}
+
+/// A COMMON block is laid out as every module reading it lays it out: its
+/// arrays keep their bytes and their word, whatever their elements.
+#[test]
+fn test_a_common_array_keeps_its_layout() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let source = written(
+        &tmp,
+        "c.bas",
+        b"COMMON SHARED w%, v!()\r\nDIM v!(15)\r\nv!(VAL(COMMAND$)) = 1\r\nPRINT v!(3) + w%\r\n",
+    );
+    let mir = optimized_mir(&parsed(&source));
+    assert!(!mir.contains("x float]"), "{mir}");
+    let listing = listing(&parsed(&source));
+    let common =
+        listing.split("COMMON segment").nth(1).and_then(|rest| rest.split("COMMON ends").next()).expect("COMMON");
+    assert!(!common.contains("align"), "{common}");
+}
+
 /// The zeroing routine is called far (`push cs; call near` once linked) and
 /// returned near: each call left CS on the stack, so every frame after it sat
 /// two bytes off the phase the stack-phase walk gives it.
