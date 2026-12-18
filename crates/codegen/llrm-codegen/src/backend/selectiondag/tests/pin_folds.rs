@@ -1254,7 +1254,8 @@ fn wrapped_add_of_mul_of_add(
 
 /// `((x + 3) * 5) + 7`, every step nuw and nsw, became `x * 5 + 22` with the
 /// flags dropped, so a later `zext` or address fold that needs `nuw` missed
-/// it. The pin (DAGCombiner.cpp:3179-3205) keeps both flags on the new mul and add.
+/// it. The pin (DAGCombiner.cpp:3179-3205) keeps both flags on the new mul and
+/// add.
 #[test]
 fn an_add_of_a_mul_of_an_add_keeps_nuw_and_nsw_when_every_input_has_them() {
     let both = SDNodeFlags::NO_UNSIGNED_WRAP.union(SDNodeFlags::NO_SIGNED_WRAP);
