@@ -18,7 +18,15 @@ fn priced(tti: &dyn Tti) -> Cost {
         .iter_block(BlockId(0))
         .find(|&instruction| matches!(function.instruction(instruction).opcode, Opcode::Select))
         .expect("the select");
-    instruction_cost(tti, &module.context, &DataLayout::default(), &module.globals, function, select, CostKind::CodeSize)
+    instruction_cost(
+        tti,
+        &module.context,
+        &DataLayout::default(),
+        &module.globals,
+        function,
+        select,
+        CostKind::CodeSize,
+    )
 }
 
 #[test]
