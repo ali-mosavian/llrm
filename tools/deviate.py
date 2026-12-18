@@ -46,6 +46,7 @@ OPENER = re.compile(r"\s*(?:(?P<paren>\()|(?P<comma>[,;])(?=\s*(?:owner|exit)\b)
 MORE = re.compile(rf"\s*(?:,|/|\band\b)\s*(?P<id>{ID})\b(?!-)")  # `DEVIATE LG1, LG2:` and `DEVIATE A / B:` declare both
 OWNER = re.compile(rf"owners?[ :]+`?(?P<name>{NAME})`?")
 EXIT = re.compile(rf"exit[ :]+(?P<date>{DATE})\b")
+EXIT_TEXT = re.compile(r"exit\b[ :]")  # an exit field with words after it, its date a later field
 COST = re.compile(r"\bcost\s+(?P<cost>[+-]\d+(?:\.\d+)?\s*(?:B|clk|Ir)\b[^;.)]*)")
 IDLESS = re.compile(r"\bDEVIATE\s*(?=\()|\bDEVIATE\s+(?=(?:owner|exit)\b)")  # a marker that names an owner or an exit but no id before it
 IDLESS_TEXT = 200  # how far past the word its owner or exit clause is looked for
@@ -69,7 +70,7 @@ class Deviation:
 
     def warning(self, today: datetime.date, owners: set[str], baselined: bool = False, until: str = "") -> str:
         """The notice for an exit that passed inside the grace, or for a baselined id before its `until`; empty otherwise (or when the owner is wrong: that is a problem, not a notice).
-        A baselined id with no `until` is never refused, so it is told to convert."""
+        A baselined id with no `until` is refused a week after its exit like any other: the baseline hid FO-1 and the wasm exits."""
         if self.owner not in owners:
             return ""
         if baselined and until:
@@ -81,8 +82,7 @@ class Deviation:
         until = datetime.date.fromisoformat(self.exit) + datetime.timedelta(days=GRACE_DAYS + 1)
         if not 0 < late <= GRACE_DAYS:
             return ""
-        what = "baselined: convert or renew it, the scan does not refuse it" if baselined else f"refused from {until}"
-        return f"{self.id} | {self.where} | owner {self.owner}: exit {self.exit} passed {late} days ago; {what}"
+        return f"{self.id} | {self.where} | owner {self.owner}: exit {self.exit} passed {late} days ago; refused from {until}"
 
     def problems(self, today: datetime.date, owners: set[str], rows: set[str]) -> list[str]:
         found = ["a numeric id is not unique across the tree: name it"] if self.id.isdigit() else []
@@ -151,6 +151,9 @@ def parse(body: str) -> tuple[bool, str, str]:
     parts = fields(body[opener.end() :], bool(opener["comma"]))
     owner = next((found["name"] for part in parts if (found := OWNER.fullmatch(part))), "")
     exit_ = next((found["date"] for part in parts if (found := EXIT.match(part))), "")
+    if not exit_:  # `(exit: <what ends it>, owner x, DATE)`: the first bare date after the exit field; a `review DATE` is not one
+        at = next((at for at, part in enumerate(parts) if EXIT_TEXT.match(part)), None)
+        exit_ = next((part for part in parts[at + 1 :] if re.fullmatch(DATE, part)), "") if at is not None else ""
     return True, owner, exit_
 
 
@@ -321,7 +324,9 @@ def check(
         problems = one.problems(today, known, rows)
         until = (untils or {}).get(ident, "")
         lapsed = ident in allowed and until and today.isoformat() > until
-        refused = problems if ident not in allowed or lapsed else [problem for problem in problems if problem.startswith("owner ")]
+        # a baselined id is refused for its owner, and, with no `until` to cover it, for an exit that has passed
+        covered = ident in allowed and not lapsed
+        refused = [problem for problem in problems if problem.startswith("owner ") or not covered or (not until and problem.endswith("has passed"))]
         if refused:
             bad.append(f"{ident} | {one.where} | " + "; ".join(refused) + (f"; baselined until {until}" if lapsed else ""))
         waiting = (marks or {}).get(ident, "") >= today.isoformat()

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/lsr_use.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/lsr_use.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/lsr_use.rs sha256:3616f9a13c39d0f0b016c08e6a3e18db75dc5dee451667839fb7cf44bf217824 -->
+<!-- src: crates/opt/llrm-transforms/src/lsr_use.rs sha256:323c165668fbf75516e56d382e409847dfde17dbc2b7596b2631dcb8bcc99054 -->
 
 # lsr_use
 
@@ -33,7 +33,7 @@ last key of the comparison, so a scaled index always beat a pointer
 induction variable (m16 listed `lea bx,[ecx+ecx]` for one array) or lost to
 six of them (particle's six far arrays, which the narrowing then left only
 the pointer forms of). 0 elsewhere, so the pin's rule. Owner
-laa-runtime-checks-loadelim; exit: when the target description prices the
+x86-m16; exit: when the target description prices the
 prefixed `lea` itself or the pin gains a real-mode model; reviewed
 2026-11-30.
 
@@ -47,7 +47,7 @@ segment register class (the bases are near), an address-register budget
 (both forms need the same) nor sparing each use's cheapest formula in the
 narrowing (tried: the pointer form was kept and still lost) separates the
 two; only a tuned charge (7 to 8) does, which is not derived. Owner
-laa-runtime-checks-loadelim; exit: a fill cost for near pointer bases past
+x86-m16; exit: a fill cost for near pointer bases past
 the four addressing registers; reviewed 2026-11-30.
 
 Its -O2 cost is measured, not counted statically (static counts said

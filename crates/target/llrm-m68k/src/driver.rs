@@ -207,6 +207,8 @@ pub fn lowerings() -> usize {
 struct Lowered {
     module: Module,
     kept: Option<Kept>,
+    /// The functions the trials lowered, for the output's build.
+    memo: Rc<crate::lowered::Memo>,
 }
 
 /// The items of the trial's differing functions, as `function_items` builds
@@ -243,6 +245,7 @@ fn lowered(
     let _ = trial::take();
     let _ = trial::take_refused();
     trial::clear_nested();
+    let memo: Rc<crate::lowered::Memo> = Rc::default();
     let mut base = lowered_once(text, cpu, level, dump, policy)?;
     let backend = Options { code_model: model_of(&base, backend.code_model)?, ..backend };
     let (mut noted, mut units) = trial::take();
@@ -260,7 +263,8 @@ fn lowered(
             .filter(|(_, _, function)| !function.is_declaration())
             .filter_map(|(_, global, _)| global.name.owned().filter(|name| cut.contains(name)))
             .collect();
-        let items = lower_functions(module, &defined, cpu, Options { libcalls: Some(libcalls), ..backend }, true)?;
+        let items =
+            lower_functions(Some(&memo), module, &defined, cpu, Options { libcalls: Some(libcalls), ..backend }, true)?;
         Ok(Kept { libcalls, items })
     };
     // DEVIATE OS-INLINE-TRIAL-CLOCKS (`Tti::opt_size_inline_finished_trial`):
@@ -461,7 +465,7 @@ fn lowered(
             .filter(|tti| tti.unroll_trial_nests_at_speed())
             .map(|_| llrm_transforms::loopunrollpass::pin_full_unroll_threshold(if level == Level::O3 { 3 } else { 2 }))
     };
-    let plain = |module: Module, kept: Option<Kept>| Lowered { module, kept };
+    let plain = |module: Module, kept: Option<Kept>| Lowered { module, kept, memo: memo.clone() };
     // `LLRM_NO_UNROLL_TRIAL=1` prices the module without the trial
     // (UNROLL-OS-TRIAL, UNROLL-O1-TRIAL, UNROLL-NEST-TRIAL).
     let limit = limit.filter(|_| !llrm_support::env_flag!("LLRM_NO_UNROLL_TRIAL"));
@@ -531,9 +535,9 @@ fn lowered(
             );
         }
         return Ok(if pays {
-            Lowered { module: other, kept: Some(with) }
+            Lowered { module: other, kept: Some(with), memo: memo.clone() }
         } else {
-            Lowered { module: base, kept: Some(without) }
+            Lowered { module: base, kept: Some(without), memo: memo.clone() }
         });
     }
 }
@@ -652,6 +656,7 @@ fn function_items(
     cpu: Cpu,
     backend: Options,
     kept: Option<&Kept>,
+    memo: Option<&crate::lowered::Memo>,
 ) -> Result<Vec<(String, Vec<Item>)>, String> {
     let mut names = Vec::new();
     for (_, global, function) in module.functions() {
@@ -669,7 +674,7 @@ fn function_items(
         Some(kept) => {
             let rest: Vec<String> =
                 names.iter().filter(|name| !kept.items.iter().any(|(held, _)| held == *name)).cloned().collect();
-            let mut built = lower_functions(module, &rest, cpu, backend, true)?;
+            let mut built = lower_functions(memo, module, &rest, cpu, backend, true)?;
             built.extend(kept.items.iter().cloned());
             names
                 .iter()
@@ -682,13 +687,13 @@ fn function_items(
                 })
                 .collect::<Result<Vec<_>, _>>()?
         }
-        None => lower_functions(module, &names, cpu, backend, true)?,
+        None => lower_functions(memo, module, &names, cpu, backend, true)?,
     };
     let calls =
         near.iter().flat_map(|(_, items)| items).any(|item| matches!(item, Item::Inst(inst) if inst.opcode == "CALLq"));
     let bytes: usize = near.iter().map(|(_, items)| crate::compile::items_bytes(items)).sum();
     let mut functions = if calls && bytes > crate::pccall::REACH {
-        lower_functions(module, &names, cpu, backend, false)?
+        lower_functions(memo, module, &names, cpu, backend, false)?
     } else {
         near
     };
@@ -699,26 +704,28 @@ fn function_items(
 /// The items of the functions `names` of `module`, in that order, with
 /// pc-relative calls to the module's own functions or absolute ones.
 fn lower_functions(
+    memo: Option<&crate::lowered::Memo>,
     module: &Module,
     names: &[String],
     cpu: Cpu,
     backend: Options,
     pc_calls: bool,
 ) -> Result<Vec<(String, Vec<Item>)>, String> {
-    names
-        .iter()
-        .map(|name| {
-            LOWERINGS.with(|count| count.set(count.get() + 1));
-            // `LLRM_DEBUG=time` charges the function by name (the largest
-            // functions are the first to look at)
-            llrm_support::debug::timed_by(
-                || format!("m68k fn {name}"),
-                || items_with(module, name, cpu, Options { pc_calls, ..backend }),
-            )
-            .map(|items| (name.clone(), items))
-            .map_err(|why| format!("@{name}: {why}"))
-        })
-        .collect()
+    let lower = |name: &str| {
+        LOWERINGS.with(|count| count.set(count.get() + 1));
+        // `LLRM_DEBUG=time` charges the function by name (the largest
+        // functions are the first to look at)
+        llrm_support::debug::timed_by(
+            || format!("m68k fn {name}"),
+            || items_with(module, name, cpu, Options { pc_calls, ..backend }),
+        )
+        .map_err(|why| format!("@{name}: {why}"))
+    };
+    let options = Options { pc_calls, ..backend };
+    match memo {
+        Some(memo) => crate::lowered::functions(memo, module, names, cpu, options, lower),
+        None => names.iter().map(|name| lower(name).map(|items| (name.clone(), items))).collect(),
+    }
 }
 
 /// [`assembly_in`] with the mid-end flags in `policy`.
@@ -736,7 +743,7 @@ pub fn assembly_flagged(
     let module = &optimized.module;
     let backend = Options { code_model: model_of(module, model)?, ..backend };
     let mut out = String::new();
-    for (name, items) in function_items(module, cpu, backend, optimized.kept.as_ref())? {
+    for (name, items) in function_items(module, cpu, backend, optimized.kept.as_ref(), Some(&optimized.memo))? {
         let global = module.global(module.named(&name).ok_or("a function with no global")?);
         match llrm_mir::image::Export::of(global.linkage) {
             llrm_mir::image::Export::Public => out.push_str(&format!("\t.globl\t{name}\n")),
@@ -832,7 +839,7 @@ pub fn object_flagged(
         let backend = Options { code_model: settled, measure, ..backend };
         let mut items = Vec::new();
         let mut exports = llrm_support::hash::HashMap::default();
-        for (function_name, one) in function_items(&module, cpu, backend, lowered.kept.as_ref())? {
+        for (function_name, one) in function_items(&module, cpu, backend, lowered.kept.as_ref(), Some(&lowered.memo))? {
             let global = module.global(module.named(&function_name).ok_or("a function with no global")?);
             exports.insert(function_name, llrm_mir::image::Export::of(global.linkage));
             items.extend(one);
