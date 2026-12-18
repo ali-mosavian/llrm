@@ -680,6 +680,43 @@ fn a_worklist_that_never_settles_stops_the_drain_in_a_debug_build() {
     super::combine_with(context, &globals, &metadata, &DataLayout::default(), function, restless);
 }
 
+/// A rewrite that makes an instruction per visit: each new add is visited and
+/// makes another. It panics itself far past the bound, so a missing guard
+/// fails the test, not the harness.
+fn growing(
+    c: &mut super::Combiner,
+    inst: llrm_mir::module::InstId,
+) -> super::Visit {
+    let visits = VISITS.with(|visits| {
+        visits.set(visits.get() + 1);
+        visits.get()
+    });
+    assert!(visits < 100_000, "UNGUARDED: {visits} visits and the worklist never settled");
+    let instruction = c.function.instruction(inst);
+    if !matches!(instruction.opcode, llrm_mir::opcode::Opcode::Binary(_)) {
+        return super::Visit::None;
+    }
+    let (ty, operands) = (instruction.ty, instruction.operands.clone());
+    c.insert_after(inst, llrm_mir::opcode::Opcode::Binary(llrm_mir::opcode::BinaryOp::Add), ty, operands);
+    super::Visit::Changed
+}
+
+/// The guard bounded the steps by the function's size as it grew, so a rewrite
+/// that made an instruction per visit moved its own bound and ran out of
+/// memory (`complete.c` -O3: 46 GB) instead of stopping. The bound is the
+/// size when the drain began.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "the combine worklist did not settle")]
+fn a_worklist_that_grows_with_every_visit_stops_the_drain_in_a_debug_build() {
+    VISITS.with(|visits| visits.set(0));
+    let mut module = parsed("define i32 @f(i32 %x) {\nb0:\n  %a = add i32 %x, 1\n  ret i32 %a\n}\n");
+    let globals = module.globals.clone();
+    let metadata = module.metadata.clone();
+    let (context, function) = module.function_mut("f").expect("@f");
+    super::combine_with(context, &globals, &metadata, &DataLayout::default(), function, growing);
+}
+
 /// The bound is per instruction, not flat: a function of 3,000 identity adds,
 /// each visited a few times, settles under it.
 #[cfg(debug_assertions)]

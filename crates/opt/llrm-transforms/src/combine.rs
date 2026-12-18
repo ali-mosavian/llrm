@@ -632,10 +632,12 @@ pub fn visit(
 }
 
 /// Debug builds stop a worklist that visits more than this many instructions
-/// per instruction of the function: the corpus's worst is 5.3 (O2/O3, arm64 and
-/// x86_64, 130,000 drains) and a function of 31,295 instructions took 0.8. A
-/// rewrite that undoes itself otherwise hangs the compile (`fcmp uno fp128 %x,
-/// 0.0`, fixed in #11677). Release builds are unchanged, as LLVM's.
+/// per instruction the function had when the drain began: a rewrite that makes
+/// an instruction per visit would otherwise move its own bound. The corpus's
+/// worst is 5.3 (O2/O3, arm64 and x86_64, 130,000 drains) and a function of
+/// 31,295 instructions took 0.8. A rewrite that undoes itself otherwise hangs
+/// the compile (`fcmp uno fp128 %x, 0.0`, fixed in #11677). Release builds are
+/// unchanged, as LLVM's.
 #[cfg(debug_assertions)]
 const MAX_STEPS_PER_INSTRUCTION: usize = 2000;
 
@@ -648,7 +650,7 @@ fn drain(
     let mut changed = false;
     llrm_mir::counts::bump(llrm_mir::counts::Event::CombineDrains);
     #[cfg(debug_assertions)]
-    let mut steps = 0usize;
+    let (mut steps, entry_size) = (0usize, c.function.instruction_count().max(1));
     while !c.worklist.is_empty() {
         // Walk deferred instructions, deleting the dead among them (and so,
         // chain by chain, what only they read), and push the rest.
@@ -681,9 +683,8 @@ fn drain(
         {
             steps += 1;
             assert!(
-                steps <= MAX_STEPS_PER_INSTRUCTION * c.function.instruction_count().max(1),
-                "the combine worklist did not settle in {steps} steps over {} instructions of @{}: {:?} is still being visited",
-                c.function.instruction_count(),
+                steps <= MAX_STEPS_PER_INSTRUCTION * entry_size,
+                "the combine worklist did not settle in {steps} steps over {entry_size} instructions of @{}: {:?} is still being visited",
                 llrm_mir::passes::running_function(),
                 c.function.instruction(inst).opcode,
             );
