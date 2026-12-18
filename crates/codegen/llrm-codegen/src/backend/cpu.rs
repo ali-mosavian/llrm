@@ -388,7 +388,7 @@ impl Profile {
     }
 
     /// `three_address`, for a size build: a flat 32-bit target without the byte
-    /// and word `lea` (TA-10).
+    /// and word `lea` (TA-10), a prefixed one without the word unit step.
     pub fn three_address_for(
         &self,
         size: bool,
@@ -396,6 +396,7 @@ impl Profile {
         use crate::twoaddress::ThreeAddress;
         match self.three_address() {
             ThreeAddress::All if size => ThreeAddress::Dwords,
+            ThreeAddress::AddSubWords if size => ThreeAddress::AddSubWordsSized,
             mode => mode,
         }
     }
@@ -1087,8 +1088,8 @@ mod tests {
     }
 
     /// A size build keeps the dword `lea` and drops the byte and word ones
-    /// (TA-10): 11 m32 -Os cells grew when they were made there. Wide and
-    /// the 16-bit modes are the same at either.
+    /// (TA-10): 11 m32 -Os cells grew when they were made there. Wide is the
+    /// same at either; the 16-bit mode drops the word unit step at size.
     #[test]
     fn test_a_size_build_drops_the_byte_and_word_lea_on_flat_targets() {
         use crate::twoaddress::ThreeAddress;
@@ -1099,7 +1100,8 @@ mod tests {
         assert_eq!(with(vec![flat.clone()], false), ThreeAddress::All);
         assert_eq!(with(vec![flat], true), ThreeAddress::Dwords);
         assert_eq!(with(vec![AddressForm { index_width: 8, ..dword }], true), ThreeAddress::Wide);
-        assert_eq!(m16.three_address_for(true), ThreeAddress::AddSubWords);
+        assert_eq!(m16.three_address_for(true), ThreeAddress::AddSubWordsSized);
+        assert_eq!(m16.three_address_for(false), ThreeAddress::AddSubWords);
     }
 
     #[test]

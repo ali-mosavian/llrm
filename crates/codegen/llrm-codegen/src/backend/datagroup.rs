@@ -222,7 +222,8 @@ fn _through(
     through: RegId,
     offset_bytes: i64,
 ) -> Arc<Insn> {
-    let Some(what) = &one.what else {
+    // A `lea` reads no memory, so its operand takes no segment.
+    let Some(what) = one.what.as_ref().filter(|what| what.op != Operation::Address) else {
         return Arc::clone(one);
     };
     let moved = |place: &Loc| match place {
