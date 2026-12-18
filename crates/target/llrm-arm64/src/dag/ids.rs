@@ -9,7 +9,8 @@ use crate::REGISTER_INFO;
 /// The pin's names that `registers.regs` spells otherwise.
 const ALIASES: &[(&str, &str)] = &[("FP", "x29"), ("LR", "x30")];
 
-/// The arm64 file's name for a pin register: the pin's `Q<n>` is the file's `v<n>`.
+/// The arm64 file's name for a pin register: the pin's `Q<n>` is the file's
+/// `v<n>`.
 fn ours_name(name: &str) -> String {
     if let Some(n) = name.strip_prefix('Q').filter(|n| n.bytes().all(|b| b.is_ascii_digit())) {
         return format!("v{n}");
@@ -36,9 +37,7 @@ impl Aarch64Ids {
         let named = |name: &str| (0..=u8::MAX).map(RegId::from_raw).find(|&id| REGISTER_INFO.name(id) == Some(name));
         let registers = reg::REGISTERS
             .iter()
-            .filter_map(|&(pin, name)| {
-                named(&ours_name(name)).map(|id| (pin, id))
-            })
+            .filter_map(|&(pin, name)| named(&ours_name(name)).map(|id| (pin, id)))
             .chain([(reg::NZCV, FLAGS)])
             .collect();
         Aarch64Ids { registers }
