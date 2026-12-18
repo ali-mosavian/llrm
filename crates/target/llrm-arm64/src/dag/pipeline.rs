@@ -11,7 +11,7 @@ use llrm_codegen::backend::selectiondag::dag_combiner::CombineLevel;
 use llrm_codegen::backend::selectiondag::dag_select::{Refusal, do_instruction_selection_with, legalized_with};
 use llrm_codegen::backend::selectiondag::isd::ISD;
 use llrm_codegen::backend::selectiondag::legalize_dag::Hooks as LegalizeHooks;
-use llrm_codegen::backend::selectiondag::mvt::EVT;
+use llrm_codegen::backend::selectiondag::mvt::{EVT, MVT};
 use llrm_codegen::backend::selectiondag::schedule::{SchedInfo, Unit, schedule};
 use llrm_codegen::backend::selectiondag::{SDValue, SelectionDAG};
 use llrm_dagisel::addr::AddrDag;
@@ -94,6 +94,44 @@ impl CombineHooks for Aarch64Lowering {
         !from.is_vector() && !to.is_vector() && from.size_in_bits() == 32 && to.size_in_bits() == 64
     }
 
+    /// `AArch64TargetLowering::shouldFoldConstantShiftPairToMask`
+    /// (AArch64ISelLowering.cpp#L20472 at d1106deb71cc): no fold of a shared
+    /// inner shift; `srl (shl x, c1), c2` only for `c1 >= c2` (a `ubfx`
+    /// takes the rest); and not `shl (srl x, c1), c2` whose one use is an
+    /// `add` of one use into a load of `8 << c2` bits, which the load's
+    /// scaled register offset takes (`ldr x, [b, x, lsl #3]`).
+    fn should_fold_constant_shift_pair_to_mask(
+        &self,
+        dag: &SelectionDAG,
+        shift: SDValue,
+    ) -> bool {
+        let inner = dag.operand(shift, 0);
+        if !dag.has_one_use(inner.node) {
+            return false;
+        }
+        let vt = dag.value_type(shift);
+        if dag.opcode(shift) == ISD::Srl && matches!(vt, EVT::Simple(MVT::I32 | MVT::I64)) {
+            return match (dag.constant(dag.operand(inner, 1)), dag.constant(dag.operand(shift, 1))) {
+                (Some(c1), Some(c2)) => c1 >= c2,
+                _ => true,
+            };
+        }
+        if dag.opcode(shift) == ISD::Shl
+            && dag.has_one_use(shift.node)
+            && let Some(c2) = dag.constant(dag.operand(shift, 1))
+            && let Some(add) = dag.users(shift).next()
+            && dag.opcode(SDValue { node: add, res: 0 }) == ISD::Add
+            && dag.has_one_use(add)
+            && let Some(load) = dag.users(SDValue { node: add, res: 0 }).next()
+            && dag.opcode(SDValue { node: load, res: 0 }) == ISD::Load
+            && let NodeData::Mem(info) = dag.node(SDValue { node: load, res: 0 }).data
+            && self.is_indexed_legal(true, info.mem_vt, false)
+        {
+            return (8u128 << c2) != u128::from(info.mem_vt.size_in_bits());
+        }
+        true
+    }
+
     fn has_and_not(
         &self,
         vt: EVT,
@@ -113,7 +151,6 @@ impl CombineHooks for Aarch64Lowering {
         // `setIndexedLoadAction`/`setIndexedStoreAction` of `PRE_INC` and
         // `POST_INC` (the other modes are never made) for i8 to i64 and
         // f32/f64.
-        use llrm_codegen::backend::selectiondag::mvt::MVT;
         matches!(
             vt,
             EVT::Simple(MVT::I8 | MVT::I16 | MVT::I32 | MVT::I64 | MVT::F32 | MVT::F64)
