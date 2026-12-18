@@ -19,6 +19,24 @@
 //! (`relayout::rehomed`): a slot with a dword cell, or whose address is taken,
 //! on a dword, the rest on their old parity; the frame grows by a multiple of
 //! a dword, so every call's phase stays as it was.
+//!
+//! # Example
+//! `kernel` of `test_stack_phase.py` (x86-m16 bench tests), two `long` locals
+//! in a loop, entered at 0 modulo a dword through its one caller: BP is at 2,
+//! so `[bp-4]` and `[bp-8]` cross a dword on every access, 3 clocks each.
+//!
+//! ```text
+//! before                            after
+//!   sub sp, 8                         sub sp, 12
+//!   mov dword ptr [bp-4], 0           mov dword ptr [bp-6], 0
+//!   mov dword ptr [bp-8], 1           mov dword ptr [bp-10], 1
+//!   add dword ptr [bp-4], ecx         add dword ptr [bp-6], ecx
+//! ```
+//!
+//! # Runs
+//! In `assembled_by` (`assemble.rs`), before the stack checks weigh the
+//! frames, where the target states `start_up_call_phase` and the CPU prices a
+//! misaligned dword.
 
 use std::collections::BTreeMap;
 
