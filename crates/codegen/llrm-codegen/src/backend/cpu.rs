@@ -1351,9 +1351,8 @@ pub fn private_convention_under(
     let private = calling.private_instrument().filter(|_| instrument).unwrap_or(private);
     let to = llrm_target::calling::Calling::number_of(private.cc.as_deref())?;
     let mut from: Vec<u32> = calling
-        .conventions
-        .iter()
-        .filter(|one| calling.replaceable(one))
+        .private_from_under(family)
+        .into_iter()
         .filter_map(|one| llrm_target::calling::Calling::number_of(one.cc.as_deref()))
         .collect();
     from.sort_unstable();
@@ -1378,6 +1377,16 @@ mod private_convention_tests {
         let found = llrm_x86_m32::M32.calling().by_number(REGPARM3).expect("regparm3 is stated");
         assert_eq!(found.argument_registers, ["eax", "edx", "ecx"]);
         assert_eq!(found.cleanup, llrm_target::calling::Cleanup::Caller);
+    }
+
+    /// m16: a private BASIC procedure (MIR's `basic`, BASIC's own convention,
+    /// not a marker) takes `regparm3` under the default family; a C function
+    /// marked cdecl16, watcall16 or ia16 keeps its marker.
+    #[test]
+    fn test_a_private_basic_procedure_takes_regparm3_and_a_marked_c_function_keeps_its_marker() {
+        use llrm_mir::opcode::{BASIC, REGPARM3};
+        let private = private_convention(&llrm_x86_m16::M16, false).expect("m16 states one");
+        assert_eq!((private.to, private.from), (REGPARM3, vec![BASIC]));
     }
 }
 
