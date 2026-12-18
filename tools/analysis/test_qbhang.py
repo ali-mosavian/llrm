@@ -59,3 +59,14 @@ def test_a_child_that_aborts_under_the_driver_is_a_crash_not_a_refusal():
 def test_a_refusal_with_a_message_is_still_a_refusal():
     code, seconds, errors = qbhang.compile_capped(["sh", "-c", "echo 'error: unknown type name' >&2; exit 1"], os.environ, ".", 30, 2**30)
     assert qbhang.classify(code, seconds, 10, errors) == "refused"
+
+
+def test_a_clang_without_the_aarch64_target_is_told_from_one_with_it(tmp_path):
+    """The first arm64 table read `1 refused` for a unit whose inline asm the pin clang could not assemble: the instrument, not the compiler."""
+    without = tmp_path / "clang"
+    without.write_text("#!/bin/sh\necho '    x86 - 64-bit X86'\n")
+    without.chmod(0o755)
+    with_it = tmp_path / "clang-a64"
+    with_it.write_text("#!/bin/sh\necho '    aarch64 - AArch64 (little endian)'\n")
+    with_it.chmod(0o755)
+    assert qbhang.lacks_aarch64(str(without)) and not qbhang.lacks_aarch64(str(with_it))
