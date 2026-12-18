@@ -2500,6 +2500,10 @@ impl Tti for X86 {
         self.tuning.rotation_trial_at_size
     }
 
+    fn packs_words_by_push_at_size(&self) -> bool {
+        self.tuning.packs_words_by_push_at_size
+    }
+
     fn rotation_hot_at_size(&self) -> bool {
         self.tuning.rotation_hot_at_size
     }

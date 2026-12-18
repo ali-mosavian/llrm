@@ -296,6 +296,8 @@ impl Machine for Dos {
                 // Trial: arm64's -Os unrotate rule (header priced against the
                 // branches removed).
                 rotation_header_priced_at_size: true,
+                // DEVIATE PACK-PUSH (see `Tti::packs_words_by_push_at_size`).
+                packs_words_by_push_at_size: true,
                 rep_stos_unit_min: 2,
                 max_stores_per_memset: 4,
                 max_stores_per_memcpy: 2,

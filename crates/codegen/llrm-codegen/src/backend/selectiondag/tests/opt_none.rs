@@ -72,6 +72,7 @@ fn the_x86_pipeline_passes_o0_to_the_combiner() {
             min_size: false,
             three_address_adds: false,
             i16_mul_chains: false,
+            packs_by_push: false,
             imul_over_chains: false,
             sext_load: false,
             zext_free: false,

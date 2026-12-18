@@ -145,6 +145,7 @@ fn main() {
                     hot_chains: false,
                     three_address_adds: false,
                     i16_mul_chains: false,
+                    packs_by_push: false,
                     sext_load: false,
                     zext_free: false,
                     status_word_tests: false,

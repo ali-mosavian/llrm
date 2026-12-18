@@ -954,6 +954,8 @@ pub struct Tuning {
     pub rotation_hot_at_size: bool,
     /// DEVIATE GVN-PRE-OPTSIZE: see `Tti::load_pre_off_at_size`.
     pub load_pre_off_at_size: bool,
+    /// DEVIATE PACK-PUSH: see `Tti::packs_words_by_push_at_size`.
+    pub packs_words_by_push_at_size: bool,
     /// A size build rotates a loop only when the copied header is no bigger
     /// than the branches the rotation removes (the loop-closing jump and
     /// the exit test), in `CodeSize` (arm64's w15 rule). false: the header
@@ -1284,6 +1286,7 @@ impl Tuning {
         rotation_trial_at_size: false,
         rotation_hot_at_size: false,
         load_pre_off_at_size: false,
+        packs_words_by_push_at_size: false,
         rotation_header_priced_at_size: false,
         size_rotation_header_limit: None,
         keep_constant_displacements: false,
