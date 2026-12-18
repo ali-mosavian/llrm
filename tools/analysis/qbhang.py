@@ -4,8 +4,7 @@
 times out, runs out of memory or crashes fails the bar, and one slower than --slow is listed.
 
 The set is the perf build (`build/hostperf/basic`, the 126 modules of `qbbars.py`) joined with the unit-test build (`build/host/unit_tests`), whose UI
-modules are the only ones compiled with the Makefile's default -DAC=1: a combiner hang in one (`core/ui/complete.c`, -O3) sat outside the 126 and no
-byte bar saw it. Each unit is compiled with its own flags and `qbbars.py`'s ours-side words."""
+modules are the only ones compiled with the Makefile's default -DAC=1: a combiner hang in one (at -O3) sat outside the 126 and no byte bar saw it. Each unit is compiled with its own flags and `qbbars.py`'s ours-side words."""
 import os
 import resource
 import signal

@@ -6,13 +6,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qbhang  # noqa: E402
 
 PERF = [("src/core/a.c", ["-DX"]), ("src/core/b.c", [])]
-UNIT = [("src/core/a.c", ["-DX"]), ("src/core/ui/complete.c", ["-DAC=1"]), ("src/core/b.c", ["-DEXEC_COUNT"])]
+UNIT = [("src/core/a.c", ["-DX"]), ("src/core/ui/unit_only.c", ["-DAC=1"]), ("src/core/b.c", ["-DEXEC_COUNT"])]
 
 
 def test_a_unit_only_the_unit_test_build_compiles_is_in_the_set():
     """The 126-module set had no `core/ui/complete.c`: a combiner hang there was invisible to every byte bar."""
     merged = qbhang.units([PERF, UNIT])
-    assert ("src/core/ui/complete.c", ["-DAC=1"]) in merged
+    assert ("src/core/ui/unit_only.c", ["-DAC=1"]) in merged
 
 
 def test_a_unit_both_builds_compile_with_the_same_flags_is_one_unit():
