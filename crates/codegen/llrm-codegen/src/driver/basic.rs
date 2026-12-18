@@ -752,7 +752,7 @@ const ZEROING_ENTER: [u8; 5] = [0x57, 0x06, 0x1E, 0x07, 0xBF];
 const ZEROING_COUNT: [u8; 1] = [0xB9];
 const ZEROING_FINISH: [u8; 11] = [0x2B, 0xCF, 0xD1, 0xE9, 0x33, 0xC0, 0xFC, 0xF3, 0xAB, 0x07, 0x5F];
 /// What zeroing costs: the routine (its code, two offset words, a frame of
-/// `push bp; mov bp, sp` and `pop bp`, a `ret`) and one call to it (`push cs;
+/// `push bp; mov bp, sp` and `pop bp`, a `retf`) and one call to it (`push cs;
 /// call near`). Zero data of at most this many bytes is cheaper stored.
 pub const ZEROING_COST: usize =
     ZEROING_ENTER.len() + ZEROING_COUNT.len() + ZEROING_FINISH.len() + 2 * 2 + (1 + 2 + 1) + 1 + (1 + 3);
@@ -775,7 +775,7 @@ fn zeroing_routine(
         Fixup("offset".into(), BSS_END.into(), 0),
         Bytes(ZEROING_FINISH.to_vec()),
     ];
-    masm::Procedure { far: true, ..masm::routine_of_parts(ZERO_BSS, parts, registers, regs) }
+    masm::routine_of_parts(ZERO_BSS, parts, true, registers, regs)
 }
 
 /// The main body's symbol.
