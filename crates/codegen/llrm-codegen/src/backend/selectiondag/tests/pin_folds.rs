@@ -1237,3 +1237,45 @@ fn a_freeze_of_a_truncation_moves_to_its_operand() {
     assert_eq!(dag.opcode(dag.operand(root, 0)), ISD::Freeze, "{}", dag.dump());
     assert_eq!(dag.node(root).flags, SDNodeFlags::default(), "the flag is dropped");
 }
+
+fn wrapped_add_of_mul_of_add(
+    dag: &mut SelectionDAG,
+    inner: SDNodeFlags,
+    outer: SDNodeFlags,
+) {
+    let x = dag.get_register(EVT::I32, 5);
+    let (three, five, seven) =
+        (dag.get_constant(3, EVT::I32), dag.get_constant(5, EVT::I32), dag.get_constant(7, EVT::I32));
+    let sum = dag.get_node_flags(ISD::Add, EVT::I32, &[x, three], inner);
+    let product = dag.get_node_flags(ISD::Mul, EVT::I32, &[sum, five], inner);
+    let root = dag.get_node_flags(ISD::Add, EVT::I32, &[product, seven], outer);
+    dag.set_root(root);
+}
+
+/// `((x + 3) * 5) + 7`, every step nuw and nsw, became `x * 5 + 22` with the
+/// flags dropped, so a later `zext` or address fold that needs `nuw` missed
+/// it. The pin (DAGCombiner.cpp:3179-3205) keeps both flags on the new mul and add.
+#[test]
+fn an_add_of_a_mul_of_an_add_keeps_nuw_and_nsw_when_every_input_has_them() {
+    let both = SDNodeFlags::NO_UNSIGNED_WRAP.union(SDNodeFlags::NO_SIGNED_WRAP);
+    let mut dag = dag();
+    wrapped_add_of_mul_of_add(&mut dag, both, both);
+    DagCombiner::new(&mut dag, &mut NoCombines, CombineLevel::BeforeLegalizeTypes).run();
+    let root = dag.get_root();
+    assert_eq!(dag.opcode(root), ISD::Add);
+    assert_eq!(dag.constant(dag.operand(root, 1)), Some(22));
+    assert_eq!(dag.node(root).flags, both);
+    assert_eq!(dag.node(dag.operand(root, 0)).flags, both);
+}
+
+/// One input without `nuw` leaves the result without it, as the pin.
+#[test]
+fn an_add_of_a_mul_of_an_add_keeps_no_flag_when_an_input_lacks_nuw() {
+    let both = SDNodeFlags::NO_UNSIGNED_WRAP.union(SDNodeFlags::NO_SIGNED_WRAP);
+    let mut dag = dag();
+    wrapped_add_of_mul_of_add(&mut dag, SDNodeFlags::NO_SIGNED_WRAP, both);
+    DagCombiner::new(&mut dag, &mut NoCombines, CombineLevel::BeforeLegalizeTypes).run();
+    let root = dag.get_root();
+    assert_eq!(dag.constant(dag.operand(root, 1)), Some(22));
+    assert_eq!(dag.node(root).flags, SDNodeFlags::default());
+}
