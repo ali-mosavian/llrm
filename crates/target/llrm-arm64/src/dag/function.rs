@@ -79,6 +79,7 @@ pub fn builder_target(platform: Platform) -> BuilderTarget {
             // `visitADD`: an add of operands that share no bits is an `or
             // disjoint` (the `orr`/`bfi` patterns take it).
             add_to_or_disjoint: true,
+            sub_algebra_folds: true,
             vectors: crate::machine::vectors_enabled(),
             nodes: llrm_codegen::backend::selectiondag::builder::LoweringNodes {
                 asm: Some(ISD::Machine(super::call::LLRM_ASM)),
