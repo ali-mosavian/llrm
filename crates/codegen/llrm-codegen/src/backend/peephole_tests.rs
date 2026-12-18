@@ -5917,7 +5917,13 @@ fn store_then_read(
     let cell = || Loc::Mem(mem(frame(-4), width, RegId::BP, -4, 1));
     let store = Insn {
         spill_store: true,
-        ..insn(0, Some((0, 2)), Some(sem(Operation::Move, "mov", vec![cell()], vec![filling_register(width)])), vec![], vec![])
+        ..insn(
+            0,
+            Some((0, 2)),
+            Some(sem(Operation::Move, "mov", vec![cell()], vec![filling_register(width)])),
+            vec![],
+            vec![],
+        )
     };
     let mut insns = vec![Arc::new(store)];
     insns.extend(between.into_iter().map(Arc::new));
