@@ -95,6 +95,16 @@ class StackPhase(unittest.TestCase):
                 self.assertEqual(sum(seen["kernel"].values()), 2, level)
                 self.assertEqual(result.region.misaligned, 0, (level, seen))
 
+    def test_a_frame_whose_arrays_are_indexed_is_laid_too(self):
+        """fpbench's float arrays are read through an index whose displacement lies past the array's first slot: the move refused
+        such a frame as one that a far pointer reads across two slots, and its 3,660 misaligned operands at -O2 stayed."""
+        source = (REPO / "bench/fpbench/fpbench.c").read_text().replace("report(bench_fpbench(20))", "report(via(20, 0))")
+        # Entered at 0 modulo a dword, as the bench's harness enters it: BP at 2, every array cell off a dword in the old layout.
+        via = "__attribute__((noinline)) long via(short steps, short pad) { volatile long held = pad; return bench_fpbench(steps + (short)held); }\n"
+        result, seen = run([source.replace("int main(void)", via + "int main(void)")], "-O2", ("bench_fpbench",))
+        self.assertEqual(seen["bench_fpbench"], collections.Counter({0: 1}))
+        self.assertEqual(result.region.misaligned, 0)
+
     def test_main_is_entered_from_the_phase_the_target_states(self):
         """The phase walk starts from `start_up_call_phase` (datalayout.toml): `main`, entered by a far call, is at it less 4."""
         _, seen = run([DIRECT], "-O2", ("main",))

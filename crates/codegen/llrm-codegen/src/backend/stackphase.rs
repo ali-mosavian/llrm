@@ -203,16 +203,22 @@ fn phases(
 
 /// Each slot below BP of `procedure` (its first byte): whether it wants a
 /// dword (a dword or wider cell of it, or its address taken) and the most
-/// bytes past its first that a cell of it reaches. None where a frame cell
-/// below BP names no slot.
+/// bytes past its first that a cell of it without an index reaches. None where
+/// a frame cell below BP names no slot.
 fn slots(procedure: &masm::Procedure) -> Option<BTreeMap<i64, (bool, i64)>> {
     let mut found: BTreeMap<i64, (bool, i64)> = BTreeMap::new();
     for one in procedure.body.iter_insns() {
         let Some(what) = one.what.as_ref() else { continue };
         for place in what.dests.iter().chain(&what.sources) {
-            let (addr, width) = match place {
-                Loc::Mem(cell) => (cell.addr, i64::from(cell.width)),
-                Loc::Address(cell) => (cell.addr, 0),
+            // An indexed cell's displacement says nothing of how far it
+            // reaches; its slot moves whole, so the index still lands in it.
+            let (addr, width, reaches) = match place {
+                Loc::Mem(cell) => (
+                    cell.addr,
+                    i64::from(cell.width),
+                    cell.index.is_none() && cell.index_through == llrm_lir::registers::RegId::None,
+                ),
+                Loc::Address(cell) => (cell.addr, 0, false),
                 _ => continue,
             };
             let Some(addr) = addr.filter(|addr| addr.space == Space::Frame && addr.disp < 0) else { continue };
@@ -222,7 +228,9 @@ fn slots(procedure: &masm::Procedure) -> Option<BTreeMap<i64, (bool, i64)>> {
             }
             let (wants, reach) = found.entry(home).or_default();
             *wants |= width >= DWORD || matches!(place, Loc::Address(_));
-            *reach = (*reach).max(addr.disp - home + width);
+            if reaches {
+                *reach = (*reach).max(addr.disp - home + width);
+            }
         }
     }
     Some(found)
