@@ -34,9 +34,11 @@
 //! ```
 //!
 //! # Runs
-//! In `assembled_by` (`assemble.rs`), before the stack checks weigh the
-//! frames, where the target states `start_up_call_phase` and the CPU prices a
-//! misaligned dword.
+//! Before the stack checks weigh the frames, where the target states
+//! `start_up_call_phase` and the CPU prices a misaligned dword: in
+//! `assembled_by` (`assemble.rs`) from C's and Nib's `main`, in BASIC's
+//! `assembled` (`driver/basic.rs`) from the module body, at the phase its
+//! runtime enters it (`Target::basic_module_call_phase`).
 
 use std::collections::BTreeMap;
 
@@ -77,8 +79,9 @@ struct Site {
 fn sites(
     procedure: &masm::Procedure,
     slot: i64,
+    shelled: bool,
 ) -> Vec<Site> {
-    let entry = entry_bytes(procedure, slot);
+    let entry = if shelled { entry_bytes(procedure, slot) } else { 0 };
     let mut found = Vec::new();
     for block in &procedure.body.blocks {
         let mut held = 0_i64;
@@ -194,12 +197,13 @@ fn propagated(
 fn phases(
     procedures: &[masm::Procedure],
     entered_directly: &dyn Fn(&str) -> bool,
+    shelled: &dyn Fn(&masm::Procedure) -> bool,
     target: &dyn llrm_target::Target,
     main: &str,
     call_phase: i64,
 ) -> BTreeMap<String, i64> {
     let slot = target.stack_slot_bytes();
-    let calls: Vec<Vec<Site>> = procedures.iter().map(|one| sites(one, slot)).collect();
+    let calls: Vec<Vec<Site>> = procedures.iter().map(|one| sites(one, slot, shelled(one))).collect();
     // An indirect call may reach any procedure whose address is taken.
     let addressed: Vec<usize> = (0..procedures.len()).filter(|at| !entered_directly(&procedures[*at].name)).collect();
     let mut seeded: BTreeMap<usize, Phase> = BTreeMap::new();
@@ -311,18 +315,42 @@ pub fn main_symbol<'a>(
     names.get(&(Space::Segment, at as i64))
 }
 
+/// `laid_on_dwords` where the target keeps the phase model (it states
+/// `start_up_call_phase`), the CPU prices a misaligned dword and `call_phase`,
+/// where the program's start-up calls `main`, is known. `shelled`: whether a
+/// procedure runs the entry masm builds for it (`masm::_frame_parts`).
+#[allow(clippy::too_many_arguments)]
+pub fn laid_from_start_up(
+    procedures: &mut [masm::Procedure],
+    module: &llrm_mir::Module,
+    names: &IndexMap<(Space, i64), String>,
+    shelled: &dyn Fn(&masm::Procedure) -> bool,
+    target: &dyn llrm_target::Target,
+    cpu: &crate::backend::cpu::Profile,
+    main: &str,
+    call_phase: Option<i64>,
+) {
+    let modelled = target.start_up_call_phase().is_some() && cpu.misaligned_dword_clocks > 0;
+    let Some(call_phase) = call_phase.filter(|_| modelled) else { return };
+    let entered_directly = masm::entered_directly(module, names);
+    llrm_support::debug::timed("stack phase", || {
+        laid_on_dwords(procedures, &entered_directly, shelled, target, main, call_phase)
+    });
+}
+
 /// Each procedure of `procedures` with a known phase and a frame, its slots
 /// laid on dwords where some lie off one; `main` is the name of the
 /// program's `main`, entered by a call at `call_phase`.
 pub fn laid_on_dwords(
     procedures: &mut [masm::Procedure],
     entered_directly: &dyn Fn(&str) -> bool,
+    shelled: &dyn Fn(&masm::Procedure) -> bool,
     target: &dyn llrm_target::Target,
     main: &str,
     call_phase: i64,
 ) {
     let slot = target.stack_slot_bytes();
-    let known = phases(procedures, entered_directly, target, main, call_phase);
+    let known = phases(procedures, entered_directly, shelled, target, main, call_phase);
     for procedure in procedures.iter_mut() {
         let Some(&entry) = known.get(&procedure.name) else { continue };
         // A runtime-entered frame (BASIC's, `entry`) and one laid for size keep

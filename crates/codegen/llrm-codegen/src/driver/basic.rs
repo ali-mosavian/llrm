@@ -59,6 +59,14 @@ pub fn _reg(register: RegId) -> Loc {
     Loc::Reg(ir::Reg { register, width: 2 })
 }
 
+/// Whether `procedure` runs without the entry and exit masm builds for it
+/// (`masm::_frame_parts`), which its listing strips: the module body, and a
+/// frame the runtime's entry builds (B$ENRA, or the checking B$ENRD, which
+/// builds the same frame).
+pub fn shell_stripped(procedure: &masm::Procedure) -> bool {
+    procedure.entry != 0 || procedure.name == MAIN
+}
+
 #[allow(non_snake_case)]
 pub fn _RUNTIME_FRAME_HEADER(
     runtime: model::RuntimeProfile,
@@ -412,11 +420,8 @@ pub fn _basic_listing(
     number: usize,
 ) -> Result<Vec<masm::Item<'_>>, String> {
     let listing = masm::listing(procedure, number).map_err(|error| error.0)?;
-    // Whichever entry the runtime states: B$ENRA, or the checking B$ENRD, which
-    // builds the same frame.
     let runtime_frame = procedure.entry != 0;
-    let module_body = procedure.name == "$QB$MAIN";
-    if !runtime_frame && !module_body {
+    if !shell_stripped(procedure) {
         return Ok(listing);
     }
     // The shell is compared and stripped as instructions: the unwind
@@ -1164,6 +1169,16 @@ pub fn assembled(
             None => data.push((object.constants.clone(), pooled)),
         }
     }
+    crate::backend::stackphase::laid_from_start_up(
+        &mut procedures,
+        module,
+        &names,
+        &|procedure| !shell_stripped(procedure),
+        &*options.arch,
+        cpu,
+        MAIN,
+        options.arch.basic_module_call_phase(runtime.value()),
+    );
     timed("stack checks", || {
         crate::backend::stackusage::elide_checks(
             &mut procedures,

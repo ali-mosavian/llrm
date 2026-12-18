@@ -89,7 +89,7 @@ fn main_of(module: &masm::Module) -> String {
 
 /// Every procedure's phase, `main` called at a dword.
 fn walked(module: &masm::Module) -> std::collections::BTreeMap<String, i64> {
-    phases(&module.procedures, &|_| true, &llrm_x86_m16::M16, &main_of(module), 0)
+    phases(&module.procedures, &|_| true, &|_| true, &llrm_x86_m16::M16, &main_of(module), 0)
 }
 
 #[test]
@@ -162,7 +162,7 @@ fn k_off(
     // k's entry SP is below its far return address; BP is it less the saved BP.
     let bp = walked(&module)[&module.procedures[at].name] - 2;
     let before = off_a_dword(&module.procedures[at], bp);
-    laid_on_dwords(&mut module.procedures, &|_| true, &llrm_x86_m16::M16, &main, 0);
+    laid_on_dwords(&mut module.procedures, &|_| true, &|_| true, &llrm_x86_m16::M16, &main, 0);
     (before, off_a_dword(&module.procedures[at], bp))
 }
 

@@ -6,6 +6,7 @@ known modulo 4. Counted, not timed: icount's operand hook (Unicorn) counts the d
 
 import collections
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -21,8 +22,12 @@ sys.path.insert(0, str(REPO / "tools" / "bench"))
 import dosbatch  # noqa: E402
 import icount  # noqa: E402
 import maps  # noqa: E402
+import qbbuild  # noqa: E402
 
-START_UP_CALL_PHASE = tomllib.loads((REPO / "crates/target/llrm-x86-m16/src/machines/datalayout.toml").read_text())["start_up_call_phase"]
+DATALAYOUT = tomllib.loads((REPO / "crates/target/llrm-x86-m16/src/machines/datalayout.toml").read_text())
+START_UP_CALL_PHASE = DATALAYOUT["start_up_call_phase"]
+# Where llrm's QB start-up enters the module body: its code segment's HEADER_CODE.
+HEADER_CODE = int(re.search(r"HEADER_CODE\s+equ\s+(\w+)h", (REPO / "runtime/qb/dos/m16/start.asm").read_text())[1], 16)
 
 KERNEL = r"""
 __attribute__((noinline)) long kernel(int n) { volatile long a = 0, b = 1; int i; for (i = 0; i < n; i++) { a += b; b += a; } return a + b; }
@@ -46,6 +51,22 @@ extern long elsewhere(int n);
 int main(void) { report(kernel(20)); report(elsewhere(20)); return 0; }
 """
 EXPECTED = b"267914296\r\n267914296"
+BASIC = """DECLARE FUNCTION Kernel& (n AS INTEGER, m AS INTEGER)
+PRINT Kernel&(20, 1000)
+PRINT Kernel&(20, 1000)
+END
+
+FUNCTION Kernel& (n AS INTEGER, m AS INTEGER)
+  DIM x AS SINGLE, y AS SINGLE, s AS SINGLE, i AS INTEGER
+  x = 1.5: y = .25: s = 0
+  FOR i = 1 TO n
+    s = s + x * y
+    x = x + y
+    y = y * .5 + s * .001
+  NEXT
+  Kernel& = CLNG(s * m)
+END FUNCTION
+"""
 
 
 def run(units: list[str], level: str, names: tuple[str, ...]) -> tuple[icount.Run, dict[str, collections.Counter]]:
@@ -65,22 +86,45 @@ def run(units: list[str], level: str, names: tuple[str, ...]) -> tuple[icount.Ru
         dosbatch.link_target(dosbatch.REAL_MODE, objects[0], work / "t.exe", work, listing, objects_after=tuple(objects[1:]))
         table = maps.symbols(listing)
         where = {icount.LOAD * 16 + table[spelling]: name for name in names for spelling in (f"_{name}", f"{name}_") if spelling in table}
-        seen = {name: collections.Counter() for name in names}
-        make = icount.Uc
+        result, seen = traced_run(work / "t.exe", work, where)
+        return result, {name: seen[name] for name in names}
 
-        def traced(*args):
-            uc = make(*args)
-            uc.hook_add(icount.UC_HOOK_CODE, lambda uc, address, _size, _data: seen[where[address]].update([uc.reg_read(icount.UC_X86_REG_SP) % 4]) if address in where else None)
-            return uc
 
-        icount.Uc = traced
-        try:
-            result = icount.run(work / "t.exe", None, work, whole=True)
-        finally:
-            icount.Uc = make
-        if result.error:
-            raise RuntimeError(result.error)
-        return result, seen
+def traced_run(exe: Path, work: Path, where: dict[int, str], entry: int | None = None) -> tuple[icount.Run, dict[str, collections.Counter]]:
+    """The run of `exe`, counted from `entry` (the whole run where None), and SP modulo 4 each time an address of `where` runs, by its name."""
+    seen = collections.defaultdict(collections.Counter)
+    make = icount.Uc
+
+    def traced(*args):
+        uc = make(*args)
+        uc.hook_add(icount.UC_HOOK_CODE, lambda uc, address, _size, _data: seen[where[address]].update([uc.reg_read(icount.UC_X86_REG_SP) % 4]) if address in where else None)
+        return uc
+
+    icount.Uc = traced
+    try:
+        result = icount.run(exe, entry, work, whole=entry is None)
+    finally:
+        icount.Uc = make
+    if result.error:
+        raise RuntimeError(result.error)
+    return result, seen
+
+
+def run_basic(source: str, level: str, counted: bool = True) -> tuple[icount.Run, dict[str, collections.Counter]]:
+    """The run of the BASIC `source` on llrm's runtime, built as the bench builds a kernel, counted from `KERNEL`'s first call (the whole
+    run where not `counted`), and the entry SP modulo 4 of `KERNEL` and of the module body over their entries."""
+    with tempfile.TemporaryDirectory() as temp:
+        work = Path(temp)
+        program, obj, exe, listing = work / "t.bas", work / "t.obj", work / "t.exe", work / "t.map"
+        program.write_text(source)
+        flags = (level, "-fno-inline-functions", "-fno-inline-functions-called-once", "--whole-program", "--export", "Kernel")
+        done = subprocess.run([str(dosbatch.BIN / "llrm-qb"), *qbbuild.compile_arguments(program, flags, qbbuild.REAL, obj)], capture_output=True, text=True)
+        if done.returncode != 0:
+            raise RuntimeError(done.stderr.strip()[-400:])
+        qbbuild.link16(obj, qbbuild.runtime16(work / "runtime"), exe, (), listing)
+        starts = {name: at for name, at, _ in maps.segments(listing)}
+        where = {icount.LOAD * 16 + maps.symbols(listing)["KERNEL"]: "KERNEL", icount.LOAD * 16 + starts["T_CODE"] + HEADER_CODE: "module"}
+        return traced_run(exe, work, where, maps.locate(exe, listing, "KERNEL") if counted else None)
 
 
 @unittest.skipUnless((dosbatch.BIN / "llrm-cc").exists(), "needs llrm's binaries (cargo build)")
@@ -117,6 +161,31 @@ class StackPhase(unittest.TestCase):
         self.assertEqual(result.output.strip(), EXPECTED)
         self.assertEqual(len(seen["kernel"]), 2, seen)
         self.assertGreater(result.region.misaligned, 0)
+
+    def test_a_basic_kernel_reads_no_dword_across_a_dword(self):
+        """BASIC is assembled apart from C (llrm-codegen `driver/basic.rs`) and never ran the phase walk: Kernel's SINGLE cells,
+        laid by SP's even parity alone, crossed a dword on every access at the phase main calls it at (143 at -O1 here; nbody_single/bq16 -O2: 444,015)."""
+        for level in ("-O1", "-O2", "-O3"):
+            result, seen = run_basic(BASIC, level)
+            self.assertEqual(result.output.strip(), b"891 \r\n 891", level)
+            self.assertEqual(sum(seen["KERNEL"].values()), 2, level)
+            self.assertEqual(result.region.misaligned, 0, level)
+
+    def test_a_basic_kernel_left_by_an_error_reads_its_moved_cells_next_time(self):
+        """An error inside Kernel leaves its moved frame through the runtime's handler (RESUME NEXT continues after the call); the
+        next call reads its cells right."""
+        source = BASIC.replace("PRINT Kernel&(20, 1000)\n", "ON ERROR GOTO Handler\nPRINT Kernel&(20, 0)\n", 1)
+        source = source.replace("END\n", "END\nHandler:\nPRINT \"h\"\nRESUME NEXT\n", 1)
+        source = source.replace("  NEXT\n", "    IF i = 10 AND m = 0 THEN ERROR 5\n  NEXT\n", 1)
+        for level in ("-O1", "-O2", "-O3"):
+            result, seen = run_basic(source, level, counted=False)
+            self.assertEqual(result.output.strip(), b"h\r\n 891", level)
+            self.assertEqual(sum(seen["KERNEL"].values()), 2, level)
+
+    def test_the_basic_module_is_entered_at_the_phase_its_runtime_states(self):
+        """The walk starts the module body at `basic_module_call_phase.llrm` (datalayout.toml), which start.asm's stack gives."""
+        _, seen = run_basic(BASIC, "-O2")
+        self.assertEqual(seen["module"], collections.Counter({DATALAYOUT["basic_module_call_phase"]["llrm"]: 1}))
 
 
 if __name__ == "__main__":

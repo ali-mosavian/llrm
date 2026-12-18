@@ -667,6 +667,15 @@ pub trait Target {
         None
     }
 
+    /// SP modulo a dword where the BASIC runtime profile `runtime` enters
+    /// the module body, as a far call would, where the target states it.
+    fn basic_module_call_phase(
+        &self,
+        _runtime: &str,
+    ) -> Option<i64> {
+        None
+    }
+
     /// The machine phases (`flow::machine_with`'s class names) this target does
     /// not run, each with why. The pin's `TargetPassConfig` adds each target's
     /// own passes while the phase list here is x86's, so a target names what
