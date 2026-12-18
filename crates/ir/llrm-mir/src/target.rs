@@ -877,7 +877,8 @@ pub struct Tuning {
     /// target. DEVIATE SUB-ALGEBRA (owner x86-m64, exit 2027-03-13): off for
     /// x86 m16/m32 and 6502 (m16: +14% instrs on one program; 6502: Os +86 B;
     /// m32: +3,000 instrs:u on one divide program against our default, at or
-    /// below the pin).
+    /// below the pin); m68k: turning them on costs bytes, 68000 +2 B at Os/O1,
+    /// 68020 +2..+8 B (QB 126), clocks unchanged.
     pub sub_algebra_folds: bool,
     /// `LoopVectorize` widens an `optsize` loop whose trip count VF divides
     /// (`isScalarEpilogueAllowed`). false: DEVIATE LV-OS (owner
