@@ -703,8 +703,8 @@ fn growing(
 
 /// The guard bounded the steps by the function's size as it grew, so a rewrite
 /// that made an instruction per visit moved its own bound and ran out of
-/// memory (`complete.c` -O3: 46 GB) instead of stopping. The bound is the
-/// size when the drain began.
+/// memory (a corpus module at -O3 never terminated) instead of stopping. The
+/// bound is the size when the drain began.
 #[cfg(debug_assertions)]
 #[test]
 #[should_panic(expected = "the combine worklist did not settle")]
@@ -719,8 +719,8 @@ fn a_worklist_that_grows_with_every_visit_stops_the_drain_in_a_debug_build() {
 
 /// `a | ~k` over vectors sank the `not` into the other hand, then back, for
 /// ever: the `xor <N x i1>` it made is never folded (COMBINE-VEC visits no
-/// vector xor), so the pin's termination argument did not hold. `complete.c`
-/// -O3 ran out of memory (46 GB).
+/// vector xor), so the pin's termination argument did not hold. A corpus
+/// module at -O3 never terminated.
 #[test]
 fn a_vector_logical_or_with_a_not_operand_settles() {
     let mut module = parsed(
