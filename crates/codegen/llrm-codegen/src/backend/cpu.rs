@@ -388,7 +388,7 @@ impl Profile {
     }
 
     /// `three_address`, for a size build: a flat 32-bit target without the byte
-    /// and word `lea` (TA-10).
+    /// and word `lea` (TA-10), a prefixed one without the word unit step.
     pub fn three_address_for(
         &self,
         size: bool,
@@ -396,6 +396,7 @@ impl Profile {
         use crate::twoaddress::ThreeAddress;
         match self.three_address() {
             ThreeAddress::All if size => ThreeAddress::Dwords,
+            ThreeAddress::AddSubWords if size => ThreeAddress::AddSubWordsSized,
             mode => mode,
         }
     }
@@ -1087,8 +1088,8 @@ mod tests {
     }
 
     /// A size build keeps the dword `lea` and drops the byte and word ones
-    /// (TA-10): 11 m32 -Os cells grew when they were made there. Wide and
-    /// the 16-bit modes are the same at either.
+    /// (TA-10): 11 m32 -Os cells grew when they were made there. Wide is the
+    /// same at either; the 16-bit mode drops the word unit step at size.
     #[test]
     fn test_a_size_build_drops_the_byte_and_word_lea_on_flat_targets() {
         use crate::twoaddress::ThreeAddress;
@@ -1099,7 +1100,8 @@ mod tests {
         assert_eq!(with(vec![flat.clone()], false), ThreeAddress::All);
         assert_eq!(with(vec![flat], true), ThreeAddress::Dwords);
         assert_eq!(with(vec![AddressForm { index_width: 8, ..dword }], true), ThreeAddress::Wide);
-        assert_eq!(m16.three_address_for(true), ThreeAddress::AddSubWords);
+        assert_eq!(m16.three_address_for(true), ThreeAddress::AddSubWordsSized);
+        assert_eq!(m16.three_address_for(false), ThreeAddress::AddSubWords);
     }
 
     #[test]
@@ -1351,9 +1353,8 @@ pub fn private_convention_under(
     let private = calling.private_instrument().filter(|_| instrument).unwrap_or(private);
     let to = llrm_target::calling::Calling::number_of(private.cc.as_deref())?;
     let mut from: Vec<u32> = calling
-        .conventions
-        .iter()
-        .filter(|one| calling.replaceable(one))
+        .private_from_under(family)
+        .into_iter()
         .filter_map(|one| llrm_target::calling::Calling::number_of(one.cc.as_deref()))
         .collect();
     from.sort_unstable();
@@ -1378,6 +1379,16 @@ mod private_convention_tests {
         let found = llrm_x86_m32::M32.calling().by_number(REGPARM3).expect("regparm3 is stated");
         assert_eq!(found.argument_registers, ["eax", "edx", "ecx"]);
         assert_eq!(found.cleanup, llrm_target::calling::Cleanup::Caller);
+    }
+
+    /// m16: a private BASIC procedure (MIR's `basic`, BASIC's own convention,
+    /// not a marker) takes `regparm3` under the default family; a C function
+    /// marked cdecl16, watcall16 or ia16 keeps its marker.
+    #[test]
+    fn test_a_private_basic_procedure_takes_regparm3_and_a_marked_c_function_keeps_its_marker() {
+        use llrm_mir::opcode::{BASIC, REGPARM3};
+        let private = private_convention(&llrm_x86_m16::M16, false).expect("m16 states one");
+        assert_eq!((private.to, private.from), (REGPARM3, vec![BASIC]));
     }
 }
 

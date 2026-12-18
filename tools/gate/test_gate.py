@@ -667,6 +667,19 @@ def test_the_doc_step_runs_rustdoc_only_where_a_doc_comment_has_a_fence_to_run(t
     assert skipped.returncode == 0 and gate.incomplete(skipped.stdout, None, False) is None, "a skipped doc step reads as a cut-short run: " + skipped.stdout
 
 
+def test_a_compile_fail_fence_with_an_error_code_is_a_fence_the_doc_step_must_run(tmp_path):
+    """`compile_fail,E0046` named the error rustdoc must see, and `runs` read the code as an unknown language: a doc comment holding only that
+    fence left the step skipped, and its test never ran."""
+    import doctests
+
+    (tmp_path / "a.rs").write_text("/// ```compile_fail,E0046\n/// struct S;\n/// ```\nfn f() {}\n")
+    assert doctests.has_doctests([tmp_path])
+    (tmp_path / "a.rs").write_text("/// ```E0046\n/// x\n/// ```\nfn f() {}\n")
+    assert doctests.has_doctests([tmp_path]), "an error code alone is a Rust fence too"
+    (tmp_path / "a.rs").write_text("/// ```sh,E0046x\n/// x\n/// ```\nfn f() {}\n")
+    assert not doctests.has_doctests([tmp_path])
+
+
 def test_an_indented_block_in_a_doc_comment_is_a_doctest_the_doc_step_must_run(tmp_path):
     """#738 (issue #1646): a module comment's pseudo-code line indented four spaces after a blank line is a Rust code block to rustdoc, and failed
     `cargo test --doc`; the gate's check looked at fences only, skipped the step, and nothing ran it. A list item's indented

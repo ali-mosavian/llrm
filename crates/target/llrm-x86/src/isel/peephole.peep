@@ -212,6 +212,19 @@ rule forwarded_copy
             !same_root(r, d)
     rewrite @0 ; @1: mov d, r
 
+// A compare or a push of the cell reads the register that filled it: a
+// folded spill (`mov [bp-4],cx; cmp word [bp-4],0`, queens) or an argument
+// pushed from its own spill slot. The register forms are shorter.
+rule forwarded_compare
+    match   mov c:mem, r:reg ; ... holds_after(@0, *) ; cmp c, o:any
+    when    free(@0, forwarded), free(@1, forwarded), same_width(r, c), operand(o, r), encodable($1)
+    rewrite @0 ; @1: cmp r, o
+
+rule forwarded_push
+    match   mov c:mem, r:reg ; ... holds_after(@0, *) ; push c
+    when    free(@0, forwarded), free(@1, forwarded), same_width(r, c), width_in(r, [16, 32]), encodable($1)
+    rewrite @0 ; @1: push r
+
 
 // `T = S; T = op(T); S = T` is `S = op(S); T = S`: the same registers and
 // flags, one move fewer.
