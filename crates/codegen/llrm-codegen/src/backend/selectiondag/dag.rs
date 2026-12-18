@@ -395,9 +395,11 @@ pub struct DagConfig {
     /// 2027-01-14): on for arm64, wasm and x86-64, off elsewhere; the pin has
     /// it on. The other targets' numbers are unmeasured.
     pub add_to_or_disjoint: bool,
-    /// `visitSUB`'s algebraic folds, for a target that sets them in its tuning
-    /// (`Tuning::sub_algebra_folds`); `CombineHooks::sub_algebra_folds` is the
-    /// other way to turn them on.
+    /// `visitSUB`'s algebraic folds (`a - (b - c)` is `a + (c - b)`, the
+    /// cancelling pairs, the constants that meet). The pin folds on every
+    /// target. DEVIATE SUB-ALGEBRA (owner x86-m64, exit 2027-03-13, row
+    /// SUB-ALGEBRA): on for arm64, wasm and x86-64 (x86 through
+    /// `Tuning::sub_algebra_folds`); off for m16, m32, 6502, z80 and m68k.
     pub sub_algebra_folds: bool,
     /// `aggressivelyPreferBuildVectorSources`: `visitINSERT_VECTOR_ELT` also
     /// rebuilds from a `BUILD_VECTOR` that has other users.

@@ -61,9 +61,6 @@ impl CombineHooks for Asks {
     fn store_fp_constant_as_i64(&self) -> bool {
         true
     }
-    fn sub_algebra_folds(&self) -> bool {
-        true
-    }
     fn sub_constant_hoists(
         &self,
         _pointer: EVT,
@@ -867,7 +864,7 @@ fn sub_of_a_difference(dag: &mut SelectionDAG) {
 /// which AArch64 folds into a shifted operand (`x - (8q - q)`).
 #[test]
 fn a_value_minus_a_difference_is_the_sum_with_the_flipped_difference() {
-    let mut dag = dag();
+    let mut dag = SelectionDAG::new(DagConfig { sub_algebra_folds: true, ..Default::default() });
     sub_of_a_difference(&mut dag);
     DagCombiner::new(&mut dag, &mut Asks, CombineLevel::BeforeLegalizeTypes).run();
     assert_eq!(dag.opcode(dag.get_root()), ISD::Add);
@@ -896,7 +893,7 @@ fn sub_of_a_sum_with_a_constant(dag: &mut SelectionDAG) {
 /// constant, `(y - x) - 4`, which then meets the shift and the final address.
 #[test]
 fn a_value_minus_a_sum_with_a_constant_takes_the_constant_out() {
-    let mut dag = dag();
+    let mut dag = SelectionDAG::new(DagConfig { sub_algebra_folds: true, ..Default::default() });
     sub_of_a_sum_with_a_constant(&mut dag);
     DagCombiner::new(&mut dag, &mut Asks, CombineLevel::BeforeLegalizeTypes).run();
     let root = dag.get_root();
