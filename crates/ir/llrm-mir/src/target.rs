@@ -872,6 +872,13 @@ pub struct Tuning {
     /// x86's rows until judged per target (DEVIATE ADD-TO-OR-DISJOINT-OFF,
     /// owner anyisa, exit 2027-01-14).
     pub add_to_or_disjoint: bool,
+    /// `visitSUB`'s algebraic folds (`a - (b - c)` is `a + (c - b)`, the
+    /// cancelling pairs, the constants that meet). The pin folds on every
+    /// target. DEVIATE SUB-ALGEBRA (owner x86-m64, exit 2027-03-13): off for
+    /// x86 m16/m32 and 6502 (m16: +14% instrs on one program; 6502: Os +86 B;
+    /// m32: +3,000 instrs:u on one divide program against our default, at or
+    /// below the pin).
+    pub sub_algebra_folds: bool,
     /// `LoopVectorize` widens an `optsize` loop whose trip count VF divides
     /// (`isScalarEpilogueAllowed`). false: DEVIATE LV-OS (owner
     /// x86-m64, exit 2027-03-12), the loop stays scalar: the pin's rule is
@@ -1270,6 +1277,7 @@ impl Tuning {
         interleave_groups: false,
         lsr_drop_worse_at_size: false,
         add_to_or_disjoint: false,
+        sub_algebra_folds: false,
         vectorize_at_size: true,
         vector_compares: false,
         maximize_vector_bandwidth: false,

@@ -719,11 +719,11 @@ pub trait CombineHooks {
     }
 
     /// `visitSUB`'s algebraic folds (`a - (b - c)` is `a + (c - b)`, the
-    /// cancelling pairs, the constants that meet). DEVIATE: off by default.
-    /// On x86 the regrouped remainder `x - (8q - q)` keeps `q` live longer and
-    /// moved `div_constants_long` at x86_16 -O2 from 2062 to 2066 instructions
-    /// through a different spill. Exit: 2026-11-20, the x86_16 spill is fixed
-    /// (or the fold is judged with it) and this default turns on.
+    /// cancelling pairs, the constants that meet). The pin folds on every
+    /// target; here arm64 and wasm turn them on through this hook and x86-64
+    /// through `DagConfig::sub_algebra_folds`. DEVIATE SUB-ALGEBRA (owner
+    /// x86-m64, exit 2027-03-13, row SUB-ALGEBRA): off for m16, m32, 6502,
+    /// z80 and m68k; see `Tuning::sub_algebra_folds` for the numbers.
     fn sub_algebra_folds(&self) -> bool {
         false
     }
@@ -4591,7 +4591,7 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         if let Some(saturated) = self.fold_sub_to_usub_sat(vt, node) {
             return Some(saturated);
         }
-        if self.hooks.sub_algebra_folds()
+        if (self.hooks.sub_algebra_folds() || self.dag.config().sub_algebra_folds)
             && let Some(folded) = self.fold_sub_algebra(vt, n0, n1)
         {
             return Some(folded);
