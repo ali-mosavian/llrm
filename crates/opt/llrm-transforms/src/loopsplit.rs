@@ -810,7 +810,10 @@ pub fn split_loops(
     function: &mut Function,
     outer: &llrm_mir::passes::Outer,
 ) -> bool {
-    let mut changed = crate::loopsimplify::simplified(function);
+    let mut changed = crate::loopsimplify::simplified(
+        crate::loopsimplify::Env { context, globals: &outer.globals, metadata: &outer.metadata, layout },
+        function,
+    );
     changed |= crate::lcssa::closed(context, layout, function).unwrap_or_else(|error| panic!("loopsplit: {error}"));
     let mut session = ScevSession::within(context, &outer.globals, &outer.metadata, function);
     let headers: Vec<BlockId> =
@@ -835,7 +838,10 @@ pub fn split_loops(
         session = ScevSession::within(context, &outer.globals, &outer.metadata, function);
     }
     if split {
-        crate::loopsimplify::simplified(function);
+        crate::loopsimplify::simplified(
+            crate::loopsimplify::Env { context, globals: &outer.globals, metadata: &outer.metadata, layout },
+            function,
+        );
     }
     changed | split
 }

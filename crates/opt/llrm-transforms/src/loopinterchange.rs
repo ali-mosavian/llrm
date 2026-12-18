@@ -1656,7 +1656,15 @@ impl FunctionPass for Interchange {
         // D5: the loop pass manager's canonical form, on the function as it is
         // kept if no loops are interchanged.
         let saved = unit.function.clone();
-        crate::loopsimplify::simplified(unit.function);
+        crate::loopsimplify::simplified(
+            crate::loopsimplify::Env {
+                context: &*unit.context,
+                globals: &outer.globals,
+                metadata: &outer.metadata,
+                layout: unit.layout,
+            },
+            unit.function,
+        );
         let _ = crate::lcssa::closed(unit.context, unit.layout, unit.function);
 
         let mut session = ScevSession::of(unit.context, unit.function, &outer);

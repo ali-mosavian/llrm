@@ -9,8 +9,8 @@ use crate::testing::{parsed, printed, results};
 
 /// @f's loops after the unroller; whether it changed any (priced for an i486).
 fn unrolled(module: &mut Module) -> bool {
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(module).expect("closes");
     let tti = X86::of_cpu("i486").expect("a cpu");
     let options = Options {
@@ -94,8 +94,10 @@ fn a_compare_false_on_the_first_trip_only_is_decided_by_peeling_one_trip() {
 fn the_residual_loop_after_a_peel_is_in_simplified_form() {
     let mut module = parsed(&guarded(1, 1));
     assert!(unrolled(&mut module));
-    let function = module.function_mut("f").expect("@f").1;
-    assert!(!crate::loopsimplify::simplified(function), "{}", printed(&module));
+    let (context, function) = module.function_mut("f").expect("@f");
+    let formed =
+        crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
+    assert!(!formed, "{}", printed(&module));
 }
 
 /// Peeling stops at `unroll-peel-max-count` (7): ten trips would decide the

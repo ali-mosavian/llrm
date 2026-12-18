@@ -745,7 +745,15 @@ pub(super) fn unswitch_nontrivial_invariants(
     // loops, the current loop, and any parent loops which shared exit blocks
     // with the current loop: re-form LCSSA, then dedicated exits (SU8).
     let _ = crate::lcssa::closed(run.context, run.layout, run.function);
-    crate::loopsimplify::simplified(run.function);
+    crate::loopsimplify::simplified(
+        crate::loopsimplify::Env {
+            context: &*run.context,
+            globals: run.globals,
+            metadata: run.metadata,
+            layout: run.layout,
+        },
+        run.function,
+    );
 
     let cloned_headers = vmaps.iter().filter_map(|vmap| vmap.blocks.get(&header).copied()).collect();
     Unswitched { cloned_headers }

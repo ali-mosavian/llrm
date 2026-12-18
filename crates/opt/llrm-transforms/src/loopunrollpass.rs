@@ -2782,7 +2782,16 @@ pub fn unroll_loops(run: &mut Run) -> bool {
                     loops: llrm_analysis::cfg::natural(run.function, loops),
                 },
             );
-        let simplified = crate::loopsimplify::simplified_given(run.function, held);
+        let simplified = crate::loopsimplify::simplified_given(
+            crate::loopsimplify::Env {
+                context: &*run.context,
+                globals: run.globals,
+                metadata: run.metadata,
+                layout: run.layout,
+            },
+            run.function,
+            held,
+        );
         // Nothing was reshaped: the manager's tree and loops are the
         // function's.
         let closed = match &run.cached {
@@ -2892,7 +2901,15 @@ pub fn unroll_loops(run: &mut Run) -> bool {
             // (the cloned iterations are loops' blocks of its parent).
             // `peelLoop` ends in `simplifyLoop`: the exits the copies share
             // are dedicated again (here for the whole function).
-            crate::loopsimplify::simplified(run.function);
+            crate::loopsimplify::simplified(
+                crate::loopsimplify::Env {
+                    context: &*run.context,
+                    globals: run.globals,
+                    metadata: run.metadata,
+                    layout: run.layout,
+                },
+                run.function,
+            );
             let _ = crate::lcssa::closed(run.context, run.layout, run.function);
             analyzed = Analyzed::of(run);
             // `simplifyLoopAfterUnroll(L, SimplifyIVs = true)`: the IVs first
@@ -2994,7 +3011,15 @@ pub fn unroll_loops(run: &mut Run) -> bool {
         if parent_header.is_some() || siblings_of(&analyzed.loops).iter().any(|one| !old.contains(one)) {
             // The blocks change only when loop-simplify changed them (LCSSA
             // edits phis alone).
-            let reshaped = crate::loopsimplify::simplified(run.function);
+            let reshaped = crate::loopsimplify::simplified(
+                crate::loopsimplify::Env {
+                    context: &*run.context,
+                    globals: run.globals,
+                    metadata: run.metadata,
+                    layout: run.layout,
+                },
+                run.function,
+            );
             let _ = crate::lcssa::closed(run.context, run.layout, run.function);
             if reshaped {
                 analyzed = Analyzed::of(run);

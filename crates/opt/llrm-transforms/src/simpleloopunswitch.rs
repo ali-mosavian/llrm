@@ -430,7 +430,15 @@ fn hoist_loop_to_new_parent(
     if new_parent.map(|one| one.get_header()) == Some(old_parent.get_header()) {
         return false;
     }
-    crate::loopsimplify::simplified(run.function);
+    crate::loopsimplify::simplified(
+        crate::loopsimplify::Env {
+            context: &*run.context,
+            globals: run.globals,
+            metadata: run.metadata,
+            layout: run.layout,
+        },
+        run.function,
+    );
     let _ = crate::lcssa::closed(run.context, run.layout, run.function);
     true
 }
