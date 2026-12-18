@@ -670,16 +670,16 @@ pub struct Tuning {
     /// saves (`arms - 1` per column) outnumber the moves of its phis (one per
     /// arm each). 0: any sink (the pin).
     pub sink_common_phi_cost: usize,
-    /// DEVIATE SPILL-FOLD (owner x86-m16, exit 2026-12-31): the clocks a
-    /// spilled value costs where its references fold into memory operands,
-    /// which `tryRegionSplit` weighs against the split's copies. The pin
-    /// splits any range with a compact region and never prices the spill,
-    /// which charges a reload and a store per reference (`calcSpillCost`)
-    /// even where `foldMemoryOperand` makes them memory operands. none: the
-    /// pin's. Re-measured 2026-12-01 against none: not reached at -O1 or size
-    /// (bytes strict); C and Nib bench -O2 28 of 110 cells, +62 B, clocks
-    /// geomean 0.20% better (-O3: 27 cells, +59 B); best grep C -12.4% clk,
-    /// -11 B; worst frames C +4.2% clk, +7 B (row M16-SPILL-FOLD-1).
+    /// DEVIATE SPILL-FOLD (owner x86-m16, review 2027-01-14, exit 2027-03-13):
+    /// the clocks a spilled value costs where its references fold into
+    /// memory operands, which `tryRegionSplit` weighs against the split's
+    /// copies. The pin splits any range with a compact region and never
+    /// prices the spill, which charges a reload and a store per reference
+    /// (`calcSpillCost`) even where `foldMemoryOperand` makes them memory
+    /// operands. none: the pin's. Re-measured 2026-12-18 against none: not
+    /// reached at -O1 or size (bytes strict); bench -O2 (C and BAS, 110
+    /// cells) priced clocks geomean 0.24% better, 30 cells changed; best grep
+    /// C -27.9%, worst lru C +8.7% (row SPILL-FOLD).
     pub spill_fold: Option<SpillFoldClocks>,
     /// `-unswitch-threshold` of the non-trivial loop unswitch (-O3): the cost
     /// (loop size times copies) a candidate must stay under; none: 50.

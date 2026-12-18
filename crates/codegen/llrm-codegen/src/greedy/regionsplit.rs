@@ -881,11 +881,12 @@ impl Splitter<'_, '_> {
         Regions::Done(self.do_region_split(virt, best_cand, has_compact, new_vregs))
     }
 
-    /// DEVIATE SPILL-FOLD (owner x86-m16, exit 2026-12-31): what spilling
-    /// `virt` costs where every reference folds into a memory operand, in
-    /// the copies of a split (`Tuning::spill_fold`); none where one does not
-    /// fold or the target does not price it. The pin's `calcSpillCost` charges
-    /// a reload and a store per reference whether or not they fold.
+    /// DEVIATE SPILL-FOLD (owner x86-m16, review 2027-01-14, exit 2027-03-13):
+    /// what spilling `virt` costs where every reference folds into a memory
+    /// operand, in the copies of a split (`Tuning::spill_fold`); none where
+    /// one does not fold or the target does not price it. The pin's
+    /// `calcSpillCost` charges a reload and a store per reference whether
+    /// or not they fold.
     fn fold_spill_cost(
         &self,
         virt: &Rc<LiveInterval>,
