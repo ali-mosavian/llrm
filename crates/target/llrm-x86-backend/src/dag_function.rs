@@ -1196,6 +1196,7 @@ fn selected_in(
     builder_target.vector_registers = tli.types.vector_registers();
     builder_target.dag.vectors = !builder_target.legal_vectors.is_empty();
     builder_target.dag.add_to_or_disjoint = machine.tti().is_some_and(|tti| tti.add_to_or_disjoint());
+    builder_target.dag.sub_algebra_folds = machine.tti().is_some_and(|tti| tti.sub_algebra_folds());
     // `computeKnownBits` of `BUILD_PAIR`, as the pin: a value read across
     // blocks keeps its halves' bits.
     builder_target.dag.known_bits_of_build_pair = true;

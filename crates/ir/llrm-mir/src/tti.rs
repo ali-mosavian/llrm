@@ -1958,6 +1958,11 @@ pub trait Tti {
         false
     }
 
+    /// `visitSUB`'s algebraic folds (`Tuning::sub_algebra_folds`).
+    fn sub_algebra_folds(&self) -> bool {
+        false
+    }
+
     /// `Tuning::vectorize_at_size`: `LoopVectorize` runs on an `optsize` loop.
     fn vectorizes_at_size(&self) -> bool {
         true

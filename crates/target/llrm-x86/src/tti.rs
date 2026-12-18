@@ -1827,6 +1827,10 @@ impl Tti for X86 {
         self.tuning.add_to_or_disjoint
     }
 
+    fn sub_algebra_folds(&self) -> bool {
+        self.tuning.sub_algebra_folds
+    }
+
     fn fused_multiply_add(&self) -> bool {
         false
     }
