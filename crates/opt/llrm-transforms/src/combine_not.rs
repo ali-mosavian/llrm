@@ -141,6 +141,9 @@ fn sink_not_into_logical_op(
 ) -> bool {
     let Some(result) = c.function.instruction(logic).result else { return false };
     let value = Operand::Value(result);
+    if !crate::combine::not_is_folded(c, c.type_of(value)) {
+        return false;
+    }
     let (is_and, op0, op1) = {
         let q = query(c, None);
         let Some((is_and, a, b)) = pattern::logical_and(&q, value)
@@ -203,6 +206,9 @@ pub(crate) fn sink_not_into_other_hand_of_logical_op(
 ) -> bool {
     let Some(result) = c.function.instruction(logic).result else { return false };
     let value = Operand::Value(result);
+    if !crate::combine::not_is_folded(c, c.type_of(value)) {
+        return false;
+    }
     let (is_and, mut op0, mut op1) = {
         let q = query(c, None);
         let Some(found) = pattern::logical_and(&q, value)

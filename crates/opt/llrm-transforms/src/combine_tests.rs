@@ -717,6 +717,33 @@ fn a_worklist_that_grows_with_every_visit_stops_the_drain_in_a_debug_build() {
     super::combine_with(context, &globals, &metadata, &DataLayout::default(), function, growing);
 }
 
+/// `a | ~k` over vectors sank the `not` into the other hand, then back, for
+/// ever: the `xor <N x i1>` it made is never folded (COMBINE-VEC visits no
+/// vector xor), so the pin's termination argument did not hold. `complete.c`
+/// -O3 ran out of memory (46 GB).
+#[test]
+fn a_vector_logical_or_with_a_not_operand_settles() {
+    let mut module = parsed(
+        "define void @f(<2 x i8> %w, <2 x i64> %v, <2 x i64> %b, ptr %t) {\nb0:\n  %a = icmp ult <2 x i64> %v, %b\n  %k = icmp ult <2 x i8> %w, <i8 26, i8 26>\n  %n = xor <2 x i1> %k, <i1 true, i1 true>\n  %c = select <2 x i1> %a, <2 x i1> <i1 true, i1 true>, <2 x i1> %n\n  %r = select <2 x i1> %c, <2 x i8> %w, <2 x i8> <i8 3, i8 4>\n  store <2 x i8> %r, ptr %t, align 2\n  ret void\n}\n",
+    );
+    combined(&mut module);
+    let out = printed(&module);
+    assert!(out.contains("select <2 x i1> %a, <2 x i1> <i1 true, i1 true>, <2 x i1> %n"), "{out}");
+    assert_eq!(out.matches("xor").count(), 1, "{out}");
+}
+
+/// The scalar twin of the vector logical or: its `not` is folded into the
+/// compare, so the sink settles to one compare and one select.
+#[test]
+fn a_scalar_logical_or_with_a_not_operand_settles_to_a_compare() {
+    let mut module = parsed(
+        "define void @f(i8 %w, i64 %v, i64 %b, ptr %t) {\nb0:\n  %a = icmp ult i64 %v, %b\n  %k = icmp ult i8 %w, 26\n  %n = xor i1 %k, true\n  %c = select i1 %a, i1 true, i1 %n\n  %r = select i1 %c, i8 %w, i8 3\n  store i8 %r, ptr %t, align 2\n  ret void\n}\n",
+    );
+    combined(&mut module);
+    let out = printed(&module);
+    assert!(!out.contains("xor"), "{out}");
+}
+
 /// The bound is per instruction, not flat: a function of 3,000 identity adds,
 /// each visited a few times, settles under it.
 #[cfg(debug_assertions)]

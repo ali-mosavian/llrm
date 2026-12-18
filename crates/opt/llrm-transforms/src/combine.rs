@@ -552,6 +552,17 @@ fn vector_visited(op: BinaryOp) -> bool {
     matches!(op, BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul)
 }
 
+/// Whether a `not` made in type `ty` is folded by a later visit of its `xor`.
+/// On a vector it is not (DEVIATE COMBINE-VEC), and a fold that makes a `not`
+/// on the pin's premise that `visitXor` folds it away (`sinkNot*`) would sink
+/// it again for ever. Retiring COMBINE-VEC for `xor` retires this guard.
+pub(crate) fn not_is_folded(
+    c: &Combiner,
+    ty: llrm_mir::TypeId,
+) -> bool {
+    !matches!(c.context.types.get(ty), Type::Vector { .. }) || vector_visited(BinaryOp::Xor)
+}
+
 /// `InstCombinerImpl::run`'s per-instruction step: what the instruction
 /// simplifies to, else the first `visit*` of its opcode that acts.
 pub fn visit(
@@ -597,7 +608,7 @@ pub fn visit(
     {
         return Visit::None;
     }
-    // DEVIATE COMBINE-VEC (owner anyisa, exit 2026-12-31): the arithmetic
+    // DEVIATE COMBINE-VEC (owner anyisa, exit 2027-01-14): the arithmetic
     // visitors read integer widths, so an operation on vectors, which the
     // loop vectorizer makes, only simplifies (`add zeroinitializer, x` is
     // `x`); the visitors are enabled by operation, each with its own
