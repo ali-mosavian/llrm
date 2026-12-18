@@ -20,6 +20,7 @@
 | `file.c` | `B$DSKI` | key input, the OS file layer | 540 B |
 | `datetime.c` | `B$DTSR` | the clock, the ports | 527 B |
 
-- Hosts: the POSIX recipes (`tests/qb_x86_64_host.rs`, `tests/qb_x86_32_host.rs`, `tests/qb_arm64.rs`, `tools/link-qb-sdl.sh`) compile every runtime source into each program, so objects do not matter there. x86-64 sieve links 113,372 B of text; with `-ffunction-sections -fdata-sections -Wl,--gc-sections`, 40,343 B.
+- Hosts: the POSIX recipes (`tests/qb_x86_64_host.rs`, `tests/qb_x86_32_host.rs`, `tests/qb_arm64.rs`, `tools/link-qb-sdl.sh`) compile every runtime source into each program, with no archive, so objects do not matter there.
+- Host link recipe: with `-ffunction-sections -fdata-sections -Wl,--gc-sections`, x86-64 text is 113,372 -> 40,343 B for sieve (-73 KB) and 113,389 -> 37,760 B for crc (-76 KB). These recipes are test and development links: the bench's host cells count the program's object, its executable sections (`code_bytes`, `tools/sizes.py` through `tools/bench/native.py`), not the linked image.
 - Mechanism, if built: split an object where a bench or run-test program pays for it, as that split did (same public symbols, no byte grown at any program); a closure test per split.
 - Reopen with a public program whose link carries one of these.
