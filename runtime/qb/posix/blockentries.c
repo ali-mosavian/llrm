@@ -1,8 +1,9 @@
-/* The runtime entries whose arguments QB pushes as a block (varargs.asm at m32): the compiler for a host (llrm-qb --arm64)
-   calls them with the block's words as variable arguments, in the order of the block in memory: B$DDIM, B$RDIM and
-   B$RDMP (the descriptor, rank and features, element size, then upper and lower bound of each dimension), B$CLOS (count,
-   channels), and B$COLR, B$LOCT and B$CSCN (count, then a flag and a value for each argument). The words are 16-bit
-   INTEGERs, passed in 32-bit registers or slots with nothing said of the upper half. */
+/* The runtime entries whose arguments QB pushes as a block (blockdim.asm, blockclose.asm and blockscreen.asm at m32):
+   the compiler for a host (llrm-qb --arm64) calls them with the block's words as variable arguments, in the order of
+   the block in memory: B$DDIM, B$RDIM and B$RDMP (the descriptor, rank and features, element size, then upper and lower
+   bound of each dimension), B$CLOS (count, channels), and B$COLR, B$LOCT and B$CSCN (count, then a flag and a value for
+   each argument). The words are 16-bit INTEGERs, passed in 32-bit registers or slots with nothing said of the upper
+   half. */
 #include <stdarg.h>
 
 #include "array.h"
