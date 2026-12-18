@@ -22,8 +22,10 @@
 //! (TailDuplicator.cpp:617) whatever the size. QB `exec.o` -Os: the pin 155
 //! `br` and 16,364 B, ours 13,824 B.
 //!
-//! DEVIATE: a block with a CFI directive or a jump-table label is not copied
-//! (the pin copies DWARF CFI). Owner w11, exit 2026-12-06.
+//! DEVIATE ARM64-TD-CFI (owner arm64, exit 2027-01-14): a block with a CFI
+//! directive or a jump-table label is not copied (the pin copies DWARF CFI). A
+//! test that copies a return block holding a directive passes with the clause
+//! as it is: no observable difference on that test.
 //!
 //! DEVIATE ARM64-TD-AFTER-PLACEMENT (owner arm64, exit 2026-12-31): the pin
 //! copies before block placement; this runs on the blocks placement ordered,
