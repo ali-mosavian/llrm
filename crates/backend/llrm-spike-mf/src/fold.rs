@@ -1131,8 +1131,12 @@ pub fn remove_identity_copies<T: Target>(
 /// what the allocator leaves behind (phi and two-address copies of one value),
 /// and the block a target puts on a critical edge (`split_flag_edges`) repeats
 /// the copy its predecessor already made for the other phi (m68k
-/// x87_arguments -Os, +4 B). Owner greedy-subreg, exit 2026-12-05: the pass
-/// is translated whole (`MachineCopyPropagation`) or the carry goes.
+/// x87_arguments -Os, +4 B). DEVIATE COPY-CARRY (owner greedy-subreg, exit
+/// 2027-03-13, row COPY-CARRY): the carry stays. Off, QB 126 .text grows at
+/// every level: 6502 +236 B Os, +215 O1, +53 O2, +38 O3; m68k 68000 +166 Os,
+/// +384 O1, +508 O2, +472 O3 and 68020 +146 Os, +372 O1, +532 O2, +584 O3.
+/// The pass is translated whole (`MachineCopyPropagation`) or the carry
+/// stays with these numbers.
 pub fn remove_redundant_copies<T: Target>(
     function: &mut MFunction<T::Class>,
     assignment: &Assignment,
