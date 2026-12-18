@@ -11,8 +11,9 @@ pub const DEVICE: [&str; 4] = [
 
 /// The portable runtime, the host glue and the OS layer: what a program that
 /// drives the runtime's entries links.
-pub const RUNTIME: [&str; 36] = [
+pub const RUNTIME: [&str; 37] = [
     "runtime/qb/console.c",
+    "runtime/qb/bell.c",
     "runtime/qb/cntext.c",
     "runtime/qb/cngfx.c",
     "runtime/qb/gfx.c",
