@@ -490,8 +490,11 @@ pub fn machine_with<'a>(
         }),
         // The pin runs MachineCopyPropagation again after tail duplication.
         Box::new(crate::backend::machinecp::CopyPropagation),
-        // Beyond the pin: the peephole's fused rules again, for the reloads
-        // tail merging joined into the block that reads them.
+        // DEVIATE LATE-FUSED (owner x86-m16, review 2027-01-14, exit
+        // 2027-03-13): the peephole's fused rules again, for the reloads tail
+        // merging joined into the block that reads them. The pin folds nothing
+        // after BranchFolder (BranchFolding.cpp:692-693 merges such
+        // one-instruction tails).
         Box::new(peephole::LateFused { rules }),
         // Beyond the pin (GCC's postreload-cse): a move of a zero the register
         // holds.

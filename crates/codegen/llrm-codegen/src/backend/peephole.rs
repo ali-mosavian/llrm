@@ -2034,8 +2034,8 @@ pub fn fused(
     peep::rewritten(rules.fused, body, &Facts::new(body, None))
 }
 
-/// `fused` once more after the block passes: tail merging joins the reloads
-/// that end two predecessors into the block that reads them.
+/// DEVIATE LATE-FUSED: `fused` once more after the block passes: tail merging
+/// joins the reloads that end two predecessors into the block that reads them.
 pub struct LateFused {
     pub rules: &'static peep::Rules,
 }
