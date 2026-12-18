@@ -501,6 +501,8 @@ impl llrm_target::Target for M64 {
                             // Pin order: visitADD's or-disjoint, then
                             // pushAddIntoCmovOfConsts; see Tuning.
                             add_to_or_disjoint: true,
+                            // DEVIATE SUB-ALGEBRA (owner x86-m64): see Tuning.
+                            sub_algebra_folds: true,
                             // DEVIATE LV-OS (owner x86-m64, exit 2027-03-12):
                             // see Tuning.
                             vectorize_at_size: false,

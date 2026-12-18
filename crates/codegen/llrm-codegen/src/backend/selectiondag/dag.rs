@@ -395,6 +395,10 @@ pub struct DagConfig {
     /// 2027-01-14): on for arm64, wasm and x86-64, off elsewhere; the pin has
     /// it on. The other targets' numbers are unmeasured.
     pub add_to_or_disjoint: bool,
+    /// `visitSUB`'s algebraic folds, for a target that sets them in its tuning
+    /// (`Tuning::sub_algebra_folds`); `CombineHooks::sub_algebra_folds` is the
+    /// other way to turn them on.
+    pub sub_algebra_folds: bool,
     /// `aggressivelyPreferBuildVectorSources`: `visitINSERT_VECTOR_ELT` also
     /// rebuilds from a `BUILD_VECTOR` that has other users.
     pub prefers_build_vector_sources: bool,
@@ -463,6 +467,7 @@ impl Default for DagConfig {
             big_endian: false,
             fma_faster: false,
             add_to_or_disjoint: false,
+            sub_algebra_folds: false,
             prefers_build_vector_sources: false,
             narrow_divrem: None,
             narrow_srem_overflow_defined: false,
