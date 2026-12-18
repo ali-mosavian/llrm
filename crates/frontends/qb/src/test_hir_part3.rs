@@ -3512,7 +3512,8 @@ fn two_dynamic_arrays_are_apart_but_a_parameters_array_is_not() {
     };
     let loads_of_b = |text: &str| {
         let mir = optimized_mir(&parsed_as(&written(&directory, "arrays.bas", text.as_bytes()), "qb45", "qb45"));
-        let at = mir.find("define internal cc 1000 void @__main").expect("the body");
+        // The convention is the private one where nothing outside calls it.
+        let at = mir.find("void @__main(").expect("the body");
         let body = &mir[at..at + mir[at..].find("\n}\n").expect("its end")];
         // b's tag is the first array's: the one loaded first.
         let first = body

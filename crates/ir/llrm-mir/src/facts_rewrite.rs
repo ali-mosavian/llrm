@@ -141,6 +141,7 @@ impl Fact {
             | Fact::ThreeWayCompare
             | Fact::FlagsResult
             | Fact::StackCheck
+            | Fact::RuntimeFrame
             | Fact::Dereferenceable(_)
             | Fact::Align(_)
             | Fact::Initializes(_)
