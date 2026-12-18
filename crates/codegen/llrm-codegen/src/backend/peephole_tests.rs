@@ -5904,6 +5904,69 @@ fn test_a_reload_into_another_register_stays_where_the_filling_register_is_writt
     assert_eq!(store_then_reload_elsewhere(vec![write]), None);
 }
 
+/// queens `_place` at m16 -O2: `mov [bp-4],cx ; cmp word [bp-4],0` (a spill
+/// folded into its compare) and regparm calls at -Os: `mov [bp-8],ecx ; push
+/// dword [bp-8]` read the cell back while the register still held it, 2 to 3
+/// bytes each. Returns what the reader reads after forwarding, with `between`
+/// standing between the store and the reader.
+fn store_then_read(
+    width: u32,
+    reader: impl Fn(Loc) -> Semantics,
+    between: Vec<Insn>,
+) -> Vec<Loc> {
+    let cell = || Loc::Mem(mem(frame(-4), width, RegId::BP, -4, 1));
+    let store = Insn {
+        spill_store: true,
+        ..insn(0, Some((0, 2)), Some(sem(Operation::Move, "mov", vec![cell()], vec![filling_register(width)])), vec![], vec![])
+    };
+    let mut insns = vec![Arc::new(store)];
+    insns.extend(between.into_iter().map(Arc::new));
+    insns.push(Arc::new(insn(100, Some((100, 102)), Some(reader(cell())), vec![], vec![])));
+    insns.push(Arc::new(insn(
+        200,
+        Some((200, 200)),
+        Some(sem(Operation::Return, "ret", vec![], vec![])),
+        vec![],
+        vec![],
+    )));
+    let done = forwarded_copies(rules(), &body("forwarded-read", 0, vec![block(0, insns, vec![]).into()]));
+    whats(&done.blocks[0].insns).into_iter().rev().nth(1).expect("the reader").sources.clone()
+}
+
+fn filling_register(width: u32) -> Loc {
+    rl(if width == 4 { RegId::ECX } else { RegId::CX }, width)
+}
+
+fn compare_to_zero(cell: Loc) -> Semantics {
+    sem(Operation::Compare, "cmp", vec![], vec![cell, im(0, 2)])
+}
+
+fn push_of(cell: Loc) -> Semantics {
+    sem(Operation::Push, "push", vec![], vec![cell])
+}
+
+#[test]
+fn test_a_compare_of_a_cell_reads_the_register_that_filled_it() {
+    assert_eq!(store_then_read(2, compare_to_zero, vec![]), vec![filling_register(2), im(0, 2)]);
+}
+
+#[test]
+fn test_a_push_of_a_cell_pushes_the_register_that_filled_it() {
+    assert_eq!(store_then_read(4, push_of, vec![]), vec![filling_register(4)]);
+}
+
+#[test]
+fn test_a_compare_of_a_cell_stays_where_the_filling_register_is_written() {
+    let write = insn(
+        10,
+        Some((10, 12)),
+        Some(sem(Operation::Binary, "add", vec![rl(RegId::CX, 2)], vec![rl(RegId::CX, 2), im(1, 2)])),
+        vec![],
+        vec![],
+    );
+    assert!(matches!(store_then_read(2, compare_to_zero, vec![write])[0], Loc::Mem(_)));
+}
+
 /// bench/nbody_single at x86-64 -O2 printed 3731452 for 86016: `[bp-8] := mov
 /// xmm7 ; xmm7 := movss [const] ; xmm2 := mov [bp-8]` became `xmm2 := mov
 /// xmm7`, the constant, for an SSE register has no lanes to guard.
