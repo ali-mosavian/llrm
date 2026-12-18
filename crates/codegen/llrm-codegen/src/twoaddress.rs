@@ -638,9 +638,13 @@ pub enum ThreeAddress {
     #[default]
     Off,
     AddSub,
-    /// `AddSub`, and the add or sub of a word and an immediate whose source
-    /// takes a 16-bit address form: `lea ax, [bx + k]`.
+    /// `AddSub`, and the add, sub, `inc` or `dec` of a word and an immediate
+    /// whose source takes a 16-bit address form: `lea ax, [bx + k]`.
     AddSubWords,
+    /// `AddSubWords` without a unit step, for size: `mov` and `inc` are the
+    /// `lea`'s three bytes, and the `lea` takes bx, si or di for its source
+    /// (x86-m16 -Os: +640 B in 38 programs, a push and pop where none is free).
+    AddSubWordsSized,
     All,
     /// `All` without the byte and word adds (DEVIATE TA-10 off): flat 32-bit
     /// at `-Os`, where a `lea`'s fourth byte-capable register costs a spill.
@@ -679,7 +683,10 @@ pub fn three_address(
         && one.requires.is_empty()
         && one.delivers.is_empty()
         && let (Loc::Held(into), Loc::Held(base)) = (&what.dests[0], &what.sources[0])
-        && (into.width == 4 || (into.width == 8 && mode == ThreeAddress::Wide) || narrow_lea(mode, into.width))
+        && (into.width == 4
+            || (into.width == 8 && mode == ThreeAddress::Wide)
+            || (into.width == 2 && mode == ThreeAddress::AddSubWords)
+            || narrow_lea(mode, into.width))
         && base.width == into.width
         && into.value != base.value
     {
@@ -715,7 +722,10 @@ pub fn three_address(
     let (Loc::Held(into), Loc::Held(base)) = (&what.dests[0], &what.sources[0]) else { return None };
     let width = into.width;
     let word = width == 2
-        && mode == ThreeAddress::AddSubWords
+        && matches!(
+            mode,
+            ThreeAddress::AddSubWords | ThreeAddress::AddSubWordsSized
+        )
         && matches!(what.sources[1], Loc::Imm(Imm { address: None, .. }));
     let qword = width == 8 && mode == ThreeAddress::Wide;
     // `ADD8ri`, `ADD16ri`, `ADD8rr`, `ADD16rr` (not `SUB8ri`, `SUB16ri`: the
@@ -755,10 +765,7 @@ pub fn three_address(
                 _ => *value,
             };
             let step = if name == Some("sub") { value.checked_neg()? } else { *value };
-            // A word unit step stays `inc`: with the source in an address
-            // register the `lea` is three bytes against the INC's one, and
-            // with it elsewhere the copy it needs makes five against three.
-            if word && step.abs() == 1 {
+            if mode == ThreeAddress::AddSubWordsSized && step.abs() == 1 {
                 return None;
             }
             // `ADD64ri32`: a displacement is 32 bits.
