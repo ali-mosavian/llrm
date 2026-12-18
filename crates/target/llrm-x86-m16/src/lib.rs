@@ -38,6 +38,12 @@ pub fn stack_keeps() -> (Option<u64>, Option<u64>) {
     (read("kept_stack_align"), read("max_alloca_align"))
 }
 
+/// `start_up_call_phase` of `DATALAYOUT_TOML`.
+pub fn start_up_call_phase() -> Option<i64> {
+    let table: toml::Table = DATALAYOUT_TOML.parse().expect("real mode's datalayout.toml parses");
+    table.get("start_up_call_phase").and_then(|one| one.as_integer())
+}
+
 /// `realigned_above` of `DATALAYOUT_TOML`, in bytes.
 pub fn realigned_above() -> Option<u64> {
     let table: toml::Table = DATALAYOUT_TOML.parse().expect("real mode's datalayout.toml parses");
@@ -429,6 +435,10 @@ impl llrm_target::Target for M16 {
         far: bool,
     ) -> i64 {
         llrm_x86::calling::return_address_bytes(CALLING.native(), far)
+    }
+
+    fn start_up_call_phase(&self) -> Option<i64> {
+        start_up_call_phase()
     }
 
     fn stack_pointer(&self) -> RegId {

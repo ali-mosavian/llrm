@@ -58,6 +58,23 @@ fn test_a_frame_larger_than_the_start_stack_adds_a_stack_segment() {
     assert!(object.windows(5).any(|one| one == b"STACK"));
 }
 
+/// The bench's `frames` needs 538 bytes beyond the linked stack: the segment
+/// ended on a word, `main` was entered at 2 modulo a dword against the 0 the
+/// target states (`start_up_call_phase`), and the frames the phase walk laid
+/// from it had every dword local off a dword. What is added is a dword
+/// multiple.
+#[test]
+fn test_the_stack_added_keeps_mains_phase() {
+    use crate::test_nib_frontend as nib;
+
+    let program = nib::parsed(&nib::root().join("bench/frames/frames.nib"));
+    let module = crate::compile::assembled(&program, "main", &nib::O2(), &crate::real_mode().os).unwrap();
+    let listing = llrm_codegen::backend::masm::text(&module).expect("prints");
+    let added: i64 =
+        listing.split(".stack ").nth(1).and_then(|rest| rest.split_whitespace().next()).unwrap().parse().unwrap();
+    assert_eq!(added % 4, 0, "{added}");
+}
+
 /// The stack `start.asm` links already holds a small program's chain.
 #[test]
 fn test_a_small_program_adds_no_stack() {

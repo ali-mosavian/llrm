@@ -76,6 +76,10 @@ cache_line              -   =    =    =    =    =    =    =
 # What a byte of code is worth in thousandths of a clock at speed: policy, user 2026-10-31, 1 clk = 2 B, -O2 only
 # (-Os counts bytes alone). The compiler's Tuning and the judge's rate both read this row.
 speed_milliclocks_per_byte 500 500  500  500  500  500  500  500
+# DEVIATE STACK-PHASE (owner x86-m16, row M16-STACK-PHASE, re-measure by 2027-01-14, exit 2027-03-13): see llrm-codegen
+# `stackphase.rs`. Frame slots of a dword or more are laid on a dword where a function's entry SP is known modulo 4; the pin's
+# x86 keeps SP 4-aligned instead. Priced where the CPU states a price (486, P5); the 386 is not priced (nobody prices for it).
+misaligned_dword_clocks -   =    =    -    -    -    -    -
 # Clocks to fill one such line (a burst): the instruction cache's cost of a code byte once per run; 486 and Pentium state it
 # (their CPU files), later CPUs do not.
 line_fill_clocks       -   =    =    -    -    -    -    - 

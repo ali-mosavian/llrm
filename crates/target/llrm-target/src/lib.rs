@@ -660,6 +660,13 @@ pub trait Target {
         false
     }
 
+    /// SP modulo a dword where the start-up calls the program's `main`, where
+    /// the target states it; the phase walk (llrm-codegen `stackphase.rs`)
+    /// lays frames from it. None: unknown.
+    fn start_up_call_phase(&self) -> Option<i64> {
+        None
+    }
+
     /// The machine phases (`flow::machine_with`'s class names) this target does
     /// not run, each with why. The pin's `TargetPassConfig` adds each target's
     /// own passes while the phase list here is x86's, so a target names what
