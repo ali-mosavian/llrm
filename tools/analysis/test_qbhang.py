@@ -10,7 +10,7 @@ UNIT = [("src/core/a.c", ["-DX"]), ("src/core/ui/unit_only.c", ["-DAC=1"]), ("sr
 
 
 def test_a_unit_only_the_unit_test_build_compiles_is_in_the_set():
-    """The 126-module set had no `core/ui/complete.c`: a combiner hang there was invisible to every byte bar."""
+    """The 126-module set had no unit-test-only UI module: a combiner hang there was invisible to every byte bar."""
     merged = qbhang.units([PERF, UNIT])
     assert ("src/core/ui/unit_only.c", ["-DAC=1"]) in merged
 
