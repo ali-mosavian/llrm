@@ -378,8 +378,8 @@ impl Machine for Dos {
                 carry_slot_indexes: false,
                 // DEVIATE RA-CLK (owner x86-m16, exit 2026-12-31): see Tuning.
                 address_reference_milliweight: 3000,
-                // DEVIATE SPILL-FOLD (owner x86-m16, exit 2026-12-31): see
-                // Tuning.
+                // DEVIATE SPILL-FOLD (owner x86-m16, review 2027-01-14, exit
+                // 2027-03-13): see Tuning.
                 spill_fold: Some(llrm_mir::target::SpillFoldClocks {
                     read: self.costs.load,
                     update: (self.costs.memory_update - self.costs.add).max(0),
