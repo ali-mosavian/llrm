@@ -391,9 +391,9 @@ pub struct DagConfig {
     /// `isFMAFasterThanFMulAndFAdd`: `llvm.fmuladd` is one `FMA`.
     pub fma_faster: bool,
     /// `visitADD`'s `(add a, b)` -> `(or disjoint a, b)` where the operands
-    /// share no bits. DEVIATE: off by default so x86's rows stay as they are
-    /// until the judge has seen them. Exit: x86 judged, no later than
-    /// 2026-11-20.
+    /// share no bits. DEVIATE ADD-TO-OR-DISJOINT-OFF (owner anyisa, exit
+    /// 2027-01-14): on for arm64, wasm and x86-64, off elsewhere; the pin has
+    /// it on. The other targets' numbers are unmeasured.
     pub add_to_or_disjoint: bool,
     /// `aggressivelyPreferBuildVectorSources`: `visitINSERT_VECTOR_ELT` also
     /// rebuilds from a `BUILD_VECTOR` that has other users.
