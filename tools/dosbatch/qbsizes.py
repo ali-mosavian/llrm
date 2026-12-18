@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+import qbbuild  # noqa: E402
 import qbruntime  # noqa: E402
 
 
@@ -23,15 +24,8 @@ def main() -> int:
     work = args.work or Path(tempfile.mkdtemp(prefix="qbsizes-"))
     work.mkdir(parents=True, exist_ok=True)
     sources = args.sources or qbruntime.milestone_sources()
-    objects = {}
-    for source in sources:
-        pair = (work / f"{source.stem}.qb45.obj", work / f"{source.stem}.llrm.obj")
-        for runtime, obj in zip(("qb45", "llrm"), pair):
-            if reason := qbruntime.compile_basic(source, obj, runtime):
-                raise SystemExit(f"{source}: {reason}")
-        objects[source.stem] = pair
     archive, _ = qbruntime.build(work / "archive")
-    found = qbruntime.differential_batch(objects, archive, work / "differential")
+    found = qbbuild.real_mode_differential(sources, work)
     print(f"LLRMQB.LIB {archive.stat().st_size} bytes")
     print(f"{'program':<14}{'BCOM45':>9}{'LLRMQB':>9}{'ratio':>8}  output")
     for name, result in found.items():
