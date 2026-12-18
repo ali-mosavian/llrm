@@ -1,7 +1,7 @@
 """`uv run --project tools python -m unittest discover -s crates/target/llrm-x86-m16/bench -p "test_stack_phase.py"`
 
-DEVIATE STACK-PHASE (llrm-codegen `stackphase.rs`), observed in the emulator at -march=i486: a frame's dword cells on a dword where
-the function's entry SP is known modulo 4. A build or run error is an error, never a pass.
+DEVIATE STACK-PHASE (llrm-codegen `stackphase.rs`) at -march=i486: a frame's dword cells on a dword where the function's entry SP is
+known modulo 4. Counted, not timed: icount's operand hook (Unicorn) counts the dword operands that cross a dword and traces entry SPs. A build or run error is an error, never a pass.
 """
 
 import collections
