@@ -264,13 +264,27 @@ fn groupable(
     })
 }
 
+/// The order the new block's phi reads the edges it takes over, as the pin's
+/// function that makes the block lays it out.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Order {
+    /// `SplitBlockPredecessors` (`UpdatePHINodes` walks the old phi backwards,
+    /// BasicBlockUtils.cpp:1292-1298): the reverse of the old phi's order. The
+    /// preheader, the dedicated exits and the outer loop's header.
+    Split,
+    /// `insertUniqueBackedgeBlock` (LoopSimplify.cpp:403-409): the old phi's
+    /// order. The one latch.
+    Backedge,
+}
+
 /// The edges from `sources` into `target` routed through one new block,
-/// which `target`'s phis read; the new block, or `None`, changing nothing,
-/// where a source's terminator or a phi cannot be regrouped.
+/// which `target`'s phis read, its phi in `order`; the new block, or `None`,
+/// changing nothing, where a source's terminator or a phi cannot be regrouped.
 pub fn grouped(
     function: &mut Function,
     target: i64,
     sources: &BTreeSet<i64>,
+    order: Order,
 ) -> Option<BlockId> {
     if !groupable(function, target, sources) {
         return None;
@@ -295,7 +309,10 @@ pub fn grouped(
             values[0]
         } else {
             let ty = function.instruction(phi).ty;
-            let operands = grouped.iter().flat_map(|&(value, block)| [value, block]).collect();
+            let operands = match order {
+                Order::Backedge => grouped.iter().flat_map(|&(value, block)| [value, block]).collect(),
+                Order::Split => grouped.iter().rev().flat_map(|&(value, block)| [value, block]).collect(),
+            };
             let merged = function.create_instruction(Opcode::Phi, ty, operands, Flags::default(), None);
             function.insert(merged, Position::End(bridge)).expect("a placed block");
             Operand::Value(function.instruction(merged).result.expect("a phi's value"))
@@ -593,10 +610,9 @@ const MAX_BACKEDGES_TO_SEPARATE: usize = 8;
 /// loop, or carrying another value) go through one new block, the header of the
 /// outer loop, and the loop is left with the edges that carry the phi
 /// unchanged, which are the inner loop's. The loops are not updated but found
-/// again from the CFG, which the next round does. DEVIATE: made before the
-/// preheader and exit blocks of the pin's `simplifyOneLoop`, so the new block
-/// takes the edges the preheader would have (the later grouping gives the
-/// outer loop its own preheader); exit 2026-11-14.
+/// again from the CFG, which the next round does. The preheader and exits are
+/// grouped after, not before as in `simplifyOneLoop`: the end CFG is the pin's
+/// (`test_a_nest_with_two_entries_ends_as_the_pin_has_it`).
 fn separated_nested_loops(
     env: Env,
     function: &mut Function,
@@ -649,7 +665,7 @@ fn separated_nested_loops_info(
                     _ => None,
                 })
                 .collect();
-            !outer.is_empty() && grouped(function, loop_.header, &outer).is_some()
+            !outer.is_empty() && grouped(function, loop_.header, &outer, Order::Split).is_some()
         });
         if !separated {
             last = Some((shape, info));
@@ -744,14 +760,14 @@ fn _simplified(
         // and the edges of its blocks alone: the groupings of the
         // header do not touch the exits' predecessors, and the
         // blocks they make are in the loop and branch to its header.
-        let mut plan: Vec<(i64, BTreeSet<i64>)> = Vec::new();
+        let mut plan: Vec<(i64, BTreeSet<i64>, Order)> = Vec::new();
         let outside = _outside(function, &original);
         let Some(&parent) = outside.first() else { continue };
         if outside.len() != 1 || function.successors(cfg::block(parent)) != [cfg::block(original.header)] {
-            plan.push((original.header, outside));
+            plan.push((original.header, outside, Order::Split));
         }
         if original.latches.len() != 1 {
-            plan.push((original.header, original.latches.clone()));
+            plan.push((original.header, original.latches.clone(), Order::Backedge));
         }
         for target in _exits(function, &original) {
             if !_reached_only_from(function, target, &original.body) {
@@ -761,11 +777,11 @@ fn _simplified(
                     .map(cfg::id)
                     .filter(|from| original.body.contains(from))
                     .collect::<BTreeSet<_>>();
-                plan.push((target, sources));
+                plan.push((target, sources, Order::Split));
             }
         }
         // All or none: a grouping that cannot be made leaves the loop as it is.
-        if plan.is_empty() || !plan.iter().all(|(target, sources)| groupable(function, *target, sources)) {
+        if plan.is_empty() || !plan.iter().all(|(target, sources, _)| groupable(function, *target, sources)) {
             continue;
         }
         // The order LLVM visits the header's predecessors in places the new
@@ -774,8 +790,8 @@ fn _simplified(
         let (entries, latches): (Vec<BlockId>, Vec<BlockId>) =
             function.predecessors(header).into_iter().partition(|&one| !original.body.contains(&cfg::id(one)));
         let mut bridges: Vec<(i64, i64, BTreeSet<i64>)> = Vec::new();
-        for (target, sources) in plan {
-            let Some(bridge) = grouped(function, target, &sources) else {
+        for (target, sources, order) in plan {
+            let Some(bridge) = grouped(function, target, &sources, order) else {
                 unreachable!("groupable said it could be made");
             };
             if target == original.header {
