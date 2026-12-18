@@ -1326,7 +1326,17 @@ impl FunctionPass for LoopRotate {
         // read them), not a second one built here: 96 builds of 4.2 M
         // instructions each on synth.c, 118 more of the manager's own.
         let held = (*analyses.get::<llrm_analysis::cfg::Shape>(unit.context, unit.layout, unit.function)).clone();
-        let canonical = crate::loopsimplify::simplified_given(unit.function, Some(held));
+        let outer = std::rc::Rc::clone(analyses.outer());
+        let canonical = crate::loopsimplify::simplified_given(
+            crate::loopsimplify::Env {
+                context: &*unit.context,
+                globals: &outer.globals,
+                metadata: &outer.metadata,
+                layout: unit.layout,
+            },
+            unit.function,
+            Some(held),
+        );
         let closed = if canonical {
             crate::lcssa::closed(unit.context, unit.layout, unit.function)
         } else {
@@ -1334,7 +1344,6 @@ impl FunctionPass for LoopRotate {
         }
         .unwrap_or(false);
         let cached = (!canonical && !closed).then_some(cached.1);
-        let outer = std::rc::Rc::clone(analyses.outer());
         let tti = target_tti(outer.target());
         let options = Options {
             max_header_size: header_limit(self.duplicate_headers, self.size, outer.target(), &*tti),

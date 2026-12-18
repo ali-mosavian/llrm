@@ -685,7 +685,10 @@ pub fn reduced_held(
     // entered by a conditional branch gets the preheader its invariants'
     // induction variables are made in.
     RUNS.with(|runs| runs.set(runs.get() + 1));
-    let (mut changed, kept) = crate::loopsimplify::simplified_keeping(function);
+    let (mut changed, kept) = crate::loopsimplify::simplified_keeping(
+        crate::loopsimplify::Env { context: &*context, globals: &outer.globals, metadata: &outer.metadata, layout },
+        function,
+    );
     llrm_support::debug!("lsr-split", "loopsimplify before LSR: changed {changed}, {} blocks", function.layout().len());
     // The held expressions are read in the CFG they were made in.
     let mut stable = !changed;

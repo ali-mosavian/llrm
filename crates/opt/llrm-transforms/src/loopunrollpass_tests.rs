@@ -20,8 +20,8 @@ fn unrolled_at(
     opt_level: u32,
     slots: Option<u32>,
 ) -> bool {
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(module).expect("closes");
     let tti = X86::of_cpu("i486").expect("a cpu");
     let tti = match slots {
@@ -118,8 +118,8 @@ b2:
 ",
     );
     // a target with no price of its own for the intrinsic: the generic profile
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let options = Options {
         opt_level: 2,
@@ -258,8 +258,14 @@ b2:
 ";
     let mut module = parsed(text);
     let before = parsed(text);
-    let function = module.function_mut("f").expect("@f").1;
-    assert!(crate::loopsimplify::simplified(&mut function.clone()), "the input is in simplified form already");
+    let (context, function) = module.function_mut("f").expect("@f");
+    assert!(
+        crate::loopsimplify::simplified(
+            crate::loopsimplify::Env::bare(context, &Default::default()),
+            &mut function.clone()
+        ),
+        "the input is in simplified form already"
+    );
     let tti = X86::of_cpu("i486").expect("a cpu");
     let options = Options {
         opt_level: 2,
@@ -551,8 +557,8 @@ exit:
     let mut module = parsed(&text);
     let inputs: &[&[i128]] = &[&[1], &[0], &[-7], &[1000]];
     let before = results(&module, inputs);
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tti = X86::of_cpu("i486").expect("a cpu");
     let options = Options {
@@ -847,8 +853,8 @@ fn unrolled_o1(
     module: &mut Module,
     never_grows: bool,
 ) -> bool {
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(module).expect("closes");
     let tti = X86::of_cpu("i486")
         .expect("a cpu")
@@ -1020,8 +1026,8 @@ fn test_partial_unrolls_in_sequence_build_one_dominator_tree_and_nest() {
         text.replace(&format!("icmp slt i16 %n{k}, 4"), &format!("icmp slt i16 %n{k}, 1024"))
     });
     let mut module = parsed(&text);
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tti = X86::of_cpu("x86-64").expect("a cpu");
     let options = Options {
@@ -1244,8 +1250,8 @@ out:
 /// loop pass manager hands it over.
 fn runtime_unrolled_text(text: &str) -> bool {
     let mut module = parsed(text);
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tti = X86::of_cpu("x86-64").expect("a cpu").with_tuning(llrm_mir::target::Tuning::PIN);
     let options = Options {
@@ -1435,8 +1441,8 @@ fn unroll_on_costed_core(
     opt_level: u32,
     rate: i64,
 ) {
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(module).expect("closes");
     let tuning = llrm_mir::target::Tuning { unroll_milliclocks_per_byte: rate, ..llrm_mir::target::Tuning::PIN };
     let tti = X86::of_cpu("x86-64").expect("a cpu").with_tuning(tuning);
@@ -1504,8 +1510,8 @@ done:
 declare void @late(ptr)
 ",
     );
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tuning = llrm_mir::target::Tuning { unroll_milliclocks_per_byte: 600, ..llrm_mir::target::Tuning::PIN };
     let tti = X86::of_cpu("x86-64").expect("a cpu").with_tuning(tuning);
@@ -1549,8 +1555,8 @@ b2:
 }
 ",
     );
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tti = X86::of_cpu("i486")
         .expect("a cpu")
@@ -1598,8 +1604,8 @@ fn runtime_loops(n: usize) -> String {
 fn runtime_unroll_counts(n: usize) -> usize {
     let before = llrm_analysis::scev::trip::backedge_taken_computations();
     let mut module = parsed(&runtime_loops(n));
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tti = X86::of_cpu("x86-64").expect("a cpu");
     let options = Options {
@@ -1670,8 +1676,8 @@ fn unrolls_table_fold_in(
     target_unrolling: bool,
 ) -> bool {
     let mut module = parsed(TABLE_FOLD);
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tti = X86::of_cpu("x86-64").expect("a cpu").with_tuning(tuning);
     let options = Options {
@@ -1791,8 +1797,8 @@ exit:
 /// `SWITCH_AROUND_A_CALL` through the full unroll at -O2 on `cpu`.
 fn switch_around_a_call(cpu: &str) -> (bool, String) {
     let mut module = parsed(SWITCH_AROUND_A_CALL);
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tti = X86::of_cpu(cpu).expect("a cpu");
     let options = Options {
@@ -1866,8 +1872,8 @@ fn unrolls_divide_loop(
     trips: u32,
 ) -> bool {
     let mut module = parsed(&divide_loop(trips));
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tti = X86::of_cpu("x86-64").expect("a cpu").with_tuning(tuning);
     let options = Options {
@@ -1920,8 +1926,8 @@ done:
 ";
     let mut module = parsed(text);
     assert!(runtime_unrolled_text(text), "premise: the loop is partially unrolled");
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tti = X86::of_cpu("x86-64").expect("a cpu");
     let options = Options {
@@ -1973,8 +1979,8 @@ done:
 }
 ",
     );
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tuning = llrm_mir::target::Tuning { unroll_milliclocks_per_byte: 312, ..llrm_mir::target::Tuning::PIN };
     let tti = X86::of_cpu("i486").expect("a cpu").with_tuning(tuning);
@@ -2009,8 +2015,8 @@ fn a_loop_with_a_splat_shuffle_is_unrolled() {
 %a2 = fadd <2 x float> %acc, %s\n  %n = add i32 %i, 1\n  %c = icmp ult i32 %n, 3\n  \
 br i1 %c, label %loop, label %exit\nexit:\n  store <2 x float> %a2, ptr %p, align 8\n  ret void\n}\n",
     );
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
     let tti = X86::of_cpu("x86-64").expect("a cpu").with_tuning(tuning);
@@ -2042,8 +2048,8 @@ fn a_loop_with_a_narrowing_shuffle_is_unrolled() {
 store <2 x float> %s, ptr %p, align 8\n  %a2 = fadd <4 x float> %acc, %v\n  %n = add i32 %i, 1\n  \
 %c = icmp ult i32 %n, 3\n  br i1 %c, label %loop, label %exit\nexit:\n  ret void\n}\n",
     );
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tuning = llrm_mir::target::Tuning { vector_float_costs: true, ..llrm_mir::target::Tuning::PIN };
     let tti = X86::of_cpu("x86-64").expect("a cpu").with_tuning(tuning);
@@ -2074,8 +2080,8 @@ fn a_loop_with_a_splat_shuffle_is_unrolled_on_arm64() {
 %a2 = fadd <2 x float> %acc, %s\n  %n = add i32 %i, 1\n  %c = icmp ult i32 %n, 3\n  \
 br i1 %c, label %loop, label %exit\nexit:\n  store <2 x float> %a2, ptr %p, align 8\n  ret void\n}\n",
     );
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tti = llrm_arm64::tti::AArch64::of_cpu("generic").expect("a cpu");
     let options = Options {
@@ -2187,8 +2193,8 @@ done:
 }
 ",
     );
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tuning = llrm_mir::target::Tuning {
         unroll_milliclocks_per_byte: 312,
@@ -2275,8 +2281,8 @@ done:
 }
 ",
     );
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tuning = llrm_mir::target::Tuning {
         unroll_milliclocks_per_byte: 312,

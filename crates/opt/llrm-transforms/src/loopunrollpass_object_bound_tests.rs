@@ -58,8 +58,8 @@ done:
 }
 ",
     );
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tuning = llrm_mir::target::Tuning {
         unroll_milliclocks_per_byte: 312,

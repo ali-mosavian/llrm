@@ -71,7 +71,7 @@ b3:
 fn widening(text: &str) -> (bool, String) {
     let (changed, module) = through(text, &[&[0], &[1], &[7], &[64]], |context, layout, function, analyses| {
         // As the pin's loop passes run: in LoopSimplify form (dedicated exits).
-        let formed = crate::loopsimplify::simplified(function);
+        let formed = crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, layout), function);
         formed
             | crate::simplifyindvar::simplified_and_extended(
                 context,
