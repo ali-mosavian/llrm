@@ -1,5 +1,6 @@
 """No table loses an axis. Putting worse_cells on tools/verdict.py dropped its data and static axes: a table moved to data, or a bss that
-grew, read as nothing worse. verdict.py decides which of bytes and clocks rules at a level; data and static stay judged where they were."""
+grew, read as nothing worse. verdict.py decides which of bytes and clocks rules at a level; worse_cells notes data and static, the gate judges
+them against the base."""
 import pytest
 
 import bench
@@ -17,12 +18,14 @@ def gate(got, level, language):
 
 @pytest.mark.parametrize("level", ("O1", "O2", "Os"))
 @pytest.mark.parametrize("grown", sorted(GREW))
-def test_worse_cells_judges_data_and_static_at_every_level(tmp_path, level, grown):
+def test_worse_cells_notes_data_and_static_and_lists_only_the_judged_axis(tmp_path, level, grown):
+    """switch/bq16 -O2 (data 25 vs 19) and switch/c -Os (data 12 vs 0) were listed worse while they won the verdict's clocks and total."""
     where = tmp_path / "p"
     where.mkdir()
     (where / "expected.toml").write_text(f"[bcc.{level}]\nhelper_bytes = 0\n" + "".join(f"{k} = {v}\n" for k, v in BASE.items()))
-    rows = worse_cells.worse({f"p/c/{level}": {**BASE, grown: BASE[grown] + 1, "clocks": 1}}, tmp_path)[0]
-    assert rows and GREW[grown] in "; ".join(rows[0][1]), rows
+    smaller = BASE["code_bytes"] - 2 if level == "Os" else BASE["code_bytes"]
+    rows, _, notes = worse_cells.worse({f"p/c/{level}": {**BASE, grown: BASE[grown] + 1, "code_bytes": smaller, "clocks": 1}}, tmp_path)
+    assert rows == [] and GREW[grown] in "; ".join(notes), (rows, notes)
 
 
 @pytest.mark.parametrize("level", ("O1", "O2", "O3", "Os"))

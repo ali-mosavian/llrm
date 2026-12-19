@@ -43,23 +43,25 @@ def test_a_missing_reference_column_is_reported_not_skipped(tmp_path):
 
 
 def test_a_constant_table_kept_outside_the_code_counts(tmp_path):
-    """Code bytes alone hid a table in data: ours 100 B code + 300 B data read as better than a reference with 150 B code + 0 B data. m16's worse counts
-    (c O1 4, O2 7, Os 2) were text-only until data and static (data + bss) joined the judgement."""
-    folder(tmp_path, "tab", "[bcc.O1]\ncode_bytes = 150\nhelper_bytes = 0\nclocks = 10\ndata_bytes = 0\nbss_bytes = 0\n[bcc.O2]\ncode_bytes = 150\nhelper_bytes = 0\nclocks = 10\ndata_bytes = 0\nbss_bytes = 0\n")
+    """Code bytes alone hid a table in data: ours 100 B code + 300 B data read as better than a reference with 150 B code + 0 B data. The
+    -Os total counts it; at a speed level clocks decide and the data is a note."""
+    reference = "code_bytes = 150\nhelper_bytes = 0\nclocks = 10\ndata_bytes = 0\nbss_bytes = 0\n"
+    folder(tmp_path, "tab", "".join(f"[bcc.{level}]\n{reference}" for level in ("O2", "Os")))
     ours = {"code_bytes": 100, "clocks": 10, "data_bytes": 300, "bss_bytes": 0}
-    for level in ("O1", "O2"):
-        rows = worse_cells.worse({f"tab/c/{level}": ours}, tmp_path)[0]
-        assert rows and "data B 300 vs 0(bcc)" in "; ".join(rows[0][1]), level
+    rows, _, notes = worse_cells.worse({"tab/c/Os": ours}, tmp_path)
+    assert rows == [("tab/c/Os", ["B 400 vs 150(bcc) +166.7%"])], rows
+    rows, _, notes = worse_cells.worse({"tab/c/O2": ours}, tmp_path)
+    assert rows == [] and "data B 300 vs 0(bcc)" in "; ".join(notes), notes
 
 
 def test_bss_counts_only_through_static(tmp_path):
-    """A zero table moved from data to bss leaves static equal: not worse; extra bss is worse as static, not as its own axis."""
+    """A zero table moved from data to bss leaves static equal: no note; extra bss is a static note, not its own axis."""
     folder(tmp_path, "z", "[ow.Os]\ncode_bytes = 100\nhelper_bytes = 0\nclocks = 10\ndata_bytes = 40\nbss_bytes = 0\n")
     moved = {"code_bytes": 100, "clocks": 10, "data_bytes": 0, "bss_bytes": 40}
-    assert worse_cells.worse({"z/c/Os": moved}, tmp_path)[0] == []
+    notes = lambda got: [one for one in got[2] if one.startswith("note: ")]
+    assert notes(worse_cells.worse({"z/c/Os": moved}, tmp_path)) == []
     grown = {**moved, "bss_bytes": 60}
-    findings = worse_cells.worse({"z/c/Os": grown}, tmp_path)[0][0][1]
-    assert findings == ["static B 60 vs 40(ow) +50.0%"]
+    assert notes(worse_cells.worse({"z/c/Os": grown}, tmp_path)) == ["note: z/c/Os: static B 60 vs 40(ow) +50.0%"]
 
 
 def test_a_stored_c_reference_without_helper_bytes_is_refused(tmp_path):
