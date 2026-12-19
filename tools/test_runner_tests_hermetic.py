@@ -23,6 +23,10 @@ WRITE_FLAGS = ("O_WRONLY", "O_RDWR", "O_CREAT", "O_TRUNC")
 OWN = ("HOME", "TMPDIR", "PATH", "LAND_TMP", "XDG_", "LLRM_", "CARGO_", "RUSTUP_", "DOSBOX_")
 
 
+# A build a test starts must land in the test's own workspace: the runner's target dir is outside the tmp dir.
+BUILD_DIRS = ("CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR")
+
+
 def runner_knobs() -> set[str]:
     """The variables the landing scripts read with a default (`${NAME:-...}`): the runner's own settings in runner.env, which a test must not inherit."""
     names = set()
@@ -33,8 +37,9 @@ def runner_knobs() -> set[str]:
 
 
 def isolated(env) -> dict[str, str]:
-    """`env` without the runner's knobs: GRACE=0, DRY=1, HEAD_MIN_AGE=0 and LAND_SKIP_ALONE=1 from runner.env made 5 landing-script tests fail."""
-    knobs = runner_knobs()
+    """`env` without the runner's knobs: GRACE=0, DRY=1, HEAD_MIN_AGE=0 and LAND_SKIP_ALONE=1 from runner.env made 5 landing-script tests fail; the runner's CARGO_TARGET_DIR
+    sent the cargo build of a test (a tmp workspace) to ~/scratch/<target>/debug: 31 paths written outside the tmp dir, #11897 refused."""
+    knobs = runner_knobs() | set(BUILD_DIRS)
     return {name: value for name, value in env.items() if name not in knobs}
 
 
@@ -126,3 +131,9 @@ def test_a_landing_script_test_ignores_the_runners_setting(script, name, value):
     assert name not in env
     done = subprocess.run(["bash", str(TOOLS / "landing" / script)], cwd=TOOLS, env=env, capture_output=True, text=True)
     assert done.returncode == 0, (done.stdout + done.stderr)[-600:]
+
+
+@pytest.mark.parametrize("name", BUILD_DIRS)
+def test_a_test_build_does_not_inherit_the_runners_target_dir(name):
+    """With the runner's CARGO_TARGET_DIR a pytest that builds a tmp cargo workspace wrote its rcgu.o and deps under the runner's target dir (#11897)."""
+    assert name not in isolated({**os.environ, name: "/somewhere/else"})
