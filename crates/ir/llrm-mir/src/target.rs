@@ -407,7 +407,7 @@ pub struct Tuning {
     /// [`Tuning::trial_decay_milli`]. Each target counts in its own unit:
     /// arm64 emitted words, x86 IR instructions, m68k machine instructions.
     /// m68k: 5,000 (synth.c at -O1, 21 builds of a 17,000-instruction
-    /// function: 311 s, 20 s capped); x86 and arm64 2,000 (QB exec.c -Os
+    /// function: 311 s, 20 s capped); x86 and arm64 2,000 (a QB module -Os
     /// built 7 times, 59.6 G against 2.5 G for clang). `None`: the pin's,
     /// which builds once.
     pub trial_insts_max: Option<usize>,

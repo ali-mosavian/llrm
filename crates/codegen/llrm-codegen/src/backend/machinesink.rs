@@ -1783,7 +1783,7 @@ mod tests {
         assert!(moved.blocks.len() == 5, "and went into a block of its own on the exit edge");
     }
 
-    /// QB image.c `imag_read` -Os: six checks each `return false` on failure, a
+    /// A QB module -Os: six checks each `return false` on failure, a
     /// constant the exit's phi takes. The pin sinks each into a block on its
     /// edge and branch folding makes the equal blocks one exit; each alone was
     /// priced against its own jump, so none was made and six `mov`s stayed
@@ -2011,7 +2011,7 @@ mod tests {
         assert!(!above.iter().any(|name| &**name == "shl"), "the shl left the block of the test: {above:?}");
         assert_eq!(moved.blocks.len(), 5, "and went into a block of its own on the edge to the join");
         // DEVIATE EDGE-SPLIT-OS: the block must pay for its jump in the copies
-        // it spares (one here); QB gline.c -Os +32 B with every split.
+        // it spares (one here); a QB module -Os +32 B with every split.
         let priced =
             |jump: i64| sunk_priced(&body, true, SplitBytes { jump, copy: 2, op: 2, copies_per_value: 1 }).blocks.len();
         assert_eq!(priced(2), 4, "a jump as dear as the copy it spares saves nothing: no block");

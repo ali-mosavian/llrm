@@ -130,7 +130,7 @@ The pin's `FunctionSpecializer` solves, specialises and solves again before the 
 
 ## IPACP-O2 ended 2026-11-18; IPACP-O3 row (owner x86-m32-b, exit 2026-11-20)
 
-x86-m32 and x86-m64 no longer clone at -O2 (`Tti::ipa_cp_clones_at_o2`): neither gcc (`-fipa-cp-clone` on at -O3 only) nor the pin (no clone pass) does. QuickrBasic `repl.c` m32 -O2 16,336 -> 10,738 B (83 modules -5,904 B). Cost on the corpus (80 programs, O1-Os, release/next 1676d0fa55 against this): m32 -O2 queens 90,343 -> 152,405 clk (gcc15 161,503, clang 185,668: still ahead of both), bintree 58,795 -> 60,451 clk (gcc15 68,125); no cell falls behind a bar.
+x86-m32 and x86-m64 no longer clone at -O2 (`Tti::ipa_cp_clones_at_o2`): neither gcc (`-fipa-cp-clone` on at -O3 only) nor the pin (no clone pass) does. A QB module at m32 -O2 16,336 -> 10,738 B (83 modules -5,904 B). Cost on the corpus (80 programs, O1-Os, release/next 1676d0fa55 against this): m32 -O2 queens 90,343 -> 152,405 clk (gcc15 161,503, clang 185,668: still ahead of both), bintree 58,795 -> 60,451 clk (gcc15 68,125); no cell falls behind a bar.
 
 IPACP-O3 row: our recursive chain clones `read_file` eight times at -O3 where gcc 15 makes four and stops at evaluation 238 < 500 (gcc dump: time 25,605 / 193,579 / 3,871 / 682 / 144 units, hop frequency 0.945-2, local time 1.945). The formula is gcc's `propagate_effects`; the inputs are not: our hop frequency is 10-60 per level and our local time 8 units. Exit: per-hop calibration against gcc's dump, own PR with a fail-first test on the benefit.
 

@@ -626,7 +626,7 @@ fn a_vector_sub_and_mul_fold_as_the_scalar_ones_do() {
 
 /// `sinkNotIntoOtherHandOfLogicalOp`: `(x == 0) | ~(a & b)` is `~((x != 0) & (a
 /// & b))` and the select on it swaps its arms. The `or`, the `not` and the
-/// inverted compare stayed (the `round_whole` of QuickrBasic `double.c`: six
+/// inverted compare stayed (a QB function: six
 /// more arm64 instructions than the pin's `ands`, `ccmp`, `cset`).
 #[test]
 fn a_not_beside_a_free_to_invert_compare_sinks_into_the_logic_and_swaps_the_select() {

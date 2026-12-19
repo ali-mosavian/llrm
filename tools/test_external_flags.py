@@ -131,7 +131,7 @@ def test_a_flag_gcc_cannot_take_has_no_gcc_column():
 
 
 def test_the_m68k_gcc_bar_is_soft_float_in_every_builder():
-    """gcc's 68020 default is 68881 hardware float and ours has no FPU: a bar built without the flag read 332 B low on QB double.c
+    """gcc's 68020 default is 68881 hardware float and ours has no FPU: a bar built without the flag read 332 B low on a QB module
     (3746 B against 4078 B soft). One source: the matrix and the clock harness take it from external_flags, no copy."""
     import m68k_corpus_matrix
 

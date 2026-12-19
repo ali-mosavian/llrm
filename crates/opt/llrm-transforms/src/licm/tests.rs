@@ -3170,7 +3170,7 @@ b2:
 
 /// A run that moves nothing copied the manager's whole memory graph (4
 /// vectors an access) to edit a copy it then threw away: 10,309 copies in a
-/// QB suggest.c m32 -Os compile, 84% of them for a run that changed nothing,
+/// A QB module m32 -Os compile, 84% of them for a run that changed nothing,
 /// 0.36% of the compile. The pin edits the manager's graph in place.
 #[test]
 fn test_a_run_that_moves_nothing_copies_no_memory_graph() {

@@ -1,4 +1,4 @@
-/* An empty template with a tied operand: an optimisation barrier, no instruction (QB exec.c). */
+/* An empty template with a tied operand: an optimisation barrier, no instruction (a QB module). */
 #include <stdio.h>
 
 static char *hide(char *p) {

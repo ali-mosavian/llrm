@@ -614,7 +614,7 @@ pos:
 /// An address that is also stored as a value (`store ptr %q, ...`) stays one
 /// register: sinking it made a `gep` in the load's block and left the first for
 /// the store, so the post-indexed load could not take the base's increment
-/// (QB operands.c, arm64 -Os, +4 B in about 50 functions). The pin's
+/// (a QB module, arm64 -Os, +4 B in about 50 functions). The pin's
 /// `isProfitableToFoldIntoAddressingMode` refuses to fold an address with a use
 /// that is not a memory access.
 #[test]

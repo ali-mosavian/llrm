@@ -2268,7 +2268,7 @@ impl Target for LowBytes {
 /// The joins put a byte value inside the word it was copied from; a split of
 /// the word around its byte reader took the word class's order, as the reader
 /// reads a lane, and the byte read came from `cl`, which its class does not
-/// allow (m68k `tst.w %a1`, refused by the encoder; QB suggest.c and gpaint.c
+/// allow (m68k `tst.w %a1`, refused by the encoder; a QB module and gpaint.c
 /// with the pin's joins). `getMatchingSuperRegClass` keeps a register only if
 /// its lane is in the reader's class.
 #[test]

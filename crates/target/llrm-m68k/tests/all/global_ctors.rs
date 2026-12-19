@@ -1,5 +1,5 @@
 //! `llvm.global_ctors` is an `.init_array` of the functions, lowest priority
-//! first (`emitXXStructorList`): QuickrBasic `pfil.c` and `psys.c` were
+//! first (`emitXXStructorList`): two QB modules were
 //! refused "constructors and destructors are not supported".
 
 use llrm_m68k::driver::{Level, assembly, cpu_of};

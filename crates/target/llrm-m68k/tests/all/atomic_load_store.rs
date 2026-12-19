@@ -1,6 +1,6 @@
 //! A monotonic atomic load or store of at most 32 bits is a plain `move`
 //! (M68kInstrAtomics.td), a read-modify-write or compare-exchange a
-//! `__sync_*` call below a 68020 and `cas` from it: QuickrBasic `pmou.c` was
+//! `__sync_*` call below a 68020 and `cas` from it: a QB module was
 //! refused "instruction load".
 
 use llrm_m68k::driver::{Level, assembly, cpu_of};
@@ -21,7 +21,7 @@ fn a_monotonic_atomic_load_and_store_are_moves() {
 }
 
 /// An acquire load and a seq_cst store are plain moves too (the pin's patterns
-/// ignore the ordering): QuickrBasic `video.c` was refused "`load acquire` is
+/// ignore the ordering): a QB module was refused "`load acquire` is
 /// not lowered for this target".
 #[test]
 fn ordered_atomic_loads_and_stores_are_moves() {

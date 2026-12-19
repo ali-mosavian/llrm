@@ -975,7 +975,7 @@ fn compiled(
         }
     }
     // A trial that saved nothing alone may save on the code the others made
-    // (QB inspect.c: the loop calls kept, -144 B, only once the hinted and
+    // (a QB module: the loop calls kept, -144 B, only once the hinted and
     // negative-cost calls are): the runner tries it once more there.
     let mut search =
         Search { build: &build, inlined_on: &inlined_on, keeps: &keeps, log: &log, name: &name, builds: &builds };

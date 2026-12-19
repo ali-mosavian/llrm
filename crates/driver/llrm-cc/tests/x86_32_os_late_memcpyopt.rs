@@ -1,7 +1,7 @@
 //! The pin runs `MemCpyOpt` once, before the sink and the phi folds shape a
 //! compound literal stored into an array element as `memset(tmp)`;
 //! `memcpy(dst, tmp)`. Run again at size, the copy is a `memset` of the
-//! destination and the 70-byte temporary is dead: QuickrBasic `dialog.c`
+//! destination and the 70-byte temporary is dead: a QB module
 //! `bind` was 391 B against gcc's 309 B (a `rep movs` out of a stack
 //! temporary). Needs `LLRM_LLC`.
 

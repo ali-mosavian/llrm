@@ -32,7 +32,7 @@ fn pointers(value: &str) -> String {
 /// Four `store ptr null` stayed four stores (`isBytewiseValue` only saw
 /// integers and floats), where the pin writes one memset: a struct of null
 /// pointers was 4 `mov qword` (32 B) at m64 -O1 against `xorps` and 2
-/// `movups` (11 B), QB fold.c +80 B; the address of a global is not a fill.
+/// `movups` (11 B), a QB module +80 B; the address of a global is not a fill.
 #[test]
 fn four_null_pointers_are_one_memset_and_a_global_address_is_not() {
     let after = merged(&pointers("null"), &[&[7]]);

@@ -19,7 +19,7 @@ fn body(
 /// `reach` calls itself from one place and `unreached` calls it. With REC-9
 /// (gcc's peel of a linear recursion, arm64 only) `unreached` kept its one call
 /// and no copy; without it REC-1's copy of `reach` is made, as at m32 and m64
-/// (QB module.c -O2: `modu_unreached` 308 B with REC-9, 356 B without; the
+/// (a QB module -O2: `modu_unreached` 308 B with REC-9, 356 B without; the
 /// row's recpow 67,475 -> 42,666 instructions did not reproduce).
 #[test]
 fn a_linear_recursion_gets_rec_1_copies_not_a_peel_at_o2() {

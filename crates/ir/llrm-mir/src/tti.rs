@@ -1719,7 +1719,7 @@ pub trait Tti {
 
     /// With `opt_size_inline_outline_trial`: a site whose copy the caller folds
     /// to nothing is not a candidate, a copy that costs no byte has none to
-    /// save (QB exec.c m64: 430 such sites, the trial compile +9016 B and a
+    /// save (a QB module m64: 430 such sites, the trial compile +9016 B and a
     /// quarter of the trials' compile cost). False: every accepted cold site
     /// is.
     fn opt_size_inline_outline_skips_folded_copies(&self) -> bool {

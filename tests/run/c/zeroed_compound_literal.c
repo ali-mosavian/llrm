@@ -1,6 +1,6 @@
 // flags: -O0 | -O1 | -O2 | -Os
 /* clang zeroes a compound literal with llvm.memset.p0.i64 on every target; on m68k the library call took the 64-bit size as two words,
-   memset read the high one, 0, and cleared nothing (QB's symb_new at -O0: every unit test crashed). */
+   memset read the high one, 0, and cleared nothing (a QB function at -O0: every unit test crashed). */
 extern void report(long value);
 
 struct table {

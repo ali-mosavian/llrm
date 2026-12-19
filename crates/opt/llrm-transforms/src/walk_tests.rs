@@ -4375,7 +4375,7 @@ out:
     assert!(top.contains("call void @work"), "work was copied for clocks it does not save:\n{top}");
 }
 
-/// A walk down a list that calls itself first and works after (QB rtinit.c's
+/// A walk down a list that calls itself first and works after (a QB module's
 /// `run_down`), and a dispatcher that calls it from a branch.
 const LIST_WALK: &str = "%Comp = type { ptr, [8 x ptr] }
 @comps = global ptr null
@@ -4417,7 +4417,7 @@ out:
 }
 ";
 
-/// QB rtinit.c at -O2 was 523 B at m32 against clang's 221 (766 against 238 at
+/// A QB module at -O2 was 523 B at m32 against clang's 221 (766 against 238 at
 /// m64): `run_down` was copied into itself two deep and into its caller
 /// `qb_dispatch` nine deep (a chain of `test; mov [esp+x]`) for a call that
 /// runs once per component at start-up. A linear recursion's copies remove its

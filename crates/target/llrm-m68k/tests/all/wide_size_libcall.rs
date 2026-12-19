@@ -1,6 +1,6 @@
 //! `llvm.memset.p0.i64` (clang's zeroing of a compound literal at -O0) on a
 //! 32-bit target: the size went to `memset` as two words, so the callee read
-//! the high one, 0, as its length and cleared nothing. QB's `symb_new` left
+//! the high one, 0, as its length and cleared nothing. A QB function left
 //! its tables' fields as garbage and every unit test crashed at -O0. The pin
 //! passes the size as the pointer-sized integer (`getMemset`,
 //! `getCopyToParts` truncates).

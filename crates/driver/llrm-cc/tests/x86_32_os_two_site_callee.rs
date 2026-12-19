@@ -3,7 +3,7 @@
 //! `text`, which is met later. That call is inlined on its own verdict, so
 //! `init`'s is the last call and the body goes with it
 //! (gcc's `estimate_growth`). The bound refused `init` (cost 65, threshold 65)
-//! and QuickrBasic `comp.c` m32 kept the callee: +92 B. Needs `LLRM_LLC`.
+//! and a QB module m32 kept the callee: +92 B. Needs `LLRM_LLC`.
 //!
 //! These read the finished object. The remarks of a compile include the size
 //! trials' own rounds, where a call is kept on purpose (`init`: cost 65,

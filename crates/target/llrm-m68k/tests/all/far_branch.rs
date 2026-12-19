@@ -1,5 +1,5 @@
 //! A 16-bit branch past 32 KiB stopped the 68000 object writer with ".text: a
-//! value of 89130 does not fit its 2-byte field" (QB synth.c at -O1/-O2): the
+//! value of 89130 does not fit its 2-byte field" (a QB module at -O1/-O2): the
 //! 68000 has no 32-bit branch. Every kind takes the far form gas gives
 //! `jbra`/`jbcc`: `jmp (xxx).l`, a conditional branch over it with the opposite
 //! condition.

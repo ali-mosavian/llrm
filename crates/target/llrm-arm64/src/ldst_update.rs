@@ -888,7 +888,7 @@ mod tests {
         assert_eq!(out[1].insts.len(), 2, "{out:?}");
     }
 
-    /// QB lexer.c -Os (`upcase` kept a function under the -Os trial): the digit
+    /// A QB module -Os (`upcase` kept a function under the -Os trial): the digit
     /// loop's `ldrb [x13]` took the loop's `add x13, #1` as its post-index
     /// while the exit read x13 after `bl upcase`, which IPRA says does not
     /// write it: the exit saw p + 1, and `DIM A(100)` lost its `)`. A call

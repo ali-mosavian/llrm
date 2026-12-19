@@ -4949,7 +4949,7 @@ fn a_function_ending_in_an_indirect_sibling_call_is_addressed_through_the_stack_
 /// A direct sibling call ends its block, but `masm` ran its depth into the next
 /// label: the edge block the frame inserted after it (the shrink-wrapped
 /// pops) read as reached at depth 0 and again at -16, and QuickrBasic's
-/// `core/mem/symbols.c` `symb_size` at m64 -O1 was refused with "the frame
+/// A QB function at m64 -O1 was refused with "the frame
 /// register was given to a value and the frame cannot be addressed through the
 /// stack pointer".
 #[test]

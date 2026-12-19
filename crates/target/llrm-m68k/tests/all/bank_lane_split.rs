@@ -1,4 +1,4 @@
-//! QB suggest.c with the pin's joins between widths: a 16-bit value joined into
+//! A QB module with the pin's joins between widths: a 16-bit value joined into
 //! a long was split around `tst.w`, and the split took the push's address
 //! registers. `tst.w %a1` was refused by the object writer ("TST16d operand 0
 //! is in the other bank than its class"); gpaint.c the same with `addq.w`.

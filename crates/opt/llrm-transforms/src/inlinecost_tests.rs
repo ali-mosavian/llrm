@@ -2076,7 +2076,7 @@ b0:
 
 /// KEEP-HINTED-CALLS prices bytes alone, so the trial that puts back the
 /// calls an `inlinehint` let in kept them in a computed-goto dispatch loop too:
-/// QuickrBasic `exec.c` -Os, `sng_math` 528.8M instructions against 288.7M with
+/// A QB module at -Os, `sng_math` 528.8M instructions against 288.7M with
 /// the calls inlined. A site hotter than its entry is the speed side's: the
 /// hint's yield stands there in the trial, and is not noted for it.
 #[test]

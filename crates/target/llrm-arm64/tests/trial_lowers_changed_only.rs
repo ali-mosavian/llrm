@@ -1,5 +1,5 @@
 //! Each -Os trial lowered every function of the module again, though a trial
-//! changes a few: QuickrBasic `repl.c` compiled in 42.2 G instructions, of
+//! changes a few: a QB module compiled in 42.2 G instructions, of
 //! which the second and later builds of unchanged functions were half
 //! (20.2 G lowering only what a trial changed). A function a trial leaves as
 //! it was is selected once per compile.

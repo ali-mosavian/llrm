@@ -1,4 +1,4 @@
-// QB string.c reduced: `alloc` (inline cost 135) called from `cat`.
+// A QB module reduced: `alloc` (inline cost 135) called from `cat`.
 typedef unsigned short u16;
 typedef unsigned Addr;
 

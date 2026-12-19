@@ -625,7 +625,7 @@ fn is_cycle(
 
 /// Whether the piece only steps a counter: its phis and `add`/`sub` of a
 /// constant, no other operation. That is [`crate::narrowiv`]'s, and narrowed
-/// here the entry value is copied and masked (QB stmts.c 68000 -O1: a byte
+/// here the entry value is copied and masked (a QB module 68000 -O1: a byte
 /// counter, +6 B).
 fn is_counter(
     context: &Context,
