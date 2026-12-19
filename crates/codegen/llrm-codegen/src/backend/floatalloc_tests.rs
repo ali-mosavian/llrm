@@ -1071,8 +1071,8 @@ fn test_a_reload_before_the_pseudo_that_takes_a_calls_result_leaves_the_result_b
 /// A value that is both the stack input of a block call (an unnamed store,
 /// which consumes it) and live after the call: the allocator put its spill at
 /// the call, behind that store, where the value is gone ("floating stack input
-/// is unavailable": `if (t >= 100) return 0; return frndint(t) + t` at m64, QB
-/// pfpu.c's `fx_exp`). The spill is made ahead of the store.
+/// is unavailable": `if (t >= 100) return 0; return frndint(t) + t` at m64, a QB
+/// module's `fx_exp`). The spill is made ahead of the store.
 #[test]
 fn test_a_spill_of_a_block_calls_stack_input_is_made_before_the_input_consumes_it() {
     let cells = _cells([-4, -8, -12], 8);
@@ -1205,7 +1205,7 @@ fn test_a_store_to_memory_between_conversions_still_rounds() {
 
 /// A value read after an inline x87 block that is still on the stack when the
 /// block's inputs are consumed was popped with them, and found missing at its
-/// next read ("floating stack input is unavailable", QB pfpu.c `fx_pow`, six
+/// next read ("floating stack input is unavailable", a QB module's `fx_pow`, six
 /// instructions after the cause). It is refused at the block.
 #[test]
 fn test_a_value_live_after_a_block_call_is_refused_at_the_block() {

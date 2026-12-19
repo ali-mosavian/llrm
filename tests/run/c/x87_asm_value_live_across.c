@@ -1,7 +1,7 @@
 // flags: -O2
 // targets: x86-m32 x86-m64
 /* An x87 value that is an asm block's st(0) input and also read after it, across a branch: the allocator put the value's spill at the call,
-   behind the input that consumes it, "floating stack input is unavailable" (QB pfpu.c `fx_exp`). Prints 6, 7, 0. */
+   behind the input that consumes it, "floating stack input is unavailable" (a QB module `fx_exp`). Prints 6, 7, 0. */
 extern void report(long value);
 
 typedef long double X;

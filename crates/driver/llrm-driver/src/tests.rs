@@ -7371,7 +7371,7 @@ fn a_zeroext_i1_call_result_widened_needs_no_mask_at_m16() {
 /// `a == b` and `a != b` on a long double under `FENV_ACCESS ON`: the target
 /// reads those two from the status word, which a constrained compare does not
 /// (DEVIATE CFP2), so the legalizer swapped `oeq` for itself without end and
-/// `llrm-llc` hung (QuickrBasic `pfpu.c`). Each now compiles to one `fucom`
+/// `llrm-llc` hung (a QB module). Each now compiles to one `fucom`
 /// and the two flag tests the pin's expansion makes; a thread and a timeout
 /// make the hang a failure.
 #[test]
@@ -7403,7 +7403,7 @@ define i32 @f(x86_fp80 %a, x86_fp80 %b) strictfp {{\n  %c = call i1 @llvm.experi
 
 /// A constrained compare put `fcom` ahead of an `add` the scheduler placed
 /// before `sahf`, so the listing read `fnstsw; sahf; add; jbe`: the `add`
-/// rewrote the flags the branch tests (QB `pfpu.c`, 105 of 327 programs wrong).
+/// rewrote the flags the branch tests (a QB module, 105 of 327 programs wrong).
 #[test]
 fn a_constrained_compare_keeps_its_flags_until_the_branch() {
     let text = "target datalayout = \"@m32-datalayout@\"\n\
@@ -7434,7 +7434,7 @@ declare i1 @llvm.experimental.constrained.fcmp.f80(x86_fp80, x86_fp80, metadata,
 }
 
 /// A constrained conversion of an `i8`, or an unsigned `i32`, stopped the
-/// legalizer ("promote node", "convert node to libcall"): QB `pfpu.c` at m64.
+/// legalizer ("promote node", "convert node to libcall"): a QB module at m64.
 #[test]
 fn constrained_narrow_and_unsigned_conversions_select_to_sse_at_m64() {
     for (int, float, op, mnemonic) in [
@@ -7459,10 +7459,10 @@ fn constrained_narrow_and_unsigned_conversions_select_to_sse_at_m64() {
     }
 }
 
-/// `*out = (double)long_double` under `FENV_ACCESS ON` (QuickrBasic
-/// `pfpu_dfn`): the constrained `fptrunc` went through a stack slot and an xmm
+/// `*out = (double)long_double` under `FENV_ACCESS ON` (a QB
+/// function): the constrained `fptrunc` went through a stack slot and an xmm
 /// register, `fstp [slot]; movsd xmm0, [slot]; movsd [out], xmm0`, 2
-/// instructions too many per call (dbl_fn -O3: +2.0M of 123.6M). It is one
+/// instructions too many per call (that program at -O3: +2.0M of 123.6M). It is one
 /// `fstp` into `*out` (DEVIATE SD260).
 #[test]
 fn a_constrained_long_double_narrowed_into_a_store_is_one_fst() {

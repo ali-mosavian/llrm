@@ -271,7 +271,7 @@ pub struct Tuning {
     /// loop, and `big_speedup_p`). None: the pin's.
     pub inline_loop_site_credit: Option<(u32, u32, u32)>,
     /// DEVIATE PINLESS-INLINE-CONSTARG (owner x86-m64, exit 2027-03-12, row
-    /// PINLESS-INLINE-CONSTARG; measured 2026-12-12 QB m64 -O3: dbl_fn -11.3%,
+    /// PINLESS-INLINE-CONSTARG; measured 2026-12-12 QB m64 -O3: a QB bench program at -11.3%,
     /// 55 programs geomean 0.9977): the percent of the speed inline threshold
     /// a callee gets at a site where a constant argument folds one of its
     /// branches, switches or selects (gcc's ipa-fnsummary predicate). 0: the

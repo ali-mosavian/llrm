@@ -1,8 +1,8 @@
 //! `#pragma STDC FENV_ACCESS ON` makes clang emit
 //! `llvm.experimental.constrained.*` calls with `metadata !"round.dynamic"` /
 //! `!"fpexcept.strict"` arguments. The parser took only `metadata !N`, so
-//! QuickrBasic's `pfpu.c` stopped at "expected a constant, found Exclaim" and
-//! `llrm-llc` refused the file. Each form `pfpu.c` uses must parse, verify and
+//! A QB module stopped at "expected a constant, found Exclaim" and
+//! `llrm-llc` refused the file. Each form that module uses must parse, verify and
 //! print back as it was read.
 
 use llrm_mir::{parse, print, verify};

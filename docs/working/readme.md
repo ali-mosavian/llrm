@@ -118,7 +118,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [above-main-rows](above-main-rows.md) | Rows above main |
 | [instcombine-toggle-range](instcombine-toggle-range.md) | TOGGLE-RANGE: a masked range test for a one-bit toggle, measured and bounded (2026-12-16) |
 | [arm64-class-rows](arm64-class-rows.md) | arm64 backend against the pin's llc on the 126 QB units, per DEVIATE class (2026-12-02) |
-| [arm64-dblfn-o3](arm64-dblfn-o3.md) | A64-DBLFN-O3: dbl_fn -O3 +0.31% over gcc, traced to one inlining choice (2026-12-16) |
+| [arm64-qb-fp128-inline-o3](arm64-qb-fp128-inline-o3.md) | A64-DBLFN-O3: a QB bench program at -O3 +0.31% over gcc, traced to one inlining choice (2026-12-16) |
 | [expired-marker-card-2026-12-18](expired-marker-card-2026-12-18.md) | eleven expired id-less DEVIATE markers: decision per marker by 2027-01-14, none renewed without a number |
 | [arm64-os-gcc-gaps-card](arm64-os-gcc-gaps-card.md) | ARM64-OS-QB: 33 of 95 -Os objects above gcc, causes and what is not traced (2026-12-16) |
 | [arm64-inline-artifacts](arm64-inline-artifacts.md) | ctrl_stmt +3760 B and sugg_find +3560 B at arm64 Os: inlining across a cold site, LASTCALL-COLD (2026-12-02) |

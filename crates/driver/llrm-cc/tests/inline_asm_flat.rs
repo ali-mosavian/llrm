@@ -1,7 +1,7 @@
 //! Flat x86 (`x86_32-linux`, `x86_64-linux`): clang's inline asm with the
 //! operands in fixed places (`{st}` in, `=t`/`=u` out, an address register for
 //! `=m`, `{eax}`...) is a block of bytes laid down at the site
-//! (`llrm.ia32.asm.*`). QuickrBasic's `pfpu.h` (`fistpl`, `fistpll`) and
+//! (`llrm.ia32.asm.*`). A QB header (`fistpl`, `fistpll`) and
 //! `qbrt_dos.c` (`fsincos`) were refused by llrm-llc ("expected a constant,
 //! found `asm`"): double.c, fpmath.c and operands.c did not compile at any
 //! level. A constraint that leaves the register to the allocator (`r`, `q`,
@@ -118,7 +118,7 @@ fn test_x86_64_blocks_name_their_registers_at_the_operands_width() {
     }
 }
 
-/// QB `pfpu.h`: `cvtsd2si %1, %0 : "=r"(v) : "x"(x)` and `bswap %0 : "=r" :
+/// A QB header: `cvtsd2si %1, %0 : "=r"(v) : "x"(x)` and `bswap %0 : "=r" :
 /// "0"` were refused at m64 ("constraint =r is not carried"), so double.c,
 /// fpmath.c, exec.c and operands.c did not compile at any level. The register
 /// classes `r` and `x` take pool registers at the site; the block is the same

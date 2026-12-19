@@ -14,7 +14,7 @@ from external_flags import flags as bar_flags, gcc_float  # the one flag set eve
 # sysroot: the env var naming the target's glibc root (QB is a hosted program: arm64-glibc, not the freestanding arm64-linux row); llrm-*-llc in DIST that LLRM_LLC names, None = the one beside llrm-cc; std: gcc's dialect.
 ARCHES={
  'm64':{'tgt':'x86_64-linux','family':'x86','cc':['-m64'],'reloc':('-fPIE',),'gcc':'gcc-15','gcc_cc':[],'extra':[],'clang':[],'llc':'llrm-llc','std':'c2x'},
- # ours is a 486 (no SSE): a bar left at the distro's i686 default builds SSE. pfpu.c's constexpr doubles do not compile for gcc -m32 under x87 excess precision.
+ # ours is a 486 (no SSE): a bar left at the distro's i686 default builds SSE. A QB module's constexpr doubles do not compile for gcc -m32 under x87 excess precision.
  'm32':{'tgt':'x86_32-linux','family':'x86','cc':['-m32','-march=i486'],'reloc':('-fno-pic','-fno-pie'),'gcc':'gcc-15','gcc_cc':['-fexcess-precision=fast'],'extra':['-isystem','/usr/include/x86_64-linux-gnu'],'clang':[],'llc':'llrm-llc','std':'c2x'},
  'arm64':{'tgt':'arm64-glibc','sysroot':'LLRM_ARM64_SYSROOT','family':'arm64','cc':[],'reloc':('-fPIE',),'gcc':'aarch64-linux-gnu-gcc-15','gcc_cc':[],'extra':[],'clang':['--target=aarch64-linux-gnu'],'llc':'llrm-arm64-llc','std':'c2x'},
 }
