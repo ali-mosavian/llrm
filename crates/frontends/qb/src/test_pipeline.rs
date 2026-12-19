@@ -287,3 +287,26 @@ fn test_a_module_without_a_handler_leaves_the_statement_word_zero() {
     let stacked = object(&["PRINT \"before\"", "STOP", "END"], true);
     assert!(stacked.operands.contains_key(&0x0A), "OF_STA is dropped under -fsanitize=stack");
 }
+
+/// The module's first FUNCTION was stated `norecurse`: the fact meant for
+/// `__main` named it by function id 1, read as callable 1. GlobalOpt then
+/// localized a SHARED variable into the recursive routine, and each call read
+/// back its own write (tests/run/qb/shared_across_recursion printed 6, not 0).
+#[test]
+fn test_a_shared_variable_a_recursive_call_writes_is_read_back_after_it() {
+    use crate::driver as qb_driver;
+
+    let directory = tempfile::TempDir::new().unwrap();
+    let basic = directory.path().join("DEPTH.BAS");
+    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/run/qb/shared_across_recursion.bas");
+    std::fs::copy(source, &basic).unwrap();
+    let program = qb_driver::parsed(&basic, &qb_driver::Frontend::new("qb45", "qb45"), None).unwrap();
+    let optimized = crate::test_hir::optimized_mir(&program);
+    let define = optimized.lines().position(|line| line.starts_with("define") && line.contains("@\"DEPTH%\"("));
+    let lines: Vec<&str> = optimized.lines().skip(define.unwrap_or_else(|| panic!("no DEPTH%\n{optimized}"))).collect();
+    let body = &lines.join("\n");
+    let body = &body[..body.find("\n}").unwrap()];
+    let call = body.find("call ").unwrap_or_else(|| panic!("premise, a recursive call:\n{body}"));
+    assert!(body[call..].contains("load i16, ptr @\"HITS%\""), "HITS% is not read after the call:\n{body}");
+    assert!(!body.lines().next().unwrap().contains("norecurse"), "{body}");
+}

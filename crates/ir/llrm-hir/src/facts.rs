@@ -68,6 +68,9 @@ impl<'m> Index<'m> {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Subject {
     Callable(i64),
+    /// A routine the module defines, by its function id: one no statement
+    /// calls has no callable. Function and callable ids are numbered apart.
+    Function(i64),
     Param {
         function: i64,
         index: i64,
@@ -103,7 +106,7 @@ pub enum Subject {
 impl Subject {
     pub fn kind(self) -> Kind {
         match self {
-            Subject::Callable(_) => Kind::Callable,
+            Subject::Callable(_) | Subject::Function(_) => Kind::Callable,
             Subject::Param { .. } => Kind::Param,
             Subject::Instruction { .. } => Kind::Instruction,
             Subject::Operand { .. } => Kind::Operand,
@@ -148,6 +151,7 @@ impl Subject {
     pub fn fields(self) -> (Option<i64>, Option<i64>, Option<i64>) {
         match self {
             Subject::Callable(id) | Subject::Object(id) => (None, Some(id), None),
+            Subject::Function(function) => (Some(function), None, None),
             Subject::Param { function, index } => (Some(function), Some(index), None),
             Subject::Instruction { function, id } => (Some(function), Some(id), None),
             Subject::Operand { function, instruction, operand } => (Some(function), Some(instruction), Some(operand)),
@@ -165,7 +169,10 @@ impl Subject {
         part: Option<i64>,
     ) -> Option<Subject> {
         Some(match kind {
-            Kind::Callable => Subject::Callable(id?),
+            Kind::Callable => match (function, id) {
+                (_, Some(id)) => Subject::Callable(id),
+                (function, None) => Subject::Function(function?),
+            },
             Kind::Param => Subject::Param { function: function?, index: id? },
             Kind::Instruction => Subject::Instruction { function: function?, id: id? },
             Kind::Operand => Subject::Operand { function: function?, instruction: id?, operand: part? },
