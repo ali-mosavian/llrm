@@ -1,0 +1,13 @@
+# flags: -O2 -march=i486 | -O2 -march=i486 -m32
+# A local bound to a literal is not dropped; one it moves into, which a heap
+# string replaces, still is: 3000 trips of 200 B would exhaust the heap.
+fn main() -> i16:
+    let mut total: u16 = 0
+    for i in 0..3000:
+        let word = "abcdefghij"
+        let mut grown = word
+        for j in 0..20:
+            grown.append("klmnopqrst")
+        total = grown.len
+    print(total)
+    return 0

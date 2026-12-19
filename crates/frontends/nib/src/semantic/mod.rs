@@ -1916,6 +1916,9 @@ struct FunctionCompiler<'a> {
     rules: &'static Rules,
     /// Places whose bindings own and drop what they hold.
     owned_places: BTreeSet<u32>,
+    /// Immutable owning locals bound to a literal: static data, which no drop
+    /// frees.
+    static_places: BTreeSet<u32>,
     /// Owned aggregate parameters, by their pointer value.
     owned_references: BTreeSet<u32>,
     moves: moves::Moves,
@@ -2044,6 +2047,7 @@ impl<'a> FunctionCompiler<'a> {
             constant_places: BTreeMap::new(),
             rules: &conversions::I386_REAL_MODE,
             owned_places: BTreeSet::new(),
+            static_places: BTreeSet::new(),
             owned_references: BTreeSet::new(),
             moves: moves::Moves::default(),
             drop_flags: BTreeMap::new(),
