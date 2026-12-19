@@ -179,8 +179,8 @@ done:
 }
 
 /// `decide` asked `holds_given` of a branch's compare and its inverse, and each
-/// found the block's guards twice: four times, half of its time on a corpus unit
-/// The block's guards are found once for any number of questions of it.
+/// found the block's guards twice: four times, half of its time on a corpus
+/// unit The block's guards are found once for any number of questions of it.
 #[test]
 fn test_the_guards_of_a_block_are_found_once_for_all_asked_of_it() {
     let parsed = Parsed::new(GUARDED);

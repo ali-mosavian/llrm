@@ -70,8 +70,8 @@ fn test_counted_proofs_are_of_the_body_the_scalar_pass_left() {
 }
 
 /// And the shape and the accesses: numbering that merged a block left them
-/// those of the body before (`LLRM_CHECK_SHAPE`, a corpus unit -O1); the fixture
-/// is its body after `hoist`.
+/// those of the body before (`LLRM_CHECK_SHAPE`, a corpus unit -O1); the
+/// fixture is its body after `hoist`.
 #[test]
 fn test_shape_is_of_the_body_numbering_left() {
     // SAFETY: before any thread reads the flags; the tests set the same.
