@@ -5,7 +5,7 @@ static unsigned long acc_;
 #define report(v) (acc_ = acc_ * 31UL + (unsigned long)(v))
 
 
-static unsigned seed = 7;
+static __UINT32_TYPE__ seed = 7;
 
 unsigned gd_read(unsigned x, unsigned y)
 {
