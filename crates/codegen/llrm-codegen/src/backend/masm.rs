@@ -244,14 +244,15 @@ pub fn routine_procedure(
     registers: llrm_target::FrameRegisters,
     regs: Regs,
 ) -> Procedure {
-    routine_of_parts(name, vec![InlinePart::Bytes(code)], registers, regs)
+    routine_of_parts(name, vec![InlinePart::Bytes(code)], false, registers, regs)
 }
 
 /// `routine_procedure` of parts, which may name a symbol: an offset the linker
-/// fills.
+/// fills. A `far` one returns with `retf`.
 pub fn routine_of_parts(
     name: &str,
     code: Vec<InlinePart>,
+    far: bool,
     registers: llrm_target::FrameRegisters,
     regs: Regs,
 ) -> Procedure {
@@ -259,7 +260,7 @@ pub fn routine_of_parts(
     let instruction = lir::Insn::new(1, None, Some(what), vec![], vec![]);
     // The return is an instruction, so the frame the printer opens is closed
     // before it: a `ret` among the bytes would skip the epilogue.
-    let back = Semantics { name: Some("ret".into()), ..Semantics::new(Operation::Return) };
+    let back = Semantics { name: Some(if far { "retf" } else { "ret" }.into()), ..Semantics::new(Operation::Return) };
     let back = lir::Insn::new(2, None, Some(back), vec![], vec![]);
     let mut body = lir::LirBody::new(
         name,
@@ -272,7 +273,7 @@ pub fn routine_of_parts(
     Procedure {
         name: name.into(),
         public: false,
-        far: false,
+        far,
         body,
         reserve: 0,
         callees: IndexMap::from_iter([(

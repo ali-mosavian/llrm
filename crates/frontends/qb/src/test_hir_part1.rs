@@ -185,6 +185,21 @@ fn test_the_microsoft_runtimes_get_a_module_that_zeroes_its_own_bss() {
     assert!(!listing(&little).contains("$QB$ZBSS"), "and nothing zeroes them");
 }
 
+/// The zeroing routine is called far (`push cs; call near` once linked) and
+/// returned near: each call left CS on the stack, so every frame after it sat
+/// two bytes off the phase the stack-phase walk gives it.
+#[test]
+fn test_the_bss_zeroing_routine_returns_as_far_as_it_is_called() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let source = written(&tmp, "bss.bas", ZERO_ARRAY);
+    let program = microsoft_program(&source);
+    let object = object_bytes(&program, "bss.bas").expect("compiles");
+    // rep stosw; pop es; pop di; pop bp, then the return.
+    let tail = [0xF3, 0xAB, 0x07, 0x5F, 0x5D];
+    let at = object.windows(tail.len()).position(|bytes| bytes == tail).expect("the routine's end") + tail.len();
+    assert_eq!(object[at], 0xCB, "retf, not the near ret (0xC3) that leaves CS behind");
+}
+
 /// ON ERROR made the `_BSS` zeroing call, which stands before the first
 /// statement, a raising one: 40 Microsoft-runtime programs were refused "a call
 /// before the first statement".
