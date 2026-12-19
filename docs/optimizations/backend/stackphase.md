@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/stackphase.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/stackphase.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/stackphase.rs sha256:92d5c716593ab9e74bb1002b0792009a21e3a2b5c0489e8ef22840d77d725ff2 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/stackphase.rs sha256:5f18085361b3766908c3560051bc3d336c076279db963f7d67395b09c665e236 -->
 
 # stackphase
 
@@ -19,6 +19,16 @@ no call reaches, or that an interrupt enters, has no phase and keeps its
 layout. A public or address-taken procedure takes the phase of its visible
 calls: a caller in another module is a guess, and a wrong one costs clocks,
 never correctness.
+
+A recursion whose calls step the phase by a slot (each level 2 bytes off
+its caller's: frames' `fib`, bintree's `walk`, recchop's `chop`, recpow's
+`power`, in C, Nib and both BASIC runtimes) has no phase. The fewest members
+of the call cycle whose locals grow by a slot, so that every call inside it
+steps by whole dwords, are padded where each member then has a phase and one
+holds a dword slot it may lay on a dword (`padded_cycles`). The pad goes in
+the `sub sp` already there: no code byte, stack at every level, which the
+stack checks count. A cycle no pad makes agree keeps its layout. Mutual
+recursion has no corpus case; a unit test holds it.
 
 A frame the BASIC runtime's entry call builds (B$ENRA) is BP and
 `Procedure::entry` below the entry SP, which no instruction shows: its
