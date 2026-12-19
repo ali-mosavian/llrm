@@ -3456,3 +3456,18 @@ fn test_a_failed_check_edge_carries_the_never_taken_weights() {
     assert!(value.lines().any(|line| line.contains("br i1 ") && line.contains("!prof")), "{value}");
     assert!(mir.contains("branch_weights\", i32 1048575, i32 1"), "{mir}");
 }
+
+#[test]
+fn test_a_local_bound_to_a_literal_is_not_dropped() {
+    // Each immutable local bound to a literal called the buffer drop at its
+    // scope's end, a no-op on static data: 8 B a site, 38 sites in the corpus.
+    // The heap string built from it is still dropped.
+    let directory = tempfile::tempdir().expect("a directory");
+    let source = written(
+        &directory,
+        "literal_local.nib",
+        "fn main() -> i16:\n    let name = \"hello\"\n    let joined = name + \"!\"\n    print(joined)\n    print(name)\n    return 0\n",
+    );
+    let assembly = listing(&parsed(&source), "main", &O2());
+    assert_eq!(assembly.matches("call far ptr N$BDRP").count(), 1, "{assembly}");
+}
