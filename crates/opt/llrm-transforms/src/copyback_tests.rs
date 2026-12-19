@@ -126,3 +126,21 @@ fn bintrees_walk_loses_its_copy_outs_and_takes_the_descriptor_as_values() {
     assert_eq!(far_stores(&walk), 0, "{walk}");
     assert!(!walk.contains("dereferenceable(18)"), "{walk}");
 }
+
+/// The order `COPYBACK-ORDER` records: the copy-out goes after the walk and
+/// before the module-wide promotion, so a callee that only reads its slot is
+/// promoted in the same run, its slot crossing the call as a value.
+#[test]
+fn a_callee_that_only_reads_its_slot_is_promoted_after_the_copy_out_goes() {
+    let after = piped(&format!(
+        "define internal i16 @callee(ptr nocapture readonly %p) noinline {{
+b0:
+  %v = load i16, ptr %p
+  ret i16 %v
+}}
+{}",
+        call_site("@callee")
+    ));
+    assert_eq!(far_stores(&after), 0, "{after}");
+    assert!(!after.contains("ptr nocapture readonly %p") && !after.contains("(ptr %slot)"), "{after}");
+}

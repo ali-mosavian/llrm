@@ -7,10 +7,11 @@
 //! runs over the converted `LirBody`; the joins it made come back as its
 //! join map, and the wasm function is renamed to match.
 //!
-//! DEVIATE: the converted function's instruction names are the pin's opcode
-//! names and no more: operand classes, flags and costs are the defaults.
-//! Exit: the neutral machine function, which takes the generated
-//! instruction description, no later than 2026-11-20.
+//! The converted function's instruction names are the pin's opcode names, and
+//! the flags the coalescer reads (`isTerminator`, `isBarrier`, `isCall`,
+//! `mayLoad`, `mayStore`, `hasUnmodeledSideEffects`, `isAsCheapAsAMove`,
+//! `isTriviallyReMaterializable`, `isCommutable`) are the generated
+//! instruction description's, the one the other machine passes read.
 
 use llrm_lir::registers::{RegId, Regs};
 use llrm_spike_mf::mfunc::Block;
@@ -132,6 +133,10 @@ fn convert(f: &Function) -> MFunction<Class> {
                 made.call = d.flags & flag::CALL != 0;
                 made.may_load = d.may_load();
                 made.may_store = d.may_store();
+                made.side_effects = d.has(flag::UNMODELED_SIDE_EFFECTS);
+                made.cheap_as_move |= d.has(flag::CHEAP_AS_A_MOVE);
+                made.rematerializable = d.has(flag::REMATERIALIZABLE);
+                made.commutable = d.has(flag::COMMUTABLE);
             }
             block.insts.push(made);
         }
@@ -279,6 +284,30 @@ mod tests {
     #[test]
     fn a_copy_of_the_same_value_is_joined_even_when_the_source_lives_on() {
         let mut f = function(true);
+        coalesce(&mut f);
+        assert!(f.blocks[0].iter().all(|inst| !is_copy(inst.opcode)), "{:?}", f.blocks[0]);
+    }
+
+    /// `%a = CONST 7; %b = COPY %a; %a = ADD %a, %a; %c = MUL %a, %b`: the
+    /// two hold different values, so the copy cannot be joined, and the pin's
+    /// coalescer instead rematerializes the constant at the copy
+    /// (`reMaterializeTrivial`). The converted `CONST_I32` was not marked
+    /// rematerializable, so the `local.get`/`local.set` pair stayed.
+    #[test]
+    fn a_copy_of_a_constant_that_cannot_be_joined_is_rematerialized() {
+        let mut f = Function::default();
+        for _ in 0..3 {
+            f.new_vreg(ValType::I32);
+        }
+        let (a, b, c) = (0, 1, 2);
+        f.blocks = vec![vec![
+            Inst::new(op::CONST_I32, &[Operand::Def(a), Operand::Imm(7)]),
+            Inst::new(ValType::I32.copy(), &[Operand::Def(b), Operand::Use(a)]),
+            Inst::new(op::ADD_I32, &[Operand::Def(a), Operand::Use(a), Operand::Use(a)]),
+            Inst::new(op::MUL_I32, &[Operand::Def(c), Operand::Use(a), Operand::Use(b)]),
+            Inst::new(op::RETURN, &[Operand::Use(c)]),
+        ]];
+        f.succs = vec![vec![]];
         coalesce(&mut f);
         assert!(f.blocks[0].iter().all(|inst| !is_copy(inst.opcode)), "{:?}", f.blocks[0]);
     }
