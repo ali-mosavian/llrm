@@ -448,7 +448,7 @@ b0:
 /// (`instructionClobbersQuery`): `lifetime.end` of another slot is apart from
 /// this one (the pin's NoModRef), a call given the slot is not. The footprint
 /// made both clobbers (33 `lifetime.end` and 15 `lifetime.start` queries over
-/// QCport's modules).
+/// Corpus's modules).
 #[test]
 fn test_a_call_the_aa_stack_rules_out_does_not_clobber_the_cell() {
     let parsed = Parsed::new(
@@ -800,7 +800,7 @@ fn test_a_walk_that_jumps_finds_what_a_walk_step_by_step_finds() {
 
 /// `built` copied every instruction's written references out of `Accesses`
 /// (MemRef clones with their provenance sets and their drop): 20% of gvn's
-/// `forwarded` on QCport's host.c. The graph shares them.
+/// `forwarded` on a corpus unit The graph shares them.
 #[test]
 fn the_graph_shares_the_written_references_with_the_accesses_it_is_built_from() {
     let parsed = Parsed::new(&format!(

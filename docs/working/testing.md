@@ -14,7 +14,7 @@ flowchart TB
   linkStyle default stroke:#64748b,stroke-width:2.2px
   gate["<b>gate.py plan/run</b><br/><small>(tools/gate, tiers.toml)<br/>picks steps from the diff</small>"]:::src
   cheap["<b>cheap steps, every diff</b><br/><small>build: cargo check/test<br/>  --no-run<br/>lib, doc: unit tests, doctests<br/>crate-tests, integration<br/>  (tests/*.rs)<br/>scans: source-text ratchets<br/>run: tests/run in DOSBox<br/>pytest: tools/, crates/,<br/>  tests/*.py<br/>bench, torture, fmt</small>"]:::opt
-  heavy["<b>heavy steps, when owner</b><br/><small>paths change<br/>turbo, cv4: Turbo Debugger,<br/>  CodeView<br/>identity: compiler vs itself<br/>qcport: QCport vs Borland<br/>dos-slow: demos, graphics<br/>  sweeps<br/>pytest-programs, measure,<br/>  rfmt-post</small>"]:::out
+  heavy["<b>heavy steps, when owner</b><br/><small>paths change<br/>turbo, cv4: Turbo Debugger,<br/>  CodeView<br/>identity: compiler vs itself<br/>qcport: corpus vs Borland<br/>dos-slow: demos, graphics<br/>  sweeps<br/>pytest-programs, measure,<br/>  rfmt-post</small>"]:::out
   host["<b>host</b><br/><small>unit tests, llrm-mir<br/>interpreter, unicorn<br/>(bench counts)</small>"]:::data
   dosbox["<b>DOSBox-X fork</b><br/><small>tools/dosbatch: one launch<br/>builds and runs many programs</small>"]:::data
   ref["<b>reference tools</b><br/><small>Turbo Debugger, CodeView,<br/>BC, Borland C, gcc, clang,<br/>gdb</small>"]:::data
@@ -100,7 +100,7 @@ exits 77 is SKIPPED. `GATE_STALL_MINUTES` (default 10) kills a step that prints 
 picks the tier and the job groups (`[groups]` in `tiers.toml`); one build job makes the target directory and the groups run in
 parallel on it.
 
-A step that needs a tool not in the repository (Turbo C++, CodeView, QCport's Borland C, QuickBASIC, `perf`) is SKIPPED with
+A step that needs a tool not in the repository (Turbo C++, CodeView, corpus's Borland C, QuickBASIC, `perf`) is SKIPPED with
 the reason, and a run language or test binary that needs one is dropped by name. This happens only with `GATE_ALLOW_MISSING=1`,
 which only the workflow sets. `[capability.*]` in `tiers.toml` names each tool, the variable that locates it and a file to look
 for. Hosted runners have no instruction counters, so CI always skips `measure` and the tests that read counters.
@@ -178,7 +178,7 @@ tools sets them all with `. tools/debug-gate.env`.
 
 ## External corpora
 
-QCport, the largest C program llrm-c compiles, is not in this repository. Its variables are `QCPORT` (its `src`), `QCPORT_INC`
+Corpus, the largest C program llrm-c compiles, is not in this repository. Its variables are `QCPORT` (its `src`), `QCPORT_INC`
 (the Borland headers) and, to run it, `QCPORT_BORLAND` (the all-Borland build) and `JWLINK`.
 
     tools/qcport-compile.sh                 every module at -O2 and -Os; each refusal is listed
@@ -202,7 +202,7 @@ gate runs `--gate`, the fixed sample of `tools/torture/sample.txt`. The run stag
 
 `tools/measure.py check` (gate step `measure`, run when the backend, transforms, front end or x86 targets change) compares this
 tree's `llrm-c` with the same measurement of the commit it branches from, in user-space instructions (`perf stat -e instructions:u`),
-so host load does not move them: the compile of the vsgcc programs and QCport's modules per level (`tools/compile-cost.py`), the
+so host load does not move them: the compile of the vsgcc programs and corpus's modules per level (`tools/compile-cost.py`), the
 cost at N/2, N and 2N on generated programs per axis (`crates/target/llrm-x86-m32/vsgcc/scaling_gate.py`), and each compile step
 with a large enough share of the work (`LLRM_DEBUG=time`'s `[instr]` rows).
 

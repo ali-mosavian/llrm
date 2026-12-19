@@ -61,7 +61,7 @@ Capping the rounds (`LLRM_MAX_ROUNDS`, measured, not kept), executed work (instr
 | 3 | 1 of 284 (sieve -Os code -1 B) | none worse |
 | 2 | 12 to 14 of 71 at -O2, -O3 and -Os; sieve at -O1 | rectwo ins x2.33, recsum -Os x3.16, recfloat x1.46, recgcd x1.36 |
 
-Round 3 matters (the recursion programs); round 4 matters to the bench (3 rounds: jpeg nib -Os +78 B, grep c -Os +4 B, jpeg bq32 +2,000 instructions of 8.4e7), and rounds 5 and later did not on any row of the vsgcc tables or the bench (424 measurements, 0 problems at 4). QCport and the 66 programs at -O1, -O2 and -Os: 15 of 408 objects differ and none by more than 25 bytes (net -24 B at -O2, +22 B at -Os). d_faces default flags, compile instructions with 4 rounds: -O1 6852 M to 6500 M (-5.1%), -O2 8321 M to 7791 M (-6.4%), -O3 9099 M to 8566 M (-5.9%), -Os 8230 M to 7695 M (-6.5%); the 136-file corpus -0.6% to -1.5%.
+Round 3 matters (the recursion programs); round 4 matters to the bench (3 rounds: jpeg nib -Os +78 B, grep c -Os +4 B, jpeg bq32 +2,000 instructions of 8.4e7), and rounds 5 and later did not on any row of the vsgcc tables or the bench (424 measurements, 0 problems at 4). Corpus and the 66 programs at -O1, -O2 and -Os: 15 of 408 objects differ and none by more than 25 bytes (net -24 B at -O2, +22 B at -Os). d_faces default flags, compile instructions with 4 rounds: -O1 6852 M to 6500 M (-5.1%), -O2 8321 M to 7791 M (-6.4%), -O3 9099 M to 8566 M (-5.9%), -Os 8230 M to 7695 M (-6.5%); the 136-file corpus -0.6% to -1.5%.
 
 ### What a pass's reads can and cannot say
 

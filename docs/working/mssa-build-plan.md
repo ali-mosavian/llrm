@@ -11,7 +11,7 @@ Ours per build: `PlainAccesses` 32.8 M (run 21.5 over 27: `Annotated` 8.1, `Writ
 
 Measured and dropped, all on dist, same object: lazy `Annotated` per instruction +1.7 M (the consumers force most entries); lazy liveness in copy propagation +0.02 M; LICM handing its updated graph back +0.006 M (every build is cold: the pass before it edited the body). The count is not the lever; the cost of one build is.
 
-## Steps (one PR each, objsweep and QCport unchanged, dist Ir quoted)
+## Steps (one PR each, objsweep and corpus unchanged, dist Ir quoted)
 
 1. `AliasQuery::location_of` takes the location from `MemoryLocation::get(inst)`, not `Accesses::references` (alias.rs: 1 site).
 2. A load's or store's reads and writes come from its opcode (`own_bytes`); every load and store has a reference, so the lists are never empty. `Accesses` keeps only calls.

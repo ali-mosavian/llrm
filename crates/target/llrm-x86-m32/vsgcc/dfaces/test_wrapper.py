@@ -1,4 +1,4 @@
-"""wrapper.py's llrm command, checked without QCport (test_dfaces.py needs its sources)."""
+"""wrapper.py's llrm command, checked without corpus (test_dfaces.py needs its sources)."""
 import sys
 from pathlib import Path
 

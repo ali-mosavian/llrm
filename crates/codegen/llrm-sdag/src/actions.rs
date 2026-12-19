@@ -844,7 +844,7 @@ impl TargetLowering {
     /// DEVIATE SD240: a target with the far pointer (m16) says so for two
     /// integer halves too. A far pointer or a `long` stored from its two
     /// words is two word stores, where merging them took `shl; movzx; add`
-    /// (QCport -Os: 131 stack arguments built so). Owner w10. Exit: none
+    /// (corpus -Os: 131 stack arguments built so). Owner w10. Exit: none
     /// while the DAG keeps `BUILD_PAIR`. Review 2026-12-10.
     pub fn is_multi_stores_cheaper_than_bits_merge(
         &self,

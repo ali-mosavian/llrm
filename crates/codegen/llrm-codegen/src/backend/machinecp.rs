@@ -724,7 +724,7 @@ mod tests;
 
 /// `MachineCopyPropagation` as a phase of its own: the pin runs it a second
 /// time after tail duplication and block placement (`-disable-copyprop` costs
-/// it 122 instructions at -O2 on the QCport modules), the first being the
+/// it 122 instructions at -O2 on the corpus modules), the first being the
 /// `peephole`'s.
 pub struct CopyPropagation;
 

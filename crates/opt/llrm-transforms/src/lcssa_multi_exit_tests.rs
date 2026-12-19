@@ -62,7 +62,7 @@ b5:
     ));
 }
 
-/// qcport host -Os: an exit entered by a switch's two cases got an exit phi
+/// a corpus unit -Os: an exit entered by a switch's two cases got an exit phi
 /// with one input for its two edges, which the verifier refused.
 #[test]
 fn test_a_switch_with_two_cases_to_one_exit_gives_its_phi_two_inputs() {

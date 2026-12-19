@@ -1,7 +1,7 @@
 # Flipping `--isel` to `dag`: what must be true
 
 Numbers: sdag-d, 2026-10-25, parity plus #4366 #4354 #4344 #4338 #4359, `LLRM_VERIFY=1 LLRM_ISEL=dag LLRM_ISEL_REAL=1`,
-`tools/dosbatch/run_tests.py c` (426 variants: m16 and m32), `tools/dagisel/qcport_shadow.py` (QCport `-Os`; m32 on the
+`tools/dosbatch/run_tests.py c` (426 variants: m16 and m32), `tools/dagisel/qcport_shadow.py` (corpus `-Os`; m32 on the
 stubbed tree `scaling.py qcport_tree` builds, not the raw sources), and the vsgcc harness (30 AM-BT programs, one tree,
 old against dag). History of the c corpus (passing / total): 348/464 (run 13), 381/418, 406/425, 413/426.
 
@@ -10,8 +10,8 @@ old against dag). History of the c corpus (passing / total): 348/464 (run 13), 3
 | Wrong output | 0 once #4366 lands (`bintree`: the encoder dropped a lea displacement) | 0 across two runs |
 | c programs | 413 / 426 under dag; 426 / 426 under the old selector | all, or each remaining one refused by both |
 | Compile refusals, c | 13: float live across a float-returning call 11 (w-2, #4362), `byval_struct` (sdag-a #4346), `huge_runs` | none |
-| QCport m16 `-Os` | 523 / 701 selected, 65 / 65 modules compile | all selected |
-| QCport m32 `-Os` | 603 / 699 selected, 65 / 65 compile | all selected |
+| Corpus m16 `-Os` | 523 / 701 selected, 65 / 65 modules compile | all selected |
+| Corpus m32 `-Os` | 603 / 699 selected, 65 / 65 compile | all selected |
 | Compile time vs old | not measured | no worse than 1.1x over the corpus |
 | Code quality vs old | AM-BT, below | no row worse than old by more than 2% |
 | Pin goldens | green in CI | unchanged |

@@ -1,5 +1,5 @@
 """llrm-cc writes the object only for an `.o` or `.obj` output; `-o /dev/null` gets the assembly text and the encoder never runs. A tool that checks a compile
-succeeded with `-o /dev/null` is blind past isel (QCport's ui/console.c died in the encoder for days under a sweep that read 0 failed)."""
+succeeded with `-o /dev/null` is blind past isel (a corpus unit died in the encoder for days under a sweep that read 0 failed)."""
 from __future__ import annotations
 
 import re

@@ -261,7 +261,7 @@ entry:
 ";
 
 /// Freezing an `i1` promotes the operand and freezes that
-/// (`Freeze` of `Simple(I1)` stopped 2 QCport functions: 'promote result').
+/// (`Freeze` of `Simple(I1)` stopped 2 corpus functions: 'promote result').
 #[test]
 fn an_i1_freeze_is_selected() {
     let module = llrm_mir::parse::module(I1_FREEZE).expect("parses");
@@ -283,7 +283,7 @@ entry:
 /// A remainder read by a store and folded into an address: the selector
 /// morphed the load without recording it as a user of the SDIVREM's result,
 /// so the result's replacement missed it and the emitter met an unselected
-/// 'SDivRem' (QCport `ls_animate`).
+/// 'SDivRem' (corpus `ls_animate`).
 #[test]
 fn a_remainder_used_by_a_store_and_an_address_is_selected() {
     let module = llrm_mir::parse::module(M16_REMAINDER_TWICE).expect("parses");
@@ -742,7 +742,7 @@ b28:
 
 /// A `sub`'s flags read by a branch after a shift came between: the flags are
 /// made again as a `cmp` of the same operands, as a `cmp`'s own were
-/// (QCport console `_con_draw` at m32: 'flags overwritten between their
+/// (corpus console `_con_draw` at m32: 'flags overwritten between their
 /// producer and a consumer'). A `MOV32r0` is a `mov` here and writes none.
 #[test]
 fn the_flags_of_a_sub_are_made_again_after_another_unit_wrote_them() {
@@ -832,7 +832,7 @@ yes:
 ";
 
 /// A compare with 1 was selected as `X86ISD::SUB` and kept as `sub ax, 1; jne`,
-/// a write nothing reads (QCport `weapons.c`); the pin makes it `cmp ax, 1`.
+/// a write nothing reads (corpus `weapons.c`); the pin makes it `cmp ax, 1`.
 #[test]
 fn a_sub_whose_difference_is_unread_is_a_cmp() {
     let module = llrm_mir::parse::module(COMPARE_WITH_ONE).expect("parses");

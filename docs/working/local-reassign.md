@@ -2,7 +2,7 @@
 
 `canReassign` and the `EnableLocalReassign` clause of `canEvictInterferenceBasedOnCost` are translated at d1106deb71cc: the pin turns it on by default (`RegAllocEvictionAdvisor.cpp#L184-L188`, `TargetSubtargetInfo.cpp#L59-L62`, no x86 override). Before, a cheaper local range was never taken out of a register to make room for a heavier local one.
 
-Measured on parity `7f75d65222` and main `origin/main` (clean builds, one target dir each), `llrm-c -m16 -march=i386 -Os`, QCport's 65 modules, emitted bytes. The 15 modules that change; every other module is equal:
+Measured on parity `7f75d65222` and main `origin/main` (clean builds, one target dir each), `llrm-c -m16 -march=i386 -Os`, corpus's 65 modules, emitted bytes. The 15 modules that change; every other module is equal:
 
 | module | main B | parity B | with change B |
 |---|---|---|---|
@@ -26,7 +26,7 @@ Main fails on those modules only with the flags this table was made with (`-m16 
 
 Three modules are bigger (+2, +4, +4): game/weapons, ui/menu, ui/screen; ui/menu and ui/screen are already above main on parity. The change moves host/demo and render/d_alias by -3 and 0 B: it does not close the base gap to main.
 
-## Rows above parity (oversight's sweep of d3f08d2438: 6062 compiles, 143 objects change by -25..+5 B; QCport -Os 329,187 -> 329,098 B)
+## Rows above parity (oversight's sweep of d3f08d2438: 6062 compiles, 143 objects change by -25..+5 B; corpus -Os 329,187 -> 329,098 B)
 
 | row | module | change | owner, date |
 |---|---|---|---|
@@ -36,7 +36,7 @@ Three modules are bigger (+2, +4, +4): game/weapons, ui/menu, ui/screen; ui/menu
 
 Not held conditions (oversight). Exit: the allocation order of the evicted local range, the same family as QO-1 (`qcport-os-rows.md`).
 
-## Oversight's sweep of d3f08d2438: QCport -Os object bytes, main / parent / head
+## Oversight's sweep of d3f08d2438: corpus -Os object bytes, main / parent / head
 
 Source: `qcport-os-3446.tsv` (OMF object-file bytes of `llrm-c -Os`, 65 modules; llrm-c md5 main 56f120bb59fa, parent 804e487fd4c9, head 0eff6c50903f). Modules whose bytes differ between parent and head; the other 50 are equal.
 

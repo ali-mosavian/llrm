@@ -43,18 +43,18 @@ name them in an environment variable, listed in the tool's header.
 | `torture/torture.py` | GCC's `gcc.c-torture/execute` through `llrm-c` at -O0, -O2 and -Os, run on the emulator; `expected.toml` names each refusal |
 | `torture/libc.c`, `torture/include/` | The little C library and headers the torture programs build against |
 | `returns_twice/run.sh` | A `setjmp`/`longjmp` program built by `llrm-c` and run under `dosrun`, at -O2 and -Os |
-| `qcport/strlib.c` | `strcmp` and `strncpy`, which Borland C inlines, for building the QCport modules |
-| `qcport-compile.sh` | Compiles QCport's C modules at -O2 and -Os; lists each refusal |
-| `qcport-run.py` | Runs QCport built by `llrm-c` beside the all-Borland build and compares frames and `BENCH.BMP` |
-| `qcport-swap.py` | Whole-run executed instructions of QCport arms that differ in one module (BENCH run, dosrun emulator); refuses a noisy repeat or arms that draw different work; flags a per-function change only above the worst of 3 repeats of identical objects, and not a rise paired with a matching fall |
+| `qcport/strlib.c` | `strcmp` and `strncpy`, which Borland C inlines, for building the corpus modules |
+| `qcport-compile.sh` | Compiles corpus's C modules at -O2 and -Os; lists each refusal |
+| `qcport-run.py` | Runs corpus built by `llrm-c` beside the all-Borland build and compares frames and `BENCH.BMP` |
+| `qcport-swap.py` | Whole-run executed instructions of corpus arms that differ in one module (BENCH run, dosrun emulator); refuses a noisy repeat or arms that draw different work; flags a per-function change only above the worst of 3 repeats of identical objects, and not a rise paired with a matching fall |
 
 ## Identity gates
 
 | Tool | Does |
 |---|---|
 | `identity.sh` | Two builds of `llrm-nib` or `llrm-c` make byte-identical objects for a corpus; see [tools/readme.md](../../tools/readme.md) |
-| `identical.py` | The same for `llrm-c` alone: every program, every `tests/run/c` program (each flag variant), the bench harness's own compiles (its flags, every language, -O2/-Os/-O3) and every QCport module; aborts on a binary older than its head's commit |
-| `g-identical.sh`, `qcport-g-identical.sh` | The assembly of every bench C program, or QCport module, with and without `-g`; lists the ones that differ |
+| `identical.py` | The same for `llrm-c` alone: every program, every `tests/run/c` program (each flag variant), the bench harness's own compiles (its flags, every language, -O2/-Os/-O3) and every corpus module; aborts on a binary older than its head's commit |
+| `g-identical.sh`, `qcport-g-identical.sh` | The assembly of every bench C program, or corpus module, with and without `-g`; lists the ones that differ |
 | `baseline.sh` | Every MIR stage dump of the OMF corpus and the Nib examples; `diff -r` two trees |
 
 ## Measuring the compiled code

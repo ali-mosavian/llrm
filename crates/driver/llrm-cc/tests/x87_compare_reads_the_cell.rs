@@ -1,7 +1,7 @@
 //! An x87 value the register allocator loads again for a compare is read by
 //! the compare from its cell: `fcomp dword ptr [bp+10]`. It was `fld [bp+10];
 //! fxch st(1); fcompp`, two instructions more, where an argument compared in
-//! a loop with calls was not kept on the x87 stack (QCport ent_fog_tick).
+//! a loop with calls was not kept on the x87 stack (corpus ent_fog_tick).
 
 #[path = "common/scratch.rs"]
 mod scratch;

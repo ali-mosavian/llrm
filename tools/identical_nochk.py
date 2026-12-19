@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Whether two llrm-cc builds write the same bytes: every program, every tests/run/c program and every QCport module, at each level.
+"""Whether two llrm-cc builds write the same bytes: every program, every tests/run/c program and every corpus module, at each level.
 
     tools/identical.py OLD_LLRM_C NEW_LLRM_C [--levels=-O1,-O2,-Os,-Omax] [--programs-only] [--old-head REV] [--new-head REV]
 
 A binary older than its head's commit is a stale build (a build that failed leaves the last one): it aborts, unless --stale-ok.
 
-The corpus is this tool's own: the vsgcc programs (programs.py, wrapped as vsgcc compiles them) and, from QCPORT and QCPORT_INC, QCport's
+The corpus is this tool's own: the vsgcc programs (programs.py, wrapped as vsgcc compiles them) and, from QCPORT and QCPORT_INC, corpus's
 modules. It fails rather than skips: a corpus smaller than the known one (66 programs, 65 modules) is an error, and so is QCPORT unset
-without `--programs-only` (an earlier identity check borrowed compile-cost.py's list, which drops QCport when the variables are unset,
+without `--programs-only` (an earlier identity check borrowed compile-cost.py's list, which drops corpus when the variables are unset,
 and said 'identical' of 66 files instead of 131). NEW runs with the LLRM_CHECK_* modes of the caches it keeps on, which assert that what
 was kept is what working it out again gives. Prints how many objects it compared. Exit 1 on a difference or a failed compile.
 """
@@ -69,7 +69,7 @@ def run_programs(root: Path = ROOT) -> dict[str, tuple[Path, list[str]]]:
 
 
 def corpus(work: Path, qcport: Path | None, headers: Path | None, programs_only: bool = False) -> dict[str, tuple[Path, list[str]]]:
-    """Name -> (source, flags): every program, and QCport's modules; an error where either is fewer than it is known to be."""
+    """Name -> (source, flags): every program, and corpus's modules; an error where either is fewer than it is known to be."""
     found: dict[str, tuple[Path, list[str]]] = {}
     for name, source in programs.sources().items():
         wrapped = work / f"{name}.c"
@@ -88,7 +88,7 @@ def corpus(work: Path, qcport: Path | None, headers: Path | None, programs_only:
     include = [flag for d in (*MODULES, "qgl") for flag in ("-I", str(qcport / d))] + ["-I", str(headers)]
     modules = {f"qcport/{source.stem}": (source, include) for d in MODULES for source in sorted((qcport / d).glob("*.c"))}
     if len(modules) < KNOWN_QCPORT:
-        sys.exit(f"identical: {len(modules)} QCport modules under {qcport}, {KNOWN_QCPORT} are known")
+        sys.exit(f"identical: {len(modules)} corpus modules under {qcport}, {KNOWN_QCPORT} are known")
     return found | modules
 
 
@@ -159,7 +159,7 @@ def main() -> int:
     parser.add_argument("--no-bench", action="store_true", help="leave out the bench harness's own compiles")
     parser.add_argument("--show", type=int, default=20, help="how many differing objects to name")
     parser.add_argument("--jobs", type=int, default=int(os.environ.get("JOBS", "6")))
-    parser.add_argument("--allow-other-corpus", action="store_true", help="read a QCport tree whose hash is not the registered one (tools/corpora.py)")
+    parser.add_argument("--allow-other-corpus", action="store_true", help="read a corpus tree whose hash is not the registered one (tools/corpora.py)")
     args = parser.parse_args()
     if not args.stale_ok:
         why = stale(args.old, args.old_head, "OLD") or stale(args.new, args.new_head, "NEW")

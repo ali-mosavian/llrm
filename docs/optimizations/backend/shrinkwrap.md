@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/shrinkwrap.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/shrinkwrap.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/shrinkwrap.rs sha256:920bb975732055e063e6956d5ea682460bbc55119241742df01196335a20c557 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/shrinkwrap.rs sha256:726a18b0ddd04edb718ec150b8deed317c2292ae1953ab3f2e02474071da917a -->
 
 # shrinkwrap
 
@@ -109,7 +109,7 @@ unconditional jump, that pushes no short branch past its range (127 forward,
 128 back; sizes from the encoder). Two epilogues, a landing pad for a taken
 edge, or a branch that would grow keep the registers saved at the entry. The
 pin wraps all of those and duplicates the `ret` into each early exit, which
-costs a byte per exit (QCport m16 -Os +9 B; queens bq16 +12 B with three
+costs a byte per exit (corpus m16 -Os +9 B; queens bq16 +12 B with three
 exits). Before: every split refused (fib bq16 -Os 1017956 clocks); now fib
 908496 at the same bytes. Exit: the placement is made as the pin does once
 jumps are sized after the epilogue is placed.

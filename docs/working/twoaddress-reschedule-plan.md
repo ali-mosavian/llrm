@@ -14,6 +14,6 @@ When a tied instruction's source lives on only for one later local reader, move 
 
 1. `isSafeToMove`, `regOverlapsSet` and the working list; `rescheduleMIBelowKill` with the 10-instruction window. Fail-first: a body where the source's only other reader is one instruction away: no copy is made.
 2. `isDefTooClose` and `rescheduleKillAboveMI`.
-3. Each priced on rows, QCport and compile Ir; wrong-output guards as always.
+3. Each priced on rows, corpus and compile Ir; wrong-output guards as always.
 
 Dates: 1 by 2026-11-02, 2 by 2026-11-04. Owner w-1.

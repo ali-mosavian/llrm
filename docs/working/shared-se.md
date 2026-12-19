@@ -25,6 +25,6 @@ loopinterchange.rs ×2, looploadelim.rs ×5, indvars.rs, simplifyindvar.rs ×2, 
 
 1. Oracle and negative control: #3657 (merged).
 2. Sharing in indvars, loopdeletion and unroll: #3659. Stops there.
-3. Each slice: d_faces -O2 Ir both arms; objsweep and QCport 65×4 objects identical; `LLRM_CHECK_PRESERVED`/`STALE` over the corpus with 0 stale; tests/run and qbrt.
+3. Each slice: d_faces -O2 Ir both arms; objsweep and corpus 65×4 objects identical; `LLRM_CHECK_PRESERVED`/`STALE` over the corpus with 0 stale; tests/run and qbrt.
 
 Owners: w-3; SCEV semantics w-5 (told); manager funcattrs-port (told, no collision).

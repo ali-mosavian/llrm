@@ -202,7 +202,7 @@ pub struct Profile {
     /// A load of a cell nothing writes while the value lives is made again
     /// where it is read (DEVIATE D-I: the pin remats only invariant loads).
     /// Off by default (`-fllrm-stable-loads` turns it on): it cost 6.6 M Ir
-    /// and saved QCport 1.4% bytes (docs/working/stable-loads.md).
+    /// and saved corpus 1.4% bytes (docs/working/stable-loads.md).
     pub stable_loads: bool,
     /// -Oz (`Function::hasMinSize` on every function, as clang marks them): the
     /// machine passes that ask it take size over speed.

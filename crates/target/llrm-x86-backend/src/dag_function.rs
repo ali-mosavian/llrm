@@ -812,7 +812,7 @@ thread_local! {
 
 /// `name` of `module` selected by the DAG path. A panic in a stage (a builder
 /// meeting a type it does not know) is a refusal of the function, as any other
-/// gap: it stopped 18 QCport modules from compiling in the shadow. Constants it
+/// gap: it stopped 18 corpus modules from compiling in the shadow. Constants it
 /// needs in memory go to a pool of its own; [`selected_in_pool`] shares the
 /// module's.
 pub fn selected(

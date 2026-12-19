@@ -112,7 +112,7 @@ What each side runs under `perf stat -e instructions:u` (children included, one 
 
 `levels_time.py` writes `$VSGCC_WORK/levels_time.json` and prints a table of llrm over gcc and over clang per level. `--extra DIR` adds the `*.c` under `DIR` that both gcc and clang accept; the `x_` kernels are always in. Its flags are `-m32 -march=i486 -fno-pic -fno-stack-protector -fcf-protection=none -Dfar=` for gcc and clang ([command()](https://github.com/ali-mosavian/llrm/blob/c341bd6e3de058142c6652d399b8dfeb444eff9b/crates/target/llrm-x86-m32/vsgcc/levels_time.py#L33)). `ctime.py` adds `-fno-inline-functions`, writes `$VSGCC_WORK/ctime.json` and needs `run.sh` to have written the wrapped sources.
 
-`tools/scoreboard.py` compiles the same programs wrapped as vsgcc does, adds gcc's `-fsyntax-only` as its parse cost, and groups llrm's `LLRM_DEBUG=time` rows into families. It compares llrm with gcc only. A file gcc fails on is left out of the ratio and counted. QCport's modules (Open Watcom DOS C, which gcc cannot read) are measured on llrm alone and need `QCPORT` and `QCPORT_INC`.
+`tools/scoreboard.py` compiles the same programs wrapped as vsgcc does, adds gcc's `-fsyntax-only` as its parse cost, and groups llrm's `LLRM_DEBUG=time` rows into families. It compares llrm with gcc only. A file gcc fails on is left out of the ratio and counted. Corpus's modules (Open Watcom DOS C, which gcc cannot read) are measured on llrm alone and need `QCPORT` and `QCPORT_INC`.
 
 ### Caveats
 
@@ -128,5 +128,5 @@ Not measured. There is no gcc or clang binary run on hardware or in a timed emul
 
 ## d_faces, executed
 
-The programs above are kernels. The file the user's goal is judged on, QCport's `render/d_faces.c`, is run as it is on a seeded scene that reaches each of its paths (`vsgcc/dfaces`, [readme](../../crates/target/llrm-x86-m32/vsgcc/dfaces/readme.md)): llrm, gcc and clang at -O1, -O2, -O3 and -Os, each checked against the hash gcc -O0 reports, counting instructions, memory operands, misaligned operands and 486 clocks inside d_faces alone. The table also carries a `misaligned` column for every program: operands whose address is not a multiple of their size (at most 4).
+The programs above are kernels. The file the user's goal is judged on, a corpus unit, is run as it is on a seeded scene that reaches each of its paths (`vsgcc/dfaces`, [readme](../../crates/target/llrm-x86-m32/vsgcc/dfaces/readme.md)): llrm, gcc and clang at -O1, -O2, -O3 and -Os, each checked against the hash gcc -O0 reports, counting instructions, memory operands, misaligned operands and 486 clocks inside d_faces alone. The table also carries a `misaligned` column for every program: operands whose address is not a multiple of their size (at most 4).
 

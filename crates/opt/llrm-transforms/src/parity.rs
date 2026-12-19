@@ -658,7 +658,7 @@ pub const ANALYSES: &[AnalysisEntry] = &[
         kind: Translated,
         off: false,
         deps: &["dominators", "loops"],
-        oracle: "print<branch-prob> of opt at the pin, edge for edge on QCport (#2704)",
+        oracle: "print<branch-prob> of opt at the pin, edge for edge on corpus (#2704)",
         replaced_by: "",
     },
     AnalysisEntry {

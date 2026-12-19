@@ -438,7 +438,7 @@ fn a_full_unroll_hands_over_the_inner_loop_of_its_first_trip() {
 }
 
 /// `while (phase == DYING && now >= next_frame) { frame++; next_frame += 0.1f;
-/// if (frame == 13) ...}` of QCport's `_pl_death_selftest`: one exit tests a
+/// if (frame == 13) ...}` of a corpus unit: one exit tests a
 /// float that no trip count comes from, the other counts 14 iterations. The old
 /// full unroller (unroll.rs) admitted only a loop that leaves from its header,
 /// and a loop with two exiting blocks stayed rolled; the pin takes the smallest
@@ -476,7 +476,7 @@ done:
     assert_eq!(after.matches("fcmp olt float").count(), 14, "{after}");
 }
 
-/// QCport's `pl_death_tick` loop with its count read from a constant table
+/// A corpus unit loop with its count read from a constant table
 /// (`death_counts[set]`, `set` known): the integer exit's bound is a load.
 /// Fold's `_numbers` table folded it; with that switched off the loop kept
 /// "trips 0, max 32766" because MIR had no `simplifyLoadInst`. SCEV folds

@@ -690,7 +690,7 @@ b28:
 
 /// A scaled index beside a base is the 386's 32-bit address form. The `lea`
 /// kept a literal place (`abs`) beside the scale, which no encoding takes: the
-/// QCport modules console and screen failed to compile once their float
+/// Corpus modules console and screen failed to compile once their float
 /// functions were selected (`[abs+bx+si*8]`, `_con_draw@3`).
 #[test]
 fn a_scaled_lea_at_m16_has_no_literal_place() {
@@ -908,7 +908,7 @@ entry:
 ";
 
 /// A 12-byte struct copy (a `vec3` of floats) was three dword load and store
-/// pairs at -Os, 24 bytes of code where `rep movs` is about 16 (QCport
+/// pairs at -Os, 24 bytes of code where `rep movs` is about 16 (corpus
 /// `_ent_mover_push`: 21 stores and 15 loads). Real mode takes two pairs
 /// inline at size.
 #[test]
@@ -1344,7 +1344,7 @@ entry:
 ";
 
 /// A 12-byte copy from a far pointer at -Os was `rep movsb` with cx = 12
-/// (QCport atk_army): the near copy of the same size is `rep movsd` with cx =
+/// (corpus atk_army): the near copy of the same size is `rep movsd` with cx =
 /// 3, and the segment override does not change the unit.
 #[test]
 fn at_os_a_12_byte_far_copy_moves_dwords() {
@@ -1393,7 +1393,7 @@ entry:
 /// A far string move left the dword each pointer was joined into for the string
 /// registers (`or(movzx off, shl sel, 16)`) in the body, read by no one. Its
 /// `shl` read the selector at four bytes, the allocator held the word in a
-/// dword register, and QCport gib/ent -Os grew by dword spills and
+/// dword register, and corpus gib/ent -Os grew by dword spills and
 /// `mov eax,[bp-N]; mov ax,..; mov [bp-N],eax` inserts (gib +161 B).
 #[test]
 fn a_far_string_move_leaves_no_dword_join_once_dead_code_is_gone() {

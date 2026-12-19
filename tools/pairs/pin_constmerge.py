@@ -1,4 +1,4 @@
-"""The pin's constmerge and second globaldce over the QCport modules at -Os: llc object sizes with each removed (2026-10-23: constmerge +58 B of 399336 on 2 modules, globaldce 0)."""
+"""The pin's constmerge and second globaldce over the corpus modules at -Os: llc object sizes with each removed (2026-10-23: constmerge +58 B of 399336 on 2 modules, globaldce 0)."""
 import subprocess, glob, os, re, sys, shutil, tempfile
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

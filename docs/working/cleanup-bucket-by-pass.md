@@ -43,7 +43,7 @@ well); the FP stackifier (`floatalloc`, `floatassign`, `floatfold`) is 28.6 M ag
 | (none of ours) DeadMachineInstructionElim | - | 1.4 | - | (unassigned) |
 | total | 172.3 | 49.4 | 3.48 | |
 
-## QCport
+## corpus
 | our pass | ours M | pin M | ratio | proposed owner |
 |---|--:|--:|--:|---|
 | peephole::Peephole | 47.4 | 1.8 | 26.2 | w-1 |

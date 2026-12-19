@@ -1272,7 +1272,7 @@ fn a_gep_with_a_relocatable_index_stays_an_instruction() {
     assert_eq!(simplified(text, "r"), None);
 }
 
-/// `death_counts[2]` of QCport's client: a load of a constant table at a
+/// `death_counts[2]` of a corpus unit: a load of a constant table at a
 /// constant offset. `simplifyLoadInst` folds it
 /// (`ConstantFoldLoadFromConstPtr`); MIR left it for `Fold`'s table, and the
 /// loop whose bound it was kept "trips 0, max 32766" without it. A volatile

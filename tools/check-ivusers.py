@@ -3,7 +3,7 @@
 
     tools/check-ivusers.py [llrm-cc]     print the files that fail, exit 1 if any
 
-Corpus and levels are compile-cost.py's (vsgcc programs, plus QCport when QCPORT and QCPORT_INC are set).
+Corpus and levels are compile-cost.py's (vsgcc programs, plus corpus when QCPORT and QCPORT_INC are set).
 """
 from __future__ import annotations
 

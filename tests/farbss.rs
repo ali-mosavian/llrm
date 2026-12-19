@@ -208,7 +208,7 @@ impl Lab {
     }
 }
 
-/// QCport stored 27,264 bytes of zeros in far data, and Nib's huge.nib 84,000.
+/// Corpus stored 27,264 bytes of zeros in far data, and Nib's huge.nib 84,000.
 /// Where the start-up zeroes the far uninitialised data they are not stored;
 /// the zeros are there all the same, near and far, on memory DOS left dirty.
 /// The same program on a start-up that does not zero reads the dirt,

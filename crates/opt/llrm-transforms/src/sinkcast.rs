@@ -36,7 +36,7 @@
 //! selector:offset pointer (`DataLayout::is_pair`) is not a noop, where the
 //! pin's `getValueType` reads it as the integer of its width. Isel splits it
 //! into its two registers where it is made, so sunk into a loop it set a
-//! segment register on every trip (QCport -Os -5.9 M clocks, -298 B). A cast
+//! segment register on every trip (corpus -Os -5.9 M clocks, -298 B). A cast
 //! out of a pair still sinks: its reader takes the halves (`push ss; push ax`).
 //!
 //! # Example

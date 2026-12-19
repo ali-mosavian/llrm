@@ -17,7 +17,7 @@ void walk(char far *p, int n)
 /// The pointer is two halves in the loop's phis, and nothing reads the segment
 /// half: its copies joined away and left a definition nothing reads with the
 /// range of a live value, and `LLRM_CHECK_LIVEINTERVALS` stopped the compile
-/// ("the edited interval of v16 differs from the one made afresh"; QCport
+/// ("the edited interval of v16 differs from the one made afresh"; corpus
 /// ui/menu.c at -Os). A dead phi cycle is removed before the coalescer.
 #[test]
 fn test_a_segment_half_nothing_reads_is_not_carried_round_the_loop() {

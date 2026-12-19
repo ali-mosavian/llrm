@@ -814,7 +814,7 @@ def test_every_failing_pytest_file_shows_its_failure_and_a_log_without_tests_sho
     names = [f"tools/test_{c}.py" for c in "abcdefghi"]
     shown = gate.failure_text("\n".join(line for name in names for line in section(name)))
     assert all(f"line 0 of {name}" in shown for name in names)
-    head = gate.log_head("QCport built by llrm-cc draws differently from the Borland build:\n  a run drew nothing\n" + "\n".join(f"tail {i}" for i in range(100)))
+    head = gate.log_head("corpus built by llrm-cc draws differently from the Borland build:\n  a run drew nothing\n" + "\n".join(f"tail {i}" for i in range(100)))
     assert "a run drew nothing" in head and "tail 99" not in head
 
 
@@ -1305,7 +1305,7 @@ def test_the_facts_step_fails_on_a_failing_target_facts_and_on_a_run_that_ran_no
 
 
 def test_a_comma_list_allows_only_those_capabilities_to_be_missing(tmp_path):
-    """CI allowed any missing tool ("1") and passed Turbo, CodeView, QB 4.5 and QCport by skipping them; now it allows `perf` and nothing else."""
+    """CI allowed any missing tool ("1") and passed Turbo, CodeView, QB 4.5 and corpus by skipping them; now it allows `perf` and nothing else."""
     env = {"HOME": str(tmp_path), "TCPP30_DIR": str(tmp_path / "none"), "GATE_ALLOW_MISSING": "perf"}
     assert "turbo" not in gate.missing_capabilities(env)
     allowed = gate.missing_capabilities({**env, "GATE_ALLOW_MISSING": "perf,turbo"}).keys()  # perf too where this host has no counters
@@ -1337,7 +1337,7 @@ def test_every_tool_directory_a_private_capability_needs_is_set_for_the_jobs_tha
 
 
 def test_a_group_may_point_a_variable_somewhere_else():
-    """test_identical read the qb-quake variant as QCport (10 modules of 65) when QCPORT was its src: dfaces has a variable of its own."""
+    """test_identical read the qb-quake variant as corpus (10 modules of 65) when QCPORT was its src: dfaces has a variable of its own."""
     assert gate.private_env("/p", "reference")["QCPORT"] == "/p/rm-quake/src"
     assert gate.private_env("/p", "python")["QCPORT"] == "/p/rm-quake/src"
     assert gate.private_env("/p", "python")["DFACES_SRC"] == "/p/qbq-llrm/src"
@@ -1417,7 +1417,7 @@ def test_the_measure_step_needs_a_counter_and_valgrind_is_one_where_perf_reads_n
     assert "counter" in gate.load()["capability"]
 def test_the_qcport_step_does_not_skip_itself_where_the_variables_are_set_and_fails_where_they_are_not(tmp_path):
     """CI's run of the reference group said `qcport SKIPPED` and passed: the step looked for ~/scratch/qcport-env.sh, which only the
-    development host has, and exited 77 without running QCport."""
+    development host has, and exited 77 without running corpus."""
     command = gate.commands(gate.plan(["crates/driver/llrm-cc/src/lib.rs"]), gate.load(), gate.packages())["qcport"]
     command = command.replace("uv run -q --project tools python tools/qcport-run-cc.py", 'echo ran "$JWLINK"')
     base = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "LLRM_BIN": "/t/release"}
@@ -1457,7 +1457,7 @@ def test_the_bench_step_is_cut_into_the_configured_shards_each_with_its_own_slic
 
 
 def test_the_measure_step_is_a_private_group_so_it_gets_qcports_modules():
-    """Without QCPORT the cost rows of QCport's 65 modules are left out and measure judges the programs alone, as green."""
+    """Without QCPORT the cost rows of corpus's 65 modules are left out and measure judges the programs alone, as green."""
     p = gate.plan(["crates/codegen/llrm-codegen/src/backend/peephole.rs"])
     assert "measure" in p.steps and "cost" in gate.private_groups(p)
     assert gate.private_env("/p", "cost")["QCPORT"] == "/p/rm-quake/src"

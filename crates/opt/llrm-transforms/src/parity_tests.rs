@@ -576,7 +576,7 @@ fn test_marking_a_wired_row_old_is_caught_on_the_real_lists() {
 
 /// The three late InstCombines of the pin's default pipeline (l.1403, l.1464,
 /// l.1499) had no slot: a `not` of a condition that SimplifyCFG (l.1438) made
-/// before a branch stayed, 30 QCport objects larger once `fold`, which had
+/// before a branch stayed, 30 corpus objects larger once `fold`, which had
 /// cleaned it, went. They run in a compile of a body, once each.
 #[test]
 fn test_the_late_instcombine_slots_run_in_a_compile() {

@@ -93,21 +93,21 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [qb-unsupported-lowering](qb-unsupported-lowering.md) | BC output for the lowerings the QB front refused: PALETTE USING, ON ERROR RESUME NEXT, REDIM PRESERVE |
 | [qb-currency](qb-currency.md) | The CURRENCY type: what PDS BC calls, the design, three phases |
 | [qb-vbdos-forms](qb-vbdos-forms.md) | VBDOS forms: what the front needs for FORM and CONTROL types, and what stays deferred |
-| [qcport-os-rows](qcport-os-rows.md) | The QCport modules bigger at -Os after #3369 and after its re-land: numbers, owner and exit |
+| [qcport-os-rows](qcport-os-rows.md) | The corpus modules bigger at -Os after #3369 and after its re-land: numbers, owner and exit |
 | [phi-pre-ra-translation](phi-pre-ra-translation.md) | PHIElimination, TwoAddressInstruction and the pass order before greedy, against the pin: same, differs, missing |
 | [livevariables-plan](livevariables-plan.md) | The pin's LiveVariables translated for TwoAddress and PHIElimination: functions, callers, dates (2026-10-24) |
 | [twoaddress-translation-plan](twoaddress-translation-plan.md) | Translating TwoAddressInstructionPass: the copy-count premise, the data LIR lacks, seven pieces in the pin's order |
 | [process-implicit-defs-premise](process-implicit-defs-premise.md) | ProcessImplicitDefs: what the pin's pass does (IMPLICIT_DEF to undef on 16 to 32 widening), ours, the extends compared |
 | [vreg-class-field-plan](vreg-class-field-plan.md) | A register class on each virtual register: pin sites, touched types, caller counts, order |
-| [local-reassign](local-reassign.md) | `canReassign` in the greedy allocator: the QCport -Os modules that change, vs parity and main |
-| [qcport-vs-main](qcport-vs-main.md) | QCport -Os and -O2, parity against main, per module, with the owner of each module above main |
+| [local-reassign](local-reassign.md) | `canReassign` in the greedy allocator: the corpus -Os modules that change, vs parity and main |
+| [qcport-vs-main](qcport-vs-main.md) | Corpus -Os and -O2, parity against main, per module, with the owner of each module above main |
 | [flip-ambt-table](flip-ambt-table.md) | The 22 AM-BT rows by dag/old and dag/pin at m32 -O2: verdict, cause and owner per row (2026-10-25) |
 | [flip-ambt-rows-8-14](flip-ambt-rows-8-14.md) | Rows 8-14 re-run on tip c76f9a6a5 with the pin's i486 triple: old, dag and pin llc clocks, instructions and code bytes (2026-10-26) |
 | [bsf-bsr-cost-row](bsf-bsr-cost-row.md) | BSF/BSR cost row and the pin's `rep` prefix rule on BSF (2026-10-26) |
 | [combine-forward-load-rows.md](combine-forward-load-rows.md) | m16 -Os growers of the load forwarding in combine (#5008) |
-| [combine-fsub-rows.md](combine-fsub-rows.md) | QCport growers of `fsub x, C` -> `fadd x, -C` (#5642) |
-| [simplifycfg-resimplify-rows.md](simplifycfg-resimplify-rows.md) | QCport growers of SimplifyCFG's repeated block visit (#5662) |
-| [icmp-mul-constant-rows.md](icmp-mul-constant-rows.md) | QCport growers of `foldICmpMulConstant` (#5670) |
+| [combine-fsub-rows.md](combine-fsub-rows.md) | Corpus growers of `fsub x, C` -> `fadd x, -C` (#5642) |
+| [simplifycfg-resimplify-rows.md](simplifycfg-resimplify-rows.md) | Corpus growers of SimplifyCFG's repeated block visit (#5662) |
+| [icmp-mul-constant-rows.md](icmp-mul-constant-rows.md) | Corpus growers of `foldICmpMulConstant` (#5670) |
 | [icmp-div-constant-rows.md](icmp-div-constant-rows.md) | Worse cells of `foldICmpDivConstant` and the indexed-global table fold (#8438) |
 | [lsr-pin-faithful-rows.md](lsr-pin-faithful-rows.md) | loop-reduce rows at m16 -Os that equal the pin on the same IR: TL-1 tile i6, TL-2 crc.c (#5013) |
 | [compile-ledger-w1](compile-ledger-w1.md) | Plan for the regalloc-glue and scalar buckets of the compile ledger: ours vs the pin per pass, callees, levers and dates |
@@ -151,7 +151,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [ledger-command](ledger-command.md) | The ledger command |
 | [cost-centers](cost-centers.md) | Self Ir by symbol (hashing, memcpy, Vec growth, malloc), ours against the pin |
 | [algebraic-696-note](algebraic-696-note.md) | algebraic@696 deleted: the pair by bucket, the costs and what is owed |
-| [qcport-o2-size](qcport-o2-size.md) | AM-QC-1: QCport -O2 size by cause (unrolling, inlining) and module |
+| [qcport-o2-size](qcport-o2-size.md) | AM-QC-1: corpus -O2 size by cause (unrolling, inlining) and module |
 | [cleanup-bucket-by-pass](cleanup-bucket-by-pass.md) | The machine clean-up bucket (172.3 M vs the pin's 49.4) one row per pass, with a proposed owner |
 | [gap-like-for-like](gap-like-for-like.md) | The d_faces m32 -O2 gap to the pin by group, with the isel and combine work counted once, and an owner per row |
 | [compile-time-plan-scalar-ipo](compile-time-plan-scalar-ipo.md) | Scalar and module/IPO compile time: dated plan to the pin |

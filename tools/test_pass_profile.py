@@ -14,8 +14,8 @@ spec.loader.exec_module(profile)
 
 def test_steps_are_summed_per_group_and_qcport_is_kept_apart():
     got = profile.summed({"qcport/a": {"mir gvn": 3.0, "isel": 1.0}, "qcport/b": {"mir gvn": 2.0}, "fib": {"mir gvn": 7.0}})
-    assert got["QCport"] == collections.Counter({"mir gvn": 5.0, "isel": 1.0}) and got["programs"] == collections.Counter({"mir gvn": 7.0})
-    assert "QCport" not in profile.summed({"fib": {"isel": 1.0}})
+    assert got["corpus"] == collections.Counter({"mir gvn": 5.0, "isel": 1.0}) and got["programs"] == collections.Counter({"mir gvn": 7.0})
+    assert "corpus" not in profile.summed({"fib": {"isel": 1.0}})
 
 
 def test_the_table_is_shares_of_the_group_largest_first():

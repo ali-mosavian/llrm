@@ -84,7 +84,7 @@ fn a_join_of_a_constant_and_an_argument_is_not_known() {
 
 /// The propagation was set up (a recipe for every value, the consumers, a copy
 /// of the graph) at the end of every solve of what is known, 25000 times over
-/// QCport at -O1 and 1.8% of that compile, for bodies with no phi left to
+/// Corpus at -O1 and 1.8% of that compile, for bodies with no phi left to
 /// resolve. It is worked only where a phi has no fact.
 #[test]
 fn test_a_body_with_no_open_phi_sets_no_propagation_up() {

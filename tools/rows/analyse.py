@@ -60,7 +60,7 @@ else:
 # qcport
 q=json.load(open(W+'qcport.json')); Q={}
 for n,m,l,t in q: Q.setdefault(l,{}).setdefault(m,{})[n]=t
-out.append("\nQCport modules, emitted bytes (LEDATA), 65 modules: base -> main\n")
+out.append("\nCorpus modules, emitted bytes (LEDATA), 65 modules: base -> main\n")
 for l in ("-O1","-O2","-O3","-Os"):
     b=sum(v['base'] for v in Q[l].values()); m=sum(v['main'] for v in Q[l].values()); ch=[(k,v['base'],v['main']) for k,v in Q[l].items() if v['base']!=v['main']]
     out.append(f"{l}: total {b} -> {m} ({(m/b-1)*100:+.3f}%), {len(ch)} modules changed"+("".join(f"; {k} {x}->{y}" for k,x,y in ch[:6])))

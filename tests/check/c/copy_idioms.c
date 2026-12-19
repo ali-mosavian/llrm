@@ -8,7 +8,7 @@
 // CHECK-NOT: std
 // CHECK: {{_copy(@3)?}} endp
 // DEVIATE LU4 (1b6d7d8290): at -Os m16 LSR drops a rewrite its own model rates worse, so the overlapping scrolls keep their indexed loops, not the
-// pin's pointer bump (QCport -Os m16 -661 B overall; per loop scroll_up +1 insn/iter, scroll_down +2 and a saved SI).
+// pin's pointer bump (corpus -Os m16 -661 B overall; per loop scroll_up +1 insn/iter, scroll_down +2 and a saved SI).
 // CHECK-LABEL: {{_scroll_up(@3)?}} proc
 // CHECK[-O2]: rep movsd
 // CHECK[-Os]: inc cx

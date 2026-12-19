@@ -2294,7 +2294,7 @@ b0:
 /// A private callee that is one 16-case switch over values 2..21 (a jump
 /// table on x86) was priced as a compare tree, 3n/2-1 compares, because the
 /// walk never gave the cost model the target's switch answer: cost 290 against
-/// 225, so it stayed a call that the pin inlines (QCport `item_mdl_id` in
+/// 225, so it stayed a call that the pin inlines (corpus `item_mdl_id` in
 /// `mdl_rebind_items`; the pin prices the table, 20 entries, about 175).
 #[test]
 fn test_an_o2_call_to_a_dense_switch_callee_is_inlined_as_the_pin_does() {
@@ -2332,7 +2332,7 @@ b0:
 /// A private callee with a stack frame, called once from a recursive function,
 /// stayed a call because `fits_with` never copies a body that allocates into a
 /// recursive caller; its only call goes with it, so the copy shrinks the code
-/// and the recursive path is no deeper than before (QCport
+/// and the recursive path is no deeper than before (corpus
 /// `ent_lightning_` into `ent_use_targets_`: the pin inlines it).
 #[test]
 fn test_an_o2_last_call_to_a_private_callee_with_a_frame_is_inlined_into_a_recursive_caller() {

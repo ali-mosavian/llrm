@@ -69,7 +69,7 @@ fn test_a_length_of_another_width_is_made_the_calls_i32() {
 }
 
 /// A 12-byte copy of pointers with no `align` was a call of `memcpy`: the pin
-/// copies by loads and stores first and calls only past its limit (QCport
+/// copies by loads and stores first and calls only past its limit (corpus
 /// weapons.c: 16 calls where the pin has none, `_pl_spikes_tick` +55
 /// instructions at -Os).
 #[test]

@@ -4,7 +4,7 @@ Pin d1106deb71cc, [`ProcessImplicitDefs.cpp`](https://github.com/llvm/llvm-proje
 
 ## What it does in the pin (measured)
 
-`llc -mtriple=i386-pc-linux-code16 -frame-pointer=all -O2 -print-before=processimpdefs -print-after=processimpdefs` on the `addresssink` dump of each QCport module built at -Os -fno-inline-functions (`tools/copywhy.py` method; 56 of the 65 modules ran, 9 did not):
+`llc -mtriple=i386-pc-linux-code16 -frame-pointer=all -O2 -print-before=processimpdefs -print-after=processimpdefs` on the `addresssink` dump of each corpus module built at -Os -fno-inline-functions (`tools/copywhy.py` method; 56 of the 65 modules ran, 9 did not):
 
 - the MIR before the pass has `IMPLICIT_DEF` in 47 of 56 modules (1424 occurrences);
 - the pass changes the MIR in the same 47: `%15 = IMPLICIT_DEF; %14 = INSERT_SUBREG %15(tied-def 0), %0:gr16, sub_16bit` becomes `%14 = INSERT_SUBREG undef %15(tied-def 0), %0:gr16, sub_16bit`. It is the widening of a 16-bit value into a 32-bit register: the upper half is free. The row's "62 of 77 IRs" in codegen-ablation.md is the same effect, counted on the next pass that prints.

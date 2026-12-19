@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Where llrm-cc's compile instructions go, summed over the files compile-cost.py measures (the 66 programs and, when QCPORT and
-QCPORT_INC are set, QCport's modules).
+QCPORT_INC are set, corpus's modules).
 
     tools/pass-profile.py [--level -O2] [--top 22] [llrm-cc]
 
 Each file is compiled with `LLRM_DEBUG=time`; its `[instr]` rows (a step's own user-space instructions, children excluded) are
 summed per step, per group. The table is the question "what is the biggest step overall", which a profile of one file cannot
-answer (d_faces alone is 10% of QCport and nothing like the rest). Steps that dominate today:
+answer (d_faces alone is 10% of corpus and nothing like the rest). Steps that dominate today:
 module analyses (summaries, call-effects, through-memory) and `mir gvn`; the allocator's spill path is a few percent.
 Note: #1005 (interning) moves `analysis summaries` and `analysis call-effects`; rerun after it lands. Exit 77 without a counter.
 """
@@ -48,10 +48,10 @@ def own_work(compiler: Path, flags: list[str], source: Path, level: str) -> dict
 
 
 def summed(per_file: dict[str, dict[str, float]]) -> dict[str, collections.Counter]:
-    """Steps by own Minstr, for QCport's modules and for the programs."""
-    groups = {"QCport": collections.Counter(), "programs": collections.Counter()}
+    """Steps by own Minstr, for corpus's modules and for the programs."""
+    groups = {"corpus": collections.Counter(), "programs": collections.Counter()}
     for name, steps in per_file.items():
-        groups["QCport" if name.startswith("qcport/") else "programs"].update(steps)
+        groups["corpus" if name.startswith("qcport/") else "programs"].update(steps)
     return {group: total for group, total in groups.items() if total}
 
 

@@ -12,7 +12,7 @@ TL;DR: the pin mutates the function in place and keeps MemorySSA current with `M
 - Whole-compile snapshot cost: about 6.8 M.
 
 ## Tried
-- Unannotated accesses from the graph (w-3 `c3e34bbeb`, same change as `ee31b1123`): d_faces -2.63 M, object identical, objsweep 0/568, but QCport 11/260 modules change, net +29 B, mixed. Unannotated accesses lose `is_use_trivially_optimizable_to_live_on_entry` (it reads `loc.reference.unwritable()`), so constant-memory loads are no longer forwarded. Fixing it through `pointsToConstantMemory` costs +2.1 M elsewhere. Not merged.
+- Unannotated accesses from the graph (w-3 `c3e34bbeb`, same change as `ee31b1123`): d_faces -2.63 M, object identical, objsweep 0/568, but corpus 11/260 modules change, net +29 B, mixed. Unannotated accesses lose `is_use_trivially_optimizable_to_live_on_entry` (it reads `loc.reference.unwritable()`), so constant-memory loads are no longer forwarded. Fixing it through `pointsToConstantMemory` costs +2.1 M elsewhere. Not merged.
 
 ## Design left (dry run)
 Fork lazily: take the snapshot at the first mutation, not at entry, so the 15 of 22 no-change runs pay nothing. Estimated net about 2 M. Needs the walk's mutation sites (`set_flags`, `set_operand`, `replace_value`, the deferred erase) to go through one `before_first_change` hook, and readers to hold the snapshot, not the live body. Not started: below the bar on its own.

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/booleans.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/booleans.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/booleans.rs sha256:9f97aa191956dfa03ab94d1e9c02f822edd926fb2814609895d33dd4553f21ca -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/booleans.rs sha256:4453adb2f40443c6dc2b17cc9c1c87a21e071616573fab941aca2aa3de602c33 -->
 
 # booleans
 
@@ -33,7 +33,7 @@ setcc-chain-plan.md.
 
 Rows (own-worktree builds 4d72d84065 / 49a8d96bfb, tools/pairs, m32 i486):
 x_mergesort clocks -25.6% at -O1..-O3, -25.0% -Os (code -9.8% -Os), x_rle
--7.9%, x_primes -1.4%; no row worse. QCport (tools/rows/qcport.py, m16)
+-7.9%, x_primes -1.4%; no row worse. Corpus (tools/rows/qcport.py, m16)
 -Os 260284 -> 260240 (-44 bytes); above base: host +7 (0.028%), `lights` +3
 (0.708%: `sete; movzx` of a 6-byte pair became `mov cx, 1; jne` and a
 second `mov`, a branch the cycle table prices cheaper that is not shorter).
@@ -41,7 +41,7 @@ Row LIGHTS-OS-1, owner w12, 2026-11-06: the gate prices bytes too
 (encoded size of the forms, from the description) so the chain stays where
 it is shorter at -Os. Compare of operands wider than a register, a chain a
 branch reads, and an `and` with a non-compare side are left alone (each
-grew a QCport module at -Os: snd, menu, console).
+grew a corpus module at -Os: snd, menu, console).
 
 ## Example
 `p >= lo && p < hi` as a value, on a target with no conditional move.

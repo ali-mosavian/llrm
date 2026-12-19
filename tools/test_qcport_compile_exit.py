@@ -18,7 +18,7 @@ def run(modules, compiler_ok=True):
             open(os.path.join(src, "host", f"m{m}.c"), "w").close()
         fake = os.path.join(d, "llrm-cc")
         with open(fake, "w") as f:
-            # llrm-cc defaults to x86_64-linux, where QCport does not parse: the stand-in refuses a compile that names no m16 row or no `-c`
+            # llrm-cc defaults to x86_64-linux, where corpus does not parse: the stand-in refuses a compile that names no m16 row or no `-c`
             host_guard = "case \"$LLRM_CC_TARGET $*\" in x86_16*\" -c \"*) ;; *) echo 'llrm-cc: host target'; exit 1;; esac\n"
             f.write("#!/bin/sh\n" + host_guard + ("exit 0\n" if compiler_ok else "echo 'llrm-cc: refused'; exit 1\n"))
         os.chmod(fake, 0o755)

@@ -115,7 +115,7 @@ done:
 
 /// A phi of a two-register value (a far pointer) has an entry for each part;
 /// both went to the first register, so the second part was read and never
-/// defined and the allocator's liveness failed ("a unique value") in 3 QCport
+/// defined and the allocator's liveness failed ("a unique value") in 3 corpus
 /// modules once float compares let those functions through.
 #[test]
 fn every_part_of_a_far_phi_is_defined() {
@@ -325,7 +325,7 @@ entry:
 ";
 
 /// A far null pointer is two zero words. `get_constant` of the far type
-/// asserted 'integer constant of Far' and stopped 35 QCport functions.
+/// asserted 'integer constant of Far' and stopped 35 corpus functions.
 #[test]
 fn a_far_null_is_two_zero_words() {
     let module = llrm_mir::parse::module(M16_FAR_NULL).expect("parses");
@@ -597,7 +597,7 @@ fn two_loads_through_es_read_their_own_selectors() {
 }
 
 /// A far pointer made from a `long` call result (`(unsigned char far *)
-/// qglSfAccessWrEx(..)`), then cleared by a loop: QCport `part.c` stopped at
+/// qglSfAccessWrEx(..)`), then cleared by a loop: corpus `part.c` stopped at
 /// "a string operation on a pointer of no known segment".
 const FAR_FROM_A_CALL_RESULT: &str = "target datalayout = \"@m16-datalayout@-ni:2:3\"
 define i16 @f(i32 %sf) addrspace(1) {
@@ -639,7 +639,7 @@ fn a_far_pointer_from_a_call_result_has_its_selector_for_a_fill() {
     assert!(shifts_by_16);
 }
 
-/// A run of `drow[px] = color` over the pointer a call returned (QCport
+/// A run of `drow[px] = color` over the pointer a call returned (corpus
 /// `part.c` at -O3, `part_raster` inlined): the fill's address is `offset +
 /// (x & 0xFFFF0000)` for the dword `x` the call returned, and it stopped at
 /// "a string operation on a pointer of no known segment".
@@ -1409,7 +1409,7 @@ done:
 /// A zero both pushed and chosen by a `select` was counted as read once: the
 /// push took the immediate and its `mov` was deleted, leaving the phi of the
 /// select reading a register nothing wrote (`value 5 is read and not defined
-/// on every path`: two QCport modules did not compile at -Os).
+/// on every path`: two corpus modules did not compile at -Os).
 #[test]
 fn a_pushed_constant_a_select_also_reads_keeps_its_register() {
     let module = llrm_mir::parse::module(m16_ir(FAR_SELECT_SHARES_A_PUSHED_ZERO)).expect("parses");

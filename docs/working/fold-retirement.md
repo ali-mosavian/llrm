@@ -1,8 +1,8 @@
 # Retiring `fold` slot by slot
 
-Owner: w-6. Each slot PR shows d_faces -O2 m32 Ir (dists, `-m32 -mabi=sysv -march=i486`), objsweep and QCport (`tools/rows/qcport.py`, m16).
+Owner: w-6. Each slot PR shows d_faces -O2 m32 Ir (dists, `-m32 -mabi=sysv -march=i486`), objsweep and corpus (`tools/rows/qcport.py`, m16).
 
-| Slot | d_faces M | objsweep | QCport B | PR |
+| Slot | d_faces M | objsweep | Corpus B | PR |
 |---|--:|---|--:|---|
 | fold@677 | 1305.5 -> 1259.9 (-45.6) | 0 of 568 changed | +119 of 1,233,771 | #3818 |
 | fold@768 | 1303.3 -> 1278.8 (-24.5) | 3 of 568 (nbody m32 O3 -40 B) | -105 of 1,233,701 | #3832 |
@@ -27,7 +27,7 @@ Later slot PRs carry a row per growth cause in their body.
 
 ## FR-2: objects larger without fold@801, by cause (owner w10-instcombine, 2026-11-06)
 
-All 34 changed QCport objects (m16, +846 B net), the earliest stage where the bodies differ, `LLRM_MIR_STAGES` of the
+All 34 changed corpus objects (m16, +846 B net), the earliest stage where the bodies differ, `LLRM_MIR_STAGES` of the
 `fold801` dists with value numbers normalised (`run.py`, results `fr2_result.json`):
 
 | Cause | Objects | B | The difference |
@@ -45,7 +45,7 @@ C and D close as numbers (C is a gain).
 
 ## FR-3: objects changed by removing fold@837, by cause (owner w10-instcombine, 2026-11-06)
 
-QCport m16 (+553 B, 33 objects; earliest differing normalised stage of `LLRM_MIR_STAGES` of the `fold837` dists, `run3.py`):
+Corpus m16 (+553 B, 33 objects; earliest differing normalised stage of `LLRM_MIR_STAGES` of the `fold837` dists, `run3.py`):
 
 | Cause | Objects | B |
 |---|---|--:|
@@ -63,13 +63,13 @@ the float constant fold) are expected to close A and B. qbq-llrm d_faces: object
 
 The "cause" of FR-2 A (and FR-3 A) is the *first* normalised stage where the two bodies differ (`br %c` against
 `xor i1 %c, true; br`), not shown to be what grew the object. The three late InstCombine slots (combine@1403, @1464, @1499, the
-pin's L1403, L1464 and L1499) clean exactly that form, and with them QCport's FR-2 objects (savegame, weapons, ls, d_alias, ...) do not
+pin's L1403, L1464 and L1499) clean exactly that form, and with them corpus's FR-2 objects (savegame, weapons, ls, d_alias, ...) do not
 change (`lateic` pair, base 1586dd80c1): the growth comes from a later divergence the first difference only precedes. The per-object
 cause stays open (w-6, 2026-11-06); `foldNot` is not shown to matter for it either.
 
 ## FR-2 and FR-3 redone by size bisection (w-6)
 
-`tools/sizebisect/firstdiff.py` over the `LLRM_MIR_STAGES` dumps of the two builds of each changed QCport object (new-only steps
+`tools/sizebisect/firstdiff.py` over the `LLRM_MIR_STAGES` dumps of the two builds of each changed corpus object (new-only steps
 counted). The first differing step is `simplifycfg@1438` in 14 of the 34 FR-2 objects and 13 of the 33 FR-3 ones, `walk` (the IPO
 snapshot) in 14 and 19, `loop-load-elim@1400` in 5 and 1, `tailrec@1677` in 1. In the `simplifycfg@1438` and `loop-load-elim@1400`
 cases the stage before is textually equal in the two builds (value numbers normalised): the same input gives another output. What
@@ -81,6 +81,6 @@ order from the use list, a phi order) and what the pin's reads there; until then
 
 ## fold@1242 (FR-4, w-6)
 
-The last fold slot (Cleanup, after combine@1242) is deleted. Base `a1d9045963`, new `ff0f925aaa`, dists, ledger command: d_faces qbq-llrm 1064.5 -> 1038.4 M Ir (llrm-only bucket 72.0 -> 45.3; InstCombine +0.5), object identical; QCport d_faces 889.1 -> 858.3 M.
-Pair (71 programs, 852 rows): clocks change on 2 rows, both -Os with the same bytes: nbody_single 8081134 -> 8789134 (+8.76%), fpbench 155773 -> 169933 (+9.09%); d_faces -O3 +0.04%. No row crosses min(gcc, clang). Code bytes: objsweep 5 objects, all +0 (fpbench, nbody_single -Os); m16 sizes -Os total +238 B (fpemu.bas +86, hex_oct_negative +33, textfill +8); QCport 65 modules -0.03%..+0.02% (8-9 modules per level: cmd -50, keybind -40, d_alias +9, host +16). No new tests/run failure.
-Cause of the two -Os clock rows (found 2026-10-24): `fold`'s `floatfold::freedoms` was the only place `fdiv x, C` became `fmul x, 1/C`; combine had no float visit. `foldFDivConstantDivisor` in combine (#4241) restores both rows exactly (nbody_single 8789134 -> 8081134, fpbench 169933 -> 155773). Owed (w-6, 2026-11-06): the QCport module deltas.
+The last fold slot (Cleanup, after combine@1242) is deleted. Base `a1d9045963`, new `ff0f925aaa`, dists, ledger command: d_faces qbq-llrm 1064.5 -> 1038.4 M Ir (llrm-only bucket 72.0 -> 45.3; InstCombine +0.5), object identical; corpus d_faces 889.1 -> 858.3 M.
+Pair (71 programs, 852 rows): clocks change on 2 rows, both -Os with the same bytes: nbody_single 8081134 -> 8789134 (+8.76%), fpbench 155773 -> 169933 (+9.09%); d_faces -O3 +0.04%. No row crosses min(gcc, clang). Code bytes: objsweep 5 objects, all +0 (fpbench, nbody_single -Os); m16 sizes -Os total +238 B (fpemu.bas +86, hex_oct_negative +33, textfill +8); corpus 65 modules -0.03%..+0.02% (8-9 modules per level: cmd -50, keybind -40, d_alias +9, host +16). No new tests/run failure.
+Cause of the two -Os clock rows (found 2026-10-24): `fold`'s `floatfold::freedoms` was the only place `fdiv x, C` became `fmul x, 1/C`; combine had no float visit. `foldFDivConstantDivisor` in combine (#4241) restores both rows exactly (nbody_single 8789134 -> 8081134, fpbench 169933 -> 155773). Owed (w-6, 2026-11-06): the corpus module deltas.

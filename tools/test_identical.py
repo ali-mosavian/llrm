@@ -15,7 +15,7 @@ def test_the_programs_are_the_known_number(tmp_path):
 
 
 def test_without_qcport_it_fails_instead_of_skipping_it(tmp_path):
-    """compile-cost.py's list drops QCport's modules when QCPORT is unset; an identity check on it compared 66 files and said so of 131."""
+    """compile-cost.py's list drops corpus's modules when QCPORT is unset; an identity check on it compared 66 files and said so of 131."""
     with pytest.raises(SystemExit, match="QCPORT"):
         identical.corpus(tmp_path, None, None)
 
@@ -24,7 +24,7 @@ def test_a_qcport_with_fewer_modules_than_known_fails(tmp_path):
     (tmp_path / "host").mkdir()
     for n in range(3):
         (tmp_path / "host" / f"m{n}.c").write_text("int x;\n")
-    with pytest.raises(SystemExit, match="QCport modules"):
+    with pytest.raises(SystemExit, match="corpus modules"):
         identical.corpus(tmp_path / "work", tmp_path, tmp_path, False) if (tmp_path / "work").mkdir() is None else None
 
 
@@ -33,7 +33,7 @@ def test_the_known_corpus_is_all_of_it(tmp_path):
     import os
     qcport, headers = os.environ.get("QCPORT"), os.environ.get("QCPORT_INC")
     if not (qcport and headers):
-        pytest.skip("no QCport")
+        pytest.skip("no corpus")
     files = identical.corpus(tmp_path, Path(qcport).expanduser(), Path(headers).expanduser())
     assert len(files) >= identical.KNOWN_PROGRAMS + identical.KNOWN_QCPORT
 

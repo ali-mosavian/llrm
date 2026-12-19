@@ -48,7 +48,7 @@ fn test_a_switch_lookup_table_is_not_in_data() {
     assert!(text.contains("byte ptr cs:G$"), "the table is not read through cs: {text}");
 }
 
-/// At -Os the move cost +1 B per load site (QCport -Os grew, user rule: no
+/// At -Os the move cost +1 B per load site (corpus -Os grew, user rule: no
 /// growth), so the table stays in `_DATA`; -O1 and up still move it.
 #[test]
 fn test_a_switch_lookup_table_stays_in_data_at_os_and_moves_at_o1() {

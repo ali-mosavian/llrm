@@ -60,7 +60,7 @@ fn test_inline_code_keeps_the_frame_register() {
 
 /// A call frame the machine passes have not lowered yet (`call_frame_setup`
 /// and `call_frame_destroy`) was read as an opaque stack adjustment: every
-/// m32 function with a call kept `ebp` from the allocator (QCport m32 -O2
+/// m32 function with a call kept `ebp` from the allocator (corpus m32 -O2
 /// +0.70%).
 #[test]
 fn test_call_frame_pseudos_are_a_depth_the_walk_follows() {
@@ -86,7 +86,7 @@ fn test_call_frame_pseudos_are_a_depth_the_walk_follows() {
 
 /// Tuned for size, a pushed value kept the frame register (`pinned_by` took a
 /// `size` flag); the pin's `hasFP` has no such rule, so m32 -Os kept `ebp`
-/// from the allocator in every function that pushed an argument (QCport -Os
+/// from the allocator in every function that pushed an argument (corpus -Os
 /// 262,607 B against 267,607 B without the rule, a size row).
 #[test]
 fn test_a_pushed_value_does_not_keep_the_frame_register() {
@@ -97,7 +97,7 @@ fn test_a_pushed_value_does_not_keep_the_frame_register() {
 }
 
 /// An indirect jump through a jump table was read as an opaque stack
-/// adjustment: a switch-ending function kept `ebp` (QCport -Os weapons.c
+/// adjustment: a switch-ending function kept `ebp` (corpus -Os weapons.c
 /// `_pl_select_weapon`, +52 instructions over the pin).
 #[test]
 fn test_a_jump_table_is_not_an_opaque_sp_adjustment() {

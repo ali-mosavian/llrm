@@ -11,7 +11,7 @@ fn run(body: &str) -> String {
 
 /// `*p > 0` then `t[*p]`: the byte was compared on a byte register and
 /// extended again for the index (`mov al, [si]; test al, al; ... movsx si, al`,
-/// +1 instruction a function: QCport keybind, ls, r_bsp). The pin makes one
+/// +1 instruction a function: corpus keybind, ls, r_bsp). The pin makes one
 /// `movsx` from memory and compares the wide value.
 #[test]
 fn test_a_compare_of_a_loaded_byte_compares_its_extension() {

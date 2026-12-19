@@ -1,4 +1,4 @@
-"""QCport modules' emitted bytes (OMF LEDATA) at each level for BASE_LLRM and MAIN_LLRM.
+"""corpus modules' emitted bytes (OMF LEDATA) at each level for BASE_LLRM and MAIN_LLRM.
 
 --expect-base-sha / --expect-sha name the commits the two builds must come from, --allow-dirty accepts a tree with changes (tools/stamp.py)."""
 import subprocess,sys,os,json

@@ -48,10 +48,10 @@
 //! in registers make a call in tail position a `jmp`. The CC1 numbers below are
 //! of `fastcc32` against `watcall32`; `LLRM_PRIVATE_WATCALL=1` gives
 //! `watcall32` back, to compare; it is no switch for production. Priced on the
-//! 71 m32 rows (486 model) and QCport (62 modules, `qcport.py`), dda83cd1c5,
+//! 71 m32 rows (486 model) and corpus (62 modules, `qcport.py`), dda83cd1c5,
 //! the same binary on both arms; new against the old `watcall32` default:
 //!
-//! | level | clocks | code bytes | QCport bytes |
+//! | level | clocks | code bytes | Corpus bytes |
 //! |---|---|---|---|
 //! | -O1 | -0.9% | +0.05% | +0.18% |
 //! | -O2 | -0.2% | +0.6% | +0.03% |
@@ -67,7 +67,7 @@
 //! - CC3, -O1..-O3 rows: `x_hanoi2` +9.4% at -O1 and +3.8% at -O2 and -O3,
 //!   `queens` +8.2% at -O2.
 //! - CC4, code bytes +0.05%, +0.6%, +0.4% at -O1..-O3 (`quicksort` and
-//!   `bintree` +64 and +48 B at -O2), QCport +0.03% to +0.18%.
+//!   `bintree` +64 and +48 B at -O2), corpus +0.03% to +0.18%.
 //!
 //! # Example
 //! Before:

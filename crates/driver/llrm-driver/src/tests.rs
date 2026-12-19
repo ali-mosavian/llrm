@@ -1778,7 +1778,7 @@ fn an_unsigned_64_bit_integer_to_float_is_an_sse_convert_at_m64() {
 }
 
 /// The i8086 clang writes Pascal functions as `cc232` (8 bits hold no 1000);
-/// llrm-llc refused the module with "calling convention 232", so no QCport
+/// llrm-llc refused the module with "calling convention 232", so no corpus
 /// module that calls qgl compiled.
 #[test]
 fn clangs_pascal_number_is_llrms_basic_convention() {
@@ -1792,7 +1792,7 @@ fn clangs_pascal_number_is_llrms_basic_convention() {
 }
 
 /// Inline-code intrinsics (`llrm.ia16.code.*`) were decorated to
-/// `_llrm.ia16.code.*` and then "no assembler symbol": no QCport module with an
+/// `_llrm.ia16.code.*` and then "no assembler symbol": no corpus module with an
 /// asm block compiled.
 #[test]
 fn inline_code_intrinsics_keep_their_names() {
@@ -1807,7 +1807,7 @@ fn inline_code_intrinsics_keep_their_names() {
 
 /// A global defined by clang IR was written as `_tbl label byte` with no
 /// `public`, so a module that used it linked with "_mon_facts is an undefined
-/// reference" (QCport).
+/// reference" (corpus).
 #[test]
 fn defined_globals_are_public_and_internal_ones_are_not() {
     let text = m16_ir(
@@ -3274,7 +3274,7 @@ fn a_win64_variadic_tail_call_stays_a_call() {
 /// `fastcc`, popped its stack arguments (`ret 16`) and its callers did not
 /// clean up. The pin's `isCalleePop` is false for `fastcc` there (no
 /// `GuaranteedTailCallOpt`), so the callee returns with a plain `ret` and the
-/// caller removes the area (QCport corpus: `os_locals_between_pushes`).
+/// caller removes the area (corpus corpus: `os_locals_between_pushes`).
 #[test]
 fn an_x86_64_fastcc_function_returns_with_a_plain_ret() {
     let text = format!(

@@ -3,7 +3,7 @@
 
     LLRM_CG_SETS="m32:DIR m16:DIR" tools/pairs/pin_cg_ablate.py [changed|switches]
 
-Each IR (`DIR/*/01-globalopt.ll`: the bench C programs and the QCport modules, unoptimized, from the pin's clang) goes through the pin's
+Each IR (`DIR/*/01-globalopt.ll`: the bench C programs and the corpus modules, unoptimized, from the pin's clang) goes through the pin's
 `default<O2>` (`default<Os>` is the same list on optsize IR), then `llc -O2 -print-after-all`.
 
 `changed`: (a pass that prints nothing under -print-after-all, such as a loop pass, has its change counted on the next pass that does: LSR's on `Lower Garbage Collection Instructions`.) A pass changed an IR when its dump of a function differs from the last pass's dump of the same function. Per pass: the IRs

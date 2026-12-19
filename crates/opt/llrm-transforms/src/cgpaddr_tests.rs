@@ -497,7 +497,7 @@ b4:
 /// Real mode, a far address kept live across a call: made again in the
 /// store's block from the base and the offset, which the loop keeps live
 /// anyway, it holds two words fewer through the call. The price (DEVIATE
-/// CGP2) takes the retry; QCport game/ent.c -O2 `_ent_place_models` -11 bytes.
+/// CGP2) takes the retry; corpus game/ent.c -O2 `_ent_place_models` -11 bytes.
 #[test]
 fn test_an_address_over_a_base_with_an_index_of_its_own_is_made_again_in_real_mode_where_it_would_cross_a_call() {
     let after = sunk(
