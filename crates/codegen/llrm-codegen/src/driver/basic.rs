@@ -338,6 +338,17 @@ fn _SEGMENT_SHAPE(name: &str) -> Option<(u8, &'static str)> {
     })
 }
 
+/// `shape` with the stronger of its SEGDEF alignment and `own`'s.
+fn stronger_alignment(
+    shape: u8,
+    own: u8,
+) -> u8 {
+    // OMF's alignment field (bits 7-5) in bytes: byte, word, paragraph,
+    // page, dword. Absolute (0) has none.
+    let bytes = |acbp: u8| [0, 1, 2, 16, 256, 4].get(usize::from(acbp >> 5)).copied().unwrap_or(0);
+    if bytes(own) > bytes(shape) { (shape & 0x1F) | (own & 0xE0) } else { shape }
+}
+
 /// Apply the BASIC segment classes/combine modes to a fresh OMF envelope.
 fn _basic_segment_classes(
     data: &[u8],
@@ -391,7 +402,9 @@ fn _basic_segment_classes(
             (0x68, "BC_CODE".to_owned())
         } else {
             match _SEGMENT_SHAPE(segment_name) {
-                Some((acbp, class_name)) => (acbp, class_name.to_owned()),
+                // The runtime's combine and class, on the stronger of its
+                // alignment and the one the segment's data asks.
+                Some((acbp, class_name)) => (stronger_alignment(acbp, body[0]), class_name.to_owned()),
                 None => (body[0], old_names[_class_index as usize].clone()),
             }
         };

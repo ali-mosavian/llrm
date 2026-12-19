@@ -224,6 +224,15 @@ fn test_a_single_array_is_typed_and_aligned_as_a_float_array() {
     assert!(mir.contains("[16 x float] zeroinitializer, align 4"), "{mir}");
 }
 
+/// A small array is stored in BC_DATA, whose SEGDEF the BASIC envelope wrote
+/// word aligned whatever its data asked: a LONG array padded to 8 in it sat
+/// on a dword only where LINK placed BC_DATA on one.
+#[test]
+fn test_bc_data_is_aligned_as_its_data_asks() {
+    let records = records(&parsed(&fixture("static-array-descriptor.bas")), "static-array-descriptor.bas");
+    assert_eq!(segment_alignment(&records, "BC_DATA"), 5, "BC_DATA is dword aligned");
+}
+
 /// A COMMON block is laid out as every module reading it lays it out: its
 /// arrays keep their bytes and their word, whatever their elements.
 #[test]
