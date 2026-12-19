@@ -197,6 +197,18 @@ def c_compile(source: Path, obj: Path, target: str, level: str, include: Path | 
     return [str(BIN / "llrm-cc"), level, "-c", *(["-I", str(declarations)] if declarations else []), *abi, *extra, str(source), "-o", str(obj)], {"LLRM_CC_TARGET": WATCOM_ROWS[target_bits(target)]}
 
 
+def startup_flags(target: str) -> list[str]:
+    """llrm-cc's flags for an object linked with `target`'s own start-up (object.toml `[link] first`): `-mfar-bss` where that start-up zeroes
+    far uninitialised data (its os.toml `far_bss`), so the object stores none and its XI table zeroes none again (the Watcom row's
+    -mfar-bss-init is for Open Watcom's cstart)."""
+    try:
+        first = target_link(target).get("first", [])
+    except (FileNotFoundError, KeyError):
+        return []
+    layer = ROOT / Path(first[0]).parent / "os.toml" if first else None
+    return ["-mfar-bss"] if layer and layer.is_file() and tomllib.loads(layer.read_text()).get("far_bss") else []
+
+
 def m_flag(target: str) -> str:
     """The flag that names `target` to the compilers."""
     return f"-m{target_modes()[target]}"

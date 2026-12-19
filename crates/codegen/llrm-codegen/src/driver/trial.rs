@@ -66,8 +66,9 @@ enum Dimension {
     KeepSwitch,
     /// DEVIATE LIR-COPY-TRIAL: a copy loop of an unknown count stays a loop.
     KeepCopyLoop,
-    /// DEVIATE INLINEHINT-GROWTH-TRIAL: the -Os size guard binds an
-    /// `inlinehint` callee too.
+    /// DEVIATE INLINEHINT-GROWTH-TRIAL (owner x86-m64, exit 2027-03-13, row
+    /// INLINEHINT-GROWTH-TRIAL): the -Os size guard binds an `inlinehint`
+    /// callee too.
     KeepHintedCalls,
     /// DEVIATE INLINEHINT-LOOP-TRIAL: the same at a site in a loop, its own
     /// bundle under the same cap.
