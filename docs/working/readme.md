@@ -275,6 +275,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [m16-stack-check-os-card](m16-stack-check-os-card.md) | m16 -Os stack-check programs above Open Watcom; CSR5 byte-price POC (fix or retire by 2027-01-14) |
 | [qb-norecurse-card](qb-norecurse-card.md) | QB test-corpus cells the fixed `__main` norecurse fact moved: two m16 -Os cells larger by 9 and 11 B, m64 O2/O3 vectorized (review 2027-01-14) |
 | [m16-qbdos-table](m16-qbdos-table.md) | m16 QB 4.5 bench programs at dbc87ac2adb1 against the best of bc, pds71 and vbdos: no cell worse; O2 priced clocks geomean 0.180, Os bytes 0.680 |
+| [m16-margins-card](m16-margins-card.md) | m16 lowest-margin bench cells (floats O2, histo/scroll/tile/huge Os) and the jpeg compile remainder: causes read, no fix applies (review 2027-01-14) |
 | [m16-stack-align-card](m16-stack-align-card.md) | m16 misaligned dword operands left at the tip, per cell with cause: B$ENRA frames (grep bq16), unaligned Nib constant tables, no PDS 7.1 phase (2026-12-19, review 2027-01-14) |
 | [m16-reference-cells-card](m16-reference-cells-card.md) | m16 reference cells that print no number: huge/tc, stft_single tc/ow (cause not narrowed) |
 | [m16-far-long-pack-card](m16-far-long-pack-card.md) | m16 -Os: a `long` made a far pointer packed and taken apart again; retired (2 sites) |
