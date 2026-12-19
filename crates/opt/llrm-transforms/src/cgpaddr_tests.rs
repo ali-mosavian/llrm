@@ -665,7 +665,7 @@ b2:
     assert_eq!(after.matches("getelementptr").count(), 1, "the address is made once: {after}");
 }
 
-/// QB `double.c` `dubl_fn`: the address two cold error paths passed on was
+/// A QB module: the address two cold error paths passed on was
 /// made before the call both follow, so it held a saved register on the hot
 /// path (`lea r14`, a `push` and a `pop`: 64 instructions a call against the
 /// pin's 59). The pin makes it in each cold path (`optimizeCallInst`).

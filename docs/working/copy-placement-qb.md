@@ -34,7 +34,7 @@ The first totals (125171 vs 123777 at m64, 142937 vs 140381 at m32) were wrong t
 
 ## Fixed: indirect calls never tail-merged
 
-`tailmerge::identical` read a call's callee from the table of names, and an indirect call has none, so two arms ending in the same `call [rbx+0x2028]` were different routines. The pin compares the operands. QB `repl.c` m64 O2 `runs_name`: 93 to 65 instructions (pin 64). QB O2 .text -128 B at m64 and at m32 (`repl` -128/-112, `using` -16 at m32). Tests: `test_blocks_ending_in_the_same_indirect_call_share_it` fails with the fix reverted.
+`tailmerge::identical` read a call's callee from the table of names, and an indirect call has none, so two arms ending in the same `call [rbx+0x2028]` were different routines. The pin compares the operands. A QB module m64 O2 `runs_name`: 93 to 65 instructions (pin 64). QB O2 .text -128 B at m64 and at m32 (`repl` -128/-112, `using` -16 at m32). Tests: `test_blocks_ending_in_the_same_indirect_call_share_it` fails with the fix reverted.
 
 ## Tail merge against the pin (same IR, 126 modules, O2)
 

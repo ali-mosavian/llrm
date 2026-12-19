@@ -4168,7 +4168,7 @@ b0:
     assert!(!text.contains("i16 %a"), "the pegs are still passed:\n{text}");
 }
 
-/// x86-m32 -Os, QB `file.c` `set`: three copies of `justify`, 68 instructions
+/// x86-m32 -Os, a QB module: three copies of `justify`, 68 instructions
 /// against 60 and a credit of 9, so the count accepted them; the estimate said
 /// +102 B (built +110). A size caller's trial that grows the bytes is refused;
 /// a speed caller's (-Os rows that run as -O1) keeps the count's verdict, as

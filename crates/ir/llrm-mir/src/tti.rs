@@ -2050,7 +2050,7 @@ pub trait Tti {
     /// Whether the bound above stands down for a callee that is `inlinehint`
     /// at an `optsize` caller: the pin's `updateThreshold` raises the threshold
     /// to `InlineHintThreshold` (325) there, and the bound refused what that
-    /// threshold passed (QuickrBasic operands.c -Os `hot_operand` into
+    /// threshold passed (a QB module -Os `hot_operand` into
     /// `hot_int`: 15,344 B against the pin's 9,464 B). False: the bound holds.
     fn opt_size_inline_guard_yields_to_inlinehint(&self) -> bool {
         false

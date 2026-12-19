@@ -413,7 +413,7 @@ pub struct Tuning {
     pub trial_insts_max: Option<usize>,
     /// `trial_insts_max` for a build that wants size, where it differs: the
     /// speed builds' trials can pay for a big function what the size builds'
-    /// do not (QB `exec.c` m68k: the -O1 trials shrink it by a third, the -Os
+    /// do not (a QB module m68k: the -O1 trials shrink it by a third, the -Os
     /// ones by nothing). `None`: `trial_insts_max`.
     pub trial_insts_max_at_size: Option<usize>,
     /// How the trial builds fall past the cap ([`Tuning::trial_builds`]):

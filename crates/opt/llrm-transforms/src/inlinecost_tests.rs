@@ -1663,7 +1663,7 @@ b0:
 
 /// The size rule priced `rotl16(x, 5)` with the 5 the site passes (three
 /// instructions) where the pin's `isGEPFree` prices only a GEP with the site's
-/// constants: QB `ui_indent.c` m68k -Os, 46 B (68000) and 58 B (68020) larger
+/// constants: a QB module m68k -Os, 46 B (68000) and 58 B (68020) larger
 /// than the pin, which inlines the other helper. A callee is priced by its own
 /// operands, a constant argument or not.
 #[test]

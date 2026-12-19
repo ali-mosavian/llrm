@@ -1,6 +1,6 @@
 //! `<2 x i32>` and the other integer vectors narrower than a register had no
 //! lane rows: an insert into one returned `None`, so an SLP tree gathering
-//! two i32 values was "not priced" and dropped (QB `synth.c` -O3: 528 of them).
+//! two i32 values was "not priced" and dropped (a QB module -O3: 528 of them).
 //! The pin legalizes the type and prices it (`X86TTIImpl::getVectorInstrCost`).
 
 use llrm_mir::target::Tuning;

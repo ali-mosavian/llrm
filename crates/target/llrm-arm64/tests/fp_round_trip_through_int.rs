@@ -1,6 +1,6 @@
 //! A float converted to an integer and back stays in the float register: the
 //! pin selects `FCVTZSv1i64` and `SCVTFv1i64` (`fcvtzs d0, d0; scvtf d0, d0`).
-//! The first had no arm64 instruction, so QuickrBasic qsem_expr.c -O2 was
+//! The first had no arm64 instruction, so a QB module -O2 was
 //! refused ("machine opcode FCVTZSv1i64 has no arm64 instruction yet").
 
 use llrm_arm64::driver::{self, Level};

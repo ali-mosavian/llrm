@@ -1,6 +1,6 @@
 //! x86_32-linux -Os: the SZ2 trial credited a callee that goes with its last
 //! calls once per site, so three copies of `justify` (three memset/memmove
-//! calls) read 48 B smaller and were kept: +110 B in QB `file.c` `set`
+//! calls) read 48 B smaller and were kept: +110 B in a QB module
 //! (2026-11-19). One copy must remain: three memory calls, not nine.
 
 #[path = "common/scratch.rs"]

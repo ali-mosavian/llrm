@@ -20,7 +20,7 @@ pub struct M68kLowering;
 /// worse on `bench/grep` and `bench/recfloat` at O2 clocks): `OverflowMath`
 /// does not run. At ef12348a7f with it, `grep` 68020 O2 costs +2079 clk
 /// (+1.65%), `grep` 68000 O2 +224 (+0.09%), `recfloat` 68000 O2 +8002 (+0.09%),
-/// bytes -4/+4; the 126 QB modules gain 152 B at 68020 O2 (`synth.c` +146 B)
+/// bytes -4/+4; the 126 QB modules gain 152 B at 68020 O2 (one module +146 B)
 /// and lose 60 B at 68000 O2; the other 37 bench programs are identical. The
 /// carry of an overflow node feeding a branch is materialised. The other steps
 /// run: with them on, no bench object changes; 12 QB modules do at 68020 O2

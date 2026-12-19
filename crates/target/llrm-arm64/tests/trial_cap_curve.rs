@@ -1,5 +1,5 @@
 //! TRIAL-CAP was a cliff: a module whose largest function passed 2,000 words
-//! made no -Os trial at all. QuickrBasic suggest.c's `sugg_find` grew from
+//! made no -Os trial at all. A QB module's `sugg_find` grew from
 //! 1,993 to 2,029 words and the module lost every trial, +764 B. Past the cap
 //! the trial builds now fall with the function's size (`Tuning::trial_builds`).
 

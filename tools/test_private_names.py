@@ -18,8 +18,8 @@ STEMS = ["d_" + "alias", "d_" + "beam", "d_" + "poly", "d_" + "sprite", "ent" + 
          # Runtime and bench names that comments and tests cited as "QB's <name>".
          "dbl" + "_fn", "pf" + "pu", "pf" + "pu_fn", "pf" + "pu_dfn", "trig" + "_range"]
 STEM_WORD = "|".join(STEMS)
-# Source-file and function names of a corpus module, in the forms comments and rows quoted them: a path under its source tree, "QB <file>.c", "QuickrBasic `<file>.c`", and its symbol-table functions.
-CORPUS_SOURCE = "src/(core|plat)/[a-z_/]+\\.[ch]|QB [a-z_]+\\.c\\b|Quickr" + "Basic `[a-z_/]+\\.[ch]`|\\bsy" + "mb_[a-z]"
+# Source-file and function names of a corpus module, in the forms comments and rows quoted them: a path under its source tree, "QB <file>.c" with or without backticks, a file list after "QB modules" or "a QB module,", and its symbol-table functions.
+CORPUS_SOURCE = "src/(core|plat)/[a-z_/]+\\.[ch]|QB `?[a-z_]+\\.c\\b|QB modules?[ ,(]+`?[a-z_]+\\.[ch]\\b|Quickr" + "Basic `?[a-z_/]+\\.[ch]\\b|\\bsy" + "mb_[a-z]"
 # One of the stems is also an English verb: it counts only as a module path or a file name.
 TRIGGERS = "(game/trig" + "gers|trig" + r"gers\.c)"
 ALLOWLIST = ROOT / "tools" / "private_names_allowlist.toml"
@@ -98,7 +98,8 @@ def test_runtime_and_bench_names_are_caught_as_whole_words():
 
 def test_corpus_source_file_and_function_names_are_caught():
     """Comments and rows quoted a corpus module's source file and symbol-table functions in 91 files while the scan listed only module stems: none was seen."""
-    for text in ("src/core/" + "num/double.c", "QB " + "exec.c", "Quickr" + "Basic `synth.c`", "(sy" + "mb_name)"):
+    for text in ("src/core/" + "num/double.c", "QB " + "exec.c", "Quickr" + "Basic `synth.c`", "(sy" + "mb_name)",
+                 "QB `" + "exec.c`", "a QB module, " + "select.c, program.c and four more", "QB modules (`" + "exec.c`, `linemap.c`..)", "Quickr" + "Basic operands.c -Os"):
         assert NAMED.search(text), text
-    for text in ("a QB module", "the QB tree", "sy" + "mbol_table", "src/lib/a.c"):
+    for text in ("a QB module", "the QB tree", "sy" + "mbol_table", "src/lib/a.c", "six QB modules refused", "a QB module, a QB function"):
         assert not NAMED.search(text), text

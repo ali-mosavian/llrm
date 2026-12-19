@@ -250,7 +250,7 @@ fn test_a_decorated_strlen_of_a_literal_is_its_length() {
     assert!(after.contains("ret i16 3"), "{after}");
 }
 
-/// QuickrBasic insns.c (arm64 -Os, `-ffreestanding`): `fprintf(stderr, "..\n")`
+/// A QB module (arm64 -Os, `-ffreestanding`): `fprintf(stderr, "..\n")`
 /// became `fwrite` (+8 B) where the pin's `no-builtins` function keeps the
 /// library call: its TLI has every library function off, and a call marked
 /// `nobuiltin` is never one.
@@ -271,7 +271,7 @@ fn test_a_no_builtins_function_and_a_nobuiltin_call_keep_their_printf() {
     assert!(call.contains("call i16 (ptr, ...) @printf"), "{call}");
 }
 
-/// QuickrBasic os.c (arm64 -Os, `-ffreestanding`): `memcpy(&index, entry, 4)`
+/// A QB module (arm64 -Os, `-ffreestanding`): `memcpy(&index, entry, 4)`
 /// stayed `bl memcpy` and a frame (60 B) where GCC's freestanding mode folds
 /// it to `ldr; b` (12 B): GCC requires `memcpy`, `memmove`, `memset` and
 /// `memcmp` of the environment and keeps them builtin. They fold under
