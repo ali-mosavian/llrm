@@ -1,6 +1,6 @@
 //! An x87 value live through a block holding an x87 asm call was left on the
 //! FP stack: its spill came after the call's stack inputs, which leave the
-//! stack holding nothing else, and fx_pow of QB's pfpu.c at O1 failed with
+//! stack holding nothing else, and fx_pow of a QB module at O1 failed with
 //! "floating stack input is unavailable". The spill precedes the inputs.
 
 use std::process::Command;

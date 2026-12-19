@@ -58,7 +58,7 @@ def test_a_refused_module_fails_and_is_not_compiled_by_gcc(tmp_path):
 
 
 def test_gcc_at_m32_takes_fast_excess_precision(tmp_path):
-    """pfpu.c's constexpr doubles do not compile for gcc -m32 under x87 excess precision (the gcc column built nothing)."""
+    """A QB module's constexpr doubles do not compile for gcc -m32 under x87 excess precision (the gcc column built nothing)."""
     env, log = rig(tmp_path)
     assert compile_line(env, "m32", "gcc").returncode == 0
     assert "-fexcess-precision=fast" in log.read_text().split()
@@ -192,13 +192,13 @@ def test_the_geomean_uses_the_mins_and_skips_programs_with_too_few_runs():
 
 
 def test_two_modes_from_a_busy_smt_sibling_report_the_quiet_mode_for_both_sides():
-    """m64 O3 dbl_fn.bas ran 121M cycles with the sibling idle and 290M with a job on it, at the same 143M instructions: the median ratio of equal code read 2.4."""
+    """A QB bench program at m64 O3 ran 121M cycles with the sibling idle and 290M with a job on it, at the same 143M instructions: the median ratio of equal code read 2.4."""
     import qbclock
 
     ours, other = [121e6] * 8 + [290e6] * 12, [121e6] * 12 + [290e6] * 8
-    assert "cycles ours/other 1.000" in qbclock.ratio_text("dbl_fn.bas", ours, other)
-    assert "instructions 1.000" in qbclock.ratio_text("dbl_fn.bas", ours, other, ([143e6] * 20, [143e6] * 20))
-    assert qbclock.geomean_of_mins({"dbl_fn.bas": (ours, other)}) == (1.0, 1)
+    assert "cycles ours/other 1.000" in qbclock.ratio_text("bench.bas", ours, other)
+    assert "instructions 1.000" in qbclock.ratio_text("bench.bas", ours, other, ([143e6] * 20, [143e6] * 20))
+    assert qbclock.geomean_of_mins({"bench.bas": (ours, other)}) == (1.0, 1)
 
 
 def stat(busy, window=100):
@@ -207,7 +207,7 @@ def stat(busy, window=100):
 
 
 def test_a_core_whose_smt_sibling_is_busy_is_never_timed_on():
-    """m64 O3 dbl_fn.bas went from 121M to 383M on every run with a spin loop on the sibling: the sibling must be quiet before each round."""
+    """A QB bench program at m64 O3 went from 121M to 383M on every run with a spin loop on the sibling: the sibling must be quiet before each round."""
     import qbclock
 
     siblings = {cpu: [cpu ^ 16] for cpu in range(32)}

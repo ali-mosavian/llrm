@@ -337,7 +337,7 @@ fn a_replacement_that_moves_keeps_only_what_both_loads_state() {
 
 /// A scope declaration's list is the call's operand, not a fact about it:
 /// merging two equal declarations dropped it as an unknown kind, leaving
-/// `scope.decl()` that the pin's verifier refuses (QB pfpu.c, arm64 -Os).
+/// `scope.decl()` that the pin's verifier refuses (a QB module, arm64 -Os).
 #[test]
 fn a_merged_scope_declaration_keeps_its_scope_list() {
     for moves in [false, true] {
@@ -346,7 +346,7 @@ fn a_merged_scope_declaration_keeps_its_scope_list() {
 }
 
 /// Speculating a scope declaration (`dropUBImplyingAttrsAndMetadata`) dropped
-/// its list the same way: the pfpu.c arm64 -Os body had `scope.decl()`.
+/// its list the same way: a QB module's arm64 -Os body had `scope.decl()`.
 #[test]
 fn a_speculated_scope_declaration_keeps_its_scope_list() {
     let mut module = parsed(&LOADS.replace("KMETA", "!noalias.scope.decl !6, !tbaa !4").replace("JMETA", "!tbaa !4"));

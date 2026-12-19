@@ -1,7 +1,7 @@
 //! `llvm.experimental.constrained.*` (`visitConstrainedFPIntrinsic`): each
 //! call is one `STRICT_*` node on the root's chain. Before, the builder
 //! refused them all ("intrinsic call llvm.experimental.constrained.fadd.f80"),
-//! so QuickrBasic's `pfpu.c` (`#pragma STDC FENV_ACCESS ON`) never selected.
+//! so a QB module (`#pragma STDC FENV_ACCESS ON`) never selected.
 
 use llrm_mir::datalayout::DataLayout;
 
