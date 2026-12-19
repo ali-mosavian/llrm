@@ -20,10 +20,10 @@
 //! `power`, in C, Nib and both BASIC runtimes) has no phase. The fewest members
 //! of the call cycle whose locals grow by a slot, so that every call inside it
 //! steps by whole dwords, are padded where each member then has a phase and one
-//! holds a dword slot (`padded_cycles`). The pad goes in the `sub sp` already
-//! there: no code byte, stack at every level, which the stack checks
-//! count. A cycle no pad makes agree keeps its layout. Mutual recursion has no
-//! corpus case; a unit test holds it.
+//! holds a dword slot it may lay on a dword (`padded_cycles`). The pad goes in
+//! the `sub sp` already there: no code byte, stack at every level, which the
+//! stack checks count. A cycle no pad makes agree keeps its layout. Mutual
+//! recursion has no corpus case; a unit test holds it.
 //!
 //! A frame the BASIC runtime's entry call builds (B$ENRA) is BP and
 //! `Procedure::entry` below the entry SP, which no instruction shows: its
