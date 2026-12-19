@@ -196,9 +196,9 @@ def test_two_modes_from_a_busy_smt_sibling_report_the_quiet_mode_for_both_sides(
     import qbclock
 
     ours, other = [121e6] * 8 + [290e6] * 12, [121e6] * 12 + [290e6] * 8
-    assert "cycles ours/other 1.000" in qbclock.ratio_text("dbl_fn.bas", ours, other)
-    assert "instructions 1.000" in qbclock.ratio_text("dbl_fn.bas", ours, other, ([143e6] * 20, [143e6] * 20))
-    assert qbclock.geomean_of_mins({"dbl_fn.bas": (ours, other)}) == (1.0, 1)
+    assert "cycles ours/other 1.000" in qbclock.ratio_text("bench.bas", ours, other)
+    assert "instructions 1.000" in qbclock.ratio_text("bench.bas", ours, other, ([143e6] * 20, [143e6] * 20))
+    assert qbclock.geomean_of_mins({"bench.bas": (ours, other)}) == (1.0, 1)
 
 
 def stat(busy, window=100):
