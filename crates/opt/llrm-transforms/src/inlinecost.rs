@@ -109,7 +109,7 @@
 //!   for the callee that goes with its last call (`(k - 1) * size > k * call +
 //!   frame`) is not taken in the instruction units; those sites are tried in
 //!   bytes (SZ2). The units count the callee's own instructions, not what a
-//!   copy carries at the site: corpus `pl_box_axis` (9 arguments, floats), 21
+//!   copy carries at the site: corpus function (9 arguments, floats), 21
 //!   units, ~70 B a copy, inlined three times was +181 B. The pin has no byte
 //!   trial; its `OptSizeThreshold` alone decides.
 //! - D9: `noipa` (GCC's; LLVM has no IR form) is `Never` before any other

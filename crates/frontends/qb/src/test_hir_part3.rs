@@ -836,7 +836,7 @@ fn test_dynamic_fixed_field_address_compiles() {
     assert!(assembled(&source).is_ok());
 }
 
-/// sc_selftest's SEG array argument formerly selected illegal ``[bp+bx]``.
+/// A corpus function's SEG array argument formerly selected illegal ``[bp+bx]``.
 #[test]
 fn test_segmented_local_array_address_splits_frame_base_from_dynamic_offset() {
     let source = parsed(&fixture("segmented_local_array.bas"));

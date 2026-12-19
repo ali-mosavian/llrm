@@ -4,7 +4,7 @@ Plan only. Scope as approved: the class field, set by isel as the pin's `createV
 
 ## Today
 
-A LIR value is a `u32`. `LirBody` has `origin` and `pins` per value and no class. `backend/regclass.rs` derives one from the uses (`classes`, `classes_given`) each time a phase asks; the base/index two-colouring of `[base+index]` pairs is applied only there (`allocate.rs`, `greedy_rewritten`). Values made after isel take their parent's order unrecomputed (`greedy/inlinespiller.rs` about L362 and L514-L523; `greedy/shadow.rs` `note_split_from`, `Env::reclass` skips pair members because `confinement_of` returns `Unknown` for them). `ls.c` `_ls_animate@3`: two reload values confined to {EBX}, no ladder places them.
+A LIR value is a `u32`. `LirBody` has `origin` and `pins` per value and no class. `backend/regclass.rs` derives one from the uses (`classes`, `classes_given`) each time a phase asks; the base/index two-colouring of `[base+index]` pairs is applied only there (`allocate.rs`, `greedy_rewritten`). Values made after isel take their parent's order unrecomputed (`greedy/inlinespiller.rs` about L362 and L514-L523; `greedy/shadow.rs` `note_split_from`, `Env::reclass` skips pair members because `confinement_of` returns `Unknown` for them). a corpus function: two reload values confined to {EBX}, no ladder places them.
 
 ## The pin
 

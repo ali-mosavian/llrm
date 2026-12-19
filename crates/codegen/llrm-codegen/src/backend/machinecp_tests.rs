@@ -257,7 +257,7 @@ fn test_a_copy_into_a_segment_register_is_kept() {
 }
 
 /// `mov es, bx` twice with neither side written between: the second reloads
-/// what `es` holds (corpus unit `ent_move_trigs`, dag m16 -Os: 9 of 78 register
+/// what `es` holds (a corpus function, dag m16 -Os: 9 of 78 register
 /// moves were these). A write to `bx` between them keeps it.
 #[test]
 fn test_a_segment_load_that_repeats_an_available_one_is_dropped() {

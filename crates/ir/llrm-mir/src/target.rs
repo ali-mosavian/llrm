@@ -208,7 +208,7 @@ pub struct Tuning {
     /// last call in instruction units, as the pin does. False (D13): the
     /// saving is not taken, because a copy carries more bytes than its
     /// units where an argument is several words (x86-m16:
-    /// Corpus `pl_box_axis`, 21 units, ~70 B a copy, three copies +181 B).
+    /// corpus function, 21 units, ~70 B a copy, three copies +181 B).
     pub inline_dying_credit_at_os: bool,
     /// `Tti::inline_trial_keeps_shrinking_copy`: a priced inline trial keeps a
     /// copy that leaves the module no larger and saves clocks, though no

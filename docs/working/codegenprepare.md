@@ -55,26 +55,26 @@ Top 20 functions by (ours - pin with the pass), m16 -Os; the last column is the 
 
 | module | function | ours | pin+CGP | pin-CGP | sub-feature value |
 |---|---|--:|--:|--:|---|
-| host.c | _host_console_result@3 | 963 | 717 | 719 | addr 1 |
-| ent.c | _ent_load_world@3 | 1388 | 1247 | 1372 | addr 134 |
-| Corpus unit | _ent_move_trigs@3 | 982 | 850 | 998 | addr 147 |
-| sc.c | _sc_selftest@3 | 2006 | 1877 | 1860 | addr 31, empty -37 |
-| dl.c | _dl_selftest@3 | 595 | 518 | 557 | addr 39 |
-| Corpus unit | _savegame_load@3 | 1081 | 1005 | 1053 | addr 46, empty 7 |
-| weapons.c | _pl_fire@3 | 1356 | 1285 | 1360 | addr 75 |
+| host.c | A corpus function | 963 | 717 | 719 | addr 1 |
+| ent.c | A corpus function | 1388 | 1247 | 1372 | addr 134 |
+| Corpus unit | A corpus function | 982 | 850 | 998 | addr 147 |
+| sc.c | A corpus function | 2006 | 1877 | 1860 | addr 31, empty -37 |
+| dl.c | A corpus function | 595 | 518 | 557 | addr 39 |
+| Corpus unit | A corpus function | 1081 | 1005 | 1053 | addr 46, empty 7 |
+| weapons.c | A corpus function | 1356 | 1285 | 1360 | addr 75 |
 | d_faces.c | _clip_w@3 | 228 | 162 | 164 | empty 2 |
-| doors.c | _ent_move_doors@3 | 542 | 476 | 528 | addr 51 |
-| weapons.c | _pl_select_weapon@3 | 176 | 112 | 130 | addr 17 |
+| doors.c | A corpus function | 542 | 476 | 528 | addr 51 |
+| weapons.c | A corpus function | 176 | 112 | 130 | addr 17 |
 | sc.c | _sc_alloc@3 | 491 | 429 | 452 | addr 23 |
-| mod.c | _mod_unload@3 | 302 | 242 | 242 | none |
+| mod.c | A corpus function | 302 | 242 | 242 | none |
 | d_faces.c | _d_draw_faces@3 | 1328 | 1275 | 1384 | addr 114 |
-| item.c | _item_take_weapon@3 | 108 | 57 | 60 | none |
-| Corpus unit | _mdl_tick@3 | 155 | 104 | 117 | addr 13 |
-| Corpus unit | _ent_use_targets@3 | 256 | 208 | 238 | addr 30 |
-| Corpus unit | _d_mdl_visible@3 | 343 | 298 | 310 | addr 17, empty -4 |
-| Corpus unit | _pl_trace@3 | 233 | 189 | 268 | addr 79 |
-| Corpus unit | _savegame_save@3 | 537 | 494 | 502 | addr 8 |
-| Corpus unit | _mod_load_textures@3 | 442 | 400 | 410 | addr 11 |
+| item.c | A corpus function | 108 | 57 | 60 | none |
+| Corpus unit | A corpus function | 155 | 104 | 117 | addr 13 |
+| Corpus unit | A corpus function | 256 | 208 | 238 | addr 30 |
+| Corpus unit | A corpus function | 343 | 298 | 310 | addr 17, empty -4 |
+| Corpus unit | A corpus function | 233 | 189 | 268 | addr 79 |
+| Corpus unit | A corpus function | 537 | 494 | 502 | addr 8 |
+| Corpus unit | A corpus function | 442 | 400 | 410 | addr 11 |
 
 Where it says `addr`, the pin's address sinking explains up to that many instructions of the function's excess; `none` or a small number means the excess is something else (copies, far pointers: `docs/working/instruction-gap-vs-pin.md`).
 

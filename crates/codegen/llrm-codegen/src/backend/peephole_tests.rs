@@ -2143,7 +2143,7 @@ fn test_register_round_trip_through_memory_is_one_instruction() {
 
 #[test]
 fn test_fusion_preserves_a_virtual_dataflow_anchor() {
-    // ls_animate emitted MOV AX,[bp-16]; OR AX,AX although BCC compares the
+    // A corpus function emitted MOV AX,[bp-16]; OR AX,AX although BCC compares the
     // slot.
     let (bx, cx) = (rl(RegId::BX, 2), rl(RegId::CX, 2));
     let cell = Loc::Mem(mem(frame(-4), 2, RegId::BP, 0, 2));

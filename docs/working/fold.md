@@ -28,9 +28,9 @@ Open: loop_fusion is -Omax only.
 ## Attribution of lights, client, corpus module (2026-10-22; redone on parity 44cf50686 + the FOLD_NO_NUMBERS switch, llrm-c 44cf50686abc+dirty md5 7d53725c; the first table was taken on f8c14ca21, which still had `unroll.rs`). Re-checked 2026-10-22 on 41febda30 (llrm-c 41febda30474+dirty, md5 17fe7f72, same command both arms).
 | object | what `_numbers` folds | pin pass | gap |
 |---|---|---|---|
-| client | `_pl_death_selftest@3`: no difference on 41febda30 (asm identical, 731 lines both arms) | left the table with #3597 | none |
+| client | a corpus function: no difference on 41febda30 (asm identical, 731 lines both arms) | left the table with #3597 | none |
 | lights | no difference on 41febda30 (asm identical, 220 lines both arms) | left the table with #3596 | none |
-| Corpus module | `_savegame_selftest@3`: 341 vs 380 lines (341 vs 380 on 44cf50686 and on 41febda30; 3592 vs 3627 asm lines) | none: pin `default<O2>` leaves 380 lines, like ours without `_numbers` | ours-only gain; nothing to translate |
+| Corpus module | a corpus function: 341 vs 380 lines (341 vs 380 on 44cf50686 and on 41febda30; 3592 vs 3627 asm lines) | none: pin `default<O2>` leaves 380 lines, like ours without `_numbers` | ours-only gain; nothing to translate |
 
 ## Mechanism, to be checked on the stage dumps before the PR (2026-10-22)
 

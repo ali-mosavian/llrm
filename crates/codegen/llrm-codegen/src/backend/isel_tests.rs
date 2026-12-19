@@ -1144,7 +1144,7 @@ define i16 @f(ptr %a, ptr %b, i16 %n) addrspace(1) {{
     assert!(refused.is_err(), "a memmove of no proved direction was selected");
 }
 
-/// Corpus render/pal `_pal_install@3` and game/combat `_combat_radius@3`: a
+/// a corpus function and a corpus function: a
 /// memmove of a few constant bytes whose direction no pass proved stopped the
 /// compile ("a memmove whose direction no pass proved") once MemCpyOpt made one
 /// of a copy chain. It is every load, then every store, as
@@ -2037,7 +2037,7 @@ other:
 
 /// A loop whose test is `a && b` is two branches, and each left for the exit
 /// with the whole exit probability: the loop ran 16 trips where the pin's 32
-/// (`_sys_parse_args@3`'s hot block was 64.5 against 505.8). The branches share
+/// (a corpus function's hot block was 64.5 against 505.8). The branches share
 /// the probability as FindMergedConditions does, so the loop block is 32 times
 /// its entry.
 #[test]
@@ -4707,7 +4707,7 @@ done:
 
 /// A parameter live across calls and stores through pointers is reloaded
 /// from its own argument cell, which no pointer reaches: qcport's
-/// savegame_load copied every parameter into a frame slot first, 608 copies
+/// A corpus function copied every parameter into a frame slot first, 608 copies
 /// over corpus, each read far from bp.
 #[test]
 #[ignore = "AM-CD-1: without the spiller route the greedy spills a parameter to a frame slot, not its argument cell"]
@@ -4734,7 +4734,7 @@ define void @f(i16 %a, i16 %b, i16 %c, i16 %d, ptr %p) addrspace(1) {
 }
 
 /// A spill reload whose only reader is a push is the push's memory
-/// operand: qcport's savegame_load reloaded each spilled argument into ax to
+/// operand: a corpus function reloaded each spilled argument into ax to
 /// push it, a byte more each than BCC's `push [bp-n]`.
 #[test]
 fn test_a_reload_pushed_is_pushed_from_memory() {

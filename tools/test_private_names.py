@@ -23,7 +23,8 @@ ALLOWLIST = ROOT / "tools" / "private_names_allowlist.toml"
 
 def _git(*args: str) -> list[str]:
     done = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
-    assert done.returncode == 0 or (args[0] == "grep" and done.returncode == 1), done.stderr  # grep exits 1 for no match
+    if done.returncode not in ((0, 1) if args[0] == "grep" else (0,)):  # grep exits 1 for no match; a bad pattern or revision is 2 or 128
+        raise RuntimeError(f"git {' '.join(args)} exited {done.returncode}: {done.stderr.strip()}")
     return [line for line in done.stdout.split("\n") if line]
 
 
@@ -70,3 +71,14 @@ def test_every_entry_is_dated_and_says_why():
     for path, entry in allowed().items():
         assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", entry.get("since", "")), path
         assert entry.get("reason"), path
+
+
+def test_a_git_command_that_fails_stops_the_scan():
+    """A scan whose `git grep` failed read as "0 hits, clean": only exit codes 0 and 1 of grep, and 0 of the rest, are an answer."""
+    import pytest
+
+    with pytest.raises(RuntimeError):
+        _git("grep", "-E", "-e", "(", "--", "tools/test_private_names.py")
+    with pytest.raises(RuntimeError):
+        _git("ls-tree", "-r", "--name-only", "no-such-revision")
+    assert _git("grep", "-c", "-e", "no" + "-such-text-" + "anywhere", "--", "tools/test_private_names.py") == []

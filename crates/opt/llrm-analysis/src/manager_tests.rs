@@ -977,7 +977,7 @@ entry:
 /// A body whose parameters changed with no instruction touched kept its
 /// point values: `remove_parameter` logged nothing, so the body's mark stood
 /// and `Summaries` kept facts naming the parameter by its old position
-/// (`LLRM_CHECK_SUMMARIES` on corpus -Omax: _ent_lights_apply@3.constprop.1
+/// (`LLRM_CHECK_SUMMARIES` on corpus -Omax: a corpus function
 /// differed from scratch; a caller instantiating the summary read the wrong
 /// actual).
 

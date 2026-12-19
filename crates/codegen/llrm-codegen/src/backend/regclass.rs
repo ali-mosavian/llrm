@@ -1447,7 +1447,7 @@ mod tests {
         assert!(webs.get(&entry_segment).is_some());
     }
     /// A reload made for a stored word: the spiller gave it its parent's class,
-    /// {EBX} (ls.c `_ls_animate@3`, `[abs+516 + %53 + v16] := mov %51`), where
+    /// {EBX} (a corpus function, `[abs+516 + %53 + v16] := mov %51`), where
     /// its instructions only store it. Recomputed, it is confined to
     /// nothing and the base keeps the address class.
     #[test]
