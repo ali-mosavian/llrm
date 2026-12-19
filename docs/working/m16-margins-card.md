@@ -21,3 +21,5 @@ Nib against plain C at -Os (code bytes, 2026-12-19, 18d07e7956): Nib emits 22 to
 | A file passed as a parameter where C uses globals | a spill in each call loop of jpeg's `receive` and `get_bit` | program shape |
 
 The frontend gaps found are a scope-end drop of a local bound to a string literal (38 sites) and the copies a moved `File` leaves (two 128 B copies per open).
+
+Parked, 2026-12-19: the moved `File`'s copies. Emptying the source at a move ends in exact zero stores that GVN forwards to the reader's `pos`/`len` loads, which kills the copy loop. Without that emptying, the stores merge into one memset, the loads stay and so does the loop (+88 B at -Os on `io_skeleton`). The pin's `opt -O2` keeps the loop on both inputs, and the pin's m16 clang puts allocas in space 0 (no `A5`) as ours does, so this is no pin gap. The forwarding steps through the reader's `addrspacecast` in both LLVM and ours (`stripAndAccumulateConstantOffsets`), so that cast is not what stops it.
