@@ -522,11 +522,11 @@ impl llrm_target::Target for M64 {
                             // Tuning.
                             pie_scaled_symbol: true,
                             // DEVIATE MUL-OS64 (owner x86-m64, exit
-                            // 2027-06-30): the m32 MUL-OS entry at m64; gcc
+                            // 2027-03-13): the m32 MUL-OS entry at m64; gcc
                             // keeps the 3-byte `imul` at -Os where the pin
                             // makes `mov; shl; sub` (x * 31). Row MUL-OS64.
                             imul_at_size: true,
-                            // DEVIATE SD447 (owner x86-m64, exit 2027-06-30):
+                            // DEVIATE SD447 (owner x86-m64, exit 2027-03-13):
                             // see Tuning.
                             imul_over_chains: true,
                             // TRIAL-CAP (`Tuning::trial_insts_max`), as
