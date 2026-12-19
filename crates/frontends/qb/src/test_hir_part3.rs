@@ -905,7 +905,7 @@ fn test_vbdos_erase_uses_typed_stack_call_with_the_established_contract() {
     assert!(!after.lines().next().unwrap().contains("add sp"), "{assembly}");
 }
 
-/// d_poly's SIN must stay an inline float value, not become B$SIN or cross
+/// Corpus module's SIN must stay an inline float value, not become B$SIN or cross
 /// CALL.
 #[test]
 fn test_qb_inline_sin_is_inline_x87_without_a_runtime_call() {

@@ -1,5 +1,5 @@
 //! At `-Os` a private callee called three times is not inlined when its copies
-//! are bigger than its body (AM-RC-1: corpus `pl_trace.c` `pl_box_axis`, 21
+//! are bigger than its body (AM-RC-1: corpus unit `pl_box_axis`, 21
 //! size units a copy of ~70 B, +181 B inlined). The callee that goes with its
 //! last call is inlined only where the byte-priced trial (SZ2) says the
 //! caller is smaller. Needs the pinned clang (`LLRM_PIN_CLANG`) and the Open

@@ -714,7 +714,7 @@ impl Integers {
 /// A signaling compare of a value with `+0.0` (`fldz`) is `ftst`: no `fldz;
 /// fxch`, nor the `fstp` that drops the zero (gcc's `*cmpfp_0`); the `fldz`
 /// goes once nothing reads it. A zero read by several compares is tested by
-/// each (MachineCSE leaves one): corpus d_alias's transform loop ran 0.83M
+/// each (MachineCSE leaves one): corpus module's transform loop ran 0.83M
 /// more 486 clocks when only a zero of its own became `ftst`. One compare keeps
 /// the zero: where the value dies there and something else keeps the zero
 /// live, `fcomp st(1)` pops the value where `ftst` needs `fstp st(0)`.

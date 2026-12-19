@@ -901,7 +901,7 @@ mod tests {
 
     #[test]
     fn test_register_cycle_retains_every_virtual_definition() {
-        // R_WALK stopped at parcopy: values 11 and 12 were read but undefined.
+        // Corpus module stopped at parcopy: values 11 and 12 were read but undefined.
         let mut first = grouped(_reg(RegId::AX), _reg(RegId::CX), 1);
         first.defines = vec![11];
         first.uses = vec![1];

@@ -1,6 +1,6 @@
 """Which in-loop instructions the pin's early MachineLICM removes at m16, by kind (docs/working/early-machinelicm.md).
 
-    mlicm_kinds.py LLRM_C LEVEL MODULE...      (corpus module names, e.g. mdl_ai cmd sc ent weapons)
+    mlicm_kinds.py LLRM_C LEVEL MODULE...      (corpus module names, e.g. Corpus module cmd sc ent weapons)
 
 Per function, the pin's `llc -O2` with and without `-disable-machine-licm` on our IR; an instruction line (AT&T, operands as printed) is
 in a loop when it lies between a label and a later branch back to it. Prints, per kind (the mnemonic and the shape of the operands), the

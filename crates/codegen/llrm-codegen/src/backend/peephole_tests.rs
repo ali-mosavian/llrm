@@ -2179,7 +2179,7 @@ fn test_fusion_preserves_a_virtual_dataflow_anchor() {
 
 #[test]
 fn test_indirect_call_target_is_physically_live_into_the_call() {
-    // qcport's mdl_ai lost value#47 after fusion removed the function pointer
+    // corpus module lost value#47 after fusion removed the function pointer
     // load.
     let (bx, cx) = (rl(RegId::BX, 2), rl(RegId::CX, 2));
     let cell = Loc::Mem(mem(frame(-4), 2, RegId::BP, 0, 2));
@@ -3301,7 +3301,7 @@ fn test_constant_sum_does_not_drop_a_predecessor_source_anchor() {
 
 #[test]
 fn test_folded_culling_address_drops_only_unobserved_arithmetic() {
-    // r_walk's shared +8 address was folded into its loads but left MOV AX,SI /
+    // Corpus module's shared +8 address was folded into its loads but left MOV AX,SI /
     // ADD AX,8.
     for flag_user in [Some("add"), Some("adc"), None] {
         let (ax, si, di) = (rl(RegId::AX, 2), rl(RegId::SI, 2), rl(RegId::DI, 2));

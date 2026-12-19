@@ -627,7 +627,7 @@ fn test_static_array_formal_uses_a_lower_bound_adjusted_descriptor() {
     assert_eq!(descriptor_fixups, [row(0, 1, "segment", data), row(2, 2, "group", 1), row(10, 1, "segment", data)]);
 }
 
-/// MOD_TEX first passed a static AD to RDIM, then addressed its far allocation
+/// Corpus module first passed a static AD to RDIM, then addressed its far allocation
 /// through DGROUP.
 #[test]
 fn test_dynamic_directive_makes_a_bounded_numeric_array_runtime_owned() {

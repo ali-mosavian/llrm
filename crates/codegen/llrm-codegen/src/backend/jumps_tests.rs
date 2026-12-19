@@ -959,7 +959,7 @@ fn test_a_sahf_is_not_an_anchor_and_stays_on_every_path() {
 /// A block with a branch before its last two (`jne A; ...; jne B; jmp C`, B
 /// laid out next) had its final jump taken for a fall-through and the branch
 /// reversed: three ways out and no instruction choosing among them, and
-/// A corpus unit, `triggers.c` and `sb_build.c` failed the verifier at
+/// A corpus unit, corpus unit and corpus unit failed the verifier at
 /// -O1/-O2/-O3.
 #[test]
 fn test_a_block_with_an_inner_branch_keeps_a_way_out_the_verifier_can_read() {
@@ -988,7 +988,7 @@ fn test_a_block_with_an_inner_branch_keeps_a_way_out_the_verifier_can_read() {
 
 /// A branch before the shared tail named a block its arm's successors no longer
 /// listed after the merge: the block was dropped as unreachable and the branch
-/// jumped nowhere (corpus `sb_build.c` -O2, "a jump to L1_149, which is
+/// jumped nowhere (corpus unit -O2, "a jump to L1_149, which is
 /// nowhere").
 #[test]
 fn test_a_branch_before_the_shared_tail_keeps_its_target_a_successor() {

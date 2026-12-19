@@ -8,7 +8,7 @@ define i16 @is104(ptr %a) addrspace(1) {\n  %n = tail call addrspace(1) i32 @fte
 declare i32 @ftell(ptr) addrspace(1)\n";
 
 /// `ftell(a) == 104` joined the halves (`shl edx,16; movzx eax,ax; or eax,edx;
-/// cmp eax,104`, 56 sites in corpus savegame.c, +357 B at -Os) where old
+/// cmp eax,104`, 56 sites in corpus unit, +357 B at -Os) where old
 /// compared them (`xor ax,104; or ax,dx`): only a compare with zero was split.
 #[test]
 fn test_a_pair_equal_to_a_constant_is_not_joined() {

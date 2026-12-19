@@ -2417,7 +2417,7 @@ fn a_scaled_index_gives_way_to_a_pointer_that_takes_the_exit_test() {
 }
 
 /// Where the counter is read as a value too, it stays, and a pointer beside it
-/// is a register more (m16 r_walk spilled it every trip, +3% clocks): the
+/// is a register more (m16 corpus module spilled it every trip, +3% clocks): the
 /// scaled index stays.
 #[test]
 fn a_counter_read_as_a_value_keeps_the_scaled_index() {

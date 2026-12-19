@@ -57,10 +57,10 @@ Top 20 functions by (ours - pin with the pass), m16 -Os; the last column is the 
 |---|---|--:|--:|--:|---|
 | host.c | _host_console_result@3 | 963 | 717 | 719 | addr 1 |
 | ent.c | _ent_load_world@3 | 1388 | 1247 | 1372 | addr 134 |
-| triggers.c | _ent_move_trigs@3 | 982 | 850 | 998 | addr 147 |
+| Corpus unit | _ent_move_trigs@3 | 982 | 850 | 998 | addr 147 |
 | sc.c | _sc_selftest@3 | 2006 | 1877 | 1860 | addr 31, empty -37 |
 | dl.c | _dl_selftest@3 | 595 | 518 | 557 | addr 39 |
-| savegame.c | _savegame_load@3 | 1081 | 1005 | 1053 | addr 46, empty 7 |
+| Corpus unit | _savegame_load@3 | 1081 | 1005 | 1053 | addr 46, empty 7 |
 | weapons.c | _pl_fire@3 | 1356 | 1285 | 1360 | addr 75 |
 | d_faces.c | _clip_w@3 | 228 | 162 | 164 | empty 2 |
 | doors.c | _ent_move_doors@3 | 542 | 476 | 528 | addr 51 |
@@ -69,12 +69,12 @@ Top 20 functions by (ours - pin with the pass), m16 -Os; the last column is the 
 | mod.c | _mod_unload@3 | 302 | 242 | 242 | none |
 | d_faces.c | _d_draw_faces@3 | 1328 | 1275 | 1384 | addr 114 |
 | item.c | _item_take_weapon@3 | 108 | 57 | 60 | none |
-| mdl_ai.c | _mdl_tick@3 | 155 | 104 | 117 | addr 13 |
-| triggers.c | _ent_use_targets@3 | 256 | 208 | 238 | addr 30 |
-| d_alias.c | _d_mdl_visible@3 | 343 | 298 | 310 | addr 17, empty -4 |
-| pl_trace.c | _pl_trace@3 | 233 | 189 | 268 | addr 79 |
-| savegame.c | _savegame_save@3 | 537 | 494 | 502 | addr 8 |
-| mod_tex.c | _mod_load_textures@3 | 442 | 400 | 410 | addr 11 |
+| Corpus unit | _mdl_tick@3 | 155 | 104 | 117 | addr 13 |
+| Corpus unit | _ent_use_targets@3 | 256 | 208 | 238 | addr 30 |
+| Corpus unit | _d_mdl_visible@3 | 343 | 298 | 310 | addr 17, empty -4 |
+| Corpus unit | _pl_trace@3 | 233 | 189 | 268 | addr 79 |
+| Corpus unit | _savegame_save@3 | 537 | 494 | 502 | addr 8 |
+| Corpus unit | _mod_load_textures@3 | 442 | 400 | 410 | addr 11 |
 
 Where it says `addr`, the pin's address sinking explains up to that many instructions of the function's excess; `none` or a small number means the excess is something else (copies, far pointers: `docs/working/instruction-gap-vs-pin.md`).
 
@@ -130,7 +130,7 @@ No implementation: the measurement says the lever is not address arithmetic. Cor
 - Ours has fewer `lea` than the pin with sinking (2118 against 2264): the address arithmetic is already folded.
 - The pin's 4231 instructions are 1906 `lea`, 759 spills and 1157 reloads. Operand forms barely move: scaled-index operands 521 against 519, `reg+reg` forms -53/+45. The 8086-legal forms are what ours already forms (isel rebuilds the address in the user block); the sinking buys no new form.
 - Per function (701 functions, `perfn-qcport16-Os`): ours 76457, pin 74952, pin without 78643, so ours already holds 59% of the pin's gain; the 4132-instruction excess is offset by 2627 where ours is smaller. The residual 1505 is not `lea`.
-- `pl_trace` (AM-C2's worst, +79 attributed): the with/without diff is x87 spill slots and block order, not addresses.
+- corpus module (AM-C2's worst, +79 attributed): the with/without diff is x87 spill slots and block order, not addresses.
 
 Decision: no PR; AM-C2's address-form premise is withdrawn, the residual 1505 instructions (2.0%) belong to the register-pressure rows (spill and reload counts), not to CodeGenPrepare. Owner w-4.
 3. The rest of the table: unchanged (each below 0.15% on these inputs).

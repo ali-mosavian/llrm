@@ -841,7 +841,7 @@ entry:
     }
 
     /// `llvm.smax.i16` and its kin, which SCEV's exit values and InstCombine
-    /// now emit, were refused by isel (item.c, cmd.c, mdl_ai.c): a compare and
+    /// now emit, were refused by isel (item.c, cmd.c, corpus unit): a compare and
     /// a select, with the same answers.
     #[test]
     fn test_a_min_or_max_becomes_a_compare_and_a_select() {

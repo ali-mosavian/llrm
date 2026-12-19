@@ -145,7 +145,7 @@ fn test_a_pointer_never_accessed_does_not_take_the_test() {
 }
 
 /// LTF3: a counter tested against a constant holds no register for its bound,
-/// which the pointer's end value would (m16 snd_mix lost `dec cx; jnz` for a
+/// which the pointer's end value would (m16 corpus module lost `dec cx; jnz` for a
 /// compare with a spilled bound, +2.3M clocks).
 #[test]
 fn test_a_counter_ending_at_a_constant_keeps_its_test() {
@@ -192,7 +192,7 @@ exit:
 
 /// LTF3: a constant end that `ivzero` moves to zero tests as cheaply as the
 /// counter's zero: `%x` starts at a constant and only addresses `@g` (m16
-/// mod_tex kept `dec eax` beside the offset, 7 B more).
+/// Corpus module kept `dec eax` beside the offset, 7 B more).
 #[test]
 fn test_a_constant_end_moved_to_zero_takes_the_test_from_a_counter_ending_at_zero() {
     let (changed, after) = folded(

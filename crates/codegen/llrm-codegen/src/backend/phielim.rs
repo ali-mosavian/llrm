@@ -1044,7 +1044,7 @@ mod tests {
 
     #[test]
     fn test_unsplit_keeps_virtual_edge_copy_anchors() {
-        // qcport's snd_mix lost value#259 when unsplit treated two no-byte
+        // corpus module lost value#259 when unsplit treated two no-byte
         // edge-copy anchors as empty and bypassed the blocks defining the phi.
         let jump_branch = branch(1, None, "je", 1 << 33);
         let anchor =

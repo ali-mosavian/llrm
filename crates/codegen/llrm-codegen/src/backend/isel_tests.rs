@@ -4578,7 +4578,7 @@ b4:
     assert!(got.iter().any(|one| one == "call far ptr _q_rsqrt"), "{got:#?}");
 }
 
-/// r_walk.c's `r_recursive_world_node`: three values live across a float
+/// Corpus unit's `r_recursive_world_node`: three values live across a float
 /// compare, one spilled and reloaded into ax between `fnstsw ax` and
 /// `sahf`. The branch went on garbage flags and the far wall was not drawn.
 #[test]

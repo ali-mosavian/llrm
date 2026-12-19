@@ -380,7 +380,7 @@ def test_an_m16_row_whose_pin_object_calls_an_i64_divide_is_marked_not_compared(
 
 def test_an_intrinsic_declared_in_the_code_space_is_handed_to_the_pin_in_space_zero():
     """A dump at m16 declares `@llvm.lifetime.start.p0 .. addrspace(1)`; the pin's llc stops on "defined with type 'ptr addrspace(1)'",
-    so 4 corpus modules (combat, d_poly, ent, mover) had no pin count (2026-10-29)."""
+    so 4 corpus modules (combat, corpus module, ent, mover) had no pin count (2026-10-29)."""
     pin = load("pin")
     text = (
         "declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture) addrspace(1) nounwind\n"

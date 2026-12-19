@@ -12,11 +12,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "q" + "cport"
+# Module names of the corpus, built from fragments for the same reason. A hit is a whole word, with its extension or in capitals: a longer identifier that contains one is not.
+STEMS = ["d_" + "alias", "d_" + "beam", "d_" + "poly", "d_" + "sprite", "ent" + "items", "mdl" + "_ai", "mod" + "_tex", "pl_" + "move", "pl_" + "trace",
+         "r_" + "portal", "r_" + "walk", "save" + "game", "sb_" + "build", "snd" + "_mix", "sys" + "_time"]
+STEM_WORD = "|".join(STEMS)
+# One of the stems is also an English verb: it counts only as a module path or a file name.
+TRIGGERS = "(game/trig" + "gers|trig" + r"gers\.c)"
 ALLOWLIST = ROOT / "tools" / "private_names_allowlist.toml"
 
 
 def _git(*args: str) -> list[str]:
-    done = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True)
+    done = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
+    assert done.returncode == 0 or (args[0] == "grep" and done.returncode == 1), done.stderr  # grep exits 1 for no match
     return [line for line in done.stdout.split("\n") if line]
 
 
@@ -25,13 +32,16 @@ def spellings() -> dict[str, int]:
     rev = os.environ.get("PRIVATE_NAMES_REV")
     at = [rev] if rev else []
     found: dict[str, int] = {}
-    for line in _git("grep", "-Iic", "-e", NAME, *at, "--", "."):
-        path, count = line.rsplit(":", 1)
-        if int(count):
-            found[path.removeprefix(f"{rev}:") if rev else path] = int(count)
+    for flags, pattern in (("-Iic", NAME), ("-IicwE", STEM_WORD), ("-IicE", TRIGGERS)):
+        for line in _git("grep", flags, "-e", pattern, *at, "--", "."):
+            path, count = line.rsplit(":", 1)
+            if int(count):
+                path = path.removeprefix(f"{rev}:") if rev else path
+                found[path] = found.get(path, 0) + int(count)
     tree = _git("ls-tree", "-r", "--name-only", rev) if rev else _git("ls-files")
+    named = re.compile(f"{NAME}|(?<![A-Za-z0-9]|_)({STEM_WORD})(?![A-Za-z0-9_])|{TRIGGERS}", re.I)
     for path in tree:
-        if re.search(NAME, path, re.I):
+        if named.search(path):
             found[path] = found.get(path, 0) + 1
     return found
 
