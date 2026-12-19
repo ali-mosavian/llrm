@@ -171,7 +171,7 @@ fn memory_effects_meet_by_location() {
 
 /// A call to a location the mask says is constant modified it: the meet of the
 /// providers' answers stayed `ModRef`, so EarlyCSE kept the second load of a
-/// constant table after a call (QCport `config.c`, +34 B over three modules).
+/// constant table after a call (corpus `config.c`, +34 B over three modules).
 #[test]
 fn a_call_cannot_modify_what_the_mask_says_is_constant() {
     let (mut provider, _) = Fixed::new(AliasResult::MayAlias, ModRefInfo::ModRef);

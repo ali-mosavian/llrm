@@ -18,7 +18,7 @@ pub fn require_verification() {
 /// Whether the compiler checks its own work (`LLRM_VERIFY`, any value but `0`,
 /// or `-fverify-ir`): the program a frontend made, what each pass returned and
 /// what each machine phase returned. Off in a user's compile, as LLVM's release
-/// builds leave the IR verifier off; tests, the gate, torture and the QCport
+/// builds leave the IR verifier off; tests, the gate, torture and the corpus
 /// run set it, so a frontend or a phase that breaks an invariant is caught in
 /// every gate run.
 pub fn verifying() -> bool {

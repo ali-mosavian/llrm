@@ -3920,7 +3920,7 @@ impl PassManager {
             // needs, so the required analyses are made before
             // a function pass and not before every pass (a module pass that
             // changes the module drops them, so they were made
-            // for nothing: 2% of the -O1 compile of QCport).
+            // for nothing: 2% of the -O1 compile of corpus).
             let outer = spanned("outer analyses", || analyses.outer(module));
             // The module analyses every run of the pass preserved.
             let mut kept: HashSet<TypeId> = analyses.results.keys().copied().collect();

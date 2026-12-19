@@ -32,7 +32,7 @@
 //! prefixed `lea` itself or the pin gains a real-mode model; reviewed
 //! 2026-11-30.
 //!
-//! Known row of LU1: QCport `d_faces.c` -Os, `_clip_w` (six near float arrays
+//! Known row of LU1: corpus `d_faces.c` -Os, `_clip_w` (six near float arrays
 //! on one index, an x87 loop) is 6262 B against main's 6208. The model rates
 //! the scaled solution at 10 instructions (9 registers, 2 recurrences) and the
 //! pointer recurrences at 13 (9 registers, 9 recurrences), so it keeps the
@@ -46,7 +46,7 @@
 //! the four addressing registers; reviewed 2026-11-30.
 //!
 //! Its -O2 cost is measured, not counted statically (static counts said
-//! smaller): QCport's 61-frame BENCH run in the dosrun emulator, every object
+//! smaller): corpus's 61-frame BENCH run in the dosrun emulator, every object
 //! main's but `d_faces.obj` (the DFACES-DYN harness: build.py, run.py).
 //! Executed instructions: main 485,835,518; parity +2,383,382 (+0.49%); head
 //! +2,816,018 (+0.58%), so this charge adds +432,636 (+0.09%). The parity loss

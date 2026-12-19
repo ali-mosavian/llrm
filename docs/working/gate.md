@@ -33,7 +33,7 @@ flowchart LR
 | `gate` | one job per group in `[groups]`, each `gate.py run --group G` on the shared target directory; `fail-fast` is off | every step of the group passes or is skipped. Logs are uploaded as `logs-G` |
 | `ci` | one status for the run | plan succeeded, build did not fail, no gate job failed or was cancelled |
 
-`GATE_ALLOW_MISSING=1` is set by the workflow only: a step whose tool is not on the runner (Turbo C++, CodeView, QCport's Borland C, QuickBASIC, `perf`) is SKIPPED with the reason instead of failing, and so are the run languages and test binaries that need one. Hosted runners have no instruction counters, so `measure` and the counter-reading tests are skipped.
+`GATE_ALLOW_MISSING=1` is set by the workflow only: a step whose tool is not on the runner (Turbo C++, CodeView, corpus's Borland C, QuickBASIC, `perf`) is SKIPPED with the reason instead of failing, and so are the run languages and test binaries that need one. Hosted runners have no instruction counters, so `measure` and the counter-reading tests are skipped.
 
 CI is a status; it is not a required check, so no merge waits for it. Every step a merge is expected to pass is the same step `gate.py run` runs locally.
 
@@ -98,7 +98,7 @@ Every step exits 0 to pass, 77 when SKIPPED, and anything else to fail. A cargo 
 | `identity` | `tests/toolchain.rs` `test_the_identity_gate_passes` | the compiler built against itself makes identical objects | identity |
 | `turbo` | Turbo Debugger sessions (`tests/turbo.rs`) | the debugger shows the same values | reference |
 | `cv4` | Microsoft LINK and CodeView sessions (`tests/cv4.rs`) | pass | reference |
-| `qcport` | `tools/qcport-run-cc.py` | QCport built by llrm-cc draws what the Borland build draws | reference |
+| `qcport` | `tools/qcport-run-cc.py` | Corpus built by llrm-cc draws what the Borland build draws | reference |
 | `dos-slow` | `tools/dosbatch` tests marked `slow_dos` | pass | dos |
 | `measure` | `tools/measure.py check` | no compile-cost or growth rise past `[measure]` | cost |
 

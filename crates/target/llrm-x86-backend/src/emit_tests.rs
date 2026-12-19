@@ -310,7 +310,7 @@ fn a_shift_by_cl_reads_cl() {
 }
 
 /// `lea ax, [index*4 + 160]` at m16 was refused ('a lea of a symbol and a
-/// scaled index at m16': QCport's menu.c and sbar.c under the DAG default):
+/// scaled index at m16': a corpus unit and sbar.c under the DAG default):
 /// 16-bit addressing has no scale, so the index is shifted first.
 #[test]
 fn a_lea_of_a_constant_and_a_scaled_index_at_m16_shifts_the_index() {

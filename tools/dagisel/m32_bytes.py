@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Final code bytes per QCport module at m32: the old selector, the DAG path and the pin's llc on the same IR.
+"""Final code bytes per corpus module at m32: the old selector, the DAG path and the pin's llc on the same IR.
 
     tools/dagisel/m32_bytes.py LLRM_C [--level=-Os] [--jobs N] [--out FILE]
 

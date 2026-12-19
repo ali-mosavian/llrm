@@ -23,10 +23,10 @@ valgrind --tool=callgrind --callgrind-out-file=CLANG.cg "$(tools/pin_clang.py)" 
 
 A bare `clang` on PATH is the distro's 20.1.8, a different pass pipeline: its Ir is not the pin's. The pin profile's `Profiled target:` line must name the pin's path.
 
-QCport's pin side adds `-std=gnu89 -DQCPORT_NATIVE_TEST` and QCport's `-I` set. `-w` only silences warnings.
+Corpus's pin side adds `-std=gnu89 -DQCPORT_NATIVE_TEST` and a corpus unit set. `-w` only silences warnings.
 
 `-o` goes to a real file (`/dev/null` skips the object write: emit reads 0). The number is the `summary:` line of OUT.cg, written
-in the body as `d_faces qbq-llrm: BASE -> NEW M Ir`. Other programs (QCport's `render/d_faces.c`, which needs its struct-size
+in the body as `d_faces qbq-llrm: BASE -> NEW M Ir`. Other programs (a corpus unit, which needs its struct-size
 asserts removed at m32; see `qcsrc`) may be added, labelled with the program's name.
 
 The per-bucket table: `tools/ledger/ledger4.py` on `callgrind_annotate --inclusive=yes --threshold=100 OUT.cg` (inputs by `LEDGER_OURS`, `LEDGER_CLANG`, `LEDGER_OT`, `LEDGER_PT`, all four required: no default file is read, positional arguments are refused, `--detail` lists the functions), and

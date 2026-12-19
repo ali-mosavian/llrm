@@ -21,7 +21,7 @@ d_faces -O2 (board command, release profile; funcattrs-port's dist read on 62d45
 | # | Change | Gate | Date |
 |---|---|---|---|
 | S1 | `Accesses` keeps only the kind of each instruction (Def, Use, none) and, per call, `BasicAA::get_mod_ref_info` asked on first use; `PlainAccesses` stops asking `Annotated` and `CallFootprints` | structure identical (`LLRM_CHECK_CLOBBERS`); d_faces Ir pair; objsweep unchanged | PR 11-20 |
-| S2 | `AliasQuery` asks `AAResults::alias(MemoryLocation::get(inst))` per pair with an `AAQueryInfo` cache; `MemRef` leaves the walker | walker answers vs the shadow (`answer_is_safe`) on all corpus IRs; Ir pair; objsweep and QCport objects | 12-04 (estimate) |
+| S2 | `AliasQuery` asks `AAResults::alias(MemoryLocation::get(inst))` per pair with an `AAQueryInfo` cache; `MemRef` leaves the walker | walker answers vs the shadow (`answer_is_safe`) on all corpus IRs; Ir pair; objsweep and corpus objects | 12-04 (estimate) |
 | S3 | Other readers of `Annotated` (`memory.rs` `Unit::annotated`, `references.rs`, `licm/mod.rs`, `loopaccessinfo.rs`, `lazyvalueinfo.rs`) move to `AAResults` or `Unit` queries; `Annotated` deleted | no reader left; parity registry row | 12-11 (estimate; depends on funcattrs-port's range-source swap, date theirs) |
 
 Interface with funcattrs-port: S1 and S2 do not touch `Annotated`'s result type or ranges; S3 starts after their swap lands. Open until S1: whether `OptimizeUses` (the optimized-use names the shadow ignores, `optimized_uses`) is needed at build or only on first walk; the pin does it at build, so S1 keeps it at build over `AAResults`.

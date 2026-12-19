@@ -17,4 +17,4 @@ Blocker B1 (D20): ours folds branches after placement has laid the blocks out an
 | 9 | `RemoveDeadBlock` L213, `setCommonTailEdgeWeights` L1259 | dead blocks pruned in `_prune`; edge weights follow `BlockOdds` | none | 11-04 (check only) |
 | 10 | EH-scope checks L1434, debug-info copies L1370-1401, pseudo-probe L376-417 | N/A (no EH/debug/probes in the DOS path) | none | n/a |
 
-Each step: fail-first test on the symptom, objsweep (568 objects) and QCport 260 objects for bytes, 70-program bench for taken branches and clocks; a step lands once it builds and passes the runner's gate, numbers go in the PR.
+Each step: fail-first test on the symptom, objsweep (568 objects) and corpus 260 objects for bytes, 70-program bench for taken branches and clocks; a step lands once it builds and passes the runner's gate, numbers go in the PR.

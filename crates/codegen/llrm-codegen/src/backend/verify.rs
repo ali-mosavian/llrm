@@ -893,7 +893,7 @@ mod tests {
     }
 
     /// `ecx:[bx]`, a call's dword register as the segment of an address, was
-    /// emitted by QCport's `copyrows` and ran; only a segment register can be
+    /// emitted by a corpus unit and ran; only a segment register can be
     /// one.
     #[test]
     fn test_only_a_segment_register_is_the_segment_of_an_address() {

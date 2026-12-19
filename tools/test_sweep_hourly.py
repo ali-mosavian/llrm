@@ -43,12 +43,12 @@ def test_qbrt_notpass_and_compile_fail_are_red_and_the_result_line_is_the_count(
 
 def test_a_new_qcport_kind_is_red_and_a_known_one_is_not():
     text = (
-        "QCport sweep of abc: 65 modules x 4 levels + 466 front-end compiles (39 m16-only), 3 failed compiles, 2 kinds, 1 new\n"
+        "corpus sweep of abc: 65 modules x 4 levels + 466 front-end compiles (39 m16-only), 3 failed compiles, 2 kinds, 1 new\n"
         "  KNOWN #2454: x -- menu -O2\n  NEW: llrm-cc: a byte division -- vid -Os\n  NEW: panic x.rs:N:N: lsr added a memory operation -- matrix.bas -m32 -O1, idioms.bas -m16 -O2\n"
     )
     reds, count = s.parse_qcport(text)
     assert [one.name for one in reds][0] == "qcport:llrm-cc: a byte division -- vid -Os"
-    assert reds[0].probe == [], "a QCport C module is a file outside the tree: it cannot be asked at another build"
+    assert reds[0].probe == [], "a corpus C module is a file outside the tree: it cannot be asked at another build"
     assert reds[1].probe == ["qcport_probe.py", "matrix.bas", "-m32", "-O1", "panic x.rs:N:N: lsr added a memory operation"]
     assert count == "3 failed/726"
 

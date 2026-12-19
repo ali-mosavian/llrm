@@ -2130,7 +2130,7 @@ mod tests {
 
     /// The pass measured each item after a jump in it had grown, against labels
     /// from before: a backward branch whose target also moved looked a byte out
-    /// of reach. 18 of 38 qcport objects came out longer than jwasm's.
+    /// of reach. 18 of 38 corpus objects came out longer than jwasm's.
     #[test]
     fn test_a_jump_growing_before_a_backward_target_leaves_that_branch_short() {
         let mut items = vec![
@@ -2181,7 +2181,7 @@ mod tests {
 
     /// A `jcc rel16` (4 bytes) to a label a `jmp` to it is within short reach
     /// of is a short `jcc` to that `jmp` (2): tuned for size, 141 of
-    /// QCport's 1333 long conditional jumps. One with no such `jmp`, or one
+    /// Corpus's 1333 long conditional jumps. One with no such `jmp`, or one
     /// out of reach, stays.
     #[test]
     fn test_a_long_conditional_jump_goes_through_a_jump_to_its_target_within_reach() {

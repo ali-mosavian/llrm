@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/inlinecost.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/inlinecost.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/inlinecost.rs sha256:f8f0de2f6ca52a5f430246850ebb155cf87c4d1b5560fc6b75a6f97d5a215644 -->
+<!-- src: crates/opt/llrm-transforms/src/inlinecost.rs sha256:bd924e78378dea2b2a8588abfc273b7ca6405e9cd180cc0c13b42c0465ed0841 -->
 
 # inlinecost
 
@@ -114,7 +114,7 @@ each site's cost and threshold beside the existing decision; with
   for the callee that goes with its last call (`(k - 1) * size > k * call +
   frame`) is not taken in the instruction units; those sites are tried in
   bytes (SZ2). The units count the callee's own instructions, not what a
-  copy carries at the site: QCport `pl_box_axis` (9 arguments, floats), 21
+  copy carries at the site: corpus `pl_box_axis` (9 arguments, floats), 21
   units, ~70 B a copy, inlined three times was +181 B. The pin has no byte
   trial; its `OptSizeThreshold` alone decides.
 - D9: `noipa` (GCC's; LLVM has no IR form) is `Never` before any other

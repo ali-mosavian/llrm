@@ -1,6 +1,6 @@
 # CodeGenPrepare: the pin's transforms against ours
 
-The largest codegen gap: with the pin's pass off (`llc -disable-cgp`, 77 IRs: 12 bench programs at m32, 65 QCport modules at m16, `default<O2>` IR) the code grows by **+4456 instructions / +21337 B (5.6%) at -O2** and +4061 / +19398 B at -Os (`docs/working/codegen-ablation.md`, funcattrs-port's #3628). Pin: `CodeGenPrepare.cpp` at d1106deb71cc. Owner: w-4. Plan note 2026-11-02; first code PR 2026-11-06.
+The largest codegen gap: with the pin's pass off (`llc -disable-cgp`, 77 IRs: 12 bench programs at m32, 65 corpus modules at m16, `default<O2>` IR) the code grows by **+4456 instructions / +21337 B (5.6%) at -O2** and +4061 / +19398 B at -Os (`docs/working/codegen-ablation.md`, funcattrs-port's #3628). Pin: `CodeGenPrepare.cpp` at d1106deb71cc. Owner: w-4. Plan note 2026-11-02; first code PR 2026-11-06.
 
 ## What the pass does on these inputs
 
@@ -22,7 +22,7 @@ Address-mode sinking is 97% of the pass's worth at -O2 (the parts sum to a littl
 
 ## The premise, tested on our backend (2026-10-23)
 
-The 21 KB is the pin's `llc` without its own pass; the question for us is whether our backend loses the same. Same IR for both: our mid-end's output at the switchconv stage of the 65 QCport modules (m16), compiled by our backend and by the pin's `llc` with and without the pass (`leacmp.py`, instructions and `lea` counted in the assembly):
+The 21 KB is the pin's `llc` without its own pass; the question for us is whether our backend loses the same. Same IR for both: our mid-end's output at the switchconv stage of the 65 corpus modules (m16), compiled by our backend and by the pin's `llc` with and without the pass (`leacmp.py`, instructions and `lea` counted in the assembly):
 
 | -Os | instructions | `lea` |
 |---|--:|--:|
@@ -46,8 +46,8 @@ A `lea` count covers address folding only. Per function, on the same IR (`perfn.
 |---|--:|---|---|---|--:|
 | m32, 71 programs, -Os (like-for-like) | 161 | 4912 / 5048 / 5119 | 16: 1287 / 1271 / 1343 | 41 functions, excess 151, of which the pin's address effect covers 20 | 287 |
 | m32, 71 programs, -O2 | 158 | 9247 / 8414 / 8573 | 17: 3540 / 3317 / 3489 | 64 functions, excess 1020, of which the pin's address effect covers 76 | 187 |
-| m16, 65 QCport modules, -Os (trend) | 701 | 76457 / 74952 / 78643 | 296: 56789 / 55574 / 59317 | 366 functions, excess 4132, of which the pin's address effect covers 1544 | 2627 |
-| m16, 65 QCport modules, -O2 | 575 | 93233 / 88311 / 92783 | 299: 76419 / 72296 / 76805 | 357 functions, excess 7051, of which the pin's address effect covers 2218 | 2129 |
+| m16, 65 corpus modules, -Os (trend) | 701 | 76457 / 74952 / 78643 | 296: 56789 / 55574 / 59317 | 366 functions, excess 4132, of which the pin's address effect covers 1544 | 2627 |
+| m16, 65 corpus modules, -O2 | 575 | 93233 / 88311 / 92783 | 299: 76419 / 72296 / 76805 | 357 functions, excess 7051, of which the pin's address effect covers 2218 | 2129 |
 
 At **m32, like-for-like**, CGP changes 16-17 of about 160 functions in the pin; there ours is at the pin's level with the pass at -Os (1287 against 1271, 1343 without) and at its level without it at -O2 (3540 against 3317, 3489 without). The corpus's -O2 excess (1020) is the multiply chains (`docs/working/instruction-gap-vs-pin.md`, DEVIATE M1); 76 of it lies in functions the address sinking touches. At **m16** the pass changes 296 of 701 functions at -Os; ours is between the two (56789 against 55574 and 59317), and 1544 of the 4132 instructions of excess lie in functions where the pin's address sinking is worth that much (37%), against a deficit of 2627 elsewhere. The m16 comparison is a trend: the pin's code16 addresses with 32-bit scaled registers; the 8086 forms (`[bx|bp]+[si|di]+disp`, no scale) limit what sinking can give us, so 1544 is an upper bound.
 
@@ -119,7 +119,7 @@ Decision, to be confirmed: **m32** is matched, so for m32 the slot is a numbered
 
 ### C2 experiment result (2026-10-23)
 
-No implementation: the measurement says the lever is not address arithmetic. QCport m16 -Os, 65 IRs (`addrforms.py`, `addrforms2.py`; the pin's `llc` with and without address sinking, `CGP_OFF=addr`):
+No implementation: the measurement says the lever is not address arithmetic. Corpus m16 -Os, 65 IRs (`addrforms.py`, `addrforms2.py`; the pin's `llc` with and without address sinking, `CGP_OFF=addr`):
 
 | | instr | `lea` | spills | reloads |
 |---|--:|--:|--:|--:|

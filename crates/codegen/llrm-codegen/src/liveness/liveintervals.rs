@@ -1615,7 +1615,7 @@ mod tests {
     }
 
     /// A dead copy that was the last read of `%1` goes, and `%1` ends at its
-    /// last read left, not at the index of the copy: a split of QCport
+    /// last read left, not at the index of the copy: a split of corpus
     /// d_sprite.c -Os asked `enterIntvAfter` for that index and panicked.
     #[test]
     fn test_erasing_a_dead_def_cuts_back_the_range_of_what_it_read() {

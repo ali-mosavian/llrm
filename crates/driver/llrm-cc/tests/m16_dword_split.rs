@@ -62,7 +62,7 @@ fn a_dword_that_is_also_stored_whole_keeps_its_load() {
 }
 
 /// One half of a dword load (`(short)p->b`) was split again and again: the
-/// replaced truncate still read the load, and `mod.c` of QCport hung the
+/// replaced truncate still read the load, and `mod.c` of corpus hung the
 /// compiler. It must finish.
 #[test]
 fn one_half_of_a_dword_load_does_not_loop() {

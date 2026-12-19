@@ -568,7 +568,7 @@ fn stacksave_and_stackrestore_copy_the_stack_pointer() {
 }
 
 /// An `undef` of `i1` (a phi's or select's unknown flag) was refused in the
-/// type legalizer ("promote result"): QCport's render/sc.c did not compile
+/// type legalizer ("promote result"): a corpus unit did not compile
 /// under `--isel=dag`. The pin's `PromoteIntRes_UNDEF` makes an undef of the
 /// promoted type.
 #[test]

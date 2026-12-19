@@ -1569,7 +1569,7 @@ mod tests {
         _instruction(at, semantics(Operation::Move, "mov", vec![held(into, 2)], vec![Loc::Mem(cell)]), vec![into], uses)
     }
 
-    /// QCport's far_put could not allocate two live pointer bases.
+    /// A corpus unit could not allocate two live pointer bases.
     #[test]
     fn test_shared_word_index_takes_bx_instead_of_spilling_a_base() {
         let index =

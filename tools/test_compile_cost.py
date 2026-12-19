@@ -46,7 +46,7 @@ def test_the_gcc_comparison_leaves_out_benches_that_read_files():
 
 
 def test_qcports_modules_are_compiled_as_borland_c_on_the_mirror_of_its_headers(tmp_path, monkeypatch):
-    """The cost gate (run 2) gave QCport the Watcom row and -I qctc/inc: dos.h's ^Z and `_asm { mov sp_now, sp }` were errors and `measure` failed."""
+    """The cost gate (run 2) gave corpus the Watcom row and -I qctc/inc: dos.h's ^Z and `_asm { mov sp_now, sp }` were errors and `measure` failed."""
     (tmp_path / "src/host").mkdir(parents=True)
     (tmp_path / "src/host/dbg.c").write_text("int x;\n")
     monkeypatch.setenv("QCPORT", str(tmp_path / "src"))

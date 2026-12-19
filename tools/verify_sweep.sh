@@ -5,7 +5,7 @@
 #
 #   tools/verify_sweep.sh [LLRM_C] [EXTRA.c ...]
 #
-# LLRM_C defaults to the resolver's llrm-cc (tools/llrmbin.py). EXTRA sources (d_faces, a QCport
+# LLRM_C defaults to the resolver's llrm-cc (tools/llrmbin.py). EXTRA sources (d_faces, a corpus
 # sample) are compiled as m32 sysv i486 too. At most 40 compiles.
 set -u
 cd "$(dirname "$0")/.."

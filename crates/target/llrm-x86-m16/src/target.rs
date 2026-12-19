@@ -506,7 +506,7 @@ impl Machine for Dos {
     /// DEVIATE: under `-Os` a header is copied only when it has four
     /// instructions or fewer (`RotationMaxHeaderSize` is 16 in the pin,
     /// `hasMinSize` alone lowers it; LoopRotation.cpp#L80-L85). Fitted,
-    /// sweep-confirmed: code bytes m16 -Os, QCport 65 modules + 71 vsgcc
+    /// sweep-confirmed: code bytes m16 -Os, corpus 65 modules + 71 vsgcc
     /// programs, by limit: 16 = 262435 + 14831, 4 = 262098 + 14745 (-337 B,
     /// -86 B) with no object larger than at 16; 3 and 2 save more (261979,
     /// 260491) but x_mergesort +21 and, at 2, x_base64 +23 and d_alias +20.

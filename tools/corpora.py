@@ -1,6 +1,6 @@
 """The source trees every measurement reads, named in one place with the hash of each.
 
-A tool that read $QCPORT as "the tree with d_faces.c" got QCport's own src, which lacks the game headers d_faces includes: the compile stopped after
+A tool that read $QCPORT as "the tree with d_faces.c" got corpus's own src, which lacks the game headers d_faces includes: the compile stopped after
 8 M instructions, perf counted it, and the exit code was ignored. Each tool now asks for a corpus by name; a tree whose hash differs from the
 registered one is refused, and the refusal names the registered corpus it matches, if any.
 
@@ -34,7 +34,7 @@ class Corpus:
 
 REGISTRY = {
     "dfaces": Corpus("DFACES_SRC", "~/scratch/qbq-llrm/src", "the d_faces compile-time pin: render/d_faces.c with the game headers it includes; every scoreboard row", "53880fe70961"),
-    "qcport": Corpus("QCPORT", "~/scratch/qcport/src", "the gate's QCport: 65 modules", "5539820ae87e"),
+    "qcport": Corpus("QCPORT", "~/scratch/qcport/src", "the gate's corpus: 65 modules", "5539820ae87e"),
     "qcport-gcc": Corpus(
         "QCPORT_GCC",
         "~/scratch/qcport-gcc",

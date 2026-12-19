@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Whole-run executed instructions of QCport arms that differ in one module.
+"""Whole-run executed instructions of corpus arms that differ in one module.
 
     QCPORT=~/scratch/qcport/src QCPORT_INC=~/scratch/qctc/inc QCPORT_BORLAND=~/scratch/qcbcc JWLINK=... \\
         tools/qcport-swap.py d_faces BASE/llrm-cc parity=PARITY/llrm-cc head=HEAD/llrm-cc
@@ -8,7 +8,7 @@ Every module but MODULE is built once by BASE at -O2; each arm swaps in MODULE b
 executes in the dosrun emulator on virtual time and prints the instructions it executed, the md5 of each arm's EXE and of MODULE's object.
 BASE runs 1 + QCPORT_SWAP_REPEATS (3) times: every repeat must match the first within 0.001% (the work directory's path moves the count by ~100), and arms with the same EXE
 must match exactly, or the instrument is wrong.
-Arms that draw a different frame or polygon count did different work: no comparison is made. Per-function counts (the emulator's profile, unsized for QCport: trust a total, not a split) are flagged only above the
+Arms that draw a different frame or polygon count did different work: no comparison is made. Per-function counts (the emulator's profile, unsized for corpus: trust a total, not a split) are flagged only above the
 largest move of a function between BASE and its repeat, whose objects are the same: EMS paging order moves millions in balanced pairs.
 """
 from __future__ import annotations

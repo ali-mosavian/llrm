@@ -2,7 +2,7 @@
 
 Compared with the pin only; the best-of-all table (gcc, clang, Open Watcom) is not written yet.
 
-Measured on the QCport m16 -Os exe built at tip d9710a5db3 (static `ndisasm` counts, exe totals only: per-function counts of the Borland build are unusable, inlining differs). Pin d1106deb71cc. No deviation, no row.
+Measured on the corpus m16 -Os exe built at tip d9710a5db3 (static `ndisasm` counts, exe totals only: per-function counts of the Borland build are unusable, inlining differs). Pin d1106deb71cc. No deviation, no row.
 
 - **`wait`**: our C output has none; the only emitter is the BASIC-module `fistp` bracket (`floatassign.rs:210`, [native-fpu-waits](../reference/semantics/native-fpu-waits.md)). The 183 `wait` in the exe are in the linked library code; Borland's 2,425 are its per-operation `fwait`. No option is built until the user answers whether BASIC is meant.
 - **`fnstsw`**: 1,013 against Borland's 920, compare results that branches read; not switchable.

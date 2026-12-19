@@ -1,10 +1,10 @@
 # Struct-copy rows R2 and R3 (#3621): cause
 
-#3621 turned a C aggregate assignment into one `memcpy`. R2 (about 20 QCport modules, +1..+27 B) and R3 (`bitfield_long_long`, `int64_division`, `bitfield_overhang_init`) were priced above base. Hypothesis: the missing `SimplifyAnyMemTransfer` (a copy of at most 8 bytes is an integer load and store).
+#3621 turned a C aggregate assignment into one `memcpy`. R2 (about 20 corpus modules, +1..+27 B) and R3 (`bitfield_long_long`, `int64_division`, `bitfield_overhang_init`) were priced above base. Hypothesis: the missing `SimplifyAnyMemTransfer` (a copy of at most 8 bytes is an integer load and store).
 
 ## Hypothesis tested (2026-10-23)
 
-Translated as #3660 and measured on parity 1bd7d34afc (which holds #3621): QCport m16 changes one module (`sprite`, +5..+17 B), not about 20; objsweep changes one object per level. R2 is not the missing combine.
+Translated as #3660 and measured on parity 1bd7d34afc (which holds #3621): corpus m16 changes one module (`sprite`, +5..+17 B), not about 20; objsweep changes one object per level. R2 is not the missing combine.
 
 ## Cause found for `mover` (R2's largest, +19/+27 B)
 

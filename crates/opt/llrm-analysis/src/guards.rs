@@ -124,7 +124,7 @@ pub(crate) fn found() -> usize {
 /// which a join ends, and bounds its recursive collection
 /// (`scalar-evolution-max-loop-guard-collection-depth`); here the whole
 /// dominator chain was climbed for each branch asked about, the square of a
-/// function of branches. Held to the same answers on the programs, QCport and
+/// function of branches. Held to the same answers on the programs, corpus and
 /// the bench at -m16 and -m32 down to 8.
 const MAX_DOMINATORS: usize = 64;
 
@@ -280,7 +280,7 @@ pub fn holds_with(
 
 /// `holds`, given the guards on entry to `at` (`guards`), which a caller asking
 /// of one block again and again finds once: they were found four times for each
-/// branch `decide` asked of (half of its time on QCport's sc).
+/// branch `decide` asked of (half of its time on a corpus unit).
 fn holds_in(
     unit: &Unit,
     at: i64,

@@ -189,12 +189,12 @@ LEDGER = (
 
 
 def test_a_perf_pr_states_the_ledger_command_and_a_d_faces_qbq_llrm_number():
-    """#3818's first pair was taken on another program: a number for QCport's d_faces next to the board's qbq-llrm one made the totals look wrong by 50 M."""
+    """#3818's first pair was taken on another program: a number for a corpus unit next to the board's qbq-llrm one made the totals look wrong by 50 M."""
     head = "TL;DR: x\nOwner: w-6\nRows: fold@677\n"
     why = pc.description_failures("perf(pipeline): fold@677 is combine's alone", head)
     assert len(why) == 1 and "d_faces qbq-llrm" in why[0] and "docs/working/ledger-command.md" in why[0]
     assert pc.description_failures("perf(pipeline): x", head + LEDGER) == []
-    other = head + "d_faces QCport: 979.6 M Ir (-m32 -mabi=sysv -march=i486 -O2)\n"
+    other = head + "d_faces corpus: 979.6 M Ir (-m32 -mabi=sysv -march=i486 -O2)\n"
     assert pc.description_failures("perf(pipeline): x", other) != []
     assert pc.description_failures("fix(flow): x", head) == []
 

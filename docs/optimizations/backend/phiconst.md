@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/phiconst.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/phiconst.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/phiconst.rs sha256:50df919002ef90de54243b22fe0c856fcae5ca3e056454b53bc41a4425881940 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/phiconst.rs sha256:17081c6585b5a49448a2a53079757d3223d70cc18ff8bd60ae517336a190e33f -->
 
 # phiconst
 
@@ -20,7 +20,7 @@ of a loop and assigned under nested conditions) were stored on four edges.
 The constant is made there when the blocks it replaces together run at
 least as often as that block (every path from there to the phi reads it: a
 move on a path that does not holds a register for nothing, in bytes as in
-clocks; priced by bytes alone, QCport -Os grew 630 B, 29 objects), when the
+clocks; priced by bytes alone, corpus -Os grew 630 B, 29 objects), when the
 phi's own block does not dominate it (a loop's header would make it after
 the phi), and for no relocatable constant and no x87 value.
 

@@ -687,7 +687,7 @@ fn test_an_offset_and_mask_overflow_check_is_a_zero_test() {
 
 /// `foldICmpMulConstant`; every shape pinned by `opt -passes=instcombine`
 /// (i16). A square against a constant is a compare of roots: the sieve's
-/// `i * i < n` kept its multiply, 150 B over the pin on the QCport family.
+/// `i * i < n` kept its multiply, 150 B over the pin on the corpus family.
 #[test]
 fn test_a_square_against_a_constant_is_a_compare_of_roots() {
     let sq = |flags: &str, pred: &str, c: i32| {
@@ -950,7 +950,7 @@ b0:
 }
 
 /// `foldICmpWithCastOp`'s pointer arms (pinned by `opt -passes=instcombine`):
-/// `icmp eq (inttoptr %x), null` stays a pointer compare here, so QCport's
+/// `icmp eq (inttoptr %x), null` stays a pointer compare here, so corpus's
 /// `sprite_load` carried a far-pointer null test (`%p = inttoptr i32; icmp eq
 /// ptr addrspace(1) %p, null`) where the pin tests the integer: +10
 /// instructions.

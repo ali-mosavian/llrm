@@ -266,7 +266,7 @@ pub fn propagated(
     // What is left to propagate is a phi no seed has: every other value is as
     // `seeds` has it, or derives from them. Setting the propagation up (a
     // recipe for every value, the consumers, a copy of the graph) was 1.8% of
-    // the -O1 compile of QCport, 25000 times for bodies with nothing to
+    // the -O1 compile of corpus, 25000 times for bodies with nothing to
     // resolve. LLRM_CHECK_CYCLES works it out anyway and asserts it comes to
     // the seeds.
     let open = relevant

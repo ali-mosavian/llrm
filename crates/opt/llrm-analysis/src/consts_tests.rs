@@ -828,7 +828,7 @@ b0:
     assert_eq!(walked(&parsed, "r"), Some(Known::new(0x1234, 16)));
 }
 
-/// QCport's mdl_bottom_selftest stored `2593.0f` and copied the struct as
+/// A corpus unit stored `2593.0f` and copied the struct as
 /// dwords: the load of another type than the store reads the float's bits.
 #[test]
 fn a_float_constant_stored_is_read_back_as_its_bits_by_an_integer_load() {

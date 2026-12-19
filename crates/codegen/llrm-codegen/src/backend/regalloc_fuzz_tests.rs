@@ -1166,7 +1166,7 @@ fn test_two_address_fixing_builds_no_set_of_the_live_values() {
 }
 
 /// `liverows::live` was built from per-block sorted sets and converted to bit
-/// rows for the fixed point: 24% of compiling QCport's `d_faces` (#559). Dense
+/// rows for the fixed point: 24% of compiling a corpus unit (#559). Dense
 /// rows all the way give the same sets.
 #[test]
 fn test_dense_liveness_is_what_the_sorted_sets_gave() {

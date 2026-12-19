@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One compile of the QCport sweep's front-end set, asked whether it fails with a given kind.
+"""One compile of the corpus sweep's front-end set, asked whether it fails with a given kind.
 
     LLRM_BIN=DIR tools/qcport_probe.py PROGRAM MACHINE LEVEL KIND
 

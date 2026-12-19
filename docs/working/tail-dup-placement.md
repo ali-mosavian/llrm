@@ -1,6 +1,6 @@
 # Tail duplication and block placement: premise tests — w-3, 2026-10-22
 
-Rows 34 (early tail duplication), 83 (tail duplication), 90 (branch-probability block placement) of [codegen-slot-table.md](codegen-slot-table.md). Test: `tools/pairs/pinswitch.py`, our IR at the `switchconv` stage to our back end and to the pin's `llc -O2` with and without the pass's switch; 71 bench programs at m32, 65 QCport modules at m16. Static counts: all instructions, instructions inside loops (a label to a later branch back to it), jumps (`jmp` and `jcc`).
+Rows 34 (early tail duplication), 83 (tail duplication), 90 (branch-probability block placement) of [codegen-slot-table.md](codegen-slot-table.md). Test: `tools/pairs/pinswitch.py`, our IR at the `switchconv` stage to our back end and to the pin's `llc -O2` with and without the pass's switch; 71 bench programs at m32, 65 corpus modules at m16. Static counts: all instructions, instructions inside loops (a label to a later branch back to it), jumps (`jmp` and `jcc`).
 
 | pass (switch), corpus | all: ours / pin / pin without | in loops: ours / pin / without | jumps: ours / pin / without |
 |---|---|---|---|

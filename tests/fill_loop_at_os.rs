@@ -41,7 +41,7 @@ fn at_o2_the_same_loop_is_fills() {
 /// bdb4328bed: a size-only fill pays its clocks in the bytes it saves (10
 /// clocks a byte at m16 -Os). This 64-trip loop is 19 B against the fill's 16,
 /// and the rule prices the fill's extra clocks above 3 B x 10, so
-/// the loop stays. It was one fill before the rule; QCport
+/// the loop stays. It was one fill before the rule; corpus
 /// -Os modules are 41 B smaller in all with it (sc.c 11499 to 11484).
 #[test]
 fn at_os_stores_into_one_object_stay_a_loop_when_the_fill_saves_too_little() {

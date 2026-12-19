@@ -17,7 +17,7 @@ d_faces -O2, parity 0aea1e46a, 936.9 M Ir. M is own Ir unless marked incl. Rules
 | ExposedFrames (3.3) | REPLACE by `PointerMayBeCaptured` per alloca, cached in BasicAA; 2.1 leaves with lazy accesses, ~1.2 at S4 | w14 S4, w3 | -3.3 |
 | Counted (provenance side, 3.8) | REPLACE by SCEV trip counts as clients move | w5 | -3.8 |
 | Shape (6.0 incl: 109 computes, 425 asks, 25 passes) | Split: `Dominators` 2.8 and `Loops` 1.3 are the pin's analyses at the pin's run count; Shape's own part is `natural` 1.9 (a `Forest::of_graph` walk per compute, 17.8 K Ir each) and the `Dominance` wrapper. REPLACE the readers by `Dominators`/`Loops` directly; w3 owns the MemorySSA ask (`shape.dominance` for `Mssa::build`) | w3 for its ask; the other readers (LoopSimplify 1.3, Fixed 1.1, LCSSA 1.1, GVN 0.46, Ports 0.43, Counted 0.4, LICM 0.38) unowned | up to -1.9 (`natural`), -4.1 stays |
-| `Accesses::managed` (EarlyCSE 5.8, DSE 6.3) | DEVIATE until the provenance readers move (w14 S3); EarlyCSE on unannotated accesses was -2.63 but QCport +29 B, rejected | w14, w5 | 0 |
+| `Accesses::managed` (EarlyCSE 5.8, DSE 6.3) | DEVIATE until the provenance readers move (w14 S3); EarlyCSE on unannotated accesses was -2.63 but corpus +29 B, rejected | w14, w5 | 0 |
 
 Query side (BasicAA, TBAA, CaptureTracking) stays: BasicAA `alias_check` is 20 M against the pin's 33. Gate for the DELETE rows: w14's never-a-NoAlias-gained differential (S0.5).
 
@@ -66,7 +66,7 @@ Query side (BasicAA, TBAA, CaptureTracking) stays: BasicAA `alias_check` is 20 M
 | `DenseRows::sets` callers: `floatassign::prepared` 4.6, `peephole::addresses` 2.1, `fpstack::converted` 1.1 | exits-only live_out + trailing_zeros taken in #4747 (-3.4, objsweep 568 identical); the rest DEVIATE until w13's LiveIntervals lands (floatassign needs entry and exit sets), then REPLACE | w9, then w13 | -3.4 taken, up to -3.8 later |
 | DAG builder and emitter sites over 2 M (combiner 3.4, `delete_dead` 3.2, CSE `hash_one` 2.9 + intern 2.0, schedule 2.3, TypeLegalizer 2.3, `Selector::select` 2.3, `live_users` 2.0 + iterator 2.0) | not llrm-only: each is the pin's translated pass; no rule, no cut owed | w9 | 0 |
 | DAG CSE key (`Vec<EVT>`, `Vec<SDValue>` hashed as owned Vecs) | REPLACE by hash-of-parts without allocating, as FoldingSetNodeID hashes in place; after the DAG default flip (w12) | w9 | about -3 incl |
-| D-I stable-load remat (`remat::values`, `bodyfacts::_stable_loads_*`), off by default | DEVIATE: costs 6.6, buys QCport -1.2..-1.6% bytes if on (stable-loads.md); exit 2026-11-13: translate as an invariant-load flag (X86InstrInfo's rule) or DELETE | w13 | -6.6 if deleted, QCport bytes +0.4% |
+| D-I stable-load remat (`remat::values`, `bodyfacts::_stable_loads_*`), off by default | DEVIATE: costs 6.6, buys corpus -1.2..-1.6% bytes if on (stable-loads.md); exit 2026-11-13: translate as an invariant-load flag (X86InstrInfo's rule) or DELETE | w13 | -6.6 if deleted, corpus bytes +0.4% |
 | LoopSlots 1.3 | DEVIATE for segment registers (ES set once before a string-move loop); REPLACE the rest by the pin's region split around the loop | w13 | up to -1.3, unknown until an objsweep with it off |
 | SharedConstants 2.0 | REPLACE by MachineCSE (precse) once phi constant operands are candidates (#4699, #4700) | w13 | up to -2.0 |
 | `constrain.rs` `constrained`/`required` | REPLACE by operand register classes and physreg-copy handling; needs the allocator to take class constraints | w13 | unknown, needs a profile of it alone |

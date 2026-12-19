@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/loopslots.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/loopslots.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/loopslots.rs sha256:d02da466b6ff8587af81a182773af46e477151cf7397b21ebff82c9749a7a8a1 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/loopslots.rs sha256:9867142a53354147f1b77eb7dcccfb0a44b2ed802793086cdc3f451df51479e5 -->
 
 # loopslots
 
@@ -24,7 +24,7 @@ which gave a loop's word-wide spill slots registers the loop left free (a
 push and pop around the loop for a register that is live through). Retired:
 measured with it off against the same parent (own dists), m16 executed
 instructions (`LLRM_DEBUG=cost`, 71 programs, -march=i386) -O1 0.000%, -O2
--0.000%, -O3 -0.000%, -Os -0.001%; m32 (rows, qcport.py, objsweep): QCport
+-0.000%, -O3 -0.000%, -Os -0.001%; m32 (rows, qcport.py, objsweep): corpus
 -O1 -0.006%, -O2 -0.009%, -O3 -0.007%, -Os -0.018%; 7 of 568 objects change;
 x_transpose +0.55% clocks (-O2) and +0.58% (-Os), code -4.9% and -1.2%. The
 other half, `hoisted`, off: m16 executed instructions +0.13% (-O1), +0.13%

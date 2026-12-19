@@ -74,7 +74,7 @@ Each rests on a fact of llrm; the LLVM code it leaves out is linked at d1106deb7
   [`isLegalAddressingMode`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L36621). Their tests quote the source lines and are marked
   unverified by oracle.
 - T6 `addresssink` has no price gate on the sink of a masked compare. Fact: x86 priced `test` under the pair on every
-  CPU, so no object changed (1,587 compared: vsgcc, QCport, bench bas/nib; 7,547 queries reached the hook). LLVM:
+  CPU, so no object changed (1,587 compared: vsgcc, corpus, bench bas/nib; 7,547 queries reached the hook). LLVM:
   [`sinkAndCmp0Expression`](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/CodeGen/CodeGenPrepare.cpp#L2341-L2395)
   asks `isMaskAndCmp0FoldingBeneficial` alone.
 

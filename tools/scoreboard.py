@@ -4,7 +4,7 @@
     tools/scoreboard.py [--levels O1 O2] [--jobs N] [--json FILE] [llrm-cc]
 
 Two sets, from tools/compile-cost.py's files. The 66 programs (wrapped as vsgcc compiles them) are what gcc can compile: llrm/gcc
-over the whole compile, per level, and gcc's `-fsyntax-only` as its parse. QCport's modules are Open Watcom DOS C, which gcc
+over the whole compile, per level, and gcc's `-fsyntax-only` as its parse. Corpus's modules are Open Watcom DOS C, which gcc
 cannot (57 of 65 fail on its headers and keywords): llrm alone, so that the family table is of real code. A file that gcc fails on
 is left out of the ratio and counted. llrm's work per step is `LLRM_DEBUG=time`'s [instr] rows (children, the C parser one, are in
 the perf count), grouped by family. Needs QCPORT and QCPORT_INC for the second set, gcc and perf.
@@ -88,7 +88,7 @@ def measure(llrm: Path, levels: list[str], jobs: int) -> list[dict]:
 
 def refused(runs: list[dict]) -> list[str]:
     """The rows a compile failed in: a count of instructions of a compiler that stopped at its first error is not a
-    measurement (gcc on QCport read 'parse is 90% of the compile' from 57 failed runs), so such a row is in no total."""
+    measurement (gcc on corpus read 'parse is 90% of the compile' from 57 failed runs), so such a row is in no total."""
     return [f"{r['file']} {r['level']}: {who} failed" for r in runs for who, key in (("llrm", "llrm"), ("gcc", "gcc"))
             if r[key] is None and (key == "llrm" or r["set"] == "programs")]
 

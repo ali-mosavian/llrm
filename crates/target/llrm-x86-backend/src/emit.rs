@@ -434,7 +434,7 @@ fn constant_store(what: &Semantics) -> Option<i64> {
 /// it made (`sub sp, n` and a store to each cell before the call): the
 /// pin's `X86CallFrameOptimization`, which also turns those stores into
 /// pushes. The stores must cover the area; one left over is refused, as an
-/// address no instruction encodes (`mov [sp+2], ax` stopped 32 QCport modules
+/// address no instruction encodes (`mov [sp+2], ax` stopped 32 corpus modules
 /// from assembling).
 ///
 /// A floating argument cannot be pushed (`fstp` stores to memory): an area with
@@ -2126,7 +2126,7 @@ impl Emitter<'_, '_> {
     /// A word argument is required in the word register: the DAG names the
     /// convention's 32-bit register (`$eax` for an any-extended `i16`), and a
     /// word value required in `EAX` is a dword to the allocator, which spilled
-    /// every pointer live across a call as a dword (QCport -Os: +16%).
+    /// every pointer live across a call as a dword (corpus -Os: +16%).
     fn argument_register(
         &self,
         register: llrm_lir::registers::RegId,

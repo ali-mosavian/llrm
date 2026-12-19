@@ -17,7 +17,7 @@ Throwaway under `LLRM_SPIKE_FLAGS` in `_flags_live_out`: per block, flags live a
 | -O2 | 1148 | 8 | 0 |
 | -Os | 1170 | 0 | 0 |
 
-Unmasked, 236 to 289 blocks were wider: the non-arithmetic flag lanes. Wider blocks are those on a path through an undecodable instruction (`NOEFFECT` list: `fldcw` 24, `fnstcw` 8, `fstp` 8 on -O2). Checked by printing the effect-less instructions of the body; the difference is the third rule above, not a bug in either solve. One corpus file only; the other QCport files were not in the checkout I ran.
+Unmasked, 236 to 289 blocks were wider: the non-arithmetic flag lanes. Wider blocks are those on a path through an undecodable instruction (`NOEFFECT` list: `fldcw` 24, `fnstcw` 8, `fstp` 8 on -O2). Checked by printing the effect-less instructions of the body; the difference is the third rule above, not a bug in either solve. One corpus file only; the other corpus files were not in the checkout I ran.
 
 ## Asks per pass
 Every consumer of a lane or flag answer, by the call it makes (grep, not yet read one by one):
@@ -34,7 +34,7 @@ Every consumer of a lane or flag answer, by the call it makes (grep, not yet rea
 Saved: the `FlagLive` solve (3.94 M self, `_flag_effect` 1.57 M from it, the rest components and map inserts). Not saved: the per-instruction `_flag_effect` the consumers call. Cost added: a mask per block, and more work in the lane solve per undecodable instruction (none measured).
 
 ## Data still needed
-- The same table on all 260 QCport modules, not one file.
+- The same table on all 260 corpus modules, not one file.
 - Pair + `objsweep` on the change; a wider block can only keep a flag live, so objects may grow, not break.
 - `ZeroRoots` and `LaneLive` share no lattice (zero upper halves); not a candidate.
 - w-1 (R45-8 withdrawn: facts already held once per body) and w-13 (intervals) on whether anything else wants the lane answer.

@@ -118,7 +118,7 @@ fn test_a_float_constant_goes_to_the_right_of_a_commutative_operation() {
 }
 
 /// Pinned `opt -passes=instcombine`: `fsub float %x, 1.5` is `fadd float %x,
-/// -1.5`. Left as a subtract, 26 QCport functions differed from the pin by
+/// -1.5`. Left as a subtract, 26 corpus functions differed from the pin by
 /// this alone.
 #[test]
 fn test_a_subtraction_of_a_constant_is_the_addition_of_its_negation() {

@@ -1,16 +1,16 @@
 #!/bin/bash
-# Compile QCport's C modules with llrm-cc at -O2 and -Os; list each one
-# refused, exit 1 if any is. QCport is not in this repository: point
+# Compile corpus's C modules with llrm-cc at -O2 and -Os; list each one
+# refused, exit 1 if any is. Corpus is not in this repository: point
 # QCPORT at its src/ and QCPORT_INC at the Borland headers it builds with.
 #
 #   QCPORT=~/scratch/qcport/src QCPORT_INC=~/scratch/qctc/inc tools/qcport-compile.sh [llrm-cc]
 export LLRM_VERIFY=${LLRM_VERIFY:-1}  # the gate checks each pass and phase
 set -u
 LLRM_C="${1:-$(python3 "$(dirname "$0")/llrmbin.py" bin)/llrm-cc}"
-QCPORT="${QCPORT:?QCPORT names the QCport src directory}"
+QCPORT="${QCPORT:?QCPORT names the corpus src directory}"
 QCPORT_INC="${QCPORT_INC:?QCPORT_INC names its Borland include directory}"
 OUT="$(mktemp -d)"; trap 'rm -rf "$OUT"' EXIT
-# llrm-cc's default target is x86_64-linux, where QCport's Borland sources do not parse: name the m16 row (as tools/oracle_qcport.py) and Borland's headers
+# llrm-cc's default target is x86_64-linux, where corpus's Borland sources do not parse: name the m16 row (as tools/oracle_qcport.py) and Borland's headers
 # as clang reads them (lower-case names, no 0x1A end-of-file byte).
 export LLRM_CC_TARGET="${LLRM_CC_TARGET:-x86_16-dos}"
 "$(dirname "$0")/lowercase-includes.sh" "$QCPORT_INC" "$OUT/inc" || exit 2

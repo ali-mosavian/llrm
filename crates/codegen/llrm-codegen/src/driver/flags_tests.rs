@@ -42,7 +42,7 @@ fn test_a_function_is_allocated_once_below_omax_and_the_flags_set_each_anywhere(
 
 /// Only -Omax tries every shape of a body; the other levels try the one its
 /// spills suggest, as the search over all of them cost 2.7x the compile time
-/// for +0.04% of QCport's bytes. `-f[no-]allocation-search-all` sets it at any
+/// for +0.04% of a corpus unit `-f[no-]allocation-search-all` sets it at any
 /// level.
 #[test]
 fn test_only_omax_searches_every_shape() {

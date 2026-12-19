@@ -59,7 +59,7 @@ fn test_a_compare_nothing_decides_is_left() {
     assert!(after.contains("br i1 %big"), "{after}");
 }
 
-/// QCport's `console` `pipeline.body` (-O1 and up, 8 modules and
+/// A corpus unit `pipeline.body` (-O1 and up, 8 modules and
 /// `queens -O3`): a loop exit count asked while `getSCEVAtScope` was
 /// computing an expression forgot that expression, and the scope's entry was
 /// read back as held: `scope.rs` panicked `held`, so `simplifyindvar` took

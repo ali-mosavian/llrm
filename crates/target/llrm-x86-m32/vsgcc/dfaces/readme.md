@@ -1,11 +1,11 @@
 # d_faces, executed
 
-The code-quality scoreboard for one file: QCport's `render/d_faces.c`, the per-frame face loop the user's goal is judged on. vsgcc's other programs measure kernels written for the comparison; this runs the real file, on a scene that reaches each of its paths, and counts what executes, not what is emitted, so that a loop weighs as often as it runs.
+The code-quality scoreboard for one file: a corpus unit, the per-frame face loop the user's goal is judged on. vsgcc's other programs measure kernels written for the comparison; this runs the real file, on a scene that reaches each of its paths, and counts what executes, not what is emitted, so that a loop weighs as often as it runs.
 
     uv run --project tools python crates/target/llrm-x86-m32/vsgcc/dfaces/run.py [--levels O1 O2 O3 Os] [--json OUT]
     uv run --project tools --group dev pytest crates/target/llrm-x86-m32/vsgcc/dfaces
 
-About a minute. Products go to `$VSGCC_WORK`, as for the rest of vsgcc; the QCport sources are read from `$QCPORT`, the directory that holds `render/d_faces.c`.
+About a minute. Products go to `$VSGCC_WORK`, as for the rest of vsgcc; the corpus sources are read from `$QCPORT`, the directory that holds `render/d_faces.c`.
 
 | File | Does |
 |---|---|
@@ -30,6 +30,6 @@ About a minute. Products go to `$VSGCC_WORK`, as for the rest of vsgcc; the QCpo
 
 ## Caveats
 
-- The scene is synthetic. It is seeded and fixed, so the ratios are comparable between compilers and between runs, but they weigh the paths as the scene exercises them, not as a game frame does. A captured QCport frame (the order list, the face and texture tables, the camera) can replace `build()` in `env.c`.
+- The scene is synthetic. It is seeded and fixed, so the ratios are comparable between compilers and between runs, but they weigh the paths as the scene exercises them, not as a game frame does. A captured corpus frame (the order list, the face and texture tables, the camera) can replace `build()` in `env.c`.
 - The stand-ins are cheap and identical for every variant; calls into them are charged as taken calls, nothing more.
 - The 16-bit rows (`--m16`) build `d_faces.c` as written, with its `far` and `pascal`, and `env.c` the same way, run them in the real-mode emulator of `crates/target/llrm-x86-m16/bench/icount.py` (which counts only d_faces' own code segment, `only=`), and judge the answer against the flat reference. They are llrm's 16-bit code against gcc's and clang's 32-bit code, the comparison the 16-bit target is held to. Misaligned operands are not counted there yet, and nothing in real mode charges the operand-size prefixes a 32-bit instruction would.

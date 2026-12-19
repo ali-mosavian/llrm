@@ -648,7 +648,7 @@ crash:
 
 /// Every guard query found the body's `llvm.assume`s again, a walk of the whole
 /// body naming each call's callee by string (`Intrinsic::named`): decide was
-/// 5.9% of QCport, a fifth of it that. The body's assumptions are found once,
+/// 5.9% of corpus, a fifth of it that. The body's assumptions are found once,
 /// as LLVM's AssumptionCache.
 #[test]
 fn test_a_body_is_searched_for_its_assumptions_once_however_many_guards_are_asked() {
@@ -763,7 +763,7 @@ b2:
 
 /// `br i1 %c, T, T` decided left the two inputs `T`'s phi had from the block
 /// for the one edge a jump has: the verifier refused ("2 inputs from block
-/// for 1 edges") after JumpThreading made such a branch (QCport `sc_shift`).
+/// for 1 edges") after JumpThreading made such a branch (corpus `sc_shift`).
 #[test]
 fn test_a_branch_to_one_block_twice_leaves_its_phi_one_input() {
     let mut module = parsed(

@@ -104,7 +104,7 @@
 //! 128 back; sizes from the encoder). Two epilogues, a landing pad for a taken
 //! edge, or a branch that would grow keep the registers saved at the entry. The
 //! pin wraps all of those and duplicates the `ret` into each early exit, which
-//! costs a byte per exit (QCport m16 -Os +9 B; queens bq16 +12 B with three
+//! costs a byte per exit (corpus m16 -Os +9 B; queens bq16 +12 B with three
 //! exits). Before: every split refused (fib bq16 -Os 1017956 clocks); now fib
 //! 908496 at the same bytes. Exit: the placement is made as the pin does once
 //! jumps are sized after the epilogue is placed.
@@ -1146,7 +1146,7 @@ mod tests {
     }
 
     /// The pops put between a short branch and its target push it past 127
-    /// bytes (QCport m16 -Os +9 B): the save stays at the entry.
+    /// bytes (corpus m16 -Os +9 B): the save stays at the entry.
     #[test]
     fn test_a_split_that_pushes_a_short_branch_out_of_range_is_refused_under_size() {
         let fill = |count: i64| (0..count).map(|n| touch(100 + n, RegId::EAX)).collect::<Vec<_>>();

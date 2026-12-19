@@ -28,7 +28,7 @@ b0:
 }
 ";
 
-/// QCport -Os spent `add sp,N` at some 720 calls of internal functions: 3 bytes
+/// Corpus -Os spent `add sp,N` at some 720 calls of internal functions: 3 bytes
 /// each, where the callee popping them is `ret N` once. The function and each
 /// call of it take one convention, so the call's cleanup and the function's
 /// `ret N` cannot disagree.

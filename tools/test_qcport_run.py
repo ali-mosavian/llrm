@@ -19,7 +19,7 @@ library '/chain/LIB/FP87.LIB'
 
 
 def test_the_link_names_the_objects_beside_it_and_puts_the_libraries_in_the_order_that_runs():
-    """CM.LIB first linked clean and stopped after sys_parse_args: three hours of an llrm-built QCport that 'does not run'."""
+    """CM.LIB first linked clean and stopped after sys_parse_args: three hours of an llrm-built corpus that 'does not run'."""
     text = qcport_run.linked(LISTING, Path("/work/side"), ["strlib.obj"])
     lines = text.splitlines()
     assert "file '/work/side/bench.obj'" in lines and "file '/work/side/strlib.obj'" in lines
@@ -87,7 +87,7 @@ def test_a_compiler_that_succeeds_is_no_failure(tmp_path):
 
 
 def fake_qcport(tmp_path, body):
-    """A QCport whose tools/run.sh is `body`, run in the directory it is given."""
+    """A corpus whose tools/run.sh is `body`, run in the directory it is given."""
     script = tmp_path / "tools" / "run.sh"
     script.parent.mkdir()
     script.write_text("#!/bin/bash\ncd \"$1\"\n" + body)
@@ -139,7 +139,7 @@ def test_an_attract_loop_that_comes_round_to_its_first_demo_has_no_problem(tmp_p
 
 
 def test_an_attract_loop_that_runs_out_of_memory_after_one_demo_is_named_with_the_line(tmp_path):
-    """QCport -O2 at b9e7400be drew the benchmark (300 ticks) and failed the empty command line: 329,553 bytes of code against Borland's 296,085, and `miptex.bin: out of memory` loading the third demo's level."""
+    """corpus -O2 at b9e7400be drew the benchmark (300 ticks) and failed the empty command line: 329,553 bytes of code against Borland's 296,085, and `miptex.bin: out of memory` loading the third demo's level."""
     run = _attract_run(tmp_path, "attract demo demo1.qdc map e1m3\n", **{"ERROR.LOG": "miptex.bin: out of memory\n"})
     problems = qcport_run.attract_problems(run)
     assert problems == ["never started: demo2.qdc demo3.qdc", "miptex.bin: out of memory"]
@@ -167,7 +167,7 @@ def test_demos_the_emulator_logged_count_before_run_sh_has_written_cstep(tmp_pat
 
 
 def test_the_attract_verdict_names_each_run_that_misses_a_demo():
-    """The attract loop must play all three demos on both builds; QCport -O2 once ran out of memory loading miptex.bin and passed the benchmark."""
+    """The attract loop must play all three demos on both builds; corpus -O2 once ran out of memory loading miptex.bin and passed the benchmark."""
     bad = ["never started: demo2.qdc demo3.qdc", "miptex.bin: out of memory"]
     assert qcport_run.attract_verdict({"borland": [], "llrm": []}) == []
     assert qcport_run.attract_verdict({"borland": [], "llrm": bad}) == [f"llrm: {'; '.join(bad)}"]

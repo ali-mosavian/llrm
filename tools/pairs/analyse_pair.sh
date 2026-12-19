@@ -1,5 +1,5 @@
 #!/bin/bash
-# analyse_pair.sh DIR BASE_BINDIR NEW_BINDIR  (dirs holding llrm-cc; DIR under PAIR_SCRATCH, default ~/scratch): d_faces runner, QCport bytes, drop broken rows,
+# analyse_pair.sh DIR BASE_BINDIR NEW_BINDIR  (dirs holding llrm-cc; DIR under PAIR_SCRATCH, default ~/scratch): d_faces runner, corpus bytes, drop broken rows,
 # analyse.py -> DIR/report.txt, with the arms line (binary paths and md5) first. Run from the checkout whose tools/ it should use (its own).
 R=$(cd "$(dirname "$0")/../.." && pwd); S=${PAIR_SCRATCH:-$HOME/scratch}; W=$S/$1; export ROWS_WORK=$W DFACES_SRC=${DFACES_SRC:-$S/qbq-llrm/src}
 touch $2/llrm-* $3/llrm-* $2/nibfront $3/nibfront 2>/dev/null
@@ -22,7 +22,7 @@ for n,rs in rows.items():
         if r['variant'] in V: have[n][r['prog']].add(r['variant'])
 progs={r['prog'] for rs in rows.values() for r in rs}
 bad={p for p in progs for n in rows if have[n].get(p)!=V}
-open(W+'dropped.txt','w').write(f"dropped programs (a missing llrm row): {sorted(bad)}\nQCport modules failing on either side: {sorted(badm)}\n")
+open(W+'dropped.txt','w').write(f"dropped programs (a missing llrm row): {sorted(bad)}\nCorpus modules failing on either side: {sorted(badm)}\n")
 for n,rs in rows.items():
     os.replace(W+n+'/results.jsonl',W+n+'/results.jsonl.orig')
     open(W+n+'/results.jsonl','w').write("\n".join(json.dumps(r) for r in rs if r['prog'] not in bad)+"\n")

@@ -46,9 +46,9 @@
 //! x_collatz -Os clocks -7.2%, instructions -11.7%, code -4.4% (the pin's
 //! shape: `lea` into the odd arm, `shr` into the even one), sieve -10.3%
 //! clocks, matmul -2.9% clocks and -5.3% code; objects -Os: x_mergesort m16
-//! -219 B, x_collatz m16 -105, matmul m32 -113, sieve m16 +82; QCport -Os
+//! -219 B, x_collatz m16 -105, matmul m32 -113, sieve m16 +82; corpus -Os
 //! 263235 -> 263448 (+213 B, +0.081%, 40 modules changed; -O1 to -O3
-//! identical). The rule had bought -85 B of QCport -Os on the old allocator.
+//! identical). The rule had bought -85 B of corpus -Os on the old allocator.
 //!
 //! Row M5 (was DEVIATE M5 #2903, retired 2026-10-28): a build for size breaks
 //! a critical edge as the pin does (`isWorthBreakingCriticalEdge` has no size
@@ -2068,7 +2068,7 @@ mod tests {
         assert_eq!(names(&moved, 1), ["add", "mov"], "and went into the arm");
     }
 
-    /// qcport pl_trace -Os +125 bytes: an `fsub` moved into an arm took its two
+    /// a corpus unit -Os +125 bytes: an `fsub` moved into an arm took its two
     /// operands, loaded in the entry, across the edge, and the stackifier
     /// held them in memory (`fld; fstp` pairs for what were `fsub m` folds).
     /// It moves now (numbered row M4, below).
@@ -2788,7 +2788,7 @@ mod tests {
         assert!(loads(1) && !loads(0), "the load moved into the arm that reads it");
     }
 
-    /// QCport host/bench.c, every level +6 B: a load of a local array element
+    /// Corpus host/bench.c, every level +6 B: a load of a local array element
     /// through a virtual index (`[bp+di-94]`) stayed above the branch whose
     /// one arm pushed it, and was spilled (`mov ax,[bp+di-94]; mov
     /// [bp-118],ax`). The pin's local is a frame index and its index

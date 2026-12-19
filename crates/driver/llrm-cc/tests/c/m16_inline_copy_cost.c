@@ -1,5 +1,5 @@
 /* A private callee called three times: its body goes if all three are inlined, but a copy carries the
-   argument and float-operand placement of its site. QCport pl_trace.c: `pl_box_axis`, 21 size units,
+   argument and float-operand placement of its site. Corpus pl_trace.c: `pl_box_axis`, 21 size units,
    ~70 B a copy against a ~34 B body, inlined three times was +181 B at -Os. */
 typedef struct { float x, y, z; } Vec3;
 

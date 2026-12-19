@@ -198,7 +198,7 @@ fn rewrite_loop_exit_values(
     // integer, and no legal `i64`; wasm32 and x86-64 follow the pin): the pin's
     // `rewriteLoopExitValues` reads no
     // optsize (IndVarSimplify.cpp, LoopUtils.cpp:1876), and the byte sweep
-    // that motivated it is QCport m16 -Os. A target whose wide multiplies are
+    // that motivated it is corpus m16 -Os. A target whose wide multiplies are
     // library calls takes it too (`Tti::sizes_exit_values`).
     //
     // DEVIATE M68K-EXITVAL-SPEED (owner m68k, exit 2026-12-31): such a target
@@ -309,7 +309,7 @@ fn rewrite_loop_exit_values(
                     // DEVIATE 15: under `size` a loop that can be deleted is
                     // not rewritten aggressively when its closed form is more
                     // code than the loop: the expansion's code-size cost
-                    // against the loop's instructions (QCport m16 -Os, a sum
+                    // against the loop's instructions (corpus m16 -Os, a sum
                     // widened to i64: 35 B as a loop, 107 B as a formula).
                     let larger_than_loop = size
                         && high_cost

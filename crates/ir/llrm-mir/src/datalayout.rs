@@ -1008,7 +1008,7 @@ mod tests {
 
     /// A struct's layout was worked out at every size ask: `object_of` asked
     /// the same two nested structs 434 times in one LICM run, 3 MInstr of 23
-    /// (QCport d_alias, m16 -Os). It is made once for each struct, as LLVM's
+    /// (corpus d_alias, m16 -Os). It is made once for each struct, as LLVM's
     /// `getStructLayout` map does.
     #[test]
     fn a_structs_layout_is_made_once_however_often_its_size_is_asked() {

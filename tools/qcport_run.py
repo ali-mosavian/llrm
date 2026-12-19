@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""What the QCport gates share: the module list, the link listing, the headless run and the verdicts. tools/qcport-run-cc.py is the gate.
+"""What the corpus gates share: the module list, the link listing, the headless run and the verdicts. tools/qcport-run-cc.py is the gate.
 
-QCPORT names QCport's src directory (its tools/run.sh is beside it), QCPORT_INC its Borland headers, QCPORT_BORLAND a
+QCPORT names corpus's src directory (its tools/run.sh is beside it), QCPORT_INC its Borland headers, QCPORT_BORLAND a
 build of it by Borland C: the objects, QCPORT.LNK, and the files a run reads (stuff.ini, default.cfg, start.qmp,
 QUAKE.QPK, run.conf). A run is headless (`start.qmp -ticks 300`) in a work directory of its own; it is stalled when the emulator's
 output stops growing for QCPORT_STALL_SECONDS (90) and capped at QCPORT_RUN_SECONDS (900). The emulated work is pinned
@@ -35,7 +35,7 @@ ATTRACT_DEMOS = ("demo1.qdc", "demo2.qdc", "demo3.qdc")
 VIEWS = ("e1m6.qmp -at -724 1326 -231 -yaw 66 -ticks 3",)
 VIEW_PIXELS = 100  # single pixels differ between the builds' floating point
 LOG_READ = 16 << 20  # a looping fault writes without end: the first megabytes name it
-# What the shipped QCport draws at -Os, from both builds: a different count is a miscompile or a changed benchmark, not noise.
+# What the shipped corpus draws at -Os, from both builds: a different count is a miscompile or a changed benchmark, not noise.
 EXPECTED = {"modules": 65, "frames": "62", "polys": "37637", "md5": "ba64e86d"}
 LOGS = ("cstep.txt", "dosbox.out", "dosbox.log", "cport.txt", "CPORT.TXT", "error.log", "ERROR.LOG")
 # FP87 first: the order the build that runs uses; CM first leaves a program that links and stops after its arguments.
@@ -196,7 +196,7 @@ FILE_LIMIT = 1 << 30
 
 
 def run(directory: Path, qcport: Path, stall: float, cap: float, tick: float = 1.0, arguments: str = ARGUMENTS, over=None, file_limit: int = FILE_LIMIT) -> str | None:
-    """Run QCport in `directory`; None when it finished (or `over(directory)` said so), else why it was stopped: no progress for `stall` s, or `cap` s in all. No file it writes passes `file_limit` bytes."""
+    """Run corpus in `directory`; None when it finished (or `over(directory)` said so), else why it was stopped: no progress for `stall` s, or `cap` s in all. No file it writes passes `file_limit` bytes."""
     environment = {**os.environ, "DOSBOX_BIN": os.environ.get("DOSBOX_BIN", str(dosbatch.DOSBOX)), "TIMEOUT": str(int(cap))}
     child = subprocess.Popen([str(qcport.parent / "tools" / "run.sh"), str(directory), arguments], env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
                              preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (file_limit, file_limit)))

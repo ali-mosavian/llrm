@@ -5,7 +5,7 @@
 
 Builds the tip (a detached worktree, release profile, the target ~/scratch/sb-head3), checks the binaries' own stamp and
 prints it with their md5s, then runs: tests/run ALL groups (`run_groups.py`), the qbrt differential on every program at m16 and
-m32 (`qbrt_run.py --all`), the QCport sweep (65 modules at four levels, compile failures: `qcport_sweep.py`), and NIBBLES and
+m32 (`qbrt_run.py --all`), the corpus sweep (65 modules at four levels, compile failures: `qcport_sweep.py`), and NIBBLES and
 GORILLA compiled and played under DOSBox-X against BCOM45 (`test_qbdemos.py`). Every red has a name; the state file keeps the
 names of the previous run, so the line says which are new. For each new red the merges between the previous tip and this one
 (first parent, the PR in each subject) are named, and with `--bisect-builds N` (default 6) a red that a probe can ask is bisected
@@ -116,7 +116,7 @@ def parse_qcport(text: str) -> tuple[list[Red], str]:
             text = re.sub(r"\s+", " ", line.strip()[4:]).strip()
             why, _, where = text.partition(" -- ")
             first = re.match(r"(\S+) (-m\d+) (-O\w+)", where)
-            # A program of the front-end set can be asked again at another build; a QCport module (a file outside the tree) cannot.
+            # A program of the front-end set can be asked again at another build; a corpus module (a file outside the tree) cannot.
             probe = ["qcport_probe.py", first[1], first[2], first[3], why[:100]] if first and "." in first[1] else []
             reds.append(Red("qcport:" + text[:100], COMPILE, probe))
     return reds, count

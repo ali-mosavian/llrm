@@ -892,7 +892,7 @@ fn test_a_decided_site_is_remarked_as_opt_remarks_it() {
 /// in LLVM's `BlockFrequencyInfo` over `BranchProbabilityInfo` (the zero
 /// heuristic of a three-way compare): above the 2% cold cut, so `opt` holds
 /// `leaf` to 337 (225 and the single-block bonus). `profit`'s frequencies put
-/// it under the cut, cold, threshold 45 (`_cvar_find` in QCport's `_cmd_run`).
+/// it under the cut, cold, threshold 45 (`_cvar_find` in a corpus unit).
 #[test]
 fn test_a_site_llvms_frequencies_keep_warm_is_not_held_to_the_cold_threshold() {
     let mut text = String::from(

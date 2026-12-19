@@ -10,7 +10,7 @@ For maintainers asking how the compile cost of llrm, gcc and clang grows with pr
 ## Flow
 
 ```
- AXES[axis](N)  N = 2^min .. 2^max, doubling       QCport modules (--programs)
+ AXES[axis](N)  N = 2^min .. 2^max, doubling       corpus modules (--programs)
         |                                                   |
         v  one C program per (axis, N)                      v
  +--------------+--------------+--------------+     one point per module:
@@ -55,9 +55,9 @@ Each axis is a generated C program that prints a checksum; `check` compiles ever
 | `fanout` | one function using one value N times | passes that walk a value's users once per use |
 | `equal` | one function of N equal expressions | value numbering's replacement of N values by one leader |
 
-## QCport
+## corpus
 
-`--programs` adds QCport's 65 modules: one point each of (llrm's MIR instructions, cost), so the slope is cost against code size rather than a generated shape. Needs `QCPORT` and `QCPORT_INC` (`--qcport`, `--inc`). QCport is Open Watcom DOS C, which gcc and clang do not read as it stands, so a copy is stubbed for all three (llrm reads the same stubbed text): 16-bit struct-size asserts, inline assembly, a ^Z end-of-file byte in Borland headers, and Borland names (`_fmemcpy`, `stricmp`, `FP_OFF`, ...) declared in a prelude for gcc and clang only, with `-Dfar= -Dhuge= -Dnear= -Dpascal= -Dcdecl=`. A module a compiler fails on is listed with the reason in the report.
+`--programs` adds corpus's 65 modules: one point each of (llrm's MIR instructions, cost), so the slope is cost against code size rather than a generated shape. Needs `QCPORT` and `QCPORT_INC` (`--qcport`, `--inc`). Corpus is Open Watcom DOS C, which gcc and clang do not read as it stands, so a copy is stubbed for all three (llrm reads the same stubbed text): 16-bit struct-size asserts, inline assembly, a ^Z end-of-file byte in Borland headers, and Borland names (`_fmemcpy`, `stricmp`, `FP_OFF`, ...) declared in a prelude for gcc and clang only, with `-Dfar= -Dhuge= -Dnear= -Dpascal= -Dcdecl=`. A module a compiler fails on is listed with the reason in the report.
 
 ## Gate
 

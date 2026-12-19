@@ -1329,7 +1329,7 @@ v:
     );
 }
 
-/// QCport `_pl_trace_box`: a chain `v == 0`, `v == 1`, `v == 2` on one value,
+/// Corpus `_pl_trace_box`: a chain `v == 0`, `v == 1`, `v == 2` on one value,
 /// each arm a store joining one block. The pin makes one `switch`; ours kept
 /// three `br i1` (5 more branches in the function, +73 B at -Os).
 #[test]

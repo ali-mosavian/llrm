@@ -5,7 +5,7 @@ use super::*;
 
 /// Each visit queued its operands again, so a DAG whose nodes share operands
 /// was walked once per path, not once per node (`CombinedNodes`): a chain of
-/// `add (n-1), (n-2)` has fib(n) paths, and QCport's `_scr_draw_hud` (a chain
+/// `add (n-1), (n-2)` has fib(n) paths, and a corpus unit (a chain
 /// of calls sharing their chain and register nodes) never finished at -O2.
 #[test]
 fn a_dag_with_shared_operands_is_combined_once_per_node() {

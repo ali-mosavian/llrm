@@ -366,7 +366,7 @@ fn an_uncalled_main_keeps_no_register_and_a_called_one_keeps_watcoms() {
 
 /// The all-llrm DOS configuration: `x86_16-dos-rp3` is regparm3 (`name@3`,
 /// `main_`) where `x86_16-dos` is cdecl (`_name`), and a program in it links
-/// with the shared start-up. Without the row, QCport-sized comparisons against
+/// with the shared start-up. Without the row, corpus-sized comparisons against
 /// llrm-cc had cdecl's push/pop cleanup in them (+8.6 KB of +9.8 KB over 65
 /// modules).
 #[test]
@@ -496,7 +496,7 @@ fn an_os_layer_call_pushes_its_arguments_at_x86_16_wat() {
 
 /// The rp3 row links Borland's library: `cos` and `fabs` are `_cos` and
 /// `_fabs`, not the Watcom `cos_` (llc named every library function Watcom's
-/// under regparm3: QCport's rp3 link failed on undefined `cos_`, `sin_`,
+/// under regparm3: corpus's rp3 link failed on undefined `cos_`, `sin_`,
 /// `sqrt_`, `fabs_`), while the program's own functions stay `_name@3`.
 #[test]
 fn the_rp3_row_calls_the_library_by_its_c_names() {

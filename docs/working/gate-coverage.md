@@ -11,7 +11,7 @@ Every layer prints its failures as names and the gate compares them with the hea
 | step names | #3503 | any | a new failing test inside an already red step | none |
 | tests/run groups | #3522 | llrm-qb, qbfront, llrm-qbruntime, runtime/qb, llrm-x86, llrm-codegen | the printed output of every BASIC, C and Nib program | 75 s alone, 252 s at load |
 | tests/qbrt differential | #3539 | the same | the QB runtime against the MS runtime, 218 results | 67 s at load 7 |
-| QCport 65 modules x 4 levels | #3526 | crates/ | a compile failure of valid C | 3 s |
+| Corpus 65 modules x 4 levels | #3526 | crates/ | a compile failure of valid C | 3 s |
 | lib tests of the dependants | #3542 | a crate (closure from `cargo metadata`) | a red lib test in a crate that depends on the changed one | debug profile as the gate builds it: 18 s build after a change in llrm-transforms (76 s cold) + 28 s run, load 18 |
 | mapped root integration targets | #3542 | a crate (targets whose imports and compilers include it) | pinned asm and tool tests; a new unmapped target fails its test | 40-47 s run; 109 of 116 targets for a transforms or core change, 22 for llrm-nib |
 | fixed steps, 11 ratchets, builds, fmt, docs | | any | | about 7 s of CPU |
@@ -98,4 +98,4 @@ batch later, if its rebuild is shared with the lib tests' build.
 
 - Root crate integration targets: 126 binaries, run 275 s (turbo 138 s, run 70 s, cv4 30 s, the other 123 about 37 s); rebuilding all of them after a transforms change 277 s at load 14. 63 tests in 40 targets are red on parity (names: `tools/gate/nightly_integration.py`).
 - Each target is mapped from what it imports and the compilers it runs (`parity_smoke.integration_map`; a new target nobody can map fails its test). A PR runs the targets whose crates include a touched crate, the 11 scanners, and a target whose own file changed. A llrm-transforms or llrm-codegen change selects 109 targets (every compiler depends on them); a llrm-nib change 22; qbfront 34. turbo, cv4 and run are nightly only (`tools/gate/nightly_integration.py`, report to the board).
-- tests/run groups: 75 s alone, 252 s at load; qbrt `--all` 67 s at load 7; QCport 65x4 3 s.
+- tests/run groups: 75 s alone, 252 s at load; qbrt `--all` 67 s at load 7; corpus 65x4 3 s.

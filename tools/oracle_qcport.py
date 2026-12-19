@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""QCport's C modules under every checking oracle, then built and run against the all-Borland build.
+"""corpus's C modules under every checking oracle, then built and run against the all-Borland build.
 
     QCPORT=... QCPORT_INC=... QCPORT_BORLAND=... LLRM_BORLAND_INC=... tools/oracle_qcport.py [--bin DIR] [--jobs N] [--levels=-O2,-Os]
 
 The oracle sweep (tools/oracle_sweep.py) compiles BASIC and Nib programs; the C corpus it lacked is where an unsound memory
-summary survived to main and was found only by running QCport's `sc`. Here each module of QCport's six source directories is
+summary survived to main and was found only by running a corpus unit. Here each module of corpus's six source directories is
 compiled at each level with every `LLRM_CHECK_*` oracle on (a panic, or an exit with no message, is a finding, as there); the -O2
 objects, built with the oracles on, are linked and run by tools/qcport-run-cc.py against the Borland build, which must draw the same
 frames, polygons and picture. Premise: the run drew (its summary line names frames and polygons, both above zero); a run that
@@ -35,7 +35,7 @@ ROW = os.environ.get("QCPORT_CC_ROW", "x86_16-dos")
 
 
 def flags(qcport: Path, include: Path) -> list[str]:
-    """llrm-cc's line for a QCport module (as tools/qcport-run-cc.py's): `include` is the lower-case mirror of Borland's headers."""
+    """llrm-cc's line for a corpus module (as tools/qcport-run-cc.py's): `include` is the lower-case mirror of Borland's headers."""
     dirs = [f for part in (*MODULES, "qgl") for f in ("-I", str(qcport / part))]
     return ["-c", "-fasm-blocks", "-D_asm=__asm", "-nostdinc", "-isystem", str(include), *dirs]
 

@@ -4071,7 +4071,7 @@ impl Builder<'_> {
         match &constant.kind {
             // A far constant is its offset and its selector (a null pointer is
             // two zero words): `get_constant` of the pair's type panicked
-            // ('integer constant of Far', 35 QCport functions).
+            // ('integer constant of Far', 35 corpus functions).
             ConstantKind::Int(bits) if vt == MVT::Far.into() => {
                 let half = EVT::from(MVT::Far).size_in_bits() / 2;
                 let part = EVT::integer(half);

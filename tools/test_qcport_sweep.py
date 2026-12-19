@@ -1,4 +1,4 @@
-"""The QCport sweep: a failure is grouped by its kind, only a kind no known entry covers is new, and the bisection finds the first bad squash."""
+"""The corpus sweep: a failure is grouped by its kind, only a kind no known entry covers is new, and the bisection finds the first bad squash."""
 from __future__ import annotations
 
 import subprocess
@@ -50,7 +50,7 @@ def test_the_known_file_parses_and_names_issue_numbers():
 
 
 def test_the_front_end_compiles_cover_nib_and_basic_at_both_machines_and_all_levels():
-    """The smoke's `programs` step caught a Nib -m32 panic (#2531) that no QCport module compiles."""
+    """The smoke's `programs` step caught a Nib -m32 panic (#2531) that no corpus module compiles."""
     benches = [j for j in q.extra_jobs() if j[1].parent.name == "bintree"]
     assert len(benches) == 2 * 2 * len(q.LEVELS) and {t for t, *_ in benches} == {"llrm-nib", "llrm-qb"} and {m for _, _, m, _ in benches} == {"-m16", "-m32"}
 
@@ -247,7 +247,7 @@ def test_qcport_console_encodes_at_every_level():
     include = Path(os.environ.get("QCPORT_INC", Path.home() / "scratch/qctc/inc")).expanduser()
     source = qcport / "ui" / "console.c"
     if not source.is_file() or not include.is_dir():
-        pytest.skip("QCport is not on this host")
+        pytest.skip("corpus is not on this host")
     compiler = q.llrmbin.bin_dir() / "llrm-cc"
     if not compiler.exists():
         pytest.skip("llrm-cc is not built (debt skip-qcport-console)")
@@ -278,7 +278,7 @@ def _qcport_tree(tmp_path) -> Path:
 
 def test_the_sweep_compiles_for_the_m16_target_and_not_llrm_ccs_host_default(tmp_path):
     """llrm-c defaulted to m16 and llrm-cc to x86_64-linux (#8011): the sweep kept passing no target, so every module parsed as a host program, died on
-    QCport's `far` and `interrupt`, and the table said nothing about the compiler. The stand-in compiler fails unless it is told the m16 row and the Borland line."""
+    A corpus unit and `interrupt`, and the table said nothing about the compiler. The stand-in compiler fails unless it is told the m16 row and the Borland line."""
     seen = tmp_path / "seen.txt"
     compiler = _recording_compiler(
         tmp_path,

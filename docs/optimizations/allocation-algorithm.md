@@ -72,7 +72,7 @@ Steps whose own work grows at least N^1.9 (8× size, own work at the large size 
 
 ## What the trials decide differently
 
-Over the 66 programs and 65 QCport modules at `-O2`: 711 of 1,332 allocations try a shape; a trial wins in 210 (30%) with median gain 2.9% (p90 10%, max 27%), `Whole` 19%, `Scoped` 24%, `Retainable` 26%, `Addressed` 9%. The wins are in small functions as much as large (<50 instructions: 32% of functions; ≥1,000: 56% of 9).
+Over the 66 programs and 65 corpus modules at `-O2`: 711 of 1,332 allocations try a shape; a trial wins in 210 (30%) with median gain 2.9% (p90 10%, max 27%), `Whole` 19%, `Scoped` 24%, `Retainable` 26%, `Addressed` 9%. The wins are in small functions as much as large (<50 instructions: 32% of functions; ≥1,000: 56% of 9).
 
 - `Whole` wins at the same rate (15-21%) whatever the number of splits the base made (1: 15%, 2-3: 19%, 4-9: 21%, 10+: 17%), and in 66 of 130 wins with the same number of spills as the base: the gain is where the spill code lands, not how much is spilled. Example `_savegame_scan@3` (36 instructions, -23%): the base splits values 2, 3 and 21 across blocks, then spills 3 and 2; without splitting, 21 and 2 are spilled together (siblings, one slot) and one value fewer is spilled.
 - `Scoped` (loop-local copies of the base values a loop's spills lost, protected from spilling) is IRA's regional allocation done by hand: `_ent_place_models@3` (37 instructions, -20%) splits the same values the base did and spills them anyway; the trial keeps the loop's pieces and spills the rest of the range.
