@@ -435,9 +435,11 @@ impl Machine for Dos {
                 // `Tuning::ext_load_extra_clocks`.
                 ext_load_extra_clocks: (self.costs.extend - self.costs.load).max(0),
                 lsr_address_fewest_registers: true,
-                // DEVIATE: byte registers are scarce at every level, not only
-                // at optsize (SD103): merged, sieve's `i*i >= n || i >= 32` is
-                // a
+                // DEVIATE M16-SD103-OS (owner llrm-target-x86-m16, review
+                // 2027-01-14, exit 2027-03-13, measured 2026-12-19 on/off at
+                // -Os: bench -356 B, corpus -254 B): byte registers are scarce
+                // at every level, not only at optsize (SD103): merged,
+                // sieve's `i*i >= n || i >= 32` is a
                 // `setcc` pair and an `or` that took `bp` addressing out of the
                 // loop; split, sieve bq16 -O2 is 8780 -> 8436 memory operands.
                 split_merged_conditions: true,

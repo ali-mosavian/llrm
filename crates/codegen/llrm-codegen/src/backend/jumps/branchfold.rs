@@ -226,19 +226,22 @@ fn flags_dead_after(
 /// The two ways of a branch with the instructions both can run first moved to
 /// the front, so `hoist_common` sees them as a leading run.
 ///
-/// DEVIATE HC1 (exit: none; bar = the best compiler, gcc's code hoisting
-/// `do_hoist_insertion`, tree-ssa-pre.cc): `HoistCommonCodeInSuccs` (L2043)
-/// takes only the instructions both ways begin with, in step. An instruction
-/// of the kind it hoists that is the same on both ways, but sits behind an
-/// instruction of its own way that has nothing to do with it (`mov esi, 1`
-/// before `xor ecx, ecx`), is moved up first: it reads and writes nothing
-/// that any instruction ahead of it reads or writes, flags included; a call
-/// ahead of it has effects that name what it clobbers, and an instruction whose
-/// effects are unknown ends the scan (an -Os sweep with and without an explicit
-/// call stop: identical). One scan of each way; matching compares the liftable
-/// ones only. An instruction inside the tail both ways end with is left where
-/// it is: tail merging takes the whole tail, and a lift out of it leaves tails
-/// that no longer merge (m16 sfm16_*: a duplicated join, +4 to +7 B).
+/// DEVIATE HC1-X86 (owner x86, review 2027-01-14, exit 2027-03-13; measured
+/// 2026-12-19 on/off at m16: -Os bench -60 B, corpus -31 B, none larger, O1-O3
+/// clocks none worse; bar = the best compiler, gcc's code
+/// hoisting `do_hoist_insertion`, tree-ssa-pre.cc): `HoistCommonCodeInSuccs`
+/// (L2043) takes only the instructions both ways begin with, in step. An
+/// instruction of the kind it hoists that is the same on both ways, but sits
+/// behind an instruction of its own way that has nothing to do with it (`mov
+/// esi, 1` before `xor ecx, ecx`), is moved up first: it reads and writes
+/// nothing that any instruction ahead of it reads or writes, flags included; a
+/// call ahead of it has effects that name what it clobbers, and an instruction
+/// whose effects are unknown ends the scan (an -Os sweep with and without an
+/// explicit call stop: identical). One scan of each way; matching compares the
+/// liftable ones only. An instruction inside the tail both ways end with, where
+/// both go on to the same blocks, is left where it is: tail merging takes the
+/// whole tail, and a lift out of it leaves tails that no longer merge (m16
+/// sfm16_*: a duplicated join, +4 to +7 B).
 fn lifted_pair(
     regs: llrm_lir::registers::Regs,
     bits: u32,
@@ -288,11 +291,17 @@ fn running(block: &LirBlock) -> Vec<Arc<Insn>> {
     real
 }
 
-/// How many instructions both blocks end with, the same ones in the same order.
+/// How many instructions both blocks end with, the same ones in the same order,
+/// where tail merging could take them: both go on to the same blocks. Ways to
+/// different successors never merge (a loop's preheader and its exit edge both
+/// ending `xor ax, ax`: the zero stayed twice and the exit took a `jmp`).
 fn common_tail(
     first: &LirBlock,
     second: &LirBlock,
 ) -> usize {
+    if first.succ != second.succ {
+        return 0;
+    }
     running(first).iter().rev().zip(running(second).iter().rev()).take_while(|(one, two)| one.what == two.what).count()
 }
 
