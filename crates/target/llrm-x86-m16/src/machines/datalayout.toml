@@ -81,3 +81,11 @@ wchar_t = 2
 double = 8
 long_double = 10
 enum = 2
+
+# SP modulo a dword where a BASIC runtime enters the module body (`$QB$MAIN`, a far procedure entered as a far call is), by
+# runtime profile. llrm's: runtime/qb/dos/m16/start.asm's paragraph STACK of 2048 bytes, then a far return address pushed and
+# `ret` to the body. QB 4.5's: measured (the body's first instruction, four bench programs), a caller the compiler cannot see.
+# A profile not named has no phase: its frames keep their layout.
+[basic_module_call_phase]
+llrm = 0
+qb45 = 2

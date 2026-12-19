@@ -828,19 +828,18 @@ pub fn assembled_by(
         sectioned.entry("CONST".to_owned()).or_default().extend(read_only);
     }
     // Before the stack checks, which weigh each frame as it is laid.
-    if let Some(call_phase) = arch.start_up_call_phase().filter(|_| cpu.misaligned_dword_clocks > 0) {
-        let format = if elf { "elf" } else { "omf" };
-        if let Some(main) = crate::backend::stackphase::main_symbol(module, &names, &*arch, format) {
-            timed("stack phase", || {
-                crate::backend::stackphase::laid_on_dwords(
-                    &mut procedures,
-                    &masm::entered_directly(module, &names),
-                    &*arch,
-                    main,
-                    call_phase,
-                )
-            });
-        }
+    let format = if elf { "elf" } else { "omf" };
+    if let Some(main) = crate::backend::stackphase::main_symbol(module, &names, &*arch, format) {
+        crate::backend::stackphase::laid_from_start_up(
+            &mut procedures,
+            module,
+            &names,
+            &|_| true,
+            &*arch,
+            cpu,
+            main,
+            arch.start_up_call_phase(),
+        );
     }
     timed("stack checks", || {
         crate::backend::stackusage::elide_checks(&mut procedures, &masm::entered_directly(module, &names), &*arch)

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/stackphase.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/stackphase.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/stackphase.rs sha256:2c7e4c1a1f4b7680c9a8abc3e4da20501fa318dc7626875c0a38fad05bbb3008 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/stackphase.rs sha256:92d5c716593ab9e74bb1002b0792009a21e3a2b5c0489e8ef22840d77d725ff2 -->
 
 # stackphase
 
@@ -20,6 +20,10 @@ layout. A public or address-taken procedure takes the phase of its visible
 calls: a caller in another module is a guess, and a wrong one costs clocks,
 never correctness.
 
+A frame the BASIC runtime's entry call builds (B$ENRA) is BP and
+`Procedure::entry` below the entry SP, which no instruction shows: its
+callees' phases count it, and the frame keeps the runtime's layout.
+
 A procedure with a phase has its slots below BP laid again from BP down
 (`relayout::rehomed`): a slot with a dword cell, or whose address is taken,
 on a dword, the rest on their old parity; the frame grows by a multiple of
@@ -39,6 +43,8 @@ before                            after
 ```
 
 ## Runs
-In `assembled_by` (`assemble.rs`), before the stack checks weigh the
-frames, where the target states `start_up_call_phase` and the CPU prices a
-misaligned dword.
+Before the stack checks weigh the frames, where the target states
+`start_up_call_phase` and the CPU prices a misaligned dword: in
+`assembled_by` (`assemble.rs`) from C's and Nib's `main`, in BASIC's
+`assembled` (`driver/basic.rs`) from the module body, at the phase its
+runtime enters it (`Target::basic_module_call_phase`).
