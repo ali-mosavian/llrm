@@ -46,7 +46,7 @@ fn a_caller_adds_its_callees_global_effects_to_its_own() {
 /// A result held past the walk does not track `@g`, whose address `@f` passed
 /// on, and answers `ModRef` for it; inlined, `@g` is tracked and `@f` writes
 /// it. `covers` compared the held `NoModRef` it keeps for an untracked global
-/// and failed `LLRM_CHECK_STALE` on pl_trace.c.
+/// and failed `LLRM_CHECK_STALE` on corpus unit.
 #[test]
 fn a_held_result_covers_a_global_it_did_not_track() {
     let head = "@g = internal global i16 0
@@ -82,7 +82,7 @@ b0:
 
 /// LSR's pointer step joins `@g`'s address in a `phi`, which the use scan
 /// calls an escape: the held result, made before, still holds, and `covers`
-/// said it did not (`LLRM_CHECK_STALE` on pl_trace.c -Os).
+/// said it did not (`LLRM_CHECK_STALE` on corpus unit -Os).
 #[test]
 fn a_held_result_covers_a_global_lost_only_to_a_join() {
     let (_, stale) = found(

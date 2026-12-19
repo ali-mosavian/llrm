@@ -20,10 +20,10 @@ The four largest-growth modules (bytes; "no unroll/peel", "no inline" are `-O2` 
 |---|--:|--:|--:|--:|--:|
 | sbar | 6,313 | 9,225 | 3,787 | 6,337 | 4,699 |
 | cmd | 5,098 | 8,773 | 3,686 | 4,863 | 3,842 |
-| mdl_ai | 27,136 | 28,789 | 22,170 | 27,227 | 25,011 |
+| Corpus module | 27,136 | 28,789 | 22,170 | 27,227 | 25,011 |
 | sc | 14,020 | 14,763 | 10,888 | 13,880 | 11,732 |
 
-Cause: sbar +2,888 and cmd +3,910 of their -O2 are loop unrolling; inlining is 4.5 KB (sbar), 4.9 KB (cmd), 3.8 KB (mdl_ai) and 3.0 KB (sc). The comparison with Borland (296,085) is outside `qcport.py`: -O1 and no-unroll -O2 land at 302-303 KB, +2% of it.
+Cause: sbar +2,888 and cmd +3,910 of their -O2 are loop unrolling; inlining is 4.5 KB (sbar), 4.9 KB (cmd), 3.8 KB (corpus module) and 3.0 KB (sc). The comparison with Borland (296,085) is outside `qcport.py`: -O1 and no-unroll -O2 land at 302-303 KB, +2% of it.
 Steps (w-6, 2026-11-06): the unroll threshold at -O2 against the pin's (`LoopFullUnroll` at OptLevel 2) on the m16 cost model; inlining against the pin's -O2 threshold on the same modules.
 
 ## New baseline after #4327 (D-I off by default), w-6, 2026-10-24

@@ -108,9 +108,13 @@ pub fn write_executable(
     path: &std::path::Path,
     bytes: &[u8],
 ) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
     std::fs::write(path, bytes)?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))?;
+    }
+    Ok(())
 }
 
 /// Code placed at a base address.

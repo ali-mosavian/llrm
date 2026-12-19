@@ -111,7 +111,7 @@ Scaling, one function extracted with `llvm-extract` (clang 24, `opt -O2` and `ll
 | scr_pal_blend | 125 | 6.1 | 9.9 | 48 | 79 |
 | clip_w | 346 | 16.0 | 15.7 | 46 | 45 |
 | r_portal_mark | 662 | 40.7 | 35.3 | 62 | 53 |
-| sb_build | 723 | 33.0 | 30.5 | 46 | 42 |
+| Corpus module | 723 | 33.0 | 30.5 | 46 | 42 |
 | mdl_draw_tris | 1,424 | 106.5 | 82.1 | 75 | 58 |
 | d_draw_faces | 2,742 | 179.7 | 149.3 | 66 | 55 |
 
@@ -133,7 +133,7 @@ Share of 415 M at `-O2`: isel 12.2%, greedy RA 9.5%, InstCombine 9.5%, GVN 7.7%,
 
 ## e. Scaling
 
-Linear from about 100 instructions: optimizer plus codegen cost 88 to 133 k instructions per IR instruction from 346 to 2,742 instructions (log-log slope 0.9 for the optimizer from 70 to 2,742). Below 70 instructions fixed work (pipeline setup, analyses) dominates. The spread at one size (`sb_build` 46 k, `mdl_draw_tris` 75 k per instruction) is loops, not size.
+Linear from about 100 instructions: optimizer plus codegen cost 88 to 133 k instructions per IR instruction from 346 to 2,742 instructions (log-log slope 0.9 for the optimizer from 70 to 2,742). Below 70 instructions fixed work (pipeline setup, analyses) dominates. The spread at one size (corpus module 46 k, `mdl_draw_tris` 75 k per instruction) is loops, not size.
 
 ## f. What bounds the work
 

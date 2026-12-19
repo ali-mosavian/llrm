@@ -4,7 +4,7 @@ TL;DR: the spiller made a load of a cell nothing writes while the value lives ag
 
 ## Measured (parity -> this PR, with the argument rule; pair di2)
 - Ledger d_faces -O2 m32: 922.53 -> 916.09 M Ir (-0.70%).
-- Corpus (65 modules): bytes +0.39% (O1), +0.38% (O2), +0.33% (O3), +0.42% (Os), 30-31 modules changed (d_alias +4%, d_sprite +1.5%: the x87 `fld` loads of globals, D-RFP4). Before the argument rule it was +1.2..+1.6%.
+- Corpus (65 modules): bytes +0.39% (O1), +0.38% (O2), +0.33% (O3), +0.42% (Os), 30-31 modules changed (corpus module +4%, corpus module +1.5%: the x87 `fld` loads of globals, D-RFP4). Before the argument rule it was +1.2..+1.6%.
 - objsweep: 6 of 568 changed; sizes.py m16 +9/+372/+353/+28 B (O1/O2/O3/Os).
 - Rows: nbody_single -O2 code +12.6%, instructions +1.9%, clocks +1.2%; nbody_fixed -O2 code +1.5%, instructions +0.5%; nothing else moved. tests/run: no new failure.
 - Earlier, before the argument rule (D-I off entirely): corpus +1.2..+1.6%, 236 bench counters worse (hanoi, queens, bintree, sieve, nbody_single).
@@ -14,8 +14,8 @@ TL;DR: the spiller made a load of a cell nothing writes while the value lives ag
 |---|---|---|---|
 | AM-DI-1 | nbody_single bq32/c -O2 | code, instructions | +12.6%, +1.9% |
 | AM-DI-2 | nbody_fixed -O2 | code | +1.5% |
-| AM-DI-3 | Corpus d_alias | bytes | +4% (-O2) |
-| AM-DI-4 | Corpus d_sprite | bytes | +1.5% (-O2) |
+| AM-DI-3 | Corpus module | bytes | +4% (-O2) |
+| AM-DI-4 | Corpus module | bytes | +1.5% (-O2) |
 
 AM-DI-1..5 of the first version (hanoi, queens, bintree, sieve) are closed by the argument rule below.
 

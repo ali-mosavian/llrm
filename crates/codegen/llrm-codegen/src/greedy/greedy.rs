@@ -32,8 +32,8 @@
 //! ours in total (`llc -O2`, code16, `-frame-pointer=all`, as `bp` is the
 //! frame here: 78720; without it `ebp` is free and llc reads 76020, which is
 //! not a bar for this target). Where both allocators are far above `llc`
-//! (savegame, mdl_ai, item) the excess is instruction selection and the
-//! passes before allocation, or `llc` was fed the `26-switchconv` stage.
+//! (corpus module, corpus module, item) the excess is instruction selection and
+//! the passes before allocation, or `llc` was fed the `26-switchconv` stage.
 //! Splitting costs single functions: `_pl_trace_actors` 220 against 189 with
 //! `LLRM_NO_SPLIT` and 190 shipped. Exit: every module at `llc` or at the
 //! shipped allocator's bytes, before the backend phase merges to main.

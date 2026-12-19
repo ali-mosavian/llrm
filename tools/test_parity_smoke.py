@@ -217,7 +217,7 @@ def test_an_unused_mut_fails_the_land_time_workspace_check(tmp_path):
 
 
 def test_a_qcport_module_that_fails_at_o2_fails_the_step_whatever_d_faces_does(tmp_path, monkeypatch):
-    """#2586: `BitCast of a float` killed 48 of 260 corpus compiles (combat, mathlib, d_sprite, snd ...) and the smoke passed: its corpus steps were sc.c -O1 and d_faces."""
+    """#2586: `BitCast of a float` killed 48 of 260 corpus compiles (combat, mathlib, corpus module, snd ...) and the smoke passed: its corpus steps were sc.c -O1 and d_faces."""
     import stat
 
     for module in ps.QC_MODULES:

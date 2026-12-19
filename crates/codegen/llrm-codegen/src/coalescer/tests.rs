@@ -855,8 +855,8 @@ fn test_a_join_narrows_the_class_the_next_join_is_judged_against() {
 /// second copy cannot join (`v2` is redefined while its copy `v1` is live),
 /// but `v2` holds what `v1` held and `v1` is dead between:
 /// `adjustCopiesBackFrom` extends the first `v1` to the copy, and the copy
-/// goes. The loop-carried segment of a far pointer in `_dl_muzzle@3` kept two
-/// such copies a trip (`mov ax, es` at the latch).
+/// goes. The loop-carried segment of a far pointer in a corpus function kept
+/// two such copies a trip (`mov ax, es` at the latch).
 #[test]
 fn test_a_copy_back_of_a_copy_goes_by_extending_the_first_value() {
     let (first, to, back, redefined) = (load(1), copy(2, 1), copy(1, 2), load(2));
@@ -890,7 +890,7 @@ fn test_a_copy_back_of_a_copy_goes_by_extending_the_first_value() {
 /// that branches to itself or out: the copy `v2 := mov v1` is redundant on the
 /// way round the loop (`v1` holds `v2` after the reverse copy), so
 /// `removePartialRedundancy` moves it to the preheader and the loop keeps the
-/// reverse copy only. `_dl_muzzle@3` kept this pair for the segment of a far
+/// reverse copy only. a corpus function kept this pair for the segment of a far
 /// pointer, two copies a trip.
 #[test]
 fn test_a_copy_at_a_loop_entry_that_the_latch_reverses_moves_to_the_preheader() {
@@ -944,7 +944,7 @@ fn test_a_store_of_a_register_is_no_left_copy() {
 /// cannot join (the first `v1` overlaps `v2` with another value). The `add` is
 /// commuted to `v2 := add v2, v1`, the readers read `v2` and the copy goes
 /// (`removeCopyByCommutingDef`). Without it the copy stayed: a `mov` a trip in
-/// the loops of `_dl_muzzle@3`.
+/// the loops of a corpus function.
 #[test]
 fn test_a_copy_after_a_commutable_two_address_def_goes_by_commuting_it() {
     let (b0, a2, tie, copy_back) = (load(2), load(3), copy(1, 3), copy(2, 1));

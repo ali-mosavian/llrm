@@ -173,6 +173,12 @@ fn work_unit() -> &'static str {
 
 /// The calling thread's CPU time: what a preempted or waiting thread does not
 /// spend.
+#[cfg(not(unix))]
+fn cpu_now() -> Duration {
+    Duration::ZERO
+}
+
+#[cfg(unix)]
 fn cpu_now() -> Duration {
     let mut found = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: `found` is a valid timespec for the call to fill.

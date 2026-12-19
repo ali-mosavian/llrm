@@ -30,7 +30,7 @@ Premise: does the pin's `early-machinelicm` ([TargetPassConfig.cpp#L1368](https:
 
 | module | net | largest kinds |
 |---|--:|---|
-| mdl_ai | 247 | x87 `flds`/`fstps`/`fstp` 64, moves 21, loads 15 |
+| Corpus module | 247 | x87 `flds`/`fstps`/`fstp` 64, moves 21, loads 15 |
 | ent | 223 | `pushl` 37, `addl` 29, loads 29, moves 23, `calll` 19 |
 | cmd | 75 | `pushl` 15, moves 8, loads 8 |
 | sc | 80 | loads 23, moves 21 |

@@ -375,7 +375,7 @@ b0:
     assert!(!out.contains("alloca") && !out.contains("store"), "{out}");
 }
 
-/// Corpus `_host_changelevel@3` (with the C front end's `memcpy`, #3621): a
+/// corpus function (with the C front end's `memcpy`, #3621): a
 /// local written by a `memcpy` and by lifetime markers, never read, stayed with
 /// its 64 to 258 bytes of `rep movsd` until the end. `isAllocSiteRemovable`
 /// takes the alloca and every user of it away.

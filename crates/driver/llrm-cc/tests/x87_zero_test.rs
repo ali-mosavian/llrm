@@ -89,7 +89,7 @@ int signs(const float *p, int n) {
 
 /// A zero machine LICM keeps in a register pops the dying value with `fcomp
 /// st(1)`. `ftst; fstp st(0)` there ran one more instruction per trip (corpus
-/// d_alias's plane loop, 685k trips).
+/// Corpus module's plane loop, 685k trips).
 #[test]
 fn a_zero_kept_in_a_loop_is_not_an_ftst_and_a_pop() {
     for (target, flags, header) in TARGETS {
@@ -115,7 +115,7 @@ int three(const float *p, int n) {
 
 /// One zero read by three compares (MachineCSE leaves one) is three `ftst`
 /// and no `fldz`. Only a zero of its own was tested: the zero stayed hoisted
-/// with `fxch` around it, and corpus d_alias's transform loop ran 0.83M more
+/// with `fxch` around it, and corpus module's transform loop ran 0.83M more
 /// 486 clocks at -Os.
 #[test]
 fn a_zero_read_by_several_compares_is_tested_by_each() {

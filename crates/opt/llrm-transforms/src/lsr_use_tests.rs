@@ -1015,7 +1015,7 @@ fn a_frame_slot_takes_the_base_register_and_leaves_one_for_an_index() {
 /// DEVIATE LSR-SIZE at m16: two solutions of the same instructions and
 /// registers, one holding two address registers where the other holds one for
 /// more bytes of setup. Ranked by bytes alone the two-register one won, and
-/// Corpus render/d_alias grew 159 B at -Os (the allocator then spills the
+/// Corpus module grew 159 B at -Os (the allocator then spills the
 /// restricted base/index registers).
 #[test]
 fn fewer_address_registers_win_before_fewer_bytes_when_sized() {

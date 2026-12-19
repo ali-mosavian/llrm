@@ -4,6 +4,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 
 | Doc | Holds |
 |---|---|
+| [cross-build](cross-build.md) | Building the llrm binaries for Linux, macOS and Windows on a Linux host: `tools/xbuild.sh`, the tool per target, the fast check, known limits |
 | [x2-card-2026-12-15](x2-card-2026-12-15.md) | X2 (x87 constant merge): no measured benefit; decide by 2026-12-27, else retire |
 | [llrm-cc-measure](llrm-cc-measure.md) | What llrm-cc costs and emits beside the pin: `tools/cc_cost.py`, method, rows, withdrawn tables |
 | [early-taildup-plan](early-taildup-plan.md) | Early Tail Duplication translation: pin functions and lines, what LIR gives it, three steps with dates (2026-11-03..08) |
@@ -272,6 +273,8 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [m16-sieve-os-card](m16-sieve-os-card.md) | sieve c -Os on m16, 120 B against ow 111: a known worse cell, its four parts and why each stays (review 2027-01-14) |
 | [m16-open-rows](m16-open-rows.md) | m16 open rows vs the best external (2026-11-08) |
 | [m16-stack-check-os-card](m16-stack-check-os-card.md) | m16 -Os stack-check programs above Open Watcom; CSR5 byte-price POC (fix or retire by 2027-01-14) |
+| [qb-norecurse-card](qb-norecurse-card.md) | QB test-corpus cells the fixed `__main` norecurse fact moved: two m16 -Os cells larger by 9 and 11 B, m64 O2/O3 vectorized (review 2027-01-14) |
+| [m16-qbdos-table](m16-qbdos-table.md) | m16 QB 4.5 bench programs at dbc87ac2adb1 against the best of bc, pds71 and vbdos: no cell worse; O2 priced clocks geomean 0.180, Os bytes 0.680 |
 | [m16-stack-align-card](m16-stack-align-card.md) | m16 misaligned dword operands left at the tip, per cell with cause: B$ENRA frames (grep bq16), unaligned Nib constant tables, no PDS 7.1 phase (2026-12-19, review 2027-01-14) |
 | [m16-reference-cells-card](m16-reference-cells-card.md) | m16 reference cells that print no number: huge/tc, stft_single tc/ow (cause not narrowed) |
 | [m16-far-long-pack-card](m16-far-long-pack-card.md) | m16 -Os: a `long` made a far pointer packed and taken apart again; retired (2 sites) |
