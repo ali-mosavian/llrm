@@ -288,6 +288,33 @@ fn test_a_module_without_a_handler_leaves_the_statement_word_zero() {
     assert!(stacked.operands.contains_key(&0x0A), "OF_STA is dropped under -fsanitize=stack");
 }
 
+/// The frontend's loop analyses walked the blocks once per block (a forward
+/// search per candidate, each step a linear block lookup): 2.2G instructions
+/// to compile jpeg_single, 70-94 ms of it in the frontend where stft_fixed's
+/// took 4. Four times the loops must cost about four times the time.
+#[test]
+fn test_the_frontend_s_loop_analyses_grow_linearly_with_the_loops() {
+    use crate::driver as qb_driver;
+
+    let time = |loops: usize| {
+        let directory = tempfile::TempDir::new().unwrap();
+        let basic = directory.path().join("LOOPS.BAS");
+        let mut lines = vec!["DECLARE SUB Walk ()".to_owned(), "Walk".to_owned(), "SUB Walk".to_owned()];
+        lines.push("DIM a(9) AS INTEGER".to_owned());
+        for at in 0..loops {
+            lines.push(format!("FOR i = 0 TO 9: a(i) = a(i) + {at}: NEXT"));
+        }
+        lines.push("END SUB".to_owned());
+        std::fs::write(&basic, format!("{}\r\n", lines.join("\r\n"))).unwrap();
+        let start = std::time::Instant::now();
+        qb_driver::parsed(&basic, &qb_driver::Frontend::new("qb45", "llrm"), None).unwrap();
+        start.elapsed()
+    };
+    time(15);
+    let (small, large) = (time(30), time(120));
+    assert!(large < small * 10, "30 loops {small:?}, 120 loops {large:?}");
+}
+
 /// The module's first FUNCTION was stated `norecurse`: the fact meant for
 /// `__main` named it by function id 1, read as callable 1. GlobalOpt then
 /// localized a SHARED variable into the recursive routine, and each call read
