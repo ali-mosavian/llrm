@@ -83,6 +83,15 @@ pub fn pass_flag(flag: &str) -> bool {
     POLICY.lock().unwrap().take(flag)
 }
 
+/// `module` through what the pin runs at -O0 before selection
+/// (`pipeline::unoptimized`).
+fn unoptimized(module: llrm_mir::module::Module) -> Result<llrm_mir::module::Module, String> {
+    let machine: std::rc::Rc<dyn llrm_mir::target::Machine> = std::rc::Rc::new(crate::machine::WasmMachine);
+    let mut program = llrm_mir::program::Program::new(vec![module], machine)?;
+    llrm_transforms::pipeline::unoptimized(&mut program)?;
+    Ok(program.modules.remove(0))
+}
+
 /// `module` through the shared mid-end at `level`.
 fn optimized(
     module: llrm_mir::module::Module,
@@ -172,9 +181,7 @@ fn prepared(
     options: Options,
 ) -> Result<llrm_mir::module::Module, String> {
     let mut module = parsed(text, width)?;
-    if options.level != Level::O0 {
-        module = optimized(module, options.level)?;
-    }
+    module = if options.level != Level::O0 { optimized(module, options.level)? } else { unoptimized(module)? };
     // `PreISelIntrinsicLowering` runs `LowerConstantIntrinsics` at every level;
     // at -O0 the mid-end has not.
     llrm_transforms::lowerconstantintrinsics::module_lowered(&mut module)?;
