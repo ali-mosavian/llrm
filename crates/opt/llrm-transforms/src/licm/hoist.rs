@@ -525,11 +525,11 @@ fn hoist_gep(
 /// `or` and `xor`. The pin edits `bo` in place
 /// ([`LICM.cpp#L2718`-`L2740`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/LICM.cpp#L2718-L2740)),
 /// so the next link of a chain reads `lv op (c1 op c2)`: `State::chained`
-/// carries that edit to it. DEVIATE: an instruction another kind of
-/// reassociation of the loop has replaced, or one reading a value it erased,
-/// is left alone, where LLVM would reassociate the new one in turn (a later
-/// round of the pipeline does; `hoist_mul_add_association` follows its edits
-/// too). Exit: 2026-11-20, x86-m32-bytes.
+/// carries that edit to it. An instruction another reassociation of the loop
+/// has replaced, or one reading a value it erased, is left alone in that
+/// round; the loop is looked at again while a round reassociated something
+/// (`licm/mod.rs`), which reaches what the pin's one walk does
+/// (`test_a_chain_of_products_then_sums_is_one_product_and_one_sum_in_the_loop`).
 fn hoist_bo_association(
     unit: &passes::Unit,
     ctx: &LoopCtx,

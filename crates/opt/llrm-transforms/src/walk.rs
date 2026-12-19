@@ -1364,9 +1364,13 @@ impl ProgramPass for Walk {
                 // pipeline: once per component, before its callers are
                 // visited, which then simplify once with the new arguments.
                 // A function already visited is simplified again.
-                // DEVIATE: the copy-out elision and the stamp that precede
-                // the module-wide promotion run after the walk; what they
-                // enable is promoted there. Owner w2, exit 2026-11-12.
+                // DEVIATE COPYBACK-ORDER m64 2027-01-14: the placement of a
+                // non-pin pass. The copy-out elision (`copyback`, BASIC) and
+                // the stamp after it run once after the walk, before the
+                // module-wide promotion, which then promotes what they
+                // enable; the pin has no such pass, so no pin order exists.
+                // No win was measured for the placement; the date is a
+                // review (docs/working/above-main-rows.md).
                 visited.extend(members.iter().copied());
                 if !members.is_empty() && members.iter().any(|&id| has_pointer_parameter(module, id)) {
                     let costs =
