@@ -45,6 +45,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [m68k-os-optsize-fold](m68k-os-optsize-fold.md) | m68k -Os: the branch folder sees optsize; QB bytes and every grown module |
 | [z80-expiry-card](z80-expiry-card.md) | z80 deviations with no recorded measure: the measure to take by 2026-12-27 |
 | [promoted-among-index-card](promoted-among-index-card.md) | Argument promotion rebuilt module-wide indexes per component (135 Mi on exec.c); landed #11731 (80 Mi), summaries next; due 2026-12-27 |
+| [m32-sf-kernels-alias-card-2026-12-19](m32-sf-kernels-alias-card-2026-12-19.md) | x_sf_add/sub/mul/div do not build in the harness: stale `__regcall3__` alias prefix; no fix yet, review 2027-01-14 |
 | [m32-ra-invariant-spill-card](m32-ra-invariant-spill-card.md) | m32 -O3 subcalls: S reloaded at the cold-handler call (lowest spill weight; ours < pin, gcc keeps it in ebx); open loss row, exit 2027-03-13; note: m32 -Os cycles move with code layout (no row) |
 | [stale-oracle-relation](stale-oracle-relation.md) | `LLRM_CHECK_STALE`: what a held GlobalsAA result is compared with; default settled, `=strict` the pin's |
 | [emit-attrs-same-inlining-card](emit-attrs-same-inlining-card.md) | QB m64 -Os +33 B after the emit attrs: seven changed functions not shown pin-equal; controlled same-inlining test; decision 2027-01-14 |

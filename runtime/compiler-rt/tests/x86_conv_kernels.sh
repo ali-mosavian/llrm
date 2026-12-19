@@ -9,7 +9,7 @@ K=$(cd ../../crates/target/llrm-x86-m32/vsgcc/kernels && pwd); T=$(mktemp -d); t
 CRT=${COMPILER_RT:-$HOME/scratch/llvm-src-m16/compiler-rt/lib/builtins}
 cc -O2 -ffp-contract=off tests/gen_vectors.c -o $T/gen && $T/gen $NV > $T/vectors.h
 printf '#include <stdio.h>\nvoid report(long v) { printf("%%ld\\n", v); }\n' > $T/rep.c
-TYPES='typedef unsigned char sfu8; typedef signed char sfi8; typedef short sfi16; typedef unsigned short sfu16; typedef int sfi32; typedef unsigned int sfu32; typedef unsigned long long sfu64; typedef long long sfi64;'
+TYPES='typedef unsigned char sfu8; typedef signed char sfi8; typedef short sfi16; typedef unsigned short sfu16; typedef __INT32_TYPE__ sfi32; typedef __UINT32_TYPE__ sfu32; typedef unsigned long long sfu64; typedef long long sfi64;'
 emit() { # name, call expression on (a), body already in $T/body.c
   n=$1; mkdir -p $K/$n
   { echo 'extern void report(long value);'; cat $T/body.c; sed 's/uint32_t/sfu32/' $T/vectors.h
@@ -36,7 +36,7 @@ for row in 'f2i|fix_si|fixsfsi|__fixsfsi|(NAN_(a)||BIG_(a)?0:__fixsfsi(a))' 'f2u
   # compiler-rt, preprocessed (float typed: the call goes through a union)
   { gcc -m32 -E -P -I$CRT $CRT/$crtsrc.c | sed '/Qcomplex/d; /__alias__/d'
     echo 'int __fe_raise_inexact(void) { return 0; }'; echo 'int __fe_getround(void) { return 0; }'
-    echo "typedef unsigned int sfu32; typedef int sfi32; static float u2f(sfu32 u) { union { sfu32 u; float f; } x; x.u = u; return x.f; }"
+    echo "typedef __UINT32_TYPE__ sfu32; typedef __INT32_TYPE__ sfi32; static float u2f(sfu32 u) { union { sfu32 u; float f; } x; x.u = u; return x.f; }"
     echo '#define NAN_(a) ((((a) >> 23) & 0xFF) == 0xFF && ((a) & 0x7FFFFF))'; echo '#define BIG_(a) ((((a) >> 23) & 0xFF) >= 158)'; } > $T/body.c
   case $op in f2i|f2u) c="(NAN_(a)||BIG_(a)?0:$sym(u2f(a)))";; i2f) c="({ union { float f; sfu32 u; } r; r.f = $sym((sfi32)a); r.u; })";; u2f) c="({ union { float f; sfu32 u; } r; r.f = $sym(a); r.u; })";; esac
   emit x_crt_$op "$c"

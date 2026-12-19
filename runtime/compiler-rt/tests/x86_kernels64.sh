@@ -9,7 +9,7 @@ K=${2:-$(cd "$(dirname "$0")/../../../crates/target/llrm-x86-m32/vsgcc/kernels" 
 SF_CFG=$(sed -E 's/\buint(32|64)_t\b/sfu\1/g' config/x86_m32/config.h); export SF_CFG; T=$(mktemp -d); trap 'rm -r $T' EXIT
 cc -O2 -ffp-contract=off "$GEN/gen_vectors64.c" -o $T/gen && $T/gen $NV > $T/vectors.h
 decl='extern void report(long value);
-typedef unsigned char sfu8; typedef signed char sfi8; typedef short sfi16; typedef unsigned short sfu16; typedef int sfi32; typedef unsigned int sfu32; typedef unsigned long long sfu64; typedef long long sfi64;
+typedef unsigned char sfu8; typedef signed char sfi8; typedef short sfi16; typedef unsigned short sfu16; typedef __INT32_TYPE__ sfi32; typedef __UINT32_TYPE__ sfu32; typedef unsigned long long sfu64; typedef long long sfi64;
 #define UINT32_C(x) x##u
 #define UINT64_C(x) x##ull
 #define INT32_MAX 2147483647
