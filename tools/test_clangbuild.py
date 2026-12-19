@@ -67,3 +67,19 @@ cached {tmp_path}/tree build"""
     done = subprocess.run(["sh", "-c", script], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
     assert (tmp_path / "tree/.complete").is_file() and not (tmp_path / "tree.lock").exists()
+
+
+def lld_flag(tmp_path: Path, accepts_lld: bool) -> str:
+    cc = tmp_path / "cc"
+    cc.write_text("#!/bin/sh\n" + ('' if accepts_lld else 'for a; do [ "$a" = -fuse-ld=lld ] && exit 1; done\n') + "exit 0\n")
+    cc.chmod(0o755)
+    env = {**os.environ, "CC": str(cc)}
+    done = subprocess.run(["sh", str(SCRIPT), "--print", "lld"], capture_output=True, text=True, env=env)
+    assert done.returncode == 0, done.stderr
+    return done.stdout.strip()
+
+
+def test_lld_is_used_only_where_the_host_compiler_links_with_it(tmp_path):
+    """On macOS `command -v ld.lld` found Homebrew's ELF lld, the script passed -DLLVM_USE_LINKER=lld, and Apple clang refused -fuse-ld=lld: cmake configure failed."""
+    assert lld_flag(tmp_path, accepts_lld=False) == ""
+    assert lld_flag(tmp_path, accepts_lld=True) == "-DLLVM_USE_LINKER=lld"

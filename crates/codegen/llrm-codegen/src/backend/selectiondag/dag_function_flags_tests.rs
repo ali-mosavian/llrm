@@ -1085,3 +1085,38 @@ fn a_string_order_reads_the_flags_as_unsigned() {
         "{names:?}"
     );
 }
+
+const RMW_STORE_IS_THE_ROOT: &str = "define void @count(ptr %p, i32 %c) {
+entry:
+  %v = load i32, ptr %p, align 4
+  %t = icmp ne i32 %c, 0
+  %s = select i1 %t, i32 1, i32 0
+  %a = add i32 %v, %s
+  store i32 %a, ptr %p, align 4
+  br label %exit
+exit:
+  ret void
+}
+";
+
+/// A block that falls through to the next has no terminator node, so its
+/// root is its last store. Folding that store into `sbb [p], -1` deleted the
+/// new root as dead, and with it the compare making the carry: 'flags
+/// overwritten between their producer and a consumer' at -O0 (a QB module,
+/// m32 and m64).
+#[test]
+fn an_rmw_store_that_is_the_block_root_keeps_its_flag_producer() {
+    let parsed = |layout: &str| {
+        llrm_mir::parse::module(&format!("target datalayout = \"{layout}\"\n{RMW_STORE_IS_THE_ROOT}")).expect("parses")
+    };
+    let (narrow, wide) = (parsed("e-p:32:32-i64:32-n8:16:32"), parsed("e-m:e-i64:64-n8:16:32:64-S128"));
+    let m32 = selected(&narrow, "count", &llrm_x86_m32::M32, crate::backend::cpu::profile("486").expect("a cpu"), &[]);
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let m64 = selected(&wide, "count", &llrm_x86_m64::M64, cpu, &[]);
+    for done in [m32, m64] {
+        let done = done.unwrap_or_else(|e| panic!("{}", e.0));
+        let names: Vec<String> =
+            done.body.insns().iter().filter_map(|i| i.what.as_ref()?.name.as_deref().map(str::to_owned)).collect();
+        assert!(names.iter().any(|n| matches!(n.as_str(), "sbb" | "adc" | "add")), "{names:?}");
+    }
+}
