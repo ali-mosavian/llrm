@@ -344,7 +344,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // DEVIATE LASTCALL-COLD (owner x87, exit 2026-12-31):
         // see `Tuning`.
         inline_last_call_in_cold_site: true,
-        // DEVIATE SZ1 (owner x86-m32, exit 2026-12-31): D11 holds at -Os, so a
+        // DEVIATE SZ1 (owner x86-m32, exit 2027-03-13): D11 holds at -Os, so a
         // callee whose copies grow the code stays a call (called_once_os:
         // gcc -Os does; the pin inlines it).
         inline_size_guard_at_size: true,
