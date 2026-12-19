@@ -1,4 +1,5 @@
 // flags: -O0 -march=i486 -m32 | -O2 -march=i486 -m32 | -O2
+// bar: not comparable (SDCC long double is 32 bits)
 /* A strict long double to float conversion passed to a call: the argument store follows callseq_start, which follows the conversion; fusing
    them into one truncating store made a chain cycle and the scheduler panicked at m32 ("the scheduling graph has a dependence cycle"). */
 #include <stdio.h>
