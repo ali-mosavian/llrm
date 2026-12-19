@@ -1355,9 +1355,10 @@ impl Builder {
             if self.version(&a1.0) != a1.1 || self.version(&b1.0) != b1.1 {
                 return Err(Unsupported("a compare's operand changed before its branch".into()));
             }
-            // Only a test against zero is selected (`lower_long_equality`), so the
-            // right side is not read: the cells it names may hold anything (at -O0
-            // the zero's cell is shared with a loaded half).
+            // Only a test against zero is selected (`lower_long_equality`), so
+            // the right side is not read: the cells it names may
+            // hold anything (at -O0 the zero's cell is shared with
+            // a loaded half).
             let mut lanes = Vec::new();
             for x in [&a, &a1] {
                 let (low, high) = self.read_word(&x.0)?;
