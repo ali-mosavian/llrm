@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/inlinecost.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/inlinecost.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/inlinecost.rs sha256:35b6189498eb1cbf2ee0e56fd3f678799e90f83015e69dfb8c315a24065ef52a -->
+<!-- src: crates/opt/llrm-transforms/src/inlinecost.rs sha256:13dddc037f6e054b3468baa13aa8e0b69f6a520987d7e40b42604a9061a51213 -->
 
 # inlinecost
 
@@ -84,7 +84,7 @@ each site's cost and threshold beside the existing decision; with
   (`Tti::opt_size_inline_guard_yields_to_inlinehint`, arm64 and x86-m32:
   yes): the pin's `updateThreshold` raises the threshold to
   `InlineHintThreshold` (325) there, and its cost under that is the verdict
-  (a QB module at -Os, `hot_operand` into `hot_int`, 26 units against
+  (a QB module -Os `hot_operand` into `hot_int`, 26 units against
   two 3-unit calls: 15,344 -> 10,400 B, the pin's 9,464). The guard still
   holds for a callee with no hint.
 - INLINEHINT-GROWTH-TRIAL (beyond the pin; gcc's `-Os` inliner takes a
