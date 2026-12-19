@@ -267,6 +267,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [external-comparator-traps](external-comparator-traps.md) | External columns that are not comparisons |
 | [m16-x87-stack-card](m16-x87-stack-card.md) | m16 x87: `wait`, control-word switches and fxch against Borland and the pin: counts, no code (2026-12-16) |
 | [looprotate-analyses-plan](looprotate-analyses-plan.md) | LoopRotate keeps its analyses: port plan |
+| [m16-sieve-os-card](m16-sieve-os-card.md) | sieve c -Os on m16, 120 B against ow 111: a known worse cell, its four parts and why each stays (review 2027-01-14) |
 | [m16-open-rows](m16-open-rows.md) | m16 open rows vs the best external (2026-11-08) |
 | [m16-stack-check-os-card](m16-stack-check-os-card.md) | m16 -Os stack-check programs above Open Watcom; CSR5 byte-price POC (fix or retire by 2027-01-14) |
 | [m16-stack-align-card](m16-stack-align-card.md) | m16 dword frame slots on a 4-aligned stack: stake, cause, POC table refused by the all-8 bar (design only, review 2027-01-14) |
