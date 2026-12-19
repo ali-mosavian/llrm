@@ -87,7 +87,7 @@ def _count(refusing):
 
 
 def test_a_module_one_column_refuses_is_left_out_and_named():
-    """pfpu.c at m68k-68000: gcc refuses it; the run died on it and measured nothing."""
+    """A QB module at m68k-68000: gcc refuses it; the run died on it and measured nothing."""
     cmds = _plain()
     rows = [("a.c", qbcompiletime.measure(cmds, {}, None, False, _count({"gcc"}))),
             ("b.c", qbcompiletime.measure(cmds, {}, None, False, _count(set())))]

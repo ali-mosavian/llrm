@@ -6,11 +6,11 @@
 use llrm_m68k::driver::{Level, assembly, cpu_of};
 
 const SEVEN_WRAPPERS: &str = r#"target datalayout = "E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16"
-declare i8 @pfpu_fn(i8, i32, ptr)
+declare i8 @math_op(i8, i32, ptr)
 declare i32 @fmth_check(ptr, i8, i32)
 define internal i32 @fmth_fn(ptr %f, i8 %fn, i32 %a) {
   %r = alloca i32
-  %st = call i8 @pfpu_fn(i8 %fn, i32 %a, ptr %r)
+  %st = call i8 @math_op(i8 %fn, i32 %a, ptr %r)
   %v = load i32, ptr %r
   %o = call i32 @fmth_check(ptr %f, i8 %st, i32 %v)
   ret i32 %o

@@ -2,7 +2,7 @@
 //! conversion `llvm.experimental.constrained.sitofp` (and back, `fptosi`). On
 //! x86-32 the x87 does them by memory (`fild qword`, `fistp qword`); the
 //! legalizer refused both: `Unsupported StrictSIntToFp i64 "expand operand"`,
-//! `StrictFpToSInt i64 "expand result"`, so QuickrBasic's `pfpu.c` did not
+//! `StrictFpToSInt i64 "expand result"`, so a QB module did not
 //! compile. Needs `LLRM_LLC`.
 
 #[path = "common/scratch.rs"]

@@ -453,7 +453,7 @@ impl BitCount {
 }
 
 /// The operation of an `llvm.experimental.constrained.*`: the ones
-/// QuickrBasic's `pfpu.c` needs; the others are refused by name.
+/// a QB module needs; the others are refused by name.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum ConstrainedOp {
     FAdd,

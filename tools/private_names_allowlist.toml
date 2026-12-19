@@ -895,3 +895,48 @@ reason = "B: a test-input file name that renames with its readers"
 path = "crates/target/llrm-x86-m32/vsgcc/dfaces/env.c"
 since = "2026-12-19"
 reason = "B: a C identifier that renames with its callers"
+
+[[allow]]
+path = "docs/working/above-main-rows.md"
+since = "2026-12-19"
+reason = "two row ids spell a runtime module; pending user decision"
+
+
+
+
+[[allow]]
+path = "docs/working/open-cells-os-x86.md"
+since = "2026-12-19"
+reason = "measured rows and cards name bench programs; pending user decision"
+
+[[allow]]
+path = "docs/working/pass-trace-qb.md"
+since = "2026-12-19"
+reason = "measured rows and cards name bench programs; pending user decision"
+
+[[allow]]
+path = "docs/working/qb-bars.md"
+since = "2026-12-19"
+reason = "measured rows and cards name bench programs; pending user decision"
+
+[[allow]]
+path = "docs/working/qb-clock-table-2026-12-02.md"
+since = "2026-12-19"
+reason = "measured rows and cards name bench programs; pending user decision"
+
+
+
+[[allow]]
+path = "docs/working/qb-table-arm64-12-17.tsv"
+since = "2026-12-19"
+reason = "measured rows and cards name bench programs; pending user decision"
+
+[[allow]]
+path = "docs/working/qb-table-m64m32-12-17.tsv"
+since = "2026-12-19"
+reason = "measured rows and cards name bench programs; pending user decision"
+
+[[allow]]
+path = "docs/working/qb-table-m68k-12-17.tsv"
+since = "2026-12-19"
+reason = "measured rows and cards name bench programs; pending user decision"

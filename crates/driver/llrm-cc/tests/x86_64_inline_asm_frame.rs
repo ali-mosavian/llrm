@@ -1,7 +1,7 @@
 //! x86-64 -O2 and -Os: an inline `cvtss2si` (register operands only) does not
 //! keep the frame register. Any inline code did, so `push rbp; mov rbp, rsp`
 //! stood in a function with no frame object of its own and the allocator lost
-//! `rbp` (QB `exec_loop`, three `pfpu_rint32`: 22,365 B against 22,253 once it
+//! `rbp` (QB `exec_loop`, three QB rint calls: 22,365 B against 22,253 once it
 //! is free). At -Os only m32 freed it: QB m64 -Os `exec_loop` lost `rbp` and
 //! kept 161 table `lea`s once its dispatch was copied (16,549 B, 16,246 with
 //! `rbp` free). Needs `LLRM_LLC`.
@@ -53,7 +53,7 @@ fn procedure<'a>(
 /// stack adjustment (`sub rsp, 24 ... add rsp, 24`, or `push rax ... pop rax`
 /// for its alignment) the pin does not have; it has the red zone. Cost: 2-3
 /// instructions per call of QB's `control` (fldcw), 4 calls per statement pair
-/// in dbl_fn.bas.
+/// in a QB bench program.
 #[test]
 fn a_leaf_with_an_asm_block_uses_the_red_zone() {
     for level in ["-O2", "-Os"] {

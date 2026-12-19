@@ -2,8 +2,8 @@
 //! interpreter (`goto *tab[*pc]` after every handler) is copied into each
 //! handler after allocation, as the pin does for a computed goto. Before, one
 //! block held it and all twenty handlers jumped to it, with the phi copies of
-//! `pc` and `sp` in front of every dispatch (QB `exec_loop`, dbl_fn +15% over
-//! gcc). Needs `LLRM_LLC`.
+//! `pc` and `sp` in front of every dispatch (QB `exec_loop`, a QB bench program
+//! at +15% over gcc). Needs `LLRM_LLC`.
 
 #[path = "common/scratch.rs"]
 mod scratch;
