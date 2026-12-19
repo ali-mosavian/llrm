@@ -1355,28 +1355,18 @@ impl Builder {
             if self.version(&a1.0) != a1.1 || self.version(&b1.0) != b1.1 {
                 return Err(Unsupported("a compare's operand changed before its branch".into()));
             }
-            let (mut lanes, mut rhs) = (Vec::new(), Vec::new());
-            for (x, y) in [(&a, &b), (&a1, &b1)] {
+            // Only a test against zero is selected (`lower_long_equality`), so the
+            // right side is not read: the cells it names may hold anything (at -O0
+            // the zero's cell is shared with a loaded half).
+            let mut lanes = Vec::new();
+            for x in [&a, &a1] {
                 let (low, high) = self.read_word(&x.0)?;
                 lanes.extend([low, high]);
-                match self.word_constant(&y.0) {
-                    Some(bytes) => rhs.extend(bytes.map(Operand::Imm)),
-                    None => {
-                        let (low, high) = self.read_word(&y.0)?;
-                        for r in [low, high] {
-                            self.require(r, Class::MEM)?;
-                        }
-                        rhs.extend([Operand::Use(low), Operand::Use(high)]);
-                    }
-                }
             }
             for r in &lanes {
                 self.require(*r, Class(Class::X | Class::Y | Class::M))?;
             }
-            // only the test against zero is selected (`lower_long_equality`)
-            if !rhs.iter().all(|operand| matches!(operand, Operand::Imm(0))) {
-                return Err(Unsupported("a long equality against a value that is not zero".into()));
-            }
+            let rhs = vec![Operand::Imm(0); 4];
             let mut operands = vec![Operand::Def(Reg::Phys(reg::FLAGS)), Operand::Def(acc)];
             operands.extend(lanes.iter().map(|r| Operand::Use(*r)));
             operands.extend(rhs);

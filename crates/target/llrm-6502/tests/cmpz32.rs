@@ -72,3 +72,26 @@ fn a_long_equal_to_a_long_is_not_the_zero_test() {
     let text = assembly(&ir, &Request::new(Level::O2)).unwrap_or_else(|why| panic!("{why}"));
     assert!(text.contains("eor "), "the two are not compared:\n{text}");
 }
+
+/// At -O0 the zero of `(x & 7) == 0` shared a cell with a loaded half, and the
+/// allocator, which read the zero back from its cell, refused "a long equality
+/// against a value that is not zero" (tests/run/c div_constants_long,
+/// div_constants_short, div_constants_ulong, bitfield_long_long). The test is
+/// against zero by selection, so the right side is not read.
+#[test]
+fn a_long_zero_test_of_a_masked_load_compiles_and_runs_at_o0() {
+    let ir = format!(
+        "target datalayout = \"{}\"\n@eight = global i32 8\n@nine = global i32 9\n\
+         define i8 @probe() {{\n  %s = alloca i32\n  %t = alloca i32\n\
+           %x = load volatile i32, ptr @eight\n  %m = and i32 %x, 7\n  store i32 %m, ptr %s\n  %l = load i32, ptr %s\n\
+           %c = icmp eq i32 %l, 0\n  %a = select i1 %c, i8 0, i8 1\n\
+           %y = load volatile i32, ptr @nine\n  %n = and i32 %y, 7\n  store i32 %n, ptr %t\n  %k = load i32, ptr %t\n\
+           %d = icmp eq i32 %k, 0\n  %b = select i1 %d, i8 0, i8 1\n\
+           %e = xor i8 %b, 1\n  %r = or i8 %a, %e\n  ret i8 %r\n}}\n",
+        datalayout()
+    );
+    let text = assembly(&ir, &Request::new(Level::O0)).unwrap_or_else(|why| panic!("{why}"));
+    let code: String =
+        text.lines().filter(|l| !l.starts_with("rc") || !l.contains(" = $")).map(|l| format!("{l}\n")).collect();
+    assert_eq!(common::run_with("cmpz32-o0", "  jsr probe\n", &code), 0, "wrong result:\n{text}");
+}
