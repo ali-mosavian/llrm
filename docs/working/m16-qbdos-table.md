@@ -4,7 +4,7 @@ The QB 4.5 programs of the bench (`bench.py --lang bq16`), 32 of them, built by 
 
 The references (bc, pds71, vbdos) have one level, /O, stored as O2. `worse_cells.py` finds no Os reference and lists every Os cell as missing, so Os here is ours at -Os against the best reference's /O total. No cell is worse.
 
-Geomean of ours over the best: O2 0.180, Os 0.680. Compile ms is llrm-qb's wall time with the bench's arguments at -O2, median of three; parity was not timed.
+Geomean of ours over the best: O2 0.180 (0.233 without hanoi), Os 0.680 (0.687 without hanoi). hanoi's O2 cell is a fold, read from the linked image: its pegs are unused, so dead-argument elimination drops them, the two recursive calls become one, and the kernel runs 14 calls; it prints 8191. clang does the same at -O1. Compile ms is llrm-qb's wall time with the bench's arguments at -O2, median of three; parity was not timed.
 
 | Program | O2 priced clocks | best | ratio | Os bytes | best | ratio | compile ms |
 |---|---|---|---|---|---|---|---|
