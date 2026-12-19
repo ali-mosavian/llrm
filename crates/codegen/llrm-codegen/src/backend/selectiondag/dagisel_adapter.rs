@@ -703,8 +703,12 @@ impl<'a> DagisAdapter<'a> {
         }
         self.dag.forget_node(node);
         let operands: Vec<u32> = self.dag.nodes()[node as usize].ops.iter().map(|o| o.node).collect();
+        // The root is used (the pin's `HandleSDNode` on it,
+        // SelectionDAGISel.cpp:1296): a store folded into its RMW form
+        // whose only user was the store stays.
+        let root = self.dag.get_root().node;
         for op in operands {
-            if op != self.dag.entry_node().node && !self.has_live_users(op) {
+            if op != self.dag.entry_node().node && op != root && !self.has_live_users(op) {
                 self.remove(op);
             }
         }
