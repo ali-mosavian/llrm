@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/inlinecost.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/inlinecost.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/inlinecost.rs sha256:fff7893da779dc592681e7a5f4f2166a7c1467c333b55d2a92721d2bc3636f9f -->
+<!-- src: crates/opt/llrm-transforms/src/inlinecost.rs sha256:f8f0de2f6ca52a5f430246850ebb155cf87c4d1b5560fc6b75a6f97d5a215644 -->
 
 # inlinecost
 
@@ -89,10 +89,10 @@ each site's cost and threshold beside the existing decision; with
   holds for a callee with no hint.
 - INLINEHINT-GROWTH-TRIAL (beyond the pin; gcc's `-Os` inliner takes a
   callee only while the unit does not grow, `ipa-inline.cc`
-  `want_inline_small_function_p` over `estimate_edge_growth`; owner
-  x86-m32-b, exit 2026-11-30): where that yield passes a callee the size
-  guard (D11) would refuse, the caller is noted and the module compiled
-  again with the guard binding the hinted callee too
+  `want_inline_small_function_p` over `estimate_edge_growth`; owner x86-m64,
+  exit 2027-03-13, row INLINEHINT-GROWTH-TRIAL): where that yield passes a
+  callee the size guard (D11) would refuse, the caller is noted and the
+  module compiled again with the guard binding the hinted callee too
   (`trial::with_kept_hinted_calls`, `driver/trial.rs`); the finished object
   decides, because the units cannot see what the copies fold to (QB
   `sfm16_dbg` -Os: `sf_clz32` inlined at six calls, +388 B).

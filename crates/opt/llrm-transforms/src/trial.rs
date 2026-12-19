@@ -152,10 +152,9 @@ pub fn take_ipra_matters() -> bool {
 
 /// DEVIATE INLINEHINT-GROWTH-TRIAL (beyond the pin; gcc's `-Os` inliner takes
 /// a callee only while the unit does not grow, `ipa-inline.cc`
-/// `want_inline_small_function_p` over `estimate_edge_growth`; owner x86-m32,
-/// exit 2027-01-14, measured 2026-11-30 QB m32 -Os: both hint trials: ours is
-/// -1492 B vs the pin of it the loop one +212 B; arm64 and m68k share it:
-/// re-measure by 2027-01-07, owner x86-m32): whether the trial compile
+/// `want_inline_small_function_p` over `estimate_edge_growth`; owner x86-m64,
+/// exit 2027-03-13, row INLINEHINT-GROWTH-TRIAL; arm64 and m68k share it):
+/// whether the trial compile
 /// that keeps the call of an `inlinehint` callee the size guard would refuse is
 /// running. The pin's hint threshold (325) lets the callee in whatever it costs
 /// in bytes; the units cannot say what the copies fold to, so the finished
