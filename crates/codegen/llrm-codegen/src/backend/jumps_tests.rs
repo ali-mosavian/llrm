@@ -2736,6 +2736,36 @@ fn test_a_move_inside_the_tail_both_ways_end_with_is_not_lifted() {
     assert!(at > lines.iter().position(|line| line.starts_with("cmp")).unwrap(), "{lines:?}");
 }
 
+/// Both ways end with the zeroing `xor`, but go on to different blocks (a
+/// loop's preheader and the skip edge to its exit): those tails never merge,
+/// so the `xor` is lifted. Left as a tail, the zero stayed twice and the exit
+/// took a `jmp` (`sum(p, n)` at -Os, 9 sites in the public C corpus, 4 B each).
+#[test]
+fn test_a_zeroing_xor_ending_ways_to_different_blocks_is_hoisted() {
+    let zero = |at| _inserted(_insn(at, Operation::Binary, "xor", vec![cx()], vec![cx(), cx()], None));
+    let lines = _printed(vec![
+        block(1, vec![_compare(1), _branch(2, "je", 9)], vec![9, 4]).into(),
+        block(4, vec![_inserted(_insn(4, Operation::Move, "mov", vec![bx()], vec![imm(1)], None)), zero(5)], vec![5])
+            .into(),
+        block(
+            5,
+            vec![
+                _insn(6, Operation::Binary, "add", vec![cx()], vec![cx(), bx()], None),
+                _compare(7),
+                _branch(8, "jne", 5),
+                _jump(9, 20),
+            ],
+            vec![5, 20],
+        )
+        .into(),
+        block(9, vec![zero(10)], vec![20]).into(),
+        block(20, vec![_insn(20, Operation::Move, "mov", vec![ax()], vec![cx()], None), _return(21)], vec![]).into(),
+    ]);
+    assert_eq!(lines.iter().filter(|line| line.as_str() == "xor cx, cx").count(), 1, "{lines:?}");
+    let at = lines.iter().position(|line| line.as_str() == "xor cx, cx").unwrap();
+    assert!(at < lines.iter().position(|line| line.starts_with("cmp")).unwrap(), "{lines:?}");
+}
+
 /// One way jumps to the block the other falls into: the tail is the same
 /// (m16 sfm16_float_add -O2 again, the lift ran on the jump's difference).
 #[test]

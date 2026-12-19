@@ -211,7 +211,8 @@ impl Builder<'_> {
     ) -> bool {
         // DEVIATE SD103: at optsize two compares stay two branches; merged they
         // cost a `setcc` pair and a logic op, and byte registers are scarce;
-        // the target table asks the same at every level (m16). The pin has no
+        // the target table asks the same at every level (m16, row
+        // M16-SD103-OS, review 2027-01-14, exit 2027-03-13). The pin has no
         // such rule: a target that follows it says so (arm64).
         if self.target.tuning.split_merged_conditions {
             return false;
