@@ -175,7 +175,7 @@ def build(source: Path, level: str, target: str, work: Path, support: Path, stem
     if sized is not None:
         compiled = work / f"{stem}.c"
         compiled.write_text(f"#define STACK_SIZE {sized}\n{text}")
-    command, env = dosbatch.c_compile(compiled, obj, target, LEVELS[level], work, [], ["-I", str(source.parent), "-I", str(HERE / "include"), *DIALECT, *program_options(text)])
+    command, env = dosbatch.c_compile(compiled, obj, target, LEVELS[level], work, [], ["-I", str(source.parent), "-I", str(HERE / "include"), *DIALECT, *program_options(text), *dosbatch.startup_flags(target)])
     done = run_within_cpu(command, COMPILE_SECONDS, env)
     if done is None:
         return "compile", f"did not finish in {COMPILE_SECONDS} s of CPU", None
@@ -298,7 +298,7 @@ def run(args, work: Path) -> int:
         print(f"no programs in {CORPUS} (TORTURE_CORPUS names the gcc.c-torture/execute directory)")
         return 2
     support_obj = work / "libc.obj"
-    command, env = dosbatch.c_compile(HERE / "libc.c", support_obj, target, "-O2", work, [], ["-std=gnu89", "-I", str(HERE / "include"), *runtime_defines(target)])
+    command, env = dosbatch.c_compile(HERE / "libc.c", support_obj, target, "-O2", work, [], ["-std=gnu89", "-I", str(HERE / "include"), *runtime_defines(target), *dosbatch.startup_flags(target)])
     done = subprocess.run(command, capture_output=True, text=True, env={**os.environ, **env})
     if done.returncode != 0:
         print("libc.c: " + done.stderr)

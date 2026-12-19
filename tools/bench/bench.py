@@ -324,7 +324,7 @@ def build(variant: Variant, opt: str, work: Path, stem: str, objects: dict | Non
             arguments = ["--dialect", "qb45", "-fqb-runtime=llrm"]
         extra = [one for one in run_tests.compiler_arguments(variant.source) if one not in ("--dialect", "--runtime", variant.dialect)]
         if variant.language == "c":
-            extra += ["-I", str(variant.source.parent), "-c"]
+            extra += ["-I", str(variant.source.parent), "-c", *dosbatch.startup_flags(dosbatch.REAL_MODE)]
         done = cpulimit.run(dosbatch.with_isel([str(BIN / tool), str(source), *arguments, *extra, *flags, "-o", str(obj)]), 300, env=c_environment(variant), capture_output=True, text=True)
         if done.returncode != 0 or not obj.exists():
             return "compile: " + (done.stderr or done.stdout).strip()[-300:]
