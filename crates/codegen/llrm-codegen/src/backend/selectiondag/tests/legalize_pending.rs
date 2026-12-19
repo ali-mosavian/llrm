@@ -6,7 +6,7 @@ use crate::backend::selectiondag::{MemBase, MemInfo};
 /// on the load's own chain) waited for a second release that never came:
 /// it and everything after it was never looked at, so the `i1` condition of
 /// the branch below it stayed unpromoted and reached selection as
-/// `X86ISD::CMP` on an `i1` (SB_BUILD, CannotSelect on the m32 shadow).
+/// `X86ISD::CMP` on an `i1` (corpus module, CannotSelect on the m32 shadow).
 #[test]
 fn a_node_reading_two_results_of_one_producer_is_still_legalized() {
     let tli = TargetLowering::x86_32(Features::default(), MVT::I32);

@@ -66,7 +66,7 @@ def cc_env() -> dict[str, str]:
 
 
 def mirror_includes(source: Path, into: Path) -> Path:
-    """`source` as clang reads it, by tools/lowercase-includes.sh: lower-case names, no DOS end-of-file byte (the raw dos.h ends in 0x1A: dbg and mdl_ai failed on it)."""
+    """`source` as clang reads it, by tools/lowercase-includes.sh: lower-case names, no DOS end-of-file byte (the raw dos.h ends in 0x1A: dbg and corpus module failed on it)."""
     subprocess.run([str(HERE / "lowercase-includes.sh"), str(source), str(into)], check=True, capture_output=True)
     return into
 
@@ -266,7 +266,7 @@ def main() -> int:
     parser.add_argument("--jobs", type=int, default=int(os.environ.get("JOBS", "8")))
     args = parser.parse_args()
     qcport = Path(os.environ.get("QCPORT", Path.home() / "scratch/qcport/src")).expanduser()
-    include = Path(os.environ.get("LLRM_BORLAND_INC") or os.environ.get("QCPORT_INC", Path.home() / "scratch/qctc/inc")).expanduser()  # the mirror of tools/lowercase-includes.sh: the raw headers end in 0x1A, which clang reads as a stray token (dbg, mdl_ai)
+    include = Path(os.environ.get("LLRM_BORLAND_INC") or os.environ.get("QCPORT_INC", Path.home() / "scratch/qctc/inc")).expanduser()  # the mirror of tools/lowercase-includes.sh: the raw headers end in 0x1A, which clang reads as a stray token (dbg, corpus module)
     compiler = (args.bin or llrmbin.bin_dir()) / "llrm-cc"
     # The binary names what was swept: origin/release/next moves during a run, and a report must not name a sha it did not test.
     head, dirty = stamp.read(compiler)

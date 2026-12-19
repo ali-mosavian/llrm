@@ -2456,8 +2456,8 @@ fn test_a_forecast_is_told_of_each_resident_once_not_at_every_step() {
 
 /// A value live from one block of a loop into the next was dropped from the
 /// forecast at the edge between them (told it went, and not that it stayed):
-/// d_alias at -O1 and jpeg at -O2 differed from the object before. The sweep is
-/// the forecast over the loop's points.
+/// Corpus module at -O1 and jpeg at -O2 differed from the object before. The
+/// sweep is the forecast over the loop's points.
 #[test]
 fn test_a_value_live_across_a_blocks_edge_is_still_forecast_in_the_next() {
     let text = "define i32 @_bench(i32 %0) {

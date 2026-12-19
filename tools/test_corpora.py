@@ -59,7 +59,7 @@ def test_a_missing_tree_is_an_error_not_an_empty_hash(trees, tmp_path):
 
 def test_the_gcc_copy_is_a_triage_tree_not_a_corpus_of_record():
     one = corpora.REGISTRY["qcport-gcc"]
-    assert one.hash == "52d87710a4fc" and not one.record and "triggers.c:354" in one.purpose
+    assert one.hash == "52d87710a4fc" and not one.record and "corpus unit:354" in one.purpose
 
 
 def test_the_hash_ignores_other_files_and_depends_on_paths_and_contents(tmp_path):

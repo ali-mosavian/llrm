@@ -24,7 +24,7 @@ fn a_select_of_i1_values_is_an_i8_select() {
     assert!(legalizer.all_legal());
 }
 
-/// An `i1 undef` operand (corpus `sc_selftest`) stopped the type legalizer at
+/// An `i1 undef` operand (corpus function) stopped the type legalizer at
 /// "Undef: promote result". After: an undef of the promoted type.
 #[test]
 fn an_i1_undef_is_an_undef_of_the_promoted_type() {

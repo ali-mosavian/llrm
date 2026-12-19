@@ -205,7 +205,7 @@ The `unmeasured` cells: m16, `-fexcess-precision=standard` (x87 excess precision
 
 | PR | owner | state | measured (on its parent) |
 |---|---|---|---|
-| [#2022] slab allocator | pass-list-parity | ready | -4.2% instructions at every level, -2.9% cycles (min of 11); RSS +7% (`d_faces`), +18% (`mdl_ai`) |
+| [#2022] slab allocator | pass-list-parity | ready | -4.2% instructions at every level, -2.9% cycles (min of 11); RSS +7% (`d_faces`), +18% (corpus module) |
 | [#2032] register and live sets dense | ssa-spill-m16 | ready | -0.38% |
 | [#2035], [#2037] escape phase | keep-analyses | ready, draft (stacked) | -0.29%, then -0.64% |
 | [#2021] LIR rename shares | ssa-spill-m16 | ready | -0.56%; peak heap -15% |
@@ -578,7 +578,7 @@ All phase-1 steps run in parallel. Each is re-measured on main by M before merge
 - **(a) Effect:** allocations removed, as far as the probe says (LLVM about 19 per IR instruction, llrm about 950), with the instructions and cycles on `d_faces`, and peak RSS. Already measured: [#1956] (successors, 4 slots) took 259 K allocations; operands in `Instruction` at 2 to 4 slots is at most 2.7% of the blocks ([#2022]) and 0.2% of instructions (pass-list-parity's report), so it is not a first site. See the [allocation path](#allocation-the-path-to-llvms-count). Moves [synthesis] row 2.
 - **(b) Early:** a length-at-drop histogram per `Vec` site over the top 40 sites by blocks (DHAT, `d_faces` -O2 and one large corpus module): the fraction of each site that stays inline at 2, 4 and 8 slots. Stop rule per site: it converts only if that fraction fits and the struct growth is justified (a site whose owner struct grows past a cache line, or whose elements are large, stays a `Vec`).
 - **(c) Gate:** none for a site; the choice of inline type (a local `Inline<T, N>` or the `smallvec` crate) needs the owner's decision first, since `llrm-mir` depends on no crate.
-- **(d) Exit:** M plus DHAT allocation count; instructions and cycles on the PR's parent; RSS within the limits (`d_faces` +10%, `mdl_ai` +20%); identical.py 0 differ. Pass: the count falls by the histogram's prediction within 20%, and instructions do not rise.
+- **(d) Exit:** M plus DHAT allocation count; instructions and cycles on the PR's parent; RSS within the limits (`d_faces` +10%, corpus module +20%); identical.py 0 differ. Pass: the count falls by the histogram's prediction within 20%, and instructions do not rise.
 - **(e) Who:** pass-list-parity. Depends on 0.1. Touches the sites the histogram names, and `llrm_mir` for a shared inline type.
 
 Checklist: the shared list. Its own metric boxes:
@@ -599,7 +599,7 @@ Checklist: the shared list. Its own metric boxes:
 - **(a) Effect:** (this cuts the cost of an allocation, not their count: see the [allocation path](#allocation-the-path-to-llvms-count)) -4.2% instructions at every level (2,908 to 2,787 M at -O2) and cycles -2.9% (min of 11). Moves [synthesis] row 2 (allocation, 518 M).
 - **(b) Early:** user-space instructions are the kill criterion (the host's load has been 30 to 38 all week, so a quiet cycle figure cannot be had); cycles are a sign check, `perf stat -e cycles:u` min of 11, alternating base and head, with single cells swinging by 5%, or a named quiet host. Kill if instructions are not below base. A change that moves instructions and not cycles is the mimalloc lesson ([spec 8]).
 - **(c) Gate:** none (unsafe invariants stated in the crate docs).
-- **(d) Exit:** M. Also max RSS: `d_faces` -O2 within +10% (measured +6.9%), `mdl_ai` -O2 within +20% (measured +17.7%); little room is left, so re-measure RSS at every B-step (2.7's rollback clones could push `mdl_ai` over); 2N/N exponents within ±0.012 of base. Pass: instructions -3.4% or better and cycles not above base.
+- **(d) Exit:** M. Also max RSS: `d_faces` -O2 within +10% (measured +6.9%), corpus module -O2 within +20% (measured +17.7%); little room is left, so re-measure RSS at every B-step (2.7's rollback clones could push corpus module over); 2N/N exponents within ±0.012 of base. Pass: instructions -3.4% or better and cycles not above base.
 - **(e) Who:** pass-list-parity. Depends on 0.1. Touches crate `llrm-alloc`, the four binaries' entry points, `tests/bins_use_the_slab.rs` (replaces `bins_use_mimalloc.rs`), the docs ([allocation], `crates.md`, `source-layout.md`, [spec 9]) and `.github/workflows/nib-lsp-release.yml` (the generated-paths test, which is what failed [#2022]).
 
 Checklist: the shared list. Its own metric boxes:
@@ -1361,7 +1361,7 @@ Decide's branch decisions over the full C corpus (1,580 compiles, 33,932 `decide
 5. **Output.** Run `tools/identical.py BASE HEAD` with `QCPORT` and `QCPORT_INC` set; the corpus is 1,583 objects with every `LLRM_CHECK_*` on, and a smaller corpus is a failure. For output-changing steps, also run:
    - `tools/rows/run.sh`, `analyse.py` and `qcport.py`; a rows report leads with the number of rows worse than base for each metric (clocks, executed instructions, memory operands, code bytes) at each level, then the geomean (#2110 was reported "geomean flat or better, worst rows unchanged or better" while 16 clocks, 16 instructions, 22 memory-operand and 26 code-byte rows were worse); a summary refuses a failed or missing row and prints "N rows failed" first ([#2145]);
    - `tools/bench/bench.py --opt O1 O2 O3 Os --no-judge --json` on both sides, then `bench_table.py`.
-6. **Memory.** `/usr/bin/time -v` max RSS on `d_faces` -O2 and `mdl_ai` -O2; DHAT peak where the step claims memory.
+6. **Memory.** `/usr/bin/time -v` max RSS on `d_faces` -O2 and corpus module -O2; DHAT peak where the step claims memory.
 7. **Gate.** The CI line `GATE <tier> PASS at <head12>` must name the PR's head; premerge OK on main.
 8. **Environment.** An A/B where any `LLRM_CHECK_*` or `LLRM_EXP_*` variable differs between the two runs is invalid; only the switch under test is added, with the same value on every row. `tools/envguard.py` (#2109) refuses such a run, and A/B deltas are quoted from `tools/abmeasure.py` only after it can no longer count a failed compile (until then, run the dist binaries by hand and assert the object exists and the count is in range).
 9. **Input.** The `d_faces` source is a measurement input: record its tree and checksum in every figure, the same tree for every row of a table; keep the floor check (a count near 8 M is a failed compile). A dist binary embeds the path of its own `wccq`, so its target directory stays until it has been measured.

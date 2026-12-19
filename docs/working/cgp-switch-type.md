@@ -10,6 +10,6 @@ DEVIATE SW2: the 16-bit target keeps the narrow switch. Unguarded, m16 grew: que
 
 - objsweep, vsgcc 568 cells, `--isel=old` and `--isel=dag`: 0 changed, 0 failed.
 - Corpus (stubbed tree, 65 modules) emitted bytes at `-Os`:
-  - m32 old: 260594 -> 260457 (-137); 64 of 65 compile under old. Largest: combat -48, mdl_ai -31, weapons -31, triggers -30, cmd +114, item +11.
-  - m32 dag: 267793 -> 267738 (-55). weapons -27, mdl_ai -30, cmd +29, plats +17, sys +16, keybind +9.
+  - m32 old: 260594 -> 260457 (-137); 64 of 65 compile under old. Largest: combat -48, corpus module -31, weapons -31, triggers -30, cmd +114, item +11.
+  - m32 dag: 267793 -> 267738 (-55). weapons -27, corpus module -30, cmd +29, plats +17, sys +16, keybind +9.
   - m16 old and dag: unchanged (guard).

@@ -181,15 +181,7 @@ path = "crates/codegen/llrm-codegen/src/backend/masm.rs"
 since = "2026-12-19"
 reason = "B: a path, env var, step or test name that renames with its readers"
 
-[[allow]]
-path = "crates/codegen/llrm-codegen/src/backend/peephole_tests.rs"
-since = "2026-12-19"
-reason = "B: a path, env var, step or test name that renames with its readers"
 
-[[allow]]
-path = "crates/codegen/llrm-codegen/src/backend/phielim.rs"
-since = "2026-12-19"
-reason = "B: a path, env var, step or test name that renames with its readers"
 
 [[allow]]
 path = "crates/codegen/llrm-codegen/src/backend/precse.rs"
@@ -221,10 +213,6 @@ path = "crates/opt/llrm-transforms/src/calleepop.rs"
 since = "2026-12-19"
 reason = "B: a path, env var, step or test name that renames with its readers"
 
-[[allow]]
-path = "crates/opt/llrm-transforms/src/simplifycfg.rs"
-since = "2026-12-19"
-reason = "B: a path, env var, step or test name that renames with its readers"
 
 [[allow]]
 path = "crates/opt/llrm-transforms/src/spill_tests.rs"
@@ -271,10 +259,6 @@ path = "docs/architecture/compile-gap-series.md"
 since = "2026-12-19"
 reason = "B: a path, env var, step or test name that renames with its readers"
 
-[[allow]]
-path = "docs/architecture/compile-time-spec.md"
-since = "2026-12-19"
-reason = "B: a path, env var, step or test name that renames with its readers"
 
 [[allow]]
 path = "docs/architecture/lir-cleanup-plan.md"
@@ -346,10 +330,6 @@ path = "docs/optimizations/passes/calleepop.md"
 since = "2026-12-19"
 reason = "B: a path, env var, step or test name that renames with its readers"
 
-[[allow]]
-path = "docs/optimizations/passes/simplifycfg.md"
-since = "2026-12-19"
-reason = "B: a path, env var, step or test name that renames with its readers"
 
 [[allow]]
 path = "docs/reference/tools.md"
@@ -875,3 +855,43 @@ reason = "B: a path, env var, step or test name that renames with its readers"
 path = "tools/private_names_allowlist.toml"
 since = "2026-12-19"
 reason = "its entries spell the paths they allow"
+
+[[allow]]
+path = "tests/fixtures/c/fardata.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/farloadloop.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/pointers.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/rmwbyte.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/inputs/omf/regressions/d_faces.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/inputs/omf/regressions/r_walk.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/inputs/omf/regressions/r_walk-borland.obj"
+since = "2026-12-19"
+reason = "B: a test-input file name that renames with its readers"
+
+[[allow]]
+path = "crates/target/llrm-x86-m32/vsgcc/dfaces/env.c"
+since = "2026-12-19"
+reason = "B: a C identifier that renames with its callers"

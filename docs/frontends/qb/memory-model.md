@@ -202,7 +202,7 @@ instead of clearing it.
 
 `$DYNAMIC` arrays own a mutable descriptor in `BC_DATA`; a bounded declaration
 executes `B$DDIM`, and a later `REDIM` passes the same descriptor to
-`B$RDIM`. The element allocation is not in DGROUP. VBDOS `MOD_TEX` and
+`B$RDIM`. The element allocation is not in DGROUP. VBDOS corpus module and
 `R_BSP` load the selector from `AD+2` and the adjusted offset from `AD+0Ah`,
 then add the scaled subscript to that 16-bit offset. `AD+0Ah` already accounts
 for every declared lower bound, so indexing must not subtract the first lower

@@ -1,0 +1,56 @@
+# Cross builds
+
+Build `llrm-cc` and the `llrm-*` drivers for Linux, macOS and Windows on a Linux host.
+
+```
+tools/xbuild.sh <target>     # output: target/<target>/release/
+```
+
+Fast check (no linking, about 30 s): `tools/xbuild.sh --check x86_64-pc-windows-gnu`. It catches Unix-only code (`libc`, `std::os::unix`) in `llrm-support` and `llrm-m68k`.
+
+## Prerequisites
+
+- rustup target for the triple: `rustup target add <target>`
+- `zig` (or `pip install ziglang`) and `cargo install --locked cargo-zigbuild`: Linux, macOS, Windows-gnu targets
+- `cargo install --locked cargo-xwin`: `*-pc-windows-msvc`
+
+## Targets
+
+| Target | Tool | Notes |
+|---|---|---|
+| `x86_64-unknown-linux-gnu` | cargo | native |
+| `aarch64-unknown-linux-gnu`, `*-linux-musl` | zigbuild | zig links its own libc |
+| `x86_64-apple-darwin`, `aarch64-apple-darwin` | zigbuild | zig supplies the libSystem stubs; no Apple SDK needed while no crate links a framework |
+| `universal2-apple-darwin` | zigbuild | one fat binary (x86_64 + aarch64); needs both rustup targets; builds twice |
+| `x86_64-pc-windows-gnu` | zigbuild | zig's bundled mingw |
+| `x86_64-pc-windows-msvc` | xwin | downloads the Microsoft CRT and SDK on first use; accepting that licence is the user's |
+
+## Notes
+
+- The script passes `--no-default-features`: the default `toolchain` feature has `build.rs` clone and build jwasm, jwlink and DOSBox-X for the build host, and needs a Unix host.
+- Apple's SDK is licensed for Apple hardware use only. Do not download or commit it. If a crate ever needs one, supply it from your own Mac outside the repository.
+- Builds are `-j1` under `nice 19`.
+
+## Limits
+
+- Built and checked with `file` only: `aarch64-apple-darwin` (Mach-O arm64), `x86_64-pc-windows-gnu` and `x86_64-pc-windows-msvc` (PE32+ x86-64), 23 binaries each. Never run: macOS binaries cannot run on Linux, and `wine` was not installed.
+- Not built: `x86_64-apple-darwin`, `universal2-apple-darwin`, `aarch64-unknown-linux-gnu`.
+- `llrm-nib`: built on macOS arm64 (Mach-O, 51 MB checked); on windows-gnu and msvc counted among the 23 `.exe`, size and format not recorded; never executed.
+- `llrm-cc` size: windows-gnu 57 MB, msvc 13 MB, macOS 15 MB. The gap is in the zig/MinGW link; the cause is untested.
+- `x86_64-pc-windows-msvc` needs the Microsoft CRT and Windows SDK. `cargo-xwin` downloads them on first use (about 1.2 GB in a user cache dir) under Microsoft's licence.
+- Check a build with `file target/<target>/release/llrm-cc*`.
+
+## Run-time dependencies
+
+The cross builds contain none of these. Lines are in `crates/driver/llrm-cc/src/lib.rs` at `0bfc3ab5f8`.
+
+| Binary | Needs | Where |
+|---|---|---|
+| `llrm-cc` | the pinned clang: `LLRM_PIN_CLANG`, or the per-target clang for m16 and m68k | `:1160` (`missing_clang`), `:1173`, run at `:1239` and `:1317` |
+| `llrm-cc` | a backend `llc`: `LLRM_LLC`, else beside the executable | `:1187` |
+| `llrm-cc` | for AArch64 inline-asm blocks: `LLRM_A64_CLANG`, `LLRM_A64_OBJCOPY`, else `aarch64-linux-gnu-objcopy`; `objcopy` elsewhere | `:1426` |
+| `llrm-cc` | the linker command of the target | `:1480` |
+| `llrm-cc` | a user cache dir (`XDG_CACHE_HOME`, else `~/.cache`) for the Open Watcom tree | `:272` |
+| other binaries | none outside tests | |
+
+The default clang path is a Unix path under the home directory. `ndisasm` is spawned only in a test module of the `bcobj` crate.

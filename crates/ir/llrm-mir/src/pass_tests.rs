@@ -959,7 +959,7 @@ impl FunctionPass for Tabulate {
 }
 
 /// A table's initializer may hold a tracked global's address: GlobalsAA held
-/// past r_portal.c's lookup table of `@_dg_push`, `@_dg_pop` and `@_dg_proj`
+/// past corpus unit's lookup table of `@_dg_push`, `@_dg_pop` and `@_dg_proj`
 /// still had them reached by name only (`LLRM_CHECK_STALE` failed).
 #[test]
 fn a_pass_that_adds_a_table_abandons_a_cached_module_analysis() {

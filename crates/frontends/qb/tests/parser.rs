@@ -692,8 +692,9 @@ fn cls_is_runtime_and_poke_is_an_inline_segmented_store() {
 
 #[test]
 fn swap_is_a_typed_inline_exchange() {
-    // PL_MOVE uses SWAP inside a single-line IF. The recovered grammar emits
-    // opStSwap; it must become value exchange HIR rather than a runtime call.
+    // Corpus module uses SWAP inside a single-line IF. The recovered grammar
+    // emits opStSwap; it must become value exchange HIR rather than a
+    // runtime call.
     let module =
         parse("dim first as single\ndim other as single\nif first > other then swap first, other\n", Dialect::VbDos)
             .unwrap();
@@ -880,7 +881,7 @@ fn byref_numeric_expression_uses_an_addressable_temporary() {
 
 #[test]
 fn byref_string_literal_has_a_relocatable_descriptor() {
-    // pl_move.bas passes an archive path literal to a STRING formal. The
+    // Corpus unit passes an archive path literal to a STRING formal. The
     // literal is an SD (length + relocated near payload pointer), then SASS
     // materializes an owned descriptor because a user BYREF callee may
     // consume the expression temporary more than once.
@@ -1278,7 +1279,7 @@ fn asc_is_an_audited_runtime_call_over_a_string_descriptor() {
 
 #[test]
 fn string_runtime_results_are_near_descriptor_addresses() {
-    // mod_tex.bas's suffix assignment is LDFS -> RTRM -> FMID -> SASS in
+    // Corpus unit's suffix assignment is LDFS -> RTRM -> FMID -> SASS in
     // VBDOS output.  Each function returns a descriptor address in AX, not a
     // four-byte STRING value in AX:DX; omitted MID$ length is 7fffh.
     let module = parse(

@@ -152,7 +152,7 @@ impl Tables {
 // again where it is read. The fact: X86InstrInfo takes a load only when it is
 // invariant (an immutable stack argument is; the integer loads of D-I are the
 // same proof, `_stable_loads_from`), but the x87 loads were never offered to
-// it, so the RFP route stored and reloaded them: corpus d_alias -Os 520 fld,
+// it, so the RFP route stored and reloaded them: corpus module -Os 520 fld,
 // 461 fstp, 161 fxch against 462, 392, 144 with it. A local cell is left out
 // (the cell `fild` reads is written again between two loads). Exit: retire
 // when the pin's foldMemoryOperand/rematerialisation for x87 reaches the same

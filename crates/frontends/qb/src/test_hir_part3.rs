@@ -836,7 +836,8 @@ fn test_dynamic_fixed_field_address_compiles() {
     assert!(assembled(&source).is_ok());
 }
 
-/// sc_selftest's SEG array argument formerly selected illegal ``[bp+bx]``.
+/// A corpus function's SEG array argument formerly selected illegal
+/// ``[bp+bx]``.
 #[test]
 fn test_segmented_local_array_address_splits_frame_base_from_dynamic_offset() {
     let source = parsed(&fixture("segmented_local_array.bas"));
@@ -905,8 +906,8 @@ fn test_vbdos_erase_uses_typed_stack_call_with_the_established_contract() {
     assert!(!after.lines().next().unwrap().contains("add sp"), "{assembly}");
 }
 
-/// d_poly's SIN must stay an inline float value, not become B$SIN or cross
-/// CALL.
+/// Corpus module's SIN must stay an inline float value, not become B$SIN or
+/// cross CALL.
 #[test]
 fn test_qb_inline_sin_is_inline_x87_without_a_runtime_call() {
     let directory = tempfile::tempdir().expect("a directory");

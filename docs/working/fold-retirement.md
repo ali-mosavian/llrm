@@ -15,10 +15,10 @@ Asm of the `fold677` dists (62d45c8880 vs 77048ad015) per object, instruction mu
 
 | Object | B | What differs | Cause |
 |---|--:|---|---|
-| savegame O1/O2/O3 | +2/+21/+21 | the same instructions; `je`/`jne` flipped and blocks reordered | layout: a block order that changes jump encodings, not a rewrite |
-| mdl_ai O2/O3 | +2/+9 | O3 identical multiset; O2 `jl` for `jge` | layout, as above |
-| mdl_ai O1 | +15 | two extra stores: `mov [bx+48], 0` and `mov dword [bx+54], 1094189056` | a store the old fold dropped (its value evaluator proved the cell already held it); which pin pass drops it, and which of ours misses it: stage diff before/after the slot, w-6, 2026-11-04 |
-| savegame Os | +51 | `sete`/`xor al, 1` for `setne` (4 sites) | `xor (icmp eq), true` = `icmp ne`: pin check (`pin.opt('instcombine')`, m32 target): `icmp eq x,0` then `xor true` becomes `icmp ne x,0`; ours: `algebraic` does it, `fold` and `combine` do not (visitXor untranslated); translate into `combine`, w-6, 2026-11-04 |
+| Corpus module O1/O2/O3 | +2/+21/+21 | the same instructions; `je`/`jne` flipped and blocks reordered | layout: a block order that changes jump encodings, not a rewrite |
+| Corpus module O2/O3 | +2/+9 | O3 identical multiset; O2 `jl` for `jge` | layout, as above |
+| Corpus module O1 | +15 | two extra stores: `mov [bx+48], 0` and `mov dword [bx+54], 1094189056` | a store the old fold dropped (its value evaluator proved the cell already held it); which pin pass drops it, and which of ours misses it: stage diff before/after the slot, w-6, 2026-11-04 |
+| Corpus module Os | +51 | `sete`/`xor al, 1` for `setne` (4 sites) | `xor (icmp eq), true` = `icmp ne`: pin check (`pin.opt('instcombine')`, m32 target): `icmp eq x,0` then `xor true` becomes `icmp ne x,0`; ours: `algebraic` does it, `fold` and `combine` do not (visitXor untranslated); translate into `combine`, w-6, 2026-11-04 |
 | mdl O3 | +12 | a spill slot and one extra `mov` | register/slot choice after a one-instruction difference: unexplained; explain by 2026-11-02 (regalloc row for splitkit, or pin-faithful) |
 
 The pin cannot give asm for these m16 objects (its code16 target has 32-bit registers, no 8086 model), so the check is at the IR level with the pin's own passes. Owner w-6: translate the xor-of-compare fold into `combine`
@@ -32,7 +32,7 @@ All 34 changed corpus objects (m16, +846 B net), the earliest stage where the bo
 
 | Cause | Objects | B | The difference |
 |---|---|--:|---|
-| A. `foldNot` untranslated | 30: client O1 -14, d_alias O1/O2/O3/Os +10/+16/+16/+156, d_faces O1/O2/Os +1/+5/+19, ent O1/O2/O3 +1/+12/+12, mdl_ai O1/O2/O3/Os +31/+119/+111/+67, pak O2/O3/Os +18/+18/+6, pl_trace O1/O2/O3/Os +2/+1/+1/+4, savegame O1/O2/O3/Os +18/+24/+23/-8, weapons O1/O2/O3/Os -3/+26/+26/+17 | +735 | `br i1 %c, A, B` is `%n = xor i1 %c, true; br i1 %n, B, A`: the not of a condition is kept (an `and`/`or` of compares inverted by `xor true` in place of the inverted compares), and the branch swap does not apply to what `foldNot` would have rewritten first |
+| A. `foldNot` untranslated | 30: client O1 -14, corpus module O1/O2/O3/Os +10/+16/+16/+156, d_faces O1/O2/Os +1/+5/+19, ent O1/O2/O3 +1/+12/+12, corpus module O1/O2/O3/Os +31/+119/+111/+67, pak O2/O3/Os +18/+18/+6, corpus module O1/O2/O3/Os +2/+1/+1/+4, corpus module O1/O2/O3/Os +18/+24/+23/-8, weapons O1/O2/O3/Os -3/+26/+26/+17 | +735 | `br i1 %c, A, B` is `%n = xor i1 %c, true; br i1 %n, B, A`: the not of a condition is kept (an `and`/`or` of compares inverted by `xor true` in place of the inverted compares), and the branch swap does not apply to what `foldNot` would have rewritten first |
 | B. float constants not folded | 2: ls O2/O3 +61 | +122 | `fmul float 0x3FF0CCCCC0000000, 1.0e1; fptosi; trunc` stays where fold's value evaluator made the integer constant |
 | C. select with an undef arm | 1: sc O1 -20 | -20 | `select %c, X, undef` is X in fold; smaller without |
 | D. none in the cleaned stages | 1: combat Os +9 | +9 | the bodies agree through the dumped stages: layout or a later pass |
@@ -49,9 +49,9 @@ Corpus m16 (+553 B, 33 objects; earliest differing normalised stage of `LLRM_MIR
 
 | Cause | Objects | B |
 |---|---|--:|
-| A. `foldNot` untranslated (the FR-2 cause: `xor i1 %c, true` kept before a branch) | 23: combat O1/O2/O3/Os -33/-87/-83/-1, d_alias Os +1, d_faces Os -19, ent Os -1, mdl O3 -40, mdl_ai O1/O2/O3/Os +6/+35/+37/+28, pak Os -1, pl_trace Os +29, savegame O1/O2/O3/Os +4/+13/+16/+147, sc Os +1, weapons O1/O2/O3/Os +48/+27/+27/+18 | +172 |
+| A. `foldNot` untranslated (the FR-2 cause: `xor i1 %c, true` kept before a branch) | 23: combat O1/O2/O3/Os -33/-87/-83/-1, corpus module Os +1, d_faces Os -19, ent Os -1, mdl O3 -40, corpus module O1/O2/O3/Os +6/+35/+37/+28, pak Os -1, corpus module Os +29, corpus module O1/O2/O3/Os +4/+13/+16/+147, sc Os +1, weapons O1/O2/O3/Os +48/+27/+27/+18 | +172 |
 | B. float constants not folded (the FR-2 cause) | ls O2/O3 +165 each | +330 |
-| E. not classified: the first hunk is none of the above | keybind Os -5, mod_tex O1/O2/O3/Os +29/+10/+10/+6, sbar O1 +5, snd_mix Os +1, sys Os -5 | +51 |
+| E. not classified: the first hunk is none of the above | keybind Os -5, corpus module O1/O2/O3/Os +29/+10/+10/+6, sbar O1 +5, corpus module Os +1, sys Os -5 | +51 |
 
 Rows corpus objsweep, 11 objects. RETRACTED (w-8, 2026-10-24): objsweep wrote `x.old`, which llrm-c writes as assembly text, so every size here was text
 bytes. Object bytes, same two binaries: x_fir m16 O2/O3 +21 each and m32 -16, x_cordic m16 O3 +34 and m32 O3 +16, lru m32/m16 Os +10/-1, floats m32 Os -4,
@@ -63,7 +63,7 @@ the float constant fold) are expected to close A and B. qbq-llrm d_faces: object
 
 The "cause" of FR-2 A (and FR-3 A) is the *first* normalised stage where the two bodies differ (`br %c` against
 `xor i1 %c, true; br`), not shown to be what grew the object. The three late InstCombine slots (combine@1403, @1464, @1499, the
-pin's L1403, L1464 and L1499) clean exactly that form, and with them corpus's FR-2 objects (savegame, weapons, ls, d_alias, ...) do not
+pin's L1403, L1464 and L1499) clean exactly that form, and with them corpus's FR-2 objects (corpus module, weapons, ls, corpus module, ...) do not
 change (`lateic` pair, base 1586dd80c1): the growth comes from a later divergence the first difference only precedes. The per-object
 cause stays open (w-6, 2026-11-06); `foldNot` is not shown to matter for it either.
 
@@ -82,5 +82,5 @@ order from the use list, a phi order) and what the pin's reads there; until then
 ## fold@1242 (FR-4, w-6)
 
 The last fold slot (Cleanup, after combine@1242) is deleted. Base `a1d9045963`, new `ff0f925aaa`, dists, ledger command: d_faces qbq-llrm 1064.5 -> 1038.4 M Ir (llrm-only bucket 72.0 -> 45.3; InstCombine +0.5), object identical; corpus d_faces 889.1 -> 858.3 M.
-Pair (71 programs, 852 rows): clocks change on 2 rows, both -Os with the same bytes: nbody_single 8081134 -> 8789134 (+8.76%), fpbench 155773 -> 169933 (+9.09%); d_faces -O3 +0.04%. No row crosses min(gcc, clang). Code bytes: objsweep 5 objects, all +0 (fpbench, nbody_single -Os); m16 sizes -Os total +238 B (fpemu.bas +86, hex_oct_negative +33, textfill +8); corpus 65 modules -0.03%..+0.02% (8-9 modules per level: cmd -50, keybind -40, d_alias +9, host +16). No new tests/run failure.
+Pair (71 programs, 852 rows): clocks change on 2 rows, both -Os with the same bytes: nbody_single 8081134 -> 8789134 (+8.76%), fpbench 155773 -> 169933 (+9.09%); d_faces -O3 +0.04%. No row crosses min(gcc, clang). Code bytes: objsweep 5 objects, all +0 (fpbench, nbody_single -Os); m16 sizes -Os total +238 B (fpemu.bas +86, hex_oct_negative +33, textfill +8); corpus 65 modules -0.03%..+0.02% (8-9 modules per level: cmd -50, keybind -40, corpus module +9, host +16). No new tests/run failure.
 Cause of the two -Os clock rows (found 2026-10-24): `fold`'s `floatfold::freedoms` was the only place `fdiv x, C` became `fmul x, 1/C`; combine had no float visit. `foldFDivConstantDivisor` in combine (#4241) restores both rows exactly (nbody_single 8789134 -> 8081134, fpbench 169933 -> 155773). Owed (w-6, 2026-11-06): the corpus module deltas.
