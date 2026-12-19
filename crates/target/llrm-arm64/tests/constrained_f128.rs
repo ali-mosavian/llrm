@@ -142,8 +142,9 @@ fn a_strict_routines_out_chain_orders_the_next_strict_operation() {
 }
 
 /// A QB module (`FENV_ACCESS ON`): `(long double)0` and `x < 0` were
-/// a `__floatsitf` call each, 14 instructions, +20M of that program's 3.86G at -O3.
-/// An exact constant is no call (the inexact case is `constrained_fold_tests`).
+/// a `__floatsitf` call each, 14 instructions, +20M of that program's 3.86G at
+/// -O3. An exact constant is no call (the inexact case is
+/// `constrained_fold_tests`).
 #[test]
 fn an_exact_constant_integer_is_no_floatsitf_call() {
     between(

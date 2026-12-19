@@ -7462,8 +7462,8 @@ fn constrained_narrow_and_unsigned_conversions_select_to_sse_at_m64() {
 /// `*out = (double)long_double` under `FENV_ACCESS ON` (a QB
 /// function): the constrained `fptrunc` went through a stack slot and an xmm
 /// register, `fstp [slot]; movsd xmm0, [slot]; movsd [out], xmm0`, 2
-/// instructions too many per call (that program at -O3: +2.0M of 123.6M). It is one
-/// `fstp` into `*out` (DEVIATE SD260).
+/// instructions too many per call (that program at -O3: +2.0M of 123.6M). It is
+/// one `fstp` into `*out` (DEVIATE SD260).
 #[test]
 fn a_constrained_long_double_narrowed_into_a_store_is_one_fst() {
     for ty in ["double", "float"] {

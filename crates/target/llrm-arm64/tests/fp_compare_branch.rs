@@ -64,9 +64,9 @@ fn a_branch_on_a_constrained_fp128_compare_reads_the_flags_of_the_routines_resul
     assert!(asm.contains("b.le") || asm.contains("b.gt"), "no conditional branch on the flags:\n{asm}");
 }
 
-/// A QB module's `checked` (reduced): four branches on constrained `fp128` compares,
-/// some through the `xor c, 1` that inverts a branch. Each was `cmp; cset;
-/// tbz w9`, a bit made and tested.
+/// A QB module's `checked` (reduced): four branches on constrained `fp128`
+/// compares, some through the `xor c, 1` that inverts a branch. Each was `cmp;
+/// cset; tbz w9`, a bit made and tested.
 #[test]
 fn branches_on_constrained_fp128_compares_test_no_materialised_bit() {
     let dir = tempfile::tempdir().unwrap();

@@ -591,10 +591,11 @@ mod tests {
         assert!(at(&done, 1).succ.len() > 1, "...and leaves by the table");
     }
 
-    /// A QB bench program at m64 -O2 (+15% over gcc, 182M against 158M instructions): the
-    /// dispatch of the QB interpreter's `exec_loop` stayed one block that its
-    /// 100 handlers jumped to, 5 instructions a dispatch; the pin copies a
-    /// computed goto into each handler after allocation (gcc and clang: 3).
+    /// A QB bench program at m64 -O2 (+15% over gcc, 182M against 158M
+    /// instructions): the dispatch of the QB interpreter's `exec_loop`
+    /// stayed one block that its 100 handlers jumped to, 5 instructions a
+    /// dispatch; the pin copies a computed goto into each handler after
+    /// allocation (gcc and clang: 3).
     #[test]
     fn test_a_computed_goto_dispatch_is_copied_into_every_handler() {
         let done = dup(dispatch(20, 4, true), false);
