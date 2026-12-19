@@ -308,7 +308,7 @@ fn summaries_read_the_globals_modref_the_manager_holds() {
 /// A body that calls something unknown may call back into any entry, so its
 /// summary reads each entry's. Solved callees-first, `@p` was visited before
 /// `@entry` had @h's store from its callee, and never again: a corpus unit and
-/// `savegame` came out other than before (#394).
+/// corpus module came out other than before (#394).
 #[test]
 fn a_body_calling_the_unknown_is_summarized_again_when_an_entry_changes() {
     let module = parsed(
@@ -977,7 +977,7 @@ entry:
 /// A body whose parameters changed with no instruction touched kept its
 /// point values: `remove_parameter` logged nothing, so the body's mark stood
 /// and `Summaries` kept facts naming the parameter by its old position
-/// (`LLRM_CHECK_SUMMARIES` on corpus -Omax: _ent_lights_apply@3.constprop.1
+/// (`LLRM_CHECK_SUMMARIES` on corpus -Omax: a corpus function
 /// differed from scratch; a caller instantiating the summary read the wrong
 /// actual).
 

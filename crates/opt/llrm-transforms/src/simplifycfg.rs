@@ -139,7 +139,7 @@
 //!   `simplifycfg_tests::test_a_fold_takes_a_phi_of_itself_and_one_value_out_of_the_body`.
 //!   It runs once in a pass run that folded, not once per fold; compile
 //!   instructions on the largest programs, base to here: `jpeg_single` (C)
-//!   -2.0%, `jpeg_fixed` (Nib) -0.3%, `qcport/mdl_ai` -0.4%, `stft_single` (C)
+//!   -2.0%, `jpeg_fixed` (Nib) -0.3%, corpus module -0.4%, `stft_single` (C)
 //!   +0.08%, `jpeg_single` (BASIC, flat) +0.06%. Exit: gvn leaves no phi of
 //!   itself (#2186) and `hoist` no longer lifts into an unguarded entry
 //!   (#2194; a rule in `algebraic` that removed the phis made `x_hanoi2` -O2

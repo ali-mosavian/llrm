@@ -39,7 +39,7 @@ REGISTRY = {
         "QCPORT_GCC",
         "~/scratch/qcport-gcc",
         "triage tree, not a corpus of record: a patched copy of qcport (21 files dated 2026-10-09, creator unknown): record-size static asserts rewritten "
-        "`? 1 : -1` to `? 1 : 1`, and game/triggers.c:354 is a real expression changed by a too-wide sed, which changes the program's meaning",
+        "`? 1 : -1` to `? 1 : 1`, and corpus unit:354 is a real expression changed by a too-wide sed, which changes the program's meaning",
         "52d87710a4fc",
         record=False,
     ),

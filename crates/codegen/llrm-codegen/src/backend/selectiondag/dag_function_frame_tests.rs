@@ -691,7 +691,7 @@ b28:
 /// A scaled index beside a base is the 386's 32-bit address form. The `lea`
 /// kept a literal place (`abs`) beside the scale, which no encoding takes: the
 /// Corpus modules console and screen failed to compile once their float
-/// functions were selected (`[abs+bx+si*8]`, `_con_draw@3`).
+/// functions were selected (`[abs+bx+si*8]`, a corpus function).
 #[test]
 fn a_scaled_lea_at_m16_has_no_literal_place() {
     use crate::model::ir::{Loc, Operation};

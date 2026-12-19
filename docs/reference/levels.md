@@ -225,11 +225,11 @@ gcc's settings ([`toplev.cc`](https://github.com/gcc-mirror/gcc/blob/releases/gc
 | -O2, -O3 | on | mixed | on |
 | -Os | on | one | on |
 
-We match -O0 only: `Options::none()` has no allocation search, so a function is allocated once, through the allocator alone (compile -51% on corpus `d_faces`, -48% on `d_alias`, bytes +0.02%).
+We match -O0 only: `Options::none()` has no allocation search, so a function is allocated once, through the allocator alone (compile -51% on corpus `d_faces`, -48% on corpus module, bytes +0.02%).
 
 -O1 equals -O2 in gcc's allocator, so there is nothing to match: our -O1 costs more than gcc's because the allocator runs on a larger body, not because of a policy.
 
--Os does not match. gcc's one region is the allocator without loop-tree regions; the counterpart here is no live-range splitting. Measured on 131 files: compile -35% (`d_faces`) and -20% (`d_alias`), but bytes +0.49% geomean, worst `pl_trace` +5.8%. Splitting earns its bytes in this allocator, so -Os splits.
+-Os does not match. gcc's one region is the allocator without loop-tree regions; the counterpart here is no live-range splitting. Measured on 131 files: compile -35% (`d_faces`) and -20% (corpus module), but bytes +0.49% geomean, worst corpus module +5.8%. Splitting earns its bytes in this allocator, so -Os splits.
 
 A function is allocated once below -Omax, as LLVM's greedy allocator and gcc's IRA do. -Omax tries other shapes of a body (`-fallocation-search`) and makes each function by the allocator alone and by the spiller's route, keeping the cheaper (`-fallocation-routes`). The switches are independent and set either anywhere.
 

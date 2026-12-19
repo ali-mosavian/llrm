@@ -3346,7 +3346,7 @@ impl Compiler {
                     // descriptors. Numeric/UDT dynamic arrays are huge:
                     // Microsoft AD+2 supplies the allocation selector and
                     // AD+0Ah its offset. Treating these as DGROUP wrote the
-                    // first MOD_TEX record through selector zero/DGROUP.
+                    // first corpus module record through selector zero/DGROUP.
                     descriptor_data: if element == STRING || self.frame_arrays.contains_key(&descriptor_place) {
                         "near"
                     } else if self.options.huge_arrays {

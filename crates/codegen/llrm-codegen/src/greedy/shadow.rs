@@ -2988,7 +2988,7 @@ mod tests {
     }
 
     /// A reload made for a stored word got its parent's order, {BX}
-    /// (ls.c `_ls_animate@3`: `[abs+516 + %53 + v16] := mov %51`), and with the
+    /// (a corpus function: `[abs+516 + %53 + v16] := mov %51`), and with the
     /// base holding {BX} too the two had one register between them: the
     /// function fell back to the rounds. Its own instructions only store
     /// it, so the order widens to every register; the base, which an

@@ -5,7 +5,7 @@ use crate::backend::selectiondag::{MemBase, MemInfo};
 
 /// `phi float [x, a], [undef, b]` leaves a float `undef` in the DAG, and an
 /// x87 target expands it: the legalizer answered "convert node to
-/// libcall" and refused SB_BUILD block b8 of the m32 shadow. After: zero.
+/// libcall" and refused corpus module block b8 of the m32 shadow. After: zero.
 #[test]
 fn an_undef_float_is_zero() {
     for vt in [MVT::F32, MVT::F64, MVT::F80] {

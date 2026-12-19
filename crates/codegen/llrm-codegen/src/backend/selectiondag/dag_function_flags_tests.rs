@@ -283,7 +283,7 @@ entry:
 /// A remainder read by a store and folded into an address: the selector
 /// morphed the load without recording it as a user of the SDIVREM's result,
 /// so the result's replacement missed it and the emitter met an unselected
-/// 'SDivRem' (corpus `ls_animate`).
+/// 'SDivRem' (corpus function).
 #[test]
 fn a_remainder_used_by_a_store_and_an_address_is_selected() {
     let module = llrm_mir::parse::module(M16_REMAINDER_TWICE).expect("parses");

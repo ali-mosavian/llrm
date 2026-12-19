@@ -317,7 +317,7 @@ def test_a_sweep_of_callconv_fixtures_where_no_c_job_compiles_aborts(tmp_path):
 
 
 def test_the_header_mirror_follows_links_and_drops_the_dos_end_of_file_byte(tmp_path):
-    """qctc/inc keeps Borland's headers once, as links (`find -type f` saw none), and dos.h ends in 0x1A, which clang reads as a stray token: dbg and mdl_ai failed at every level."""
+    """qctc/inc keeps Borland's headers once, as links (`find -type f` saw none), and dos.h ends in 0x1A, which clang reads as a stray token: dbg and corpus module failed at every level."""
     (tmp_path / "real").mkdir()
     (tmp_path / "real" / "DOS.H").write_bytes(b"#define X 1\n\x1a")
     (tmp_path / "raw").mkdir()

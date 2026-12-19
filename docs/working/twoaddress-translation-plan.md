@@ -4,7 +4,7 @@ Pin d1106deb71cc, [`TwoAddressInstructionPass.cpp`](https://github.com/llvm/llvm
 
 ## The premise: a count, not a story
 
-`render/dl.c` -O2, function `_dl_muzzle@3`, the same MIR (the `addresssink` stage of our build, parity 3b70c16822) through the pin's `llc` (`-print-after=`, copies counted as `COPY`) and through ours (`ISEL_DUMP=1`, copies counted as `vN := mov vN`; the two counts are not the same measure):
+`render/dl.c` -O2, function a corpus function, the same MIR (the `addresssink` stage of our build, parity 3b70c16822) through the pin's `llc` (`-print-after=`, copies counted as `COPY`) and through ours (`ISEL_DUMP=1`, copies counted as `vN := mov vN`; the two counts are not the same measure):
 
 | after | pin | ours |
 |---|---|---|
@@ -35,7 +35,7 @@ Each piece has a numbered DEVIATE for what stays (kill flags, distances, the tie
 
 ## First fail-first test
 
-The far-pointer test `test_a_far_pointers_phi_is_not_copied_through_ax` is the premise for the coalescer side only (a phi temporary's class). For this pass the first test is a minimum of the count above: a function whose pin `llc` output after TwoAddressInstruction has fewer copies than ours, reduced from `_dl_muzzle@3` by `tools/stages.py`-style stage dumps. It is not chosen yet; picking it is the first step of piece 1's PR.
+The far-pointer test `test_a_far_pointers_phi_is_not_copied_through_ax` is the premise for the coalescer side only (a phi temporary's class). For this pass the first test is a minimum of the count above: a function whose pin `llc` output after TwoAddressInstruction has fewer copies than ours, reduced from a corpus function by `tools/stages.py`-style stage dumps. It is not chosen yet; picking it is the first step of piece 1's PR.
 
 ## Not done
 
