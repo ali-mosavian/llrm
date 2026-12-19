@@ -172,7 +172,8 @@ def compile_command(program: Program, obj: Path) -> list[str]:
     if program.source.suffix == ".c":
         # llrm-cc takes the target as a row (compile_env), not a -m flag, and stops at the object with -c.
         tool, flags = "llrm-cc", [one for one in program.flags if one not in ("-m16", "-m32")]
-        command = [str(BIN / tool), "-c", str(program.source), *rest, *dialect, *flags, *excess, *extra, "-o", str(obj)]
+        startup = dosbatch.startup_flags(dosbatch.target_of(program.flags, dosbatch.REAL_MODE))
+        command = [str(BIN / tool), "-c", str(program.source), *rest, *dialect, *startup, *flags, *excess, *extra, "-o", str(obj)]
         return dosbatch.with_isel(command)
     command = [str(BIN / tool), str(program.source), *rest, *dialect, *program.flags, *excess, *extra, "-o", str(obj)]
     return dosbatch.with_isel(command)
@@ -243,7 +244,7 @@ def build_foreign(program: Program, target: str, work: Path, stem: str) -> tuple
         if source.suffix == ".asm":
             dosbatch.assemble(source, obj, *dosbatch.os_defines(target, "c"))
         else:
-            command, env = dosbatch.c_compile(source, obj, target, level, None, abi, declarations=include)
+            command, env = dosbatch.c_compile(source, obj, target, level, None, abi, dosbatch.startup_flags(target), declarations=include)
             dosbatch._host(command, env)
         objects.append(obj)
     return tuple(objects)
@@ -297,7 +298,7 @@ def build(program: Program, work: Path, stem: str) -> Job | str:
                 elif source.suffix == ".asm":
                     dosbatch.assemble(source, extra, *dosbatch.os_defines(target, "c"))
                 else:
-                    command, env = dosbatch.c_compile(source, extra, target, level, dosbatch.c_include(target, work), [one for one in program.flags if one.startswith("-mabi=")])
+                    command, env = dosbatch.c_compile(source, extra, target, level, dosbatch.c_include(target, work), [one for one in program.flags if one.startswith("-mabi=")], dosbatch.startup_flags(target))
                     dosbatch._host(command, env)
                 others.append(extra)
             loaders = dosbatch.link_target(target, obj, exe, work, objects_after=tuple(others), defines=dosbatch.os_defines(target, "c", next((one[len("-mabi="):] for one in program.flags if one.startswith("-mabi=")), None)))
