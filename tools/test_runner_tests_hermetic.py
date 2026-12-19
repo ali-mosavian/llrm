@@ -19,6 +19,30 @@ CALL = re.compile(r'^\d+\s+(\w+)\((?:(?:AT_FDCWD|-?\d+(?:<([^>]*)>)?), )?"([^"]*
 WRITE_FLAGS = ("O_WRONLY", "O_RDWR", "O_CREAT", "O_TRUNC")
 
 
+# Not the runner's knobs: where the tests live and what they build with.
+OWN = ("HOME", "TMPDIR", "PATH", "LAND_TMP", "XDG_", "LLRM_", "CARGO_", "RUSTUP_", "DOSBOX_")
+
+
+# A build a test starts must land in the test's own workspace: the runner's target dir is outside the tmp dir.
+BUILD_DIRS = ("CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR")
+
+
+def runner_knobs() -> set[str]:
+    """The variables the landing scripts read with a default (`${NAME:-...}`): the runner's own settings in runner.env, which a test must not inherit."""
+    names = set()
+    for script in (TOOLS / "landing").glob("*.sh"):
+        if not script.name.startswith("test-"):
+            names |= set(re.findall(r"\$\{([A-Z][A-Z0-9_]*):-", script.read_text()))
+    return {name for name in names if not name.startswith(OWN)}
+
+
+def isolated(env) -> dict[str, str]:
+    """`env` without the runner's knobs: GRACE=0, DRY=1, HEAD_MIN_AGE=0 and LAND_SKIP_ALONE=1 from runner.env made 5 landing-script tests fail; the runner's CARGO_TARGET_DIR
+    sent the cargo build of a test (a tmp workspace) into the runner's target dir (31 paths written outside the tmp dir)."""
+    knobs = runner_knobs() | set(BUILD_DIRS)
+    return {name: value for name, value in env.items() if name not in knobs}
+
+
 def written_paths(log: Path) -> set[str]:
     """The absolute paths a strace log shows written, created, renamed or removed (an open only when its flags write)."""
     paths = set()
@@ -53,11 +77,17 @@ def test_the_runner_tests_write_nothing_outside_their_tmp_dir(tmp_path):
     for one in (home, land, tmp):
         one.mkdir()
     real = Path.home()
+    # The pinned clangs are found under $XDG_CACHE_HOME/llrm (toolchain/clangbuild.sh --print), not through LLRM_PIN_CLANG: the isolated cache
+    # links the built ones, so a lookup finds them and a build through a link still counts as a write outside the tmp dir.
+    built = Path(os.environ.get("XDG_CACHE_HOME") or real / ".cache") / "llrm"
+    (home / ".cache" / "llrm").mkdir(parents=True)
+    for clang in built.glob("clang-*"):
+        (home / ".cache" / "llrm" / clang.name).symlink_to(clang)
     env = {
         # the toolchains stay where they are installed: no runner state, and a test that builds needs them
         "RUSTUP_HOME": str(real / ".rustup"),
         "CARGO_HOME": str(real / ".cargo"),
-        **os.environ,
+        **isolated(os.environ),
         "HOME": str(home),
         "XDG_CACHE_HOME": str(home / ".cache"),
         "TMPDIR": str(tmp),
@@ -83,3 +113,27 @@ def test_the_runner_tests_write_nothing_outside_their_tmp_dir(tmp_path):
     assert sorted(outside) == []
     assert state(*tree) == before, "the tree"
     assert listing("/tmp/landing") == landing, "the runner's default LAND_TMP"
+
+
+@pytest.mark.parametrize(
+    ("script", "name", "value"),
+    [
+        ("test-alone-filter.sh", "LAND_SKIP_ALONE", "1"),
+        ("test-head-age.sh", "HEAD_MIN_AGE", "0"),
+        ("test-urgent-age.sh", "HEAD_MIN_AGE", "0"),
+        ("test-build-queue.sh", "GRACE", "0"),
+        ("test-sweep-dists.sh", "DRY", "1"),
+    ],
+)
+def test_a_landing_script_test_ignores_the_runners_setting(script, name, value):
+    """With the runner's runner.env in the environment these scripts read the setting as their own input and failed on a clean tip."""
+    env = isolated({**os.environ, name: value})
+    assert name not in env
+    done = subprocess.run(["bash", str(TOOLS / "landing" / script)], cwd=TOOLS, env=env, capture_output=True, text=True)
+    assert done.returncode == 0, (done.stdout + done.stderr)[-600:]
+
+
+@pytest.mark.parametrize("name", BUILD_DIRS)
+def test_a_test_build_does_not_inherit_the_runners_target_dir(name):
+    """With the runner's CARGO_TARGET_DIR a pytest that builds a tmp cargo workspace wrote its build output outside the tmp dir."""
+    assert name not in isolated({**os.environ, name: "/somewhere/else"})

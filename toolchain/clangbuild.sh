@@ -2,6 +2,7 @@
 # The pinned clang, built into ~/.cache/llrm/clang-<sha12> (pin), clang-m16-<sha12> (m16) or clang-m68k-<sha12> (m68k), and its path printed.
 #   toolchain/clangbuild.sh pin|m16|m68k          build (cached per sha) and print the install directory
 #   toolchain/clangbuild.sh --print pin|m16|m68k  print the directory it would be, building nothing
+#   toolchain/clangbuild.sh --print lld           print the linker flag this host supports, or nothing
 # The shas are toolchain/clang/pin's lines 1, 2 and 3 (TOOLCHAIN_PIN overrides the file): a pin bump names a new tree, so nothing is stale.
 # m68k is the pin with toolchain/clang/m68k-linux.patch committed by a fixed committer and date, so the commit is line 3's on every machine.
 set -eu
@@ -9,10 +10,23 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 PIN="${TOOLCHAIN_PIN:-$HERE/clang/pin}"
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/llrm"
 
+# -DLLVM_USE_LINKER=lld, only where the host compiler links with lld: an ld.lld on PATH is not proof (Homebrew's is ELF, and Apple clang refuses -fuse-ld=lld).
+lld_flag() {
+    probe=$(mktemp -d)
+    printf 'int main(void) { return 0; }\n' > "$probe/m.c"
+    ${CC:-cc} -fuse-ld=lld "$probe/m.c" -o "$probe/m" > /dev/null 2>&1 && echo -DLLVM_USE_LINKER=lld
+    rm -rf "$probe"
+    return 0
+}
+
 only=0
 if [ "${1:-}" = --print ]; then
     only=1
     shift
+fi
+if [ "$only" = 1 ] && [ "${1:-}" = lld ]; then
+    lld_flag
+    exit 0
 fi
 case "${1:-}" in
 pin) line=1 name=clang repo=https://github.com/llvm/llvm-project.git ;;
@@ -48,7 +62,7 @@ build() {
         git -C "$src" checkout -q FETCH_HEAD
     fi
     extra=""
-    command -v ld.lld >/dev/null 2>&1 && extra="$extra -DLLVM_USE_LINKER=lld"
+    extra="$extra $(lld_flag)"
     command -v ccache >/dev/null 2>&1 && extra="$extra -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
     # shellcheck disable=SC2086
     cmake -S "$src/llvm" -B "$src/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$1" \
