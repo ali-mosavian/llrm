@@ -84,10 +84,10 @@
 //!   holds for a callee with no hint.
 //! - INLINEHINT-GROWTH-TRIAL (beyond the pin; gcc's `-Os` inliner takes a
 //!   callee only while the unit does not grow, `ipa-inline.cc`
-//!   `want_inline_small_function_p` over `estimate_edge_growth`; owner
-//!   x86-m32-b, exit 2026-11-30): where that yield passes a callee the size
-//!   guard (D11) would refuse, the caller is noted and the module compiled
-//!   again with the guard binding the hinted callee too
+//!   `want_inline_small_function_p` over `estimate_edge_growth`; owner x86-m64,
+//!   exit 2027-03-13, row INLINEHINT-GROWTH-TRIAL): where that yield passes a
+//!   callee the size guard (D11) would refuse, the caller is noted and the
+//!   module compiled again with the guard binding the hinted callee too
 //!   (`trial::with_kept_hinted_calls`, `driver/trial.rs`); the finished object
 //!   decides, because the units cannot see what the copies fold to (QB
 //!   `sfm16_dbg` -Os: `sf_clz32` inlined at six calls, +388 B).

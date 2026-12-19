@@ -491,7 +491,7 @@ pub struct Tuning {
     /// `combineMul` makes two or more instructions of it. `x * {3,5,9}` stays
     /// one `lea`, and a product `{3,5,9} << {1,2,3}` summed into an `add`
     /// keeps the pin's chain, whose last step folds into the `add`. DEVIATE
-    /// SD447 (owner x86-m64, exit 2026-12-31): an `imul` is one instruction.
+    /// SD447 (owner x86-m64, exit 2027-03-13): an `imul` is one instruction.
     pub imul_over_chains: bool,
     /// At `-Os` a multiply by a constant in a block that runs more than once
     /// per run of the program (its frequency over its function's entry times
