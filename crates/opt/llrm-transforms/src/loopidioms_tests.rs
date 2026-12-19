@@ -1126,10 +1126,11 @@ fn a_falling_word_copy_eighty_cells_up_is_never_a_memcpy_whatever_its_addresses_
     }
 }
 
-/// Corpus m16 -Os, loop and fill bytes as the model sums them: corpus module's two
-/// fills (loop 28) beat its loop; corpus module's (24) and lru's four (42) lose to
-/// theirs. A fill is priced at its encoded 12 bytes, not a fitted fraction of
-/// the doubled table (3 * 18 / 4 = 13.5 priced a 24-byte loop above two fills).
+/// Corpus m16 -Os, loop and fill bytes as the model sums them: corpus module's
+/// two fills (loop 28) beat its loop; corpus module's (24) and lru's four (42)
+/// lose to theirs. A fill is priced at its encoded 12 bytes, not a fitted
+/// fraction of the doubled table (3 * 18 / 4 = 13.5 priced a 24-byte loop above
+/// two fills).
 #[test]
 fn a_fill_is_priced_at_its_encoded_size() {
     assert!(super::fills_cheaper(28, 2, 12));

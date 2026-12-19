@@ -855,8 +855,8 @@ fn test_a_join_narrows_the_class_the_next_join_is_judged_against() {
 /// second copy cannot join (`v2` is redefined while its copy `v1` is live),
 /// but `v2` holds what `v1` held and `v1` is dead between:
 /// `adjustCopiesBackFrom` extends the first `v1` to the copy, and the copy
-/// goes. The loop-carried segment of a far pointer in a corpus function kept two
-/// such copies a trip (`mov ax, es` at the latch).
+/// goes. The loop-carried segment of a far pointer in a corpus function kept
+/// two such copies a trip (`mov ax, es` at the latch).
 #[test]
 fn test_a_copy_back_of_a_copy_goes_by_extending_the_first_value() {
     let (first, to, back, redefined) = (load(1), copy(2, 1), copy(1, 2), load(2));

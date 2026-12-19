@@ -145,8 +145,8 @@ fn test_a_pointer_never_accessed_does_not_take_the_test() {
 }
 
 /// LTF3: a counter tested against a constant holds no register for its bound,
-/// which the pointer's end value would (m16 corpus module lost `dec cx; jnz` for a
-/// compare with a spilled bound, +2.3M clocks).
+/// which the pointer's end value would (m16 corpus module lost `dec cx; jnz`
+/// for a compare with a spilled bound, +2.3M clocks).
 #[test]
 fn test_a_counter_ending_at_a_constant_keeps_its_test() {
     let (changed, after) = folded(

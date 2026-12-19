@@ -692,8 +692,9 @@ fn cls_is_runtime_and_poke_is_an_inline_segmented_store() {
 
 #[test]
 fn swap_is_a_typed_inline_exchange() {
-    // Corpus module uses SWAP inside a single-line IF. The recovered grammar emits
-    // opStSwap; it must become value exchange HIR rather than a runtime call.
+    // Corpus module uses SWAP inside a single-line IF. The recovered grammar
+    // emits opStSwap; it must become value exchange HIR rather than a
+    // runtime call.
     let module =
         parse("dim first as single\ndim other as single\nif first > other then swap first, other\n", Dialect::VbDos)
             .unwrap();

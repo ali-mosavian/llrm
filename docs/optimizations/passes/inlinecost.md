@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/inlinecost.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/inlinecost.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/inlinecost.rs sha256:df91c196b691bfd5fbae92588ad19b8c20ccc65db8ad5a1d65050a819201de99 -->
+<!-- src: crates/opt/llrm-transforms/src/inlinecost.rs sha256:35b6189498eb1cbf2ee0e56fd3f678799e90f83015e69dfb8c315a24065ef52a -->
 
 # inlinecost
 
@@ -114,9 +114,9 @@ each site's cost and threshold beside the existing decision; with
   for the callee that goes with its last call (`(k - 1) * size > k * call +
   frame`) is not taken in the instruction units; those sites are tried in
   bytes (SZ2). The units count the callee's own instructions, not what a
-  copy carries at the site: corpus function (9 arguments, floats), 21
-  units, ~70 B a copy, inlined three times was +181 B. The pin has no byte
-  trial; its `OptSizeThreshold` alone decides.
+  copy carries at the site: corpus function (9 arguments, floats), 21 units,
+  ~70 B a copy, inlined three times was +181 B. The pin has no byte trial;
+  its `OptSizeThreshold` alone decides.
 - D9: `noipa` (GCC's; LLVM has no IR form) is `Never` before any other
   attribute decision.
 - D7: the minsize loop penalty counts retreating-edge headers, not

@@ -4836,8 +4836,8 @@ mod tests {
         assert_eq!(direct(m16, 4), "byte ptr [4294967294]");
     }
 
-    /// `es:[bx+si+4]` for field 2 of a 3-byte record: a corpus function copied the
-    /// palette's blue from the next entry's green.
+    /// `es:[bx+si+4]` for field 2 of a 3-byte record: a corpus function copied
+    /// the palette's blue from the next entry's green.
     #[test]
     fn test_far_cell_displacement_once() {
         let regs = crate::backend::registerinfo::test_regs();
