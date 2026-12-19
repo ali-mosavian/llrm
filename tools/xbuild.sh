@@ -11,8 +11,7 @@ cd "$(dirname "$0")/.."
 
 # --no-default-features: the default `toolchain` feature has build.rs clone and
 # build jwasm, jwlink and DOSBox-X for the build host, which a cross build cannot use.
-# universal2-apple-darwin: zigbuild builds x86_64 and aarch64 and merges them.
-ARGS="--release --workspace --bins --no-default-features --target $T"
+ARGS="--release --workspace --bins --no-default-features"
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "xbuild: $1 not found (docs/working/cross-build.md)" >&2; exit 1; }; }
 
@@ -49,4 +48,12 @@ fi
 
 # One job at low priority: the host is shared.
 # shellcheck disable=SC2086
-exec nice -n 19 $BUILD -j1 $ARGS
+if [ "$T" = universal2-apple-darwin ]; then
+    # Not zigbuild's own universal2: it pairs the two architectures' artifacts by position (tools/fatmerge.py).
+    OUT="${CARGO_TARGET_DIR:-target}"
+    for one in x86_64-apple-darwin aarch64-apple-darwin; do
+        nice -n 19 $BUILD -j1 $ARGS --target "$one"
+    done
+    exec python3 tools/fatmerge.py "$OUT/x86_64-apple-darwin/release" "$OUT/aarch64-apple-darwin/release" "$OUT/$T/release"
+fi
+exec nice -n 19 $BUILD -j1 $ARGS --target "$T"

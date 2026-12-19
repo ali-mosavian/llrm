@@ -21,7 +21,7 @@ Fast check (no linking, about 30 s): `tools/xbuild.sh --check x86_64-pc-windows-
 | `x86_64-unknown-linux-gnu` | cargo | native |
 | `aarch64-unknown-linux-gnu`, `*-linux-musl` | zigbuild | zig links its own libc |
 | `x86_64-apple-darwin`, `aarch64-apple-darwin` | zigbuild | zig supplies the libSystem stubs; no Apple SDK needed while no crate links a framework |
-| `universal2-apple-darwin` | zigbuild | one fat binary (x86_64 + aarch64); needs both rustup targets; builds twice |
+| `universal2-apple-darwin` | zigbuild, `tools/fatmerge.py` | builds both single-arch targets, then merges by file name; needs both rustup targets; builds twice |
 | `x86_64-pc-windows-gnu` | zigbuild | zig's bundled mingw |
 | `x86_64-pc-windows-msvc` | xwin | downloads the Microsoft CRT and SDK on first use; accepting that licence is the user's |
 
@@ -34,7 +34,8 @@ Fast check (no linking, about 30 s): `tools/xbuild.sh --check x86_64-pc-windows-
 ## Limits
 
 - Built and checked with `file` only: `aarch64-apple-darwin` (Mach-O arm64), `x86_64-pc-windows-gnu` and `x86_64-pc-windows-msvc` (PE32+ x86-64), 23 binaries each. Never run: macOS binaries cannot run on Linux, and `wine` was not installed.
-- Not built: `x86_64-apple-darwin`, `universal2-apple-darwin`, `aarch64-unknown-linux-gnu`.
+- Not built: `aarch64-unknown-linux-gnu`. `x86_64-apple-darwin` was built only as the first half of a universal2 build.
+- `universal2-apple-darwin`: do not use `cargo zigbuild --target universal2-apple-darwin` directly. cargo-zigbuild 0.25.1 pairs the two architectures' artifacts by position (`src/build.rs:117-120`), so a different compile order gave 18 of 22 binaries another binary's arm64 slice, and silently dropped `llrm-nib`. An earlier note here that 22 fat binaries were checked was wrong: `file` reports a mispaired fat binary as fine. `tools/xbuild.sh` builds the two targets and merges them with `tools/fatmerge.py`, which errors on a name on one side only or a file that is not Mach-O. The merge was checked on existing single-arch builds: all 23 slices byte-equal (sha256) their own single-arch file. `tools/xbuild.sh universal2-apple-darwin` itself has not been run end to end.
 - `llrm-nib`: built on macOS arm64 (Mach-O, 51 MB checked); on windows-gnu and msvc counted among the 23 `.exe`, size and format not recorded; never executed.
 - `llrm-cc` size: windows-gnu 57 MB, msvc 13 MB, macOS 15 MB. The gap is in the zig/MinGW link; the cause is untested.
 - `x86_64-pc-windows-msvc` needs the Microsoft CRT and Windows SDK. `cargo-xwin` downloads them on first use (about 1.2 GB in a user cache dir) under Microsoft's licence.
