@@ -1156,43 +1156,66 @@ fn layout_mismatch(
 
 /// A row with a `clang_env` needs that clang: its ABI is not the pin's (m16's
 /// 16-bit layout, m68k's 2-byte alignment), so the pin's would compile it to
-/// another layout, silently where the datalayout strings agree (m68k).
+/// another layout, silently where the datalayout strings agree (m68k). The
+/// variable, or the fork's own `llrm-clang-*` beside this driver (`beside`),
+/// supplies it.
 fn missing_clang(
     target: &Target,
     var: impl Fn(&str) -> Option<std::ffi::OsString>,
+    beside: impl Fn(&str) -> bool,
 ) -> Option<String> {
-    let name = target.clang_env.as_deref().filter(|name| var(name).is_none())?;
+    let name = target.clang_env.as_deref().filter(|name| var(name).is_none() && !beside(name))?;
     Some(format!(
         "{} needs the clang {name} names (its ABI layout is not the pin's clang's): set {name}, or build it with toolchain/clangbuild.sh",
         target.triple
     ))
 }
 
-/// The clang to run: the target's own variable, then `LLRM_PIN_CLANG`, then
-/// the `llrm-clang` a release archive carries in this driver's directory, then
-/// a default clang under the home directory.
-fn clang_path(target: &Target) -> PathBuf {
-    let beside = std::env::current_exe()
-        .ok()
-        .map(|one| one.with_file_name(format!("llrm-clang{}", std::env::consts::EXE_SUFFIX)));
-    clang_in(
-        target.clang_env.as_deref().and_then(std::env::var_os),
-        std::env::var_os("LLRM_PIN_CLANG"),
-        beside,
-        std::env::var_os("HOME"),
+/// The file a release archive carries a fork clang in: `LLRM_CLANG_M16` is
+/// `llrm-clang-m16`.
+fn fork_file(var: &str) -> String {
+    format!(
+        "llrm-clang-{}{}",
+        var.strip_prefix("LLRM_CLANG_").unwrap_or(var).to_ascii_lowercase(),
+        std::env::consts::EXE_SUFFIX
     )
+}
+
+fn beside_driver(file: &str) -> Option<PathBuf> {
+    std::env::current_exe().ok().map(|one| one.with_file_name(file))
+}
+
+fn fork_beside_driver(var: &str) -> bool {
+    beside_driver(&fork_file(var)).is_some_and(|path| path.is_file())
+}
+
+/// The clang to run: the target's own variable, then the fork's
+/// `llrm-clang-*` in this driver's directory for a target with a `clang_env`;
+/// for the rest `LLRM_PIN_CLANG`, then the `llrm-clang` a release archive
+/// carries there, then the tree toolchain/clangbuild.sh builds for the pin.
+fn clang_path(target: &Target) -> PathBuf {
+    let fork = target.clang_env.as_deref();
+    clang_in(
+        fork.and_then(std::env::var_os),
+        if fork.is_some() { None } else { std::env::var_os("LLRM_PIN_CLANG") },
+        beside_driver(&fork.map_or_else(|| format!("llrm-clang{}", std::env::consts::EXE_SUFFIX), fork_file)),
+        &cache_dir(),
+    )
+}
+
+/// Where toolchain/clangbuild.sh puts the pin's clang under the cache directory
+/// `cache`.
+fn built_pin_clang(cache: &Path) -> PathBuf {
+    cache.join("llrm").join(format!("clang-{}", pin().get(..12).unwrap_or_default())).join("bin/clang")
 }
 
 fn clang_in(
     own: Option<std::ffi::OsString>,
     pin: Option<std::ffi::OsString>,
     beside: Option<PathBuf>,
-    home: Option<std::ffi::OsString>,
+    cache: &Path,
 ) -> PathBuf {
-    own.or(pin)
-        .map(PathBuf::from)
-        .or(beside.filter(|path| path.is_file()))
-        .unwrap_or_else(|| PathBuf::from(home.unwrap_or_default()).join("scratch/llvm-build/bin/clang"))
+    own.or(pin).map(PathBuf::from).or(beside.filter(|path| path.is_file())).unwrap_or_else(|| built_pin_clang(cache))
 }
 
 /// `LLRM_LLC` names the default backend, and its directory is where every
@@ -1278,7 +1301,7 @@ fn stem(input: &str) -> String {
 /// unset `{env:NAME}` or the Open Watcom tree `{ow}`. Said before anything
 /// runs, so a missing tree never reads as a failed compile.
 fn unresolved(target: &Target) -> Option<String> {
-    if let Some(why) = missing_clang(target, |name| std::env::var_os(name)) {
+    if let Some(why) = missing_clang(target, |name| std::env::var_os(name), fork_beside_driver) {
         return Some(why);
     }
     let words = || target.clang.iter().chain(&target.llc);
