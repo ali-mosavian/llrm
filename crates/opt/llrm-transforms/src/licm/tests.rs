@@ -3185,3 +3185,99 @@ fn test_a_run_that_moves_nothing_copies_no_memory_graph() {
     let made = llrm_analysis::mssa::clones() - before;
     assert_eq!(made, 0, "{made} graph copies for a loop with nothing to move");
 }
+
+/// The lines of the one loop of `after`, from its first phi to its branch.
+fn loop_lines(after: &str) -> Vec<&str> {
+    let mut lines = after.lines().skip_while(|line| !line.contains("= phi i32")).collect::<Vec<_>>();
+    let end = lines.iter().position(|line| line.trim_start().starts_with("br i1")).expect("the loop's branch");
+    lines.truncate(end);
+    lines
+}
+
+fn reassociation_loop(body: &str) -> String {
+    format!(
+        "define i32 @f(ptr %p, i32 %n, i32 %k, i32 %c) {{
+b0:
+  br label %b1
+
+b1:
+  %i = phi i32 [ 0, %b0 ], [ %i2, %b1 ]
+  %acc = phi i32 [ 0, %b0 ], [ %acc2, %b1 ]
+  %q = getelementptr i32, ptr %p, i32 %i
+  %v = load i32, ptr %q
+{body}  %i2 = add i32 %i, 1
+  %e = icmp slt i32 %i2, %n
+  br i1 %e, label %b1, label %b2
+
+b2:
+  ret i32 %acc2
+}}
+"
+    )
+}
+
+/// `hoistBOAssociation` on a chain of `mul` and `add`: the pin (`opt
+/// -passes='loop-mssa(licm)'`) leaves one `mul` of `%v` and one `add` of the
+/// hoisted `%k + %c` in the loop.
+#[test]
+fn test_a_chain_of_products_then_sums_is_one_product_and_one_sum_in_the_loop() {
+    let after = licm_printed(&reassociation_loop(
+        "  %m1 = mul i32 %v, 31
+  %m2 = mul i32 %m1, 29
+  %a1 = add i32 %m2, %k
+  %a2 = add i32 %a1, %c
+  %acc2 = add i32 %acc, %a2
+",
+    ));
+    let body = loop_lines(&after);
+    let count = |what: &str| body.iter().filter(|line| line.contains(what)).count();
+    // The pin folds the factor to 899 as it builds it; llrm leaves `mul 31, 29`
+    // in the preheader for the next simplify.
+    assert_eq!((count("= mul i32"), count("mul i32 %v, 31")), (1, 0), "{after}");
+    assert_eq!(count("= add i32"), 3, "the sums of %k and %c go to the preheader, {after}");
+}
+
+/// The same for `xor`: the pin leaves one `xor %v, <hoisted>` in the loop.
+#[test]
+fn test_a_chain_of_xors_is_one_xor_in_the_loop() {
+    let after = licm_printed(&reassociation_loop(
+        "  %x1 = xor i32 %v, %k
+  %x2 = xor i32 %x1, %c
+  %x3 = xor i32 %x2, 5
+  %acc2 = add i32 %acc, %x3
+",
+    ));
+    let body = loop_lines(&after);
+    assert_eq!(body.iter().filter(|line| line.contains("= xor i32")).count(), 1, "{after}");
+}
+
+/// A sum `(m + v) + k) + c` of a product of a phi: the pin makes `%s + (k + c)`
+/// with `k + c` hoisted, one `add` fewer in the loop than the source.
+#[test]
+fn test_a_chain_of_sums_after_a_product_loses_a_sum_in_the_loop() {
+    let after = licm_printed(
+        "define i32 @f(ptr %p, i32 %n, i32 %k, i32 %c) {
+b0:
+  br label %b1
+
+b1:
+  %i = phi i32 [ 0, %b0 ], [ %i2, %b1 ]
+  %t = phi i32 [ 0, %b0 ], [ %t2, %b1 ]
+  %q = getelementptr i32, ptr %p, i32 %i
+  %v = load i32, ptr %q
+  %m = mul i32 %t, 31
+  %s = add i32 %m, %v
+  %s2 = add i32 %s, %k
+  %t2 = add i32 %s2, %c
+  %i2 = add i32 %i, 1
+  %e = icmp slt i32 %i2, %n
+  br i1 %e, label %b1, label %b2
+
+b2:
+  ret i32 %t2
+}
+",
+    );
+    let body = loop_lines(&after);
+    assert_eq!(body.iter().filter(|line| line.contains("= add i32")).count(), 3, "{after}");
+}
