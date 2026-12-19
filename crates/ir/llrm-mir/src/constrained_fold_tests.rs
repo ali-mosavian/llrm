@@ -76,8 +76,8 @@ fn a_nan_is_left_to_run() {
 }
 
 /// `(long double)0` under FENV_ACCESS stayed a `__floatsitf` call (14
-/// instructions each, `x < 0` in QB's `fabsx` among them: +20M of dbl_fn's
-/// 3.86G at -O3).
+/// instructions each, `x < 0` in QB's `fabsx` among them: +20M of that
+/// program's 3.86G at -O3).
 #[test]
 fn an_exact_integer_converts_under_dynamic_rounding_and_strict_exceptions() {
     let call = |ty: &str, f: &str, from: &str, v: i64| {

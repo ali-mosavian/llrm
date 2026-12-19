@@ -14,11 +14,14 @@ ROOT = Path(__file__).resolve().parents[1]
 NAME = "q" + "cport"
 # Module names of the corpus, built from fragments for the same reason. A hit is a whole word, with its extension or in capitals: a longer identifier that contains one is not.
 STEMS = ["d_" + "alias", "d_" + "beam", "d_" + "poly", "d_" + "sprite", "ent" + "items", "mdl" + "_ai", "mod" + "_tex", "pl_" + "move", "pl_" + "trace",
-         "r_" + "portal", "r_" + "walk", "save" + "game", "sb_" + "build", "snd" + "_mix", "sys" + "_time"]
+         "r_" + "portal", "r_" + "walk", "save" + "game", "sb_" + "build", "snd" + "_mix", "sys" + "_time",
+         # Runtime and bench names that comments and tests cited as "QB's <name>".
+         "dbl" + "_fn", "pf" + "pu", "pf" + "pu_fn", "pf" + "pu_dfn", "trig" + "_range"]
 STEM_WORD = "|".join(STEMS)
 # One of the stems is also an English verb: it counts only as a module path or a file name.
 TRIGGERS = "(game/trig" + "gers|trig" + r"gers\.c)"
 ALLOWLIST = ROOT / "tools" / "private_names_allowlist.toml"
+NAMED = re.compile(f"{NAME}|(?<![A-Za-z0-9]|_)({STEM_WORD})(?![A-Za-z0-9_])|{TRIGGERS}", re.I)
 
 
 def _git(*args: str) -> list[str]:
@@ -40,9 +43,8 @@ def spellings() -> dict[str, int]:
                 path = path.removeprefix(f"{rev}:") if rev else path
                 found[path] = found.get(path, 0) + int(count)
     tree = _git("ls-tree", "-r", "--name-only", rev) if rev else _git("ls-files")
-    named = re.compile(f"{NAME}|(?<![A-Za-z0-9]|_)({STEM_WORD})(?![A-Za-z0-9_])|{TRIGGERS}", re.I)
     for path in tree:
-        if named.search(path):
+        if NAMED.search(path):
             found[path] = found.get(path, 0) + 1
     return found
 
@@ -82,3 +84,11 @@ def test_a_git_command_that_fails_stops_the_scan():
     with pytest.raises(RuntimeError):
         _git("ls-tree", "-r", "--name-only", "no-such-revision")
     assert _git("grep", "-c", "-e", "no" + "-such-text-" + "anywhere", "--", "tools/test_private_names.py") == []
+
+
+def test_runtime_and_bench_names_are_caught_as_whole_words():
+    """Comments cited "QB's <runtime module>" and "<bench program>.bas" in 36 files while the scan listed only module stems: none was seen."""
+    for text in ("dbl" + "_fn.bas", "a " + "pf" + "pu.c", "(pf" + "pu_dfn)", "@pf" + "pu_fn(", "trig" + "_range"):
+        assert NAMED.search(text), text
+    for text in ("dbl" + "_fnord", "xpf" + "pu", "pf" + "pu_rint32"):
+        assert not NAMED.search(text), text

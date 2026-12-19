@@ -29,7 +29,7 @@ fn integers_converted_to_long_double_keep_their_value() {
 
 /// A call's `f128` result that the allocator spilled from `v0` was stored with
 /// `str d0`, 64 of its 128 bits (the width came from the register, and a
-/// physical one is never wide). QuickrBasic's `pfpu.c` computed 2^3 as 4, and
+/// physical one is never wide). A QB module computed 2^3 as 4, and
 /// `power(2, n)` was 1 for every `n`.
 #[test]
 fn a_spilled_long_double_call_result_keeps_all_its_bits() {

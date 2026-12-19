@@ -1,4 +1,4 @@
-/* QB's pfpu_rint32: x87 inline code whose memory operand is a local. */
+/* A QB rint function: x87 inline code whose memory operand is a local. */
 static inline int rint32(float x) {
     int v;
     __asm__("fistpl %0" : "=m"(v) : "t"(x) : "st");
