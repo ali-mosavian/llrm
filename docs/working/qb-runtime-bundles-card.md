@@ -24,3 +24,10 @@
 - Host link recipe: with `-ffunction-sections -fdata-sections -Wl,--gc-sections`, x86-64 text is 113,372 -> 40,343 B for sieve (-73 KB) and 113,389 -> 37,760 B for crc (-76 KB). These recipes are test and development links: the bench's host cells count the program's object, its executable sections (`code_bytes`, `tools/sizes.py` through `tools/bench/native.py`), not the linked image.
 - Mechanism, if built: split an object where a bench or run-test program pays for it, as that split did (same public symbols, no byte grown at any program); a closure test per split.
 - Reopen with a public program whose link carries one of these.
+
+## Switch tables stay in data (2026-12-19)
+
+- switch/bq16 -O2: data 25 B (BC_DATA 6, BC_DS 3, BC_SA 4, BC_CN 12: the SELECT's lookup table) against bc's 19. bc compiles SELECT to compare chains: code 1,128 B against our 508.
+- switch/c -Os: data 12 B against bcc's 0. Ours is smaller in total.
+- Both win on the verdict's axes (clocks at -O2, total at -Os), so neither is a worse cell. `tools/bench/worse_cells.py` notes data and static; it does not list them.
+- Tables in CS cost a `cs:` prefix per use: +1 B per site, and +1 clk per hot site. Dropped.
