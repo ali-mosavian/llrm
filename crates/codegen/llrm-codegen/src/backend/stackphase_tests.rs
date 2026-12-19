@@ -60,9 +60,16 @@ fn assembled() -> masm::Module {
 }
 
 fn assembled_for(cpu: &str) -> masm::Module {
+    assembled_from(PROGRAM, cpu)
+}
+
+fn assembled_from(
+    program: &str,
+    cpu: &str,
+) -> masm::Module {
     let layout = llrm_x86_m16::layout().datalayout;
     assemble::assembled_by(
-        &llrm_mir::parse::module(&format!("target datalayout = \"{layout}\"\n{PROGRAM}")).expect("parses"),
+        &llrm_mir::parse::module(&format!("target datalayout = \"{layout}\"\n{program}")).expect("parses"),
         &LlvmAbi { stack_check: None },
         "T_TEXT",
         ProfileOrName::Name(cpu),
@@ -185,4 +192,248 @@ fn test_the_cpus_price_decides_whether_frames_are_laid() {
         off_a_dword(k, walked(&module)[&k.name] - 2)
     };
     assert_eq!((off("386"), off("486"), off("P5")), (4, 0, 0));
+}
+
+/// `rec` recurses with a dword and a word local; `odd` and `even` call each
+/// other, `even`'s frame a word more; `flat` recurses with no local, `words`
+/// with word locals only.
+const CYCLES: &str = r#"
+define internal i32 @rec(i16 %n) addrspace(1) noinline {
+entry:
+  %a = alloca i32, align 2
+  %p = alloca i16, align 2
+  %wn = sext i16 %n to i32
+  store volatile i32 %wn, ptr %a
+  store volatile i16 1, ptr %p
+  %stop = icmp slt i16 %n, 1
+  br i1 %stop, label %done, label %more
+more:
+  %d = load volatile i16, ptr %p
+  %m = sub i16 %n, %d
+  %r = call addrspace(1) i32 @rec(i16 %m)
+  %x = load volatile i32, ptr %a
+  %s = sub i32 %x, %r
+  ret i32 %s
+done:
+  ret i32 0
+}
+define internal i32 @odd(i16 %n) addrspace(1) noinline {
+entry:
+  %a = alloca i32, align 2
+  %wn = sext i16 %n to i32
+  store volatile i32 %wn, ptr %a
+  %stop = icmp slt i16 %n, 1
+  br i1 %stop, label %done, label %more
+more:
+  %m = sub i16 %n, 1
+  %r = call addrspace(1) i32 @even(i16 %m)
+  %x = load volatile i32, ptr %a
+  %s = sub i32 %x, %r
+  ret i32 %s
+done:
+  ret i32 0
+}
+define internal i32 @even(i16 %n) addrspace(1) noinline {
+entry:
+  %a = alloca i32, align 2
+  %p = alloca i16, align 2
+  %wn = sext i16 %n to i32
+  store volatile i32 %wn, ptr %a
+  store volatile i16 1, ptr %p
+  %stop = icmp slt i16 %n, 1
+  br i1 %stop, label %done, label %more
+more:
+  %d = load volatile i16, ptr %p
+  %m = sub i16 %n, %d
+  %r = call addrspace(1) i32 @odd(i16 %m)
+  %x = load volatile i32, ptr %a
+  %s = sub i32 %x, %r
+  ret i32 %s
+done:
+  ret i32 0
+}
+define internal i16 @flat(i16 %n) addrspace(1) noinline {
+entry:
+  %stop = icmp slt i16 %n, 1
+  br i1 %stop, label %done, label %more
+more:
+  %m = sub i16 %n, 1
+  %r = call addrspace(1) i16 @flat(i16 %m)
+  %s = sub i16 %n, %r
+  ret i16 %s
+done:
+  ret i16 0
+}
+define internal i16 @words(i16 %n) addrspace(1) noinline {
+entry:
+  %a = alloca i16, align 2
+  %p = alloca i16, align 2
+  %q = alloca i16, align 2
+  store volatile i16 %n, ptr %a
+  store volatile i16 1, ptr %p
+  store volatile i16 1, ptr %q
+  %stop = icmp slt i16 %n, 1
+  br i1 %stop, label %done, label %more
+more:
+  %d = load volatile i16, ptr %p
+  %e = load volatile i16, ptr %q
+  %m0 = sub i16 %n, %d
+  %m = sub i16 %m0, %e
+  %r = call addrspace(1) i16 @words(i16 %m)
+  %x = load volatile i16, ptr %a
+  %s = sub i16 %x, %r
+  ret i16 %s
+done:
+  ret i16 0
+}
+define internal i32 @mixed(i16 %n) addrspace(1) noinline {
+entry:
+  %a = alloca i32, align 2
+  %wn = sext i16 %n to i32
+  store volatile i32 %wn, ptr %a
+  %stop = icmp slt i16 %n, 1
+  br i1 %stop, label %done, label %more
+more:
+  %m = sub i16 %n, 1
+  %r = call addrspace(1) i32 @mixed(i16 %m)
+  %h = call addrspace(1) i16 @hop(i16 %m)
+  %wh = sext i16 %h to i32
+  %x = load volatile i32, ptr %a
+  %s = sub i32 %x, %r
+  %t = sub i32 %s, %wh
+  ret i32 %t
+done:
+  ret i32 0
+}
+define internal i16 @hop(i16 %n) addrspace(1) noinline {
+entry:
+  %stop = icmp slt i16 %n, 1
+  br i1 %stop, label %done, label %more
+more:
+  %m = sub i16 %n, 1
+  %r = call addrspace(1) i32 @mixed(i16 %m)
+  %t = trunc i32 %r to i16
+  %s = sub i16 %n, %t
+  ret i16 %s
+done:
+  ret i16 0
+}
+define i16 @main() addrspace(1) {
+entry:
+  %r = call addrspace(1) i32 @rec(i16 9)
+  %o = call addrspace(1) i32 @odd(i16 9)
+  %f = call addrspace(1) i16 @flat(i16 9)
+  %w = call addrspace(1) i16 @words(i16 9)
+  %z = call addrspace(1) i32 @mixed(i16 9)
+  %t = trunc i32 %r to i16
+  %u = trunc i32 %o to i16
+  %v = add i16 %t, %u
+  %x = add i16 %v, %f
+  %y = add i16 %x, %w
+  ret i16 %y
+}
+"#;
+
+/// Each of `names`' reserve and phase before the pass and after it, at the 386
+/// (which lays nothing itself, so the pass runs here alone).
+fn cycles_padded(names: &[&str]) -> Vec<(String, (i64, Option<i64>), (i64, Option<i64>))> {
+    cycles_padded_after(names, |_| {})
+}
+
+fn cycles_padded_after(
+    names: &[&str],
+    tamper: impl Fn(&mut masm::Module),
+) -> Vec<(String, (i64, Option<i64>), (i64, Option<i64>))> {
+    let mut module = assembled_from(CYCLES, "386");
+    tamper(&mut module);
+    let main = main_of(&module);
+    let state = |module: &masm::Module| {
+        let known = walked(module);
+        names
+            .iter()
+            .map(|name| {
+                let one = named(module, name);
+                (one.reserve, known.get(&one.name).copied())
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = state(&module);
+    laid_on_dwords(&mut module.procedures, &|_| true, &|_| true, &llrm_x86_m16::M16, &main, 0);
+    let after = state(&module);
+    names.iter().zip(before.into_iter().zip(after)).map(|(name, (b, a))| (name.to_string(), b, a)).collect()
+}
+
+/// Each level of `rec` entered 2 bytes off its caller's: no phase, its dword
+/// laid off a dword at every other level. A slot more of locals: one phase.
+#[test]
+fn test_a_recursion_is_padded_by_a_slot_to_one_phase() {
+    let [(_, before, after)] = &cycles_padded(&["rec"])[..] else { unreachable!() };
+    assert_eq!((*before, *after), ((6, None), (8, Some(2))));
+}
+
+/// `odd` and `even` step the phase by 0 and 2: one pad, the fewest, makes
+/// them agree.
+#[test]
+fn test_a_mutual_recursion_pads_its_fewest_members() {
+    let found: Vec<_> = cycles_padded(&["odd", "even"]).into_iter().map(|(_, _, after)| after).collect();
+    assert_eq!(found, [(4, Some(2)), (8, Some(2))]);
+}
+
+/// `mixed` calls itself at one phase and through `hop`, which has no `sub sp`,
+/// at the other: no pad of `mixed` makes both agree.
+#[test]
+fn test_a_cycle_no_pad_makes_agree_keeps_its_layout() {
+    for (name, before, after) in cycles_padded(&["mixed", "hop"]) {
+        assert_eq!(before, after, "{name}");
+        assert_eq!(after.1, None, "{name}");
+    }
+}
+
+/// `flat` has no `sub sp` to pad; `words` has no slot a dword would serve.
+#[test]
+fn test_a_recursion_with_nothing_to_pad_or_gain_keeps_its_layout() {
+    for (name, before, after) in cycles_padded(&["flat", "words"]) {
+        assert_eq!(before, after, "{name}");
+    }
+}
+
+/// `rec`'s word slot read as a dword, as `les` reads a far pointer over two
+/// word slots: its slots may not move, so a pad would buy nothing and is not
+/// kept.
+#[test]
+fn test_a_recursion_whose_slots_may_not_move_is_not_padded() {
+    let found = cycles_padded_after(&["rec"], |module| {
+        let at = module.procedures.iter().position(|one| one.name.trim_matches('_') == "rec").expect("rec");
+        let body = &module.procedures[at].body;
+        let blocks = body
+            .blocks
+            .iter()
+            .map(|block| {
+                let mut block = block.clone().into_inner();
+                let insns: Vec<_> = block
+                    .insns
+                    .iter()
+                    .cloned()
+                    .map(|mut one| {
+                        if let Some(what) = std::sync::Arc::make_mut(&mut one).what.as_mut() {
+                            for place in what.dests.iter_mut().chain(what.sources.iter_mut()) {
+                                if let Loc::Mem(cell) = place
+                                    && cell.width == 2
+                                    && cell.addr.is_some_and(|addr| addr.space == Space::Frame && addr.disp < 0)
+                                {
+                                    cell.width = 4;
+                                }
+                            }
+                        }
+                        one
+                    })
+                    .collect();
+                block.insns = insns.into();
+                block
+            })
+            .collect();
+        module.procedures[at].body = body.with_blocks(blocks);
+    });
+    let [(_, before, after)] = &found[..] else { unreachable!() };
+    assert_eq!(before.0, after.0, "{found:?}");
 }
