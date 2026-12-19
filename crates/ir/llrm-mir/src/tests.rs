@@ -227,7 +227,7 @@ fn an_x86_fp80_decimal_is_rounded_at_64_bits_not_through_a_double() {
 /// An x86_fp80 held as the double it widens exactly was printed as that
 /// double's hex (`x86_fp80 0x41E0000000000000`), which the pin's reader
 /// refuses ("floating point constant does not have type 'x86_fp80'"): every
-/// pin-llc-on-our-IR run skipped pfpu. Its decimal form read back as a
+/// pin-llc-on-our-IR run skipped a QB module. Its decimal form read back as a
 /// different value (0.1). The pin writes `%e` when it reads back as the same
 /// x86_fp80, else `0xK` and 20 digits (`combine_fp` expected `1.250000e-01`).
 #[test]
@@ -1149,7 +1149,7 @@ fn the_arguments_of_allocsize_and_allockind_survive_print_and_parse() {
     assert_eq!(round(&once), once);
 }
 
-/// QB's `pfpu.c` was refused at parse ("expected `}`, found `strictfp`"): clang
+/// A QB module was refused at parse ("expected `}`, found `strictfp`"): clang
 /// states `strictfp` on a function and on its calls, and the reader knew only
 /// some of the valueless attributes LLVM has. Each now reads and prints back;
 /// `strictfp` on a call is the flag the folders and `partialinline` look for.

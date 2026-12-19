@@ -1,7 +1,7 @@
 //! Constrained `fp128` operations on arm64: each is a routine called on the
 //! node's own chain, so it stays between the calls that change the rounding
 //! mode. Before, `llrm-arm64-llc` refused every constrained operation
-//! (QuickrBasic's `pfpu.c`, `FENV_ACCESS ON`, fell back to the pin's clang).
+//! (a QB module, `FENV_ACCESS ON`, fell back to the pin's clang).
 
 use llrm_arm64::driver;
 use llrm_arm64::machine::Platform;
@@ -141,9 +141,10 @@ fn a_strict_routines_out_chain_orders_the_next_strict_operation() {
     assert_eq!(order, ["__addtf3", "fesetround", "__multf3", "fesetround"]);
 }
 
-/// QuickrBasic's `pfpu.c` (`FENV_ACCESS ON`): `(long double)0` and `x < 0` were
-/// a `__floatsitf` call each, 14 instructions, +20M of dbl_fn's 3.86G at -O3.
-/// An exact constant is no call (the inexact case is `constrained_fold_tests`).
+/// A QB module (`FENV_ACCESS ON`): `(long double)0` and `x < 0` were
+/// a `__floatsitf` call each, 14 instructions, +20M of that program's 3.86G at
+/// -O3. An exact constant is no call (the inexact case is
+/// `constrained_fold_tests`).
 #[test]
 fn an_exact_constant_integer_is_no_floatsitf_call() {
     between(

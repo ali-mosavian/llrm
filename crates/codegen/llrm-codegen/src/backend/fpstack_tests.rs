@@ -565,10 +565,10 @@ fn test_an_order_through_a_copy_into_a_live_register_is_not_taken() {
     assert_eq!(stored(&[0, 16, 48, 64, 80]), vec![1.0], "the edge through the copy keeps m");
 }
 
-/// pfpu.c fx_pow at O1: the allocator spilled a value that lives across an x87
-/// call, but is no input of it, after the call's stack inputs. The inputs leave
-/// the stack holding nothing else, so the spill found it gone ("floating stack
-/// input is unavailable"). It is made ahead of the inputs.
+/// A QB module's fx_pow at O1: the allocator spilled a value that lives across
+/// an x87 call, but is no input of it, after the call's stack inputs. The
+/// inputs leave the stack holding nothing else, so the spill found it gone
+/// ("floating stack input is unavailable"). It is made ahead of the inputs.
 #[test]
 fn test_a_spill_of_a_value_the_inputs_do_not_read_is_made_ahead_of_them() {
     use crate::model::ir::{Held, Loc};

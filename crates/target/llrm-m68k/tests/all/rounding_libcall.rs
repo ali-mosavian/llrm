@@ -1,7 +1,7 @@
 //! `floor`, `ceil`, `trunc`, `round`, `roundeven` and `nearbyint` of a C
 //! program reached the m68k backend as `llvm.floor.f64` and the rest, which it
 //! refused ("a rounding intrinsic without its library call"): any C file that
-//! called `floor` failed to build (QuickrBasic `pfpu.c`, 68000 and 68020). They
+//! called `floor` failed to build (a QB module, 68000 and 68020). They
 //! are calls of the C library (a call or a tail `bra`), as on x86.
 
 use llrm_m68k::dagisel::hooks::Cpu;

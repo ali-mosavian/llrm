@@ -1,9 +1,9 @@
 //! `#pragma STDC FENV_ACCESS ON` makes clang emit
 //! `llvm.experimental.constrained.*` calls with `metadata !"round.dynamic"` /
 //! `!"fpexcept.strict"` arguments. The parser took only `metadata !N`, so
-//! QuickrBasic's `pfpu.c` stopped at "expected a constant, found Exclaim" and
-//! `llrm-llc` refused the file. Each form `pfpu.c` uses must parse, verify and
-//! print back as it was read.
+//! A QB module stopped at "expected a constant, found Exclaim" and
+//! `llrm-llc` refused the file. Each form that module uses must parse, verify
+//! and print back as it was read.
 
 use llrm_mir::{parse, print, verify};
 
@@ -38,7 +38,7 @@ declare i1 @llvm.experimental.constrained.fcmp.f80(x86_fp80, x86_fp80, metadata,
 "#;
 
 #[test]
-fn test_every_constrained_form_pfpu_uses_parses_verifies_and_prints_back() {
+fn test_every_constrained_form_the_qb_module_uses_parses_verifies_and_prints_back() {
     let module = parse::module(MODULE).expect("constrained calls parse");
     assert_eq!(verify::verify(&module), Vec::<String>::new());
     let printed = print::module(&module);

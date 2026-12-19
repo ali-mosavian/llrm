@@ -487,9 +487,10 @@ fn long_mode(
     made
 }
 
-/// dbl_fn m64 -O2 (QB `exec_loop`, 168 dispatches): `mov r12, r14; mov r14,
-/// r12` stayed as it was, because a 64-bit register has five lanes (four bytes
-/// and its upper half) and a copy was only taken for as many lanes as bytes.
+/// A QB bench program at m64 -O2 (QB `exec_loop`, 168 dispatches): `mov r12,
+/// r14; mov r14, r12` stayed as it was, because a 64-bit register has five
+/// lanes (four bytes and its upper half) and a copy was only taken for as many
+/// lanes as bytes.
 #[test]
 fn test_the_reverse_of_an_available_quadword_copy_is_dropped() {
     let got = propagated(&long_mode(
