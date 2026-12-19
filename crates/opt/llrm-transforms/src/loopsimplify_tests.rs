@@ -11,7 +11,7 @@ use llrm_analysis::cfg;
 use llrm_analysis::graph::loops;
 use llrm_mir::module::Module;
 
-use super::{Env, grouped};
+use super::{Env, Order, grouped};
 
 /// `super::simplified` on a function that names no global and no metadata.
 fn simplified(
@@ -71,7 +71,7 @@ fn test_grouping_preserves_each_phi_edge_value() {
     let mut module = parsed(TWO_ENTRIES);
     let (header, sources) = (at(&module, "b1"), BTreeSet::from([at(&module, "b5"), at(&module, "b4")]));
     let (_, function) = module.function_mut("f").expect("@f");
-    grouped(function, header, &sources).expect("groups");
+    grouped(function, header, &sources, Order::Split).expect("groups");
     // Two distinct entries retain their own source value at the preheader.
     assert_eq!(
         printed(&module),
@@ -86,7 +86,7 @@ b4:
   br label %0
 
 0:
-  %1 = phi i16 [ %s, %b5 ], [ %t, %b4 ]
+  %1 = phi i16 [ %t, %b4 ], [ %s, %b5 ]
   br label %b1
 
 b1:
@@ -121,7 +121,7 @@ fn test_unsupported_group_is_atomic() {
             _ => {}
         }
         let before = function.clone();
-        assert_eq!(grouped(function, target, &sources), None, "{hazard}");
+        assert_eq!(grouped(function, target, &sources, Order::Split), None, "{hazard}");
         assert_eq!(*function, before, "{hazard}");
     }
 }
@@ -1112,4 +1112,65 @@ out2:
 }}
 "
     )
+}
+
+const TWO_ENTRY_NEST: &str = "define i32 @f(i32 %n, ptr %p, i1 %c) {
+entry:
+  br i1 %c, label %p1, label %p2
+
+p1:
+  br label %h
+
+p2:
+  br label %h
+
+h:
+  %i = phi i32 [ 0, %p1 ], [ 1, %p2 ], [ %i, %a ], [ %i2, %b ]
+  %v = load i32, ptr %p
+  %c1 = icmp slt i32 %v, %n
+  br i1 %c1, label %a, label %b
+
+a:
+  %w = load volatile i32, ptr %p
+  %c2 = icmp eq i32 %w, 0
+  br i1 %c2, label %h, label %x
+
+b:
+  %i2 = add i32 %i, 1
+  %c3 = icmp slt i32 %i2, %n
+  br i1 %c3, label %h, label %x
+
+x:
+  %r = phi i32 [ %i, %a ], [ %i2, %b ]
+  ret i32 %r
+}
+";
+
+/// The new block's phi read the edges in the old phi's order, where
+/// `SplitBlockPredecessors` reads them from the back (`UpdatePHINodes`,
+/// BasicBlockUtils.cpp:1292), and the outer header was split off before the
+/// preheader was made: the preheader's phi was `[ 0, %p1 ], [ 1, %p2 ]` and
+/// the outer header's `[ %i2, %b ], [ %1, %0 ]`, the pin's the reverse.
+#[test]
+fn test_a_new_blocks_phi_reads_the_edges_from_the_back_as_the_pin_does() {
+    let mut module = parsed(TWO_ENTRY_NEST);
+    let (context, function) = module.function_mut("f").expect("@f");
+    assert!(simplified(context, function));
+    let text = printed(&module);
+    assert!(text.contains("phi i32 [ 1, %p2 ], [ 0, %p1 ]"), "the preheader's phi:\n{text}");
+    assert!(text.contains("phi i32 [ %1, %0 ], [ %i2, %b ]"), "the outer header's phi:\n{text}");
+}
+
+/// The preheader and exits are made before the nested loop is separated, as
+/// the pin does: the end CFG is the same (the outer header
+/// stands after the preheader, the exits are dedicated, one outer back edge).
+#[test]
+fn test_a_nest_with_two_entries_ends_as_the_pin_has_it() {
+    let mut module = parsed(TWO_ENTRY_NEST);
+    let (context, function) = module.function_mut("f").expect("@f");
+    assert!(simplified(context, function));
+    let text = printed(&module);
+    let order: Vec<&str> = text.lines().filter(|line| line.ends_with(':') && !line.starts_with(' ')).collect();
+    assert_eq!(order, ["entry:", "p1:", "p2:", "0:", "2:", "h:", "a:", "b:", "4:", "5:", "x:"], "{text}");
+    assert!(text.contains("br i1 %c3, label %2, label %5"), "one outer back edge:\n{text}");
 }
