@@ -870,3 +870,8 @@ reason = "B: a path, env var, step or test name that renames with its readers"
 path = "tools/test_sweep_hourly.py"
 since = "2026-12-19"
 reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/private_names_allowlist.toml"
+since = "2026-12-19"
+reason = "its entries spell the paths they allow"
