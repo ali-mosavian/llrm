@@ -9,6 +9,15 @@ use crate::REGISTER_INFO;
 /// The pin's names that `registers.regs` spells otherwise.
 const ALIASES: &[(&str, &str)] = &[("FP", "x29"), ("LR", "x30")];
 
+/// The arm64 file's name for a pin register: the pin's `Q<n>` is the file's
+/// `v<n>`.
+fn ours_name(name: &str) -> String {
+    if let Some(n) = name.strip_prefix('Q').filter(|n| n.bytes().all(|b| b.is_ascii_digit())) {
+        return format!("v{n}");
+    }
+    ALIASES.iter().find(|(from, _)| *from == name).map_or(name, |(_, to)| to).to_ascii_lowercase()
+}
+
 /// The flags register has no line in `registers.regs`; the shared stages
 /// know the one id that stands for it (x86's `EFLAGS`, here `NZCV`).
 const FLAGS: RegId = llrm_codegen::backend::selectiondag::dagisel_adapter::EFLAGS_ID;
@@ -28,10 +37,7 @@ impl Aarch64Ids {
         let named = |name: &str| (0..=u8::MAX).map(RegId::from_raw).find(|&id| REGISTER_INFO.name(id) == Some(name));
         let registers = reg::REGISTERS
             .iter()
-            .filter_map(|&(pin, name)| {
-                let ours = ALIASES.iter().find(|(from, _)| *from == name).map_or(name, |(_, to)| to);
-                named(&ours.to_ascii_lowercase()).map(|id| (pin, id))
-            })
+            .filter_map(|&(pin, name)| named(&ours_name(name)).map(|id| (pin, id)))
             .chain([(reg::NZCV, FLAGS)])
             .collect();
         Aarch64Ids { registers }
@@ -89,6 +95,9 @@ mod tests {
         assert!(!ids.unmapped(0));
         assert!(ids.unmapped(60000));
         assert_eq!(ids.pin_register(ours::W1), Some(pin("W1")));
-        assert_eq!(ids.pin_register(ours::V3), None);
+        assert_eq!(ids.phys_reg(pin("Q3")), Some(ours::V3));
+        assert_eq!(ids.phys_reg(pin("D16")), Some(ours::D16));
+        assert_eq!(ids.pin_register(ours::V3), Some(pin("Q3")));
+        assert_eq!(ids.pin_register(ours::D0), Some(pin("D0")));
     }
 }

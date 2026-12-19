@@ -136,6 +136,19 @@ pub trait SchedInfo {
     ) -> bool {
         false
     }
+    /// `CheckForPhysRegDependency`'s `Cost < 0` (ScheduleDAGSDNodes.cpp:134,
+    /// `expensiveOrImpossibleToCopy`): only a register that is costly to copy
+    /// is a physical-register dependency; the pin drops the edge of every
+    /// other register (:499). DEVIATE EXTRA-PHYS-EDGES (owner x86, exit
+    /// 2027-03-13, review 2027-01-14, row EXTRA-PHYS-EDGES): true for every
+    /// register, so the targets that predate the rule (x86, m68k) keep the
+    /// extra edges until their own A/B; arm64 says NZCV only.
+    fn expensive_to_copy(
+        &self,
+        _reg: u16,
+    ) -> bool {
+        true
+    }
     /// `TII->getCallFrameSetupOpcode`: where a call sequence begins. None for
     /// a target whose sequences the scheduler may interleave.
     fn call_frame_setup(&self) -> Option<u32> {
@@ -854,6 +867,9 @@ impl<'a> Graph<'a> {
             NodeData::PhysReg(id) => self.info.pin_register(id)?,
             _ => return None,
         };
+        if !self.info.expensive_to_copy(reg) {
+            return None;
+        }
         // a physical register read back by `CopyFromReg` (a call's flags)
         if self.opcode(def.node) == ISD::CopyFromReg
             && matches!(
