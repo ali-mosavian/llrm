@@ -1170,7 +1170,7 @@ fn missing_clang(
 
 /// The clang to run: the target's own variable, then `LLRM_PIN_CLANG`, then
 /// the `llrm-clang` a release archive carries in this driver's directory, then
-/// a default under the home directory.
+/// a default clang under the home directory.
 fn clang_path(target: &Target) -> PathBuf {
     let beside = std::env::current_exe()
         .ok()
