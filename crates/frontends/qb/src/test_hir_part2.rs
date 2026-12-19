@@ -501,7 +501,8 @@ fn test_module_static_numeric_array_has_a_relocated_basic_descriptor() {
     let (constant, size) = by_name["BC_CN"];
     assert_eq!(
         omf::segment_image(&records, constant, size),
-        hex("06 00 00 00 00 00 00 00 01 40 06 00 04 00 04 00 00 00")
+        // The LONG array at 8, on its dword.
+        hex("08 00 00 00 00 00 00 00 01 40 08 00 04 00 04 00 00 00")
     );
     assert_eq!(
         fixup_rows(&records, constant),
