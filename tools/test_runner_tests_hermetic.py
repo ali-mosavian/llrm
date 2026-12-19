@@ -38,7 +38,7 @@ def runner_knobs() -> set[str]:
 
 def isolated(env) -> dict[str, str]:
     """`env` without the runner's knobs: GRACE=0, DRY=1, HEAD_MIN_AGE=0 and LAND_SKIP_ALONE=1 from runner.env made 5 landing-script tests fail; the runner's CARGO_TARGET_DIR
-    sent the cargo build of a test (a tmp workspace) to ~/scratch/<target>/debug: 31 paths written outside the tmp dir, #11897 refused."""
+    sent the cargo build of a test (a tmp workspace) into the runner's target dir: 31 paths written outside the tmp dir, #11897 refused."""
     knobs = runner_knobs() | set(BUILD_DIRS)
     return {name: value for name, value in env.items() if name not in knobs}
 
