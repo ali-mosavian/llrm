@@ -31,6 +31,17 @@ Fast check (no linking, about 30 s): `tools/xbuild.sh --check x86_64-pc-windows-
 - Apple's SDK is licensed for Apple hardware use only. Do not download or commit it. If a crate ever needs one, supply it from your own Mac outside the repository.
 - Builds are `-j1` under `nice 19`.
 
+## Release archive
+
+One `llrm-<target>-<sha>.tar.gz` per target:
+
+```
+bin/    the llrm binaries and llrm-clang
+lib/clang/<version>/include/    clang's resource headers
+```
+
+`llrm-cc` runs the first of: the target's own clang variable, `LLRM_PIN_CLANG`, `llrm-clang` in its own directory. The clang is the pinned one, cross-built with zig (host table generators first, `-sectcreate` and `-lrt` dropped from the link). The macOS clang was built but never run: it needs a first run on a Mac, including the pin check (`llrm-clang --version` must name the pin's commit).
+
 ## Limits
 
 - Built and checked with `file` only: `aarch64-apple-darwin` (Mach-O arm64), `x86_64-pc-windows-gnu` and `x86_64-pc-windows-msvc` (PE32+ x86-64), 23 binaries each. Never run: macOS binaries cannot run on Linux, and `wine` was not installed.
