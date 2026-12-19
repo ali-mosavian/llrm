@@ -45,6 +45,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [m68k-os-optsize-fold](m68k-os-optsize-fold.md) | m68k -Os: the branch folder sees optsize; QB bytes and every grown module |
 | [z80-expiry-card](z80-expiry-card.md) | z80 deviations with no recorded measure: the measure to take by 2026-12-27 |
 | [promoted-among-index-card](promoted-among-index-card.md) | Argument promotion rebuilt module-wide indexes per component (135 Mi on exec.c); landed #11731 (80 Mi), summaries next; due 2026-12-27 |
+| [m32-sf-kernels-alias-card-2026-12-19](m32-sf-kernels-alias-card-2026-12-19.md) | x_sf_add/sub/mul/div do not build in the harness: stale `__regcall3__` alias prefix; no fix yet, review 2027-01-14 |
 | [m32-ra-invariant-spill-card](m32-ra-invariant-spill-card.md) | m32 -O3 subcalls: S reloaded at the cold-handler call (lowest spill weight; ours < pin, gcc keeps it in ebx); open loss row, exit 2027-03-13; note: m32 -Os cycles move with code layout (no row) |
 | [stale-oracle-relation](stale-oracle-relation.md) | `LLRM_CHECK_STALE`: what a held GlobalsAA result is compared with; default settled, `=strict` the pin's |
 | [emit-attrs-same-inlining-card](emit-attrs-same-inlining-card.md) | QB m64 -Os +33 B after the emit attrs: seven changed functions not shown pin-equal; controlled same-inlining test; decision 2027-01-14 |
@@ -267,9 +268,11 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [external-comparator-traps](external-comparator-traps.md) | External columns that are not comparisons |
 | [m16-x87-stack-card](m16-x87-stack-card.md) | m16 x87: `wait`, control-word switches and fxch against Borland and the pin: counts, no code (2026-12-16) |
 | [looprotate-analyses-plan](looprotate-analyses-plan.md) | LoopRotate keeps its analyses: port plan |
+| [os-trial-order-card](os-trial-order-card.md) | -Os trials: COMBINER-OS is decided only on the variant the other trials chose; bintree c -Os x86_64 243 B against 241 (review 2027-01-14) |
+| [m16-sieve-os-card](m16-sieve-os-card.md) | sieve c -Os on m16, 120 B against ow 111: a known worse cell, its four parts and why each stays (review 2027-01-14) |
 | [m16-open-rows](m16-open-rows.md) | m16 open rows vs the best external (2026-11-08) |
 | [m16-stack-check-os-card](m16-stack-check-os-card.md) | m16 -Os stack-check programs above Open Watcom; CSR5 byte-price POC (fix or retire by 2027-01-14) |
-| [m16-stack-align-card](m16-stack-align-card.md) | m16 dword frame slots on a 4-aligned stack: stake, cause, POC table refused by the all-8 bar (design only, review 2027-01-14) |
+| [m16-stack-align-card](m16-stack-align-card.md) | m16 misaligned dword operands left at the tip, per cell with cause: B$ENRA frames (grep bq16), unaligned Nib constant tables, no PDS 7.1 phase (2026-12-19, review 2027-01-14) |
 | [m16-reference-cells-card](m16-reference-cells-card.md) | m16 reference cells that print no number: huge/tc, stft_single tc/ow (cause not narrowed) |
 | [m16-far-long-pack-card](m16-far-long-pack-card.md) | m16 -Os: a `long` made a far pointer packed and taken apart again; retired (2 sites) |
 | [m16-scale-sink-card](m16-scale-sink-card.md) | m16: a scaled index sunk into an inner loop it cannot fold into; making it apart grew -Os (review 2027-01-14) |
