@@ -6872,6 +6872,70 @@ pub mod opcode {
 }
 
 pub mod reg {
+    pub const B0: u16 = 16;
+    pub const B1: u16 = 17;
+    pub const B10: u16 = 26;
+    pub const B11: u16 = 27;
+    pub const B12: u16 = 28;
+    pub const B13: u16 = 29;
+    pub const B14: u16 = 30;
+    pub const B15: u16 = 31;
+    pub const B16: u16 = 32;
+    pub const B17: u16 = 33;
+    pub const B18: u16 = 34;
+    pub const B19: u16 = 35;
+    pub const B2: u16 = 18;
+    pub const B20: u16 = 36;
+    pub const B21: u16 = 37;
+    pub const B22: u16 = 38;
+    pub const B23: u16 = 39;
+    pub const B24: u16 = 40;
+    pub const B25: u16 = 41;
+    pub const B26: u16 = 42;
+    pub const B27: u16 = 43;
+    pub const B28: u16 = 44;
+    pub const B29: u16 = 45;
+    pub const B3: u16 = 19;
+    pub const B30: u16 = 46;
+    pub const B31: u16 = 47;
+    pub const B4: u16 = 20;
+    pub const B5: u16 = 21;
+    pub const B6: u16 = 22;
+    pub const B7: u16 = 23;
+    pub const B8: u16 = 24;
+    pub const B9: u16 = 25;
+    pub const D0: u16 = 48;
+    pub const D1: u16 = 49;
+    pub const D10: u16 = 58;
+    pub const D11: u16 = 59;
+    pub const D12: u16 = 60;
+    pub const D13: u16 = 61;
+    pub const D14: u16 = 62;
+    pub const D15: u16 = 63;
+    pub const D16: u16 = 64;
+    pub const D17: u16 = 65;
+    pub const D18: u16 = 66;
+    pub const D19: u16 = 67;
+    pub const D2: u16 = 50;
+    pub const D20: u16 = 68;
+    pub const D21: u16 = 69;
+    pub const D22: u16 = 70;
+    pub const D23: u16 = 71;
+    pub const D24: u16 = 72;
+    pub const D25: u16 = 73;
+    pub const D26: u16 = 74;
+    pub const D27: u16 = 75;
+    pub const D28: u16 = 76;
+    pub const D29: u16 = 77;
+    pub const D3: u16 = 51;
+    pub const D30: u16 = 78;
+    pub const D31: u16 = 79;
+    pub const D4: u16 = 52;
+    pub const D5: u16 = 53;
+    pub const D6: u16 = 54;
+    pub const D7: u16 = 55;
+    pub const D8: u16 = 56;
+    pub const D9: u16 = 57;
     pub const DDDDRegClassID: u16 = 96;
     pub const DDDRegClassID: u16 = 89;
     pub const DDRegClassID: u16 = 61;
@@ -6895,6 +6959,38 @@ pub mod reg {
     pub const GPR64noipRegClassID: u16 = 47;
     pub const GPR64spRegClassID: u16 = 45;
     pub const GPR64x8ClassRegClassID: u16 = 336;
+    pub const H0: u16 = 80;
+    pub const H1: u16 = 81;
+    pub const H10: u16 = 90;
+    pub const H11: u16 = 91;
+    pub const H12: u16 = 92;
+    pub const H13: u16 = 93;
+    pub const H14: u16 = 94;
+    pub const H15: u16 = 95;
+    pub const H16: u16 = 96;
+    pub const H17: u16 = 97;
+    pub const H18: u16 = 98;
+    pub const H19: u16 = 99;
+    pub const H2: u16 = 82;
+    pub const H20: u16 = 100;
+    pub const H21: u16 = 101;
+    pub const H22: u16 = 102;
+    pub const H23: u16 = 103;
+    pub const H24: u16 = 104;
+    pub const H25: u16 = 105;
+    pub const H26: u16 = 106;
+    pub const H27: u16 = 107;
+    pub const H28: u16 = 108;
+    pub const H29: u16 = 109;
+    pub const H3: u16 = 83;
+    pub const H30: u16 = 110;
+    pub const H31: u16 = 111;
+    pub const H4: u16 = 84;
+    pub const H5: u16 = 85;
+    pub const H6: u16 = 86;
+    pub const H7: u16 = 87;
+    pub const H8: u16 = 88;
+    pub const H9: u16 = 89;
     pub const LR: u16 = 6;
     pub const MPR128RegClassID: u16 = 80;
     pub const MPR16RegClassID: u16 = 400;
@@ -6920,9 +7016,73 @@ pub mod reg {
     pub const PPRRegClassID: u16 = 11;
     pub const PPR_3bRegClassID: u16 = 14;
     pub const PPRorPNRRegClassID: u16 = 8;
+    pub const Q0: u16 = 144;
+    pub const Q1: u16 = 145;
+    pub const Q10: u16 = 154;
+    pub const Q11: u16 = 155;
+    pub const Q12: u16 = 156;
+    pub const Q13: u16 = 157;
+    pub const Q14: u16 = 158;
+    pub const Q15: u16 = 159;
+    pub const Q16: u16 = 160;
+    pub const Q17: u16 = 161;
+    pub const Q18: u16 = 162;
+    pub const Q19: u16 = 163;
+    pub const Q2: u16 = 146;
+    pub const Q20: u16 = 164;
+    pub const Q21: u16 = 165;
+    pub const Q22: u16 = 166;
+    pub const Q23: u16 = 167;
+    pub const Q24: u16 = 168;
+    pub const Q25: u16 = 169;
+    pub const Q26: u16 = 170;
+    pub const Q27: u16 = 171;
+    pub const Q28: u16 = 172;
+    pub const Q29: u16 = 173;
+    pub const Q3: u16 = 147;
+    pub const Q30: u16 = 174;
+    pub const Q31: u16 = 175;
+    pub const Q4: u16 = 148;
+    pub const Q5: u16 = 149;
+    pub const Q6: u16 = 150;
+    pub const Q7: u16 = 151;
+    pub const Q8: u16 = 152;
+    pub const Q9: u16 = 153;
     pub const QQQQRegClassID: u16 = 218;
     pub const QQQRegClassID: u16 = 155;
     pub const QQRegClassID: u16 = 107;
+    pub const S0: u16 = 176;
+    pub const S1: u16 = 177;
+    pub const S10: u16 = 186;
+    pub const S11: u16 = 187;
+    pub const S12: u16 = 188;
+    pub const S13: u16 = 189;
+    pub const S14: u16 = 190;
+    pub const S15: u16 = 191;
+    pub const S16: u16 = 192;
+    pub const S17: u16 = 193;
+    pub const S18: u16 = 194;
+    pub const S19: u16 = 195;
+    pub const S2: u16 = 178;
+    pub const S20: u16 = 196;
+    pub const S21: u16 = 197;
+    pub const S22: u16 = 198;
+    pub const S23: u16 = 199;
+    pub const S24: u16 = 200;
+    pub const S25: u16 = 201;
+    pub const S26: u16 = 202;
+    pub const S27: u16 = 203;
+    pub const S28: u16 = 204;
+    pub const S29: u16 = 205;
+    pub const S3: u16 = 179;
+    pub const S30: u16 = 206;
+    pub const S31: u16 = 207;
+    pub const S4: u16 = 180;
+    pub const S5: u16 = 181;
+    pub const S6: u16 = 182;
+    pub const S7: u16 = 183;
+    pub const S8: u16 = 184;
+    pub const S9: u16 = 185;
     pub const SP: u16 = 8;
     pub const VG: u16 = 9;
     pub const W0: u16 = 208;
@@ -7044,6 +7204,166 @@ pub mod reg {
         (10, "WSP"),
         (12, "WZR"),
         (14, "XZR"),
+        (16, "B0"),
+        (17, "B1"),
+        (18, "B2"),
+        (19, "B3"),
+        (20, "B4"),
+        (21, "B5"),
+        (22, "B6"),
+        (23, "B7"),
+        (24, "B8"),
+        (25, "B9"),
+        (26, "B10"),
+        (27, "B11"),
+        (28, "B12"),
+        (29, "B13"),
+        (30, "B14"),
+        (31, "B15"),
+        (32, "B16"),
+        (33, "B17"),
+        (34, "B18"),
+        (35, "B19"),
+        (36, "B20"),
+        (37, "B21"),
+        (38, "B22"),
+        (39, "B23"),
+        (40, "B24"),
+        (41, "B25"),
+        (42, "B26"),
+        (43, "B27"),
+        (44, "B28"),
+        (45, "B29"),
+        (46, "B30"),
+        (47, "B31"),
+        (48, "D0"),
+        (49, "D1"),
+        (50, "D2"),
+        (51, "D3"),
+        (52, "D4"),
+        (53, "D5"),
+        (54, "D6"),
+        (55, "D7"),
+        (56, "D8"),
+        (57, "D9"),
+        (58, "D10"),
+        (59, "D11"),
+        (60, "D12"),
+        (61, "D13"),
+        (62, "D14"),
+        (63, "D15"),
+        (64, "D16"),
+        (65, "D17"),
+        (66, "D18"),
+        (67, "D19"),
+        (68, "D20"),
+        (69, "D21"),
+        (70, "D22"),
+        (71, "D23"),
+        (72, "D24"),
+        (73, "D25"),
+        (74, "D26"),
+        (75, "D27"),
+        (76, "D28"),
+        (77, "D29"),
+        (78, "D30"),
+        (79, "D31"),
+        (80, "H0"),
+        (81, "H1"),
+        (82, "H2"),
+        (83, "H3"),
+        (84, "H4"),
+        (85, "H5"),
+        (86, "H6"),
+        (87, "H7"),
+        (88, "H8"),
+        (89, "H9"),
+        (90, "H10"),
+        (91, "H11"),
+        (92, "H12"),
+        (93, "H13"),
+        (94, "H14"),
+        (95, "H15"),
+        (96, "H16"),
+        (97, "H17"),
+        (98, "H18"),
+        (99, "H19"),
+        (100, "H20"),
+        (101, "H21"),
+        (102, "H22"),
+        (103, "H23"),
+        (104, "H24"),
+        (105, "H25"),
+        (106, "H26"),
+        (107, "H27"),
+        (108, "H28"),
+        (109, "H29"),
+        (110, "H30"),
+        (111, "H31"),
+        (144, "Q0"),
+        (145, "Q1"),
+        (146, "Q2"),
+        (147, "Q3"),
+        (148, "Q4"),
+        (149, "Q5"),
+        (150, "Q6"),
+        (151, "Q7"),
+        (152, "Q8"),
+        (153, "Q9"),
+        (154, "Q10"),
+        (155, "Q11"),
+        (156, "Q12"),
+        (157, "Q13"),
+        (158, "Q14"),
+        (159, "Q15"),
+        (160, "Q16"),
+        (161, "Q17"),
+        (162, "Q18"),
+        (163, "Q19"),
+        (164, "Q20"),
+        (165, "Q21"),
+        (166, "Q22"),
+        (167, "Q23"),
+        (168, "Q24"),
+        (169, "Q25"),
+        (170, "Q26"),
+        (171, "Q27"),
+        (172, "Q28"),
+        (173, "Q29"),
+        (174, "Q30"),
+        (175, "Q31"),
+        (176, "S0"),
+        (177, "S1"),
+        (178, "S2"),
+        (179, "S3"),
+        (180, "S4"),
+        (181, "S5"),
+        (182, "S6"),
+        (183, "S7"),
+        (184, "S8"),
+        (185, "S9"),
+        (186, "S10"),
+        (187, "S11"),
+        (188, "S12"),
+        (189, "S13"),
+        (190, "S14"),
+        (191, "S15"),
+        (192, "S16"),
+        (193, "S17"),
+        (194, "S18"),
+        (195, "S19"),
+        (196, "S20"),
+        (197, "S21"),
+        (198, "S22"),
+        (199, "S23"),
+        (200, "S24"),
+        (201, "S25"),
+        (202, "S26"),
+        (203, "S27"),
+        (204, "S28"),
+        (205, "S29"),
+        (206, "S30"),
+        (207, "S31"),
         (208, "W0"),
         (209, "W1"),
         (210, "W2"),
