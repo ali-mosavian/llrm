@@ -332,6 +332,9 @@ struct Compiler {
     // since REDIM refuses a static array.
     static_shapes: BTreeMap<u32, Vec<(Operand, Operand)>>,
     data: Vec<DataObject>,
+    // A variable's or array's element type, by its data object: the HIR types
+    // the object as an array of it (`DataObject::element`).
+    data_elements: BTreeMap<u32, u32>,
     values: Vec<(u32, u32)>,
     places: Vec<Place>,
     blocks: Vec<Block>,
@@ -1884,6 +1887,7 @@ impl Compiler {
             pointer_types: BTreeMap::new(),
             functions: Vec::new(),
             static_shapes: BTreeMap::new(),
+            data_elements: BTreeMap::new(),
             data: vec![
                 DataObject {
                     align: 1,
@@ -3464,6 +3468,14 @@ impl Compiler {
         } else {
             (self.place_offset(storage, extent), if matches!(storage, "local" | "parameter") { 0 } else { 1 })
         };
+        // A number's cells are typed as clang types a C array of it, so the
+        // pin's alignment of globals (`getGVAlignment`) sees its element.
+        if matches!(storage, "static" | "module")
+            && !self.declaring_common
+            && matches!(element, INTEGER | LONG | SINGLE | DOUBLE | CURRENCY)
+        {
+            self.data_elements.insert(place_symbol, element);
+        }
         let place = self.next_place;
         self.next_place += 1;
         self.places.push(Place {
@@ -11406,6 +11418,8 @@ impl Compiler {
             out.push(']');
             if object.common {
                 out.push_str(",\"segment\":\"COMMON\"");
+            } else if let Some(element) = self.data_elements.get(&object.id) {
+                write!(out, ",\"element\":{element}").unwrap();
             }
             out.push('}');
         }
@@ -11519,8 +11533,10 @@ impl Compiler {
                 }
             }
         }
-        // How a word-sized object is placed: on a word.
-        for object in self.data.iter().filter(|object| object.align > 1) {
+        // How a word-sized object is placed: on a word. One of numbers states
+        // it even at 1, so the alignment of globals may raise it.
+        for object in self.data.iter().filter(|object| object.align > 1 || self.data_elements.contains_key(&object.id))
+        {
             facts.state(
                 llrm_hir::facts::Subject::Object(i64::from(object.id)),
                 llrm_hir::facts::Fact::Align(u64::from(object.align)),

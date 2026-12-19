@@ -406,7 +406,7 @@ impl _Plain for model::DataRelocation {
         Json::Dict(out)
     }
 }
-// `segment` only when set, so that data reads as it always has.
+// `segment` and `element` only when set, so that data reads as it always has.
 impl _Plain for model::DataObject {
     fn _plain(&self) -> JSON {
         let mut out: IndexMap<String, JSON> = IndexMap::default();
@@ -420,6 +420,9 @@ impl _Plain for model::DataObject {
         out.insert("addressed".to_owned(), self.addressed._plain());
         if self.segment.is_some() {
             out.insert("segment".to_owned(), self.segment._plain());
+        }
+        if self.element.is_some() {
+            out.insert("element".to_owned(), self.element._plain());
         }
         Json::Dict(out)
     }
@@ -1425,6 +1428,7 @@ static DATA_OBJECT: _Record = _Record {
         ("address", enum_hint!(AddressKind), false),
         ("addressed", _Hint::Bool, false),
         ("segment", _Hint::Union(&[_Hint::Str, _Hint::NoneType]), false),
+        ("element", _Hint::Union(&[_Hint::Int, _Hint::NoneType]), false),
     ],
     build: |args| {
         _object(model::DataObject {
@@ -1438,6 +1442,7 @@ static DATA_OBJECT: _Record = _Record {
             addressed: _default(args, "addressed", true)?,
             exposed: false,
             segment: _default(args, "segment", None)?,
+            element: _default(args, "element", None)?,
         })
     },
 };

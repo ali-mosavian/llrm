@@ -584,7 +584,12 @@ fn live_inner(module: &masm::Module) -> Result<masm::Module, Error> {
         units.push((entry, false, Vec::new()));
         for item in items {
             if matches!(item, masm::Datum::Object(_)) {
-                units.push((entry, true, Vec::new()));
+                // The padding before an object is the object's: it goes, or
+                // stays, with it.
+                let open = &mut units.last_mut().expect("a unit is open").2;
+                let aligns = open.iter().rev().take_while(|one| matches!(one, masm::Datum::Align(_))).count();
+                let padding = open.split_off(open.len() - aligns);
+                units.push((entry, true, padding));
             }
             units.last_mut().expect("a unit is open").2.push(item.clone());
         }

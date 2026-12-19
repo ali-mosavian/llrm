@@ -54,8 +54,17 @@ impl Item {
 
 /// `items` laid down, and each comdat with the range its item took.
 pub fn laid_down(
+    items: Vec<Item>,
+    size: bool,
+) -> (Vec<masm::Datum>, Vec<((String, masm::Comdat), Range<usize>)>) {
+    laid_down_from(items, size, 0)
+}
+
+/// `laid_down` after `from` bytes of the segment.
+pub fn laid_down_from(
     mut items: Vec<Item>,
     size: bool,
+    from: i64,
 ) -> (Vec<masm::Datum>, Vec<((String, masm::Comdat), Range<usize>)>) {
     if size {
         llrm_mir::image::size_first(&mut items, Item::align);
@@ -63,7 +72,7 @@ pub fn laid_down(
     // The offset counts what stays: the variables of zeros that `zero_to_bss`
     // moves are not before what follows them.
     let segment = items.iter().filter(|one| !one.zeros).map(Item::required).max().unwrap_or(1);
-    let (mut data, mut comdats, mut end) = (Vec::new(), Vec::new(), 0);
+    let (mut data, mut comdats, mut end) = (Vec::new(), Vec::new(), from);
     for one in items {
         let start = data.len();
         let (required, if_free) = (one.required(), one.if_free);
