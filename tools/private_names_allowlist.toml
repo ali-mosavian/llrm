@@ -899,7 +899,7 @@ reason = "B: a C identifier that renames with its callers"
 [[allow]]
 path = "docs/working/above-main-rows.md"
 since = "2026-12-19"
-reason = "measured rows and cards name bench programs; pending user decision"
+reason = "two row ids spell a runtime module; pending user decision"
 
 
 
