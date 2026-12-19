@@ -1781,7 +1781,8 @@ impl<'a> TypeLegalizer<'a> {
                 let align = self.dag.operand(value, 3);
                 let mut parts = Vec::new();
                 for _ in 0..count {
-                    let part = self.dag.get_node_multi(ISD::VAArg, &[register, EVT::OTHER], &[chain, list, source, align]);
+                    let part =
+                        self.dag.get_node_multi(ISD::VAArg, &[register, EVT::OTHER], &[chain, list, source, align]);
                     chain = SDValue { node: part.node, res: 1 };
                     parts.push(SDValue { node: part.node, res: 0 });
                 }
