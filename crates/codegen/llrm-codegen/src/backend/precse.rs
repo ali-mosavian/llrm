@@ -66,7 +66,7 @@
 //! elimination after allocation, was ours alone (the pin runs MachineCSE once,
 //! before allocation). Deleted: d_faces -3.60 M Ir (dist). 7 of 568
 //! objects grow and none shrinks (x_mergesort +34 B at m32 -Os and m16 -O1 to
-//! -Os, shellsort m16 +22 at -O1/-O2), QCport (tools/rows/qcport.py) +0.030%
+//! -Os, shellsort m16 +22 at -O1/-O2), corpus (tools/rows/qcport.py) +0.030%
 //! -O1, +0.080% -O2, +0.116% -O3, +0.025% -Os, x_mergesort -Os +0.43% clocks.
 //! Exit: CSE2 and rematerialization of multi-def values in RA (w13/w14).
 //!

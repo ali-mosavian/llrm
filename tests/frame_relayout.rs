@@ -1,7 +1,7 @@
 //! A function whose frame reaches past `[bp-128]` is laid out a second time,
 //! with a hole above its allocas for the spill slots, and the layout with fewer
 //! far operands is kept. That second layout used to be a second run of the
-//! whole backend (a quarter to a third of the backend's time on QCport); it is
+//! whole backend (a quarter to a third of the backend's time on corpus); it is
 //! made from the first run's frame now (docs/optimizations/second-frame.md).
 
 mod common;

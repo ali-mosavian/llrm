@@ -66,7 +66,7 @@ DEVIATE D4 (pending): MIR pointers are opaque and Open Watcom's tree does not ca
 | A1 | `llrm-c` emits `llvm.memcpy` for an aggregate copy and `llvm.memset` / stores for a constant fill, by clang's rules above (`EmitAggregateCopy`, `emitStoresForConstant`); the HIR gets the operations if it has none | unit tests: the emitted MIR of a struct copy, a zero-init, a small and a large initializer; the first dump of `d_faces` loses the expansion |
 | A2 | isel: a small `memcpy`/`memset` lowers to the per-word expansion it replaces (same pairs, same order, same width), larger to `rep` | emitted code of the corpus identical where the expansion was inlined; per-row worse counts first |
 | A3 | `memcpyopt`'s re-merge reviewed: what is left of it once the front end emits the intrinsic, and `tryMergingIntoMemset` (the `lru` finding) | the pass keeps only what other passes produce |
-| A4 | corpus: the 7 programs of `tests/run` with struct copies, QCport, and the vsgcc programs with struct copies (the 71 vsgcc rows alone would not move) | rows |
+| A4 | corpus: the 7 programs of `tests/run` with struct copies, corpus, and the vsgcc programs with struct copies (the 71 vsgcc rows alone would not move) | rows |
 
 Rows: for every stage that changes output, the number of rows worse than base for each of clocks, executed instructions, memory operands and code bytes at each level (-O1, -O2, -O3, -Os) on m16 and m32, per-row worse counts first, then the geomean, then the worst row. The reference is the minimum of gcc 13.4 and the pinned clang; no waived rows.
 

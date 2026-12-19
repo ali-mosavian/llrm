@@ -207,7 +207,7 @@ Rules for every spike:
 ### S1. Fact placement (A1)
 
 - **Question.** Do the tower's facts need to be fresh at every position of every round, or only at a few solver positions?
-- **Step 0 (counter, 1 day).** Count, per (pass, round, family), the rewrites and decisions that read a tower fact: `ThroughMemory`, `FloatFacts`, `Bounded`, `Annotated`-based alias answers, `Held`. Run `d_faces`, the 71 vsgcc programs and QCport at -O2 and -Os. The output is the share of fact-enabled rewrites made at each position.
+- **Step 0 (counter, 1 day).** Count, per (pass, round, family), the rewrites and decisions that read a tower fact: `ThroughMemory`, `FloatFacts`, `Bounded`, `Annotated`-based alias answers, `Held`. Run `d_faces`, the 71 vsgcc programs and corpus at -O2 and -Os. The output is the share of fact-enabled rewrites made at each position.
 - **Step 1 (branch, 4 days).** Add a switch: tower families are computed only at the positions step 0 names (for example the first `fold` and `decide` of round 1 and the `fold` after `gvn`). Elsewhere a pass gets the held result if it is current, else "unknown". Then measure:
   - computes per run;
   - the tower's own instructions;

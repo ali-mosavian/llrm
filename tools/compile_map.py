@@ -16,7 +16,7 @@ lose cycles; per-step cycles are not measurable.
 llrm's counts are exact and repeat to the instruction; gcc's and clang's shares are times, summed over three runs, and move by
 about 15% on a small category between runs, so read their columns as a target, not a measurement of the last digit.
 
-The source is QCport's, read from $QCPORT (the directory that holds render/d_faces.c).
+The source is corpus's, read from $QCPORT (the directory that holds render/d_faces.c).
 """
 from __future__ import annotations
 

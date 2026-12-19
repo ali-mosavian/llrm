@@ -6,4 +6,4 @@ Pin `TwoAddressInstructionPass.cpp` at d1106deb71cc. Translated: `isPlainlyKille
 2. One PR each, two days apart: `collectTiedOperands` 11-08; `processTiedPairs` (ours `_untied`: the undef-source copy, the memory destination through a register) 11-10; `tryInstructionTransform`'s order with the unfold of a folded load 11-12; `run`'s per-block `TiedOperandMap`/`DistanceMap`/`Processed` 11-14; `convertToThreeAddress` gaps (`isConvertibleLEA`, sizes) 11-17.
 - **Not applicable**: `processStatepoint` (no statepoints), `eliminateRegSequence` (no REG_SEQUENCE at i486 and the 16-bit target).
 
-Each step: objects on the 568 sweep, rows and QCport bytes, ledger d_faces Ir; a changed row is numbered.
+Each step: objects on the 568 sweep, rows and corpus bytes, ledger d_faces Ir; a changed row is numbered.

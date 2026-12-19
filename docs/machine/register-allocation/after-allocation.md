@@ -15,7 +15,7 @@ Then, outside the phase list, `masm` builds the procedure: the prologue and epil
 
 ## Spill traffic
 
-`LoopSlots` runs once spill traffic is final and hoists a loop's invariant loads, of a spill slot or a constant (a segment register included), to the loop's entry edges. It used to give a loop's word-wide spill slots registers the loop left free as well; that step is retired (see the header of `loopslots.rs`: neutral at m16 executed instructions, QCport a little smaller).
+`LoopSlots` runs once spill traffic is final and hoists a loop's invariant loads, of a spill slot or a constant (a segment register included), to the loop's entry edges. It used to give a loop's word-wide spill slots registers the loop left free as well; that step is retired (see the header of `loopslots.rs`: neutral at m16 executed instructions, corpus a little smaller).
 
 `spillforward` has already removed the reloads a register holds ([rematerialization-and-forwarding](rematerialization-and-forwarding.md#forwarding)).
 

@@ -4,7 +4,7 @@ Owner: cycles-queue-quiet-host. 2026-10-23. Parity 7d12750b3f54, release build w
 
 | corpus | compiles | functions with an irreducible cycle |
 |---|--:|--:|
-| QCport 65 modules, m16, -O1/-O2/-O3/-Os | 260 | 0 |
+| Corpus 65 modules, m16, -O1/-O2/-O3/-Os | 260 | 0 |
 | d_faces m32 -O2 | 1 | 0 |
 | vsgcc kernels m32 sysv, -O1/-Os | 142 | 0 |
 | vsgcc kernels m32 sysv, -O2/-O3 | 142 | 1 per level: `_bench_x_switch` |

@@ -2,12 +2,12 @@
 
     uv run --project tools python crates/target/llrm-x86-m32/vsgcc/dfaces/run.py [--levels O1 O2 O3 Os] [--json OUT]
 
-QCport's render/d_faces.c is built by llrm (m32, the System V convention), gcc and clang at each level, and by gcc -O0 for the
+A corpus unit is built by llrm (m32, the System V convention), gcc and clang at each level, and by gcc -O0 for the
 reference. Each object is linked with env.c (see there), run in unicorn through `bench_dfaces`, and what executes inside d_faces.o
 (and the runtime library it pulls in) is counted: instructions, memory operands, operands across an alignment boundary and 486
 clocks (harness.py's model). A variant is right when the hash env.c reports equals the -O0 build's.
-Products go to $VSGCC_WORK, as for the rest of vsgcc; the QCport sources are read from $DFACES_SRC, else $QCPORT: the directory that holds render/d_faces.c (the qb-quake variant, which
-is not the QCport the QCPORT steps build).
+Products go to $VSGCC_WORK, as for the rest of vsgcc; the corpus sources are read from $DFACES_SRC, else $QCPORT: the directory that holds render/d_faces.c (the qb-quake variant, which
+is not the corpus the QCPORT steps build).
 """
 import argparse
 import json

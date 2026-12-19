@@ -341,7 +341,7 @@ e:
 /// Two arms read `[p+2]` / `[p+4]` and then run the same six instructions on
 /// it. Where the target keeps constant offsets as displacements the sink of
 /// the load alone loses (see the tests above), but here one copy of the whole
-/// tail replaces two: the sink pays, as the pin's does. QCport
+/// tail replaces two: the sink pays, as the pin's does. Corpus
 /// `r_recursive_world_node` at m16 -O2 stayed 194 IR instructions (176 in the
 /// pin) when every displacement phi was refused.
 #[test]

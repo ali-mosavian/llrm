@@ -1177,7 +1177,7 @@ impl Analysis for Registers {
     /// InstSimplify, `fold`), as the pin does, so no map of them is kept. The
     /// fixed point this used to derive (`consts::known`) found 72 values in
     /// 25033 instructions of d_faces -O2, and every object, row, run and
-    /// QCport module was the same without it.
+    /// Corpus module was the same without it.
     fn run(
         _: &Context,
         _: &DataLayout,

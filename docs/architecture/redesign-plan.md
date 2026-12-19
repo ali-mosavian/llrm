@@ -576,7 +576,7 @@ All phase-1 steps run in parallel. Each is re-measured on main by M before merge
 ### 1.0 Inline storage ([#1956] is the first instance)
 
 - **(a) Effect:** allocations removed, as far as the probe says (LLVM about 19 per IR instruction, llrm about 950), with the instructions and cycles on `d_faces`, and peak RSS. Already measured: [#1956] (successors, 4 slots) took 259 K allocations; operands in `Instruction` at 2 to 4 slots is at most 2.7% of the blocks ([#2022]) and 0.2% of instructions (pass-list-parity's report), so it is not a first site. See the [allocation path](#allocation-the-path-to-llvms-count). Moves [synthesis] row 2.
-- **(b) Early:** a length-at-drop histogram per `Vec` site over the top 40 sites by blocks (DHAT, `d_faces` -O2 and one large QCport module): the fraction of each site that stays inline at 2, 4 and 8 slots. Stop rule per site: it converts only if that fraction fits and the struct growth is justified (a site whose owner struct grows past a cache line, or whose elements are large, stays a `Vec`).
+- **(b) Early:** a length-at-drop histogram per `Vec` site over the top 40 sites by blocks (DHAT, `d_faces` -O2 and one large corpus module): the fraction of each site that stays inline at 2, 4 and 8 slots. Stop rule per site: it converts only if that fraction fits and the struct growth is justified (a site whose owner struct grows past a cache line, or whose elements are large, stays a `Vec`).
 - **(c) Gate:** none for a site; the choice of inline type (a local `Inline<T, N>` or the `smallvec` crate) needs the owner's decision first, since `llrm-mir` depends on no crate.
 - **(d) Exit:** M plus DHAT allocation count; instructions and cycles on the PR's parent; RSS within the limits (`d_faces` +10%, `mdl_ai` +20%); identical.py 0 differ. Pass: the count falls by the histogram's prediction within 20%, and instructions do not rise.
 - **(e) Who:** pass-list-parity. Depends on 0.1. Touches the sites the histogram names, and `llrm_mir` for a shared inline type.
@@ -840,7 +840,7 @@ Re-run 0.1 on main after phase 1 merges.
 ### 2.1 point_values as a per-query provenance (stop) and 2.1b repeats
 
 - **(a) Effect:** measured. Callgrind inclusive `alias::point_values` is 123.97 M on main `ff49545a5` (`slotstores::reaching` 37.7, `_direct` 18.9, `MemRef::of` 16.6, `IdMap` 6.3, `learn` 4.9). Step 0's asked-against-solved counts are done: `annotated` asks 87% of what is solved (7,540 of 8,634), `escapes` 60%, `initialized` 63%. By the plan's rule (saving = solve cost less asked values times the walk's per-value cost), the per-query form saves at most the unread 13% to 40% minus its own query cost, and the eager local walk costs +276 M: 2.1 as written meets its "no effect" row. Stop, and record the table in [spec 8]. Moves [synthesis] row 1.
-  - **2.1b, repeats:** 209 solves over 96 body versions (113 repeats; QCport 13,269 equal repeats against 8,048 first). An exact-key cache hits 78 times for a net 13.6 M (0.45%); the prototype's 131 differing objects came from a loose share key, which keep-analyses fixes (the global each constant names, the `globals_aa` view, the exposed set, the shape's back edges); `LLRM_CHECK_PVSHARED` must pass on all 1,583 objects, and the step is killed if the net is under 0.5% of `d_faces` -O2. Branch `alim/exp/pv-demand` `4fb50bd931c2`. Owner keep-analyses; it depends on neither identity nor [#2035] and [#2037].
+  - **2.1b, repeats:** 209 solves over 96 body versions (113 repeats; corpus 13,269 equal repeats against 8,048 first). An exact-key cache hits 78 times for a net 13.6 M (0.45%); the prototype's 131 differing objects came from a loose share key, which keep-analyses fixes (the global each constant names, the `globals_aa` view, the exposed set, the shape's back edges); `LLRM_CHECK_PVSHARED` must pass on all 1,583 objects, and the step is killed if the net is under 0.5% of `d_faces` -O2. Branch `alim/exp/pv-demand` `4fb50bd931c2`. Owner keep-analyses; it depends on neither identity nor [#2035] and [#2037].
   - Other families: `Annotated`, accesses and `through-memory` consume objects; only the producers intern (`PointerValues`, the escape phase, `CallEffects` summaries, `ExposedFrames`). Skipping a consumer is exact iff its inputs are. Spelling dependence through results kept as sound is `unmeasured` (`LLRM_CHECK_ORDER` seeds 1 to 3 are clean).
 - **(b) Early:** done for 2.1 (counts above). For 2.1b: the corrected key, with `LLRM_CHECK_PVSHARED` on the corpus.
 - **(c) Gate:** none for the stop; a design page only if 2.1b clears 0.5% net.
@@ -1069,7 +1069,7 @@ Checklist: the shared list. Its own metric boxes:
 
   Kill if a vsgcc row newly crosses above min(gcc, clang), or a bench cell is worse, and the combine cannot absorb the named enabler. The known causes are the third-round chain fold, decide, lcssa, gvn ([spec 8]) and the stray exit phi ([spec 8]).
 - **(c) Gate:** a design page (pass list per level against clang's, [pass-parity]; the re-queue rule; the loop worklist) with a big-picture review.
-- **(d) Exit:** M; `LLRM_CHECK_FIXPOINT` silent (every pass run in full after convergence changes nothing); vsgcc rows, `d_faces` executed, QCport bytes, bench cells all four levels, m16 and m32. Pass:
+- **(d) Exit:** M; `LLRM_CHECK_FIXPOINT` silent (every pass run in full after convergence changes nothing); vsgcc rows, `d_faces` executed, corpus bytes, bench cells all four levels, m16 and m32. Pass:
   - the landing rule of [spec] 4.3;
   - -8% or better at -O2 and -Os;
   - idle runs per compile down 50% or more: row 5 is closed ([#2028], [#2030]), so this can come only from the round drop, not from a skip.
@@ -1421,7 +1421,7 @@ These apply at -O1/-O2/-O3/-Os, m16 and m32. A row is never traded for compile t
 | base binary from a different tree than the PR's parent | early CSE -7.3% (true -3.1%, then +1.6% with the phi fold) ([#1994]); a fake +2% on dse (session report) | base = parent, both SHAs recorded |
 | a probe that removed more than the thing under test | escape structure 43 M (true 6.6 M) ([#2033]) | a probe changes one thing; verify against the raw profile |
 | an experiment left in the working tree | promote-before-gvn contaminated other numbers (`unmeasured` in the repo, session report) | probes on throwaway branches only |
-| a 10-module QCport copy | hid output differences; identity checked on 66 files, not 131 ([identical.py][identical]) | the full 1,583-object corpus; a smaller corpus fails |
+| a 10-module corpus copy | hid output differences; identity checked on 66 files, not 131 ([identical.py][identical]) | the full 1,583-object corpus; a smaller corpus fails |
 | DOSBox slice counting | +1 instruction on scroll bq32 was a REP/runtime-link artifact (session report; bench waiver) | a one-instruction row change needs the raw trace |
 | load-dependent cycles | "IPC 40% higher" retracted; 4.8x and 6.4x from the same pair ([readme]) | cycles claimed only on a quiet host, pinned, min of 11 |
 | allocator retention | RSS 82 MB with mimalloc, 44 MB with the system allocator ([readme]) | RSS compared on the same allocator; DHAT for live heap |

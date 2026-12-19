@@ -389,14 +389,14 @@ const ROWS: &[Row] = &[
         Match,
         "machinelicm.rs",
         "-disable-machine-licm",
-        "translated (slot machinelicm@4, ahead of MachineCSE; #3753, CG2 closes): a pure computation of values a loop does not change is made once in its preheader. DEVIATE ML1: the register-pressure gate is a proxy (w-3, review 2026-11-20). Numbered: QCport +150 B (-O1 +58, -O2 +47, -O3 +56, -Os -11; 22 of 260 modules). Pin: changed code in 58 (-O2) and 61 (-Os) of 77 IRs; -disable-machine-licm -O2: -242 instr, -1012 B, 38 IRs differ; -disable-machine-licm -Os: -304 instr, -1399 B, 42 IRs differ",
+        "translated (slot machinelicm@4, ahead of MachineCSE; #3753, CG2 closes): a pure computation of values a loop does not change is made once in its preheader. DEVIATE ML1: the register-pressure gate is a proxy (w-3, review 2026-11-20). Numbered: corpus +150 B (-O1 +58, -O2 +47, -O3 +56, -Os -11; 22 of 260 modules). Pin: changed code in 58 (-O2) and 61 (-Os) of 77 IRs; -disable-machine-licm -O2: -242 instr, -1012 B, 38 IRs differ; -disable-machine-licm -Os: -304 instr, -1399 B, 42 IRs differ",
     ),
     row(
         "Machine Common Subexpression Elimination",
         Executed,
         "precse.rs (before phi elimination)",
         "-disable-machine-cse",
-        "precse.rs translates MachineCSE with PerformSimplePRE and invariant-load CSE (DEVIATE CSE1-CSE3, #3734); the post-allocation machinecse.rs is deleted (row CSE5: 7 of 568 objects grow, +22..+34 B, none shrinks; QCport +0.025..0.116%; d_faces -3.60 M Ir). Pin: changed code in 57 (-O2) and 61 (-Os) of 77 IRs; -disable-machine-cse -O2: +342 instr, +1082 B, 53 IRs differ; -disable-machine-cse -Os: +377 instr, +1151 B, 55 IRs differ",
+        "precse.rs translates MachineCSE with PerformSimplePRE and invariant-load CSE (DEVIATE CSE1-CSE3, #3734); the post-allocation machinecse.rs is deleted (row CSE5: 7 of 568 objects grow, +22..+34 B, none shrinks; corpus +0.025..0.116%; d_faces -3.60 M Ir). Pin: changed code in 57 (-O2) and 61 (-Os) of 77 IRs; -disable-machine-cse -O2: +342 instr, +1082 B, 53 IRs differ; -disable-machine-cse -Os: +377 instr, +1151 B, 55 IRs differ",
     ),
     row(
         "Machine code sinking",

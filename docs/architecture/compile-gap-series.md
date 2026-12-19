@@ -35,7 +35,7 @@ A table is read against the one before it: the delta column is the change in llr
 
 Worst ratio: queens -O3, 21.8x. `analysis bounded` is 451 M of its 1,553 M (216 runs), with `mir decide` 114 M and `mir hoist` 111 M; the object is 1,519 bytes against clang's 1,420. The next worst: d_faces -O3 and -Os, 6.2x. Geometric mean of the 20 ratios: 2.0x (d_faces alone, over its four levels: 5.8x).
 
-d_faces is the largest file of the QCport tree this script compiles. The Borland-header QCport (`dos.h`) is not a three-way row: gcc and clang cannot parse its headers.
+d_faces is the largest file of the corpus tree this script compiles. The Borland-header corpus (`dos.h`) is not a three-way row: gcc and clang cannot parse its headers.
 
 d_faces, llrm's own work by phase (Minstr, share): at -O2 `mir` 1,342 (42%), `analysis` 702 (22%), `regalloc` 479 (15%), `lir` 365 (11%), `isel` 56 (2%); clang's optimizer is 272 M (49% of its time) and its codegen 216 M (39%).
 
@@ -78,7 +78,7 @@ Checked: both sides of each delta are a dist build, user-space instructions, qui
 
 The clang column changes here: it is a static build of the pinned tag llvmorg-20.1.8 (87f0227c; recipe in [measured.md](../comparison/llvm/measured.md)), not the distro's. The distro's links libLLVM as a shared library, which adds about 30 M of dynamic-loader start-up to every compile and calls into the library through the PLT: d_faces -O2 reads 553 M with it and 462 M static, an empty compile 43 M against 13 M. The distro build stays as a column, what users run; gcc is the distro's. `tools/compile-gap.py` takes `--clang PATH` and `--distro-clang PATH`. The ratio is llrm over the cheaper of the static clang and gcc, so the small programs, whose cost the distro's start-up inflated, read higher than in the tables above; no llrm number changed from the table of `5344082af`.
 
-The profile-guided column is `tools/pgo/pgo.py build` of the same commit ([pgo.md](../working/pgo.md)). Its profile was made from 264 compiles of the bench C programs at -m32 and -m16 and -O1, -O2 and -Os, leaving out lru, bintree, queens and sieve (`--exclude`) and QCport's render modules (no `QCPORT`), so no program here trained it and -O3 is a level it never saw. `tools/identical.py` finds the same bytes from it and from the plain build over the whole corpus: 1,583 objects, 0 differ.
+The profile-guided column is `tools/pgo/pgo.py build` of the same commit ([pgo.md](../working/pgo.md)). Its profile was made from 264 compiles of the bench C programs at -m32 and -m16 and -O1, -O2 and -Os, leaving out lru, bintree, queens and sieve (`--exclude`) and corpus's render modules (no `QCPORT`), so no program here trained it and -O3 is a level it never saw. `tools/identical.py` finds the same bytes from it and from the plain build over the whole corpus: 1,583 objects, 0 differ.
 
 | program | level | llrm | llrm PGO | clang | gcc | clang (distro) | ratio | ratio PGO |
 |---|---|---:|---:|---:|---:|---:|---:|---:|

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""The DAG path over a corpus's modules (QCport's by default): functions selected, functions refused by kind, modules that do not compile.
+"""The DAG path over a corpus's modules (corpus's by default): functions selected, functions refused by kind, modules that do not compile.
 
     tools/dagisel/qcport_shadow.py LLRM_C [--mode m32|m16] [--level Os] [--jobs N]
 
 Each module is compiled with `--isel=shadow` and `LLRM_DEBUG=isel`; every function writes one `[isel]` row, and one
 `refused:` line when the DAG path could not select it. The denominator is every function of every module that compiled;
-a module that did not compile is counted apart (and its functions are not in the denominator). QCport is read from $QCPORT
+a module that did not compile is counted apart (and its functions are not in the denominator). Corpus is read from $QCPORT
 (default ~/scratch/qcport/src) and its Borland headers from $QCPORT_INC.
 """
 from __future__ import annotations
@@ -61,7 +61,7 @@ def main() -> int:
     parser.add_argument("binary")
     parser.add_argument("--mode", default="m32")
     parser.add_argument("--level", default="Os")
-    parser.add_argument("--src", action="append", default=[], help="a directory of .c files to use instead of QCport's (repeatable)")
+    parser.add_argument("--src", action="append", default=[], help="a directory of .c files to use instead of corpus's (repeatable)")
     parser.add_argument("--jobs", type=int, default=int(os.environ.get("JOBS", "6")))
     args = parser.parse_args()
     if args.src:
@@ -69,7 +69,7 @@ def main() -> int:
     else:
         sources = sorted(p for d in ("host", "render", "model", "game", "sound", "ui") for p in (QCPORT / d).glob("*.c"))
     if not sources:
-        print(f"no QCport sources under {QCPORT}")
+        print(f"no corpus sources under {QCPORT}")
         return 2
     work = Path(tempfile.mkdtemp(prefix="qcport-shadow-"))
     total, selected, failed, kinds, per_module = 0, 0, [], Counter(), {}

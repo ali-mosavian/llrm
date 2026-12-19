@@ -522,7 +522,7 @@ define void @f() {
 
 /// At -Os the pin's `OptForSize, Not64BitMode` patterns make a word -1 by
 /// `MOV32r_1`, a dword `mov eax, -1` (6 bytes at -m16 with the 0x66 prefix;
-/// QCport weapons.c); the word constant is `mov ax, -1` (3).
+/// Corpus weapons.c); the word constant is `mov ax, -1` (3).
 #[test]
 fn at_os_m16_a_word_constant_is_made_in_a_word_register() {
     use crate::model::ir::Loc;
@@ -593,7 +593,7 @@ define cc 1005 void @f(i16 %a, i16 %b) {
 
 /// The pin cuts a word from `movzx r32, r8`; held as that dword, a flag that
 /// lives across a call was spilled and reloaded as a dword and could not sit
-/// in SI/DI (QCport `-Os`: `xor ecx, ecx; setne cl; mov dword ptr [bp-N]`).
+/// in SI/DI (corpus `-Os`: `xor ecx, ecx; setne cl; mov dword ptr [bp-N]`).
 /// The `movzx` is made at word width.
 #[test]
 fn a_word_zero_extended_from_a_byte_is_a_word_value() {
@@ -1719,7 +1719,7 @@ define cc 1000 i16 @f(i16 %a) {
 
 /// A caller's own disturbed set took only the convention's registers for a
 /// runtime routine (302389dd83), so a caller that held SI or DI across
-/// `B$DDIM` did not save them for its caller: QCport died with CPU exception 6.
+/// `B$DDIM` did not save them for its caller: corpus died with CPU exception 6.
 /// The routine's contract (runtime.toml) names SI and DI.
 #[test]
 fn at_m16_a_runtime_call_disturbs_what_its_contract_names() {

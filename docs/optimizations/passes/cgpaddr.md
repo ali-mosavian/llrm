@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/cgpaddr.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/cgpaddr.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/cgpaddr.rs sha256:df529eaf8d3cf0f1d38b0357bd0fa5ab9328174d3c8ac49cc7a4ea2a81304b15 -->
+<!-- src: crates/opt/llrm-transforms/src/cgpaddr.rs sha256:dfb49d88ea494fdb1829da3125d25a15576dbe1d2a2f020f61e17cde886af83f -->
 
 # cgpaddr
 
@@ -53,7 +53,7 @@ same IR against the pin's `llc` with and without the pass
 (`docs/working/codegenprepare.md`): at m32 the pass changes 16-17 of about
 160 functions in the pin and ours is at its level (at -Os 1287 instructions
 against 1271 with and 1343 without), and the `lea` count equals the pin's
-with the pass (2092 against 2139, 3983 without, QCport -Os). At m16 (QCport
+with the pass (2092 against 2139, 3983 without, corpus -Os). At m16 (corpus
 -Os) ours has fewer `lea` than the pin with the pass (2118 against 2264) and
 holds 59% of its gain; the residual 1505 instructions are spills and
 reloads, not addresses: row AM-C2, resolved.

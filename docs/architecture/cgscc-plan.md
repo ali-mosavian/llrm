@@ -52,7 +52,7 @@ hint 325; locally hot 525; the cost-benefit analysis is off (`inline-enable-cost
 
 ## Steps
 
-1. The decision diff. On programs that inline (the bench programs with their flags, lru, bintree, QCport at
+1. The decision diff. On programs that inline (the bench programs with their flags, lru, bintree, corpus at
    -O2 and -O3; not d_faces, which is built `-fno-inline-functions`): take the module before the inline stage
    (the dump after `Cleanup`), convert it to LLVM IR as `tools/difftest` does, run
    `opt -passes=inline -pass-remarks=inline -pass-remarks-missed=inline -pass-remarks-analysis=inline` (cost and
@@ -95,7 +95,7 @@ hint 325; locally hot 525; the cost-benefit analysis is off (`inline-enable-cost
 (the translation of InlineCost.cpp); `LLRM_EXP_INLINECOST=1` prints the cost beside the old decision. Both are off, and
 a build without them is byte-identical to main (1,583 objects of `tools/identical.py`).
 
-Compile time, instructions (`perf stat instructions:u`, `llrm-c -O2`, QCport modules, base against the switch on):
+Compile time, instructions (`perf stat instructions:u`, `llrm-c -O2`, corpus modules, base against the switch on):
 
 | file | base | decide | | per-body pipeline re-runs after a splice / fixed-point steps (base -> decide) |
 |---|--:|--:|--:|---|

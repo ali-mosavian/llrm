@@ -315,7 +315,7 @@ b30:
 
 #[test]
 fn test_pointer_recurrence_at_a_loop_header_widens_and_terminates() {
-    // qcport con_print advanced its text pointer one byte per solver round
+    // a corpus unit advanced its text pointer one byte per solver round
     // instead of compiling.
     let parsed = Parsed::new(
         "define void @f(ptr %root, i1 %c) {
@@ -986,7 +986,7 @@ static COUNTING: counted::Counting = counted::Counting;
 
 /// A `MemRef` copied its type name and every ancestor's as strings, a vector,
 /// and a set: 5 allocations for a reference of a three-deep type, 8% of all the
-/// compile's allocations and ~3% of its instructions on QCport. The names are
+/// compile's allocations and ~3% of its instructions on corpus. The names are
 /// shared.
 #[test]
 fn a_typed_reference_is_copied_without_allocating() {
@@ -1029,7 +1029,7 @@ fn a_held_access_is_not_asked_its_type_again() {
 
 /// A reference of a unit with no type tree was given the names of its type and
 /// every ancestor as new strings, for each reference: 7% of the compile's
-/// allocations (QCport). The names are read once for each type of a module.
+/// allocations (corpus). The names are read once for each type of a module.
 #[test]
 fn a_reference_of_a_unit_with_no_type_tree_reads_its_type_names_once() {
     let parsed = Parsed::new(&format!(
@@ -1051,7 +1051,7 @@ fn a_reference_of_a_unit_with_no_type_tree_reads_its_type_names_once() {
 
 /// Picking the buckets a write reaches made a vector for the objects, one for
 /// the classes and one grown a few times for the answer: 7% of the compile's
-/// allocations (QCport). One vector, sized once, is the answer.
+/// allocations (corpus). One vector, sized once, is the answer.
 #[test]
 fn picking_the_buckets_of_a_write_allocates_once() {
     let global =
@@ -1066,7 +1066,7 @@ fn picking_the_buckets_of_a_write_allocates_once() {
 
 /// `may_alias` copied both references' provenance, two sets of slices, for each
 /// pair it was asked of, though nothing narrowed them (`regions::refined`: 4.6%
-/// of the compile's allocations and 15% of its bytes, QCport). It reads them
+/// of the compile's allocations and 15% of its bytes, corpus). It reads them
 /// where they are.
 #[test]
 fn asking_whether_two_references_may_alias_copies_no_provenance() {
@@ -1105,14 +1105,14 @@ fn a_procedure_knows_which_callees_a_definition_elsewhere_may_replace() {
 }
 
 /// `initialized` made two points-to solves and the effects of every call for
-/// each body of the module, 45% of `mir interprocedural` over QCport at -O1.
+/// each body of the module, 45% of `mir interprocedural` over corpus at -O1.
 /// What it states is bytes a body writes into a pointer parameter before
 /// reading them: a body with no pointer parameter, or with no store or call,
 /// states none, and is not solved.
 
 /// `initialized` solved where every pointer points three times (plain, with the
 /// call arguments, with arguments and captures), the escape phase being the
-/// only part that differs: 3,908 + 1,954 solves over QCport's front half at
+/// only part that differs: 3,908 + 1,954 solves over corpus's front half at
 /// -O1. Once a body.
 
 /// `initialized` asked the escape phase twice more (with the call arguments,
@@ -1506,7 +1506,7 @@ fn the_live_points_of_a_block_allocate_a_set_each_not_a_node_for_eleven_values()
 /// places, replaced by one value the analysis knows nothing of: the effect kept
 /// past the edit lists the global beside the unknown, a fresh run lists the
 /// unknown alone. `covers` took that for a contradiction and the replay check
-/// (`LLRM_CHECK_REPLAY`) stopped QCport's `ls` at -O2 once two arguments were
+/// (`LLRM_CHECK_REPLAY`) stopped a corpus unit at -O2 once two arguments were
 /// merged. The kept effect has every reference of the fresh one.
 #[test]
 fn an_effect_with_a_global_beside_the_unknown_covers_the_unknown_alone() {

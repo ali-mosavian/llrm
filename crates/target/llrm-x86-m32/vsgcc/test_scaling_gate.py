@@ -728,7 +728,7 @@ def test_a_compile_of_one_small_function_does_not_build_a_table_of_the_instructi
 def test_call_effects_do_not_build_the_modules_callbacks_again_for_each_call(tmp_path):
     """N functions whose addresses are taken (a table of callbacks that write a global each) and a function with N calls through a pointer: each
     call may call back, and `analysis call-effects` put the callbacks' N written slices into the call's own set, a tree, to compare and
-    list them: N^2 inserts (QCport's host: 186 slices in each of 9,018 sites, 3.3 Minstr-thousands of 17 G). Its own work read 73 Minstr at
+    list them: N^2 inserts (a corpus unit: 186 slices in each of 9,018 sites, 3.3 Minstr-thousands of 17 G). Its own work read 73 Minstr at
     N=100 and 276 at 200, a step of 3.8. The sets are put together once and the calls with the same others share the list: 16.6 and 33.2,
     a step of 2.0. A step above 2.8 fails; a few Minstr of start-up are allowed."""
 

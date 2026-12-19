@@ -175,7 +175,7 @@ fn rewritten_at_size(
 
 /// The pin's `rewriteLoopExitValues` reads no optsize: a sum widened to i64
 /// is its closed form at -Os on a 32-bit target. Only the 16-bit targets keep
-/// the loop where the formula is more code than it (DEVIATE 15, QCport m16
+/// the loop where the formula is more code than it (DEVIATE 15, corpus m16
 /// -Os).
 #[test]
 fn test_the_size_gate_on_a_closed_form_is_a_16_bit_row_only() {

@@ -1,6 +1,6 @@
 """Premise for codegen row 42 (docs/working/early-machinelicm.md): on the same IR at m32, instructions of ours vs the pin's llc with and without -disable-machine-licm.
 
-    mlicm.py LLRM_C LEVEL(-O2|-Os) SRC_DIR [m32|m16]   (m16 compiles the QCport modules under ~/scratch/qcport/src)
+    mlicm.py LLRM_C LEVEL(-O2|-Os) SRC_DIR [m32|m16]   (m16 compiles the corpus modules under ~/scratch/qcport/src)
 """
 import glob, re, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor

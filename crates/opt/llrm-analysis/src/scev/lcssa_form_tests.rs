@@ -7,7 +7,7 @@ use llrm_mir::module::{InstId, ValueDef};
 
 use super::form_lcssa_for_instructions;
 
-/// qcport host -Os: LSR's exit phi for a loop left by a switch with two cases
+/// a corpus unit -Os: LSR's exit phi for a loop left by a switch with two cases
 /// to one block had one input for its two edges, which the verifier refused.
 #[test]
 fn test_an_exit_entered_by_two_switch_cases_gets_a_phi_input_per_edge() {

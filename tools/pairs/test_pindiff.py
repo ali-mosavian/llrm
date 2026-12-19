@@ -380,7 +380,7 @@ def test_an_m16_row_whose_pin_object_calls_an_i64_divide_is_marked_not_compared(
 
 def test_an_intrinsic_declared_in_the_code_space_is_handed_to_the_pin_in_space_zero():
     """A dump at m16 declares `@llvm.lifetime.start.p0 .. addrspace(1)`; the pin's llc stops on "defined with type 'ptr addrspace(1)'",
-    so 4 QCport modules (combat, d_poly, ent, mover) had no pin count (2026-10-29)."""
+    so 4 corpus modules (combat, d_poly, ent, mover) had no pin count (2026-10-29)."""
     pin = load("pin")
     text = (
         "declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture) addrspace(1) nounwind\n"
@@ -402,7 +402,7 @@ def test_a_pointer_parameter_of_an_intrinsic_keeps_its_space():
 
 def test_a_tail_call_of_an_intrinsic_is_in_space_zero_too():
     """`tail call cc 1005 addrspace(1) .. @llvm.memcpy` kept its space while the declare lost it: "defined with type 'ptr' but expected
-    'ptr addrspace(1)'" on 16 QCport modules."""
+    'ptr addrspace(1)'" on 16 corpus modules."""
     pin = load("pin")
     out = pin.retarget("  %r = tail call cc 1005 addrspace(1) ptr @llvm.x.p0(ptr %p)\n", pin.target("m16"))
     line = next(line for line in out.splitlines() if "@llvm.x" in line)

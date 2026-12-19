@@ -208,7 +208,7 @@ pub struct Tuning {
     /// last call in instruction units, as the pin does. False (D13): the
     /// saving is not taken, because a copy carries more bytes than its
     /// units where an argument is several words (x86-m16:
-    /// QCport `pl_box_axis`, 21 units, ~70 B a copy, three copies +181 B).
+    /// Corpus `pl_box_axis`, 21 units, ~70 B a copy, three copies +181 B).
     pub inline_dying_credit_at_os: bool,
     /// `Tti::inline_trial_keeps_shrinking_copy`: a priced inline trial keeps a
     /// copy that leaves the module no larger and saves clocks, though no
@@ -911,7 +911,7 @@ pub struct Tuning {
     /// DEVIATE LSR-DERIVED: with `lsr_size_order`, a recurrence the loop as
     /// written derives from its counter in one instruction a trip (`i <<
     /// 4`) pays no setup bytes. Only a target whose byte model was checked
-    /// sets it: m16 grew 28 QCport modules and `huge` +27% B without (#9587).
+    /// sets it: m16 grew 28 corpus modules and `huge` +27% B without (#9587).
     pub lsr_derived_setup_free: bool,
     /// With `lsr_size_order`: price the code in x86-64's encodings (REX.W,
     /// `llrm_x86::encoding`) and the exit test's compare.

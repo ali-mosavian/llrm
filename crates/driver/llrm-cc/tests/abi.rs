@@ -44,7 +44,7 @@ fn every_target_compiles_the_sizes_and_layouts_it_states() {
 }
 
 /// Every module's code went to one `0_TEXT` segment (the IR file was named by
-/// its number), so QCport's link failed with "size of segment 0_TEXT exceeds
+/// its number), so corpus's link failed with "size of segment 0_TEXT exceeds
 /// 64k"; and a defined global was not public.
 #[test]
 fn m16_objects_name_their_code_segment_after_the_source_and_export_globals() {

@@ -1,6 +1,6 @@
 """Premise test of a pin pass: ours against the pin's llc with and without a switch that turns the pass off, on our IR.
 
-    pinswitch.py LLRM_C LEVEL(-O2|-Os) SRC_DIR m32|m16 SWITCH   (m16 compiles the QCport modules under ~/scratch/qcport/src)
+    pinswitch.py LLRM_C LEVEL(-O2|-Os) SRC_DIR m32|m16 SWITCH   (m16 compiles the corpus modules under ~/scratch/qcport/src)
 
 Prints instructions, in-loop instructions and jumps (jmp and jcc) of ours, the pin, and the pin with SWITCH.
 """

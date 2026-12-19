@@ -1,5 +1,5 @@
 //! The `sub`/`cmp` a branch reads sank past four `fld`s: MachineSink took the
-//! x87 status lanes of `fld` for EFLAGS being rewritten. QCport's `pl_move`
+//! x87 status lanes of `fld` for EFLAGS being rewritten. A corpus unit
 //! then took `jl` on stale flags and the DAG build drew another picture.
 
 #[test]

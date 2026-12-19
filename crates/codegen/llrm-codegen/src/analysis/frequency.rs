@@ -313,7 +313,7 @@ impl Frequency {
             // The estimate is not conservative where proven trips are nested:
             // they fix a header's runs and the odds fix the blocks
             // around it (isel's own table reads 1.5x at most in gcc's memcpy-2,
-            // 1.05x in QCport). A stale entry is off by factors.
+            // 1.05x in corpus). A stale entry is off by factors.
             let slack = sum + 1e-9;
             if runs > sum + slack {
                 out.push(format!("block {:#x} runs {runs:.3} times, its predecessors {sum:.3}", one.at));

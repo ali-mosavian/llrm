@@ -54,7 +54,7 @@ def test_every_tests_run_c_program_is_trained_at_its_own_flags():
 
 
 def test_a_compile_of_the_corpus_that_fails_fails_the_job_with_what_it_said(tmp_path):
-    """The first CI run counted '63 failed' and went on to merge 3 profiles: QCport's modules need headers the runner lacks."""
+    """The first CI run counted '63 failed' and went on to merge 3 profiles: corpus's modules need headers the runner lacks."""
     compiler = tmp_path / "cc"
     compiler.write_text('#!/bin/bash\n[[ "$*" == *bad.c* ]] && { echo "Error! E1055: Unable to open string.h" >&2; exit 1; }\nexit 0\n')
     compiler.chmod(0o755)

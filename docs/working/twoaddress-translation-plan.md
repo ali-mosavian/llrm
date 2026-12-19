@@ -21,7 +21,7 @@ So ours adds twice the copies at this pass and leaves more after coalescing. Tha
 - Tied operands from the descriptors (`collectTiedOperands`, L1554): the x86 table says which source is tied to which destination; today `ties` lists four operations.
 - No statepoints, no `REG_SEQUENCE`, no subregisters: `processStatepoint` (L1792) and `eliminateRegSequence` (L2035) are n/a (DEVIATE C1 of the coalescer says why).
 
-## Pieces, in the pin's order of functions (one PR each, each priced on all rows and QCport, no tuning)
+## Pieces, in the pin's order of functions (one PR each, each priced on all rows and corpus, no tuning)
 
 1. The helpers and maps: `getTiedUse`, `isRevCopyChain`, `noUseAfterLastDef`, `isCopyToReg`, `isKilled`, `isTwoAddrUse`, `findOnlyInterestingUse`, `getMappedReg`, `regsAreCompatible`, `removeMapRegEntry`, `removeClobberedSrcRegMap`, `regOverlapsSet` (L305-L645). No behaviour change by themselves: objects identical.
 2. `isProfitableToCommute`, `commuteInstruction` (L648-L783), with `_commuted`/`_less` retired.

@@ -8,7 +8,7 @@ For contributors to the register allocator. The measurements come first; the des
 
 ## What they buy
 
-Corpus: the 66 vsgcc programs and 65 QCport modules (`tools/identical.py`'s), -O1/-O2/-Os, 4041 allocations; cost is executed work (`allocate::_emitted`), route cost adds two per saved register. Script: `tools/routetable.py` (`LLRM_CANDIDATES=measure`, `LLRM_DEBUG=routes,regalloc,candidates`).
+Corpus: the 66 vsgcc programs and 65 corpus modules (`tools/identical.py`'s), -O1/-O2/-Os, 4041 allocations; cost is executed work (`allocate::_emitted`), route cost adds two per saved register. Script: `tools/routetable.py` (`LLRM_CANDIDATES=measure`, `LLRM_DEBUG=routes,regalloc,candidates`).
 
 | decision | where | wins | gain when it wins |
 |---|---|---|---|

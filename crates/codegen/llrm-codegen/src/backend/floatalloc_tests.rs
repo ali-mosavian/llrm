@@ -1040,7 +1040,7 @@ fn test_a_block_ahead_is_scanned_once_however_many_blocks_ask_for_it() {
 /// right after the call, ahead of the pseudo-op that takes the call's result,
 /// so the result arrives under it. The stackifier refused that, "a call's
 /// floating result arrives on a stack that is not empty" (RFP-5 through the DAG
-/// path: double_across_a_call_result.c at m16, QCport modules refused under
+/// path: double_across_a_call_result.c at m16, corpus modules refused under
 /// --isel=shadow). The stack was empty at the call, so the result is the bottom
 /// entry.
 #[test]

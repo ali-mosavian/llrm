@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""QCport's 65 modules at -Os: code bytes through llrm-cc and through llrm-cc, per module and in total.
+"""corpus's 65 modules at -Os: code bytes through llrm-cc and through llrm-cc, per module and in total.
 
     QCPORT=.../src QCPORT_INC=... LLRM_BORLAND_INC=... LLRM_CLANG_M16=... \\
         tools/qcport-size.py [--row x86_16-dos-rp3] [--isel dag] [--top 12]

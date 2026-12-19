@@ -696,7 +696,7 @@ mod tests {
         assert_eq!((copies_in(&after, 1), copies_in(&after, 9)), (0, 1));
     }
 
-    /// qcport render/sc.c -O2 x86_16-dos: `mov si, cx` sank past a
+    /// a corpus unit -O2 x86_16-dos: `mov si, cx` sank past a
     /// register-less copy of its value, which then read it from the other
     /// block: "value is read but never defined".
     #[test]

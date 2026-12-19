@@ -2,7 +2,7 @@ use super::super::dag_combiner::{CombineLevel, DagCombiner, NoCombines};
 use super::*;
 
 /// `x - 1` stayed a `sub`: the matcher's `dec` pattern reads `add x, -1`, so
-/// 130 `sub r, 1` of QCport were `sub` + a post-RA rewrite (w-1's
+/// 130 `sub r, 1` of corpus were `sub` + a post-RA rewrite (w-1's
 /// `increments`), and `x - 4` never met the add-shaped folds.
 #[test]
 fn a_subtraction_of_a_constant_is_an_addition_of_its_negation() {

@@ -32,7 +32,7 @@ Vec / SmallVector growth: <llrm_mir::facts::Facts>::of 2.13; <indexmap::map::Ind
 string formatting / printing: <llrm_transforms::pipeline::Fixed>::fixed 0.76; llrm_transforms::settled::slice 0.68; <llrm_mir::module::Function>::unique_name 0.61; llrm_omf::write::write 0.60; llrm_codegen::backend::masm::addressed_pass 0.59
 
 
-## QCport
+## corpus
 | cost center | ours M | % | pin M | % |
 |---|--:|--:|--:|--:|
 | SipHash (DefaultHasher, RandomState) | 3.3 | 0.42 | 0.0 | 0.00 |
@@ -70,4 +70,4 @@ machinelicm, relayout, combiner, machinesched, fixupsetcc: an instrument gap, th
 Steps (w-6): list the backend passes in their pin buckets (11-06); GlobalsAA once (11-13).
 
 ## Backend passes now in their buckets (w-6, parity 69b60cafc)
-The residual held 24 M of backend passes no bucket listed (`machinesched`, `latecleanup`, `machinecp`, `machinelicm`, `liverangeshrink`, `fixupsetcc`, `combiner`, `fixupbw`, `pushfold`, `cmpsub`, `leaopt`, `fixupleas`, `flagscopy`, `callframe`, `optimizephis`, `processimpdefs`). The pin's side already listed its counterparts, so the clean-up ratio read low. `ledger4.py` lists them and refuses any `LIRTransform` of 0.1 M or more that no bucket lists. qbq at 69b60cafc, ours/pin M: clean-up 143.6/49.4 (2.91x) -> 172.3/49.4 (3.48x); regalloc 145.4/67.2 -> 146.5/67.3; residual 103.1 -> 73.4; total 943.1 unchanged. QCport: clean-up 101.8/42.5 -> 123.2/42.5 (2.90x), residual 70.9 -> 48.4.
+The residual held 24 M of backend passes no bucket listed (`machinesched`, `latecleanup`, `machinecp`, `machinelicm`, `liverangeshrink`, `fixupsetcc`, `combiner`, `fixupbw`, `pushfold`, `cmpsub`, `leaopt`, `fixupleas`, `flagscopy`, `callframe`, `optimizephis`, `processimpdefs`). The pin's side already listed its counterparts, so the clean-up ratio read low. `ledger4.py` lists them and refuses any `LIRTransform` of 0.1 M or more that no bucket lists. qbq at 69b60cafc, ours/pin M: clean-up 143.6/49.4 (2.91x) -> 172.3/49.4 (3.48x); regalloc 145.4/67.2 -> 146.5/67.3; residual 103.1 -> 73.4; total 943.1 unchanged. Corpus: clean-up 101.8/42.5 -> 123.2/42.5 (2.90x), residual 70.9 -> 48.4.

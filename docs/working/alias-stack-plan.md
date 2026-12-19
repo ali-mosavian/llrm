@@ -29,7 +29,7 @@ Owner funcattrs-port (w14). 2026-10-25. Read before any code (coordinator). d_fa
 
 `avail.rs` and `consts.rs` (through `fold`, `algebraic`, `floatfold`, `floatfacts`: w6's retirement list), `promote.rs`, `homes.rs` and `spares.rs` (off by default; delete), DSE (object of the pointer: root only, #4635), `earlycse.rs` (`Accesses::managed`), LICM (`PlainAccesses`, `Writes`, 1 site each). Everything on the MemorySSA path (walker, LICM motion, MemCpyOpt) already asks the stack pair by pair since 4f82e22e1.
 
-## Stages (each: objsweep 0/568 or numbered rows, QCport `d_faces` object `cmp`, DIST Ir pair, `shadow_mssa` on the corpus before/after, `LLRM_CHECK_STALE`)
+## Stages (each: objsweep 0/568 or numbered rows, corpus `d_faces` object `cmp`, DIST Ir pair, `shadow_mssa` on the corpus before/after, `LLRM_CHECK_STALE`)
 
 | stage | change | budget (M, own) | owner, date | blocked by |
 |---|---|--:|---|---|

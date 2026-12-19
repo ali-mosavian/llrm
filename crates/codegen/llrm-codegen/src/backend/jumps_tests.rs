@@ -745,7 +745,7 @@ fn test_stores_through_one_register_are_one_tail_whatever_their_values_are_named
 /// Both ways of a branch led to bare jumps to one block: threading sent each
 /// to it, which left `jae L; jmp L` with the successor listed twice. A second
 /// threading then took the jump to `L` and stranded `L` under the branch's
-/// other reference (qcport mdl_ai -Os: "a jump to L66_287, which is nowhere").
+/// other reference (a corpus unit -Os: "a jump to L66_287, which is nowhere").
 #[test]
 fn test_a_branch_whose_two_ways_were_threaded_to_one_block_is_not_left_a_branch() {
     let source = body(
@@ -959,7 +959,7 @@ fn test_a_sahf_is_not_an_anchor_and_stays_on_every_path() {
 /// A block with a branch before its last two (`jne A; ...; jne B; jmp C`, B
 /// laid out next) had its final jump taken for a fall-through and the branch
 /// reversed: three ways out and no instruction choosing among them, and
-/// QCport's `menu.c`, `triggers.c` and `sb_build.c` failed the verifier at
+/// A corpus unit, `triggers.c` and `sb_build.c` failed the verifier at
 /// -O1/-O2/-O3.
 #[test]
 fn test_a_block_with_an_inner_branch_keeps_a_way_out_the_verifier_can_read() {
@@ -988,7 +988,7 @@ fn test_a_block_with_an_inner_branch_keeps_a_way_out_the_verifier_can_read() {
 
 /// A branch before the shared tail named a block its arm's successors no longer
 /// listed after the merge: the block was dropped as unreachable and the branch
-/// jumped nowhere (QCport `sb_build.c` -O2, "a jump to L1_149, which is
+/// jumped nowhere (corpus `sb_build.c` -O2, "a jump to L1_149, which is
 /// nowhere").
 #[test]
 fn test_a_branch_before_the_shared_tail_keeps_its_target_a_successor() {

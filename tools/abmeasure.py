@@ -10,7 +10,7 @@ shapes in release, +0.01..0.04% in dist), and its `incremental = true` makes a 6
 incremental, -0.58% CI mode). `--profile release` measures the old way. A CHECK or EXP switch in the environment that `--allow-env` does not name is refused (tools/envguard.py): both sides run in one environment.
 Prints per program and level `perf stat` instructions:u of both, and with --cycles N the min and
 median of cycles:u over N alternated runs (a loaded host's cycles are noise: instructions are the claim), with --cache callgrind's
-Ir, D1 and last-level misses. d_faces needs QCPORT (QCport's src) and is left out without it.
+Ir, D1 and last-level misses. d_faces needs QCPORT (corpus's src) and is left out without it.
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 # M16-FAR-LONG-PACK: a `long` made a far pointer is packed and taken apart again (retired)
 
-- Owner: m16-hotloops. Opened 2026-12-16 with #11749, retired 2026-12-17: 2 sites in one function of QCport -Os (about 28 B), under the 3-site bar.
+- Owner: m16-hotloops. Opened 2026-12-16 with #11749, retired 2026-12-17: 2 sites in one function of corpus -Os (about 28 B), under the 3-site bar.
 - Repro, `x86_16-dos -Os`:
 
 ```c

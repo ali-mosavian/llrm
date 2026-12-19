@@ -1,4 +1,4 @@
-"""tools/scoreboard.py: a row whose compile failed is in no total. gcc on QCport (Open Watcom C) failed on 57 of 65 files, and the
+"""tools/scoreboard.py: a row whose compile failed is in no total. gcc on corpus (Open Watcom C) failed on 57 of 65 files, and the
 first version of the table summed what it counted before it stopped: 'gcc spends 90% of its compile parsing', 'llrm is 10x gcc'."""
 import importlib.util
 import sys

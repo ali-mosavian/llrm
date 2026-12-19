@@ -16,6 +16,6 @@ Test-only entries: `phielim::with_old_lowering` (`OLD_LOWERING`), used by `regal
 1. P1 is a normalisation, not a lowering: the incoming pair from a block that is not in the body is dropped before lowering (an unreachable edge carries no value). `PHIElimination` then lowers every phi it is given. Test: a phi with a dead edge lowers to the same copies as one without (fails first: it is left a phi).
 2. The three tests that ask the old lowering for a large parallel copy are re-expressed on a hand-built allocator input (the property they guard is the allocator's and `ParallelCopy`'s, not the lowering's); then `with_old_lowering`, `OLD_LOWERING` and `LLRM_NO_PHIELIM_LLVM` go.
 3. P4 leaves with the non-RFP route (`floatassign` deleted, `LLRM_NO_RFP` gone): with it `eliminated_priced` and `phielim.rs`'s lowering are deleted. Until then it is the one DEVIATE the table row keeps.
-4. Each step: objects compared on rows and QCport, wrong-output guards, compile Ir.
+4. Each step: objects compared on rows and corpus, wrong-output guards, compile Ir.
 
 Dates: note 2026-11-06; steps 1 and 2 by 2026-11-13; step 3 with the `floatassign` row (owner: its row). Owner w-1.

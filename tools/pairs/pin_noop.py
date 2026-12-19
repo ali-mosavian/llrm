@@ -3,7 +3,7 @@
 
     LLRM_NOOP_SETS="m32:DIR m16:DIR" tools/pairs/pin_noop.py
 
-For each IR (`DIR/*/01-globalopt.ll`: the unoptimized IR of the bench C programs, or of the QCport modules from the pin's own clang) the pin's
+For each IR (`DIR/*/01-globalopt.ll`: the unoptimized IR of the bench C programs, or of the corpus modules from the pin's own clang) the pin's
 `default<O2>` pipeline as printed (tests/fixtures/pin-pipeline/O2.txt) runs whole and with every instance of the pass removed
 (`-passes=<printed list minus X>`), through tools/pairs/pin.py with the set's target; the final IR text is compared. Identical for every
 IR is the evidence that the pass has no work at its slot (N/A); one that differs is MISSING. -Os is the same list on optsize IR.

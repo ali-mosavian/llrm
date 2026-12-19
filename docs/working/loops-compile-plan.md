@@ -16,7 +16,7 @@ Owner w-3. Ledger command (docs/working/ledger-command.md): qbq-llrm render/d_fa
 
 Sum of the steps: about 50 M of the 73.6 M excess, so the bucket lands near 110 M (1.27x). The last ~23 M is not attributed to a callee yet: L9, 12-18, re-measure after L1 to L3 on the ledger command and plan the next steps from the callee view; the goal stays 1.0x.
 
-Each step is one PR with its cost measured on the ledger command (dist, before and after, same target dir) and objects compared (objsweep, QCport) where the change can reach output; none is in this PR.
+Each step is one PR with its cost measured on the ledger command (dist, before and after, same target dir) and objects compared (objsweep, corpus) where the change can reach output; none is in this PR.
 
 ## From about 1.25x to 1.0x (not dated yet)
 

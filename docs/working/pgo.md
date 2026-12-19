@@ -2,7 +2,7 @@
 
 A build of `llrm-c` guided by a profile of compiling real code takes about 15-18% fewer instructions per compile than the `dist` build, and
 7-13% fewer cycles (user time follows the cycles, not the instructions), with the same output bytes. Measured on programs the profile never
-saw, with the training of this directory's corpus (the repository's own programs, none of these four, no QCport at all); one tree, plain `dist`
+saw, with the training of this directory's corpus (the repository's own programs, none of these four, no corpus at all); one tree, plain `dist`
 against `dist` with the profile; cycles are the minimum of seven runs alternated with the other binary on a loaded host:
 
 | compile | -O1 instr / cycles | -O2 instr / cycles | -Os instr / cycles |
@@ -21,7 +21,7 @@ this. The profile-guided build is for the shipped compiler and for the second co
     python3 tools/pgo/pgo.py build --out DIR --profile-dir PROFILES [--siblings DIR_WITH_THE_OTHER_TOOLS]
 
 `DIR/llrm-c` is the compiler. The first run makes the profile (an instrumented build, the corpus through it, a merge: about 15 minutes) and
-the second build uses it; a later run reuses the profile while it is fresh. `QCPORT` (QCport's `src`) adds its render modules to the training.
+the second build uses it; a later run reuses the profile while it is fresh. `QCPORT` (a corpus unit) adds its render modules to the training.
 `--exclude NAME ...` leaves programs out of the training: use it to measure on programs the profile did not see, never measure a program
 that trained it.
 
@@ -40,7 +40,7 @@ identical) did exactly that. A cache saved by a pull request run is visible to t
 ## The profile
 
 - What trains it: `tools/pgo/corpus.toml`: every bench C program at -m32 and -m16, at -O1, -O2 and -Os, and every tests/run/c program at its
-  own flags. All in the repository: QCport's modules need its C library headers, which CI does not have. With `QCPORT` set (its `src`) they
+  own flags. All in the repository: corpus's modules need its C library headers, which CI does not have. With `QCPORT` set (its `src`) they
   join the training locally. A compile of the corpus that fails fails the job: a corpus that does not compile trains less than it says.
 - Size: about 30 MB. It is a CI cache keyed by the compiler tree's hash (`tools/bench/basecounts.py key`), never committed.
 - Age: it describes the source it was made from. A function changed since gets no profile data, as does one the training never ran

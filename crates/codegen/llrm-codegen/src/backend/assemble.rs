@@ -369,7 +369,7 @@ pub fn assembled_by(
     // +2).
     let mut unaligned_tail: Vec<codetables::Table> = Vec::new();
     // Off when tuned for size: each load site costs the `cs:` byte, which the
-    // moved table's data bytes do not repay (QCport -Os grew).
+    // moved table's data bytes do not repay (corpus -Os grew).
     let reads_in_code = cpu.target().tuning().read_only_in_code && !cpu.size;
     // `elf`: the format the driver writes, which a target's default (x86-m32's
     // is OMF) does not say.

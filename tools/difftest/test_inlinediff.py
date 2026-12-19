@@ -86,7 +86,7 @@ def test_quoted_names_of_m16_modules_are_read():
 @needs_opt
 def test_the_calls_of_a_caller_inlined_and_deleted_are_not_inlined_by_llrm():
     """Counting calls left after the stage read `outer` inlined into `main` and deleted as llrm inlining `outer`'s call of the declaration
-    `ext`: 425 of QCport's 574 llrm-only sites named a callee with no body."""
+    `ext`: 425 of corpus's 574 llrm-only sites named a callee with no body."""
     before = (
         "declare i32 @ext(i32)\n"
         "define internal i32 @outer(i32 %x) {\nentry:\n  %r = call i32 @ext(i32 %x)\n  ret i32 %r\n}\n"

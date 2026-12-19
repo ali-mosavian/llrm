@@ -562,7 +562,7 @@ mod tests {
     }
 
     /// E2 put 16-byte padding between every two functions of a 16-bit object,
-    /// +2% of QCport's code; m16 asks for none (DEVIATE E2-1).
+    /// +2% of corpus's code; m16 asks for none (DEVIATE E2-1).
     /// Greedy allocates the x87 values into the RFP registers FP0..FP6, LLVM's
     /// seven (FP7 is the stackifier's scratch); they are no stack position,
     /// so the float stack stays eight deep.

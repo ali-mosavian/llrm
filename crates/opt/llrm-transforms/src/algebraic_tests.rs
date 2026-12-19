@@ -811,7 +811,7 @@ fn test_a_truncated_sum_with_a_constant_is_narrow_where_the_wide_sum_has_other_r
 /// `foldICmpWithZextOrSext` has no use gate: the extension dies only if nothing
 /// else reads it. `*p == 32 || *p == 9` kept two `icmp i16` of one `sext`,
 /// which left the pin's `i8` compare chain to SimplifyCFG as an extra case and
-/// a `freeze` (QCport cmd -Os, `_cmd_tokenize`).
+/// a `freeze` (corpus cmd -Os, `_cmd_tokenize`).
 #[test]
 fn test_a_compare_of_an_extension_narrows_though_it_has_other_readers() {
     let text = |source: &str| {

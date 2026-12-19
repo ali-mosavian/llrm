@@ -732,7 +732,7 @@ entry:
         }
     }
 
-    /// qcport snd -Os grew 35 bytes when an `and` of compares of longs in
+    /// a corpus unit -Os grew 35 bytes when an `and` of compares of longs in
     /// 16-bit code was branched. No `and` of compares is branched now, of any
     /// width.
     #[test]

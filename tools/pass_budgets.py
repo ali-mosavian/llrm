@@ -53,7 +53,7 @@ def table(passes: list[dict], budget: float) -> str:
 
 
 def command(llrm: str, level: str, source: str | None, qcport: Path, work: Path) -> list[str]:
-    """One compile: `source` as given, else QCport's d_faces through the wrapper run.py compiles it with."""
+    """One compile: `source` as given, else a corpus unit through the wrapper run.py compiles it with."""
     if source:
         return [llrm, "-m32", "-march=i486", f"-{level}", "-o", str(work / "pass-budgets.obj"), source]
     return wrapper.llrm_command(llrm, level, qcport, wrapper.write_source(qcport / "render/d_faces.c", work / "d_faces_flat.c"), work / "pass-budgets.obj")

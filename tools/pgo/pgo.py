@@ -47,7 +47,7 @@ def sh(command: list, check: bool = True, **kw) -> subprocess.CompletedProcess:
 
 def corpus(root: Path = ROOT, exclude: frozenset[str] = frozenset(), qcport: Path | None = None, driver: bool = False) -> list[tuple[str, list[str], Path, bool]]:
     """(name, compiler arguments before `-o`, source, whether it is wrapped) per training compile: tools/pgo/corpus.toml's globs, at its levels, less `exclude`
-    (names without .c). QCport's modules come from `qcport` (its src directory) when given: they are not in this repository."""
+    (names without .c). Corpus's modules come from `qcport` (its src directory) when given: they are not in this repository."""
     config = tomllib.loads((HERE / "corpus.toml").read_text())
     if driver:  # trained through llrm-cc: not the programs it cannot build yet
         exclude = exclude | frozenset(config["llrm-cc"]["unbuilt"])
@@ -92,7 +92,7 @@ def train(binary: Path, jobs: list[tuple[str, list[str], Path, bool]], driver: P
 
     def one(job: tuple[int, tuple[str, list[str], Path, bool]]) -> str:
         number, (name, arguments, source, wrapped) = job
-        if wrapped:  # QCport's modules read as C with the segmented keywords emptied
+        if wrapped:  # corpus's modules read as C with the segmented keywords emptied
             wrapped = work / f"{number}-{source.name}"
             wrapped.write_text(HEADER + f'#include "{source}"\n')
             source = wrapped

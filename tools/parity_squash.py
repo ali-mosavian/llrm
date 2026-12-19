@@ -3287,7 +3287,7 @@ def compute_head_integration_failures(targets: list[str]) -> set[str]:
 
 
 def compute_head_qcport_failures() -> set[str]:
-    """Every QCport module's failing compiles on the head itself, once per head sha (the PR's own run is never cached)."""
+    """Every corpus module's failing compiles on the head itself, once per head sha (the PR's own run is never cached)."""
     stage("head-qcport")
     git("checkout", "-q", "--detach", BASE)
     if stale := ensure_bins():

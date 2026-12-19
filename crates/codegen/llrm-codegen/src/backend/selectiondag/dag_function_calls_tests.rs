@@ -330,7 +330,7 @@ fn an_m16_call_of_a_symbol_is_a_direct_call() {
 }
 
 /// Real mode has no `[sp+k]`: the outgoing arguments are pushed. The stores
-/// into the area stopped 32 QCport modules from assembling.
+/// into the area stopped 32 corpus modules from assembling.
 #[test]
 fn an_m16_call_pushes_its_stack_arguments() {
     let module = crate::testing::module(M16_STACK_ARGS).expect("parses");
@@ -585,7 +585,7 @@ entry:
 
 /// Inline code (`llrm.ia16.code`) is laid down at its site, the frame place it
 /// names patched in as a displacement from BP: the emitter had no arm for the
-/// node and refused "opcode 30013" (QCport's `__emit__`, 3 functions).
+/// node and refused "opcode 30013" (a corpus unit, 3 functions).
 #[test]
 fn inline_code_is_laid_down_at_its_site_with_its_frame_place() {
     let module = llrm_mir::parse::module(m16_ir(INLINE_CODE)).expect("parses");
@@ -886,7 +886,7 @@ define cc 1005 void @f(i16 %p) {
 
 /// A word argument was required in `EAX`/`EDX`: to the allocator a dword, so
 /// the pointer it came from was a dword too and every one live across a call
-/// was spilled and reloaded as one (QCport `-Os`: +16% against the old
+/// was spilled and reloaded as one (corpus `-Os`: +16% against the old
 /// selector, `_host_frame` +1736 bytes).
 #[test]
 fn a_word_argument_is_required_in_the_word_register() {
@@ -1002,7 +1002,7 @@ entry:
 /// (`mov dx, ax; shl edx, 16; add edx, ecx; push edx`, 11 bytes) and pushed;
 /// its two words are pushed as they are (`push es; push bx`). The pin keeps
 /// int halves merged (`isMultiStoresCheaperThanBitsMerge`); m16 deviates
-/// (SD240). QCport -Os: 131 stack arguments.
+/// (SD240). Corpus -Os: 131 stack arguments.
 #[test]
 fn a_far_pointer_pushed_as_a_long_is_two_word_pushes() {
     let module = crate::testing::module(M16_FAR_POINTER_AS_LONG_ARGUMENT).expect("parses");
@@ -1348,7 +1348,7 @@ entry:
 /// The registers a watcall callee's arguments arrive in are its to change
 /// (`arguments_clobbered`), though its `clobbered` list names only EAX: a call
 /// disturbed just that list (302389dd83), so a caller that keeps EDX or EBX
-/// for its own caller never saved them, and QCport (Watcom) ran into an
+/// for its own caller never saved them, and corpus (Watcom) ran into an
 /// illegal instruction.
 #[test]
 fn a_call_disturbs_the_registers_its_arguments_arrive_in() {

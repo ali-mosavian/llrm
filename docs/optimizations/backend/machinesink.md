@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/machinesink.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/machinesink.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/machinesink.rs sha256:2aebe6a238392e44588b9bc4db247d7b65ac7faaea595192556d3838ade53103 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/machinesink.rs sha256:5284420775f83e7df17b77f9c36d8e06b292b089cd4807a88219aef5218a3722 -->
 
 # machinesink
 
@@ -51,9 +51,9 @@ is gone. Measured (matched pair, own dists, rows, qcport.py, objsweep):
 x_collatz -Os clocks -7.2%, instructions -11.7%, code -4.4% (the pin's
 shape: `lea` into the odd arm, `shr` into the even one), sieve -10.3%
 clocks, matmul -2.9% clocks and -5.3% code; objects -Os: x_mergesort m16
--219 B, x_collatz m16 -105, matmul m32 -113, sieve m16 +82; QCport -Os
+-219 B, x_collatz m16 -105, matmul m32 -113, sieve m16 +82; corpus -Os
 263235 -> 263448 (+213 B, +0.081%, 40 modules changed; -O1 to -O3
-identical). The rule had bought -85 B of QCport -Os on the old allocator.
+identical). The rule had bought -85 B of corpus -Os on the old allocator.
 
 Row M5 (was DEVIATE M5 #2903, retired 2026-10-28): a build for size breaks
 a critical edge as the pin does (`isWorthBreakingCriticalEdge` has no size

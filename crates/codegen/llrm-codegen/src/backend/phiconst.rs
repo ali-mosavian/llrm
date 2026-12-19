@@ -15,7 +15,7 @@
 //! The constant is made there when the blocks it replaces together run at
 //! least as often as that block (every path from there to the phi reads it: a
 //! move on a path that does not holds a register for nothing, in bytes as in
-//! clocks; priced by bytes alone, QCport -Os grew 630 B, 29 objects), when the
+//! clocks; priced by bytes alone, corpus -Os grew 630 B, 29 objects), when the
 //! phi's own block does not dominate it (a loop's header would make it after
 //! the phi), and for no relocatable constant and no x87 value.
 //!

@@ -17,4 +17,4 @@ Fold `a op b` in format F only when the operation is exact in F: the real result
 fadd/fsub/fmul/fdiv/frem on f32 and f64 (exact folds); each refusal (flags, NaN, inexact, overflow, fp80); denormal operands and results; a pair where f32 rounding and x87 evaluation differ (`0.1f + 0.2f`): must not fold. SCEV: a float-controlled loop gets its exit count.
 
 ## Before ready
-The 43-program float table against real BC (`bcprobe/run.py`), tests/run qb and nib groups, `qbrt_run --all`, the C float programs: 0 output differences; objsweep, rows, QCport, compile Ir.
+The 43-program float table against real BC (`bcprobe/run.py`), tests/run qb and nib groups, `qbrt_run --all`, the C float programs: 0 output differences; objsweep, rows, corpus, compile Ir.

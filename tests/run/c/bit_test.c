@@ -1,5 +1,5 @@
 // flags: -O2 -march=i486 | -O2 -march=i486 -m32
-/* A variable bit tested and flipped: the pin's BT and BTC forms (BT32rr, BTC16rr refused 'unmapped' in QCport). */
+/* A variable bit tested and flipped: the pin's BT and BTC forms (BT32rr, BTC16rr refused 'unmapped' in corpus). */
 extern void report(long value);
 
 static int __attribute__((noinline)) test_bit(unsigned short x, int n) { return (x & (1u << n)) != 0; }

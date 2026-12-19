@@ -306,7 +306,7 @@ b0:
 }
 
 /// A load of a constant table is the one before a call that may write
-/// anything (`pointsToConstantMemory`, `opt` agrees). QCport's
+/// anything (`pointsToConstantMemory`, `opt` agrees). Corpus's
 /// `config.c` kept the second `load [_fields + i + 4]` after a `strncpy`
 /// when EarlyCSE read unannotated accesses: +34 B over three modules.
 #[test]

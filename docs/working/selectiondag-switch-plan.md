@@ -1,6 +1,6 @@
 # SelectionDAG switch plan, revised 2026-10-22
 
-Replaces the dates of Phase 1 in [selectiondag-plan](selectiondag-plan.md) (switch "earliest 2027-02-04"). Dates are each group's own, given 2026-10-22. The gate is unchanged: zero compile failures and wrong outputs on the corpus (objsweep, QCport -Os, tests/run c/nib/qb/alias/huge, qbrt), no function refused, two consecutive weekly shadow runs clean, allocator stack switched first, full gate green. Size, clock and compile rows are numbered, never blocking.
+Replaces the dates of Phase 1 in [selectiondag-plan](selectiondag-plan.md) (switch "earliest 2027-02-04"). Dates are each group's own, given 2026-10-22. The gate is unchanged: zero compile failures and wrong outputs on the corpus (objsweep, corpus -Os, tests/run c/nib/qb/alias/huge, qbrt), no function refused, two consecutive weekly shadow runs clean, allocator stack switched first, full gate green. Size, clock and compile rows are numbered, never blocking.
 
 ## Measured today
 
@@ -16,7 +16,7 @@ Select-level shadow (sdag-c, #3779), 160 functions of 71 programs, m32 i486, aga
 | `ZeroExtend`/`SignExtend` expand; unselected `Constant`; `DEC32r` (pin only) | hidden | 3 / 2 / 2 |
 | intrinsic call (builder), singles, shadow crash | 1 | 1, 10, 1 |
 
-The first column's single cause, the i1 branch condition, hid the layer under it; in the second it is gone as a stop and shows as 42 functions that differ by an `AND8ri` the pin does not emit (a promote that keeps a mask). The next layer is visible and small: 14 + 8 + 3 + 3 + 2 + 2 are named buckets with owners, 10 are singles. Rate so far: 40 SelectionDAG PRs merged on 2026-10-22; sdag-c fixes a newly visible bucket within two days; equal went from 4 to 74 in one change. Not yet measured: QCport, tests/run, qbrt (sdag-a, from 11-02) and m16 (the pin has no m16; the oracle is the old selector, needing a map from its LIR forms to pin opcodes, sdag-c after 10-28).
+The first column's single cause, the i1 branch condition, hid the layer under it; in the second it is gone as a stop and shows as 42 functions that differ by an `AND8ri` the pin does not emit (a promote that keeps a mask). The next layer is visible and small: 14 + 8 + 3 + 3 + 2 + 2 are named buckets with owners, 10 are singles. Rate so far: 40 SelectionDAG PRs merged on 2026-10-22; sdag-c fixes a newly visible bucket within two days; equal went from 4 to 74 in one change. Not yet measured: corpus, tests/run, qbrt (sdag-a, from 11-02) and m16 (the pin has no m16; the oracle is the old selector, needing a map from its LIR forms to pin opcodes, sdag-c after 10-28).
 
 ## What remains, by group
 
@@ -40,7 +40,7 @@ m32 and m16 run in parallel. The weekly shadow run (every Monday from 11-09) is 
 
 Why not earlier: the first clean run needs the m32 builder (11-17, sdag-a), the legalizer (11-18, sdag-b) and the emitter (11-20, me); the first Monday after is 11-23, the second 11-30. Everything on m32 ends by 11-20, so 12-01 holds if nothing new appears in a run; the earlier November date (11-30 with runs 11-16/11-23) misses by one day on the builder.
 
-sdag-b's signed 12-19 for the whole lowering (now 11-18 for the scalar corpus) is after the weekly runs, but the switch needs only the pieces the corpus hits. If the shadow shows x87 or bit counts in the corpus (QCport has float code), those gate the switch and m32 becomes **2026-12-14**. The pieces themselves are dated 11-18 and 11-25.
+sdag-b's signed 12-19 for the whole lowering (now 11-18 for the scalar corpus) is after the weekly runs, but the switch needs only the pieces the corpus hits. If the shadow shows x87 or bit counts in the corpus (corpus has float code), those gate the switch and m32 becomes **2026-12-14**. The pieces themselves are dated 11-18 and 11-25.
 
 ## What moves these dates
 
@@ -59,7 +59,7 @@ The seven functions blocked on "the DAG switch, earliest 2027-02-04" are blocked
 | Step | Owner | Deliverable | Date | Depends on |
 |---|---|---|---|---|
 | 1 | sdag-b | i1 branch promote (#3852), `and x,1` fold (#3855) land | 10-24 | the runner |
-| 2 | sdag-a | corpus shadow of QCport, tests/run, qbrt: the real builder refusal list | 11-02 | 1 (so the shadow sees past BrCond) |
+| 2 | sdag-a | corpus shadow of corpus, tests/run, qbrt: the real builder refusal list | 11-02 | 1 (so the shadow sees past BrCond) |
 | 3 | sdag-d | blocks to `LirBody`/`Selected`; `--isel=dag` makes a function | 11-06 | #3800 landing |
 | 4 | sdag-b | remaining promote/expand 11-14, x87 and FP conversions 11-18, bit counts 11-25 | 11-25 | sdag-a's FP builder |
 | 5 | sdag-c | no CannotSelect, m32 | 11-12 (11-20 with x87) | 1, 4 |

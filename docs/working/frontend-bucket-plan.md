@@ -19,7 +19,7 @@ Pin, same TU and flags, `perf stat instructions:u`: `-fsyntax-only` 30.8 M (lex,
 
 ## Reading
 
-Parse and sema are cheaper than the pin's (17.7 against 30.8). Everything after the parse is the excess: 48 M for what clang's IRgen does in 17 M, and 11 M of it is only a text round trip (printf in the child, decode in the parent). QCport is under the pin because its sources are smaller per function; the cost here scales with blocks and expressions, not with parse.
+Parse and sema are cheaper than the pin's (17.7 against 30.8). Everything after the parse is the excess: 48 M for what clang's IRgen does in 17 M, and 11 M of it is only a text round trip (printf in the child, decode in the parent). Corpus is under the pin because its sources are smaller per function; the cost here scales with blocks and expressions, not with parse.
 
 ## Rows (one change each, numbered)
 
@@ -35,7 +35,7 @@ F1 first: it is the one cost with no counterpart in the pin. F2 to F4 are attrib
 
 ## Not covered
 
-Other programs, m16, QCport (already under the pin); the pin's 41.8 M is the ledger's, not re-derived here.
+Other programs, m16, corpus (already under the pin); the pin's 41.8 M is the ledger's, not re-derived here.
 
 ## After F1a (callgrind `--trace-children`, tip of #4187, d_faces -O2)
 
