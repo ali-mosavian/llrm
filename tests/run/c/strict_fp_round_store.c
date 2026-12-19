@@ -1,6 +1,6 @@
 // flags: -O2
 // targets: x86-m64
-/* A long double narrowed into a store under FENV_ACCESS (QuickrBasic pfpu_dfn: `*out = (double)r`) is one fst, not fstp to a slot, a reload into xmm0
+/* A long double narrowed into a store under FENV_ACCESS (a QB function: `*out = (double)r`) is one fst, not fstp to a slot, a reload into xmm0
    and a movsd. The bits stored are the fptrunc's: 0.1 rounds, 1e400 overflows to infinity, 1e-320 is a denormal, 1e-5000 flushes to zero, -0.0 keeps
    its sign, and a float narrowing rounds twice as large as a double does. */
 #pragma STDC FENV_ACCESS ON

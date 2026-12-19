@@ -13,7 +13,7 @@ Cycles are blind for QuickrBasic on m68k: `tools/analysis/qbclock.py` builds m32
 ## Plan
 1. Subset first: `intloop`, `for_int`, `int_math`, `int_index`, `calls`, `subcalls` (integer loops and calls; no strings, no float, no files). Build the runtime on the `llrm_os` platform instead of `plat/host`, with a fixed-step clock (`tools/execcount.py`'s `detclock.c` idea) and no tick thread.
 2. Link with the `m68k_exec` stubs, run under `qemu-m68k -cpu m68000|m68020`, price with `cycles`. Positive control: the empty program.
-3. Then `strings`, `arrays`, `localarr`, `locelem`, `arrparam` (need a heap: a bump allocator in `mem.c`), then the float benches (`single`, `sng_math`, `dbl_fn`; soft float from the compiler-rt archive).
+3. Then `strings`, `arrays`, `localarr`, `locelem`, `arrparam` (need a heap: a bump allocator in `mem.c`), then the float benches (`single`, `sng_math`, the QB bench program; soft float from the compiler-rt archive).
 4. Column parity: gcc-15 `-msoft-float` with the same flags (`tools/external_flags.py`); same stubs and archive on both sides.
 
 ## Effort and risk

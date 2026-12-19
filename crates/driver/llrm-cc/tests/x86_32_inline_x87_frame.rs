@@ -1,4 +1,4 @@
-//! QB's `pfpu_rint32` is `__asm__("fistpl %0" : "=m"(v) : ...)`: inline bytes
+//! A QB rint function is `__asm__("fistpl %0" : "=m"(v) : ...)`: inline bytes
 //! with a memory operand, `fistpl (%eax)`. Any such code kept the frame
 //! register (`push ebp; mov ebp, esp`), a general register less than the pin
 //! has, so `exec_loop` reloaded its state pointer from the frame at every
