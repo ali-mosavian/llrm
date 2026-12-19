@@ -346,12 +346,14 @@ fn packed(objects: Vec<masm::Datum>) -> Vec<masm::Datum> {
 
 /// Under `far_bss` the far variables of zeros move out of the far data segment
 /// (`<code>_FARDATA`) to one beside it that the object stores no bytes for, as
-/// `lay_out` does for a frontend's far variables: the start-up zeroes far
-/// uninitialised data. Huge objects, which have segments of their own, stay.
+/// `lay_out` does for a frontend's far variables, and a huge object's pieces
+/// of zeros become FAR_BSS where they are: the start-up zeroes far
+/// uninitialised data.
 pub fn zero_far_to_bss(
     built: &mut masm::Module,
     module: &Module,
 ) {
+    huge_zero_pieces(built, 1);
     let Some(at) = built.data.iter().position(|(name, _)| name.ends_with("_FARDATA")) else { return };
     let bss = zeros_out(built, module, at, true, |space| space == crate::backend::assemble::FAR_SPACE);
     if bss.is_empty() {
@@ -361,6 +363,42 @@ pub fn zero_far_to_bss(
     built.private.insert(name.clone());
     built.far_bss.insert(name.clone());
     built.data.push((name, bss));
+}
+
+/// A huge object's 64K pieces, each a segment of its own, of `least` bytes or
+/// more and wholly zero, made FAR_BSS where they are: their names and sizes.
+fn huge_zero_pieces(
+    built: &mut masm::Module,
+    least: i64,
+) -> Vec<(String, i64)> {
+    let mut zeroed = Vec::new();
+    for (name, items) in built.data.iter_mut() {
+        if !built.private.contains(name) || !name.contains("_FARDATA_") || !name.contains('$') {
+            continue;
+        }
+        let all_zero = items
+            .iter()
+            .all(
+                |one| match one {
+                    masm::Datum::Align(_) | masm::Datum::Label(_) | masm::Datum::Object(_) => true,
+                    masm::Datum::Bytes(bytes) => bytes.iter().all(|byte| *byte == 0),
+                    masm::Datum::Fill(fill) => fill.byte.is_none_or(|byte| byte == 0),
+                    _ => false,
+                },
+            );
+        let size = masm::data_size(items, 0);
+        if !all_zero || size < least {
+            continue;
+        }
+        for one in items.iter_mut() {
+            if let masm::Datum::Bytes(bytes) = one {
+                *one = masm::Datum::Fill(masm::Fill { size: bytes.len() as i64, byte: None });
+            }
+        }
+        built.far_bss.insert(name.clone());
+        zeroed.push((name.clone(), size));
+    }
+    zeroed
 }
 
 /// Bytes of code and table one segment's zeroing costs under `far_bss_init`:
@@ -398,34 +436,7 @@ pub fn zero_far_with_init(
             built.comdats = comdats;
         }
     }
-    // A huge object's 64K pieces, each a segment of its own: wholly zero where
-    // the object is.
-    for (name, items) in built.data.iter_mut() {
-        if !built.private.contains(name) || !name.contains("_FARDATA_") || !name.contains('$') {
-            continue;
-        }
-        let all_zero = items
-            .iter()
-            .all(
-                |one| match one {
-                    masm::Datum::Align(_) | masm::Datum::Label(_) | masm::Datum::Object(_) => true,
-                    masm::Datum::Bytes(bytes) => bytes.iter().all(|byte| *byte == 0),
-                    masm::Datum::Fill(fill) => fill.byte.is_none_or(|byte| byte == 0),
-                    _ => false,
-                },
-            );
-        let size = masm::data_size(items, 0);
-        if !all_zero || size <= ZEROING_BYTES {
-            continue;
-        }
-        for one in items.iter_mut() {
-            if let masm::Datum::Bytes(bytes) = one {
-                *one = masm::Datum::Fill(masm::Fill { size: bytes.len() as i64, byte: None });
-            }
-        }
-        built.far_bss.insert(name.clone());
-        zeroed.push((name.clone(), size));
-    }
+    zeroed.extend(huge_zero_pieces(built, ZEROING_BYTES + 1));
     if zeroed.is_empty() {
         return;
     }
