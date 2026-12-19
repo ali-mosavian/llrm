@@ -246,11 +246,15 @@ impl<'a> FunctionCompiler<'a> {
                     self.bind_borrow(name, false, binding, source);
                     return Ok(());
                 }
+                let literal = !*mutable && self.is_static(&value);
                 self.consume(&value, *span)?;
                 let place = self.place(name, binding_type, *mutable);
                 self.keep_borrows(place, ElementType::Scalar(binding_type), source);
                 if ownership::needs_drop(binding_type) {
                     self.own(place);
+                    if literal {
+                        self.static_places.insert(place);
+                    }
                 }
                 let stored = self.rounded_for_store(required(value, *span)?, binding_type);
                 self.emit("store", Vec::new(), vec![hir::Operand::Place(place), stored], None);
