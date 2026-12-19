@@ -816,3 +816,21 @@ fn the_arm64_linux_rows_omit_the_frame_pointer_when_optimizing() {
     }
     assert!(!omits("arm64-macos", "-Os -c x.c"));
 }
+
+/// A release archive carries `llrm-clang` in the driver's directory; without
+/// a lookup there, `llrm-cc` ran `~/scratch/llvm-build/bin/clang` and died
+/// on a machine that has none.
+#[test]
+fn clang_is_found_beside_the_driver_after_the_variables() {
+    let root = std::env::temp_dir().join(format!("llrm-cc-beside-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let beside = root.join("llrm-clang");
+    std::fs::write(&beside, "").unwrap();
+    let os = |text: &str| Some(std::ffi::OsString::from(text));
+    assert_eq!(clang_in(None, None, Some(beside.clone()), os("/h")), beside);
+    assert_eq!(clang_in(None, os("/pin"), Some(beside.clone()), os("/h")), PathBuf::from("/pin"));
+    assert_eq!(clang_in(os("/own"), os("/pin"), Some(beside), os("/h")), PathBuf::from("/own"));
+    let absent = root.join("missing");
+    assert_eq!(clang_in(None, None, Some(absent), os("/h")), PathBuf::from("/h/scratch/llvm-build/bin/clang"));
+    std::fs::remove_dir_all(&root).unwrap();
+}
