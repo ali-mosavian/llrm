@@ -14,7 +14,7 @@ fn optimized(text: &str) -> (bool, String) {
     let (layout, outer) = (layout(&module), Outer::of(&module, None));
     let mut declared = llrm_mir::passes::Declared::of(&module);
     let (context, function) = module.function_mut("f").expect("@f");
-    crate::loopsimplify::simplified(function);
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &layout), function);
     crate::lcssa::closed(context, &crate::testing::layout(), function).expect("closes");
     let changed = super::optimized(context, &layout, function, &mut declared, &outer);
     declared.place(&mut module).expect("places");

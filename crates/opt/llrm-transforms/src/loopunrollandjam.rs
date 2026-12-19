@@ -1557,7 +1557,15 @@ impl FunctionPass for LoopUnrollAndJam {
         // The loop pass manager's canonical form, on a function that is kept
         // only if a loop is unrolled and jammed (as in `loopinterchange`).
         let saved = unit.function.clone();
-        crate::loopsimplify::simplified(unit.function);
+        crate::loopsimplify::simplified(
+            crate::loopsimplify::Env {
+                context: &*unit.context,
+                globals: &outer.globals,
+                metadata: &outer.metadata,
+                layout: unit.layout,
+            },
+            unit.function,
+        );
         let _ = crate::lcssa::closed(unit.context, unit.layout, unit.function);
         let mut run = Run {
             context: unit.context,

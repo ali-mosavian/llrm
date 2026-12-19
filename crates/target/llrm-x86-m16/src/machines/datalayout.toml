@@ -28,6 +28,9 @@ emitted_global_alignments = "i32:32-i64:32-f32:32-f64:32-f80:32-p1:32:32:32:16-p
 # optimizer assumes no more. `max_alloca_align` is the largest accepted (a larger one is a named refusal). Machine::kept_stack_align,
 # Machine::realigned_above, Machine::max_alloca_align.
 kept_stack_align = 2
+# SP modulo a dword where the start-up calls `main`: the stack the runtime links is a dword multiple (runtime/c/x86-m16/c.toml
+# `stack_base`, start.asm's `.stack`), and so is what an object adds to it (llrm-codegen `stackusage::stack_to_add`).
+start_up_call_phase = 0
 realigned_above = 4
 # SP addresses nothing in real mode, so a realigned frame is reached through ESP, which the entry ands with
 # `span - align`: its upper word is cleared with the low bits. A 16-bit index cannot join it.
@@ -78,3 +81,11 @@ wchar_t = 2
 double = 8
 long_double = 10
 enum = 2
+
+# SP modulo a dword where a BASIC runtime enters the module body (`$QB$MAIN`, a far procedure entered as a far call is), by
+# runtime profile. llrm's: runtime/qb/dos/m16/start.asm's paragraph STACK of 2048 bytes, then a far return address pushed and
+# `ret` to the body. QB 4.5's: measured (the body's first instruction, four bench programs), a caller the compiler cannot see.
+# A profile not named has no phase: its frames keep their layout.
+[basic_module_call_phase]
+llrm = 0
+qb45 = 2

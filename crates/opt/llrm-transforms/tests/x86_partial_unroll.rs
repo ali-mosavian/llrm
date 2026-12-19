@@ -31,7 +31,7 @@ fn unrolled_for(cpu: &str) -> (bool, String) {
     let layout =
         llrm_mir::datalayout::DataLayout::parse("e-m:e-p:32:32-f64:32:64-f80:32-n8:16:32-S128").expect("layout");
     let (context, function) = module.function_mut("f").expect("@f");
-    llrm_transforms::loopsimplify::simplified(function);
+    llrm_transforms::loopsimplify::simplified(llrm_transforms::loopsimplify::Env::bare(context, &layout), function);
     llrm_transforms::lcssa::closed(context, &layout, function).expect("closes");
     let tti = X86::of_cpu(cpu).expect("a cpu");
     let options = Options {
@@ -100,7 +100,7 @@ fn test_the_i486_keeps_the_store_credit_for_an_array_read_at_run_time_indices() 
     let layout =
         llrm_mir::datalayout::DataLayout::parse("e-m:e-p:32:32-f64:32:64-f80:32-n8:16:32-S128").expect("layout");
     let (context, function) = module.function_mut("f").expect("@f");
-    llrm_transforms::loopsimplify::simplified(function);
+    llrm_transforms::loopsimplify::simplified(llrm_transforms::loopsimplify::Env::bare(context, &layout), function);
     llrm_transforms::lcssa::closed(context, &layout, function).expect("closes");
     let tuning = llrm_mir::target::Tuning { unroll_milliclocks_per_byte: 250_000, ..llrm_mir::target::Tuning::PIN };
     let tti = X86::of_cpu("i486").expect("a cpu").with_tuning(tuning);

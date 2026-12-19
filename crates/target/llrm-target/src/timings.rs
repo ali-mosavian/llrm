@@ -30,6 +30,9 @@ pub struct CpuTable {
     pub speed_milliclocks_per_byte: Option<i64>,
     /// Clocks to fill one such line from memory, burst, zero wait states.
     pub line_fill_clocks: Option<i64>,
+    /// Clocks a memory operand across a dword boundary adds; `None`: the
+    /// target does not price it.
+    pub misaligned_dword_clocks: Option<i64>,
     /// The most instructions a block may hold and be copied by placement's
     /// tail duplication (`TailDupPlacementThreshold`), where the target states
     /// a smaller bound than the pin's (2, 4 at -O3); `None`: the pin's.
@@ -268,6 +271,7 @@ impl Timings {
                     ("scalars", "cache_line") => table.cache_line = Some(number()?),
                     ("scalars", "speed_milliclocks_per_byte") => table.speed_milliclocks_per_byte = Some(number()?),
                     ("scalars", "line_fill_clocks") => table.line_fill_clocks = Some(number()?),
+                    ("scalars", "misaligned_dword_clocks") => table.misaligned_dword_clocks = Some(number()?),
                     ("scalars", "tail_dup_placement_threshold") => table.tail_dup_placement_threshold = Some(number()?),
                     ("scalars", "tail_dup_hot_threshold") => table.tail_dup_hot_threshold = Some(number()?),
                     ("scalars", "loop_top_prices_jumps") => table.loop_top_prices_jumps = number()? != 0,

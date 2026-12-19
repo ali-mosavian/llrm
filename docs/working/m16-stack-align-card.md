@@ -1,6 +1,6 @@
 # M16-STACK-ALIGN: dword frame slots on a 4-aligned stack, refused by the all-8 bar
 
-- Owner: x86-m16 (from w12, 2026-12-18). Opened 2026-12-17. Design only; review 2027-01-14. No head: the POC was built twice and is not landed.
+- Owner: x86-m16 (from w12, 2026-12-18). Opened 2026-12-17; review 2027-01-14. Head: the phase walk (`stackphase.rs`, row M16-STACK-PHASE); the POC below was built twice and is not landed.
 - Cost it targets: m16 charges 3 clocks per dword operand across a 4-byte boundary (priced clocks). The entry `sp` is 0 mod 4 in all 15 C programs and in nib's grep, mandel and stft_fixed; a nib program whose stack segment is 2 mod 4 (frames: 4634) starts misaligned, so the segment size needs rounding to 4.
 - POC (one speed-level decision `keeps_stack_dword_aligned`; the return address counted as it is, 4 B for a far callee; frame slots laid from the aligned call; far functions padded too; allocas biased alike; nib stack rounded to 4), priced clocks against the parent at O1-O3:
 
@@ -22,5 +22,6 @@
 - Cause: dword slots lie at multiples of 4 below BP, as if BP were 0 mod 4; BP is the entry SP less the return address and 2. `main` enters at 0 mod 4, and 12 of the C kernels enter at 0, so their BP is 2 mod 4. In rectwo, fpbench, nbody and sfm16_float every execution of a frame dword is misaligned; in bintree and recchop half are, as the self-recursion moves the phase by 2 a level.
 - jpeg_single: no misaligned access leaves (663,787 -> 663,794; the hot frame sites `mov [bp-8],ebx` x 9,216 x 2 are in the parent and the POC alike), so the added pad instructions (+93,742) are all cost.
 - Call pad costs at speed, seen in the asm: a padded call turns `push cx; push ax; push bx` into `sub sp,8` and three `mov [bx+n]` stores, and a frameless function gains `push bp; mov bp,sp; sub sp,4 ... leave` only to carry a pad. jpeg_fixed's +2.1M instructions are not separated between these and the argument effect: unproven, not a finding.
-- Next decision (design, not a patch to the pad): choose the call phase from the callee's dword argument offsets and its frame together (callee first, interprocedural), or load a dword argument at an odd-word offset as two words.
+- Next, after the phase walk: recursion (bintree, recchop, frames' `fib`, whose calls disagree on a phase); frames B$ENRA builds (BASIC's kernels with a string or array: jpeg, stft), laid from BP below the runtime's header with CX grown; then data-side misalignment (jpeg, stft: dword arrays off a dword); our own call sites calling at a dword, a convention a caller in another module could then rely on, measured on its own.
+- The POC's next decision (design, not a patch to the pad): choose the call phase from the callee's dword argument offsets and its frame together (callee first, interprocedural), or load a dword argument at an odd-word offset as two words.
 - DEVIATE OA-2 (m16 keeps allocas without stack alignment) stays as it is until a head exists; its reword to -Os only rides on that head.

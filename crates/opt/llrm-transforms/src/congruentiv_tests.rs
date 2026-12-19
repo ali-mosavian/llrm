@@ -12,7 +12,7 @@ fn replaced(text: &str) -> (bool, String) {
     let mut module = parsed(&format!("target datalayout = \"e-p:32:32-n8:16:32\"\n\n{text}"));
     let (layout, outer) = (layout(&module), Outer::of(&module, Some(crate::indvars::tests::m32())));
     let (context, function) = module.function_mut("f").expect("@f");
-    crate::loopsimplify::simplified(function);
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &layout), function);
     crate::lcssa::closed(context, &crate::testing::layout(), function).expect("closes");
     let changed = super::replaced(context, &layout, function, &outer);
     (changed, printed(&module))

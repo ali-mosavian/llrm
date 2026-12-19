@@ -10,8 +10,8 @@ use crate::testing::{parsed, printed, results};
 /// header duplication on); whether any was.
 fn rotated(module: &mut Module) -> bool {
     // The loop pass manager hands the pass loops in simplified, LCSSA form.
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(module).expect("closes");
     let tti = X86::of_cpu("i486").expect("a cpu");
     let options = Options {
@@ -240,8 +240,8 @@ b3:
 declare i16 @late(i16)
 ",
     );
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tti = X86::of_cpu("i486").expect("a cpu");
     let options = Options {
@@ -410,8 +410,8 @@ fn test_the_size_header_limit_comes_from_the_target_not_its_segments() {
 /// `rotated` as a size build on arm64, where a header is copied only when it
 /// is no bigger than the branches rotation removes.
 fn rotated_priced(module: &mut Module) -> bool {
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(module).expect("closes");
     let tti = llrm_arm64::tti::AArch64::of_cpu("generic").expect("a cpu");
     let options = Options {
@@ -467,8 +467,8 @@ b3:
 
 fn rotated_checking(check_exit_count: bool) -> bool {
     let mut module = parsed(LATCH_UNCOUNTED);
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tti = X86::of_cpu("i486").expect("a cpu");
     let options = Options {
@@ -508,8 +508,8 @@ fn test_check_exit_count_asks_with_one_session_for_all_the_loops_it_leaves() {
     }
     text += "end:\n  ret i16 0\n}\n";
     let mut module = parsed(&text);
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tti = X86::of_cpu("i486").expect("a cpu");
     let options = Options {
@@ -614,8 +614,8 @@ fn rotated_guard_must_fold_trying(
     rotation_trial: bool,
 ) -> bool {
     let mut module = parsed(text);
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tti = X86::of_cpu("i486").expect("a cpu");
     let options = Options {
@@ -693,8 +693,8 @@ fn rotated_as_m32_at_size(text: &str) -> bool {
     let m32 = crate::indvars::tests::m32();
     let tti = m32.tti().unwrap();
     let mut module = parsed(text);
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let options = Options {
         max_header_size: super::header_limit(true, true, &*m32, &*tti),
@@ -724,8 +724,8 @@ fn test_m32_size_builds_leave_a_loop_whose_guard_does_not_fold() {
 /// `rotated` as -Oz: the pin copies no header instruction.
 fn rotated_at_minsize(text: &str) -> bool {
     let mut module = parsed(text);
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let tti = X86::of_cpu("i486").expect("a cpu");
     let options = Options {
@@ -877,8 +877,8 @@ const EXITING_LATCH_INPUTS: &[&[i128]] = &[&[0, 1], &[1, 1], &[5, 3], &[40, 7], 
 fn rotated_exiting_latch(tti: &dyn llrm_mir::tti::Tti) -> (bool, String) {
     let mut module = parsed(EXITING_LATCH);
     let before = results(&module, EXITING_LATCH_INPUTS);
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let options = Options {
         max_header_size: 16,
@@ -921,8 +921,8 @@ fn test_a_loop_whose_latch_exits_is_left_when_its_header_does_not_fold() {
     let tti = m32.tti().unwrap();
     let source = EXITING_LATCH.replace("[ 0, %b0 ], [ %nx, %b3 ]", "[ %c, %b0 ], [ %nx, %b3 ]");
     let mut module = parsed(&source);
-    let function = module.function_mut("f").expect("@f").1;
-    crate::loopsimplify::simplified(function);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let options = Options {
         max_header_size: 16,
@@ -952,7 +952,8 @@ fn headers_of(module: &mut Module) -> Vec<llrm_mir::module::BlockId> {
 #[test]
 fn test_a_scope_follows_the_loop_to_its_new_header() {
     let mut module = parsed(COUNTED);
-    crate::loopsimplify::simplified(module.function_mut("f").expect("@f").1);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     let before = headers_of(&mut module);
     assert_eq!(before.len(), 1);
     let _scope = crate::loopfilter::only(&before);

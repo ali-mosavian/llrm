@@ -827,6 +827,20 @@ pub fn assembled_by(
     if !read_only.is_empty() {
         sectioned.entry("CONST".to_owned()).or_default().extend(read_only);
     }
+    // Before the stack checks, which weigh each frame as it is laid.
+    let format = if elf { "elf" } else { "omf" };
+    if let Some(main) = crate::backend::stackphase::main_symbol(module, &names, &*arch, format) {
+        crate::backend::stackphase::laid_from_start_up(
+            &mut procedures,
+            module,
+            &names,
+            &|_| true,
+            &*arch,
+            cpu,
+            main,
+            arch.start_up_call_phase(),
+        );
+    }
     timed("stack checks", || {
         crate::backend::stackusage::elide_checks(&mut procedures, &masm::entered_directly(module, &names), &*arch)
     });
