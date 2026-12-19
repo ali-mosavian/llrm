@@ -186,3 +186,14 @@ class TargetsTests(unittest.TestCase):
                 found = sorted((p.stem, p.flags[0], dosbatch.target_of(p.flags, dosbatch.REAL_MODE)) for p in run_tests.discover([]))
         m16, m32 = dosbatch.linkrecipe.named(16), dosbatch.linkrecipe.named(32)
         self.assertEqual(found, [("flat", "-O1", m32), ("flat", "-O2", m32), ("real", "-O1", m16), ("real", "-O2", m16)])
+
+
+def test_a_run_test_compiles_far_zero_data_for_the_start_up_it_links(tmp_path):
+    """run_tests compiled C with the Watcom row's -mfar-bss-init and linked llrm's start-up, which zeroes FAR_BSS itself: c_huge_array
+    carried an XI table and its zeroing routine, and os_bytes counted them."""
+    import sizes
+
+    program = next(one for one in run_tests.discover(["c"]) if one.source.name == "huge_array.c")
+    obj = tmp_path / "x.obj"
+    assert run_tests.compile_one(program, obj) is None
+    assert "XI" not in [one.name for one in sizes.segments(obj)]

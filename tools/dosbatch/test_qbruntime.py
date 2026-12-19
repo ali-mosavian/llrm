@@ -105,3 +105,13 @@ def test_a_lowercase_demo_tree_is_found():
         found, reason = qbruntime.demo_sources(Path(work))
     assert reason == ""
     assert set(found) == {"NIBBLES.BAS", "GORILLA.BAS"}
+
+
+def test_qb_builds_do_not_compile_for_a_start_up_that_zeroes_far_bss():
+    """QB's start-ups zero no FAR_BSS: -mfar-bss there leaves far zero data as whatever memory held. Only harnesses that link llrm's own
+    start-up take it (dosbatch.startup_flags)."""
+    import dosbatch
+    import qb32
+
+    assert "-mfar-bss" not in qbruntime.c_build_key().split()
+    assert dosbatch.startup_flags(qb32.TARGET) == []

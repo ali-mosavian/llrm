@@ -1811,3 +1811,18 @@ def test_a_twin_that_asks_for_bench_io_functions_pays_for_the_five_calls_in_its_
     functions, function_count = code("-DBENCH_IO_FUNCTIONS")
     assert function_count >= macro_functions + 5, (macro_functions, function_count)
     assert functions > macros
+
+
+def test_far_zero_data_is_counted_once_where_the_linked_start_up_zeroes_it(tmp_path):
+    """bench compiled C with the Watcom row's -mfar-bss-init (for Open Watcom's cstart) and linked llrm's start-up, which zeroes FAR_BSS
+    itself (os.toml `far_bss`): huge/c carried a 12-byte XI table and two zeroing routines, static 80,412 against bcc's 80,400."""
+    sys.path.insert(0, str(bench.BENCH.parent / "tools"))
+    import sizes
+
+    variant = next(one for one in bench.variants(bench.BENCH / "huge") if one.language == "c")
+    built = bench.build(variant, "Os", tmp_path, "V000")
+    assert not isinstance(built, str), built
+    exe, listing = built
+    obj = tmp_path / "V000.obj"
+    assert "XI" not in [one.name for one in sizes.segments(obj)]
+    assert sizes.data_bytes(obj, exe, listing) == (0, 80400)
