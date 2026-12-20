@@ -5,6 +5,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | Doc | Holds |
 |---|---|
 | [cross-build](cross-build.md) | Building the llrm binaries for Linux, macOS and Windows on a Linux host: `tools/xbuild.sh`, the tool per target, the fast check, known limits |
+| [arm64-fminnum-card-2026-12-20](arm64-fminnum-card-2026-12-20.md) | arm64 calls fmin/fmax where the pin selects fminnm: FMinNum has no pin opcode; decide by 2027-01-14 |
 | [watcom-libcall-saves-card-2026-12-20](watcom-libcall-saves-card-2026-12-20.md) | A Watcom float libcall saves ECX/EDX a source call does not: 4 bytes a site; decide by 2027-01-14 |
 | [select-group-card-2026-12-20](select-group-card-2026-12-20.md) | SELECT-GROUP (one branch for two selects of one float compare): no repo program changes; revive at three public sites; review 2027-01-14 |
 | [x2-card-2026-12-15](x2-card-2026-12-15.md) | X2 (x87 constant merge): no measured benefit; decide by 2026-12-27, else retire |

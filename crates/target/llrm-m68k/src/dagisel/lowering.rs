@@ -176,6 +176,9 @@ pub fn target_lowering_with(
     // table entry, then an indirect jump
     set(&[BrJT], &[MVT::Other], Action::Expand);
     set(&[Select, SetCC, SetCCCarry], &int, Action::Custom);
+    // `setOperationAction(ISD::SELECT_CC, VT, Expand)`: a compare and a
+    // select.
+    set(&[SelectCC], &int, Action::Expand);
     // DEVIATE M68K-ABS-SELECT (owner m68k, exit 2027-01-31, measured 2026-12-01
     // by ablation, QB qb-canonical 126 modules, llc c3f83d32e0): QB off is
     // +32 to +118 B every cell, clocks 68020 -O2 equal (0.9997). `abs` is a

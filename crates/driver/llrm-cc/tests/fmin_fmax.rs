@@ -73,12 +73,17 @@ fn sse_uses_its_min_and_max() {
 
 /// With no NaNs (`-ffinite-math-only`), a compare and select: no call.
 #[test]
-fn x87_without_nans_compares() {
-    if !tools::needs("x86_32-linux") {
-        return;
+fn without_nans_compares() {
+    for (target, flags) in [
+        ("x86_32-linux", &["-march=i486", "-mabi=sysv", "-ffinite-math-only"][..]),
+        ("m68k-68000", &["-ffinite-math-only"][..]),
+    ] {
+        if !tools::needs(target) {
+            continue;
+        }
+        let text = listing(target, flags);
+        assert!(routines(&text).is_empty(), "{target}:\n{text}");
     }
-    let text = listing("x86_32-linux", &["-march=i486", "-mabi=sysv", "-ffinite-math-only"]);
-    assert!(routines(&text).is_empty(), "{text}");
 }
 
 const MAIN: &str = r#"
