@@ -1197,7 +1197,10 @@ fn clang_path(target: &Target) -> PathBuf {
     let fork = target.clang_env.as_deref();
     clang_in(
         fork.and_then(std::env::var_os),
-        if fork.is_some() { None } else { std::env::var_os("LLRM_PIN_CLANG") },
+        match fork {
+            Some(_) => None,
+            None => std::env::var_os("LLRM_PIN_CLANG"),
+        },
         beside_driver(&fork.map_or_else(|| format!("llrm-clang{}", std::env::consts::EXE_SUFFIX), fork_file)),
         &cache_dir(),
     )
