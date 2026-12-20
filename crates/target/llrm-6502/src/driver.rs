@@ -252,6 +252,8 @@ fn program(
         // the 6502 has no scaled or indexed 16-bit address: a stepping pointer,
         // not `base + i * size` every trip
         program.modules.iter_mut().try_for_each(llrm_transforms::memsetpattern::expanded_stepping)?;
+    } else {
+        llrm_transforms::pipeline::unoptimized(&mut program)?;
     }
     // the frame takes each `alloca`'s stated alignment: clamped here at every
     // level, `-O0` included, and for any a pass added
