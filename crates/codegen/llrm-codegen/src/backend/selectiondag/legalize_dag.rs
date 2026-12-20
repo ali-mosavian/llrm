@@ -230,7 +230,10 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
             pointer: self.dag.config().pointer,
             call: super::builder::LoweringNodes::installed().call?,
         };
-        let (values, out) = super::libcall::c_lib_call_on(self.dag, &env, chain, name, None, args, ret)?;
+        // The routine as the runtime table spells and calls it, as the type
+        // legalizer's `soft_call` does.
+        let (symbol, convention) = (self.tli.libcall_symbol(name), self.tli.libcall_convention(name));
+        let (values, out) = super::libcall::c_lib_call_on(self.dag, &env, chain, &symbol, convention, args, ret)?;
         Some((*values.first()?, out))
     }
 
