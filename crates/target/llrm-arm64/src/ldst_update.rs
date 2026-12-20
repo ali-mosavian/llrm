@@ -888,11 +888,12 @@ mod tests {
         assert_eq!(out[1].insts.len(), 2, "{out:?}");
     }
 
-    /// A QB module -Os (`upcase` kept a function under the -Os trial): the digit
-    /// loop's `ldrb [x13]` took the loop's `add x13, #1` as its post-index
-    /// while the exit read x13 after `bl upcase`, which IPRA says does not
-    /// write it: the exit saw p + 1, and `DIM A(100)` lost its `)`. A call
-    /// destroys what its callee writes, not every caller-saved register.
+    /// A QB module -Os (`upcase` kept a function under the -Os trial): the
+    /// digit loop's `ldrb [x13]` took the loop's `add x13, #1` as its
+    /// post-index while the exit read x13 after `bl upcase`, which IPRA
+    /// says does not write it: the exit saw p + 1, and `DIM A(100)` lost
+    /// its `)`. A call destroys what its callee writes, not every
+    /// caller-saved register.
     #[test]
     fn an_update_is_not_moved_above_an_exit_that_reads_the_base_after_a_call_that_keeps_it() {
         let call = Inst::Branch { link: true, target: Target::Symbol { name: "up_keeps_x9".into(), addend: 0 } };
