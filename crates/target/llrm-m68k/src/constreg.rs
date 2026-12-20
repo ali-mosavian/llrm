@@ -24,18 +24,21 @@ use llrm_spike_mf::{Kind, Operand, Reg};
 
 use crate::dagisel::hooks::Cpu;
 use crate::dagisel::local;
-use crate::narrow::narrowed_logic_row;
-use crate::timing::Price;
 use crate::mfunc::{MFunction, op_inst};
+use crate::narrow::narrowed_logic_row;
 use crate::regalloc::Assignment;
+use crate::timing::Price;
 use crate::{REGISTER_INFO, reg};
 
 /// Per block: its first instruction is a copy that the other arm of the same
 /// two-way branch starts with too, each arm entered only from the branch. The
-/// branch folder (`HoistCommonCodeInSuccs`) hoists such a copy. This only
-/// locates the pair; [`diamond_pays`] decides.
+/// branch folder hoists such a copy, and only when `HoistCommonCodeInSuccs` in
+/// `llrm-spike-mf` accepts it: the very function the fold runs answers
+/// `hoists_common`, so the two cannot drift. This only locates the pair;
+/// [`diamond_pays`] decides.
 fn shared_head_copies(
     function: &MFunction,
+    assignment: &Assignment,
     root: &impl Fn(Reg) -> llrm_lir::registers::RegId,
 ) -> Vec<bool> {
     let next = llrm_spike_mf::regalloc::successors(function);
@@ -57,7 +60,11 @@ fn shared_head_copies(
             let [branch] = entered[at][..] else { return false };
             let [one, two] = next[branch][..] else { return false };
             let other = if one == at { two } else { one };
-            other != at && entered[other] == [branch] && head(at).is_some() && head(at) == head(other)
+            other != at
+                && entered[other] == [branch]
+                && head(at).is_some()
+                && head(at) == head(other)
+                && llrm_spike_mf::hoists_common::<crate::regalloc::M68kRegisters>(function, assignment, branch)
         })
         .collect()
 }
@@ -68,17 +75,18 @@ fn shared_head_copies(
 /// `moveq; op.l %dX` and the `bra`. The hoist leaves the copy once, before the
 /// branch, and this arm `op.l #k` (or the word row [`narrowed_logic_row`]
 /// gives it). Priced by `cpu`'s clock table, 68000 `or`: 4 + 8 + 10 = 22 clk
-/// against 16 for `or.l #64`, 12 for `or.w #64`. Only a speed build asks: at
-/// -Os the folder does not always hoist the copy (a skipped rewrite grew
-/// two QB modules), so bytes keep the rewrite.
+/// against 16 for `or.l #64`, 12 for `or.w #64`. `shared_head_copies` has already
+/// confirmed the folder hoists the copy, so at -Os the same price applies in
+/// bytes.
 ///
-/// DEVIATE M68K-CONSTREG-HOIST (owner m68k, exit 2027-03-13, review 2027-01-14): the pin has no pass
-/// for the rewrite (its isel keeps the immediate form),
-/// and `BranchFolding.cpp` `HoistCommonCode` (L1910) runs later on whatever
-/// the arms hold, so the rule prices a target-specific rewrite against a
-/// generic fold.
+/// DEVIATE M68K-CONSTREG-HOIST (owner m68k, exit 2027-03-13, review
+/// 2027-01-14): the pin has no pass for the rewrite (its isel keeps the
+/// immediate form), and `BranchFolding.cpp` `HoistCommonCode` (L1910) runs
+/// later on whatever the arms hold, so the rule prices a target-specific
+/// rewrite against a generic fold.
 fn diamond_pays(
     cpu: Cpu,
+    size: bool,
     keep: &[crate::mfunc::Inst],
     at: usize,
     row: &str,
@@ -91,10 +99,15 @@ fn diamond_pays(
         _ => "add",
     };
     let priced = |texts: &[(String, u32, bool)]| -> Option<(usize, u32)> {
-        texts.iter().try_fold((0, 0), |(bytes, clocks), (text, size, taken)| {
-            let cost = crate::timing::cost(cpu, text, *size, *taken).ok()?;
-            Some((bytes + *size as usize, clocks + cost.clocks))
-        })
+        texts
+            .iter()
+            .try_fold(
+                (0, 0),
+                |(bytes, clocks), (text, size, taken)| {
+                    let cost = crate::timing::cost(cpu, text, *size, *taken).ok()?;
+                    Some((bytes + *size as usize, clocks + cost.clocks))
+                },
+            )
     };
     let source = if from_data { "%d0" } else { "%a0" };
     let immediate = match narrowed_logic_row(keep, at) {
@@ -107,7 +120,7 @@ fn diamond_pays(
         ("bra .L1".to_owned(), 2, true),
     ];
     match (priced(&diamond), priced(&[immediate])) {
-        (Some(rewritten), Some(hoisted)) => Price::Rate.beats(cpu, rewritten, hoisted),
+        (Some(rewritten), Some(hoisted)) => Price::of(size).beats(cpu, rewritten, hoisted),
         _ => false,
     }
 }
@@ -124,7 +137,7 @@ pub fn constant_into_destination(
         Reg::Virt(v) => REGISTER_INFO.root(assignment.0[v as usize]),
         Reg::Phys(p) => REGISTER_INFO.root(p),
     };
-    let shared = shared_head_copies(function, &root);
+    let shared = shared_head_copies(function, assignment, &root);
     for (index, block) in function.blocks.iter_mut().enumerate() {
         let mut at = 0;
         while at + 1 < block.insts.len() {
@@ -156,7 +169,7 @@ pub fn constant_into_destination(
                 ("ADD32di", false) if !(-8..=8).contains(&value) => "ADD32dr",
                 _ => continue,
             };
-            if here == 0 && shared[index] && !size && !diamond_pays(cpu, &block.insts, here + 1, row, value, from_data) {
+            if here == 0 && shared[index] && !diamond_pays(cpu, size, &block.insts, here + 1, row, value, from_data) {
                 continue;
             }
             let Some(move_desc) = local::code_of("MOVI32ri").and_then(local::desc) else { continue };
