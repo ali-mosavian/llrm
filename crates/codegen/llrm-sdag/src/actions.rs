@@ -291,6 +291,11 @@ pub fn libm_operands(op: ISD) -> Option<usize> {
     LIBM.iter().find(|(one, _, _)| *one == op).map(|(_, operands, _)| *operands)
 }
 
+/// Every C library routine of [`LIBM`], in all three precisions.
+pub fn libm_names() -> impl Iterator<Item = &'static str> {
+    LIBM.iter().flat_map(|(_, _, names)| names.iter().copied())
+}
+
 impl TargetLowering {
     /// Every action `Legal`: a table nothing has been set in.
     pub fn empty(types: TargetLoweringInfo) -> TargetLowering {

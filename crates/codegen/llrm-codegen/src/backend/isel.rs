@@ -387,6 +387,16 @@ fn entry(
     }
 }
 
+/// The register a float result named `name` leaves in where it is a vector
+/// register; `None`: the x87 stack top.
+pub fn vector_float_result(
+    arch: &dyn llrm_target::Target,
+    name: &str,
+) -> Option<RegId> {
+    let register = arch.register_named(name);
+    llrm_lir::registers::Regs(arch.registers()).in_class(register, llrm_lir::registers::class::XMM).then_some(register)
+}
+
 fn passing(
     arch: &dyn llrm_target::Target,
     convention: u32,
@@ -839,10 +849,7 @@ pub fn convention_for_abi(
                     Type::Float(llrm_mir::types::FloatKind::Float | llrm_mir::types::FloatKind::Double)
                 )
         })
-        .map(|name| arch.register_named(name))
-        .filter(|register| {
-            llrm_lir::registers::Regs(arch.registers()).in_class(*register, llrm_lir::registers::class::XMM)
-        });
+        .and_then(|name| vector_float_result(arch, name));
     Ok(Convention { parameters, returns, float_result, popped, saved, stack_arguments: cursor, first })
 }
 
