@@ -526,6 +526,18 @@ impl<'a> TypeLegalizer<'a> {
         self.softened.insert(value, result);
     }
 
+    /// `SoftenFloatRes_SELECT_CC`: the same compare, selecting the integers;
+    /// the compared floats are softened as operands.
+    fn softened_select_cc(
+        &mut self,
+        node: SDValue,
+        int: EVT,
+    ) -> SDValue {
+        let [lhs, rhs, yes, no, code] = [0, 1, 2, 3, 4].map(|at| self.dag.operand(node, at));
+        let (yes, no) = (self.softened_float(yes), self.softened_float(no));
+        self.dag.get_node(ISD::SelectCC, int, &[lhs, rhs, yes, no, code])
+    }
+
     /// `SoftenFloatResult`: a float result becomes the integer of its width,
     /// the operation a call to the routine the target names for it.
     fn soften_float_result(
@@ -543,6 +555,14 @@ impl<'a> TypeLegalizer<'a> {
                 let call = self.tli.libcall_name(op, vt).and_then(|name| self.soft_call(name, &args, int));
                 call.ok_or(LegalizeError::Unsupported { op, ty: vt, what: "soften: the target names no routine" })?
             }
+            // `SoftenFloatRes_FMINNUM` and `_FMAXNUM`: with no NaNs, the
+            // select of `SoftenFloatRes_SELECT_CC`.
+            ISD::FMinNum | ISD::FMaxNum
+                if let Some(selected) = super::legalize_dag::select_for_fmin_num_fmax_num(self.dag, value) =>
+            {
+                self.softened_select_cc(selected, int)
+            }
+            ISD::SelectCC => self.softened_select_cc(value, int),
             op if let Some(operands) = llrm_sdag::actions::libm_operands(op) => {
                 // `SoftenFloatRes_Unary`, `_Binary` and `_FMA`: the C library's
                 // routine over the softened operands (`rint` for `FRINT`).
@@ -740,6 +760,20 @@ impl<'a> TypeLegalizer<'a> {
                 self.soft_c_call(name, &[arg], to, op, to)?
             }
             ISD::SetCC if at < 2 => self.soften_setcc(node)?,
+            ISD::SelectCC if at < 2 && self.setcc_code(node).is_some() => {
+                // `SoftenFloatOp_SELECT_CC`: the compare softened to a
+                // boolean, and the select on that boolean against zero.
+                let code = self.setcc_code(node).expect("checked");
+                let (lhs, rhs) = (self.dag.operand(node, 0), self.dag.operand(node, 1));
+                let bool_vt = self.tli.types.set_cc_result_type(self.dag.value_type(lhs));
+                let compare = self.dag.get_setcc(bool_vt, lhs, rhs, code);
+                let flag = self.soften_setcc(compare)?;
+                let zero = self.dag.get_constant(0, self.dag.value_type(flag));
+                let not_equal = self.dag.get_cond_code(CondCode::SetNe);
+                let vt = self.dag.value_type(node);
+                let (tval, fval) = (self.dag.operand(node, 2), self.dag.operand(node, 3));
+                self.dag.get_node(ISD::SelectCC, vt, &[flag, zero, tval, fval, not_equal])
+            }
             op @ (ISD::FpToSInt | ISD::FpToUInt) => {
                 // `SoftenFloatOp_FP_TO_XINT`: the routine over the integer
                 // that stands for the float.
@@ -2334,6 +2368,16 @@ impl<'a> TypeLegalizer<'a> {
                     (self.dag.operand(value, 0), self.dag.operand(value, 1), self.dag.operand(value, 2));
                 let ((tl, th), (fl, fh)) = (self.expanded_integer(then), self.expanded_integer(other));
                 (self.dag.get_select(half, cond, tl, fl), self.dag.get_select(half, cond, th, fh))
+            }
+            ISD::SelectCC => {
+                // `SplitRes_SELECT_CC`: one select of the same compare per
+                // half.
+                let [lhs, rhs, then, other, code] = [0, 1, 2, 3, 4].map(|at| self.dag.operand(value, at));
+                let ((tl, th), (fl, fh)) = (self.expanded_integer(then), self.expanded_integer(other));
+                (
+                    self.dag.get_node(ISD::SelectCC, half, &[lhs, rhs, tl, fl, code]),
+                    self.dag.get_node(ISD::SelectCC, half, &[lhs, rhs, th, fh, code]),
+                )
             }
             ISD::BitCast
                 if self.tli.types.type_action(self.dag.value_type(self.dag.operand(value, 0)))

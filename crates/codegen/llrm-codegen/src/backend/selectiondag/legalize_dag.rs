@@ -781,15 +781,17 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
             action = Action::Custom;
         }
         // `LegalizeOp`'s `CCOperand`: the code of a constrained compare is
-        // operand 3, after the chain and the two values.
+        // operand 3, after the chain and the two values; a `SELECT_CC`'s is
+        // operand 4, asked of the compared type.
         let cc_operand = match self.dag.opcode(node) {
-            ISD::SetCC => Some(2),
-            ISD::StrictFSetCC | ISD::StrictFSetCCS => Some(3),
+            ISD::SetCC => Some((2, vt)),
+            ISD::StrictFSetCC | ISD::StrictFSetCCS => Some((3, vt)),
+            ISD::SelectCC => Some((4, self.dag.value_type(self.dag.operand(node, 0)))),
             _ => None,
         };
-        if let Some(cc_operand) = cc_operand
+        if let Some((cc_operand, compared)) = cc_operand
             && let (EVT::Simple(operand), NodeData::CondCode(cc)) =
-                (vt, self.dag.node(self.dag.operand(node, cc_operand)).data)
+                (compared, self.dag.node(self.dag.operand(node, cc_operand)).data)
             && self.tli.cond_code_action(cc, operand) == Action::Expand
         {
             action = Action::Expand;
@@ -1123,6 +1125,42 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
                 self.dag.get_node(ISD::Xor, vt, &[value, one])
             }
         }
+    }
+
+    /// `ExpandNode` of `SELECT_CC`: with a legal code, `SETCC` and `SELECT`;
+    /// else the inverted code with the values swapped, or that with the
+    /// operands swapped too. Past those the pin legalizes the code in place
+    /// (`LegalizeSetCCCondCode`); here the `SETCC` legalizes its own, which
+    /// gives the same compares.
+    fn expand_select_cc(
+        &mut self,
+        node: SDValue,
+    ) -> Option<SDValue> {
+        let NodeData::CondCode(cc) = self.dag.node(self.dag.operand(node, 4)).data else { return None };
+        let [lhs, rhs, yes, no] = [0, 1, 2, 3].map(|at| self.dag.operand(node, at));
+        let (vt, flags) = (self.dag.value_type(node), self.dag.node(node).flags);
+        let compared = self.dag.value_type(lhs);
+        let EVT::Simple(op_vt) = compared else { return None };
+        let tli = self.tli;
+        let legal = |cc: CondCode| matches!(
+            tli.cond_code_action(cc, op_vt),
+            Action::Legal | Action::Custom
+        );
+        let select_cc = |this: &mut Self, l: SDValue, r: SDValue, y: SDValue, n: SDValue, code: CondCode| {
+            let code = this.dag.get_cond_code(code);
+            this.dag.get_node_flags(ISD::SelectCC, vt, &[l, r, y, n, code], flags)
+        };
+        let inverse = if compared.is_floating_point() { cc.inverse_float() } else { cc.inverse_integer() };
+        if !legal(cc) && legal(inverse) {
+            return Some(select_cc(self, lhs, rhs, no, yes, inverse));
+        }
+        if !legal(cc) && legal(inverse.swapped_operands()) {
+            return Some(select_cc(self, rhs, lhs, no, yes, inverse.swapped_operands()));
+        }
+        let code = self.dag.get_cond_code(cc);
+        let condition =
+            self.dag.get_node_flags(ISD::SetCC, self.tli.types.set_cc_result_type(compared), &[lhs, rhs, code], flags);
+        Some(self.dag.get_node_flags(ISD::Select, vt, &[condition, yes, no], flags))
     }
 
     /// `TargetLowering::LegalizeSetCCCondCode` of a `SETCC` whose code the
@@ -1995,6 +2033,7 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
                 Some(vec![if vt.is_integer() { self.dag.get_constant(0, vt) } else { self.dag.get_constant_fp(0, vt) }])
             }
             ISD::SetCC | ISD::StrictFSetCC | ISD::StrictFSetCCS => self.expand_setcc_code(node),
+            ISD::SelectCC => self.expand_select_cc(node).map(|selected| vec![selected]),
             ISD::SMax | ISD::SMin | ISD::UMax | ISD::UMin => Some(vec![self.expand_min_max(node)]),
             ISD::SAddSat | ISD::UAddSat | ISD::SSubSat | ISD::USubSat => {
                 Some(vec![super::expand_sat::expand_add_sub_sat(self.dag, self.tli, node)])
@@ -2026,6 +2065,9 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
             ISD::FNeg => Some(vec![self.expand_fneg(node)]),
             ISD::FAbs => Some(vec![self.expand_fabs(node)]),
             ISD::FCopySign => Some(vec![self.expand_fcopysign(node)]),
+            // `expandFMINNUM_FMAXNUM`; `None` takes the routine. No target
+            // here has `FMINNUM_IEEE` or `FMINIMUM`, the pin's earlier forms.
+            ISD::FMinNum | ISD::FMaxNum => select_for_fmin_num_fmax_num(self.dag, node).map(|selected| vec![selected]),
             // `LegalizeDAG.cpp#L3881`.
             ISD::IsFpClass => {
                 let op = self.dag.operand(node, 0);
@@ -2781,6 +2823,23 @@ fn shrunk_f80(bits: u128) -> Option<(MVT, u128)> {
         return Some((MVT::F64, u128::from(word)));
     }
     None
+}
+
+/// `createSelectForFMINNUM_FMAXNUM`: with no NaNs, a `SELECT_CC` of the
+/// smaller (larger) operand; else `None`, the routine (`fmin`, `fmax`).
+pub(super) fn select_for_fmin_num_fmax_num(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+) -> Option<SDValue> {
+    let vt = dag.value_type(node);
+    let flags = dag.node(node).flags;
+    if vt.is_vector() || !flags.has(SDNodeFlags::NO_NANS) {
+        return None;
+    }
+    let (lhs, rhs) = (dag.operand(node, 0), dag.operand(node, 1));
+    let below = if dag.opcode(node) == ISD::FMinNum { CondCode::SetLt } else { CondCode::SetGt };
+    let code = dag.get_cond_code(below);
+    Some(dag.get_node_flags(ISD::SelectCC, vt, &[lhs, rhs, lhs, rhs, code], flags))
 }
 
 /// `TargetLowering::expandBITREVERSE`: a byte swap, then the nibbles, the
