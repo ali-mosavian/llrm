@@ -1149,6 +1149,35 @@ fn the_arguments_of_allocsize_and_allockind_survive_print_and_parse() {
     assert_eq!(round(&once), once);
 }
 
+/// Every `-ffast-math` compile was refused at parse ("expected a type, found
+/// `nofpclass`"): clang states `nofpclass(nan inf)` on the result and the
+/// parameters of a function and of its calls. It reads and prints back as
+/// LLVM writes it, its classes apart by spaces.
+#[test]
+fn nofpclass_reads_and_prints_back() {
+    let text = format!(
+        "{DATALAYOUT}\ndeclare double @sqrt(double)\n\ndefine nofpclass(nan inf) double @f(double noundef nofpclass(nan inf) %x) {{\nb0:\n  %r = call nofpclass(nan inf) double @sqrt(double noundef nofpclass(nan inf) %x)\n  ret double %r\n}}\n"
+    );
+    let once = round(&text);
+    assert_eq!(once.matches("nofpclass(nan inf)").count(), 4, "{once}");
+    assert_eq!(round(&once), once);
+}
+
+/// The other attributes the pin's reader takes that this one refused, each
+/// where LLVM writes it: on a function or a parameter. `vscale_range` stays
+/// refused (`valuetracking::boundary_tests`).
+#[test]
+fn the_pins_remaining_attributes_read_and_print_back() {
+    let text = format!(
+        "{DATALAYOUT}\ndeclare void @g(ptr allocptr, ptr swiftasync, ptr swifterror, i16 noext, ptr preallocated(i16))\n\ndefine void @f() flatten optdebug hybrid_patchable nooutline nodivergencesource coro_elide_safe coro_only_destroy_when_complete sanitize_alloc_token sanitize_numerical_stability sanitize_realtime sanitize_realtime_blocking sanitize_type denormal_fpenv(dynamic|ieee, float: preservesign|ieee) {{\nb0:\n  ret void\n}}\n"
+    );
+    let once = round(&text);
+    for want in ["preallocated(i16)", "denormal_fpenv(dynamic|ieee,float:preservesign|ieee)", "sanitize_type"] {
+        assert!(once.contains(want), "`{want}` missing:\n{once}");
+    }
+    assert_eq!(round(&once), once);
+}
+
 /// A QB module was refused at parse ("expected `}`, found `strictfp`"): clang
 /// states `strictfp` on a function and on its calls, and the reader knew only
 /// some of the valueless attributes LLVM has. Each now reads and prints back;
