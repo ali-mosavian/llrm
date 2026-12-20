@@ -260,6 +260,11 @@ impl Tti for Wasm {
         true
     }
 
+    /// The pin's `foldSelectToCmp`.
+    fn folds_select_to_cmp(&self) -> bool {
+        true
+    }
+
     /// Wasm locals are virtual: the engine allocates the registers, and the
     /// pin's LICM promotes without a cap (bench nbody_fixed -O2).
     fn licm_register_limit(&self) -> Option<u32> {

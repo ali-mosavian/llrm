@@ -3832,9 +3832,13 @@ pub trait Tti {
 
     /// Whether InstCombine makes `scmp`/`ucmp` of a select chain
     /// (`foldSelectToCmp`). The pin does so on every target.
+    /// DEVIATE (2026-11-07, owner wasm, exit 2026-11-21): off by default; on,
+    /// x86-16 grew 12,159 B in 9 soft-float programs outside the pin's reach
+    /// (the others: arm64 +184 B, x86-32 +10 B, m68k -80 B, x86-64 -96 B).
+    /// Flip the default when the soft-float path is traced and fixed.
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/InstCombine/InstCombineSelect.cpp#L4172)
     fn folds_select_to_cmp(&self) -> bool {
-        true
+        false
     }
 
     /// Whether InstCombine folds `icmp (phi C1, C2), C` into a phi of the
@@ -4932,13 +4936,12 @@ impl Tti for Basic {
 mod pin_default_tests {
     use super::*;
 
-    /// Both were off by default and on for wasm alone, so every other target
-    /// ran a pin the pin does not have (the sweeps of 2026-12-21: z80 is the
-    /// one target that is worse with the sink).
+    /// The sink was off by default and on for wasm alone, so every other
+    /// target ran a pin the pin does not have (the sweeps of 2026-12-21: z80
+    /// is the one target that is worse with it).
     #[test]
-    fn a_target_that_states_nothing_runs_the_pins_sink_and_select_fold() {
+    fn a_target_that_states_nothing_runs_the_pins_sink() {
         assert!(Basic.sinks_unused_invariants());
-        assert!(Basic.folds_select_to_cmp());
     }
 }
 
