@@ -1168,13 +1168,31 @@ fn missing_clang(
     ))
 }
 
+/// The clang to run: the target's own variable, then `LLRM_PIN_CLANG`, then
+/// the `llrm-clang` a release archive carries in this driver's directory, then
+/// a default clang under the home directory.
 fn clang_path(target: &Target) -> PathBuf {
-    let own = target.clang_env.as_deref().and_then(std::env::var_os);
-    own.or_else(|| std::env::var_os("LLRM_PIN_CLANG"))
+    let beside = std::env::current_exe()
+        .ok()
+        .map(|one| one.with_file_name(format!("llrm-clang{}", std::env::consts::EXE_SUFFIX)));
+    clang_in(
+        target.clang_env.as_deref().and_then(std::env::var_os),
+        std::env::var_os("LLRM_PIN_CLANG"),
+        beside,
+        std::env::var_os("HOME"),
+    )
+}
+
+fn clang_in(
+    own: Option<std::ffi::OsString>,
+    pin: Option<std::ffi::OsString>,
+    beside: Option<PathBuf>,
+    home: Option<std::ffi::OsString>,
+) -> PathBuf {
+    own.or(pin)
         .map(PathBuf::from)
-        .unwrap_or_else(
-            || PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("scratch/llvm-build/bin/clang"),
-        )
+        .or(beside.filter(|path| path.is_file()))
+        .unwrap_or_else(|| PathBuf::from(home.unwrap_or_default()).join("scratch/llvm-build/bin/clang"))
 }
 
 /// `LLRM_LLC` names the default backend, and its directory is where every
