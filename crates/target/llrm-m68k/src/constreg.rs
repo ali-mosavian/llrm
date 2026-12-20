@@ -22,22 +22,127 @@
 
 use llrm_spike_mf::{Kind, Operand, Reg};
 
+use crate::dagisel::hooks::Cpu;
 use crate::dagisel::local;
 use crate::mfunc::{MFunction, op_inst};
+use crate::narrow::narrowed_logic_row;
 use crate::regalloc::Assignment;
+use crate::timing::Price;
 use crate::{REGISTER_INFO, reg};
+
+/// Per block: its first instruction is a copy that the other arm of the same
+/// two-way branch starts with too, each arm entered only from the branch. The
+/// branch folder hoists such a copy, and only when `HoistCommonCodeInSuccs` in
+/// `llrm-spike-mf` accepts it: the very function the fold runs answers
+/// `hoists_common`, so the two cannot drift. This only locates the pair;
+/// [`diamond_pays`] decides.
+fn shared_head_copies(
+    function: &mut MFunction,
+    assignment: &Assignment,
+    root: &impl Fn(Reg) -> llrm_lir::registers::RegId,
+) -> Vec<bool> {
+    let next = llrm_spike_mf::regalloc::successors(function);
+    let mut entered = vec![Vec::new(); function.blocks.len()];
+    for (from, targets) in next.iter().enumerate() {
+        for &to in targets {
+            entered[to].push(from);
+        }
+    }
+    let head = |at: usize| {
+        let inst = function.blocks[at].insts.first().filter(|inst| inst.kind == Kind::Copy)?;
+        match inst.operands[..] {
+            [Operand::Def(to), Operand::Use(from)] => Some((root(to), root(from))),
+            _ => None,
+        }
+    };
+    let pairs: Vec<(usize, usize)> = (0..function.blocks.len())
+        .filter_map(|at| {
+            let [branch] = entered[at][..] else { return None };
+            let [one, two] = next[branch][..] else { return None };
+            let other = if one == at { two } else { one };
+            (other != at && entered[other] == [branch] && head(at).is_some() && head(at) == head(other))
+                .then_some((at, branch))
+        })
+        .collect();
+    let branches: Vec<usize> = pairs.iter().map(|&(_, branch)| branch).collect();
+    let hoisted = llrm_spike_mf::hoists_common::<crate::regalloc::M68kRegisters>(function, assignment, &branches);
+    let mut shared = vec![false; function.blocks.len()];
+    for (&(at, _), hoists) in pairs.iter().zip(hoisted) {
+        shared[at] = hoists;
+    }
+    shared
+}
+
+/// Whether the `moveq` form is cheaper than the hoist for a copy `row` takes
+/// that both arms start with. The rewrite takes the copy out of this arm, so
+/// the arms share nothing to hoist and the diamond keeps its jump:
+/// `moveq; op.l %dX` and the `bra`. The hoist leaves the copy once, before the
+/// branch, and this arm `op.l #k` (or the word row [`narrowed_logic_row`]
+/// gives it). Priced by `cpu`'s clock table, 68000 `or`: 4 + 8 + 10 = 22 clk
+/// against 16 for `or.l #64`, 12 for `or.w #64`. `shared_head_copies` has
+/// already confirmed the folder hoists the copy, so at -Os the same price
+/// applies in bytes.
+///
+/// DEVIATE M68K-CONSTREG-HOIST (owner m68k, exit 2027-03-13, review
+/// 2027-01-14): the pin has no pass for the rewrite (its isel keeps the
+/// immediate form), and `BranchFolding.cpp` `HoistCommonCode` (L1910) runs
+/// later on whatever the arms hold, so the rule prices a target-specific
+/// rewrite against a generic fold.
+fn diamond_pays(
+    cpu: Cpu,
+    size: bool,
+    keep: &[crate::mfunc::Inst],
+    at: usize,
+    row: &str,
+    value: i64,
+    from_data: bool,
+) -> bool {
+    let mnemonic = match row {
+        "AND32dd" => "and",
+        "OR32dd" => "or",
+        _ => "add",
+    };
+    let priced = |texts: &[(String, u32, bool)]| -> Option<(usize, u32)> {
+        texts
+            .iter()
+            .try_fold(
+                (0, 0),
+                |(bytes, clocks), (text, size, taken)| {
+                    let cost = crate::timing::cost(cpu, text, *size, *taken).ok()?;
+                    Some((bytes + *size as usize, clocks + cost.clocks))
+                },
+            )
+    };
+    let source = if from_data { "%d0" } else { "%a0" };
+    let immediate = match narrowed_logic_row(keep, at) {
+        Some(_) => (format!("{mnemonic}.w #{value}, %d1"), 4, false),
+        None => (format!("{mnemonic}.l #{value}, %d1"), 6, false),
+    };
+    let diamond = [
+        (format!("moveq #{value}, %d1"), 2, false),
+        (format!("{mnemonic}.l {source}, %d1"), 2, false),
+        ("bra .L1".to_owned(), 2, true),
+    ];
+    match (priced(&diamond), priced(&[immediate])) {
+        (Some(rewritten), Some(hoisted)) => Price::of(size).beats(cpu, rewritten, hoisted),
+        _ => false,
+    }
+}
 
 /// Rewrites each copy and immediate row it feeds, as described above.
 pub fn constant_into_destination(
     function: &mut MFunction,
     assignment: &Assignment,
+    cpu: Cpu,
+    size: bool,
 ) {
     let data = [reg::D0, reg::D1, reg::D2, reg::D3, reg::D4, reg::D5, reg::D6, reg::D7];
     let root = |register: Reg| match register {
         Reg::Virt(v) => REGISTER_INFO.root(assignment.0[v as usize]),
         Reg::Phys(p) => REGISTER_INFO.root(p),
     };
-    for block in &mut function.blocks {
+    let shared = shared_head_copies(function, assignment, &root);
+    for (index, block) in function.blocks.iter_mut().enumerate() {
         let mut at = 0;
         while at + 1 < block.insts.len() {
             let here = at;
@@ -68,6 +173,9 @@ pub fn constant_into_destination(
                 ("ADD32di", false) if !(-8..=8).contains(&value) => "ADD32dr",
                 _ => continue,
             };
+            if here == 0 && shared[index] && !diamond_pays(cpu, size, &block.insts, here + 1, row, value, from_data) {
+                continue;
+            }
             let Some(move_desc) = local::code_of("MOVI32ri").and_then(local::desc) else { continue };
             let Some(row_desc) = local::code_of(row).and_then(local::desc) else { continue };
             let load = op_inst("MOVI32ri", move_desc, vec![Operand::Def(def), Operand::Imm(value)]);

@@ -6,6 +6,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 |---|---|
 | [cross-build](cross-build.md) | Building the llrm binaries for Linux, macOS and Windows on a Linux host: `tools/xbuild.sh`, the tool per target, the fast check, known limits |
 | [watcom-libcall-saves-card-2026-12-20](watcom-libcall-saves-card-2026-12-20.md) | A Watcom float libcall saves ECX/EDX a source call does not: 4 bytes a site; decide by 2027-01-14 |
+| [select-group-card-2026-12-20](select-group-card-2026-12-20.md) | SELECT-GROUP (one branch for two selects of one float compare): no repo program changes; revive at three public sites; review 2027-01-14 |
 | [x2-card-2026-12-15](x2-card-2026-12-15.md) | X2 (x87 constant merge): no measured benefit; decide by 2026-12-27, else retire |
 | [llrm-cc-measure](llrm-cc-measure.md) | What llrm-cc costs and emits beside the pin: `tools/cc_cost.py`, method, rows, withdrawn tables |
 | [early-taildup-plan](early-taildup-plan.md) | Early Tail Duplication translation: pin functions and lines, what LIR gives it, three steps with dates (2026-11-03..08) |
@@ -122,7 +123,8 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [arm64-qb-fp128-inline-o3](arm64-qb-fp128-inline-o3.md) | A64-DBLFN-O3: a QB bench program at -O3 +0.31% over gcc, traced to one inlining choice (2026-12-16) |
 | [expired-marker-card-2026-12-18](expired-marker-card-2026-12-18.md) | eleven expired id-less DEVIATE markers: decision per marker by 2027-01-14, none renewed without a number |
 | [arm64-os-gcc-gaps-card](arm64-os-gcc-gaps-card.md) | ARM64-OS-QB: 33 of 95 -Os objects above gcc, causes and what is not traced (2026-12-16) |
-| [m32-os-gcc-gaps-card](m32-os-gcc-gaps-card.md) | M32-OS-QB: 32 of 126 -Os modules above gcc by cause; none a pin gap; trial-order probes, no head (review 2027-01-14) |
+| [x87-select-moves-card](x87-select-moves-card.md) | X87-SELECT-MOVES: a float select through integer moves, built and measured at m16 -O2: −0.009%, one module worse; no head (review 2027-01-14) |
+| [m32-os-gcc-gaps-card](m32-os-gcc-gaps-card.md) | M32-OS-QB: 32 of 126 -Os modules above gcc by cause (m64: 54); none a pin gap; trial-order probes, no head (review 2027-01-14) |
 | [arm64-inline-artifacts](arm64-inline-artifacts.md) | ctrl_stmt +3760 B and sugg_find +3560 B at arm64 Os: inlining across a cold site, LASTCALL-COLD (2026-12-02) |
 | [arm64-llsc-nand](arm64-llsc-nand.md) | arm64 `atomicrmw nand` as the pin's `ldaxr`/`stlxr` loop: what blocks it, what removes it (A64-NAND-CAS, 2026-12-13) |
 | [arm64-mssa-loop-updater](arm64-mssa-loop-updater.md) | MSSA-LOOP-UPDATER: the rotation telling MemorySSAUpdater, trial numbers on four QB units, the two oracle bugs (2026-12-16) |
@@ -265,6 +267,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [6502-whole-program-ab-2026-11-11](6502-whole-program-ab-2026-11-11.md) | 6502 -fwhole-program A/B, 2026-11-11 |
 | [6502-widening-multiply-ab-2026-11-12](6502-widening-multiply-ab-2026-11-12.md) | 6502: a product of two words is one 16 x 16 -> 32 multiply (-O2/-O3, 2026-11-12) |
 | [x87-expiry-card](x87-expiry-card.md) | x87 deviations with no recorded measure: measured 2026-12-16, results table inside |
+| [x87-latch-edges-card](x87-latch-edges-card.md) | x87 phi rotation on an exiting latch: one site, fix or retire by 2027-01-14 |
 | [arm64-ldn-stn-rows](arm64-ldn-stn-rows.md) | arm64 ld2/st2/st4 selection (S4): what is left |
 | [arm64-vectorization-poc](arm64-vectorization-poc.md) | arm64 vectorization POC: card (2026-11-10, branch alim/arm64-vec-poc, local, no merge) |
 | [codegen-slot-table](codegen-slot-table.md) | Codegen slot table: pin pass, state, ours, why |

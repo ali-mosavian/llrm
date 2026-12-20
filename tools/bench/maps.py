@@ -38,6 +38,18 @@ def segments(listing: Path) -> list[tuple[str, int, int]]:
     return out
 
 
+def x86():
+    """The x86 decoder's module: the one place the bench tools name it."""
+    import iced_x86 as module
+
+    return module
+
+
+def decode(code: bytes, ip: int):
+    """The instructions of real-mode code at offset `ip`."""
+    return x86().Decoder(16, code, ip=ip)
+
+
 def locate(exe: Path, listing: Path, name: str) -> int | None:
     """The linear address of function `name`. Nib does not publish a function: the one it is, is the one
     `main` calls inside main's own code segment, when it makes exactly one such call."""
@@ -49,14 +61,13 @@ def locate(exe: Path, listing: Path, name: str) -> int | None:
     own = [(start, size) for _, start, size in segments(listing) if main is not None and start <= main < start + size]
     if main is None or not own:
         return None
-    from iced_x86 import Decoder, Mnemonic, OpKind
-
+    Mnemonic, OpKind = x86().Mnemonic, x86().OpKind
     data = exe.read_bytes()
     header = int.from_bytes(data[8:10], "little") * 16
     start, size = own[0]
     frame = main & ~0xFFFF
     inside = set()
-    for one in Decoder(16, data[header + main : header + main + 512], ip=main & 0xFFFF):
+    for one in decode(data[header + main : header + main + 512], main & 0xFFFF):
         if one.mnemonic == Mnemonic.CALL:
             kind = one.op0_kind
             target = frame + one.near_branch16 if kind == OpKind.NEAR_BRANCH16 else one.far_branch_selector * 16 + one.far_branch16 if kind == OpKind.FAR_BRANCH16 else None

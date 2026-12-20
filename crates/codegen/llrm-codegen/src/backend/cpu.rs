@@ -228,8 +228,6 @@ pub struct Profile {
     pub share_literal_stores: bool,
     /// `TimingTable::share_literal_stores_at_speed`.
     pub share_literal_stores_at_speed: bool,
-    /// Pool data bytes are strict (`TimingTable::pool_data_strict`).
-    pub pool_data_strict: bool,
     /// Clocks a memory operand across a dword boundary adds
     /// (`TimingTable::misaligned_dword_clocks`); 0: unpriced.
     pub misaligned_dword_clocks: i64,
@@ -473,7 +471,6 @@ impl Profile {
             tail_merge_pin_faithful: false,
             share_literal_stores: false,
             share_literal_stores_at_speed: false,
-            pool_data_strict: false,
             misaligned_dword_clocks: 0,
             size_one_is_xor_inc: false,
             spills_extended: false,
@@ -871,7 +868,6 @@ fn _profile(
         tail_merge_pin_faithful: table.tail_merge_pin_faithful,
         share_literal_stores: table.share_literal_stores,
         share_literal_stores_at_speed: table.share_literal_stores_at_speed,
-        pool_data_strict: table.pool_data_strict,
         misaligned_dword_clocks: table.misaligned_dword_clocks.unwrap_or(0),
         size_one_is_xor_inc: table.size_one_is_xor_inc,
         mispredict_penalty: table.mispredict_penalty,

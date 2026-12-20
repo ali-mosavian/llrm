@@ -940,22 +940,40 @@ impl<C, T: Target<Class = C> + Jump> Folder<'_, C, T> {
         at: usize,
         assignment: &Assignment,
     ) -> bool {
-        let Some(branches) = analyze(&self.function, at) else { return false };
-        let (Some(taken), Some(_)) = (branches.taken, &branches.cond) else { return false };
-        let Some(other) =
-            branches.other.or_else(|| can_fall_through(&self.function, at).then(|| self.function.blocks[at + 1].id))
-        else {
-            return false;
-        };
+        let Some((loc, run, one, two)) = self.hoist_plan(at, assignment, false) else { return false };
+        let hoisted: Vec<Inst> = self.function.blocks[one].insts.drain(..run).collect();
+        self.function.blocks[two].insts.drain(..run);
+        self.function.blocks[at].insts.splice(loc..loc, hoisted);
+        true
+    }
+
+    /// What `HoistCommonCodeInSuccs` would move out of the two ways of block
+    /// `at`'s conditional branch: where it goes, how many instructions, and the
+    /// two blocks' positions.
+    ///
+    /// Lining a twin up (`bring_twin_up`) reorders the arms; with `dry` the
+    /// arms are put back, so only the plan is left.
+    fn hoist_plan(
+        &mut self,
+        at: usize,
+        assignment: &Assignment,
+        dry: bool,
+    ) -> Option<(usize, usize, usize, usize)> {
+        let branches = analyze(&self.function, at)?;
+        let (Some(taken), Some(_)) = (branches.taken, &branches.cond) else { return None };
+        let other =
+            branches.other.or_else(|| can_fall_through(&self.function, at).then(|| self.function.blocks[at + 1].id))?;
         if taken == other || taken == self.function.blocks[at].id || other == self.function.blocks[at].id {
-            return false;
+            return None;
         }
         // only this block enters either: an obvious win
         if self.function.predecessors(taken).len() > 1 || self.function.predecessors(other).len() > 1 {
-            return false;
+            return None;
         }
-        let Some((loc, effects)) = self.hoisting_position(at, assignment) else { return false };
+        let (loc, effects) = self.hoisting_position(at, assignment)?;
         let (one, two) = (position(&self.function, taken), position(&self.function, other));
+        let saved = dry.then(|| (self.function.blocks[one].insts.clone(), self.function.blocks[two].insts.clone()));
+        let mut lined_up = false;
         let mut run = 0;
         loop {
             let same = {
@@ -969,6 +987,7 @@ impl<C, T: Target<Class = C> + Jump> Folder<'_, C, T> {
                 // HC1: the twin of one head may sit a few independent
                 // instructions down the other block
                 if T::hoist_window() > 0 && self.bring_twin_up(one, two, run, assignment) {
+                    lined_up = true;
                     continue;
                 }
                 break;
@@ -990,13 +1009,11 @@ impl<C, T: Target<Class = C> + Jump> Folder<'_, C, T> {
             }
             run += 1;
         }
-        if run == 0 {
-            return false;
+        if let (true, Some((first, second))) = (lined_up, saved) {
+            self.function.blocks[one].insts = first;
+            self.function.blocks[two].insts = second;
         }
-        let hoisted: Vec<Inst> = self.function.blocks[one].insts.drain(..run).collect();
-        self.function.blocks[two].insts.drain(..run);
-        self.function.blocks[at].insts.splice(loc..loc, hoisted);
-        true
+        (run > 0).then_some((loc, run, one, two))
     }
 
     /// `HoistCommonCode`.
@@ -1023,6 +1040,27 @@ pub fn branch_fold_hoisting<T: Target + Jump>(
     assignment: &Assignment,
 ) -> bool {
     fold::<T>(function, Some(assignment), crate::tailmerge::Crossing::Never, None, false)
+}
+
+/// For each block of `at`: whether `HoistCommonCodeInSuccs` would move the
+/// instructions both ways of its branch begin with, as [`branch_fold_hoisting`]
+/// runs it. A pass that shapes those instructions before the fold asks it. The
+/// function is left as it was; one folder serves every question.
+pub fn hoists_common<T: Target + Jump>(
+    function: &mut MFunction<T::Class>,
+    assignment: &Assignment,
+    at: &[usize],
+) -> Vec<bool> {
+    let mut folder = Folder::<T::Class, T> {
+        function: Tracked::new(function),
+        assignment: Some(assignment),
+        number: HashMap::default(),
+        crossing: crate::tailmerge::Crossing::Never,
+        frequencies: None,
+        keep_areas: false,
+        jump: std::marker::PhantomData,
+    };
+    at.iter().map(|&at| folder.hoist_plan(at, assignment, true).is_some()).collect()
 }
 
 /// [`branch_fold_hoisting`] whose tail merging leaves a call's arguments with
