@@ -36,6 +36,12 @@ def modes() -> dict[str, int]:
     return found
 
 
+def unknown(targets: list[str]) -> str | None:
+    """Why `targets` are not all target names (`modes`), naming the valid ones; None when they are."""
+    wrong = [one for one in targets if one not in modes()]
+    return f"not a target: {', '.join(wrong)} (targets: {', '.join(modes())})" if wrong else None
+
+
 def named(mode: int) -> str:
     """The target `-m<mode>` names."""
     return next(name for name, one in modes().items() if one == mode)
