@@ -197,10 +197,13 @@ def test_a_24_bit_bit_field_program_is_not_run_with_a_16_bit_int():
 
 
 def test_a_program_including_stdio_is_not_run_on_a_freestanding_target():
-    """widening_multiply includes <stdio.h>: wasm32, z80 and 6502 have none ('stdio.h' file not found), x86_16 and the sysv rows do."""
-    source = (RUN / "widening_multiply.c").read_text()
-    assert not any(ct.applies(t, source) for t in ("wasm32", "z80-sdcc", "6502-sim65"))
-    assert ct.applies("x86_16-wat", source) and ct.applies("x86_64-linux", source)
+    """wasm32, z80 and 6502 have no <stdio.h> ('stdio.h' file not found): an untagged rmw_store_is_the_root turned the -O0 sweep red on all three."""
+    including = [p for p in sorted(RUN.glob("*.c")) if "#include <stdio.h>" in p.read_text()]
+    assert including
+    for path in including:
+        source = path.read_text()
+        assert not any(ct.applies(t, source, path) for t in ("wasm32", "z80-sdcc", "6502-sim65")), path.name
+        assert ct.applies("x86_16-wat", source, path) and ct.applies("x86_64-linux", source, path), path.name
 
 
 def test_long_double_variadic_runs_on_m68k_and_its_row_is_closed():
