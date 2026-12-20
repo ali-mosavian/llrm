@@ -16,8 +16,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import maps  # noqa: E402
-from iced_x86 import Decoder, FlowControl, Formatter, FormatterSyntax, OpKind  # noqa: E402
 
+x86 = maps.x86()
+FlowControl, Formatter, FormatterSyntax, OpKind = x86.FlowControl, x86.Formatter, x86.FormatterSyntax, x86.OpKind
 ENDS = (FlowControl.CONDITIONAL_BRANCH, FlowControl.UNCONDITIONAL_BRANCH, FlowControl.RETURN, FlowControl.INDIRECT_BRANCH, FlowControl.INTERRUPT)
 
 
@@ -75,7 +76,7 @@ def blocks(exe: bytes, listing: Path) -> tuple[dict, list[str]]:
         if size == 0:
             continue
         code = exe[header + frame * 16 + start : header + frame * 16 + start + size]
-        instructions = list(Decoder(16, code, ip=start))
+        instructions = list(maps.decode(code, start))
         module = name[: -len("_TEXT")]
         ordered = sorted(leaders(instructions, start, size, publics, frame))
         for offset in ordered:
