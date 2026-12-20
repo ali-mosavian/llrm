@@ -1429,11 +1429,14 @@ fn items_once(
         crate::narrow::copied_masks_as_extensions(&mut function, &assignment);
         crate::consts::materialize_constants(&mut function, &assignment, cpu, wants_size);
         crate::constreg::constant_into_destination(&mut function, &assignment, cpu, wants_size);
-        // DEVIATE M68K-POSTALLOC-ORDER (owner m68k, exit 2027-03-13, review 2027-01-14): the pin selects
-        // the 32-bit immediate form at isel (M68kInstrArithmetic.td L993-998) and has neither pass. Rule: a
-        // better-form rewrite takes precedence over a last-resort narrowing. So `narrow_logic_immediates`
-        // follows `constant_into_destination` (a narrowed `or.w #k` no longer matches its `moveq` form) and
-        // precedes `immediate_from_free_register` (on the 68000 `or.w #k`, 8 clk, beats `moveq` + `or.l`, 12).
+        // DEVIATE M68K-POSTALLOC-ORDER (owner m68k, exit 2027-03-13, review
+        // 2027-01-14): the pin selects the 32-bit immediate form at
+        // isel (M68kInstrArithmetic.td L993-998) and has neither pass. Rule: a
+        // better-form rewrite takes precedence over a last-resort narrowing. So
+        // `narrow_logic_immediates` follows `constant_into_destination`
+        // (a narrowed `or.w #k` no longer matches its `moveq` form) and
+        // precedes `immediate_from_free_register` (on the 68000 `or.w #k`, 8
+        // clk, beats `moveq` + `or.l`, 12).
         crate::narrow::narrow_logic_immediates(&mut function, &assignment);
         crate::constreg::immediate_from_free_register(&mut function, &assignment);
         crate::narrow_add::narrow_adds(&mut function, &assignment);

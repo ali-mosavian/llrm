@@ -75,9 +75,9 @@ fn shared_head_copies(
 /// `moveq; op.l %dX` and the `bra`. The hoist leaves the copy once, before the
 /// branch, and this arm `op.l #k` (or the word row [`narrowed_logic_row`]
 /// gives it). Priced by `cpu`'s clock table, 68000 `or`: 4 + 8 + 10 = 22 clk
-/// against 16 for `or.l #64`, 12 for `or.w #64`. `shared_head_copies` has already
-/// confirmed the folder hoists the copy, so at -Os the same price applies in
-/// bytes.
+/// against 16 for `or.l #64`, 12 for `or.w #64`. `shared_head_copies` has
+/// already confirmed the folder hoists the copy, so at -Os the same price
+/// applies in bytes.
 ///
 /// DEVIATE M68K-CONSTREG-HOIST (owner m68k, exit 2027-03-13, review
 /// 2027-01-14): the pin has no pass for the rewrite (its isel keeps the
