@@ -32,21 +32,63 @@ out:\n\
 }\n\
 ";
 
+/// The assembly of `ir` at `level`.
+fn compiled(
+    ir: &str,
+    level: &str,
+) -> String {
+    let scratch = tempfile::tempdir().unwrap();
+    std::fs::write(scratch.path().join("a.ll"), ir).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_llrm-llc"))
+        .current_dir(scratch.path())
+        .args([level, "-mabi=cdecl", "--isel=dag", "-S", "-o", "-", "a.ll"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
 /// Two loops through one far constant pointer (bench textfill: the video
 /// segment): ES was set again before the second loop, `pushw -18432; pop es`,
 /// 4 B a call, because the late cleanup took only symbolic segment constants.
 #[test]
 fn test_a_numeric_segment_constant_is_loaded_once() {
-    let scratch = tempfile::tempdir().unwrap();
-    std::fs::write(scratch.path().join("a.ll"), IR).unwrap();
     for level in ["-Os", "-O2"] {
-        let output = Command::new(env!("CARGO_BIN_EXE_llrm-llc"))
-            .current_dir(scratch.path())
-            .args([level, "-mabi=cdecl", "--isel=dag", "-S", "-o", "-", "a.ll"])
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-        let asm = String::from_utf8_lossy(&output.stdout);
+        let asm = compiled(IR, level);
         assert_eq!(asm.matches("pop es").count(), 1, "{level}: {asm}");
+    }
+}
+
+/// A call between the loops may change ES: the second loop loads it again.
+#[test]
+fn test_a_segment_constant_is_loaded_again_after_a_call() {
+    let ir = IR
+        .replace("define i32 @both", "declare void @g() addrspace(1)\ndefine i32 @both")
+        .replace(
+            "label %sum, label %fill",
+            "label %mid, label %fill\nmid:\n  call addrspace(1) void @g()\n  br label %sum",
+        )
+        .replace("[ 0, %fill ]", "[ 0, %mid ]");
+    for level in ["-Os", "-O2"] {
+        let asm = compiled(&ir, level);
+        assert_eq!(asm.matches("pop es").count(), 2, "{level}: {asm}");
+    }
+}
+
+/// A store through another far pointer between the loops sets ES to that
+/// pointer's segment: the video segment is loaded into ES again after it.
+#[test]
+fn test_a_segment_constant_is_loaded_again_after_a_far_store() {
+    let ir = IR
+        .replace("@both(i16 %c)", "@both(i16 %c, ptr addrspace(1) %other)")
+        .replace(
+            "label %sum, label %fill",
+            "label %mid, label %fill\nmid:\n  store i8 1, ptr addrspace(1) %other\n  br label %sum",
+        )
+        .replace("[ 0, %fill ]", "[ 0, %mid ]");
+    for level in ["-Os", "-O2"] {
+        let asm = compiled(&ir, level);
+        let store = asm.find("mov byte ptr es:[bx], 1").unwrap_or_else(|| panic!("{level}: {asm}"));
+        assert!(asm[store..].contains("pop es"), "{level}: {asm}");
     }
 }
