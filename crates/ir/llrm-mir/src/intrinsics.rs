@@ -117,7 +117,8 @@ pub enum Intrinsic {
     IsFpClass,
     /// `llvm.fabs`, `llvm.sqrt` and their kin: a function of one float.
     Unary(FloatFunction),
-    /// `llvm.pow` and `llvm.atan2`: a function of two floats.
+    /// `llvm.pow`, `llvm.atan2`, `llvm.minnum` and `llvm.maxnum`: a function
+    /// of two floats.
     Binary(FloatBinary),
     /// Rounds to an integer as the rounding mode says: by default, to
     /// nearest, ties to even.
@@ -505,11 +506,16 @@ pub enum FloatFunction {
     Log10,
 }
 
-/// A function of two floats (`llvm.pow`, `llvm.atan2`).
+/// A function of two floats (`llvm.pow`, `llvm.atan2`, `llvm.minnum`,
+/// `llvm.maxnum`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FloatBinary {
     Pow,
     Atan2,
+    /// IEEE 754-2008 `minNum`: a NaN operand gives the other; -0 is below +0.
+    MinNum,
+    /// IEEE 754-2008 `maxNum`: a NaN operand gives the other; +0 is above -0.
+    MaxNum,
 }
 
 impl FloatBinary {
@@ -521,6 +527,26 @@ impl FloatBinary {
         match self {
             Self::Pow => x.powf(y),
             Self::Atan2 => x.atan2(y),
+            Self::MinNum | Self::MaxNum if x.is_nan() => y,
+            Self::MinNum | Self::MaxNum if y.is_nan() => x,
+            // `minnum`/`maxnum` of APFloat: of two zeros, the one of the sign
+            // asked.
+            Self::MinNum if x == y => {
+                if x.is_sign_negative() {
+                    x
+                } else {
+                    y
+                }
+            }
+            Self::MaxNum if x == y => {
+                if x.is_sign_positive() {
+                    x
+                } else {
+                    y
+                }
+            }
+            Self::MinNum => x.min(y),
+            Self::MaxNum => x.max(y),
         }
     }
 }
@@ -810,7 +836,7 @@ thread_local! {
     static PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-const TABLE: [Spec; 124] = [
+const TABLE: [Spec; 126] = [
     overflow("llvm.sadd.with.overflow", BinaryOp::Add, true),
     overflow("llvm.uadd.with.overflow", BinaryOp::Add, false),
     overflow("llvm.ssub.with.overflow", BinaryOp::Sub, true),
@@ -918,6 +944,20 @@ const TABLE: [Spec; 124] = [
     arithmetic(
         "llvm.atan2",
         Intrinsic::Binary(FloatBinary::Atan2),
+        Slot::Any(0),
+        &[Slot::Any(0), Slot::Any(0)],
+        Kind::Float,
+    ),
+    arithmetic(
+        "llvm.minnum",
+        Intrinsic::Binary(FloatBinary::MinNum),
+        Slot::Any(0),
+        &[Slot::Any(0), Slot::Any(0)],
+        Kind::Float,
+    ),
+    arithmetic(
+        "llvm.maxnum",
+        Intrinsic::Binary(FloatBinary::MaxNum),
         Slot::Any(0),
         &[Slot::Any(0), Slot::Any(0)],
         Kind::Float,

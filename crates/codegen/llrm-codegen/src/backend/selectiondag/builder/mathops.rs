@@ -219,6 +219,8 @@ impl Builder<'_> {
                 let code = match function {
                     FloatBinary::Pow => ISD::FPow,
                     FloatBinary::Atan2 => ISD::FAtan2,
+                    FloatBinary::MinNum => ISD::FMinNum,
+                    FloatBinary::MaxNum => ISD::FMaxNum,
                 };
                 let second = self.get_value(instruction.operands[1])?;
                 self.dag.get_node_flags(code, dest, &[first, second], flags)

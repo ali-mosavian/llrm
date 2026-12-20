@@ -914,6 +914,25 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         Ok(())
     }
 
+    /// `expandFMINNUM_FMAXNUM` and `createSelectForFMINNUM_FMAXNUM`: with no
+    /// NaNs, a select of the smaller (larger) operand; else `None`, the
+    /// routine (`fmin`, `fmax`). No target here has `FMINNUM_IEEE` or
+    /// `FMINIMUM`, the pin's two earlier forms.
+    fn expand_fminnum_fmaxnum(
+        &mut self,
+        node: SDValue,
+    ) -> Option<SDValue> {
+        let vt = self.dag.value_type(node);
+        if vt.is_vector() || !self.dag.node(node).flags.has(SDNodeFlags::NO_NANS) {
+            return None;
+        }
+        let (lhs, rhs) = (self.dag.operand(node, 0), self.dag.operand(node, 1));
+        let below = if self.dag.opcode(node) == ISD::FMinNum { CondCode::SetLt } else { CondCode::SetGt };
+        let code = self.dag.get_cond_code(below);
+        let flags = self.dag.node(node).flags;
+        Some(self.dag.get_node_flags(ISD::SelectCC, vt, &[lhs, rhs, lhs, rhs, code], flags))
+    }
+
     /// `ConvertNodeToLibcall` for a constrained FP node (`ExpandFPLibCall`,
     /// the `STRICT_SINT_TO_FP`, `STRICT_FP_TO_SINT`, `STRICT_FP_ROUND` and
     /// `STRICT_FP_EXTEND` cases): the routine is called on the node's own
@@ -2026,6 +2045,7 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
             ISD::FNeg => Some(vec![self.expand_fneg(node)]),
             ISD::FAbs => Some(vec![self.expand_fabs(node)]),
             ISD::FCopySign => Some(vec![self.expand_fcopysign(node)]),
+            ISD::FMinNum | ISD::FMaxNum => self.expand_fminnum_fmaxnum(node).map(|selected| vec![selected]),
             // `LegalizeDAG.cpp#L3881`.
             ISD::IsFpClass => {
                 let op = self.dag.operand(node, 0);
