@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/loopvectorizeplan.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/loopvectorizeplan.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/loopvectorizeplan.rs sha256:f6ee4169f10496661853ffa8898431776f249b3be987162f867c39fb09fed54d -->
+<!-- src: crates/opt/llrm-transforms/src/loopvectorizeplan.rs sha256:d6ac150aeabc82fa46169982f9d170603891856cfd296c5ee2aca46a999a5909 -->
 
 # loopvectorizeplan
 
@@ -51,8 +51,8 @@ trip count allows 120 trips of 16).
   divisibility test against the largest VF before any smaller one are not
   translated: the divisibility is tested on the chosen VF x IC. Exit: VEC3
   (LV-X3, 2026-11-20).
-- VP9 DEVIATE (owner arm64-vec, exit: the pin's -O2 cost model gains it, or
-  2026-12-31): a target's driver row may turn on gcc's
+- DEVIATE VP9 (owner arm64-vec, exit 2026-12-31, or earlier when the pin's
+  -O2 cost model gains it): a target's driver row may turn on gcc's
   `vect-cost-model=very-cheap` at -O2 (`-fllrm-vect-very-cheap`): a loop of
   an unknown trip count is planned only if VF x IC divides it, which nothing
   says, so none is: no scalar epilogue, as for `optsize` (VP6), where the
@@ -60,7 +60,7 @@ trip count allows 120 trips of 16).
   vectorizes those (particle -O2: 9,311 clocks vectorized, 73,733 with the
   101 trips left scalar). Not an arm64 default (one binary, 4c69dd88bd,
   switch on against off): QB -O2/-O3 bytes -2.0%/-1.9% (12 of 126 modules,
-  none grows; a QB module 2,104 to 644 B) and the 14 QB programs' instructions
+  none grows; `table.c` 2,104 to 644 B) and the 14 QB programs' instructions
   flat (-0.04%, A/A 0), but `bench/` kernels run +233% (sfm16_float), +80%
   (recsum), +46% (stft_single), +20% (sieve) instructions and tests/run/c
   +97% (vla_stack_restored). The losers' counts are large at run time

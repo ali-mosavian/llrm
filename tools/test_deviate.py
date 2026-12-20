@@ -1,6 +1,7 @@
 """The DEVIATE reader and scan (tools/deviate.py): a deviation names an owner and an exit; the one with an owner nobody has, no exit, or an exit in the past is a problem."""
 
 import datetime
+import pathlib
 import subprocess
 
 import deviate
@@ -398,6 +399,13 @@ def test_a_baselined_idless_marker_passes_and_a_new_one_fails():
     (new,) = deviate.read(IDLESS, "b.rs")
     bad, _ = deviate.check({old.id: old, new.id: new}, TODAY, OWNERS, set(), {old.id})
     assert [line.split(" | ")[0] for line in bad] == [new.id]
+
+
+def test_the_baseline_keeps_no_idless_marker_past_its_card_date():
+    """Seven id-less markers sat in the baseline with no date; every one needs an id and a row or an `until`."""
+    text = (pathlib.Path(deviate.__file__).parent / "deviate_baseline.txt").read_text()
+    undated = [line for line in text.splitlines() if line.startswith(deviate.NO_ID) and " until " not in line]
+    assert undated == []
 
 
 def test_prose_around_a_marker_is_not_an_idless_marker():
