@@ -36,11 +36,19 @@ Fast check (no linking, about 30 s): `tools/xbuild.sh --check x86_64-pc-windows-
 One `llrm-<target>-<sha>.tar.gz` per target:
 
 ```
-bin/    the llrm binaries and llrm-clang
+bin/    the llrm binaries, llrm-clang, llrm-clang-m16, llrm-clang-m68k
 lib/clang/<version>/include/    clang's resource headers
 ```
 
-`llrm-cc` runs the first of: the target's own clang variable, `LLRM_PIN_CLANG`, `llrm-clang` in its own directory. The clang is the pinned one, cross-built with zig (host table generators first, `-sectcreate` and `-lrt` dropped from the link). The macOS clang was built but never run: it needs a first run on a Mac, including the pin check (`llrm-clang --version` must name the pin's commit).
+`llrm-cc` runs the first of: the target's own clang variable, `LLRM_PIN_CLANG`, `llrm-clang` in its own directory, then the tree `toolchain/clangbuild.sh` builds under the cache directory. A row with its own clang variable (m16, m68k) uses `llrm-clang-m16` or `llrm-clang-m68k` there instead. z80 and 6502 use the plain pin; wasm has no fork in the archive. The clang is the pinned one, cross-built with zig (host table generators first, `-sectcreate` and `-lrt` dropped from the link). The Open Watcom tree is not in the archive: the DOS and `x86_*-wat` rows need it, and `tools/ow-fetch.sh` makes it under `$XDG_CACHE_HOME/llrm` (else `~/.cache/llrm`). The macOS clang was built but never run: it needs a first run on a Mac, including the pin check (`llrm-clang --version` must name the pin's commit).
+
+### One clang instead of three
+
+Unifying the pin, the m16 fork and the m68k patch into one clang is on hold: it needs a fork change in the fork's own repository.
+
+A replay on a Linux host checked it. The integration suite's clang commands were recorded and run through the plain pin and through the fork plus the m68k patch, each as IR and as assembly. A/A (the plain pin twice) matched 369 of 369, and a different clang changed 367 of 367. 106 host-triple units differ: the fork honours `#pragma aux NAME "LINK"`, so the QB runtime's symbols are renamed. 2 differ only in DWARF string offsets, from the longer producer string.
+
+Not covered, so not parity: the m16 and m68k rows, 6502, 65c02, z80, wasm, DOS and `x86_*-wat` (no Open Watcom tree), arm64-macos, and the inputs of `bench/` and the examples.
 
 ## Limits
 
