@@ -1766,6 +1766,39 @@ impl<'a> TypeLegalizer<'a> {
                 let element = self.dag.get_any_ext_or_trunc(element, to.element());
                 self.dag.get_node(ISD::InsertVectorElt, to, &[vector, element, self.dag.operand(value, 2)])
             }
+            ISD::VAArg => {
+                // `PromoteIntRes_VAARG`: the argument is passed as as many
+                // registers as the type takes (`getNumRegisters`), each one
+                // read as the register type, then or'd together in the
+                // promoted type.
+                let mut register = vt;
+                while self.tli.types.type_conversion(register).0 != TypeAction::Legal {
+                    register = self.tli.types.type_conversion(register).1;
+                }
+                let (bits, count) = (register.size_in_bits(), vt.size_in_bits().div_ceil(register.size_in_bits()));
+                let (mut chain, list, source) =
+                    (self.dag.operand(value, 0), self.dag.operand(value, 1), self.dag.operand(value, 2));
+                let align = self.dag.operand(value, 3);
+                let mut parts = Vec::new();
+                for _ in 0..count {
+                    let part =
+                        self.dag.get_node_multi(ISD::VAArg, &[register, EVT::OTHER], &[chain, list, source, align]);
+                    chain = SDValue { node: part.node, res: 1 };
+                    parts.push(SDValue { node: part.node, res: 0 });
+                }
+                if self.dag.config().big_endian {
+                    parts.reverse();
+                }
+                let mut joined = self.dag.get_node(ISD::ZeroExtend, to, &[parts[0]]);
+                for (at, part) in parts.iter().enumerate().skip(1) {
+                    let part = self.dag.get_node(ISD::ZeroExtend, to, &[*part]);
+                    let by = self.shift_amount(to, at as u32 * bits);
+                    let part = self.dag.get_node(ISD::Shl, to, &[part, by]);
+                    joined = self.dag.get_node(ISD::Or, to, &[joined, part]);
+                }
+                self.replace_value_with(SDValue { node: value.node, res: 1 }, chain);
+                joined
+            }
             op => return Err(LegalizeError::Unsupported { op, ty: vt, what: "promote result" }),
         };
         self.set_promoted_integer(value, result);
