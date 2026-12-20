@@ -834,6 +834,28 @@ impl SelectionDAG {
         self.use_count_up_to(node, 2) == 1
     }
 
+    /// `SDNode::hasPredecessor`: whether `target` is reached from `node`
+    /// through operands.
+    pub fn has_predecessor(
+        &self,
+        node: u32,
+        target: u32,
+    ) -> bool {
+        let mut seen = HashSet::default();
+        let mut work = vec![node];
+        while let Some(at) = work.pop() {
+            for op in &self.nodes[at as usize].ops {
+                if op.node == target {
+                    return true;
+                }
+                if seen.insert(op.node) {
+                    work.push(op.node);
+                }
+            }
+        }
+        false
+    }
+
     /// `SDValue::hasOneUse`: one operand of one node reads this result
     /// (`hasNUsesOfValue(1, ResNo)`); `has_one_use` counts every result.
     pub fn has_one_use_of_value(

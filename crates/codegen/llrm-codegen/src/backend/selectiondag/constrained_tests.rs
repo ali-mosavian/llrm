@@ -337,3 +337,28 @@ fn constrained_forms_select_to_sse_at_m64() {
         assert!(names.iter().any(|name| name == want), "{call}: wanted {want}: {names:?}");
     }
 }
+
+/// A strict `fptrunc` passed to a call: `callseq_start` follows the strict
+/// node's chain and the argument store follows `callseq_start`. Fusing the
+/// two into one truncating store (DEVIATE SD260) chained `callseq_start` on
+/// the fused store and the store on it, and the scheduler panicked ("the
+/// scheduling graph has a dependence cycle", a QB module at m32). The store
+/// through a pointer still fuses.
+#[test]
+fn a_strict_fptrunc_passed_to_a_call_is_selected() {
+    use super::dag_function::selected;
+    let names = |body: &str| {
+        let text = format!(
+            "{HEAD}declare i32 @take(float)\ndefine i32 @f(x86_fp80 %x, ptr %p) strictfp {{\n  %r = call float @llvm.experimental.constrained.fptrunc.f32.f80(x86_fp80 %x, metadata !\"round.dynamic\", metadata !\"fpexcept.strict\") strictfp\n{body}\n}}\ndeclare float @llvm.experimental.constrained.fptrunc.f32.f80(x86_fp80, metadata, metadata)\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let done = selected(&module, "f", &llrm_x86_m32::M32, crate::backend::cpu::profile("486").expect("a cpu"), &[])
+            .unwrap_or_else(|why| panic!("{}", why.0));
+        done.body.insns().iter().filter_map(|i| i.what.as_ref()?.name.as_deref().map(str::to_owned)).collect::<Vec<_>>()
+    };
+    let passed = names("  %c = call i32 @take(float %r) strictfp\n  ret i32 %c");
+    assert!(passed.iter().any(|n| n == "call"), "{passed:?}");
+    let stored = names("  store float %r, ptr %p\n  ret i32 0");
+    let count = |name: &str| stored.iter().filter(|n| n.as_str() == name).count();
+    assert_eq!((count("fld"), count("fst")), (1, 1), "{stored:?}");
+}
