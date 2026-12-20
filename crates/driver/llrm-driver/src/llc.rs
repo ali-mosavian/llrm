@@ -544,8 +544,8 @@ fn library_convention(
     watcom.then(|| bound.target.calling().by_number(llrm_mir::opcode::WATCALL)).flatten().unwrap_or(default)
 }
 
-/// The C library's rounding routines, in the convention and spelling a call
-/// the source declared would have: what `llvm.floor` and its family become
+/// The C library's math routines, in the convention and spelling a call the
+/// source declared would have: what `llvm.floor`, `llvm.tan` or `frem` become
 /// where the target has no instruction for them. A C program that made one
 /// called the routine, so its runtime has it.
 fn libm_calls(
@@ -553,9 +553,9 @@ fn libm_calls(
     format: &str,
 ) -> Vec<(String, u32, String)> {
     let number = llrm_target::calling::Calling::number_of(default.cc.as_deref()).unwrap_or(0);
-    llrm_codegen::backend::libmcalls::routines(number, |name| {
-        default.decorated(format, name).unwrap_or_else(|| name.to_owned())
-    })
+    llrm_codegen::backend::selectiondag::actions::libm_names()
+        .map(|name| (name.to_owned(), number, default.decorated(format, name).unwrap_or_else(|| name.to_owned())))
+        .collect()
 }
 
 /// The soft-float routines, spelled as the C compiler spells a definition of
