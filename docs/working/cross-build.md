@@ -44,11 +44,18 @@ lib/clang/<version>/include/    clang's resource headers
 
 ### One clang instead of three
 
-Unifying the pin, the m16 fork and the m68k patch into one clang is on hold: it needs a fork change in the fork's own repository.
+Not adopted: one clang for the pin, the m16 fork and the m68k patch. The fork would have to change in its own repository first.
 
-A replay on a Linux host checked it. The integration suite's clang commands were recorded and run through the plain pin and through the fork plus the m68k patch, each as IR and as assembly. A/A (the plain pin twice) matched 369 of 369, and a different clang changed 367 of 367. 106 host-triple units differ: the fork honours `#pragma aux NAME "LINK"`, so the QB runtime's symbols are renamed. 2 differ only in DWARF string offsets, from the longer producer string.
+Two replays on a Linux host recorded the clang commands `llrm-cc` issues and ran each through the reference clang of its row and through the unified clang, as IR (and as assembly for x86). Controls: the reference twice matched on every sampled unit, and a different clang changed every sampled unit.
 
-Not covered, so not parity: the m16 and m68k rows, 6502, 65c02, z80, wasm, DOS and `x86_*-wat` (no Open Watcom tree), arm64-macos, and the inputs of `bench/` and the examples.
+- Replay 1 (the integration suite's commands, 369 units): 106 host-triple units differ, because the fork honours `#pragma aux NAME "LINK"` and renames the QB runtime's symbols; 2 differ only in DWARF string offsets.
+- Replay 2 (384 C inputs on all 23 rows, 11904 units, repeated with a stamped `llrm-cc` and the same 6922 commands): 6808 identical, 15 differ, 5081 not comparable because the reference clang itself refuses (missing headers, no backend for assembly). All 15 are one fixture: the fork crashes on a Watcom inline-code `#pragma aux` with a register result on a non-16-bit target; the plain pin ignores the pragma.
+
+Unifying needs a `#pragma aux` that is Watcom-only and never crashes elsewhere.
+
+Stamps: pin `d1106deb71cc`, m16 fork `1f5727ac`, m68k `0a5317ce`, unified (fork plus `m68k-linux.patch`) `4ff904660e6f`, `llrm-cc` `5a23c855de`.
+
+Not covered, so not parity: assembly for the m16, m68k and code16 rows; 6502, 65c02 and z80 beyond the clang front end; wasm; arm64-macos beyond the front end; the inputs of `bench/` and the examples; the integration suite's own pass and fail set.
 
 ## Limits
 
