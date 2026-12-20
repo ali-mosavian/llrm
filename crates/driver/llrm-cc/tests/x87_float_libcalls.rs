@@ -27,6 +27,8 @@ const BUILTINS: &[(&str, &str)] = &[
     ("exp10", "x"),
     ("log10", "x"),
     ("fmod", "x, y"),
+    ("fmin", "x, y"),
+    ("fmax", "x, y"),
 ];
 
 fn source(call: impl Fn(&str, &str) -> String) -> String {

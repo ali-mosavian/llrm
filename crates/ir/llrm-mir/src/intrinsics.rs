@@ -527,27 +527,36 @@ impl FloatBinary {
         match self {
             Self::Pow => x.powf(y),
             Self::Atan2 => x.atan2(y),
-            Self::MinNum | Self::MaxNum if x.is_nan() => y,
-            Self::MinNum | Self::MaxNum if y.is_nan() => x,
-            // `minnum`/`maxnum` of APFloat: of two zeros, the one of the sign
-            // asked.
-            Self::MinNum if x == y => {
-                if x.is_sign_negative() {
-                    x
-                } else {
-                    y
-                }
-            }
-            Self::MaxNum if x == y => {
-                if x.is_sign_positive() {
-                    x
-                } else {
-                    y
-                }
-            }
-            Self::MinNum => x.min(y),
-            Self::MaxNum => x.max(y),
+            Self::MinNum | Self::MaxNum => min_num_or_max_num(self == Self::MaxNum, x, y),
         }
+    }
+}
+
+/// APFloat's `minnum` and `maxnum`: a signalling NaN comes back quieted, a
+/// quiet NaN gives the other operand, and of two zeros -0 is the lesser.
+fn min_num_or_max_num(
+    max: bool,
+    x: f64,
+    y: f64,
+) -> f64 {
+    const QUIET: u64 = 1 << 51;
+    let signalling = |v: f64| v.is_nan() && v.to_bits() & QUIET == 0;
+    if signalling(x) || signalling(y) {
+        return f64::from_bits(if signalling(x) { x } else { y }.to_bits() | QUIET);
+    }
+    if x.is_nan() {
+        return y;
+    }
+    if y.is_nan() {
+        return x;
+    }
+    if x == 0.0 && y == 0.0 && x.is_sign_negative() != y.is_sign_negative() {
+        return if x.is_sign_negative() != max { x } else { y };
+    }
+    match max {
+        false if y < x => y,
+        true if x < y => y,
+        _ => x,
     }
 }
 
