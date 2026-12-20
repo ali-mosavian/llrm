@@ -33,7 +33,7 @@ fn body<'a>(
     text.split(start.as_str()).nth(1).and_then(|rest| rest.split(end.as_str()).next()).expect("a body")
 }
 
-/// QB rtinit.c at -O2 and -O3 was 766 B against clang's 238: `run_down`, a walk
+/// A QB module at -O2 and -O3 was 766 B against clang's 238: `run_down`, a walk
 /// down a list that calls itself first, was copied into itself and into
 /// `qb_dispatch` (nine bodies in a chain of `test; mov [rsp+x]`) for a call
 /// that runs once per component at start-up. One indirect call per copy: nine

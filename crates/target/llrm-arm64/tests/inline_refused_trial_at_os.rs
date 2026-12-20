@@ -1,6 +1,6 @@
 //! DEVIATE OS-INLINE-TRIAL: at -Os a call the size guard refuses and the pin's
 //! cost accepts is built inlined too, and kept where the finished code is
-//! smaller. QuickrBasic gline.c -Os: `outside` (3 sites) and `cut` (2) stayed
+//! smaller. A QB module -Os: `outside` (3 sites) and `cut` (2) stayed
 //! calls, 1,436 B against 1,292 B with them inlined.
 
 use std::process::Command;
@@ -57,7 +57,7 @@ fn a_refused_call_stays_where_inlining_it_grows_the_object() {
 /// A function that ends in `unreachable` is not a call: counting it as one
 /// left the module's call-weighted work unreadable (NaN), and every refused
 /// inline of the module was put back (gline.c with a trap path: 1,436 B, not
-/// 1,292 B; in QuickrBasic double.c, file.c, sema.c, exec.c and using.c).
+/// 1,292 B; in five QB modules).
 #[test]
 fn a_function_with_an_unreachable_end_does_not_stop_the_trial() {
     let asm = assembly(include_str!("data/gline_os_unreachable.ll"), true);

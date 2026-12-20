@@ -226,7 +226,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // only while their count is under MOVE_RATIO, 3 when optimising for
         // size (i386.h:1866; `set_ratio_size` above is the memset side),
         // else `rep movs`; the pin's four pairs (`MaxStoresPerMemcpyOptSize`)
-        // copied a 13-byte name as 8 moves (QB dialog.c `find`: 38 B against
+        // copied a 13-byte name as 8 moves (a QB module: 38 B against
         // 7).
         max_stores_per_memcpy_opt_size: 2,
         sdiv_pow2_stays_at_size: false,
@@ -270,7 +270,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         backward_threading: false,
         // DEVIATE SINK-COMMON-SIZE-M32 (owner x86-m32, exit 2026-12-31): the
         // pin sinks common code in the late `SimplifyCFG` only; gcc's
-        // crossjumping merges the tails of copies at size. QB synth.c m32 Os
+        // crossjumping merges the tails of copies at size. A QB module m32 Os
         // 35,527 -> 11,814 B, identical output (row M32-SINK-COMMON-SIZE).
         sink_common_at_size: true,
         // DEVIATE LATE-MEMCPYOPT-SIZE (owner x86-m32, exit 2027-03-13): see
@@ -990,7 +990,7 @@ mod tests {
         assert!(tuning.unroll_trial_at_o1.is_none() && tuning.unroll_trial_nests_only);
     }
 
-    /// QuickrBasic `repl.c` -O2: ipa-cp cloned `read_file` eight times (a
+    /// A QB module at -O2: ipa-cp cloned `read_file` eight times (a
     /// recursion whose chain benefit compounds, 3e12 for 40 clocks a call):
     /// 16,336 B against 10,738 B with `-fno-ipa-cp-clone`, gcc 6,025. gcc and
     /// the pin make no clone at -O2, and the m32 makes none at -O3 either

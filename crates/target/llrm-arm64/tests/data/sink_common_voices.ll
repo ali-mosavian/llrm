@@ -1,4 +1,4 @@
-; Three inlined copies of a loop that differ in one constant: clang -Os -Xclang -disable-llvm-passes (QB synth.c voice_run, reduced).
+; Three inlined copies of a loop that differ in one constant: clang -Os -Xclang -disable-llvm-passes (a QB function, reduced).
 ; ModuleID = 's.c'
 source_filename = "s.c"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"

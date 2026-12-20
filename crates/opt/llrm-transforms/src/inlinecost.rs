@@ -79,9 +79,9 @@
 //!   (`Tti::opt_size_inline_guard_yields_to_inlinehint`, arm64 and x86-m32:
 //!   yes): the pin's `updateThreshold` raises the threshold to
 //!   `InlineHintThreshold` (325) there, and its cost under that is the verdict
-//!   (QuickrBasic operands.c -Os `hot_operand` into `hot_int`, 26 units against
-//!   two 3-unit calls: 15,344 -> 10,400 B, the pin's 9,464). The guard still
-//!   holds for a callee with no hint.
+//!   (a QB module -Os `hot_operand` into `hot_int`, 26 units against two 3-unit
+//!   calls: 15,344 -> 10,400 B, the pin's 9,464). The guard still holds for a
+//!   callee with no hint.
 //! - INLINEHINT-GROWTH-TRIAL (beyond the pin; gcc's `-Os` inliner takes a
 //!   callee only while the unit does not grow, `ipa-inline.cc`
 //!   `want_inline_small_function_p` over `estimate_edge_growth`; owner x86-m64,
@@ -2683,7 +2683,7 @@ impl<'a> Analyzer<'a> {
             return false;
         }
         // a copy the site folds away to nothing is free: nothing to outline
-        // (QB exec.c: 430 such sites of `hot_size`/`hot_fsize`, the trial
+        // (a QB module: 430 such sites of `hot_size`/`hot_fsize`, the trial
         // compile +9016 B and a quarter of the trial's compile cost)
         if tti.opt_size_inline_outline_skips_folded_copies() && self.size_units - self.folded_caller_stores() <= 0 {
             return false;

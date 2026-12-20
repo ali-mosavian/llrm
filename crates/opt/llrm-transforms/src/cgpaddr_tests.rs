@@ -614,7 +614,7 @@ pos:
 /// An address that is also stored as a value (`store ptr %q, ...`) stays one
 /// register: sinking it made a `gep` in the load's block and left the first for
 /// the store, so the post-indexed load could not take the base's increment
-/// (QB operands.c, arm64 -Os, +4 B in about 50 functions). The pin's
+/// (a QB module, arm64 -Os, +4 B in about 50 functions). The pin's
 /// `isProfitableToFoldIntoAddressingMode` refuses to fold an address with a use
 /// that is not a memory access.
 #[test]
@@ -665,7 +665,7 @@ b2:
     assert_eq!(after.matches("getelementptr").count(), 1, "the address is made once: {after}");
 }
 
-/// QB `double.c` `dubl_fn`: the address two cold error paths passed on was
+/// A QB module: the address two cold error paths passed on was
 /// made before the call both follow, so it held a saved register on the hot
 /// path (`lea r14`, a `push` and a `pop`: 64 instructions a call against the
 /// pin's 59). The pin makes it in each cold path (`optimizeCallInst`).

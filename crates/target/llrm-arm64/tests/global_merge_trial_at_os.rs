@@ -71,7 +71,7 @@ fn a_larger_unmerged_object_is_put_back_however_much_less_it_runs() {
     assert!(!keeps_unmerged(nbody.0, nbody.1));
 }
 
-/// QuickrBasic prnval.c -Os: the merged base was held across a call (a
+/// A QB module -Os: the merged base was held across a call (a
 /// callee-saved register and a frame), 12 B larger; the compile without the
 /// merge is the smaller object.
 #[test]

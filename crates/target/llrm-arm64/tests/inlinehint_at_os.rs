@@ -20,7 +20,7 @@ fn calls_leaf(hint: &str) -> bool {
     std::fs::read_to_string(&output).unwrap().lines().any(|line| line.trim() == "bl leaf" || line.trim() == "b leaf")
 }
 
-/// QuickrBasic operands.c -Os: `hot_operand` (`static inline`, 26 units
+/// A QB module -Os: `hot_operand` (`static inline`, 26 units
 /// against two 3-unit calls) stayed a call under the by-size bound, the pin
 /// inlines it at cost 115 under its hint threshold 325: 15,344 B against
 /// 9,464 B.

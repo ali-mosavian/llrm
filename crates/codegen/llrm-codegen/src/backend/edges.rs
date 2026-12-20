@@ -75,13 +75,13 @@ pub struct SplitGain {
 /// (`MachineSinking::isWorthBreakingCriticalEdge`,
 /// `MachineLoop::getOrCreatePreheader`, `SplitPHIEdges`) for speed, and the
 /// block's jump only grows the code unless it spares copies: x86_32 -Os
-/// div_constants_long +42 instructions without the split, arm64 QB gline.c
+/// div_constants_long +42 instructions without the split, arm64 a QB module
 /// +32 B with it. At size a split is made where the copies it spares cost
 /// more than the jump and the instructions made again, by the target's own
 /// sizes; the blocks of edges that sink one instruction into one successor
 /// are priced as one (`MachineSink::price_pending`). `bytes`: none where the
 /// phase has no copy to spare (a preheader). Recorded measure: x86_32 -Os
-/// div_constants_long and arm64 QB gline.c, as above; re-measure by
+/// div_constants_long and arm64 a QB module, as above; re-measure by
 /// 2027-01-07, owner arm64.
 pub fn may_split_for_size(
     size: bool,

@@ -1,5 +1,5 @@
 //! `word` costs 150 at both of its calls, a loop each. A -O2 bar of 150 left
-//! it a call (QB indent.c -O2 and 39 more modules smaller by 23,068 B, at
+//! it a call (a QB module -O2 and 39 more modules smaller by 23,068 B, at
 //! more executed instructions than the pin's bar). Needs `LLRM_PIN_CLANG` and
 //! `LLRM_LLC`.
 

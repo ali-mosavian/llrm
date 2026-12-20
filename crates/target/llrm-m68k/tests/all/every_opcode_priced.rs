@@ -1,4 +1,4 @@
-//! `divsl.l %d0, %d0:%d1` was in no clock table: `exec_loop` (QB `exec.c`,
+//! `divsl.l %d0, %d0:%d1` was in no clock table: `exec_loop` (a QB module,
 //! 99.9% of its backend) could not be priced, so every priced trial on it kept
 //! nothing. Every instruction the backend prints is priced on each CPU that has
 //! it.

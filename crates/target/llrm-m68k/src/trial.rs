@@ -804,7 +804,7 @@ mod weights {
     }
 
     /// The CFG was one node per instruction: +1.0% compile instructions on
-    /// QB comp.c at -O1 for the same weights. A straight run is one block.
+    /// A QB module at -O1 for the same weights. A straight run is one block.
     #[test]
     fn a_straight_run_of_instructions_is_one_block() {
         let mut items = vec![label("H")];

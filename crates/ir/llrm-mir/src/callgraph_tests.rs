@@ -122,7 +122,7 @@ b0:
     assert!(!found.contains(&id(&module, "exported")) && !found.contains(&id(&module, "taken")));
 }
 
-/// QuickrBasic operands.c -Os: a copy of `hot_op` made `call %f` a call of
+/// A QB module -Os: a copy of `hot_op` made `call %f` a call of
 /// `@leaf`, and the `!callees` list it carried still named `@leaf` and
 /// `@direct`: both stayed address-taken, so `@leaf`'s only call was not its
 /// last (+5,872 B of wrappers kept). A list no indirect call carries is no use.

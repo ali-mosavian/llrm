@@ -1237,7 +1237,7 @@ fn a_module_level_uselistorder_directive_is_read_and_dropped() {
 /// Clang writes the use list of an aggregate constant too (`uselistorder
 /// %struct.DevVoice { i32 0, i16 2048 }, { 1, 0 }`). The reader stopped at the
 /// close of the constant's braces and refused the `, { 1, 0 }` that follows
-/// ("unexpected `,` at the top level"): QuickrBasic `qb/play.c` did not
+/// ("unexpected `,` at the top level"): a QB module did not
 /// compile on arm64.
 #[test]
 fn a_module_level_uselistorder_of_an_aggregate_constant_is_read_and_dropped() {

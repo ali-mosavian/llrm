@@ -92,7 +92,7 @@ store {ty} %a, ptr %r, align {size}\n  %q = getelementptr inbounds i8, ptr %o, i
 
 /// The pin refuses a store chain of two bytes ("Vectorization infeasible as
 /// MaxVF (2) < MinVF (4)", `getStoreMinimumVF`); ours floored every chain at 2
-/// and made a `<2 x i8>` load and store (QB `suggest.c` sugg_find, +32 B -O3).
+/// and made a `<2 x i8>` load and store (a QB module, +32 B -O3).
 #[test]
 fn a_pair_of_byte_copies_stays_scalar() {
     let text = run(&copy_pair("i8", 1));

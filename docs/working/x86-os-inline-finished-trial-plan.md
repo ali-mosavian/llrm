@@ -2,7 +2,7 @@
 
 Class: at `-Os` the SZ1/D11 size guard (`inline_size_guard_at_size`) keeps a call the pin's `OptSizeThreshold` 50 would inline, when the units say the code grows. The module is then smaller than the best bar and slower on a hot path. Row `QB-OS-STRINGS-INLINE` (owner x87, exit 2027-01-31) is one instance; no `strg_*` name appears below.
 
-## Evidence (m64 Os, QB `string.c`, same build, only the compiler differs)
+## Evidence (m64 Os, a QB module, same build, only the compiler differs)
 - String allocation `a$ + "x"` over a literal store: ours 251, pin clang 222 instructions (+13%), perf and callgrind agree. `bench_test.py` ALLOC_BUDGET 228 is an arm64-macOS guard, not this comparison.
 - Raw: pin clang's IR has 0 calls of `strg_get`, ours 7; the two small callees are inlined by clang, out of line in ours (59 instructions per pass).
 - Bytes: `string.o` .text ours 2,878, clang 3,284, gcc-15 3,482 (-12.4% under the best bar). Only clocks break the Os rule.

@@ -131,7 +131,7 @@ TL;DR: on the same pin-front-end IR, the loop-unroll verdicts match on 275 of 32
 
 TL;DR: `chai_chain` is +199 B (+25%) as a function but the module is +74 B (+3.3%): smaller helpers offset it; no one pass explains the function.
 
-Bar: gcc 15.2.0 (Ubuntu 15.2.0-4ubuntu4), `-Os -m64 -fno-unwind-tables -fcf-protection=none -fPIE`; ours `llrm-cc -Os` on QB `src/core/vm/chain.c`.
+Bar: gcc 15.2.0 (Ubuntu 15.2.0-4ubuntu4), `-Os -m64 -fno-unwind-tables -fcf-protection=none -fPIE`; ours `llrm-cc -Os` on a QB module.
 
 - Module `.text`: ours 2,343 B; gcc-15 2,191 + 78 in `.text.unlikely` = 2,269 B.
 - Per function (ours / gcc-15): `chai_chain` 978 / 779; `put_string` 74 / 126; `get_string` 105 / 163; `fault_error` 42 / 78; `arry_esize` 146 / 123; `grow_room` 120 / 110; `chai_cmn` 661 / 657.

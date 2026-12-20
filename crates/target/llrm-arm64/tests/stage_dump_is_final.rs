@@ -2,7 +2,7 @@
 //! trial compiles the module again with a decision reversed and puts it back
 //! where the object is not smaller; every compile wrote the stages
 //! (`LLRM_MIR_STAGES`), so after a put-back trial the last stage was the
-//! reversed one (QB operands.c: `hot_int` a call in the dump, inlined in the
+//! reversed one (a QB module: `hot_int` a call in the dump, inlined in the
 //! object, and every comparison made on the dump wrong).
 
 use std::path::Path;
