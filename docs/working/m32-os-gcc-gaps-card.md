@@ -9,3 +9,13 @@ Measured at bf42a808c8 by whole bytes (text, rodata, data) against the best of g
    - Building the outline pair on the base (one extra build): 0 public objects change; one QB module is -8 B; compile instructions +3.30% x86_32-linux, +3.05% x86_32-wat, +3.23% on the QB modules. x86_64 is unchanged: the pair is never active there.
 2. **gcc IPA clones, 14 modules, +1,262 B.** IPA-CP, IPA-SRA and partial inlining (`.constprop`, `.isra`, `.part`). The pin has none of them; not built.
 3. **Code equal to the pin's, 14 modules, +333 B.** One example: a field reloaded after a store through a pointer to it. gcc's alias analysis drops the reload; the pin keeps it, as ours does.
+
+## m64
+
+Measured at bf42a808c8, as above. m64 -Os is 0.910 of the per-module best (347,737 B against 382,124 B). 54 of 126 modules are above it, 3,678 B in total; gcc is the best in 51. No module on m64 or m32 is above the pin's clang.
+
+1. **Small inline helpers, 3 modules, +232 B.**
+2. **gcc IPA clones, 22 modules, +2,662 B.**
+3. **Other, 29 modules, +784 B.** In one QB module gcc inlines a 29 B two-site helper, making one function 43 B. Ours keeps the calls: 82 B (the pin's: 74 B).
+
+The inline choice differs in both directions: on m32 gcc keeps helpers we inline (group 1), and here it inlines one we keep. A rule that moves the choice one way would lose the other. No head.
