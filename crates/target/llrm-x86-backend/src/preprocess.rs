@@ -124,6 +124,13 @@ fn strict_truncating_store(
     if info.volatile || info.mem_vt != to {
         return false;
     }
+    // A store that already follows the strict chain (a call argument's, after
+    // `callseq_start`) cannot also take its place: that is a chain cycle. The
+    // pin's route through a stack temporary stays.
+    let store_chain = dag.operand(store, 0).node;
+    if store_chain == node || dag.has_predecessor(store_chain, node) {
+        return false;
+    }
     // The builder keeps a constrained node on the pending chain, apart from the
     // store's own: the new store follows both, and takes the strict node's
     // place in the pending chain.
