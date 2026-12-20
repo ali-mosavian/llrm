@@ -1428,7 +1428,7 @@ fn items_once(
         crate::narrow::merge_logic_immediates(&mut function, &assignment);
         crate::narrow::copied_masks_as_extensions(&mut function, &assignment);
         crate::consts::materialize_constants(&mut function, &assignment, cpu, wants_size);
-        crate::constreg::constant_into_destination(&mut function, &assignment);
+        crate::constreg::constant_into_destination(&mut function, &assignment, cpu, wants_size);
         // DEVIATE M68K-POSTALLOC-ORDER (owner m68k, exit 2027-03-13, review 2027-01-14): the pin selects
         // the 32-bit immediate form at isel (M68kInstrArithmetic.td L993-998) and has neither pass. Rule: a
         // better-form rewrite takes precedence over a last-resort narrowing. So `narrow_logic_immediates`
