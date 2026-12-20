@@ -20,7 +20,7 @@ fn a_sixteen_percent_smaller_object_is_kept_for_one_and_a_half_percent_more_work
     assert!(keeps_unhinted(inlined, called));
 }
 
-/// QuickrBasic flow.c -Os: keeping the negative-cost calls saves 20 B of 6032
+/// A QB module -Os: keeping the negative-cost calls saves 20 B of 6032
 /// for 2.1% more work; a 1% cap put it back.
 #[test]
 fn a_twenty_byte_saving_is_kept_for_two_percent_more_work() {

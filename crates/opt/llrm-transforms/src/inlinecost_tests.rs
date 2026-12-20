@@ -1663,7 +1663,7 @@ b0:
 
 /// The size rule priced `rotl16(x, 5)` with the 5 the site passes (three
 /// instructions) where the pin's `isGEPFree` prices only a GEP with the site's
-/// constants: QB `ui_indent.c` m68k -Os, 46 B (68000) and 58 B (68020) larger
+/// constants: a QB module m68k -Os, 46 B (68000) and 58 B (68020) larger
 /// than the pin, which inlines the other helper. A callee is priced by its own
 /// operands, a constant argument or not.
 #[test]
@@ -2076,7 +2076,7 @@ b0:
 
 /// KEEP-HINTED-CALLS prices bytes alone, so the trial that puts back the
 /// calls an `inlinehint` let in kept them in a computed-goto dispatch loop too:
-/// QuickrBasic `exec.c` -Os, `sng_math` 528.8M instructions against 288.7M with
+/// A QB module at -Os, `sng_math` 528.8M instructions against 288.7M with
 /// the calls inlined. A site hotter than its entry is the speed side's: the
 /// hint's yield stands there in the trial, and is not noted for it.
 #[test]

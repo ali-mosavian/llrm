@@ -1,7 +1,7 @@
 //! A compare whose destination was widened for `cmpa.l`, then given a scaled
 //! index (`cmp.l (0,%a0,%d0.l*4), %a1`): the scaled row has no `cmpa.l` twin,
 //! so it kept `cmp.l` with an address register, which encodes a data
-//! register. Six QB modules (`exec.c`, `linemap.c`..) were refused at 68020
+//! register. Six QB modules were refused at 68020
 //! -O0.
 
 use llrm_m68k::driver::{self, Level};

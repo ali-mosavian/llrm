@@ -638,7 +638,7 @@ mod tests {
     /// m64 `get_string` pushes `rbx` whole and its fact said it lost the upper
     /// half of `ebx` (saved as the pair `ebx`/`rbx`, taken for a narrower
     /// push): its callers kept no 64-bit value in a callee-saved register
-    /// across it (QB chain.c -Os m64: `chai_chain` 4 of 6 callee-saved
+    /// across it (a QB module -Os m64: `chai_chain` 4 of 6 callee-saved
     /// registers, 48 stack ops against the pin's 12).
     #[test]
     fn a_register_pushed_wider_than_it_is_named_loses_no_upper_half() {

@@ -157,7 +157,7 @@ pub fn needs_frame_pointer(function: &Function) -> bool {
 
 /// DEVIATE (the pin has no such rule): locals together larger than a 16-bit
 /// displacement reaches leave the incoming arguments out of `(d16,%sp)`'s
-/// reach, so the frame takes `%a6` (QuickrBasic `indent.c`: a 65 KB buffer put
+/// reach, so the frame takes `%a6` (a QB module: a 65 KB buffer put
 /// an argument at `(65048,%sp)`). Spill slots (one long) are not counted, so
 /// the answer is the same before and after allocation. Exit: when the pin has a
 /// rule.
@@ -204,7 +204,7 @@ pub fn layout(function: &Function) -> Layout {
     // what a 16-bit displacement reaches puts its objects in use-density
     // order (the pin's X86 `orderFrameObjects`, `order_frame_objects`), the
     // densest nearest the register that addresses them, so the few hot
-    // slots stay reachable beside a large buffer (QuickrBasic `indent.c`: a
+    // slots stay reachable beside a large buffer (a QB module: a
     // 65 KB buffer made `(65362,%sp)`). Exit: when the pin orders M68k objects.
     if stack_size > DISPLACEMENT_REACH && function.uses.len() == function.objects.len() {
         let mut uses = function.uses.clone();

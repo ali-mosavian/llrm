@@ -1042,7 +1042,7 @@ fn a_store_of_one_add_before_the_last_add_of_a_store_window_does_not_stop_the_ve
     assert_eq!(text.matches("add <8 x i16>").count(), 1, "{text}");
 }
 
-/// QB using.c `usng_with_exponent` (-Os arm64): `e % 100` and `e % 10` feed
+/// A QB module (-Os arm64): `e % 100` and `e % 10` feed
 /// scalar divides and byte stores. The pin's tree costs 0 and stays scalar
 /// (`urem <2 x i32>` by `<100, 10>` is 11 against 14 for the two scalars,
 /// a gather and two extracts: 0 >= 0); ours priced that vector divide 7 and

@@ -1,6 +1,6 @@
 //! `and (trunc (lshr x, 52)), 2047` of an `i32` is one `ubfm x0, x0, #52, #62`
 //! (the pin's `isBitfieldExtractOpFromAnd`, `TRUNCATE` arm). It was `ubfm` and
-//! `and w0, w9, #0x7ff`: QuickrBasic `src/core/num/double.c` `round_whole`
+//! `and w0, w9, #0x7ff`: a QB function
 //! (the exponent of a double), 4 B over the pin.
 
 #[test]

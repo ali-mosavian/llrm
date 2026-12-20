@@ -1,7 +1,7 @@
 //! DEVIATE M32-SINK-COMMON-SIZE on arm64 (gcc `-fcrossjumping`): a function
 //! optimized for size sinks the code the arms of a branch share in every
 //! SimplifyCFG slot (the pin: the late one). Three inlined copies of one loop
-//! kept a body each: QB `synth.c`'s 20 `voice_run` copies were 26,456 B, and
+//! kept a body each: a QB module's 20 `voice_run` copies were 26,456 B, and
 //! 9,896 B sunk; the reduction here is 110 instructions, 52 sunk.
 
 use std::process::Command;

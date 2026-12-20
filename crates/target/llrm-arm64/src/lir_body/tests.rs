@@ -1443,7 +1443,7 @@ fn phi_handlers(n: u32) -> MFunc {
 /// Every phi source is a copy in its predecessor, and `from_lir` found each
 /// copy among all the copies of the function by a scan (a phi source's
 /// block by a scan of all blocks): lookups grew with copies x operations, 6.2
-/// of the 13.9 Ginstr (debug) phi elimination took on QB `synth.c`.
+/// of the 13.9 Ginstr (debug) phi elimination took on a QB module.
 #[test]
 fn finding_copies_and_phi_blocks_takes_a_lookup_each_not_a_scan() {
     let n = 60u32;
@@ -1466,7 +1466,7 @@ fn finding_copies_and_phi_blocks_takes_a_lookup_each_not_a_scan() {
 /// The way back converted every operation twice: once in `tied_values` to find
 /// the values one register must hold, again to place it (`back` is a chain of
 /// table scans per operation: 5.8 of the 13.9 Ginstr (debug) of phi
-/// elimination on QB `synth.c`, early SSA the same).
+/// elimination on a QB module, early SSA the same).
 #[test]
 fn the_way_back_converts_each_operation_once() {
     let mut function = phi_handlers(40);
@@ -1479,7 +1479,7 @@ fn the_way_back_converts_each_operation_once() {
 
 /// Every branch, return and call was tried against the float and vector
 /// converter first (hundreds of candidate names built and compared per
-/// operation): a fifth of QB `synth.c`'s operations paid it. A name now finds
+/// operation): a fifth of a QB module's operations paid it. A name now finds
 /// its converter once.
 #[test]
 fn an_operation_name_finds_its_converter_once_not_per_operation() {

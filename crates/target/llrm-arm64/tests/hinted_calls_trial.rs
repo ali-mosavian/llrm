@@ -1,5 +1,5 @@
 //! arm64 -Os: the pin's hint threshold inlines an `inlinehint` callee at any
-//! size; the -Os size guard yields to it. QuickrBasic array.c `arry_esize`
+//! size; the -Os size guard yields to it. A QB module
 //! (23 units, declared `inline`) was copied into four callers: 3,264 B against
 //! gcc's 3,036. The -Os trial compiles the module with the calls kept and keeps
 //! that object where it is smaller (INLINEHINT-GROWTH-TRIAL).

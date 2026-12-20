@@ -11,7 +11,7 @@ Pin: d1106deb71cc. A computed-goto interpreter reaches one dispatch block from e
 
 ## What m68k does
 
-- `tail_duplicate_computed_jumps` (spike-mf `taildup.rs`) is step 4. At -Os it is off (DEVIATE DISPATCH-DUP-OS: QB `exec.c` +2,604 B at 68020, +2,880 B at 68000).
+- `tail_duplicate_computed_jumps` (spike-mf `taildup.rs`) is step 4. At -Os it is off (DEVIATE DISPATCH-DUP-OS: a QB module +2,604 B at 68020, +2,880 B at 68000).
 - Early tail duplication is the shared pass, through `tolir::host_ssa_with`; `Target::is_indirect_jump` names the table jumps (`JMP32j`, `JMP32kw`).
 - Branch folding read a table jump as a block with no successors and tail-merged the copies back (`Mf::edges`, tailmerge.rs). The pin's `indirectbr` block has every target as a successor, and `analyzeBranch` fails on it, so it is never merged.
 

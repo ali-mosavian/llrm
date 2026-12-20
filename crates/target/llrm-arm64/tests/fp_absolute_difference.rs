@@ -1,6 +1,6 @@
 //! `fabs (fsub a, b)` is one `fabd` (the pin's `AArch64InstrInfo.td` pattern).
 //! The DAG selected `FABD64` and the emitter refused it: "machine opcode FABD64
-//! has no arm64 instruction yet", QuickrBasic `src/core/num/double.c`
+//! has no arm64 instruction yet", a QB module
 //! (`dubl_sub`) did not compile.
 
 #[test]

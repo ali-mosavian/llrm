@@ -1,6 +1,6 @@
 //! Under optsize no edge is split for speed (DEVIATE EDGE-SPLIT-OS). The
 //! driver ran the shared `MachineSink` and `PhiElimination` as a speed build
-//! at -Os, so their splits stayed: QB gline.c -Os 1364 B against tip's 1332.
+//! at -Os, so their splits stayed: a QB module -Os 1364 B against tip's 1332.
 
 use llrm_arm64::driver::{self, Level};
 use llrm_arm64::machine::Platform;

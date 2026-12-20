@@ -1033,7 +1033,7 @@ fn a_shuffle_is_priced_at_every_cost_kind() {
     }
 }
 
-/// A divide by a vector constant whose lanes differ (QB using.c
+/// A divide by a vector constant whose lanes differ (a QB module
 /// `usng_with_exponent`: `e % 100` and `e % 10` as one `urem <2 x i32>`)
 /// priced the multiply-high sequence with uniform shifts: 7, where the pin's
 /// is 11. The SLP tree then cost -4 instead of 0 and formed a vector that

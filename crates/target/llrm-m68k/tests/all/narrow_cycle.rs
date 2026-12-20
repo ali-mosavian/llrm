@@ -244,7 +244,7 @@ exit:
     }
 }
 
-/// Symptom: QB stmts.c 68000 -O1 grew 6 B: a down counter read only as a byte
+/// Symptom: a QB module 68000 -O1 grew 6 B: a down counter read only as a byte
 /// was carried as `phi i8`, and its entry became a copy and an `and.b`. A
 /// counter is narrowiv's, not a data cycle.
 #[test]

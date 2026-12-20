@@ -1,7 +1,7 @@
 //! A copy the spiller turns into the definition it copies stays that
 //! definition for the converter.
 
-/// QuickrBasic `src/core/comp/suggest.c` at -O1 and -Os: the spiller made a
+/// A QB module at -O1 and -Os: the spiller made a
 /// phi copy into `add x, y, z` in place of it, reading what splits had renamed
 /// `y` and `z` to. The instruction kept the copy's number, so `from_lir` found
 /// no definition of the function and greedy refused `sugg_find`; with the

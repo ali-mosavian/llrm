@@ -34,7 +34,7 @@ fn calls(
     })
 }
 
-/// QuickrBasic symb_vars_init -Os: a 512-byte fill became 16 `stp q` (+56 B a
+/// A QB function at -Os: a 512-byte fill became 16 `stp q` (+56 B a
 /// function against the pin's `b memset`); symbols.o +128 B. Both sides of the
 /// pin's -Os limit, and -O2 where the fill stays inline.
 #[test]

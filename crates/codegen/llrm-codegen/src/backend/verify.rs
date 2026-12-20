@@ -1077,7 +1077,7 @@ mod tests {
     }
 
     /// `-Os` pads a call frame with `push ecx` of a dead register no path wrote
-    /// (QB `file.c` `set`): refused as a read of ecx. A pad reads nothing.
+    /// (a QB module): refused as a read of ecx. A pad reads nothing.
     #[test]
     fn test_a_pad_push_of_an_unwritten_register_is_not_a_read() {
         let push = |pad: bool| Insn {

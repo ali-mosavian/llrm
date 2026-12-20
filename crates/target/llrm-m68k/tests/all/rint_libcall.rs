@@ -1,5 +1,5 @@
 //! `llvm.rint` on a soft-float target is the C library's `rint`
-//! (`SoftenFloatRes_Unary`, RTLIB::RINT_*): QuickrBasic `fpmath.c`, `double.c`,
+//! (`SoftenFloatRes_Unary`, RTLIB::RINT_*): QB modules,
 //! `exec.c` and `operands.c` were refused "Unsupported FRint, soften a float
 //! result".
 

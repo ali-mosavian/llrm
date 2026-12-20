@@ -2,7 +2,7 @@
 //! the second is then its last use, which the pin prices after the first
 //! splice (LastCallToStaticBonus), so `scan` goes. Both were priced with the
 //! count from before the first splice: the second missed the bonus (cost 220,
-//! threshold 150) and `scan` stayed out of line (QB helpdoc.c -O2: 1792 B
+//! threshold 150) and `scan` stayed out of line (a QB module -O2: 1792 B
 //! against the pin's 1745). Needs `LLRM_PIN_CLANG` and `LLRM_LLC`.
 
 #[path = "common/scratch.rs"]

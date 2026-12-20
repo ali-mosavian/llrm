@@ -2276,7 +2276,7 @@ fn test_a_target_that_does_not_weigh_entries_expands_a_square_start_in_the_outer
     assert!(text.contains("phi i16 [ %8, %b6 ], [ 4, %b0 ]"), "the square is phis of the scan loop: {text}");
 }
 
-/// QB `repl.c` `is_include`: a header with two edges from one block (a
+/// A QB module: a header with two edges from one block (a
 /// `switch` with two cases to it) got a pointer phi with one input for both,
 /// which `LLRM_VERIFY=1` refused ("1 inputs from block 1 for 2 edges"). The
 /// phi has an input per edge, as the pin's `predecessors(Header)` gives.

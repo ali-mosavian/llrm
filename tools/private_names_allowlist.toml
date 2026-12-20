@@ -940,3 +940,58 @@ reason = "measured rows and cards name bench programs; pending user decision"
 path = "docs/working/qb-table-m68k-12-17.tsv"
 since = "2026-12-19"
 reason = "measured rows and cards name bench programs; pending user decision"
+
+[[allow]]
+path = "crates/driver/llrm-driver/src/tests.rs"
+since = "2026-12-20"
+reason = "IR callee or test symbol named as the corpus module's function; rename needs a cargo run; pending"
+
+[[allow]]
+path = "crates/target/llrm-arm64/tests/data/qb_inspect_os.ll"
+since = "2026-12-20"
+reason = "IR callee or test symbol named as the corpus module's function; rename needs a cargo run; pending"
+
+[[allow]]
+path = "crates/target/llrm-arm64/tests/data/qb_refs_os.ll"
+since = "2026-12-20"
+reason = "IR callee or test symbol named as the corpus module's function; rename needs a cargo run; pending"
+
+[[allow]]
+path = "crates/target/llrm-arm64/tests/data/unreachable_hoistspill.ll"
+since = "2026-12-20"
+reason = "IR callee or test symbol named as the corpus module's function; rename needs a cargo run; pending"
+
+[[allow]]
+path = "tools/analysis/qbdrivers.py"
+since = "2026-12-20"
+reason = "tool interface path of the corpus tree layout; pending user decision"
+
+[[allow]]
+path = "tools/analysis/qbdrivers/synth.c"
+since = "2026-12-20"
+reason = "tool interface path of the corpus tree layout; pending user decision"
+
+[[allow]]
+path = "tools/analysis/test_combiner_trial_cost.py"
+since = "2026-12-20"
+reason = "tool interface path of the corpus tree layout; pending user decision"
+
+[[allow]]
+path = "tools/analysis/test_qbbars.py"
+since = "2026-12-20"
+reason = "tool interface path of the corpus tree layout; pending user decision"
+
+[[allow]]
+path = "tools/analysis/test_qbdrivers.py"
+since = "2026-12-20"
+reason = "tool interface path of the corpus tree layout; pending user decision"
+
+[[allow]]
+path = "tools/analysis/test_qbhang.py"
+since = "2026-12-20"
+reason = "tool interface path of the corpus tree layout; pending user decision"
+
+[[allow]]
+path = "tools/analysis/test_symbolset.py"
+since = "2026-12-20"
+reason = "tool interface path of the corpus tree layout; pending user decision"

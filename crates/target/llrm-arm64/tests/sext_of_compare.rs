@@ -1,5 +1,5 @@
 //! `sext (icmp ne (and a, b), 0)` was `ands; cset; sbfm`, the pin's is `tst;
-//! csetm`: +4 B in each of 19 QuickrBasic operands.c compare functions.
+//! csetm`: +4 B in each of 19 a QB module compare functions.
 
 #[test]
 fn a_sign_extended_compare_is_one_conditional_select() {

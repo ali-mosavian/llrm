@@ -1518,7 +1518,7 @@ mod tests {
 
     /// One instruction's two results are the pin's two `COPY`s, the second
     /// later: `imul` then `shrd lo, hi` ties `hi` (`shld hi, lo`). Counted as
-    /// defined together, `lo` stayed tied (QB synth.c's fixed-point
+    /// defined together, `lo` stayed tied (a QB module's fixed-point
     /// multiplies, the pin `shldl`).
     #[test]
     fn test_the_second_result_of_one_instruction_is_defined_later() {

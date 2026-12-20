@@ -1494,7 +1494,7 @@ fn the_widened_early_exit_loop_finds_what_the_scalar_one_finds() {
     );
 }
 
-/// QuickrBasic pkey.c (arm64 -Os): `trap.traps[i] = traps[i]` over a static
+/// A QB module (arm64 -Os): `trap.traps[i] = traps[i]` over a static
 /// struct no code leaks the address of was widened behind a runtime overlap
 /// check (+32 B: a scalar copy beside the vector one). The pin's default AA
 /// pipeline includes GlobalsAA: an argument cannot alias such a global, so the

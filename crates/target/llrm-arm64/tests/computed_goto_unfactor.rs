@@ -40,7 +40,7 @@ done:
 /// An interpreter's `goto *table[*pc++]` was one shared `br x` (a 20-handler
 /// VM at -O2: 1 `br` against the pin's 20): every handler paid a branch to the
 /// dispatch and the one indirect branch predicted badly. The pin's `llc -O2`
-/// on this IR prints 4 `br x9`, with and without `optsize` (QB `exec.c` -Os:
+/// on this IR prints 4 `br x9`, with and without `optsize` (a QB module -Os:
 /// 155). At -Os ours keeps the one shared dispatch, 1: DEVIATE
 /// ARM64-TD-GOTO-OS, `exec.o` 13,824 B against the pin's 16,364 B.
 #[test]

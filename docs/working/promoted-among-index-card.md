@@ -1,6 +1,6 @@
 # PROMOTED-AMONG-INDEX: argument promotion rebuilds module-wide indexes per component (card, owner m64, due 2026-12-27)
 
-TL;DR: `argpromotion::promoted_among` rebuilds five module-wide structures for every walk component that has a promotable parameter: O(components x module). 135 Mi of 7776 Mi on QB `exec.c` (m64 -O2), 44 Mi of 2916 Mi on `array.c`.
+TL;DR: `argpromotion::promoted_among` rebuilds five module-wide structures for every walk component that has a promotable parameter: O(components x module). 135 Mi of 7776 Mi on a QB module (m64 -O2), 44 Mi of 2916 Mi on `array.c`.
 
 Status 2026-12-16: landed in #11731 (bodies, naming and direct scans held per walk; exec.c compile -0.64%, `promoted_indexed` 135 to 80 Mi). Left: callee summaries (32.6 Mi), kept in the index by the next head; the rest (`direct_only_naming` 10 Mi, site map 9 Mi, `module_named` 7.5 Mi) stays.
 

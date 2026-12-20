@@ -5,7 +5,7 @@ Instructions:u, one cwd, `setarch -R`, A/A 0. No hook was built for either.
 ## single.bas: 156.73M vs gcc 149.20M (+4.8%)
 
 - Gap is one handler, `sngl_cmp` in `exec_loop`: gcc keeps `test; js` branches, we emit `cmovns`.
-- The pin's clang on `src/core/vm/exec.c` emits 15 `cmovns` and 3 `js`; ours 16 and 3; gcc 0 and 20. Same as the pin.
+- The pin's clang on a QB module emits 15 `cmovns` and 3 `js`; ours 16 and 3; gcc 0 and 20. Same as the pin.
 - gcc's choice is the RTL if-conversion budget of the whole block (`noce_*`, chained selects against `branch_cost`), late on RTL. It is not an arm-cost rule on one select.
 - `X86CmovConversion` cannot fire: the dispatch has no natural loop and no loads. `SelectOptimize` is ported (`selectoptimize.rs`) but the pin's llc leaves it off.
 - A "cheap-arm select stays a branch" hook would be fitted to this cell and loses where gcc cmovs a single key. The general lever is a translation of gcc's ifcvt, a pass outside the pin: not scheduled.
