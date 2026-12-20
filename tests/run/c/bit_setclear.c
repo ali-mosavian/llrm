@@ -1,5 +1,5 @@
 // flags: -O2 -march=i486 | -O2 -march=i486 -m32
-/* A variable bit set and cleared: the pin's BTS and BTR forms (BTS16rr, BTR16rr refused 'unmapped' in QCport's r_walk). */
+/* A variable bit set and cleared: the pin's BTS and BTR forms (BTS16rr, BTR16rr refused 'unmapped' in a corpus unit). */
 extern void report(long value);
 
 static unsigned short __attribute__((noinline)) set_bit(unsigned short x, int n) { return x | (unsigned short)(1u << n); }

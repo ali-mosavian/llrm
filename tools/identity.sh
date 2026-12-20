@@ -9,7 +9,7 @@ ulimit -v "${LLRM_MEMORY_LIMIT_KB:-8000000}"  # a runaway compile dies at 8 GB i
 #
 # KIND: nib    llrm-nib over examples/, tests/run/nib, bench/, at -O2 and -Os, procedure segments
 #       c      llrm-cc over bench/ and tests/run/c, at -O2
-#       qcport llrm-cc over QCport's modules at -O2 and -Os; QCPORT names its src/ and QCPORT_INC the
+#       qcport llrm-cc over corpus's modules at -O2 and -Os; QCPORT names its src/ and QCPORT_INC the
 #              Borland headers it builds with (neither is in this repository)
 # IDENTITY_SAME_SOURCE=1 allows BASE_BIN and NEW_BIN to be one binary (a build against itself).
 # c, qcport: the target's backends beside each llrm-cc must differ too (IDENTITY_SAME_LLC=1 for a frontend-only change).
@@ -72,7 +72,7 @@ nib)
 c)
     ls bench/*/*.c tests/run/c/*.c | sed 's|$| -O2|' ;;
 qcport)
-    : "${QCPORT:?QCPORT names the QCport src directory}" "${QCPORT_INC:?QCPORT_INC names its Borland include directory}"
+    : "${QCPORT:?QCPORT names the corpus src directory}" "${QCPORT_INC:?QCPORT_INC names its Borland include directory}"
     includes=""; for d in host render model game sound ui qgl; do includes="$includes -I $QCPORT/$d"; done
     for level in -O2 -Os; do for src in "$QCPORT"/{host,render,model,game,sound,ui}/*.c; do echo "$src $level $includes -I $QCPORT_INC"; done; done ;;
 *) echo "identity.sh: unknown kind $kind" >&2; exit 2 ;;

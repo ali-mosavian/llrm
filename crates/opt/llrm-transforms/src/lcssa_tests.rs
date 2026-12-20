@@ -149,7 +149,7 @@ fn test_multiple_edges_to_one_dedicated_exit_are_closed() {
     ));
 }
 
-/// qcport keybind: a switch with two cases to the exit got an exit phi with one
+/// a corpus unit: a switch with two cases to the exit got an exit phi with one
 /// input for its two edges, which the verifier refused.
 #[test]
 fn test_a_switch_with_two_cases_to_the_exit_gives_the_exit_phi_two_inputs() {
@@ -280,7 +280,7 @@ fn test_only_the_values_read_outside_get_exit_phis() {
 /// A loop with two exits that meet at `merge`, then a branch that joins again:
 /// closing made a phi at every join below the first, `%s.lcssa3` and
 /// `%s.lcssa4` of one value, which the next `closed` took away again
-/// (`closed` was not a fixed point: 9 QCport modules, `LcssaForm` check).
+/// (`closed` was not a fixed point: 9 corpus modules, `LcssaForm` check).
 /// LLVM's SSAUpdater makes a phi only where the values differ.
 #[test]
 fn test_two_exits_that_meet_make_one_merge_phi_not_one_per_join_below() {

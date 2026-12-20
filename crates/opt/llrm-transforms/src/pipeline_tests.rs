@@ -3667,7 +3667,7 @@ x:
     (seen, [a, b, c])
 }
 
-/// QB refs.c `path` (m64 -O3): a search for a 24-byte element, read in
+/// A QB module (m64 -O3): a search for a 24-byte element, read in
 /// several blocks after the loop and compared by address with another
 /// pointer. LSR's end-biased formulae gave those reads a base of their own,
 /// which each rebuilt as `count * 24 + base`: 31 `mul` where the pin has 8

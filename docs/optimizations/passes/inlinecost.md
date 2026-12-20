@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/inlinecost.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/inlinecost.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/inlinecost.rs sha256:fff7893da779dc592681e7a5f4f2166a7c1467c333b55d2a92721d2bc3636f9f -->
+<!-- src: crates/opt/llrm-transforms/src/inlinecost.rs sha256:c91ee8edc2c35780434a245974b68ecae6b4421310074bc169e9b11bba757bf5 -->
 
 # inlinecost
 
@@ -84,15 +84,15 @@ each site's cost and threshold beside the existing decision; with
   (`Tti::opt_size_inline_guard_yields_to_inlinehint`, arm64 and x86-m32:
   yes): the pin's `updateThreshold` raises the threshold to
   `InlineHintThreshold` (325) there, and its cost under that is the verdict
-  (QuickrBasic operands.c -Os `hot_operand` into `hot_int`, 26 units against
-  two 3-unit calls: 15,344 -> 10,400 B, the pin's 9,464). The guard still
-  holds for a callee with no hint.
+  (a QB module -Os `hot_operand` into `hot_int`, 26 units against two 3-unit
+  calls: 15,344 -> 10,400 B, the pin's 9,464). The guard still holds for a
+  callee with no hint.
 - INLINEHINT-GROWTH-TRIAL (beyond the pin; gcc's `-Os` inliner takes a
   callee only while the unit does not grow, `ipa-inline.cc`
-  `want_inline_small_function_p` over `estimate_edge_growth`; owner
-  x86-m32-b, exit 2026-11-30): where that yield passes a callee the size
-  guard (D11) would refuse, the caller is noted and the module compiled
-  again with the guard binding the hinted callee too
+  `want_inline_small_function_p` over `estimate_edge_growth`; owner x86-m64,
+  exit 2027-03-13, row INLINEHINT-GROWTH-TRIAL): where that yield passes a
+  callee the size guard (D11) would refuse, the caller is noted and the
+  module compiled again with the guard binding the hinted callee too
   (`trial::with_kept_hinted_calls`, `driver/trial.rs`); the finished object
   decides, because the units cannot see what the copies fold to (QB
   `sfm16_dbg` -Os: `sf_clz32` inlined at six calls, +388 B).
@@ -114,9 +114,9 @@ each site's cost and threshold beside the existing decision; with
   for the callee that goes with its last call (`(k - 1) * size > k * call +
   frame`) is not taken in the instruction units; those sites are tried in
   bytes (SZ2). The units count the callee's own instructions, not what a
-  copy carries at the site: QCport `pl_box_axis` (9 arguments, floats), 21
-  units, ~70 B a copy, inlined three times was +181 B. The pin has no byte
-  trial; its `OptSizeThreshold` alone decides.
+  copy carries at the site: corpus function (9 arguments, floats), 21 units,
+  ~70 B a copy, inlined three times was +181 B. The pin has no byte trial;
+  its `OptSizeThreshold` alone decides.
 - D9: `noipa` (GCC's; LLVM has no IR form) is `Never` before any other
   attribute decision.
 - D7: the minsize loop penalty counts retreating-edge headers, not

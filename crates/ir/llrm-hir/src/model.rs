@@ -924,6 +924,9 @@ pub struct DataObject {
     pub exposed: bool,
     // The segment the frontend places it in. Its alignment is a stated fact.
     pub segment: Option<String>,
+    // The type its bytes are all elements of (an array's), where they are
+    // zeros: typed as an array of it, as clang types a `float[n]`.
+    pub element: Option<i64>,
 }
 
 impl DataObject {
@@ -943,6 +946,7 @@ impl DataObject {
             addressed: true,
             exposed: false,
             segment: None,
+            element: None,
         }
     }
 }

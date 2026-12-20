@@ -1,6 +1,6 @@
 //! x86-64 -O1 tries the inlines its size bound refused (DEVIATE
-//! INL-O1-TRIAL-M64). Without the trial #11145 took QB synth.c -O1 from 65.5 to
-//! 101 KB; here tail_calls.c is 580 B without it and 564 B with it. Needs
+//! INL-O1-TRIAL-M64). Without the trial #11145 took a QB module -O1 from 65.5
+//! to 101 KB; here tail_calls.c is 580 B without it and 564 B with it. Needs
 //! `LLRM_LLC`.
 
 #[path = "common/code_bytes.rs"]

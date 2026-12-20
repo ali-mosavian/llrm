@@ -1,6 +1,6 @@
 # Codegen ablation
 
-Inputs: the 12 bench C programs (m32, i486) and the 65 QCport modules (m16, code16; 77 IRs the pin parses) from the pin's clang -O0; each through the pin's `default<O2>` (`default<Os>` on optsize IR), then `llc -O2 -align-loops=1`. Tool: tools/pairs/pin_cg_ablate.py (explicit targets from pin.py). Pin d1106deb71cc. Bytes are the sum of the function symbols' sizes (no padding between functions).
+Inputs: the 12 bench C programs (m32, i486) and the 65 corpus modules (m16, code16; 77 IRs the pin parses) from the pin's clang -O0; each through the pin's `default<O2>` (`default<Os>` on optsize IR), then `llc -O2 -align-loops=1`. Tool: tools/pairs/pin_cg_ablate.py (explicit targets from pin.py). Pin d1106deb71cc. Bytes are the sum of the function symbols' sizes (no padding between functions).
 
 Two instrument limits, found by checking the first run: function names are quoted (`@"_bench_begin@3"`) and attribute groups are numbered anew in each dump (both made passes look like they changed code); a loop pass prints no dump, so its change shows on the next pass that prints (`Loop Strength Reduction` on `Lower Garbage Collection Instructions`).
 

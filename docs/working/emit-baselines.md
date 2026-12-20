@@ -21,6 +21,6 @@ Old and new, user instructions, dist of aa715557c (Ir, `-O2`):
 | bintree m32 | 139,479,065 | 139,872,081 | +0.28% |
 | mandel m32 | 67,118,385 | 67,353,390 | +0.35% |
 | quicksort m32 | 231,325,783 | 231,724,506 | +0.17% |
-| QCport render/d_faces m16 | 896,360,941 | 898,002,382 | +0.18% |
+| Corpus render/d_faces m16 | 896,360,941 | 898,002,382 | +0.18% |
 
 Still `/dev/null`, due 2026-11-09: `abmeasure.py`, `pgo/pgo.py`, `test_alloc_scaling.py`, `test_budgets.py` (`tools/test_emit_blind.py` lists them).

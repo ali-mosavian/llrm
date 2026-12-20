@@ -208,7 +208,7 @@ pub struct Tuning {
     /// last call in instruction units, as the pin does. False (D13): the
     /// saving is not taken, because a copy carries more bytes than its
     /// units where an argument is several words (x86-m16:
-    /// QCport `pl_box_axis`, 21 units, ~70 B a copy, three copies +181 B).
+    /// corpus function, 21 units, ~70 B a copy, three copies +181 B).
     pub inline_dying_credit_at_os: bool,
     /// `Tti::inline_trial_keeps_shrinking_copy`: a priced inline trial keeps a
     /// copy that leaves the module no larger and saves clocks, though no
@@ -271,11 +271,11 @@ pub struct Tuning {
     /// loop, and `big_speedup_p`). None: the pin's.
     pub inline_loop_site_credit: Option<(u32, u32, u32)>,
     /// DEVIATE PINLESS-INLINE-CONSTARG (owner x86-m64, exit 2027-03-12, row
-    /// PINLESS-INLINE-CONSTARG; measured 2026-12-12 QB m64 -O3: dbl_fn -11.3%,
-    /// 55 programs geomean 0.9977): the percent of the speed inline threshold
-    /// a callee gets at a site where a constant argument folds one of its
-    /// branches, switches or selects (gcc's ipa-fnsummary predicate). 0: the
-    /// pin's.
+    /// PINLESS-INLINE-CONSTARG; measured 2026-12-12 QB m64 -O3: a QB bench
+    /// program at -11.3%, 55 programs geomean 0.9977): the percent of the
+    /// speed inline threshold a callee gets at a site where a constant
+    /// argument folds one of its branches, switches or selects (gcc's
+    /// ipa-fnsummary predicate). 0: the pin's.
     pub inline_constarg_credit_percent: u32,
     /// DEVIATE CSR-OS-TRIAL (owner x86-m64, exit 2027-03-10): at -Os the module
     /// is compiled again with a callee-saved register's first use costing
@@ -407,13 +407,13 @@ pub struct Tuning {
     /// [`Tuning::trial_decay_milli`]. Each target counts in its own unit:
     /// arm64 emitted words, x86 IR instructions, m68k machine instructions.
     /// m68k: 5,000 (synth.c at -O1, 21 builds of a 17,000-instruction
-    /// function: 311 s, 20 s capped); x86 and arm64 2,000 (QB exec.c -Os
+    /// function: 311 s, 20 s capped); x86 and arm64 2,000 (a QB module -Os
     /// built 7 times, 59.6 G against 2.5 G for clang). `None`: the pin's,
     /// which builds once.
     pub trial_insts_max: Option<usize>,
     /// `trial_insts_max` for a build that wants size, where it differs: the
     /// speed builds' trials can pay for a big function what the size builds'
-    /// do not (QB `exec.c` m68k: the -O1 trials shrink it by a third, the -Os
+    /// do not (a QB module m68k: the -O1 trials shrink it by a third, the -Os
     /// ones by nothing). `None`: `trial_insts_max`.
     pub trial_insts_max_at_size: Option<usize>,
     /// How the trial builds fall past the cap ([`Tuning::trial_builds`]):
@@ -491,7 +491,7 @@ pub struct Tuning {
     /// `combineMul` makes two or more instructions of it. `x * {3,5,9}` stays
     /// one `lea`, and a product `{3,5,9} << {1,2,3}` summed into an `add`
     /// keeps the pin's chain, whose last step folds into the `add`. DEVIATE
-    /// SD447 (owner x86-m64, exit 2026-12-31): an `imul` is one instruction.
+    /// SD447 (owner x86-m64, exit 2027-03-13): an `imul` is one instruction.
     pub imul_over_chains: bool,
     /// At `-Os` a multiply by a constant in a block that runs more than once
     /// per run of the program (its frequency over its function's entry times
@@ -911,7 +911,7 @@ pub struct Tuning {
     /// DEVIATE LSR-DERIVED: with `lsr_size_order`, a recurrence the loop as
     /// written derives from its counter in one instruction a trip (`i <<
     /// 4`) pays no setup bytes. Only a target whose byte model was checked
-    /// sets it: m16 grew 28 QCport modules and `huge` +27% B without (#9587).
+    /// sets it: m16 grew 28 corpus modules and `huge` +27% B without (#9587).
     pub lsr_derived_setup_free: bool,
     /// With `lsr_size_order`: price the code in x86-64's encodings (REX.W,
     /// `llrm_x86::encoding`) and the exit test's compare.

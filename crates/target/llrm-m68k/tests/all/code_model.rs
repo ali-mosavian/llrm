@@ -165,7 +165,7 @@ fn far_globals_work_in_the_medium_model_at_every_cpu() {
 
 /// With no `-mcmodel`, a module whose globals pass 32 KiB mixed `adda.l #pages`
 /// and `lea (pages+40000,%pc)`, and the object writer stopped: ".text: a value
-/// of 40000 does not fit its 2-byte field" (QuickrBasic `pscr.c`, a 64000-byte
+/// of 40000 does not fit its 2-byte field" (a QB module, a 64000-byte
 /// page buffer). `Auto` is small until the globals pass what `(d16,%pc)`
 /// reaches, then medium.
 #[test]

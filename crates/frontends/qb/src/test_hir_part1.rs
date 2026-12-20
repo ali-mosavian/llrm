@@ -185,6 +185,72 @@ fn test_the_microsoft_runtimes_get_a_module_that_zeroes_its_own_bss() {
     assert!(!listing(&little).contains("$QB$ZBSS"), "and nothing zeroes them");
 }
 
+/// The alignment `segment`'s SEGDEF states (OMF: 1 byte, 2 word, 3
+/// paragraph, 5 dword).
+fn segment_alignment(
+    records: &[std::rc::Rc<omf::Record>],
+    wanted: &str,
+) -> u8 {
+    let (index, _) = segment(records, wanted);
+    records.iter().filter(|one| one.r#type & 0xFE == omf::SEGDEF).nth(index as usize - 1).expect("its SEGDEF").body[0]
+        >> 5
+}
+
+/// BASIC's constant pool aligned only its 8-byte entries: a SINGLE constant
+/// after a string's descriptor lay at 2 modulo a dword, and every read of it
+/// crossed one (jpeg_single -O2: 688,126 such reads).
+#[test]
+fn test_a_single_constant_lies_on_a_dword() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let source =
+        written(&tmp, "k.bas", b"DIM s AS SINGLE\r\nPRINT \"ab\"\r\ns = CSNG(VAL(COMMAND$))\r\nPRINT s * 1.25!\r\n");
+    let records = records(&parsed(&source), "k.bas");
+    let pool = image(&records, "BC_CN");
+    let at = pool.windows(4).position(|bytes| bytes == 1.25f32.to_le_bytes()).expect("1.25 is pooled");
+    assert_eq!(at % 4, 0, "1.25 at {at:#x} of BC_CN");
+    assert!(matches!(segment_alignment(&records, "BC_CN"), 3 | 5), "BC_CN starts on a dword");
+}
+
+/// A static SINGLE array was typed as bytes at a word, so the alignment the
+/// pin gives globals (`getGVAlignment`: a float array at 4) never saw it: its
+/// cells lay across dwords (jpeg_single -O2: 606,285 reads). Typed as clang
+/// types a `float[16]`, it is raised as C's is.
+#[test]
+fn test_a_single_array_is_typed_and_aligned_as_a_float_array() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let source =
+        written(&tmp, "a.bas", b"DIM SHARED w%(2), v!(15)\r\nv!(VAL(COMMAND$)) = 1\r\nPRINT v!(3) + w%(1)\r\n");
+    let mir = optimized_mir(&parsed(&source));
+    assert!(mir.contains("[16 x float] zeroinitializer, align 4"), "{mir}");
+}
+
+/// A small array is stored in BC_DATA, whose SEGDEF the BASIC envelope wrote
+/// word aligned whatever its data asked: a LONG array padded to 8 in it sat
+/// on a dword only where LINK placed BC_DATA on one.
+#[test]
+fn test_bc_data_is_aligned_as_its_data_asks() {
+    let records = records(&parsed(&fixture("static-array-descriptor.bas")), "static-array-descriptor.bas");
+    assert_eq!(segment_alignment(&records, "BC_DATA"), 5, "BC_DATA is dword aligned");
+}
+
+/// A COMMON block is laid out as every module reading it lays it out: its
+/// arrays keep their bytes and their word, whatever their elements.
+#[test]
+fn test_a_common_array_keeps_its_layout() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let source = written(
+        &tmp,
+        "c.bas",
+        b"COMMON SHARED w%, v!()\r\nDIM v!(15)\r\nv!(VAL(COMMAND$)) = 1\r\nPRINT v!(3) + w%\r\n",
+    );
+    let mir = optimized_mir(&parsed(&source));
+    assert!(!mir.contains("x float]"), "{mir}");
+    let listing = listing(&parsed(&source));
+    let common =
+        listing.split("COMMON segment").nth(1).and_then(|rest| rest.split("COMMON ends").next()).expect("COMMON");
+    assert!(!common.contains("align"), "{common}");
+}
+
 /// The zeroing routine is called far (`push cs; call near` once linked) and
 /// returned near: each call left CS on the stack, so every frame after it sat
 /// two bytes off the phase the stack-phase walk gives it.

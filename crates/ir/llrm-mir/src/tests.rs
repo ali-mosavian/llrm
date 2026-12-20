@@ -227,7 +227,7 @@ fn an_x86_fp80_decimal_is_rounded_at_64_bits_not_through_a_double() {
 /// An x86_fp80 held as the double it widens exactly was printed as that
 /// double's hex (`x86_fp80 0x41E0000000000000`), which the pin's reader
 /// refuses ("floating point constant does not have type 'x86_fp80'"): every
-/// pin-llc-on-our-IR run skipped pfpu. Its decimal form read back as a
+/// pin-llc-on-our-IR run skipped a QB module. Its decimal form read back as a
 /// different value (0.1). The pin writes `%e` when it reads back as the same
 /// x86_fp80, else `0xK` and 20 digits (`combine_fp` expected `1.250000e-01`).
 #[test]
@@ -1149,7 +1149,7 @@ fn the_arguments_of_allocsize_and_allockind_survive_print_and_parse() {
     assert_eq!(round(&once), once);
 }
 
-/// QB's `pfpu.c` was refused at parse ("expected `}`, found `strictfp`"): clang
+/// A QB module was refused at parse ("expected `}`, found `strictfp`"): clang
 /// states `strictfp` on a function and on its calls, and the reader knew only
 /// some of the valueless attributes LLVM has. Each now reads and prints back;
 /// `strictfp` on a call is the flag the folders and `partialinline` look for.
@@ -1809,7 +1809,7 @@ fn a_flags_result_read_other_than_by_a_comparison_is_refused() {
 
 /// A constant of a packed identified struct printed as `{ .. }`, the unpacked
 /// spelling: the pin's llc refused the IR a `--dump` wrote
-/// ("packed'ness of initializer and type don't match") for 8 of QCport's 65
+/// ("packed'ness of initializer and type don't match") for 8 of corpus's 65
 /// modules, so their D-G1 count was missing.
 #[test]
 fn a_packed_named_struct_initializer_prints_packed() {

@@ -1,7 +1,7 @@
-"""A pytest plugin: a test skipped for want of QCport is counted and named, and on a host that has QCport it fails the run.
+"""A pytest plugin: a test skipped for want of corpus is counted and named, and on a host that has corpus it fails the run.
 
-A skip that says "QCport is not on this host" is true on a laptop and a lie on the landing host: the test's own look for QCport (an unset QCPORT,
-a moved directory) can hide a blind layer, as /dev/null hid the encoder from the sweep. QCport is on a host when its source directory is
+A skip that says "corpus is not on this host" is true on a laptop and a lie on the landing host: the test's own look for corpus (an unset QCPORT,
+a moved directory) can hide a blind layer, as /dev/null hid the encoder from the sweep. Corpus is on a host when its source directory is
 (LLRM_QCPORT_DIR, else ~/scratch/qcport/src)."""
 import os
 from pathlib import Path

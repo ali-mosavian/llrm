@@ -261,7 +261,7 @@ entry:
 ";
 
 /// Freezing an `i1` promotes the operand and freezes that
-/// (`Freeze` of `Simple(I1)` stopped 2 QCport functions: 'promote result').
+/// (`Freeze` of `Simple(I1)` stopped 2 corpus functions: 'promote result').
 #[test]
 fn an_i1_freeze_is_selected() {
     let module = llrm_mir::parse::module(I1_FREEZE).expect("parses");
@@ -283,7 +283,7 @@ entry:
 /// A remainder read by a store and folded into an address: the selector
 /// morphed the load without recording it as a user of the SDIVREM's result,
 /// so the result's replacement missed it and the emitter met an unselected
-/// 'SDivRem' (QCport `ls_animate`).
+/// 'SDivRem' (corpus function).
 #[test]
 fn a_remainder_used_by_a_store_and_an_address_is_selected() {
     let module = llrm_mir::parse::module(M16_REMAINDER_TWICE).expect("parses");
@@ -742,7 +742,7 @@ b28:
 
 /// A `sub`'s flags read by a branch after a shift came between: the flags are
 /// made again as a `cmp` of the same operands, as a `cmp`'s own were
-/// (QCport console `_con_draw` at m32: 'flags overwritten between their
+/// (corpus console `_con_draw` at m32: 'flags overwritten between their
 /// producer and a consumer'). A `MOV32r0` is a `mov` here and writes none.
 #[test]
 fn the_flags_of_a_sub_are_made_again_after_another_unit_wrote_them() {
@@ -832,7 +832,7 @@ yes:
 ";
 
 /// A compare with 1 was selected as `X86ISD::SUB` and kept as `sub ax, 1; jne`,
-/// a write nothing reads (QCport `weapons.c`); the pin makes it `cmp ax, 1`.
+/// a write nothing reads (corpus `weapons.c`); the pin makes it `cmp ax, 1`.
 #[test]
 fn a_sub_whose_difference_is_unread_is_a_cmp() {
     let module = llrm_mir::parse::module(COMPARE_WITH_ONE).expect("parses");
@@ -1038,7 +1038,7 @@ define i64 @f(i64 %lo, i64 %hi) {
 
 /// The select reads the signed condition of the compare's `sbb`; the `sub`
 /// and `add` chains scheduled before it overwrite EFLAGS and an `sbb` has no
-/// cheaper form to make again (QuickrBasic declare.c `decl_dims` at m32 Os:
+/// cheaper form to make again (a QB module at m32 Os:
 /// 'flags overwritten between their producer and a consumer', file REFUSED).
 /// The condition goes in a byte and is tested again (X86FlagsCopyLowering).
 #[test]
@@ -1084,4 +1084,39 @@ fn a_string_order_reads_the_flags_as_unsigned() {
             && names.iter().any(|n| matches!(n.as_str(), "jb" | "jae")),
         "{names:?}"
     );
+}
+
+const RMW_STORE_IS_THE_ROOT: &str = "define void @count(ptr %p, i32 %c) {
+entry:
+  %v = load i32, ptr %p, align 4
+  %t = icmp ne i32 %c, 0
+  %s = select i1 %t, i32 1, i32 0
+  %a = add i32 %v, %s
+  store i32 %a, ptr %p, align 4
+  br label %exit
+exit:
+  ret void
+}
+";
+
+/// A block that falls through to the next has no terminator node, so its
+/// root is its last store. Folding that store into `sbb [p], -1` deleted the
+/// new root as dead, and with it the compare making the carry: 'flags
+/// overwritten between their producer and a consumer' at -O0 (a QB module,
+/// m32 and m64).
+#[test]
+fn an_rmw_store_that_is_the_block_root_keeps_its_flag_producer() {
+    let parsed = |layout: &str| {
+        llrm_mir::parse::module(&format!("target datalayout = \"{layout}\"\n{RMW_STORE_IS_THE_ROOT}")).expect("parses")
+    };
+    let (narrow, wide) = (parsed("e-p:32:32-i64:32-n8:16:32"), parsed("e-m:e-i64:64-n8:16:32:64-S128"));
+    let m32 = selected(&narrow, "count", &llrm_x86_m32::M32, crate::backend::cpu::profile("486").expect("a cpu"), &[]);
+    let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
+    let m64 = selected(&wide, "count", &llrm_x86_m64::M64, cpu, &[]);
+    for done in [m32, m64] {
+        let done = done.unwrap_or_else(|e| panic!("{}", e.0));
+        let names: Vec<String> =
+            done.body.insns().iter().filter_map(|i| i.what.as_ref()?.name.as_deref().map(str::to_owned)).collect();
+        assert!(names.iter().any(|n| matches!(n.as_str(), "sbb" | "adc" | "add")), "{names:?}");
+    }
 }

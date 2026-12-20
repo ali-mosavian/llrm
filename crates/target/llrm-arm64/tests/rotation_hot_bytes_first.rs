@@ -1,6 +1,6 @@
 //! -Os is bytes first: the hot rotation (ROTATION-HOT) is kept only where the
 //! object does not grow (`trial::chooses_at_size`). It added 4 B a loop for
-//! less work, and on QB `suggest.c` that was +64 B for -12% modelled work
+//! less work, and on a QB module that was +64 B for -12% modelled work
 //! (12,956 -> 13,020 B), kept ahead of keep-negative-calls (-52 B), which was
 //! then put back.
 

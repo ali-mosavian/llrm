@@ -763,6 +763,10 @@ fn emit_module<'h>(
     let mut defined = Vec::new();
     let mut data = HashMap::default();
     for object in &hir.data {
+        let element = match object.element.and_then(|id| tables.types.get(&id)) {
+            Some(hir) => value_type(&mut module.context.types, &tables.spaces, hir).ok().map(|ty| (ty, hir.width)),
+            None => None,
+        };
         let layout = data_type(
             &mut module.context.types,
             &tables.spaces,
@@ -770,6 +774,7 @@ fn emit_module<'h>(
             object,
             sizes[&object.id],
             &objects,
+            element,
         );
         let global = declare_data(&mut module, &tables.spaces, object, layout.as_ref().ok().copied());
         data.insert(object.id, global);
@@ -917,6 +922,16 @@ fn emit_module<'h>(
         );
         let llrm_mir::GlobalKind::Variable(variable) = &mut module.globals[global.0 as usize].kind else {
             unreachable!("a variable")
+        };
+        // Zeros of an element type (`DataObject::element`): zeros of the
+        // array the global is.
+        let initializer = if module.context.get(initializer).ty != variable.ty
+            && matches!(module.context.get(initializer).kind, ConstantKind::Zero)
+        {
+            let ty = variable.ty;
+            module.context.constant(Constant { ty, kind: ConstantKind::Zero })
+        } else {
+            initializer
         };
         variable.initializer = Some(initializer);
     }
@@ -1084,7 +1099,11 @@ fn data_type(
     object: &model::DataObject,
     size: i64,
     objects: &HashMap<i64, &model::DataObject>,
+    element: Option<(TypeId, i64)>,
 ) -> Emit<TypeId> {
+    if let Some(count) = zeroed_elements(object, size, element) {
+        return Ok(types.intern(Type::Array { element: element.expect("counted").0, count }));
+    }
     let byte = types.int(8);
     let mut fields = Vec::new();
     let mut at = 0;
@@ -1114,6 +1133,18 @@ fn data_type(
         fields.push(types.intern(Type::Array { element: byte, count: (size - at) as u64 }));
     }
     Ok(if fields.len() == 1 { fields[0] } else { types.intern(Type::Struct { fields, packed: true }) })
+}
+
+/// How many `element`s a data object of `size` bytes holds, where it is
+/// zeros of them only.
+fn zeroed_elements(
+    object: &model::DataObject,
+    size: i64,
+    element: Option<(TypeId, i64)>,
+) -> Option<u64> {
+    let (_, width) = element?;
+    let whole = width > 0 && size > 0 && size % width == 0 && size == object.bytes.len() as i64;
+    (whole && object.relocations.is_empty() && object.bytes.iter().all(|&one| one == 0)).then(|| (size / width) as u64)
 }
 
 /// The bytes of the cells a data object's relocations fill, by what they hold:
@@ -1532,11 +1563,9 @@ fn lower_fact(
             Some(&global) => (global, Some(index)),
             None => return Ok(()),
         },
-        // A routine the module defines and nothing calls has no callable: its
-        // function carries the fact.
-        Subject::Callable(id) if !hir.callables.iter().any(|one| one.id == id) => match declared.get(&id) {
+        Subject::Function(id) => match declared.get(&id) {
             Some(&global) => (global, None),
-            None => return Err("a fact of no callable".to_owned()),
+            None => return Err("a fact of no function".to_owned()),
         },
         Subject::Callable(id) => {
             let callable = hir.callables.iter().find(|one| one.id == id).ok_or("a fact of no callable")?;

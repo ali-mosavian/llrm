@@ -2,8 +2,8 @@
 //! interpreter (`goto *tab[*pc]` after every handler) is copied into each
 //! handler after allocation, as the pin does for a computed goto. Before, one
 //! block held it and all twenty handlers jumped to it, with the phi copies of
-//! `pc` and `sp` in front of every dispatch (QB `exec_loop`, dbl_fn +15% over
-//! gcc). Needs `LLRM_LLC`.
+//! `pc` and `sp` in front of every dispatch (QB `exec_loop`, a QB bench program
+//! at +15% over gcc). Needs `LLRM_LLC`.
 
 #[path = "common/scratch.rs"]
 mod scratch;
@@ -54,7 +54,7 @@ fn a_computed_goto_dispatch_is_one_indirect_jump_per_handler() {
 /// -Os copies the dispatch as -O1 to -O3 do: `TailDuplicatePass` repeats its
 /// sweep until nothing changes, so a shared tail that the first copy turned
 /// into a computed goto is copied in turn. A single sweep left 11 of the 20
-/// (the pin's 20); QB `exec.c` m64 -Os 12,981 B with 32 dispatches against the
+/// (the pin's 20); a QB module m64 -Os 12,981 B with 32 dispatches against the
 /// pin's 126 and the best compiler's 15,485.
 #[test]
 fn an_os_dispatch_is_one_indirect_jump_per_handler() {

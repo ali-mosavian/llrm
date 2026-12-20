@@ -165,7 +165,7 @@ pub struct Convention {
     pub frame_enter: bool,
     /// A size build may set the frame up after an early exit that shares its
     /// return with the late path (the exit then jumps over the epilogue). Left
-    /// false where that jump outgrows its short form (QCport m16 -Os +9 B).
+    /// false where that jump outgrows its short form (corpus m16 -Os +9 B).
     pub frame_wrap_split_size: bool,
     /// The locals' base takes the widest object's alignment and the call
     /// alignment is met by a pad, as the pin's 64-bit `X86FrameLowering` lays

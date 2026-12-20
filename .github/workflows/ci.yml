@@ -4,7 +4,7 @@
 #   build   cargo build + test binaries once; the target dir is handed to the groups as an artifact.
 #   gate    one job per group (tiers.toml [groups]), in parallel; wall time is the longest group.
 #   ci      one status for the run.
-# The tools that are not in this repository (Turbo C++, CodeView, QB 4.5, PDS, BCC, QCport's Borland build) are in a private
+# The tools that are not in this repository (Turbo C++, CodeView, QB 4.5, PDS, BCC, corpus's Borland build) are in a private
 # repository (tools/gate/tiers.toml [private]), read with a read-only deploy key (secret LLRM_PRIVATE_KEY) by the jobs of the groups
 # that need them, into the runner's temp directory: never cached, uploaded as an artifact (those groups' logs are not) or printed.
 # A pull request from a fork cannot read the secret: its private groups fail, named. Only `perf` may be missing, and only on a hosted
@@ -263,7 +263,7 @@ jobs:
       - name: Private tools, unreadable from a fork
         if: steps.private.outputs.needed == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
         run: |
-          echo "::error::group ${{ matrix.group }} needs the private tools (Turbo C++, CodeView, QB 4.5, QCport's Borland build ...), which a pull request from a fork cannot read: open the pull request from a branch of ${{ github.repository }}"
+          echo "::error::group ${{ matrix.group }} needs the private tools (Turbo C++, CodeView, QB 4.5, corpus's Borland build ...), which a pull request from a fork cannot read: open the pull request from a branch of ${{ github.repository }}"
           exit 1
       - name: Private tools
         if: steps.private.outputs.needed == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -283,7 +283,7 @@ jobs:
           for pair in $(python3 tools/gate/gate.py private-public); do
             spec="${pair#*=}"; git clone -q "https://github.com/${spec%@*}.git" "$dir/${pair%%=*}"; git -C "$dir/${pair%%=*}" checkout -q "${spec#*@}"
           done
-          # LLRM_BORLAND_INC (tiers.toml [private]): the lower-case mirror of QCport's Borland headers that llrm-cc's x86_16-bcc row and qcport-run-cc read.
+          # LLRM_BORLAND_INC (tiers.toml [private]): the lower-case mirror of corpus's Borland headers that llrm-cc's x86_16-bcc row and qcport-run-cc read.
           sh tools/lowercase-includes.sh "$dir/qctc/inc" "$dir/bcinc"
           python3 tools/gate/gate.py private-env "$dir" --group "${{ matrix.group }}" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4

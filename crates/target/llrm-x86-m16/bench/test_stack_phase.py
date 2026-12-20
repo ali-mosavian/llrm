@@ -52,6 +52,17 @@ extern void report(long value);
 extern long elsewhere(int n);
 int main(void) { report(kernel(20)); report(elsewhere(20)); return 0; }
 """
+# Each level holds a long, a saved register and the return address: 2 bytes off a dword a level unless its frame is padded.
+RECURSIVE = r"""
+extern void report(long value);
+__attribute__((noinline)) long walk(int n) { volatile long a = n; if (n < 2) return a; return a + walk(n - 1) + walk(n - 2); }
+int main(void) { report(walk(16)); return 0; }
+"""
+DEEP = r"""
+extern void report(long value);
+__attribute__((noinline)) long walk(int n) { volatile long a = n; volatile short p = 1; if (n < 1) return a; return a - walk(n - p) * n; }
+int main(void) { report(walk(%d)); return 0; }
+"""
 EXPECTED = b"267914296\r\n267914296"
 BASIC = """DECLARE FUNCTION Kernel& (n AS INTEGER, m AS INTEGER)
 PRINT Kernel&(20, 1000)
@@ -71,7 +82,7 @@ END FUNCTION
 """
 
 
-def run(units: list[str], level: str, names: tuple[str, ...]) -> tuple[icount.Run, dict[str, collections.Counter]]:
+def run(units: list[str], level: str, names: tuple[str, ...], flags: list[str] = ()) -> tuple[icount.Run, dict[str, collections.Counter]]:
     """The whole run of `units` linked at `level`, and each of `names`' entry SP modulo 4 over its calls."""
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
@@ -79,7 +90,7 @@ def run(units: list[str], level: str, names: tuple[str, ...]) -> tuple[icount.Ru
         for at, text in enumerate(units):
             source, obj = work / f"u{at}.c", work / f"u{at}.obj"
             source.write_text(text)
-            command, env = dosbatch.c_compile(source, obj, dosbatch.REAL_MODE, level, None, [], ["-march=i486"])
+            command, env = dosbatch.c_compile(source, obj, dosbatch.REAL_MODE, level, None, [], ["-march=i486", *flags])
             done = subprocess.run(command, env={**os.environ, **env}, capture_output=True, text=True)
             if done.returncode != 0:
                 raise RuntimeError(done.stderr.strip()[-400:])
@@ -169,6 +180,23 @@ class StackPhase(unittest.TestCase):
         self.assertEqual(result.output.strip(), EXPECTED)
         self.assertEqual(len(seen["kernel"]), 2, seen)
         self.assertGreater(result.region.misaligned, 0)
+
+    def test_a_recursion_enters_every_level_at_one_phase(self):
+        """Each level of `walk` entered 2 bytes off its caller's: the calls disagreed, `walk` had no phase and kept its layout, and its
+        long crossed a dword at every other level (parent: 5,586 misaligned at -O1). A slot more of locals steps by whole dwords."""
+        for level in ("-O1", "-O2", "-O3"):
+            result, seen = run([RECURSIVE], level, ("walk", "frame"))
+            self.assertEqual(result.output.strip(), b"6746", level)
+            self.assertEqual(len(seen["walk"]), 1, (level, seen))
+            self.assertEqual(seen["frame"]["misaligned"], 0, level)
+
+    def test_a_padded_recursion_is_checked_with_its_pad(self):
+        """`walk`'s level grows 22 -> 24 bytes; `-fsanitize=stack` compares SP after the pad, so the 15,840 bytes the start-up leaves hold
+        660 levels, not 720 (parent: 720 passed, 721 overflowed), and the level past them stops with the runtime's error."""
+        expected = {660: b"1345331992\r\n", 661: b"Stack Overflow!\r\n"}
+        for depth, output in expected.items():
+            result, _ = run([DEEP % depth], "-O2", (), ["-fsanitize=stack"])
+            self.assertEqual(result.output, output, depth)
 
     def test_a_basic_kernel_reads_no_dword_across_a_dword(self):
         """BASIC is assembled apart from C (llrm-codegen `driver/basic.rs`) and never ran the phase walk: Kernel's SINGLE cells,

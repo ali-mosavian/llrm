@@ -4,6 +4,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 
 | Doc | Holds |
 |---|---|
+| [cross-build](cross-build.md) | Building the llrm binaries for Linux, macOS and Windows on a Linux host: `tools/xbuild.sh`, the tool per target, the fast check, known limits |
 | [x2-card-2026-12-15](x2-card-2026-12-15.md) | X2 (x87 constant merge): no measured benefit; decide by 2026-12-27, else retire |
 | [llrm-cc-measure](llrm-cc-measure.md) | What llrm-cc costs and emits beside the pin: `tools/cc_cost.py`, method, rows, withdrawn tables |
 | [early-taildup-plan](early-taildup-plan.md) | Early Tail Duplication translation: pin functions and lines, what LIR gives it, three steps with dates (2026-11-03..08) |
@@ -45,6 +46,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [m68k-os-optsize-fold](m68k-os-optsize-fold.md) | m68k -Os: the branch folder sees optsize; QB bytes and every grown module |
 | [z80-expiry-card](z80-expiry-card.md) | z80 deviations with no recorded measure: the measure to take by 2026-12-27 |
 | [promoted-among-index-card](promoted-among-index-card.md) | Argument promotion rebuilt module-wide indexes per component (135 Mi on exec.c); landed #11731 (80 Mi), summaries next; due 2026-12-27 |
+| [m32-sf-kernels-alias-card-2026-12-19](m32-sf-kernels-alias-card-2026-12-19.md) | x_sf_add/sub/mul/div do not build in the harness: stale `__regcall3__` alias prefix; no fix yet, review 2027-01-14 |
 | [m32-ra-invariant-spill-card](m32-ra-invariant-spill-card.md) | m32 -O3 subcalls: S reloaded at the cold-handler call (lowest spill weight; ours < pin, gcc keeps it in ebx); open loss row, exit 2027-03-13; note: m32 -Os cycles move with code layout (no row) |
 | [stale-oracle-relation](stale-oracle-relation.md) | `LLRM_CHECK_STALE`: what a held GlobalsAA result is compared with; default settled, `=strict` the pin's |
 | [emit-attrs-same-inlining-card](emit-attrs-same-inlining-card.md) | QB m64 -Os +33 B after the emit attrs: seven changed functions not shown pin-equal; controlled same-inlining test; decision 2027-01-14 |
@@ -93,21 +95,21 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [qb-unsupported-lowering](qb-unsupported-lowering.md) | BC output for the lowerings the QB front refused: PALETTE USING, ON ERROR RESUME NEXT, REDIM PRESERVE |
 | [qb-currency](qb-currency.md) | The CURRENCY type: what PDS BC calls, the design, three phases |
 | [qb-vbdos-forms](qb-vbdos-forms.md) | VBDOS forms: what the front needs for FORM and CONTROL types, and what stays deferred |
-| [qcport-os-rows](qcport-os-rows.md) | The QCport modules bigger at -Os after #3369 and after its re-land: numbers, owner and exit |
+| [qcport-os-rows](qcport-os-rows.md) | The corpus modules bigger at -Os after #3369 and after its re-land: numbers, owner and exit |
 | [phi-pre-ra-translation](phi-pre-ra-translation.md) | PHIElimination, TwoAddressInstruction and the pass order before greedy, against the pin: same, differs, missing |
 | [livevariables-plan](livevariables-plan.md) | The pin's LiveVariables translated for TwoAddress and PHIElimination: functions, callers, dates (2026-10-24) |
 | [twoaddress-translation-plan](twoaddress-translation-plan.md) | Translating TwoAddressInstructionPass: the copy-count premise, the data LIR lacks, seven pieces in the pin's order |
 | [process-implicit-defs-premise](process-implicit-defs-premise.md) | ProcessImplicitDefs: what the pin's pass does (IMPLICIT_DEF to undef on 16 to 32 widening), ours, the extends compared |
 | [vreg-class-field-plan](vreg-class-field-plan.md) | A register class on each virtual register: pin sites, touched types, caller counts, order |
-| [local-reassign](local-reassign.md) | `canReassign` in the greedy allocator: the QCport -Os modules that change, vs parity and main |
-| [qcport-vs-main](qcport-vs-main.md) | QCport -Os and -O2, parity against main, per module, with the owner of each module above main |
+| [local-reassign](local-reassign.md) | `canReassign` in the greedy allocator: the corpus -Os modules that change, vs parity and main |
+| [qcport-vs-main](qcport-vs-main.md) | Corpus -Os and -O2, parity against main, per module, with the owner of each module above main |
 | [flip-ambt-table](flip-ambt-table.md) | The 22 AM-BT rows by dag/old and dag/pin at m32 -O2: verdict, cause and owner per row (2026-10-25) |
 | [flip-ambt-rows-8-14](flip-ambt-rows-8-14.md) | Rows 8-14 re-run on tip c76f9a6a5 with the pin's i486 triple: old, dag and pin llc clocks, instructions and code bytes (2026-10-26) |
 | [bsf-bsr-cost-row](bsf-bsr-cost-row.md) | BSF/BSR cost row and the pin's `rep` prefix rule on BSF (2026-10-26) |
 | [combine-forward-load-rows.md](combine-forward-load-rows.md) | m16 -Os growers of the load forwarding in combine (#5008) |
-| [combine-fsub-rows.md](combine-fsub-rows.md) | QCport growers of `fsub x, C` -> `fadd x, -C` (#5642) |
-| [simplifycfg-resimplify-rows.md](simplifycfg-resimplify-rows.md) | QCport growers of SimplifyCFG's repeated block visit (#5662) |
-| [icmp-mul-constant-rows.md](icmp-mul-constant-rows.md) | QCport growers of `foldICmpMulConstant` (#5670) |
+| [combine-fsub-rows.md](combine-fsub-rows.md) | Corpus growers of `fsub x, C` -> `fadd x, -C` (#5642) |
+| [simplifycfg-resimplify-rows.md](simplifycfg-resimplify-rows.md) | Corpus growers of SimplifyCFG's repeated block visit (#5662) |
+| [icmp-mul-constant-rows.md](icmp-mul-constant-rows.md) | Corpus growers of `foldICmpMulConstant` (#5670) |
 | [icmp-div-constant-rows.md](icmp-div-constant-rows.md) | Worse cells of `foldICmpDivConstant` and the indexed-global table fold (#8438) |
 | [lsr-pin-faithful-rows.md](lsr-pin-faithful-rows.md) | loop-reduce rows at m16 -Os that equal the pin on the same IR: TL-1 tile i6, TL-2 crc.c (#5013) |
 | [compile-ledger-w1](compile-ledger-w1.md) | Plan for the regalloc-glue and scalar buckets of the compile ledger: ours vs the pin per pass, callees, levers and dates |
@@ -116,9 +118,10 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [above-main-rows](above-main-rows.md) | Rows above main |
 | [instcombine-toggle-range](instcombine-toggle-range.md) | TOGGLE-RANGE: a masked range test for a one-bit toggle, measured and bounded (2026-12-16) |
 | [arm64-class-rows](arm64-class-rows.md) | arm64 backend against the pin's llc on the 126 QB units, per DEVIATE class (2026-12-02) |
-| [arm64-dblfn-o3](arm64-dblfn-o3.md) | A64-DBLFN-O3: dbl_fn -O3 +0.31% over gcc, traced to one inlining choice (2026-12-16) |
+| [arm64-qb-fp128-inline-o3](arm64-qb-fp128-inline-o3.md) | A64-DBLFN-O3: a QB bench program at -O3 +0.31% over gcc, traced to one inlining choice (2026-12-16) |
 | [expired-marker-card-2026-12-18](expired-marker-card-2026-12-18.md) | eleven expired id-less DEVIATE markers: decision per marker by 2027-01-14, none renewed without a number |
 | [arm64-os-gcc-gaps-card](arm64-os-gcc-gaps-card.md) | ARM64-OS-QB: 33 of 95 -Os objects above gcc, causes and what is not traced (2026-12-16) |
+| [m32-os-gcc-gaps-card](m32-os-gcc-gaps-card.md) | M32-OS-QB: 32 of 126 -Os modules above gcc by cause; none a pin gap; trial-order probes, no head (review 2027-01-14) |
 | [arm64-inline-artifacts](arm64-inline-artifacts.md) | ctrl_stmt +3760 B and sugg_find +3560 B at arm64 Os: inlining across a cold site, LASTCALL-COLD (2026-12-02) |
 | [arm64-llsc-nand](arm64-llsc-nand.md) | arm64 `atomicrmw nand` as the pin's `ldaxr`/`stlxr` loop: what blocks it, what removes it (A64-NAND-CAS, 2026-12-13) |
 | [arm64-mssa-loop-updater](arm64-mssa-loop-updater.md) | MSSA-LOOP-UPDATER: the rotation telling MemorySSAUpdater, trial numbers on four QB units, the two oracle bugs (2026-12-16) |
@@ -151,7 +154,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [ledger-command](ledger-command.md) | The ledger command |
 | [cost-centers](cost-centers.md) | Self Ir by symbol (hashing, memcpy, Vec growth, malloc), ours against the pin |
 | [algebraic-696-note](algebraic-696-note.md) | algebraic@696 deleted: the pair by bucket, the costs and what is owed |
-| [qcport-o2-size](qcport-o2-size.md) | AM-QC-1: QCport -O2 size by cause (unrolling, inlining) and module |
+| [qcport-o2-size](qcport-o2-size.md) | AM-QC-1: corpus -O2 size by cause (unrolling, inlining) and module |
 | [cleanup-bucket-by-pass](cleanup-bucket-by-pass.md) | The machine clean-up bucket (172.3 M vs the pin's 49.4) one row per pass, with a proposed owner |
 | [gap-like-for-like](gap-like-for-like.md) | The d_faces m32 -O2 gap to the pin by group, with the isel and combine work counted once, and an owner per row |
 | [compile-time-plan-scalar-ipo](compile-time-plan-scalar-ipo.md) | Scalar and module/IPO compile time: dated plan to the pin |
@@ -267,9 +270,14 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [external-comparator-traps](external-comparator-traps.md) | External columns that are not comparisons |
 | [m16-x87-stack-card](m16-x87-stack-card.md) | m16 x87: `wait`, control-word switches and fxch against Borland and the pin: counts, no code (2026-12-16) |
 | [looprotate-analyses-plan](looprotate-analyses-plan.md) | LoopRotate keeps its analyses: port plan |
+| [os-trial-order-card](os-trial-order-card.md) | -Os trials: COMBINER-OS is decided only on the variant the other trials chose; bintree c -Os x86_64 243 B against 241; deciding it also on the base: one site, +1.6% to +2.7% x86 -Os compile, no head (review 2027-01-14) |
+| [m16-sieve-os-card](m16-sieve-os-card.md) | sieve c -Os on m16, 120 B against ow 111: a known worse cell, its four parts and why each stays (review 2027-01-14) |
 | [m16-open-rows](m16-open-rows.md) | m16 open rows vs the best external (2026-11-08) |
 | [m16-stack-check-os-card](m16-stack-check-os-card.md) | m16 -Os stack-check programs above Open Watcom; CSR5 byte-price POC (fix or retire by 2027-01-14) |
-| [m16-stack-align-card](m16-stack-align-card.md) | m16 dword frame slots on a 4-aligned stack: stake, cause, POC table refused by the all-8 bar (design only, review 2027-01-14) |
+| [qb-norecurse-card](qb-norecurse-card.md) | QB test-corpus cells the fixed `__main` norecurse fact moved: two m16 -Os cells larger by 9 and 11 B, m64 O2/O3 vectorized (review 2027-01-14) |
+| [m16-qbdos-table](m16-qbdos-table.md) | m16 QB 4.5 bench programs at dbc87ac2adb1 against the best of bc, pds71 and vbdos: no cell worse; O2 priced clocks geomean 0.180, Os bytes 0.680 |
+| [m16-margins-card](m16-margins-card.md) | m16 lowest-margin bench cells (floats O2, histo/scroll/tile/huge Os) and the jpeg compile remainder: causes read, no fix applies (review 2027-01-14) |
+| [m16-stack-align-card](m16-stack-align-card.md) | m16 misaligned dword operands left at the tip, per cell with cause: B$ENRA frames (grep bq16), unaligned Nib constant tables, no PDS 7.1 phase (2026-12-19, review 2027-01-14) |
 | [m16-reference-cells-card](m16-reference-cells-card.md) | m16 reference cells that print no number: huge/tc, stft_single tc/ow (cause not narrowed) |
 | [m16-far-long-pack-card](m16-far-long-pack-card.md) | m16 -Os: a `long` made a far pointer packed and taken apart again; retired (2 sites) |
 | [m16-scale-sink-card](m16-scale-sink-card.md) | m16: a scaled index sunk into an inner loop it cannot fold into; making it apart grew -Os (review 2027-01-14) |

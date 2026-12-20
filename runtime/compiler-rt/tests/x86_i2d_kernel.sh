@@ -8,7 +8,7 @@ K=$(cd ../../crates/target/llrm-x86-m32/vsgcc/kernels && pwd); T=$(mktemp -d); t
 CRT=${COMPILER_RT:-$HOME/scratch/llvm-src-m16/compiler-rt/lib/builtins}
 cc -O2 -ffp-contract=off tests/gen_vectors64.c -o $T/gen && $T/gen $NV > $T/vectors.h
 printf '#include <stdio.h>\nvoid report(long v) { printf("%%ld\\n", v); }\n' > $T/rep.c
-TYPES='typedef unsigned char sfu8; typedef signed char sfi8; typedef short sfi16; typedef unsigned short sfu16; typedef int sfi32; typedef unsigned int sfu32; typedef unsigned long long sfu64; typedef long long sfi64;'
+TYPES='typedef unsigned char sfu8; typedef signed char sfi8; typedef short sfi16; typedef unsigned short sfu16; typedef __INT32_TYPE__ sfi32; typedef __UINT32_TYPE__ sfu32; typedef unsigned long long sfu64; typedef long long sfi64;'
 emit() { n=$1; mkdir -p $K/$n
   { echo 'extern void report(long value);'; cat $T/body.c; sed 's/uint32_t/sfu32/' $T/vectors.h
     echo "long bench_$n(long n) { long i; sfu32 acc = 0; for (i = 0; i < n; ++i) { const sfu32 *v = V[i % NV]; sfi64 x = (sfi64)(((sfu64)v[0] << 32) | v[1]) >> (v[2] & 63); sfu64 r = ($2); acc += (sfu32)r ^ (sfu32)(r >> 32); } return (long)acc; }"

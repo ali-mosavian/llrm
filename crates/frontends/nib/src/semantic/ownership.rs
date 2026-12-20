@@ -205,6 +205,8 @@ impl FunctionCompiler<'_> {
                 self.drop_borrowed(owner, error);
             }
             match (binding.type_, &binding.storage) {
+                // It holds its literal still, or nothing: it moved.
+                (BindingType::Scalar(_), Storage::Place(place)) if self.static_places.contains(place) => {}
                 (BindingType::Scalar(type_name), Storage::Place(place)) => {
                     let value = self.value(type_name);
                     self.emit("load", vec![value], vec![hir::Operand::Place(*place)], None);

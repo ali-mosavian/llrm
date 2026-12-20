@@ -19,7 +19,7 @@
 //! push and pop around the loop for a register that is live through). Retired:
 //! measured with it off against the same parent (own dists), m16 executed
 //! instructions (`LLRM_DEBUG=cost`, 71 programs, -march=i386) -O1 0.000%, -O2
-//! -0.000%, -O3 -0.000%, -Os -0.001%; m32 (rows, qcport.py, objsweep): QCport
+//! -0.000%, -O3 -0.000%, -Os -0.001%; m32 (rows, qcport.py, objsweep): corpus
 //! -O1 -0.006%, -O2 -0.009%, -O3 -0.007%, -Os -0.018%; 7 of 568 objects change;
 //! x_transpose +0.55% clocks (-O2) and +0.58% (-Os), code -4.9% and -1.2%. The
 //! other half, `hoisted`, off: m16 executed instructions +0.13% (-O1), +0.13%
@@ -652,7 +652,7 @@ mod tests {
     /// as a memory operand, had the slot parked in the frame register
     /// between a `push` and a `pop` by the second step (`promoted`),
     /// retired as neutral at m16 executed instructions and 0.01% smaller on
-    /// QCport (header, DEVIATE LS1-HOIST). What is left only hoists a loaded
+    /// Corpus (header, DEVIATE LS1-HOIST). What is left only hoists a loaded
     /// invariant, and a memory operand is no load.
     #[test]
     fn test_a_slot_read_as_a_memory_operand_in_a_loop_stays_in_memory() {

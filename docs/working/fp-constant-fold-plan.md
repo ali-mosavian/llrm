@@ -3,7 +3,7 @@
 Owed item 7 of `constantfolding.rs` (#2246): `ConstantFoldFPInstOperands` (ConstantFolding.cpp L1574, d1106deb71cc). Today `fadd/fsub/fmul/fdiv/frem` of two constants never fold there.
 
 ## Evidence it matters
-w-8's `client` repro (`12-pipeline.ll`, `_pl_death_selftest@3`): the pin's `print<scalar-evolution>` gives the float exit `i32 12`; ours `COULDNOTCOMPUTE`. `compute_exit_count_exhaustively` (scev/exit_value.rs) is a faithful translation and runs, but `evaluate_expression` reaches `fadd float 1.1, 0.1`, `constant_fold_inst_operands_at` answers none, and the exhaustive run stops.
+w-8's `client` repro (`12-pipeline.ll`, a corpus function): the pin's `print<scalar-evolution>` gives the float exit `i32 12`; ours `COULDNOTCOMPUTE`. `compute_exit_count_exhaustively` (scev/exit_value.rs) is a faithful translation and runs, but `evaluate_expression` reaches `fadd float 1.1, 0.1`, `constant_fold_inst_operands_at` answers none, and the exhaustive run stops.
 
 ## The rule (a numbered DEVIATE, narrower than the pin)
 The pin folds `fadd float` in f32 with round-to-nearest. QB, Nib and C on an x87 target evaluate temporaries wider (80-bit, spilled at 80, D-RFP5), so an f32 or f64 fold can change a printed value.
@@ -17,4 +17,4 @@ Fold `a op b` in format F only when the operation is exact in F: the real result
 fadd/fsub/fmul/fdiv/frem on f32 and f64 (exact folds); each refusal (flags, NaN, inexact, overflow, fp80); denormal operands and results; a pair where f32 rounding and x87 evaluation differ (`0.1f + 0.2f`): must not fold. SCEV: a float-controlled loop gets its exit count.
 
 ## Before ready
-The 43-program float table against real BC (`bcprobe/run.py`), tests/run qb and nib groups, `qbrt_run --all`, the C float programs: 0 output differences; objsweep, rows, QCport, compile Ir.
+The 43-program float table against real BC (`bcprobe/run.py`), tests/run qb and nib groups, `qbrt_run --all`, the C float programs: 0 output differences; objsweep, rows, corpus, compile Ir.

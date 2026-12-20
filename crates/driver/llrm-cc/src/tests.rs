@@ -680,9 +680,10 @@ fn a_row_whose_clang_is_unset_is_refused_naming_its_variable() {
     for row in ["x86_16-dos", "m68k-68000", "m68k-68020"] {
         let target = &table[row];
         let name = target.clang_env.as_deref().unwrap_or_else(|| panic!("{row} names no clang variable"));
-        let refused = missing_clang(target, |_| None).unwrap_or_else(|| panic!("{row} compiles without {name}"));
+        let refused =
+            missing_clang(target, |_| None, |_| false).unwrap_or_else(|| panic!("{row} compiles without {name}"));
         assert!(refused.contains(name) && refused.contains("toolchain/clangbuild.sh"), "{refused}");
-        assert_eq!(missing_clang(target, |_| Some("clang".into())), None, "{row}");
+        assert_eq!(missing_clang(target, |_| Some("clang".into()), |_| false), None, "{row}");
     }
 }
 
@@ -815,4 +816,44 @@ fn the_arm64_linux_rows_omit_the_frame_pointer_when_optimizing() {
         assert!(!omits(row, "-Os -fno-omit-frame-pointer -c x.c"), "{row} explicit");
     }
     assert!(!omits("arm64-macos", "-Os -c x.c"));
+}
+
+/// A release archive carries `llrm-clang` in the driver's directory; without
+/// a lookup there, `llrm-cc` ran a default clang under the home directory and
+/// died on a machine that has none.
+#[test]
+fn clang_is_found_beside_the_driver_after_the_variables() {
+    let root = std::env::temp_dir().join(format!("llrm-cc-beside-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let beside = root.join("llrm-clang");
+    std::fs::write(&beside, "").unwrap();
+    let os = |text: &str| Some(std::ffi::OsString::from(text));
+    assert_eq!(clang_in(None, None, Some(beside.clone()), Path::new("/c")), beside);
+    assert_eq!(clang_in(None, os("/pin"), Some(beside.clone()), Path::new("/c")), PathBuf::from("/pin"));
+    assert_eq!(clang_in(os("/own"), os("/pin"), Some(beside), Path::new("/c")), PathBuf::from("/own"));
+    let absent = root.join("missing");
+    let built = clang_in(None, None, Some(absent), Path::new("/c"));
+    assert_eq!(built, clang_in(None, None, None, Path::new("/c")));
+    assert_eq!(built, Path::new("/c/llrm").join(format!("clang-{}", &pin()[..12])).join("bin/clang"));
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// A release archive carries the m16 and m68k forks as `llrm-clang-m16` and
+/// `llrm-clang-m68k`; `llrm-cc` refused those rows unless a variable named
+/// them, so the archive's fork clangs were never used.
+#[test]
+fn a_fork_clang_beside_the_driver_stands_in_for_its_variable() {
+    assert_eq!(fork_file("LLRM_CLANG_M16"), format!("llrm-clang-m16{}", std::env::consts::EXE_SUFFIX));
+    assert_eq!(fork_file("LLRM_CLANG_M68K"), format!("llrm-clang-m68k{}", std::env::consts::EXE_SUFFIX));
+    let target = &targets(TARGETS).unwrap()["x86_16-dos"];
+    assert!(missing_clang(target, |_| None, |_| false).is_some());
+    assert_eq!(missing_clang(target, |_| None, |_| true), None);
+}
+
+/// The default clang was one person's path in public code; it is the
+/// tree toolchain/clangbuild.sh builds, found under the cache directory.
+#[test]
+fn no_personal_path_is_the_default_clang() {
+    let source = include_str!("lib.rs");
+    assert!(!source.contains(concat!("llvm", "-build/bin")), "a personal clang path is back in lib.rs");
 }

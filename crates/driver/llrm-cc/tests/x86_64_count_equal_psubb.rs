@@ -1,5 +1,5 @@
 //! A count of equal bytes added `pand mask, 1` of each `pcmpeqb` result
-//! (`clos_bs` in QB closers.c: 2 more instructions and a constant per vector
+//! (`clos_bs` in a QB module: 2 more instructions and a constant per vector
 //! than the pin); the compare is all ones or zero, so the pin subtracts it
 //! (`foldAddSubMasked1`: `psubb`). Needs `LLRM_LLC`.
 

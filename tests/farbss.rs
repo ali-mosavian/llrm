@@ -208,7 +208,7 @@ impl Lab {
     }
 }
 
-/// QCport stored 27,264 bytes of zeros in far data, and Nib's huge.nib 84,000.
+/// Corpus stored 27,264 bytes of zeros in far data, and Nib's huge.nib 84,000.
 /// Where the start-up zeroes the far uninitialised data they are not stored;
 /// the zeros are there all the same, near and far, on memory DOS left dirty.
 /// The same program on a start-up that does not zero reads the dirt,
@@ -357,4 +357,36 @@ fn main() -> i16:
     );
     assert!(std::fs::metadata(&exe).unwrap().len() < 10_000, "the 80,400 zero bytes were stored");
     assert_eq!(lab.dirty(&[&exe]), ["0"]);
+}
+
+/// A C huge array of zeros: its 64K pieces, segments of their own, were
+/// stored even where the start-up zeroes FAR_BSS (`-mfar-bss`), 80 KB of the
+/// EXE. They are FAR_BSS now, no XI entry zeroes them again, and they read
+/// zero on dirty memory.
+#[test]
+fn test_a_c_huge_array_of_zeros_is_not_stored_where_the_startup_zeroes_it() {
+    let lab = Lab::new();
+    lab.runtime();
+    let program = "extern void report(long v);
+static volatile short __huge h[200][201];
+int main(void)
+{
+    long set = 0;
+    unsigned r, c;
+    for (r = 0; r < 200; r++)
+        for (c = 0; c < 201; c++)
+            if (h[r][c]) set++;
+    h[199][200] = 1;
+    report(set);
+    return 0;
+}
+";
+    let exe = lab.exe_of("huge", &["-mfar-bss"], false, program, &[]);
+    assert_eq!(lab.dirty(&[&exe])[0], "0");
+    let size = std::fs::metadata(&exe).unwrap().len();
+    assert!(size < 40_000, "{size} bytes: the zeros are stored");
+    std::fs::write(lab.path("h.c"), program).unwrap();
+    lab.compile(&["-Os", "-mfar-bss", "h.c", "-S", "-o", "h.s"]);
+    let listing = std::fs::read_to_string(lab.path("h.s")).unwrap();
+    assert!(!listing.contains("000h,000h,000h,000h") && !listing.contains("$ZFB$"), "{listing}");
 }

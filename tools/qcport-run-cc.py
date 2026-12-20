@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""QCport built through llrm-cc, run against the all-Borland build: the clang front end's gate.
+"""corpus built through llrm-cc, run against the all-Borland build: the clang front end's gate.
 
     QCPORT=.../src QCPORT_INC=... QCPORT_BORLAND=DIR [QCPORT_OBJECTS=DIR] tools/qcport-run-cc.py [-Os] [--row x86_16-dos-rp3]
 
-Every module of QCport's six source directories is compiled by llrm-cc for the row --row names (default x86_16-dos, or QCPORT_CC_ROW; LLRM_CLANG_M16 names the i8086 clang;
+Every module of corpus's six source directories is compiled by llrm-cc for the row --row names (default x86_16-dos, or QCPORT_CC_ROW; LLRM_CLANG_M16 names the i8086 clang;
 include path: LLRM_BORLAND_INC, made by tools/lowercase-includes.sh; Borland's `_asm` goes through -fasm-blocks). QCPORT_OBJECTS names a directory
 of the modules' objects already built (tools/oracle_qcport.py makes them with the oracles on): they are used as they are. The objects
 replace the Borland build's in QCPORT.LNK; both builds run headless and must draw the same frames, polygons and BENCH.BMP. Then both play the
@@ -100,7 +100,7 @@ def main() -> int:
     reference, built = qr.measured(sides["borland"]), qr.measured(sides["llrm"])
     differences = qr.verdict(reference, built) + (qr.pinned(len(sources), built) if level == "-Os" else [])
     if differences:
-        print("QCport built through llrm-cc draws differently from the Borland build:", *differences, f"({work})", sep="\n  ")
+        print("corpus built through llrm-cc draws differently from the Borland build:", *differences, f"({work})", sep="\n  ")
         print("\n".join(line for side in sides.values() for line in qr.tails(side)))
         return 1
     for view in qr.VIEWS:
@@ -120,7 +120,7 @@ def main() -> int:
         print("the attract loop (empty command line) did not play demo1-3 and come round:", *failures, *stopped, f"({work})", sep="\n  ")
         print("\n".join(line for side in sides.values() for line in qr.tails(side)))
         return 1
-    print(f"QCport: {len(sources)} modules at {level} draw what the Borland build draws: {built['frames']} frames, {built['polys']} polys, bmp {built['md5'][:8]}; the attract loop plays demo1-3 and comes round")
+    print(f"corpus: {len(sources)} modules at {level} draw what the Borland build draws: {built['frames']} frames, {built['polys']} polys, bmp {built['md5'][:8]}; the attract loop plays demo1-3 and comes round")
     dosbatch.discard(work)
     return 0
 

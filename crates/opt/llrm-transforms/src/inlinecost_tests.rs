@@ -892,7 +892,7 @@ fn test_a_decided_site_is_remarked_as_opt_remarks_it() {
 /// in LLVM's `BlockFrequencyInfo` over `BranchProbabilityInfo` (the zero
 /// heuristic of a three-way compare): above the 2% cold cut, so `opt` holds
 /// `leaf` to 337 (225 and the single-block bonus). `profit`'s frequencies put
-/// it under the cut, cold, threshold 45 (`_cvar_find` in QCport's `_cmd_run`).
+/// it under the cut, cold, threshold 45 (`_cvar_find` in a corpus unit).
 #[test]
 fn test_a_site_llvms_frequencies_keep_warm_is_not_held_to_the_cold_threshold() {
     let mut text = String::from(
@@ -1663,7 +1663,7 @@ b0:
 
 /// The size rule priced `rotl16(x, 5)` with the 5 the site passes (three
 /// instructions) where the pin's `isGEPFree` prices only a GEP with the site's
-/// constants: QB `ui_indent.c` m68k -Os, 46 B (68000) and 58 B (68020) larger
+/// constants: a QB module m68k -Os, 46 B (68000) and 58 B (68020) larger
 /// than the pin, which inlines the other helper. A callee is priced by its own
 /// operands, a constant argument or not.
 #[test]
@@ -2040,11 +2040,11 @@ b0:
     assert_eq!(priced(&text, 0, false, CallerSize::Speed), (-190, 225));
 }
 
-/// pfpu.c `control(cw)` (`fesetround(modes[cw >> 10 & 3])`) was kept out of
-/// line at -Os on arm64 for six constant-argument sites: the guard counted the
-/// table load (3 units against a call's 2), though the load folds once the
-/// argument is a constant. The pin inlines it at cost 5 against 75; pfpu.o was
-/// +124 B over it.
+/// A QB module's `control(cw)` (`fesetround(modes[cw >> 10 & 3])`) was kept out
+/// of line at -Os on arm64 for six constant-argument sites: the guard counted
+/// the table load (3 units against a call's 2), though the load folds once the
+/// argument is a constant. The pin inlines it at cost 5 against 75; its object
+/// was +124 B over it.
 #[test]
 fn an_optsize_caller_inlines_a_callee_whose_table_load_folds_on_arm64() {
     let text = "@modes = internal constant [4 x i32] [i32 0, i32 4194304, i32 8388608, i32 12582912]
@@ -2076,7 +2076,7 @@ b0:
 
 /// KEEP-HINTED-CALLS prices bytes alone, so the trial that puts back the
 /// calls an `inlinehint` let in kept them in a computed-goto dispatch loop too:
-/// QuickrBasic `exec.c` -Os, `sng_math` 528.8M instructions against 288.7M with
+/// A QB module at -Os, `sng_math` 528.8M instructions against 288.7M with
 /// the calls inlined. A site hotter than its entry is the speed side's: the
 /// hint's yield stands there in the trial, and is not noted for it.
 #[test]
@@ -2106,7 +2106,7 @@ fn a_hinted_call_in_a_loop_is_inlined_in_the_keep_calls_trial() {
 /// the block as an indirect call, argument setup only: cost=-20, threshold=337.
 /// A named block (`llrm.ia64.asm.*`) was priced as a call to a library routine
 /// (+25 and its arguments), so every x87 wrapper cost ~30 more than the pin's
-/// (`by_function` in QuickrBasic `pfpu.c`: 630 against the pin's 360).
+/// (a QB function in a QB module: 630 against the pin's 360).
 #[test]
 fn test_an_inline_asm_block_is_priced_as_inline_asm_not_a_lowered_call() {
     let text = format!(
@@ -2130,7 +2130,7 @@ b0:
     assert_eq!(priced(&text, 0, false, CallerSize::Speed), (-20, 337));
 }
 
-/// QuickrBasic `by_function` (pfpu.c, -O3 m64): a constant `dbl` folded one
+/// A QB function (a QB module, -O3 m64): a constant `dbl` folded one
 /// select of a callee 1.2x over the speed threshold, and it stayed a call (+16%
 /// instructions against gcc, which inlines it on its ipa-fnsummary predicate).
 /// PINLESS-INLINE-CONSTARG: at a site where a constant argument folds a

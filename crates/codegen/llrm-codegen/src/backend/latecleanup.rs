@@ -517,7 +517,7 @@ mod tests {
         assert!(!gone(&one_path, 30, 0), "ES is DGROUP on one path only");
     }
 
-    /// QCport sprite.c m16 -Os: five `mov es, di` in a chain of single-
+    /// Corpus sprite.c m16 -Os: five `mov es, di` in a chain of single-
     /// predecessor blocks (a header check `if (h->a != 1) goto bad; ...`), 2 B
     /// and 3 clk each. A load of a segment from a register nothing wrote since
     /// goes; one after the register changed, or on a path where it differs,

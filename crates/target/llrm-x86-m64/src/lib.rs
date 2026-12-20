@@ -522,11 +522,11 @@ impl llrm_target::Target for M64 {
                             // Tuning.
                             pie_scaled_symbol: true,
                             // DEVIATE MUL-OS64 (owner x86-m64, exit
-                            // 2026-12-31): the m32 MUL-OS entry at m64; gcc
+                            // 2027-03-13): the m32 MUL-OS entry at m64; gcc
                             // keeps the 3-byte `imul` at -Os where the pin
                             // makes `mov; shl; sub` (x * 31). Row MUL-OS64.
                             imul_at_size: true,
-                            // DEVIATE SD447 (owner x86-m64, exit 2026-12-31):
+                            // DEVIATE SD447 (owner x86-m64, exit 2027-03-13):
                             // see Tuning.
                             imul_over_chains: true,
                             // TRIAL-CAP (`Tuning::trial_insts_max`), as
@@ -580,7 +580,7 @@ impl llrm_target::Target for M64 {
                             // The SZ1 guard yields where the
                             // pin's `updateThreshold` raises an `inlinehint`
                             // callee to 325 at an `optsize` caller, as at m32
-                            // (QB operands.c `hot_operand` into `hot_int`:
+                            // (a QB module into `hot_int`:
                             // 16,542 -> 11,101 B).
                             inline_size_guard_yields_to_inlinehint: true,
                             // UP1 is retired at m64: bytes are

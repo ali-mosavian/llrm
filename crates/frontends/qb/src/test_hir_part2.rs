@@ -501,7 +501,8 @@ fn test_module_static_numeric_array_has_a_relocated_basic_descriptor() {
     let (constant, size) = by_name["BC_CN"];
     assert_eq!(
         omf::segment_image(&records, constant, size),
-        hex("06 00 00 00 00 00 00 00 01 40 06 00 04 00 04 00 00 00")
+        // The LONG array at 8, on its dword.
+        hex("08 00 00 00 00 00 00 00 01 40 08 00 04 00 04 00 00 00")
     );
     assert_eq!(
         fixup_rows(&records, constant),
@@ -626,8 +627,8 @@ fn test_static_array_formal_uses_a_lower_bound_adjusted_descriptor() {
     assert_eq!(descriptor_fixups, [row(0, 1, "segment", data), row(2, 2, "group", 1), row(10, 1, "segment", data)]);
 }
 
-/// MOD_TEX first passed a static AD to RDIM, then addressed its far allocation
-/// through DGROUP.
+/// Corpus module first passed a static AD to RDIM, then addressed its far
+/// allocation through DGROUP.
 #[test]
 fn test_dynamic_directive_makes_a_bounded_numeric_array_runtime_owned() {
     let source = parsed(&fixture("dynamic-bounded-array.bas"));

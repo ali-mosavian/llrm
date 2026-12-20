@@ -24,11 +24,11 @@ addressed at least twice and more often than it is used as data. QB bytes fell (
 - It must fail on the tip: frame grows by 8 B or more.
 
 ## Measure
-- QB Os 68020 `synth.c` back to its pre-pass size; all QB `.text` at Os and O1-O3 keeps the gains (-2 KB at O2/O3 on both CPUs).
+- a QB module at Os, 68020, back to its pre-pass size; all QB `.text` at Os and O1-O3 keeps the gains (-2 KB at O2/O3 on both CPUs).
 - Corpus clocks: no cell worse than the pass without the guard.
 
 ## Result (2026-12-15): negative, the guard is dropped
-The overlap guard was built (liveness over the promoted and existing address-register vregs, promote while no point holds more than N) and run on QB `synth.c` at -Os, 68020, with N from 0 to 100 on one binary:
+The overlap guard was built (liveness over the promoted and existing address-register vregs, promote while no point holds more than N) and run on a QB module at -Os, 68020, with N from 0 to 100 on one binary:
 
 | N | `.text` | `voice` |
 |---|---|---|

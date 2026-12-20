@@ -2294,7 +2294,7 @@ b0:
 /// A private callee that is one 16-case switch over values 2..21 (a jump
 /// table on x86) was priced as a compare tree, 3n/2-1 compares, because the
 /// walk never gave the cost model the target's switch answer: cost 290 against
-/// 225, so it stayed a call that the pin inlines (QCport `item_mdl_id` in
+/// 225, so it stayed a call that the pin inlines (corpus `item_mdl_id` in
 /// `mdl_rebind_items`; the pin prices the table, 20 entries, about 175).
 #[test]
 fn test_an_o2_call_to_a_dense_switch_callee_is_inlined_as_the_pin_does() {
@@ -2332,7 +2332,7 @@ b0:
 /// A private callee with a stack frame, called once from a recursive function,
 /// stayed a call because `fits_with` never copies a body that allocates into a
 /// recursive caller; its only call goes with it, so the copy shrinks the code
-/// and the recursive path is no deeper than before (QCport
+/// and the recursive path is no deeper than before (corpus
 /// `ent_lightning_` into `ent_use_targets_`: the pin inlines it).
 #[test]
 fn test_an_o2_last_call_to_a_private_callee_with_a_frame_is_inlined_into_a_recursive_caller() {
@@ -4168,7 +4168,7 @@ b0:
     assert!(!text.contains("i16 %a"), "the pegs are still passed:\n{text}");
 }
 
-/// x86-m32 -Os, QB `file.c` `set`: three copies of `justify`, 68 instructions
+/// x86-m32 -Os, a QB module: three copies of `justify`, 68 instructions
 /// against 60 and a credit of 9, so the count accepted them; the estimate said
 /// +102 B (built +110). A size caller's trial that grows the bytes is refused;
 /// a speed caller's (-Os rows that run as -O1) keeps the count's verdict, as
@@ -4375,7 +4375,7 @@ out:
     assert!(top.contains("call void @work"), "work was copied for clocks it does not save:\n{top}");
 }
 
-/// A walk down a list that calls itself first and works after (QB rtinit.c's
+/// A walk down a list that calls itself first and works after (a QB module's
 /// `run_down`), and a dispatcher that calls it from a branch.
 const LIST_WALK: &str = "%Comp = type { ptr, [8 x ptr] }
 @comps = global ptr null
@@ -4417,7 +4417,7 @@ out:
 }
 ";
 
-/// QB rtinit.c at -O2 was 523 B at m32 against clang's 221 (766 against 238 at
+/// A QB module at -O2 was 523 B at m32 against clang's 221 (766 against 238 at
 /// m64): `run_down` was copied into itself two deep and into its caller
 /// `qb_dispatch` nine deep (a chain of `test; mov [esp+x]`) for a call that
 /// runs once per component at start-up. A linear recursion's copies remove its

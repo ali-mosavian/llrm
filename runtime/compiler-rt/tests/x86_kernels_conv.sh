@@ -10,7 +10,7 @@ K=$(cd ../../crates/target/llrm-x86-m32/vsgcc/kernels && pwd); T=$(mktemp -d); t
 P=/opt/llrm-pin/bin/clang; CRT=${COMPILER_RT:-$HOME/scratch/llvm-src-m16/compiler-rt/lib/builtins}; S=${LIBGCC_SRC:-$HOME/scratch/sf-libgcc-src/libgcc}
 cc -O2 -ffp-contract=off tests/gen_vectors.c -o $T/gen && $T/gen $NV > $T/vectors.h
 printf '#include <stdio.h>\nvoid report(long v) { printf("%%ld\\n", v); }\n' > $T/rep.c
-TYPES='typedef unsigned char sfu8; typedef signed char sfi8; typedef short sfi16; typedef unsigned short sfu16; typedef int sfi32; typedef unsigned int sfu32; typedef unsigned long long sfu64; typedef long long sfi64;'
+TYPES='typedef unsigned char sfu8; typedef signed char sfi8; typedef short sfi16; typedef unsigned short sfu16; typedef __INT32_TYPE__ sfi32; typedef __UINT32_TYPE__ sfu32; typedef unsigned long long sfu64; typedef long long sfi64;'
 FLOATIO='static float u2f(unsigned int u) { union { unsigned int u; float f; } x; x.u = u; return x.f; } static unsigned int f2u(float f) { union { unsigned int u; float f; } x; x.f = f; return x.u; }'
 # op: ours/crt/libgcc source file stem, the C function, ours prototype, and the loop body for each flavour (u = ours, bit patterns; f = float typed)
 # the sources the operation links: only the rounding one needs the shared pack (the image is what is compared)

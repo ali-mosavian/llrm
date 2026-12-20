@@ -497,7 +497,7 @@ b4:
 /// Real mode, a far address kept live across a call: made again in the
 /// store's block from the base and the offset, which the loop keeps live
 /// anyway, it holds two words fewer through the call. The price (DEVIATE
-/// CGP2) takes the retry; QCport game/ent.c -O2 `_ent_place_models` -11 bytes.
+/// CGP2) takes the retry; corpus game/ent.c -O2 `_ent_place_models` -11 bytes.
 #[test]
 fn test_an_address_over_a_base_with_an_index_of_its_own_is_made_again_in_real_mode_where_it_would_cross_a_call() {
     let after = sunk(
@@ -614,7 +614,7 @@ pos:
 /// An address that is also stored as a value (`store ptr %q, ...`) stays one
 /// register: sinking it made a `gep` in the load's block and left the first for
 /// the store, so the post-indexed load could not take the base's increment
-/// (QB operands.c, arm64 -Os, +4 B in about 50 functions). The pin's
+/// (a QB module, arm64 -Os, +4 B in about 50 functions). The pin's
 /// `isProfitableToFoldIntoAddressingMode` refuses to fold an address with a use
 /// that is not a memory access.
 #[test]
@@ -665,7 +665,7 @@ b2:
     assert_eq!(after.matches("getelementptr").count(), 1, "the address is made once: {after}");
 }
 
-/// QB `double.c` `dubl_fn`: the address two cold error paths passed on was
+/// A QB module: the address two cold error paths passed on was
 /// made before the call both follow, so it held a saved register on the hot
 /// path (`lea r14`, a `push` and a `pop`: 64 instructions a call against the
 /// pin's 59). The pin makes it in each cold path (`optimizeCallInst`).

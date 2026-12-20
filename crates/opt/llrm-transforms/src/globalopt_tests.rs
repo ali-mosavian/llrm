@@ -244,7 +244,7 @@ fn marked(text: &str) -> String {
 
 /// A static table nothing compares or lets escape stayed `internal constant`:
 /// the pin's GlobalOpt marks it `unnamed_addr`, and without that mark
-/// ConstantMerge merges nothing (QCport's duplicate tables stayed two).
+/// ConstantMerge merges nothing (corpus's duplicate tables stayed two).
 #[test]
 fn test_a_table_only_loaded_is_marked_unnamed_addr() {
     let after = marked(

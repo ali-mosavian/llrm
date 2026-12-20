@@ -1,6 +1,6 @@
 # CodeGenPrepare: the pin's transforms against ours
 
-The largest codegen gap: with the pin's pass off (`llc -disable-cgp`, 77 IRs: 12 bench programs at m32, 65 QCport modules at m16, `default<O2>` IR) the code grows by **+4456 instructions / +21337 B (5.6%) at -O2** and +4061 / +19398 B at -Os (`docs/working/codegen-ablation.md`, funcattrs-port's #3628). Pin: `CodeGenPrepare.cpp` at d1106deb71cc. Owner: w-4. Plan note 2026-11-02; first code PR 2026-11-06.
+The largest codegen gap: with the pin's pass off (`llc -disable-cgp`, 77 IRs: 12 bench programs at m32, 65 corpus modules at m16, `default<O2>` IR) the code grows by **+4456 instructions / +21337 B (5.6%) at -O2** and +4061 / +19398 B at -Os (`docs/working/codegen-ablation.md`, funcattrs-port's #3628). Pin: `CodeGenPrepare.cpp` at d1106deb71cc. Owner: w-4. Plan note 2026-11-02; first code PR 2026-11-06.
 
 ## What the pass does on these inputs
 
@@ -22,7 +22,7 @@ Address-mode sinking is 97% of the pass's worth at -O2 (the parts sum to a littl
 
 ## The premise, tested on our backend (2026-10-23)
 
-The 21 KB is the pin's `llc` without its own pass; the question for us is whether our backend loses the same. Same IR for both: our mid-end's output at the switchconv stage of the 65 QCport modules (m16), compiled by our backend and by the pin's `llc` with and without the pass (`leacmp.py`, instructions and `lea` counted in the assembly):
+The 21 KB is the pin's `llc` without its own pass; the question for us is whether our backend loses the same. Same IR for both: our mid-end's output at the switchconv stage of the 65 corpus modules (m16), compiled by our backend and by the pin's `llc` with and without the pass (`leacmp.py`, instructions and `lea` counted in the assembly):
 
 | -Os | instructions | `lea` |
 |---|--:|--:|
@@ -46,8 +46,8 @@ A `lea` count covers address folding only. Per function, on the same IR (`perfn.
 |---|--:|---|---|---|--:|
 | m32, 71 programs, -Os (like-for-like) | 161 | 4912 / 5048 / 5119 | 16: 1287 / 1271 / 1343 | 41 functions, excess 151, of which the pin's address effect covers 20 | 287 |
 | m32, 71 programs, -O2 | 158 | 9247 / 8414 / 8573 | 17: 3540 / 3317 / 3489 | 64 functions, excess 1020, of which the pin's address effect covers 76 | 187 |
-| m16, 65 QCport modules, -Os (trend) | 701 | 76457 / 74952 / 78643 | 296: 56789 / 55574 / 59317 | 366 functions, excess 4132, of which the pin's address effect covers 1544 | 2627 |
-| m16, 65 QCport modules, -O2 | 575 | 93233 / 88311 / 92783 | 299: 76419 / 72296 / 76805 | 357 functions, excess 7051, of which the pin's address effect covers 2218 | 2129 |
+| m16, 65 corpus modules, -Os (trend) | 701 | 76457 / 74952 / 78643 | 296: 56789 / 55574 / 59317 | 366 functions, excess 4132, of which the pin's address effect covers 1544 | 2627 |
+| m16, 65 corpus modules, -O2 | 575 | 93233 / 88311 / 92783 | 299: 76419 / 72296 / 76805 | 357 functions, excess 7051, of which the pin's address effect covers 2218 | 2129 |
 
 At **m32, like-for-like**, CGP changes 16-17 of about 160 functions in the pin; there ours is at the pin's level with the pass at -Os (1287 against 1271, 1343 without) and at its level without it at -O2 (3540 against 3317, 3489 without). The corpus's -O2 excess (1020) is the multiply chains (`docs/working/instruction-gap-vs-pin.md`, DEVIATE M1); 76 of it lies in functions the address sinking touches. At **m16** the pass changes 296 of 701 functions at -Os; ours is between the two (56789 against 55574 and 59317), and 1544 of the 4132 instructions of excess lie in functions where the pin's address sinking is worth that much (37%), against a deficit of 2627 elsewhere. The m16 comparison is a trend: the pin's code16 addresses with 32-bit scaled registers; the 8086 forms (`[bx|bp]+[si|di]+disp`, no scale) limit what sinking can give us, so 1544 is an upper bound.
 
@@ -55,26 +55,26 @@ Top 20 functions by (ours - pin with the pass), m16 -Os; the last column is the 
 
 | module | function | ours | pin+CGP | pin-CGP | sub-feature value |
 |---|---|--:|--:|--:|---|
-| host.c | _host_console_result@3 | 963 | 717 | 719 | addr 1 |
-| ent.c | _ent_load_world@3 | 1388 | 1247 | 1372 | addr 134 |
-| triggers.c | _ent_move_trigs@3 | 982 | 850 | 998 | addr 147 |
-| sc.c | _sc_selftest@3 | 2006 | 1877 | 1860 | addr 31, empty -37 |
-| dl.c | _dl_selftest@3 | 595 | 518 | 557 | addr 39 |
-| savegame.c | _savegame_load@3 | 1081 | 1005 | 1053 | addr 46, empty 7 |
-| weapons.c | _pl_fire@3 | 1356 | 1285 | 1360 | addr 75 |
+| host.c | A corpus function | 963 | 717 | 719 | addr 1 |
+| ent.c | A corpus function | 1388 | 1247 | 1372 | addr 134 |
+| Corpus unit | A corpus function | 982 | 850 | 998 | addr 147 |
+| sc.c | A corpus function | 2006 | 1877 | 1860 | addr 31, empty -37 |
+| dl.c | A corpus function | 595 | 518 | 557 | addr 39 |
+| Corpus unit | A corpus function | 1081 | 1005 | 1053 | addr 46, empty 7 |
+| weapons.c | A corpus function | 1356 | 1285 | 1360 | addr 75 |
 | d_faces.c | _clip_w@3 | 228 | 162 | 164 | empty 2 |
-| doors.c | _ent_move_doors@3 | 542 | 476 | 528 | addr 51 |
-| weapons.c | _pl_select_weapon@3 | 176 | 112 | 130 | addr 17 |
+| doors.c | A corpus function | 542 | 476 | 528 | addr 51 |
+| weapons.c | A corpus function | 176 | 112 | 130 | addr 17 |
 | sc.c | _sc_alloc@3 | 491 | 429 | 452 | addr 23 |
-| mod.c | _mod_unload@3 | 302 | 242 | 242 | none |
+| mod.c | A corpus function | 302 | 242 | 242 | none |
 | d_faces.c | _d_draw_faces@3 | 1328 | 1275 | 1384 | addr 114 |
-| item.c | _item_take_weapon@3 | 108 | 57 | 60 | none |
-| mdl_ai.c | _mdl_tick@3 | 155 | 104 | 117 | addr 13 |
-| triggers.c | _ent_use_targets@3 | 256 | 208 | 238 | addr 30 |
-| d_alias.c | _d_mdl_visible@3 | 343 | 298 | 310 | addr 17, empty -4 |
-| pl_trace.c | _pl_trace@3 | 233 | 189 | 268 | addr 79 |
-| savegame.c | _savegame_save@3 | 537 | 494 | 502 | addr 8 |
-| mod_tex.c | _mod_load_textures@3 | 442 | 400 | 410 | addr 11 |
+| item.c | A corpus function | 108 | 57 | 60 | none |
+| Corpus unit | A corpus function | 155 | 104 | 117 | addr 13 |
+| Corpus unit | A corpus function | 256 | 208 | 238 | addr 30 |
+| Corpus unit | A corpus function | 343 | 298 | 310 | addr 17, empty -4 |
+| Corpus unit | A corpus function | 233 | 189 | 268 | addr 79 |
+| Corpus unit | A corpus function | 537 | 494 | 502 | addr 8 |
+| Corpus unit | A corpus function | 442 | 400 | 410 | addr 11 |
 
 Where it says `addr`, the pin's address sinking explains up to that many instructions of the function's excess; `none` or a small number means the excess is something else (copies, far pointers: `docs/working/instruction-gap-vs-pin.md`).
 
@@ -119,7 +119,7 @@ Decision, to be confirmed: **m32** is matched, so for m32 the slot is a numbered
 
 ### C2 experiment result (2026-10-23)
 
-No implementation: the measurement says the lever is not address arithmetic. QCport m16 -Os, 65 IRs (`addrforms.py`, `addrforms2.py`; the pin's `llc` with and without address sinking, `CGP_OFF=addr`):
+No implementation: the measurement says the lever is not address arithmetic. Corpus m16 -Os, 65 IRs (`addrforms.py`, `addrforms2.py`; the pin's `llc` with and without address sinking, `CGP_OFF=addr`):
 
 | | instr | `lea` | spills | reloads |
 |---|--:|--:|--:|--:|
@@ -130,7 +130,7 @@ No implementation: the measurement says the lever is not address arithmetic. QCp
 - Ours has fewer `lea` than the pin with sinking (2118 against 2264): the address arithmetic is already folded.
 - The pin's 4231 instructions are 1906 `lea`, 759 spills and 1157 reloads. Operand forms barely move: scaled-index operands 521 against 519, `reg+reg` forms -53/+45. The 8086-legal forms are what ours already forms (isel rebuilds the address in the user block); the sinking buys no new form.
 - Per function (701 functions, `perfn-qcport16-Os`): ours 76457, pin 74952, pin without 78643, so ours already holds 59% of the pin's gain; the 4132-instruction excess is offset by 2627 where ours is smaller. The residual 1505 is not `lea`.
-- `pl_trace` (AM-C2's worst, +79 attributed): the with/without diff is x87 spill slots and block order, not addresses.
+- corpus module (AM-C2's worst, +79 attributed): the with/without diff is x87 spill slots and block order, not addresses.
 
 Decision: no PR; AM-C2's address-form premise is withdrawn, the residual 1505 instructions (2.0%) belong to the register-pressure rows (spill and reload counts), not to CodeGenPrepare. Owner w-4.
 3. The rest of the table: unchanged (each below 0.15% on these inputs).

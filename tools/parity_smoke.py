@@ -9,7 +9,7 @@ The selection (tools/parity_smoke.toml) is
   units   per crate that `git diff BASE` touches (crates/<group>/<crate>/...): its cheapest unit tests, the ranked list `--rank` writes, cut to the crate's share of
           what the other steps leave; with no ranking yet, all its `--lib` tests, killed at that share (a failure before the cut fails; the cut itself is a note)
   run     a few tests/run programs (tools/dosbatch/run_tests.py NAME...), compiled and run in one DOSBox launch
-  compile bintree as BASIC, Nib and C at -m16/-m32 and QCport's sc.c, every oracle on; d_faces -m32 -O2 run in unicorn against gcc -O0's reports (~3 s)
+  compile bintree as BASIC, Nib and C at -m16/-m32 and a corpus unit, every oracle on; d_faces -m32 -O2 run in unicorn against gcc -O0's reports (~3 s)
 The budget is CPU seconds (this process and its children): a loaded host stretches the wall clock of the same work 2-3x. A test fails when the declared selection
 (the fixed steps plus the unit shares of every crate at once) exceeds it; an overrun at run time fails the merge. Slower checks belong to the CI gate of a main
 merge candidate, not here. `--rank CRATE` measures that crate's unit tests once (not per merge) and rewrites its ranked list.
@@ -478,7 +478,7 @@ def sc(bins: Path) -> tuple[str, str]:
     include = Path(os.environ.get("QCPORT_INC", Path.home() / "scratch/qctc/inc")).expanduser()
     source = qcport / "render" / "sc.c"
     if not source.is_file() or not include.is_dir():
-        return "skipped", f"no QCport sources ({qcport})"
+        return "skipped", f"no corpus sources ({qcport})"
     flags = [f for part in ("", "render", "game", "host", "qgl", "model", "sound", "ui") for f in ("-I", str(qcport / part if part else qcport))] + ["-I", str(include)]
     why = compile_ok([str(llrmbin.compiler(bins)), "-O1", *flags, str(source), "-o", os.devnull], oracle_env())
     return ("fail", why) if why else ("ok", "sc.c -m16 -O1")
@@ -504,37 +504,37 @@ def d_faces(bins: Path) -> tuple[str, str]:
 
 
 def qc_d_faces(bins: Path) -> tuple[str, str]:
-    """QCport's own render/d_faces.c with the flags the QCport build uses (the compiler's default target, QCport's -I dirs), at all four levels: the flat d_faces of the `d_faces` step is another
+    """corpus's own render/d_faces.c with the flags the corpus build uses (the compiler's default target, corpus's -I dirs), at all four levels: the flat d_faces of the `d_faces` step is another
     file at one level, and passed on 3858c5195 while this one failed the verifier at -O2/-O3 ('block 964 leaves for ... with no instruction choosing')."""
     qcport = Path(os.environ.get("QCPORT", Path.home() / "scratch/qcport/src")).expanduser()
     include = Path(os.environ.get("QCPORT_INC", Path.home() / "scratch/qctc/inc")).expanduser()
     source = qcport / "render" / "d_faces.c"
     if not source.is_file() or not include.is_dir():
-        return "skipped", f"no QCport sources ({qcport})"
+        return "skipped", f"no corpus sources ({qcport})"
     flags = [f for part in ("host", "render", "model", "game", "sound", "ui", "qgl") for f in ("-I", str(qcport / part))] + ["-I", str(include)]
     broken = {level: why for level in ("-O1", "-O2", "-O3", "-Os") if (why := compile_ok([str(llrmbin.compiler(bins)), level, *flags, str(source), "-o", os.devnull], os.environ))}
     if broken:
         first = next(iter(broken))
-        return "fail", f"QCport d_faces.c {first}: {broken[first]}", [f"qc_d_faces {level}" for level in broken]
-    return "ok", "QCport d_faces.c at 4 levels"
+        return "fail", f"corpus d_faces.c {first}: {broken[first]}", [f"qc_d_faces {level}" for level in broken]
+    return "ok", "corpus d_faces.c at 4 levels"
 
 
 QC_MODULES = ("game/combat.c", "host/mathlib.c", "render/d_sprite.c", "sound/snd.c")
 
 
 def qc_modules(bins: Path) -> tuple[str, str]:
-    """Four more QCport modules at -O2 (compile only, the compiler's default target): 48 of 260 QCport compiles died on `BitCast of a float` (#2586) while the smoke
+    """Four more corpus modules at -O2 (compile only, the compiler's default target): 48 of 260 corpus compiles died on `BitCast of a float` (#2586) while the smoke
     passed, because it compiled sc.c at -O1 and one module (d_faces) at four levels, and none of them has that float shape."""
     qcport = Path(os.environ.get("QCPORT", Path.home() / "scratch/qcport/src")).expanduser()
     include = Path(os.environ.get("QCPORT_INC", Path.home() / "scratch/qctc/inc")).expanduser()
     if not (qcport / QC_MODULES[0]).is_file() or not include.is_dir():
-        return "skipped", f"no QCport sources ({qcport})"
+        return "skipped", f"no corpus sources ({qcport})"
     flags = [f for part in ("host", "render", "model", "game", "sound", "ui", "qgl") for f in ("-I", str(qcport / part))] + ["-I", str(include)]
     broken = {module: why for module in QC_MODULES if (why := compile_ok([str(llrmbin.compiler(bins)), "-O2", *flags, str(qcport / module), "-o", os.devnull], os.environ))}
     if broken:
         first = next(iter(broken))
-        return "fail", f"QCport {first} -O2: {broken[first]}", [f"qc_modules {module}" for module in broken]
-    return "ok", f"{len(QC_MODULES)} QCport modules at -O2"
+        return "fail", f"corpus {first} -O2: {broken[first]}", [f"qc_modules {module}" for module in broken]
+    return "ok", f"{len(QC_MODULES)} corpus modules at -O2"
 
 
 RUN_FAIL = re.compile(r"^FAIL\s+(\S+ \[[^\]]*\])", re.M)
@@ -907,8 +907,8 @@ def qbrt_failures(
 
 
 def touches_the_compiler(files: list[str] | set[str]) -> bool:
-    """Whether a PR changes a crate: any of them can change what a QCport module compiles to, and QCport's `item` stopped compiling at four levels on a mid-end PR
-    (#3422) the gate passed, because it compiled four QCport modules at -O2."""
+    """Whether a PR changes a crate: any of them can change what a corpus module compiles to, and a corpus unit stopped compiling at four levels on a mid-end PR
+    (#3422) the gate passed, because it compiled four corpus modules at -O2."""
     return any(path.startswith("crates/") for path in files)
 
 
@@ -916,7 +916,7 @@ def qcport_failures(
     bins: Path | str,
     sweep=None,
 ) -> set[str]:
-    """The failing `qc <module> <level>` of every QCport module (all 65) at all four levels on `bins`: 260 compiles, 3 s of wall at 8 at a time. Nothing when the QCport sources are
+    """The failing `qc <module> <level>` of every corpus module (all 65) at all four levels on `bins`: 260 compiles, 3 s of wall at 8 at a time. Nothing when the corpus sources are
     not on this host (the `qc_modules` step says so)."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     sys.path.insert(0, str(Path(__file__).resolve().parent / "dosbatch"))

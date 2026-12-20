@@ -1,6 +1,6 @@
 //! `LowerBUILD_VECTOR` packs a 64-bit constant vector into an `i64` immediate
 //! when `expandMOVImm` makes it in at most two moves
-//! (AArch64ISelLowering.cpp L17448, pin d1106deb71cc). QB alloc.c `allo_init`
+//! (AArch64ISelLowering.cpp L17448, pin d1106deb71cc). A QB module
 //! loaded `<0x2400, 0x4000>` from a pool (`adrp`, `ldr`, 8 B of data: +4 B
 //! over the pin's `mov`, `movk`, `fmov`).
 

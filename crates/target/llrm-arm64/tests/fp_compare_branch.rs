@@ -1,7 +1,7 @@
 //! A branch on one `fcmp` is `fcmp` and `b.cc` (the pin's `LowerBR_CC`). The
 //! compare was lowered to a `csinc` first and the branch tested its bit:
 //! `fcmp; csinc w9, wzr, wzr, le; tbz w9, #0` (8 B more per branch; QuickrBasic
-//! `src/core/num/double.c` `dubl_add`).
+//! A QB module `dubl_add`).
 
 #[test]
 fn a_branch_on_a_float_compare_reads_the_flags() {
@@ -43,7 +43,7 @@ fn a_branch_on_an_fp128_compare_calls_the_routine() {
 /// A branch on a constrained `fp128` compare (`#pragma STDC FENV_ACCESS ON`)
 /// was `cmp; cset; tbz`: the legalizer met the branch before the compare, which
 /// it softened afterwards, so the branch read a materialised bit. Pin: `bl
-/// __gttf2; cmp w0, #0; b.le` (QuickrBasic `src/plat/host/pfpu.c`, +104 B).
+/// __gttf2; cmp w0, #0; b.le` (a QB module, +104 B).
 #[test]
 fn a_branch_on_a_constrained_fp128_compare_reads_the_flags_of_the_routines_result() {
     let dir = tempfile::tempdir().unwrap();
@@ -64,9 +64,9 @@ fn a_branch_on_a_constrained_fp128_compare_reads_the_flags_of_the_routines_resul
     assert!(asm.contains("b.le") || asm.contains("b.gt"), "no conditional branch on the flags:\n{asm}");
 }
 
-/// pfpu.c `checked` (reduced): four branches on constrained `fp128` compares,
-/// some through the `xor c, 1` that inverts a branch. Each was `cmp; cset;
-/// tbz w9`, a bit made and tested.
+/// A QB module's `checked` (reduced): four branches on constrained `fp128`
+/// compares, some through the `xor c, 1` that inverts a branch. Each was `cmp;
+/// cset; tbz w9`, a bit made and tested.
 #[test]
 fn branches_on_constrained_fp128_compares_test_no_materialised_bit() {
     let dir = tempfile::tempdir().unwrap();

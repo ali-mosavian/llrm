@@ -7,7 +7,7 @@
     tools/measure.py creep [REF]        compare REF (HEAD) with the commit 50 merges or a week back at the same tolerances
 
 Three measurements, all user-space instructions (`perf stat`), so a loaded host does not move them: the compile of the 66 vsgcc
-programs and QCport's modules at -O1/-O2/-O3/-Os (tools/compile-cost.py); the ratio of the compile at 2N to N on generated programs
+programs and corpus's modules at -O1/-O2/-O3/-Os (tools/compile-cost.py); the ratio of the compile at 2N to N on generated programs
 (vsgcc/scaling_gate.py); and the same ratio for each step of the compile (`LLRM_DEBUG=time`'s [instr] rows).
 
 A measurement is stored per tree under ~/.cache/llrm/measure (LLRM_MEASURE_DIR), never in the repository, so two branches never
@@ -157,7 +157,7 @@ def row_tolerance(tol: dict, label: str) -> dict:
 
 
 def method() -> str:
-    """What the measurement is made of besides the compiler: the tools, the programs and QCport's modules. A stored measurement of
+    """What the measurement is made of besides the compiler: the tools, the programs and a corpus unit A stored measurement of
     another method is not comparable and is made again."""
     files = [HERE / "compile-cost.py", HERE / "llrmbin.py", *(VSGCC / name for name in ("scaling_gate.py", "scaling.py", "levels_time.py", "programs.py", "wrap.py"))]
     files += benchlist.sources(".c", ROOT / "bench", parity=False) + sorted((VSGCC / "kernels").glob("*/*.c"))
@@ -491,7 +491,7 @@ def geomean(ratios: list[float]) -> float:
 
 
 def compile_rises(base: dict[str, int], now: dict[str, int], tol: dict) -> tuple[list[str], list[str]]:
-    """Per level, for QCport and for the programs: the geomean of now/base and the worst file."""
+    """Per level, for corpus and for the programs: the geomean of now/base and the worst file."""
     lines, bad = [], []
     for group, member in {"qcport": lambda k: k.startswith("qcport/"), "programs": lambda k: not k.startswith("qcport/")}.items():
         for level in compile_cost.LEVELS:

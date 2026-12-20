@@ -745,7 +745,7 @@ fn test_stores_through_one_register_are_one_tail_whatever_their_values_are_named
 /// Both ways of a branch led to bare jumps to one block: threading sent each
 /// to it, which left `jae L; jmp L` with the successor listed twice. A second
 /// threading then took the jump to `L` and stranded `L` under the branch's
-/// other reference (qcport mdl_ai -Os: "a jump to L66_287, which is nowhere").
+/// other reference (a corpus unit -Os: "a jump to L66_287, which is nowhere").
 #[test]
 fn test_a_branch_whose_two_ways_were_threaded_to_one_block_is_not_left_a_branch() {
     let source = body(
@@ -959,7 +959,7 @@ fn test_a_sahf_is_not_an_anchor_and_stays_on_every_path() {
 /// A block with a branch before its last two (`jne A; ...; jne B; jmp C`, B
 /// laid out next) had its final jump taken for a fall-through and the branch
 /// reversed: three ways out and no instruction choosing among them, and
-/// QCport's `menu.c`, `triggers.c` and `sb_build.c` failed the verifier at
+/// A corpus unit, corpus unit and corpus unit failed the verifier at
 /// -O1/-O2/-O3.
 #[test]
 fn test_a_block_with_an_inner_branch_keeps_a_way_out_the_verifier_can_read() {
@@ -988,7 +988,7 @@ fn test_a_block_with_an_inner_branch_keeps_a_way_out_the_verifier_can_read() {
 
 /// A branch before the shared tail named a block its arm's successors no longer
 /// listed after the merge: the block was dropped as unreachable and the branch
-/// jumped nowhere (QCport `sb_build.c` -O2, "a jump to L1_149, which is
+/// jumped nowhere (corpus unit -O2, "a jump to L1_149, which is
 /// nowhere").
 #[test]
 fn test_a_branch_before_the_shared_tail_keeps_its_target_a_successor() {
@@ -2734,6 +2734,36 @@ fn test_a_move_inside_the_tail_both_ways_end_with_is_not_lifted() {
     ]);
     let at = lines.iter().position(|line| line.as_str() == "mov cx, si").unwrap();
     assert!(at > lines.iter().position(|line| line.starts_with("cmp")).unwrap(), "{lines:?}");
+}
+
+/// Both ways end with the zeroing `xor`, but go on to different blocks (a
+/// loop's preheader and the skip edge to its exit): those tails never merge,
+/// so the `xor` is lifted. Left as a tail, the zero stayed twice and the exit
+/// took a `jmp` (`sum(p, n)` at -Os, 9 sites in the public C corpus, 4 B each).
+#[test]
+fn test_a_zeroing_xor_ending_ways_to_different_blocks_is_hoisted() {
+    let zero = |at| _inserted(_insn(at, Operation::Binary, "xor", vec![cx()], vec![cx(), cx()], None));
+    let lines = _printed(vec![
+        block(1, vec![_compare(1), _branch(2, "je", 9)], vec![9, 4]).into(),
+        block(4, vec![_inserted(_insn(4, Operation::Move, "mov", vec![bx()], vec![imm(1)], None)), zero(5)], vec![5])
+            .into(),
+        block(
+            5,
+            vec![
+                _insn(6, Operation::Binary, "add", vec![cx()], vec![cx(), bx()], None),
+                _compare(7),
+                _branch(8, "jne", 5),
+                _jump(9, 20),
+            ],
+            vec![5, 20],
+        )
+        .into(),
+        block(9, vec![zero(10)], vec![20]).into(),
+        block(20, vec![_insn(20, Operation::Move, "mov", vec![ax()], vec![cx()], None), _return(21)], vec![]).into(),
+    ]);
+    assert_eq!(lines.iter().filter(|line| line.as_str() == "xor cx, cx").count(), 1, "{lines:?}");
+    let at = lines.iter().position(|line| line.as_str() == "xor cx, cx").unwrap();
+    assert!(at < lines.iter().position(|line| line.starts_with("cmp")).unwrap(), "{lines:?}");
 }
 
 /// One way jumps to the block the other falls into: the tail is the same

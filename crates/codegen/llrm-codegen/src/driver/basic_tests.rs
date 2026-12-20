@@ -134,3 +134,39 @@ fn test_a_static_frame_cell_has_no_override_where_the_body_leaves_ds_alone() {
     let cell = loaded(&_static_frame(&loading(indexed_frame_cell()), 46, Some(RegId::SS)));
     assert_eq!(RegId::from(cell.addr.unwrap().segment), RegId::None);
 }
+
+/// The data `laid_out` gives a dword-aligned float array in `segment`, at
+/// `at`, after a word.
+fn float_array_laid_out(at: Option<i64>) -> Vec<masm::Datum> {
+    let text =
+        "target datalayout = \"@m16-datalayout@\"\n@\"V!\" = internal global [4 x float] zeroinitializer, align 4\n";
+    let module = crate::testing::module(text).expect("parses");
+    let word = Item::Datum(masm::Datum::Bytes(vec![0; 2]));
+    let items = match at {
+        Some(_) => vec![word, Item::Datum(masm::Datum::Bytes(vec![0; 2])), Item::Global { name: "V!".to_owned(), at }],
+        None => vec![word, Item::Global { name: "V!".to_owned(), at }],
+    };
+    laid_out(
+        &module,
+        &Segment { name: "_BSS".to_owned(), items, size: None },
+        &IndexMap::from_iter([((Space::Segment, 0), "V!".to_owned())]),
+    )
+    .expect("lays out")
+}
+
+/// A global past a word states its alignment, so the segment is aligned as
+/// it (`objbuild`): padding to a dword of an offset in a segment on a word
+/// left a SINGLE array across dwords.
+#[test]
+fn test_a_dword_global_aligns_its_segment() {
+    let datums = float_array_laid_out(None);
+    assert!(datums.iter().any(|one| matches!(one, masm::Datum::Align(masm::Align { to: 4 }))), "{datums:?}");
+}
+
+/// One placed at its offset (a raised object's) keeps its segment as the
+/// object had it: no alignment is stated.
+#[test]
+fn test_a_placed_global_keeps_its_segment_alignment() {
+    let datums = float_array_laid_out(Some(4));
+    assert!(!datums.iter().any(|one| matches!(one, masm::Datum::Align(masm::Align { to: 4 }))), "{datums:?}");
+}

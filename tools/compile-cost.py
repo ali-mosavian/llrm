@@ -5,7 +5,7 @@
     tools/compile-cost.py [--noise] [llrm-cc]     print the measurement (tools/measure.py compares it with the merge-base's)
 
 Files: the 66 vsgcc programs (bench/ and the x_ kernels, wrapped as vsgcc compiles them) and, when QCPORT and LLRM_BORLAND_INC
-are set, QCport's modules. Instructions come from `perf stat -e instructions:u`, one process per compile: a count of
+are set, a corpus unit Instructions come from `perf stat -e instructions:u`, one process per compile: a count of
 work done, not of time taken, so host load does not move it. Exit 77 if perf cannot count (no permission, a VM with no
 counter), never a pass on a zero. `--noise` measures twice and prints the spread: the same build differs by 0.0001 in
 geomean and 0.0047 at worst over 393 files (2026-10-08), from which the tolerances in tiers.toml [measure] come.
@@ -55,7 +55,7 @@ def instructions(command: list[str]) -> int:
 
 
 def files(work: Path) -> dict[str, tuple[Path, list[str]]]:
-    """Name -> (source, extra flags): the 66 programs, wrapped as vsgcc/build.sh does, and QCport when it is available."""
+    """Name -> (source, extra flags): the 66 programs, wrapped as vsgcc/build.sh does, and corpus when it is available."""
     found: dict[str, tuple[Path, list[str]]] = {}
     sources = programs.sources()
     for name, source in sources.items():
@@ -64,7 +64,7 @@ def files(work: Path) -> dict[str, tuple[Path, list[str]]]:
         found[name] = (wrapped, [*llrmbin.c_args(32), *programs.CC_FLAGS])
     if (qcport := os.environ.get("QCPORT")) and (headers := os.environ.get("LLRM_BORLAND_INC")):
         base = Path(qcport).expanduser()
-        # QCport is Borland-dialect C: the cdecl row, Borland's headers as their lower-case mirror (no DOS ^Z), `_asm` blocks (qcport-run-cc.py's line).
+        # Corpus is Borland-dialect C: the cdecl row, Borland's headers as their lower-case mirror (no DOS ^Z), `_asm` blocks (qcport-run-cc.py's line).
         include = ["--target=x86_16-dos", llrmbin.C_ROWS[16][1], "-fasm-blocks", "-D_asm=__asm", "-nostdinc", "-isystem", str(Path(headers).expanduser()),
                    *(flag for d in (*MODULES, "qgl") for flag in ("-I", str(base / d)))]
         for d in MODULES:

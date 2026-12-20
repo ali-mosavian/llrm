@@ -1778,7 +1778,7 @@ fn an_unsigned_64_bit_integer_to_float_is_an_sse_convert_at_m64() {
 }
 
 /// The i8086 clang writes Pascal functions as `cc232` (8 bits hold no 1000);
-/// llrm-llc refused the module with "calling convention 232", so no QCport
+/// llrm-llc refused the module with "calling convention 232", so no corpus
 /// module that calls qgl compiled.
 #[test]
 fn clangs_pascal_number_is_llrms_basic_convention() {
@@ -1792,7 +1792,7 @@ fn clangs_pascal_number_is_llrms_basic_convention() {
 }
 
 /// Inline-code intrinsics (`llrm.ia16.code.*`) were decorated to
-/// `_llrm.ia16.code.*` and then "no assembler symbol": no QCport module with an
+/// `_llrm.ia16.code.*` and then "no assembler symbol": no corpus module with an
 /// asm block compiled.
 #[test]
 fn inline_code_intrinsics_keep_their_names() {
@@ -1807,7 +1807,7 @@ fn inline_code_intrinsics_keep_their_names() {
 
 /// A global defined by clang IR was written as `_tbl label byte` with no
 /// `public`, so a module that used it linked with "_mon_facts is an undefined
-/// reference" (QCport).
+/// reference" (corpus).
 #[test]
 fn defined_globals_are_public_and_internal_ones_are_not() {
     let text = m16_ir(
@@ -3274,7 +3274,7 @@ fn a_win64_variadic_tail_call_stays_a_call() {
 /// `fastcc`, popped its stack arguments (`ret 16`) and its callers did not
 /// clean up. The pin's `isCalleePop` is false for `fastcc` there (no
 /// `GuaranteedTailCallOpt`), so the callee returns with a plain `ret` and the
-/// caller removes the area (QCport corpus: `os_locals_between_pushes`).
+/// caller removes the area (corpus corpus: `os_locals_between_pushes`).
 #[test]
 fn an_x86_64_fastcc_function_returns_with_a_plain_ret() {
     let text = format!(
@@ -4949,7 +4949,7 @@ fn a_function_ending_in_an_indirect_sibling_call_is_addressed_through_the_stack_
 /// A direct sibling call ends its block, but `masm` ran its depth into the next
 /// label: the edge block the frame inserted after it (the shrink-wrapped
 /// pops) read as reached at depth 0 and again at -16, and QuickrBasic's
-/// `core/mem/symbols.c` `symb_size` at m64 -O1 was refused with "the frame
+/// A QB function at m64 -O1 was refused with "the frame
 /// register was given to a value and the frame cannot be addressed through the
 /// stack pointer".
 #[test]
@@ -6250,7 +6250,7 @@ fn an_extern_read_in_a_loop_at_m64_pie_loads_the_got_entry_once() {
 
 /// A symbol's address pushed as a stack argument at m64 (static code: `push
 /// offset g`, an absolute sign-extended imm32) had no field for its relocation
-/// in the object encoder: QB `draw.c` and `help.c` -Os were refused ("push
+/// in the object encoder: two QB modules at -Os were refused ("push
 /// imm8 ... no field for Imm(value=0, width=8, address=...)").
 #[test]
 fn a_pushed_symbol_address_at_m64_has_a_relocation_field() {
@@ -6803,7 +6803,7 @@ fn a_loop_block_of_two_float_chains_is_stacked_in_the_selectors_order() {
     assert_eq!(exchanges, 4, "{exchanges} fxch: {listing}");
 }
 
-/// TRIAL-CAP-M64: QuickrBasic `exec.c` -Os built the module 7 times (59.6 G
+/// TRIAL-CAP-M64: a QB module -Os built the module 7 times (59.6 G
 /// compile instructions against 2.5 G for clang): each -Os trial re-runs the
 /// mid-end over the whole module. A module with a function over
 /// `TRIAL_INSTS_MAX` is built once: fewer selections than the same module with
@@ -7371,7 +7371,7 @@ fn a_zeroext_i1_call_result_widened_needs_no_mask_at_m16() {
 /// `a == b` and `a != b` on a long double under `FENV_ACCESS ON`: the target
 /// reads those two from the status word, which a constrained compare does not
 /// (DEVIATE CFP2), so the legalizer swapped `oeq` for itself without end and
-/// `llrm-llc` hung (QuickrBasic `pfpu.c`). Each now compiles to one `fucom`
+/// `llrm-llc` hung (a QB module). Each now compiles to one `fucom`
 /// and the two flag tests the pin's expansion makes; a thread and a timeout
 /// make the hang a failure.
 #[test]
@@ -7403,7 +7403,7 @@ define i32 @f(x86_fp80 %a, x86_fp80 %b) strictfp {{\n  %c = call i1 @llvm.experi
 
 /// A constrained compare put `fcom` ahead of an `add` the scheduler placed
 /// before `sahf`, so the listing read `fnstsw; sahf; add; jbe`: the `add`
-/// rewrote the flags the branch tests (QB `pfpu.c`, 105 of 327 programs wrong).
+/// rewrote the flags the branch tests (a QB module, 105 of 327 programs wrong).
 #[test]
 fn a_constrained_compare_keeps_its_flags_until_the_branch() {
     let text = "target datalayout = \"@m32-datalayout@\"\n\
@@ -7434,7 +7434,7 @@ declare i1 @llvm.experimental.constrained.fcmp.f80(x86_fp80, x86_fp80, metadata,
 }
 
 /// A constrained conversion of an `i8`, or an unsigned `i32`, stopped the
-/// legalizer ("promote node", "convert node to libcall"): QB `pfpu.c` at m64.
+/// legalizer ("promote node", "convert node to libcall"): a QB module at m64.
 #[test]
 fn constrained_narrow_and_unsigned_conversions_select_to_sse_at_m64() {
     for (int, float, op, mnemonic) in [
@@ -7459,11 +7459,11 @@ fn constrained_narrow_and_unsigned_conversions_select_to_sse_at_m64() {
     }
 }
 
-/// `*out = (double)long_double` under `FENV_ACCESS ON` (QuickrBasic
-/// `pfpu_dfn`): the constrained `fptrunc` went through a stack slot and an xmm
+/// `*out = (double)long_double` under `FENV_ACCESS ON` (a QB
+/// function): the constrained `fptrunc` went through a stack slot and an xmm
 /// register, `fstp [slot]; movsd xmm0, [slot]; movsd [out], xmm0`, 2
-/// instructions too many per call (dbl_fn -O3: +2.0M of 123.6M). It is one
-/// `fstp` into `*out` (DEVIATE SD260).
+/// instructions too many per call (that program at -O3: +2.0M of 123.6M). It is
+/// one `fstp` into `*out` (DEVIATE SD260).
 #[test]
 fn a_constrained_long_double_narrowed_into_a_store_is_one_fst() {
     for ty in ["double", "float"] {

@@ -1,7 +1,7 @@
-"""Two branches that each add a row to a plan table must merge without a conflict.
+"""Two branches that each add a row at the same place in a plan table conflict: the owners merge it by hand.
 
-Before `merge=union` in .gitattributes, selectiondag-plan.md and codegen-slot-table.md conflicted
-whenever two PRs appended a row; each owner hand-merged it.
+`merge=union` on these tables kept both rows and also brought back rows a merged PR had deleted, with no conflict (8433360d53, tools/test_gitattributes_rows_merge.py).
+This test still read "must merge without a conflict" for the old setting: red on every tip since, so the runner refused any head that changed tools/.
 """
 import shutil
 import subprocess
@@ -18,7 +18,7 @@ def git(cwd, *args, check=True):
 
 
 @pytest.mark.parametrize("table", TABLES)
-def test_two_branches_each_adding_a_row_merge_without_a_conflict(tmp_path, table):
+def test_two_branches_each_adding_a_row_at_one_place_conflict_and_lose_neither_row(tmp_path, table):
     git(tmp_path, "init", "-q", "-b", "main")
     git(tmp_path, "config", "user.email", "t@t")
     git(tmp_path, "config", "user.name", "t")
@@ -34,6 +34,6 @@ def test_two_branches_each_adding_a_row_merge_without_a_conflict(tmp_path, table
         git(tmp_path, "commit", "-qam", name)
     git(tmp_path, "checkout", "-q", "one")
     merged = git(tmp_path, "merge", "--no-edit", "two", check=False)
-    assert merged.returncode == 0, merged.stdout
+    assert merged.returncode != 0, f"the merge took both rows with no conflict: {page.read_text()}"
     text = page.read_text()
-    assert "| one | row |" in text and "| two | row |" in text
+    assert "| one | row |" in text and "| two | row |" in text, text

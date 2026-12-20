@@ -93,7 +93,7 @@ def cc(argv, env=os.environ):
         return subprocess.call([gcc, "-static", *argv, "-latomic"] if arm64 else [gcc, f"-{arch}", "-no-pie", *argv, "-latomic"])
     if variant == "gcc":
         args = ["-std=c2x" if one == "-std=c23" else one for one in argv]
-        # gcc -m32 -std=c2x rejects pfpu.c's `constexpr` doubles under x87 excess precision: the same flag the old column used.
+        # gcc -m32 -std=c2x rejects a QB module's `constexpr` doubles under x87 excess precision: the same flag the old column used.
         fast = ["-fexcess-precision=fast"] if arch == "m32" else []
         return counted([gcc, *args, *bar_flags(arch, gcc_major(gcc)), *fast, "-D__cdecl="], env)
     if variant == "clang":
@@ -317,7 +317,7 @@ def shares(before, after):
 
 
 def quiet_core(candidates, siblings, stat=read_stat, wait=time.sleep):
-    """A candidate cpu that, with every SMT sibling, was busy under QUIET of a SAMPLE window, or None: a busy sibling took m64 O3 dbl_fn.bas from 121M cycles to 290-383M."""
+    """A candidate cpu that, with every SMT sibling, was busy under QUIET of a SAMPLE window, or None: a busy sibling took a QB bench program at m64 O3 from 121M cycles to 290-383M."""
     before = stat()
     wait(SAMPLE)
     share = shares(before, stat())

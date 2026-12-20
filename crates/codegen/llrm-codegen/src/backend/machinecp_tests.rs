@@ -257,7 +257,7 @@ fn test_a_copy_into_a_segment_register_is_kept() {
 }
 
 /// `mov es, bx` twice with neither side written between: the second reloads
-/// what `es` holds (triggers.c `ent_move_trigs`, dag m16 -Os: 9 of 78 register
+/// what `es` holds (a corpus function, dag m16 -Os: 9 of 78 register
 /// moves were these). A write to `bx` between them keeps it.
 #[test]
 fn test_a_segment_load_that_repeats_an_available_one_is_dropped() {
@@ -487,9 +487,10 @@ fn long_mode(
     made
 }
 
-/// dbl_fn m64 -O2 (QB `exec_loop`, 168 dispatches): `mov r12, r14; mov r14,
-/// r12` stayed as it was, because a 64-bit register has five lanes (four bytes
-/// and its upper half) and a copy was only taken for as many lanes as bytes.
+/// A QB bench program at m64 -O2 (QB `exec_loop`, 168 dispatches): `mov r12,
+/// r14; mov r14, r12` stayed as it was, because a 64-bit register has five
+/// lanes (four bytes and its upper half) and a copy was only taken for as many
+/// lanes as bytes.
 #[test]
 fn test_the_reverse_of_an_available_quadword_copy_is_dropped() {
     let got = propagated(&long_mode(
@@ -502,7 +503,7 @@ fn test_the_reverse_of_an_available_quadword_copy_is_dropped() {
 /// `mov rbx, rdi; cmp [rbx+96], 0` kept the read of `rbx`: no 64-bit register
 /// was in the table that names the register holding a copy's source lanes, so
 /// no quadword copy was ever forwarded. The copy then pinned a callee-saved
-/// register at the entry and the pin's shrink-wrapped early return (QB native.c
+/// register at the entry and the pin's shrink-wrapped early return (a QB module
 /// natv_stop 93 B against 79 B) was not made.
 #[test]
 fn test_a_read_of_a_quadword_copys_destination_reads_its_source() {
@@ -516,7 +517,7 @@ fn test_a_read_of_a_quadword_copys_destination_reads_its_source() {
 /// `mov rdi, rax; rep movsq` read `rax` as its destination once quadword
 /// copies were forwarded: the string operation's `rdi` is implicit, it is in
 /// the semantics and not in the encoding, so the rename selected and the
-/// copy was dropped. QB exec.c's `exec_loop` then copied through a stale
+/// copy was dropped. A QB module's `exec_loop` then copied through a stale
 /// `rdi` and QuickrBasic crashed at once on a null call.
 #[test]
 fn test_an_implicit_register_of_a_string_move_is_not_renamed() {

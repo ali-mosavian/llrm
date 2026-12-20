@@ -12,7 +12,7 @@ The pin's `llc` with the pass off by a patched scratch copy (`LiveRangeShrink::r
 | 77 IRs, -Os, .text bytes | 312407 | 312414 (+7) | 3 IRs |
 | 71 vsgcc programs, m32 -O2, instructions | 8414 | 8415 | 2 functions |
 | 71 vsgcc programs, m32 -Os, instructions | 5048 | 5050 | 3 functions |
-| 65 QCport modules, m16 -Os, instructions | 74952 | 74953 | 1 function |
+| 65 corpus modules, m16 -Os, instructions | 74952 | 74953 | 1 function |
 
 The pass changes the code of 12 of the 77 IRs (the slot table's count) but the size of 2 to 3: it reorders, and the allocator then finds the same number of spills and copies. So its value in bytes and instructions on these inputs is nil (-0.01% to +0.00%). Clocks on an in-order i486 are not measured; the order changes are inside one block.
 
@@ -22,8 +22,8 @@ LRS exists to cut register pressure, so bytes undersell it. Same patched `llc`, 
 
 | input | instr | spills | reloads | copies | IRs that differ |
 |---|--:|--:|--:|--:|--:|
-| 65 QCport IRs m16 -O2, without LRS vs with | +1 of 88748 | -2 of 2073 | -2 of 3020 | +3 of 1669 | 2 |
-| 65 QCport IRs m16 -Os | +2 of 76280 | 0 of 1766 | -2 of 2536 | +7 of 1425 | 3 |
+| 65 corpus IRs m16 -O2, without LRS vs with | +1 of 88748 | -2 of 2073 | -2 of 3020 | +3 of 1669 | 2 |
+| 65 corpus IRs m16 -Os | +2 of 76280 | 0 of 1766 | -2 of 2536 | +7 of 1425 | 3 |
 | 12 IRs m32 -O2 / -Os | 0 | 0 | 0 | 0 | 0 |
 
 Without LRS the pin spills, reloads and copies the same, to within 7 instructions in 88 000. Clocks, 71 rows programs in the 486 clock model (`tools/pairs/pinclocks.sh` with the pin's clang IR through the patched `llc`, `pinclocks_lrs.sh`), LRS on / off:

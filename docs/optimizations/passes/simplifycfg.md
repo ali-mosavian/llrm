@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/simplifycfg.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/simplifycfg.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/simplifycfg.rs sha256:55dc12ee03c819f664b63493988bfee965aed4f606b39e20b7be2add8e981c5a -->
+<!-- src: crates/opt/llrm-transforms/src/simplifycfg.rs sha256:6a8344164bb59c3d8aa30cdcc9fa879a10c89951062101156ebf337427c24820 -->
 
 # simplifycfg
 
@@ -144,7 +144,7 @@ the defaults). `MIRROR` unless a line below says `DEVIATE`.
   `simplifycfg_tests::test_a_fold_takes_a_phi_of_itself_and_one_value_out_of_the_body`.
   It runs once in a pass run that folded, not once per fold; compile
   instructions on the largest programs, base to here: `jpeg_single` (C)
-  -2.0%, `jpeg_fixed` (Nib) -0.3%, `qcport/mdl_ai` -0.4%, `stft_single` (C)
+  -2.0%, `jpeg_fixed` (Nib) -0.3%, corpus module -0.4%, `stft_single` (C)
   +0.08%, `jpeg_single` (BASIC, flat) +0.06%. Exit: gvn leaves no phi of
   itself (#2186) and `hoist` no longer lifts into an unguarded entry
   (#2194; a rule in `algebraic` that removed the phis made `x_hanoi2` -O2

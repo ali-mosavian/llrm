@@ -1,6 +1,6 @@
 # Instructions against the pin's llc, on the same IR
 
-Why: on the same IR, address folding equals the pin's (`docs/working/codegenprepare.md`), yet our backend has more instructions than the pin's `llc` with CodeGenPrepare on: +2.7% at -Os and +6.3% at -O2 over the 65 QCport modules at m16. This classifies them by mnemonic. Owner of the file: w-4; instrument `classes.py` (our IR at the switchconv stage; ours `llrm-c -S`, the pin's `llc -O2 -filetype=asm`; stamped base 25d838613b).
+Why: on the same IR, address folding equals the pin's (`docs/working/codegenprepare.md`), yet our backend has more instructions than the pin's `llc` with CodeGenPrepare on: +2.7% at -Os and +6.3% at -O2 over the 65 corpus modules at m16. This classifies them by mnemonic. Owner of the file: w-4; instrument `classes.py` (our IR at the switchconv stage; ours `llrm-c -S`, the pin's `llc -O2 -filetype=asm`; stamped base 25d838613b).
 
 Caveats, for every table:
 - Same IR for both, so the mid-end is not the difference; the code generators are.
@@ -47,7 +47,7 @@ Top 20 by delta: recpow.c +171, matmul.c +107, x_switch.c +65, x_fir.c +64, quic
 
 Top 20 by delta: lru.c +13, x_mergesort.c +13, x_transpose.c +13, queens.c +9, x_reverse.c +9, quicksort.c +8, x_ll_arith.c +8, x_life.c +7, x_popcount.c +7, matmul.c +6, crc.c +5, x_hanoi2.c +5, x_isqrt.c +5, x_binsearch.c +4, x_matmul_f.c +3, x_primes.c +3, x_radix.c +3, x_cordic.c +2, x_switch.c +2, ring.c +1.
 
-### m16, the 65 QCport modules (a trend), -O2 (65 programs)
+### m16, the 65 corpus modules (a trend), -O2 (65 programs)
 
 | class | ours | pin | delta |
 |---|--:|--:|--:|
@@ -63,9 +63,9 @@ Top 20 by delta: lru.c +13, x_mergesort.c +13, x_transpose.c +13, queens.c +9, x
 | other | 722 | 1 | +721 |
 | **all** | **93233** | **88311** | **+4922** (+5.6%) |
 
-Top 20 by delta: part.c +452, cmd.c +443, sc.c +420, savegame.c +338, triggers.c +281, ent.c +263, mdl_ai.c +262, weapons.c +234, keybind.c +203, menu.c +188, snd_mix.c +179, r_bsp.c +175, item.c +172, mdl.c +168, screen.c +166, d_alias.c +160, dl.c +143, d_faces.c +114, pl_trace.c +114, d_sprite.c +95.
+Top 20 by delta: part.c +452, cmd.c +443, sc.c +420, corpus unit +338, corpus unit +281, ent.c +263, corpus unit +262, weapons.c +234, keybind.c +203, menu.c +188, corpus unit +179, r_bsp.c +175, item.c +172, mdl.c +168, screen.c +166, corpus unit +160, dl.c +143, d_faces.c +114, corpus unit +114, corpus unit +95.
 
-### m16, the 65 QCport modules (a trend), -Os (65 programs)
+### m16, the 65 corpus modules (a trend), -Os (65 programs)
 
 | class | ours | pin | delta |
 |---|--:|--:|--:|
@@ -81,7 +81,7 @@ Top 20 by delta: part.c +452, cmd.c +443, sc.c +420, savegame.c +338, triggers.c
 | other | 616 | 1 | +615 |
 | **all** | **76457** | **74952** | **+1505** (+2.0%) |
 
-Top 20 by delta: sc.c +326, mdl_ai.c +180, savegame.c +170, ent.c +157, r_bsp.c +141, weapons.c +137, d_faces.c +120, dl.c +120, item.c +120, triggers.c +119, mdl.c +76, console.c +62, mod.c +60, doors.c +49, keybind.c +46, mod_tex.c +43, client.c +41, sb_build.c +36, pl_trace.c +34, d_beam.c +33.
+Top 20 by delta: sc.c +326, corpus unit +180, corpus unit +170, ent.c +157, r_bsp.c +141, weapons.c +137, d_faces.c +120, dl.c +120, item.c +120, corpus unit +119, mdl.c +76, console.c +62, mod.c +60, doors.c +49, keybind.c +46, corpus unit +43, client.c +41, corpus unit +36, corpus unit +34, corpus unit +33.
 
 ## Per class: cause family, row, proposed owner
 

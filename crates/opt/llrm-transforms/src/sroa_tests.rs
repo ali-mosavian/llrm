@@ -596,7 +596,7 @@ b0:
     assert_eq!(code(&declared).trim_end(), code(&plain).trim_end(), "{declared}\n----\n{plain}");
 }
 
-/// QCport `_ent_lights_selftest@3`: the local is read and written through an
+/// corpus function: the local is read and written through an
 /// `addrspacecast` (the far-data view of the stack). The pin's slice builder
 /// follows the cast (`visitAddrSpaceCastInst`, SROA.cpp#L1091); ours treated
 /// it as a use it could not follow, so 26 stores and 92 loads stayed.

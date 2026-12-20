@@ -515,7 +515,7 @@ b:
 /// An integer parameter made a constant moves no access between argument
 /// memory and the rest: unsplitting the attribute anyway changed it, the next
 /// stamp narrowed it back and re-ran the body's pipeline (three more runs and
-/// 3.4% more instructions on QCport's `console` at -Os).
+/// 3.4% more instructions on a corpus unit at -Os).
 #[test]
 fn an_integer_parameter_made_a_constant_leaves_the_memory_attribute_alone() {
     let text = ipsccp(

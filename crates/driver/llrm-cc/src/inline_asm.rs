@@ -1248,7 +1248,7 @@ mod tests {
 
     /// `return x;` after a block was taken for Borland's register return: the
     /// load was dropped, so `-O0` answered AX, and a `double` was refused
-    /// (QCport's d_poly).
+    /// (a corpus unit).
     #[test]
     fn a_variable_returned_after_a_block_is_still_loaded() {
         let block =

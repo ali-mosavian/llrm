@@ -975,7 +975,7 @@ fn test_a_string_move_encodes_by_width_and_repeat() {
 
 /// An extension of a register into its own wider register has a shorter form:
 /// `movzx ax,al` (0f b6 c0, 3 bytes) is `mov ah,0` (b4 00), `movsx ax,al` is
-/// `cbw` (98) and `movsx eax,ax` `cwde` (66 98, not 66 0f bf c0). QCport -Os
+/// `cbw` (98) and `movsx eax,ax` `cwde` (66 98, not 66 0f bf c0). Corpus -Os
 /// had some 200; neither writes a flag.
 #[test]
 fn test_an_extension_in_place_takes_its_shortest_form() {
@@ -1098,7 +1098,7 @@ fn test_a_lea_of_a_place_and_an_index_keeps_the_places_displacement() {
 }
 
 /// `bt` and `btc` of two registers encode (the pin's BT32rr and BTC16rr had no
-/// form: QCport functions that test or flip a variable bit were refused).
+/// form: corpus functions that test or flip a variable bit were refused).
 #[test]
 fn test_bt_and_btc_of_registers_encode() {
     let bt = sem(Operation::Compare, Some("bt"), vec![], vec![rg(RegId::EAX, 4), rg(RegId::ECX, 4)], None, false);
@@ -1115,7 +1115,7 @@ fn test_bt_and_btc_of_registers_encode() {
 }
 
 /// `bts` and `btr` of two registers encode as `btc` does (the pin's BTS16rr
-/// and BTR16rr had no form: `x |= 1 << n` in QCport's `r_walk` was refused).
+/// and BTR16rr had no form: `x |= 1 << n` in a corpus unit was refused).
 #[test]
 fn test_bts_and_btr_of_registers_encode() {
     for (name, bytes) in [("bts", "660fabc8"), ("btr", "660fb3c8")] {

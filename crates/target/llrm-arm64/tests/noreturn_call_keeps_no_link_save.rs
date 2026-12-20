@@ -2,7 +2,7 @@
 //! pin's `MachineRegisterInfo::isNoReturnDef` (a call in a block with no
 //! successor to a `noreturn nounwind` function, from a function without
 //! `uwtable`) is no modification of the link register. Saving it anyway cost
-//! `str x30, [sp, #-16]!` in about 50 functions of QB operands.c (+4 B each).
+//! `str x30, [sp, #-16]!` in about 50 functions of a QB module (+4 B each).
 
 use std::process::Command;
 

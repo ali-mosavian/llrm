@@ -2,7 +2,7 @@
 //! loop. The pin's copy propagation forwards `rdi` into the early test, the
 //! entry copy `mov rbx, rdi` sinks past it and shrink-wrapping fires. No
 //! 64-bit copy was ever forwarded, so the pushes came first on every call
-//! (QB native.c natv_stop 93 B against the pin's 79 B). Needs `LLRM_PIN_CLANG`
+//! (a QB module natv_stop 93 B against the pin's 79 B). Needs `LLRM_PIN_CLANG`
 //! and `LLRM_LLC`.
 
 #[path = "common/scratch.rs"]

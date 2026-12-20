@@ -307,8 +307,8 @@ fn summaries_read_the_globals_modref_the_manager_holds() {
 
 /// A body that calls something unknown may call back into any entry, so its
 /// summary reads each entry's. Solved callees-first, `@p` was visited before
-/// `@entry` had @h's store from its callee, and never again: QCport's `dl` and
-/// `savegame` came out other than before (#394).
+/// `@entry` had @h's store from its callee, and never again: a corpus unit and
+/// corpus module came out other than before (#394).
 #[test]
 fn a_body_calling_the_unknown_is_summarized_again_when_an_entry_changes() {
     let module = parsed(
@@ -610,7 +610,7 @@ fn a_change_to_a_branch_bound_reworks_the_blocks_past_it() {
 }
 
 /// Every pass that said it changed something dropped the pointer analyses,
-/// though five in six of them (twelve call-effects runs a function in QCport)
+/// though five in six of them (twelve call-effects runs a function in corpus)
 /// were true after it: the change was to integers.
 #[test]
 fn an_integer_edit_leaves_the_pointer_analyses_as_they_were_and_a_pointer_edit_does_not() {
@@ -860,7 +860,7 @@ fn test_a_store_s_cell_is_decoded_once_however_many_loads_it_reaches() {
 }
 
 /// `Summaries` solved where every pointer points for a body (4 to 5 value
-/// solves a body, 11.0% of QCport's -O1 compile); it reads attributes, which
+/// solves a body, 11.0% of corpus's -O1 compile); it reads attributes, which
 /// solve none.
 #[test]
 fn summaries_solve_no_pointer_values_of_a_body() {
@@ -977,7 +977,7 @@ entry:
 /// A body whose parameters changed with no instruction touched kept its
 /// point values: `remove_parameter` logged nothing, so the body's mark stood
 /// and `Summaries` kept facts naming the parameter by its old position
-/// (`LLRM_CHECK_SUMMARIES` on QCport -Omax: _ent_lights_apply@3.constprop.1
+/// (`LLRM_CHECK_SUMMARIES` on corpus -Omax: a corpus function
 /// differed from scratch; a caller instantiating the summary read the wrong
 /// actual).
 

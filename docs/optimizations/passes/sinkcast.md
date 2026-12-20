@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/sinkcast.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/sinkcast.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/sinkcast.rs sha256:c89f315914f64cb78ed73a3de136fe80948e49d340a4f55b8887354771c79c98 -->
+<!-- src: crates/opt/llrm-transforms/src/sinkcast.rs sha256:86e7603c57de5d163a18d5b8e94ee2951337e69e7a8d8a7424e5ed35bc152f1b -->
 
 # sinkcast
 
@@ -41,7 +41,7 @@ DEVIATE SD611 m16 2027-01-16 (exit: a pair `EVT`): a cast that makes a
 selector:offset pointer (`DataLayout::is_pair`) is not a noop, where the
 pin's `getValueType` reads it as the integer of its width. Isel splits it
 into its two registers where it is made, so sunk into a loop it set a
-segment register on every trip (QCport -Os -5.9 M clocks, -298 B). A cast
+segment register on every trip (corpus -Os -5.9 M clocks, -298 B). A cast
 out of a pair still sinks: its reader takes the halves (`push ss; push ax`).
 
 ## Example

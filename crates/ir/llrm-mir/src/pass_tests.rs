@@ -132,7 +132,7 @@ fn an_analysis_is_computed_once_until_a_pass_drops_it() {
 }
 
 /// LLVM's model: a pass that changed nothing says `all`; one that says `none`
-/// drops what it did not name, edited or not (1272 of 17,000 drops in QCport
+/// drops what it did not name, edited or not (1272 of 17,000 drops in corpus
 /// were of passes that edited nothing and said `none`, `gvn` and `dead` the
 /// most: they return `all` when they change nothing, or pay the fresh run).
 #[test]
@@ -857,7 +857,7 @@ impl FunctionPass for Quiet {
 
 /// Every run of a pass over the module analyses was a recomputation of what the
 /// passes after the summaries were made had left as it was (201 of 833 over
-/// QCport at -O1): the module analyses frozen at a point of the pipeline are
+/// Corpus at -O1): the module analyses frozen at a point of the pipeline are
 /// held past passes that add no memory operation, and dropped by one that may.
 #[test]
 fn a_frozen_module_analysis_is_held_past_passes_that_add_no_memory_operation() {
@@ -959,7 +959,7 @@ impl FunctionPass for Tabulate {
 }
 
 /// A table's initializer may hold a tracked global's address: GlobalsAA held
-/// past r_portal.c's lookup table of `@_dg_push`, `@_dg_pop` and `@_dg_proj`
+/// past corpus unit's lookup table of `@_dg_push`, `@_dg_pop` and `@_dg_proj`
 /// still had them reached by name only (`LLRM_CHECK_STALE` failed).
 #[test]
 fn a_pass_that_adds_a_table_abandons_a_cached_module_analysis() {
@@ -1210,7 +1210,7 @@ fn an_incremental_result_made_under_other_outer_facts_is_derived_again() {
 
 /// The required module analyses were made before every pass: before a module
 /// pass that changed the module and dropped them, for the next to drop them
-/// again (2% of the -O1 compile of QCport). A function pass reads them through
+/// again (2% of the -O1 compile of corpus). A function pass reads them through
 /// `Outer`; they are made before it.
 #[test]
 fn the_required_module_analyses_are_made_before_a_function_pass_not_before_a_module_pass() {

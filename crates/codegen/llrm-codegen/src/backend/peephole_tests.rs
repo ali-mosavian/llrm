@@ -1248,7 +1248,7 @@ fn test_affine_address_sees_flags_dead_past_its_block() {
 
 /// `mov ax,di; sub ax,4` stayed two instructions (5 bytes) at 486: the only LEA
 /// the pass built was the 67h dword form, priced at its prefix. The word form
-/// `lea ax,[di-4]` is 3 bytes and no prefix: QCport -Os had some 700 such
+/// `lea ax,[di-4]` is 3 bytes and no prefix: corpus -Os had some 700 such
 /// pairs.
 #[test]
 fn test_affine_address_is_a_word_lea_where_the_sum_is_a_real_mode_address() {
@@ -1414,7 +1414,7 @@ fn after_stores(
     insns
 }
 
-/// QCport -Os kept `mov dword ptr [bp-8],0` twice (16 bytes) where a zeroed
+/// Corpus -Os kept `mov dword ptr [bp-8],0` twice (16 bytes) where a zeroed
 /// register stores them in 3+4+4: some 270 runs. The literal's register must be
 /// dead, and the zero is `xor` only where the flags are, else `mov`; one that
 /// saves no byte (a lone word store) stays.
@@ -2143,8 +2143,8 @@ fn test_register_round_trip_through_memory_is_one_instruction() {
 
 #[test]
 fn test_fusion_preserves_a_virtual_dataflow_anchor() {
-    // ls_animate emitted MOV AX,[bp-16]; OR AX,AX although BCC compares the
-    // slot.
+    // A corpus function emitted MOV AX,[bp-16]; OR AX,AX although BCC compares
+    // the slot.
     let (bx, cx) = (rl(RegId::BX, 2), rl(RegId::CX, 2));
     let cell = Loc::Mem(mem(frame(-4), 2, RegId::BP, 0, 2));
     let load = Insn {
@@ -2179,7 +2179,7 @@ fn test_fusion_preserves_a_virtual_dataflow_anchor() {
 
 #[test]
 fn test_indirect_call_target_is_physically_live_into_the_call() {
-    // qcport's mdl_ai lost value#47 after fusion removed the function pointer
+    // corpus module lost value#47 after fusion removed the function pointer
     // load.
     let (bx, cx) = (rl(RegId::BX, 2), rl(RegId::CX, 2));
     let cell = Loc::Mem(mem(frame(-4), 2, RegId::BP, 0, 2));
@@ -3301,8 +3301,8 @@ fn test_constant_sum_does_not_drop_a_predecessor_source_anchor() {
 
 #[test]
 fn test_folded_culling_address_drops_only_unobserved_arithmetic() {
-    // r_walk's shared +8 address was folded into its loads but left MOV AX,SI /
-    // ADD AX,8.
+    // Corpus module's shared +8 address was folded into its loads but left MOV
+    // AX,SI / ADD AX,8.
     for flag_user in [Some("add"), Some("adc"), None] {
         let (ax, si, di) = (rl(RegId::AX, 2), rl(RegId::SI, 2), rl(RegId::DI, 2));
         let copy = Arc::new(moved(0, ax.clone(), si.clone()));
@@ -4000,7 +4000,7 @@ fn test_an_lea_read_once_by_an_add_or_sub_is_two_steps_on_its_destination() {
 
 /// `lea cx,[eax+edx]; add bx,cx` (a word `lea` of dword address registers, as
 /// the real-mode target makes one) is no two word steps on `eax` and `edx`,
-/// which are no word operands: QCport's `con_draw` ended `add ax, ecx; add ax,
+/// which are no word operands: a corpus unit ended `add ax, ecx; add ax,
 /// edi`, which no assembler takes, and its object was not made. The pin splits
 /// only the `lea`s whose terms are as wide as the add.
 #[test]
@@ -5072,7 +5072,7 @@ fn test_instructions_differing_in_an_immediate_or_a_displacement_are_worked_out_
 
 /// The passes asked `_register_effects` of the same instruction again and
 /// again, each time lowering it to text and decoding it: 886,000 asks for
-/// 16,000 distinct instructions in one QCport module. An instruction equal to
+/// 16,000 distinct instructions in one corpus module. An instruction equal to
 /// one already answered is answered from it, whichever `Insn` it is held in.
 #[test]
 fn test_an_instruction_equal_to_one_already_answered_is_not_worked_out_again() {

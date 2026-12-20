@@ -1,7 +1,7 @@
 //! `(x & C) == C` is `(~x & C) == 0`, one `bics` (the pin's
 //! `TargetLowering::SimplifySetCC` with AArch64's `hasAndNotCompare`). It was
 //! `and`, `mov`, `cmp` (3 instructions for 2): QuickrBasic
-//! `src/core/num/double.c` tests an infinity this way in `fmt` and `dubl_fn`.
+//! A QB module tests an infinity this way in two functions.
 //! Its register is dead, so it is the zero register
 //! (`AArch64DeadRegisterDefinitions`), as `tst` is: `bics w9, w9, w0` kept a
 //! register live (QuickrBasic `known_loads_walks` O2 +8 B).

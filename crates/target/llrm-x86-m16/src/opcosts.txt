@@ -64,7 +64,7 @@ unroll_budget = 200
 # What each operation comes to in code bytes: the instruction's bytes, twice
 # where an operation becomes more than the instruction (the extensions, copies,
 # address calculations and spill code around it; `-fno-inline-functions`
-# QCport -Os measured against the functions it built, 2 puts the estimate
+# Corpus -Os measured against the functions it built, 2 puts the estimate
 # within a few percent). A call, a return, a branch and a stack operation are
 # the instruction itself. A register form is 2 bytes, one with a displacement
 # 3, a far call 5.
@@ -112,7 +112,7 @@ rep_movs = 2
 rep_movs_cell = 0
 
 # What differs when the sums are over bytes. A word of argument is its push and
-# its share of the cleanup: 2.1 bytes measured over QCport's calls (5.2 for
+# its share of the cleanup: 2.1 bytes measured over corpus's calls (5.2 for
 # none, 7.4 for one word, 9.0 for two, 11.1 for three).
 [size]
 # The conversion is priced in clocks only; its bytes are not a cost of the select.

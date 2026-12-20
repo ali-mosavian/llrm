@@ -1,27 +1,25 @@
-# M16-STACK-ALIGN: dword frame slots on a 4-aligned stack, refused by the all-8 bar
+# M16-STACK-ALIGN: misaligned dword operands left at the tip (card, 2026-12-19)
 
-- Owner: x86-m16 (from w12, 2026-12-18). Opened 2026-12-17; review 2027-01-14. Head: the phase walk (`stackphase.rs`, row M16-STACK-PHASE); the POC below was built twice and is not landed.
-- Cost it targets: m16 charges 3 clocks per dword operand across a 4-byte boundary (priced clocks). The entry `sp` is 0 mod 4 in all 15 C programs and in nib's grep, mandel and stft_fixed; a nib program whose stack segment is 2 mod 4 (frames: 4634) starts misaligned, so the segment size needs rounding to 4.
-- POC (one speed-level decision `keeps_stack_dword_aligned`; the return address counted as it is, 4 B for a far callee; frame slots laid from the aligned call; far functions padded too; allocas biased alike; nib stack rounded to 4), priced clocks against the parent at O1-O3:
+- Owner: x86-m16 (from w12, 2026-12-18). Review 2027-01-14.
+- Landed since the 2026-12-17 card: frame dword slots laid on a dword from the entry phase (#11862, row M16-STACK-PHASE, `stackphase.rs`), BASIC frames on the module entry phase (#11864), BASIC data on a dword (#11870), a dword phase through self-recursion (#11871). The refused POC and its table are superseded.
+- Measured at 5de0621039 (bench, c nib bq16 bas, O1-O3 and Os; the later commits touch no m16 frame or data code). Instrument: icount's misaligned dword operands, 3 clocks each in `priced_clocks`. Per site from the same run of icount, whose total equals the bench's (grep bq16 O2: 1,073,704).
+- At O1-O3, 290 of 456 cells have no misaligned operand. The earlier stake is gone: rectwo, sfm16_float, nbody, fpbench (c), nbody_single (bas), frames, bintree and grep (nib) are at 0 or 1 at O2, jpeg_single (c) at 211.
 
-| Program | Parent -> POC | Misaligned |
-|---|---|---|
-| bintree (c) | -3.0% | 900 -> 0 |
-| rectwo (c) | -20.2% | 194,479 -> 0 |
-| recchop (c) | -3.4% | 124 -> 0 |
-| mandel (c) | -3.2% | 8,897 -> 0 |
-| frames (nib) | -3.6% O1, -4.8% O2/O3 | 122,738 / 162,341 -> 0 |
-| grep (nib) | O2/O3 -12.2%, O1 +0.003% | 2,100,465 -> 1,026 (O1 237 -> 1,026) |
-| jpeg_single (c) | +0.2% O1/O2, +0.0% O3 | 663,787 -> 663,794 |
-| jpeg_fixed (nib) | +0.9% O1, +1.5% O2, +3.4% O3 | 2.07M -> 1.18M (O2) |
+Every O1-O3 cell above 0.1% of its priced clocks:
 
-- Refused: the bar is every program equal or better at O1, O2 and O3.
-- grep O1: its 1,025 misaligned accesses are one site, `lds dx,[bp+8]`, a far-pointer argument at offset 2 behind a word. The callee reads it at `S_c + 2`; with `S_c` = 0 mod 4 it sits at 2 mod 4. The parent had `S_c` = 2 mod 4 by luck. The model 1,025 x 3 priced - 1,020 `pad_nops` = +1,347 reproduces the counted +1,347.
-- Stake at O2, priced clocks lost to misaligned operands (2026-12-18): rectwo (c) +25.3%, sfm16_float* (c) +21%, nbody_single (bas) +20.3%, nbody (c) +16.0%; fpbench (c) is 6.8% below Open Watcom unpriced and 0.5% priced.
-- Where the misaligned operands are (O2, by base): rectwo, fpbench, nbody and sfm16_float all BP-based frame dwords; nbody_single 444,015 BP-based and 180,048 through a pointer; grep (nib) 2,100,463 BP-based; jpeg_fixed (nib) 223,203 BP-based and 1,843,200 through a pointer; jpeg_single (c) 663,552 through a pointer, 24 BP-based, 210 arguments. The stack is in DGROUP, so a frame array reached through a pointer is a DS operand: moving the frame moves 663,576 of jpeg_single's (a 2-byte move leaves 211). No dword `push` or `pop` runs in any of these kernels.
-- Cause: dword slots lie at multiples of 4 below BP, as if BP were 0 mod 4; BP is the entry SP less the return address and 2. `main` enters at 0 mod 4, and 12 of the C kernels enter at 0, so their BP is 2 mod 4. In rectwo, fpbench, nbody and sfm16_float every execution of a frame dword is misaligned; in bintree and recchop half are, as the self-recursion moves the phase by 2 a level.
-- jpeg_single: no misaligned access leaves (663,787 -> 663,794; the hot frame sites `mov [bp-8],ebx` x 9,216 x 2 are in the parent and the POC alike), so the added pad instructions (+93,742) are all cost.
-- Call pad costs at speed, seen in the asm: a padded call turns `push cx; push ax; push bx` into `sub sp,8` and three `mov [bx+n]` stores, and a frameless function gains `push bp; mov bp,sp; sub sp,4 ... leave` only to carry a pad. jpeg_fixed's +2.1M instructions are not separated between these and the argument effect: unproven, not a finding.
-- Next, after the phase walk: recursion (bintree, recchop, frames' `fib`, whose calls disagree on a phase); frames B$ENRA builds (BASIC's kernels with a string or array: jpeg, stft), laid from BP below the runtime's header with CX grown; then data-side misalignment (jpeg, stft: dword arrays off a dword); our own call sites calling at a dword, a convention a caller in another module could then rely on, measured on its own.
-- The POC's next decision (design, not a patch to the pad): choose the call phase from the callee's dword argument offsets and its frame together (callee first, interprocedural), or load a dword argument at an odd-word offset as two words.
-- DEVIATE OA-2 (m16 keeps allocas without stack alignment) stays as it is until a head exists; its reword to -Os only rides on that head.
+| Cell | Misaligned | Priced clocks | Where | Cause |
+|---|---|---|---|---|
+| grep bq16 O1 | 2,100,235 | 12.9% | `[bp-16h]`, `[bp-1Ah]` | The kernel's frame is the one the runtime's entry call builds (B$ENRA, 138 to 140 B below BP). The walk finds its phase (2) but leaves the frame as the runtime laid it (`layable`: entry above 0). BP is 0 mod 4 at run time; the hot dwords sit at 2 mod 4. |
+| grep bq16 O2, O3 | 1,073,704 | 8.4% | `[bp-72h]`, `[bp-82h]` | Same. |
+| jpeg_single nib O1; O2, O3 | 1,622,046; 1,179,678 | 5.1%; 4.2% | `fld dword ptr [bx+di]`, `[di]` | The f32 cosine table (`$constant2`, 256 B) follows the strings in `.data` with no `align 4`: it starts at DGROUP:019B, and every element read crosses a dword. |
+| jpeg_fixed nib O1-O3 | 1,179,865 | 3.2% to 3.4% | `mov eax, [bx+di]`, `[di]` | Same: its i32 table at DGROUP:019B. |
+| huge bas O2, O3 | 40,615 | 4.6% | `[bp-32h]` | huge.bas is the one bench program of dialect pds71. `basic_module_call_phase` (datalayout.toml) names llrm and qb45 only, so the PDS 7.1 runtime has no phase and the frame keeps its layout. Under qb45's phase the walk lays the slot at `[bp-52]`. |
+| stft_fixed, stft_single, grep bas O1-O3 | 11,286 to 198,793 | 0.1% to 0.3% | not traced | |
+
+- -Os: up to 27% of priced clocks (sfm16_dbg c) and 21% (grep bas). Not laid by design: -Os is judged by bytes and a size build keeps its frame (`layable`).
+- Next, each its own head measured on its own:
+  - Nib constant arrays on a dword: no head (2026-12-19). The pin states `align 2` for a C `float` table on m16, so a dword table is beyond-pin and needs three independent public sites. Probe at ca8f7041a4: every read-only initialised global of at least 16 B, a multiple of 4, raised to 4 in `globals::alignment` (a local switch, `LLRM_PROBE_DWORD_RO`, not in the repo). Bench c nib bq16 bas, O1-O3, off against on: jpeg_single nib -3.7% to -4.3%, jpeg_fixed nib -3.2% to -3.4%, every other cell and all code bytes unchanged. Those two are one DCT table in twin programs. In the linked image the table moves from offset 0x1b5f to 0x1b60. Typing it by element at the pin's `align 2` lands it there too, but only because the string before it ends on an odd byte: no rule. A head needs a third site.
+  - The llrm runtime's B$ENRA frame laid on a dword (CX grown by a dword multiple, the header kept): grep bq16, 8.4% to 12.9%. The 2026-12-17 card held this back for want of a program it costs; this is that program.
+    No head (2026-12-19): one site. At dbc87ac2adb1, bq16 O1-O3, grep is the only cell whose misaligned operands are above 0.5% of its priced clocks (8.4% to 12.9%). The rest, lru and crc included, have at most 95 operands in a short run. A head needs two more public programs that move.
+  - PDS 7.1's module call phase, measured as qb45's was: huge bas, 4.6%. One bench program, so it needs two more public sites.
+- DEVIATE OA-2 (m16 keeps allocas without stack alignment) stays as it is until a head exists.

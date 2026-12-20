@@ -1,0 +1,997 @@
+# Files that may still spell the corpus name. Shrinking: an entry is removed in the head that scrubs it,
+# and tools/test_private_names.py fails on an entry with no hit left.
+
+[[allow]]
+path = "bench/parity/qbsp/qbsp.bas"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "bench/parity/qbsp/qbsp.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "bench/parity/qbsp/twin/bounds.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "bench/parity/qlight/qlight.bas"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "bench/parity/qlight/qlight.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "bench/parity/qmove/qmove.bas"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "bench/parity/qmove/qmove.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "bench/parity/qmove/twin/bounds.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/anims.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/argread.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/arrayinit.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/codeptrs.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/control.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/fabs.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/farconst.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/farnull.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/farwords.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/floats.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/indexread.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/inline.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/inlinecode.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/localfar.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/nearviads.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/negaddr.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/paramremat.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/popargs.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/spillnear.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tools/qcport/strlib.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = ".github/workflows/ci.yml"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "crates/codegen/llrm-codegen/src/backend/booleans.rs"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "crates/codegen/llrm-codegen/src/backend/farload.rs"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "crates/codegen/llrm-codegen/src/backend/isel_tests.rs"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "crates/codegen/llrm-codegen/src/backend/jumps_tests.rs"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "crates/codegen/llrm-codegen/src/backend/loopslots.rs"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "crates/codegen/llrm-codegen/src/backend/machinesink.rs"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "crates/codegen/llrm-codegen/src/backend/masm.rs"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+
+
+[[allow]]
+path = "crates/codegen/llrm-codegen/src/backend/precse.rs"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "crates/codegen/llrm-codegen/src/backend/relayout.rs"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "crates/codegen/llrm-codegen/src/driver/flags_tests.rs"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "crates/ir/llrm-mir/src/facts_coverage.rs"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "crates/opt/llrm-analysis/src/alias_tests.rs"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "crates/opt/llrm-transforms/src/calleepop.rs"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+
+[[allow]]
+path = "crates/opt/llrm-transforms/src/spill_tests.rs"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "crates/target/llrm-x86-m32/vsgcc/dfaces/readme.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "crates/target/llrm-x86-m32/vsgcc/dfaces/run.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "crates/target/llrm-x86-m32/vsgcc/dfaces/test_dfaces.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "crates/target/llrm-x86-m32/vsgcc/dfaces/wrapper.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "crates/target/llrm-x86-m32/vsgcc/scaling.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "crates/target/llrm-x86-m32/vsgcc/scaling.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "crates/target/llrm-x86-m32/vsgcc/test_scaling.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/architecture/compile-gap-series.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+
+[[allow]]
+path = "docs/architecture/lir-cleanup-plan.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/architecture/llvm-order.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/architecture/pass-parity.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/architecture/recursion-rows.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/architecture/redesign-plan.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/architecture/rows-series.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/architecture/source-layout.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/comparison/vs-gcc-clang.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/frontends/c/clang-route.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/optimizations/backend/booleans.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/optimizations/backend/loopslots.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/optimizations/backend/machinesink.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/optimizations/backend/precse.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/optimizations/passes/calleepop.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+
+[[allow]]
+path = "docs/reference/tools.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/callframe-translation-plan.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/ci.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/codegenprepare.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/count-to-zero-plan.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/emit-plan.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/fold-retirement.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/fold.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/gate-coverage.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/gate.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/ledger-command.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/local-reassign.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/measurement/compile-time.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/module-ipo-plan.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/old-selector-retirement.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/pgo.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/pin-slot-table.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/pr-rules.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/qcport-o2-size.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/qcport-os-rows.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/qcport-vs-main.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/readme.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/row45-cost-plan.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/selectiondag-default-readiness.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/selectiondag-plan.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/setcc-chain-plan.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "docs/working/testing.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "runtime/c/x86-m16/c.toml"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/abmeasure.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/check-ivusers.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/ci/debt_ratchet.toml"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/ci/test_borland_env.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/ci/test_pick_runners.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/clang_pass_budgets.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/compile-cost.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/compile-gap.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/compile_map.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/corpora.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/dagisel/builder_corpus.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/dagisel/m16_bytes.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/dagisel/m32_bytes.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/dagisel/qcport_shadow.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/gate/gate.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/gate/pytest_qcport.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/gate/test_gate.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/gate/test_pytest_qcport.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/gate/tiers.toml"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/identical.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/identical_nochk.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/identity.sh"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/ladder/cycles.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/measure.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/oracle_qcport.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/pairs/analyse_pair.sh"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/pairs/board.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/pairs/cbisect.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/pairs/mlicm.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/pairs/mlicm_kinds.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/pairs/pin_constmerge.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/pairs/pinswitch.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/pairs/test_pair_tools.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/parity_smoke.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/parity_squash.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/pass-profile.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/pass_budgets.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/pgo/pgo.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/pgo/test_pgo.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/pipeline-runs.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/qcport-compile.sh"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/qcport-g-identical.sh"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/qcport-run-cc.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/qcport-size.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/qcport-swap.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/qcport_probe.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/qcport_run.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/qcport_sweep.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/qcport_sweep_known.toml"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/readme.md"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/routetable.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/rows/analyse.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/rows/qcport.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/rows/test_analyse.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/rows/test_qcport.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/scoreboard.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/sweep_hourly.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/test_abmeasure.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/test_compile_cost.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/test_corpora.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/test_feat_parity_frozen.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/test_identical.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/test_measure.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/test_oracle_qcport.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/test_parity_smoke.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/test_parity_squash.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/test_pass_profile.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/test_qcport_compile_exit.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/test_qcport_g_identical_exit.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/test_qcport_probe.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/test_qcport_run.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/test_qcport_run_cc.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/test_qcport_size.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/test_qcport_swap.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/test_qcport_sweep.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/test_sweep_hourly.py"
+since = "2026-12-19"
+reason = "B: a path, env var, step or test name that renames with its readers"
+
+[[allow]]
+path = "tools/private_names_allowlist.toml"
+since = "2026-12-19"
+reason = "its entries spell the paths they allow"
+
+[[allow]]
+path = "tests/fixtures/c/fardata.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/farloadloop.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/pointers.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/fixtures/c/rmwbyte.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/inputs/omf/regressions/d_faces.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/inputs/omf/regressions/r_walk.c"
+since = "2026-12-19"
+reason = "pending user decision"
+
+[[allow]]
+path = "tests/inputs/omf/regressions/r_walk-borland.obj"
+since = "2026-12-19"
+reason = "B: a test-input file name that renames with its readers"
+
+[[allow]]
+path = "crates/target/llrm-x86-m32/vsgcc/dfaces/env.c"
+since = "2026-12-19"
+reason = "B: a C identifier that renames with its callers"
+
+[[allow]]
+path = "docs/working/above-main-rows.md"
+since = "2026-12-19"
+reason = "two row ids spell a runtime module; pending user decision"
+
+
+
+
+[[allow]]
+path = "docs/working/open-cells-os-x86.md"
+since = "2026-12-19"
+reason = "measured rows and cards name bench programs; pending user decision"
+
+[[allow]]
+path = "docs/working/pass-trace-qb.md"
+since = "2026-12-19"
+reason = "measured rows and cards name bench programs; pending user decision"
+
+[[allow]]
+path = "docs/working/qb-bars.md"
+since = "2026-12-19"
+reason = "measured rows and cards name bench programs; pending user decision"
+
+[[allow]]
+path = "docs/working/qb-clock-table-2026-12-02.md"
+since = "2026-12-19"
+reason = "measured rows and cards name bench programs; pending user decision"
+
+
+
+[[allow]]
+path = "docs/working/qb-table-arm64-12-17.tsv"
+since = "2026-12-19"
+reason = "measured rows and cards name bench programs; pending user decision"
+
+[[allow]]
+path = "docs/working/qb-table-m64m32-12-17.tsv"
+since = "2026-12-19"
+reason = "measured rows and cards name bench programs; pending user decision"
+
+[[allow]]
+path = "docs/working/qb-table-m68k-12-17.tsv"
+since = "2026-12-19"
+reason = "measured rows and cards name bench programs; pending user decision"
+
+[[allow]]
+path = "crates/driver/llrm-driver/src/tests.rs"
+since = "2026-12-20"
+reason = "IR callee or test symbol named as the corpus module's function; rename needs a cargo run; pending"
+
+[[allow]]
+path = "crates/target/llrm-arm64/tests/data/qb_inspect_os.ll"
+since = "2026-12-20"
+reason = "IR callee or test symbol named as the corpus module's function; rename needs a cargo run; pending"
+
+[[allow]]
+path = "crates/target/llrm-arm64/tests/data/qb_refs_os.ll"
+since = "2026-12-20"
+reason = "IR callee or test symbol named as the corpus module's function; rename needs a cargo run; pending"
+
+[[allow]]
+path = "crates/target/llrm-arm64/tests/data/unreachable_hoistspill.ll"
+since = "2026-12-20"
+reason = "IR callee or test symbol named as the corpus module's function; rename needs a cargo run; pending"
+
+[[allow]]
+path = "tools/analysis/qbdrivers.py"
+since = "2026-12-20"
+reason = "tool interface path of the corpus tree layout; pending user decision"
+
+[[allow]]
+path = "tools/analysis/qbdrivers/synth.c"
+since = "2026-12-20"
+reason = "tool interface path of the corpus tree layout; pending user decision"
+
+[[allow]]
+path = "tools/analysis/test_combiner_trial_cost.py"
+since = "2026-12-20"
+reason = "tool interface path of the corpus tree layout; pending user decision"
+
+[[allow]]
+path = "tools/analysis/test_qbbars.py"
+since = "2026-12-20"
+reason = "tool interface path of the corpus tree layout; pending user decision"
+
+[[allow]]
+path = "tools/analysis/test_qbdrivers.py"
+since = "2026-12-20"
+reason = "tool interface path of the corpus tree layout; pending user decision"
+
+[[allow]]
+path = "tools/analysis/test_qbhang.py"
+since = "2026-12-20"
+reason = "tool interface path of the corpus tree layout; pending user decision"
+
+[[allow]]
+path = "tools/analysis/test_symbolset.py"
+since = "2026-12-20"
+reason = "tool interface path of the corpus tree layout; pending user decision"

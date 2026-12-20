@@ -38,6 +38,6 @@ None of the 11 differs after the scope fix below (the two cost cells included). 
 | 68020 | O3 | 126 | pixmem.c -56 | pixmem.c -56 |
 | 68020 | Os | 126 | pixmem.c -40 | pixmem.c -40 |
 
-The unscoped pass grew stmts.c (+6 to +8 B at 68000, a down counter carried as a byte whose entry became a copy and an `and.b`) and suggest.c (+30 B at -O2/-O3, +64 B at -Os, a merge phi); the scoped pass grows nothing. m64: 0 modules differ at all four levels. pfpu.c does not compile on m68k on either side (125 objects at 68000).
+The unscoped pass grew a QB module (+6 to +8 B at 68000, a down counter carried as a byte whose entry became a copy and an `and.b`) and another (+30 B at -O2/-O3, +64 B at -Os, a merge phi); the scoped pass grows nothing. m64: 0 modules differ at all four levels. That QB module does not compile on m68k on either side (125 objects at 68000).
 
 Cause of the 68020 -O2 div_constants_short +194 B: the tail loop's `x` is a merge phi of six forms of the counter, read as a short; narrowing it put an `extl` at each wide use and spilled the loop's other counter to the frame. The pass priced one iteration of the narrowed operations, not that live-set growth, so merge phis are the pin's.

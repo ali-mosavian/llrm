@@ -732,7 +732,7 @@ entry:
         }
     }
 
-    /// qcport snd -Os grew 35 bytes when an `and` of compares of longs in
+    /// a corpus unit -Os grew 35 bytes when an `and` of compares of longs in
     /// 16-bit code was branched. No `and` of compares is branched now, of any
     /// width.
     #[test]
@@ -841,8 +841,8 @@ entry:
     }
 
     /// `llvm.smax.i16` and its kin, which SCEV's exit values and InstCombine
-    /// now emit, were refused by isel (item.c, cmd.c, mdl_ai.c): a compare and
-    /// a select, with the same answers.
+    /// now emit, were refused by isel (item.c, cmd.c, corpus unit): a compare
+    /// and a select, with the same answers.
     #[test]
     fn test_a_min_or_max_becomes_a_compare_and_a_select() {
         let text = "declare i16 @llvm.smax.i16(i16, i16)

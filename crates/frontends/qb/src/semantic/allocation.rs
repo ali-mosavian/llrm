@@ -16,7 +16,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::invariance::{all_far, dominators, reaches};
+use super::invariance::{all_far, dominators, reaching};
 use super::tags::Tag;
 use super::{Compiler, Function};
 
@@ -120,13 +120,12 @@ fn loops(
                 continue;
             }
             // The natural loop of the back edge latch -> header.
+            let to_latch = reaching(function, latch.id);
             let body: Vec<u32> = function
                 .blocks
                 .iter()
                 .map(|block| block.id)
-                .filter(|&block| {
-                    block == header || (reaches(function, block, latch.id) && dominated[&block].contains(&header))
-                })
+                .filter(|&block| block == header || (to_latch.contains(&block) && dominated[&block].contains(&header)))
                 .collect();
             let calm = body
                 .iter()

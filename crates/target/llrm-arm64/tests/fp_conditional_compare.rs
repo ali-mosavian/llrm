@@ -1,6 +1,6 @@
 //! A tree of float compares joined by `and`/`or` was an `fcmp`, a `cset` per
 //! compare and an `ands` (`emitConjunction` refused a floating-point leaf).
-//! The pin chains `fccmp`: QuickrBasic operands.c -Os, +12 B in each
+//! The pin chains `fccmp`: a QB module -Os, +12 B in each
 //! float-to-integer conversion with a range check.
 
 fn assembly() -> String {

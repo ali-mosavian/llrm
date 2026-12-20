@@ -79,7 +79,7 @@ define x86_fp80 @f(x86_fp80 %a) \"target-features\"=\"+isa-68881\" {
 
 /// `llvm.rint.f80` softens to a call of `rintl` whose `%fp0` result the
 /// libcall hook refused; the fallback then panicked ("a target with a call
-/// node"): QB's pfpu.c did not compile at 68020.
+/// node"): a QB module did not compile at 68020.
 #[test]
 fn the_rint_intrinsic_of_a_long_double_is_a_call_of_rintl_at_68020() {
     let ir = "declare x86_fp80 @llvm.rint.f80(x86_fp80)

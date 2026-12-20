@@ -15,6 +15,16 @@
 //! calls: a caller in another module is a guess, and a wrong one costs clocks,
 //! never correctness.
 //!
+//! A recursion whose calls step the phase by a slot (each level 2 bytes off
+//! its caller's: frames' `fib`, bintree's `walk`, recchop's `chop`, recpow's
+//! `power`, in C, Nib and both BASIC runtimes) has no phase. The fewest members
+//! of the call cycle whose locals grow by a slot, so that every call inside it
+//! steps by whole dwords, are padded where each member then has a phase and one
+//! holds a dword slot it may lay on a dword (`padded_cycles`). The pad goes in
+//! the `sub sp` already there: no code byte, stack at every level, which the
+//! stack checks count. A cycle no pad makes agree keeps its layout. Mutual
+//! recursion has no corpus case; a unit test holds it.
+//!
 //! A frame the BASIC runtime's entry call builds (B$ENRA) is BP and
 //! `Procedure::entry` below the entry SP, which no instruction shows: its
 //! callees' phases count it, and the frame keeps the runtime's layout.
@@ -159,6 +169,17 @@ fn sites(
     found
 }
 
+/// The phase `site` of `caller`, entered at `entry`, gives its callee.
+fn stepped(
+    entry: i64,
+    caller: &masm::Procedure,
+    site: &Site,
+    target: &dyn llrm_target::Target,
+) -> i64 {
+    let sp = if site.sibling { entry + target.return_address_bytes(caller.far) } else { entry - site.depth };
+    (sp - target.return_address_bytes(site.far)).rem_euclid(DWORD)
+}
+
 /// The phases `seeded` fixes, and those its calls give the rest: a procedure
 /// two calls give different phases has none.
 fn propagated(
@@ -177,14 +198,7 @@ fn propagated(
             let Some(&from) = phase.get(&at) else { continue };
             for site in &calls[at] {
                 let value = match from {
-                    Phase::Known(entry) => {
-                        let sp = if site.sibling {
-                            entry + target.return_address_bytes(caller.far)
-                        } else {
-                            entry - site.depth
-                        };
-                        Phase::Known((sp - target.return_address_bytes(site.far)).rem_euclid(DWORD))
-                    }
+                    Phase::Known(entry) => Phase::Known(stepped(entry, caller, site, target)),
                     Phase::Conflict => Phase::Conflict,
                 };
                 let callees: Vec<usize> = match &site.callee {
@@ -273,9 +287,10 @@ fn slots(procedure: &masm::Procedure) -> Option<BTreeMap<i64, (bool, i64)>> {
 /// New first bytes for `procedure`'s slots, BP at `bp` modulo a dword: laid
 /// from BP down in their order, each in the room up to the next slot, a slot
 /// that wants a dword on one and the rest on their old parity; and the bytes
-/// the frame grows by, a multiple of a dword. None where nothing moves, or
-/// where a cell reaches past its slot's room (a far pointer read with `les`
-/// over two word slots), which a move of the slot alone would split.
+/// the frame grows by past its reserve, a multiple of a dword. None where
+/// nothing moves, or where a cell reaches past its slot's room (a far pointer
+/// read with `les` over two word slots), which a move of the slot alone would
+/// split.
 fn placed(
     procedure: &masm::Procedure,
     bp: i64,
@@ -298,8 +313,9 @@ fn placed(
         homes.insert(home, new);
         (above, cursor) = (home, new);
     }
-    let lowest = *slots.keys().next()?;
-    let grown = (lowest - cursor).max(0);
+    // Bytes the frame reserves below its lowest slot (a cycle's pad,
+    // `padded_cycles`) take the first of what the new layout reaches past it.
+    let grown = (-procedure.reserve - cursor).max(0);
     Some((homes, (grown + DWORD - 1) / DWORD * DWORD))
 }
 
@@ -362,21 +378,205 @@ pub fn laid_on_dwords(
     call_phase: i64,
 ) {
     let slot = target.stack_slot_bytes();
+    padded_cycles(procedures, entered_directly, shelled, target, main, call_phase);
     let known = phases(procedures, entered_directly, shelled, target, main, call_phase);
     for procedure in procedures.iter_mut() {
         let Some(&entry) = known.get(&procedure.name) else { continue };
-        // A runtime-entered frame (BASIC's, `entry`) and one laid for size keep
-        // their layout.
-        if !framed(procedure) || procedure.entry != 0 || procedure.size {
+        if !layable(procedure) {
             continue;
         }
         // The entry SP is below the return address already; BP is it less the
         // saved BP.
-        let bp = (entry - slot).rem_euclid(DWORD);
-        let Some((homes, grown)) = placed(procedure, bp) else { continue };
-        if let Some(body) = crate::backend::relayout::rehomed(&procedure.body, &homes) {
+        if let Ok(Some((body, grown))) = relaid(procedure, (entry - slot).rem_euclid(DWORD)) {
             procedure.body = body;
             procedure.reserve += grown;
+        }
+    }
+}
+
+/// `procedure`'s body with its slots laid on dwords, BP at `bp` modulo a
+/// dword, and the bytes its frame grows by; None where every slot that wants a
+/// dword has one already; Err where the move is refused (`placed`,
+/// `relayout::rehomed`).
+fn relaid(
+    procedure: &masm::Procedure,
+    bp: i64,
+) -> Result<Option<(crate::model::lir::LirBody, i64)>, ()> {
+    let on_dwords = slots(procedure)
+        .is_some_and(|slots| slots.iter().all(|(home, (wants, _))| !wants || (bp + home).rem_euclid(DWORD) == 0));
+    if on_dwords {
+        return Ok(None);
+    }
+    let (homes, grown) = placed(procedure, bp).ok_or(())?;
+    let body = crate::backend::relayout::rehomed(&procedure.body, &homes).ok_or(())?;
+    Ok(Some((body, grown)))
+}
+
+/// Whether the pass may lay `procedure`'s slots: a frame of its own, not one
+/// the runtime's entry builds (BASIC's, `entry`) nor one laid for size.
+fn layable(procedure: &masm::Procedure) -> bool {
+    framed(procedure) && procedure.entry == 0 && !procedure.size
+}
+
+/// The most members of one call cycle whose pads are tried, every subset.
+const PADDED_MOST: usize = 8;
+
+/// Whether a slot of locals more costs `procedure` nothing but stack: its
+/// `sub sp` is there and keeps a byte immediate.
+fn paddable(
+    procedure: &masm::Procedure,
+    slot: i64,
+) -> bool {
+    layable(procedure)
+        && procedure.interrupt.is_none()
+        && procedure.reserve > slot
+        && procedure.reserve + slot <= i64::from(i8::MAX)
+}
+
+/// The call cycles of the direct calls `calls` name (strongly connected
+/// components holding a call), Tarjan's, each as its procedures.
+fn cycles(
+    procedures: &[masm::Procedure],
+    calls: &[Vec<Site>],
+) -> Vec<Vec<usize>> {
+    let by_name: BTreeMap<&str, usize> =
+        procedures.iter().enumerate().map(|(at, one)| (one.name.as_str(), at)).collect();
+    let edges: Vec<Vec<usize>> = calls
+        .iter()
+        .map(|sites| sites.iter().filter_map(|site| by_name.get(site.callee.as_deref()?).copied()).collect())
+        .collect();
+    let unseen = usize::MAX;
+    let (mut index, mut low, mut on) = (vec![unseen; edges.len()], vec![0; edges.len()], vec![false; edges.len()]);
+    let (mut stack, mut found, mut next) = (Vec::new(), Vec::new(), 0);
+    for root in 0..edges.len() {
+        if index[root] != unseen {
+            continue;
+        }
+        let mut work = vec![(root, 0_usize)];
+        (index[root], low[root], on[root]) = (next, next, true);
+        stack.push(root);
+        next += 1;
+        while let Some(&(at, edge)) = work.last() {
+            if let Some(&to) = edges[at].get(edge) {
+                work.last_mut().expect("a procedure is open").1 += 1;
+                if index[to] == unseen {
+                    (index[to], low[to], on[to]) = (next, next, true);
+                    stack.push(to);
+                    next += 1;
+                    work.push((to, 0));
+                } else if on[to] {
+                    low[at] = low[at].min(index[to]);
+                }
+                continue;
+            }
+            work.pop();
+            if let Some(&(parent, _)) = work.last() {
+                low[parent] = low[parent].min(low[at]);
+            }
+            if low[at] == index[at] {
+                let mut component = Vec::new();
+                while let Some(one) = stack.pop() {
+                    on[one] = false;
+                    component.push(one);
+                    if one == at {
+                        break;
+                    }
+                }
+                if component.len() > 1 || edges[at].contains(&at) {
+                    found.push(component);
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Whether the calls inside `cycle` agree: each member entered at one phase
+/// relative to the first, whichever member's call reaches it.
+fn steady(
+    procedures: &[masm::Procedure],
+    cycle: &[usize],
+    shelled: &dyn Fn(&masm::Procedure) -> bool,
+    target: &dyn llrm_target::Target,
+) -> bool {
+    let slot = target.stack_slot_bytes();
+    let member: BTreeMap<&str, usize> = cycle.iter().map(|&at| (procedures[at].name.as_str(), at)).collect();
+    let mut phase: BTreeMap<usize, i64> = BTreeMap::from([(cycle[0], 0)]);
+    let mut work = vec![cycle[0]];
+    while let Some(at) = work.pop() {
+        let caller = &procedures[at];
+        for site in sites(caller, slot, shelled(caller)) {
+            let Some(&to) = site.callee.as_deref().and_then(|name| member.get(name)) else { continue };
+            let value = stepped(phase[&at], caller, &site, target);
+            match phase.get(&to) {
+                Some(&had) if had != value => return false,
+                Some(_) => {}
+                None => {
+                    phase.insert(to, value);
+                    work.push(to);
+                }
+            }
+        }
+    }
+    true
+}
+
+/// Each call cycle whose members' calls disagree, its fewest members padded
+/// by a slot so they agree, as the module's header says.
+fn padded_cycles(
+    procedures: &mut [masm::Procedure],
+    entered_directly: &dyn Fn(&str) -> bool,
+    shelled: &dyn Fn(&masm::Procedure) -> bool,
+    target: &dyn llrm_target::Target,
+    main: &str,
+    call_phase: i64,
+) {
+    let slot = target.stack_slot_bytes();
+    let calls: Vec<Vec<Site>> = procedures.iter().map(|one| sites(one, slot, shelled(one))).collect();
+    for cycle in cycles(procedures, &calls) {
+        if steady(procedures, &cycle, shelled, target) {
+            continue;
+        }
+        let candidates: Vec<usize> = cycle.iter().copied().filter(|&at| paddable(&procedures[at], slot)).collect();
+        if candidates.is_empty() || candidates.len() > PADDED_MOST {
+            continue;
+        }
+        let pad = |procedures: &mut [masm::Procedure], mask: u32, by: i64| {
+            for (bit, &at) in candidates.iter().enumerate() {
+                if mask >> bit & 1 == 1 {
+                    procedures[at].reserve += by;
+                }
+            }
+        };
+        let mut masks: Vec<u32> = (1..1_u32 << candidates.len()).collect();
+        masks.sort_by_key(|mask| mask.count_ones());
+        let chosen = masks
+            .into_iter()
+            .find(
+                |&mask| {
+                    pad(procedures, mask, slot);
+                    let steady = steady(procedures, &cycle, shelled, target);
+                    if !steady {
+                        pad(procedures, mask, -slot);
+                    }
+                    steady
+                },
+            );
+        let Some(mask) = chosen else { continue };
+        let known = phases(procedures, entered_directly, shelled, target, main, call_phase);
+        // Before, the levels entered at both phases, so a slot that wants a
+        // dword lay off one at every other level: a member gains where it has
+        // one and its slots lie on dwords or may be moved there.
+        let entered = |at: usize| known.get(&procedures[at].name).copied();
+        let gains = cycle.iter().all(|&at| entered(at).is_some())
+            && cycle.iter().any(|&at| {
+                let procedure = &procedures[at];
+                layable(procedure)
+                    && slots(procedure).is_some_and(|slots| slots.values().any(|(wants, _)| *wants))
+                    && entered(at).is_some_and(|entry| relaid(procedure, (entry - slot).rem_euclid(DWORD)).is_ok())
+            });
+        if !gains {
+            pad(procedures, mask, -slot);
         }
     }
 }

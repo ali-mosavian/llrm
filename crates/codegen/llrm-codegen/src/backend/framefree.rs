@@ -525,7 +525,7 @@ mod tests {
         assert!(!x87_registers_only(&[0xd9]), "half an instruction");
     }
 
-    /// QB's `pfpu_rint32` is `__asm__("fistpl %0" : "=m"(v) : "t"(x))`: the
+    /// A QB rint function is `__asm__("fistpl %0" : "=m"(v) : "t"(x))`: the
     /// bytes `fistpl (%eax)`, the local's address in a register. Any inline
     /// code with a memory operand kept the frame register, so `exec_loop`
     /// (three of them) had `push ebp; mov ebp, esp` and one general register
@@ -556,7 +556,7 @@ mod tests {
         assert!(!inline_frame_free(64, false, Some(&vec![(0, 4, 8)])), "a frame place");
     }
 
-    /// QB's `pfpu_rint32` is `__asm__("cvtss2si %1, %0")`: bytes of an SSE
+    /// A QB rint function is `__asm__("cvtss2si %1, %0")`: bytes of an SSE
     /// register operation. Any inline code kept the frame register, so
     /// `exec_loop` (three of them) had `push rbp; mov rbp, rsp` and one general
     /// register less than the pin's, 450 register copies in the dispatch where

@@ -146,6 +146,8 @@ def test_a_failed_compile_is_not_a_map():
 
 
 def test_llrm_cc_gets_the_pinned_clang_and_the_target(monkeypatch):
+    """The runner exports LLRM_PIN_CLANG, which llrmbin.cc_environment() passes on over the stubbed pin: the test read the runner's clang, and #11876 was refused."""
+    monkeypatch.delenv("LLRM_PIN_CLANG", raising=False)
     monkeypatch.setattr(m.pin_clang, "path", lambda: "/pin/clang")
     env = m.llrm_environment()
     assert env["LLRM_PIN_CLANG"] == "/pin/clang" and env["LLRM_CC_TARGET"] == "x86_32-linux"

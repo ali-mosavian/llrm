@@ -1,6 +1,6 @@
 //! The pad to the call alignment lay below the locals at -Os on m32, so the
 //! lowest one sat at `[esp+4]`, a disp8 more than `[esp]` on each access:
-//! QuickrBasic `fpmath.c` was 651 B, 636 B with the pad above, and the QB
+//! A QB module was 651 B, 636 B with the pad above, and the QB
 //! tree 512 B smaller. The fixture's `.text` was 55 B, 52 B with the pad
 //! above. Needs `LLRM_LLC`.
 

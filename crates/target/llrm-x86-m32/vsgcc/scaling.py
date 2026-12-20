@@ -6,7 +6,7 @@
 `run` writes $VSGCC_WORK/scaling.json; `report` prints the tables and writes one PNG per axis there. Commands and flags are
 levels_time.py's. Cost is `perf stat -e instructions:u,task-clock` (children included; task-clock in ns), median of RUNS,
 less what the same compiler spends on an empty file. Axes are generated C programs whose size doubles from 2^MIN until a
-compile takes LIMIT seconds; `--programs` adds QCport's modules, each as one point of (MIR instructions, cost).
+compile takes LIMIT seconds; `--programs` adds corpus's modules, each as one point of (MIR instructions, cost).
 `run` at -O2 also keeps llrm's per-pass own time (LLRM_DEBUG=time) at each size, and the MIR size (LLRM_DEBUG=mir).
 """
 from concurrent.futures import ThreadPoolExecutor
@@ -415,11 +415,11 @@ def run_axis(axis: str, sizes: list[int], runs: int, limit_ns: float, work: Path
     return result
 
 
-# --- QCport and the real programs ------------------------------------------------------------------------------------
+# --- corpus and the real programs ------------------------------------------------------------------------------------
 
 PARTS = ("host", "render", "model", "game", "sound", "ui", "qgl")
 PRELUDE = """\
-/* Borland names gcc and clang lack, forced in front of every QCport module (no system headers: -m32 has none here). */
+/* Borland names gcc and clang lack, forced in front of every corpus module (no system headers: -m32 has none here). */
 int stricmp(const char *, const char *);
 int _fstricmp(const char *, const char *);
 int _fstrncmp(const char *, const char *, unsigned);
@@ -440,7 +440,7 @@ FOREIGN = ["-Dpascal=", "-Dcdecl=", "-Wno-implicit-function-declaration", "-w"]
 
 
 def qcport_tree(qcport: Path, include: Path, work: Path) -> tuple[list[Path], dict]:
-    """A copy of QCport's `src` with the Borland-only text stubbed, and of the Borland headers without their ^Z.
+    """A copy of a corpus unit with the Borland-only text stubbed, and of the Borland headers without their ^Z.
     Returns (the .c files, {what: [files stubbed]}); every compiler reads the same stubbed text."""
     stubbed: dict[str, list[str]] = {what: [] for _, what in NEUTRALISED}
     stubbed["^Z end-of-file byte in Borland headers (gcc: stray \\32)"] = []
@@ -571,7 +571,7 @@ def chart(name: str, data: dict, out: Path, level: str = "O2") -> None:
 
 def program_tables(data: dict) -> list[str]:
     rows = {k: v for k, v in data["rows"].items() if v.get("mir")}
-    lines = [f"### QCport: {len(data['rows'])} modules, cost against llrm's MIR instructions (instructions:u; slopes and \"net\" ratios are less the empty file's cost: gcc 18.7 M, clang 41 M, llrm 8.1 M)", ""]
+    lines = [f"### corpus: {len(data['rows'])} modules, cost against llrm's MIR instructions (instructions:u; slopes and \"net\" ratios are less the empty file's cost: gcc 18.7 M, clang 41 M, llrm 8.1 M)", ""]
     lines += ["| level | llrm slope (net) | gcc | clang | llrm/gcc total, geomean | llrm/gcc net of empty file, geomean | worst total llrm/gcc | modules |", "|---|---|---|---|---|---|---|---|"]
     for level in LEVELS:
         both = {k: v for k, v in rows.items() if all(f"{c} {level}" in v for c in COMPILERS)}
@@ -585,7 +585,7 @@ def program_tables(data: dict) -> list[str]:
     reason = lambda why: "peephole: value read but never defined" if "peephole" in why else "front end E1060 Invalid type (dos.h _FAR)" if "E1060" in why else why.strip()[-80:]
     lines += ["", "Modules a compiler failed on (levels, reason):", ""]
     lines += [f"- {k}: " + "; ".join(f"{c.split()[0]} {','.join(x.split()[1] for x in f if x.startswith(c.split()[0]) and 'profile' not in x)}: {reason(why)}" for c, why in [one for one in f.items() if 'profile' not in one[0]][:1]) for k, f in failed.items()]
-    lines += ["", "Stubbed so gcc and clang can read QCport (llrm reads the same stubbed text):", ""]
+    lines += ["", "Stubbed so gcc and clang can read corpus (llrm reads the same stubbed text):", ""]
     lines += [f"- {what}: {len(files)} files" for what, files in data["stubbed"].items()]
     lines += ["- Borland names declared for gcc/clang only (`-include prelude.h`): _fmemcpy, _fmemset, _fmemmove, _fmemcmp, _fstricmp, _fstrncmp, stricmp, FP_OFF, FP_SEG, __emit__; flags " + " ".join(SIZES + FOREIGN) + " (-Dfar etc. for gcc/clang only; llrm-c has no -D)"]
     biggest = sorted(rows, key=lambda k: -rows[k]["mir"])[:5]
@@ -618,10 +618,10 @@ def main() -> None:
     run.add_argument("--max", type=int, default=15)
     run.add_argument("--runs", type=int, default=3)
     run.add_argument("--limit", type=float, default=10.0, help="seconds: stop an axis for a compiler once a compile takes this long")
-    run.add_argument("--jobs", type=int, default=6, help="axes (and QCport modules) measured at once; instructions:u does not care, task-clock does")
+    run.add_argument("--jobs", type=int, default=6, help="axes (and corpus modules) measured at once; instructions:u does not care, task-clock does")
     run.add_argument("--compilers", nargs="*", default=list(COMPILERS), help="the compilers measured; llrm alone is enough to profile its steps")
     run.add_argument("--levels", nargs="*", default=list(LEVELS))
-    run.add_argument("--programs", action="store_true", help="QCport as well")
+    run.add_argument("--programs", action="store_true", help="corpus as well")
     run.add_argument("--qcport", default=os.environ.get("QCPORT", str(Path.home() / "scratch/qcport/src")))
     run.add_argument("--inc", default=os.environ.get("QCPORT_INC", str(Path.home() / "scratch/qctc/inc")))
     sub.add_parser("report")

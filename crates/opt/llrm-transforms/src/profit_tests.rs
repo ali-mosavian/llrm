@@ -427,7 +427,7 @@ b2:
 }
 
 /// A switch was priced as one branch whatever its cases, so inlining a 10-case
-/// `pl_view_of` into QCport's viewmdl.c looked free and grew it by 192 bytes.
+/// `pl_view_of` into a corpus unit looked free and grew it by 192 bytes.
 #[test]
 fn test_a_switch_costs_a_compare_and_a_jump_for_each_case() {
     let price = |cases: usize| {

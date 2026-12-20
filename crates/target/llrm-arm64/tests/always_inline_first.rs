@@ -1,7 +1,7 @@
 //! `AlwaysInlinerPass` runs before the inliner, so a call it makes direct is
 //! priced with the callee's other uses gone.
 
-/// QuickrBasic operands.c -Os (`oper_i_and`): `hot_op(S, hot_i_and)` is
+/// A QB module -Os (`oper_i_and`): `hot_op(S, hot_i_and)` is
 /// `alwaysinline`, and the call of `hot_i_and` it brings was priced while the
 /// pointer to it still counted as a use: no last-call bonus (cost 85 against
 /// the pin's -14915), and the size rule kept the call. 90 wrappers kept,

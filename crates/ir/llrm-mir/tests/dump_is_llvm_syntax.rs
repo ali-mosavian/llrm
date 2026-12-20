@@ -52,7 +52,7 @@ fn test_llvm_as_reads_a_dump() {
 
 /// An x86_fp80 held as a double was dumped as that double's hex, which the
 /// pin's reader refuses: its llc rejected the staged IR of QuickrBasic's
-/// `pfpu.c` ("floating point constant does not have type 'x86_fp80'").
+/// that module ("floating point constant does not have type 'x86_fp80'").
 #[test]
 fn test_the_pins_llc_reads_every_wide_float_constant_a_dump_prints() {
     let Some(clang) = std::env::var_os("LLRM_PIN_CLANG") else {

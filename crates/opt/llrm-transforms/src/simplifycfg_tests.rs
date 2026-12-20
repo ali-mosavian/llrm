@@ -1371,7 +1371,7 @@ b40:
 /// (`requestResimplify` repeats the visit that folded, which deletes the block
 /// it emptied). Ours moved on with the emptied block still a predecessor of the
 /// next, so its bonus instruction counted twice and the chain stopped at pairs:
-/// three `br i1` stayed where the pin leaves none (a QCport save-game test).
+/// three `br i1` stayed where the pin leaves none (a corpus save-game test).
 #[test]
 fn test_a_chain_of_compare_blocks_folds_into_the_first_one_by_one() {
     let text = "define i16 @f(i16 %x) {

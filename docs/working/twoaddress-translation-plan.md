@@ -4,7 +4,7 @@ Pin d1106deb71cc, [`TwoAddressInstructionPass.cpp`](https://github.com/llvm/llvm
 
 ## The premise: a count, not a story
 
-`render/dl.c` -O2, function `_dl_muzzle@3`, the same MIR (the `addresssink` stage of our build, parity 3b70c16822) through the pin's `llc` (`-print-after=`, copies counted as `COPY`) and through ours (`ISEL_DUMP=1`, copies counted as `vN := mov vN`; the two counts are not the same measure):
+`render/dl.c` -O2, function a corpus function, the same MIR (the `addresssink` stage of our build, parity 3b70c16822) through the pin's `llc` (`-print-after=`, copies counted as `COPY`) and through ours (`ISEL_DUMP=1`, copies counted as `vN := mov vN`; the two counts are not the same measure):
 
 | after | pin | ours |
 |---|---|---|
@@ -21,7 +21,7 @@ So ours adds twice the copies at this pass and leaves more after coalescing. Tha
 - Tied operands from the descriptors (`collectTiedOperands`, L1554): the x86 table says which source is tied to which destination; today `ties` lists four operations.
 - No statepoints, no `REG_SEQUENCE`, no subregisters: `processStatepoint` (L1792) and `eliminateRegSequence` (L2035) are n/a (DEVIATE C1 of the coalescer says why).
 
-## Pieces, in the pin's order of functions (one PR each, each priced on all rows and QCport, no tuning)
+## Pieces, in the pin's order of functions (one PR each, each priced on all rows and corpus, no tuning)
 
 1. The helpers and maps: `getTiedUse`, `isRevCopyChain`, `noUseAfterLastDef`, `isCopyToReg`, `isKilled`, `isTwoAddrUse`, `findOnlyInterestingUse`, `getMappedReg`, `regsAreCompatible`, `removeMapRegEntry`, `removeClobberedSrcRegMap`, `regOverlapsSet` (L305-L645). No behaviour change by themselves: objects identical.
 2. `isProfitableToCommute`, `commuteInstruction` (L648-L783), with `_commuted`/`_less` retired.
@@ -35,7 +35,7 @@ Each piece has a numbered DEVIATE for what stays (kill flags, distances, the tie
 
 ## First fail-first test
 
-The far-pointer test `test_a_far_pointers_phi_is_not_copied_through_ax` is the premise for the coalescer side only (a phi temporary's class). For this pass the first test is a minimum of the count above: a function whose pin `llc` output after TwoAddressInstruction has fewer copies than ours, reduced from `_dl_muzzle@3` by `tools/stages.py`-style stage dumps. It is not chosen yet; picking it is the first step of piece 1's PR.
+The far-pointer test `test_a_far_pointers_phi_is_not_copied_through_ax` is the premise for the coalescer side only (a phi temporary's class). For this pass the first test is a minimum of the count above: a function whose pin `llc` output after TwoAddressInstruction has fewer copies than ours, reduced from a corpus function by `tools/stages.py`-style stage dumps. It is not chosen yet; picking it is the first step of piece 1's PR.
 
 ## Not done
 

@@ -759,7 +759,7 @@ mod tests {
         assert!(!regs.overlaps(RegId::AL, RegId::BL));
     }
 
-    /// QCport's pl_game_reset selected LES before allocation, but the selector
+    /// A corpus unit selected LES before allocation, but the selector
     /// result was assigned BX; fresh OMF emission then refused the impossible
     /// `les ax:bx,[di+table]` form.
     ///

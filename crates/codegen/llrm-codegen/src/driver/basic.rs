@@ -338,6 +338,17 @@ fn _SEGMENT_SHAPE(name: &str) -> Option<(u8, &'static str)> {
     })
 }
 
+/// `shape` with the stronger of its SEGDEF alignment and `own`'s.
+fn stronger_alignment(
+    shape: u8,
+    own: u8,
+) -> u8 {
+    // OMF's alignment field (bits 7-5) in bytes: byte, word, paragraph,
+    // page, dword. Absolute (0) has none.
+    let bytes = |acbp: u8| [0, 1, 2, 16, 256, 4].get(usize::from(acbp >> 5)).copied().unwrap_or(0);
+    if bytes(own) > bytes(shape) { (shape & 0x1F) | (own & 0xE0) } else { shape }
+}
+
 /// Apply the BASIC segment classes/combine modes to a fresh OMF envelope.
 fn _basic_segment_classes(
     data: &[u8],
@@ -391,7 +402,9 @@ fn _basic_segment_classes(
             (0x68, "BC_CODE".to_owned())
         } else {
             match _SEGMENT_SHAPE(segment_name) {
-                Some((acbp, class_name)) => (acbp, class_name.to_owned()),
+                // The runtime's combine and class, on the stronger of its
+                // alignment and the one the segment's data asks.
+                Some((acbp, class_name)) => (stronger_alignment(acbp, body[0]), class_name.to_owned()),
                 None => (body[0], old_names[_class_index as usize].clone()),
             }
         };
@@ -1140,14 +1153,35 @@ pub fn assembled(
             masm::Datum::Bytes(vec![0; main_frame as usize]),
         ]);
     }
-    for (bytes, id) in crate::backend::constpool::wide_first(pool.borrow().entries()) {
-        let label = format!("$QB$D{id}");
-        names.insert((Space::Segment, id), label.clone());
-        if bytes.len() >= 8 {
-            pooled.push(masm::Datum::Align(masm::Align { to: 8 }));
-        }
-        pooled.extend([masm::Datum::Object(masm::Label { name: label }), masm::Datum::Bytes(bytes.to_vec())]);
-    }
+    // The pool as C lays its own (`constpool::entry`): each entry on its
+    // size, at -Os only where that is free, from where the segment's data
+    // ends.
+    let start =
+        data.iter().find(|(name, _)| *name == object.constants).map_or(0, |(_, datums)| masm::data_size(datums, 0))
+            + masm::data_size(&pooled, 0);
+    let entries = pool.borrow();
+    let ordered: Vec<_> = if cpu.size {
+        entries.entries().collect()
+    } else {
+        crate::backend::constpool::gap_filled(entries.entries(), start)
+    };
+    let items = ordered
+        .into_iter()
+        .map(|(bytes, id)| {
+            let label = format!("$QB$D{id}");
+            names.insert((Space::Segment, id), label.clone());
+            let mut item = crate::backend::constpool::entry(label, bytes.to_vec(), cpu.size);
+            // An entry nothing names is dropped (`objbuild::live`).
+            for datum in &mut item.datums {
+                if let masm::Datum::Label(label) = datum {
+                    *datum = masm::Datum::Object(label.clone());
+                }
+            }
+            item
+        })
+        .collect();
+    drop(entries);
+    pooled.extend(crate::backend::dataorder::laid_down_from(items, cpu.size, start).0);
     pooled.extend(masm::jump_tables(&procedures, &mut names, module));
     let laid: BTreeSet<&str> = object
         .segments
@@ -1408,12 +1442,14 @@ fn laid_out(
                         if padding != 0 && at.is_some() {
                             return Err(format!("{name} places @{global} at {offset:#x}, off its alignment {align}"));
                         }
-                        let datums = globals::datums(module, id, names)?;
-                        if padding == 0 {
-                            datums
-                        } else {
-                            [vec![masm::Datum::Bytes(vec![0; padding as usize])], datums].concat()
-                        }
+                        // The padding, then, past a word, the alignment it
+                        // reaches (no byte more): the segment is aligned as its
+                        // widest item asks (`objbuild`), so the offset is an
+                        // address. A placed one keeps its segment as it was.
+                        let padded = (padding != 0).then(|| masm::Datum::Bytes(vec![0; padding as usize]));
+                        let stated =
+                            (align > 2 && at.is_none()).then_some(masm::Datum::Align(masm::Align { to: align }));
+                        padded.into_iter().chain(stated).chain(globals::datums(module, id, names)?).collect()
                     }
                     // One the frontend placed nowhere in particular goes with
                     // its global.

@@ -8,7 +8,7 @@ unsigned char count_quotes(const unsigned char *p, unsigned long n)
 }
 
 /* The fold read the lane type of a scalar and panicked ("a vector type"):
-   QB bind.c, select.c, program.c and four more refused. */
+   six QB modules refused. */
 unsigned long add_low_bit(unsigned long x, unsigned long y)
 {
     return x + (y & 1);

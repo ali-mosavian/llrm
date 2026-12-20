@@ -162,7 +162,7 @@ def test_a_known_red_step_is_the_only_one_skipped():
 
 
 def fake_qcport(tmp_path, fail_level=None):
-    """A QCport tree with render/d_faces.c and a stand-in llrm-cc that fails the verifier at `fail_level` on d_faces.c only (stdout of the level it saw is kept)."""
+    """A corpus tree with render/d_faces.c and a stand-in llrm-cc that fails the verifier at `fail_level` on d_faces.c only (stdout of the level it saw is kept)."""
     import stat
 
     (tmp_path / "src/render").mkdir(parents=True)
@@ -176,7 +176,7 @@ def fake_qcport(tmp_path, fail_level=None):
 
 
 def test_qcports_own_d_faces_is_compiled_at_all_four_levels_and_a_verifier_failure_at_one_fails_the_step(tmp_path, monkeypatch):
-    """The flat d_faces of the unicorn step passed on 3858c5195 while QCport's d_faces.c failed the verifier at -O2/-O3: the smoke did not compile what QCport builds."""
+    """The flat d_faces of the unicorn step passed on 3858c5195 while a corpus unit failed the verifier at -O2/-O3: the smoke did not compile what corpus builds."""
     seen = fake_qcport(tmp_path, fail_level="-O2")
     monkeypatch.setenv("QCPORT", str(tmp_path / "src"))
     monkeypatch.setenv("QCPORT_INC", str(tmp_path / "inc"))
@@ -217,7 +217,7 @@ def test_an_unused_mut_fails_the_land_time_workspace_check(tmp_path):
 
 
 def test_a_qcport_module_that_fails_at_o2_fails_the_step_whatever_d_faces_does(tmp_path, monkeypatch):
-    """#2586: `BitCast of a float` killed 48 of 260 QCport compiles (combat, mathlib, d_sprite, snd ...) and the smoke passed: its QCport steps were sc.c -O1 and d_faces."""
+    """#2586: `BitCast of a float` killed 48 of 260 corpus compiles (combat, mathlib, corpus module, snd ...) and the smoke passed: its corpus steps were sc.c -O1 and d_faces."""
     import stat
 
     for module in ps.QC_MODULES:
@@ -275,7 +275,7 @@ def test_a_second_run_line_keeps_what_the_first_run_spent():
 
 
 def test_the_failed_steps_come_out_of_the_smoke_line_by_name():
-    assert ps.failing_names("PARITY SMOKE FAIL qc_modules: QCport game/combat.c -O2: x; run: y: z | programs ok 0.3 s") == ["qc_modules", "run"]
+    assert ps.failing_names("PARITY SMOKE FAIL qc_modules: corpus game/combat.c -O2: x; run: y: z | programs ok 0.3 s") == ["qc_modules", "run"]
     assert ps.failing_names("PARITY SMOKE PASS programs ok 0.3 s") == []
 
 
@@ -467,7 +467,7 @@ def test_a_planted_qb_output_diff_in_a_group_goes_red_and_refuses_the_merge():
 
 
 def test_every_qcport_module_is_compiled_for_a_pr_that_touches_a_crate(tmp_path):
-    """#3422 broke QCport `item` at four levels and passed the gate: qc_modules compiled four modules at -O2. A crate PR now compiles all 65 at four levels, and a failing one is a name."""
+    """#3422 broke corpus `item` at four levels and passed the gate: qc_modules compiled four modules at -O2. A crate PR now compiles all 65 at four levels, and a failing one is a name."""
     assert ps.touches_the_compiler(["crates/opt/llrm-transforms/src/simplifycfg.rs"]) and not ps.touches_the_compiler(["docs/arch.md", "tools/gate/gate.py"])
     (tmp_path / "src").mkdir()
     (tmp_path / "inc").mkdir()

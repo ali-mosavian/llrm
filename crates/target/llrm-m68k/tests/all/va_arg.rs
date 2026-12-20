@@ -29,6 +29,21 @@ fn va_arg_of_each_scalar_compiles() {
     }
 }
 
+/// A long double is 12 bytes here (three registers): `va_arg` of it stopped the
+/// type legalizer at "promote result" (`VAArg` of `i80`), refusing
+/// tests/run/c long_double_variadic at -O0.
+#[test]
+fn va_arg_of_a_long_double_compiles_and_reads_three_longs() {
+    let text = format!(
+        "target datalayout = \"{}\"\ndefine x86_fp80 @f(ptr %ap) {{\n  %v = va_arg ptr %ap, x86_fp80\n  ret x86_fp80 %v\n}}\n",
+        llrm_m68k::kernels::DATALAYOUT
+    );
+    for level in [Level::O0, Level::O2] {
+        let asm = assembly(&text, cpu_of("68020").unwrap(), level).unwrap_or_else(|why| panic!("{level:?}: {why}"));
+        assert!(asm.contains("f:"), "{level:?}:\n{asm}");
+    }
+}
+
 /// `sum(3, 10, 20, 30)` reads three longs through `va_start`/`va_arg`: 60. A
 /// `va_start` that names no slot, or a step that is not the allocation size,
 /// reads other stack words.

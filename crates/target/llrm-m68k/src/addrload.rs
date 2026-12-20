@@ -1,6 +1,6 @@
 //! A loaded pointer that mostly addresses memory is loaded into an address
 //! register: `movea.l (8,%sp),%a2; move.l %a2,%d1` in place of
-//! `move.l (8,%sp),%d1; movea.l %d1,%a2; movea.l %d1,%a0` (QB link.c
+//! `move.l (8,%sp),%d1; movea.l %d1,%a2; movea.l %d1,%a0` (a QB module
 //! `link_resolve`: 17 copies from data to address registers against gcc's 5).
 //!
 //! # How it works

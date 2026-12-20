@@ -2479,7 +2479,7 @@ fn pair_constant(
 
 /// The names of `!tbaa` type nodes read off metadata without the module's tree,
 /// once for each node: a reference was given the name and every ancestor's as
-/// new strings (7% of the compile's allocations, QCport). Per module, in its
+/// new strings (7% of the compile's allocations, corpus). Per module, in its
 /// context, and keyed by the metadata it was read from.
 #[derive(Default)]
 struct TypeNames {

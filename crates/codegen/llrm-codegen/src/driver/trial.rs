@@ -66,8 +66,9 @@ enum Dimension {
     KeepSwitch,
     /// DEVIATE LIR-COPY-TRIAL: a copy loop of an unknown count stays a loop.
     KeepCopyLoop,
-    /// DEVIATE INLINEHINT-GROWTH-TRIAL: the -Os size guard binds an
-    /// `inlinehint` callee too.
+    /// DEVIATE INLINEHINT-GROWTH-TRIAL (owner x86-m64, exit 2027-03-13, row
+    /// INLINEHINT-GROWTH-TRIAL): the -Os size guard binds an `inlinehint`
+    /// callee too.
     KeepHintedCalls,
     /// DEVIATE INLINEHINT-LOOP-TRIAL: the same at a site in a loop, its own
     /// bundle under the same cap.
@@ -869,7 +870,7 @@ fn compiled_module_at_size(
     // largest saving first; each further one is added to it and priced
     // against the code so far (x_popcount: the unrotated loops and the hot
     // rotations each paid alone and cost clocks together). A dimension that
-    // saved nothing alone is tried once more there (arm64 QB inspect.c: the
+    // saved nothing alone is tried once more there (a QB module at arm64: the
     // loop calls, -144 B once the hinted calls are kept). OS-OUTLINE-TRIAL
     // stays last: it is decided again on the finished modules, against the
     // code the others made.

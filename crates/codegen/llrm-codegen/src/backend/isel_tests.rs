@@ -1144,7 +1144,7 @@ define i16 @f(ptr %a, ptr %b, i16 %n) addrspace(1) {{
     assert!(refused.is_err(), "a memmove of no proved direction was selected");
 }
 
-/// QCport render/pal `_pal_install@3` and game/combat `_combat_radius@3`: a
+/// a corpus function and a corpus function: a
 /// memmove of a few constant bytes whose direction no pass proved stopped the
 /// compile ("a memmove whose direction no pass proved") once MemCpyOpt made one
 /// of a copy chain. It is every load, then every store, as
@@ -1200,7 +1200,7 @@ define i16 @f() addrspace(1) {
 /// its displacement. `arithmetic_cell` took the second load for the add's
 /// memory operand, looking only at a direct `getelementptr` reader, and the
 /// address then read a value nothing defined: "a unique value" panic in the
-/// allocator (#2705, bintree.bas at -O0, -O1 in QCport).
+/// allocator (#2705, bintree.bas at -O0, -O1 in corpus).
 #[test]
 fn test_a_sum_less_a_constant_that_is_an_address_keeps_its_loads() {
     let text = "@to = internal global [300 x i8] zeroinitializer
@@ -2037,7 +2037,7 @@ other:
 
 /// A loop whose test is `a && b` is two branches, and each left for the exit
 /// with the whole exit probability: the loop ran 16 trips where the pin's 32
-/// (`_sys_parse_args@3`'s hot block was 64.5 against 505.8). The branches share
+/// (a corpus function's hot block was 64.5 against 505.8). The branches share
 /// the probability as FindMergedConditions does, so the loop block is 32 times
 /// its entry.
 #[test]
@@ -2788,7 +2788,7 @@ fn test_a_multiply_by_a_constant_tuned_for_size_is_the_smaller_form() {
 }
 
 /// Tuned for size, a dword constant argument is the two word pushes where they
-/// are fewer bytes: `pushd 7340144` is 6, `push 112; push 112` 4. QCport -Os
+/// are fewer bytes: `pushd 7340144` is 6, `push 112; push 112` 4. Corpus -Os
 /// had some 800 of them (the fixed-point and float arguments), and `dword_push`
 /// joined any two word pushes.
 #[test]
@@ -2907,7 +2907,7 @@ fn test_a_negative_float_operand_tuned_for_size_is_the_x87_constant_and_an_fchs(
 }
 
 /// A dword compared for equality with a constant xors only the halves the
-/// constant sets: QCport -Os had `xor dx,0` (3 bytes, no effect) in 71 `got !=
+/// constant sets: corpus -Os had `xor dx,0` (3 bytes, no effect) in 71 `got !=
 /// 73`-style compares.
 #[test]
 fn test_a_dword_equality_xors_only_the_constant_halves_that_are_not_zero() {
@@ -2932,7 +2932,7 @@ define i16 @f() addrspace(1) {{
 }
 
 /// An internal function given `fastcc` pops its own arguments: `ret 6`, and its
-/// caller's cleanup is the callee's, not an `add sp,6` too (QCport -Os: some
+/// caller's cleanup is the callee's, not an `add sp,6` too (corpus -Os: some
 /// 720 of those).
 #[test]
 fn test_a_fastcc_function_pops_its_arguments_and_its_caller_does_not() {
@@ -3455,7 +3455,7 @@ fn test_an_i64_to_a_float_is_filds_qword() {
 
 /// A float's bits are an integer's through a stack temporary (SROA turns a
 /// double stored and read as an i32 into `bitcast double to i64`; isel refused
-/// "BitCast to an i64" and "BitCast of a float", 48 of 260 QCport compiles).
+/// "BitCast to an i64" and "BitCast of a float", 48 of 260 corpus compiles).
 /// Where a register is free the copy into the temporary is dword moves
 /// (`floatslotcopy`), the same bits without the x87 round trip.
 #[test]
@@ -4578,7 +4578,7 @@ b4:
     assert!(got.iter().any(|one| one == "call far ptr _q_rsqrt"), "{got:#?}");
 }
 
-/// r_walk.c's `r_recursive_world_node`: three values live across a float
+/// Corpus unit's `r_recursive_world_node`: three values live across a float
 /// compare, one spilled and reloaded into ax between `fnstsw ax` and
 /// `sahf`. The branch went on garbage flags and the far wall was not drawn.
 #[test]
@@ -4677,7 +4677,7 @@ define void @f() addrspace(1) {
     );
 }
 
-/// A far pointer tested against null, as qcport tests `if ( ent )`: its
+/// A far pointer tested against null, as corpus tests `if ( ent )`: its
 /// words were joined into a dword register (movzx, movzx, shl, or) to be
 /// compared. Its words are or-ed.
 #[test]
@@ -4707,8 +4707,8 @@ done:
 
 /// A parameter live across calls and stores through pointers is reloaded
 /// from its own argument cell, which no pointer reaches: qcport's
-/// savegame_load copied every parameter into a frame slot first, 608 copies
-/// over QCport, each read far from bp.
+/// A corpus function copied every parameter into a frame slot first, 608 copies
+/// over corpus, each read far from bp.
 #[test]
 #[ignore = "AM-CD-1: without the spiller route the greedy spills a parameter to a frame slot, not its argument cell"]
 fn test_a_parameter_spills_to_its_own_argument_cell() {
@@ -4734,7 +4734,7 @@ define void @f(i16 %a, i16 %b, i16 %c, i16 %d, ptr %p) addrspace(1) {
 }
 
 /// A spill reload whose only reader is a push is the push's memory
-/// operand: qcport's savegame_load reloaded each spilled argument into ax to
+/// operand: a corpus function reloaded each spilled argument into ax to
 /// push it, a byte more each than BCC's `push [bp-n]`.
 #[test]
 fn test_a_reload_pushed_is_pushed_from_memory() {
@@ -5624,7 +5624,7 @@ define i16 @f(i16 %n) addrspace(1) {{
 }
 
 /// A near destination's selector was made ahead of the count's shift and mask,
-/// so it was live across them and took a general register: QCport's console.c
+/// so it was live across them and took a general register: a corpus unit
 /// grew a spill. It is made just before the first move.
 #[test]
 fn test_a_near_selector_is_made_after_the_count_is_prepared() {
@@ -6223,7 +6223,7 @@ fn test_a_wide_result_is_in_the_conventions_register_pair() {
 
 /// `mem2reg` leaves a poison where a local is read before it is written, and
 /// isel refused it as "a float constant of no bits" and "an address of no
-/// global: Poison" (QCport's `d_faces`, `sc`; tests/run
+/// global: Poison" (a corpus unit, `sc`; tests/run
 /// `float_in_place_update`). Poison is any value: +0.0 for a float and null for
 /// an address.
 #[test]
@@ -6238,7 +6238,7 @@ fn test_a_poison_float_or_address_is_zero() {
     assert!(!listing(address, "g").is_empty());
 }
 
-/// The same for an `i64`: `mem2reg` left a poison i64 in QCport's `digits_for`
+/// The same for an `i64`: `mem2reg` left a poison i64 in a corpus unit
 /// and isel refused "an i64 constant of no bits".
 #[test]
 fn test_a_poison_i64_is_two_zero_dwords() {
@@ -6476,7 +6476,7 @@ fn test_freeze_of_undef_and_an_undef_operand_are_selected_as_a_constant() {
 
 /// Markers bound a local whose address a call is given, as LLVM's
 /// StackColoring trusts them: refusing such locals left every inlined copy's
-/// buffer a slot of its own (QCport's `_menu_draw`: 3548 bytes, not 266).
+/// buffer a slot of its own (a corpus unit: 3548 bytes, not 266).
 #[test]
 fn test_locals_passed_to_a_call_with_disjoint_lifetimes_share_a_frame_slot() {
     let passed = |markers: bool| {
@@ -7166,7 +7166,7 @@ b0:
 
 /// A register-plus-register add of a live source is a `lea [a+b]`, and the
 /// assembler has a form for it at both targets: the first version carried a
-/// literal address in the cell and `host.c` and `mdl.c` (QCport -Os, m16)
+/// literal address in the cell and `host.c` and `mdl.c` (corpus -Os, m16)
 /// stopped with "no encoding" for `lea r32, [abs+r38+r37]`.
 #[test]
 fn test_a_register_sum_of_a_live_source_is_encoded_as_a_lea() {
@@ -7298,7 +7298,7 @@ fn test_an_opcode_is_searched_for_once() {
     assert!(scans < 40, "{scans}");
 }
 
-/// QCport viewfx `bob > 4.0f`: the constant was pushed, the pair swapped and
+/// Corpus viewfx `bob > 4.0f`: the constant was pushed, the pair swapped and
 /// popped (`fld K; fxch; fcom; fstp st(1)`, 8 bytes) where `fcom dword ptr
 /// [K]` compares it in place. A float load only a compare reads is that
 /// compare's memory operand, as the arithmetic's is.

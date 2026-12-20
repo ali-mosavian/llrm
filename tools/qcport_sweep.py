@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile every QCport module at -O1/-O2/-O3/-Os with QCport's flags on a release/next build, group the failures, file one issue per new kind, bisect it.
+"""Compile every corpus module at -O1/-O2/-O3/-Os with corpus's flags on a release/next build, group the failures, file one issue per new kind, bisect it.
 
     tools/qcport_sweep.py --bin DIR [--issue] [--bisect GOOD]
 
@@ -61,12 +61,12 @@ def kind(message: str) -> str:
 
 
 def cc_env() -> dict[str, str]:
-    """llrm-cc's target for QCport, with every pass checked (`LLRM_VERIFY`): its default is x86_64-linux, where QCport's Borland sources (`far`, `interrupt`) do not parse and the link step runs."""
+    """llrm-cc's target for corpus, with every pass checked (`LLRM_VERIFY`): its default is x86_64-linux, where corpus's Borland sources (`far`, `interrupt`) do not parse and the link step runs."""
     return {**os.environ, "LLRM_CC_TARGET": oracle_qcport.ROW, "LLRM_VERIFY": "1"}  # the gate's setting (qcport-compile.sh): render/sc.c -O2/-O3 compile only without it
 
 
 def mirror_includes(source: Path, into: Path) -> Path:
-    """`source` as clang reads it, by tools/lowercase-includes.sh: lower-case names, no DOS end-of-file byte (the raw dos.h ends in 0x1A: dbg and mdl_ai failed on it)."""
+    """`source` as clang reads it, by tools/lowercase-includes.sh: lower-case names, no DOS end-of-file byte (the raw dos.h ends in 0x1A: dbg and corpus module failed on it)."""
     subprocess.run([str(HERE / "lowercase-includes.sh"), str(source), str(into)], check=True, capture_output=True)
     return into
 
@@ -155,7 +155,7 @@ def program_flags(source: Path) -> list[str]:
 
 
 def borland_line(include: Path) -> list[str]:
-    """llrm-cc's line for Borland-dialect C (the fixtures, QCport): the m16 row comes from `cc_env`, `-m16` names no target to llrm-cc."""
+    """llrm-cc's line for Borland-dialect C (the fixtures, corpus): the m16 row comes from `cc_env`, `-m16` names no target to llrm-cc."""
     return ["-c", "-fasm-blocks", "-D_asm=__asm", "-nostdinc", "-isystem", str(include)]
 
 
@@ -250,7 +250,7 @@ def issue_text(why: str, where: list[tuple[str, str]], head: str, first: tuple[s
     title = f"qcport sweep: {why[:90]} ({module} {level}{', ...' if len(where) > 1 else ''})"
     mods = ", ".join(sorted({f'{m} {l}' for m, l in where})[:12])
     body = (
-        f"TL;DR: compiling QCport's {module}.c at {level} fails on release/next {head[:9]}: `{why}`.\n\n"
+        f"TL;DR: compiling corpus's {module}.c at {level} fails on release/next {head[:9]}: `{why}`.\n\n"
         f"Repro: `llrm-cc {level} -I $QCPORT/{{host,render,model,game,sound,ui,qgl}} -I $QCPORT_INC $QCPORT/<dir>/{module}.c -o /tmp/out.obj` "
         f"(QCPORT=~/scratch/qcport/src, QCPORT_INC=~/scratch/qctc/inc).\n\nFails: {mods}{' ...' if len(where) > 12 else ''}.\n"
         + (f"\nFirst bad squash (first-parent bisection): {first[0][:9]} {first[1]}\n" if first else "")
@@ -266,7 +266,7 @@ def main() -> int:
     parser.add_argument("--jobs", type=int, default=int(os.environ.get("JOBS", "8")))
     args = parser.parse_args()
     qcport = Path(os.environ.get("QCPORT", Path.home() / "scratch/qcport/src")).expanduser()
-    include = Path(os.environ.get("LLRM_BORLAND_INC") or os.environ.get("QCPORT_INC", Path.home() / "scratch/qctc/inc")).expanduser()  # the mirror of tools/lowercase-includes.sh: the raw headers end in 0x1A, which clang reads as a stray token (dbg, mdl_ai)
+    include = Path(os.environ.get("LLRM_BORLAND_INC") or os.environ.get("QCPORT_INC", Path.home() / "scratch/qctc/inc")).expanduser()  # the mirror of tools/lowercase-includes.sh: the raw headers end in 0x1A, which clang reads as a stray token (dbg, corpus module)
     compiler = (args.bin or llrmbin.bin_dir()) / "llrm-cc"
     # The binary names what was swept: origin/release/next moves during a run, and a report must not name a sha it did not test.
     head, dirty = stamp.read(compiler)
@@ -278,7 +278,7 @@ def main() -> int:
     known = tomllib.loads(KNOWN.read_text()).get("known", []) if KNOWN.exists() else []
     fresh = new_kinds(groups, known)
     modules = len(list((qcport / "render").glob("*.c"))) + sum(len(list((qcport / p).glob("*.c"))) for p in MODULES if p != "render")
-    print(f"QCport sweep of {head[:9]}{"+dirty" if dirty else ""}: {modules} modules x {len(LEVELS)} levels + {len(extra_jobs())} front-end compiles ({len([s for s in qb_flat_programs() if m16_only(s)])} m16-only programs not compiled at -m32), {len(failures)} failed compiles, {len(groups)} kinds, {len(fresh)} new")
+    print(f"corpus sweep of {head[:9]}{"+dirty" if dirty else ""}: {modules} modules x {len(LEVELS)} levels + {len(extra_jobs())} front-end compiles ({len([s for s in qb_flat_programs() if m16_only(s)])} m16-only programs not compiled at -m32), {len(failures)} failed compiles, {len(groups)} kinds, {len(fresh)} new")
     for why, where in groups.items():
         entry = next((e for e in known if e["match"] in why), None)
         print(f"  {'KNOWN #' + str(entry['issue']) if entry else 'NEW'}: {why} -- {', '.join(sorted({f'{m} {l}' for m, l in where})[:8])}")

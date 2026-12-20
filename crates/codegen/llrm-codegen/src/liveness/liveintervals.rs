@@ -1615,8 +1615,8 @@ mod tests {
     }
 
     /// A dead copy that was the last read of `%1` goes, and `%1` ends at its
-    /// last read left, not at the index of the copy: a split of QCport
-    /// d_sprite.c -Os asked `enterIntvAfter` for that index and panicked.
+    /// last read left, not at the index of the copy: a split of corpus
+    /// Corpus unit -Os asked `enterIntvAfter` for that index and panicked.
     #[test]
     fn test_erasing_a_dead_def_cuts_back_the_range_of_what_it_read() {
         let insns = [insn(&[1], &[]), insn(&[], &[1]), insn(&[2], &[1]), insn(&[], &[])];
