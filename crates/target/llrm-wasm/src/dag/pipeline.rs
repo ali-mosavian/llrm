@@ -131,9 +131,10 @@ pub enum Refusal {
 struct WasmCombines;
 
 impl CombineHooks for WasmCombines {
-    /// DEVIATE (owner wasm, exit 2026-12-31): the pin folds. Measured
-    /// 2026-12-08 over the repo's C programs at -O2 and -Os, on against off:
-    /// one object differs, `mem_length_boundaries_m32.c` -Os, +9 B.
+    /// DEVIATE WASM-BOOL-COMPARE (owner wasm, exit 2026-12-31): the pin folds.
+    /// Measured 2026-12-08 over the repo's C programs at -O2 and -Os, on
+    /// against off: one object differs, `mem_length_boundaries_m32.c` -Os,
+    /// +9 B.
     fn simplify_boolean_compare(&self) -> bool {
         false
     }

@@ -249,7 +249,8 @@ impl FunctionPass for LoopIdiom {
 
 /// `LoopDeletion` and then `LoopIdiom` again on the loops it freed.
 ///
-/// DEVIATE (owner w2, 2026-11-02; exit: a per-loop pass adaptor): the pin's
+/// DEVIATE LOOPIDIOM-NEST-ORDER (owner midend, exit 2027-03-13; opened
+/// 2026-11-02; closes with a per-loop pass adaptor): the pin's
 /// loop pass manager runs LoopIdiom, IndVarSimplify and LoopDeletion on a
 /// nest's inner loop before it visits the parent
 /// (PassBuilderPipelines.cpp:737-753), so a loop whose body is only the
