@@ -755,3 +755,24 @@ fn a_select_by_a_vector_condition_picks_each_lane() {
         %r = extractelement <4 x i8> %s, i64 2\n  %q = extractelement <4 x i8> %s, i64 3\n  %t = add i8 %r, %q\n  ret i8 %t\n}\n";
     assert_eq!(result(text), int(22 + 13, 8));
 }
+
+/// `llvm.minnum`/`llvm.maxnum` as APFloat's `minnum`/`maxnum` at
+/// d1106deb71cc (APFloat.h:1737): a NaN gives the other operand, -0 is below
+/// +0, a signalling NaN comes back quieted.
+#[test]
+fn minnum_and_maxnum_fold_as_the_pins() {
+    let applied = |name: &str, x: &str, y: &str| {
+        result(&format!(
+            "declare double @llvm.{name}.f64(double, double)\ndefine double @f() {{\n  %r = call double @llvm.{name}.f64(double {x}, double {y})\n  ret double %r\n}}\n"
+        ))
+    };
+    let bits = |x: u64| Ok(Val::Float(FloatKind::Double, x));
+    let (one, two, nan, snan) = ("1.000000e+00", "2.000000e+00", "0x7FF8000000000000", "0x7FF0000000000001");
+    assert_eq!(applied("minnum", one, two), bits(1.0f64.to_bits()));
+    assert_eq!(applied("maxnum", one, two), bits(2.0f64.to_bits()));
+    assert_eq!(applied("minnum", nan, two), bits(2.0f64.to_bits()));
+    assert_eq!(applied("maxnum", one, nan), bits(1.0f64.to_bits()));
+    assert_eq!(applied("minnum", "0.000000e+00", "-0.000000e+00"), bits((-0.0f64).to_bits()));
+    assert_eq!(applied("maxnum", "-0.000000e+00", "0.000000e+00"), bits(0.0f64.to_bits()));
+    assert_eq!(applied("minnum", snan, one), bits(0x7FF8000000000001));
+}

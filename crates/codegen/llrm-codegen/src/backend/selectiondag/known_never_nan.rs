@@ -91,6 +91,10 @@ impl SelectionDAG {
                 snan || first(self)
             }
             ISD::FAbs | ISD::FNeg | ISD::FCopySign => first(self),
+            // Either number is the result.
+            ISD::FMinNum | ISD::FMaxNum => {
+                first(self) || self.never_nan(self.operand(op, 1), demanded, snan, depth + 1)
+            }
             ISD::Select => {
                 self.never_nan(self.operand(op, 1), demanded, snan, depth + 1)
                     && self.never_nan(self.operand(op, 2), demanded, snan, depth + 1)
