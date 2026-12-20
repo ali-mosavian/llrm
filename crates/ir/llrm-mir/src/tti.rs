@@ -3824,24 +3824,17 @@ pub trait Tti {
     }
 
     /// Whether `IndVarSimplify` runs `sinkUnusedInvariants`. The pin runs it
-    /// on every target.
-    /// DEVIATE (2026-11-07, owner wasm, exit 2026-11-21): off by default;
-    /// on, 17 other-target cells grew (6502 jpeg, arm64 jpeg, x86_32 grep).
-    /// Flip the default when those are fixed.
+    /// on every target; z80 opts out (DEVIATE SINKINV-Z80).
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/Scalar/IndVarSimplify.cpp)
     fn sinks_unused_invariants(&self) -> bool {
-        false
+        true
     }
 
     /// Whether InstCombine makes `scmp`/`ucmp` of a select chain
     /// (`foldSelectToCmp`). The pin does so on every target.
-    /// DEVIATE (2026-11-07, owner wasm, exit 2026-11-21): off by default; on,
-    /// 62 other-target cells grew (arm64 sfm16 -Os +500 B, m68k -O2 +320 B,
-    /// x86_32 -O2 +28 B, 27 z80 cells): the compare's expansion and the
-    /// inline cost of the callee that holds it. Flip the default when fixed.
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/InstCombine/InstCombineSelect.cpp#L4172)
     fn folds_select_to_cmp(&self) -> bool {
-        false
+        true
     }
 
     /// Whether InstCombine folds `icmp (phi C1, C2), C` into a phi of the
@@ -4932,6 +4925,20 @@ impl Tti for Basic {
         _: OperandInfo,
     ) -> Cost {
         Cost::BASIC
+    }
+}
+
+#[cfg(test)]
+mod pin_default_tests {
+    use super::*;
+
+    /// Both were off by default and on for wasm alone, so every other target
+    /// ran a pin the pin does not have (the sweeps of 2026-12-21: z80 is the
+    /// one target that is worse with the sink).
+    #[test]
+    fn a_target_that_states_nothing_runs_the_pins_sink_and_select_fold() {
+        assert!(Basic.sinks_unused_invariants());
+        assert!(Basic.folds_select_to_cmp());
     }
 }
 

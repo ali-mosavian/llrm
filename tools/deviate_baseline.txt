@@ -546,9 +546,6 @@ REC-8  # was read as part of another id before the reader fix
 LSR-SIZE
 SINK-COMMON-SIZE
 # Markers with an owner or exit and no id (NOID:<file>:<owner>:<exit>): a card list, not an acceptance. Each needs an id + row or removal by its until.
-NOID:crates/ir/llrm-mir/src/tti.rs:wasm:2026-11-21 until 2027-01-14
-NOID:crates/ir/llrm-mir/src/tti.rs:wasm:2026-11-21~2 until 2027-01-14
-NOID:crates/opt/llrm-transforms/src/pipeline.rs:wasm:2026-11-20 until 2027-01-14
 TABLE:crates/opt/llrm-transforms/src/condtocond.rs:D1 until 2027-01-28  # table-form row, owner midend: converted or retired per family
 TABLE:crates/opt/llrm-transforms/src/condtocond.rs:D2 until 2027-01-28  # table-form row, owner midend: converted or retired per family
 TABLE:crates/opt/llrm-transforms/src/condtocond.rs:D3 until 2027-01-28  # table-form row, owner midend: converted or retired per family
