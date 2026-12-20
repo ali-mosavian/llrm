@@ -46,8 +46,8 @@
 //!   divisibility test against the largest VF before any smaller one are not
 //!   translated: the divisibility is tested on the chosen VF x IC. Exit: VEC3
 //!   (LV-X3, 2026-11-20).
-//! - VP9 DEVIATE (owner arm64-vec, exit: the pin's -O2 cost model gains it, or
-//!   2026-12-31): a target's driver row may turn on gcc's
+//! - DEVIATE VP9 (owner arm64-vec, exit 2026-12-31, or earlier when the pin's
+//!   -O2 cost model gains it): a target's driver row may turn on gcc's
 //!   `vect-cost-model=very-cheap` at -O2 (`-fllrm-vect-very-cheap`): a loop of
 //!   an unknown trip count is planned only if VF x IC divides it, which nothing
 //!   says, so none is: no scalar epilogue, as for `optsize` (VP6), where the

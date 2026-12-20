@@ -883,8 +883,8 @@ impl Tti for M68k {
     /// pin's 4: 1 shrinks partition and memset (4 and 2 B) and changes no
     /// other cell; 4 grows arrmax, arrsum, copy, countgt, fib and sum by 6 to
     /// 14 B. The same value serves every level, so no `optsize` split.
-    /// DEVIATE (value; owner m68k, exit none: a per-target table value; the
-    /// pin's budget is 4).
+    /// A per-target table value, not a deviation with an exit: the pin's budget
+    /// is 4.
     fn lftr_expansion_budget(
         &self,
         _optsize: bool,

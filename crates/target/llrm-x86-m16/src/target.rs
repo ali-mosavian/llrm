@@ -199,7 +199,7 @@ impl Machine for Dos {
             inline_size_guard: true,
             float_code_size_percent: 200,
             unroll_size_few_trips: (3, 30),
-            // DEVIATE (REC-1, owner x86-m16, review 2026-11-10): none. The
+            // DEVIATE REC-1-M16 (owner x86-m16, exit 2027-03-13): none. The
             // copies of a recursive body (fib 60 -> 152 B, rectwo 80 -> 259 B,
             // frames 169 -> 338 B at -O2) end past Borland C's bytes (83, 104,
             // 251) for clocks that were already ahead of it.
