@@ -69,3 +69,12 @@ if __name__ == "__main__":
 def test_a_select_crate_is_not_a_target_with_a_mode():
     """llrm-x86-m16-select has no datalayout.toml: `modes()` read it and every tool that names a mode failed."""
     assert linkrecipe.modes() == {"x86-m16": 16, "x86-m32": 32, "x86-m64": 64}
+
+
+def test_a_name_that_is_no_target_is_named_with_the_valid_ones():
+    """run_tests --retarget x86_16-dos died in a KeyError; os_bytes took the same name and measured nothing. Both ask `unknown` now."""
+    import linkrecipe
+
+    why = linkrecipe.unknown(["x86-m16", "x86_16-dos"])
+    assert why is not None and "x86_16-dos" in why and "x86-m16" in why.split("targets:")[1], why
+    assert linkrecipe.unknown(list(linkrecipe.modes())) is None

@@ -226,3 +226,20 @@ def test_the_name_the_running_gate_calls_stays():
     import os_bytes
 
     assert os_bytes.base_wrong is os_bytes.unjudged
+
+
+def test_an_unknown_target_name_exits_2_naming_the_valid_ones(tmp_path, monkeypatch, capsys):
+    """`os_bytes.py --work D x86_16-dos` (an llrm-cc row, not a target) printed {} and exit 0: no program measured read as no growth."""
+    monkeypatch.setattr(sys, "argv", ["os_bytes.py", "--work", str(tmp_path), "x86_16-dos"])
+    assert os_bytes.main() == 2
+    said = capsys.readouterr()
+    assert said.out == "" and "x86_16-dos" in said.err and "x86-m16" in said.err, said
+
+
+def test_a_known_target_that_measures_no_program_exits_2(tmp_path, monkeypatch, capsys):
+    """An empty result is never a measurement: it exits 2 instead of printing {}."""
+    monkeypatch.setattr(os_bytes, "PRODUCERS", (lambda target, first, work: {},))
+    monkeypatch.setattr(sys, "argv", ["os_bytes.py", "--work", str(tmp_path), "x86-m16"])
+    assert os_bytes.main() == 2
+    said = capsys.readouterr()
+    assert said.out == "" and "no program" in said.err, said
