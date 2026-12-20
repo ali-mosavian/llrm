@@ -37,7 +37,7 @@ use crate::{REGISTER_INFO, reg};
 /// `hoists_common`, so the two cannot drift. This only locates the pair;
 /// [`diamond_pays`] decides.
 fn shared_head_copies(
-    function: &MFunction,
+    function: &mut MFunction,
     assignment: &Assignment,
     root: &impl Fn(Reg) -> llrm_lir::registers::RegId,
 ) -> Vec<bool> {
@@ -55,18 +55,22 @@ fn shared_head_copies(
             _ => None,
         }
     };
-    (0..function.blocks.len())
-        .map(|at| {
-            let [branch] = entered[at][..] else { return false };
-            let [one, two] = next[branch][..] else { return false };
+    let pairs: Vec<(usize, usize)> = (0..function.blocks.len())
+        .filter_map(|at| {
+            let [branch] = entered[at][..] else { return None };
+            let [one, two] = next[branch][..] else { return None };
             let other = if one == at { two } else { one };
-            other != at
-                && entered[other] == [branch]
-                && head(at).is_some()
-                && head(at) == head(other)
-                && llrm_spike_mf::hoists_common::<crate::regalloc::M68kRegisters>(function, assignment, branch)
+            (other != at && entered[other] == [branch] && head(at).is_some() && head(at) == head(other))
+                .then_some((at, branch))
         })
-        .collect()
+        .collect();
+    let branches: Vec<usize> = pairs.iter().map(|&(_, branch)| branch).collect();
+    let hoisted = llrm_spike_mf::hoists_common::<crate::regalloc::M68kRegisters>(function, assignment, &branches);
+    let mut shared = vec![false; function.blocks.len()];
+    for (&(at, _), hoists) in pairs.iter().zip(hoisted) {
+        shared[at] = hoists;
+    }
+    shared
 }
 
 /// Whether the `moveq` form is cheaper than the hoist for a copy `row` takes
