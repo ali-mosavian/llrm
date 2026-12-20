@@ -54,3 +54,10 @@ fn a_copy_both_arms_share_stays_hoistable_where_the_hoist_is_cheaper() {
         assert!(!out.contains("\tbra\t"), "a diamond with a jump:\n{out}");
     }
 }
+
+#[test]
+fn a_copy_both_arms_share_is_still_split_at_size() {
+    let module = llrm_mir::parse::module(OR_IN_ONE_ARM).expect("parses");
+    let out = text_with(&module, "k", Cpu::M68000, Options { size: true, ..Options::default() }).expect("compiles");
+    assert!(out.contains("moveq\t#64,"), "the -Os rewrite was skipped:\n{out}");
+}

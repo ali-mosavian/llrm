@@ -68,7 +68,9 @@ fn shared_head_copies(
 /// `moveq; op.l %dX` and the `bra`. The hoist leaves the copy once, before the
 /// branch, and this arm `op.l #k` (or the word row [`narrowed_logic_row`]
 /// gives it). Priced by `cpu`'s clock table, 68000 `or`: 4 + 8 + 10 = 22 clk
-/// against 16 for `or.l #64`, 12 for `or.w #64`.
+/// against 16 for `or.l #64`, 12 for `or.w #64`. Only a speed build asks: at
+/// -Os the folder does not always hoist the copy (a skipped rewrite grew
+/// two QB modules), so bytes keep the rewrite.
 ///
 /// DEVIATE M68K-CONSTREG-HOIST (owner m68k, exit 2027-03-13, review 2027-01-14): the pin has no pass
 /// for the rewrite (its isel keeps the immediate form),
@@ -77,7 +79,6 @@ fn shared_head_copies(
 /// generic fold.
 fn diamond_pays(
     cpu: Cpu,
-    size: bool,
     keep: &[crate::mfunc::Inst],
     at: usize,
     row: &str,
@@ -106,7 +107,7 @@ fn diamond_pays(
         ("bra .L1".to_owned(), 2, true),
     ];
     match (priced(&diamond), priced(&[immediate])) {
-        (Some(rewritten), Some(hoisted)) => Price::of(size).beats(cpu, rewritten, hoisted),
+        (Some(rewritten), Some(hoisted)) => Price::Rate.beats(cpu, rewritten, hoisted),
         _ => false,
     }
 }
@@ -155,7 +156,7 @@ pub fn constant_into_destination(
                 ("ADD32di", false) if !(-8..=8).contains(&value) => "ADD32dr",
                 _ => continue,
             };
-            if here == 0 && shared[index] && !diamond_pays(cpu, size, &block.insts, here + 1, row, value, from_data) {
+            if here == 0 && shared[index] && !size && !diamond_pays(cpu, &block.insts, here + 1, row, value, from_data) {
                 continue;
             }
             let Some(move_desc) = local::code_of("MOVI32ri").and_then(local::desc) else { continue };
