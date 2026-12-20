@@ -1,5 +1,5 @@
 //! -Os trials built against the base alone miss one that saves only on
-//! another's code. QB inspect.c: the loop calls kept save nothing alone and
+//! another's code. A QB module: the loop calls kept save nothing alone and
 //! 144 B once the hinted and negative-cost calls are kept; combining only the
 //! trials that paid alone left 876 instructions, against 845 for the trials
 //! decided one after another.
@@ -25,7 +25,7 @@ fn a_trial_that_saves_only_on_the_others_code_is_kept_at_os() {
     assert!((500..=845).contains(&count), "{count} instructions: the loop calls were not tried on the others' code");
 }
 
-/// QB refs.c, `ref_arrayfield` only declared: of seven refused calls' sites
+/// A QB module, `ref_arrayfield` only declared: of seven refused calls' sites
 /// four are kept against the base and one on the others' code; adding the four
 /// to that code gives 8,480 B for 8,428 B. The whole module stopped telling the
 /// two apart (#11369).

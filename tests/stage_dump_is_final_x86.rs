@@ -1,7 +1,7 @@
 //! The IR a stage dump ends with is the module the object was made from. At
 //! -Os a trial that is kept (INLINEHINT-GROWTH-TRIAL) is compiled without
 //! stage files; the files were the base compile's, so the last stage had the
-//! call inlined that the object makes (QB operands.c: every comparison made on
+//! call inlined that the object makes (a QB module: every comparison made on
 //! the dump, `hot_int` inlined in it and a call in the object, was wrong).
 
 use std::process::Command;

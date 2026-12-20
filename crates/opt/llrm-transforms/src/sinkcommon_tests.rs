@@ -405,7 +405,7 @@ fn sinked(
 
 /// A size-optimized sink pays where the instructions it saves outnumber its
 /// phis' moves: one store behind a phi of its two values costs its arms what
-/// the sink saves. In QuickrBasic `exec.c` the one-instruction sinks into the
+/// the sink saves. In a QB module the one-instruction sinks into the
 /// dispatch loop cost -Os `sng_math` +2.08% and `int_math` +1.92% instructions.
 #[test]
 fn test_a_sink_no_longer_than_its_phis_is_left() {
@@ -460,7 +460,7 @@ e:
 
 /// A phi costs a move on every arm: one store of three values into a join of
 /// three jumps saves two stores and adds a phi of three moves. Priced one
-/// instruction per phi, it was sunk: QuickrBasic `exec.c`'s dispatch kept its
+/// instruction per phi, it was sunk: a QB module's dispatch kept its
 /// -Os `sng_math` +3.1% instructions.
 #[test]
 fn test_a_sink_behind_a_phi_of_many_arms_is_left() {

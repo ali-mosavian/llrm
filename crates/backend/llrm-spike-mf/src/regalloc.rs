@@ -604,7 +604,7 @@ fn hoisted_point(
 /// from the 68010 on. Exit: never; a target choice.
 pub fn split_flag_edges<T: Jump, C>(function: &mut MFunction<C>) {
     // built once; each split patches it (a rebuild read every instruction of
-    // the function per split: 1,364 of them were 3% of QB synth.c's compile)
+    // the function per split: 1,364 of them were 3% of a QB module's compile)
     let mut succs = successors(function);
     'again: loop {
         // how many distinct blocks leave for each block

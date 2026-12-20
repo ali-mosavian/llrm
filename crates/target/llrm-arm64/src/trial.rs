@@ -162,7 +162,7 @@ pub fn bytes_by_function(functions: &[Function]) -> std::collections::BTreeMap<S
 
 /// DEVIATE GM-TRIAL: whether the compile that merges nothing at -Os is kept
 /// over `kept`, a tie broken by the work. A merged base held across a call
-/// took a callee-saved register and a frame (QuickrBasic prnval.c -Os +12 B,
+/// took a callee-saved register and a frame (a QB module -Os +12 B,
 /// nhstutil.c +20 B).
 pub fn keeps_unmerged(
     kept: Price,
@@ -551,12 +551,12 @@ pub fn keeps_unrotated(
 }
 
 /// DEVIATE INLINEHINT-GROWTH-TRIAL, declared once in llrm-transforms
-/// `trial.rs` (arm64 shares it; recorded measure here: QuickrBasic array.c
+/// `trial.rs` (arm64 shares it; recorded measure here: a QB module
 /// `arry_esize` into four callers): whether the
 /// compile that keeps the calls of `inlinehint` callees the -Os size guard
 /// would refuse is kept over `kept`. gcc's `-Os` inlines a declared-`inline`
 /// callee only where the unit does not grow; the pin's hint threshold lets it
-/// in at any size (QuickrBasic array.c: `arry_esize`, 23 units, into four
+/// in at any size (a QB module: `arry_esize`, 23 units, into four
 /// callers), and what the copies fold to only the object says.
 pub fn keeps_unhinted(
     kept: Price,

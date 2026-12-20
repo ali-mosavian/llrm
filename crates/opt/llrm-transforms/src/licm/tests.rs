@@ -323,7 +323,7 @@ fn test_a_load_is_sunk_only_from_a_loop_with_no_defs() {
 /// A GEP the loop's load folds is cloned into the exit that reads it, so what
 /// it reads gains an LCSSA phi user: `hoistGEPAssociation` then sees `src` with
 /// two uses and leaves it. It reassociated anyway and erased `src` under the
-/// phi: "instruction's result still has 1 users" (QuickrBasic stmts.c, m32
+/// phi: "instruction's result still has 1 users" (a QB module, m32
 /// -O1).
 #[test]
 fn test_a_gep_cloned_to_the_exit_is_not_reassociated_away_from_under_it() {
@@ -3170,7 +3170,7 @@ b2:
 
 /// A run that moves nothing copied the manager's whole memory graph (4
 /// vectors an access) to edit a copy it then threw away: 10,309 copies in a
-/// QB suggest.c m32 -Os compile, 84% of them for a run that changed nothing,
+/// A QB module m32 -Os compile, 84% of them for a run that changed nothing,
 /// 0.36% of the compile. The pin edits the manager's graph in place.
 #[test]
 fn test_a_run_that_moves_nothing_copies_no_memory_graph() {

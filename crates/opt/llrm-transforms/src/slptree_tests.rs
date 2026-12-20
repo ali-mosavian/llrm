@@ -220,7 +220,7 @@ fn a_shuffle_of_a_trimmed_entry_is_a_plain_gather() {
 
 /// Every block of a function rebuilt the whole function's instruction
 /// positions and pure-call set for its first window (blocks x instructions:
-/// 7.9 M instruction visits over 608 builds on QB `synth.c`, 40% of SLP's
+/// 7.9 M instruction visits over 608 builds on a QB module, 40% of SLP's
 /// instructions). They are made once for each state of the function.
 #[test]
 fn function_wide_facts_are_made_once_per_state_of_the_function_not_per_block() {
@@ -281,7 +281,7 @@ fn failing_groups_then_trees(
 
 /// After each tree the scan began again at the first window, so the windows
 /// that did not pay were tried again for every tree (trees x windows: 26 trees
-/// made 3,500 tries of 308 windows on QB `synth.c`, 83% of SLP's store pass).
+/// made 3,500 tries of 308 windows on a QB module, 83% of SLP's store pass).
 /// The scan resumes where the tree was found, then once more from the start.
 #[test]
 fn a_window_that_does_not_pay_is_tried_once_per_scan_not_once_per_tree() {

@@ -1,7 +1,7 @@
 //! `static inline name_at` (an arena base, a table offset, a scaled index) was
 //! inlined at all seven of its calls at -Os: the units count 2 against a call
 //! of 5, the object writes ~11 B a copy and came out 62 B (240 vs 178 B)
-//! larger than the one copy gcc keeps (QB bind.c `symb_name`). The finished
+//! larger than the one copy gcc keeps (a QB module's accessor). The finished
 //! object decides (OS-OUTLINE-TRIAL). Needs `LLRM_LLC`.
 
 #[path = "common/scratch.rs"]

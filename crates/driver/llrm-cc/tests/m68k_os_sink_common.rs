@@ -1,6 +1,6 @@
 //! gcc's `-fcrossjumping` merges the identical tails of the copies of an
 //! inlined function at size; the pin's `SimplifyCFG` sinks in its late slot
-//! only. QuickrBasic `synth.c` `voice()` (20 copies of a 15-store tail) was
+//! only. A QB module (20 copies of a 15-store tail) was
 //! 29,812 B at m68k against gcc's 26,330 B.
 
 #[path = "common/scratch.rs"]

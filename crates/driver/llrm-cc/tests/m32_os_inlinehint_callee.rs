@@ -1,7 +1,7 @@
 //! x86-m32 -Os: a callee declared `inline` is inlined where the pin's
 //! `updateThreshold` (325 for `inlinehint` at an optsize caller) passes its
 //! cost. The Os size guard refused, so each wrapper tail-called (`jmp step`)
-//! the out-of-line switch (QuickrBasic `operands.c`: 8,428 B against clang's
+//! the out-of-line switch (a QB module: 8,428 B against clang's
 //! 7,227 B). Needs `LLRM_LLC`.
 
 #[path = "common/scratch.rs"]

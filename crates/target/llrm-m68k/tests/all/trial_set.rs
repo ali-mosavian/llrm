@@ -35,7 +35,7 @@ fn a_size_build_still_tries_every_trial() {
 
 /// A relaxed build kept `stop_if_unchanged`, so a later trial build that left
 /// the relaxation untouched returned no items, and the empty build "beat" the
-/// function: `func_rtrim` (QuickrBasic funcs.c) lost its body and its global
+/// function: `func_rtrim` (a QB module) lost its body and its global
 /// symbol at -O1 once the trial set changed which options the builds ended on.
 #[test]
 fn a_function_never_loses_its_body_to_an_empty_trial_build() {

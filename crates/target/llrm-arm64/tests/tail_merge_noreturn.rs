@@ -1,7 +1,7 @@
 //! `TailMergeBlocks` takes the blocks with no successor first, whatever they
 //! end in: four arms that each call `ok` and then the noreturn `syn` share the
 //! two calls (the pin: 3 `bl`). Only blocks that ended in a return or a jump
-//! were candidates, so QB control.c's `ctrl_stmt` wrote the same `mov x0, x19;
+//! were candidates, so a QB module's `ctrl_stmt` wrote the same `mov x0, x19;
 //! bl synerr` on every error path (4,276 B against the pin's 4,120 on the same
 //! IR).
 

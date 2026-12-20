@@ -1,5 +1,5 @@
 //! The total of a `v16i8` sum was folded by `pshufd`, `psrld` and `psrlw`
-//! shifts and adds (`clos_bs` in QB closers.c: 585 B against the pin's 521);
+//! shifts and adds (`clos_bs` in a QB module: 585 B against the pin's 521);
 //! the pin adds the halves and sums the eight bytes by `psadbw`. Needs
 //! `LLRM_LLC`.
 

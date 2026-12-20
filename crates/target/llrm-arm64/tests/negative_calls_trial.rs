@@ -1,5 +1,5 @@
 //! arm64 -Os: the size guard gives way where the pin's inline cost is below
-//! zero, so a callee of a few instructions (QuickrBasic code.h `code_byte`:
+//! zero, so a callee of a few instructions (a QB module:
 //! a bounds check and a store) was copied into every caller although it
 //! grows the code: codegen.c 7,008 B against gcc's 6,832, code.c 1,680
 //! against 1,348. The -Os trial compiles the module with those calls kept and

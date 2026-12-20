@@ -1,5 +1,5 @@
 //! `MachineCSE`'s partial-redundancy hoist makes a value no instruction
-//! defines: QuickrBasic `using.c` (68020 -O2, `usng_next_field`) panicked in
+//! defines: a QB module (68020 -O2) panicked in
 //! `machine_sink`, index 111 of 100 register classes.
 
 use llrm_m68k::driver::{Level, assembly, cpu_of};

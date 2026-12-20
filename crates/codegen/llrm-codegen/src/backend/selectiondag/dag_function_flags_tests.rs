@@ -1038,7 +1038,7 @@ define i64 @f(i64 %lo, i64 %hi) {
 
 /// The select reads the signed condition of the compare's `sbb`; the `sub`
 /// and `add` chains scheduled before it overwrite EFLAGS and an `sbb` has no
-/// cheaper form to make again (QuickrBasic declare.c `decl_dims` at m32 Os:
+/// cheaper form to make again (a QB module at m32 Os:
 /// 'flags overwritten between their producer and a consumer', file REFUSED).
 /// The condition goes in a byte and is tested again (X86FlagsCopyLowering).
 #[test]

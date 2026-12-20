@@ -1,6 +1,6 @@
 //! A function greedy refuses is an error of the compile.
 
-/// idioms.c `-O3 -fllrm-vect-very-cheap` and QuickrBasic suggest.c `-O1`:
+/// idioms.c `-O3 -fllrm-vect-very-cheap` and a QB module `-O1`:
 /// greedy refused a function, the driver printed a line, finished it with the
 /// linear scan and exited 0 with an object. `LLRM_ARM64_REFUSE_GREEDY` makes
 /// greedy refuse every function, as no input is left that does.

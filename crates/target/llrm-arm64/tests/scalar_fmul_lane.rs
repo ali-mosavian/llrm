@@ -1,5 +1,5 @@
 //! A scalar product of a lane of a vector (`fmul d0, d1, v2.d[1]`) stopped the
-//! compile (QB `gdraw.c` at -O2, once SLP made a vector phi whose lane a scalar
+//! compile (a QB module at -O2, once SLP made a vector phi whose lane a scalar
 //! multiply read: `@move_by: machine opcode FMULv1i64_indexed has no arm64
 //! instruction yet`).
 

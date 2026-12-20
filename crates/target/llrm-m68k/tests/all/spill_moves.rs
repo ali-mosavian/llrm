@@ -122,7 +122,7 @@ mod flags_between_compare_and_branch {
         function.blocks[0].insts.iter().map(|inst| format!("{:?}", inst.kind)).collect()
     }
 
-    /// QuickrBasic synth.c at -O2 on a 68000 gave the wrong checksum: the
+    /// A QB module at -O2 on a 68000 gave the wrong checksum: the
     /// reload became `move.l` (sets the codes) between a `tst.l` and its
     /// `bne`, because this pass took the `moveq` after it for the codes'
     /// setter. The branch then read the reload's codes, not the `tst`'s.

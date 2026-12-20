@@ -205,7 +205,7 @@ mod tests {
 
     /// `and.b #1` of an `scc` that nothing but a phi reads was dropped as
     /// unused when only instruction operands were counted, so the phi read
-    /// a register nothing defined: QuickrBasic `ast.c` m68k Os panicked in
+    /// a register nothing defined: a QB module m68k Os panicked in
     /// live-range calculation ("a unique value"), 10 of 93 modules.
     #[test]
     fn the_mask_of_a_byte_a_phi_reads_stays_a_definition() {

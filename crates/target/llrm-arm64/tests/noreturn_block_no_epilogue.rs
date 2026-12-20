@@ -1,6 +1,6 @@
 //! A block that ends in a call that never returns needs no epilogue.
 
-/// QuickrBasic operands.c -Os: every `oper_*` ends its cold path in a noreturn
+/// A QB module -Os: every `oper_*` ends its cold path in a noreturn
 /// `fault_status` call. The frame was taken down and a `ret` made after it,
 /// 8 B in each of 65 functions (9,988 B against the pin's 9,464 B).
 /// `PrologEpilogInserter::calculateSaveRestoreBlocks` inserts no epilogue in a
