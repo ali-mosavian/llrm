@@ -2,7 +2,7 @@
 //! rule is a few lines (the shuffles and the bitcast are in the shared walk).
 //!
 //! DEVIATE X86-KNOWN-BITS-REST (owner x86-m64, exit 2026-12-31): the rest of
-//! the pin's function is not ported: PEXTRB, PEXTRW, BSF, BSR, PSADBW, PCMPEQ,
+//! the pin's function is not ported: PEXTRB, PEXTRW, PSADBW, PCMPEQ,
 //! PCMPGT, PACKUS, PSHUFB, VBROADCAST, VPMADDWD, VPMADDUBSW, BEXTR, BEXTRI,
 //! BZHI, the VTRUNC and CVT families, and the target shuffles other than
 //! UNPCKL/UNPCKH. Each is unknown here; the cost is only the fold it lets
@@ -56,6 +56,21 @@ pub fn known_bits_for_target_node(
         }
         // Only what both arms share.
         pin::CMOV if value.res == 0 => Some(operand(1).intersect(operand(0))),
+        // A bit index: below `width`. A zero source leaves the pass-through,
+        // unless (`bsf`) a set bit bounds the index.
+        pin::BSF | pin::BSR if value.res == 0 => {
+            let index = KnownBits { zero: all & !mask(width.ilog2()), one: 0, width };
+            let source = operand(1);
+            let pass_through = !dag.is_undef(dag.operand(value, 0));
+            Some(if opcode == pin::BSF && source.one != 0 {
+                let lowest = source.one.trailing_zeros();
+                KnownBits { zero: index.zero | (all & !mask(u32::BITS - lowest.leading_zeros())), ..index }
+            } else if pass_through && source.one == 0 {
+                index.intersect(operand(0))
+            } else {
+                index
+            })
+        }
         _ => None,
     }
 }

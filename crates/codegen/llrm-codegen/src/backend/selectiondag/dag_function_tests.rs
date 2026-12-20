@@ -2183,3 +2183,47 @@ define i32 @f(ptr %t, i32 %a) {
         done.body.insns().iter().filter(|i| i.what.as_ref().is_some_and(|w| w.name.as_deref() == Some("imul"))).count();
     assert_eq!(imuls, 0, "the scale folds, so the chain ties the imul");
 }
+
+/// A shift by `23 - (31 - ctlz(x))` took `bsr; xor 31; xor -32; add 24`: with
+/// no known bits for `bsr`, nothing saw that its index is below 32, so the
+/// byte `xor -32` stayed. The pin's `bsr; not; add 24` (QB m32 -Os, a float
+/// built from an integer, +1 B over the pin).
+#[test]
+fn a_shift_by_the_distance_to_the_top_bit_has_no_xor() {
+    let names = names(
+        "target datalayout = \"e-p:32:32-i64:32-n8:16:32\"
+declare i32 @llvm.ctlz.i32(i32, i1)
+define i32 @f(i32 %x) {
+entry:
+  %c = call i32 @llvm.ctlz.i32(i32 %x, i1 true)
+  %top = xor i32 %c, 31
+  %by = sub nsw i32 23, %top
+  %r = shl i32 %x, %by
+  ret i32 %r
+}
+",
+    )
+    .unwrap();
+    assert!(names.iter().any(|n| n == "bsr"), "{names:?}");
+    assert!(names.iter().all(|n| n != "xor"), "{names:?}");
+}
+
+/// `31 - ctlz(x)`, the index of the top set bit, took `bsr; xor; add`
+/// for want of `bsr`'s known bits; the pin's is the `bsr` alone.
+#[test]
+fn the_top_bit_of_a_word_is_the_bsr_alone() {
+    let names = names(
+        "target datalayout = \"e-p:32:32-i64:32-n8:16:32\"
+declare i32 @llvm.ctlz.i32(i32, i1)
+define i32 @f(i32 %x) {
+entry:
+  %c = call i32 @llvm.ctlz.i32(i32 %x, i1 true)
+  %top = sub nsw i32 31, %c
+  ret i32 %top
+}
+",
+    )
+    .unwrap();
+    assert!(names.iter().any(|n| n == "bsr"), "{names:?}");
+    assert!(names.iter().all(|n| n != "xor" && n != "sub"), "{names:?}");
+}
