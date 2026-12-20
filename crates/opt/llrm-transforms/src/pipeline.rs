@@ -1640,6 +1640,17 @@ impl LevelName {
     }
 }
 
+/// `program` through what the pin's `llc` runs at -O0 before selection: the
+/// available-externally definitions dropped and the target's `addIRPasses`
+/// (the `indirectbr` expansion of a target with no jump through a register).
+/// A driver that skips the pipeline at -O0 calls this there.
+///
+/// The verifier stays off: the -O0 drivers never verified their input, and
+/// the pin's `llc` verifies only when asked.
+pub fn unoptimized(program: &mut Program) -> Result<(), String> {
+    staged(program, &Applied { options: Options::none(), ..Applied::default() }, false).map(|_| ())
+}
+
 /// `program` through the pipeline.
 pub fn applied(
     program: &mut Program,
@@ -1793,13 +1804,22 @@ pub fn recorded(
     program: &mut Program,
     applied: &Applied,
 ) -> Result<Vec<Stage>, String> {
+    staged(program, applied, llrm_support::debug::verifying())
+}
+
+/// [`recorded`], with `verify` saying whether the manager verifies each step.
+fn staged(
+    program: &mut Program,
+    applied: &Applied,
+    verify: bool,
+) -> Result<Vec<Stage>, String> {
     refuse_vectors(program)?;
     constrain_allocas(program)?;
     // At -Os bytes decide: the raise stays only where its padding is free.
     raise_globals_to_emitted_alignment(program, applied.options.prefers_size())?;
     timed();
     let mut manager = PassManager::default();
-    manager.verify_each = llrm_support::debug::verifying();
+    manager.verify_each = verify;
     manager.dump = applied.dump.clone();
     manager.dump_inputs = llrm_support::env_flag!("LLRM_DUMP_INPUTS");
     if applied.options.optimize && applied.options.prefers_size() {
@@ -1807,6 +1827,9 @@ pub fn recorded(
     }
     if !applied.options.optimize {
         manager.add_program(availableexternally::EliminateAvailableExternally);
+        // The target's `addIRPasses` run at every level: a target with no jump
+        // through a register gets no `indirectbr` at -O0 either.
+        expand_indirect_br(&mut manager, program);
         return manager.run(program);
     }
     if applied.llc_side_only {
@@ -2059,6 +2082,17 @@ pub fn recorded(
     done
 }
 
+/// The pin's `IndirectBrExpandPass` where the target has no jump through a
+/// register (`Tti::expands_indirect_br`, `enableIndirectBrExpand`).
+fn expand_indirect_br(
+    manager: &mut PassManager,
+    program: &Program,
+) {
+    if program.target.tti().is_some_and(|tti| tti.expands_indirect_br()) {
+        manager.add_module(crate::indirectbrexpand::IndirectBrExpand);
+    }
+}
+
 /// The part of the pipeline the pin's `llc` runs: the target's `addIRPasses`
 /// (LSR, CodeGenPrepare and what sits beside them), after the module
 /// optimization pipeline. `Applied::llc_side_only` runs it alone.
@@ -2081,9 +2115,7 @@ fn llc_side(
     // The pin's `IndirectBrExpandPass`, first of the target's `addIRPasses`
     // (WebAssemblyTargetMachine.cpp#L329): LSR and CodeGenPrepare see the
     // switch, not the `indirectbr`.
-    if program.target.tti().is_some_and(|tti| tti.expands_indirect_br()) {
-        manager.add_module(crate::indirectbrexpand::IndirectBrExpand);
-    }
+    expand_indirect_br(manager, program);
     // `AArch64PassConfig::addIRPasses`, after AtomicExpand and before LSR.
     if applied.options.atomic_cfg_tidy && applied.options.simplifycfg {
         manager.add(simplifycfg::SimplifyCfg { options: simplifycfg::Options::ATOMIC_TIDY });

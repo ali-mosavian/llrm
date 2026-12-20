@@ -1,4 +1,1 @@
 # -O0 compile refusals known on 2026-12-19 (tools/o0_sweep.py). TARGET PROGRAM | OWNER | EXIT YYYY-MM-DD | ERROR. Ratchet: only shrinks.
-z80-sdcc computed_goto | z80/6502 owners | EXIT 2027-01-14 | llrm-z80-llc: REFUSED @run: a jump through no table
-6502-sim65 computed_goto | z80/6502 owners | EXIT 2027-01-14 | llrm-6502-llc: a global initializer that is not an integer, pointer, array or struct
-wasm32 computed_goto | owner of the target (wasm32) | EXIT 2027-01-14 | llrm-wasm-llc: @run: CannotSelect("CannotSelect(\"BrInd\")")
