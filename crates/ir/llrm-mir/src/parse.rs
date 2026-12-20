@@ -919,28 +919,42 @@ impl Parser {
                 }
                 Token::Word(word) if TARGET_FLAG_ATTRIBUTES.contains(&word.as_str()) => {
                     self.next();
-                    // The flag's name carries its arguments, as `uwtable(sync)`
-                    // does: `allocsize(0,1)`, `allockind("alloc,zeroed")`.
-                    // `uwtable(async)` is the bare `uwtable`.
+                    // The flag's name carries its arguments as written, as
+                    // `uwtable(sync)` does: `allocsize(0,1)`,
+                    // `allockind("alloc,zeroed")`, `nofpclass(nan inf)`,
+                    // `denormal_fpenv(dynamic|ieee,float:ieee)`.
+                    // `uwtable(async)` is the bare
+                    // `uwtable`.
                     let mut name = word.clone();
                     if self.eat_punct('(') {
-                        let mut arguments = Vec::new();
+                        let mut arguments = String::new();
+                        let mut after_value = false;
                         while !self.eat_punct(')') {
-                            match self.next() {
+                            let argument = match self.next() {
                                 Token::Eof => return self.fail(format!("`{word}(` is never closed")),
-                                Token::Punct(',') => {}
-                                Token::Int { magnitude, .. } => arguments.push(magnitude.to_string()),
-                                Token::Str(bytes) => arguments.push(format!("\"{}\"", String::from_utf8_lossy(&bytes))),
-                                Token::Word(argument) => arguments.push(argument),
-                                _ => {}
+                                Token::Punct(mark) => {
+                                    arguments.push(mark);
+                                    after_value = false;
+                                    continue;
+                                }
+                                Token::Int { magnitude, .. } => magnitude.to_string(),
+                                Token::Str(bytes) => format!("\"{}\"", String::from_utf8_lossy(&bytes)),
+                                Token::Word(argument) => argument,
+                                Token::Label(Name::Named(label)) => format!("{label}:"),
+                                _ => continue,
+                            };
+                            if after_value {
+                                arguments.push(' ');
                             }
+                            after_value = !argument.ends_with(':');
+                            arguments.push_str(&argument);
                         }
                         if word == "uwtable" {
-                            if arguments.iter().any(|argument| argument == "sync") {
+                            if arguments == "sync" {
                                 name = UWTABLE_SYNC.into();
                             }
                         } else if !arguments.is_empty() {
-                            name = format!("{word}({})", arguments.join(","));
+                            name = format!("{word}({arguments})");
                         }
                     }
                     out.push(Attribute::Flag(name.into()));
