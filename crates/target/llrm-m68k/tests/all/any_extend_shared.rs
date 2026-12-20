@@ -1,7 +1,7 @@
 //! A selector that morphs a node into one that already exists must replace
 //! the node's uses (`MorphNodeTo`, then `ReplaceUses`): `any_extend` of a word
 //! read by two users left the second reading the unselected node, and
-//! QuickrBasic `cngfx.c` was refused "operand AnyExtend before its definition".
+//! A QB module was refused "operand AnyExtend before its definition".
 
 use llrm_m68k::driver::{Level, assembly, cpu_of};
 

@@ -1,6 +1,6 @@
 //! A pointer argument read through at several places and also subtracted from
 //! another was held in a data register and copied to an address register at
-//! every dereference (QB link.c `link_resolve`: 17 `movea` from data
+//! every dereference (a QB module: 17 `movea` from data
 //! registers against gcc's 5). It is loaded into an address register once.
 
 use llrm_m68k::compile::{Options, text_with};

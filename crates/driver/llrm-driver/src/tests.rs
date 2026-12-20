@@ -4949,7 +4949,7 @@ fn a_function_ending_in_an_indirect_sibling_call_is_addressed_through_the_stack_
 /// A direct sibling call ends its block, but `masm` ran its depth into the next
 /// label: the edge block the frame inserted after it (the shrink-wrapped
 /// pops) read as reached at depth 0 and again at -16, and QuickrBasic's
-/// `core/mem/symbols.c` `symb_size` at m64 -O1 was refused with "the frame
+/// A QB function at m64 -O1 was refused with "the frame
 /// register was given to a value and the frame cannot be addressed through the
 /// stack pointer".
 #[test]
@@ -6250,7 +6250,7 @@ fn an_extern_read_in_a_loop_at_m64_pie_loads_the_got_entry_once() {
 
 /// A symbol's address pushed as a stack argument at m64 (static code: `push
 /// offset g`, an absolute sign-extended imm32) had no field for its relocation
-/// in the object encoder: QB `draw.c` and `help.c` -Os were refused ("push
+/// in the object encoder: two QB modules at -Os were refused ("push
 /// imm8 ... no field for Imm(value=0, width=8, address=...)").
 #[test]
 fn a_pushed_symbol_address_at_m64_has_a_relocation_field() {
@@ -6803,7 +6803,7 @@ fn a_loop_block_of_two_float_chains_is_stacked_in_the_selectors_order() {
     assert_eq!(exchanges, 4, "{exchanges} fxch: {listing}");
 }
 
-/// TRIAL-CAP-M64: QuickrBasic `exec.c` -Os built the module 7 times (59.6 G
+/// TRIAL-CAP-M64: a QB module -Os built the module 7 times (59.6 G
 /// compile instructions against 2.5 G for clang): each -Os trial re-runs the
 /// mid-end over the whole module. A module with a function over
 /// `TRIAL_INSTS_MAX` is built once: fewer selections than the same module with

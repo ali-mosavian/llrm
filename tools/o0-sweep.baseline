@@ -1,10 +1,1 @@
 # -O0 compile refusals known on 2026-12-19 (tools/o0_sweep.py). TARGET PROGRAM | OWNER | EXIT YYYY-MM-DD | ERROR. Ratchet: only shrinks.
-z80-sdcc computed_goto | z80/6502 owners | EXIT 2027-01-14 | llrm-z80-llc: REFUSED @run: a jump through no table
-6502-sim65 bitfield_long_long | z80/6502 owners | EXIT 2027-01-14 | llrm-6502-llc: main: a long equality against a value that is not zero
-6502-sim65 computed_goto | z80/6502 owners | EXIT 2027-01-14 | llrm-6502-llc: a global initializer that is not an integer, pointer, array or struct
-6502-sim65 div_constants_long | z80/6502 owners | EXIT 2027-01-14 | llrm-6502-llc: c_long_3: a long equality against a value that is not zero
-6502-sim65 div_constants_short | z80/6502 owners | EXIT 2027-01-14 | llrm-6502-llc: c_short_3: a long equality against a value that is not zero
-6502-sim65 div_constants_ulong | z80/6502 owners | EXIT 2027-01-14 | llrm-6502-llc: c_ulong_3: a long equality against a value that is not zero
-m68k-68000 long_double_variadic | m68k owner | EXIT 2027-01-14 | llrm-m68k-llc: @sum: Legalize("Unsupported { op: VAArg, ty: Int(80), what: \"promote result\" }")
-m68k-68020 long_double_variadic | m68k owner | EXIT 2027-01-14 | llrm-m68k-llc: @sum: Legalize("Unsupported { op: VAArg, ty: Int(80), what: \"promote result\" }")
-wasm32 computed_goto | owner of the target (wasm32) | EXIT 2027-01-14 | llrm-wasm-llc: @run: CannotSelect("CannotSelect(\"BrInd\")")

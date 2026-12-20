@@ -1,6 +1,6 @@
 //! `AssumptionCache::of_declared` built a default `DataLayout` for every
 //! function, even where the module declares no `llvm.assume` and nothing is
-//! asked of it (0.16% of a QB suggest.c m32 -Os compile): a function with no
+//! asked of it (0.16% of a a QB module m32 -Os compile): a function with no
 //! assume makes no allocation.
 
 use std::alloc::{GlobalAlloc, Layout, System};

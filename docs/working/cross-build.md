@@ -31,6 +31,32 @@ Fast check (no linking, about 30 s): `tools/xbuild.sh --check x86_64-pc-windows-
 - Apple's SDK is licensed for Apple hardware use only. Do not download or commit it. If a crate ever needs one, supply it from your own Mac outside the repository.
 - Builds are `-j1` under `nice 19`.
 
+## Release archive
+
+One `llrm-<target>-<sha>.tar.gz` per target:
+
+```
+bin/    the llrm binaries, llrm-clang, llrm-clang-m16, llrm-clang-m68k
+lib/clang/<version>/include/    clang's resource headers
+```
+
+`llrm-cc` runs the first of: the target's own clang variable, `LLRM_PIN_CLANG`, `llrm-clang` in its own directory, then the tree `toolchain/clangbuild.sh` builds under the cache directory. A row with its own clang variable (m16, m68k) uses `llrm-clang-m16` or `llrm-clang-m68k` there instead. z80 and 6502 use the plain pin; wasm has no fork in the archive. The clang is the pinned one, cross-built with zig (host table generators first, `-sectcreate` and `-lrt` dropped from the link). The Open Watcom tree is not in the archive: the DOS and `x86_*-wat` rows need it, and `tools/ow-fetch.sh` makes it under `$XDG_CACHE_HOME/llrm` (else `~/.cache/llrm`). The macOS clang was built but never run: it needs a first run on a Mac, including the pin check (`llrm-clang --version` must name the pin's commit).
+
+### One clang instead of three
+
+Not adopted: one clang for the pin, the m16 fork and the m68k patch. The fork would have to change in its own repository first.
+
+Two replays on a Linux host recorded the clang commands `llrm-cc` issues and ran each through the reference clang of its row and through the unified clang, as IR (and as assembly for x86). Controls: the reference twice matched on every sampled unit, and a different clang changed every sampled unit.
+
+- Replay 1 (the integration suite's commands, 369 units): 106 host-triple units differ, because the fork honours `#pragma aux NAME "LINK"` and renames the QB runtime's symbols; 2 differ only in DWARF string offsets.
+- Replay 2 (384 C inputs on all 23 rows, 11904 units, repeated with a stamped `llrm-cc` and the same 6922 commands): 6808 identical, 15 differ, 5081 not comparable because the reference clang itself refuses (missing headers, no backend for assembly). All 15 are one fixture: the fork crashes on a Watcom inline-code `#pragma aux` with a register result on a non-16-bit target; the plain pin ignores the pragma.
+
+Unifying needs a `#pragma aux` that is Watcom-only and never crashes elsewhere.
+
+Stamps: pin `d1106deb71cc`, m16 fork `1f5727ac`, m68k `0a5317ce`, unified (fork plus `m68k-linux.patch`) `4ff904660e6f`, `llrm-cc` `5a23c855de`.
+
+Not covered, so not parity: assembly for the m16, m68k and code16 rows; 6502, 65c02 and z80 beyond the clang front end; wasm; arm64-macos beyond the front end; the inputs of `bench/` and the examples; the integration suite's own pass and fail set.
+
 ## Limits
 
 - Built and checked with `file` only: `aarch64-apple-darwin` (Mach-O arm64), `x86_64-pc-windows-gnu` and `x86_64-pc-windows-msvc` (PE32+ x86-64), 23 binaries each. Never run: macOS binaries cannot run on Linux, and `wine` was not installed.

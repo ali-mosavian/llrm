@@ -376,6 +376,8 @@ fn program_of(
         if request.level != Level::O0 {
             program.modules.iter_mut().for_each(crate::prepare::mark_word_chains);
         }
+    } else {
+        llrm_transforms::pipeline::unoptimized(&mut program)?;
     }
     // The pin lowers `llvm.is.constant` at every level; -O0 reaches here with
     // the call.

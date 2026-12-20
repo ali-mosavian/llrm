@@ -303,7 +303,7 @@ fn a_scalarized_load_on_x86_costs_what_the_pins_loop_vectorizer_costs() {
         let vf: u32 = vf.parse().unwrap();
         // The second load alone: the loop control is the same for both.
         let price = |loads: &[Recipe]| iteration_cost(&tti, loads, vf, false, false);
-        // Unwired: 8 and 16 byte lanes made QB `indent.c` +1,245 B at -O2 for
+        // Unwired: 8 and 16 byte lanes made a QB module +1,245 B at -O2 for
         // no instruction (SLP's `indt_enter` tree grows a punpck
         // ladder).
         if lane == Ty::Int(8) && vf >= 8 {

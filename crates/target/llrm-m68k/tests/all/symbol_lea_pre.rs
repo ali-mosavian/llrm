@@ -1,4 +1,4 @@
-//! `stream_newline` of QB `console.c`: three paths each take the address of
+//! `stream_newline` of a QB module: three paths each take the address of
 //! `@pending`, `@used` and `@column`. `MachineCSE`'s PRE hoists the three leas
 //! into the entry. The first hoisted value took the number of a register the
 //! function owned but the body no longer read (`next_value` was one past the

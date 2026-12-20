@@ -1,7 +1,7 @@
 //! A flag test on a byte in memory, `if (p->flags & 1)`, loaded the byte,
 //! masked it and branched: `move.b (1,%a0),%d0; and.b #1,%d0; bne` (8 B,
 //! clobbers %d0). gcc: `btst #0,(1,%a0)` (6 B, 16 clk against 20 on the 68000).
-//! QB `suggest.c` had 65 such `and.b` and `declare.c` 22 `and.l` (gcc: 2 and
+//! One QB module had 65 such `and.b` and another 22 `and.l` (gcc: 2 and
 //! 0).
 
 use llrm_m68k::compile::{Options, items_with, text_with};

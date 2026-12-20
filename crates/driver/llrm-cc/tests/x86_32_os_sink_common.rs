@@ -1,7 +1,7 @@
 //! gcc's `-fcrossjumping` merges the identical tails of the copies of an
 //! inlined function at size. The pin's `SimplifyCFG` sinks common code in its
 //! late slot only, by when each copy's write-back reads its own phis:
-//! QuickrBasic `synth.c` `voice()` (20 copies of a 15-store tail) was 35,527 B
+//! A QB module (20 copies of a 15-store tail) was 35,527 B
 //! against gcc's 32,910 B; sunk in every slot it is 11,814 B. Needs `LLRM_LLC`.
 
 #[path = "common/scratch.rs"]

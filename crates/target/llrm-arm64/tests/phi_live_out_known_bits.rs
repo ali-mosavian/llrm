@@ -2,7 +2,7 @@
 //! (`ComputePHILiveOutRegInfo`, run per block by `SelectAllBasicBlocks` at
 //! every level but none), so the `and x, 0xffff` of `icmp eq i16 %p, -1`
 //! goes and the compare is `subs`. arm64 never ran it: the compare was
-//! `bics` + `cbz` (QB `exec.c` -O1: 38 `bics` against the pin's 15).
+//! `bics` + `cbz` (a QB module -O1: 38 `bics` against the pin's 15).
 //!
 //! Pin: `llc -O1 -relocation-model=pic` on this IR prints `cmp w8, w23` for
 //! `@f` (const-only phi: 0 `bics`) and `bics wzr, w23, w0` for `@g` (a call

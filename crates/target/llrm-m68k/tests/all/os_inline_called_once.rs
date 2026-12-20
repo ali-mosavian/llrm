@@ -1,7 +1,7 @@
 //! gcc inlines a static function with one caller wherever the call sits
 //! (`-finline-functions-called-once`). The pin refuses where the call's block
 //! ends in `unreachable` (`allowSizeGrowth`: Threshold 0, and `updateThreshold`
-//! returns before the last-call bonus). QB `repl.c` -Os kept `read_lines` (98
+//! returns before the last-call bonus). A QB module -Os kept `read_lines` (98
 //! B) and `ready` (94 B), each called once before a noreturn call, as calls.
 
 use llrm_m68k::driver::{Level, assembly, cpu_of};

@@ -114,7 +114,7 @@ fn cubic_work_is_over_the_floor() {
 }
 
 /// Each split built the whole successor table again, reading every
-/// instruction of the function: 1,364 builds were 1.6 Gi, 3% of QB `synth.c`'s
+/// instruction of the function: 1,364 builds were 1.6 Gi, 3% of a QB module's
 /// 68000 -O2 compile. One build, patched at each split.
 #[test]
 fn the_successor_table_is_built_once_however_many_edges_are_split() {

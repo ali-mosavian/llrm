@@ -1,6 +1,6 @@
 //! `-fno-asynchronous-unwind-tables` leaves `.eh_frame` out. The backend
 //! declared call frame information for every function whatever the IR said, so
-//! every m32/m64 object carried it (QB funcs.c m32: 2,292 of 5,088 B, which
+//! every m32/m64 object carried it (a QB module m32: 2,292 of 5,088 B, which
 //! read as ours 425 KB against gcc 364 KB). Needs `LLRM_LLC`.
 
 #[path = "common/scratch.rs"]

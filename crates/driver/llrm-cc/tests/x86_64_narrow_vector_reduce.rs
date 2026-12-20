@@ -1,5 +1,5 @@
 //! A reduction of a vector narrower than a register (`<8 x i8>`) stopped llc
-//! with "Unsupported VecReduce*, V8I8, widen operand" (QB synth_test.c at
+//! with "Unsupported VecReduce*, V8I8, widen operand" (a QB module at
 //! -O2/-O3, vectorizer output). `WidenVecOp_VECREDUCE` pads the widened lanes
 //! with the operation's neutral element.
 

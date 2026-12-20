@@ -1,6 +1,6 @@
 //! clang leaves `_Atomic int` access on M68k as the generic `__atomic_load` /
 //! `__atomic_store` call (its target info sets no inline atomic width);
-//! QuickrBasic `tick.c` Os was 700 B against gcc's 362 B with 15 such calls. A
+//! A QB module Os was 700 B against gcc's 362 B with 15 such calls. A
 //! 4-byte access is a plain `move` (M68kInstrAtomics.td).
 
 use llrm_m68k::driver::{Level, assembly, cpu_of};

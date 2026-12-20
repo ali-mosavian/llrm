@@ -1,4 +1,4 @@
-; QB suggest.c `sugg_program`, reduced (llvm-reduce) to the split that refused.
+; A QB function, reduced (llvm-reduce) to the split that refused.
 target datalayout = "E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-f80:32-n8:16:32-a:0:16-S16"
 target triple = "m68k-unknown-linux-gnu"
 

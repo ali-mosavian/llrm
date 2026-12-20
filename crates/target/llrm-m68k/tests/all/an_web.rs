@@ -1,5 +1,5 @@
 //! A pointer sum that only addresses read stayed in data registers and was
-//! copied to an address register at its use: QB link.c `build` has 107
+//! copied to an address register at its use: a QB module has 107
 //! register moves against gcc's 40. The sum is added in the address register.
 
 use llrm_m68k::compile::{Options, text_with};

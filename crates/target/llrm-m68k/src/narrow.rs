@@ -125,6 +125,21 @@ fn word_for(name: &str) -> Option<(&'static str, bool)> {
     })
 }
 
+/// The word row `insts[at]`, a long-immediate logic row, becomes when its upper
+/// half is the operation's identity and nothing reads the codes it leaves, and
+/// whether that half is ones (`and`). [`narrow_logic_immediates`] applies it;
+/// `constreg` prices the form the narrowing will give.
+pub(crate) fn narrowed_logic_row(
+    insts: &[crate::mfunc::Inst],
+    at: usize,
+) -> Option<(&'static str, bool)> {
+    let Kind::Op(name) = insts[at].kind else { return None };
+    let (target, ones) = word_for(name)?;
+    let [Operand::Def(_), Operand::Use(_), Operand::Imm(value)] = insts[at].operands[..] else { return None };
+    let upper = (value as u32) >> 16;
+    (upper == if ones { 0xFFFF } else { 0 } && flags_read_after(insts, at) == Some(0)).then_some((target, ones))
+}
+
 pub fn narrow_logic_immediates(
     function: &mut MFunction,
     assignment: &Assignment,
@@ -135,16 +150,11 @@ pub fn narrow_logic_immediates(
     };
     for block in &mut function.blocks {
         for at in 0..block.insts.len() {
-            let Kind::Op(name) = block.insts[at].kind else { continue };
-            let Some((target, ones)) = word_for(name) else { continue };
+            let Some((target, ones)) = narrowed_logic_row(&block.insts, at) else { continue };
             let [Operand::Def(def), Operand::Use(base), Operand::Imm(value)] = block.insts[at].operands[..] else {
                 continue;
             };
-            let upper = (value as u32) >> 16;
-            if upper != if ones { 0xFFFF } else { 0 } || register(&def) != register(&base) {
-                continue;
-            }
-            if flags_read_after(&block.insts, at) != Some(0) {
+            if register(&def) != register(&base) {
                 continue;
             }
             let Some(desc) = local::code_of(target).and_then(local::desc) else { continue };

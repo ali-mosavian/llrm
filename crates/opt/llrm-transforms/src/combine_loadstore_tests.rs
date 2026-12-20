@@ -203,7 +203,7 @@ b0:
 
 /// `store i32 (bitcast float %x)` stayed an integer store, so arm64 moved the
 /// value through a GPR (`fmov w9, s16; str w9`) where the pin stores `s16`:
-/// +4 B per float op in QuickrBasic operands.c.
+/// +4 B per float op in a QB module.
 #[test]
 fn a_store_of_a_bitcast_stores_the_operand() {
     let out = combined(
@@ -579,7 +579,7 @@ b0:
     assert!(text.contains("getelementptr inbounds i32, ptr @g, i64 %i"), "{text}");
 }
 
-/// QB `ptick.c` `pclk_init`: `const struct itimerval every` went to
+/// A QB module: `const struct itimerval every` went to
 /// `setitimer`, which reads it and keeps no copy, and stayed a 32-byte copy
 /// on the stack that also blocked the tail call: 78 bytes against the pin's
 /// 49. An argument a call neither keeps nor writes through is a read.

@@ -1,6 +1,6 @@
 //! arm64 -Os: a local function called once, from a cold arm, is inlined (gcc's
 //! `-finline-functions-called-once`). The pin drops the `LastCallToStatic`
-//! bonus at a cold site, so `big` stayed a function (QuickrBasic control.c: the
+//! bonus at a cold site, so `big` stayed a function (a QB module: the
 //! `xstmt`, `namestmt`, `onerror` cases of one switch; 10,312 B against gcc's
 //! 9,460).
 

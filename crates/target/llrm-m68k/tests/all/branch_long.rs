@@ -1,7 +1,7 @@
 //! A 16-bit branch over more than 32 KiB is the 32-bit branch on the 68020 and
 //! later (`M68kAsmBackend::getRelaxedOpcodeBranch`, 16 -> 32): the object
 //! writer refused it ("a value of 40004 does not fit its 2-byte field"), which
-//! QB `synth.c` (55,890 B) hit before #10723 shrank it. The 68000 has no
+//! A QB module (55,890 B) hit before #10723 shrank it. The 68000 has no
 //! 32-bit branch; the pin's `fixupNeedsRelaxationAdvanced` is unreachable
 //! there: the branch becomes `jmp (xxx).l` under the opposite condition
 //! (`far_branch`), where it used to be refused.

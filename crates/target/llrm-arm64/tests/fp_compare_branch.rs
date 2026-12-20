@@ -1,7 +1,7 @@
 //! A branch on one `fcmp` is `fcmp` and `b.cc` (the pin's `LowerBR_CC`). The
 //! compare was lowered to a `csinc` first and the branch tested its bit:
 //! `fcmp; csinc w9, wzr, wzr, le; tbz w9, #0` (8 B more per branch; QuickrBasic
-//! `src/core/num/double.c` `dubl_add`).
+//! A QB module `dubl_add`).
 
 #[test]
 fn a_branch_on_a_float_compare_reads_the_flags() {
