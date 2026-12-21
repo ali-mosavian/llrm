@@ -1,7 +1,7 @@
 //! -Os placed blocks by the pin's chains on m16 and by loop frequency on m32: a
 //! sieve's loop body ended in a `jmp` over its inner loop to the exit. Ext-TSP
 //! for size with unit weights moves the inner loop out of the way and the loop
-//! falls into its exit (EXT-TSP-SIZE; m16 bench -399 B, m32 corpus -613 B).
+//! falls into its exit (EXT-TSP-SIZE; m16 bench -399 B, m32 corpus -617 B).
 
 #[path = "common/tools.rs"]
 mod tools;
