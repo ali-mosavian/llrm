@@ -1130,7 +1130,7 @@ pub(crate) fn llvm_order(
         Phase::Cleanup => vec![
             Box::new(Together {
                 name: "promote@1241",
-                // DEVIATE WRITE-THROUGH, as in the SROA slot.
+                // DEVIATE WRITE-THROUGH (owner x86-m64, exit 2027-03-13), as in the SROA slot.
                 parts: if applied.options.mem2reg {
                     let mut parts: Vec<Box<dyn FunctionPass>> = vec![Box::new(mem2reg::Mem2Reg)];
                     parts.extend(write_through());
