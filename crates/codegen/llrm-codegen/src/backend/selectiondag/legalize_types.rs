@@ -538,6 +538,44 @@ impl<'a> TypeLegalizer<'a> {
         self.dag.get_node(ISD::SelectCC, int, &[lhs, rhs, yes, no, code])
     }
 
+    /// `BitConvertToInteger`: the integer of the bits of `value`, the softened
+    /// one where its type is softened.
+    fn bit_convert_to_integer(
+        &mut self,
+        value: SDValue,
+    ) -> SDValue {
+        let vt = self.dag.value_type(value);
+        if self.action(vt) == TypeAction::SoftenFloat {
+            return self.softened_float(value);
+        }
+        self.dag.get_node(ISD::BitCast, EVT::integer(vt.size_in_bits()), &[value])
+    }
+
+    /// The sign bit of the integer `bits`, still in its place, moved to the
+    /// place of the sign bit of an integer of `size` bits: the shift right and
+    /// truncate, or the any-extend and shift left, of
+    /// `SoftenFloatRes_FCOPYSIGN` and `SoftenFloatOp_FCOPYSIGN`.
+    fn sign_resized(
+        &mut self,
+        bits: SDValue,
+        size: u32,
+    ) -> SDValue {
+        let from = self.dag.value_type(bits);
+        let to = EVT::integer(size);
+        let (have, want) = (from.size_in_bits(), size);
+        if have > want {
+            let amount = self.shift_amount(from, have - want);
+            let shifted = self.dag.get_node(ISD::Srl, from, &[bits, amount]);
+            self.dag.get_node(ISD::Truncate, to, &[shifted])
+        } else if have < want {
+            let wide = self.dag.get_node(ISD::AnyExtend, to, &[bits]);
+            let amount = self.shift_amount(to, want - have);
+            self.dag.get_node(ISD::Shl, to, &[wide, amount])
+        } else {
+            bits
+        }
+    }
+
     /// `SoftenFloatResult`: a float result becomes the integer of its width,
     /// the operation a call to the routine the target names for it.
     fn soften_float_result(
@@ -678,6 +716,20 @@ impl<'a> TypeLegalizer<'a> {
                 // `SoftenFloatRes_FABS`: the sign bit cleared.
                 let mask = self.dag.get_constant((1u128 << (int.size_in_bits() - 1)) - 1, int);
                 self.dag.get_node(ISD::And, int, &[self.softened_float(self.dag.operand(value, 0)), mask])
+            }
+            ISD::FCopySign => {
+                // `SoftenFloatRes_FCOPYSIGN`: the first operand's magnitude
+                // bits or the second's sign bit, moved to its place.
+                let lhs = self.softened_float(self.dag.operand(value, 0));
+                let rhs = self.dag.operand(value, 1);
+                let rhs = self.bit_convert_to_integer(rhs);
+                let rhs_size = self.dag.value_type(rhs).size_in_bits();
+                let sign = self.dag.get_constant(1u128 << (rhs_size - 1), self.dag.value_type(rhs));
+                let sign = self.dag.get_node(ISD::And, self.dag.value_type(rhs), &[rhs, sign]);
+                let sign = self.sign_resized(sign, int.size_in_bits());
+                let mask = self.dag.get_constant((1u128 << (int.size_in_bits() - 1)) - 1, int);
+                let magnitude = self.dag.get_node(ISD::And, int, &[lhs, mask]);
+                self.dag.get_node(ISD::Or, int, &[magnitude, sign])
             }
             ISD::Select => {
                 // `SoftenFloatRes_SELECT`: a select of the integers.
@@ -829,6 +881,17 @@ impl<'a> TypeLegalizer<'a> {
                 let name = libcalls::name(Libcall::FpRound(from, narrow)).ok_or_else(unsupported)?;
                 let arg = self.softened_float(operand);
                 self.soft_c_call(name, &[arg], to, op, to)?
+            }
+            ISD::FCopySign if at == 1 => {
+                // `SoftenFloatOp_FCOPYSIGN`: the sign operand as the integer
+                // of the first operand's width, its bits read as that float.
+                let lhs = self.dag.operand(node, 0);
+                let lhs_vt = self.dag.value_type(lhs);
+                let rhs = self.dag.operand(node, 1);
+                let rhs = self.bit_convert_to_integer(rhs);
+                let rhs = self.sign_resized(rhs, lhs_vt.size_in_bits());
+                let rhs = self.dag.get_node(ISD::BitCast, lhs_vt, &[rhs]);
+                self.dag.get_node(ISD::FCopySign, lhs_vt, &[lhs, rhs])
             }
             ISD::SetCC if at < 2 => self.soften_setcc(node)?,
             ISD::SelectCC if at < 2 && self.setcc_code(node).is_some() => {
