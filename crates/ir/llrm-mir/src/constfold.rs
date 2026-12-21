@@ -193,6 +193,11 @@ fn integer_bits_of(
 /// `FoldBitCast` of the integer shapes (ConstantFold.cpp,
 /// `foldConstantCastPair` aside): an integer or a vector of integers as another
 /// of the same total width, lane 0 the low bits (little endian).
+///
+/// DEVIATE VECTOR-LANES-LE x87-parity 2027-01-14 (or a big-endian target with
+/// vectors; review 2027-01-14): the pin asks the DataLayout
+/// (ConstantFolding.cpp:348); this fold has none. Unreachable today: no
+/// big-endian target takes vectors.
 fn bitcast_integer_lanes(
     context: &Context,
     c: ConstantId,

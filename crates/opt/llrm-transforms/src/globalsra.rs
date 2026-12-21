@@ -159,7 +159,7 @@ pub fn split(
             .iter()
             .filter_map(|(&function, table)| Some((function, table.get(&id)?.as_ref()?.moved.clone())))
             .collect();
-        changed.extend(rewrite(module, id, &accesses, &pieces, &moved));
+        changed.extend(rewrite(module, layout, id, &accesses, &pieces, &moved));
     }
     let reached = reaching(module);
     let mut trees = BTreeMap::new();
@@ -363,6 +363,21 @@ fn piece_bytes(
     }
 }
 
+/// The constant of a piece of type `ty` whose memory is `image`.
+fn piece_constant(
+    context: &llrm_mir::context::Context,
+    layout: &DataLayout,
+    ty: TypeId,
+    image: &[u8],
+) -> Constant {
+    let bits = layout.most_significant_first(image).fold(0u128, |bits, byte| (bits << 8) | u128::from(byte));
+    let kind = match context.types.int_bits(ty) {
+        Some(width) => ConstantKind::Int(bits & llrm_mir::context::mask(width)),
+        None => ConstantKind::Float(bits as u64),
+    };
+    Constant { ty, kind }
+}
+
 /// The pieces to split into, sorted by offset: (offset, type, initializer).
 fn sliced(
     module: &Module,
@@ -440,13 +455,7 @@ fn sliced(
         if width > 16 {
             return None;
         }
-        let bits = read.iter().rev().fold(0u128, |bits, &byte| (bits << 8) | u128::from(byte));
-        let kind = if context.types.int_bits(ty).is_some() {
-            ConstantKind::Int(bits)
-        } else {
-            ConstantKind::Float(bits as u64)
-        };
-        out.push((offset, ty, Constant { ty, kind }));
+        out.push((offset, ty, piece_constant(context, layout, ty, read)));
     }
     Some(out)
 }
@@ -454,6 +463,7 @@ fn sliced(
 /// The functions whose stores and loads of `id` now name its pieces.
 fn rewrite(
     module: &mut Module,
+    layout: &DataLayout,
     id: GlobalId,
     accesses: &[Access],
     pieces: &[(i64, TypeId, Constant)],
@@ -529,17 +539,13 @@ fn rewrite(
             .filter(|(n, (offset, _, _))| *offset < high && *offset + layout_sizes[*n] > low)
             .map(|(n, _)| n)
             .collect();
-        let bits = access.constant.unwrap_or(0);
+        let image = layout.int_image(access.constant.unwrap_or(0), access.size as usize);
         for n in inside {
             let (offset, ty, _) = &pieces[n];
-            let width = (layout_sizes[n] * 8) as u32;
-            let part = (bits >> ((*offset - low) * 8)) & llrm_mir::context::mask(width);
-            let kind = if context.types.int_bits(*ty).is_some() {
-                ConstantKind::Int(part)
-            } else {
-                ConstantKind::Float(part as u64)
-            };
-            let value = context.constant(Constant { ty: *ty, kind });
+            let from = (*offset - low) as usize;
+            let part = &image[from..from + layout_sizes[n] as usize];
+            let value = piece_constant(context, layout, *ty, part);
+            let value = context.constant(value);
             let store = function.create_instruction(
                 Opcode::Store { align: None, volatile: false },
                 void,

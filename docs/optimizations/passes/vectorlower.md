@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/vectorlower.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/vectorlower.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/vectorlower.rs sha256:104829e80f9fb879f9a26d981796259623a46488ed426e10680f34b44a5dcf68 -->
+<!-- src: crates/opt/llrm-transforms/src/vectorlower.rs sha256:7b880c4a6367b36c9d98d0e1c5328726702e28f8bf1a3f9268799e33858b5ed1 -->
 
 # vectorlower
 
@@ -8,6 +8,10 @@ gcc's `tree-vect-generic.cc` (`expand_vector_parallel`,
 `expand_vector_piecewise` over a word type, `lower_vec_perm` of a splat),
 the pass that makes `ix86_preferred_simd_mode`'s word-mode vectors of a
 target with no SSE code.
+
+DEVIATE VECTOR-LANES-LE x87-parity 2027-01-14 (or a big-endian target with
+vectors; review 2027-01-14): lanes are numbered from the low bits.
+Unreachable today: no big-endian target takes vectors.
 
 ## How it works
 A `<2 x i16>` or `<4 x i8>` value is 32 bits, the word's width. Where the

@@ -118,7 +118,7 @@ use llrm_mir::module::{
 };
 use llrm_mir::opcode::{CastOp, Flags, Opcode};
 use llrm_mir::program::ProgramProxy;
-use llrm_mir::types::{Type, TypeId};
+use llrm_mir::types::{FloatKind, Type, TypeId};
 use llrm_support::hash::IndexMap;
 
 use crate::alias::PointsTo;
@@ -2154,8 +2154,9 @@ impl MemRef {
 }
 
 /// The bits `reference` reads from a `constant` global's initializer,
-/// little-endian: LLVM's `ConstantFoldLoadFromConstPtr`. None where the
-/// address is not fixed or a byte is an address only the linker knows.
+/// in the layout's byte order: LLVM's `ConstantFoldLoadFromConstPtr`. None
+/// where the address is not fixed or a byte is an address only the linker
+/// knows.
 pub fn constant_bits(
     unit: &Unit,
     reference: &MemRef,
@@ -2164,14 +2165,18 @@ pub fn constant_bits(
     let Operand::Constant(root) = addr.root else { return None };
     let ConstantKind::Global(global) = unit.context.get(root).kind else { return None };
     let GlobalKind::Variable(variable) = &unit.globals.get(global.0 as usize)?.kind else { return None };
-    if !variable.constant || reference.volatile {
+    // A padded f80's integer is not its image.
+    if !variable.constant || reference.volatile || !unit.layout.memory_is_bit_pattern(&unit.context.types, variable.ty)
+    {
         return None;
     }
     let bytes = constant_bytes(unit.context, unit.layout, variable.initializer?)?;
     let (low, width) = (usize::try_from(addr.disp).ok()?, reference.width as usize);
     let read = bytes.get(low..low.checked_add(width)?)?;
     Some(
-        read.iter().rev().fold(num_bigint::BigInt::from(0), |bits, &byte| (bits << 8) | num_bigint::BigInt::from(byte)),
+        unit.layout
+            .most_significant_first(read)
+            .fold(num_bigint::BigInt::from(0), |bits, byte| (bits << 8) | num_bigint::BigInt::from(byte)),
     )
 }
 
@@ -2183,13 +2188,22 @@ pub fn constant_bytes(
 ) -> Option<Vec<u8>> {
     let one = context.get(constant);
     let size = usize::try_from(layout.alloc_size(&context.types, one.ty)).ok()?;
-    let little = |bits: u128, count: usize| {
-        (0..size).map(|at| if at < count.min(16) { (bits >> (8 * at)) as u8 } else { 0 }).collect::<Vec<_>>()
+    // The bytes the type stores, then the padding to its alloc size.
+    let stored = |bits: u128| {
+        let mut image = layout.int_image(bits, usize::try_from(layout.store_size(&context.types, one.ty)).ok()?);
+        image.resize(size, 0);
+        Some(image)
     };
+    if matches!(context.types.get(one.ty), Type::Float(FloatKind::X86Fp80))
+        && let Some(number) = llrm_mir::fp80::value(&one.kind)
+    {
+        let image = layout.f80_bytes(number.to_bits());
+        return Some(image.into_iter().chain(std::iter::repeat(0)).take(size).collect());
+    }
     match &one.kind {
         ConstantKind::Zero => Some(vec![0; size]),
-        ConstantKind::Int(bits) => Some(little(*bits, size)),
-        ConstantKind::Float(bits) => Some(little(u128::from(*bits), size)),
+        ConstantKind::Int(bits) => stored(*bits),
+        ConstantKind::Float(bits) => stored(u128::from(*bits)),
         ConstantKind::Bytes(bytes) => Some(bytes.iter().copied().chain(std::iter::repeat(0)).take(size).collect()),
         ConstantKind::Aggregate(members) => {
             let offsets = match context.types.get(one.ty) {
@@ -2937,5 +2951,65 @@ b0:
         let fixed = &loads[1];
         assert_eq!((fixed.disp, fixed.base, fixed.width), (6, None, 2));
         assert!(fixed.object && fixed.addr().is_some());
+    }
+}
+
+#[cfg(test)]
+mod constant_bytes_tests {
+    use llrm_mir::datalayout::DataLayout;
+    use llrm_mir::module::GlobalKind;
+
+    use super::constant_bytes;
+
+    /// An x86_fp80 constant was laid out as its double's bits (a `Float`) or
+    /// not at all (a `Float80`), on every layout: not as the layout's image.
+    #[test]
+    fn test_an_f80_constant_is_the_layouts_image() {
+        for layout_text in ["E-p:16:16-i32:16-i64:16-f80:16", "e-p:16:16-i32:16-i64:16-f80:16"] {
+            let layout = DataLayout::parse(layout_text).unwrap();
+            for literal in ["1.5", "0xK3FFFC000000000000001"] {
+                let module = llrm_mir::parse::module(&format!(
+                    "target datalayout = \"{layout_text}\"\n@g = constant x86_fp80 {literal}\n"
+                ))
+                .unwrap_or_else(|error| panic!("{error}"));
+                let GlobalKind::Variable(variable) = &module.globals[0].kind else { panic!("a variable") };
+                let number = llrm_mir::fp80::value(&module.context.get(variable.initializer.unwrap()).kind).unwrap();
+                let mut want = layout.f80_bytes(number.to_bits());
+                want.resize(layout.alloc_size(&module.context.types, variable.ty) as usize, 0);
+                let got = constant_bytes(&module.context, &layout, variable.initializer.unwrap());
+                assert_eq!(got, Some(want), "{layout_text} {literal}");
+            }
+        }
+    }
+
+    /// Constants were laid out, and read back by `constant_bits`, little-endian
+    /// on every target: on m68k an `i8` at offset 0 of `i32 0x11223344` read
+    /// 0x44, not 0x11, and a partial read of an f80 was its image read
+    /// backwards.
+    #[test]
+    fn test_a_constant_is_read_in_the_layouts_byte_order() {
+        use super::{MemRef, Unit, constant_bits};
+        use crate::testing::{function, layout, parsed};
+        let read = |layout_text: &str, global: &str, access: &str| {
+            let module = parsed(&format!(
+                "target datalayout = \"{layout_text}\"\n@g = constant {global}\n\ndefine void @f() {{\nb0:\n  %v = load {access}, ptr @g\n  ret void\n}}\n"
+            ));
+            let layout = layout(&module);
+            let f = function(&module, "f");
+            let unit = Unit::of(&module, &layout, f);
+            let load = f.walk().map(|(_, inst)| inst).next().expect("the load");
+            let reference = MemRef::of(&unit, load).expect("a reference");
+            constant_bits(&unit, &reference).map(|bits| bits.to_string())
+        };
+        const BIG: &str = "E-p:16:16-i32:16-i64:16-f80:16-n8:16:32";
+        const LITTLE: &str = "e-p:16:16-i32:16-i64:16-f80:16-n8:16:32";
+        let word = "i32 287454020";
+        assert_eq!(read(BIG, word, "i8"), Some("17".into()), "0x11");
+        assert_eq!(read(LITTLE, word, "i8"), Some("68".into()), "0x44");
+        assert_eq!(read(BIG, word, "i32"), Some("287454020".into()));
+        assert_eq!(read(LITTLE, word, "i32"), Some("287454020".into()));
+        // A padded f80's integer is not its image; a contiguous one's is.
+        assert_eq!(read(BIG, "x86_fp80 1.5", "i16"), None);
+        assert_eq!(read(LITTLE, "x86_fp80 1.5", "i16"), Some("0".into()));
     }
 }
