@@ -729,11 +729,22 @@ impl DataLayout {
         bits: u128,
         count: usize,
     ) -> Vec<u8> {
-        let mut image: Vec<u8> = (0..count).map(|at| if at < 16 { (bits >> (8 * at)) as u8 } else { 0 }).collect();
-        if self.big_endian {
-            image.reverse();
-        }
-        image
+        (0..count)
+            .map(|at| {
+                let place = self.byte_place(at as u64, count as u64);
+                if place < 16 { (bits >> (8 * place)) as u8 } else { 0 }
+            })
+            .collect()
+    }
+
+    /// The significance, in bytes, of byte `at` of a `size`-byte integer in
+    /// memory: `bits >> (8 * place)` is that byte.
+    pub fn byte_place(
+        &self,
+        at: u64,
+        size: u64,
+    ) -> u64 {
+        if self.big_endian { size - 1 - at } else { at }
     }
 
     /// The bytes of an integer's memory image, most significant first

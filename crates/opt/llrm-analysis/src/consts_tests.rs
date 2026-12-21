@@ -828,6 +828,51 @@ b0:
     assert_eq!(walked(&parsed, "r"), Some(Known::new(0x1234, 16)));
 }
 
+/// Stores and loads of other widths name an integer's bytes by the layout's
+/// order: they were taken little-endian on every target.
+#[test]
+fn bytes_of_a_big_endian_store_are_most_significant_first() {
+    let big = |body: &str| {
+        let module = parsed(&format!("{}{body}", DOS.replace("\"e-", "\"E-")));
+        let layout = layout(&module);
+        assert!(layout.big_endian);
+        Parsed { module, layout }
+    };
+    let low_word = big("@g = global [4 x i8] zeroinitializer
+
+define i16 @f() {
+b0:
+  store i32 305419896, ptr @g
+  %at = getelementptr i8, ptr @g, i16 2
+  %r = load i16, ptr %at
+  ret i16 %r
+}
+");
+    assert_eq!(walked(&low_word, "r"), Some(Known::new(0x5678, 16)));
+    let unit = low_word.unit();
+    let store = low_word.all(|op| matches!(op, Opcode::Store { .. }))[0];
+    let whole = MemRef::of(&unit, store).expect("a reference");
+    let halves = [MemRef { width: 2, ..whole.clone() }, MemRef { width: 2, disp: 2, ..whole.clone() }];
+    assert_eq!(initialized(&unit, store, &halves[0]), Some(Known::new(0x1234, 16)));
+    assert_eq!(initialized(&unit, store, &halves[1]), Some(Known::new(0x5678, 16)));
+    let cells = super::_fragments(unit.layout, &whole, &Known::new(0x1234_5678, 32));
+    assert_eq!(super::_cell(unit.layout, &cells, &halves[1]), Some(Known::new(0x5678, 16)));
+    assert_eq!(super::_cell(unit.layout, &cells, &whole), Some(Known::new(0x1234_5678, 32)));
+
+    let joined = big("@g = global [4 x i8] zeroinitializer
+
+define i32 @f() {
+b0:
+  store i16 4660, ptr @g
+  %at = getelementptr i8, ptr @g, i16 2
+  store i16 22136, ptr %at
+  %r = load i32, ptr @g
+  ret i32 %r
+}
+");
+    assert_eq!(walked(&joined, "r"), Some(Known::new(0x1234_5678, 32)));
+}
+
 /// A corpus unit stored `2593.0f` and copied the struct as
 /// dwords: the load of another type than the store reads the float's bits.
 #[test]

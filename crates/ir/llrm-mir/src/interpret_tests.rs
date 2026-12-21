@@ -492,6 +492,26 @@ define i16 @f() {{
     assert_eq!(result(&text("%at = getelementptr i16, ptr %to, i16 5\n  %v = load i16, ptr %at")), int(0x1234, 16));
 }
 
+/// On a big-endian layout the pattern's high half comes first, as a store of
+/// it would leave it: it was laid out little-endian.
+#[test]
+fn a_big_endian_pattern_fill_stores_its_high_half_first() {
+    let text = format!(
+        "target datalayout = \"{}\"
+declare void @llvm.experimental.memset.pattern.p0.i32.i16(ptr, i32, i16, i1)
+define i16 @f() {{
+  %to = alloca [3 x i32]
+  call void @llvm.experimental.memset.pattern.p0.i32.i16(ptr %to, i32 305419896, i16 3, i1 false)
+  %v = load i16, ptr %to
+  ret i16 %v
+}}
+",
+        LAYOUT.replacen('e', "E", 1)
+    );
+    let module = parse::module(&text).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(run(&module, "f", Vec::new(), 10_000), int(0x1234, 16));
+}
+
 /// Runs `@g` of `text` checked on `arguments`.
 fn range_run(
     text: &str,

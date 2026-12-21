@@ -316,7 +316,7 @@ impl<'m> Machine<'m> {
                     Val::Aggregate(_) => return unsupported("an aggregate stored as a scalar"),
                 };
                 for at in 0..size {
-                    let shift = if self.layout.big_endian { size - 1 - at } else { at };
+                    let shift = self.layout.byte_place(at, size);
                     self.memory[(address + at) as usize] = (bits >> (8 * shift)) as u8;
                     self.poison[(address + at) as usize] = poison;
                 }
@@ -373,7 +373,7 @@ impl<'m> Machine<'m> {
                     if self.poison[(address + at) as usize] {
                         return Ok(Val::Poison);
                     }
-                    let shift = if self.layout.big_endian { size - 1 - at } else { at };
+                    let shift = self.layout.byte_place(at, size);
                     bits |= u128::from(self.memory[(address + at) as usize]) << (8 * shift);
                 }
                 Ok(match types.get(ty) {
@@ -808,7 +808,7 @@ impl<'m> Machine<'m> {
                 }
                 for at in 0..length {
                     let to = (address + at) as usize;
-                    self.memory[to] = (bits >> (8 * (at % bytes))) as u8;
+                    self.memory[to] = (bits >> (8 * self.layout.byte_place(at % bytes, bytes))) as u8;
                     self.poison[to] = false;
                 }
                 void

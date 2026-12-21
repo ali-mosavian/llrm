@@ -463,7 +463,7 @@ fn _planned(
         if !_carried(unit, reference, &latch_insts) {
             continue;
         }
-        let fact = consts::_cell(&before_last, &asked.resolve(reference))?;
+        let fact = consts::_cell(unit.layout, &before_last, &asked.resolve(reference))?;
         let owner = latch_insts
             .iter()
             .copied()

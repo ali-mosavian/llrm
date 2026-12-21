@@ -170,7 +170,7 @@ pub fn _memory(
     let memory = read(&cells);
     let mut values = Vec::new();
     for cell in cells {
-        let bits = consts::_cell(&memory, &cell)?;
+        let bits = consts::_cell(unit.layout, &memory, &cell)?;
         let value = floatfacts::decoded(&bits.n, format).filter(|value| value.value.denominator == BigInt::from(1))?;
         values.push(value.value.numerator);
     }
