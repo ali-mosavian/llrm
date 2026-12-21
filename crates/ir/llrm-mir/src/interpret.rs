@@ -616,6 +616,21 @@ impl<'m> Machine<'m> {
                 let product = binary(BinaryOp::FMul, Flags::default(), argument(0), argument(1))?;
                 binary(BinaryOp::FAdd, Flags::default(), product, argument(2))?
             }
+            // One rounding, in the arguments' own precision.
+            Intrinsic::Fma => match (argument(0), argument(1), argument(2)) {
+                (Val::Float(FloatKind::Float, x), Val::Float(_, y), Val::Float(_, z)) => {
+                    let lane = |bits: u64| f32::from_bits(bits as u32);
+                    Val::Float(FloatKind::Float, u64::from(lane(x).mul_add(lane(y), lane(z)).to_bits()))
+                }
+                (Val::Float(FloatKind::Double, x), Val::Float(_, y), Val::Float(_, z)) => {
+                    let lane = f64::from_bits;
+                    Val::Float(FloatKind::Double, lane(x).mul_add(lane(y), lane(z)).to_bits())
+                }
+                (Val::Float(..), Val::Float(..), Val::Float(..)) => {
+                    return unsupported("an fma of an x87 value, which this evaluator holds in 64 bits");
+                }
+                _ => Val::Poison,
+            },
             // In the argument's own precision.
             Intrinsic::Unary(function) => match argument(0) {
                 Val::Float(FloatKind::Float, bits) => Val::Float(
@@ -659,14 +674,18 @@ impl<'m> Machine<'m> {
                     if fits { Val::Int { bits: (x as i128 as u128) & mask(width), width } } else { Val::Poison };
                 Val::Aggregate(vec![value, Val::Int { bits: u128::from(fits), width: 1 }])
             }
-            Intrinsic::LRint | Intrinsic::LLRint => {
+            Intrinsic::LRint | Intrinsic::LLRint | Intrinsic::LRound | Intrinsic::LLRound => {
                 let Val::Float(kind, bits) = argument(0) else { return Ok(Val::Poison) };
                 let x = match kind {
                     FloatKind::Float => f64::from(f32::from_bits(bits as u32)),
                     FloatKind::Double | FloatKind::X86Fp80 => f64::from_bits(bits),
                     FloatKind::F128 => unreachable!("Machine::new refuses a module with an fp128"),
-                }
-                .round_ties_even();
+                };
+                let x = if matches!(intrinsic, Intrinsic::LRound | Intrinsic::LLRound) {
+                    x.round()
+                } else {
+                    x.round_ties_even()
+                };
                 let width = self.types().int_bits(returns).expect("an integer result");
                 let limit = 2f64.powi(width as i32 - 1);
                 if !(-limit..limit).contains(&x) {

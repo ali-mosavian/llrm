@@ -4,12 +4,12 @@
 //! operand selected away, a compare and select under no-NaNs, else a call of
 //! the routine.
 
+#[path = "common/gcc_reference.rs"]
+mod gcc_reference;
 #[path = "common/scratch.rs"]
 mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
-
-use std::process::Command;
 
 const SOURCE: &str = "double mn(double a, double b) { return __builtin_fmin(a, b); }
 double mx(double a, double b) { return __builtin_fmax(a, b); }
@@ -118,65 +118,6 @@ fn fmin_and_fmax_give_what_gccs_build_gives() {
     if !cfg!(target_arch = "x86_64") {
         return;
     }
-    for (target, flags, gcc_mode) in
-        [("x86_32-linux", &["-march=i486", "-mabi=sysv"][..], "-m32"), ("x86_64-linux", &[][..], "-m64")]
-    {
-        if !tools::needs(target) {
-            continue;
-        }
-        for finite in [false, true] {
-            runs_as_gccs_build(target, flags, gcc_mode, finite);
-        }
-    }
-}
-
-fn runs_as_gccs_build(
-    target: &str,
-    flags: &[&str],
-    gcc_mode: &str,
-    finite: bool,
-) {
-    let finite_flag = finite.then_some("-ffinite-math-only");
-    let dir = scratch::dir(&format!("fmin-fmax-run-{target}-{finite}"));
-    std::fs::write(dir.join("f.c"), SOURCE).unwrap();
-    std::fs::write(dir.join("main.c"), MAIN).unwrap();
-    let run = |object: &std::path::Path| {
-        let exe = object.with_extension("out");
-        let linked = Command::new("gcc")
-            .args([gcc_mode, "-static", "-no-pie", "-o"])
-            .arg(&exe)
-            .arg(object)
-            .arg(dir.join("main.c"))
-            .args(finite.then_some("-DFINITE"))
-            .arg("-lm")
-            .output()
-            .unwrap();
-        assert!(linked.status.success(), "{target}: {}", String::from_utf8_lossy(&linked.stderr));
-        String::from_utf8_lossy(&Command::new(&exe).output().unwrap().stdout).into_owned()
-    };
-    let reference = dir.join("gcc.o");
-    let built = Command::new("gcc")
-        .args([gcc_mode, "-O2", "-c"])
-        .args(finite_flag)
-        .arg("-o")
-        .arg(&reference)
-        .arg(dir.join("f.c"))
-        .output()
-        .unwrap();
-    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
-    let expected = run(&reference);
-    for level in ["-O1", "-O2", "-Os"] {
-        let object = dir.join(format!("f{level}.o"));
-        let made = tools::cc(target)
-            .env("LLRM_LLC", tools::llc())
-            .args([level, "-w", "-c", "-o"])
-            .arg(&object)
-            .args(flags)
-            .args(finite_flag)
-            .arg(dir.join("f.c"))
-            .output()
-            .unwrap();
-        assert!(made.status.success(), "{target} {level} {finite_flag:?}: {}", String::from_utf8_lossy(&made.stderr));
-        assert_eq!(run(&object), expected, "{target} {level} {finite_flag:?}");
-    }
+    gcc_reference::runs_as_gccs_build("fmin-fmax-run", SOURCE, MAIN, &[], &[]);
+    gcc_reference::runs_as_gccs_build("fmin-fmax-run", SOURCE, MAIN, &["-ffinite-math-only"], &["-DFINITE"]);
 }

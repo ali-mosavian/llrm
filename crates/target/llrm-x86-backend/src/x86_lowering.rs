@@ -1099,7 +1099,7 @@ impl Hooks for X86Lowering<'_> {
             ISD::GlobalAddress => lower_global_address(dag, node),
             ISD::VAStart => lower_vastart(dag, node),
             ISD::FpToSInt | ISD::FpToUInt => lower_fp_to_int(dag, node, self.sse2),
-            ISD::LRint | ISD::LLRint => lower_lrint(dag, node),
+            ISD::LRint | ISD::LLRint => lower_lrint(dag, node, self.sse2),
             ISD::SIntToFp | ISD::UIntToFp => lower_int_to_fp(dag, node, self.sse2),
             ISD::StrictSIntToFp => lower_strict_sint_to_fp(dag, node, self.sse2),
             ISD::StrictFpToSInt => lower_strict_fp_to_sint(dag, node, self.sse2),
@@ -3617,10 +3617,16 @@ fn lower_fp_to_int(
 fn lower_lrint(
     dag: &mut SelectionDAG,
     node: SDValue,
+    sse2: bool,
 ) -> Option<SDValue> {
     let result_vt = dag.value_type(node);
     let value = dag.operand(node, 0);
-    let EVT::Simple(MVT::F32 | MVT::F64 | MVT::F80) = dag.value_type(value) else { return None };
+    let float = dag.value_type(value);
+    // L22543: a value in an SSE register is selected as is (`cvtsd2si`).
+    if sse2 && matches!(float, EVT::Simple(MVT::F32 | MVT::F64)) {
+        return Some(node);
+    }
+    let EVT::Simple(MVT::F32 | MVT::F64 | MVT::F80) = float else { return None };
     let size = result_vt.size_in_bits() / 8;
     let index = dag.create_stack_temporary(size, size);
     let slot = dag.get_frame_index(dag.config().pointer, index);

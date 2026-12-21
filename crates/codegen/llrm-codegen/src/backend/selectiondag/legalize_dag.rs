@@ -304,7 +304,9 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
     ) -> EVT {
         match self.dag.opcode(node) {
             ISD::Br | ISD::BrCond | ISD::BrCC | ISD::BrJT | ISD::VAArg => EVT::OTHER,
-            ISD::SIntToFp | ISD::UIntToFp | ISD::LRint | ISD::LLRint => self.dag.value_type(self.dag.operand(node, 0)),
+            ISD::SIntToFp | ISD::UIntToFp | ISD::LRint | ISD::LLRint | ISD::LRound | ISD::LLRound => {
+                self.dag.value_type(self.dag.operand(node, 0))
+            }
             // The constrained forms are registered by the input type too, and
             // it is operand 1 (operand 0 is the chain).
             ISD::StrictSIntToFp | ISD::StrictUIntToFp | ISD::StrictFSetCC | ISD::StrictFSetCCS => {
@@ -900,7 +902,6 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
             ISD::UDiv | ISD::URem | ISD::Mul => (false, 2),
             // `ExpandFPLibCall`: every operand, none signed.
             ISD::FAdd | ISD::FSub | ISD::FMul | ISD::FDiv => (false, 2),
-            ISD::LRint | ISD::LLRint => (false, 1),
             op => match llrm_sdag::actions::libm_operands(op) {
                 Some(operands) => (false, operands),
                 None => return Err(refused),

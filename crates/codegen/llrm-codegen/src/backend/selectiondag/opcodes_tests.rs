@@ -184,6 +184,22 @@ fn a_truncating_conversion_picks_its_result_width_by_the_name() {
     }
 }
 
+/// `CVTSD2SI64rr`, x86_64's `lrint`, was `Unmapped`: only the truncating
+/// conversions were named, so `lrint` was refused.
+#[test]
+fn a_rounding_conversion_is_mapped_by_the_name() {
+    let map = map64();
+    for (opcode, iced) in [
+        ("CVTSD2SIrr", "Cvtsd2si_r32_xmmm64"),
+        ("CVTSD2SI64rr", "Cvtsd2si_r64_xmmm64"),
+        ("CVTSS2SIrr", "Cvtss2si_r32_xmmm32"),
+        ("CVTSS2SI64rr", "Cvtss2si_r64_xmmm32"),
+    ] {
+        let form = &map.forms()[map.form(opcode).unwrap_or_else(|e| panic!("{opcode}: {e:?}"))];
+        assert_eq!(form.iced.as_deref(), Some(iced), "{opcode}");
+    }
+}
+
 /// The memory operand of a conversion is its source's size: `CVTTSD2SIrm` reads
 /// 8 bytes, `CVTSI2SDrm` 4, `CVTSI642SDrm` 8, `ANDPSrm` the 16 of a register.
 #[test]

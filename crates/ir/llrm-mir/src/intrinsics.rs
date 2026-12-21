@@ -105,6 +105,8 @@ pub enum Intrinsic {
         signed: bool,
     },
     FMulAdd,
+    /// `llvm.fma`: `x * y + z` with one rounding.
+    Fma,
     /// `llvm.vector.reduce.*`: the lanes of its vector argument combined by
     /// one operation. The float forms (`fadd`, `fmul`) take the value the
     /// result starts from first, and add the lanes in order unless the call
@@ -123,6 +125,8 @@ pub enum Intrinsic {
     /// Rounds to an integer as the rounding mode says: by default, to
     /// nearest, ties to even.
     LRint,
+    /// `llvm.lround`: rounds to the nearest integer, ties away from zero.
+    LRound,
     /// `llvm.experimental.fp{to}{s,u}i.checked` (no LLVM counterpart; DEVIATE
     /// FPTOINT-CHECKED): the float toward zero as an integer of the
     /// result's width, and whether it fits that integer (NaN and a float
@@ -134,6 +138,8 @@ pub enum Intrinsic {
     /// `llvm.llrint`: `LRint` with a `long long` result, which a target
     /// without the instruction calls `llrint` for.
     LLRint,
+    /// `llvm.llround`: `LRound` with a `long long` result.
+    LLRound,
     MemSet,
     /// `llvm.experimental.memset.pattern`: its first argument's cells, as many
     /// as the third says and as wide as the second, each become the second.
@@ -845,7 +851,7 @@ thread_local! {
     static PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-const TABLE: [Spec; 126] = [
+const TABLE: [Spec; 129] = [
     overflow("llvm.sadd.with.overflow", BinaryOp::Add, true),
     overflow("llvm.uadd.with.overflow", BinaryOp::Add, false),
     overflow("llvm.ssub.with.overflow", BinaryOp::Sub, true),
@@ -899,6 +905,7 @@ const TABLE: [Spec; 126] = [
         &[Slot::Any(0), Slot::Any(0), Slot::Any(0)],
         Kind::Float,
     ),
+    arithmetic("llvm.fma", Intrinsic::Fma, Slot::Any(0), &[Slot::Any(0), Slot::Any(0), Slot::Any(0)], Kind::Float),
     reduce("llvm.vector.reduce.add", ReduceKind::Add),
     reduce("llvm.vector.reduce.mul", ReduceKind::Mul),
     reduce("llvm.vector.reduce.and", ReduceKind::And),
@@ -998,6 +1005,22 @@ const TABLE: [Spec; 126] = [
     Spec {
         name: "llvm.llrint",
         intrinsic: Intrinsic::LLRint,
+        overloads: &[Kind::Int, Kind::Float],
+        returns: Slot::Any(0),
+        parameters: &[Slot::Any(1)],
+        own: None,
+    },
+    Spec {
+        name: "llvm.lround",
+        intrinsic: Intrinsic::LRound,
+        overloads: &[Kind::Int, Kind::Float],
+        returns: Slot::Any(0),
+        parameters: &[Slot::Any(1)],
+        own: None,
+    },
+    Spec {
+        name: "llvm.llround",
+        intrinsic: Intrinsic::LLRound,
         overloads: &[Kind::Int, Kind::Float],
         returns: Slot::Any(0),
         parameters: &[Slot::Any(1)],
