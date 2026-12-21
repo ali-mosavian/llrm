@@ -1978,9 +1978,43 @@ pub struct OperationCosts {
     pub line_fill_clocks: i64,
     /// Block placement at -Os/-Oz is `MachineBlockPlacement`'s
     /// `-apply-ext-tsp-for-size` (Ext-TSP over unit counts), which the pin
-    /// ships off. DEVIATE EXT-TSP-SIZE (owner x86-m32, exit 2027-03-12; m16
-    /// since 2026-12-21, review 2027-01-14).
-    pub ext_tsp_for_size: bool,
+    /// ships off. DEVIATE EXT-TSP-SIZE (owner x86-m32, exit 2027-03-13; m16
+    /// since 2026-12-21; review 2027-01-14).
+    pub ext_tsp_for_size: ExtTspForSize,
+}
+
+/// Whether and how Ext-TSP orders a function's blocks at -Os/-Oz.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum ExtTspForSize {
+    Off,
+    /// Every block and jump counts alike, as the pin's `OptForSize`.
+    Units,
+    /// `Units`, or the order by frequency where that is no larger.
+    UnitsOrFrequency(FrequencyOrder),
+}
+
+/// The functions whose blocks are also ordered by frequency, and the estimate
+/// the two orders are compared by.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct FrequencyOrder {
+    /// A jump runs more often than this per call: a loop.
+    pub runs: u64,
+    pub most_blocks: usize,
+    pub bytes: JumpBytes,
+}
+
+/// The bytes a block order is estimated with.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct JumpBytes {
+    /// An average instruction.
+    pub instruction: u64,
+    /// A jump in short range.
+    pub short: u64,
+    /// The farthest a short jump reaches.
+    pub reach: u64,
+    /// What a jump out of short range adds, and a conditional one.
+    pub far: u64,
+    pub far_conditional: u64,
 }
 
 impl OperationCosts {
@@ -2161,7 +2195,7 @@ impl Default for OperationCosts {
             expanded_intrinsics: false,
             cache_line: 0,
             line_fill_clocks: 0,
-            ext_tsp_for_size: false,
+            ext_tsp_for_size: ExtTspForSize::Off,
         }
     }
 }

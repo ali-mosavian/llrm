@@ -11,6 +11,8 @@ mod ext_tsp;
 mod postdom;
 mod taildup;
 
+use llrm_mir::target::ExtTspForSize;
+
 use crate::analysis::frequency::Frequency;
 use crate::analysis::loops::Loop;
 use crate::model::lir::{Block, BlockOdds};
@@ -204,14 +206,21 @@ pub(super) fn order(
     hot: Option<HotTailDup>,
     top: Option<TopClocks>,
     epilogue: usize,
-    ext_tsp: bool,
+    ext_tsp: ExtTspForSize,
     goto_targets: Option<HashSet<i64>>,
 ) -> (Vec<Block>, BlockOdds) {
     let index: IndexMap<i64, usize> = blocks.iter().enumerate().map(|(place, block)| (block.at, place)).collect();
     let entry = index.get(&entry).copied().unwrap_or(0);
     // `-apply-ext-tsp-for-size` skips `buildCFGChains` altogether.
-    if ext_tsp && size {
-        if let Some(order) = ext_tsp::apply_for_size(blocks, &index, entry) {
+    if size {
+        let order = match ext_tsp {
+            ExtTspForSize::Off => None,
+            ExtTspForSize::Units => ext_tsp::apply_for_size(blocks, &index, entry),
+            ExtTspForSize::UnitsOrFrequency(frequency) => {
+                ext_tsp::apply_for_size_or_frequency(blocks, &index, entry, busy, &frequency)
+            }
+        };
+        if let Some(order) = order {
             return (order.into_iter().map(|one| blocks[one].clone()).collect(), odds.clone());
         }
     }

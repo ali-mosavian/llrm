@@ -760,16 +760,89 @@ pub(super) fn apply_for_size(
     if blocks.len() < 3 || entry != 0 {
         return None;
     }
-    let sizes: Vec<u64> =
-        blocks.iter().map(|block| 4 * block.insns.iter().filter(|insn| !insn.is_meta()).count() as u64).collect();
-    let counts = vec![1; blocks.len()];
-    let edges = size_edges(blocks, index);
-    let order = compute_layout(&sizes, &counts, &edges);
-    let original: Vec<usize> = (0..blocks.len()).collect();
-    if score(&original, &sizes, &edges) > score(&order, &sizes, &edges) {
-        return Some(original);
+    Some(layout_or_original(&block_sizes(blocks), &vec![1; blocks.len()], &size_edges(blocks, index)))
+}
+
+/// `apply_for_size`, or the order by frequency where its estimated bytes are no
+/// more. At equal bytes the unit counts moved a loop's jumps into its hot path
+/// (x86-m32 x_popcount -Os +8.5% instructions). DEVIATE EXT-TSP-SIZE.
+///
+/// A function without a loop has one order. One of more than `most_blocks`
+/// keeps the unit counts: the second layout of all functions was a fifth of a
+/// compile.
+pub(super) fn apply_for_size_or_frequency(
+    blocks: &[crate::model::lir::Block],
+    index: &crate::support::hash::IndexMap<i64, usize>,
+    entry: usize,
+    busy: &crate::analysis::frequency::Frequency,
+    frequency: &llrm_mir::target::FrequencyOrder,
+) -> Option<Vec<usize>> {
+    let unit = apply_for_size(blocks, index, entry)?;
+    let flat = size_edges(blocks, index);
+    let runs = |edge: &EdgeCount| busy.edge(blocks[edge.src].at, blocks[edge.dst].at).max(1.0);
+    if blocks.len() > frequency.most_blocks || !flat.iter().any(|edge| runs(edge) > frequency.runs as f64) {
+        return Some(unit);
     }
-    Some(order)
+    let counts: Vec<u64> = blocks.iter().map(|block| busy.block(block.at).max(1.0).round() as u64).collect();
+    let edges: Vec<EdgeCount> =
+        flat.iter().map(|edge| EdgeCount { count: (edge.count as f64 * runs(edge)).round() as u64, ..*edge }).collect();
+    let hot = layout_or_original(&block_sizes(blocks), &counts, &edges);
+    let own: Vec<u64> = blocks.iter().map(|block| frequency.bytes.instruction * straight_insns(block)).collect();
+    let smaller = jump_bytes(&unit, &own, &flat, &frequency.bytes) < jump_bytes(&hot, &own, &flat, &frequency.bytes);
+    Some(if smaller { unit } else { hot })
+}
+
+/// The order Ext-TSP gives, or the original one where that scores higher.
+fn layout_or_original(
+    sizes: &[u64],
+    counts: &[u64],
+    edges: &[EdgeCount],
+) -> Vec<usize> {
+    let order = compute_layout(sizes, counts, edges);
+    let original: Vec<usize> = (0..sizes.len()).collect();
+    if score(&original, sizes, edges) > score(&order, sizes, edges) { original } else { order }
+}
+
+/// Four bytes an instruction, as `applyExtTsp`.
+fn block_sizes(blocks: &[crate::model::lir::Block]) -> Vec<u64> {
+    blocks.iter().map(|block| 4 * block.insns.iter().filter(|insn| !insn.is_meta()).count() as u64).collect()
+}
+
+/// The instructions of `block` no order removes: all but its `jmp`.
+fn straight_insns(block: &crate::model::lir::Block) -> u64 {
+    let jump = |what: &crate::model::ir::Semantics| what.op == crate::model::ir::Operation::Jump;
+    block.insns.iter().filter(|insn| !insn.is_meta() && !insn.what.as_ref().is_some_and(|what| jump(what))).count()
+        as u64
+}
+
+/// The estimated bytes of the jumps `order` needs between blocks of `own`
+/// bytes. `edges` stand together by source.
+fn jump_bytes(
+    order: &[usize],
+    own: &[u64],
+    edges: &[EdgeCount],
+    bytes: &llrm_mir::target::JumpBytes,
+) -> u64 {
+    let mut addr = vec![0u64; own.len()];
+    let mut next = vec![usize::MAX; own.len()];
+    for pair in order.windows(2) {
+        addr[pair[1]] = addr[pair[0]] + own[pair[0]];
+        next[pair[0]] = pair[1];
+    }
+    edges
+        .chunk_by(|one, other| one.src == other.src)
+        .map(|outs| {
+            let src = outs[0].src;
+            let far = if outs.len() > 1 { bytes.far_conditional } else { bytes.far };
+            outs.iter()
+                .filter(|edge| edge.dst != next[src])
+                .map(|edge| {
+                    let short = addr[edge.dst].abs_diff(addr[src] + own[src]) <= bytes.reach;
+                    bytes.short + if short { 0 } else { far }
+                })
+                .sum::<u64>()
+        })
+        .sum()
 }
 
 /// The jumps `applyExtTsp` counts at `OptForSize`. A block `analyzeBranch`
@@ -807,6 +880,19 @@ mod tests {
         dst: usize,
     ) -> EdgeCount {
         EdgeCount { src, dst, count: 100 }
+    }
+
+    /// The estimate counted jumps and not their lengths: the order by frequency
+    /// was kept where it pushed a jump out of short range, and QB m32 -Os lost
+    /// 206 B of 1,500.
+    #[test]
+    fn a_jump_out_of_short_range_counts_its_longer_form() {
+        let bytes = llrm_mir::target::JumpBytes { instruction: 3, short: 2, reach: 127, far: 3, far_conditional: 4 };
+        let edges = [edge(0, 1), edge(0, 2), edge(1, 3)];
+        let cost = |far: u64| jump_bytes(&[0, 1, 2, 3], &[4, 10, far, 1], &edges, &bytes);
+        assert_eq!(cost(127), 2 + 2);
+        assert_eq!(cost(128), 2 + 5);
+        assert_eq!(jump_bytes(&[0, 3, 1, 2], &[4, 10, 1, 200], &edges, &bytes), 6 + 6 + 5);
     }
 
     /// A fall-through scores its full weight, a short forward jump a tenth.
