@@ -3,7 +3,9 @@
 //!
 //! # How it works
 //! The pin's post-allocation MachineLICM (`HoistRegionPostRA`, `ProcessMI`,
-//! `HoistPostRA`). After allocation an instruction reads no value the loop
+//! `HoistPostRA` of
+//! [MachineLICM.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineLICM.cpp#L602)).
+//! After allocation an instruction reads no value the loop
 //! changes only if it reads no register at all, so what it moves is an
 //! instruction that makes a constant (`mov r, imm`, the address of a symbol,
 //! a zeroing `xorps x, x`, a `push imm / pop es`) or reloads a spill slot the

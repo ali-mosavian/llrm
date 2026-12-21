@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/postralicm.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/postralicm.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/postralicm.rs sha256:8eaaab1e535309c7b8195360cb78aa1c47730b9550434720c6f54bf52e56fc3d -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/postralicm.rs sha256:233a14f6bd560e1e1964cd2d2c9791495b9c34ba096b2e0bb12dd14604a6a6a5 -->
 
 # postralicm
 
@@ -8,7 +8,9 @@ loop's entry.
 
 ## How it works
 The pin's post-allocation MachineLICM (`HoistRegionPostRA`, `ProcessMI`,
-`HoistPostRA`). After allocation an instruction reads no value the loop
+`HoistPostRA` of
+[MachineLICM.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineLICM.cpp#L602)).
+After allocation an instruction reads no value the loop
 changes only if it reads no register at all, so what it moves is an
 instruction that makes a constant (`mov r, imm`, the address of a symbol,
 a zeroing `xorps x, x`, a `push imm / pop es`) or reloads a spill slot the
