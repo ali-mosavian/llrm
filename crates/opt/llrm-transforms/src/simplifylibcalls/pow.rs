@@ -14,10 +14,12 @@
 //! `pow(10, x)` is `exp10(x)` where the runtime has it (Darwin's alone);
 //! `pow(c, x)` is `exp2(log2(c) * x)` under `afn` and `nnan`. `pow(x, +-0.5)`
 //! of a call that reads memory is the `sqrt` call, where the base is not an
-//! infinity.
+//! infinity. Under `afn` a constant integer exponent, or one and a half more,
+//! and an `itofp(n)` one are `llvm.powi` (and `* sqrt`).
 //!
 //! # Deviations
-//! - D8: `powi` and the `pow` to `powf` shrink are untranslated.
+//! - D8: the `pow` to `powf` shrink is untranslated; the constant-exponent
+//!   `powi` arm is for `float` and `double` alone.
 
 use llrm_mir::apfloat::{ApFloat, IEEE_DOUBLE, semantics_of};
 use llrm_mir::fpclass::FC_INF;
@@ -32,8 +34,8 @@ use llrm_mir::valuetracking::Query;
 use llrm_mir::valuetracking::fp::compute_known_fp_class;
 
 use super::math::{
-    Call, Family, arguments, call_of, carried_attributes, emittable, exp2_of, float_call, float_fn, fmul, intrinsic,
-    ldexp_of_int_to_fp, no_memory, one_use, place, unary_intrinsic, value_of,
+    Call, Family, arguments, call_of, carried_attributes, emittable, exp2_of, float_call, float_fn, fmul,
+    int_to_fp_value, intrinsic, ldexp_of_int_to_fp, no_memory, one_use, place, unary_intrinsic, value_of,
 };
 use super::{Carried, Rewrite, Site};
 use crate::floatfold::float_constant;
@@ -56,39 +58,136 @@ pub(super) fn pow(
     if let Some(made) = replace_with_exp(unit, site, outer, &call, base, exponent, memory_free) {
         return Some(Rewrite::Value(made));
     }
-    let value = value_of(unit, exponent)?;
-    // pow(x, -1.0) -> 1.0 / x
-    if value == -1.0 {
-        let one = constant(unit, 1.0);
-        return Some(Rewrite::Value(place(
-            unit,
-            site,
-            Opcode::Binary(BinaryOp::FDiv),
-            call.ty,
-            vec![one, base],
-            call.flags,
-        )));
+    let approximate = call.flags.contains(Flags::AFN);
+    if let Some(value) = value_of(unit, exponent) {
+        // pow(x, -1.0) -> 1.0 / x
+        if value == -1.0 {
+            let one = constant(unit, 1.0);
+            return Some(Rewrite::Value(place(
+                unit,
+                site,
+                Opcode::Binary(BinaryOp::FDiv),
+                call.ty,
+                vec![one, base],
+                call.flags,
+            )));
+        }
+        // pow(x, +/-0.0) -> 1.0
+        if value == 0.0 {
+            return Some(Rewrite::Value(constant(unit, 1.0)));
+        }
+        // pow(x, 1.0) -> x
+        if value == 1.0 {
+            return Some(Rewrite::Value(base));
+        }
+        // pow(x, 2.0) -> x * x
+        if value == 2.0 && memory_free {
+            return Some(Rewrite::Value(place(
+                unit,
+                site,
+                Opcode::Binary(BinaryOp::FMul),
+                call.ty,
+                vec![base, base],
+                call.flags,
+            )));
+        }
+        if let Some(made) = pow_to_sqrt(unit, site, &call, base, value, memory_free) {
+            return Some(made);
+        }
+        if approximate {
+            match powi_of_constant(unit, site, &call, base, value, memory_free) {
+                Powi::Made(made) => return Some(Rewrite::Value(made)),
+                Powi::Stop => return None,
+                Powi::Next => {}
+            }
+        }
     }
-    // pow(x, +/-0.0) -> 1.0
-    if value == 0.0 {
-        return Some(Rewrite::Value(constant(unit, 1.0)));
+    // powf(x, itofp(y)) -> powi(x, y)
+    if approximate && let Some(int) = int_to_fp_value(unit, site, exponent) {
+        let made = powi(unit, site, &call, base, int);
+        return Some(Rewrite::Value(made));
     }
-    // pow(x, 1.0) -> x
-    if value == 1.0 {
-        return Some(Rewrite::Value(base));
+    None
+}
+
+/// What `optimizePow`'s constant-exponent `powi` arm decided.
+enum Powi {
+    Made(Operand),
+    /// `return nullptr`: the exponent is neither an integer nor one and a half.
+    Stop,
+    /// Fall through to the arms after it.
+    Next,
+}
+
+/// `llvm.powi(base, n)` with the call's flags and tail kind.
+fn powi(
+    unit: &mut Unit,
+    site: &Site,
+    call: &Call,
+    base: Operand,
+    exponent: Operand,
+) -> Operand {
+    let int = unit.function.operand_type(unit.context, exponent).expect("a typed exponent");
+    intrinsic(unit, site, "powi", &[call.ty, int], vec![base, exponent], call.ty, call.flags, call.tail)
+}
+
+/// `pow(x, n)` is `powi(x, n)` for a constant integer `n` that fits `int`, and
+/// `powi(x, n - 1/2) * sqrt(x)` for one and a half more (rounded toward
+/// negative infinity, as the pin does); under `afn`.
+fn powi_of_constant(
+    unit: &mut Unit,
+    site: &Site,
+    call: &Call,
+    base: Operand,
+    exponent: f64,
+    memory_free: bool,
+) -> Powi {
+    if exponent == 0.5 || exponent == -0.5 || !matches!(call.kind, FloatKind::Float | FloatKind::Double) {
+        return Powi::Next;
     }
-    // pow(x, 2.0) -> x * x
-    if value == 2.0 && memory_free {
-        return Some(Rewrite::Value(place(
-            unit,
-            site,
-            Opcode::Binary(BinaryOp::FMul),
-            call.ty,
-            vec![base, base],
-            call.flags,
-        )));
+    let is_integer = |number: f64| number.is_finite() && number.fract() == 0.0;
+    let half = !is_integer(exponent.abs());
+    let integer = if half {
+        // `ExpoA + ExpoA` is an integer only for an integer plus one half.
+        let doubled = exponent.abs() + exponent.abs();
+        if !is_integer(doubled) {
+            return Powi::Stop;
+        }
+        exponent.floor()
+    } else {
+        exponent
+    };
+    let bits = unit.context.types.int_bits(site.int).expect("an integer `int`");
+    let limit = (bits - 1).min(62);
+    let fits = integer >= -(2f64.powi(limit as i32)) && integer < 2f64.powi(limit as i32);
+    let square_root = if half {
+        // `getSqrtCall` needs a routine to call where the pow reads memory.
+        if !memory_free && float_fn(unit, site, Family::SQRT, call.kind, true).is_none() {
+            return Powi::Stop;
+        }
+        true
+    } else {
+        false
+    };
+    if !fits {
+        return Powi::Next;
     }
-    pow_to_sqrt(unit, site, &call, base, value, memory_free)
+    let sqrt = square_root.then(|| {
+        if memory_free {
+            unary_intrinsic(unit, site, "sqrt", base, call.ty, call.flags, Tail::None)
+        } else {
+            let func = float_fn(unit, site, Family::SQRT, call.kind, true).expect("checked");
+            float_call(unit, site, func, vec![base], call.ty, Carried { flags: call.flags, ..Carried::default() })
+        }
+    });
+    let constant = Operand::Constant(unit.context.int(site.int, integer as i128));
+    let power = powi(unit, site, call, base, constant);
+    match sqrt {
+        Some(root) => {
+            Powi::Made(place(unit, site, Opcode::Binary(BinaryOp::FMul), call.ty, vec![power, root], call.flags))
+        }
+        None => Powi::Made(power),
+    }
 }
 
 /// `replacePowWithExp`.

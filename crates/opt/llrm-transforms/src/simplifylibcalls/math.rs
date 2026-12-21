@@ -490,7 +490,7 @@ pub(super) fn carried_attributes(
 /// `getIntToFPVal`: the integer `i2f` converts, widened to `int`; none for
 /// what is no `sitofp` or `uitofp`, or an integer `int` does not hold (an
 /// `int`-wide one through `uitofp`).
-fn int_to_fp_value(
+pub(super) fn int_to_fp_value(
     unit: &mut Unit,
     site: &Site,
     i2f: Operand,

@@ -902,3 +902,85 @@ fn test_pow_to_a_half_that_reads_memory_stays_unless_every_guard_holds() {
     assert!(!stays(finite.clone()) && finite.iter().any(|line| line.contains("@sqrt(")), "{finite:?}");
     assert!(!finite.iter().any(|line| line.contains("llvm.sqrt")));
 }
+
+fn pow_of(
+    flags: &str,
+    attrs: &str,
+    exponent: &str,
+) -> String {
+    format!(
+        "define double @f(double %x) {{\nb0:\n  %r = tail call {flags} double @pow(double %x, double {exponent}){attrs}\n  ret double %r\n}}\n"
+    )
+}
+
+/// Under `afn` a constant integer exponent is `llvm.powi`, for a call that
+/// reads memory too (the pin checks only `afn`), and one and a half more is
+/// `powi * sqrt`, the exponent rounded toward negative infinity.
+#[test]
+fn test_pow_to_a_constant_integer_is_powi() {
+    assert_eq!(
+        run_stating(&["sqrt"], &pow_of("afn", "", "3.0")),
+        lines(&["%0 = tail call afn double @llvm.powi.f64.i32(double %x, i32 3)", "ret double %0"])
+    );
+    assert_eq!(
+        run_stating(&["sqrt"], &pow_of("afn", "", "3.5")),
+        lines(&[
+            "%0 = call afn double @sqrt(double %x)",
+            "%1 = tail call afn double @llvm.powi.f64.i32(double %x, i32 3)",
+            "%2 = fmul afn double %1, %0",
+            "ret double %2"
+        ])
+    );
+    assert_eq!(
+        run_stating(&["sqrt"], &pow_of("afn", "", "-2.5"))[1],
+        "%1 = tail call afn double @llvm.powi.f64.i32(double %x, i32 -3)"
+    );
+    // No memory: `llvm.sqrt`, without the tail kind.
+    assert_eq!(
+        run(&pow_of("afn", " #0", "3.5")),
+        lines(&[
+            "%0 = call afn double @llvm.sqrt.f64(double %x)",
+            "%1 = tail call afn double @llvm.powi.f64.i32(double %x, i32 3)",
+            "%2 = fmul afn double %1, %0",
+            "ret double %2"
+        ])
+    );
+}
+
+/// The guards of the arm: `afn`, an integer or integer-and-a-half exponent
+/// inside `int`, and for the half a `sqrt` to form, with no operand left over.
+#[test]
+fn test_pow_to_a_constant_stays_where_powi_does_not_apply() {
+    let stays = |lines: Vec<String>| lines.iter().any(|line| line.contains("@pow("));
+    assert!(stays(run_stating(&["sqrt"], &pow_of("", "", "3.0"))));
+    assert!(stays(run_stating(&["sqrt"], &pow_of("afn", "", "3.3"))));
+    assert!(stays(run_stating(&["sqrt"], &pow_of("afn", "", "4294967296.0"))));
+    // A half with no `sqrt` stated: the pow stays and nothing is left behind.
+    let unstated = run(&pow_of("afn", "", "3.5"));
+    assert_eq!(unstated.len(), 2, "{unstated:?}");
+    assert!(stays(unstated));
+}
+
+/// `powf(x, itofp(y))` under `afn` is `powi(x, y)`; a narrow `y` is widened to
+/// `int`, an unsigned one of `int`'s width is not.
+#[test]
+fn test_pow_of_an_int_to_fp_exponent_is_powi() {
+    let function = |convert: &str, ty: &str| {
+        format!(
+            "define double @f(double %x, {ty} %n) {{\nb0:\n  %e = {convert} {ty} %n to double\n  %r = tail call afn double @pow(double %x, double %e)\n  ret double %r\n}}\n"
+        )
+    };
+    assert_eq!(
+        run(&function("sitofp", "i32")),
+        lines(&["%0 = tail call afn double @llvm.powi.f64.i32(double %x, i32 %n)", "ret double %0"])
+    );
+    assert_eq!(
+        run(&function("sitofp", "i16")),
+        lines(&[
+            "%0 = sext i16 %n to i32",
+            "%1 = tail call afn double @llvm.powi.f64.i32(double %x, i32 %0)",
+            "ret double %1"
+        ])
+    );
+    assert!(run(&function("uitofp", "i32")).iter().any(|line| line.contains("@pow(")));
+}
