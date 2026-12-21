@@ -440,7 +440,7 @@ fn sliced(
         if width > 16 {
             return None;
         }
-        let bits = read.iter().rev().fold(0u128, |bits, &byte| (bits << 8) | u128::from(byte));
+        let bits = layout.most_significant_first(read).fold(0u128, |bits, byte| (bits << 8) | u128::from(byte));
         let kind = if context.types.int_bits(ty).is_some() {
             ConstantKind::Int(bits)
         } else {

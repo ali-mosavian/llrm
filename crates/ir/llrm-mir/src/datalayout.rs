@@ -627,6 +627,22 @@ impl DataLayout {
         }
     }
 
+    /// Whether a value of `src` that lies in memory may be read back as one of
+    /// `dest` by the cast that [`Self::is_bit_or_noop_pointer_castable`]
+    /// allows: the same type always, another only where both are their bit
+    /// patterns ([`Self::memory_is_bit_pattern`]).
+    pub fn is_memory_castable(
+        &self,
+        types: &Types,
+        src: TypeId,
+        dest: TypeId,
+    ) -> bool {
+        src == dest
+            || (self.memory_is_bit_pattern(types, src)
+                && self.memory_is_bit_pattern(types, dest)
+                && self.is_bit_or_noop_pointer_castable(types, src, dest))
+    }
+
     /// The bits a value of `ty` holds.
     pub fn size_bits(
         &self,
@@ -704,6 +720,31 @@ impl DataLayout {
             }
             _ => true,
         }
+    }
+
+    /// The memory image of the integer `bits` in `count` bytes: the layout's
+    /// byte order, the bits past 128 zero.
+    pub fn int_image(
+        &self,
+        bits: u128,
+        count: usize,
+    ) -> Vec<u8> {
+        let mut image: Vec<u8> = (0..count).map(|at| if at < 16 { (bits >> (8 * at)) as u8 } else { 0 }).collect();
+        if self.big_endian {
+            image.reverse();
+        }
+        image
+    }
+
+    /// The bytes of an integer's memory image, most significant first
+    /// ([`Self::int_image`]'s inverse: fold them with `acc << 8 | byte`).
+    pub fn most_significant_first<'a>(
+        &self,
+        image: &'a [u8],
+    ) -> impl Iterator<Item = u8> + 'a {
+        let big = self.big_endian;
+        let mut ordered = image.iter().copied();
+        std::iter::from_fn(move || if big { ordered.next() } else { ordered.next_back() })
     }
 
     /// The bytes a store of `ty` writes.
@@ -1116,5 +1157,35 @@ mod tests {
                 assert!(layout.memory_is_bit_pattern(&types, ty), "{text}");
             }
         }
+    }
+
+    /// A constant's bytes were written little-endian on every target, so an
+    /// `i8` read at offset 0 of `i32 0x11223344` on m68k gave 0x44.
+    #[test]
+    fn an_integer_image_follows_the_layouts_byte_order() {
+        let (big, little) = (DataLayout::parse(M68K).unwrap(), DataLayout::parse(X86_32).unwrap());
+        assert_eq!(big.int_image(0x1122_3344, 4), [0x11, 0x22, 0x33, 0x44]);
+        assert_eq!(little.int_image(0x1122_3344, 4), [0x44, 0x33, 0x22, 0x11]);
+        for layout in [&big, &little] {
+            let image = layout.int_image(0x1122_3344, 4);
+            assert_eq!(
+                layout.most_significant_first(&image).fold(0u32, |acc, byte| acc << 8 | u32::from(byte)),
+                0x1122_3344
+            );
+        }
+    }
+
+    /// A pair of types is read back as one another from memory only where
+    /// both are their bit patterns: i80 from f80 on m68k was.
+    #[test]
+    fn a_padded_x86_fp80_is_memory_castable_to_no_other_type() {
+        use crate::types::{FloatKind, Type};
+        let types = crate::types::Types::default();
+        let f80 = types.intern(Type::Float(FloatKind::X86Fp80));
+        let i80 = types.intern(Type::Int(80));
+        let (big, little) = (DataLayout::parse(M68K).unwrap(), DataLayout::parse(X86_32).unwrap());
+        assert!(!big.is_memory_castable(&types, f80, i80) && !big.is_memory_castable(&types, i80, f80));
+        assert!(big.is_memory_castable(&types, f80, f80));
+        assert!(little.is_memory_castable(&types, f80, i80) && little.is_memory_castable(&types, i80, f80));
     }
 }
