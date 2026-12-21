@@ -5,8 +5,10 @@
 // CHECK-NOT: set
 // CHECK: cmp al, 5
 // CHECK-NEXT: ja
+// The call falls through since Ext-TSP orders the blocks (EXT-TSP-SIZE), so the second branch leaves for the return; 15 B either way.
 // CHECK: cmp dl, 2
-// CHECK-NEXT: jbe
+// CHECK-NEXT: ja
+// CHECK: jmp far ptr _g
 // CHECK: _f@3 endp
 extern void g(void);
 void f(unsigned char a, unsigned char b)
