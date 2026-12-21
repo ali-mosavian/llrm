@@ -63,6 +63,7 @@ pub static SETS: [Set; 32] = [
     Set { function: &["cold", "noreturn", "nounwind"], memory: &[(Some("inaccessiblemem"), "write")], arguments: &[(1, &[F("immarg")])] },
 ];
 
+// Hand-edited: see docs/working/intrinsics-gen-card-2026-12-21.md.
 /// Sorted by name: the set, and whether a type suffix may follow the name.
 pub static NAMES: [(&str, u16, bool); 136] = [
     ("llvm.aarch64.irg", 0, false),
