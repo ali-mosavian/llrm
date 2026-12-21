@@ -8,7 +8,8 @@
 //! `sinh`, `tan`, `tanh` and `erf` of `-x` are the negated call of `x`.
 //! `llvm.sqrt.f64` of an extended `float` read only as `float` is
 //! `llvm.sqrt.f32`, and `sqrt(x * x)` and `sqrt(x * x * y)` of fast operations
-//! are `fabs`.
+//! are `fabs`. `exp2(itofp(n))` is `ldexp(1, n)`, `llvm.ldexp` for
+//! `llvm.exp2`.
 //!
 //! # Deviations
 //! - D9: the `sqrt` call to `sqrtf` shrink, `mergeSqrtToExp`, `sin`/`cos` to
@@ -233,6 +234,7 @@ pub(super) fn lib_call(
         }
         Pow | Powf | Powl => |unit, site, outer| super::pow::pow(unit, site, outer, false),
         Sqrt | Sqrtf | Sqrtl => |unit, site, _| sqrt(unit, site, false),
+        Exp2 | Exp2f | Exp2l => |unit, site, _| exp2(unit, site, false),
         _ => return None,
     };
     if !site.info.has(func) || !c_convention(unit, site) || strict_fp(unit, site, outer) {
@@ -254,8 +256,21 @@ pub(super) fn intrinsic_call(
     match intrinsic {
         Intrinsic::Binary(FloatBinary::Pow) => super::pow::pow(unit, site, outer, true),
         Intrinsic::Unary(FloatFunction::Sqrt) => sqrt(unit, site, true),
+        Intrinsic::Unary(FloatFunction::Exp2) => exp2(unit, site, true),
         _ => None,
     }
+}
+
+/// `optimizeExp2`'s `ldexp` arm: `exp2(itofp(n))` is `ldexp(1, n)`,
+/// `llvm.ldexp` for the `llvm.exp2` intrinsic.
+fn exp2(
+    unit: &mut Unit,
+    site: &Site,
+    intrinsic: bool,
+) -> Option<Rewrite> {
+    let call = call_of(unit, site)?;
+    let argument = *arguments(unit, site).first()?;
+    ldexp_of_int_to_fp(unit, site, &call, argument, intrinsic).map(Rewrite::Value)
 }
 
 /// `optimizeSymmetricCall`.

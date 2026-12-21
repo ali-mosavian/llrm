@@ -19,6 +19,7 @@ declare double @sqrt(double)
 declare double @exp(double)
 declare double @exp2(double)
 declare double @ldexp(double, i32)
+declare double @llvm.exp2.f64(double)
 declare float @powf(float, float)
 declare float @exp2f(float)
 declare double @__exp10(double)
@@ -983,4 +984,36 @@ fn test_pow_of_an_int_to_fp_exponent_is_powi() {
         ])
     );
     assert!(run(&function("uitofp", "i32")).iter().any(|line| line.contains("@pow(")));
+}
+
+/// `exp2(itofp(n))` is `ldexp(1, n)`, `llvm.exp2` of it `llvm.ldexp` (no
+/// routine needed); the narrow `n` is widened, an unsigned one of `int`'s
+/// width stays.
+#[test]
+fn test_exp2_of_an_int_to_fp_is_ldexp() {
+    let function = |callee: &str, convert: &str, ty: &str| {
+        format!(
+            "define double @f({ty} %n) {{\nb0:\n  %e = {convert} {ty} %n to double\n  %r = tail call nnan double @{callee}(double %e)\n  ret double %r\n}}\n"
+        )
+    };
+    assert_eq!(
+        run_stating(&["ldexp"], &function("exp2", "sitofp", "i32")),
+        lines(&["%0 = tail call nnan double @ldexp(double 1.000000e+00, i32 %n)", "ret double %0"])
+    );
+    assert_eq!(
+        run_stating(&["ldexp"], &function("exp2", "uitofp", "i16")),
+        lines(&[
+            "%0 = zext i16 %n to i32",
+            "%1 = tail call nnan double @ldexp(double 1.000000e+00, i32 %0)",
+            "ret double %1"
+        ])
+    );
+    assert_eq!(
+        run(&function("llvm.exp2.f64", "sitofp", "i32")),
+        lines(&["%0 = tail call nnan double @llvm.ldexp.f64.i32(double 1.000000e+00, i32 %n)", "ret double %0"])
+    );
+    for stays in [run_stating(&["ldexp"], &function("exp2", "uitofp", "i32")), run(&function("exp2", "sitofp", "i32"))]
+    {
+        assert!(stays.iter().any(|line| line.contains("@exp2(")), "{stays:?}");
+    }
 }
