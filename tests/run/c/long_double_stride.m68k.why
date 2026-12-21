@@ -1,1 +1,1 @@
-ABI: long double is 8 bytes on m68k (the pin's clang; gcc: 12), 2-aligned as gcc's (the patched clang, LLRM_CLANG_M68K): sizes 8, 16, 12, 8 by hand (1+1+8+2); gcc column n/a.
+ABI: long double is 12 bytes on m68k, 2-aligned, as m68k-linux-gnu-gcc -m68020 -S lays it out and as clang --target=m68k-unknown-linux-gnu -emit-llvm (LLRM_CLANG_M68K) does (x86_fp80): sizes 12, 24, 16, 12 (1+1 pad+12+2 = 16); gcc column n/a.
