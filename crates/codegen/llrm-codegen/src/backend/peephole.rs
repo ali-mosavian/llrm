@@ -98,7 +98,7 @@
 //! the `ParallelCopy` and `Peephole` stages.
 //!
 //! # Runs
-//! Once per body, as the machine phase after `prologue` and before `loopslots`
+//! Once per body, as the machine phase after `prologue` and before `postralicm`
 //! (`flow::machine_with`), in every machine of every candidate allocation.
 //! There is no flag to turn it off; at -O1 and up it runs the same rounds, as
 //! gcc's `-fpeephole2` does.

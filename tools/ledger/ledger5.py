@@ -10,7 +10,7 @@ RULES = [
  (r"llrm_codegen::phielimination|backend::phielim|backend::optimizephis", "PHIElimination, OptimizePHIs"),
  (r"backend::(peephole|peep::|machinecse|precse|sharedstores|regthrash|machinedce|latecleanup|machinecp|copysink|spillforward|upperzero|exactaddress|leaopt|fixupsetcc)", "Peephole, MachineCSE, DCE, late cleanup"),
  (r"backend::(machinesink)", "MachineSink, LiveRangeShrink"),
- (r"backend::(jumps|schedule|loopslots|shrinkwrap|frame|prologue|masm)", "branch folding/placement, scheduler, PEI"),
+ (r"backend::(jumps|schedule|postralicm|shrinkwrap|frame|prologue|masm)", "branch folding/placement, scheduler, PEI"),
  (r"backend::(floatalloc|floatassign|floatfold|fpstack|fpregs|fpcopyprop)", "X86FloatingPoint"),
  (r"backend::(isel|selectiondag|lower|legalize|matcher|arithmetic|division|selects|booleans)|llrm_dagisel|llrm_iselgen", "isel (SelectionDAG)"),
  (r"backend::objbuild|llrm_omf|backend::assemble", "emit (AsmPrinter, MC)"),

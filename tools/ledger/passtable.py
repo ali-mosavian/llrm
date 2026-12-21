@@ -28,7 +28,7 @@ PASSES = [
     ("latecleanup::LateCleanup", [r"MachineLateInstrsCleanupLegacy::runOnMachineFunction\("], "funcattrs-port"),
     ("combiner::MachineCombiner", [r"MachineCombiner::runOnMachineFunction\("], "w-8"),
     ("liverangeshrink::LiveRangeShrink", [r"LiveRangeShrink::runOnMachineFunction\("], "w-2 (unassigned)"),
-    ("loopslots::LoopSlots", None, "w-3 (unassigned)"),
+    ("postralicm::PostRaLicm", None, "w-3 (pin: with MachineLicm above)"),
     ("phiconst::SharedConstants", None, "w-3 (unassigned)"),
     ("farcall::FarIndirectCalls", None, "(m16 only)"),
     ("fixupsetcc::FixupSetCc", [r"X86FixupSetCCPass::runOnMachineFunction\("], "w-2 (unassigned)"),

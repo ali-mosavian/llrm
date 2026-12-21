@@ -167,11 +167,6 @@ since = "2026-12-19"
 reason = "B: a path, env var, step or test name that renames with its readers"
 
 [[allow]]
-path = "crates/codegen/llrm-codegen/src/backend/loopslots.rs"
-since = "2026-12-19"
-reason = "B: a path, env var, step or test name that renames with its readers"
-
-[[allow]]
 path = "crates/codegen/llrm-codegen/src/backend/machinesink.rs"
 since = "2026-12-19"
 reason = "B: a path, env var, step or test name that renames with its readers"
@@ -307,11 +302,6 @@ reason = "B: a path, env var, step or test name that renames with its readers"
 
 [[allow]]
 path = "docs/optimizations/backend/booleans.md"
-since = "2026-12-19"
-reason = "B: a path, env var, step or test name that renames with its readers"
-
-[[allow]]
-path = "docs/optimizations/backend/loopslots.md"
 since = "2026-12-19"
 reason = "B: a path, env var, step or test name that renames with its readers"
 

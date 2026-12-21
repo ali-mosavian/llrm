@@ -90,7 +90,7 @@ If the MIR is right to the last dump, the fault is in the machine phases:
 
     ISEL_DUMP=1 llrm-c -O2 -I ... module.c -o module.obj
 
-prints the LIR after each machine phase (`=== PhiElimination`, `RegAlloc`, `ParallelCopy`, `Peephole`, `LoopSlots`, `Scheduler`, ...). The first phase whose output is wrong is the one.
+prints the LIR after each machine phase (`=== PhiElimination`, `RegAlloc`, `ParallelCopy`, `Peephole`, `PostRaLicm`, `Scheduler`, ...). The first phase whose output is wrong is the one.
 
 `llrm-arm64-llc` (and `llrm-cc` with `LLRM_CC_TARGET=arm64-macos`) takes the same variable and prints the operations, one per line, after `Select`, `Prepass`, `FlagCse`, `StoreCluster`, `SibCall`, `OrderCopies` and `RegAlloc` (spills and reloads are visible there).
 
