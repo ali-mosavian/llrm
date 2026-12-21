@@ -300,6 +300,12 @@ pub fn libm_operands(op: ISD) -> Option<usize> {
     LIBM.iter().find(|(one, _, _)| *one == op).map(|(_, operands, _)| *operands)
 }
 
+/// The `f80` routine of each [`LIBM`] node, with the node and its operand
+/// count.
+pub fn libm_f80_routines() -> impl Iterator<Item = (ISD, usize, &'static str)> {
+    LIBM.iter().map(|(op, operands, names)| (*op, *operands, names[2]))
+}
+
 /// Every C library routine of [`LIBM`], in all three precisions.
 pub fn libm_names() -> impl Iterator<Item = &'static str> {
     LIBM.iter().flat_map(|(_, _, names)| names.iter().copied())
