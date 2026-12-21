@@ -241,6 +241,7 @@ impl Builder<'_> {
             }
             Intrinsic::Compare { .. }
             | Intrinsic::FMulAdd
+            | Intrinsic::Fma
             | Intrinsic::CopySign
             | Intrinsic::IsFpClass
             | Intrinsic::Fixed { .. }
@@ -256,6 +257,8 @@ impl Builder<'_> {
             | Intrinsic::Abs
             | Intrinsic::LRint
             | Intrinsic::LLRint
+            | Intrinsic::LRound
+            | Intrinsic::LLRound
             | Intrinsic::Unary(_)
             | Intrinsic::Binary(_) => self.visit_math(instruction, intrinsic),
             // the counter a phi carries, less what an iteration takes off

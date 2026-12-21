@@ -3955,6 +3955,11 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
                 return Some(folded);
             }
         }
+        if op == ISD::Srl {
+            if let Some(folded) = self.srl_of_logic_of_shifted_zext(node) {
+                return Some(folded);
+            }
+        }
         // `shl (sra x, c), c` is `and x, (-1 << c)` ([L11245][pin]).
         //
         // [pin]:
@@ -4233,6 +4238,43 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         let shifted = self.dag.get_node(ISD::Srl, vt, &[x, by]);
         let mask = self.dag.get_constant(all >> c2, vt);
         Some(self.dag.get_node(ISD::And, vt, &[shifted, mask]))
+    }
+
+    /// `visitSRL` ([L11935][pin]): `srl (logic x, (shl (zext y), c)), c` is
+    /// `logic (srl x, c), (zext y)` when `c` is at most the bits the extension
+    /// adds; the logic op and the shift each have one use.
+    ///
+    /// [pin]:
+    /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L11935
+    fn srl_of_logic_of_shifted_zext(
+        &mut self,
+        node: SDValue,
+    ) -> Option<SDValue> {
+        let (n0, n1) = (self.dag.operand(node, 0), self.dag.operand(node, 1));
+        let logic = self.dag.opcode(n0);
+        if !matches!(logic, ISD::And | ISD::Or | ISD::Xor) || !self.dag.has_one_use(n0.node) {
+            return None;
+        }
+        let c = self.dag.constant(n1)?;
+        // `m_BitwiseLogic` commutes: the shift is either operand.
+        let (x, shl) = [(0, 1), (1, 0)]
+            .into_iter()
+            .map(|(a, b)| (self.dag.operand(n0, a), self.dag.operand(n0, b)))
+            .find(|&(_, shl)| {
+                self.dag.opcode(shl) == ISD::Shl
+                    && self.dag.has_one_use(shl.node)
+                    && self.dag.operand(shl, 1) == n1
+                    && self.dag.opcode(self.dag.operand(shl, 0)) == ISD::ZeroExtend
+            })?;
+        let zext_y = self.dag.operand(shl, 0);
+        let added = self.dag.value_type(zext_y).size_in_bits()
+            - self.dag.value_type(self.dag.operand(zext_y, 0)).size_in_bits();
+        if c > u128::from(added) {
+            return None;
+        }
+        let vt = self.dag.value_type(node);
+        let shifted = self.dag.get_node(ISD::Srl, vt, &[x, n1]);
+        Some(self.dag.get_node(logic, vt, &[shifted, zext_y]))
     }
 
     /// `visitSRL`: `srl (trunc (srl x, c1)), c2` is 0 or `trunc (srl x,

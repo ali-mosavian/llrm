@@ -412,13 +412,18 @@ fn sse(name: &str) -> Option<(String, Option<u32>, Option<u32>, Vec<char>)> {
         ("CVTTPS2DQ", "cvttps2dq", None),
         ("CVTTPD2DQ", "cvttpd2dq", None),
     ];
-    // The result's width is in the name: `CVTTSD2SIrr` 32 bits, `CVTTSD2SI64rr`
-    // 64.
-    const TRUNCATES: [(&str, &str, u32); 4] = [
+    // Float to integer, truncating (`CVTT`) or rounding as the mode says
+    // (`lrint`). The result's width is in the name: `CVTTSD2SIrr` 32 bits,
+    // `CVTTSD2SI64rr` 64.
+    const TO_INT: [(&str, &str, u32); 8] = [
         ("CVTTSD2SI64", "cvttsd2si", 64),
         ("CVTTSD2SI", "cvttsd2si", 32),
         ("CVTTSS2SI64", "cvttss2si", 64),
         ("CVTTSS2SI", "cvttss2si", 32),
+        ("CVTSD2SI64", "cvtsd2si", 64),
+        ("CVTSD2SI", "cvtsd2si", 32),
+        ("CVTSS2SI64", "cvtss2si", 64),
+        ("CVTSS2SI", "cvtss2si", 32),
     ];
     let letters_of = |tail: &str| -> Option<Vec<char>> {
         (!tail.is_empty() && tail.chars().all(|c| matches!(c, 'r' | 'm' | 'i'))).then(|| tail.chars().collect())
@@ -445,7 +450,7 @@ fn sse(name: &str) -> Option<(String, Option<u32>, Option<u32>, Vec<char>)> {
             found = Some((mnemonic.to_owned(), width, None, letters));
         }
     }
-    for (prefix, mnemonic, result) in TRUNCATES {
+    for (prefix, mnemonic, result) in TO_INT {
         if let Some(letters) = name.strip_prefix(prefix).and_then(letters_of) {
             found = Some((mnemonic.to_owned(), None, Some(result), letters));
         }

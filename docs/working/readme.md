@@ -5,6 +5,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | Doc | Holds |
 |---|---|
 | [cross-build](cross-build.md) | Building the llrm binaries for Linux, macOS and Windows on a Linux host: `tools/xbuild.sh`, the tool per target, the fast check, known limits |
+| [intrinsics-gen-card-2026-12-21](intrinsics-gen-card-2026-12-21.md) | `tools/intrinsics/gen.py` fails at base; `intrinsic_attrs.rs` holds 3 hand-edited rows; owner x87 |
 | [m16-builder-libm-card-2026-12-21](m16-builder-libm-card-2026-12-21.md) | The DAG builder misses `_sqrt` at m16: it builds a generic library table, not the target's; decide by 2027-01-14 |
 | [arm64-fminnum-card-2026-12-20](arm64-fminnum-card-2026-12-20.md) | arm64 calls fmin/fmax where the pin selects fminnm: FMinNum has no pin opcode; decide by 2027-01-14 |
 | [watcom-libcall-saves-card-2026-12-20](watcom-libcall-saves-card-2026-12-20.md) | A Watcom float libcall saves ECX/EDX a source call does not: 4 bytes a site; decide by 2027-01-14 |

@@ -790,6 +790,15 @@ impl<'a> TypeLegalizer<'a> {
                 let call = self.soft_c_call(name, &[arg], if wide { to } else { EVT::I32 }, op, to)?;
                 if to.size_in_bits() < 32 { self.dag.get_node(ISD::Truncate, to, &[call]) } else { call }
             }
+            op @ (ISD::LRint | ISD::LLRint | ISD::LRound | ISD::LLRound) => {
+                // `SoftenFloatOp_LRINT`, `_LLRINT`, `_LROUND`, `_LLROUND` (via
+                // `_Unary`): the routine over the softened operand, the
+                // integer result as it is.
+                let from = self.dag.value_type(self.dag.operand(node, 0));
+                let arg = self.softened_float(self.dag.operand(node, 0));
+                let name = self.rounding_routine(op, from)?;
+                self.soft_c_call(name, &[arg], self.dag.value_type(node), op, from)?
+            }
             ISD::CopyToReg if at == 2 => {
                 // `SoftenFloatOp_COPY_TO_REG`'s effect: the integer is copied.
                 let mut ops = self.dag.node(node).ops.clone();
@@ -812,6 +821,24 @@ impl<'a> TypeLegalizer<'a> {
         }
         self.replace_value_with(node, result);
         Ok(false)
+    }
+
+    /// `RTLIB::getLRINT` and its kin: the routine the target names for `op`
+    /// of a float of type `from`.
+    fn rounding_routine(
+        &self,
+        op: ISD,
+        from: EVT,
+    ) -> Result<&'static str, LegalizeError> {
+        self.tli
+            .libcall_name(op, from)
+            .ok_or(
+                LegalizeError::Unsupported {
+                    op,
+                    ty: from,
+                    what: "the target names no routine",
+                },
+            )
     }
 
     /// compiler-rt's float-to-integer routine (`RTLIB::getFPTOSINT`).
@@ -1478,7 +1505,7 @@ impl<'a> TypeLegalizer<'a> {
                     }
                 }
             }
-            ISD::LRint | ISD::LLRint => {
+            ISD::LRint | ISD::LLRint | ISD::LRound | ISD::LLRound => {
                 // `PromoteIntRes_XRINT`: the same rounding to the wider type.
                 let input = self.dag.operand(value, 0);
                 self.dag.get_node(self.dag.opcode(value), to, &[input])
@@ -2522,6 +2549,17 @@ impl<'a> TypeLegalizer<'a> {
                     })?;
                 let arg = self.softened_float(self.dag.operand(value, 0));
                 let call = self.soft_c_call(name, &[arg], vt, op, vt)?;
+                self.split_integer(call, half)
+            }
+            op @ (ISD::LRint | ISD::LLRint | ISD::LRound | ISD::LLRound) => {
+                // `ExpandIntRes_XROUND_XRINT`: the routine of the operand's
+                // type, its registers the halves.
+                let operand = self.dag.operand(value, 0);
+                let from = self.dag.value_type(operand);
+                let name = self.rounding_routine(op, from)?;
+                let soft = self.tli.types.type_action(from) == TypeAction::SoftenFloat;
+                let arg = if soft { self.softened_float(operand) } else { operand };
+                let call = self.soft_c_call(name, &[arg], vt, op, from)?;
                 self.split_integer(call, half)
             }
             op @ (ISD::SDiv | ISD::UDiv | ISD::SRem | ISD::URem) => {

@@ -95,6 +95,7 @@ mod shift_amount;
 mod shift_of_shifted_logic;
 mod shift_simplify;
 mod sign_bits_depth;
+mod srl_of_shifted_zext;
 mod srl_of_trunc;
 mod store_fp_const;
 mod store_load_forward;

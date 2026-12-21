@@ -188,6 +188,8 @@ pub fn pin_opcode(opcode: ISD) -> u16 {
         FRound => pin::FROUND,
         LRint => pin::LRINT,
         LLRint => pin::LLRINT,
+        // Always a routine's call by selection; no pattern names them.
+        LRound | LLRound => u16::MAX,
         FCopySign => pin::FCOPYSIGN,
         SetCC => pin::SETCC,
         Select => pin::SELECT,

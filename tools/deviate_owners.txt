@@ -24,6 +24,7 @@ arm64-lir
 midend
 translate
 # Sessions that markers name, mapped to their role: `session = role`. A session not listed here is an owner problem, refused even for a baselined id.
+arm64-deviate = arm64
 arm64-phi = arm64
 arm64-vec = arm64
 llrm-arm64 = arm64
