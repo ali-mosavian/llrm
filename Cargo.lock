@@ -328,6 +328,7 @@ dependencies = [
  "llrm-driver",
  "llrm-mir",
  "llrm-omf",
+ "llrm-sdag",
  "llrm-support",
  "llrm-target",
  "serde",
