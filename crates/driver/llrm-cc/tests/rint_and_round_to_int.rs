@@ -55,6 +55,7 @@ fn sse_rints_with_its_convert() {
 
 /// arm64 rounds in a register and converts (L994..L1010). A default of a call
 /// for every target once made its `llrint` a call of the routine.
+/// Its `lround` is a call: DEVIATE ARM64-LROUND (the pin: `fcvtas`).
 #[test]
 fn arm64_rints_with_its_instructions() {
     if !tools::needs("arm64-linux") {
@@ -151,6 +152,7 @@ const TARGETS: [(&str, &[&str]); 6] = [
 
 /// `lround` and `llround` of every precision compile to a call of the routine
 /// a C call of it spells, on every target.
+/// On arm64 that is DEVIATE ARM64-LROUND (the pin: `fcvtas`).
 #[test]
 fn lround_calls_the_routine_on_every_target() {
     for (target, flags) in TARGETS.into_iter().chain([("arm64-linux", &[][..])]) {

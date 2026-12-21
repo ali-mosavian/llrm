@@ -1588,10 +1588,11 @@ impl TargetLowering {
             Legal,
         );
         // L994..L1010: the roundings to an integer are instructions too.
-        // DEVIATE ARM64-LROUND: the pin's `fcvtas` for `lround`/`llround` is
-        // not selectable (the shared ids name no `LROUND`), so they call the
-        // routine. Exit: regenerate the ids with LROUND and LLROUND. Owner
-        // arm64-deviate. Review 2027-01-14.
+        // DEVIATE ARM64-LROUND arm64-deviate 2027-03-13 (or when the dagisel
+        // ids are regenerated with LROUND and LLROUND; review 2027-01-14):
+        // the pin selects `fcvtas` for `lround`/`llround`; ours calls the
+        // routine (before: a refusal), as the shared ids name no `LROUND`.
+        // A call against one instruction; no counted cell moves.
         t.set_ops(&[FRint, LRint, LLRint], &floats, Legal);
         t.set_ops(&[BitCast], &[MVT::I16], Custom);
         for vt in floats {
