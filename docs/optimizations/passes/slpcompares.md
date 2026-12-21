@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/slpcompares.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/slpcompares.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/slpcompares.rs sha256:e5676f33a096664a68a2e4b9949fb781ee7d44e72a9f189ca52254ae8e21d5be -->
+<!-- src: crates/opt/llrm-transforms/src/slpcompares.rs sha256:68548d60ef18cf4cf8aa15e26b0e4877c847e7ebfe4c8e0724fe2290182994ab -->
 
 # slpcompares
 
@@ -11,10 +11,10 @@ it a compare of one integer.
 ## How it works
 A conjunction (`and`, or `select c, x, false`, of one block) whose
 conjuncts include `icmp eq (load p+k), c_k` for adjacent cells of one
-pointer is `icmp eq (load p), C`, `C` the constants little-endian. The
-leaves are the one-use compares of a one-use load; a leaf stands for the
-whole conjunction only through `and`s, so a leaf under an `or` is left
-alone. The widest chunk of 8 or 4 bytes is taken from the lowest cell,
+pointer is `icmp eq (load p), C`, `C` the constants in the layout's byte
+order. The leaves are the one-use compares of a one-use load; a leaf stands
+for the whole conjunction only through `and`s, so a leaf under an `or` is
+left alone. The widest chunk of 8 or 4 bytes is taken from the lowest cell,
 the rest tried again. Nothing between the first and the last load of a
 chunk may write memory, so the wide load can stand at the first. The first
 leaf of a chunk is replaced by the wide compare and the others by `true`,
