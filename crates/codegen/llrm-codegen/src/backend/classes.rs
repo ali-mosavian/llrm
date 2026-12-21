@@ -34,7 +34,7 @@
 //! # Used by
 //! `allocate.rs`, `coalesce.rs`, `constrain.rs`, `regclass.rs`, the spiller
 //! (`ssaspill.rs`), `floatalloc.rs`, `sharedstores.rs`,
-//! `loopslots.rs` and `peephole.rs`. `assemble.rs` builds them per module and
+//! `postralicm.rs` and `peephole.rs`. `assemble.rs` builds them per module and
 //! `flow.rs` hands them to each phase beside `Segments`; no pass reads
 //! another target's.
 

@@ -1,15 +1,17 @@
 """Cells where ours is worse than the best stored reference compiler, by tools/verdict.py.
 
-    python3 tools/bench/worse_cells.py RESULTS.json... [--bench bench]
+    python3 tools/bench/worse_cells.py RESULTS.json... [--bench bench] [--ratios]
 
 RESULTS are bench.py --json files (keys `program/language/level`, a program may be `parity/name`). A reference is a section
-`[compiler.LEVEL]` of the program's expected.toml. tools/verdict.py says whether bytes or clocks rule at a level; bytes are the m16 owner
+`[compiler.LEVEL]` of the program's expected.toml, at the level m16_owner_table.judged_by names (the BASICs have one, /O, stored as O2; no C
+reference has an -O3). A `judged` line counts the cells each level judged and `--ratios` lists ours over the best per cell. tools/verdict.py says whether bytes or clocks rule at a level; bytes are the m16 owner
 table's total (code + data; BASIC code + static). Only the judged axis lists a cell; data and static (data + bss, and a BASIC program's
 run-time arrays) worse than the best are printed as notes.
 A program with `references = false` is listed as "no ref"; a program with neither references nor that mark raises: a lookup that finds
 nothing must not read as "nothing worse".
 """
 
+import math
 import sys
 import tomllib
 from pathlib import Path
@@ -82,15 +84,51 @@ def point(row: dict, program: str, name: str, priced: bool = False) -> tuple[int
     return (counted["total"] if counted else None), row.get("priced_clocks" if priced else "clocks")
 
 
+def judge(key: str, ours: dict, found: dict) -> tuple[verdict.Verdict, bool]:
+    """(the verdict of a cell against `found`, whether it was read on priced clocks: only where ours and every reference carry them)."""
+    program, language, level = program_of(key), key.split("/")[-2], key.split("/")[-1]
+    priced = "priced_clocks" in ours and all("priced_clocks" in numbers for numbers in found.values())
+    return verdict.judge("x86-m16", level, point(ours, program, language, priced), {name: point(numbers, program, name, priced) for name, numbers in found.items()}), priced
+
+
+def stored(key: str, bench: Path) -> dict[str, dict] | None:
+    program, language, level = program_of(key), key.split("/")[-2], key.split("/")[-1]
+    return references(bench, program, language, m16_owner_table.judged_by(program, language, level, set())[2])
+
+
+def ratios(results: dict, bench: Path) -> list[tuple[str, verdict.Verdict]]:
+    """[(key, verdict)] of every judged cell, the widest margin first."""
+    out = []
+    for key, ours in results.items():
+        found = stored(key, bench) if key.split("/")[-2] in REFERENCES and "code_bytes" in ours else None
+        judged = judge(key, ours, found)[0] if found else None
+        if judged and judged.sign is not None and judged.best:
+            out.append((key, judged))
+    return sorted(out, key=lambda one: one[1].ours / one[1].best)
+
+
+def summary(judged: list[tuple[str, verdict.Verdict]]) -> list[str]:
+    """`judged Os: 32 cells, 0 worse, ours/best geomean 0.680, 0.376 to 0.986`, per level: the spread beside the mean."""
+    levels: dict[str, list] = {}
+    for key, one in judged:
+        levels.setdefault(key.rsplit("/", 1)[1], []).append(one)
+    lines = []
+    for level, cells in sorted(levels.items()):
+        ratio = [one.ours / one.best for one in cells]
+        mean = math.exp(sum(map(math.log, ratio)) / len(ratio)) if min(ratio) > 0 else 0.0
+        lines.append(f"judged {level}: {len(cells)} cells, {sum(one.sign > 0 for one in cells)} worse, ours/best geomean {mean:.3f}, {min(ratio):.3f} to {max(ratio):.3f}")
+    return lines
+
+
 def worse(results: dict, bench: Path) -> tuple[list[tuple], list[str], list[str]]:
     """([(key, [finding])], [programs without references], [what could not be judged]). A missing column is reported, never skipped:
     the next-best column would stand in for the best one and understate the gap."""
     rows, none, missing = [], [], []
     for key, ours in results.items():
-        program, language, level = program_of(key), key.split("/")[-2], key.split("/")[-1]
+        program, language = program_of(key), key.split("/")[-2]
         if language not in REFERENCES or "code_bytes" not in ours:
             continue
-        found = references(bench, program, language, level)
+        found = stored(key, bench)
         if found is None:
             none.append(program)
             continue
@@ -99,11 +137,9 @@ def worse(results: dict, bench: Path) -> tuple[list[tuple], list[str], list[str]
             missing.append(f"{key}: no stored {', '.join(absent)}")
         if not found:
             continue
-        # Ours and every reference in one unit: priced where all carry it; a stored reference measured before `priced_clocks` is read on clocks, with a note.
-        priced = "priced_clocks" in ours and all("priced_clocks" in numbers for numbers in found.values())
+        judged, priced = judge(key, ours, found)
         if "priced_clocks" in ours and not priced:
             missing.append(f"note: {key}: a stored reference has no priced_clocks (re-bless with bench.py --references --bless): judged on clocks")
-        judged = verdict.judge("x86-m16", level, point(ours, program, language, priced), {name: point(numbers, program, name, priced) for name, numbers in found.items()})
         findings = []
         if judged.sign is None:
             missing.append(f"{key}: unmeasured {judged.axis}")
@@ -126,9 +162,15 @@ if __name__ == "__main__":
         files = [file for file in files if file != str(bench)]
     failed = False
     for file in files:
-        rows, none, missing = worse(json.loads(Path(file).read_text()), bench)
+        results = json.loads(Path(file).read_text())
+        rows, none, missing = worse(results, bench)
+        judged = ratios(results, bench)
+        if "--ratios" in sys.argv:
+            for key, one in judged:
+                print(f"{key}\t{one.axis}\t{one.ours}\t{one.best}({one.who})\t{one.ours / one.best:.3f}")
         for key, findings in rows:
             print(key, "; ".join(findings))
+        print("\n".join(summary(judged)) or "judged: no cell")
         print("no ref:", ", ".join(none) or "-")
         for line in missing:
             print(line if line.startswith("note: ") else f"MISSING {line}")

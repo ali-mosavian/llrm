@@ -2298,13 +2298,12 @@ END SUB
 #[test]
 fn test_a_loop_reloads_the_invariants_the_registers_cannot_hold() {
     // Six invariants and a pointer need seven registers; m16 has six and BP.
-    // LoopSlots' `promoted` step used to park two invariants in `di` and BP
-    // (push before the loop, pop after); it is retired (its header, DEVIATE
-    // LS1), as the pin keeps no such register: the loop reloads them from [bp]
-    // each trip. Measured on this program (LLRM_DEBUG=cost, -O2): 819 ->
-    // 1015 executed instructions, 1 -> 200 reloads; over the 164 QB
-    // programs of bench/ and tests/run/qb (-O1, -O2, -Os) the retirement
-    // changes 1 or 2 functions and executes -0.000%.
+    // A retired step used to park two invariants in `di` and BP (push before
+    // the loop, pop after); the pin keeps no such register: the loop reloads
+    // them from [bp] each trip. Measured on this program (LLRM_DEBUG=cost,
+    // -O2): 819 -> 1015 executed instructions, 1 -> 200 reloads; over the
+    // 164 QB programs of bench/ and tests/run/qb (-O1, -O2, -Os) the
+    // retirement changes 1 or 2 functions and executes -0.000%.
     let directory = tempfile::TempDir::new().unwrap();
     let basic = written(
         &directory,

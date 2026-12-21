@@ -22,7 +22,7 @@ step is measured.
 | 7 | Row 45 PeepholeOptimizer pre-RA ([plan](row45-plan.md)); retire each post-RA rule group it makes dead, and one window walk for the rest | 41.9 (Peephole 73.7 less steps 1, 2, 4, 5, 6) | 1.0 | 40.9 | 11-06 first piece, rest 11-20 |
 | 8 | `BranchFolder` + `MachineBlockPlacement` for `jumps::ControlFlow` (row 82 plan; w-2 owns BranchFolder, cost and completion; tail duplication rows 34/83 and placement row 90 are splitkit's, split agreed in writing) | 17.6 | 5.9 | 11.7 | 11-13 |
 | 9 | `X86FPStackifier` cost, see [fp-stackifier-plan](fp-stackifier-plan.md); not a switch-over (the allocator route is the default); `FloatAlloc` + `FloatPrep` (inputs agreed with sdag-d: x87 emitter 11-20, sdag-b: SD6 fpstack contract) | 32.8 | 1.7 | 31.1 | plan 11-06, code 11-20 |
-| 10 | Retire `LoopSlots`, `SharedConstants` (no pin counterpart) | 5.4 | 0 | 5.4 | 11-13 premise |
+| 10 | Retire `SharedConstants` (no pin counterpart); `LoopSlots` is retired, `PostRaLicm` does its work | 5.4 | 0 | 5.4 | 11-13 premise |
 | 11 | Row 65 Machine Scheduler replaces `PressureSink` | 4.8 | 10.4 | -5.6 | 11-06 |
 
 The upper bounds sum to 117 M against an excess of 99.4 M (the scheduler adds 5.6 M); the bucket reaches

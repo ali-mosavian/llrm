@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/lanes.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/lanes.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/lanes.rs sha256:a4a1fad275b4918f147c1a381f2d49328ede53a40a7240e67e8f8afcd2294a73 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/lanes.rs sha256:3240c0fa423d273b97d241e3b61eb3d30a935b5ce1d1c697b6bd4d3796e081e0 -->
 
 # lanes
 
@@ -47,5 +47,5 @@ No example: a bit set type. `liveness.rs` shows what it holds.
 
 ## Used by
 `liveness`, `peephole` and its sub-passes (`copysink`, `postrasink`,
-`regthrash`, `exactaddress`, `sharedstores`), `loopslots`,
+`regthrash`, `exactaddress`, `sharedstores`), `postralicm`,
 `schedule`, `parcopy`, and `peep/guards`, `peep/walk`, `peep/make`.

@@ -245,7 +245,7 @@ flowchart TB
   c["<b>ParallelCopy</b>"]:::mid
   d["<b>Prologue</b>"]:::mid
   e["<b>Peephole</b>"]:::mid
-  f["<b>LoopSlots</b>"]:::mid
+  f["<b>PostRaLicm</b>"]:::mid
   g["<b>Scheduler</b>"]:::mid
   h["<b>ControlFlow</b>"]:::mid
   a --> b

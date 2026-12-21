@@ -44,7 +44,7 @@ The flags are rows of `PASSES` in [`flags.rs`](https://github.com/ali-mosavian/l
 | `candidates` | `NAME: spiller X / Y, allocator alone X / Y`: `route_cost` then the other measure |
 | `cost` | `NAME executes I instructions, M memory operands; R reloads, S spill stores, T remats; ...` for the kept function |
 | `pressure` | the MIR spill model's forecast beside the allocator's reloads, stores and remats |
-| `traffic` | frame traffic in loops by cause, before `LoopSlots` |
+| `traffic` | frame traffic in loops by cause, before `PostRaLicm` |
 | `regclass` | points the classes cannot hold, after each early phase and entering `RegAlloc` |
 | `size` | instruction count of the kept function |
 | `time` | spans by own time; the allocator's are `regalloc *`, `spill *`, `split *`, `ssa *`, `intervals *`, `facts *` |

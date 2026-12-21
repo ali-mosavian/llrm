@@ -63,7 +63,7 @@
 //! `schedule_tests.rs` (P6 profile).
 //!
 //! # Runs
-//! Once per body, the machine phase after `loopslots` and before `jumps`
+//! Once per body, the machine phase after `postralicm` and before `jumps`
 //! (`flow::machine_with`), in every machine at every -O level. A body is
 //! returned unchanged, sharing its instructions, when nothing moved, and for an
 //! in-order profile without Pentium pairing (the 386 and 486).

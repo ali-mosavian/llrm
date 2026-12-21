@@ -67,7 +67,6 @@ Query side (BasicAA, TBAA, CaptureTracking) stays: BasicAA `alias_check` is 20 M
 | DAG builder and emitter sites over 2 M (combiner 3.4, `delete_dead` 3.2, CSE `hash_one` 2.9 + intern 2.0, schedule 2.3, TypeLegalizer 2.3, `Selector::select` 2.3, `live_users` 2.0 + iterator 2.0) | not llrm-only: each is the pin's translated pass; no rule, no cut owed | w9 | 0 |
 | DAG CSE key (`Vec<EVT>`, `Vec<SDValue>` hashed as owned Vecs) | REPLACE by hash-of-parts without allocating, as FoldingSetNodeID hashes in place; after the DAG default flip (w12) | w9 | about -3 incl |
 | D-I stable-load remat (`remat::values`, `bodyfacts::_stable_loads_*`), off by default | DEVIATE: costs 6.6, buys corpus -1.2..-1.6% bytes if on (stable-loads.md); exit 2026-11-13: translate as an invariant-load flag (X86InstrInfo's rule) or DELETE | w13 | -6.6 if deleted, corpus bytes +0.4% |
-| LoopSlots 1.3 | DEVIATE for segment registers (ES set once before a string-move loop); REPLACE the rest by the pin's region split around the loop | w13 | up to -1.3, unknown until an objsweep with it off |
 | SharedConstants 2.0 | REPLACE by MachineCSE (precse) once phi constant operands are candidates (#4699, #4700) | w13 | up to -2.0 |
 | `constrain.rs` `constrained`/`required` | REPLACE by operand register classes and physreg-copy handling; needs the allocator to take class constraints | w13 | unknown, needs a profile of it alone |
 | `shadow.rs` (`greedy_rewritten` harness) | DELETE after the dag default flip and Phase 6 | w12 flips, w13 deletes | tooling, 0 Ir |
