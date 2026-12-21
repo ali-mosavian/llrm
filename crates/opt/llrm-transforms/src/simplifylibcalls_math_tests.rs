@@ -841,3 +841,64 @@ fn test_pow_of_a_constant_stays_unless_every_guard_holds() {
     assert!(run("define double @f(double %x) {\nb0:\n  %r = call nnan afn double @pow(double 3.0, double %x)\n  ret double %r\n}\n")[0]
         .contains("@pow("));
 }
+
+/// `pow(x, +-0.5)` that reads memory is the `sqrt` call (`getSqrtCall`), never
+/// `llvm.sqrt`: the call sets errno as the `pow` did. Before, it stayed a
+/// `pow`.
+#[test]
+fn test_pow_to_a_half_that_reads_memory_is_the_sqrt_call() {
+    let pow = |names: &[&'static str], flags: &str, exponent: &str| {
+        run_stating(
+            names,
+            &format!(
+                "define double @f(double %x) {{\nb0:\n  %r = tail call {flags} double @pow(double %x, double {exponent})\n  ret double %r\n}}\n"
+            ),
+        )
+    };
+    assert_eq!(
+        pow(&["sqrt"], "ninf", "0.5"),
+        lines(&[
+            "%0 = call ninf double @sqrt(double %x)",
+            "%1 = tail call ninf double @llvm.fabs.f64(double %0)",
+            "ret double %1"
+        ])
+    );
+    // nsz: no fabs, and the tail kind lands on the sqrt call.
+    assert_eq!(
+        pow(&["sqrt"], "ninf nsz", "0.5"),
+        lines(&["%0 = tail call ninf nsz double @sqrt(double %x)", "ret double %0"])
+    );
+    assert_eq!(
+        pow(&["sqrt"], "afn ninf nsz", "-0.5"),
+        lines(&[
+            "%0 = tail call ninf nsz afn double @sqrt(double %x)",
+            "%1 = fdiv ninf nsz afn double 1.000000e+00, %0",
+            "ret double %1"
+        ])
+    );
+}
+
+/// Each guard of the sqrt call: the base not an infinity (`ninf`, or known
+/// finite), `afn` or `reassoc` for -0.5, the stated routine, a runtime that
+/// has `sqrt`. A call that reads memory is never `llvm.sqrt`.
+#[test]
+fn test_pow_to_a_half_that_reads_memory_stays_unless_every_guard_holds() {
+    let function = |flags: &str, exponent: &str| {
+        format!(
+            "define double @f(double %x) {{\nb0:\n  %r = call {flags} double @pow(double %x, double {exponent})\n  ret double %r\n}}\n"
+        )
+    };
+    let stays = |lines: Vec<String>| lines.iter().any(|line| line.contains("@pow("));
+    assert!(stays(run_stating(&["sqrt"], &function("nsz", "0.5"))));
+    assert!(stays(run_stating(&["sqrt"], &function("ninf nsz", "-0.5"))));
+    assert!(stays(run(&function("ninf", "0.5"))));
+    let lacking = std::rc::Rc::new(Runtime { unavailable: vec![LibFunc::Sqrt], ..Runtime::default() });
+    assert!(stays(run_on(lacking, stated(&["sqrt"]), &function("ninf", "0.5"))));
+    // A base known finite: no `ninf` on the call.
+    let finite = run_stating(
+        &["sqrt"],
+        "define double @f(double %x) {\nb0:\n  %a = fadd nnan ninf double %x, 1.0\n  %r = call double @pow(double %a, double 0.5)\n  ret double %r\n}\n",
+    );
+    assert!(!stays(finite.clone()) && finite.iter().any(|line| line.contains("@sqrt(")), "{finite:?}");
+    assert!(!finite.iter().any(|line| line.contains("llvm.sqrt")));
+}

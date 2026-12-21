@@ -12,14 +12,15 @@
 //! `ldexp(1, n)`, `llvm.ldexp` where the call does not access memory;
 //! `pow(2 ** n, x)` is `exp2(n * x)`, `llvm.exp2` or the stated routine;
 //! `pow(10, x)` is `exp10(x)` where the runtime has it (Darwin's alone);
-//! `pow(c, x)` is `exp2(log2(c) * x)` under `afn` and `nnan`.
+//! `pow(c, x)` is `exp2(log2(c) * x)` under `afn` and `nnan`. `pow(x, +-0.5)`
+//! of a call that reads memory is the `sqrt` call, where the base is not an
+//! infinity.
 //!
 //! # Deviations
-//! - D8: `powi` and the `pow` to `powf` shrink are untranslated. A `pow` that
-//!   accesses memory is left past `pow(x, +-1)`, `pow(x, +-0)` and `pow(x, 1)`
-//!   (`getSqrtCall` emits the `sqrt` call).
+//! - D8: `powi` and the `pow` to `powf` shrink are untranslated.
 
 use llrm_mir::apfloat::{ApFloat, IEEE_DOUBLE, semantics_of};
+use llrm_mir::fpclass::FC_INF;
 use llrm_mir::fpclass::RoundingMode;
 use llrm_mir::libfunc::{LibFunc, TargetLibraryInfo};
 use llrm_mir::memory;
@@ -27,6 +28,8 @@ use llrm_mir::module::{Operand, ValueDef};
 use llrm_mir::opcode::{BinaryOp, Flags, FloatPredicate, Opcode, Tail};
 use llrm_mir::passes::{Outer, Unit};
 use llrm_mir::types::FloatKind;
+use llrm_mir::valuetracking::Query;
+use llrm_mir::valuetracking::fp::compute_known_fp_class;
 
 use super::math::{
     Call, Family, arguments, call_of, carried_attributes, emittable, exp2_of, float_call, float_fn, fmul, intrinsic,
@@ -53,9 +56,9 @@ pub(super) fn pow(
     if let Some(made) = replace_with_exp(unit, site, outer, &call, base, exponent, memory_free) {
         return Some(Rewrite::Value(made));
     }
-    let exponent_value = value_of(unit, exponent)?;
+    let value = value_of(unit, exponent)?;
     // pow(x, -1.0) -> 1.0 / x
-    if exponent_value == -1.0 {
+    if value == -1.0 {
         let one = constant(unit, 1.0);
         return Some(Rewrite::Value(place(
             unit,
@@ -67,18 +70,15 @@ pub(super) fn pow(
         )));
     }
     // pow(x, +/-0.0) -> 1.0
-    if exponent_value == 0.0 {
+    if value == 0.0 {
         return Some(Rewrite::Value(constant(unit, 1.0)));
     }
     // pow(x, 1.0) -> x
-    if exponent_value == 1.0 {
+    if value == 1.0 {
         return Some(Rewrite::Value(base));
     }
-    if !memory_free {
-        return None;
-    }
     // pow(x, 2.0) -> x * x
-    if exponent_value == 2.0 {
+    if value == 2.0 && memory_free {
         return Some(Rewrite::Value(place(
             unit,
             site,
@@ -88,7 +88,7 @@ pub(super) fn pow(
             call.flags,
         )));
     }
-    pow_to_sqrt(unit, site, &call, base, exponent_value)
+    pow_to_sqrt(unit, site, &call, base, value, memory_free)
 }
 
 /// `replacePowWithExp`.
@@ -267,6 +267,7 @@ fn pow_to_sqrt(
     call: &Call,
     base: Operand,
     exponent: f64,
+    memory_free: bool,
 ) -> Option<Rewrite> {
     if exponent != 0.5 && exponent != -0.5 {
         return None;
@@ -277,10 +278,22 @@ fn pow_to_sqrt(
         return None;
     }
     let (flags, ty) = (call.flags, call.ty);
+    // pow(-inf, 0.5) is +inf and sets no errno, sqrt(-inf) sets it: a pow that
+    // reads memory needs a base that is not an infinity.
+    if !memory_free && !flags.contains(Flags::NINF) && !never_infinite(unit, site, base) {
+        return None;
+    }
     let signed_zero = !flags.contains(Flags::NSZ);
     // copyFlags lands on the outermost call.
-    let mut result =
-        unary_intrinsic(unit, site, "sqrt", base, ty, flags, if signed_zero { Tail::None } else { call.tail });
+    let inner_tail = if signed_zero { Tail::None } else { call.tail };
+    let mut result = if memory_free {
+        unary_intrinsic(unit, site, "sqrt", base, ty, flags, inner_tail)
+    } else {
+        // getSqrtCall: the call of the stated routine, with no attributes of
+        // the pow's own.
+        let func = float_fn(unit, site, Family::SQRT, call.kind, true)?;
+        float_call(unit, site, func, vec![base], ty, Carried { flags, tail: inner_tail, ..Carried::default() })
+    };
     if signed_zero {
         // The signed-zero base: fabs(sqrt(x)).
         result = unary_intrinsic(unit, site, "fabs", result, ty, flags, call.tail);
@@ -298,4 +311,18 @@ fn pow_to_sqrt(
         result = place(unit, site, Opcode::Binary(BinaryOp::FDiv), ty, vec![one, result], flags);
     }
     Some(Rewrite::Value(result))
+}
+
+/// `isKnownNeverInfinity` of `base`, asked at the call.
+fn never_infinite(
+    unit: &Unit,
+    site: &Site,
+    base: Operand,
+) -> bool {
+    let query = Query {
+        globals: site.env.globals,
+        cxt: Some(site.call),
+        ..Query::bare(unit.context, unit.function, unit.layout)
+    };
+    compute_known_fp_class(&query, base, FC_INF, 0).is_known_never_infinity()
 }
