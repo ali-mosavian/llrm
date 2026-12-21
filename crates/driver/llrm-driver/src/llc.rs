@@ -734,6 +734,14 @@ fn options_for(
                         .map(|name| (name.to_owned(), number, pattern.replace('*', name))),
                 );
         }
+        // The math routines wherever the runtime is a hosted one (an ELF link:
+        // glibc), as the compare routines.
+        let stated = stated.map(|mut names| {
+            if format == "elf" {
+                names.extend(llrm_mir::libfunc::HOSTED_MATH);
+            }
+            names
+        });
         if let Some(names) = stated {
             options.pipeline.library =
                 llrm_mir::libfunc::Routine::stated(names, |name| pattern.replace('*', name), number);
@@ -889,11 +897,13 @@ mod options_tests {
         let symbols: Vec<_> = sysv.pipeline.library.iter().map(|routine| routine.symbol.as_str()).collect();
         assert_eq!(symbols, ["_strlen", "_memcmp", "_bcmp"]);
         // x86-64 Linux: `memcmp` and `bcmp` (`memcmp(p, q, n) == 0` stayed a
-        // `memcmp` call there); its `strlen` is not stated. A DOS object states
-        // none: Watcom's library has no `bcmp`.
+        // `memcmp` call there) and the math routines; its `strlen` is not
+        // stated. A DOS object states none: Watcom's library has no
+        // `bcmp`.
         let long = options(&["-m64", "-mabi=sysv"], "elf");
         let symbols: Vec<_> = long.pipeline.library.iter().map(|routine| routine.symbol.as_str()).collect();
-        assert_eq!(symbols, ["memcmp", "bcmp"]);
+        let hosted = llrm_mir::libfunc::HOSTED_COMPARE.into_iter().chain(llrm_mir::libfunc::HOSTED_MATH);
+        assert_eq!(symbols, hosted.collect::<Vec<_>>());
     }
 }
 

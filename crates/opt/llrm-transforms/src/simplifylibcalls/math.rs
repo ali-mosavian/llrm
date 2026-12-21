@@ -1,22 +1,16 @@
-//! The floating-point arms of `LibCallSimplifier` that form no library
-//! symbol, at d1106deb71cc: `optimizeFloatingPointLibCall` (:4146),
-//! `optimizeSymmetric` (:3147), `optimizeSqrt` (:2915) and the `llvm.pow` and
-//! `llvm.sqrt` cases of `optimizeCall` (:4346); `optimizePow` is `pow.rs`.
+//! The floating-point arms of `LibCallSimplifier` but `pow`'s (`pow.rs`), at
+//! d1106deb71cc: `optimizeFloatingPointLibCall` (:4146), `optimizeSymmetric`
+//! (:3147), `optimizeSqrt` (:2915) and the `llvm.pow` and `llvm.sqrt` cases of
+//! `optimizeCall` (:4346); and what the arms share: the intrinsic and library
+//! calls they form, `isLibFuncEmittable` and `hasFloatFn`.
 //!
 //! `cos`/`cosh` of `-x`, `fabs(x)` or `copysign(x, y)` are of `x`; `sin`,
 //! `sinh`, `tan`, `tanh` and `erf` of `-x` are the negated call of `x`.
-//! `pow(1, x)` and `pow(x, +-0)` are 1, `pow(x, 1)` is `x`, `pow(x, -1)` is
-//! `1 / x`; where the call does not access memory `pow(x, 2)` is `x * x` and
-//! `pow(x, +-0.5)` is `llvm.sqrt`. `llvm.sqrt.f64` of an extended `float` read
-//! only as `float` is `llvm.sqrt.f32`, and `sqrt(x * x)` and
-//! `sqrt(x * x * y)` of fast operations are `fabs`.
+//! `llvm.sqrt.f64` of an extended `float` read only as `float` is
+//! `llvm.sqrt.f32`, and `sqrt(x * x)` and `sqrt(x * x * y)` of fast operations
+//! are `fabs`.
 //!
 //! # Deviations
-//! - D8: `replacePowWithExp`, `powi` and the `pow` to `powf` shrink form a
-//!   library symbol or are `powi`: a `pow` with a constant base but 1, or a
-//!   fast `pow` of a fast `exp` or `exp2`, is left as it is. A `pow` that
-//!   accesses memory is left past `pow(x, +-1)`, `pow(x, +-0)` and `pow(x, 1)`
-//!   (`getSqrtCall` emits the `sqrt` call).
 //! - D9: the `sqrt` call to `sqrtf` shrink, `mergeSqrtToExp`, `sin`/`cos` to
 //!   `llvm.sin`/`llvm.cos`, `fabs`/`fmin`/`fmax`/`scalbn`/`fmod` to their
 //!   intrinsics and every other math arm are untranslated. Vectors are left
@@ -24,16 +18,17 @@
 //! - D10: a call in `sysvcc` is a C call (`isCallingConvCCompatible` names
 //!   `ccc` only): x86-32 Linux writes every call so, and no pin triple does.
 
+use llrm_mir::edit::Position;
 use llrm_mir::intrinsics::{FloatBinary, FloatFunction, Intrinsic, mangle};
 use llrm_mir::libfunc::LibFunc;
 use llrm_mir::memory::{self, Effects};
-use llrm_mir::module::Operand;
+use llrm_mir::module::{InstId, Operand};
 use llrm_mir::opcode::{Attribute, BinaryOp, CallInfo, CastOp, Flags, Opcode, Tail};
 use llrm_mir::passes::{Outer, Unit};
 use llrm_mir::types::{FloatKind, Type, TypeId};
 use llrm_mir::valuetracking::{Query, pattern};
 
-use super::{Rewrite, Site};
+use super::{Carried, NewCall, Rewrite, Site, emit_carrying};
 use crate::floatfold::{float, float_constant};
 
 /// What the call being simplified is, as the builder reads it.
@@ -101,7 +96,31 @@ fn call_before(
     place(unit, site, Opcode::Call(Box::new(info)), ty, operands, flags)
 }
 
-/// `B.CreateUnaryIntrinsic(fabs | sqrt, x)` with the flags `flags`.
+/// `B.CreateIntrinsic(name, overloads, args)` with the flags `flags`.
+pub(super) fn intrinsic(
+    unit: &mut Unit,
+    site: &Site,
+    name: &str,
+    overloads: &[TypeId],
+    args: Vec<Operand>,
+    returns: TypeId,
+    flags: Flags,
+    tail: Tail,
+) -> Operand {
+    let parameters: Vec<TypeId> =
+        args.iter().map(|arg| unit.function.operand_type(unit.context, *arg).expect("a typed argument")).collect();
+    let function_type = unit.context.types.intern(Type::Function { returns, parameters, variadic: false });
+    let suffix: Vec<String> = overloads.iter().map(|ty| mangle(&unit.context.types, *ty)).collect();
+    let declared = unit.declared.declare(&format!("llvm.{name}.{}", suffix.join(".")), function_type);
+    let pointer = unit.context.types.ptr(0);
+    let callee = Operand::Constant(unit.context.constant(llrm_mir::context::Constant {
+        ty: pointer,
+        kind: llrm_mir::context::ConstantKind::Global(declared),
+    }));
+    call_before(unit, site, callee, function_type, 0, args, returns, flags, tail)
+}
+
+/// `B.CreateUnaryIntrinsic(name, x)` with the flags `flags`.
 pub(super) fn unary_intrinsic(
     unit: &mut Unit,
     site: &Site,
@@ -111,15 +130,7 @@ pub(super) fn unary_intrinsic(
     flags: Flags,
     tail: Tail,
 ) -> Operand {
-    let function_type =
-        unit.context.types.intern(Type::Function { returns: ty, parameters: vec![ty], variadic: false });
-    let declared = unit.declared.declare(&format!("llvm.{name}.{}", mangle(&unit.context.types, ty)), function_type);
-    let pointer = unit.context.types.ptr(0);
-    let callee = Operand::Constant(unit.context.constant(llrm_mir::context::Constant {
-        ty: pointer,
-        kind: llrm_mir::context::ConstantKind::Global(declared),
-    }));
-    call_before(unit, site, callee, function_type, 0, vec![x], ty, flags, tail)
+    intrinsic(unit, site, name, &[ty], vec![x], ty, flags, tail)
 }
 
 pub(super) fn one_use(
@@ -132,14 +143,15 @@ pub(super) fn one_use(
     )
 }
 
-/// Whether the call does not access memory (`doesNotAccessMemory`).
+/// Whether the call `inst` does not access memory (`doesNotAccessMemory`); an
+/// `intrinsic` does not.
 pub(super) fn no_memory(
     unit: &Unit,
-    site: &Site,
     outer: &Outer,
+    inst: InstId,
     intrinsic: bool,
 ) -> bool {
-    intrinsic || memory::of(unit.context, outer.callees(), unit.function, site.call) == Effects::NONE
+    intrinsic || memory::of(unit.context, outer.callees(), unit.function, inst) == Effects::NONE
 }
 
 /// What the rewrite of the call left unread: the operand the pin's worklist
@@ -389,4 +401,83 @@ pub(super) fn emittable(
             .function()
             .is_some_and(|function| site.info.is_valid_proto_for_lib_func(&unit.context.types, function.ty, func)),
     }
+}
+
+/// A library function in its three precisions, as `hasFloatFn` takes them.
+#[derive(Clone, Copy)]
+pub(super) struct Family {
+    double: LibFunc,
+    float: LibFunc,
+    long: LibFunc,
+}
+
+impl Family {
+    pub(super) const EXP: Self = Self { double: LibFunc::Exp, float: LibFunc::Expf, long: LibFunc::Expl };
+    pub(super) const EXP2: Self = Self { double: LibFunc::Exp2, float: LibFunc::Exp2f, long: LibFunc::Exp2l };
+
+    /// The function of the precision `kind`: `float`, `double`, or the rest as
+    /// `long double`.
+    fn of(
+        self,
+        kind: FloatKind,
+    ) -> LibFunc {
+        match kind {
+            FloatKind::Float => self.float,
+            FloatKind::Double => self.double,
+            _ => self.long,
+        }
+    }
+}
+
+/// `hasFloatFn`: the function of `family` at `kind`, where it is emittable.
+/// For a call to form it (`formed_call`), also where the compile states the
+/// routine.
+pub(super) fn float_fn(
+    unit: &mut Unit,
+    site: &Site,
+    family: Family,
+    kind: FloatKind,
+    formed_call: bool,
+) -> Option<LibFunc> {
+    let func = family.of(kind);
+    let stated = !formed_call || site.routines.iter().any(|one| one.standard == func.standard_name());
+    (stated && emittable(unit, site, func)).then_some(func)
+}
+
+/// `emitUnaryFloatFnCall`: the call of `func` on `args`, from a `func` that
+/// `float_fn` found for a formed call.
+pub(super) fn float_call(
+    unit: &mut Unit,
+    site: &Site,
+    func: LibFunc,
+    args: Vec<Operand>,
+    returns: TypeId,
+    carried: Carried,
+) -> Operand {
+    let params =
+        args.iter().map(|arg| unit.function.operand_type(unit.context, *arg).expect("a typed argument")).collect();
+    let new = NewCall { standard: func.standard_name(), args, returns, params };
+    let call = emit_carrying(unit, site.routines, site.info, new, carried, Position::Before(site.call))
+        .expect("a routine the compile states");
+    Operand::Value(unit.function.instruction(call).result.expect("a result"))
+}
+
+/// `Carried` with the attributes of the call `inst`, but `speculatable`: a
+/// library call is not.
+pub(super) fn carried_attributes(
+    unit: &Unit,
+    inst: InstId,
+    mut carried: Carried,
+) -> Carried {
+    if let Opcode::Call(info) = &unit.function.instruction(inst).opcode {
+        carried.attrs = info
+            .attrs
+            .iter()
+            .filter(|attr| !matches!(attr, Attribute::Flag(name) if name == "speculatable"))
+            .cloned()
+            .collect();
+        carried.return_attrs = info.return_attrs.clone();
+        carried.argument_attrs = info.argument_attrs.clone();
+    }
+    carried
 }

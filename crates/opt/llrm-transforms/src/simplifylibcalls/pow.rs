@@ -2,15 +2,31 @@
 //! `replacePowWithExp` (:2248) and `replacePowWithSqrt` (:2441) it calls.
 //!
 //! The builders it shares with the other floating-point arms are `math.rs`'s.
+//!
+//! `pow(1, x)` and `pow(x, +-0)` are 1, `pow(x, 1)` is `x`, `pow(x, -1)` is
+//! `1 / x`; where the call does not access memory `pow(x, 2)` is `x * x` and
+//! `pow(x, +-0.5)` is `llvm.sqrt`. `pow(exp(x), y)` and `pow(exp2(x), y)` of
+//! fast calls, the inner one used once, are `exp(x * y)` and `exp2(x * y)`:
+//! `llvm.exp` or `llvm.exp2` where the inner call does not access memory, else
+//! a call of the routine the compile states.
+//!
+//! # Deviations
+//! - D8: `replacePowWithExp`'s constant-base arms, `powi` and the `pow` to
+//!   `powf` shrink are untranslated: a `pow` with a constant base but 1 is left
+//!   as it is. A `pow` that accesses memory is left past `pow(x, +-1)`, `pow(x,
+//!   +-0)` and `pow(x, 1)` (`getSqrtCall` emits the `sqrt` call).
 
-use llrm_mir::libfunc::LibFunc;
+use llrm_mir::libfunc::{LibFunc, TargetLibraryInfo};
 use llrm_mir::memory;
-use llrm_mir::module::Operand;
+use llrm_mir::module::{Operand, ValueDef};
 use llrm_mir::opcode::{BinaryOp, Flags, FloatPredicate, Opcode, Tail};
 use llrm_mir::passes::{Outer, Unit};
 
-use super::math::{Call, arguments, call_of, no_memory, one_use, place, unary_intrinsic, value_of};
-use super::{Rewrite, Site};
+use super::math::{
+    Call, Family, arguments, call_of, carried_attributes, emittable, float_call, float_fn, intrinsic, no_memory,
+    one_use, place, unary_intrinsic, value_of,
+};
+use super::{Carried, Rewrite, Site};
 use crate::floatfold::float_constant;
 
 /// `optimizePow`.
@@ -27,7 +43,11 @@ pub(super) fn pow(
     if value_of(unit, base) == Some(1.0) {
         return Some(Rewrite::Value(base));
     }
-    if constant_base(unit, outer, base, &call) {
+    if let Some(made) = replace_with_exp(unit, site, outer, &call, base, exponent) {
+        return Some(Rewrite::Value(made));
+    }
+    // D8: the constant bases `replacePowWithExp` turns into a library call.
+    if value_of(unit, base).is_some() {
         return None;
     }
     let exponent_value = value_of(unit, exponent)?;
@@ -51,7 +71,7 @@ pub(super) fn pow(
     if exponent_value == 1.0 {
         return Some(Rewrite::Value(base));
     }
-    if !no_memory(unit, site, outer, intrinsic) {
+    if !no_memory(unit, outer, site.call, intrinsic) {
         return None;
     }
     // pow(x, 2.0) -> x * x
@@ -68,32 +88,66 @@ pub(super) fn pow(
     pow_to_sqrt(unit, site, &call, base, exponent_value)
 }
 
-/// What `replacePowWithExp` may turn into a library call: a constant base, or
-/// a fast `exp` or `exp2` of one use under a fast `pow`.
-fn constant_base(
-    unit: &Unit,
+/// `replacePowWithExp`.
+fn replace_with_exp(
+    unit: &mut Unit,
+    site: &Site,
     outer: &Outer,
-    base: Operand,
     call: &Call,
-) -> bool {
-    if value_of(unit, base).is_some() {
-        return true;
+    base: Operand,
+    exponent: Operand,
+) -> Option<Operand> {
+    pow_of_exp(unit, site, outer, call, base, exponent)
+}
+
+/// `pow(exp(x), y)` is `exp(x * y)`, and `pow(exp2(x), y)` is `exp2(x * y)`:
+/// the one transcendental call is cheaper, and it takes the place of the
+/// inner one, which goes (it may set `errno`, so nothing else would remove it).
+/// Only fast calls, and an inner one the `pow` alone reads.
+fn pow_of_exp(
+    unit: &mut Unit,
+    site: &Site,
+    outer: &Outer,
+    call: &Call,
+    base: Operand,
+    exponent: Operand,
+) -> Option<Operand> {
+    let Operand::Value(inner_result) = base else { return None };
+    let ValueDef::Instruction(inner) = unit.function.value(inner_result).def else { return None };
+    if !call.flags.contains(Flags::FAST) || !one_use(unit, base) {
+        return None;
     }
-    let Operand::Value(value) = base else { return false };
-    let llrm_mir::module::ValueDef::Instruction(def) = unit.function.value(value).def else { return false };
-    if !call.flags.contains(Flags::FAST)
-        || !one_use(unit, base)
-        || !unit.function.instruction(def).flags.contains(Flags::FAST)
-    {
-        return false;
+    let inner_call = unit.function.instruction(inner);
+    if !matches!(inner_call.opcode, Opcode::Call(_)) || !inner_call.flags.contains(Flags::FAST) {
+        return None;
     }
-    let func = memory::callee(unit.context, unit.function, def)
+    let argument = inner_call.operands[0];
+    let func = memory::callee(unit.context, unit.function, inner)
         .and_then(|id| outer.globals.get(id.0 as usize))
-        .and_then(|one| llrm_mir::libfunc::TargetLibraryInfo::get_lib_func_by_name(one.name.as_deref()?));
-    matches!(
-        func,
-        Some(LibFunc::Exp | LibFunc::Expf | LibFunc::Expl | LibFunc::Exp2 | LibFunc::Exp2f | LibFunc::Exp2l)
-    )
+        .and_then(|one| TargetLibraryInfo::get_lib_func_by_name(one.name.as_deref()?))?;
+    let (family, name) = match func {
+        LibFunc::Exp | LibFunc::Expf | LibFunc::Expl => (Family::EXP, "exp"),
+        LibFunc::Exp2 | LibFunc::Exp2f | LibFunc::Exp2l => (Family::EXP2, "exp2"),
+        _ => return None,
+    };
+    if !emittable(unit, site, func) {
+        return None;
+    }
+    // The inner call decides: an intrinsic where it does not access memory,
+    // else the routine the compile states.
+    let formed =
+        if no_memory(unit, outer, inner, false) { None } else { Some(float_fn(unit, site, family, call.kind, true)?) };
+    let product = place(unit, site, Opcode::Binary(BinaryOp::FMul), call.ty, vec![argument, exponent], call.flags);
+    let made = match formed {
+        None => intrinsic(unit, site, name, &[call.ty], vec![product], call.ty, call.flags, Tail::None),
+        Some(func) => {
+            let carried = carried_attributes(unit, inner, Carried { flags: call.flags, ..Carried::default() });
+            float_call(unit, site, func, vec![product], call.ty, carried)
+        }
+    };
+    unit.function.replace_value(inner_result, made);
+    unit.function.erase(inner).expect("nothing reads the inner call");
+    Some(made)
 }
 
 /// `replacePowWithSqrt` of a call that does not access memory.

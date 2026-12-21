@@ -1,8 +1,12 @@
-//! The floating-point arms of `SimplifyLibCalls` (`math.rs`). Each expected
-//! body is what the pin's `opt -S -passes=instcombine` (LLVM d1106deb71cc)
-//! prints for the same function, `declare`s and attributes as here, with the
-//! pin's names (`%square`, `%fabs`) numbered and `inf` as bits as llrm prints
-//! them; where instcombine folds further the test says so.
+//! The floating-point arms of `SimplifyLibCalls` (`math.rs`, `pow.rs`). Each
+//! expected body is what the pin's `opt -S -passes=instcombine` (LLVM
+//! d1106deb71cc, `-mtriple=` the target's where a test names one) prints for
+//! the same function, `declare`s and attributes as here, with the pin's names
+//! (`%square`, `%fabs`) numbered and `inf` as bits as llrm prints them; where
+//! instcombine folds further the test says so. The pin always has the library
+//! routine it forms: the tests state the routines the compile links.
+
+use llrm_mir::libfunc::{Availability, Generic, LibFunc, Library, Routine};
 
 use super::SimplifyLibCalls;
 use crate::testing::{parsed, printed};
@@ -12,6 +16,8 @@ declare double @cos(double)
 declare double @cosh(double)
 declare double @sin(double)
 declare double @sqrt(double)
+declare double @exp(double)
+declare double @exp2(double)
 declare double @use(double)
 declare double @llvm.pow.f64(double, double)
 declare double @llvm.sqrt.f64(double)
@@ -23,15 +29,100 @@ attributes #2 = { nobuiltin }
 attributes #3 = { \"no-builtins\" }
 ";
 
-/// The body of `@f` after the pass, one trimmed line per instruction.
-fn run(function: &str) -> Vec<String> {
+/// A target whose library lacks `unavailable`.
+#[derive(Clone)]
+struct Runtime {
+    unavailable: Vec<LibFunc>,
+}
+
+impl Library for Runtime {
+    fn int_bits(&self) -> u32 {
+        32
+    }
+
+    fn size_t_bits(&self) -> u32 {
+        64
+    }
+
+    fn availability(
+        &self,
+        func: LibFunc,
+    ) -> Availability {
+        if self.unavailable.contains(&func) {
+            Availability::Unavailable
+        } else {
+            Generic::for_pointer(64).availability(func)
+        }
+    }
+}
+
+impl llrm_mir::target::Machine for Runtime {
+    fn library(&self) -> Option<std::rc::Rc<dyn Library>> {
+        Some(std::rc::Rc::new(self.clone()))
+    }
+
+    fn foreign_span(
+        &self,
+        a: (i64, i64),
+        b: (i64, i64),
+        c: i64,
+    ) -> Option<(i64, i64)> {
+        llrm_mir::target::Neutral.foreign_span(a, b, c)
+    }
+
+    fn spaces(&self) -> llrm_mir::spaces::Spaces {
+        llrm_mir::target::Neutral.spaces()
+    }
+
+    fn costs(&self) -> llrm_mir::target::OperationCosts {
+        llrm_mir::target::Neutral.costs()
+    }
+
+    fn registers(&self) -> i64 {
+        0
+    }
+
+    fn call_registers(&self) -> i64 {
+        0
+    }
+
+    fn address_forms(&self) -> Vec<llrm_mir::target::AddressForm> {
+        llrm_mir::target::Neutral.address_forms()
+    }
+}
+
+/// The routines `names`, as a hosted C library states them.
+fn stated(names: &[&'static str]) -> Vec<Routine> {
+    Routine::stated(names.iter().copied(), str::to_owned, 0)
+}
+
+/// The body of `@f` after the pass over `function`, one trimmed line per
+/// instruction, on `target` with the `routines` the compile states.
+fn run_on(
+    target: std::rc::Rc<dyn llrm_mir::target::Machine>,
+    routines: Vec<Routine>,
+    function: &str,
+) -> Vec<String> {
     let mut module = parsed(&format!("{DECLARATIONS}\n{function}"));
     let mut manager = llrm_mir::passes::PassManager::default();
-    manager.add(SimplifyLibCalls::with_routines(Vec::new()));
-    manager.run_module(&mut module, std::rc::Rc::new(llrm_mir::target::Neutral)).unwrap();
+    manager.add(SimplifyLibCalls::with_routines(routines));
+    manager.run_module(&mut module, target).unwrap();
     let text = printed(&module);
     let start = text.find("define").expect("a definition");
     text[start..].lines().skip(2).take_while(|line| *line != "}").map(|line| line.trim().to_owned()).collect()
+}
+
+/// `run_on` the pin's default target, no routine stated.
+fn run(function: &str) -> Vec<String> {
+    run_on(std::rc::Rc::new(llrm_mir::target::Neutral), Vec::new(), function)
+}
+
+/// `run` with `names` stated.
+fn run_stating(
+    names: &[&'static str],
+    function: &str,
+) -> Vec<String> {
+    run_on(std::rc::Rc::new(llrm_mir::target::Neutral), stated(names), function)
 }
 
 /// A `define double @f(double %x)` with `body` between `b0:` and `}`.
@@ -351,4 +442,79 @@ fn test_pow_that_accesses_memory_stays() {
     // Without memory access both are rewritten.
     let twin = f("  %r = call double @pow(double %x, double 2.0) #0\n  ret double %r");
     assert!(!twin.iter().any(|line| line.contains("@pow(")), "{twin:?}");
+}
+
+const POW_OF_EXP: &str = "define double @f(double %x, double %y) {
+b0:
+  %e = call fast double @exp(double %x)
+  %r = call fast double @pow(double %e, double %y)
+  ret double %r
+}
+";
+
+/// `pow(exp(x), y)` of fast calls is `exp(x * y)`: the inner call goes and a
+/// call of the stated `exp` takes its place.
+#[test]
+fn test_pow_of_a_fast_exp_is_one_exp_call() {
+    assert_eq!(
+        run_stating(&["exp"], POW_OF_EXP),
+        lines(&["%0 = fmul fast double %x, %y", "%1 = call fast double @exp(double %0)", "ret double %1"])
+    );
+}
+
+#[test]
+fn test_pow_of_a_fast_exp2_is_one_exp2_call() {
+    assert_eq!(
+        run_stating(
+            &["exp2"],
+            "define double @f(double %x, double %y) {\nb0:\n  %e = call fast double @exp2(double %x)\n  %r = call fast double @pow(double %e, double %y)\n  ret double %r\n}\n"
+        ),
+        lines(&["%0 = fmul fast double %x, %y", "%1 = call fast double @exp2(double %0)", "ret double %1"])
+    );
+}
+
+/// The new call is the intrinsic where the inner call does not access memory
+/// (and the pow does: `errno` the pow may set is not the exp's).
+#[test]
+fn test_pow_of_a_memory_free_exp_is_the_intrinsic() {
+    assert_eq!(
+        run(
+            "define double @f(double %x, double %y) {\nb0:\n  %e = call fast double @exp(double %x) #0\n  %r = call fast double @pow(double %e, double %y)\n  ret double %r\n}\n"
+        ),
+        lines(&["%0 = fmul fast double %x, %y", "%1 = call fast double @llvm.exp.f64(double %0)", "ret double %1"])
+    );
+}
+
+/// A call that reads memory and a compile that states no `exp`: no call is
+/// formed, and no `fmul` is left behind.
+#[test]
+fn test_pow_of_exp_without_a_stated_exp_stays() {
+    let after = run(POW_OF_EXP);
+    assert_eq!(after.len(), 3, "{after:?}");
+    assert!(after[1].contains("@pow("), "{after:?}");
+}
+
+#[test]
+fn test_pow_of_exp_stays_where_the_runtime_lacks_exp() {
+    let target = std::rc::Rc::new(Runtime { unavailable: vec![LibFunc::Exp] });
+    let after = run_on(target, stated(&["exp"]), POW_OF_EXP);
+    assert_eq!(after.len(), 3, "{after:?}");
+}
+
+/// The pin's guards: both calls fast, and the inner one used once.
+#[test]
+fn test_pow_of_exp_stays_unless_both_are_fast_and_the_exp_is_used_once() {
+    let stays = |body: &str| {
+        let after = run_stating(&["exp"], &format!("define double @f(double %x, double %y) {{\nb0:\n{body}\n}}\n"));
+        assert!(after.iter().any(|line| line.contains("@pow(")), "{body}: {after:?}");
+    };
+    stays("  %e = call double @exp(double %x)\n  %r = call fast double @pow(double %e, double %y)\n  ret double %r");
+    stays("  %e = call fast double @exp(double %x)\n  %r = call double @pow(double %e, double %y)\n  ret double %r");
+    stays(
+        "  %e = call fast double @exp(double %x)\n  %u = call double @use(double %e)\n  %r = call fast double @pow(double %e, double %y)\n  ret double %r",
+    );
+    // A call in the Watcom convention is no library call.
+    stays(
+        "  %e = call fast double @exp(double %x)\n  %r = call fast cc 1002 double @pow(double %e, double %y)\n  ret double %r",
+    );
 }

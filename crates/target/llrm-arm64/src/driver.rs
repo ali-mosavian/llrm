@@ -274,7 +274,10 @@ fn merged_globals(
 /// The routines the C link of this target resolves, by their IR names (the
 /// object writer decorates them): what `SimplifyLibCalls` may form.
 fn c_library() -> Vec<llrm_mir::libfunc::Routine> {
-    let names = ["puts", "putchar", "fwrite", "fputc", "fputs"].into_iter().chain(llrm_mir::libfunc::HOSTED_COMPARE);
+    let names = ["puts", "putchar", "fwrite", "fputc", "fputs"]
+        .into_iter()
+        .chain(llrm_mir::libfunc::HOSTED_COMPARE)
+        .chain(llrm_mir::libfunc::HOSTED_MATH);
     llrm_mir::libfunc::Routine::stated(names, str::to_owned, 0)
 }
 

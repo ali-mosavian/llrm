@@ -36,10 +36,10 @@
 //! `pow.rs`.
 //!
 //! # Deviations
-//! - D1: `puts`, `putchar`, `fwrite`, `fputc`, `fputs`, `memcmp` and `bcmp` are
-//!   formed only where the compile states them in `Options::library`, as
-//!   `strlen` is (loopidiom D11); the pin reads the triple. Exit:
-//!   `Target::library` naming them.
+//! - D1: `puts`, `putchar`, `fwrite`, `fputc`, `fputs`, `memcmp`, `bcmp` and
+//!   the math routines (`exp`, `exp2`) are formed only where the compile states
+//!   them in `Options::library`, as `strlen` is (loopidiom D11); the pin reads
+//!   the triple. Exit: `Target::library` naming them.
 //! - D2: the other arms (`sprintf`, `snprintf`, the other `str*`, `memchr`, the
 //!   math but `math.rs`'s) are untranslated, and so are
 //!   `iprintf`/`__small_printf`, `optimizeErrorReporting` and the argument
@@ -71,7 +71,7 @@ use llrm_mir::context::{Constant, ConstantKind};
 use llrm_mir::edit::Position;
 use llrm_mir::libfunc::{Generic, LibFunc, Routine, TargetLibraryInfo};
 use llrm_mir::module::{InstId, Operand, UnnamedAddr};
-use llrm_mir::opcode::{Attribute, CallInfo, CastOp, Flags, Opcode};
+use llrm_mir::opcode::{Attribute, CallInfo, CastOp, Flags, Opcode, Tail};
 use llrm_mir::passes::{Analyses, Dominators, FunctionPass, Loops, PreservedAnalyses, Unit};
 use llrm_mir::types::{Type, TypeId};
 use llrm_mir::valuetracking::Query;
@@ -229,6 +229,18 @@ enum Rewrite {
     Call(NewCall),
 }
 
+/// What a call formed in place of another keeps of it: the flags the builder
+/// gives it, the tail kind (`copyFlags`) and the attributes
+/// `emitUnaryFloatFnCall` is handed.
+#[derive(Default)]
+pub(crate) struct Carried {
+    pub(crate) flags: Flags,
+    pub(crate) tail: Tail,
+    pub(crate) attrs: Vec<Attribute>,
+    pub(crate) return_attrs: Vec<Attribute>,
+    pub(crate) argument_attrs: Vec<Vec<Attribute>>,
+}
+
 /// The call of the stated routine `new`, placed at `at`; none where the
 /// compile does not state it. A routine the module lacks is declared as the
 /// pin's `emitLibCall` does: with what the library states of it
@@ -240,6 +252,18 @@ pub(crate) fn emit(
     new: NewCall,
     at: Position,
 ) -> Option<InstId> {
+    emit_carrying(unit, routines, info, new, Carried::default(), at)
+}
+
+/// `emit` of a call that keeps what `carried` says of the one it replaces.
+pub(crate) fn emit_carrying(
+    unit: &mut Unit,
+    routines: &[Routine],
+    info: &TargetLibraryInfo,
+    new: NewCall,
+    carried: Carried,
+    at: Position,
+) -> Option<InstId> {
     let routine = routines.iter().find(|one| one.standard == new.standard)?;
     let ty =
         unit.context.types.intern(Type::Function { returns: new.returns, parameters: new.params, variadic: false });
@@ -248,18 +272,23 @@ pub(crate) fn emit(
     let callee_id = unit.declared.routine(&routine.symbol, ty, routine.calling_convention, attrs, parameters);
     let callee =
         Operand::Constant(unit.context.constant(Constant { ty: pointer, kind: ConstantKind::Global(callee_id) }));
+    let argument_attrs = if carried.argument_attrs.len() == new.args.len() {
+        carried.argument_attrs
+    } else {
+        vec![Vec::new(); new.args.len()]
+    };
     let info = CallInfo {
         function_type: ty,
         calling_convention: routine.calling_convention,
-        return_attrs: Vec::new(),
-        argument_attrs: vec![Vec::new(); new.args.len()],
-        attrs: Vec::new(),
-        tail: Default::default(),
+        return_attrs: carried.return_attrs,
+        argument_attrs,
+        attrs: carried.attrs,
+        tail: carried.tail,
     };
     let mut operands = new.args;
     operands.push(callee);
     let call =
-        unit.function.create_instruction(Opcode::Call(Box::new(info)), new.returns, operands, Flags::default(), None);
+        unit.function.create_instruction(Opcode::Call(Box::new(info)), new.returns, operands, carried.flags, None);
     unit.function.insert(call, at).expect("a placed call");
     Some(call)
 }

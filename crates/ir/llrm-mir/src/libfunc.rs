@@ -536,3 +536,8 @@ impl Routine {
 /// `memcmp` and `bcmp`: in every hosted C library the compare arms of
 /// `SimplifyLibCalls` form (the pin states them from the triple).
 pub const HOSTED_COMPARE: [&str; 2] = ["memcmp", "bcmp"];
+
+/// The math routines every hosted C library (glibc, Darwin's) has, that the
+/// float arms of `SimplifyLibCalls` form in place of a call of another; which
+/// of them the runtime has is the target's [`Library`].
+pub const HOSTED_MATH: [&str; 6] = ["exp", "expf", "expl", "exp2", "exp2f", "exp2l"];
