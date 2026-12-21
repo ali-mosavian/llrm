@@ -32,7 +32,8 @@
 //! the compile states it. `strlen` of a constant string is its length, of a
 //! `select` of two the `select` of their lengths, and `strlen(x) == 0` is
 //! `*x == 0` (`length.rs`). The floating-point arms that form no library symbol
-//! (`cos(-x)`, `pow(x, 1)`, `pow(x, 0.5)`, `sqrt(x * x)`) are `math.rs`.
+//! (`cos(-x)`, `pow(x, 1)`, `pow(x, 0.5)`, `sqrt(x * x)`) are `math.rs` and
+//! `pow.rs`.
 //!
 //! # Deviations
 //! - D1: `puts`, `putchar`, `fwrite`, `fputc`, `fputs`, `memcmp` and `bcmp` are
@@ -82,6 +83,7 @@ mod copy;
 mod length;
 mod math;
 mod memops;
+mod pow;
 mod search;
 
 /// One table per module: the target's library, else the pin's defaults for
@@ -295,6 +297,8 @@ struct Site<'a> {
     optimize_size: bool,
     /// The target's library: what a routine formed here is declared with.
     info: &'a TargetLibraryInfo,
+    /// The routines the compile states the program links.
+    routines: &'a [Routine],
 }
 
 fn put_char(
@@ -677,7 +681,7 @@ impl FunctionPass for SimplifyLibCalls {
             );
             let Some(global) = llrm_mir::memory::callee(unit.context, unit.function, call) else { continue };
             let Some(value) = outer.globals.get(global.0 as usize) else { continue };
-            let site = Site { env, call, int, size, optimize_size, info: &info };
+            let site = Site { env, call, int, size, optimize_size, info: &info, routines: &self.routines };
             // `optimizeCall` reads the intrinsics first; `no-builtins` turns
             // off library functions only.
             if let Some(intrinsic) = value.intrinsic() {
@@ -717,8 +721,8 @@ impl FunctionPass for SimplifyLibCalls {
                 LibFunc::Memchr => search::mem_chr(unit, &site),
                 LibFunc::Strcpy => copy::str_cpy(unit, &site),
                 LibFunc::Stpcpy => copy::stp_cpy(unit, &site),
-                LibFunc::Strcat => copy::str_cat(unit, &site, &self.routines),
-                LibFunc::Strncat => copy::str_n_cat(unit, &site, &self.routines),
+                LibFunc::Strcat => copy::str_cat(unit, &site),
+                LibFunc::Strncat => copy::str_n_cat(unit, &site),
                 LibFunc::Strncpy => copy::str_n_cpy(unit, &site),
                 LibFunc::Strpbrk => search::str_pbrk(unit, &site),
                 LibFunc::Strspn => search::str_spn(unit, &site, true),
