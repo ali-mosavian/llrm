@@ -72,6 +72,7 @@ pub fn called<'a>(
 
 /// The instructions of a listing: its lines that are not a directive, a label
 /// or a comment.
+#[allow(dead_code, reason = "each test file includes this module; not all count instructions")]
 pub fn instruction_count(text: &str) -> usize {
     text.lines()
         .map(str::trim)
