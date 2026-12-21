@@ -902,6 +902,28 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         if matches!(op, ISD::FFrexp | ISD::FModf) {
             return self.convert_multiple_result_node_to_libcall(node, vt).ok_or(refused);
         }
+        // L5011: `__powi?f2` where the target has it, else `pow` of the
+        // exponent converted.
+        if op == ISD::FPowI {
+            let exponent = self.dag.operand(node, 1);
+            let Some(name) = self.tli.libcall_name(op, vt) else {
+                let converted = self.dag.get_node(ISD::SIntToFp, vt, &[exponent]);
+                let result = self.dag.get_node(ISD::FPow, vt, &[self.dag.operand(node, 0), converted]);
+                self.replace_node(node, result);
+                return Ok(());
+            };
+            if self.dag.value_type(exponent).size_in_bits() != self.tli.types.int_size() {
+                return Err(LegalizeError::Unsupported {
+                    op,
+                    ty: vt,
+                    what: "powi exponent does not match sizeof(int)",
+                });
+            }
+            let args = [self.dag.operand(node, 0), exponent];
+            let Some(result) = self.lib_call(name, &args, vt, true) else { return Err(refused) };
+            self.replace_node(node, result);
+            return Ok(());
+        }
         let (signed, arity) = match op {
             // `ExpandFPLibCall`: the exponent is a signed `int`.
             ISD::FLdexp => (true, 2),

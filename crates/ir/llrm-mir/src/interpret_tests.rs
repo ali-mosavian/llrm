@@ -866,3 +866,36 @@ fn modf_folds_both_parts_with_the_sign_of_the_input() {
     assert_eq!(applied("0x7FF0000000000000"), pair(0.0, f64::INFINITY));
     assert_eq!(applied("2.500000e-01"), pair(0.25, 0.0));
 }
+
+/// `llvm.powi` folded through `powf`/`pow` rounded once at the end, where the
+/// pin multiplies: 3^-1 is 1/3 rounded once, and a large exponent saturates to
+/// infinity through the squares.
+#[test]
+fn powi_folds_by_squares_and_multiplies() {
+    let applied = |x: &str, n: i64| {
+        result(&format!(
+            "declare double @llvm.powi.f64.i32(double, i32)\ndefine double @f() {{\n  %r = call double @llvm.powi.f64.i32(double {x}, i32 {n})\n  ret double %r\n}}\n"
+        ))
+    };
+    let bits = |x: f64| Ok(Val::Float(FloatKind::Double, x.to_bits()));
+    assert_eq!(applied("2.000000e+00", 10), bits(1024.0));
+    assert_eq!(applied("3.000000e+00", 0), bits(1.0));
+    assert_eq!(applied("3.000000e+00", -1), bits(1.0 / 3.0));
+    assert_eq!(applied("-2.000000e+00", 3), bits(-8.0));
+    assert_eq!(
+        applied("1.100000e+00", 5),
+        bits({
+            let (mut r, mut s, mut n) = (1.0f64, 1.1f64, 5u32);
+            while n != 0 {
+                if n & 1 != 0 {
+                    r *= s;
+                }
+                s *= s;
+                n >>= 1;
+            }
+            r
+        })
+    );
+    assert_eq!(applied("2.000000e+00", i32::MIN as i64), bits(0.0));
+    assert_eq!(applied("0.000000e+00", -1), bits(f64::INFINITY));
+}

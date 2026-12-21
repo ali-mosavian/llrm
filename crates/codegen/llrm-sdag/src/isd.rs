@@ -209,6 +209,7 @@ pub enum ISD {
     LLRound,
     /// `FLDEXP`: a float scaled by two to the power of an integer.
     FLdexp,
+    FPowI,
     /// `FFREXP`: a float's mantissa below one and its exponent (two results).
     FFrexp,
     /// `FMODF`: a float's fraction and integral part (two results).
@@ -526,6 +527,7 @@ impl ISD {
             LRound => "lround",
             LLRound => "llround",
             FLdexp => "fldexp",
+            FPowI => "fpowi",
             FFrexp => "ffrexp",
             FModf => "fmodf",
             FCopySign => "fcopysign",

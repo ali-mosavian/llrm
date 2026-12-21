@@ -190,7 +190,7 @@ pub fn pin_opcode(opcode: ISD) -> u16 {
         LLRint => pin::LLRINT,
         // Always a routine's call by selection; no pattern names them.
         // The exponent nodes the same: a call by legalization.
-        LRound | LLRound | FLdexp | FFrexp | FModf => u16::MAX,
+        LRound | LLRound | FLdexp | FPowI | FFrexp | FModf => u16::MAX,
         FCopySign => pin::FCOPYSIGN,
         SetCC => pin::SETCC,
         Select => pin::SELECT,

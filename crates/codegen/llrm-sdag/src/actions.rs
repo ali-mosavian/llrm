@@ -427,6 +427,14 @@ impl TargetLowering {
         }
     }
 
+    /// `RTLIB::POWI_F32` and `_F64`: libgcc's `__powisf2` and `__powidf2`
+    /// (the pin's x86 and AArch64 libraries have no `__powixf2`). A target
+    /// that links libgcc states them; the others take `pow`.
+    pub fn set_libgcc_powi_libcall_names(&mut self) {
+        self.set_libcall_name(ISD::FPowI, MVT::F32, "__powisf2");
+        self.set_libcall_name(ISD::FPowI, MVT::F64, "__powidf2");
+    }
+
     /// Every routine the target may call after legalization (the names of
     /// both libcall tables): the symbols a whole-program link must keep a
     /// definition of (`InputFile::Symbol::isLibcall`).
@@ -1068,7 +1076,7 @@ impl TargetLowering {
         self.set_ops(&[FTan, FAsin, FAcos, FAtan2, FSinh, FCosh, FTanh, FExp10, FLog10], &FLOATS, Action::Expand);
         // L915: the exponent operations are Expand; a routine is preferred
         // to the expansion (`LegalizeDAG.cpp` L3941..L3985).
-        self.set_ops(&[FLdexp, FFrexp, FModf], &FLOATS, Action::Expand);
+        self.set_ops(&[FLdexp, FPowI, FFrexp, FModf], &FLOATS, Action::Expand);
         // TargetLoweringBase.cpp#L1004: the integer roundings are a call of
         // the routine; the x87's f80 follows at X86ISelLowering.cpp#L848.
         self.set_ops(&[LRint, LLRint, LRound, LLRound], &[MVT::F32, MVT::F64], Action::LibCall);

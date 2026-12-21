@@ -642,6 +642,31 @@ impl<'m> Machine<'m> {
                 }
                 _ => Val::Poison,
             },
+            // `ConstantFoldIntrinsicCall2`: square and multiply in the
+            // operand's own precision, as `ExpandPowI` builds it.
+            Intrinsic::Powi => match (argument(0), argument(1)) {
+                (Val::Float(kind @ (FloatKind::Float | FloatKind::Double), bits), Val::Int { bits: n, width }) => {
+                    let exponent = (((n << (128 - width)) as i128) >> (128 - width)) as i32;
+                    let (x, one) = (value_of_float(kind, bits), 1.0);
+                    let round = |x: f64| value_of_float(kind, to_float_bits(kind, x));
+                    let (mut result, mut square, mut left) = (one, x, exponent.unsigned_abs());
+                    while left != 0 {
+                        if left & 1 != 0 {
+                            result = round(result * square);
+                        }
+                        square = round(square * square);
+                        left >>= 1;
+                    }
+                    if exponent < 0 {
+                        result = round(one / result);
+                    }
+                    Val::Float(kind, to_float_bits(kind, result))
+                }
+                (Val::Float(..), Val::Int { .. }) => {
+                    return unsupported("a powi of an x87 value, which this evaluator holds in 64 bits");
+                }
+                _ => Val::Poison,
+            },
             Intrinsic::Frexp => match argument(0) {
                 Val::Float(kind @ (FloatKind::Float | FloatKind::Double), bits) => {
                     let Some(width) = self.types().fields(returns).and_then(|fields| self.types().int_bits(fields[1]))

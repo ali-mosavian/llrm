@@ -243,6 +243,7 @@ impl Builder<'_> {
             | Intrinsic::FMulAdd
             | Intrinsic::Fma
             | Intrinsic::Ldexp
+            | Intrinsic::Powi
             | Intrinsic::Frexp
             | Intrinsic::Modf
             | Intrinsic::CopySign

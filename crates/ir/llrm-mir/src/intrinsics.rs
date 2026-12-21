@@ -109,6 +109,8 @@ pub enum Intrinsic {
     Fma,
     /// `llvm.ldexp`: `x * 2^n`, `n` an integer of any width.
     Ldexp,
+    /// `llvm.powi`: `x` to an integer power.
+    Powi,
     /// `llvm.frexp`: `{ m, e }` with `x = m * 2^e` and `m` in `[0.5, 1)`.
     Frexp,
     /// `llvm.modf`: `{ fraction, integral }`, both with the sign of the input.
@@ -859,7 +861,7 @@ thread_local! {
     static PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-const TABLE: [Spec; 132] = [
+const TABLE: [Spec; 133] = [
     overflow("llvm.sadd.with.overflow", BinaryOp::Add, true),
     overflow("llvm.uadd.with.overflow", BinaryOp::Add, false),
     overflow("llvm.ssub.with.overflow", BinaryOp::Sub, true),
@@ -917,6 +919,14 @@ const TABLE: [Spec; 132] = [
     Spec {
         name: "llvm.ldexp",
         intrinsic: Intrinsic::Ldexp,
+        overloads: &[Kind::Float, Kind::Int],
+        returns: Slot::Any(0),
+        parameters: &[Slot::Any(0), Slot::Any(1)],
+        own: None,
+    },
+    Spec {
+        name: "llvm.powi",
+        intrinsic: Intrinsic::Powi,
         overloads: &[Kind::Float, Kind::Int],
         returns: Slot::Any(0),
         parameters: &[Slot::Any(0), Slot::Any(1)],

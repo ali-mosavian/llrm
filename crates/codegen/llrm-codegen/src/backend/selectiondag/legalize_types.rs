@@ -565,14 +565,35 @@ impl<'a> TypeLegalizer<'a> {
             ISD::SelectCC => self.softened_select_cc(value, int),
             // `SoftenFloatRes_ExpOp`: the routine over the softened float and
             // the exponent as it is.
-            ISD::FLdexp => {
-                let args = [self.softened_float(self.dag.operand(value, 0)), self.dag.operand(value, 1)];
-                let call = self.tli.libcall_name(ISD::FLdexp, vt).and_then(|name| self.soft_call(name, &args, int));
-                call.ok_or(LegalizeError::Unsupported {
-                    op: ISD::FLdexp,
-                    ty: vt,
-                    what: "soften: the target names no routine",
-                })?
+            // `SoftenFloatRes_ExpOp`. Where the target states no `powi`
+            // routine, `pow` of the converted exponent (L5011's arm, taken
+            // here because the type legalizer runs first).
+            op @ (ISD::FLdexp | ISD::FPowI) => {
+                let exponent = self.dag.operand(value, 1);
+                let none = LegalizeError::Unsupported { op, ty: vt, what: "soften: the target names no routine" };
+                if op == ISD::FPowI && self.tli.libcall_name(op, vt).is_none() {
+                    let (EVT::Simple(to), true) = (vt, self.dag.value_type(exponent).size_in_bits() <= 32) else {
+                        return Err(none);
+                    };
+                    let convert = libcalls::name(Libcall::SIntToFp(MVT::I32, to)).ok_or(none.clone())?;
+                    // As a conversion's operand: widened to the routine's
+                    // `i32`.
+                    let wide = self.dag.get_sext_or_trunc(exponent, EVT::I32);
+                    let converted = self.soft_c_call(convert, &[wide], int, ISD::SIntToFp, vt)?;
+                    let args = [self.softened_float(self.dag.operand(value, 0)), converted];
+                    let pow = self.tli.libcall_name(ISD::FPow, vt);
+                    pow.and_then(|name| self.soft_call(name, &args, int)).ok_or(none)?
+                } else {
+                    if op == ISD::FPowI && self.dag.value_type(exponent).size_in_bits() != self.tli.types.int_size() {
+                        return Err(LegalizeError::Unsupported {
+                            op,
+                            ty: vt,
+                            what: "soften: powi exponent does not match sizeof(int)",
+                        });
+                    }
+                    let args = [self.softened_float(self.dag.operand(value, 0)), exponent];
+                    self.tli.libcall_name(op, vt).and_then(|name| self.soft_call(name, &args, int)).ok_or(none)?
+                }
             }
             ISD::FFrexp | ISD::FModf => self.soften_multiple_result(value, vt, int)?,
             op if let Some(operands) = llrm_sdag::actions::libm_operands(op) => {
