@@ -65,6 +65,47 @@ const CASES: &[Case] = &[
         gone: None,
         called: Some("pow"),
     },
+    // pow(x, 0.5) that reads memory is the sqrt call, which fast math then
+    // makes the instruction: 2^0.5
+    Case {
+        function: "double f_sqrt_half(double x) { return pow(x, 0.5); }",
+        call: "f_sqrt_half(x)",
+        flags: FAST_ERRNO,
+        gone: Some("pow"),
+        called: None,
+    },
+    // pow(x, 3) under afn is powi, a multiply tree for a constant exponent
+    Case {
+        function: "double f_pow3(double x) { return pow(x, 3.0); }",
+        call: "f_pow3(x)",
+        flags: &["-fmath-errno", "-funsafe-math-optimizations"],
+        gone: Some("pow"),
+        called: None,
+    },
+    // exp2(itofp n) is ldexp(1, n): 2^10
+    Case {
+        function: "double f_exp2_int(int n) { return exp2((double)n); }",
+        call: "f_exp2_int(n)",
+        flags: ERRNO,
+        gone: Some("exp2"),
+        called: Some("ldexp"),
+    },
+    // (float)sqrt(x) of a float is sqrtf
+    Case {
+        function: "float f_sqrtf(float x) { return (float)sqrt(x); }",
+        call: "f_sqrtf(2.0f)",
+        flags: ERRNO,
+        gone: Some("sqrt"),
+        called: Some("sqrtf"),
+    },
+    // (float)pow(x, y) of floats under fast math is powf
+    Case {
+        function: "float f_powf(float x, float y) { return (float)pow(x, y); }",
+        call: "f_powf(2.0f, 3.0f)",
+        flags: FAST_ERRNO,
+        gone: Some("pow"),
+        called: Some("powf"),
+    },
 ];
 
 /// The prototype of a case's function.
@@ -72,33 +113,69 @@ fn prototype(case: &Case) -> String {
     format!("{};", case.function.split('{').next().unwrap().trim())
 }
 
-/// Every function.
-fn source() -> String {
-    let functions: Vec<&str> = CASES.iter().map(|case| case.function).collect();
-    format!("#include <math.h>\n{}\n", functions.join("\n"))
+/// A source of the case's function alone.
+fn source(case: &Case) -> String {
+    format!("#include <math.h>\n{}\n", case.function)
 }
 
-/// A `main` that prints each case's call to six places.
-fn main_source() -> String {
-    let prototypes: Vec<String> = CASES.iter().map(prototype).collect();
-    let calls: Vec<&str> = CASES.iter().map(|case| case.call).collect();
-    let formats = vec!["%.6f"; CASES.len()].join(" ");
+/// A `main` that prints the case's call to six places.
+fn main_source(case: &Case) -> String {
     format!(
-        "#include <stdio.h>\n{}\nint main(void) {{\n    volatile double x = 2.0;\n    volatile int n = 10;\n    printf(\"{formats}\\n\", {});\n    return 0;\n}}\n",
-        prototypes.join("\n"),
-        calls.join(", ")
+        "#include <stdio.h>\n{}\nint main(void) {{\n    volatile double x = 2.0;\n    volatile int n = 10;\n    printf(\"%.6f\\n\", (double){});\n    return 0;\n}}\n",
+        prototype(case),
+        case.call
     )
 }
 
+/// Each folded function prints what gcc's build does, with no flags, with
+/// `-fno-math-errno` and with the flags that let its fold fire. (`-ffast-math`
+/// is not among them for a function that converts an `int`: the parser of the
+/// backend takes no fast-math flags on `sitofp`.)
 #[test]
 fn a_folded_pow_returns_gccs_value() {
     if !cfg!(target_arch = "x86_64") {
         return;
     }
-    let (source, main) = (source(), main_source());
-    for flags in [&[][..], &["-fno-math-errno"], &["-ffast-math"], FAST_ERRNO] {
-        gcc_reference::runs_as_gccs_build("x87-math-forms", &source, &main, flags, &[]);
+    for (index, case) in CASES.iter().enumerate() {
+        for flags in [&[][..], &["-fno-math-errno"], case.flags] {
+            gcc_reference::runs_as_gccs_build(
+                &format!("x87-math-forms-{index}"),
+                &source(case),
+                &main_source(case),
+                flags,
+                &[],
+            );
+        }
     }
+}
+
+/// The overflow of `pow(8, 400)` sets `ERANGE`; the `exp2` call that replaced
+/// it must too. (At 1e308 the product `3 * x` overflows first and `exp2(inf)`
+/// sets none: the pin's fold does the same.)
+#[test]
+fn a_folded_pow_still_sets_errno_on_overflow() {
+    if !cfg!(target_arch = "x86_64") {
+        return;
+    }
+    let case = CASES.iter().find(|case| case.call == "f_pow8(x)").expect("the pow(8, x) case");
+    let main = format!(
+        "#include <stdio.h>\nextern int *__errno_location(void);\n{}\nint main(void) {{\n    volatile double huge = 400.0;\n    *__errno_location() = 0;\n    double big = f_pow8(huge);\n    printf(\"%d %d\\n\", big > 1e308, *__errno_location() == 34);\n    return 0;\n}}\n",
+        prototype(case)
+    );
+    gcc_reference::runs_as_gccs_build("x87-math-forms-errno", &source(case), &main, &[], &[]);
+}
+
+/// The calls of `text` to `name` exactly (`pow`, not `powf`), as the target
+/// spells it.
+fn exact_calls<'a>(
+    text: &'a str,
+    name: &str,
+) -> Vec<&'a str> {
+    let bare = |symbol: &str| -> String {
+        let symbol = symbol.split('@').next().unwrap_or(symbol);
+        symbol.strip_prefix('_').filter(|rest| !rest.starts_with('_')).unwrap_or(symbol).to_owned()
+    };
+    libm_calls::called(text, name).into_iter().filter(|symbol| bare(symbol) == name).collect()
 }
 
 /// Before the folds the listing called `pow`; after, the routine the fold
@@ -113,27 +190,13 @@ fn each_fold_leaves_the_call_it_forms_and_not_the_one_it_replaces() {
             let alone = format!("#include <math.h>\n{}\n", case.function);
             let text = libm_calls::listing_of(target, target_flags, case.flags, &alone);
             if let Some(gone) = case.gone {
-                let calls = libm_calls::called(&text, gone);
+                let calls = exact_calls(&text, gone);
                 assert!(calls.is_empty(), "{target} {}: still calls {calls:?}\n{text}", case.function);
             }
             if let Some(name) = case.called {
-                let calls = libm_calls::called(&text, name);
+                let calls = exact_calls(&text, name);
                 assert!(!calls.is_empty(), "{target} {}: no call of {name}\n{text}", case.function);
             }
         }
     }
-}
-
-/// The overflow of `pow(8, 1e308)` sets `ERANGE`; the `exp2` call that
-/// replaced it must too.
-#[test]
-fn a_folded_pow_still_sets_errno_on_overflow() {
-    if !cfg!(target_arch = "x86_64") {
-        return;
-    }
-    let main = format!(
-        "#include <errno.h>\n#include <stdio.h>\n{}\nint main(void) {{\n    volatile double huge = 1e308;\n    errno = 0;\n    double big = f_pow8(huge);\n    printf(\"%d %d\\n\", big > 1e308, errno == ERANGE);\n    return 0;\n}}\n",
-        CASES.iter().map(prototype).collect::<Vec<_>>().join("\n")
-    );
-    gcc_reference::runs_as_gccs_build("x87-math-forms-errno", &source(), &main, &[], &[]);
 }

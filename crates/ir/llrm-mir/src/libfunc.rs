@@ -575,5 +575,31 @@ pub const HOSTED_COMPARE: [&str; 2] = ["memcmp", "bcmp"];
 /// The math routines every hosted C library (glibc, Darwin's) has, that the
 /// float arms of `SimplifyLibCalls` form in place of a call of another; which
 /// of them the runtime has is the target's [`Library`].
-pub const HOSTED_MATH: &[&str] =
-    &["exp", "expf", "expl", "exp2", "exp2f", "exp2l", "exp10", "exp10f", "exp10l", "ldexp", "ldexpf", "ldexpl"];
+pub const HOSTED_MATH: &[&str] = &[
+    "exp",
+    "expf",
+    "expl",
+    "exp2",
+    "exp2f",
+    "exp2l",
+    "exp10",
+    "exp10f",
+    "exp10l",
+    "ldexp",
+    "ldexpf",
+    "ldexpl",
+    "sqrt",
+    "sqrtf",
+    "sqrtl",
+    "powf",
+    "sinf",
+    "cosf",
+    "acosf",
+    "acoshf",
+    "asinf",
+    "atanf",
+    "cbrtf",
+    "expm1f",
+    "tanhf",
+    "copysignf",
+];
