@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/loopslots.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/loopslots.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/loopslots.rs sha256:9867142a53354147f1b77eb7dcccfb0a44b2ed802793086cdc3f451df51479e5 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/loopslots.rs sha256:c53d2fe8182198b04c9f676941b04b99ddef68a980d27a43cfa61d8ab607c5de -->
 
 # loopslots
 
@@ -18,18 +18,14 @@ MachineLICM does not hoist, and the pin has no 16-bit target to say).
 Loops are taken innermost first; a loop that overlaps one already taken is
 skipped.
 
-DEVIATE LS1-HOIST (owner x86-m16, exit 2026-12-31): the pin has no such
-pass. It used to run a second step, `promoted`,
-which gave a loop's word-wide spill slots registers the loop left free (a
-push and pop around the loop for a register that is live through). Retired:
-measured with it off against the same parent (own dists), m16 executed
-instructions (`LLRM_DEBUG=cost`, 71 programs, -march=i386) -O1 0.000%, -O2
--0.000%, -O3 -0.000%, -Os -0.001%; m32 (rows, qcport.py, objsweep): corpus
--O1 -0.006%, -O2 -0.009%, -O3 -0.007%, -Os -0.018%; 7 of 568 objects change;
-x_transpose +0.55% clocks (-O2) and +0.58% (-Os), code -4.9% and -1.2%. The
-other half, `hoisted`, off: m16 executed instructions +0.13% (-O1), +0.13%
-(-O2), +0.01% (-O3), +0.18% (-Os), shellsort +8.3%, and m32 -Os rows up to
-+3.3% instructions, so it stays.
+DEVIATE LS1-HOIST (owner x86-m16, exit 2026-12-31): the pin's post-RA
+MachineLICM (`HoistRegionPostRA`, run by `TargetPassConfig` to "hoist
+reloads / remats") moves a spill-slot reload or a constant whose register
+the loop defines once, asking by register unit. Beyond it here: several
+loads of one source become one, segment registers qualify, and the load
+goes on the entry edges where the pin makes a preheader. Off against on,
+measured 2026-12-03: clocks geomean +0.035% (Os +0.017%), 5 cells slower,
+worst quicksort/c +3.6%; bench code 0; runtime +3 B; `os_bytes` 0.
 
 ## Example
 A loop of two string moves sets `ES` ahead of the loop, once, not before
