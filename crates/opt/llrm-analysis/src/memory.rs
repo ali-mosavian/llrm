@@ -118,7 +118,7 @@ use llrm_mir::module::{
 };
 use llrm_mir::opcode::{CastOp, Flags, Opcode};
 use llrm_mir::program::ProgramProxy;
-use llrm_mir::types::{Type, TypeId};
+use llrm_mir::types::{FloatKind, Type, TypeId};
 use llrm_support::hash::IndexMap;
 
 use crate::alias::PointsTo;
@@ -2186,6 +2186,12 @@ pub fn constant_bytes(
     let little = |bits: u128, count: usize| {
         (0..size).map(|at| if at < count.min(16) { (bits >> (8 * at)) as u8 } else { 0 }).collect::<Vec<_>>()
     };
+    if matches!(context.types.get(one.ty), Type::Float(FloatKind::X86Fp80))
+        && let Some(number) = llrm_mir::fp80::value(&one.kind)
+    {
+        let image = layout.f80_bytes(number.to_bits());
+        return Some(image.into_iter().chain(std::iter::repeat(0)).take(size).collect());
+    }
     match &one.kind {
         ConstantKind::Zero => Some(vec![0; size]),
         ConstantKind::Int(bits) => Some(little(*bits, size)),
@@ -2937,5 +2943,34 @@ b0:
         let fixed = &loads[1];
         assert_eq!((fixed.disp, fixed.base, fixed.width), (6, None, 2));
         assert!(fixed.object && fixed.addr().is_some());
+    }
+}
+
+#[cfg(test)]
+mod constant_bytes_tests {
+    use llrm_mir::datalayout::DataLayout;
+    use llrm_mir::module::GlobalKind;
+
+    use super::constant_bytes;
+
+    /// An x86_fp80 constant was laid out as its double's bits (a `Float`) or
+    /// not at all (a `Float80`), on every layout: not as the layout's image.
+    #[test]
+    fn test_an_f80_constant_is_the_layouts_image() {
+        for layout_text in ["E-p:16:16-i32:16-i64:16-f80:16", "e-p:16:16-i32:16-i64:16-f80:16"] {
+            let layout = DataLayout::parse(layout_text).unwrap();
+            for literal in ["1.5", "0xK3FFFC000000000000001"] {
+                let module = llrm_mir::parse::module(&format!(
+                    "target datalayout = \"{layout_text}\"\n@g = constant x86_fp80 {literal}\n"
+                ))
+                .unwrap_or_else(|error| panic!("{error}"));
+                let GlobalKind::Variable(variable) = &module.globals[0].kind else { panic!("a variable") };
+                let number = llrm_mir::fp80::value(&module.context.get(variable.initializer.unwrap()).kind).unwrap();
+                let mut want = layout.f80_bytes(number.to_bits());
+                want.resize(layout.alloc_size(&module.context.types, variable.ty) as usize, 0);
+                let got = constant_bytes(&module.context, &layout, variable.initializer.unwrap());
+                assert_eq!(got, Some(want), "{layout_text} {literal}");
+            }
+        }
     }
 }

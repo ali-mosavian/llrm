@@ -684,6 +684,28 @@ impl DataLayout {
         })
     }
 
+    /// Whether a value of `ty` lies in memory as its integer bit pattern in
+    /// the target's byte order. The pin's `VNCoercion` assumes it: it takes
+    /// `getTypeSizeInBits` of the stored value
+    /// ([VNCoercion.cpp:24](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/VNCoercion.cpp#L24))
+    /// and bitcasts it to an integer
+    /// ([VNCoercion.cpp:362](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/VNCoercion.cpp#L362))
+    /// to read bytes of it. False for an `x86_fp80` whose image is padded.
+    pub fn memory_is_bit_pattern(
+        &self,
+        types: &Types,
+        ty: TypeId,
+    ) -> bool {
+        match types.get(ty) {
+            Type::Float(FloatKind::X86Fp80) => self.f80_image() == F80Image::Contiguous,
+            Type::Array { element, .. } | Type::Vector { element, .. } => self.memory_is_bit_pattern(types, *element),
+            Type::Struct { .. } | Type::Named(_) => {
+                types.fields(ty).unwrap_or_default().iter().all(|&field| self.memory_is_bit_pattern(types, field))
+            }
+            _ => true,
+        }
+    }
+
     /// The bytes a store of `ty` writes.
     pub fn store_size(
         &self,
@@ -1072,6 +1094,27 @@ mod tests {
         for (text, stored) in [(M68K, 12), (X86_32, 10)] {
             let layout = DataLayout::parse(text).unwrap();
             assert_eq!((layout.store_size(&types, f80), layout.alloc_size(&types, f80)), (stored, 12), "{text}");
+        }
+    }
+
+    /// GVN read bytes of a stored `long double` as the bits of its i80 on a
+    /// big-endian layout, whose image has a pad word: `1.5L`'s union read
+    /// folded to 0. The layout says which types lie as their integer.
+    #[test]
+    fn only_a_padded_x86_fp80_is_not_its_bit_pattern() {
+        use crate::types::{FloatKind, Type};
+        let types = crate::types::Types::default();
+        let f80 = types.intern(Type::Float(FloatKind::X86Fp80));
+        let others =
+            [types.intern(Type::Int(80)), types.intern(Type::Int(32)), types.intern(Type::Float(FloatKind::Double))];
+        let pair = types.intern(Type::Array { element: f80, count: 2 });
+        for (text, f80_is_pattern) in [(M68K, false), (X86_32, true)] {
+            let layout = DataLayout::parse(text).unwrap();
+            assert_eq!(layout.memory_is_bit_pattern(&types, f80), f80_is_pattern, "{text}");
+            assert_eq!(layout.memory_is_bit_pattern(&types, pair), f80_is_pattern, "{text}");
+            for ty in others {
+                assert!(layout.memory_is_bit_pattern(&types, ty), "{text}");
+            }
         }
     }
 }

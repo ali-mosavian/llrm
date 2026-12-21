@@ -899,3 +899,40 @@ fn powi_folds_by_squares_and_multiplies() {
     assert_eq!(applied("2.000000e+00", i32::MIN as i64), bits(0.0));
     assert_eq!(applied("0.000000e+00", -1), bits(f64::INFINITY));
 }
+
+fn result_in(
+    layout: &str,
+    text: &str,
+) -> Result<Val, Trap> {
+    let module =
+        parse::module(&format!("target datalayout = \"{layout}\"\n{text}")).unwrap_or_else(|error| panic!("{error}"));
+    run(&module, "f", Vec::new(), 10_000)
+}
+
+/// An x86_fp80 went to memory as its double's 8 bytes whatever the layout, so
+/// a word read of the stored `1.5L` saw the double, not the image: on m68k
+/// the exponent word was 0x3FF8 where the 68881 has 0x3FFF.
+#[test]
+fn an_x86_fp80_lies_in_memory_as_the_layouts_image() {
+    const BIG: &str = "E-p:16:16-i32:16-i64:16-f80:16";
+    const LITTLE: &str = "e-p:16:16-i32:16-i64:16-f80:16";
+    let read = |layout: &str, ty: &str, at: u32| {
+        let text = format!(
+            "define i32 @f() {{\n  %p = alloca [16 x i8]\n  store x86_fp80 1.5, ptr %p\n  %q = getelementptr i8, ptr %p, i16 {at}\n  %v = load {ty}, ptr %q\n  %w = zext {ty} %v to i32\n  ret i32 %w\n}}\n"
+        );
+        result_in(layout, &text)
+    };
+    assert_eq!(read(BIG, "i16", 0), int(0x3FFF, 32), "the exponent word");
+    assert_eq!(read(BIG, "i16", 2), int(0, 32), "the pad word");
+    assert_eq!(read(BIG, "i32", 4), int(0xC000_0000, 32), "the high mantissa word");
+    assert_eq!(read(LITTLE, "i16", 8), int(0x3FFF, 32), "the exponent word");
+    assert_eq!(read(LITTLE, "i32", 4), int(0xC000_0000, 32), "the high mantissa word");
+}
+
+#[test]
+fn an_x86_fp80_round_trips_through_memory_on_both_layouts() {
+    for layout in ["E-p:16:16-i32:16-i64:16-f80:16", "e-p:16:16-i32:16-i64:16-f80:16"] {
+        let text = "define i32 @f() {\n  %p = alloca x86_fp80\n  store x86_fp80 6.0, ptr %p\n  %v = load x86_fp80, ptr %p\n  %w = fptosi x86_fp80 %v to i32\n  ret i32 %w\n}\n";
+        assert_eq!(result_in(layout, text), int(6, 32), "{layout}");
+    }
+}

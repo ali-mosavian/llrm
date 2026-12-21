@@ -296,6 +296,15 @@ impl<'m> Machine<'m> {
                 }
                 Ok(())
             }
+            (Type::Float(FloatKind::X86Fp80), Val::Float(_, double)) => {
+                let image = self.layout.f80_bytes(crate::types::x87_bits_of_double(*double));
+                self.check_bounds(address, image.len() as u64)?;
+                for (at, byte) in image.into_iter().enumerate() {
+                    self.memory[address as usize + at] = byte;
+                    self.poison[address as usize + at] = false;
+                }
+                Ok(())
+            }
             _ => {
                 let size = self.layout.store_size(types, ty);
                 self.check_bounds(address, size)?;
@@ -343,6 +352,18 @@ impl<'m> Machine<'m> {
                     .map(|(&field, offset)| self.load(field, address + offset))
                     .collect::<Run<_>>()
                     .map(Val::Aggregate)
+            }
+            Type::Float(FloatKind::X86Fp80) => {
+                let size = self.layout.store_size(types, ty);
+                self.check_bounds(address, size)?;
+                let range = address as usize..(address + size) as usize;
+                if self.poison[range.clone()].contains(&true) {
+                    return Ok(Val::Poison);
+                }
+                let Some(bits) = self.layout.f80_value(&self.memory[range]) else {
+                    return unsupported("an x86_fp80 image of the wrong size");
+                };
+                Ok(Val::Float(FloatKind::X86Fp80, crate::fp80::to_double_bits(bits)))
             }
             _ => {
                 let size = self.layout.store_size(types, ty);
