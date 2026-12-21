@@ -2154,8 +2154,9 @@ impl MemRef {
 }
 
 /// The bits `reference` reads from a `constant` global's initializer,
-/// little-endian: LLVM's `ConstantFoldLoadFromConstPtr`. None where the
-/// address is not fixed or a byte is an address only the linker knows.
+/// in the layout's byte order: LLVM's `ConstantFoldLoadFromConstPtr`. None
+/// where the address is not fixed or a byte is an address only the linker
+/// knows.
 pub fn constant_bits(
     unit: &Unit,
     reference: &MemRef,
