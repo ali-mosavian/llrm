@@ -229,7 +229,16 @@ def main() -> int:
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("targets", nargs="+")
     args = parser.parse_args()
-    print(json.dumps(measure(args.targets, args.work), sort_keys=True))
+    import linkrecipe
+
+    if why := linkrecipe.unknown(args.targets):
+        print(f"os_bytes: {why}", file=sys.stderr)
+        return 2
+    sizes = measure(args.targets, args.work)
+    if not sizes:
+        print(f"os_bytes: no program measured for {' '.join(args.targets)}", file=sys.stderr)
+        return 2
+    print(json.dumps(sizes, sort_keys=True))
     return 0
 
 

@@ -650,3 +650,46 @@ def test_two_units_of_one_basename_are_counted_apart(tmp_path):
         (tmp_path / sub).mkdir()
         subprocess.run([QBCC, "-c", "x.c", "-o", f"{sub}/x.o"], env=env, capture_output=True, text=True)
     assert sorted(p.name for p in where.glob("*.a.csv")) == ["app__x.o.gcc.a.csv", "plat__x.o.gcc.a.csv"]
+
+
+def bench_with_durations(tmp_path, monkeypatch, durations, arch="arm64"):
+    """`bench --instructions` over programs that take `durations` seconds each, on a fake clock: a run past the cap it is given stops."""
+    sys.path.insert(0, HERE)
+    import qbclock
+
+    def count(launcher, run, timeout=None):
+        if durations[run.argv[0].rsplit("/", 1)[-1]] > timeout:
+            raise qbclock.execcount.NonTerminating(f"{run.exe} ran past {timeout} s")
+        return 1000
+
+    monkeypatch.setattr(qbclock.execcount, "count", count)
+    monkeypatch.setattr(qbclock, "program_stdin", lambda prog, cwd: b"")
+    for column in ("ours", "gcc"):
+        base = tmp_path / f"{arch}-O2-{column}"
+        (base / "tools/bench").mkdir(parents=True)
+        for name in durations:
+            (base / "tools/bench" / name).write_text("")
+        (base / qbclock.BUILD_TARGET).parent.mkdir(parents=True, exist_ok=True)
+        (base / qbclock.BUILD_TARGET).write_text("x")
+    return qbclock.instructions_bench([str(tmp_path / f"{arch}-O2")], accept=True)
+
+
+def test_a_guest_run_past_300_s_is_counted_and_a_hung_one_is_unmeasured(tmp_path, monkeypatch, capsys):
+    """qbclock cut every guest run at 300 s: gcc's dbl_fn under qemu at load 18 ran longer, and the exception stopped the whole arm64 level."""
+    monkeypatch.delenv("LLRM_EXEC_TIMEOUT", raising=False)
+    assert bench_with_durations(tmp_path, monkeypatch, {"quick.bas": 1, "slow.bas": 600, "hung.bas": float("inf")}) == 0
+    out = capsys.readouterr().out
+    assert "slow.bas: instructions ours/best" in out and "quick.bas: instructions ours/best" in out, out
+    assert "hung.bas: UNMEASURED: timed out after 3600 s" in out, out
+    assert "over 2 programs" in out, out
+
+
+def test_the_run_cap_follows_the_launcher_and_the_environment(tmp_path, monkeypatch, capsys):
+    """One cap per launcher kind, LLRM_EXEC_TIMEOUT over it: a native run keeps 300 s."""
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    import execcount
+
+    assert execcount.cap((), {}) == 300 and execcount.cap(("qemu-aarch64",), {}) == 3600
+    monkeypatch.setenv("LLRM_EXEC_TIMEOUT", "50")
+    bench_with_durations(tmp_path, monkeypatch, {"quick.bas": 1, "slow.bas": 60})
+    assert "slow.bas: UNMEASURED: timed out after 50 s" in capsys.readouterr().out

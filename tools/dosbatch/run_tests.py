@@ -332,6 +332,8 @@ def main() -> int:
     parser.add_argument("--abi", help="build each C and Nib program with -mabi=ABI, against its own .out: the same programs, another convention")
     args = parser.parse_args()
     programs = discover(args.select)
+    if args.retarget and (why := dosbatch.linkrecipe.unknown([args.retarget])):
+        parser.error(why)
     if args.retarget:
         programs = [dataclasses.replace(p, flags=[*p.flags, dosbatch.m_flag(args.retarget)]) for p in programs if p.source.suffix == ".nib" and dosbatch.target_of(p.flags, "") == ""]
     if args.abi:

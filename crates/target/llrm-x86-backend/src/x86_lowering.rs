@@ -726,6 +726,7 @@ impl CombineHooks for X86Lowering<'_> {
     ) -> bool {
         op == ISD::Mul
             || (self.share_products && (op == ISD::FAdd || op == ISD::FSub))
+            || (self.sse2 && matches!(op, ISD::FMinNum | ISD::FMaxNum))
             || op == ISD::SetCC
             || op == ISD::Select
             || op == ISD::Add
@@ -810,6 +811,7 @@ impl CombineHooks for X86Lowering<'_> {
                 .or_else(|| super::x86_vshift::combine_and_not(dag, node)),
             ISD::Sub => combine_sub(dag, node, self.three_address_adds),
             ISD::FAdd | ISD::FSub => combine_shared_product(dag, node),
+            ISD::FMinNum | ISD::FMaxNum if self.sse2 => combine_fmin_num_fmax_num(dag, node, self.min_size),
             x86isd::ADD | x86isd::SUB => combine_x86_add_sub(dag, node),
             ISD::Select => combine_select_of_two_constants(dag, node, self.zext_free),
             x86isd::CMOV => combine_cmov(dag, node),
@@ -5828,6 +5830,36 @@ fn lower_ctpop(
         return Some(dag.get_zext_or_trunc(op, vt));
     }
     None
+}
+
+/// `combineFMinNumFMaxNum`, scalars: SSE's `minss`/`maxss` (`PSEUDO_FMIN`,
+/// `PSEUDO_FMAX`) return the second operand when either is a NaN, so an
+/// operand known to be a number goes second; else a NaN first operand is
+/// selected away. Under `min_size` that takes the routine instead.
+fn combine_fmin_num_fmax_num(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+    min_size: bool,
+) -> Option<SDValue> {
+    let vt = dag.value_type(node);
+    if !matches!(vt, EVT::Simple(MVT::F32 | MVT::F64)) {
+        return None;
+    }
+    let (first, second) = (dag.operand(node, 0), dag.operand(node, 1));
+    let op = if dag.opcode(node) == ISD::FMaxNum { ISD::PseudoFMax } else { ISD::PseudoFMin };
+    let flags = dag.node(node).flags;
+    if flags.has(SDNodeFlags::NO_NANS) || dag.is_known_never_nan(second, false) {
+        return Some(dag.get_node_flags(op, vt, &[first, second], flags));
+    }
+    if dag.is_known_never_nan(first, false) {
+        return Some(dag.get_node_flags(op, vt, &[second, first], flags));
+    }
+    if min_size {
+        return None;
+    }
+    let min_or_max = dag.get_node(op, vt, &[second, first]);
+    let first_is_nan = dag.get_setcc(EVT::I8, first, first, CondCode::SetUo);
+    Some(dag.get_select(vt, first_is_nan, second, min_or_max))
 }
 
 /// DEVIATE X87-SHARE (owner x87, exit 2026-12-31; the pin canonicalizes

@@ -31,17 +31,18 @@
 //! `llvm.memcpy` of it with its NUL (`copy.rs`), `strlen` finding the end where
 //! the compile states it. `strlen` of a constant string is its length, of a
 //! `select` of two the `select` of their lengths, and `strlen(x) == 0` is
-//! `*x == 0` (`length.rs`).
+//! `*x == 0` (`length.rs`). The floating-point arms that form no library symbol
+//! (`cos(-x)`, `pow(x, 1)`, `pow(x, 0.5)`, `sqrt(x * x)`) are `math.rs`.
 //!
 //! # Deviations
 //! - D1: `puts`, `putchar`, `fwrite`, `fputc`, `fputs`, `memcmp` and `bcmp` are
 //!   formed only where the compile states them in `Options::library`, as
 //!   `strlen` is (loopidiom D11); the pin reads the triple. Exit:
 //!   `Target::library` naming them.
-//! - D2: the other arms (`sprintf`, `snprintf`, the other `str*`, `memchr`,
-//!   math) are untranslated, and so are `iprintf`/`__small_printf`,
-//!   `optimizeErrorReporting` and the argument annotations. The `memcpy` family
-//!   is `memops.rs`.
+//! - D2: the other arms (`sprintf`, `snprintf`, the other `str*`, `memchr`, the
+//!   math but `math.rs`'s) are untranslated, and so are
+//!   `iprintf`/`__small_printf`, `optimizeErrorReporting` and the argument
+//!   annotations. The `memcpy` family is `memops.rs`.
 //! - D4: the arms of `strchr`, `strpbrk`, `strcspn` and `strstr` that call a
 //!   routine (`memchr`, `strlen`, `strncmp`, `strchr`) are untranslated, as is
 //!   the character compare the pin makes of a `strchr` or `strstr` tested
@@ -79,6 +80,7 @@ use llrm_mir::valuetracking::underlying::get_underlying_object;
 mod compare;
 mod copy;
 mod length;
+mod math;
 mod memops;
 mod search;
 
@@ -581,6 +583,35 @@ fn freestanding_mem(func: LibFunc) -> bool {
     )
 }
 
+impl SimplifyLibCalls {
+    /// The call goes, its result becoming what `rewrite` says; whether it did.
+    fn replace(
+        &self,
+        unit: &mut Unit,
+        info: &TargetLibraryInfo,
+        call: InstId,
+        rewrite: Rewrite,
+    ) -> bool {
+        let result = unit.function.instruction(call).result;
+        let replacement = match rewrite {
+            Rewrite::Drop => {
+                let ty = unit.function.instruction(call).ty;
+                Operand::Constant(unit.context.int(ty, 0))
+            }
+            Rewrite::Value(value) => value,
+            Rewrite::Call(new) => match emit(unit, &self.routines, info, new, Position::Before(call)) {
+                Some(new) => Operand::Value(unit.function.instruction(new).result.expect("a result")),
+                None => return false,
+            },
+        };
+        if let Some(result) = result {
+            unit.function.replace_value(result, replacement);
+        }
+        unit.function.erase(call).expect("nothing reads it");
+        true
+    }
+}
+
 impl FunctionPass for SimplifyLibCalls {
     fn adds_memory_operations(&self) -> bool {
         false
@@ -635,6 +666,9 @@ impl FunctionPass for SimplifyLibCalls {
         let int = unit.context.types.int(info.int_bits());
         let size = unit.context.types.int(size_bits);
         for call in calls {
+            if unit.function.is_erased(call) {
+                continue;
+            }
             // `getLibFunc(CallBase)`: a call marked `nobuiltin` is no library
             // call.
             let marked = matches!(
@@ -642,15 +676,32 @@ impl FunctionPass for SimplifyLibCalls {
                 Opcode::Call(info) if info.attrs.iter().any(|attr| matches!(attr, Attribute::Flag(name) if name == "nobuiltin"))
             );
             let Some(global) = llrm_mir::memory::callee(unit.context, unit.function, call) else { continue };
-            let Some(func) = outer.globals.get(global.0 as usize).and_then(|one| {
-                info.get_lib_func_of(&unit.context.types, one).or_else(|| stated(&info, &self.routines, unit, one))
-            }) else {
+            let Some(value) = outer.globals.get(global.0 as usize) else { continue };
+            let site = Site { env, call, int, size, optimize_size, info: &info };
+            // `optimizeCall` reads the intrinsics first; `no-builtins` turns
+            // off library functions only.
+            if let Some(intrinsic) = value.intrinsic() {
+                if marked {
+                    continue;
+                }
+                if let Some(rewrite) = math::intrinsic_call(unit, &site, &outer, intrinsic) {
+                    let operands = unit.function.instruction(call).operands.to_vec();
+                    if self.replace(unit, &info, call, rewrite) {
+                        math::erase_dead(unit, &outer, &operands);
+                        changed = true;
+                    }
+                }
+                continue;
+            }
+            let Some(func) =
+                info.get_lib_func_of(&unit.context.types, value).or_else(|| stated(&info, &self.routines, unit, value))
+            else {
                 continue;
             };
             if (no_builtins || marked) && !freestanding_mem(func) {
                 continue;
             }
-            let site = Site { env, call, int, size, optimize_size, info: &info };
+            let mut math = false;
             let rewrite = match func {
                 LibFunc::Printf => print_f(unit, &site),
                 LibFunc::Fprintf => fprint_f(unit, &site),
@@ -678,26 +729,17 @@ impl FunctionPass for SimplifyLibCalls {
                 LibFunc::Mempcpy => memops::mem_p_cpy(unit, &site),
                 LibFunc::Memset => memops::mem_set(unit, &site),
                 LibFunc::Memccpy => memops::mem_c_cpy(unit, &site),
-                _ => None,
+                _ => {
+                    math = true;
+                    math::lib_call(unit, &site, &outer, func)
+                }
             };
             let Some(rewrite) = rewrite else { continue };
-            let result = unit.function.instruction(call).result;
-            let replacement = match rewrite {
-                Rewrite::Drop => {
-                    let ty = unit.function.instruction(call).ty;
-                    Operand::Constant(unit.context.int(ty, 0))
-                }
-                Rewrite::Value(value) => value,
-                Rewrite::Call(new) => match emit(unit, &self.routines, &info, new, Position::Before(call)) {
-                    Some(new) => Operand::Value(unit.function.instruction(new).result.expect("a result")),
-                    None => continue,
-                },
-            };
-            if let Some(result) = result {
-                unit.function.replace_value(result, replacement);
+            let operands = if math { unit.function.instruction(call).operands.to_vec() } else { Vec::new() };
+            if self.replace(unit, &info, call, rewrite) {
+                math::erase_dead(unit, &outer, &operands);
+                changed = true;
             }
-            unit.function.erase(call).expect("nothing reads it");
-            changed = true;
         }
         if changed {
             PreservedAnalyses::none().preserve::<Dominators>().preserve::<Loops>()
@@ -714,3 +756,7 @@ mod tests;
 #[cfg(test)]
 #[path = "simplifylibcalls_emit_tests.rs"]
 mod emit_tests;
+
+#[cfg(test)]
+#[path = "simplifylibcalls_math_tests.rs"]
+mod math_tests;
