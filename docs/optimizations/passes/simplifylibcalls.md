@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/simplifylibcalls.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/simplifylibcalls.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/simplifylibcalls.rs sha256:b853e85ab32892290191b01b39c43c2a84f35cfd0a579b8fbf627c1588e3dfa4 -->
+<!-- src: crates/opt/llrm-transforms/src/simplifylibcalls.rs sha256:899db4e532e15f9942191720e571a2839f8682ef6999bb97fa2163d81ccc1190 -->
 
 # simplifylibcalls
 
@@ -37,13 +37,15 @@ or size folds to compares and a select (`search.rs`). `strcpy`, `stpcpy`,
 the compile states it. `strlen` of a constant string is its length, of a
 `select` of two the `select` of their lengths, and `strlen(x) == 0` is
 `*x == 0` (`length.rs`). The floating-point arms that form no library symbol
-(`cos(-x)`, `pow(x, 1)`, `pow(x, 0.5)`, `sqrt(x * x)`) are `math.rs`.
+(`cos(-x)`, `pow(x, 1)`, `pow(x, 0.5)`, `sqrt(x * x)`) are `math.rs` and
+`pow.rs`.
 
 ## Deviations
-- D1: `puts`, `putchar`, `fwrite`, `fputc`, `fputs`, `memcmp` and `bcmp` are
-  formed only where the compile states them in `Options::library`, as
-  `strlen` is (loopidiom D11); the pin reads the triple. Exit:
-  `Target::library` naming them.
+- D1: `puts`, `putchar`, `fwrite`, `fputc`, `fputs`, `memcmp`, `bcmp` and
+  the math routines (`exp`, `exp2`, `ldexp`, `sqrt` and the `float` forms
+  the shrinks call) are formed only where the compile states them in
+  `Options::library`, as `strlen` is (loopidiom D11); the pin reads the
+  triple. Exit: `Target::library` naming them.
 - D2: the other arms (`sprintf`, `snprintf`, the other `str*`, `memchr`, the
   math but `math.rs`'s) are untranslated, and so are
   `iprintf`/`__small_printf`, `optimizeErrorReporting` and the argument

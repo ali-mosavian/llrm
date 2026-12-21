@@ -37,9 +37,10 @@
 //!
 //! # Deviations
 //! - D1: `puts`, `putchar`, `fwrite`, `fputc`, `fputs`, `memcmp`, `bcmp` and
-//!   the math routines (`exp`, `exp2`, `ldexp`) are formed only where the
-//!   compile states them in `Options::library`, as `strlen` is (loopidiom D11);
-//!   the pin reads the triple. Exit: `Target::library` naming them.
+//!   the math routines (`exp`, `exp2`, `ldexp`, `sqrt` and the `float` forms
+//!   the shrinks call) are formed only where the compile states them in
+//!   `Options::library`, as `strlen` is (loopidiom D11); the pin reads the
+//!   triple. Exit: `Target::library` naming them.
 //! - D2: the other arms (`sprintf`, `snprintf`, the other `str*`, `memchr`, the
 //!   math but `math.rs`'s) are untranslated, and so are
 //!   `iprintf`/`__small_printf`, `optimizeErrorReporting` and the argument
