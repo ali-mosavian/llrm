@@ -347,6 +347,7 @@ pub fn is_fp_math_operator(
     match &instruction.opcode {
         Opcode::FNeg
         | Opcode::FCmp(_)
+        | Opcode::Cast(CastOp::FPTrunc | CastOp::FPExt | CastOp::UIToFP | CastOp::SIToFP)
         | Opcode::Binary(BinaryOp::FAdd | BinaryOp::FSub | BinaryOp::FMul | BinaryOp::FDiv | BinaryOp::FRem) => true,
         Opcode::Phi | Opcode::Select | Opcode::Call(_) => {
             let types = &q.context().types;

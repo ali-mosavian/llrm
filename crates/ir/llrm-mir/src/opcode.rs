@@ -512,7 +512,6 @@ impl Flags {
         (Flags::NUSW, "nusw"),
         (Flags::NUW, "nuw"),
         (Flags::NSW, "nsw"),
-        (Flags::NNEG, "nneg"),
         (Flags::SAMESIGN, "samesign"),
         (Flags::FAST, "fast"),
         (Flags::REASSOC, "reassoc"),
@@ -522,6 +521,8 @@ impl Flags {
         (Flags::ARCP, "arcp"),
         (Flags::CONTRACT, "contract"),
         (Flags::AFN, "afn"),
+        // `uitofp fast nneg`: the reader takes the fast-math flags first.
+        (Flags::NNEG, "nneg"),
         (Flags::TABLE, "table"),
     ];
 

@@ -395,7 +395,7 @@ fn flat_block(
         None => (None, line.strip_prefix("call ").ok_or("asm: not a call")?),
     };
     let (ret, rest) = call.split_once(" asm ").ok_or("asm: no asm")?;
-    let ret = ret.trim_start_matches("addrspace(0) ").trim();
+    let (flags, ret) = flags_and_type(ret.trim_start_matches("addrspace(0) ").trim());
     let mut rest = rest;
     let (mut intel, mut volatile) = (false, false);
     loop {
@@ -458,7 +458,7 @@ fn flat_block(
     let mut pool: Vec<&str> = flat.pool().into_iter().filter(|one| !named.contains(&flat.root(one))).collect();
     let mut direct_outputs: Vec<String> = Vec::new();
     // The types the outputs come back as, in order: the result, or its fields.
-    let mut output_types = match ret {
+    let mut output_types = match ret.as_str() {
         "void" => Vec::new(),
         aggregate if aggregate.starts_with('{') => split_top(aggregate.trim_start_matches('{').trim_end_matches('}'))
             .into_iter()
@@ -680,8 +680,10 @@ fn flat_block(
     });
     let types = input_values.iter().map(|(ty, _)| ty.as_str()).collect::<Vec<_>>().join(", ");
     let values = input_values.iter().map(|(ty, value)| format!("{ty} {value}")).collect::<Vec<_>>().join(", ");
-    let call =
-        format!("  {}call {ret} @\"{name}\"({values})", destination.map_or(String::new(), |one| format!("{one} = ")));
+    let call = format!(
+        "  {}call {flags}{ret} @\"{name}\"({values})",
+        destination.map_or(String::new(), |one| format!("{one} = "))
+    );
     Ok((call, format!("declare {ret} @\"{name}\"({types})")))
 }
 
@@ -727,7 +729,7 @@ fn register_block(
         None => (None, line.strip_prefix("call ").ok_or("asm: not a call")?),
     };
     let (ret, rest) = call.split_once(" asm sideeffect ").ok_or("asm: no asm")?;
-    let ret = ret.trim_start_matches("addrspace(0) ").trim();
+    let (flags, ret) = flags_and_type(ret.trim_start_matches("addrspace(0) ").trim());
     let mut at = 0;
     for word in ["inteldialect ", "alignstack ", "unwind "] {
         if rest[at..].starts_with(word) {
@@ -780,7 +782,7 @@ fn register_block(
         .collect::<Vec<_>>()
         .join(", ");
     let call = format!(
-        "  {}call {ret} @\"{name}\"({arguments})",
+        "  {}call {flags}{ret} @\"{name}\"({arguments})",
         destination.map_or(String::new(), |one| format!("{one} = "))
     );
     Ok((call, format!("declare {ret} @\"{name}\"({types})")))
@@ -868,14 +870,24 @@ fn empty_block(line: &str) -> Result<(String, String), String> {
         memory: constraint_items(constraints).any(|one| one == "~{memory}"),
         fixups: Vec::new(),
     });
-    let returns = without_callee_address_space(returns.trim());
+    let (flags, returns) = flags_and_type(&without_callee_address_space(returns.trim()));
     let groups = groups.iter().map(|one| format!(" {one}")).collect::<String>();
-    let call = format!("call {returns} @\"{name}\"({}){groups}", arguments.join(", "));
+    let call = format!("call {flags}{returns} @\"{name}\"({}){groups}", arguments.join(", "));
     let call = match destination {
         Some(destination) => format!("  {destination} = {call}"),
         None => format!("  {call}"),
     };
     Ok((call, format!("declare {returns} @\"{name}\"({types})")))
+}
+
+/// A call's result text as its fast-math flags (`fast `, `nnan ninf `), which
+/// stay on the call, and its type, all a declaration takes.
+fn flags_and_type(returns: &str) -> (String, String) {
+    const FAST_MATH: [&str; 8] = ["fast", "reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn"];
+    let words: Vec<&str> = returns.split_whitespace().collect();
+    let flags = words.iter().take_while(|word| FAST_MATH.contains(word)).count();
+    let leading: String = words[..flags].iter().map(|word| format!("{word} ")).collect();
+    (leading, words[flags..].join(" "))
 }
 
 /// A call's result text without the callee's `addrspace(N)` (`call addrspace(0)
@@ -1176,6 +1188,23 @@ mod tests {
         assert!(with_empty_asm_hidden(untied).unwrap_err().contains("tied to no input"), "untied");
         let float_class = "  %4 = tail call float asm \"\", \"=f,0\"(float %3) #1\n";
         assert!(with_empty_asm_hidden(float_class).unwrap_err().contains("general register"), "=f");
+    }
+
+    /// Under `-ffast-math` clang flags an asm call that returns a float (`tail
+    /// call fast x86_fp80 asm ...`); the declaration took `fast` as its type
+    /// and the program was refused ("expected a type, found `fast`").
+    #[test]
+    fn the_fast_math_flags_of_an_asm_call_stay_on_the_call() {
+        assert_eq!(flags_and_type("fast x86_fp80"), ("fast ".to_owned(), "x86_fp80".to_owned()));
+        assert_eq!(
+            flags_and_type("nnan ninf { double, i32 }"),
+            ("nnan ninf ".to_owned(), "{ double, i32 }".to_owned())
+        );
+        assert_eq!(flags_and_type("void"), (String::new(), "void".to_owned()));
+        let ir = "  %r = call fast double asm sideeffect \"\", \"=r,0\"(double %x)\n";
+        let text = with_empty_asm_hidden(ir).unwrap();
+        assert!(text.contains("= call fast double @"), "{text}");
+        assert!(text.contains("declare double @"), "{text}");
     }
 
     /// x86_16's clang writes `call addrspace(0) void asm`: the return text went

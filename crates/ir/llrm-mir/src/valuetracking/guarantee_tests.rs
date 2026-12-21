@@ -52,6 +52,22 @@ fn test_guaranteed_not_to_be_poison_or_undef_matches_llvm() {
     assert_eq!(dump(text), EXPECTED);
 }
 
+/// A conversion is an `FPMathOperator`: `nnan` or `ninf` on it can make poison,
+/// which it was not said to (`canCreateUndefOrPoison`).
+#[test]
+fn nnan_on_a_conversion_can_make_poison() {
+    let text = "define void @f(i32 noundef %n, float noundef %x) {
+b0:
+  %a = sitofp i32 %n to double
+  %b = sitofp nnan i32 %n to double
+  %c = fpext float %x to double
+  %d = fpext ninf float %x to double
+  ret void
+}
+";
+    assert_eq!(dump(text), "f 0 gp=11\nf 1 gp=11\nf 2 gp=11\nf 3 gp=01\nf 4 gp=11\nf 5 gp=01\n");
+}
+
 const EXPECTED: &str = "args 0 gp=11
 args 1 gp=00
 args 2 gp=11

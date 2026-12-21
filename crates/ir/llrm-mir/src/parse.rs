@@ -2060,6 +2060,12 @@ impl Parser {
         flags
     }
 
+    /// `EatFastMathFlagsIfPresent`: what every floating-point instruction, a
+    /// conversion of an integer included, takes before its operands.
+    fn fast_math_flags(&mut self) -> Flags {
+        self.flags(&["fast", "reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn"])
+    }
+
     /// An atomic ordering word.
     fn ordering(&mut self) -> Parsed<AtomicOrdering> {
         match self.next() {
@@ -2233,7 +2239,6 @@ impl Parser {
             return self.fail("a tail marker precedes `call`");
         }
         let (void, bool) = (self.module.context.types.void(), self.module.context.types.int(1));
-        let fast = ["fast", "reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn"];
         let mut flags = Flags::default();
         // `(metadata !N)` of a scope declaration: MIR keeps the node as an
         // attachment.
@@ -2243,7 +2248,9 @@ impl Parser {
                 BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Shl => self.flags(&["nuw", "nsw"]),
                 BinaryOp::UDiv | BinaryOp::SDiv | BinaryOp::LShr | BinaryOp::AShr => self.flags(&["exact"]),
                 BinaryOp::Or => self.flags(&["disjoint"]),
-                BinaryOp::FAdd | BinaryOp::FSub | BinaryOp::FMul | BinaryOp::FDiv | BinaryOp::FRem => self.flags(&fast),
+                BinaryOp::FAdd | BinaryOp::FSub | BinaryOp::FMul | BinaryOp::FDiv | BinaryOp::FRem => {
+                    self.fast_math_flags()
+                }
                 _ => Flags::default(),
             };
             let (ty, left) = self.typed_value(local)?;
@@ -2253,8 +2260,13 @@ impl Parser {
         } else if let Some(op) = spelled(&CAST, &word) {
             flags = match op {
                 CastOp::Trunc => self.flags(&["nuw", "nsw"]),
-                CastOp::ZExt | CastOp::UIToFP => self.flags(&["nneg"]),
-                CastOp::FPTrunc | CastOp::FPExt | CastOp::FPRound => self.flags(&fast),
+                CastOp::ZExt => self.flags(&["nneg"]),
+                CastOp::FPTrunc | CastOp::FPExt | CastOp::FPRound | CastOp::SIToFP => self.fast_math_flags(),
+                CastOp::UIToFP => {
+                    let mut flags = self.fast_math_flags();
+                    flags.insert(self.flags(&["nneg"]));
+                    flags
+                }
                 _ => Flags::default(),
             };
             let (_, value) = self.typed_value(local)?;
@@ -2324,7 +2336,7 @@ impl Parser {
                     (Opcode::Resume, void, vec![value])
                 }
                 "fneg" => {
-                    flags = self.flags(&fast);
+                    flags = self.fast_math_flags();
                     let (ty, value) = self.typed_value(local)?;
                     (Opcode::FNeg, ty, vec![value])
                 }
@@ -2333,7 +2345,7 @@ impl Parser {
                     (Opcode::Freeze, ty, vec![value])
                 }
                 "icmp" | "fcmp" => {
-                    flags = if word == "icmp" { self.flags(&["samesign"]) } else { self.flags(&fast) };
+                    flags = if word == "icmp" { self.flags(&["samesign"]) } else { self.fast_math_flags() };
                     let predicate = self.word()?;
                     let opcode = if word == "icmp" {
                         Opcode::ICmp(
@@ -2358,7 +2370,7 @@ impl Parser {
                     (opcode, result, vec![left, right])
                 }
                 "select" => {
-                    flags = self.flags(&fast);
+                    flags = self.fast_math_flags();
                     let (_, condition) = self.typed_value(local)?;
                     self.expect_punct(',')?;
                     let (ty, yes) = self.typed_value(local)?;
@@ -2370,7 +2382,7 @@ impl Parser {
                     (Opcode::Select, ty, vec![condition, yes, no])
                 }
                 "phi" => {
-                    flags = self.flags(&fast);
+                    flags = self.fast_math_flags();
                     let ty = self.ty()?;
                     let mut operands = Vec::new();
                     loop {
@@ -2598,7 +2610,7 @@ impl Parser {
                 }
                 "call" | "invoke" => {
                     if word == "call" {
-                        flags = self.flags(&fast);
+                        flags = self.fast_math_flags();
                     }
                     let calling_convention = self.calling_convention()?;
                     let return_attrs = self.attributes(false)?;
