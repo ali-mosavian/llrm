@@ -254,7 +254,7 @@ pub struct TargetLowering {
 /// [`TargetLowering::set_libm_libcall_names`] names: the node, its operand
 /// count, and the routine by `f32`, `f64`, `f80`. The legalizer calls one for
 /// a node the target does not have ([`libm_operands`]).
-const LIBM: [(ISD, usize, [&str; 3]); 29] = [
+const LIBM: [(ISD, usize, [&str; 3]); 33] = [
     (ISD::FRem, 2, ["fmodf", "fmod", "fmodl"]),
     (ISD::FPow, 2, ["powf", "pow", "powl"]),
     (ISD::FAtan2, 2, ["atan2f", "atan2", "atan2l"]),
@@ -262,6 +262,10 @@ const LIBM: [(ISD, usize, [&str; 3]); 29] = [
     (ISD::FMaxNum, 2, ["fmaxf", "fmax", "fmaxl"]),
     (ISD::FMA, 3, ["fmaf", "fma", "fmal"]),
     (ISD::FRint, 1, ["rintf", "rint", "rintl"]),
+    (ISD::LRint, 1, ["lrintf", "lrint", "lrintl"]),
+    (ISD::LLRint, 1, ["llrintf", "llrint", "llrintl"]),
+    (ISD::LRound, 1, ["lroundf", "lround", "lroundl"]),
+    (ISD::LLRound, 1, ["llroundf", "llround", "llroundl"]),
     (ISD::FCeil, 1, ["ceilf", "ceil", "ceill"]),
     (ISD::FFloor, 1, ["floorf", "floor", "floorl"]),
     (ISD::FTrunc, 1, ["truncf", "trunc", "truncl"]),
@@ -1059,6 +1063,9 @@ impl TargetLowering {
         // instruction are expanded (a call of the routine, [`LIBM`]); the
         // nodes the table had before keep the targets' own actions.
         self.set_ops(&[FTan, FAsin, FAcos, FAtan2, FSinh, FCosh, FTanh, FExp10, FLog10], &FLOATS, Action::Expand);
+        // TargetLoweringBase.cpp#L1004: the integer roundings are a call of
+        // the routine; the x87's f80 follows at X86ISelLowering.cpp#L848.
+        self.set_ops(&[LRint, LLRint, LRound, LLRound], &[MVT::F32, MVT::F64], Action::LibCall);
         // TargetLoweringBase.cpp#L842: no target here has minNum/maxNum as an
         // instruction (`expandFMINNUM_FMAXNUM`, else the routine).
         self.set_ops(&[FMinNum, FMaxNum], &FLOATS, Action::Expand);
@@ -1580,7 +1587,12 @@ impl TargetLowering {
             &floats,
             Legal,
         );
-        t.set_ops(&[FRint, LRint], &floats, Legal);
+        // L994..L1010: the roundings to an integer are instructions too.
+        // DEVIATE ARM64-LROUND: the pin's `fcvtas` for `lround`/`llround` is
+        // not selectable (the shared ids name no `LROUND`), so they call the
+        // routine. Exit: regenerate the ids with LROUND and LLROUND. Owner
+        // arm64-deviate. Review 2027-01-14.
+        t.set_ops(&[FRint, LRint, LLRint], &floats, Legal);
         t.set_ops(&[BitCast], &[MVT::I16], Custom);
         for vt in floats {
             for mem in floats {
@@ -1714,6 +1726,9 @@ impl TargetLowering {
         // pin expands both to `rint`. Exit: none. Owner w9-tests. Review
         // 2026-11-27.
         t.set_ops(&[StrictFRint], &FLOATS, Legal);
+        // L802..L804, L847: no FMA instruction (no FMA3 feature here)
+        t.set_ops(&[FMA], &FLOATS, Expand);
+        t.set_ops(&[LRound, LLRound], &[MVT::F80], LibCall);
         // L300-L303, L850: `lrint` of an x87 value is `fist`
         t.set_ops(&[LRint, LLRint], &[MVT::F32, MVT::F64, MVT::F80], Custom);
         // an i64 result at 32 bits is expanded after the same `fist`, as

@@ -205,6 +205,8 @@ pub enum ISD {
     FRound,
     LRint,
     LLRint,
+    LRound,
+    LLRound,
     FCopySign,
     /// `IS_FPCLASS`: whether a float is of the classes a constant mask names.
     IsFpClass,
@@ -515,6 +517,8 @@ impl ISD {
             FRound => "fround",
             LRint => "lrint",
             LLRint => "llrint",
+            LRound => "lround",
+            LLRound => "llround",
             FCopySign => "fcopysign",
             IsFpClass => "is_fpclass",
             SetCC => "setcc",

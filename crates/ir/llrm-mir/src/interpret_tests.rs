@@ -776,3 +776,34 @@ fn minnum_and_maxnum_fold_as_the_pins() {
     assert_eq!(applied("maxnum", "-0.000000e+00", "0.000000e+00"), bits(0.0f64.to_bits()));
     assert_eq!(applied("minnum", snan, one), bits(0x7FF8000000000001));
 }
+
+/// `llvm.fma` folded as a multiply and an add, rounded twice: 0.1 * 10 - 1
+/// came out 0 where one rounding leaves 2^-54.
+#[test]
+fn fma_folds_with_one_rounding() {
+    let applied = |x: &str, y: &str, z: &str| {
+        result(&format!(
+            "declare double @llvm.fma.f64(double, double, double)\ndefine double @f() {{\n  %r = call double @llvm.fma.f64(double {x}, double {y}, double {z})\n  ret double %r\n}}\n"
+        ))
+    };
+    let bits = |x: u64| Ok(Val::Float(FloatKind::Double, x));
+    let tiny = bits(0x3C90_0000_0000_0000);
+    assert_eq!(applied("0x3FB999999999999A", "1.000000e+01", "-1.000000e+00"), tiny);
+    assert_eq!(applied("0x3FF0000002000000", "0x3FF0000002000000", "0xBFF0000004000000"), tiny);
+}
+
+/// `llvm.lround` folded as `lrint`, ties to even: 2.5 gave 2 where C's
+/// `lround` gives 3, -2.5 gave -2 for -3.
+#[test]
+fn lround_folds_halves_away_from_zero() {
+    let applied = |name: &str, x: &str| {
+        result(&format!(
+            "declare i64 @llvm.{name}.i64.f64(double)\ndefine i64 @f() {{\n  %r = call i64 @llvm.{name}.i64.f64(double {x})\n  ret i64 %r\n}}\n"
+        ))
+    };
+    let int = |x: i64| int(x as u64 as u128, 64);
+    assert_eq!(applied("lround", "2.500000e+00"), int(3));
+    assert_eq!(applied("lround", "-2.500000e+00"), int(-3));
+    assert_eq!(applied("llround", "5.000000e-01"), int(1));
+    assert_eq!(applied("lrint", "2.500000e+00"), int(2));
+}

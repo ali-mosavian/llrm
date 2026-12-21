@@ -184,6 +184,13 @@ impl Builder<'_> {
             }
             Intrinsic::LRint => self.dag.get_node_flags(ISD::LRint, dest, &[first], flags),
             Intrinsic::LLRint => self.dag.get_node_flags(ISD::LLRint, dest, &[first], flags),
+            Intrinsic::LRound => self.dag.get_node_flags(ISD::LRound, dest, &[first], flags),
+            Intrinsic::LLRound => self.dag.get_node_flags(ISD::LLRound, dest, &[first], flags),
+            Intrinsic::Fma => {
+                let second = self.get_value(instruction.operands[1])?;
+                let third = self.get_value(instruction.operands[2])?;
+                self.dag.get_node_flags(ISD::FMA, dest, &[first, second, third], flags)
+            }
             Intrinsic::Unary(function) => {
                 let code = match function {
                     FloatFunction::Fabs => ISD::FAbs,
