@@ -768,6 +768,7 @@ pub mod x86 {
     pub const AND8rm: u16 = 944;
     pub const AND8rr: u16 = 949;
     pub const ANDPSrm: u16 = 977;
+    pub const ANDPSrr: u16 = 978;
     pub const AX: u16 = 3;
     pub const BH: u16 = 4;
     pub const BL: u16 = 5;
@@ -879,6 +880,7 @@ pub mod x86 {
     pub const OR8rm: u16 = 3062;
     pub const OR8rr: u16 = 3067;
     pub const ORPSrm: u16 = 3079;
+    pub const ORPSrr: u16 = 3080;
     pub const R10: u16 = 121;
     pub const R10D: u16 = 169;
     pub const R11: u16 = 122;
@@ -966,6 +968,7 @@ pub mod x86 {
     pub const XOR8rm: u16 = 22726;
     pub const XOR8rr: u16 = 22731;
     pub const XORPSrm: u16 = 22744;
+    pub const XORPSrr: u16 = 22745;
     pub const sub_16bit: u16 = 4;
     pub const sub_32bit: u16 = 6;
     pub const sub_8bit: u16 = 1;
@@ -1011,6 +1014,7 @@ pub mod x86 {
         (944, "AND8rm"),
         (949, "AND8rr"),
         (977, "ANDPSrm"),
+        (978, "ANDPSrr"),
         (1202, "CDQ"),
         (1324, "CMP32ri"),
         (1342, "CMP8ri"),
@@ -1095,6 +1099,7 @@ pub mod x86 {
         (3062, "OR8rm"),
         (3067, "OR8rr"),
         (3079, "ORPSrm"),
+        (3080, "ORPSrr"),
         (4033, "SAHF"),
         (4165, "SBB16mi"),
         (4171, "SBB16mr"),
@@ -1153,6 +1158,7 @@ pub mod x86 {
         (22726, "XOR8rm"),
         (22731, "XOR8rr"),
         (22744, "XORPSrm"),
+        (22745, "XORPSrr"),
     ];
 }
 
