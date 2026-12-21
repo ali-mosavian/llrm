@@ -94,7 +94,8 @@ fn a_callee_the_trial_rejected_is_not_tried_again_in_the_same_caller_under_300()
 /// The fixture was compiled with numbered values and a frame pointer kept
 /// (`"frame-pointer"="non-leaf"`), not as llrm-cc feeds the backend (named
 /// values, `-fomit-frame-pointer`). On that input `sinkUnusedInvariants` made
-/// `tmul` inline and `small_helpers_of_a_caller_over_the_trial_limit_stay_calls_at_os`
+/// `tmul` inline and
+/// `small_helpers_of_a_caller_over_the_trial_limit_stay_calls_at_os`
 /// went red, while the same program through llrm-cc kept every call.
 #[test]
 fn the_jpeg_fixed_fixture_is_the_input_llrm_cc_gives_the_backend() {
