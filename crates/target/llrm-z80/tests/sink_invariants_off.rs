@@ -6,5 +6,5 @@ use llrm_mir::tti::Tti;
 #[test]
 fn z80_does_not_sink_unused_invariants() {
     let tti = llrm_z80::tti::Z80Tti::new();
-    assert!(!tti.sinks_unused_invariants());
+    assert!(!tti.sinks_unused_invariants(false) && !tti.sinks_unused_invariants(true));
 }

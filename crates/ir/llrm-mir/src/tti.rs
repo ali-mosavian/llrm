@@ -3824,9 +3824,13 @@ pub trait Tti {
     }
 
     /// Whether `IndVarSimplify` runs `sinkUnusedInvariants`. The pin runs it
-    /// on every target; z80 opts out (DEVIATE SINKINV-Z80).
+    /// on every target and for either goal; z80 opts out (DEVIATE SINKINV-Z80),
+    /// x86-m16 where bytes rank first (DEVIATE SINKINV-M16).
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/Scalar/IndVarSimplify.cpp)
-    fn sinks_unused_invariants(&self) -> bool {
+    fn sinks_unused_invariants(
+        &self,
+        _for_size: bool,
+    ) -> bool {
         true
     }
 
@@ -4941,7 +4945,7 @@ mod pin_default_tests {
     /// is the one target that is worse with it).
     #[test]
     fn a_target_that_states_nothing_runs_the_pins_sink() {
-        assert!(Basic.sinks_unused_invariants());
+        assert!(Basic.sinks_unused_invariants(false) && Basic.sinks_unused_invariants(true));
     }
 }
 

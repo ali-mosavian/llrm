@@ -318,7 +318,10 @@ impl llrm_mir::tti::Tti for Flagged {
         self.phiopt_one_statement
     }
 
-    fn sinks_unused_invariants(&self) -> bool {
+    fn sinks_unused_invariants(
+        &self,
+        _for_size: bool,
+    ) -> bool {
         self.sinks_invariants
     }
 
