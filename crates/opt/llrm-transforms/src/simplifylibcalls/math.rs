@@ -22,7 +22,7 @@ use llrm_mir::edit::Position;
 use llrm_mir::intrinsics::{FloatBinary, FloatFunction, Intrinsic, mangle};
 use llrm_mir::libfunc::LibFunc;
 use llrm_mir::memory::{self, Effects};
-use llrm_mir::module::{InstId, Operand};
+use llrm_mir::module::{InstId, Operand, ValueDef};
 use llrm_mir::opcode::{Attribute, BinaryOp, CallInfo, CastOp, Flags, Opcode, Tail};
 use llrm_mir::passes::{Outer, Unit};
 use llrm_mir::types::{FloatKind, Type, TypeId};
@@ -169,7 +169,9 @@ pub(super) fn erase_dead(
             continue;
         }
         let removable = match &unit.function.instruction(inst).opcode {
-            Opcode::FNeg | Opcode::Binary(BinaryOp::FMul) | Opcode::Cast(CastOp::FPExt) => true,
+            Opcode::FNeg
+            | Opcode::Binary(BinaryOp::FMul)
+            | Opcode::Cast(CastOp::FPExt | CastOp::SIToFP | CastOp::UIToFP) => true,
             Opcode::Call(_) => {
                 let global = memory::callee(unit.context, unit.function, inst);
                 let intrinsic = global.and_then(|id| outer.globals.get(id.0 as usize)).and_then(|one| one.intrinsic());
@@ -414,6 +416,7 @@ pub(super) struct Family {
 impl Family {
     pub(super) const EXP: Self = Self { double: LibFunc::Exp, float: LibFunc::Expf, long: LibFunc::Expl };
     pub(super) const EXP2: Self = Self { double: LibFunc::Exp2, float: LibFunc::Exp2f, long: LibFunc::Exp2l };
+    pub(super) const LDEXP: Self = Self { double: LibFunc::Ldexp, float: LibFunc::Ldexpf, long: LibFunc::Ldexpl };
 
     /// The function of the precision `kind`: `float`, `double`, or the rest as
     /// `long double`.
@@ -480,4 +483,57 @@ pub(super) fn carried_attributes(
         carried.argument_attrs = info.argument_attrs.clone();
     }
     carried
+}
+
+/// `getIntToFPVal`: the integer `i2f` converts, widened to `int`; none for
+/// what is no `sitofp` or `uitofp`, or an integer `int` does not hold (an
+/// `int`-wide one through `uitofp`).
+fn int_to_fp_value(
+    unit: &mut Unit,
+    site: &Site,
+    i2f: Operand,
+) -> Option<Operand> {
+    let Operand::Value(value) = i2f else { return None };
+    let ValueDef::Instruction(def) = unit.function.value(value).def else { return None };
+    let convert = unit.function.instruction(def);
+    let signed = match convert.opcode {
+        Opcode::Cast(CastOp::SIToFP) => true,
+        Opcode::Cast(CastOp::UIToFP) => false,
+        _ => return None,
+    };
+    let source = convert.operands[0];
+    let bits = unit.context.types.int_bits(unit.function.operand_type(unit.context, source)?)?;
+    let width = unit.context.types.int_bits(site.int)?;
+    match bits.cmp(&width) {
+        std::cmp::Ordering::Less => {
+            let widen = if signed { CastOp::SExt } else { CastOp::ZExt };
+            Some(place(unit, site, Opcode::Cast(widen), site.int, vec![source], Flags::default()))
+        }
+        std::cmp::Ordering::Equal if signed => Some(source),
+        _ => None,
+    }
+}
+
+/// `ldexp(1.0, n)` for `i2f` an `itofp(n)`: `llvm.ldexp` where `intrinsic`
+/// (the call replaced does not access memory), else a call of the routine
+/// the compile states.
+pub(super) fn ldexp_of_int_to_fp(
+    unit: &mut Unit,
+    site: &Site,
+    call: &Call,
+    i2f: Operand,
+    intrinsic_form: bool,
+) -> Option<Operand> {
+    let routine = if intrinsic_form { None } else { Some(float_fn(unit, site, Family::LDEXP, call.kind, true)?) };
+    let exponent = int_to_fp_value(unit, site, i2f)?;
+    let one = float_constant(unit.context, call.ty, call.kind, 1.0);
+    Some(match routine {
+        None => {
+            intrinsic(unit, site, "ldexp", &[call.ty, site.int], vec![one, exponent], call.ty, call.flags, call.tail)
+        }
+        Some(func) => {
+            let carried = Carried { flags: call.flags, tail: call.tail, ..Carried::default() };
+            float_call(unit, site, func, vec![one, exponent], call.ty, carried)
+        }
+    })
 }

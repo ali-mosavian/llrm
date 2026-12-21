@@ -18,6 +18,7 @@ declare double @sin(double)
 declare double @sqrt(double)
 declare double @exp(double)
 declare double @exp2(double)
+declare double @ldexp(double, i32)
 declare double @use(double)
 declare double @llvm.pow.f64(double, double)
 declare double @llvm.sqrt.f64(double)
@@ -96,20 +97,29 @@ fn stated(names: &[&'static str]) -> Vec<Routine> {
     Routine::stated(names.iter().copied(), str::to_owned, 0)
 }
 
-/// The body of `@f` after the pass over `function`, one trimmed line per
+/// The body of `@f` after the pass over `module`, one trimmed line per
 /// instruction, on `target` with the `routines` the compile states.
-fn run_on(
+fn run_module(
     target: std::rc::Rc<dyn llrm_mir::target::Machine>,
     routines: Vec<Routine>,
-    function: &str,
+    module: &str,
 ) -> Vec<String> {
-    let mut module = parsed(&format!("{DECLARATIONS}\n{function}"));
+    let mut module = parsed(module);
     let mut manager = llrm_mir::passes::PassManager::default();
     manager.add(SimplifyLibCalls::with_routines(routines));
     manager.run_module(&mut module, target).unwrap();
     let text = printed(&module);
     let start = text.find("define").expect("a definition");
     text[start..].lines().skip(2).take_while(|line| *line != "}").map(|line| line.trim().to_owned()).collect()
+}
+
+/// `run_module` of `function` after the `DECLARATIONS`.
+fn run_on(
+    target: std::rc::Rc<dyn llrm_mir::target::Machine>,
+    routines: Vec<Routine>,
+    function: &str,
+) -> Vec<String> {
+    run_module(target, routines, &format!("{DECLARATIONS}\n{function}"))
 }
 
 /// `run_on` the pin's default target, no routine stated.
@@ -517,4 +527,141 @@ fn test_pow_of_exp_stays_unless_both_are_fast_and_the_exp_is_used_once() {
     stays(
         "  %e = call fast double @exp(double %x)\n  %r = call fast cc 1002 double @pow(double %e, double %y)\n  ret double %r",
     );
+}
+
+const POW_OF_TWO_TO_INT: &str = "define double @f(i32 %n) {
+b0:
+  %x = sitofp i32 %n to double
+  %r = call double @pow(double 2.0, double %x)
+  ret double %r
+}
+";
+
+/// `pow(2.0, sitofp(n))` is `ldexp(1.0, n)`.
+#[test]
+fn test_pow_of_two_to_an_int_is_ldexp() {
+    assert_eq!(
+        run_stating(&["ldexp"], POW_OF_TWO_TO_INT),
+        lines(&["%0 = call double @ldexp(double 1.000000e+00, i32 %n)", "ret double %0"])
+    );
+}
+
+/// A narrower integer is widened to `int` (`sext` for `sitofp`, `zext` for
+/// `uitofp`); the call's flags and tail kind go to the new one.
+#[test]
+fn test_pow_of_two_to_a_narrow_int_widens_it() {
+    let pow = |convert: &str| {
+        run_stating(
+            &["ldexp"],
+            &format!(
+                "define double @f(i16 %n) {{\nb0:\n  %x = {convert} i16 %n to double\n  %r = tail call fast double @pow(double 2.0, double %x)\n  ret double %r\n}}\n"
+            ),
+        )
+    };
+    assert_eq!(
+        pow("sitofp"),
+        lines(&[
+            "%0 = sext i16 %n to i32",
+            "%1 = tail call fast double @ldexp(double 1.000000e+00, i32 %0)",
+            "ret double %1"
+        ])
+    );
+    assert_eq!(pow("uitofp")[0], "%0 = zext i16 %n to i32");
+}
+
+/// Where `pow` does not access memory the call is `llvm.ldexp`.
+#[test]
+fn test_pow_of_two_to_an_int_without_memory_is_the_intrinsic() {
+    assert_eq!(
+        run(
+            "define double @f(i16 %n) {\nb0:\n  %x = uitofp i16 %n to double\n  %r = tail call nnan double @pow(double 2.0, double %x) #0\n  ret double %r\n}\n"
+        ),
+        lines(&[
+            "%0 = zext i16 %n to i32",
+            "%1 = tail call nnan double @llvm.ldexp.f64.i32(double 1.000000e+00, i32 %0)",
+            "ret double %1"
+        ])
+    );
+}
+
+/// The intrinsic needs no `ldexp` in the runtime, nor a stated one.
+#[test]
+fn test_the_ldexp_intrinsic_needs_no_ldexp_routine() {
+    let target = std::rc::Rc::new(Runtime { unavailable: vec![LibFunc::Ldexp] });
+    let after = run_on(
+        target,
+        Vec::new(),
+        "define double @f(i32 %n) {\nb0:\n  %x = sitofp i32 %n to double\n  %r = call double @pow(double 2.0, double %x) #0\n  ret double %r\n}\n",
+    );
+    assert_eq!(after, lines(&["%0 = call double @llvm.ldexp.f64.i32(double 1.000000e+00, i32 %n)", "ret double %0"]));
+}
+
+/// A `pow` that reads memory becomes no `ldexp` where the compile states none,
+/// or the runtime has none; and no `sext` is left behind.
+#[test]
+fn test_pow_of_two_to_an_int_stays_without_a_stated_ldexp() {
+    let function = "define double @f(i16 %n) {\nb0:\n  %x = sitofp i16 %n to double\n  %r = call double @pow(double 2.0, double %x)\n  ret double %r\n}\n";
+    let after = run(function);
+    assert_eq!(after.len(), 3, "{after:?}");
+    assert!(after[1].contains("@pow("), "{after:?}");
+    let target = std::rc::Rc::new(Runtime { unavailable: vec![LibFunc::Ldexp] });
+    let after = run_on(target, stated(&["ldexp"]), function);
+    assert_eq!(after.len(), 3, "{after:?}");
+}
+
+/// `uitofp` of an `int`-wide integer does not fit `int`, signed: no `ldexp`.
+#[test]
+fn test_pow_of_two_to_an_unsigned_int_wide_integer_stays() {
+    let after = run_stating(
+        &["ldexp"],
+        "define double @f(i32 %n) {\nb0:\n  %x = uitofp i32 %n to double\n  %r = call double @pow(double 2.0, double %x)\n  ret double %r\n}\n",
+    );
+    assert!(after.iter().all(|line| !line.contains("ldexp")), "{after:?}");
+}
+
+/// The call the pass formed is the module's: a second fold finds it, as the
+/// pin's `getNamedValue` does. The second `pow` stayed while the first
+/// became the `ldexp` call.
+#[test]
+fn test_a_second_fold_finds_the_routine_the_first_declared() {
+    let after = run_module(
+        std::rc::Rc::new(llrm_mir::target::Neutral),
+        stated(&["ldexp"]),
+        "declare double @pow(double, double)
+define double @f(i32 %n, i32 %m) {
+b0:
+  %a = sitofp i32 %n to double
+  %p = call double @pow(double 2.0, double %a)
+  %b = sitofp i32 %m to double
+  %q = call double @pow(double 2.0, double %b)
+  %r = fadd double %p, %q
+  ret double %r
+}
+",
+    );
+    assert_eq!(
+        after,
+        lines(&[
+            "%0 = call double @ldexp(double 1.000000e+00, i32 %n)",
+            "%1 = call double @ldexp(double 1.000000e+00, i32 %m)",
+            "%r = fadd double %0, %1",
+            "ret double %r"
+        ])
+    );
+}
+
+/// The guards of the call: C convention only, and not under `no-builtins`.
+#[test]
+fn test_pow_of_two_to_an_int_stays_in_another_convention_or_under_no_builtins() {
+    let call = |convention: &str, attrs: &str| {
+        run_stating(
+            &["ldexp"],
+            &format!(
+                "define double @f(i32 %n) {attrs} {{\nb0:\n  %x = sitofp i32 %n to double\n  %r = call {convention} double @pow(double 2.0, double %x)\n  ret double %r\n}}\n"
+            ),
+        )
+    };
+    assert!(call("cc 1002", "")[1].contains("@pow("));
+    assert!(call("", "#3")[1].contains("@pow("));
+    assert!(call("", "")[0].contains("@ldexp("));
 }

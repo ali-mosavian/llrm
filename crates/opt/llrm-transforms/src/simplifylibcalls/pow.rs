@@ -8,13 +8,15 @@
 //! `pow(x, +-0.5)` is `llvm.sqrt`. `pow(exp(x), y)` and `pow(exp2(x), y)` of
 //! fast calls, the inner one used once, are `exp(x * y)` and `exp2(x * y)`:
 //! `llvm.exp` or `llvm.exp2` where the inner call does not access memory, else
-//! a call of the routine the compile states.
+//! a call of the routine the compile states. `pow(2, itofp(n))` is
+//! `ldexp(1, n)`, `llvm.ldexp` where the call does not access memory.
 //!
 //! # Deviations
-//! - D8: `replacePowWithExp`'s constant-base arms, `powi` and the `pow` to
-//!   `powf` shrink are untranslated: a `pow` with a constant base but 1 is left
-//!   as it is. A `pow` that accesses memory is left past `pow(x, +-1)`, `pow(x,
-//!   +-0)` and `pow(x, 1)` (`getSqrtCall` emits the `sqrt` call).
+//! - D8: `replacePowWithExp`'s constant-base arms but `ldexp`, `powi` and the
+//!   `pow` to `powf` shrink are untranslated: a `pow` with a constant base but
+//!   1 is left as it is. A `pow` that accesses memory is left past `pow(x,
+//!   +-1)`, `pow(x, +-0)` and `pow(x, 1)` (`getSqrtCall` emits the `sqrt`
+//!   call).
 
 use llrm_mir::libfunc::{LibFunc, TargetLibraryInfo};
 use llrm_mir::memory;
@@ -23,8 +25,8 @@ use llrm_mir::opcode::{BinaryOp, Flags, FloatPredicate, Opcode, Tail};
 use llrm_mir::passes::{Outer, Unit};
 
 use super::math::{
-    Call, Family, arguments, call_of, carried_attributes, emittable, float_call, float_fn, intrinsic, no_memory,
-    one_use, place, unary_intrinsic, value_of,
+    Call, Family, arguments, call_of, carried_attributes, emittable, float_call, float_fn, intrinsic,
+    ldexp_of_int_to_fp, no_memory, one_use, place, unary_intrinsic, value_of,
 };
 use super::{Carried, Rewrite, Site};
 use crate::floatfold::float_constant;
@@ -38,12 +40,13 @@ pub(super) fn pow(
 ) -> Option<Rewrite> {
     let call = call_of(unit, site)?;
     let [base, exponent] = arguments(unit, site)[..] else { return None };
+    let memory_free = no_memory(unit, outer, site.call, intrinsic);
     let constant = |unit: &Unit, number: f64| float_constant(unit.context, call.ty, call.kind, number);
     // pow(1.0, x) -> 1.0
     if value_of(unit, base) == Some(1.0) {
         return Some(Rewrite::Value(base));
     }
-    if let Some(made) = replace_with_exp(unit, site, outer, &call, base, exponent) {
+    if let Some(made) = replace_with_exp(unit, site, outer, &call, base, exponent, memory_free) {
         return Some(Rewrite::Value(made));
     }
     // D8: the constant bases `replacePowWithExp` turns into a library call.
@@ -71,7 +74,7 @@ pub(super) fn pow(
     if exponent_value == 1.0 {
         return Some(Rewrite::Value(base));
     }
-    if !no_memory(unit, outer, site.call, intrinsic) {
+    if !memory_free {
         return None;
     }
     // pow(x, 2.0) -> x * x
@@ -96,8 +99,19 @@ fn replace_with_exp(
     call: &Call,
     base: Operand,
     exponent: Operand,
+    memory_free: bool,
 ) -> Option<Operand> {
-    pow_of_exp(unit, site, outer, call, base, exponent)
+    if let Some(made) = pow_of_exp(unit, site, outer, call, base, exponent) {
+        return Some(made);
+    }
+    let base_value = value_of(unit, base)?;
+    // pow(2.0, itofp(x)) is ldexp(1.0, x)
+    if base_value == 2.0 {
+        if let Some(made) = ldexp_of_int_to_fp(unit, site, call, exponent, memory_free) {
+            return Some(made);
+        }
+    }
+    None
 }
 
 /// `pow(exp(x), y)` is `exp(x * y)`, and `pow(exp2(x), y)` is `exp2(x * y)`:
