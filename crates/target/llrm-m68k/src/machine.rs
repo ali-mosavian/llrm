@@ -276,6 +276,14 @@ fn size_letter(bits: u32) -> Option<char> {
 }
 
 impl Tti for M68k {
+    /// DEVIATE SINKINV-M68K (owner x86-m64, exit 2027-03-13, row
+    /// SINKINV-M68K): the pin's `sinkUnusedInvariants` holds a constant in an
+    /// address register across a loop (a corpus program -O2 +12 B, another
+    /// -Os +166 B).
+    fn sinks_unused_invariants(&self) -> bool {
+        false
+    }
+
     /// DEVIATE M68K-CONST-COPY-IMM (owner m68k, exit 2026-12-31): a copy from
     /// a constant global stores its bytes as immediates. The pin keeps the
     /// default and loads from the data: QB was +18 to +164 B per level.
