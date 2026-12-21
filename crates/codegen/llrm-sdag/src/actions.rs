@@ -429,7 +429,11 @@ impl TargetLowering {
 
     /// `RTLIB::POWI_F32` and `_F64`: libgcc's `__powisf2` and `__powidf2`
     /// (the pin's x86 and AArch64 libraries have no `__powixf2`). A target
-    /// that links libgcc states them; the others take `pow`.
+    /// that links libgcc states them; the others take `pow`. DEVIATE
+    /// POWI-RUNTIME x87 2027-03-13 (or when the runtime has `__powidf2`):
+    /// the pin states them for every library but MSVCRT (RuntimeLibcalls.td);
+    /// the DOS, m68k, 6502 and z80 runtimes define neither, so a variable
+    /// exponent calls `pow` there.
     pub fn set_libgcc_powi_libcall_names(&mut self) {
         self.set_libcall_name(ISD::FPowI, MVT::F32, "__powisf2");
         self.set_libcall_name(ISD::FPowI, MVT::F64, "__powidf2");
