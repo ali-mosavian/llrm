@@ -13,18 +13,14 @@
 //! Loops are taken innermost first; a loop that overlaps one already taken is
 //! skipped.
 //!
-//! DEVIATE LS1-HOIST (owner x86-m16, exit 2026-12-31): the pin has no such
-//! pass. It used to run a second step, `promoted`,
-//! which gave a loop's word-wide spill slots registers the loop left free (a
-//! push and pop around the loop for a register that is live through). Retired:
-//! measured with it off against the same parent (own dists), m16 executed
-//! instructions (`LLRM_DEBUG=cost`, 71 programs, -march=i386) -O1 0.000%, -O2
-//! -0.000%, -O3 -0.000%, -Os -0.001%; m32 (rows, qcport.py, objsweep): corpus
-//! -O1 -0.006%, -O2 -0.009%, -O3 -0.007%, -Os -0.018%; 7 of 568 objects change;
-//! x_transpose +0.55% clocks (-O2) and +0.58% (-Os), code -4.9% and -1.2%. The
-//! other half, `hoisted`, off: m16 executed instructions +0.13% (-O1), +0.13%
-//! (-O2), +0.01% (-O3), +0.18% (-Os), shellsort +8.3%, and m32 -Os rows up to
-//! +3.3% instructions, so it stays.
+//! DEVIATE LS1-HOIST (owner x86-m16, exit 2026-12-31): the pin's post-RA
+//! MachineLICM (`HoistRegionPostRA`, run by `TargetPassConfig` to "hoist
+//! reloads / remats") moves a spill-slot reload or a constant whose register
+//! the loop defines once, asking by register unit. Beyond it here: several
+//! loads of one source become one, segment registers qualify, and the load
+//! goes on the entry edges where the pin makes a preheader. Off against on,
+//! measured 2026-12-03: clocks geomean +0.035% (Os +0.017%), 5 cells slower,
+//! worst quicksort/c +3.6%; bench code 0; runtime +3 B; `os_bytes` 0.
 //!
 //! # Example
 //! A loop of two string moves sets `ES` ahead of the loop, once, not before
@@ -272,10 +268,11 @@ fn invariant(
     spills: &BTreeSet<i64>,
 ) -> Option<Source> {
     let lanes = _lanes(regs, root);
-    if !entering.is_disjoint(&lanes) {
-        return None;
-    }
     let mut from = None;
+    // The lanes the loads write: `mov bx, [slot]` leaves the upper half of
+    // ebx as it was, so only bx must not be live into the loop (the pin's
+    // MachineLICM asks by register unit).
+    let mut wrote = Lanes::new();
     for (insn, may_write) in insns {
         if may_write.is_disjoint(&lanes) {
             continue;
@@ -285,11 +282,13 @@ fn invariant(
             (Operation::Move, [Loc::Reg(reg)], [Loc::Mem(mem)])
                 if ir::root(reg.register) == ir::root(root) && reg.width == m && mem.width == m =>
             {
+                wrote.include(_lanes(regs, reg.register));
                 Source::Slot(slot(mem)?)
             }
             (Operation::Move, [Loc::Reg(reg)], [Loc::Imm(imm)])
                 if ir::root(reg.register) == ir::root(root) && reg.width == m =>
             {
+                wrote.include(_lanes(regs, reg.register));
                 Source::Constant(imm.clone())
             }
             _ => return None,
@@ -298,6 +297,9 @@ fn invariant(
             return None;
         }
         from = Some(source);
+    }
+    if !entering.is_disjoint(&wrote) {
+        return None;
     }
     let kept = match from.as_ref()? {
         Source::Slot(at) if spills.contains(at) => {
@@ -732,6 +734,89 @@ mod tests {
         };
         let parked = out.iter_insns().filter(|insn| is_bp(insn, Operation::Push)).count();
         assert_eq!((parked, mentions(&out)), (0, 8), "the slot stays in memory");
+    }
+
+    /// jpeg_fixed's idct reloaded its row pointer, `mov bx, [bp-2]`, on every
+    /// trip of the inner loop: the upper half of ebx was live through the
+    /// loop, and a register counted as live into it if any of its lanes was,
+    /// though the reload writes bx alone.
+    #[test]
+    fn test_a_word_reload_is_hoisted_while_the_upper_half_is_live() {
+        use crate::model::ir::{Addr, Mem, Space};
+        let wide = |register: RegId| Loc::Reg(Reg { register, width: 4 });
+        let slot = Loc::Mem(Mem {
+            through: RegId::BP,
+            disp_width: 2,
+            ..Mem::new(Some(Addr::new(Space::Frame, -2).in_slot(-2)), 2)
+        });
+        let cell = Loc::Mem(Mem { through: RegId::BX, ..Mem::new(None, 2) });
+        let reload = || made(0x10, Operation::Move, "mov", vec![reg(RegId::BX)], vec![slot.clone()]);
+        let body = LirBody::new(
+            "loop",
+            0,
+            vec![
+                block(
+                    0,
+                    vec![
+                        made(
+                            0,
+                            Operation::Move,
+                            "mov",
+                            vec![wide(RegId::EBX)],
+                            vec![Loc::Imm(Imm { value: 0x10000, width: 4, address: None })],
+                        ),
+                        made(1, Operation::Jump, "jmp", vec![], vec![]),
+                    ],
+                    vec![0x10],
+                )
+                .into(),
+                block(
+                    0x10,
+                    vec![
+                        reload(),
+                        made(0x11, Operation::Binary, "add", vec![reg(RegId::AX)], vec![reg(RegId::AX), cell]),
+                        Arc::new(Insn::new(
+                            0x12,
+                            Some((0x12, 0x13)),
+                            Some(Semantics {
+                                name: Some("jne".into()),
+                                target: Some(0x10),
+                                ..Semantics::new(Operation::Branch)
+                            }),
+                            vec![],
+                            vec![],
+                        )),
+                    ],
+                    vec![0x10, 0x20],
+                )
+                .into(),
+                block(
+                    0x20,
+                    vec![
+                        made(0x20, Operation::Move, "mov", vec![wide(RegId::EAX)], vec![wide(RegId::EBX)]),
+                        made(0x21, Operation::Return, "ret", vec![], vec![]),
+                    ],
+                    vec![],
+                )
+                .into(),
+            ],
+            IndexMap::default(),
+            IndexMap::default(),
+        );
+        let reloads = |body: &LirBody, at: i64| {
+            body.blocks
+                .iter()
+                .find(|one| one.at == at)
+                .expect("the block")
+                .insns
+                .iter()
+                .filter(|one| one.what == reload().what)
+                .count()
+        };
+        assert_eq!(reloads(&body, 0x10), 1, "premise: the loop reloads bx");
+        let out =
+            super::hoisted(2, &crate::backend::classes::RegisterClasses::m16().available, &body, &BTreeSet::from([-2]));
+        assert_eq!((reloads(&out, 0x10), reloads(&out, 0)), (0, 1), "bx is loaded once, ahead of the loop");
     }
 
     /// Compile time: `hoisted` solved liveness and the write sets of every

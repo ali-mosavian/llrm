@@ -157,14 +157,47 @@ pub trait Library {
         func: LibFunc,
     ) -> Availability;
 
-    /// The standard name of the function a link `symbol` is: the pin sees the
-    /// IR's name, here a front end has decorated it (`_sin@3`) before the
-    /// optimizer runs. The symbol itself where the target does not.
+    /// How the front end decorates a routine's symbol.
+    fn decoration(&self) -> Decoration {
+        Decoration::None
+    }
+
+    /// The standard name of the function a link `symbol` is.
     fn standard<'a>(
         &self,
         symbol: &'a str,
     ) -> &'a str {
-        symbol
+        self.decoration().standard(symbol)
+    }
+}
+
+/// How a front end spells a routine's symbol. The pin sees the IR's name; here
+/// a front end has decorated it (`_sin@3`) before the optimizer runs.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Decoration {
+    /// The symbol is the standard name.
+    #[default]
+    None,
+    /// cdecl's `_name`, and stdcall's `_name@bytes`.
+    Cdecl,
+}
+
+impl Decoration {
+    /// The standard name of the function a link `symbol` is.
+    pub fn standard(
+        self,
+        symbol: &str,
+    ) -> &str {
+        match self {
+            Self::None => symbol,
+            Self::Cdecl => {
+                let name = symbol.strip_prefix('_').unwrap_or(symbol);
+                match name.rsplit_once('@') {
+                    Some((base, bytes)) if !bytes.is_empty() && bytes.bytes().all(|one| one.is_ascii_digit()) => base,
+                    _ => name,
+                }
+            }
+        }
     }
 }
 
@@ -257,15 +290,8 @@ impl Library for Cdecl {
         Generic { int_bits: self.int_bits, size_t_bits: self.size_t_bits }.availability(func)
     }
 
-    fn standard<'a>(
-        &self,
-        symbol: &'a str,
-    ) -> &'a str {
-        let name = symbol.strip_prefix('_').unwrap_or(symbol);
-        match name.rsplit_once('@') {
-            Some((base, bytes)) if !bytes.is_empty() && bytes.bytes().all(|one| one.is_ascii_digit()) => base,
-            _ => name,
-        }
+    fn decoration(&self) -> Decoration {
+        Decoration::Cdecl
     }
 }
 
@@ -276,6 +302,7 @@ pub struct TargetLibraryInfo {
     int_bits: u32,
     size_t_bits: u32,
     availability: Vec<Availability>,
+    decoration: Decoration,
 }
 
 impl TargetLibraryInfo {
@@ -285,6 +312,7 @@ impl TargetLibraryInfo {
             int_bits: library.int_bits(),
             size_t_bits: library.size_t_bits(),
             availability: ALL.iter().map(|&func| library.availability(func)).collect(),
+            decoration: library.decoration(),
         }
     }
 
@@ -348,7 +376,8 @@ impl TargetLibraryInfo {
     }
 
     /// `getLibFunc` of a global: none for an intrinsic (`llvm.`) and for a
-    /// global that is not a function.
+    /// global that is not a function. The name is read undecorated, as the
+    /// pin's IR spells it.
     pub fn get_lib_func_of(
         &self,
         types: &Types,
@@ -358,7 +387,7 @@ impl TargetLibraryInfo {
         if name.starts_with("llvm.") {
             return None;
         }
-        self.get_lib_func(types, name, global.function()?.ty)
+        self.get_lib_func(types, self.decoration.standard(name), global.function()?.ty)
     }
 
     /// `isValidProtoForLibFunc`: whether `function_type` is `func`'s prototype
