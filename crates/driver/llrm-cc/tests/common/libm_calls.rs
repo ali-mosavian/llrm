@@ -1,6 +1,7 @@
 //! The routine a builtin of the C library compiles to a call of: the listing
 //! of a source, and the listing of the same source with the builtins off
 //! (`-fno-builtin`), which spells the routines as the target spells a C symbol.
+#![allow(dead_code, reason = "each test file includes this module; not all use every helper")]
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
