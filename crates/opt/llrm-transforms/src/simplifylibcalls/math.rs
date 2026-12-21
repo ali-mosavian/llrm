@@ -436,7 +436,7 @@ impl Family {
 
     /// The function of the precision `kind`: `float`, `double`, or the rest as
     /// `long double`.
-    fn of(
+    pub(super) fn of(
         self,
         kind: FloatKind,
     ) -> LibFunc {
@@ -448,19 +448,26 @@ impl Family {
     }
 }
 
-/// `hasFloatFn`: the function of `family` at `kind`, where it is emittable.
-/// For a call to form it (`formed_call`), also where the compile states the
-/// routine.
+/// Whether the compile states the routine `func`: what the program links. An
+/// intrinsic whose lowering calls `func` needs it too.
+pub(super) fn states(
+    site: &Site,
+    func: LibFunc,
+) -> bool {
+    site.routines.iter().any(|one| one.standard == func.standard_name())
+}
+
+/// `hasFloatFn`: the function of `family` at `kind`, where it is emittable and
+/// the compile states it (D1); none under `no-builtins`, where the pin's TLI
+/// has no function.
 pub(super) fn float_fn(
     unit: &mut Unit,
     site: &Site,
     family: Family,
     kind: FloatKind,
-    formed_call: bool,
 ) -> Option<LibFunc> {
     let func = family.of(kind);
-    let stated = !formed_call || site.routines.iter().any(|one| one.standard == func.standard_name());
-    (stated && emittable(unit, site, func)).then_some(func)
+    (!site.no_builtins && states(site, func) && emittable(unit, site, func)).then_some(func)
 }
 
 /// `emitUnaryFloatFnCall`: the call of `func` on `args`, from a `func` that
@@ -540,7 +547,15 @@ pub(super) fn ldexp_of_int_to_fp(
     i2f: Operand,
     intrinsic_form: bool,
 ) -> Option<Operand> {
-    let routine = if intrinsic_form { None } else { Some(float_fn(unit, site, Family::LDEXP, call.kind, true)?) };
+    // The pin forms the intrinsic under `no-builtins` too.
+    let routine = if intrinsic_form {
+        if !states(site, Family::LDEXP.of(call.kind)) {
+            return None;
+        }
+        None
+    } else {
+        Some(float_fn(unit, site, Family::LDEXP, call.kind)?)
+    };
     let exponent = int_to_fp_value(unit, site, i2f)?;
     let one = float_constant(unit.context, call.ty, call.kind, 1.0);
     Some(match routine {

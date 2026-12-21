@@ -580,7 +580,8 @@ fn test_pow_of_two_to_a_narrow_int_widens_it() {
 #[test]
 fn test_pow_of_two_to_an_int_without_memory_is_the_intrinsic() {
     assert_eq!(
-        run(
+        run_stating(
+            &["ldexp"],
             "define double @f(i16 %n) {\nb0:\n  %x = uitofp i16 %n to double\n  %r = tail call nnan double @pow(double 2.0, double %x) #0\n  ret double %r\n}\n"
         ),
         lines(&[
@@ -591,16 +592,39 @@ fn test_pow_of_two_to_an_int_without_memory_is_the_intrinsic() {
     );
 }
 
-/// The intrinsic needs no `ldexp` in the runtime, nor a stated one.
+/// An intrinsic lowers to a call of its routine, so the compile must state that
+/// one too: `pow(8, x)` became a call of `exp2` on the 6502 and the z80, whose
+/// libraries have none.
 #[test]
-fn test_the_ldexp_intrinsic_needs_no_ldexp_routine() {
-    let target = std::rc::Rc::new(Runtime { unavailable: vec![LibFunc::Ldexp], ..Runtime::default() });
-    let after = run_on(
-        target,
-        Vec::new(),
-        "define double @f(i32 %n) {\nb0:\n  %x = sitofp i32 %n to double\n  %r = call double @pow(double 2.0, double %x) #0\n  ret double %r\n}\n",
-    );
-    assert_eq!(after, lines(&["%0 = call double @llvm.ldexp.f64.i32(double 1.000000e+00, i32 %n)", "ret double %0"]));
+fn test_no_intrinsic_is_formed_of_a_routine_the_compile_does_not_state() {
+    // `afn` on `pow(2, n)` would make it `llvm.powi`.
+    for (routine, flags, base, exponent) in
+        [("exp2", "", "8.0", "%x"), ("exp2", "nnan afn", "3.0", "%x"), ("ldexp", "", "2.0", "%i")]
+    {
+        let function = format!(
+            "define double @f(double %x, i32 %n) {{\nb0:\n  %i = sitofp i32 %n to double\n  %r = call {flags} double @pow(double {base}, double {exponent}) #0\n  ret double %r\n}}\n"
+        );
+        let calls_pow = |after: Vec<String>| after.iter().any(|line| line.contains("@pow("));
+        assert!(calls_pow(run(&function)), "{function}");
+        assert!(!calls_pow(run_stating(&[routine], &function)), "{function}");
+    }
+}
+
+/// Under `no-builtins` the pin's TLI has no `exp2`, so `llvm.pow(8, x)` stays;
+/// `llvm.pow(2, n)` and `llvm.exp2(n)` are `llvm.ldexp` there too.
+#[test]
+fn test_no_builtins_stops_the_exp2_intrinsic_not_the_ldexp_one() {
+    let formed = |body: &str| {
+        run_stating(
+            &["exp2", "ldexp"],
+            &format!("define double @f(double %x, i32 %n) #3 {{\nb0:\n  %i = sitofp i32 %n to double\n{body}\n  ret double %r\n}}\n"),
+        )
+        .join("\n")
+    };
+    assert!(formed("  %r = call double @llvm.pow.f64(double 8.0, double %x)").contains("@llvm.pow.f64("));
+    let ldexp = "@llvm.ldexp.f64.i32(double 1.000000e+00, i32 %n)";
+    assert!(formed("  %r = call double @llvm.pow.f64(double 2.0, double %i)").contains(ldexp));
+    assert!(formed("  %r = call double @llvm.exp2.f64(double %i)").contains(ldexp));
 }
 
 /// A `pow` that reads memory becomes no `ldexp` where the compile states none,
@@ -715,7 +739,8 @@ fn test_pow_of_a_power_of_two_keeps_the_calls_flags_and_tail_kind() {
 #[test]
 fn test_pow_of_a_power_of_two_without_memory_is_the_intrinsic() {
     assert_eq!(
-        run(
+        run_stating(
+            &["exp2"],
             "define double @f(double %x) {\nb0:\n  %r = tail call nnan double @pow(double 8.0, double %x) #0\n  ret double %r\n}\n"
         ),
         lines(&[
@@ -986,8 +1011,8 @@ fn test_pow_of_an_int_to_fp_exponent_is_powi() {
     assert!(run(&function("uitofp", "i32")).iter().any(|line| line.contains("@pow(")));
 }
 
-/// `exp2(itofp(n))` is `ldexp(1, n)`, `llvm.exp2` of it `llvm.ldexp` (no
-/// routine needed); the narrow `n` is widened, an unsigned one of `int`'s
+/// `exp2(itofp(n))` is `ldexp(1, n)`, `llvm.exp2` of it `llvm.ldexp`; the
+/// narrow `n` is widened, an unsigned one of `int`'s
 /// width stays.
 #[test]
 fn test_exp2_of_an_int_to_fp_is_ldexp() {
@@ -1009,7 +1034,7 @@ fn test_exp2_of_an_int_to_fp_is_ldexp() {
         ])
     );
     assert_eq!(
-        run(&function("llvm.exp2.f64", "sitofp", "i32")),
+        run_stating(&["ldexp"], &function("llvm.exp2.f64", "sitofp", "i32")),
         lines(&["%0 = tail call nnan double @llvm.ldexp.f64.i32(double 1.000000e+00, i32 %n)", "ret double %0"])
     );
     for stays in [run_stating(&["ldexp"], &function("exp2", "uitofp", "i32")), run(&function("exp2", "sitofp", "i32"))]

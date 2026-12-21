@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/simplifylibcalls.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/simplifylibcalls.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/simplifylibcalls.rs sha256:899db4e532e15f9942191720e571a2839f8682ef6999bb97fa2163d81ccc1190 -->
+<!-- src: crates/opt/llrm-transforms/src/simplifylibcalls.rs sha256:178df5fdef72de7f4f0e0179ff3495bf952ae8736a2c62f7c43a0f52b655efcf -->
 
 # simplifylibcalls
 
@@ -44,8 +44,9 @@ the compile states it. `strlen` of a constant string is its length, of a
 - D1: `puts`, `putchar`, `fwrite`, `fputc`, `fputs`, `memcmp`, `bcmp` and
   the math routines (`exp`, `exp2`, `ldexp`, `sqrt` and the `float` forms
   the shrinks call) are formed only where the compile states them in
-  `Options::library`, as `strlen` is (loopidiom D11); the pin reads the
-  triple. Exit: `Target::library` naming them.
+  `Options::library`, as `strlen` is (loopidiom D11), and so are
+  `llvm.exp2`, `llvm.exp10` and `llvm.ldexp`, which lower to a call of
+  theirs; the pin reads the triple. Exit: `Target::library` naming them.
 - D2: the other arms (`sprintf`, `snprintf`, the other `str*`, `memchr`, the
   math but `math.rs`'s) are untranslated, and so are
   `iprintf`/`__small_printf`, `optimizeErrorReporting` and the argument

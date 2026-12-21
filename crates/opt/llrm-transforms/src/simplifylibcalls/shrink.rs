@@ -15,7 +15,9 @@ use llrm_mir::opcode::{CastOp, Opcode, Tail};
 use llrm_mir::passes::Unit;
 use llrm_mir::types::{FloatKind, Type};
 
-use super::math::{Call, arguments, call_of, carried_attributes, emittable, float_call, intrinsic, place, value_of};
+use super::math::{
+    Call, arguments, call_of, carried_attributes, emittable, float_call, intrinsic, place, states, value_of,
+};
 use super::{Carried, Site};
 use crate::floatfold::float_constant;
 
@@ -91,7 +93,7 @@ pub(super) fn optimize_double_fp(
                 return None;
             }
             let shrunk = float_version(unit, site, func)?;
-            if !site.routines.iter().any(|one| one.standard == shrunk.standard_name()) {
+            if !states(site, shrunk) {
                 return None;
             }
             let carried = Carried { flags: call.flags, tail: Tail::None, ..Carried::default() };

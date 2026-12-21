@@ -34,7 +34,7 @@ use llrm_mir::valuetracking::fp::compute_known_fp_class;
 
 use super::math::{
     Call, Family, arguments, call_of, carried_attributes, emittable, exp2_of, float_call, float_fn, fmul,
-    int_to_fp_value, intrinsic, ldexp_of_int_to_fp, no_memory, one_use, place, unary_intrinsic, value_of,
+    int_to_fp_value, intrinsic, ldexp_of_int_to_fp, no_memory, one_use, place, states, unary_intrinsic, value_of,
 };
 use super::shrink::{Callee, float_version, optimize_double_fp};
 use super::{Carried, Rewrite, Site};
@@ -167,7 +167,7 @@ fn powi_of_constant(
     let fits = integer >= -(2f64.powi(limit as i32)) && integer < 2f64.powi(limit as i32);
     let square_root = if half {
         // `getSqrtCall` needs a routine to call where the pow reads memory.
-        if !memory_free && float_fn(unit, site, Family::SQRT, call.kind, true).is_none() {
+        if !memory_free && float_fn(unit, site, Family::SQRT, call.kind).is_none() {
             return Powi::Stop;
         }
         true
@@ -181,7 +181,7 @@ fn powi_of_constant(
         if memory_free {
             unary_intrinsic(unit, site, "sqrt", base, call.ty, call.flags, Tail::None)
         } else {
-            let func = float_fn(unit, site, Family::SQRT, call.kind, true).expect("checked");
+            let func = float_fn(unit, site, Family::SQRT, call.kind).expect("checked");
             float_call(unit, site, func, vec![base], call.ty, Carried { flags: call.flags, ..Carried::default() })
         }
     });
@@ -247,7 +247,15 @@ fn pow_of_constant_log(
         FloatKind::Double => base.log2(),
         _ => return None,
     };
-    let available = if memory_free { None } else { Some(float_fn(unit, site, Family::EXP2, call.kind, true)?) };
+    // The pin forms the intrinsic under `no-builtins` too.
+    let available = if memory_free {
+        if !states(site, Family::EXP2.of(call.kind)) {
+            return None;
+        }
+        None
+    } else {
+        Some(float_fn(unit, site, Family::EXP2, call.kind)?)
+    };
     let scale = float_constant(unit.context, call.ty, call.kind, log);
     let product = fmul(unit, site, call, scale, exponent);
     Some(exp2_of(unit, site, call, product, available))
@@ -280,7 +288,7 @@ fn power_of_two_exponent(
 }
 
 /// `pow(2.0 ** n, x)` is `exp2(n * x)`: `llvm.exp2` where the call does not
-/// access memory, else the stated routine; both need the runtime to have it.
+/// access memory, else the stated routine; both need the compile to state it.
 fn pow_of_power_of_two(
     unit: &mut Unit,
     site: &Site,
@@ -289,7 +297,7 @@ fn pow_of_power_of_two(
     exponent: Operand,
     memory_free: bool,
 ) -> Option<Operand> {
-    let available = float_fn(unit, site, Family::EXP2, call.kind, !memory_free)?;
+    let available = float_fn(unit, site, Family::EXP2, call.kind)?;
     let scale = float_constant(unit.context, call.ty, call.kind, power_of_two_exponent(call, base)?);
     let product = fmul(unit, site, call, exponent, scale);
     Some(exp2_of(unit, site, call, product, (!memory_free).then_some(available)))
@@ -305,7 +313,7 @@ fn pow_of_ten(
     exponent: Operand,
     memory_free: bool,
 ) -> Option<Operand> {
-    let available = float_fn(unit, site, Family::EXP10, call.kind, !memory_free)?;
+    let available = float_fn(unit, site, Family::EXP10, call.kind)?;
     if memory_free {
         // `copyIRFlags`: the flags, not the tail kind.
         return Some(intrinsic(unit, site, "exp10", &[call.ty], vec![exponent], call.ty, call.flags, Tail::None));
@@ -350,7 +358,7 @@ fn pow_of_exp(
     // The inner call decides: an intrinsic where it does not access memory,
     // else the routine the compile states.
     let formed =
-        if no_memory(unit, outer, inner, false) { None } else { Some(float_fn(unit, site, family, call.kind, true)?) };
+        if no_memory(unit, outer, inner, false) { None } else { Some(float_fn(unit, site, family, call.kind)?) };
     let product = fmul(unit, site, call, argument, exponent);
     let made = match formed {
         None => intrinsic(unit, site, name, &[call.ty], vec![product], call.ty, call.flags, Tail::None),
@@ -364,7 +372,8 @@ fn pow_of_exp(
     Some(made)
 }
 
-/// `replacePowWithSqrt` of a call that does not access memory.
+/// `replacePowWithSqrt`: `llvm.sqrt` where the call does not access memory,
+/// else a call of the routine the compile states.
 fn pow_to_sqrt(
     unit: &mut Unit,
     site: &Site,
@@ -395,7 +404,7 @@ fn pow_to_sqrt(
     } else {
         // getSqrtCall: the call of the stated routine, with no attributes of
         // the pow's own.
-        let func = float_fn(unit, site, Family::SQRT, call.kind, true)?;
+        let func = float_fn(unit, site, Family::SQRT, call.kind)?;
         float_call(unit, site, func, vec![base], ty, Carried { flags, tail: inner_tail, ..Carried::default() })
     };
     if signed_zero {

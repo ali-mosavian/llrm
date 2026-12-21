@@ -39,8 +39,9 @@
 //! - D1: `puts`, `putchar`, `fwrite`, `fputc`, `fputs`, `memcmp`, `bcmp` and
 //!   the math routines (`exp`, `exp2`, `ldexp`, `sqrt` and the `float` forms
 //!   the shrinks call) are formed only where the compile states them in
-//!   `Options::library`, as `strlen` is (loopidiom D11); the pin reads the
-//!   triple. Exit: `Target::library` naming them.
+//!   `Options::library`, as `strlen` is (loopidiom D11), and so are
+//!   `llvm.exp2`, `llvm.exp10` and `llvm.ldexp`, which lower to a call of
+//!   theirs; the pin reads the triple. Exit: `Target::library` naming them.
 //! - D2: the other arms (`sprintf`, `snprintf`, the other `str*`, `memchr`, the
 //!   math but `math.rs`'s) are untranslated, and so are
 //!   `iprintf`/`__small_printf`, `optimizeErrorReporting` and the argument
@@ -330,6 +331,8 @@ struct Site<'a> {
     info: &'a TargetLibraryInfo,
     /// The routines the compile states the program links.
     routines: &'a [Routine],
+    /// The function is `"no-builtins"`.
+    no_builtins: bool,
 }
 
 fn put_char(
@@ -712,7 +715,7 @@ impl FunctionPass for SimplifyLibCalls {
             );
             let Some(global) = llrm_mir::memory::callee(unit.context, unit.function, call) else { continue };
             let Some(value) = outer.globals.get(global.0 as usize) else { continue };
-            let site = Site { env, call, int, size, optimize_size, info: &info, routines: &self.routines };
+            let site = Site { env, call, int, size, optimize_size, info: &info, routines: &self.routines, no_builtins };
             // `optimizeCall` reads the intrinsics first; `no-builtins` turns
             // off library functions only.
             if let Some(intrinsic) = value.intrinsic() {
