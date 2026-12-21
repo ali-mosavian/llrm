@@ -883,9 +883,8 @@ fn empty_block(line: &str) -> Result<(String, String), String> {
 /// A call's result text as its fast-math flags (`fast `, `nnan ninf `), which
 /// stay on the call, and its type, all a declaration takes.
 fn flags_and_type(returns: &str) -> (String, String) {
-    const FAST_MATH: [&str; 8] = ["fast", "reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn"];
     let words: Vec<&str> = returns.split_whitespace().collect();
-    let flags = words.iter().take_while(|word| FAST_MATH.contains(word)).count();
+    let flags = words.iter().take_while(|word| llrm_mir::opcode::Flags::is_fast_math_name(word)).count();
     let leading: String = words[..flags].iter().map(|word| format!("{word} ")).collect();
     (leading, words[flags..].join(" "))
 }

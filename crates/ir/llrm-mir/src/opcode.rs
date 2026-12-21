@@ -526,6 +526,11 @@ impl Flags {
         (Flags::TABLE, "table"),
     ];
 
+    /// Whether `word` spells a fast-math flag, `fast` or one of its parts.
+    pub fn is_fast_math_name(word: &str) -> bool {
+        Self::NAMES.iter().any(|(flag, name)| *name == word && Flags::FAST.contains(*flag))
+    }
+
     pub fn contains(
         self,
         other: Flags,

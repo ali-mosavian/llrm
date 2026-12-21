@@ -908,7 +908,7 @@ impl Walk<'_> {
         let Some(to_inst) = self.definer(to) else { return };
         let keeps = {
             let q = Query { globals: self.view.globals, ..Query::bare(self.context, &self.function, self.view.layout) };
-            !is_fp_math_operator(&q, to_inst)
+            !is_fp_math_operator(&self.context.types, self.function.instruction(to_inst))
                 && (!has_poison_generating_flags(&q, Operator::Instruction(to_inst))
                     || program_undefined_if_poison(&q, to))
         };

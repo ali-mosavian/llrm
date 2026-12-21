@@ -2044,14 +2044,14 @@ impl Parser {
         }
     }
 
-    /// Flags among `allowed`, in any order.
-    fn flags(
+    /// The flags whose names `allowed` takes, in any order.
+    fn flags_that(
         &mut self,
-        allowed: &[&str],
+        allowed: impl Fn(&str) -> bool,
     ) -> Flags {
         let mut flags = Flags::default();
         while let Token::Word(word) = self.peek() {
-            let Some((flag, _)) = Flags::NAMES.iter().find(|(_, name)| name == word && allowed.contains(name)) else {
+            let Some((flag, _)) = Flags::NAMES.iter().find(|(_, name)| name == word && allowed(name)) else {
                 break;
             };
             flags.insert(*flag);
@@ -2060,10 +2060,18 @@ impl Parser {
         flags
     }
 
+    /// Flags among `allowed`, in any order.
+    fn flags(
+        &mut self,
+        allowed: &[&str],
+    ) -> Flags {
+        self.flags_that(|name| allowed.contains(&name))
+    }
+
     /// `EatFastMathFlagsIfPresent`: what every floating-point instruction, a
     /// conversion of an integer included, takes before its operands.
     fn fast_math_flags(&mut self) -> Flags {
-        self.flags(&["fast", "reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn"])
+        self.flags_that(Flags::is_fast_math_name)
     }
 
     /// An atomic ordering word.

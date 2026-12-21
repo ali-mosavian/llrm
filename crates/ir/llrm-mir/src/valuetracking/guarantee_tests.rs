@@ -68,6 +68,26 @@ b0:
     assert_eq!(dump(text), "f 0 gp=11\nf 1 gp=11\nf 2 gp=11\nf 3 gp=01\nf 4 gp=11\nf 5 gp=01\n");
 }
 
+/// A literal struct or an array of one float type takes fast-math flags as the
+/// float does: `nnan` on a `select` of a struct was read as making no poison.
+#[test]
+fn nnan_on_an_aggregate_of_floats_can_make_poison() {
+    let select = |flag: &str, ty: &str| {
+        format!(
+            "define void @f(i1 noundef %c, {ty} noundef %a, {ty} noundef %b) {{
+b0:
+  %s = select {flag} i1 %c, {ty} %a, {ty} %b
+  ret void
+}}
+"
+        )
+    };
+    for ty in ["{ double, double }", "[2 x <2 x float>]", "<2 x float>"] {
+        assert_eq!(dump(&select("", ty)), "f 0 gp=11\nf 1 gp=11\nf 2 gp=11\nf 3 gp=11\n", "{ty}");
+        assert_eq!(dump(&select("nnan", ty)), "f 0 gp=11\nf 1 gp=11\nf 2 gp=11\nf 3 gp=01\n", "{ty}");
+    }
+}
+
 const EXPECTED: &str = "args 0 gp=11
 args 1 gp=00
 args 2 gp=11

@@ -37,7 +37,7 @@ use crate::hash::HashSet;
 use crate::loopinfo::Loop;
 use crate::module::{BlockId, InstId, Instruction, Operand, ValueDef};
 use crate::opcode::{Attribute, BinaryOp, CastOp, Clause, Flags, Opcode};
-use crate::types::Type;
+use crate::types::{Type, TypeId, Types};
 
 /// `UndefPoisonKind`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -333,36 +333,48 @@ pub fn has_poison_generating_flags(
                     .and_then(|op| q.int_constant(*op))
                     .is_some_and(|(bits, _)| bits == 1);
             }
-            is_fp_math_operator(q, inst) && any(&[Flags::NNAN, Flags::NINF])
+            is_fp_math_operator(&q.context().types, instruction) && any(&[Flags::NNAN, Flags::NINF])
         }
     }
 }
 
-/// `FPMathOperator::classof`.
+/// `FPMathOperator::classof`: whether `instruction` takes fast-math flags.
 pub fn is_fp_math_operator(
-    q: &Query,
-    inst: InstId,
+    types: &Types,
+    instruction: &Instruction,
 ) -> bool {
-    let instruction = q.function.instruction(inst);
     match &instruction.opcode {
         Opcode::FNeg
         | Opcode::FCmp(_)
         | Opcode::Cast(CastOp::FPTrunc | CastOp::FPExt | CastOp::UIToFP | CastOp::SIToFP)
         | Opcode::Binary(BinaryOp::FAdd | BinaryOp::FSub | BinaryOp::FMul | BinaryOp::FDiv | BinaryOp::FRem) => true,
-        Opcode::Phi | Opcode::Select | Opcode::Call(_) => {
-            let types = &q.context().types;
-            let mut ty = instruction.ty;
-            while let Type::Array { element, .. } = types.get(ty) {
-                ty = *element;
-            }
-            let scalar = match types.get(ty) {
-                Type::Vector { element, .. } => *element,
-                _ => ty,
-            };
-            matches!(types.get(scalar), Type::Float(_))
-        }
+        Opcode::Phi | Opcode::Select | Opcode::Call(_) => is_supported_floating_point_type(types, instruction.ty),
         _ => false,
     }
+}
+
+/// `FPMathOperator::isSupportedFloatingPointType`: a float or a vector of
+/// them, alone or repeated through a literal struct, an array, or a struct of
+/// arrays.
+fn is_supported_floating_point_type(
+    types: &Types,
+    ty: TypeId,
+) -> bool {
+    let mut ty = match types.get(ty) {
+        Type::Struct { fields, .. } => match fields.split_first() {
+            Some((first, rest)) if rest.iter().all(|one| one == first) => *first,
+            _ => return false,
+        },
+        _ => ty,
+    };
+    while let Type::Array { element, .. } = types.get(ty) {
+        ty = *element;
+    }
+    let scalar = match types.get(ty) {
+        Type::Vector { element, .. } => *element,
+        _ => ty,
+    };
+    matches!(types.get(scalar), Type::Float(_))
 }
 
 /// `Instruction::hasPoisonGeneratingAttributes()`.
