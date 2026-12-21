@@ -3,7 +3,7 @@
 use llrm_support::hash::{HashMap, HashSet};
 
 use super::isd::{CondCode, ISD};
-use super::mvt::EVT;
+use super::mvt::{EVT, MVT};
 
 /// One result of a node: `SDValue(Node, ResNo)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -628,6 +628,9 @@ pub struct SelectionDAG {
     pub var_args_fp_unread: bool,
     /// The stack temporaries the legalizer asked for: size and alignment.
     pub temporaries: Vec<(u32, u32)>,
+    /// The module's data layout, for `getABITypeAlign`; none in a DAG built
+    /// without one.
+    pub abi_layout: Option<std::rc::Rc<llrm_mir::datalayout::DataLayout>>,
     /// Which globals (by symbol) are local to the object: only those fold a
     /// constant offset into their address (`isOffsetFoldingLegal`).
     pub local_symbols: std::rc::Rc<Vec<bool>>,
@@ -732,6 +735,7 @@ impl SelectionDAG {
             var_args_save: None,
             var_args_fp_unread: false,
             temporaries: Vec::new(),
+            abi_layout: None,
             local_symbols: Default::default(),
             invariant_loads: HashSet::default(),
             load_ranges: Default::default(),
@@ -759,6 +763,23 @@ impl SelectionDAG {
         root: SDValue,
     ) {
         self.root = root;
+    }
+
+    /// `DataLayout::getABITypeAlign` of a scalar type, in bytes.
+    pub fn abi_type_align(
+        &self,
+        vt: EVT,
+    ) -> u32 {
+        use llrm_mir::types::FloatKind;
+        let natural = (vt.size_in_bits().div_ceil(8)).next_power_of_two();
+        let Some(layout) = &self.abi_layout else { return natural };
+        match vt {
+            EVT::Simple(MVT::F32) => layout.float_align(FloatKind::Float) as u32,
+            EVT::Simple(MVT::F64) => layout.float_align(FloatKind::Double) as u32,
+            EVT::Simple(MVT::F80) => layout.float_align(FloatKind::X86Fp80) as u32,
+            vt if vt.is_integer() => layout.int_align(vt.size_in_bits()) as u32,
+            _ => natural,
+        }
     }
 
     pub fn config(&self) -> &DagConfig {

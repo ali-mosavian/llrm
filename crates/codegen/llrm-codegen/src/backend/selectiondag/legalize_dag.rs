@@ -935,9 +935,9 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         let name = self.tli.libcall_name(self.dag.opcode(node), vt)?;
         let operand = self.dag.operand(node, 0);
         let result_vts = self.dag.node(node).values.clone();
-        let call = self.dag.begin_multiple_result_call(&[operand], &result_vts, 0);
-        let entry = self.dag.entry_node();
-        let (value, chain) = self.lib_call_chained(name, &call.args, result_vts[0], false, entry)?;
+        let folded = self.dag.foldable_result_stores(node.node, 0);
+        let call = self.dag.begin_multiple_result_call(&[operand], &result_vts, 0, &folded);
+        let (value, chain) = self.lib_call_chained(name, &call.args, result_vts[0], false, call.chain)?;
         let results = call.finish(self.dag, value, chain, |dag, chain, address, info| {
             dag.get_load(info.mem_vt, chain, address, info)
         });

@@ -69,3 +69,18 @@ pub fn called<'a>(
         .filter(|name| name.contains(routine))
         .collect()
 }
+
+/// The instructions of a listing: its lines that are not a directive, a label
+/// or a comment.
+pub fn instruction_count(text: &str) -> usize {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| {
+            !line.is_empty()
+                && !line.ends_with(':')
+                && !line.starts_with(['.', ';', '#', '@', '/'])
+                && !line.contains(" proc")
+                && !line.contains(" endp")
+        })
+        .count()
+}

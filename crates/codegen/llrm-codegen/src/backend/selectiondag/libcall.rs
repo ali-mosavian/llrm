@@ -31,7 +31,7 @@
 
 use llrm_lir::registers::RegId;
 
-use super::dag::{MemBase, MemInfo, SDValue, SelectionDAG};
+use super::dag::{MemBase, MemInfo, NodeData, SDValue, SelectionDAG};
 use super::isd::ISD;
 use super::mvt::{EVT, MVT};
 
@@ -255,26 +255,156 @@ pub fn c_lib_call_on(
     Some((values, chain))
 }
 
+/// `SelectionDAG::getHasPredecessorMaxSteps`.
+const MAX_STEPS: usize = 8192;
+
+/// A result's store the routine writes to directly.
+#[derive(Clone, Copy)]
+pub(crate) struct FoldedStore {
+    node: u32,
+    address: SDValue,
+    info: MemInfo,
+}
+
+/// The stores of a node's results the routine writes to directly: by result,
+/// and the chain they share.
+#[derive(Default)]
+pub(crate) struct FoldedStores {
+    node: u32,
+    stores: Vec<Option<FoldedStore>>,
+    chain: Option<SDValue>,
+}
+
+/// Where the routine writes a result it returns through a pointer, and the
+/// store, if any, that pointer is the destination of.
+#[derive(Clone, Copy)]
+struct OutputPointer {
+    address: SDValue,
+    info: MemInfo,
+    folded: Option<u32>,
+}
+
 /// `TargetLowering::expandMultipleResultFPLibCall`'s frame: a routine that
 /// returns one result of a node and writes each other through a pointer
-/// argument after the operands. DEVIATE LIBCALL-STORE-FOLD x87 2027-01-14:
-/// a store of a result is not made the output pointer (L13950..L13974), the
-/// result goes through a stack slot, one load and one store more. Exit: port
-/// `canFoldStoreIntoLibCallOutputPointers`.
+/// argument after the operands.
 pub(crate) struct MultipleResultCall {
     /// The operands, then the output pointers: what the routine is called with.
     pub args: Vec<SDValue>,
-    slots: Vec<Option<(SDValue, MemInfo)>>,
+    /// The chain the call goes on: the folded stores' own, else the entry.
+    pub chain: SDValue,
+    slots: Vec<Option<OutputPointer>>,
+    node: u32,
 }
 
 impl SelectionDAG {
+    /// The stores of `node`'s results (other than `returned`) the routine can
+    /// write to directly, by result, and their common chain
+    /// (`expandMultipleResultFPLibCall`'s `ResultStores`, `StoresInChain`).
+    pub(crate) fn foldable_result_stores(
+        &self,
+        node: u32,
+        returned: usize,
+    ) -> FoldedStores {
+        let results = self.node(SDValue { node, res: 0 }).values.len();
+        let mut stores: Vec<Option<FoldedStore>> = vec![None; results];
+        let mut in_chain: Option<SDValue> = None;
+        for user in self.users_of_node_newest_first(node) {
+            if self.opcode(SDValue { node: user, res: 0 }) != ISD::Store {
+                continue;
+            }
+            let store = SDValue { node: user, res: 0 };
+            let (chain, value, address) = (self.operand(store, 0), self.operand(store, 1), self.operand(store, 2));
+            let NodeData::Mem(info) = self.node(store).data else { continue };
+            // `isNormalStore`: not truncating.
+            if value.node != node || info.mem_vt != self.value_type(value) {
+                continue;
+            }
+            let res = usize::from(value.res);
+            if res == returned || !info.is_simple() || info.space != 0 {
+                continue;
+            }
+            if in_chain.is_some_and(|common| common != chain) {
+                continue;
+            }
+            if info.align < self.abi_type_align(self.value_type(value)) {
+                continue;
+            }
+            if !self.can_fold_store_into_lib_call_output_pointers(user, node) {
+                continue;
+            }
+            stores[res] = Some(FoldedStore { node: user, address, info });
+            in_chain = Some(chain);
+        }
+        FoldedStores { node, stores, chain: in_chain }
+    }
+
+    /// `canFoldStoreIntoLibCallOutputPointers`: the store's other operands do
+    /// not lead back to `fp_node` (a cycle) or into a call sequence the call
+    /// would nest in.
+    fn can_fold_store_into_lib_call_output_pointers(
+        &self,
+        store: u32,
+        fp_node: u32,
+    ) -> bool {
+        let mut worklist: Vec<u32> =
+            self.node(SDValue { node: store, res: 0 }).ops.iter().map(|op| op.node).filter(|&n| n != fp_node).collect();
+        let mut deferred = Vec::new();
+        let mut visited = crate::support::hash::HashSet::default();
+        while let Some(node) = worklist.pop() {
+            if !visited.insert(node) {
+                continue;
+            }
+            if visited.len() >= MAX_STEPS {
+                return false;
+            }
+            let opcode = self.opcode(SDValue { node, res: 0 });
+            if node == fp_node || opcode == ISD::CallSeqStart {
+                return false;
+            }
+            if opcode == ISD::CallSeqEnd {
+                deferred.push(node);
+                continue;
+            }
+            worklist.extend(self.node(SDValue { node, res: 0 }).ops.iter().map(|op| op.node));
+        }
+        !self.has_predecessor_helper(fp_node, &mut visited, &mut deferred)
+    }
+
+    /// `SDNode::hasPredecessorHelper` without the topological pruning.
+    fn has_predecessor_helper(
+        &self,
+        target: u32,
+        visited: &mut crate::support::hash::HashSet<u32>,
+        worklist: &mut Vec<u32>,
+    ) -> bool {
+        if visited.contains(&target) {
+            return true;
+        }
+        while let Some(node) = worklist.pop() {
+            let mut found = false;
+            for op in &self.node(SDValue { node, res: 0 }).ops {
+                if visited.insert(op.node) {
+                    worklist.push(op.node);
+                }
+                found |= op.node == target;
+            }
+            if found || visited.len() >= MAX_STEPS {
+                return true;
+            }
+        }
+        false
+    }
+
     /// The arguments of the call of a node with `operands` and results of
-    /// `result_vts`, whose result `returned` is the routine's own.
+    /// `result_vts`, whose result `returned` is the routine's own. A result
+    /// with a folded store is written to that store's address, the others to
+    /// a stack slot.
     pub(crate) fn begin_multiple_result_call(
         &mut self,
         operands: &[SDValue],
         result_vts: &[EVT],
         returned: usize,
+        folded: &FoldedStores,
     ) -> MultipleResultCall {
         let mut args = operands.to_vec();
         let slots = result_vts
@@ -282,21 +412,29 @@ impl SelectionDAG {
             .enumerate()
             .map(|(at, &vt)| {
                 (at != returned).then(|| {
-                    let bytes = vt.size_in_bits().div_ceil(8);
-                    let align = bytes.next_power_of_two().min(16);
-                    let slot = self.stack_slot(vt, bytes.next_multiple_of(align), align);
-                    args.push(slot.0);
+                    let slot = match folded.stores.get(at).copied().flatten() {
+                        Some(store) => {
+                            OutputPointer { address: store.address, info: store.info, folded: Some(store.node) }
+                        }
+                        None => {
+                            let bytes = vt.size_in_bits().div_ceil(8);
+                            let align = bytes.next_power_of_two().min(16);
+                            let (address, info) = self.stack_slot(vt, bytes.next_multiple_of(align), align);
+                            OutputPointer { address, info, folded: None }
+                        }
+                    };
+                    args.push(slot.address);
                     slot
                 })
             })
             .collect();
-        MultipleResultCall { args, slots }
+        MultipleResultCall { args, chain: folded.chain.unwrap_or_else(|| self.entry_node()), slots, node: folded.node }
     }
 }
 
 impl MultipleResultCall {
     /// The node's results: the call's `value`, and each other loaded on the
-    /// call's out `chain` by `load`.
+    /// call's out `chain` by `load`. A folded store's users follow the load.
     pub(crate) fn finish(
         &self,
         dag: &mut SelectionDAG,
@@ -306,9 +444,21 @@ impl MultipleResultCall {
     ) -> Vec<SDValue> {
         self.slots
             .iter()
-            .map(|slot| match slot {
-                Some((address, info)) => load(dag, chain, *address, *info),
-                None => value,
+            .enumerate()
+            .map(|(res, slot)| {
+                let Some(slot) = slot else { return value };
+                let result = SDValue { node: self.node, res: res as u8 };
+                let Some(store) = slot.folded else { return load(dag, chain, slot.address, slot.info) };
+                // A result nothing else reads is not loaded: the routine's
+                // chain stands for the store (the pin's load is dead, and the
+                // combiner drops it).
+                if dag.users(result).all(|user| user == store) {
+                    dag.replace_all_uses_with(SDValue { node: store, res: 0 }, chain);
+                    return dag.get_poison(slot.info.mem_vt);
+                }
+                let loaded = load(dag, chain, slot.address, slot.info);
+                dag.replace_all_uses_with(SDValue { node: store, res: 0 }, SDValue { node: loaded.node, res: 1 });
+                loaded
             })
             .collect()
     }

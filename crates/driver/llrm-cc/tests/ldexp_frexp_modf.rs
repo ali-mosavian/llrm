@@ -44,6 +44,36 @@ fn ldexp_frexp_modf_call_the_routine_on_every_target() {
     }
 }
 
+/// The results are also stored in `sink`, so neither build ends in a tail call.
+const OUT_SOURCE: &str = "volatile double sink;
+double s(double x, int *e) { double r = __builtin_frexp(x, e); sink = r; return r; }
+double t(double x, double *i) { double r = __builtin_modf(x, i); sink = r; return r; }
+";
+
+/// A store of the result the routine writes through its pointer goes to that
+/// pointer, not through a stack slot and a copy: `frexp(x, e)` took 9 more
+/// instructions than the same call of the C routine.
+#[test]
+fn a_result_stored_through_a_pointer_is_written_by_the_routine() {
+    for (target, flags) in libm_calls::TARGETS {
+        // The soft-float targets (m68k, 6502, z80) soften `frexp` and `modf`
+        // into a call on a stack slot of their own, with no store fold, as the
+        // pin.
+        if ["m68k-68000", "6502-cc65", "z80-sdcc"].contains(&target) || !tools::needs(target) {
+            continue;
+        }
+        let text = libm_calls::listing_of(target, flags, &[], OUT_SOURCE);
+        let expected = libm_calls::reference(
+            target,
+            flags,
+            OUT_SOURCE,
+            "double frexp(double, int *); double modf(double, double *); extern volatile double sink;",
+        );
+        let (ours, direct) = (libm_calls::instruction_count(&text), libm_calls::instruction_count(&expected));
+        assert!(ours <= direct, "{target}: {ours} instructions against the C call's {direct}:\n{text}");
+    }
+}
+
 const MAIN: &str = r#"
 #include <math.h>
 #include <stdio.h>

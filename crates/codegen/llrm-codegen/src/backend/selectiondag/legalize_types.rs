@@ -697,8 +697,10 @@ impl<'a> TypeLegalizer<'a> {
         let operand = self.softened_float(self.dag.operand(value, 0));
         // `FFREXP`'s second result is an integer already; `FMODF`'s a float.
         let second = if op == ISD::FFrexp { self.dag.node(value).values[1] } else { int };
-        let call = self.dag.begin_multiple_result_call(&[operand], &[int, second], 0);
-        let entry = self.dag.entry_node();
+        // The pin's softening makes its own slots, whatever stores read the
+        // result.
+        let call = self.dag.begin_multiple_result_call(&[operand], &[int, second], 0, &Default::default());
+        let entry = call.chain;
         let (returned, chain) =
             self.soft_call_chained(name, &call.args, int, entry).ok_or(unsupported("the routine cannot be called"))?;
         let image = vt == EVT::Simple(MVT::F80) && self.f80_image() == F80Image::ExponentPadMantissa;
