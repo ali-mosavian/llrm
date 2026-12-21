@@ -11,13 +11,13 @@
 //! a call of the routine the compile states. `pow(2, itofp(n))` is
 //! `ldexp(1, n)`, `llvm.ldexp` where the call does not access memory;
 //! `pow(2 ** n, x)` is `exp2(n * x)`, `llvm.exp2` or the stated routine;
-//! `pow(10, x)` is `exp10(x)` where the runtime has it (Darwin's alone).
+//! `pow(10, x)` is `exp10(x)` where the runtime has it (Darwin's alone);
+//! `pow(c, x)` is `exp2(log2(c) * x)` under `afn` and `nnan`.
 //!
 //! # Deviations
-//! - D8: `replacePowWithExp`'s `exp2(log2(c) * x)` arm, `powi` and the `pow` to
-//!   `powf` shrink are untranslated: a `pow` with a constant base but 1 is left
-//!   as it is. A `pow` that accesses memory is left past `pow(x, +-1)`, `pow(x,
-//!   +-0)` and `pow(x, 1)` (`getSqrtCall` emits the `sqrt` call).
+//! - D8: `powi` and the `pow` to `powf` shrink are untranslated. A `pow` that
+//!   accesses memory is left past `pow(x, +-1)`, `pow(x, +-0)` and `pow(x, 1)`
+//!   (`getSqrtCall` emits the `sqrt` call).
 
 use llrm_mir::apfloat::{ApFloat, IEEE_DOUBLE, semantics_of};
 use llrm_mir::fpclass::RoundingMode;
@@ -26,6 +26,7 @@ use llrm_mir::memory;
 use llrm_mir::module::{Operand, ValueDef};
 use llrm_mir::opcode::{BinaryOp, Flags, FloatPredicate, Opcode, Tail};
 use llrm_mir::passes::{Outer, Unit};
+use llrm_mir::types::FloatKind;
 
 use super::math::{
     Call, Family, arguments, call_of, carried_attributes, emittable, exp2_of, float_call, float_fn, fmul, intrinsic,
@@ -51,10 +52,6 @@ pub(super) fn pow(
     }
     if let Some(made) = replace_with_exp(unit, site, outer, &call, base, exponent, memory_free) {
         return Some(Rewrite::Value(made));
-    }
-    // D8: the constant bases `replacePowWithExp` turns into a library call.
-    if value_of(unit, base).is_some() {
-        return None;
     }
     let exponent_value = value_of(unit, exponent)?;
     // pow(x, -1.0) -> 1.0 / x
@@ -124,7 +121,32 @@ fn replace_with_exp(
             return Some(made);
         }
     }
-    None
+    pow_of_constant_log(unit, site, call, base_value, exponent, memory_free)
+}
+
+/// `pow(c, x)` is `exp2(log2(c) * x)` under `afn` and `nnan`, for a finite
+/// positive `c` of `float` or `double`: `llvm.exp2` where the call does not
+/// access memory, else the stated routine.
+fn pow_of_constant_log(
+    unit: &mut Unit,
+    site: &Site,
+    call: &Call,
+    base: f64,
+    exponent: Operand,
+    memory_free: bool,
+) -> Option<Operand> {
+    if !(call.flags.contains(Flags::AFN) && call.flags.contains(Flags::NNAN) && base.is_finite() && base > 0.0) {
+        return None;
+    }
+    let log = match call.kind {
+        FloatKind::Float => f64::from((base as f32).log2()),
+        FloatKind::Double => base.log2(),
+        _ => return None,
+    };
+    let available = if memory_free { None } else { Some(float_fn(unit, site, Family::EXP2, call.kind, true)?) };
+    let scale = float_constant(unit.context, call.ty, call.kind, log);
+    let product = fmul(unit, site, call, scale, exponent);
+    Some(exp2_of(unit, site, call, product, available))
 }
 
 /// `n` of a base `2 ** n` or `2 ** -n`, the integer 2 to 2 ** 62

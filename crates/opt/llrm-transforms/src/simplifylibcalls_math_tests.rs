@@ -776,3 +776,68 @@ fn test_pow_of_ten_is_exp10_only_where_the_runtime_has_it() {
     assert!(run_stating(&["exp10"], &function(" #0"))[0].contains("@pow("));
     assert!(run_on(darwin(), Vec::new(), &function(""))[0].contains("@pow("));
 }
+
+/// `pow(c, x)` under `afn nnan` is `exp2(log2(c) * x)`, the constant the
+/// pin's `std::log2` gives (log2(3) is 0x3FF95C01A39FBD68 at double,
+/// 0x3FCAE00D at float; the product has the constant first, as `CreateFMul(Log,
+/// Expo)` has it; the tail kind is kept).
+#[test]
+fn test_pow_of_a_constant_is_exp2_of_its_log() {
+    let double = |attrs: &str, flags: &str, base: &str| {
+        run_stating(
+            &["exp2"],
+            &format!(
+                "define double @f(double %x) {{\nb0:\n  %r = tail call {flags} double @pow(double {base}, double %x){attrs}\n  ret double %r\n}}\n"
+            ),
+        )
+    };
+    assert_eq!(
+        double("", "nnan afn", "3.0"),
+        lines(&[
+            "%0 = fmul nnan afn double 0x3FF95C01A39FBD68, %x",
+            "%1 = tail call nnan afn double @exp2(double %0)",
+            "ret double %1"
+        ])
+    );
+    assert_eq!(
+        double(" #0", "nnan afn", "3.0"),
+        lines(&[
+            "%0 = fmul nnan afn double 0x3FF95C01A39FBD68, %x",
+            "%1 = tail call nnan afn double @llvm.exp2.f64(double %0)",
+            "ret double %1"
+        ])
+    );
+    assert_eq!(
+        run_stating(
+            &["exp2f"],
+            "define float @f(float %x) {\nb0:\n  %r = call nnan afn float @powf(float 3.0, float %x)\n  ret float %r\n}\n"
+        ),
+        lines(&[
+            "%0 = fmul nnan afn float 0x3FF95C01A0000000, %x",
+            "%1 = call nnan afn float @exp2f(float %0)",
+            "ret float %1"
+        ])
+    );
+    // 0.1 is 2 ** -3.32 and not a power of two.
+    assert_eq!(double("", "nnan afn", "0.1")[0], "%0 = fmul nnan afn double 0xC00A934F0979A371, %x");
+}
+
+/// Each guard of the arm: `afn`, `nnan`, a positive finite base, the stated
+/// `exp2` (for the call alone).
+#[test]
+fn test_pow_of_a_constant_stays_unless_every_guard_holds() {
+    let pow = |flags: &str, base: &str| {
+        run_stating(
+            &["exp2"],
+            &format!(
+                "define double @f(double %x) {{\nb0:\n  %r = call {flags} double @pow(double {base}, double %x)\n  ret double %r\n}}\n"
+            ),
+        )[0]
+        .contains("@pow(")
+    };
+    assert!(pow("nnan", "3.0") && pow("afn", "3.0"));
+    assert!(pow("nnan afn", "-3.0") && pow("nnan afn", "0.0") && pow("nnan afn", "0x7FF0000000000000"));
+    assert!(!pow("nnan afn", "3.0"));
+    assert!(run("define double @f(double %x) {\nb0:\n  %r = call nnan afn double @pow(double 3.0, double %x)\n  ret double %r\n}\n")[0]
+        .contains("@pow("));
+}
