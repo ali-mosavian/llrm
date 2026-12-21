@@ -34,6 +34,7 @@ use llrm_lir::registers::RegId;
 use super::dag::{MemBase, MemInfo, NodeData, SDValue, SelectionDAG};
 use super::isd::ISD;
 use super::mvt::{EVT, MVT};
+use crate::backend::isel::{ScalarKind, place_arguments, result_vector_register, scalar_argument};
 
 /// Where an argument goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,31 +187,23 @@ pub fn c_lib_call_on(
     use llrm_target::calling::Place as Where;
     let calling = env.arch.calling();
     let native = convention.and_then(|number| calling.by_number(number)).unwrap_or_else(|| calling.native());
-    let slot = env.arch.stack_slot_bytes();
-    let is_float = |vt: EVT| matches!(vt, EVT::Simple(MVT::F32 | MVT::F64));
-    // x87 and wider floats travel on the x87 stack or in memory: not here.
-    if args.iter().map(|&arg| dag.value_type(arg)).chain([ret]).any(|vt| vt.is_floating_point() && !is_float(vt)) {
-        return None;
-    }
-    let kinds: Vec<_> = args
+    // An x87 float travels where the x87 stack is (`CC_X86_32_C`, `RetCC_X87`);
+    // any other float wider than a double is not placed here.
+    let kind_of = |vt: EVT| match vt {
+        EVT::Simple(MVT::F32 | MVT::F64) => Some(ScalarKind::Float),
+        EVT::Simple(MVT::F80) => env.arch.x87_stack_top().map(|_| ScalarKind::Extended),
+        _ if vt.is_floating_point() => None,
+        _ => Some(ScalarKind::Integer),
+    };
+    let arguments: Vec<_> = args
         .iter()
         .map(|&arg| {
             let vt = dag.value_type(arg);
-            let bytes = i64::from(vt.size_in_bits() / 8);
-            native.kind(
-                llrm_mir::target::Argument {
-                    bytes,
-                    integer: !is_float(vt),
-                    pointer: false,
-                    floating: is_float(vt),
-                    vector: false,
-                    memory: false,
-                },
-                slot,
-            )
+            Some(scalar_argument(kind_of(vt)?, vt.size_in_bits() / 8, false, false))
         })
-        .collect();
-    let placement = native.place(&kinds);
+        .collect::<Option<_>>()?;
+    let ret_kind = kind_of(ret)?;
+    let placement = place_arguments(env.arch, native, &arguments, &[]);
     let mut places = Vec::new();
     for (&arg, place) in args.iter().zip(&placement.places) {
         match place {
@@ -233,9 +226,9 @@ pub fn c_lib_call_on(
         }
     }
     let result_bytes = i64::from(ret.size_in_bits() / 8);
-    let result: Vec<RegId> = if is_float(ret) {
-        let named = native.float_result_register()?;
-        vec![crate::backend::isel::vector_float_result(env.arch, named).or(env.arch.x87_stack_top())?]
+    let result: Vec<RegId> = if matches!(ret_kind, ScalarKind::Float | ScalarKind::Extended) {
+        native.float_result_register()?;
+        vec![result_vector_register(env.arch, native, ret_kind).or(env.arch.x87_stack_top())?]
     } else {
         native.result_registers(result_bytes)?.iter().map(|register| env.arch.register_named(register)).collect()
     };

@@ -397,6 +397,71 @@ pub fn vector_float_result(
     llrm_lir::registers::Regs(arch.registers()).in_class(register, llrm_lir::registers::class::XMM).then_some(register)
 }
 
+/// What a value is to a calling convention, whether it is a source type or the
+/// operand of a routine the legalizer calls.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ScalarKind {
+    Integer,
+    Pointer,
+    /// A `float` or `double`: the vector registers carry it where the
+    /// convention has them.
+    Float,
+    /// An x87 extended real: in memory as an argument, in `st(0)` as a result,
+    /// whatever vector registers the convention has.
+    Extended,
+    Vector,
+    Other,
+}
+
+/// What a `bytes`-wide value of `kind` is to a convention's registers; `memory`
+/// is its `llrm-argument` class, `soft_float` makes a float the integer of its
+/// width.
+pub fn scalar_argument(
+    kind: ScalarKind,
+    bytes: u32,
+    memory: bool,
+    soft_float: bool,
+) -> llrm_mir::target::Argument {
+    let soft = soft_float && kind == ScalarKind::Float;
+    llrm_mir::target::Argument {
+        bytes: i64::from(bytes),
+        integer: soft || kind == ScalarKind::Integer,
+        pointer: kind == ScalarKind::Pointer,
+        floating: !soft && kind == ScalarKind::Float,
+        vector: kind == ScalarKind::Vector,
+        memory,
+    }
+}
+
+/// Where `arguments` go under `entry`, the slots as the target's: the one
+/// placement of a source call, a callee's parameters and a routine the
+/// legalizer calls. `reserved` registers are taken (a struct result's hidden
+/// pointer).
+pub fn place_arguments(
+    arch: &dyn llrm_target::Target,
+    entry: &llrm_target::calling::Convention,
+    arguments: &[llrm_mir::target::Argument],
+    reserved: &[&str],
+) -> llrm_target::calling::Placement {
+    let slot = arch.stack_slot_bytes();
+    let kinds: Vec<_> = arguments.iter().map(|&argument| entry.kind(argument, slot)).collect();
+    entry.place_reserving(&kinds, reserved)
+}
+
+/// The vector register a result of `kind` leaves in, where the convention has
+/// one and the kind travels in it; `None`: the x87 stack top (or no float
+/// result at all, which `entry.float_result_register()` says).
+pub fn result_vector_register(
+    arch: &dyn llrm_target::Target,
+    entry: &llrm_target::calling::Convention,
+    kind: ScalarKind,
+) -> Option<RegId> {
+    matches!(kind, ScalarKind::Float | ScalarKind::Vector)
+        .then(|| entry.float_result_register())
+        .flatten()
+        .and_then(|name| vector_float_result(arch, name))
+}
+
 fn passing(
     arch: &dyn llrm_target::Target,
     convention: u32,
@@ -681,14 +746,12 @@ pub fn convention_for_abi(
         let classes: Vec<Option<&str>> = (0..param_types.len())
             .map(|index| class_of(parameter_attrs.get(index).map_or(&[], Vec::as_slice)))
             .collect();
-        let kinds: Vec<_> = param_types
+        let arguments: Vec<_> = param_types
             .iter()
             .zip(&sizes)
             .zip(&classes)
             .filter(|(_, class)| **class != Some(llrm_mir::opcode::RESULT_POINTER))
-            .map(|((&ty, &size), class)| {
-                entry.kind(argument_of(types, ty, size, *class, soft_float), arch.stack_slot_bytes())
-            })
+            .map(|((&ty, &size), class)| argument_of(types, ty, size, *class, soft_float))
             .collect();
         // A struct result's address held in a register is not one of the
         // arguments, but takes that register.
@@ -697,7 +760,7 @@ pub fn convention_for_abi(
         } else {
             Vec::new()
         };
-        let placed = entry.place_reserving(&kinds, &hidden_register);
+        let placed = place_arguments(arch, entry, &arguments, &hidden_register);
         let mut places = placed.places.iter();
         let mut used = placed.used.clone();
         // A struct result's address the convention does not hold in a register
@@ -840,16 +903,14 @@ pub fn convention_for_abi(
         0
     };
     let saved = saved(arch, described, &parameters, &returns);
-    let float_result = described
-        .and_then(|one| one.float_result_register())
-        .filter(|_| {
-            vector_result
-                || matches!(
-                    types.get(answer),
-                    Type::Float(llrm_mir::types::FloatKind::Float | llrm_mir::types::FloatKind::Double)
-                )
-        })
-        .and_then(|name| vector_float_result(arch, name));
+    let float_result = described.and_then(|one| {
+        let kind = match types.get(answer) {
+            Type::Float(llrm_mir::types::FloatKind::Float | llrm_mir::types::FloatKind::Double) => ScalarKind::Float,
+            _ if vector_result => ScalarKind::Vector,
+            _ => ScalarKind::Other,
+        };
+        result_vector_register(arch, one, kind)
+    });
     Ok(Convention { parameters, returns, float_result, popped, saved, stack_arguments: cursor, first })
 }
 
@@ -921,24 +982,20 @@ fn argument_of(
     class: Option<&str>,
     soft_float: bool,
 ) -> llrm_mir::target::Argument {
-    let soft = soft_float
-        && matches!(
-            types.get(ty),
-            Type::Float(kind) if !matches!(kind, llrm_mir::types::FloatKind::X86Fp80)
-        );
-    llrm_mir::target::Argument {
-        bytes: i64::from(size),
-        integer: soft || types.int_bits(ty).is_some(),
-        pointer: matches!(types.get(ty), Type::Pointer(_)),
-        // An extended real is not a vector-register float: it travels in
-        // memory.
-        floating: !soft
-            && matches!(
-                types.get(ty),
-                Type::Float(kind) if !matches!(kind, llrm_mir::types::FloatKind::X86Fp80)
-            ),
-        vector: matches!(types.get(ty), Type::Vector { .. }),
-        memory: class == Some(llrm_mir::opcode::MEMORY),
+    scalar_argument(scalar_kind_of(types, ty), size, class == Some(llrm_mir::opcode::MEMORY), soft_float)
+}
+
+fn scalar_kind_of(
+    types: &llrm_mir::types::Types,
+    ty: TypeId,
+) -> ScalarKind {
+    match types.get(ty) {
+        _ if types.int_bits(ty).is_some() => ScalarKind::Integer,
+        Type::Pointer(_) => ScalarKind::Pointer,
+        Type::Float(llrm_mir::types::FloatKind::X86Fp80) => ScalarKind::Extended,
+        Type::Float(_) => ScalarKind::Float,
+        Type::Vector { .. } => ScalarKind::Vector,
+        _ => ScalarKind::Other,
     }
 }
 
@@ -6853,7 +6910,7 @@ impl Selector<'_, '_, '_> {
                 _ => &[],
             };
             let class = |index: usize| class_of(attrs.get(index).map_or(&[], Vec::as_slice));
-            let mut kinds = Vec::new();
+            let mut placed_arguments = Vec::new();
             for (index, &argument) in arguments.iter().enumerate().take(described) {
                 if class(index) == Some(llrm_mir::opcode::RESULT_POINTER) {
                     continue;
@@ -6863,11 +6920,9 @@ impl Selector<'_, '_, '_> {
                     Some(bytes) => byval_bytes(self.module, &self.layout, self.arch, bytes)?,
                     None => self.size(ty)?,
                 };
-                kinds.push(
-                    entry.kind(argument_of(self.types(), ty, size, class(index), false), self.arch.stack_slot_bytes()),
-                );
+                placed_arguments.push(argument_of(self.types(), ty, size, class(index), false));
             }
-            let mut placement = entry.place(&kinds);
+            let mut placement = place_arguments(self.arch, entry, &placed_arguments, &[]);
             let mut next = placement.places.clone().into_iter();
             let mut places = Vec::new();
             for index in 0..arguments.len() {
@@ -8755,5 +8810,56 @@ mod read_tests {
         let read = _read(&what);
         assert_eq!(read, vec![1, 2, 3, 4, 5]);
         assert_eq!(read.capacity(), read.len());
+    }
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use llrm_target::calling::Place;
+
+    use super::*;
+
+    fn one(
+        arch: &dyn llrm_target::Target,
+        kinds: &[(ScalarKind, u32)],
+    ) -> llrm_target::calling::Placement {
+        let arguments: Vec<_> = kinds.iter().map(|&(kind, bytes)| scalar_argument(kind, bytes, false, false)).collect();
+        place_arguments(arch, arch.calling().native(), &arguments, &[])
+    }
+
+    /// A routine the legalizer calls with an x87 value was refused ("convert
+    /// node to libcall"): its own placement knew `float` and `double`. An x87
+    /// extended real is a stack argument of the slots it fills, on both x86
+    /// targets, and the integer after it is where the convention puts it.
+    #[test]
+    fn test_an_x87_argument_is_placed_in_memory_as_a_source_call_places_it() {
+        let m32 = one(&llrm_x86_m32::M32, &[(ScalarKind::Extended, 10), (ScalarKind::Integer, 4)]);
+        assert_eq!(m32.places, [Place::Stack(0), Place::Stack(12)]);
+        assert_eq!(m32.stack_bytes, 16);
+        let m64 = one(&llrm_x86_m64::M64, &[(ScalarKind::Extended, 10), (ScalarKind::Integer, 4)]);
+        assert_eq!(m64.places[0], Place::Stack(0));
+        assert!(matches!(&m64.places[1], Place::Registers(names) if names.len() == 1), "{:?}", m64.places);
+        assert_eq!(m64.stack_bytes, 16);
+    }
+
+    /// A `double` goes in a vector register where the convention has them
+    /// (m64), an extended real never does.
+    #[test]
+    fn test_only_a_float_or_double_is_a_vector_register_value() {
+        let m64 = one(&llrm_x86_m64::M64, &[(ScalarKind::Float, 8), (ScalarKind::Extended, 10)]);
+        assert!(matches!(&m64.places[0], Place::Registers(names) if names[0].starts_with("xmm")));
+        assert_eq!(m64.places[1], Place::Stack(0));
+    }
+
+    /// An extended real result leaves in `st(0)` under SysV x86-64, whose
+    /// `float` result is `xmm0`; a `double` leaves in `xmm0`.
+    #[test]
+    fn test_an_x87_result_is_never_a_vector_register() {
+        let arch: &dyn llrm_target::Target = &llrm_x86_m64::M64;
+        let native = arch.calling().native();
+        assert_eq!(result_vector_register(arch, native, ScalarKind::Extended), None);
+        assert!(result_vector_register(arch, native, ScalarKind::Float).is_some());
+        let arch: &dyn llrm_target::Target = &llrm_x86_m32::M32;
+        assert_eq!(result_vector_register(arch, arch.calling().native(), ScalarKind::Float), None);
     }
 }
