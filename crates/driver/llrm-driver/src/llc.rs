@@ -902,7 +902,8 @@ mod options_tests {
         // `bcmp`.
         let long = options(&["-m64", "-mabi=sysv"], "elf");
         let symbols: Vec<_> = long.pipeline.library.iter().map(|routine| routine.symbol.as_str()).collect();
-        let hosted = llrm_mir::libfunc::HOSTED_COMPARE.into_iter().chain(llrm_mir::libfunc::HOSTED_MATH);
+        let hosted =
+            llrm_mir::libfunc::HOSTED_COMPARE.into_iter().chain(llrm_mir::libfunc::HOSTED_MATH.iter().copied());
         assert_eq!(symbols, hosted.collect::<Vec<_>>());
     }
 }

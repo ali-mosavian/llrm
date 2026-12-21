@@ -9,15 +9,18 @@
 //! fast calls, the inner one used once, are `exp(x * y)` and `exp2(x * y)`:
 //! `llvm.exp` or `llvm.exp2` where the inner call does not access memory, else
 //! a call of the routine the compile states. `pow(2, itofp(n))` is
-//! `ldexp(1, n)`, `llvm.ldexp` where the call does not access memory.
+//! `ldexp(1, n)`, `llvm.ldexp` where the call does not access memory;
+//! `pow(2 ** n, x)` is `exp2(n * x)`, `llvm.exp2` or the stated routine.
 //!
 //! # Deviations
-//! - D8: `replacePowWithExp`'s constant-base arms but `ldexp`, `powi` and the
-//!   `pow` to `powf` shrink are untranslated: a `pow` with a constant base but
-//!   1 is left as it is. A `pow` that accesses memory is left past `pow(x,
-//!   +-1)`, `pow(x, +-0)` and `pow(x, 1)` (`getSqrtCall` emits the `sqrt`
-//!   call).
+//! - D8: `replacePowWithExp`'s constant-base arms but `ldexp` and `exp2`,
+//!   `powi` and the `pow` to `powf` shrink are untranslated: a `pow` with a
+//!   constant base but 1 is left as it is. A `pow` that accesses memory is left
+//!   past `pow(x, +-1)`, `pow(x, +-0)` and `pow(x, 1)` (`getSqrtCall` emits the
+//!   `sqrt` call).
 
+use llrm_mir::apfloat::{ApFloat, IEEE_DOUBLE, semantics_of};
+use llrm_mir::fpclass::RoundingMode;
 use llrm_mir::libfunc::{LibFunc, TargetLibraryInfo};
 use llrm_mir::memory;
 use llrm_mir::module::{Operand, ValueDef};
@@ -25,7 +28,7 @@ use llrm_mir::opcode::{BinaryOp, Flags, FloatPredicate, Opcode, Tail};
 use llrm_mir::passes::{Outer, Unit};
 
 use super::math::{
-    Call, Family, arguments, call_of, carried_attributes, emittable, float_call, float_fn, intrinsic,
+    Call, Family, arguments, call_of, carried_attributes, emittable, exp2_of, float_call, float_fn, fmul, intrinsic,
     ldexp_of_int_to_fp, no_memory, one_use, place, unary_intrinsic, value_of,
 };
 use super::{Carried, Rewrite, Site};
@@ -111,7 +114,53 @@ fn replace_with_exp(
             return Some(made);
         }
     }
+    // pow(2.0 ** n, x) is exp2(n * x)
+    if let Some(made) = pow_of_power_of_two(unit, site, call, base_value, exponent, memory_free) {
+        return Some(made);
+    }
     None
+}
+
+/// `n` of a base `2 ** n` or `2 ** -n`, the integer 2 to 2 ** 62
+/// `convertToInteger` holds: the base or its reciprocal, rounded to nearest, is
+/// that integer.
+fn power_of_two_exponent(
+    call: &Call,
+    base: f64,
+) -> Option<f64> {
+    let semantics = semantics_of(call.kind);
+    let in_semantics = |number: f64| {
+        let mut value = ApFloat::from_bits(IEEE_DOUBLE, u128::from(number.to_bits()));
+        value.convert(semantics, RoundingMode::NearestTiesToEven);
+        value
+    };
+    let base = in_semantics(base);
+    let mut reciprocal = in_semantics(1.0);
+    reciprocal.divide(&base, RoundingMode::NearestTiesToEven);
+    let is_reciprocal = reciprocal.is_integer();
+    if !base.is_integer() && !is_reciprocal {
+        return None;
+    }
+    let integer = if is_reciprocal { reciprocal } else { base };
+    // `NI > 1 && NI.isPowerOf2()`, `NI` a signed 64-bit integer.
+    let log = integer.get_exact_log2();
+    (1..=62).contains(&log).then(|| f64::from(log) * if is_reciprocal { -1.0 } else { 1.0 })
+}
+
+/// `pow(2.0 ** n, x)` is `exp2(n * x)`: `llvm.exp2` where the call does not
+/// access memory, else the stated routine; both need the runtime to have it.
+fn pow_of_power_of_two(
+    unit: &mut Unit,
+    site: &Site,
+    call: &Call,
+    base: f64,
+    exponent: Operand,
+    memory_free: bool,
+) -> Option<Operand> {
+    let available = float_fn(unit, site, Family::EXP2, call.kind, !memory_free)?;
+    let scale = float_constant(unit.context, call.ty, call.kind, power_of_two_exponent(call, base)?);
+    let product = fmul(unit, site, call, exponent, scale);
+    Some(exp2_of(unit, site, call, product, (!memory_free).then_some(available)))
 }
 
 /// `pow(exp(x), y)` is `exp(x * y)`, and `pow(exp2(x), y)` is `exp2(x * y)`:
@@ -151,7 +200,7 @@ fn pow_of_exp(
     // else the routine the compile states.
     let formed =
         if no_memory(unit, outer, inner, false) { None } else { Some(float_fn(unit, site, family, call.kind, true)?) };
-    let product = place(unit, site, Opcode::Binary(BinaryOp::FMul), call.ty, vec![argument, exponent], call.flags);
+    let product = fmul(unit, site, call, argument, exponent);
     let made = match formed {
         None => intrinsic(unit, site, name, &[call.ty], vec![product], call.ty, call.flags, Tail::None),
         Some(func) => {

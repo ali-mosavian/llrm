@@ -537,3 +537,38 @@ pub(super) fn ldexp_of_int_to_fp(
         }
     })
 }
+
+/// `B.CreateFMul`: its folder gives `x * 1.0` as `x`.
+pub(super) fn fmul(
+    unit: &mut Unit,
+    site: &Site,
+    call: &Call,
+    left: Operand,
+    right: Operand,
+) -> Operand {
+    if value_of(unit, right) == Some(1.0) {
+        return left;
+    }
+    if value_of(unit, left) == Some(1.0) {
+        return right;
+    }
+    place(unit, site, Opcode::Binary(BinaryOp::FMul), call.ty, vec![left, right], call.flags)
+}
+
+/// `exp2(operand)` with the call's flags and tail kind: `llvm.exp2`, or a call
+/// of the stated `routine`.
+pub(super) fn exp2_of(
+    unit: &mut Unit,
+    site: &Site,
+    call: &Call,
+    operand: Operand,
+    routine: Option<LibFunc>,
+) -> Operand {
+    match routine {
+        None => intrinsic(unit, site, "exp2", &[call.ty], vec![operand], call.ty, call.flags, call.tail),
+        Some(func) => {
+            let carried = Carried { flags: call.flags, tail: call.tail, ..Carried::default() };
+            float_call(unit, site, func, vec![operand], call.ty, carried)
+        }
+    }
+}

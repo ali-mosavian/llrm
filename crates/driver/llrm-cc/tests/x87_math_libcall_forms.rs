@@ -49,6 +49,14 @@ const CASES: &[Case] = &[
         gone: Some("pow"),
         called: Some("ldexp"),
     },
+    // pow(8, x) is exp2(3 * x): 8^2
+    Case {
+        function: "double f_pow8(double x) { return pow(8.0, x); }",
+        call: "f_pow8(x)",
+        flags: ERRNO,
+        gone: Some("pow"),
+        called: Some("exp2"),
+    },
 ];
 
 /// The prototype of a case's function.
@@ -106,4 +114,18 @@ fn each_fold_leaves_the_call_it_forms_and_not_the_one_it_replaces() {
             }
         }
     }
+}
+
+/// The overflow of `pow(8, 1e308)` sets `ERANGE`; the `exp2` call that
+/// replaced it must too.
+#[test]
+fn a_folded_pow_still_sets_errno_on_overflow() {
+    if !cfg!(target_arch = "x86_64") {
+        return;
+    }
+    let main = format!(
+        "#include <errno.h>\n#include <stdio.h>\n{}\nint main(void) {{\n    volatile double huge = 1e308;\n    errno = 0;\n    double big = f_pow8(huge);\n    printf(\"%d %d\\n\", big > 1e308, errno == ERANGE);\n    return 0;\n}}\n",
+        CASES.iter().map(prototype).collect::<Vec<_>>().join("\n")
+    );
+    gcc_reference::runs_as_gccs_build("x87-math-forms-errno", &source(), &main, &[], &[]);
 }

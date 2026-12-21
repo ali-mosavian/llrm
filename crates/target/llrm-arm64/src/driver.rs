@@ -277,7 +277,7 @@ fn c_library() -> Vec<llrm_mir::libfunc::Routine> {
     let names = ["puts", "putchar", "fwrite", "fputc", "fputs"]
         .into_iter()
         .chain(llrm_mir::libfunc::HOSTED_COMPARE)
-        .chain(llrm_mir::libfunc::HOSTED_MATH);
+        .chain(llrm_mir::libfunc::HOSTED_MATH.iter().copied());
     llrm_mir::libfunc::Routine::stated(names, str::to_owned, 0)
 }
 

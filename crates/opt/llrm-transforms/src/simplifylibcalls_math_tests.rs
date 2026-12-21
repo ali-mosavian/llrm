@@ -19,6 +19,8 @@ declare double @sqrt(double)
 declare double @exp(double)
 declare double @exp2(double)
 declare double @ldexp(double, i32)
+declare float @powf(float, float)
+declare float @exp2f(float)
 declare double @use(double)
 declare double @llvm.pow.f64(double, double)
 declare double @llvm.sqrt.f64(double)
@@ -664,4 +666,85 @@ fn test_pow_of_two_to_an_int_stays_in_another_convention_or_under_no_builtins() 
     assert!(call("cc 1002", "")[1].contains("@pow("));
     assert!(call("", "#3")[1].contains("@pow("));
     assert!(call("", "")[0].contains("@ldexp("));
+}
+
+/// `pow(2 ** n, x)` is `exp2(n * x)`; `pow(2 ** -n, x)` is `exp2(-n * x)`; a
+/// multiplication by 1 is folded, as the pin's builder does.
+#[test]
+fn test_pow_of_a_power_of_two_is_exp2_of_the_product() {
+    let pow = |base: &str| {
+        run_stating(
+            &["exp2"],
+            &format!(
+                "define double @f(double %x) {{\nb0:\n  %r = call double @pow(double {base}, double %x)\n  ret double %r\n}}\n"
+            ),
+        )
+    };
+    assert_eq!(
+        pow("8.0"),
+        lines(&["%0 = fmul double %x, 3.000000e+00", "%1 = call double @exp2(double %0)", "ret double %1"])
+    );
+    assert_eq!(
+        pow("0.25"),
+        lines(&["%0 = fmul double %x, -2.000000e+00", "%1 = call double @exp2(double %0)", "ret double %1"])
+    );
+    assert_eq!(pow("2.0"), lines(&["%0 = call double @exp2(double %x)", "ret double %0"]));
+    // 2 ** 62 is the widest `convertToInteger` holds; 6 is none.
+    assert_eq!(pow("4611686018427387904.0")[0], "%0 = fmul double %x, 6.200000e+01");
+    assert!(pow("9223372036854775808.0")[0].contains("@pow("));
+    assert!(pow("6.0")[0].contains("@pow("));
+}
+
+#[test]
+fn test_pow_of_a_power_of_two_keeps_the_calls_flags_and_tail_kind() {
+    assert_eq!(
+        run_stating(
+            &["exp2f"],
+            "define float @f(float %x) {\nb0:\n  %r = tail call afn float @powf(float 16.0, float %x)\n  ret float %r\n}\n"
+        ),
+        lines(&["%0 = fmul afn float %x, 4.000000e+00", "%1 = tail call afn float @exp2f(float %0)", "ret float %1"])
+    );
+}
+
+/// Where the call does not access memory the call is `llvm.exp2`.
+#[test]
+fn test_pow_of_a_power_of_two_without_memory_is_the_intrinsic() {
+    assert_eq!(
+        run(
+            "define double @f(double %x) {\nb0:\n  %r = tail call nnan double @pow(double 8.0, double %x) #0\n  ret double %r\n}\n"
+        ),
+        lines(&[
+            "%0 = fmul nnan double %x, 3.000000e+00",
+            "%1 = tail call nnan double @llvm.exp2.f64(double %0)",
+            "ret double %1"
+        ])
+    );
+}
+
+/// The runtime must have `exp2` for either form, and the compile state it for
+/// the call.
+#[test]
+fn test_pow_of_a_power_of_two_stays_without_exp2() {
+    let function = |attrs: &str| {
+        format!(
+            "define double @f(double %x) {{\nb0:\n  %r = call double @pow(double 8.0, double %x){attrs}\n  ret double %r\n}}\n"
+        )
+    };
+    let lacking = || std::rc::Rc::new(Runtime { unavailable: vec![LibFunc::Exp2] });
+    assert!(run(&function(""))[0].contains("@pow("));
+    assert!(run_on(lacking(), stated(&["exp2"]), &function(""))[0].contains("@pow("));
+    assert!(run_on(lacking(), stated(&["exp2"]), &function(" #0"))[0].contains("@pow("));
+    assert!(run_stating(&["exp2"], &function(" #0"))[0].contains("fmul"));
+}
+
+/// `pow(exp(x), 1.0)`: the product is `x`, so the new call is `exp(x)`.
+#[test]
+fn test_pow_of_exp_to_one_is_exp() {
+    assert_eq!(
+        run_stating(
+            &["exp"],
+            "define double @f(double %x) {\nb0:\n  %e = call fast double @exp(double %x)\n  %r = call fast double @pow(double %e, double 1.0)\n  ret double %r\n}\n"
+        ),
+        lines(&["%0 = call fast double @exp(double %x)", "ret double %0"])
+    );
 }
