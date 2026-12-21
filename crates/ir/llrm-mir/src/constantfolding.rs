@@ -1020,7 +1020,7 @@ fn read_data_from_global(
             if offset == int_bytes {
                 break;
             }
-            let n = if layout.big_endian { int_bytes - offset - 1 } else { offset };
+            let n = layout.byte_place(offset, int_bytes);
             *slot = (value >> (n * 8)) as u8;
             offset += 1;
         }

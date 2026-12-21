@@ -312,3 +312,34 @@ b0:
         "{after}"
     );
 }
+
+/// On a big-endian layout the piece at the lower address holds the high half,
+/// of the initializer and of a wide constant store. Both were cut
+/// little-endian: m68k read the halves of a split global swapped.
+#[test]
+fn a_big_endian_global_is_split_high_half_first() {
+    let (after, changed) = splitted(
+        "target datalayout = \"E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16\"
+@c = internal global i32 287454020
+
+define i16 @f() {
+b0:
+  %a = load i16, ptr @c
+  %b = load i16, ptr getelementptr inbounds (i8, ptr @c, i32 2)
+  store i32 16909060, ptr @c
+  %d = load i16, ptr @c
+  %x = shl i16 %a, 2
+  %y = add i16 %x, %b
+  %z = shl i16 %y, 2
+  %s = add i16 %z, %d
+  ret i16 %s
+}
+",
+    );
+    assert!(changed, "{after}");
+    assert!(
+        after.contains("@c.0 = internal global i16 4386") && after.contains("@c.1 = internal global i16 13124"),
+        "{after}"
+    );
+    assert!(after.contains("store i16 258, ptr @c.0") && after.contains("store i16 772, ptr @c.1"), "{after}");
+}
