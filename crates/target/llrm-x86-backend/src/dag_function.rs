@@ -1150,6 +1150,10 @@ fn selected_in(
             tli.set_libcall_name(llrm_codegen::backend::selectiondag::isd::ISD::CtPop, vt, "__popcountdi2");
         }
     }
+    // libgcc's `powi`, where the link has it (the driver lists it for ELF).
+    if libcalls.iter().any(|(name, ..)| name == "__powidf2") {
+        tli.set_libgcc_powi_libcall_names();
+    }
     // The soft-float routines are spelled as the C compiler spelled their
     // definitions.
     for (name, number, symbol) in libcalls {

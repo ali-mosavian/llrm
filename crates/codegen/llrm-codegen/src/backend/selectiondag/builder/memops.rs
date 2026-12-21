@@ -242,6 +242,10 @@ impl Builder<'_> {
             Intrinsic::Compare { .. }
             | Intrinsic::FMulAdd
             | Intrinsic::Fma
+            | Intrinsic::Ldexp
+            | Intrinsic::Powi
+            | Intrinsic::Frexp
+            | Intrinsic::Modf
             | Intrinsic::CopySign
             | Intrinsic::IsFpClass
             | Intrinsic::Fixed { .. }

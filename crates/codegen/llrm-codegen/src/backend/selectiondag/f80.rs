@@ -16,8 +16,7 @@
 //! The shift amounts have the value's type, as a target that
 //! `ShiftAmount::ByValue` has them.
 
-use super::dag::SDValue;
-use super::dag::SelectionDAG;
+use super::dag::{MemInfo, SDValue, SelectionDAG};
 use super::isd::ISD;
 use super::mvt::EVT;
 
@@ -68,4 +67,17 @@ pub fn from_image_words(
         });
     }
     joined.expect("three words")
+}
+
+/// The `i80` of the image whose words are at `at`, each loaded as `word` on
+/// `chain`; and the chain after the three loads.
+pub fn load_image(
+    dag: &mut SelectionDAG,
+    chain: SDValue,
+    at: [SDValue; 3],
+    word: MemInfo,
+) -> (SDValue, SDValue) {
+    let loads = at.map(|place| dag.get_load(EVT::I32, chain, place, word));
+    let chains = dag.get_token_factor(&loads.map(|load| SDValue { node: load.node, res: 1 }));
+    (from_image_words(dag, loads), chains)
 }

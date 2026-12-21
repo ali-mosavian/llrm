@@ -6,6 +6,8 @@
 
 #[path = "common/gcc_reference.rs"]
 mod gcc_reference;
+#[path = "common/libm_calls.rs"]
+mod libm_calls;
 #[path = "common/scratch.rs"]
 mod scratch;
 #[path = "common/tools.rs"]
@@ -18,27 +20,7 @@ long long rrf(float x) { return __builtin_llrintf(x); }
 ";
 
 fn listing(target: &str) -> String {
-    listing_of(target, &[], SOURCE)
-}
-
-fn listing_of(
-    target: &str,
-    flags: &[&str],
-    source: &str,
-) -> String {
-    let dir = scratch::dir(&format!("rint-round-to-int-{target}-{}", source.len()));
-    std::fs::write(dir.join("f.c"), source).unwrap();
-    let out = dir.join("f.s");
-    let run = tools::cc(target)
-        .env("LLRM_LLC", tools::llc())
-        .args(["-O2", "-fno-math-errno", "-w", "-S", "-o"])
-        .arg(&out)
-        .args(flags)
-        .arg(dir.join("f.c"))
-        .output()
-        .expect("llrm-cc runs");
-    assert!(run.status.success(), "{target}: {}", String::from_utf8_lossy(&run.stderr));
-    std::fs::read_to_string(out).unwrap()
+    libm_calls::listing_of(target, &[], &[], SOURCE)
 }
 
 /// SSE converts in its own register, as the pin does (L22543).
@@ -98,72 +80,24 @@ long rf(float x) { return __builtin_lroundf(x); }
 long long rrf(float x) { return __builtin_llroundf(x); }
 ";
 
-/// The names `text` calls or jumps to that contain `routine`, in order.
-fn called<'a>(
-    text: &'a str,
-    routine: &str,
-) -> Vec<&'a str> {
-    text.lines()
-        .filter_map(|line| {
-            let words: Vec<&str> = line.split_whitespace().collect();
-            let (op, rest) = words.split_first()?;
-            ["call", "jmp", "jp", "jsr", "jbsr", "bl", "b", "bra", "jra"].contains(op).then(|| rest.last().copied())?
-        })
-        .filter(|name| name.contains(routine))
-        .collect()
-}
-
-/// The same functions as calls of the C routine, spelled as the target spells
-/// a C symbol (`-fno-builtin` keeps them calls).
-fn reference(
-    target: &str,
-    flags: &[&str],
-    source: &str,
-    declarations: &str,
-) -> String {
-    let source = source.replace("__builtin_", "");
-    let dir = scratch::dir(&format!("rint-round-ref-{target}-{}", source.len()));
-    std::fs::write(dir.join("f.c"), format!("{declarations}\n{source}")).unwrap();
-    let out = dir.join("f.s");
-    let run = tools::cc(target)
-        .env("LLRM_LLC", tools::llc())
-        .args(["-O2", "-fno-math-errno", "-fno-builtin", "-w", "-S", "-o"])
-        .arg(&out)
-        .args(flags)
-        .arg(dir.join("f.c"))
-        .output()
-        .expect("llrm-cc runs");
-    assert!(run.status.success(), "{target}: {}", String::from_utf8_lossy(&run.stderr));
-    std::fs::read_to_string(out).unwrap()
-}
-
 const DECLARATIONS: &str =
     "long lround(double); long long llround(double); long lroundf(float); long long llroundf(float);
 long lrint(double); long long llrint(double); long lrintf(float); long long llrintf(float);";
-
-const TARGETS: [(&str, &[&str]); 6] = [
-    ("x86_32-linux", &["-march=i486", "-mabi=sysv"]),
-    ("x86_64-linux", &[]),
-    ("m68k-68000", &[]),
-    ("6502-cc65", &[]),
-    ("z80-sdcc", &[]),
-    ("x86_16-dos", &[]),
-];
 
 /// `lround` and `llround` of every precision compile to a call of the routine
 /// a C call of it spells, on every target.
 /// On arm64 that is DEVIATE ARM64-LROUND (the pin: `fcvtas`).
 #[test]
 fn lround_calls_the_routine_on_every_target() {
-    for (target, flags) in TARGETS.into_iter().chain([("arm64-linux", &[][..])]) {
+    for (target, flags) in libm_calls::TARGETS {
         if !tools::needs(target) {
             continue;
         }
-        let text = listing_of(target, flags, ROUND_SOURCE);
-        let expected = reference(target, flags, ROUND_SOURCE, DECLARATIONS);
-        let calls = called(&text, "round");
+        let text = libm_calls::listing_of(target, flags, &[], ROUND_SOURCE);
+        let expected = libm_calls::reference(target, flags, ROUND_SOURCE, DECLARATIONS);
+        let calls = libm_calls::called(&text, "round");
         assert_eq!(calls.len(), 4, "{target}:\n{text}");
-        assert_eq!(calls, called(&expected, "round"), "{target}:\n{text}");
+        assert_eq!(calls, libm_calls::called(&expected, "round"), "{target}:\n{text}");
     }
 }
 
@@ -175,11 +109,11 @@ fn soft_float_lrint_calls_the_routine() {
         if !tools::needs(target) {
             continue;
         }
-        let text = listing_of(target, flags, SOURCE);
-        let expected = reference(target, flags, SOURCE, DECLARATIONS);
-        let calls = called(&text, "rint");
+        let text = libm_calls::listing_of(target, flags, &[], SOURCE);
+        let expected = libm_calls::reference(target, flags, SOURCE, DECLARATIONS);
+        let calls = libm_calls::called(&text, "rint");
         assert_eq!(calls.len(), 4, "{target}:\n{text}");
-        assert_eq!(calls, called(&expected, "rint"), "{target}:\n{text}");
+        assert_eq!(calls, libm_calls::called(&expected, "rint"), "{target}:\n{text}");
     }
 }
 

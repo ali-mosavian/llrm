@@ -816,6 +816,7 @@ pub fn fresh_dag(
     dag.local_symbols = tables.local_symbols;
     dag.block_names = tables.block_names;
     dag.synthetic_fill = synthetic_name.unwrap_or_else(|| dag_name(&dag, block));
+    dag.abi_layout = module.datalayout.as_deref().and_then(|text| DataLayout::parse(text).ok()).map(std::rc::Rc::new);
     dag
 }
 

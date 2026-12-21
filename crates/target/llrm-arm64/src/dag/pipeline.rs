@@ -857,7 +857,7 @@ thread_local! {
     /// `shouldOptForSize` they were built for: the pin builds
     /// `AArch64TargetLowering` once per subtarget, not per block (2.3 M of
     /// rectwo's isel in 17 blocks). Two subtargets in one process get two.
-    static ACTIONS: std::cell::RefCell<Vec<(([bool; 4], bool), std::rc::Rc<TargetLowering>)>> =
+    static ACTIONS: std::cell::RefCell<Vec<(([bool; 4], bool, bool), std::rc::Rc<TargetLowering>)>> =
         const { std::cell::RefCell::new(Vec::new()) };
     static BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
@@ -866,8 +866,9 @@ thread_local! {
 fn actions(
     features: Aarch64Features,
     opt_for_size: bool,
+    linux: bool,
 ) -> std::rc::Rc<TargetLowering> {
-    let key = ([features.cssc, features.lse, features.outline_atomics, features.lse2], opt_for_size);
+    let key = ([features.cssc, features.lse, features.outline_atomics, features.lse2], opt_for_size, linux);
     if let Some(found) =
         ACTIONS.with(|all| all.borrow().iter().find(|(one, _)| *one == key).map(|(_, tli)| tli.clone()))
     {
@@ -875,6 +876,9 @@ fn actions(
     }
     let mut tli = TargetLowering::aarch64(features);
     tli.set_opt_for_size(opt_for_size);
+    if linux {
+        tli.set_libgcc_powi_libcall_names();
+    }
     tli.set_fp_imm_predicate(super::lowering::fp_imm_legal);
     BUILT.with(|built| built.set(built.get() + 1));
     let tli = std::rc::Rc::new(tli);
@@ -902,7 +906,7 @@ pub fn select_block(
     // The scratch objects the legalizer asks for (a float's sign byte through
     // memory) are frame objects numbered after the function's.
     dag.first_temporary = info.next_stack_object();
-    let legal = legalized_with(dag, &actions(APPLE_M1, opt_for_size), &mut lowering, None, false);
+    let legal = legalized_with(dag, &actions(APPLE_M1, opt_for_size, linux), &mut lowering, None, false);
     // An `f128` routine that could not be called, which is the reason even
     // where the legalizer went on.
     if let Some(why) = lowering.custom {
