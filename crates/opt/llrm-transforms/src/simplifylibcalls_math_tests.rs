@@ -1017,3 +1017,106 @@ fn test_exp2_of_an_int_to_fp_is_ldexp() {
         assert!(stays.iter().any(|line| line.contains("@exp2(")), "{stays:?}");
     }
 }
+
+/// `@f(float %x, float %y)` of `callee(double, ..)` of the extended
+/// arguments, its result truncated `times` times, in the module that declares
+/// only `callee`; `routines` are stated.
+fn shrink_module(
+    callee: &str,
+    binary: bool,
+    flags: &str,
+    routines: &[&'static str],
+    truncations: usize,
+) -> Vec<String> {
+    let (parameters, arguments) =
+        if binary { ("double, double", "double %a, double %b") } else { ("double", "double %a") };
+    let truncated: String = (0..truncations).map(|n| format!("  %t{n} = fptrunc double %r to float\n")).collect();
+    let text = format!(
+        "declare double @{callee}({parameters})\ndefine float @f(float %x, float %y) {{\nb0:\n  %a = fpext float %x to double\n  %b = fpext float %y to double\n  %r = call {flags} double @{callee}({arguments})\n{truncated}  ret float %t0\n}}\n"
+    );
+    run_module(std::rc::Rc::new(llrm_mir::target::Neutral), stated(routines), &text)
+}
+
+fn has(
+    lines: &[String],
+    text: &str,
+) -> bool {
+    lines.iter().any(|line| line.contains(text))
+}
+
+/// A `double` call of extended `float`s whose uses are all `fptrunc` is the
+/// `float` call, extended; the flags stay and the tail kind does not. Before,
+/// only the `llvm.sqrt` intrinsic shrank, and no call did.
+#[test]
+fn test_a_double_sqrt_call_of_floats_is_sqrtf() {
+    let body = shrink_module("sqrt", false, "nnan", &["sqrtf"], 2);
+    assert!(has(&body, "call nnan float @sqrtf(float %x)"), "{body:?}");
+    assert!(has(&body, "fpext float"), "{body:?}");
+    assert!(!has(&body, "@sqrt("), "{body:?}");
+    let tail = {
+        let text = "declare double @sqrt(double)\ndefine float @f(float %x) {\nb0:\n  %a = fpext float %x to double\n  %r = tail call double @sqrt(double %a)\n  %t = fptrunc double %r to float\n  ret float %t\n}\n";
+        run_module(std::rc::Rc::new(llrm_mir::target::Neutral), stated(&["sqrtf"]), text)
+    };
+    assert!(has(&tail, "= call float @sqrtf(float %x)"), "{tail:?}");
+}
+
+/// Each guard of the shrink: a stated `sqrtf`, only `fptrunc` users, float
+/// arguments, and no call from a function that is `sqrtf` itself (it would
+/// call itself).
+#[test]
+fn test_the_sqrt_shrink_stays_unless_every_guard_holds() {
+    assert!(has(&shrink_module("sqrt", false, "", &[], 1), "@sqrt("));
+    let used = "declare double @sqrt(double)\ndeclare double @use(double)\ndefine float @f(float %x) {\nb0:\n  %a = fpext float %x to double\n  %r = call double @sqrt(double %a)\n  %u = call double @use(double %r)\n  %t = fptrunc double %r to float\n  ret float %t\n}\n";
+    let body = run_module(std::rc::Rc::new(llrm_mir::target::Neutral), stated(&["sqrtf"]), used);
+    assert!(has(&body, "@sqrt("), "{body:?}");
+    let named = "declare double @sqrt(double)\ndefine float @sqrtf(float %x) {\nb0:\n  %a = fpext float %x to double\n  %r = call double @sqrt(double %a)\n  %t = fptrunc double %r to float\n  ret float %t\n}\n";
+    let body = run_module(std::rc::Rc::new(llrm_mir::target::Neutral), stated(&["sqrtf"]), named);
+    assert!(has(&body, "@sqrt(") && !has(&body, "@sqrtf("), "{body:?}");
+}
+
+/// The fast-only shrinks `optimizeCall` has: `pow`, `exp2`, `sin`, `cos`,
+/// `acos`..`tanh`, `exp`, `exp10`..; each of a non-fast call stays, and
+/// `copysign` shrinks without `fast` and not precisely.
+#[test]
+fn test_the_fast_math_calls_shrink_to_their_float_versions() {
+    let cases: [(&str, bool); 9] = [
+        ("pow", true),
+        ("exp2", false),
+        ("sin", false),
+        ("cos", false),
+        ("acos", false),
+        ("asin", false),
+        ("atan", false),
+        ("exp", false),
+        ("tanh", false),
+    ];
+    for (name, binary) in cases {
+        let float = format!("{name}f");
+        let fast = shrink_module(name, binary, "fast", &[Box::leak(float.clone().into_boxed_str())], 1);
+        assert!(has(&fast, &format!("call fast float @{float}(float %x")), "{name}: {fast:?}");
+        assert!(!has(&fast, &format!("@{name}(")), "{name}: {fast:?}");
+        let slow = shrink_module(name, binary, "", &[Box::leak(float.into_boxed_str())], 1);
+        assert!(has(&slow, &format!("@{name}(")), "{name}: {slow:?}");
+    }
+    let copysign = shrink_module("copysign", true, "", &["copysignf"], 2);
+    assert!(has(&copysign, "call float @copysignf(float %x, float %y)"), "{copysign:?}");
+    assert!(!has(&copysign, "@copysign("), "{copysign:?}");
+}
+
+/// The intrinsics `llvm.sin` and `llvm.cos` of a fast call shrink to the
+/// `float` intrinsic; `llvm.pow` and `llvm.exp2` do not.
+#[test]
+fn test_the_fast_sin_intrinsic_shrinks_and_the_pow_intrinsic_does_not() {
+    let intrinsic = |name: &str, binary: bool, flags: &str| {
+        let (parameters, arguments) =
+            if binary { ("double, double", "double %a, double %b") } else { ("double", "double %a") };
+        let text = format!(
+            "declare double @llvm.{name}.f64({parameters})\ndefine float @f(float %x, float %y) {{\nb0:\n  %a = fpext float %x to double\n  %b = fpext float %y to double\n  %r = call {flags} double @llvm.{name}.f64({arguments})\n  %t = fptrunc double %r to float\n  ret float %t\n}}\n"
+        );
+        run_module(std::rc::Rc::new(llrm_mir::target::Neutral), Vec::new(), &text)
+    };
+    assert!(has(&intrinsic("sin", false, "fast"), "call fast float @llvm.sin.f32(float %x)"));
+    assert!(has(&intrinsic("cos", false, "fast"), "call fast float @llvm.cos.f32(float %x)"));
+    assert!(has(&intrinsic("sin", false, ""), "@llvm.sin.f64("));
+    assert!(has(&intrinsic("pow", true, "fast"), "@llvm.pow.f64("));
+}

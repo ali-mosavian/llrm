@@ -18,8 +18,7 @@
 //! and an `itofp(n)` one are `llvm.powi` (and `* sqrt`).
 //!
 //! # Deviations
-//! - D8: the `pow` to `powf` shrink is untranslated; the constant-exponent
-//!   `powi` arm is for `float` and `double` alone.
+//! - D8: the constant-exponent `powi` arm is for `float` and `double` alone.
 
 use llrm_mir::apfloat::{ApFloat, IEEE_DOUBLE, semantics_of};
 use llrm_mir::fpclass::FC_INF;
@@ -37,6 +36,7 @@ use super::math::{
     Call, Family, arguments, call_of, carried_attributes, emittable, exp2_of, float_call, float_fn, fmul,
     int_to_fp_value, intrinsic, ldexp_of_int_to_fp, no_memory, one_use, place, unary_intrinsic, value_of,
 };
+use super::shrink::{Callee, float_version, optimize_double_fp};
 use super::{Carried, Rewrite, Site};
 use crate::floatfold::float_constant;
 
@@ -106,6 +106,11 @@ pub(super) fn pow(
     if approximate && let Some(int) = int_to_fp_value(unit, site, exponent) {
         let made = powi(unit, site, &call, base, int);
         return Some(Rewrite::Value(made));
+    }
+    // pow(extended float, extended float) -> extended powf: for `pow` alone.
+    if !intrinsic && call.flags.contains(Flags::FAST) {
+        float_version(unit, site, LibFunc::Pow)?;
+        return optimize_double_fp(unit, site, Callee::Library(LibFunc::Pow), true, true).map(Rewrite::Value);
     }
     None
 }

@@ -85,6 +85,7 @@ mod math;
 mod memops;
 mod pow;
 mod search;
+mod shrink;
 
 /// One table per module: the target's library, else the pin's defaults for
 /// the pointer's width.

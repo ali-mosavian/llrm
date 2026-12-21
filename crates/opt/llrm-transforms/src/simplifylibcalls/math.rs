@@ -9,13 +9,12 @@
 //! `llvm.sqrt.f64` of an extended `float` read only as `float` is
 //! `llvm.sqrt.f32`, and `sqrt(x * x)` and `sqrt(x * x * y)` of fast operations
 //! are `fabs`. `exp2(itofp(n))` is `ldexp(1, n)`, `llvm.ldexp` for
-//! `llvm.exp2`.
+//! `llvm.exp2`. The shrinks are `shrink.rs`'s.
 //!
 //! # Deviations
-//! - D9: the `sqrt` call to `sqrtf` shrink, `mergeSqrtToExp`, `sin`/`cos` to
-//!   `llvm.sin`/`llvm.cos`, `fabs`/`fmin`/`fmax`/`scalbn`/`fmod` to their
-//!   intrinsics and every other math arm are untranslated. Vectors are left
-//!   alone.
+//! - D9: `mergeSqrtToExp`, `sin`/`cos` to `llvm.sin`/`llvm.cos`,
+//!   `fabs`/`fmin`/`fmax`/`scalbn`/`fmod` to their intrinsics and every other
+//!   math arm are untranslated. Vectors are left alone.
 //! - D10: a call in `sysvcc` is a C call (`isCallingConvCCompatible` names
 //!   `ccc` only): x86-32 Linux writes every call so, and no pin triple does.
 
@@ -29,6 +28,7 @@ use llrm_mir::passes::{Outer, Unit};
 use llrm_mir::types::{FloatKind, Type, TypeId};
 use llrm_mir::valuetracking::{Query, pattern};
 
+use super::shrink::{Callee, fast_shrink, float_version, optimize_double_fp};
 use super::{Carried, NewCall, Rewrite, Site, emit_carrying};
 use crate::floatfold::{float, float_constant};
 
@@ -227,20 +227,59 @@ pub(super) fn lib_call(
     func: LibFunc,
 ) -> Option<Rewrite> {
     use LibFunc::*;
-    let handler: fn(&mut Unit, &Site, &Outer) -> Option<Rewrite> = match func {
-        Cos | Cosf | Cosl | Cosh | Coshf | Coshl => |unit, site, _| symmetric(unit, site, true),
-        Sin | Sinf | Sinl | Sinh | Sinhf | Sinhl | Tan | Tanf | Tanl | Tanh | Tanhf | Tanhl | Erf | Erff | Erfl => {
-            |unit, site, _| symmetric(unit, site, false)
+    let handler: fn(&mut Unit, &Site, &Outer, LibFunc) -> Option<Rewrite> = match func {
+        Cos | Cosf | Cosl | Cosh | Coshf | Coshl => {
+            |unit, site, _, func| symmetric(unit, site, true).or_else(|| fast_shrink_of(unit, site, func, func == Cos))
         }
-        Pow | Powf | Powl => |unit, site, outer| super::pow::pow(unit, site, outer, false),
-        Sqrt | Sqrtf | Sqrtl => |unit, site, _| sqrt(unit, site, false),
-        Exp2 | Exp2f | Exp2l => |unit, site, _| exp2(unit, site, false),
+        Sin | Sinf | Sinl | Sinh | Sinhf | Sinhl | Tan | Tanf | Tanl | Tanh | Tanhf | Tanhl | Erf | Erff | Erfl => {
+            |unit, site, _, func| {
+                symmetric(unit, site, false).or_else(|| fast_shrink_of(unit, site, func, matches!(func, Sin | Tanh)))
+            }
+        }
+        Pow | Powf | Powl => |unit, site, outer, _| super::pow::pow(unit, site, outer, false),
+        Sqrt | Sqrtf | Sqrtl => |unit, site, _, func| sqrt(unit, site, Callee::Library(func)),
+        Exp2 | Exp2f | Exp2l => |unit, site, _, _| exp2(unit, site, false),
+        Acos | Acosh | Asin | Atan | Cbrt | Exp | Exp10 | Expm1 => {
+            |unit, site, _, func| fast_shrink_of(unit, site, func, true)
+        }
+        Copysign => |unit, site, _, func| {
+            // Not fast-gated, and not precise.
+            float_version(unit, site, func)?;
+            optimize_double_fp(unit, site, Callee::Library(func), true, false).map(Rewrite::Value)
+        },
         _ => return None,
     };
     if !site.info.has(func) || !c_convention(unit, site) || strict_fp(unit, site, outer) {
         return None;
     }
-    handler(unit, site, outer)
+    handler(unit, site, outer, func)
+}
+
+/// The fast shrink of the unary `double` function `func`, where `applies`.
+fn fast_shrink_of(
+    unit: &mut Unit,
+    site: &Site,
+    func: LibFunc,
+    applies: bool,
+) -> Option<Rewrite> {
+    let call = call_of(unit, site)?;
+    if !applies {
+        return None;
+    }
+    fast_shrink(unit, site, &call, func, false).map(Rewrite::Value)
+}
+
+/// `llvm.sin` and `llvm.cos` of a fast call: the `float` intrinsic.
+fn fast_intrinsic_shrink(
+    unit: &mut Unit,
+    site: &Site,
+    name: &'static str,
+) -> Option<Rewrite> {
+    let call = call_of(unit, site)?;
+    if !call.flags.contains(Flags::FAST) {
+        return None;
+    }
+    optimize_double_fp(unit, site, Callee::Intrinsic(name), false, true).map(Rewrite::Value)
 }
 
 /// The `llvm.pow` and `llvm.sqrt` cases of `optimizeCall`.
@@ -255,8 +294,10 @@ pub(super) fn intrinsic_call(
     }
     match intrinsic {
         Intrinsic::Binary(FloatBinary::Pow) => super::pow::pow(unit, site, outer, true),
-        Intrinsic::Unary(FloatFunction::Sqrt) => sqrt(unit, site, true),
+        Intrinsic::Unary(FloatFunction::Sqrt) => sqrt(unit, site, Callee::Intrinsic("sqrt")),
         Intrinsic::Unary(FloatFunction::Exp2) => exp2(unit, site, true),
+        Intrinsic::Unary(FloatFunction::Sin) => fast_intrinsic_shrink(unit, site, "sin"),
+        Intrinsic::Unary(FloatFunction::Cos) => fast_intrinsic_shrink(unit, site, "cos"),
         _ => None,
     }
 }
@@ -270,6 +311,11 @@ fn exp2(
 ) -> Option<Rewrite> {
     let call = call_of(unit, site)?;
     let argument = *arguments(unit, site).first()?;
+    if !intrinsic {
+        if let Some(shrunk) = fast_shrink(unit, site, &call, LibFunc::Exp2, false) {
+            return Some(Rewrite::Value(shrunk));
+        }
+    }
     ldexp_of_int_to_fp(unit, site, &call, argument, intrinsic).map(Rewrite::Value)
 }
 
@@ -311,17 +357,19 @@ pub(super) fn value_of(
     float(unit.context, operand).map(|(_, value)| value)
 }
 
-/// `optimizeSqrt`: the shrink of the intrinsic and the fast `fabs` folds.
+/// `optimizeSqrt`: the shrink of `sqrt` and `llvm.sqrt` and the fast `fabs`
+/// folds.
 fn sqrt(
     unit: &mut Unit,
     site: &Site,
-    intrinsic: bool,
+    callee: Callee,
 ) -> Option<Rewrite> {
     let call = call_of(unit, site)?;
     let argument = *arguments(unit, site).first()?;
-    if intrinsic && call.kind == FloatKind::Double {
-        if let Some(shrunk) = shrink(unit, site, &call, argument) {
-            return Some(shrunk);
+    if emittable(unit, site, LibFunc::Sqrtf) && matches!(callee, Callee::Intrinsic(_) | Callee::Library(LibFunc::Sqrt))
+    {
+        if let Some(shrunk) = optimize_double_fp(unit, site, callee, false, true) {
+            return Some(Rewrite::Value(shrunk));
         }
     }
     if !call.flags.contains(Flags::FAST) {
@@ -351,55 +399,6 @@ fn sqrt(
     let Some(other) = other else { return Some(Rewrite::Value(absolute)) };
     let root = unary_intrinsic(unit, site, "sqrt", other, ty, flags, Tail::None);
     Some(Rewrite::Value(place(unit, site, Opcode::Binary(BinaryOp::FMul), ty, vec![absolute, root], flags)))
-}
-
-/// `optimizeUnaryDoubleFP` of `llvm.sqrt.f64`, `isPrecise`: every use of the
-/// result is a `fptrunc` to `float`, and the argument an extended `float` or a
-/// constant a `float` holds.
-fn shrink(
-    unit: &mut Unit,
-    site: &Site,
-    call: &Call,
-    argument: Operand,
-) -> Option<Rewrite> {
-    let result = unit.function.instruction(site.call).result?;
-    let float_type = unit.context.types.intern(Type::Float(FloatKind::Float));
-    let only_truncated = unit
-        .function
-        .users(result)
-        .iter()
-        .all(
-            |used| {
-                let user = unit.function.instruction(used.user);
-                user.opcode == Opcode::Cast(CastOp::FPTrunc) && user.ty == float_type
-            },
-        );
-    if !only_truncated {
-        return None;
-    }
-    let narrow = match argument {
-        Operand::Value(value) => {
-            let llrm_mir::module::ValueDef::Instruction(def) = unit.function.value(value).def else { return None };
-            let one = unit.function.instruction(def);
-            if one.opcode != Opcode::Cast(CastOp::FPExt) {
-                return None;
-            }
-            let source = one.operands[0];
-            (unit.function.operand_type(unit.context, source)? == float_type).then_some(source)?
-        }
-        constant => {
-            let number = value_of(unit, constant)?;
-            if f64::from(number as f32) != number {
-                return None;
-            }
-            float_constant(unit.context, float_type, FloatKind::Float, number)
-        }
-    };
-    if !emittable(unit, site, LibFunc::Sqrtf) {
-        return None;
-    }
-    let root = unary_intrinsic(unit, site, "sqrt", narrow, float_type, call.flags, Tail::None);
-    Some(Rewrite::Value(place(unit, site, Opcode::Cast(CastOp::FPExt), call.ty, vec![root], call.flags)))
 }
 
 /// `isLibFuncEmittable`: the runtime has `func`, and the module's global of
