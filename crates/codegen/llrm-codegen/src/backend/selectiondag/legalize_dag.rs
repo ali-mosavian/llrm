@@ -897,7 +897,14 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
             self.replace_node(node, out);
             return Ok(());
         }
+        // L5954..L5965: the routine returns the first result and writes the
+        // second through a pointer.
+        if matches!(op, ISD::FFrexp | ISD::FModf) {
+            return self.convert_multiple_result_node_to_libcall(node, vt).ok_or(refused);
+        }
         let (signed, arity) = match op {
+            // `ExpandFPLibCall`: the exponent is a signed `int`.
+            ISD::FLdexp => (true, 2),
             ISD::SDiv | ISD::SRem => (true, 2),
             ISD::UDiv | ISD::URem | ISD::Mul => (false, 2),
             // `ExpandFPLibCall`: every operand, none signed.
@@ -915,6 +922,29 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
         let Some(result) = self.lib_call(name, &args, ret, signed) else { return Err(refused) };
         self.replace_node(node, result);
         Ok(())
+    }
+
+    /// `ConvertNodeToLibcall` for `FFREXP` and `FMODF`
+    /// (`expandMultipleResultFPLibCall`): the routine called with the operand
+    /// and a stack slot for the second result, which is loaded after the call.
+    fn convert_multiple_result_node_to_libcall(
+        &mut self,
+        node: SDValue,
+        vt: EVT,
+    ) -> Option<()> {
+        let name = self.tli.libcall_name(self.dag.opcode(node), vt)?;
+        let operand = self.dag.operand(node, 0);
+        let result_vts = self.dag.node(node).values.clone();
+        let call = self.dag.begin_multiple_result_call(&[operand], &result_vts, 0);
+        let entry = self.dag.entry_node();
+        let (value, chain) = self.lib_call_chained(name, &call.args, result_vts[0], false, entry)?;
+        let results = call.finish(self.dag, value, chain, |dag, chain, address, info| {
+            dag.get_load(info.mem_vt, chain, address, info)
+        });
+        for (res, new) in results.into_iter().enumerate() {
+            self.replace_node(SDValue { node: node.node, res: res as u8 }, new);
+        }
+        Some(())
     }
 
     /// `ConvertNodeToLibcall` for a constrained FP node (`ExpandFPLibCall`,

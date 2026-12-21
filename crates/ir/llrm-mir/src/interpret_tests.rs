@@ -807,3 +807,62 @@ fn lround_folds_halves_away_from_zero() {
     assert_eq!(applied("llround", "5.000000e-01"), int(1));
     assert_eq!(applied("lrint", "2.500000e+00"), int(2));
 }
+
+/// `llvm.ldexp` folded as `x * 2^n` overflowed the scale for 1e-300 * 2^1100,
+/// which is finite, and rounded a subnormal result twice.
+#[test]
+fn ldexp_folds_as_scalbn() {
+    let applied = |x: &str, n: i64| {
+        result(&format!(
+            "declare double @llvm.ldexp.f64.i32(double, i32)\ndefine double @f() {{\n  %r = call double @llvm.ldexp.f64.i32(double {x}, i32 {n})\n  ret double %r\n}}\n"
+        ))
+    };
+    let bits = |x: f64| Ok(Val::Float(FloatKind::Double, x.to_bits()));
+    assert_eq!(applied("1.000000e+00", 10), bits(1024.0));
+    assert_eq!(applied("1.000000e-300", 1100), bits(1e-300 * 2f64.powi(1023) * 2f64.powi(77)));
+    assert_eq!(applied("1.000000e+00", -1074), bits(f64::from_bits(1)));
+    assert_eq!(applied("1.000000e+00", 1024), bits(f64::INFINITY));
+    assert_eq!(applied("-0.000000e+00", 5), bits(-0.0));
+    assert_eq!(applied("0x7FF0000000000000", -5), bits(f64::INFINITY));
+    assert_eq!(applied("1.000000e+00", -1), bits(0.5));
+}
+
+/// `llvm.frexp` of a subnormal kept its raw exponent field: 5e-324 gave
+/// (0.5, -1022) for (0.5, -1073).
+#[test]
+fn frexp_folds_to_a_mantissa_below_one() {
+    let applied = |x: &str| {
+        result(&format!(
+            "declare {{ double, i32 }} @llvm.frexp.f64.i32(double)\ndefine {{ double, i32 }} @f() {{\n  %r = call {{ double, i32 }} @llvm.frexp.f64.i32(double {x})\n  ret {{ double, i32 }} %r\n}}\n"
+        ))
+    };
+    let pair = |m: f64, e: i32| {
+        Ok(Val::Aggregate(vec![
+            Val::Float(FloatKind::Double, m.to_bits()),
+            Val::Int { bits: e as u32 as u128, width: 32 },
+        ]))
+    };
+    assert_eq!(applied("8.000000e+00"), pair(0.5, 4));
+    assert_eq!(applied("-3.000000e+00"), pair(-0.75, 2));
+    assert_eq!(applied("0x0000000000000001"), pair(0.5, -1073));
+    assert_eq!(applied("-0.000000e+00"), pair(-0.0, 0));
+    assert_eq!(applied("0x7FF0000000000000"), pair(f64::INFINITY, 0));
+}
+
+/// `llvm.modf` of a negative value took the fraction's sign from the integral
+/// part: -2.5 gave (0.5, -2) for (-0.5, -2).
+#[test]
+fn modf_folds_both_parts_with_the_sign_of_the_input() {
+    let applied = |x: &str| {
+        result(&format!(
+            "declare {{ double, double }} @llvm.modf.f64(double)\ndefine {{ double, double }} @f() {{\n  %r = call {{ double, double }} @llvm.modf.f64(double {x})\n  ret {{ double, double }} %r\n}}\n"
+        ))
+    };
+    let pair = |f: f64, i: f64| {
+        Ok(Val::Aggregate(vec![Val::Float(FloatKind::Double, f.to_bits()), Val::Float(FloatKind::Double, i.to_bits())]))
+    };
+    assert_eq!(applied("-2.500000e+00"), pair(-0.5, -2.0));
+    assert_eq!(applied("-3.000000e+00"), pair(-0.0, -3.0));
+    assert_eq!(applied("0x7FF0000000000000"), pair(0.0, f64::INFINITY));
+    assert_eq!(applied("2.500000e-01"), pair(0.25, 0.0));
+}

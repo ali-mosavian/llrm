@@ -67,6 +67,8 @@ pub fn is_trivially_vectorizable(id: Intrinsic) -> bool {
             | Intrinsic::Compare { .. }
             | Intrinsic::FMulAdd
             | Intrinsic::Fma
+            | Intrinsic::Ldexp
+            | Intrinsic::Frexp
             | Intrinsic::CopySign
             | Intrinsic::Unary(_)
             | Intrinsic::Binary(_)

@@ -107,6 +107,12 @@ pub enum Intrinsic {
     FMulAdd,
     /// `llvm.fma`: `x * y + z` with one rounding.
     Fma,
+    /// `llvm.ldexp`: `x * 2^n`, `n` an integer of any width.
+    Ldexp,
+    /// `llvm.frexp`: `{ m, e }` with `x = m * 2^e` and `m` in `[0.5, 1)`.
+    Frexp,
+    /// `llvm.modf`: `{ fraction, integral }`, both with the sign of the input.
+    Modf,
     /// `llvm.vector.reduce.*`: the lanes of its vector argument combined by
     /// one operation. The float forms (`fadd`, `fmul`) take the value the
     /// result starts from first, and add the lanes in order unless the call
@@ -616,6 +622,8 @@ enum Slot {
     Lane(usize),
     /// `{ T, i1 }` of the nth overloaded type.
     WithFlag(usize),
+    /// `{ A, B }` of two overloaded types, which may be one.
+    Pair(usize, usize),
     Int(u32),
     /// A pointer in address space 0, whatever the overload is.
     Ptr,
@@ -851,7 +859,7 @@ thread_local! {
     static PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-const TABLE: [Spec; 129] = [
+const TABLE: [Spec; 132] = [
     overflow("llvm.sadd.with.overflow", BinaryOp::Add, true),
     overflow("llvm.uadd.with.overflow", BinaryOp::Add, false),
     overflow("llvm.ssub.with.overflow", BinaryOp::Sub, true),
@@ -906,6 +914,30 @@ const TABLE: [Spec; 129] = [
         Kind::Float,
     ),
     arithmetic("llvm.fma", Intrinsic::Fma, Slot::Any(0), &[Slot::Any(0), Slot::Any(0), Slot::Any(0)], Kind::Float),
+    Spec {
+        name: "llvm.ldexp",
+        intrinsic: Intrinsic::Ldexp,
+        overloads: &[Kind::Float, Kind::Int],
+        returns: Slot::Any(0),
+        parameters: &[Slot::Any(0), Slot::Any(1)],
+        own: None,
+    },
+    Spec {
+        name: "llvm.frexp",
+        intrinsic: Intrinsic::Frexp,
+        overloads: &[Kind::Float, Kind::Int],
+        returns: Slot::Pair(0, 1),
+        parameters: &[Slot::Any(0)],
+        own: None,
+    },
+    Spec {
+        name: "llvm.modf",
+        intrinsic: Intrinsic::Modf,
+        overloads: &[Kind::Float],
+        returns: Slot::Pair(0, 0),
+        parameters: &[Slot::Any(0)],
+        own: None,
+    },
     reduce("llvm.vector.reduce.add", ReduceKind::Add),
     reduce("llvm.vector.reduce.mul", ReduceKind::Mul),
     reduce("llvm.vector.reduce.and", ReduceKind::And),
@@ -1659,6 +1691,15 @@ impl Intrinsic {
                         matches!(
                             fields[..],
                             [value, flag] if types.int_bits(flag) == Some(1) && overload(at, value)
+                        )
+                    }
+                    _ => false,
+                },
+                Slot::Pair(first, second) => match types.get(ty) {
+                    Type::Struct { fields, packed: false } => {
+                        matches!(
+                            fields[..],
+                            [a, b] if overload(first, a) && overload(second, b)
                         )
                     }
                     _ => false,

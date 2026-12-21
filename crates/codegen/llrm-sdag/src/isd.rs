@@ -207,6 +207,12 @@ pub enum ISD {
     LLRint,
     LRound,
     LLRound,
+    /// `FLDEXP`: a float scaled by two to the power of an integer.
+    FLdexp,
+    /// `FFREXP`: a float's mantissa below one and its exponent (two results).
+    FFrexp,
+    /// `FMODF`: a float's fraction and integral part (two results).
+    FModf,
     FCopySign,
     /// `IS_FPCLASS`: whether a float is of the classes a constant mask names.
     IsFpClass,
@@ -519,6 +525,9 @@ impl ISD {
             LLRint => "llrint",
             LRound => "lround",
             LLRound => "llround",
+            FLdexp => "fldexp",
+            FFrexp => "ffrexp",
+            FModf => "fmodf",
             FCopySign => "fcopysign",
             IsFpClass => "is_fpclass",
             SetCC => "setcc",

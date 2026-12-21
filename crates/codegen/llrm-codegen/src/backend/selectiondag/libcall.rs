@@ -254,3 +254,62 @@ pub fn c_lib_call_on(
     let (chain, values) = lib_call(dag, env, root, callee, &places, stack, popped, &returns, &clobbers);
     Some((values, chain))
 }
+
+/// `TargetLowering::expandMultipleResultFPLibCall`'s frame: a routine that
+/// returns one result of a node and writes each other through a pointer
+/// argument after the operands. DEVIATE LIBCALL-STORE-FOLD x87 2027-01-14:
+/// a store of a result is not made the output pointer (L13950..L13974), the
+/// result goes through a stack slot, one load and one store more. Exit: port
+/// `canFoldStoreIntoLibCallOutputPointers`.
+pub(crate) struct MultipleResultCall {
+    /// The operands, then the output pointers: what the routine is called with.
+    pub args: Vec<SDValue>,
+    slots: Vec<Option<(SDValue, MemInfo)>>,
+}
+
+impl SelectionDAG {
+    /// The arguments of the call of a node with `operands` and results of
+    /// `result_vts`, whose result `returned` is the routine's own.
+    pub(crate) fn begin_multiple_result_call(
+        &mut self,
+        operands: &[SDValue],
+        result_vts: &[EVT],
+        returned: usize,
+    ) -> MultipleResultCall {
+        let mut args = operands.to_vec();
+        let slots = result_vts
+            .iter()
+            .enumerate()
+            .map(|(at, &vt)| {
+                (at != returned).then(|| {
+                    let bytes = vt.size_in_bits().div_ceil(8);
+                    let align = bytes.next_power_of_two().min(16);
+                    let slot = self.stack_slot(vt, bytes.next_multiple_of(align), align);
+                    args.push(slot.0);
+                    slot
+                })
+            })
+            .collect();
+        MultipleResultCall { args, slots }
+    }
+}
+
+impl MultipleResultCall {
+    /// The node's results: the call's `value`, and each other loaded on the
+    /// call's out `chain` by `load`.
+    pub(crate) fn finish(
+        &self,
+        dag: &mut SelectionDAG,
+        value: SDValue,
+        chain: SDValue,
+        mut load: impl FnMut(&mut SelectionDAG, SDValue, SDValue, MemInfo) -> SDValue,
+    ) -> Vec<SDValue> {
+        self.slots
+            .iter()
+            .map(|slot| match slot {
+                Some((address, info)) => load(dag, chain, *address, *info),
+                None => value,
+            })
+            .collect()
+    }
+}

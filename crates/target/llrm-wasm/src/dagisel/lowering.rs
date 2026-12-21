@@ -224,8 +224,23 @@ impl Hooks for WasmLowering<'_> {
         name: &'static str,
         args: &[SDValue],
         ret: EVT,
-        _signed: bool,
+        signed: bool,
     ) -> Option<SDValue> {
+        let root = dag.entry_node();
+        self.make_lib_call_chained(dag, name, args, ret, signed, root).map(|(value, _)| value)
+    }
+
+    /// `makeLibCall` on `root`: the call is ordered after it, and its out
+    /// chain comes back with the result.
+    fn make_lib_call_chained(
+        &mut self,
+        dag: &mut SelectionDAG,
+        name: &'static str,
+        args: &[SDValue],
+        ret: EVT,
+        _signed: bool,
+        root: SDValue,
+    ) -> Option<(SDValue, SDValue)> {
         let pointer = EVT::I32;
         let out = |value: SDValue, arg_vt: EVT, split: bool, sret: bool| Out {
             value,
@@ -270,7 +285,6 @@ impl Hooks for WasmLowering<'_> {
             }
         }
         let callee = dag.get_external_symbol(EVT::I32, name);
-        let root = dag.entry_node();
         let results: Vec<In> = if cell.is_some() {
             Vec::new()
         } else {
@@ -297,9 +311,9 @@ impl Hooks for WasmLowering<'_> {
                 space: 0,
                 ordering: None,
             };
-            return Some(dag.get_load(ret, chain, address, info));
+            return Some((dag.get_load(ret, chain, address, info), chain));
         }
-        values.first().copied()
+        Some((values.first().copied()?, chain))
     }
 
     /// `makeLibCall` for an `i128` result the caller wants as its two `i64`

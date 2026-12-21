@@ -67,6 +67,19 @@ impl Builder<'_> {
             self.set_value(instruction.result.ok_or(Refused("an overflow intrinsic without a result"))?, node);
             return Ok(());
         }
+        // `visitIntrinsicCall` L7199..L7225: `FFREXP` and `FMODF` have two
+        // results, the types of the struct's fields.
+        if matches!(intrinsic, Intrinsic::Frexp | Intrinsic::Modf) {
+            let code = if *intrinsic == Intrinsic::Frexp { ISD::FFrexp } else { ISD::FModf };
+            let fields = self
+                .leaves(instruction.ty)?
+                .into_iter()
+                .map(|(leaf, _)| self.type_of(leaf))
+                .collect::<Result<Vec<_>, _>>()?;
+            let node = self.dag.get_node_multi(code, &fields, &[first]);
+            self.set_value(instruction.result.ok_or(Refused("a frexp or modf without a result"))?, node);
+            return Ok(());
+        }
         let dest = self.type_of(instruction.ty)?;
         let node = match intrinsic {
             Intrinsic::Compare { signed } => {
@@ -186,6 +199,10 @@ impl Builder<'_> {
             Intrinsic::LLRint => self.dag.get_node_flags(ISD::LLRint, dest, &[first], flags),
             Intrinsic::LRound => self.dag.get_node_flags(ISD::LRound, dest, &[first], flags),
             Intrinsic::LLRound => self.dag.get_node_flags(ISD::LLRound, dest, &[first], flags),
+            Intrinsic::Ldexp => {
+                let exponent = self.get_value(instruction.operands[1])?;
+                self.dag.get_node_flags(ISD::FLdexp, dest, &[first, exponent], flags)
+            }
             Intrinsic::Fma => {
                 let second = self.get_value(instruction.operands[1])?;
                 let third = self.get_value(instruction.operands[2])?;
