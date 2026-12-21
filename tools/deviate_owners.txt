@@ -55,6 +55,7 @@ m64-clocks = x86-m64
 x87-b = x87
 x87-c = x87
 x87-cordic-2 = x87
+x87-parity = x87
 llrm-target-z80 = z80
 z80-argpush = z80
 z80-b = z80

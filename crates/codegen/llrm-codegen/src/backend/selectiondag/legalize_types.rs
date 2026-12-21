@@ -564,10 +564,11 @@ impl<'a> TypeLegalizer<'a> {
             }
             ISD::SelectCC => self.softened_select_cc(value, int),
             // `SoftenFloatRes_ExpOp`: the routine over the softened float and
-            // the exponent as it is. DEVIATE SOFTEN-POWI-POW x87 2027-03-13
-            // (or with POWI-RUNTIME): where the target states no `powi`
-            // routine, `pow` of the converted exponent (L5011's arm); the pin
-            // refuses here (L671 FIXME, "if some target needs it").
+            // the exponent as it is. DEVIATE SOFTEN-POWI-POW x87-parity
+            // 2027-03-13 (or with POWI-RUNTIME; review 2027-01-14): where the
+            // target states no `powi` routine, `pow` of the converted exponent
+            // (L5011's arm); the pin refuses here (L671 FIXME, "if some target
+            // needs it").
             op @ (ISD::FLdexp | ISD::FPowI) => {
                 let exponent = self.dag.operand(value, 1);
                 let none = LegalizeError::Unsupported { op, ty: vt, what: "soften: the target names no routine" };
