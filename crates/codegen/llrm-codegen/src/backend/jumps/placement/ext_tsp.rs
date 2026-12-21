@@ -803,16 +803,22 @@ fn layout_or_original(
     if score(&original, sizes, edges) > score(&order, sizes, edges) { original } else { order }
 }
 
+/// The instructions of `block` that are code.
+fn code(block: &crate::model::lir::Block) -> impl Iterator<Item = &crate::model::lir::Insn> {
+    block.insns.iter().map(|insn| &**insn).filter(|insn| !insn.is_meta())
+}
+
 /// Four bytes an instruction, as `applyExtTsp`.
 fn block_sizes(blocks: &[crate::model::lir::Block]) -> Vec<u64> {
-    blocks.iter().map(|block| 4 * block.insns.iter().filter(|insn| !insn.is_meta()).count() as u64).collect()
+    blocks.iter().map(|block| 4 * code(block).count() as u64).collect()
 }
 
 /// The instructions of `block` no order removes: all but its `jmp`.
 fn straight_insns(block: &crate::model::lir::Block) -> u64 {
-    let jump = |what: &crate::model::ir::Semantics| what.op == crate::model::ir::Operation::Jump;
-    block.insns.iter().filter(|insn| !insn.is_meta() && !insn.what.as_ref().is_some_and(|what| jump(what))).count()
-        as u64
+    let jump = |insn: &crate::model::lir::Insn| {
+        insn.what.as_ref().is_some_and(|what| what.op == crate::model::ir::Operation::Jump)
+    };
+    code(block).filter(|insn| !jump(insn)).count() as u64
 }
 
 /// The estimated bytes of the jumps `order` needs between blocks of `own`
@@ -833,12 +839,12 @@ fn jump_bytes(
         .chunk_by(|one, other| one.src == other.src)
         .map(|outs| {
             let src = outs[0].src;
-            let far = if outs.len() > 1 { bytes.far_conditional } else { bytes.far };
+            let near = if outs.len() > 1 { bytes.near_conditional } else { bytes.near };
             outs.iter()
                 .filter(|edge| edge.dst != next[src])
                 .map(|edge| {
                     let short = addr[edge.dst].abs_diff(addr[src] + own[src]) <= bytes.reach;
-                    bytes.short + if short { 0 } else { far }
+                    if short { bytes.short } else { near }
                 })
                 .sum::<u64>()
         })
@@ -887,7 +893,7 @@ mod tests {
     /// 206 B of 1,500.
     #[test]
     fn a_jump_out_of_short_range_counts_its_longer_form() {
-        let bytes = llrm_mir::target::JumpBytes { instruction: 3, short: 2, reach: 127, far: 3, far_conditional: 4 };
+        let bytes = llrm_mir::target::JumpBytes { instruction: 3, short: 2, reach: 127, near: 5, near_conditional: 6 };
         let edges = [edge(0, 1), edge(0, 2), edge(1, 3)];
         let cost = |far: u64| jump_bytes(&[0, 1, 2, 3], &[4, 10, far, 1], &edges, &bytes);
         assert_eq!(cost(127), 2 + 2);

@@ -3220,7 +3220,7 @@ fn loop_with_rare_arm(hot: f64) -> LirBody {
 /// kept: the latch falls into the header and the exit moves out of the way.
 #[test]
 fn test_ext_tsp_at_size_keeps_a_loops_hot_arm_falling_through_the_loop() {
-    let bytes = JumpBytes { instruction: 3, short: 2, reach: 127, far: 3, far_conditional: 4 };
+    let bytes = JumpBytes { instruction: 3, short: 2, reach: 127, near: 5, near_conditional: 6 };
     let either = ExtTspForSize::UnitsOrFrequency(FrequencyOrder { runs: 1, most_blocks: 128, bytes });
     let order = |ext_tsp: ExtTspForSize| {
         let placed =

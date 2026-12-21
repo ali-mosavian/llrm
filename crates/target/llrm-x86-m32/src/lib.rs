@@ -11,6 +11,7 @@ use llrm_lir::registers::RegId;
 use llrm_mir::target::{AddressForm, ExtTspForSize, FrequencyOrder, JumpBytes, OperationCosts};
 use llrm_target::CostModel;
 use llrm_target::machine::Machine;
+use llrm_x86::encoding;
 
 /// Flat DOS under an extender, and the PC ports it shares.
 pub const DOS32: &str = concat!(
@@ -21,20 +22,25 @@ pub const DOS32: &str = concat!(
 /// The processors flat code is priced for: the columns of `timings.times`.
 pub static CPUS: LazyLock<Vec<&'static str>> = LazyLock::new(|| TIMINGS.cpus());
 
-/// The data layout and address spaces: `machines/datalayout.toml`.
-pub const DATALAYOUT_TOML: &str = include_str!("machines/datalayout.toml");
-
-/// `DATALAYOUT_TOML`, parsed once.
-/// Block placement at -Os. The short and near jumps are `EB`/`7x rel8` and
-/// `E9`/`0F 8x rel32`; `most_blocks` is the pin's
+/// Block placement at -Os. `most_blocks` is the pin's
 /// [`ChainSplitThreshold`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/CodeLayout.cpp),
 /// its own bound on the layout's compile time. DEVIATE EXT-TSP-SIZE.
 const SIZE_ORDER: ExtTspForSize = ExtTspForSize::UnitsOrFrequency(FrequencyOrder {
     runs: 1,
     most_blocks: 128,
-    bytes: JumpBytes { instruction: 3, short: 2, reach: 127, far: 3, far_conditional: 4 },
+    bytes: JumpBytes {
+        instruction: 3,
+        short: encoding::JUMP_SHORT as u64,
+        reach: encoding::SHORT_REACH as u64,
+        near: encoding::JMP_NEAR as u64,
+        near_conditional: encoding::JCC_NEAR as u64,
+    },
 });
 
+/// The data layout and address spaces: `machines/datalayout.toml`.
+pub const DATALAYOUT_TOML: &str = include_str!("machines/datalayout.toml");
+
+/// `DATALAYOUT_TOML`, parsed once.
 static LAYOUT: LazyLock<llrm_target::layout::Layout> =
     LazyLock::new(|| llrm_target::layout::Layout::parse(DATALAYOUT_TOML).expect("flat datalayout.toml parses"));
 

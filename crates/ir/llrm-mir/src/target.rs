@@ -2012,9 +2012,9 @@ pub struct JumpBytes {
     pub short: u64,
     /// The farthest a short jump reaches.
     pub reach: u64,
-    /// What a jump out of short range adds, and a conditional one.
-    pub far: u64,
-    pub far_conditional: u64,
+    /// A jump out of short range, and a conditional one.
+    pub near: u64,
+    pub near_conditional: u64,
 }
 
 impl OperationCosts {

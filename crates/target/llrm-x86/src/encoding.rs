@@ -323,6 +323,8 @@ pub fn push_pop(rex_extra: bool) -> i64 {
 
 /// `jcc rel8`, `jmp rel8`.
 pub const JUMP_SHORT: i64 = 2;
+/// The farthest a `rel8` jumps forward, from its end; back it is one more.
+pub const SHORT_REACH: i64 = i8::MAX as i64;
 /// `jcc rel32`.
 pub const JCC_NEAR: i64 = 6;
 /// `jmp rel32`.
