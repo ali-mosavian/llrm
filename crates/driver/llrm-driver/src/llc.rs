@@ -713,38 +713,33 @@ fn options_for(
             .map(|name| (name.to_owned(), number, pattern.replace('*', name)))
             .collect();
         // `strlen` where the convention is System V's (DEVIATE D11 of
-        // `pipeline::Options::library`); the compare routines wherever the
-        // object is ELF, whose C library is a hosted one (`bcmp` is not in
-        // Watcom's or DOS's).
-        let stated: Option<Vec<&'static str>> = match default.cc.as_deref() {
-            Some("sysv") if default.symbol.contains_key(format) => {
-                Some(["strlen"].into_iter().chain(llrm_mir::libfunc::HOSTED_COMPARE).collect())
-            }
-            _ if format == "elf" => Some(llrm_mir::libfunc::HOSTED_COMPARE.to_vec()),
-            _ => None,
-        };
+        // `pipeline::Options::library`); the compare routines there and
+        // wherever the object is ELF, whose C library is a hosted one (`bcmp`
+        // is not in Watcom's or DOS's), as are the math routines.
+        let sysv = default.cc.as_deref() == Some("sysv") && default.symbol.contains_key(format);
+        let hosted = format == "elf";
+        let mut stated: Vec<&'static str> = Vec::new();
+        if sysv {
+            stated.push("strlen");
+        }
+        if sysv || hosted {
+            stated.extend(llrm_mir::libfunc::HOSTED_COMPARE);
+        }
+        if hosted {
+            stated.extend(llrm_mir::libfunc::HOSTED_MATH);
+        }
+        options.pipeline.library =
+            llrm_mir::libfunc::Routine::stated(stated, |name| pattern.replace('*', name), number);
         // A hosted 32-bit object calls libgcc's i64 divide routines, as the
         // pin does; the inline routine stays where the runtime lists none
         // (DOS).
-        if format == "elf" && bound.target.layout().mode == 32 {
+        if hosted && bound.target.layout().mode == 32 {
             options
                 .libcalls
                 .extend(
                     ["__divdi3", "__udivdi3", "__moddi3", "__umoddi3"]
                         .map(|name| (name.to_owned(), number, pattern.replace('*', name))),
                 );
-        }
-        // The math routines wherever the runtime is a hosted one (an ELF link:
-        // glibc), as the compare routines.
-        let stated = stated.map(|mut names| {
-            if format == "elf" {
-                names.extend(llrm_mir::libfunc::HOSTED_MATH);
-            }
-            names
-        });
-        if let Some(names) = stated {
-            options.pipeline.library =
-                llrm_mir::libfunc::Routine::stated(names, |name| pattern.replace('*', name), number);
         }
     }
     // The pin's clang IR at 16 and 32 bits has the forwarding of a global's

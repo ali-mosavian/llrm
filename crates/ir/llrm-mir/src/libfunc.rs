@@ -548,9 +548,7 @@ impl Routine {
     ) -> Vec<Routine> {
         names.into_iter().map(|standard| Routine { standard, symbol: symbol(standard), calling_convention }).collect()
     }
-}
 
-impl Routine {
     /// The routines `names` that `info` says the runtime has, each by the name
     /// the runtime calls it, as `symbol` spells it.
     pub fn named_by<'a>(

@@ -1,6 +1,6 @@
 //! The floating-point arms of `LibCallSimplifier` but `pow`'s (`pow.rs`), at
 //! d1106deb71cc: `optimizeFloatingPointLibCall` (:4146), `optimizeSymmetric`
-//! (:3147), `optimizeSqrt` (:2915) and the `llvm.pow` and `llvm.sqrt` cases of
+//! (:3147), `optimizeSqrt` (:2915) and the floating-point intrinsics of
 //! `optimizeCall` (:4346); and what the arms share: the intrinsic and library
 //! calls they form, `isLibFuncEmittable` and `hasFloatFn`.
 //!
@@ -218,8 +218,8 @@ fn strict_fp(
             .is_some_and(|callee| strict(&callee.attrs))
 }
 
-/// `optimizeFloatingPointLibCall`'s arms that form no symbol, for a library
-/// call `func` of the C convention.
+/// `optimizeFloatingPointLibCall`, for a library call `func` of the C
+/// convention.
 pub(super) fn lib_call(
     unit: &mut Unit,
     site: &Site,
@@ -282,7 +282,7 @@ fn fast_intrinsic_shrink(
     optimize_double_fp(unit, site, Callee::Intrinsic(name), false, true).map(Rewrite::Value)
 }
 
-/// The `llvm.pow` and `llvm.sqrt` cases of `optimizeCall`.
+/// The floating-point intrinsics `optimizeCall` reads.
 pub(super) fn intrinsic_call(
     unit: &mut Unit,
     site: &Site,
