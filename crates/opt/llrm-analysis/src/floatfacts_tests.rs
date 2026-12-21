@@ -277,7 +277,7 @@ b0:
         &[reference.clone()],
         &mut asked,
     );
-    assert_eq!(consts::_cell(&memory, &asked.resolve(&reference)), Some(Known::new(0x40c0_0000, 32)));
+    assert_eq!(consts::_cell(unit.layout, &memory, &asked.resolve(&reference)), Some(Known::new(0x40c0_0000, 32)));
     assert_eq!(parsed.fact("back"), Some(integer(6)));
 }
 

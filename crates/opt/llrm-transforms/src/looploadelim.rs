@@ -244,7 +244,7 @@ impl LoadEliminationForLoop<'_> {
             // Only propagate if the stored values are bit/pointer castable.
             let store_ty = llrm_analysis::loopaccess::load_store_type(cx, store).expect("a store");
             let load_ty = llrm_analysis::loopaccess::load_store_type(cx, load).expect("a load");
-            if !cx.layout.is_bit_or_noop_pointer_castable(&cx.context.types, store_ty, load_ty) {
+            if !cx.layout.is_memory_castable(&cx.context.types, store_ty, load_ty) {
                 // This store may partially clobber the value from another
                 // forwarding candidate.
                 loads_with_unsafe_dependence.insert(load);

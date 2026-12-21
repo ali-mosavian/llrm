@@ -412,3 +412,72 @@ b0:
 ";
     assert_eq!(replaced(&module(LITTLE, body), is_call, &[]).0, None);
 }
+
+/// The offset the analysis finds for @f's one load from its one store, and
+/// the module with the load replaced as `get_value_for_load` builds it. No
+/// interpreter run: it holds an x86_fp80 as a double.
+fn forwarded(text: &str) -> (Option<u64>, String) {
+    let before = parsed(text);
+    let layout = layout(&before);
+    let (load, store) = (find(&before, is_load), find(&before, is_store));
+    let (_, _, function) = before.functions().find(|(_, global, _)| global.name.as_deref() == Some("f")).expect("@f");
+    let (load_ty, load_ptr) = (function.instruction(load).ty, function.instruction(load).operands[0]);
+    let offset = analyze_load_from_clobbering_store(&before.context, &layout, function, load_ty, load_ptr, store);
+    let Some(at) = offset else { return (None, printed(&before)) };
+    let mut after = before.clone();
+    let (context, function) = after.function_mut("f").expect("@f");
+    let stored = function.instruction(store).operands[0];
+    let mut builder = Inserter { context, function, layout: &layout, before: load };
+    let value = get_value_for_load(&mut builder, stored, at, load_ty);
+    let result = function.instruction(load).result.expect("a result");
+    function.replace_all_uses_with(result, value);
+    function.erase(load).expect("unused");
+    (offset, printed(&after))
+}
+
+fn f80_store_load(
+    layout: &str,
+    load_ty: &str,
+    byte: i16,
+) -> (Option<u64>, String) {
+    let body = format!(
+        "define {load_ty} @f(x86_fp80 %x) {{
+b0:
+  %p = alloca [16 x i8]
+  store x86_fp80 %x, ptr %p
+  %q = getelementptr i8, ptr %p, i16 {byte}
+  %v = load {load_ty}, ptr %q
+  ret {load_ty} %v
+}}
+"
+    );
+    forwarded(&format!("{layout}{body}"))
+}
+
+/// GVN read the exponent word of a stored `long double` on m68k as the
+/// top bits of the 10 bytes of its i80 (`lshr i80 .., 16`, bits 63..48 of the
+/// mantissa), where the image has a zero pad word after it: the union read
+/// of `1.5L` folded to 0.
+#[test]
+fn test_a_big_endian_f80_image_is_not_read_as_its_integer() {
+    for (load_ty, byte) in [("i16", 0), ("i32", 0), ("i32", 4), ("i32", 8), ("i16", 2)] {
+        let (offset, text) = f80_store_load(BIG, load_ty, byte);
+        assert_eq!(offset, None, "{load_ty} at {byte}: {text}");
+    }
+}
+
+#[test]
+fn test_a_contiguous_f80_still_serves_a_partial_load() {
+    let (offset, text) = f80_store_load(LITTLE, "i16", 8);
+    assert_eq!(offset, Some(8));
+    assert!(text.contains("lshr i80") && text.contains(", 64"), "{text}");
+}
+
+#[test]
+fn test_an_f80_read_back_as_an_f80_is_served_on_both_layouts() {
+    for layout in [LITTLE, BIG] {
+        let (offset, text) = f80_store_load(layout, "x86_fp80", 0);
+        assert_eq!(offset, Some(0), "{text}");
+        assert!(!text.contains("lshr") && !text.contains("load"), "{text}");
+    }
+}

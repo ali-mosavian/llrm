@@ -1,1 +1,1 @@
-ABI: long double is 8 bytes on m68k (the pin's clang default, TargetInfo.cpp:130; gcc's is 12): the first word of 0.1L and 1.1L is the double's 0x3FB9 and 0x3FF1; gcc column n/a.
+ABI: long double is 12 bytes on m68k as m68k-linux-gnu-gcc -m68020 -S lays it out (0.1L first word 0x3FFB = 16379, 1.1L 0x3FFF = 16383; the double's 0x3FB9 and 0x3FF1 were the old 8-byte form); gcc column n/a.

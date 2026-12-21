@@ -203,7 +203,10 @@ impl Combiner<'_> {
         let Opcode::Cast(CastOp::BitCast) = self.function.instruction(cast).opcode else { return Visit::None };
         let ty = self.function.instruction(cast).ty;
         let is_pointer = |c: &Self, ty| matches!(c.context.types.get(ty), Type::Pointer(_));
-        if is_pointer(self, ty) != is_pointer(self, self.function.instruction(load).ty) {
+        let loaded = self.function.instruction(load).ty;
+        if is_pointer(self, ty) != is_pointer(self, loaded)
+            || !self.env.layout.is_memory_castable(&self.context.types, loaded, ty)
+        {
             return Visit::None;
         }
         let pointer = self.function.instruction(load).operands.clone();
@@ -310,7 +313,9 @@ impl Combiner<'_> {
         let source = self.function.instruction(cast).operands[0];
         let is_pointer = |c: &Self, ty| matches!(c.context.types.get(ty), Type::Pointer(_));
         let from = self.type_of(source);
-        if is_pointer(self, from) != is_pointer(self, self.type_of(val)) {
+        if is_pointer(self, from) != is_pointer(self, self.type_of(val))
+            || !self.env.layout.is_memory_castable(&self.context.types, from, self.type_of(val))
+        {
             return Visit::None;
         }
         let metadata = self.function.instruction(inst).metadata.clone();

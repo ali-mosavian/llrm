@@ -639,8 +639,8 @@ fn _inputs(
             return Some(vec![decoded(&bits.into(), rule.inputs[0])?]);
         }
         let bits = match (here, provided) {
-            (Some(here), _) => consts::_cell(here, &reference)?,
-            (None, Some((provider, put))) => consts::provided(provider, rule.inputs[0].bits(), put)?,
+            (Some(here), _) => consts::_cell(unit.layout, here, &reference)?,
+            (None, Some((provider, put))) => consts::provided(unit.layout, provider, rule.inputs[0].bits(), put)?,
             (None, None) => return None,
         };
         return Some(vec![decoded(&bits.n, rule.inputs[0])?]);
@@ -722,7 +722,7 @@ pub fn repeated<'a>(
                     return None;
                 }
                 memory = consts::_kills(memory, inst, &integers, &no_calls, None, None, false, queries);
-                memory.extend(consts::_fragments(&reference, &Known::new(bits, rule.result.bits())));
+                memory.extend(consts::_fragments(unit.layout, &reference, &Known::new(bits, rule.result.bits())));
                 continue;
             }
             let target = op.result?;
@@ -857,7 +857,9 @@ fn _exits<'s>(
         };
         let facts = stored
             .iter()
-            .map(|reference| consts::_cell(&after, &asked.resolve(reference)).map(|fact| (reference.clone(), fact)))
+            .map(|reference| {
+                consts::_cell(unit.layout, &after, &asked.resolve(reference)).map(|fact| (reference.clone(), fact))
+            })
             .collect::<Option<Vec<_>>>();
         if let Some(facts) = facts {
             exits.push(LoopExit { header: loop_.header, count, stores: facts });

@@ -5,6 +5,10 @@
 //! the pass that makes `ix86_preferred_simd_mode`'s word-mode vectors of a
 //! target with no SSE code.
 //!
+//! DEVIATE VECTOR-LANES-LE x87-parity 2027-01-14 (or a big-endian target with
+//! vectors; review 2027-01-14): lanes are numbered from the low bits.
+//! Unreachable today: no big-endian target takes vectors.
+//!
 //! # How it works
 //! A `<2 x i16>` or `<4 x i8>` value is 32 bits, the word's width. Where the
 //! target says so (`Tti::word_vectors`) each such value becomes an `i32` whose

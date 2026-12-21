@@ -6,10 +6,10 @@
 //! # How it works
 //! A conjunction (`and`, or `select c, x, false`, of one block) whose
 //! conjuncts include `icmp eq (load p+k), c_k` for adjacent cells of one
-//! pointer is `icmp eq (load p), C`, `C` the constants little-endian. The
-//! leaves are the one-use compares of a one-use load; a leaf stands for the
-//! whole conjunction only through `and`s, so a leaf under an `or` is left
-//! alone. The widest chunk of 8 or 4 bytes is taken from the lowest cell,
+//! pointer is `icmp eq (load p), C`, `C` the constants in the layout's byte
+//! order. The leaves are the one-use compares of a one-use load; a leaf stands
+//! for the whole conjunction only through `and`s, so a leaf under an `or` is
+//! left alone. The widest chunk of 8 or 4 bytes is taken from the lowest cell,
 //! the rest tried again. Nothing between the first and the last load of a
 //! chunk may write memory, so the wide load can stand at the first. The first
 //! leaf of a chunk is replaced by the wide compare and the others by `true`,
@@ -173,7 +173,7 @@ pub fn merged(
         }
     }
     for chunk in &plan {
-        make(context, function, chunk);
+        make(context, layout, function, chunk);
     }
     !plan.is_empty()
 }
@@ -254,6 +254,7 @@ fn chunks(
 /// The wide compare of `chunk`, its leaves replaced by it.
 fn make(
     context: &mut Context,
+    layout: &DataLayout,
     function: &mut Function,
     chunk: &[Leaf],
 ) {
@@ -277,10 +278,12 @@ fn make(
     function.insert(load, Position::Before(earliest.load)).expect("a placed load");
     let wide = function.instruction(load).result.expect("a load's value");
     let mut constant = 0u128;
-    let mut shift = 0;
+    let bytes = i64::from(bits / 8);
+    let mut at = 0;
     for leaf in chunk {
-        constant |= leaf.value << shift;
-        shift += leaf.width as u32 * 8;
+        let last = if layout.big_endian { at + leaf.width - 1 } else { at };
+        constant |= leaf.value << (8 * layout.byte_place(last as u64, bytes as u64));
+        at += leaf.width;
     }
     let equal = function.create_instruction(
         Opcode::ICmp(IntPredicate::Eq),
@@ -327,6 +330,55 @@ impl FunctionPass for SlpCompares {
             PreservedAnalyses::none()
         } else {
             PreservedAnalyses::all()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use llrm_mir::passes::Outer;
+
+    use crate::testing::{parsed, printed, results};
+
+    /// The joined constant is in the layout's byte order: it was packed
+    /// little-endian, and a big-endian chain compared unequal to its own bytes.
+    #[test]
+    fn a_joined_compare_packs_its_constant_in_the_layouts_byte_order() {
+        for (order, joined) in [("e", "287454020"), ("E", "1144201745")] {
+            let mut module = parsed(&format!(
+                "target datalayout = \"{order}-p:32:32-i32:32-n8:16:32\"
+@g = global [4 x i8] c\"\\44\\33\\22\\11\"
+
+define i1 @f() {{
+b0:
+  %p1 = getelementptr i8, ptr @g, i32 1
+  %p2 = getelementptr i8, ptr @g, i32 2
+  %p3 = getelementptr i8, ptr @g, i32 3
+  %v0 = load i8, ptr @g
+  %v1 = load i8, ptr %p1
+  %v2 = load i8, ptr %p2
+  %v3 = load i8, ptr %p3
+  %c0 = icmp eq i8 %v0, 68
+  %c1 = icmp eq i8 %v1, 51
+  %c2 = icmp eq i8 %v2, 34
+  %c3 = icmp eq i8 %v3, 17
+  %a1 = and i1 %c0, %c1
+  %a2 = and i1 %a1, %c2
+  %a3 = and i1 %a2, %c3
+  ret i1 %a3
+}}
+"
+            ));
+            let before = results(&module, &[&[]]);
+            let layout = llrm_analysis::testing::layout(&module);
+            let outer = Outer::of(&module, None);
+            let (_, _, function) = module.functions().find(|(_, _, one)| !one.is_declaration()).expect("@f");
+            let mut function = function.clone();
+            assert!(super::merged(&mut module.context, &layout, &mut function, &outer));
+            *crate::testing::f(&mut module) = function;
+            let after = printed(&module);
+            assert!(after.contains(joined), "{order}: {after}");
+            assert_eq!(results(&module, &[&[]]), before, "{order}: {after}");
         }
     }
 }
