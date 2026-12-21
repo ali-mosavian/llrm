@@ -511,6 +511,7 @@ pub fn compiled_dumping(
     // The soft-float routines are C compiled under the program's own
     // convention, not the Watcom library's.
     options.libcalls.extend(soft_float_calls(default, format.name()));
+    options.libcalls.extend(libgcc_calls(default, format.name()));
     let objects = bound.target.objects();
     let bytes = |built: &masm::Module| {
         objbuild::written_in(built, name, layout_of(flags, format), format, objects)
@@ -574,6 +575,17 @@ fn soft_float_calls(
             (name, number, symbol)
         })
         .collect()
+}
+
+/// libgcc's `powi` routines, which only an ELF link has (Linux): the other
+/// runtimes lack them, so their `powi` is `pow` of the converted exponent.
+fn libgcc_calls(
+    default: &llrm_target::calling::Convention,
+    format: &str,
+) -> Vec<(String, u32, String)> {
+    let number = llrm_target::calling::Calling::number_of(default.cc.as_deref()).unwrap_or(0);
+    let names = if format == "elf" { &["__powisf2", "__powidf2"][..] } else { &[] };
+    names.iter().map(|name| ((*name).to_owned(), number, (*name).to_owned())).collect()
 }
 
 /// `-gcodeview` and `-gtd` where the object format cannot carry them, with the

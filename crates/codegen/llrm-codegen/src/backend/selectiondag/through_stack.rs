@@ -11,6 +11,22 @@ use llrm_sdag::mvt::{EVT, MVT};
 use super::dag::{MemBase, MemInfo, SDNodeFlags, SDValue, SelectionDAG};
 
 impl SelectionDAG {
+    /// `CreateStackTemporary`: a frame object of `size` bytes holding a
+    /// `mem_vt`, its address, and the access of the whole of it.
+    pub(crate) fn stack_slot(
+        &mut self,
+        mem_vt: EVT,
+        size: u32,
+        align: u32,
+    ) -> (SDValue, MemInfo) {
+        let cell = self.create_stack_temporary(size, align);
+        let pointer = self.config().pointer;
+        let address = self.get_frame_index(pointer, cell);
+        let access =
+            MemInfo { mem_vt, align, volatile: false, base: MemBase::Stack(cell), ext: None, space: 0, ordering: None };
+        (address, access)
+    }
+
     /// `ExpandExtractFromVectorThroughStack`: the vector is spilled and the
     /// lane is loaded from the stack slot, at the clamped, scaled index
     /// (`getVectorElementPointer`), any-extended where the result is wider than
@@ -28,18 +44,7 @@ impl SelectionDAG {
             return None;
         }
         let result = self.value_type(node);
-        let cell = self.create_stack_temporary(vt.size_in_bits() / 8, 16);
-        let pointer = self.config().pointer;
-        let slot = self.get_frame_index(pointer, cell);
-        let whole = MemInfo {
-            mem_vt: vt,
-            align: 16,
-            volatile: false,
-            base: MemBase::Stack(cell),
-            ext: None,
-            space: 0,
-            ordering: None,
-        };
+        let (slot, whole) = self.stack_slot(vt, vt.size_in_bits() / 8, 16);
         let entry = self.entry_node();
         let spill = self.get_store(entry, vector, slot, whole);
         let from = match self.constant(index) {
@@ -79,18 +84,7 @@ impl SelectionDAG {
             vector = self.get_node(ISD::AnyExtend, vt, &[vector]);
         }
         let lane_bytes = lane.size_in_bits() / 8;
-        let cell = self.create_stack_temporary(vt.size_in_bits() / 8, 16);
-        let pointer = self.config().pointer;
-        let slot = self.get_frame_index(pointer, cell);
-        let whole = MemInfo {
-            mem_vt: vt,
-            align: 16,
-            volatile: false,
-            base: MemBase::Stack(cell),
-            ext: None,
-            space: 0,
-            ordering: None,
-        };
+        let (slot, whole) = self.stack_slot(vt, vt.size_in_bits() / 8, 16);
         let entry = self.entry_node();
         let spill = self.get_store(entry, vector, slot, whole);
         let value = if self.value_type(element) == lane { element } else { self.get_sext_or_trunc(element, lane) };

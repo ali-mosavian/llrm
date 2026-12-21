@@ -254,13 +254,16 @@ pub struct TargetLowering {
 /// [`TargetLowering::set_libm_libcall_names`] names: the node, its operand
 /// count, and the routine by `f32`, `f64`, `f80`. The legalizer calls one for
 /// a node the target does not have ([`libm_operands`]).
-const LIBM: [(ISD, usize, [&str; 3]); 33] = [
+const LIBM: [(ISD, usize, [&str; 3]); 36] = [
     (ISD::FRem, 2, ["fmodf", "fmod", "fmodl"]),
     (ISD::FPow, 2, ["powf", "pow", "powl"]),
     (ISD::FAtan2, 2, ["atan2f", "atan2", "atan2l"]),
     (ISD::FMinNum, 2, ["fminf", "fmin", "fminl"]),
     (ISD::FMaxNum, 2, ["fmaxf", "fmax", "fmaxl"]),
     (ISD::FMA, 3, ["fmaf", "fma", "fmal"]),
+    (ISD::FLdexp, 2, ["ldexpf", "ldexp", "ldexpl"]),
+    (ISD::FFrexp, 1, ["frexpf", "frexp", "frexpl"]),
+    (ISD::FModf, 1, ["modff", "modf", "modfl"]),
     (ISD::FRint, 1, ["rintf", "rint", "rintl"]),
     (ISD::LRint, 1, ["lrintf", "lrint", "lrintl"]),
     (ISD::LLRint, 1, ["llrintf", "llrint", "llrintl"]),
@@ -422,6 +425,18 @@ impl TargetLowering {
                 self.set_c_library_libcall_name(op, vt, name);
             }
         }
+    }
+
+    /// `RTLIB::POWI_F32` and `_F64`: libgcc's `__powisf2` and `__powidf2`
+    /// (the pin's x86 and AArch64 libraries have no `__powixf2`). A target
+    /// that links libgcc states them; the others take `pow`. DEVIATE
+    /// POWI-RUNTIME x87-parity 2027-03-13 (or when the runtime has
+    /// `__powidf2`; review 2027-01-14): the pin states them for every library
+    /// but MSVCRT (RuntimeLibcalls.td); the DOS, m68k, 6502 and z80 runtimes
+    /// define neither, so a variable exponent calls `pow` there.
+    pub fn set_libgcc_powi_libcall_names(&mut self) {
+        self.set_libcall_name(ISD::FPowI, MVT::F32, "__powisf2");
+        self.set_libcall_name(ISD::FPowI, MVT::F64, "__powidf2");
     }
 
     /// Every routine the target may call after legalization (the names of
@@ -1063,6 +1078,9 @@ impl TargetLowering {
         // instruction are expanded (a call of the routine, [`LIBM`]); the
         // nodes the table had before keep the targets' own actions.
         self.set_ops(&[FTan, FAsin, FAcos, FAtan2, FSinh, FCosh, FTanh, FExp10, FLog10], &FLOATS, Action::Expand);
+        // L915: the exponent operations are Expand; a routine is preferred
+        // to the expansion (`LegalizeDAG.cpp` L3941..L3985).
+        self.set_ops(&[FLdexp, FPowI, FFrexp, FModf], &FLOATS, Action::Expand);
         // TargetLoweringBase.cpp#L1004: the integer roundings are a call of
         // the routine; the x87's f80 follows at X86ISelLowering.cpp#L848.
         self.set_ops(&[LRint, LLRint, LRound, LLRound], &[MVT::F32, MVT::F64], Action::LibCall);

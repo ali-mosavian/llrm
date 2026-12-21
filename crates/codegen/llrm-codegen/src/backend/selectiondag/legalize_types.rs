@@ -563,6 +563,40 @@ impl<'a> TypeLegalizer<'a> {
                 self.softened_select_cc(selected, int)
             }
             ISD::SelectCC => self.softened_select_cc(value, int),
+            // `SoftenFloatRes_ExpOp`: the routine over the softened float and
+            // the exponent as it is. DEVIATE SOFTEN-POWI-POW x87-parity
+            // 2027-03-13 (or with POWI-RUNTIME; review 2027-01-14): where the
+            // target states no `powi` routine, `pow` of the converted exponent
+            // (L5011's arm); the pin refuses here (L671 FIXME, "if some target
+            // needs it").
+            op @ (ISD::FLdexp | ISD::FPowI) => {
+                let exponent = self.dag.operand(value, 1);
+                let none = LegalizeError::Unsupported { op, ty: vt, what: "soften: the target names no routine" };
+                if op == ISD::FPowI && self.tli.libcall_name(op, vt).is_none() {
+                    let (EVT::Simple(to), true) = (vt, self.dag.value_type(exponent).size_in_bits() <= 32) else {
+                        return Err(none);
+                    };
+                    let convert = libcalls::name(Libcall::SIntToFp(MVT::I32, to)).ok_or(none.clone())?;
+                    // As a conversion's operand: widened to the routine's
+                    // `i32`.
+                    let wide = self.dag.get_sext_or_trunc(exponent, EVT::I32);
+                    let converted = self.soft_c_call(convert, &[wide], int, ISD::SIntToFp, vt)?;
+                    let args = [self.softened_float(self.dag.operand(value, 0)), converted];
+                    let pow = self.tli.libcall_name(ISD::FPow, vt);
+                    pow.and_then(|name| self.soft_call(name, &args, int)).ok_or(none)?
+                } else {
+                    if op == ISD::FPowI && self.dag.value_type(exponent).size_in_bits() != self.tli.types.int_size() {
+                        return Err(LegalizeError::Unsupported {
+                            op,
+                            ty: vt,
+                            what: "soften: powi exponent does not match sizeof(int)",
+                        });
+                    }
+                    let args = [self.softened_float(self.dag.operand(value, 0)), exponent];
+                    self.tli.libcall_name(op, vt).and_then(|name| self.soft_call(name, &args, int)).ok_or(none)?
+                }
+            }
+            ISD::FFrexp | ISD::FModf => self.soften_multiple_result(value, vt, int)?,
             op if let Some(operands) = llrm_sdag::actions::libm_operands(op) => {
                 // `SoftenFloatRes_Unary`, `_Binary` and `_FMA`: the C library's
                 // routine over the softened operands (`rint` for `FRINT`).
@@ -670,6 +704,45 @@ impl<'a> TypeLegalizer<'a> {
         Ok(())
     }
 
+    /// `SoftenFloatRes_FFREXP` and `_FMODF`: the routine over the softened
+    /// operand, the second result read from its stack slot after the call.
+    /// The first result is returned; the second is set here.
+    fn soften_multiple_result(
+        &mut self,
+        value: SDValue,
+        vt: EVT,
+        int: EVT,
+    ) -> Result<SDValue, LegalizeError> {
+        let op = self.dag.opcode(value);
+        let unsupported = |what| LegalizeError::Unsupported { op, ty: vt, what };
+        let name = self.tli.libcall_name(op, vt).ok_or(unsupported("soften: the target names no routine"))?;
+        let operand = self.softened_float(self.dag.operand(value, 0));
+        // `FFREXP`'s second result is an integer already; `FMODF`'s a float.
+        let second = if op == ISD::FFrexp { self.dag.node(value).values[1] } else { int };
+        // The pin's softening makes its own slots, whatever stores read the
+        // result.
+        let call = self.dag.begin_multiple_result_call(&[operand], &[int, second], 0, &Default::default());
+        let entry = call.chain;
+        let (returned, chain) =
+            self.soft_call_chained(name, &call.args, int, entry).ok_or(unsupported("the routine cannot be called"))?;
+        let image = vt == EVT::Simple(MVT::F80) && self.f80_image() == F80Image::ExponentPadMantissa;
+        let results = call.finish(self.dag, returned, chain, |dag, chain, address, info| {
+            if !image || op != ISD::FModf {
+                return dag.get_load(info.mem_vt, chain, address, info);
+            }
+            let word = super::dag::MemInfo { mem_vt: EVT::I32, align: info.align.clamp(1, 4), ..info };
+            let at = [0, 4, 8].map(|step| dag.get_object_ptr_offset(address, step));
+            super::f80::load_image(dag, chain, at, word).0
+        });
+        let other = SDValue { node: value.node, res: 1 };
+        if op == ISD::FFrexp {
+            self.replace_value_with(other, results[1]);
+        } else {
+            self.set_softened_float(other, results[1]);
+        }
+        Ok(results[0])
+    }
+
     /// How an `x86_fp80` lies in memory on this target.
     fn f80_image(&self) -> F80Image {
         F80Image::of(self.dag.config().big_endian)
@@ -698,10 +771,9 @@ impl<'a> TypeLegalizer<'a> {
         info: super::dag::MemInfo,
     ) -> SDValue {
         let (at, word) = self.f80_words(ptr, info);
-        let loads = at.map(|place| self.dag.get_load(EVT::I32, chain, place, word));
-        let chains = self.dag.get_token_factor(&loads.map(|load| SDValue { node: load.node, res: 1 }));
+        let (bits, chains) = super::f80::load_image(self.dag, chain, at, word);
         self.replace_value_with(SDValue { node: value.node, res: 1 }, chains);
-        super::f80::from_image_words(self.dag, loads)
+        bits
     }
 
     /// `SoftenFloatOp_STORE` of an `f80` written in the 68881's image: the
@@ -898,6 +970,36 @@ impl<'a> TypeLegalizer<'a> {
             args,
             ret,
         )
+    }
+
+    /// [`Self::soft_call`] ordered after `chain`: the result and the call's
+    /// out chain.
+    fn soft_call_chained(
+        &mut self,
+        name: &'static str,
+        args: &[SDValue],
+        ret: EVT,
+        chain: SDValue,
+    ) -> Option<(SDValue, SDValue)> {
+        if let Some(hooks) = self.hooks.as_mut() {
+            if let Some(call) = hooks.make_lib_call_chained(self.dag, name, args, ret, false, chain) {
+                return Some(call);
+            }
+        }
+        let arch = self.target?;
+        let env = super::libcall::CallEnv {
+            arch,
+            pointer: self.dag.config().pointer,
+            call: super::builder::LoweringNodes::installed().call.expect("a target with a call node"),
+        };
+        let (symbol, convention) = (self.tli.libcall_symbol(name), self.tli.libcall_convention(name));
+        let (values, out) = super::libcall::c_lib_call_on(self.dag, &env, chain, &symbol, convention, args, ret)?;
+        let value = match values[..] {
+            [one] => one,
+            [low, high] => self.dag.get_node(ISD::BuildPair, ret, &[low, high]),
+            _ => return None,
+        };
+        Some((value, out))
     }
 
     /// `SoftenFloatOp_SETCC` over `softenSetCCOperands`: the compare as

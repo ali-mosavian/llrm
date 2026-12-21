@@ -599,6 +599,21 @@ impl Hooks for Z80Lowering<'_> {
         ret: EVT,
         signed: bool,
     ) -> Option<SDValue> {
+        let root = dag.entry_node();
+        self.make_lib_call_chained(dag, name, args, ret, signed, root).map(|(value, _)| value)
+    }
+
+    /// `makeLibCall` on `root`: the call is ordered after it, and its out
+    /// chain comes back with the result.
+    fn make_lib_call_chained(
+        &mut self,
+        dag: &mut SelectionDAG,
+        name: &'static str,
+        args: &[SDValue],
+        ret: EVT,
+        signed: bool,
+        root: SDValue,
+    ) -> Option<(SDValue, SDValue)> {
         use super::call::{Ext, In, Out, lower_call};
         let ext = if signed { Ext::Sign } else { Ext::Zero };
         // `LowerCallTo` splits a type the target holds in no register: a long
@@ -675,7 +690,6 @@ impl Hooks for Z80Lowering<'_> {
             None => self.tli.libcall_symbol(name),
         };
         let callee = dag.get_target_external_symbol(EVT::I16, &symbol);
-        let root = dag.entry_node();
         let (chain, values) = lower_call(dag, root, callee, &outs, &ins).ok()?;
         if let Some(cell) = slot {
             let address = dag.get_frame_index(EVT::I16, cell);
@@ -688,11 +702,11 @@ impl Hooks for Z80Lowering<'_> {
                 space: 0,
                 ordering: None,
             };
-            return Some(dag.get_load(EVT::I64, chain, address, info));
+            return Some((dag.get_load(EVT::I64, chain, address, info), chain));
         }
         match values[..] {
-            [one] => Some(one),
-            [lo, hi] => Some(dag.get_node(ISD::BuildPair, ret, &[lo, hi])),
+            [one] => Some((one, chain)),
+            [lo, hi] => Some((dag.get_node(ISD::BuildPair, ret, &[lo, hi]), chain)),
             _ => None,
         }
     }

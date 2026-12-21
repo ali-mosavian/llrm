@@ -15,6 +15,55 @@ use super::super::mvt::{EVT, MVT};
 use super::{Builder, Refused, flags_of};
 
 impl Builder<'_> {
+    /// `ExpandPowI` (SelectionDAGBuilder.cpp#L6163): a constant exponent is
+    /// one, or the multiply tree where `isBeneficialToExpandPowI` says so;
+    /// anything else is the `FPOWI` node. The exponent goes through
+    /// `unsigned`, so a negative one is a huge value to the size test.
+    fn expand_powi(
+        &mut self,
+        value: SDValue,
+        exponent: SDValue,
+        vt: EVT,
+    ) -> SDValue {
+        let Some(bits) = self.dag.constant(exponent) else {
+            return self.dag.get_node(ISD::FPowI, vt, &[value, exponent]);
+        };
+        let width = self.dag.value_type(exponent).size_in_bits();
+        let signed = ((bits << (128 - width)) as i128 >> (128 - width)) as i64;
+        let mut left = signed as u32;
+        let one = super::super::fp_value::from_integer(vt, 1).expect("a float type");
+        if left == 0 {
+            return self.dag.get_constant_fp(one, vt);
+        }
+        // `isBeneficialToExpandPowI(Val, OptForSize)`: the argument is the
+        // unsigned `Val`, never negative.
+        let exponent_bits = u64::from(left);
+        let beneficial = !self.has_opt_size() || exponent_bits.count_ones() + exponent_bits.ilog2() < 7;
+        if !beneficial {
+            return self.dag.get_node(ISD::FPowI, vt, &[value, exponent]);
+        }
+        if (left as i32) < 0 {
+            left = (left as i32).wrapping_neg() as u32;
+        }
+        let (mut result, mut square) = (None, value);
+        while left != 0 {
+            if left & 1 != 0 {
+                result = Some(match result {
+                    Some(result) => self.dag.get_node(ISD::FMul, vt, &[result, square]),
+                    None => square,
+                });
+            }
+            square = self.dag.get_node(ISD::FMul, vt, &[square, square]);
+            left >>= 1;
+        }
+        let result = result.expect("a nonzero exponent");
+        if signed < 0 {
+            let one = self.dag.get_constant_fp(one, vt);
+            return self.dag.get_node(ISD::FDiv, vt, &[one, result]);
+        }
+        result
+    }
+
     /// `SelectionDAGBuilder::visitVectorReduce`
     /// ([L11286](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/SelectionDAGBuilder.cpp#L11286)):
     /// the integer kinds are one `VECREDUCE_*` node on the vector. The float
@@ -65,6 +114,19 @@ impl Builder<'_> {
             let vt = self.dag.value_type(first);
             let node = self.dag.get_node_multi(code, &[vt, EVT::I1], &[first, second]);
             self.set_value(instruction.result.ok_or(Refused("an overflow intrinsic without a result"))?, node);
+            return Ok(());
+        }
+        // `visitIntrinsicCall` L7199..L7225: `FFREXP` and `FMODF` have two
+        // results, the types of the struct's fields.
+        if matches!(intrinsic, Intrinsic::Frexp | Intrinsic::Modf) {
+            let code = if *intrinsic == Intrinsic::Frexp { ISD::FFrexp } else { ISD::FModf };
+            let fields = self
+                .leaves(instruction.ty)?
+                .into_iter()
+                .map(|(leaf, _)| self.type_of(leaf))
+                .collect::<Result<Vec<_>, _>>()?;
+            let node = self.dag.get_node_multi(code, &fields, &[first]);
+            self.set_value(instruction.result.ok_or(Refused("a frexp or modf without a result"))?, node);
             return Ok(());
         }
         let dest = self.type_of(instruction.ty)?;
@@ -186,6 +248,14 @@ impl Builder<'_> {
             Intrinsic::LLRint => self.dag.get_node_flags(ISD::LLRint, dest, &[first], flags),
             Intrinsic::LRound => self.dag.get_node_flags(ISD::LRound, dest, &[first], flags),
             Intrinsic::LLRound => self.dag.get_node_flags(ISD::LLRound, dest, &[first], flags),
+            Intrinsic::Ldexp => {
+                let exponent = self.get_value(instruction.operands[1])?;
+                self.dag.get_node_flags(ISD::FLdexp, dest, &[first, exponent], flags)
+            }
+            Intrinsic::Powi => {
+                let exponent = self.get_value(instruction.operands[1])?;
+                self.expand_powi(first, exponent, dest)
+            }
             Intrinsic::Fma => {
                 let second = self.get_value(instruction.operands[1])?;
                 let third = self.get_value(instruction.operands[2])?;

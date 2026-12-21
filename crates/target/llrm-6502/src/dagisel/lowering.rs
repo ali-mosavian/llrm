@@ -266,6 +266,21 @@ impl Hooks for MosLowering<'_> {
         ret: EVT,
         signed: bool,
     ) -> Option<SDValue> {
+        let root = dag.entry_node();
+        self.make_lib_call_chained(dag, name, args, ret, signed, root).map(|(value, _)| value)
+    }
+
+    /// `makeLibCall` on `root`: the call is ordered after it, and its out
+    /// chain comes back with the result.
+    fn make_lib_call_chained(
+        &mut self,
+        dag: &mut SelectionDAG,
+        name: &'static str,
+        args: &[SDValue],
+        ret: EVT,
+        signed: bool,
+        root: SDValue,
+    ) -> Option<(SDValue, SDValue)> {
         use super::call::{Ext, In, Out, lower_call};
         let ext = if signed { Ext::Sign } else { Ext::Zero };
         let words = |dag: &mut SelectionDAG, value: SDValue| -> Vec<SDValue> {
@@ -324,9 +339,8 @@ impl Hooks for MosLowering<'_> {
             count as usize
         ];
         let callee = dag.get_target_external_symbol(EVT::I16, &self.tli.libcall_symbol(name));
-        let root = dag.entry_node();
-        let (_chain, values) = lower_call(dag, root, callee, &outs, &ins).ok()?;
-        join_words(dag, &values, ret)
+        let (chain, values) = lower_call(dag, root, callee, &outs, &ins).ok()?;
+        Some((join_words(dag, &values, ret)?, chain))
     }
 }
 

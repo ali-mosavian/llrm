@@ -388,3 +388,54 @@ fn a_vector_shift_the_target_lacks_is_one_scalar_shift_per_lane() {
         assert!(lanes.iter().all(|&lane| dag.opcode(lane) == op && !dag.value_type(lane).is_vector()), "{op:?}");
     }
 }
+
+/// `frexp`'s exponent was loaded from its stack slot on the entry chain, ahead
+/// of the call that writes it: the load must follow the call's out chain, and
+/// the routine takes the operand and the slot's address.
+#[test]
+fn frexp_reads_the_exponent_slot_after_the_call() {
+    #[derive(Default)]
+    struct Calls {
+        seen: Vec<(&'static str, usize, EVT)>,
+        out: Option<SDValue>,
+    }
+    impl Hooks for Calls {
+        fn lower_operation(
+            &mut self,
+            _dag: &mut SelectionDAG,
+            _node: SDValue,
+        ) -> Option<SDValue> {
+            None
+        }
+        fn make_lib_call_chained(
+            &mut self,
+            dag: &mut SelectionDAG,
+            name: &'static str,
+            args: &[SDValue],
+            ret: EVT,
+            _signed: bool,
+            _chain: SDValue,
+        ) -> Option<(SDValue, SDValue)> {
+            self.seen.push((name, args.len(), ret));
+            let out = dag.get_register(EVT::OTHER, 90);
+            self.out = Some(out);
+            Some((dag.get_register(ret, 91), out))
+        }
+    }
+    let f64 = EVT::Simple(MVT::F64);
+    let mut tli = TargetLowering::empty(TargetLoweringInfo::x86_32());
+    tli.set_operation_action(ISD::FFrexp, MVT::F64, Action::Expand);
+    tli.set_libcall_name(ISD::FFrexp, MVT::F64, "frexp");
+    let mut dag = dag();
+    let x = dag.get_register(f64, 1);
+    let split = dag.get_node_multi(ISD::FFrexp, &[f64, EVT::I32], &[x]);
+    let entry = dag.entry_node();
+    let root = dag.get_copy_to_reg(entry, 2, SDValue { node: split.node, res: 1 });
+    dag.set_root(root);
+    let mut calls = Calls::default();
+    DagLegalizer::new(&mut dag, &tli, &mut calls).run().unwrap();
+    assert_eq!(calls.seen, vec![("frexp", 2, f64)]);
+    let exponent = dag.operand(dag.get_root(), 2);
+    assert_eq!(dag.opcode(exponent), ISD::Load);
+    assert_eq!(dag.operand(exponent, 0), calls.out.unwrap(), "the load follows the call");
+}

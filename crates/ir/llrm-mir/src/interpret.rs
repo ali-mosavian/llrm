@@ -631,6 +631,68 @@ impl<'m> Machine<'m> {
                 }
                 _ => Val::Poison,
             },
+            Intrinsic::Ldexp => match (argument(0), argument(1)) {
+                (Val::Float(kind @ (FloatKind::Float | FloatKind::Double), bits), Val::Int { bits: n, width }) => {
+                    let n = ((n << (128 - width)) as i128) >> (128 - width);
+                    let x = scale_by_power_of_two(value_of_float(kind, bits), n);
+                    Val::Float(kind, to_float_bits(kind, x))
+                }
+                (Val::Float(..), Val::Int { .. }) => {
+                    return unsupported("an ldexp of an x87 value, which this evaluator holds in 64 bits");
+                }
+                _ => Val::Poison,
+            },
+            // `ConstantFoldIntrinsicCall2`: square and multiply in the
+            // operand's own precision, as `ExpandPowI` builds it.
+            Intrinsic::Powi => match (argument(0), argument(1)) {
+                (Val::Float(kind @ (FloatKind::Float | FloatKind::Double), bits), Val::Int { bits: n, width }) => {
+                    let exponent = (((n << (128 - width)) as i128) >> (128 - width)) as i32;
+                    let (x, one) = (value_of_float(kind, bits), 1.0);
+                    let round = |x: f64| value_of_float(kind, to_float_bits(kind, x));
+                    let (mut result, mut square, mut left) = (one, x, exponent.unsigned_abs());
+                    while left != 0 {
+                        if left & 1 != 0 {
+                            result = round(result * square);
+                        }
+                        square = round(square * square);
+                        left >>= 1;
+                    }
+                    if exponent < 0 {
+                        result = round(one / result);
+                    }
+                    Val::Float(kind, to_float_bits(kind, result))
+                }
+                (Val::Float(..), Val::Int { .. }) => {
+                    return unsupported("a powi of an x87 value, which this evaluator holds in 64 bits");
+                }
+                _ => Val::Poison,
+            },
+            Intrinsic::Frexp => match argument(0) {
+                Val::Float(kind @ (FloatKind::Float | FloatKind::Double), bits) => {
+                    let Some(width) = self.types().fields(returns).and_then(|fields| self.types().int_bits(fields[1]))
+                    else {
+                        return Ok(Val::Poison);
+                    };
+                    let (mantissa, exponent) = split_exponent(value_of_float(kind, bits));
+                    Val::Aggregate(vec![
+                        Val::Float(kind, to_float_bits(kind, mantissa)),
+                        Val::Int { bits: (exponent as i128 as u128) & mask(width), width },
+                    ])
+                }
+                Val::Float(..) => return unsupported("a frexp of an x87 value, which this evaluator holds in 64 bits"),
+                _ => Val::Poison,
+            },
+            Intrinsic::Modf => match argument(0) {
+                Val::Float(kind @ (FloatKind::Float | FloatKind::Double), bits) => {
+                    let (fraction, integral) = split_fraction(value_of_float(kind, bits));
+                    Val::Aggregate(vec![
+                        Val::Float(kind, to_float_bits(kind, fraction)),
+                        Val::Float(kind, to_float_bits(kind, integral)),
+                    ])
+                }
+                Val::Float(..) => return unsupported("a modf of an x87 value, which this evaluator holds in 64 bits"),
+                _ => Val::Poison,
+            },
             // In the argument's own precision.
             Intrinsic::Unary(function) => match argument(0) {
                 Val::Float(FloatKind::Float, bits) => Val::Float(
@@ -1626,4 +1688,63 @@ fn fcmp(
     let (x, y) = (to_f64(kind, x), to_f64(kind, y));
     let truth = predicate.holds(x.partial_cmp(&y));
     Val::Int { bits: u128::from(truth), width: 1 }
+}
+
+/// A `float` or `double` as the `f64` that holds it exactly.
+fn value_of_float(
+    kind: FloatKind,
+    bits: u64,
+) -> f64 {
+    if kind == FloatKind::Float { f64::from(f32::from_bits(bits as u32)) } else { f64::from_bits(bits) }
+}
+
+/// The bits of `x` as a `float` or a `double`.
+fn to_float_bits(
+    kind: FloatKind,
+    x: f64,
+) -> u64 {
+    if kind == FloatKind::Float { u64::from((x as f32).to_bits()) } else { x.to_bits() }
+}
+
+/// `x * 2^n` rounded once. The scaling goes in steps that cannot overflow or
+/// round twice (`scalbn`); a `float` result is rounded after it, which is
+/// exact in `f64` for any `n` clamped to the `float` range.
+fn scale_by_power_of_two(
+    x: f64,
+    n: i128,
+) -> f64 {
+    let mut n = n.clamp(-3000, 3000);
+    let mut x = x;
+    let power = |n: i128| f64::from_bits(((0x3ff + n) as u64) << 52);
+    while n > 1023 {
+        x *= power(1023);
+        n -= 1023;
+    }
+    // 2^-1022 * 2^53 keeps a subnormal result's rounding to the last step.
+    while n < -1022 {
+        x *= power(-1022) * power(53);
+        n += 1022 - 53;
+    }
+    x * power(n)
+}
+
+/// `frexp`: the mantissa in `[0.5, 1)` of the input's sign and the exponent;
+/// zero, infinities and NaNs come back as they are with exponent 0.
+fn split_exponent(x: f64) -> (f64, i32) {
+    if x == 0.0 || !x.is_finite() {
+        return (x, 0);
+    }
+    let (x, bias) = if x.abs() < f64::MIN_POSITIVE { (x * 2f64.powi(54), -54) } else { (x, 0) };
+    let bits = x.to_bits();
+    let exponent = ((bits >> 52) & 0x7ff) as i32 - 1022 + bias;
+    (f64::from_bits((bits & !(0x7ff << 52)) | (1022 << 52)), exponent)
+}
+
+/// `modf`: the fraction and the integral part, each of the input's sign.
+fn split_fraction(x: f64) -> (f64, f64) {
+    if x.is_nan() {
+        return (x, x);
+    }
+    let integral = x.trunc();
+    (if x.is_infinite() { 0f64.copysign(x) } else { (x - integral).copysign(x) }, integral)
 }
