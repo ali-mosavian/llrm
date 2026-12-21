@@ -243,7 +243,7 @@ fn mid_end(
         policy.mark(program)?;
         policy.apply(&mut options);
     }
-    options.library = c_library();
+    options.library = c_library(program);
     llrm_transforms::pipeline::applied(program, &Applied { dump, options, ..Applied::default() })?;
     lowered_before_selection(program)
 }
@@ -272,13 +272,20 @@ fn merged_globals(
 }
 
 /// The routines the C link of this target resolves, by their IR names (the
-/// object writer decorates them): what `SimplifyLibCalls` may form.
-fn c_library() -> Vec<llrm_mir::libfunc::Routine> {
-    let names = ["puts", "putchar", "fwrite", "fputc", "fputs"]
-        .into_iter()
-        .chain(llrm_mir::libfunc::HOSTED_COMPARE)
-        .chain(llrm_mir::libfunc::HOSTED_MATH.iter().copied());
-    llrm_mir::libfunc::Routine::stated(names, str::to_owned, 0)
+/// object writer decorates them): what `SimplifyLibCalls` may form. The math
+/// routines are those the target's library has, by the name it calls them.
+fn c_library(program: &Program) -> Vec<llrm_mir::libfunc::Routine> {
+    use llrm_mir::libfunc::{Generic, HOSTED_COMPARE, HOSTED_MATH, Routine, TargetLibraryInfo};
+    let names = ["puts", "putchar", "fwrite", "fputc", "fputs"].into_iter().chain(HOSTED_COMPARE);
+    let library = program.target.library().unwrap_or_else(|| std::rc::Rc::new(Generic::for_pointer(64)));
+    let mut routines = Routine::stated(names, str::to_owned, 0);
+    routines.extend(Routine::named_by(
+        &TargetLibraryInfo::new(&*library),
+        HOSTED_MATH.iter().copied(),
+        str::to_owned,
+        0,
+    ));
+    routines
 }
 
 /// `name` through the DAG path: the pin's table and the shared stages.

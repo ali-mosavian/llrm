@@ -57,6 +57,14 @@ const CASES: &[Case] = &[
         gone: Some("pow"),
         called: Some("exp2"),
     },
+    // pow(10, x) stays: glibc has no exp10 the pin's libm table lists
+    Case {
+        function: "double f_pow10(double x) { return pow(10.0, x); }",
+        call: "f_pow10(x)",
+        flags: ERRNO,
+        gone: None,
+        called: Some("pow"),
+    },
 ];
 
 /// The prototype of a case's function.

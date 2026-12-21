@@ -10,14 +10,14 @@
 //! `llvm.exp` or `llvm.exp2` where the inner call does not access memory, else
 //! a call of the routine the compile states. `pow(2, itofp(n))` is
 //! `ldexp(1, n)`, `llvm.ldexp` where the call does not access memory;
-//! `pow(2 ** n, x)` is `exp2(n * x)`, `llvm.exp2` or the stated routine.
+//! `pow(2 ** n, x)` is `exp2(n * x)`, `llvm.exp2` or the stated routine;
+//! `pow(10, x)` is `exp10(x)` where the runtime has it (Darwin's alone).
 //!
 //! # Deviations
-//! - D8: `replacePowWithExp`'s constant-base arms but `ldexp` and `exp2`,
-//!   `powi` and the `pow` to `powf` shrink are untranslated: a `pow` with a
-//!   constant base but 1 is left as it is. A `pow` that accesses memory is left
-//!   past `pow(x, +-1)`, `pow(x, +-0)` and `pow(x, 1)` (`getSqrtCall` emits the
-//!   `sqrt` call).
+//! - D8: `replacePowWithExp`'s `exp2(log2(c) * x)` arm, `powi` and the `pow` to
+//!   `powf` shrink are untranslated: a `pow` with a constant base but 1 is left
+//!   as it is. A `pow` that accesses memory is left past `pow(x, +-1)`, `pow(x,
+//!   +-0)` and `pow(x, 1)` (`getSqrtCall` emits the `sqrt` call).
 
 use llrm_mir::apfloat::{ApFloat, IEEE_DOUBLE, semantics_of};
 use llrm_mir::fpclass::RoundingMode;
@@ -118,6 +118,12 @@ fn replace_with_exp(
     if let Some(made) = pow_of_power_of_two(unit, site, call, base_value, exponent, memory_free) {
         return Some(made);
     }
+    // pow(10.0, x) is exp10(x)
+    if base_value == 10.0 {
+        if let Some(made) = pow_of_ten(unit, site, call, exponent, memory_free) {
+            return Some(made);
+        }
+    }
     None
 }
 
@@ -161,6 +167,25 @@ fn pow_of_power_of_two(
     let scale = float_constant(unit.context, call.ty, call.kind, power_of_two_exponent(call, base)?);
     let product = fmul(unit, site, call, exponent, scale);
     Some(exp2_of(unit, site, call, product, (!memory_free).then_some(available)))
+}
+
+/// `pow(10.0, x)` is `exp10(x)`: `llvm.exp10` where the call does not access
+/// memory, else the stated routine; both need the runtime to have it (Darwin's
+/// alone does).
+fn pow_of_ten(
+    unit: &mut Unit,
+    site: &Site,
+    call: &Call,
+    exponent: Operand,
+    memory_free: bool,
+) -> Option<Operand> {
+    let available = float_fn(unit, site, Family::EXP10, call.kind, !memory_free)?;
+    if memory_free {
+        // `copyIRFlags`: the flags, not the tail kind.
+        return Some(intrinsic(unit, site, "exp10", &[call.ty], vec![exponent], call.ty, call.flags, Tail::None));
+    }
+    let carried = Carried { flags: call.flags, tail: call.tail, ..Carried::default() };
+    Some(float_call(unit, site, available, vec![exponent], call.ty, carried))
 }
 
 /// `pow(exp(x), y)` is `exp(x * y)`, and `pow(exp2(x), y)` is `exp2(x * y)`:

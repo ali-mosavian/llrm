@@ -6,7 +6,7 @@
 //! instcombine folds further the test says so. The pin always has the library
 //! routine it forms: the tests state the routines the compile links.
 
-use llrm_mir::libfunc::{Availability, Generic, LibFunc, Library, Routine};
+use llrm_mir::libfunc::{Availability, Darwin, Generic, LibFunc, Library, Routine};
 
 use super::SimplifyLibCalls;
 use crate::testing::{parsed, printed};
@@ -21,6 +21,7 @@ declare double @exp2(double)
 declare double @ldexp(double, i32)
 declare float @powf(float, float)
 declare float @exp2f(float)
+declare double @__exp10(double)
 declare double @use(double)
 declare double @llvm.pow.f64(double, double)
 declare double @llvm.sqrt.f64(double)
@@ -32,10 +33,11 @@ attributes #2 = { nobuiltin }
 attributes #3 = { \"no-builtins\" }
 ";
 
-/// A target whose library lacks `unavailable`.
-#[derive(Clone)]
+/// A target whose library lacks `unavailable`; `darwin` is Darwin's.
+#[derive(Clone, Default)]
 struct Runtime {
     unavailable: Vec<LibFunc>,
+    darwin: bool,
 }
 
 impl Library for Runtime {
@@ -53,6 +55,8 @@ impl Library for Runtime {
     ) -> Availability {
         if self.unavailable.contains(&func) {
             Availability::Unavailable
+        } else if self.darwin {
+            Darwin { int_bits: 32, size_t_bits: 64 }.availability(func)
         } else {
             Generic::for_pointer(64).availability(func)
         }
@@ -508,7 +512,7 @@ fn test_pow_of_exp_without_a_stated_exp_stays() {
 
 #[test]
 fn test_pow_of_exp_stays_where_the_runtime_lacks_exp() {
-    let target = std::rc::Rc::new(Runtime { unavailable: vec![LibFunc::Exp] });
+    let target = std::rc::Rc::new(Runtime { unavailable: vec![LibFunc::Exp], ..Runtime::default() });
     let after = run_on(target, stated(&["exp"]), POW_OF_EXP);
     assert_eq!(after.len(), 3, "{after:?}");
 }
@@ -589,7 +593,7 @@ fn test_pow_of_two_to_an_int_without_memory_is_the_intrinsic() {
 /// The intrinsic needs no `ldexp` in the runtime, nor a stated one.
 #[test]
 fn test_the_ldexp_intrinsic_needs_no_ldexp_routine() {
-    let target = std::rc::Rc::new(Runtime { unavailable: vec![LibFunc::Ldexp] });
+    let target = std::rc::Rc::new(Runtime { unavailable: vec![LibFunc::Ldexp], ..Runtime::default() });
     let after = run_on(
         target,
         Vec::new(),
@@ -606,7 +610,7 @@ fn test_pow_of_two_to_an_int_stays_without_a_stated_ldexp() {
     let after = run(function);
     assert_eq!(after.len(), 3, "{after:?}");
     assert!(after[1].contains("@pow("), "{after:?}");
-    let target = std::rc::Rc::new(Runtime { unavailable: vec![LibFunc::Ldexp] });
+    let target = std::rc::Rc::new(Runtime { unavailable: vec![LibFunc::Ldexp], ..Runtime::default() });
     let after = run_on(target, stated(&["ldexp"]), function);
     assert_eq!(after.len(), 3, "{after:?}");
 }
@@ -730,7 +734,7 @@ fn test_pow_of_a_power_of_two_stays_without_exp2() {
             "define double @f(double %x) {{\nb0:\n  %r = call double @pow(double 8.0, double %x){attrs}\n  ret double %r\n}}\n"
         )
     };
-    let lacking = || std::rc::Rc::new(Runtime { unavailable: vec![LibFunc::Exp2] });
+    let lacking = || std::rc::Rc::new(Runtime { unavailable: vec![LibFunc::Exp2], ..Runtime::default() });
     assert!(run(&function(""))[0].contains("@pow("));
     assert!(run_on(lacking(), stated(&["exp2"]), &function(""))[0].contains("@pow("));
     assert!(run_on(lacking(), stated(&["exp2"]), &function(" #0"))[0].contains("@pow("));
@@ -747,4 +751,28 @@ fn test_pow_of_exp_to_one_is_exp() {
         ),
         lines(&["%0 = call fast double @exp(double %x)", "ret double %0"])
     );
+}
+
+/// `pow(10, x)` is `exp10(x)` where the runtime has it: Darwin's, as
+/// `__exp10`; the pin's Linux and generic targets have none, so `pow` stays.
+#[test]
+fn test_pow_of_ten_is_exp10_only_where_the_runtime_has_it() {
+    let function = |attrs: &str| {
+        format!(
+            "define double @f(double %x) {{\nb0:\n  %r = tail call nnan double @pow(double 10.0, double %x){attrs}\n  ret double %r\n}}\n"
+        )
+    };
+    let darwin = || std::rc::Rc::new(Runtime { darwin: true, ..Runtime::default() });
+    let routine = vec![Routine { standard: "exp10", symbol: "__exp10".to_owned(), calling_convention: 0 }];
+    assert_eq!(
+        run_on(darwin(), routine.clone(), &function("")),
+        lines(&["%0 = tail call nnan double @__exp10(double %x)", "ret double %0"])
+    );
+    assert_eq!(
+        run_on(darwin(), routine, &function(" #0")),
+        lines(&["%0 = call nnan double @llvm.exp10.f64(double %x)", "ret double %0"])
+    );
+    assert!(run_stating(&["exp10"], &function(""))[0].contains("@pow("));
+    assert!(run_stating(&["exp10"], &function(" #0"))[0].contains("@pow("));
+    assert!(run_on(darwin(), Vec::new(), &function(""))[0].contains("@pow("));
 }

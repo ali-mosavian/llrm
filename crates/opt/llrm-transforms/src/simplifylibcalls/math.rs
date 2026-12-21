@@ -416,6 +416,7 @@ pub(super) struct Family {
 impl Family {
     pub(super) const EXP: Self = Self { double: LibFunc::Exp, float: LibFunc::Expf, long: LibFunc::Expl };
     pub(super) const EXP2: Self = Self { double: LibFunc::Exp2, float: LibFunc::Exp2f, long: LibFunc::Exp2l };
+    pub(super) const EXP10: Self = Self { double: LibFunc::Exp10, float: LibFunc::Exp10f, long: LibFunc::Exp10l };
     pub(super) const LDEXP: Self = Self { double: LibFunc::Ldexp, float: LibFunc::Ldexpf, long: LibFunc::Ldexpl };
 
     /// The function of the precision `kind`: `float`, `double`, or the rest as

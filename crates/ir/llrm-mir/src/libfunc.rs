@@ -140,6 +140,11 @@ pub const BASE_UNAVAILABLE: &[LibFunc] = &[
     LibFunc::SmallPrintf,
     LibFunc::SmallSprintf,
     LibFunc::SmallFprintf,
+    // `exp10` is Darwin's alone (TargetLibraryInfo.cpp#L515): glibc's is
+    // buggy before 2.18, and no other OS has it.
+    LibFunc::Exp10,
+    LibFunc::Exp10f,
+    LibFunc::Exp10l,
 ];
 
 /// A target's library, as its description states it: what `initialize` reads
@@ -237,8 +242,9 @@ impl Library for Generic {
 }
 
 /// A Darwin target's library (`initializeLibCalls`, the `isOSDarwin` tests):
-/// what `Generic` states, and `memset_pattern{4,8,16}`, which a current macOS
-/// or iOS has (TargetLibraryInfo.cpp#L159).
+/// what `Generic` states, `memset_pattern{4,8,16}`, which a current macOS or
+/// iOS has (TargetLibraryInfo.cpp#L159), and `exp10` and `exp10f` as `__exp10`
+/// and `__exp10f` (macOS 10.9 and iOS 7 on; there is no `exp10l`).
 #[derive(Clone, Copy, Debug)]
 pub struct Darwin {
     pub int_bits: u32,
@@ -260,6 +266,8 @@ impl Library for Darwin {
     ) -> Availability {
         match func {
             LibFunc::MemsetPattern4 | LibFunc::MemsetPattern8 | LibFunc::MemsetPattern16 => Availability::Standard,
+            LibFunc::Exp10 => Availability::Named("__exp10"),
+            LibFunc::Exp10f => Availability::Named("__exp10f"),
             _ => Generic { int_bits: self.int_bits, size_t_bits: self.size_t_bits }.availability(func),
         }
     }
@@ -340,6 +348,15 @@ impl TargetLibraryInfo {
             Availability::Named(name) => Some(name),
             Availability::Unavailable => None,
         }
+    }
+
+    /// `getName` of the function called `standard`: what the runtime calls
+    /// it, where it has it.
+    pub fn name_of(
+        &self,
+        standard: &str,
+    ) -> Option<&'static str> {
+        Self::get_lib_func_by_name(standard).and_then(|func| self.name(func))
     }
 
     /// `disableAllFunctions`.
@@ -533,6 +550,24 @@ impl Routine {
     }
 }
 
+impl Routine {
+    /// The routines `names` that `info` says the runtime has, each by the name
+    /// the runtime calls it, as `symbol` spells it.
+    pub fn named_by<'a>(
+        info: &TargetLibraryInfo,
+        names: impl IntoIterator<Item = &'static str>,
+        symbol: impl Fn(&str) -> String + 'a,
+        calling_convention: u32,
+    ) -> Vec<Routine> {
+        names
+            .into_iter()
+            .filter_map(|standard| {
+                Some(Routine { standard, symbol: symbol(info.name_of(standard)?), calling_convention })
+            })
+            .collect()
+    }
+}
+
 /// `memcmp` and `bcmp`: in every hosted C library the compare arms of
 /// `SimplifyLibCalls` form (the pin states them from the triple).
 pub const HOSTED_COMPARE: [&str; 2] = ["memcmp", "bcmp"];
@@ -540,4 +575,5 @@ pub const HOSTED_COMPARE: [&str; 2] = ["memcmp", "bcmp"];
 /// The math routines every hosted C library (glibc, Darwin's) has, that the
 /// float arms of `SimplifyLibCalls` form in place of a call of another; which
 /// of them the runtime has is the target's [`Library`].
-pub const HOSTED_MATH: &[&str] = &["exp", "expf", "expl", "exp2", "exp2f", "exp2l", "ldexp", "ldexpf", "ldexpl"];
+pub const HOSTED_MATH: &[&str] =
+    &["exp", "expf", "expl", "exp2", "exp2f", "exp2l", "exp10", "exp10f", "exp10l", "ldexp", "ldexpf", "ldexpl"];
