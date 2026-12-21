@@ -172,8 +172,8 @@ pub fn c_lib_call_parts(
 
 /// `c_lib_call_parts` ordered after `chain`: the result parts and the call's
 /// out chain (`makeLibCall` of a constrained node's routine). A scalar float
-/// argument or result goes where the convention puts a float, in a vector
-/// register; `None` where it has none (the x87 stack).
+/// argument or result goes where the convention puts a float: a vector
+/// register, the stack, or (a result) the x87 stack top.
 pub fn c_lib_call_on(
     dag: &mut SelectionDAG,
     env: &CallEnv<'_>,
@@ -233,21 +233,24 @@ pub fn c_lib_call_on(
         }
     }
     let result_bytes = i64::from(ret.size_in_bits() / 8);
-    let result = if is_float(ret) {
-        vec![native.float_result_register()?.to_owned()]
+    let result: Vec<RegId> = if is_float(ret) {
+        let named = native.float_result_register()?;
+        vec![crate::backend::isel::vector_float_result(env.arch, named).or(env.arch.x87_stack_top())?]
     } else {
-        native.result_registers(result_bytes)?.to_vec()
+        native.result_registers(result_bytes)?.iter().map(|register| env.arch.register_named(register)).collect()
     };
     let part = match result.len() {
         1 => ret,
         2 => EVT::integer(ret.size_in_bits() / 2),
         _ => return None,
     };
-    let returns: Vec<Returned> =
-        result.iter().map(|register| Returned { reg: env.arch.register_named(register), vt: part }).collect();
+    let returns: Vec<Returned> = result.iter().map(|&reg| Returned { reg, vt: part }).collect();
     let callee = dag.get_target_external_symbol(env.pointer, name);
     let stack = placement.stack_bytes as u64;
+    // X86's `LowerCall`: a callee-pop convention's routine removes its stack
+    // arguments (`NumBytesForCalleeToPop`).
+    let popped = if native.cleanup == llrm_target::calling::Cleanup::Callee { stack } else { 0 };
     let clobbers = super::dagisel_adapter::clobbered_by(env.arch, Some(native));
-    let (chain, values) = lib_call(dag, env, root, callee, &places, stack, 0, &returns, &clobbers);
+    let (chain, values) = lib_call(dag, env, root, callee, &places, stack, popped, &returns, &clobbers);
     Some((values, chain))
 }

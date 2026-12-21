@@ -46,6 +46,15 @@ class Refused(Exception):
     pass
 
 
+NATIVE_CAP, GUEST_CAP = 300, 3600  # seconds a run may take; a guest trace logs every block (about 30 min a column)
+
+
+def cap(launcher: tuple[str, ...], environ=os.environ) -> int:
+    """Seconds one run of `launcher` may take: LLRM_EXEC_TIMEOUT if set, else its kind's cap (native or emulated)."""
+    given = environ.get("LLRM_EXEC_TIMEOUT")
+    return int(given) if given else GUEST_CAP if launcher else NATIVE_CAP
+
+
 class NonTerminating(Refused):
     """A run that did not exit within its cap, killed with its process group: not a judge, listed and left out of every column."""
 
@@ -120,9 +129,10 @@ def threaded_natively(run: Run, timeout: int) -> bool:
     return b"CLONE_THREAD" in err
 
 
-def count(launcher: tuple[str, ...], run: Run, timeout: int = 3600) -> int | None:
+def count(launcher: tuple[str, ...], run: Run, timeout: int | None = None) -> int | None:
     """Instructions `run` retires: the guest's own under an emulator (`launcher`), `perf stat` natively. A run that
     starts a thread is refused: its count moves with the scheduler (QB's music tick thread spread song.bas 0.5%)."""
+    timeout = cap(launcher) if timeout is None else timeout
     if launcher:
         # GUEST_ENV's PATH may not hold the emulator: find it in the caller's.
         launcher = (shutil.which(launcher[0]) or launcher[0], *launcher[1:])
@@ -238,12 +248,12 @@ def require_fixed_clock(exes, accept: bool = False) -> None:
         )
 
 
-def count_pair(launcher: tuple[str, ...], a: Run, b: Run, timeout: int = 3600) -> tuple[int | None, int | None]:
+def count_pair(launcher: tuple[str, ...], a: Run, b: Run, timeout: int | None = None) -> tuple[int | None, int | None]:
     same_setup(a, b)
     return count(launcher, a, timeout), count(launcher, b, timeout)
 
 
-def count_set(launcher: tuple[str, ...], runs: list[Run], timeout: int = 3600) -> list[int | None]:
+def count_set(launcher: tuple[str, ...], runs: list[Run], timeout: int | None = None) -> list[int | None]:
     """Each run counted once, after `same_setup` has held every one of them against the first: a set of sides that
     start alike. A pair counts its A twice or more; a set stages A twice (at its own path and at a copy, the A/A that
     is the noise) and every other side once."""

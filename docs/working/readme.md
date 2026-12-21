@@ -5,6 +5,8 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | Doc | Holds |
 |---|---|
 | [cross-build](cross-build.md) | Building the llrm binaries for Linux, macOS and Windows on a Linux host: `tools/xbuild.sh`, the tool per target, the fast check, known limits |
+| [arm64-fminnum-card-2026-12-20](arm64-fminnum-card-2026-12-20.md) | arm64 calls fmin/fmax where the pin selects fminnm: FMinNum has no pin opcode; decide by 2027-01-14 |
+| [watcom-libcall-saves-card-2026-12-20](watcom-libcall-saves-card-2026-12-20.md) | A Watcom float libcall saves ECX/EDX a source call does not: 4 bytes a site; decide by 2027-01-14 |
 | [select-group-card-2026-12-20](select-group-card-2026-12-20.md) | SELECT-GROUP (one branch for two selects of one float compare): no repo program changes; revive at three public sites; review 2027-01-14 |
 | [x2-card-2026-12-15](x2-card-2026-12-15.md) | X2 (x87 constant merge): no measured benefit; decide by 2026-12-27, else retire |
 | [llrm-cc-measure](llrm-cc-measure.md) | What llrm-cc costs and emits beside the pin: `tools/cc_cost.py`, method, rows, withdrawn tables |
@@ -266,6 +268,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [6502-whole-program-ab-2026-11-11](6502-whole-program-ab-2026-11-11.md) | 6502 -fwhole-program A/B, 2026-11-11 |
 | [6502-widening-multiply-ab-2026-11-12](6502-widening-multiply-ab-2026-11-12.md) | 6502: a product of two words is one 16 x 16 -> 32 multiply (-O2/-O3, 2026-11-12) |
 | [x87-expiry-card](x87-expiry-card.md) | x87 deviations with no recorded measure: measured 2026-12-16, results table inside |
+| [x87-latch-edges-card](x87-latch-edges-card.md) | x87 phi rotation on an exiting latch: one site, fix or retire by 2027-01-14 |
 | [arm64-ldn-stn-rows](arm64-ldn-stn-rows.md) | arm64 ld2/st2/st4 selection (S4): what is left |
 | [arm64-vectorization-poc](arm64-vectorization-poc.md) | arm64 vectorization POC: card (2026-11-10, branch alim/arm64-vec-poc, local, no merge) |
 | [codegen-slot-table](codegen-slot-table.md) | Codegen slot table: pin pass, state, ours, why |

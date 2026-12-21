@@ -187,6 +187,9 @@ pub enum ISD {
     FCosh,
     FTanh,
     FPow,
+    /// `FMINNUM` and `FMAXNUM`: IEEE `minNum`/`maxNum` of two floats.
+    FMinNum,
+    FMaxNum,
     FExp10,
     FLog10,
     FLog,
@@ -495,6 +498,8 @@ impl ISD {
             FCosh => "fcosh",
             FTanh => "ftanh",
             FPow => "fpow",
+            FMinNum => "fminnum",
+            FMaxNum => "fmaxnum",
             FExp10 => "fexp10",
             FLog10 => "flog10",
             FLog => "flog",
@@ -677,6 +682,8 @@ impl ISD {
                 | AvgCeilU
                 | FAdd
                 | FMul
+                | FMinNum
+                | FMaxNum
                 | UAddO
                 | SAddO
                 | UMulO

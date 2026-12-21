@@ -485,6 +485,7 @@ impl Flags {
     pub const NSZ: Flags = Flags(1 << 11);
     pub const ARCP: Flags = Flags(1 << 12);
     pub const CONTRACT: Flags = Flags(1 << 13);
+    pub const AFN: Flags = Flags(1 << 14);
     pub const FAST: Flags = Flags(0x7f << 8);
     /// What makes a result poison where the operation's promise breaks:
     /// `Instruction::dropPoisonGeneratingFlags`.
@@ -520,7 +521,7 @@ impl Flags {
         (Flags::NSZ, "nsz"),
         (Flags::ARCP, "arcp"),
         (Flags::CONTRACT, "contract"),
-        (Flags(1 << 14), "afn"),
+        (Flags::AFN, "afn"),
         (Flags::TABLE, "table"),
     ];
 
@@ -808,30 +809,46 @@ pub const FLAG_ATTRIBUTES: [&str; 61] = [
 /// Attributes the pin's clang states that no pass here reads (stack protection,
 /// unwind tables, `dead_on_return`...), kept as flags; `uwtable` may carry its
 /// kind in parentheses (`uwtable(sync)`).
-pub const TARGET_FLAG_ATTRIBUTES: [&str; 32] = [
+pub const TARGET_FLAG_ATTRIBUTES: [&str; 50] = [
     "allockind",
+    "allocptr",
     "allocsize",
+    "coro_elide_safe",
+    "coro_only_destroy_when_complete",
     "dead_on_return",
+    "denormal_fpenv",
     "disable_sanitizer_instrumentation",
+    "flatten",
     "fn_ret_thunk_extern",
+    "hybrid_patchable",
     "jumptable",
     "nocf_check",
     "nocreateundeforpoison",
+    "nodivergencesource",
     "noduplicate",
+    "noext",
+    "nofpclass",
     "nofreeobj",
     "noimplicitfloat",
     "nonlazybind",
+    "nooutline",
     "noprofile",
     "nosanitize_bounds",
     "nosanitize_coverage",
+    "optdebug",
     "optforfuzzing",
     "presplitcoroutine",
     "safestack",
     "sanitize_address",
+    "sanitize_alloc_token",
     "sanitize_hwaddress",
     "sanitize_memory",
     "sanitize_memtag",
+    "sanitize_numerical_stability",
+    "sanitize_realtime",
+    "sanitize_realtime_blocking",
     "sanitize_thread",
+    "sanitize_type",
     "shadowcallstack",
     "skipprofile",
     "speculative_load_hardening",
@@ -839,6 +856,8 @@ pub const TARGET_FLAG_ATTRIBUTES: [&str; 32] = [
     "sspreq",
     "sspstrong",
     "strictfp",
+    "swiftasync",
+    "swifterror",
     "swiftself",
     "uwtable",
 ];
@@ -870,7 +889,7 @@ pub fn unwind_table(attrs: &[Attribute]) -> Option<UnwindTable> {
 
 pub const INT_ATTRIBUTES: [&str; 4] = ["align", "alignstack", "dereferenceable", "dereferenceable_or_null"];
 
-pub const TYPE_ATTRIBUTES: [&str; 5] = ["byref", "byval", "elementtype", "inalloca", "sret"];
+pub const TYPE_ATTRIBUTES: [&str; 6] = ["byref", "byval", "elementtype", "inalloca", "preallocated", "sret"];
 
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum Tail {

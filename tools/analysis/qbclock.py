@@ -326,7 +326,7 @@ def quiet_core(candidates, siblings, stat=read_stat, wait=time.sleep):
 
 def run_once(exe, prog, cwd, cpu):
     """(cycles, instructions) of one run of `exe prog` pinned to `cpu`, or None when perf read neither."""
-    run = subprocess.run([*execcount.NO_ASLR, "taskset", "-c", str(cpu), "perf", "stat", "-x,", "-e", "instructions:u,cycles:u", exe, prog], capture_output=True, text=True, cwd=cwd, timeout=300)
+    run = subprocess.run([*execcount.NO_ASLR, "taskset", "-c", str(cpu), "perf", "stat", "-x,", "-e", "instructions:u,cycles:u", exe, prog], capture_output=True, text=True, cwd=cwd, timeout=execcount.cap(()))
     got = {}
     for line in run.stderr.splitlines():
         part = line.split(",")
@@ -421,7 +421,7 @@ def launcher_of(prefix):
 
 def instructions_once(exe, prog, cwd, launcher=()):
     """instructions:u of one unpinned run of `exe prog`, main thread only (`execcount.count`); under `launcher` the guest instructions."""
-    got = execcount.count(launcher, execcount.Run(Path(exe), (prog,), Path(cwd), program_stdin(prog, cwd)), timeout=300)
+    got = execcount.count(launcher, execcount.Run(Path(exe), (prog,), Path(cwd), program_stdin(prog, cwd)), timeout=execcount.cap(launcher))
     if got is None:
         raise SystemExit(f"qbclock: perf read no instructions from {exe} {prog}")
     return float(got)
@@ -467,11 +467,15 @@ def instructions_bench(prefixes, accept=False):
                 runs = 1 if launcher else INSN_RUNS  # a guest count on the fixed clock does not move: A/A is the `again` column
                 names = [*variants, "again"]
                 # Guest traces are one text line per instruction (about 30 min a column): count the columns at once. Host runs stay serial, they are timing-sensitive.
-                with ThreadPoolExecutor(len(names) if launcher else 1) as pool:
-                    counts = list(pool.map(lambda v: median([instructions_once(exes[v], prog, scratch, launcher) for _ in range(runs)]), names))
+                name = os.path.basename(prog)
+                try:
+                    with ThreadPoolExecutor(len(names) if launcher else 1) as pool:
+                        counts = list(pool.map(lambda v: median([instructions_once(exes[v], prog, scratch, launcher) for _ in range(runs)]), names))
+                except execcount.NonTerminating:
+                    print(given, f"{name}: UNMEASURED: timed out after {execcount.cap(launcher)} s", flush=True)
+                    continue
                 got = dict(zip(names, counts))
             best = min(variants[1:], key=got.get)
-            name = os.path.basename(prog)
             ratio, noise = got["ours"] / got[best], execcount.spread(got["ours"], got["again"])
             ratios.append((ratio, name, abs(ratio - 1) <= noise))
             print(given, f"{name}: instructions ours/best({best}) {ratio:.4f} noise {noise:.5f}{' tie' if ratios[-1][2] else ''} (" + ", ".join(f"{v} {got[v] / 1e6:.2f}M" for v in variants) + ")", flush=True)

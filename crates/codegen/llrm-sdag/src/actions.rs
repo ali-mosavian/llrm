@@ -254,10 +254,12 @@ pub struct TargetLowering {
 /// [`TargetLowering::set_libm_libcall_names`] names: the node, its operand
 /// count, and the routine by `f32`, `f64`, `f80`. The legalizer calls one for
 /// a node the target does not have ([`libm_operands`]).
-const LIBM: [(ISD, usize, [&str; 3]); 27] = [
+const LIBM: [(ISD, usize, [&str; 3]); 29] = [
     (ISD::FRem, 2, ["fmodf", "fmod", "fmodl"]),
     (ISD::FPow, 2, ["powf", "pow", "powl"]),
     (ISD::FAtan2, 2, ["atan2f", "atan2", "atan2l"]),
+    (ISD::FMinNum, 2, ["fminf", "fmin", "fminl"]),
+    (ISD::FMaxNum, 2, ["fmaxf", "fmax", "fmaxl"]),
     (ISD::FMA, 3, ["fmaf", "fma", "fmal"]),
     (ISD::FRint, 1, ["rintf", "rint", "rintl"]),
     (ISD::FCeil, 1, ["ceilf", "ceil", "ceill"]),
@@ -289,6 +291,11 @@ const LIBM: [(ISD, usize, [&str; 3]); 27] = [
 /// call it on every operand).
 pub fn libm_operands(op: ISD) -> Option<usize> {
     LIBM.iter().find(|(one, _, _)| *one == op).map(|(_, operands, _)| *operands)
+}
+
+/// Every C library routine of [`LIBM`], in all three precisions.
+pub fn libm_names() -> impl Iterator<Item = &'static str> {
+    LIBM.iter().flat_map(|(_, _, names)| names.iter().copied())
 }
 
 impl TargetLowering {
@@ -1052,6 +1059,9 @@ impl TargetLowering {
         // instruction are expanded (a call of the routine, [`LIBM`]); the
         // nodes the table had before keep the targets' own actions.
         self.set_ops(&[FTan, FAsin, FAcos, FAtan2, FSinh, FCosh, FTanh, FExp10, FLog10], &FLOATS, Action::Expand);
+        // TargetLoweringBase.cpp#L842: no target here has minNum/maxNum as an
+        // instruction (`expandFMINNUM_FMAXNUM`, else the routine).
+        self.set_ops(&[FMinNum, FMaxNum], &FLOATS, Action::Expand);
         // TargetLoweringBase.cpp#L930: constrained operations default to
         // expand (ConstrainedOps.def's DAG_INSTRUCTION list).
         // The default covers every type (a conversion is keyed by either side).
