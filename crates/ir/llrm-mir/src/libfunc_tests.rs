@@ -117,3 +117,28 @@ fn a_special_prototype_is_not_recognized() {
     let cabs = function(&mut types, double, vec![double, double], false);
     assert_eq!(generic(32).get_lib_func(&types, "cabs", cabs), None);
 }
+
+/// A cdecl front end's `_strcmp` and stdcall's `_sin@8` are `strcmp` and
+/// `sin`, as the pin's IR names them. Before: the decorated name was looked up
+/// as is, so at m16 no pass saw a library call (`memcpy(d, s, 4)` stayed a
+/// call). Watcom's `strcmp_` and a `_strlen` of the wrong prototype are none.
+#[test]
+fn a_decorated_declaration_is_its_library_function() {
+    let module = crate::parse::module(
+        "declare i16 @_strcmp(ptr, ptr)\ndeclare double @\"_sin@8\"(double)\ndeclare i16 @strcmp(ptr, ptr)\n\
+         declare i16 @strcmp_(ptr, ptr)\ndeclare i16 @_strlen(i16)\n",
+    )
+    .expect("parses");
+    let types = &module.context.types;
+    let of = |info: &TargetLibraryInfo, name: &str| {
+        info.get_lib_func_of(types, module.global(module.named(name).expect("declared")))
+    };
+    let cdecl = TargetLibraryInfo::new(&Cdecl { int_bits: 16, size_t_bits: 16 });
+    assert_eq!(of(&cdecl, "_strcmp"), Some(LibFunc::Strcmp));
+    assert_eq!(of(&cdecl, "_sin@8"), Some(LibFunc::Sin));
+    assert_eq!(of(&cdecl, "strcmp_"), None, "Watcom's spelling is not cdecl's");
+    assert_eq!(of(&cdecl, "_strlen"), None, "the prototype is not strlen's");
+    let plain = generic(16);
+    assert_eq!(of(&plain, "_strcmp"), None, "an undecorating target reads the name as is");
+    assert_eq!(of(&plain, "strcmp"), Some(LibFunc::Strcmp));
+}
