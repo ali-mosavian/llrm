@@ -34,7 +34,7 @@ flowchart LR
   phi["<b>PhiElimination, x87 phases</b><br/><small>parallel copies</small>"]:::mid
   tw["<b>TwoAddress, Coalescer</b><br/><small>ties, joins</small>"]:::mid
   ra["<b>RegAlloc</b><br/><small>constrain, assign, split, spill</small>"]:::opt
-  pp["<b>ParallelCopy, Peephole, LoopSlots, Scheduler, ControlFlow</b>"]:::mid
+  pp["<b>ParallelCopy, Peephole, PostRaLicm, Scheduler, ControlFlow</b>"]:::mid
   masm["<b>masm</b><br/><small>frame, saved registers</small>"]:::out
   isel --> ssa --> phi --> tw --> ra --> pp --> masm
 ```

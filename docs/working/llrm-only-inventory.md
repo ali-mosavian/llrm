@@ -16,7 +16,7 @@ The ledger's residual is ours 114.0 M against the pin's 21.1 M. 55 M of it is pa
 | FloatAlloc + FloatPrep | 14.8 + 7.8 | flat x87 registers, then stack form (pin: X86FloatingPoint, another design) | translate first |
 | FloatFold, FloatLoop | 0.9, 0.05 | exact float values and loops by `floatfacts` | no counterpart; keep, small |
 | PressureSink | 4.6 | a load moved to its one reader when pressure drops | candidate: measure against MachineSink and MachineLICM |
-| LoopSlots, SharedConstants | 1.3, 2.0 | invariant spill-slot loads out of loops; one value for a phi's repeated constant | candidates, same test |
+| SharedConstants | 2.0 | one value for a phi's repeated constant | candidates, same test |
 | CmpAsSub, LoadFold | 0.6, 0.8 | translated from `EmitCmp` and the pin's load folds | not llrm-only |
 | Ports, Window, FarIndirectCalls, CalleePop | 0.6, 0.0, 0.2, 0.2 | the 16-bit target: port calls, huge pointers, far calls, callee-pop | keep, target-specific |
 | Rotate, Differences, GepOffset, FixedNarrow, ExtLoad | 0.3, 0.3, 0.3, 0.1, 0.1 | gcc's `-ftree-ch`; identities InstCombine has; address-mode displacement; fixed-point product; extending load | small; delete as the pin's pass covers each |

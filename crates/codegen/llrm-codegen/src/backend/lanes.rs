@@ -42,7 +42,7 @@
 //!
 //! # Used by
 //! `liveness`, `peephole` and its sub-passes (`copysink`, `postrasink`,
-//! `regthrash`, `exactaddress`, `sharedstores`), `loopslots`,
+//! `regthrash`, `exactaddress`, `sharedstores`), `postralicm`,
 //! `schedule`, `parcopy`, and `peep/guards`, `peep/walk`, `peep/make`.
 
 use std::cell::Cell;

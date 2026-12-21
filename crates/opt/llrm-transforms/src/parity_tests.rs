@@ -699,6 +699,7 @@ const IMPLEMENTED_BY: &[(&str, &str)] = &[
     ("deadmi@1", "codegen:backend/deadmi"),
     ("processimpdefs@2", "codegen:processimpdefs"),
     ("machinelicm@4", "codegen:backend/machinelicm"),
+    ("postralicm@15", "codegen:backend/postralicm"),
     ("combiner@4", "codegen:backend/combiner"),
     ("cmovconversion@4", "codegen:backend/cmovconversion"),
     ("liverangeshrink@4", "codegen:backend/liverangeshrink"),

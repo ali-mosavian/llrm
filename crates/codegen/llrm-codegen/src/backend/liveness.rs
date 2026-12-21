@@ -45,7 +45,7 @@
 //! # Used by
 //! `peephole` and the sub-passes it runs (`regthrash`, `copysink`,
 //! `postrasink`, `exactaddress`, `upperzero`, `sharedstores`, `machinedce`),
-//! `loopslots`, and the peephole rule walker (`peep/walk`).
+//! `postralicm`, and the peephole rule walker (`peep/walk`).
 
 use std::rc::Rc;
 

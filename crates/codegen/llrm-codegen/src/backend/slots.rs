@@ -79,8 +79,8 @@ pub(crate) fn heaviest_first(
 /// the rows below, or drop): whether the slot at hand may hold
 /// `home`. A slot shares with a slot of its own kind (scratch or spill); with
 /// the width rule on, only with one as wide, or where neither is held in a
-/// register through a loop (`loopslots`: a word shares no slot a double word is
-/// read from). `ColorSlot` has no such rule.
+/// register through a loop (`postralicm`: a word shares no slot a double word
+/// is read from). `ColorSlot` has no such rule.
 fn width_rule_allows(
     same_kind: bool,
     same_capacity: bool,
@@ -317,7 +317,7 @@ pub(crate) fn slots_colored(
             }
         }
     }
-    // The homes a loop reads or writes: `loopslots` holds one in a register
+    // The homes a loop reads or writes: `postralicm` holds one in a register
     // through the loop unless some access is wider than a word.
     let depths = body.facts.0.get::<crate::analysis::graph::LoopDepths>(body);
     let mut in_loop: BTreeSet<i64> = BTreeSet::new();
@@ -358,7 +358,7 @@ pub(crate) fn slots_colored(
             interval.segments.sort_unstable_by_key(|segment| (segment.start, segment.end));
             // A loop's slot is shared only by what is as wide: a word shares no
             // slot a double word is read from, which no register stands in for
-            // (`loopslots`).
+            // (`postralicm`).
             let same = |at: &usize| {
                 width_rule_allows(
                     frame.scratch.contains(&shared[*at].0) == frame.scratch.contains(home),

@@ -604,7 +604,7 @@ const ROWS: &[Row] = &[
         Na,
         "",
         "-disable-postra-machine-licm",
-        "0 of 77 IRs differ with the pin's switch off or the pass on (-O2 and -Os): changed code in 2 (-O2) and 3 (-Os) of 77 IRs; -disable-postra-machine-licm -O2: +0 instr, +0 B, 0 IRs differ; -disable-postra-machine-licm -Os: +0 instr, +0 B, 0 IRs differ; ours has loopslots.rs for reloads with no pin counterpart on the i486",
+        "0 of 77 IRs differ with the pin's switch off or the pass on (-O2 and -Os): changed code in 2 (-O2) and 3 (-Os) of 77 IRs; -disable-postra-machine-licm -O2: +0 instr, +0 B, 0 IRs differ; -disable-postra-machine-licm -Os: +0 instr, +0 B, 0 IRs differ; ours is postralicm.rs",
     ),
     row(
         "X86 Lower Tile Copy",

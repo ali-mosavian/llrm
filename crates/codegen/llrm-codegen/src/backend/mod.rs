@@ -68,7 +68,7 @@
 //!  13  prologue                 prologue      reserve the frame; skipped by
 //!                                             assemble, masm writes it
 //!  14  peephole                 peephole      one sweep of local rewrites
-//!  15  loopslots                loopslots     loop spill slots in registers
+//!  15  postralicm               postralicm    loop constants, spill reloads
 //!  16  schedule                 schedule      latency-aware order
 //!  17  jumps                    jumps         block order, jumps, tails
 //! ```
@@ -104,7 +104,7 @@
 //! === RegAlloc           total: 21 instructions
 //! === ParallelCopy       total: 21 instructions
 //! === Peephole           total: 21 instructions
-//! === LoopSlots          total: 21 instructions
+//! === PostRaLicm         total: 21 instructions
 //! === Scheduler          total: 21 instructions
 //! === ControlFlow        total: 25 instructions
 //! ```
@@ -242,7 +242,6 @@ pub mod lirtext;
 pub mod live;
 pub mod liveness;
 pub mod liverangeshrink;
-pub mod loopslots;
 pub mod lower_int64;
 pub mod machinecp;
 pub mod machinedce;

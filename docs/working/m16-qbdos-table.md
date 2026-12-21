@@ -1,10 +1,10 @@
-# m16 QB-DOS table at dbc87ac2adb1 (2026-12-19)
+# m16 QB-DOS table at e732e3ba63 (2026-12-21)
 
-The QB 4.5 programs of the bench (`bench.py --lang bq16`), 32 of them, built by llrm-qb at dbc87ac2adb1. O2 is judged by priced clocks, Os by bytes (the m16 owner table's total: code plus static), as tools/verdict.py rules. `worse_cells.py` judges O2: no cell is worse.
+The QB 4.5 programs of the bench (`bench.py --lang bq16`), 32 of them, built by llrm-qb at e732e3ba63; every cell is the same as at dbc87ac2adb1. O2 is judged by priced clocks, Os by bytes (the m16 owner table's total: code plus static), as tools/verdict.py rules. `tools/bench/worse_cells.py` judges both: 32 cells at each level, none worse; `--ratios` prints the list.
 
-The references (bc, pds71, vbdos) have one level, /O, stored as O2. `worse_cells.py` finds no Os reference and lists every Os cell as missing, so Os here is ours at -Os against the best reference's /O total. No cell is worse.
+The references (bc, pds71, vbdos) have one level, /O, stored as O2, so an Os cell of ours is held to the best reference's /O total.
 
-Geomean of ours over the best: O2 0.180 (0.233 without hanoi), Os 0.680 (0.687 without hanoi). hanoi's O2 cell is a fold, read from the linked image: its pegs are unused, so dead-argument elimination drops them, the two recursive calls become one, and the kernel runs 14 calls; it prints 8191. clang does the same at -O1. Compile ms is llrm-qb's wall time with the bench's arguments at -O2, median of three; parity was not timed.
+Geomean of ours over the best: O2 0.180 (0.233 without hanoi), Os 0.680 (0.687 without hanoi). hanoi's O2 cell is a fold, read from the linked image: its pegs are unused, so dead-argument elimination drops them, the two recursive calls become one, and the kernel runs 14 calls; it prints 8191. clang does the same at -O1. Compile ms is llrm-qb's wall time with the bench's arguments at -O2, median of three, at dbc87ac2adb1; parity was not timed.
 
 | Program | O2 priced clocks | best | ratio | Os bytes | best | ratio | compile ms |
 |---|---|---|---|---|---|---|---|

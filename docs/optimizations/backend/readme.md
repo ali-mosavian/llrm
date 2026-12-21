@@ -2,7 +2,7 @@
 
 # Backend phases
 
-From the `//!` headers of `crates/codegen/llrm-codegen/src/backend`: 170 documented, 0 undocumented.
+From the `//!` headers of `crates/codegen/llrm-codegen/src/backend`: 169 documented, 0 undocumented.
 
 | Name | Summary | Runs | Page |
 |---|---|---|---|
@@ -104,7 +104,6 @@ From the `//!` headers of `crates/codegen/llrm-codegen/src/backend`: 170 documen
 | liveness | Which physical register and flag lanes are live into and dead out of each block, and what one instruction reads and writes. | `peephole` and the sub-passes it runs (`regthrash`, `copysink`, | [liveness](liveness.md) |
 | liverangeshrink | Moves an instruction up to just after the last definition of its operands, so the operands' live ranges end sooner. | A machine phase after `machinesink` and before `phielim` | [liverangeshrink](liverangeshrink.md) |
 | liverows | Which values are live where, per block and per instruction row, for the passes that place values (the allocator's consumers). | `backend::allocate` and the passes that read liveness of a lowered body | [liverows](liverows.md) |
-| loopslots | Moves a loop's invariant loads, of a spill slot or of a constant, out of the loop to its entry edges. | After `peephole` (spill traffic is final), before `schedule`. Always on; | [loopslots](loopslots.md) |
 | lower_int64 | The contract of an inline routine the compiler places where an operation has no instruction (`llrm_x86::helpers`): what it reads and what it changes. | `isel/wide` (64-bit arithmetic helpers) and `isel/unwind`. | [lower_int64](lower_int64.md) |
 | machinecp | Forward and backward copy propagation inside a block, and dead-copy removal: LLVM's `MachineCopyPropagation` ([`crate::backend::mcp`]) over the shared LIR. | In the peephole phase, where `copyprop` ran (it and `regthrash`'s rename | [machinecp](machinecp.md) |
 | machinedce | Removes a pure allocated instruction whose whole result is dead. | The last body rewrite of `peephole` before `popped_arguments`, and | [machinedce](machinedce.md) |
@@ -124,18 +123,18 @@ From the `//!` headers of `crates/codegen/llrm-codegen/src/backend`: 170 documen
 | optimizephis | A phi cycle that carries one value is that value, and one nothing reads is gone: `OptimizePHIs` before MachineCSE. | After `FarIndirectCalls`, before [`crate::backend::phiconst`](phiconst.md). Every level. | [optimizephis](optimizephis.md) |
 | overlap | Whether two machine memory operands may overlap, read from their addresses alone. | `spiller`, `floatassign`, `storedhomes`. | [overlap](overlap.md) |
 | parcopy | Writes each parallel copy group (the copies a phi becomes on an edge, which happen at once) as a sequence of moves that computes the same thing. | After `regalloc`, before `prologue` and the peephole, once per body, at | [parcopy](parcopy.md) |
-| peephole | Local rewrites of allocated LIR that need the final physical registers. | Once per body, as the machine phase after `prologue` and before `loopslots` | [peephole](peephole.md) |
+| peephole | Local rewrites of allocated LIR that need the final physical registers. | Once per body, as the machine phase after `prologue` and before `postralicm` | [peephole](peephole.md) |
 | phiconst | One value for a constant that several edges of a phi carry. | Phase 1 of the machine phases, before `SsaSpill`, so both allocation routes | [phiconst](phiconst.md) |
 | phielim | Takes LIR out of SSA: each phi becomes parallel copies on its incoming edges. | A machine phase after `ssaspill` (spiller route only) and before | [phielim](phielim.md) |
 | postings | An index of where each value is defined, read and required in a body, kept current as the body is rewritten. | [`crate::backend::allocate`](allocate.md), `crate::coalescer::pass`, | [postings](postings.md) |
-| postralicm | Moves a constant a loop makes on every trip to the loop's entry. | After `loopslots`, before `schedule`, at every -O level but -O0. | [postralicm](postralicm.md) |
+| postralicm | Moves a constant or a spill reload a loop makes on every trip to the loop's entry. | After `peephole` (spill traffic is final), before `schedule`, at every -O | [postralicm](postralicm.md) |
 | postrasink | Moves a register copy, or a spill store, into the one successor that needs it. | A sub-pass of [`crate::backend::peephole`](peephole.md), after `copysink`. Once per | [postrasink](postrasink.md) |
 | precse | The same pure computation made twice, made once: `MachineCSE` before PHI elimination, where a value has one definition. | A machine phase before `machinesink` (`flow::machine_with`), at every -O | [precse](precse.md) |
 | prezeroed | The entry block's zero writes to a local nothing has touched yet, for a frame the runtime zero-fills (QB's `B$ENRA`): the frame already holds them. | The DAG path (`selectiondag/builder.rs`) and the old selector (`isel.rs`), | [prezeroed](prezeroed.md) |
 | prologue | Reserves the stack the spiller asked for (`sub sp, N`) and gives it back (`add sp, N`) at every exit. | A machine phase after `parcopy` and before `peephole`, in every machine | [prologue](prologue.md) |
 | pushfold | A value that a load made and nothing else reads is read from memory where it is pushed or added: `mov r, [m]; push r` is `push [m]`, and `v2 := add v0, v1` with `v1` such a load is `v2 := add v0, [m]`, whichever operand of a commutative operation the load is. | Twice. As `LoadFold` first of the machine phases, after selection: the pin's | [pushfold](pushfold.md) |
 | reads | What the lowering of one function read of the rest of its build: the recorded reads of `crate::backend::reuse` for the x86 backend. | `assemble::made`, which every assembly of an -Os trial lowers through. | [reads](reads.md) |
-| regalloc_input | Test support: the machine-phase list and the LIR a fixture has reached just before a chosen phase. | Tests of [`crate::backend::allocate`](allocate.md), `crate::backend::ssaspill`, | [regalloc_input](regalloc_input.md) |
+| regalloc_input | Test support: the machine-phase list and the LIR a fixture has reached just before a chosen phase. | Tests of [`crate::backend::allocate`](allocate.md), `crate::backend::ssaspill` | [regalloc_input](regalloc_input.md) |
 | regallocfast | `RegAllocFast`, the allocator of the pin's -O0 pipeline. | `allocate::RegAlloc` at -O0. | [regallocfast](regallocfast.md) |
 | regclass | The register class of each value: the set of registers an instruction's operands allow it to be in. | Not a pass: queried on demand, by `coalesce`, `constrain`, `allocate`, at | [regclass](regclass.md) |
 | registerinfo | The backend's view of a target's register file: re-exports of the types a target's `registers.regs` description generates. | [`crate::backend::allocate`](allocate.md), `crate::coalescer::pass`, | [registerinfo](registerinfo.md) |
@@ -149,7 +148,7 @@ From the `//!` headers of `crates/codegen/llrm-codegen/src/backend`: 170 documen
 | rmw | Selects a private load, update and store of one cell as a single memory-destination instruction, before register allocation. | During instruction selection, in the combining step of `isel/combined.rs`, | [rmw](rmw.md) |
 | schedboundary | `SchedBoundary`: the clock, the ready queues and the resource counts of one side of a scheduling region (row 65, S2 of ARM64-SCHED-HOIST). | Named by `genericdriver`, `machinesched`, `schedmodel`. | [schedboundary](schedboundary.md) |
 | schedmodel | What a target tells the pre-RA scheduler about its processor: `TargetSchedModel` of the pin, as the generic scheduler asks it. | [`machinesched`](machinesched.md). | [schedmodel](schedmodel.md) |
-| schedule | Reorders independent register-and-immediate instructions after allocation so a consumer does not wait on its producer's latency. | Once per body, the machine phase after `loopslots` and before `jumps` | [schedule](schedule.md) |
+| schedule | Reorders independent register-and-immediate instructions after allocation so a consumer does not wait on its producer's latency. | Once per body, the machine phase after `postralicm` and before `jumps` | [schedule](schedule.md) |
 | selectconstants | A select between two constants made arithmetic on its condition. | Once per program in `driver::optimized`, in front of `selects::lowered` | [selectconstants](selectconstants.md) |
 | selectiondag | SelectionDAG: value types, opcodes, the node arena, `getNode` with CSE and constant folding (pin `SelectionDAG.cpp`), and the builder that makes one DAG per block of MIR (pin `SelectionDAGBuilder.cpp`, scalar subset). | Nothing runs it yet but the tests and the shadow harness (sdag-d). The | [selectiondag](selectiondag.md) |
 | selects | Turns each MIR `select` into a branch around an empty block and a phi, where the target has no conditional move. | Once per program in `driver::optimized`, after `fpconvert` and before the | [selects](selects.md) |

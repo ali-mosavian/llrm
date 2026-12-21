@@ -7,7 +7,7 @@ Audience: an engineer asking which phase made a register or slot in the final co
 | `ParallelCopy` | writes each phi copy group in an order that computes it ([coalescing-and-copies](coalescing-and-copies.md#after-allocation)) |
 | `Prologue` | reserves the frame the spiller asked for. `assemble::phased_to` skips it: `masm` writes the prologue from the frame's reserve |
 | `Peephole` | rewrites that depend on final registers, repeated to a fixed point: `regthrash`, `copyprop`, `copysink`, `spillforward`, `postrasink`, ... ([backend](../../optimizations/backend/readme.md)) |
-| `LoopSlots` | [spill traffic in loops](#spill-traffic) |
+| `PostRaLicm` | [spill traffic in loops](#spill-traffic) |
 | `Scheduler` | orders fully allocated instructions for the CPU's pipeline |
 | `ControlFlow` | block order and redundant jumps: the physical order decides which explicit edge falls through |
 
@@ -15,7 +15,7 @@ Then, outside the phase list, `masm` builds the procedure: the prologue and epil
 
 ## Spill traffic
 
-`LoopSlots` runs once spill traffic is final and hoists a loop's invariant loads, of a spill slot or a constant (a segment register included), to the loop's entry edges. It used to give a loop's word-wide spill slots registers the loop left free as well; that step is retired (see the header of `loopslots.rs`: neutral at m16 executed instructions, corpus a little smaller).
+`PostRaLicm`, the pin's post-allocation MachineLICM, runs once spill traffic is final and loads a loop's invariant spill slots and constants (segment registers too) before the loop.
 
 `spillforward` has already removed the reloads a register holds ([rematerialization-and-forwarding](rematerialization-and-forwarding.md#forwarding)).
 

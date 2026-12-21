@@ -493,7 +493,7 @@ mod tests {
         let kept = "EarlyTailDuplicate OptimizePHIs DeadMachineInstructionElim SharedConstants ProcessImplicitDefs MachineCombiner \
             MachineLICM IvShare IvZero MachineCSE MachineSink PeepholeOptimizer DeadMachineInstructionElim \
             LiveRangeShrink PhiElimination FixedCopies TwoAddress JoinStackPointer Coalescer MachineScheduler ColdReadCopies RegAlloc ParallelCopy ReserveCallFrame Prologue LateCleanup Peephole \
-            LoopSlots PostRaLicm Scheduler BranchFolder ControlFlow CopyPropagation LateFused";
+            PostRaLicm Scheduler BranchFolder ControlFlow CopyPropagation LateFused";
         assert_eq!(names, kept.split_whitespace().collect::<Vec<_>>(), "the phases arm64 runs");
         assert_eq!(names.len(), build(&[]).len() - omitted.len(), "an omitted phase is one the registry has");
         for (name, why) in Arm64.omitted_phases() {

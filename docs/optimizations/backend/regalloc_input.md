@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/regalloc_input.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/regalloc_input.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/regalloc_input.rs sha256:4904a5cb9712ee6d118876ff64d17aae08864e512bb288d53a085577888f3b0f -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/regalloc_input.rs sha256:7824819f1bf9a61004f1a87840b253f5ad3e52c33ad920734802e394fa5b3953 -->
 
 # regalloc_input
 
@@ -45,6 +45,6 @@ None: a test-support module with no transformation of its own. Its callers
 show the LIR it hands over; read `lirtext.rs` for the text format.
 
 ## Used by
-Tests of [`crate::backend::allocate`](allocate.md), `crate::backend::ssaspill`,
-[`crate::backend::loopslots`](loopslots.md) and the jumps and total-allocation test files.
+Tests of [`crate::backend::allocate`](allocate.md), `crate::backend::ssaspill`
+and the jumps and total-allocation test files.
 Compiled only under `cfg(test)`.

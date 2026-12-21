@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/peephole.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/peephole.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/peephole.rs sha256:4c12b792a44d519ef73514c1f6308e9b36babd418fc248e0f405b8e9d1de2397 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/peephole.rs sha256:5bf485772f66f601884540a42eb60cef1b6a36b3cf878692f3d9903ed732561d -->
 
 # peephole
 
@@ -103,7 +103,7 @@ From `ISEL_DUMP=1` of a C countdown loop compiled with `llrm-cc -O2 -m16`:
 the `ParallelCopy` and `Peephole` stages.
 
 ## Runs
-Once per body, as the machine phase after `prologue` and before `loopslots`
+Once per body, as the machine phase after `prologue` and before `postralicm`
 (`flow::machine_with`), in every machine of every candidate allocation.
 There is no flag to turn it off; at -O1 and up it runs the same rounds, as
 gcc's `-fpeephole2` does.

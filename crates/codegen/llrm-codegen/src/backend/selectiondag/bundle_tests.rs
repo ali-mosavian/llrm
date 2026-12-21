@@ -245,6 +245,45 @@ mod libcall_shape {
         }
     }
 
+    /// A routine the legalizer calls with an x87 operand and result was refused
+    /// (`tanl`: "convert node to libcall"): the argument is a store of the
+    /// extended real to the stack, and the result is read from the x87 stack
+    /// top, not from `xmm0` where SysV x86-64 returns a `double`.
+    #[test]
+    fn a_c_library_call_places_an_x87_value_as_a_source_call_does() {
+        use super::super::dag::NodeData;
+        use super::super::isd::ISD;
+        use super::super::mvt::MVT;
+        let f80 = EVT::Simple(MVT::F80);
+        let cases: [(&dyn llrm_target::Target, EVT); 2] =
+            [(&llrm_x86_m32::M32, EVT::I32), (&llrm_x86_m64::M64, EVT::I64)];
+        for (arch, pointer) in cases {
+            let mut dag = dag();
+            let env = CallEnv { arch, pointer, call: super::super::builder::LoweringNodes::installed().call.unwrap() };
+            let x = arg(&mut dag, f80, 1);
+            let result = super::super::libcall::c_lib_call(&mut dag, &env, "tanl", None, &[x], f80)
+                .unwrap_or_else(|| panic!("{}: no call", arch.name()));
+            assert_eq!(dag.value_type(result), f80);
+            let top = arch.x87_stack_top().expect("an x87 target");
+            let reads: Vec<_> = dag
+                .nodes()
+                .iter()
+                .filter_map(|node| match node.data {
+                    NodeData::PhysReg(reg) if node.opcode == ISD::Register => Some(reg),
+                    _ => None,
+                })
+                .collect();
+            assert!(reads.contains(&top), "{}: the result is not read from the x87 top", arch.name());
+            let stored = dag
+                .nodes()
+                .iter()
+                .any(
+                    |node| node.opcode == ISD::Store && matches!(node.data, NodeData::Mem(info) if info.mem_vt == f80),
+                );
+            assert!(stored, "{}: the argument is not stored to the stack", arch.name());
+        }
+    }
+
     /// `pin_register` answers from a table made once (a scan of 200 numbers a
     /// query cost 81 K Ir a call in memory_expansion); it is `phys_reg`'s
     /// inverse and, where two numbers name one register, the lower one, as

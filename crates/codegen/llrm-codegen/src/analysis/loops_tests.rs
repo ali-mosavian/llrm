@@ -241,7 +241,7 @@ fn nest(depth: i64) -> Vec<LirBlock> {
 
 /// Every loop's body was a flood from its latch that took in the loops inside
 /// it again: a nest of d loops took d times its blocks, 5 deep in quicksort
-/// -O3 at 4.4 times the body (frequency, depths, coalesce, loopslots each paid
+/// -O3 at 4.4 times the body (frequency, depths, coalesce, postralicm each paid
 /// it). The forest takes each block once.
 #[test]
 fn test_the_forest_visits_each_block_once_however_deep_the_nest() {

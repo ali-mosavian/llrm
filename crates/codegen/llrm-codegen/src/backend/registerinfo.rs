@@ -28,7 +28,7 @@
 //!
 //! # Used by
 //! [`crate::backend::allocate`], [`crate::coalescer::pass`],
-//! [`crate::backend::liveness`], [`crate::backend::loopslots`],
+//! [`crate::backend::liveness`], [`crate::backend::postralicm`],
 //! [`crate::backend::masm`], [`crate::backend::objbuild`] and the peephole.
 
 pub use llrm_lir::registers::{Entry, FRAME, Info, RegId, Regs, STACK, class};

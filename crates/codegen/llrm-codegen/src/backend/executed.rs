@@ -415,7 +415,7 @@ mod tests {
     }
 
     /// Spill traffic was only visible inside loops, weighted by depth, before
-    /// loopslots promoted any of it: nothing measured what finally executes.
+    /// any of it was hoisted: nothing measured what finally executes.
     #[test]
     fn test_reloads_stores_and_remats_are_counted_apart() {
         let ax = Loc::Reg(Reg { register: RegId::AX, width: 2 });
