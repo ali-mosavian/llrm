@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/registerinfo.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/registerinfo.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/registerinfo.rs sha256:02eafa3a5eb7d0ee4dd8184fed16eea7e70889e6b3e44d5174587d124094d379 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/registerinfo.rs sha256:8c8203ef7a539e415a5a8647237893e073ba3524ad758366f21a2871b3201afd -->
 
 # registerinfo
 
@@ -33,5 +33,5 @@ None: it holds re-exports, so there is no before and after. Read
 
 ## Used by
 [`crate::backend::allocate`](allocate.md), `crate::coalescer::pass`,
-[`crate::backend::liveness`](liveness.md), [`crate::backend::loopslots`](loopslots.md),
+[`crate::backend::liveness`](liveness.md), [`crate::backend::postralicm`](postralicm.md),
 [`crate::backend::masm`](masm.md), [`crate::backend::objbuild`](objbuild.md) and the peephole.

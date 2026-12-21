@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/liveness.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/liveness.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/liveness.rs sha256:d99f9d687601644606008c451bc953ad79cd4e291438cb97de848da7dec4526d -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/liveness.rs sha256:01944228926f7ec653e9fd88ffce31a336e3a5f4d3cb84f0cf2ecc3293c5aa04 -->
 
 # liveness
 
@@ -50,4 +50,4 @@ assert them without printing. See `lanes.rs` for the lane model.
 ## Used by
 `peephole` and the sub-passes it runs (`regthrash`, `copysink`,
 `postrasink`, `exactaddress`, `upperzero`, `sharedstores`, `machinedce`),
-`loopslots`, and the peephole rule walker (`peep/walk`).
+`postralicm`, and the peephole rule walker (`peep/walk`).

@@ -18,8 +18,7 @@ use crate::backend::frame::Frame;
 use crate::backend::target::Segments;
 use crate::backend::verify::{self, Malformed};
 use crate::backend::{
-    allocate, farcall, floatalloc, floatassign, jumps, loopslots, parcopy, peephole, phielim, prologue, schedule,
-    twoaddr,
+    allocate, farcall, floatalloc, floatassign, jumps, parcopy, peephole, phielim, prologue, schedule, twoaddr,
 };
 use crate::coalescer::pass::Coalescer;
 use crate::model::lir::LirBody;
@@ -61,7 +60,6 @@ pub fn machine<'a>(
 /// The phases -O0 leaves out: each only makes code better.
 const UNOPTIMIZED: &[&str] = &[
     "EarlyTailDuplicate",
-    "LoopSlots",
     "PostRaLicm",
     "Scheduler",
     "Coalescer",
@@ -162,7 +160,6 @@ const SLOTS: &[(&str, &str)] = &[
     ("Peephole", "peephole@14"),
     ("FixupBW", "fixupbw@14"),
     ("FixupLEAs", "fixupleas@14"),
-    ("LoopSlots", "loopslots@15"),
     ("PostRaLicm", "postralicm@15"),
     ("Scheduler", "schedule@16"),
     ("BranchFolder", "jumps@17"),
@@ -461,10 +458,12 @@ pub fn machine_with<'a>(
             size: target.size,
             ..Default::default()
         }),
-        // Once spill traffic is final: which slots a loop still reaches.
-        Box::new(loopslots::LoopSlots::new(frame.clone(), target, registers.slot as u32, classes)?),
-        // The pin's post-allocation MachineLICM.
-        Box::new(crate::backend::postralicm::PostRaLicm { classes: Rc::clone(classes) }),
+        // The pin's post-allocation MachineLICM, once spill traffic is final.
+        Box::new(crate::backend::postralicm::PostRaLicm {
+            frame: frame.clone(),
+            classes: Rc::clone(classes),
+            size: target.size || target.min_size,
+        }),
         // Scheduling may only move fully allocated machine occurrences.
         Box::new(schedule::Scheduler::new(target)?),
         // The pin's BranchFolderPass, which runs before TailDuplicatePass.

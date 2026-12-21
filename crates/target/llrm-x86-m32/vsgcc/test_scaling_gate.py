@@ -306,16 +306,13 @@ def test_decide_stays_below_cubic_in_the_blocks_of_one_function(tmp_path):
     assert big <= 3.1 * small + 5.0, f"{small:.1f} -> {big:.1f} Minstr"
 
 
-def test_loopslots_asks_each_instruction_once_not_once_for_each_loop_around_it(tmp_path):
-    """`lir loopslots` worked out each instruction's effect on the frame and its registers, and whether it fits a slot in a register, for
-    every loop around it: on `nest` at N=128 (a loop around the innermost instructions N deep) it cost 1,025 Minstr. Each is now worked
-    out once for the body: 395 Minstr. The step is still quadratic in the depth, each loop gathering its blocks' slots (3.7x a doubling), so
-    the bound is on the cost."""
+def test_postralicm_asks_each_instruction_once_a_loop_around_it(tmp_path):
+    """The step that moves a loop's constants and reloads out once found each instruction's effect again for every register it asked
+    about: on `nest` at N=128 (a loop around the innermost instructions N deep) it cost 1,025 Minstr. It asks once a loop: 40 Minstr."""
     source = tmp_path / "nest_128.c"
     source.write_text(scaling.AXES["nest"](128))
     own = gate.own_work(gate.levels_time.command("llrm", "O2", source))
-    # Header copy on by default (docs/reference/levels.md): the cost is the same step as without it (x3.77 a doubling, x3.73 without), bound at what it reads.
-    assert own["lir loopslots"] <= 930, f"{own['lir loopslots']:.1f} Minstr"
+    assert own["lir postralicm"] <= 60, f"{own['lir postralicm']:.1f} Minstr"
 
 
 def test_the_inliner_splices_the_callers_sites_in_one_scan_and_interprocedural_stays_near_linear_in_the_callers(tmp_path):
