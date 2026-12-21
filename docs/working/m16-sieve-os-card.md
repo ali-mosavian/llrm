@@ -14,3 +14,13 @@ ow's 111 B is reproduced from its own listing with the bench's flags. Each part 
 The kernel is +18 B in all: the four parts sum to +16, and +2 is net elsewhere in it. `main` is 9 B smaller than ow's, so the cell is +9 B.
 
 SD103 off at -Os gives the pin's shape (rotated inner loop, latch last, no `jmp`) but 126 B against 120: SD103 stays.
+
+## 2026-12-21: the return through a phi
+
+Re-measured at bd331706f4: still 120 B against ow's 111, the only m16 -Os cell above the best. Per function, `bench_sieve` is 100 B against ow's 82 and `main` 20 B against 29.
+
+`(count << 16) ^ sum` is made in the loop's exit block. The split into DX:AX happens in the return block, after a phi that also takes 0 from the early exits, so no DAG combine sees the shift, the xor and the split together. ow keeps the sum as a 16-bit pair and returns with `xor dx, bx` (2 B); ours spends 14 B (`shl ebx, 16; xor ebx, eax; shld edx, ebx, 16; mov ax, bx`).
+
+Carrying the phi as two 16-bit halves, as LLVM does for an illegal i32, would break the m16 32-bit rule and still give 112 B: refused 2026-12-21.
+
+Above the best by 9 B at 1 site, from the m16 ABI's structure. The cell stays on the owed list: this card is not a waiver.
