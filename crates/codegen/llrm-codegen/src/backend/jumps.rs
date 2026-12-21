@@ -268,8 +268,7 @@ pub fn optimized_folded(
         cpu.tail_dup_hot(),
         cpu.loop_top_clocks(),
         epilogue,
-        (cpu.operations.ext_tsp_for_size && !llrm_support::env_flag!("LLRM_NO_EXT_TSP"))
-            .then_some(cpu.operations.ext_tsp_by_frequency),
+        cpu.operations.ext_tsp_for_size && !llrm_support::env_flag!("LLRM_NO_EXT_TSP"),
         goto_copies,
     )?);
     // Tail duplication before the merge, as LLVM places with it: after, the
@@ -291,8 +290,7 @@ pub fn optimized_folded(
             cpu.tail_dup_hot(),
             cpu.loop_top_clocks(),
             epilogue,
-            (cpu.operations.ext_tsp_for_size && !llrm_support::env_flag!("LLRM_NO_EXT_TSP"))
-                .then_some(cpu.operations.ext_tsp_by_frequency),
+            cpu.operations.ext_tsp_for_size && !llrm_support::env_flag!("LLRM_NO_EXT_TSP"),
             goto_copies,
         )?);
     }
@@ -587,11 +585,11 @@ fn _placed(
     hot: Option<placement::HotTailDup>,
     epilogue: usize,
 ) -> Result<LirBody, masm::Unprintable> {
-    _placed_ext(body, size, aggressive, tail_dup, hot, None, epilogue, None, true)
+    _placed_ext(body, size, aggressive, tail_dup, hot, None, epilogue, false, true)
 }
 
 /// `_placed`, with the size order of `-apply-ext-tsp-for-size` where
-/// `ext_tsp` and `size`; `Some(true)` weighs it by static frequency.
+/// `ext_tsp` and `size`.
 fn _placed_ext(
     body: &LirBody,
     size: bool,
@@ -600,7 +598,7 @@ fn _placed_ext(
     hot: Option<placement::HotTailDup>,
     top: Option<placement::TopClocks>,
     epilogue: usize,
-    ext_tsp: Option<bool>,
+    ext_tsp: bool,
     goto_copies: bool,
 ) -> Result<LirBody, masm::Unprintable> {
     let explicit = _explicit(body)?;
@@ -622,7 +620,7 @@ pub fn placed_explicit(
     hot: Option<placement::HotTailDup>,
     top: Option<placement::TopClocks>,
     epilogue: usize,
-    ext_tsp: Option<bool>,
+    ext_tsp: bool,
     goto_copies: bool,
 ) -> LirBody {
     let natural = loopy::loops(&explicit, Some(body.entry));

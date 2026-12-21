@@ -102,7 +102,7 @@ pub(crate) fn order(
     let mut body = LirBody::new("f", 0, lir.clone(), Default::default(), Default::default());
     body.odds =
         BlockOdds { taken: odds.iter().map(|(&(from, to), &share)| ((from as i64, to as i64), share)).collect() };
-    let placed = placed_explicit(&body, lir, size, false, Some(tail_dup_size(size)), None, None, 0, None, !size);
+    let placed = placed_explicit(&body, lir, size, false, Some(tail_dup_size(size)), None, None, 0, false, !size);
     let number = |one: &Insn| {
         one.what
             .as_ref()

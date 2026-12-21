@@ -1981,10 +1981,6 @@ pub struct OperationCosts {
     /// ships off. DEVIATE EXT-TSP-SIZE (owner x86-m32, exit 2027-03-12; m16
     /// since 2026-12-21, review 2027-01-14).
     pub ext_tsp_for_size: bool,
-    /// With `ext_tsp_for_size`: weigh blocks and jumps by their static
-    /// frequency (the profile path of `applyExtTsp`) instead of unit counts,
-    /// so a hot loop keeps its fall-throughs and only cold code packs for size.
-    pub ext_tsp_by_frequency: bool,
 }
 
 impl OperationCosts {
@@ -2166,7 +2162,6 @@ impl Default for OperationCosts {
             cache_line: 0,
             line_fill_clocks: 0,
             ext_tsp_for_size: false,
-            ext_tsp_by_frequency: false,
         }
     }
 }
