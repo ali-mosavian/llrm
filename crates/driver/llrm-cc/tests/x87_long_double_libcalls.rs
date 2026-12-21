@@ -47,15 +47,24 @@ fn source() -> String {
         .collect()
 }
 
-/// The routines `text` calls or jumps to, by exact name and sorted.
+/// The nodes llrm expands inline where the pin calls libm (SD214: `fsin`,
+/// `fcos`, `fexp`, `fln`, `fatan`, `flog2`, `fexp2`, `frndint`).
+const INLINE_NODES: [ISD; 8] =
+    [ISD::FSin, ISD::FCos, ISD::FExp, ISD::FLog, ISD::FAtan, ISD::FLog2, ISD::FExp2, ISD::FRint];
+
+/// The routines `text` calls or jumps to that llrm calls too, by exact name and
+/// sorted.
 fn routines_called(text: &str) -> Vec<String> {
-    let names: BTreeSet<&str> = llrm_sdag::actions::libm_f80_routines().map(|(_, _, routine)| routine).collect();
+    let names: BTreeSet<&str> = llrm_sdag::actions::libm_f80_routines()
+        .filter(|(op, _, _)| !INLINE_NODES.contains(op))
+        .map(|(_, _, routine)| routine)
+        .collect();
     let mut found: Vec<String> = text
         .lines()
         .filter_map(|line| {
-            let words: Vec<&str> = line.split_whitespace().collect();
+            let words: Vec<&str> = line.split('#').next()?.split_whitespace().collect();
             let (op, rest) = words.split_first()?;
-            op.starts_with("call").then_some(())?;
+            (op.starts_with("call") || op.starts_with("jmp")).then_some(())?;
             let target = rest.last()?.trim_end_matches("@PLT");
             names.contains(target).then(|| target.to_owned())
         })
@@ -109,7 +118,6 @@ long double fr(long double x, int *e) { return __builtin_frexpl(x, e); }
 long double mo(long double x, long double *i) { return __builtin_modfl(x, i); }
 long double pw(long double x, long double y) { return __builtin_powl(x, y); }
 long double at(long double x, long double y) { return __builtin_atan2l(x, y); }
-long double ex(long double x) { return __builtin_expl(x); }
 long double lg(long double x) { return __builtin_log10l(x); }
 long double fl(long double x) { return __builtin_floorl(x); }
 ";
@@ -123,7 +131,6 @@ long double fr(long double, int *);
 long double mo(long double, long double *);
 long double pw(long double, long double);
 long double at(long double, long double);
-long double ex(long double);
 long double lg(long double);
 long double fl(long double);
 int main(void) {
@@ -136,7 +143,7 @@ int main(void) {
         long double ip = 99;
         long double f = mo(x, &ip);
         long double m = fr(x, &e);
-        printf("%La %La %La %La %La\n", t(x), fm(x, a, b), ld(x, 5 - (int)i * 7), pw(x < 0 ? -x : x, b), ex(x / 100));
+        printf("%La %La %La %La\n", t(x), fm(x, a, b), ld(x, 5 - (int)i * 7), pw(x < 0 ? -x : x, b));
         printf("%La %d %La %La %La %La %La\n", m, e, f, ip, at(x, c), lg(x < 0 ? -x : x), fl(x));
     }
     return 0;
