@@ -31,8 +31,8 @@
 //!    bound, which LFTR left.
 //! 5. `exitsink::sunk`: final updates only exit phis read move to the exits.
 //!    `invariantsink::sunk` (`sinkUnusedInvariants`): a loop preheader's values
-//!    the loop does not read move to its exit (wasm only:
-//!    `Tti::sinks_unused_invariants`).
+//!    the loop does not read move to its exit, unless the target opts out
+//!    (`Tti::sinks_unused_invariants`).
 //!
 //! # Example
 //! Step 1, the widening, on `for (unsigned short i = 0; i < n; ++i) a[i] = 1`
@@ -330,9 +330,9 @@ impl FunctionPass for IndVars {
         let shape = analyses.get::<cfg::Shape>(unit.context, unit.layout, unit.function);
         let loops = &shape.loops;
         let sunk = crate::exitsink::sunk(unit.function, loops);
-        // `sinkUnusedInvariants`, the last step of the pin's run; opt-in per
-        // target (`Tti::sinks_unused_invariants`).
-        let sunk = outer.target().tti().is_some_and(|tti| tti.sinks_unused_invariants())
+        // `sinkUnusedInvariants`, the last step of the pin's run; a target may
+        // opt out (`Tti::sinks_unused_invariants`).
+        let sunk = outer.target().tti().is_some_and(|tti| tti.sinks_unused_invariants(self.size))
             && crate::invariantsink::sunk(unit.context, outer.callees(), &outer.globals, unit.function, loops)
             || sunk;
         // The pin deletes what an edit stopped reading as it goes; a sweep of

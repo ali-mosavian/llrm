@@ -64,14 +64,13 @@
 //! %r = add i16 %p, 5                   ==>   (uses of %r read %q)
 //! ```
 
-use llrm_mir::apfloat::{ApFloat, IEEE_DOUBLE, IEEE_SINGLE};
 use llrm_mir::constantfolding;
 use llrm_mir::context::{Constant, ConstantKind};
 use llrm_mir::edit::Position;
 use llrm_mir::module::{BlockId, InstId, Operand, ValueDef};
 use llrm_mir::opcode::{BinaryOp, CastOp, Flags, IntPredicate, Opcode};
 use llrm_mir::simplify::{simplify_binop_operands, simplify_instruction_operands_at};
-use llrm_mir::types::{FloatKind, Type, TypeId};
+use llrm_mir::types::{Type, TypeId};
 use llrm_mir::valuetracking::context::is_implied_condition_cmp;
 use llrm_mir::valuetracking::guarantee::is_guaranteed_to_transfer_execution_to_successor_range;
 use llrm_mir::valuetracking::pattern::{self, CmpPredicate, Side};
@@ -623,17 +622,7 @@ impl Combiner<'_> {
             BinaryOp::UDiv | BinaryOp::SDiv if allow_rhs_constant => self.int(ty, 1),
             BinaryOp::FAdd | BinaryOp::FMul => {
                 let Type::Float(kind) = *self.context.types.get(ty) else { return None };
-                let sem = match kind {
-                    FloatKind::Float => IEEE_SINGLE,
-                    FloatKind::F128 => llrm_mir::apfloat::IEEE_QUAD,
-                    _ => IEEE_DOUBLE,
-                };
-                let value =
-                    if op == BinaryOp::FAdd { ApFloat::get_zero(sem, true) } else { ApFloat::get_one(sem, false) };
-                let kind = match kind {
-                    FloatKind::F128 => ConstantKind::Float128(value.to_bits()),
-                    _ => ConstantKind::Float(value.to_bits() as u64),
-                };
+                let kind = ConstantKind::float(kind, if op == BinaryOp::FAdd { -0.0 } else { 1.0 });
                 Operand::Constant(self.context.constant(Constant { ty, kind }))
             }
             _ => return None,
