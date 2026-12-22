@@ -52,6 +52,42 @@ fn test_guaranteed_not_to_be_poison_or_undef_matches_llvm() {
     assert_eq!(dump(text), EXPECTED);
 }
 
+/// A conversion is an `FPMathOperator`: `nnan` or `ninf` on it can make poison,
+/// which it was not said to (`canCreateUndefOrPoison`).
+#[test]
+fn nnan_on_a_conversion_can_make_poison() {
+    let text = "define void @f(i32 noundef %n, float noundef %x) {
+b0:
+  %a = sitofp i32 %n to double
+  %b = sitofp nnan i32 %n to double
+  %c = fpext float %x to double
+  %d = fpext ninf float %x to double
+  ret void
+}
+";
+    assert_eq!(dump(text), "f 0 gp=11\nf 1 gp=11\nf 2 gp=11\nf 3 gp=01\nf 4 gp=11\nf 5 gp=01\n");
+}
+
+/// A literal struct or an array of one float type takes fast-math flags as the
+/// float does: `nnan` on a `select` of a struct was read as making no poison.
+#[test]
+fn nnan_on_an_aggregate_of_floats_can_make_poison() {
+    let select = |flag: &str, ty: &str| {
+        format!(
+            "define void @f(i1 noundef %c, {ty} noundef %a, {ty} noundef %b) {{
+b0:
+  %s = select {flag} i1 %c, {ty} %a, {ty} %b
+  ret void
+}}
+"
+        )
+    };
+    for ty in ["{ double, double }", "[2 x <2 x float>]", "<2 x float>"] {
+        assert_eq!(dump(&select("", ty)), "f 0 gp=11\nf 1 gp=11\nf 2 gp=11\nf 3 gp=11\n", "{ty}");
+        assert_eq!(dump(&select("nnan", ty)), "f 0 gp=11\nf 1 gp=11\nf 2 gp=11\nf 3 gp=01\n", "{ty}");
+    }
+}
+
 const EXPECTED: &str = "args 0 gp=11
 args 1 gp=00
 args 2 gp=11

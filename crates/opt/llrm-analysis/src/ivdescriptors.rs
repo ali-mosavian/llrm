@@ -39,6 +39,7 @@ use llrm_mir::loopinfo::Loop;
 use llrm_mir::module::{BlockId, Function, InstId, Operand, ValueDef};
 use llrm_mir::opcode::{BinaryOp, Flags, FloatPredicate, IntPredicate, Opcode};
 use llrm_mir::types::{Type as MirType, TypeId};
+use llrm_mir::valuetracking::guarantee::is_fp_math_operator;
 use llrm_mir::valuetracking::known::compute_known_bits;
 use llrm_mir::valuetracking::pattern::{IntrinsicId, call_intrinsic};
 use llrm_mir::valuetracking::signbits::compute_num_sign_bits;
@@ -367,23 +368,12 @@ impl<'a, 'b> Ctx<'a, 'b> {
         self.instruction(phi).operands.chunks(2).find(|pair| pair[1] == Operand::Block(block)).map(|pair| pair[0])
     }
 
-    /// `FPMathOperator`: an instruction with fast-math flags.
+    /// `isa<FPMathOperator>`.
     fn is_fp_math_operator(
         &self,
         inst: InstId,
     ) -> bool {
-        let instruction = self.instruction(inst);
-        let float = |ty: TypeId| matches!(self.cx.context.types.get(ty), MirType::Float(_));
-        match instruction.opcode {
-            Opcode::Binary(op) => {
-                matches!(
-                    op,
-                    BinaryOp::FAdd | BinaryOp::FSub | BinaryOp::FMul | BinaryOp::FDiv | BinaryOp::FRem
-                )
-            }
-            Opcode::FCmp(_) | Opcode::Select | Opcode::Phi | Opcode::Call(_) => float(instruction.ty),
-            _ => false,
-        }
+        is_fp_math_operator(&self.cx.context.types, self.instruction(inst))
     }
 
     /// `isFMulAddIntrinsic`.
