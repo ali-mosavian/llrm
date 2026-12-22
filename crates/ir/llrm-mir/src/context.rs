@@ -2,7 +2,9 @@
 
 use std::cell::RefCell;
 
+use crate::apfloat::{ApFloat, IEEE_DOUBLE, IEEE_QUAD};
 use crate::arena::Arena;
+use crate::fpclass::RoundingMode;
 use crate::hash::HashMap;
 use crate::opcode::{BinaryOp, CastOp};
 use crate::types::{FloatKind, Type, TypeId, Types};
@@ -53,6 +55,23 @@ pub enum ConstantKind {
 }
 
 impl ConstantKind {
+    /// `ConstantFP::get(Ty, double)`: the value of `kind` nearest `number`, in
+    /// the form the type holds.
+    pub fn float(
+        kind: FloatKind,
+        number: f64,
+    ) -> ConstantKind {
+        match kind {
+            FloatKind::Float => ConstantKind::Float(u64::from((number as f32).to_bits())),
+            FloatKind::Double | FloatKind::X86Fp80 => ConstantKind::Float(number.to_bits()),
+            FloatKind::F128 => {
+                let mut value = ApFloat::from_bits(IEEE_DOUBLE, u128::from(number.to_bits()));
+                value.convert(IEEE_QUAD, RoundingMode::NearestTiesToEven);
+                ConstantKind::Float128(value.to_bits())
+            }
+        }
+    }
+
     /// +0.0 of a float type, in the form the type holds: an `fp128` is never
     /// `Float`.
     pub fn float_zero(kind: FloatKind) -> ConstantKind {
@@ -335,4 +354,23 @@ pub fn signed(
 ) -> i128 {
     let shift = 128 - width.min(128);
     ((bits << shift) as i128) >> shift
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 1.0 and the nearest value to 0.1, in each type's own form. An `fp128`
+    /// took the 64 bits of the double (`x / x` and `x + x + x` of a 128-bit
+    /// `long double` read a number near zero).
+    #[test]
+    fn a_float_constant_takes_the_form_of_its_type() {
+        let float = ConstantKind::float;
+        assert_eq!(float(FloatKind::Float, 0.1), ConstantKind::Float(0x3DCC_CCCD));
+        assert_eq!(float(FloatKind::Double, 0.1), ConstantKind::Float(0x3FB9_9999_9999_999A));
+        assert_eq!(float(FloatKind::X86Fp80, 0.1), ConstantKind::Float(0x3FB9_9999_9999_999A));
+        assert_eq!(float(FloatKind::F128, 1.0), ConstantKind::Float128(0x3FFF << 112));
+        assert_eq!(float(FloatKind::F128, -0.0), ConstantKind::Float128(1 << 127));
+        assert_eq!(float(FloatKind::F128, 0.1), ConstantKind::Float128(0x3FFB_9999_9999_9999_A000_0000_0000_0000));
+    }
 }

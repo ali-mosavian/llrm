@@ -98,11 +98,19 @@ fn a6_stays_with_the_call_target_when_a_callee_is_called_often() {
 }
 
 /// DEVIATE M68K-LICM-LIMIT: counting `%a6` in the hoist limit (the pin's 9)
-/// held `move.l #65535, %a5` across the loops of early_exit_index -O2 and saved
-/// one more register: +4 B (known_loads_walks -O3: +210 B).
+/// lets the shared `MachineLICM` hoist one more address than the loop keeps in
+/// a register, so one more `lea` is stored to the frame and reloaded (twelve
+/// hoisted symbols: two spills, 42 B more, against one). The input used to be
+/// an early-exit loop nest whose constant sat in `%a5`; the pin's
+/// `sinkUnusedInvariants` now changes that nest's register use, so this loop
+/// has no preheader value to sink.
 #[test]
-fn the_hoist_limit_does_not_count_a6_so_a_constant_is_not_held_in_a_saved_register() {
-    let out =
-        assembly(include_str!("../data/early_exit_index.ll"), cpu_of("68000").unwrap(), Level::O2).expect("compiles");
-    assert!(!out.contains("#65535, %a"), "a constant is held in an address register:\n{out}");
+fn the_hoist_limit_does_not_count_a6_so_a_hoisted_address_is_not_spilled_one_more_time() {
+    let out = assembly(&stores_in_a_loop("", ""), cpu_of("68000").unwrap(), Level::O2).expect("compiles");
+    let spills = out
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("move.l").map(str::trim))
+        .filter(|operands| operands.starts_with("%a") && operands.ends_with("%sp)"))
+        .count();
+    assert!(spills <= 1, "{spills} address registers stored to the frame:\n{out}");
 }

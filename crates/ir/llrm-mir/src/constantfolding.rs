@@ -2416,11 +2416,7 @@ fn constant_fold_float_call1(
     if libm && (!result.is_finite() || (result.abs() < f64::MIN_POSITIVE && value != 0.0 && result != 0.0)) {
         return None;
     }
-    let bits = match kind {
-        FloatKind::Double => result.to_bits(),
-        _ => u64::from((result as f32).to_bits()),
-    };
-    Some(context.constant(Constant { ty, kind: ConstantKind::Float(bits) }))
+    Some(context.constant(Constant { ty, kind: ConstantKind::float(*kind, result) }))
 }
 
 /// `lrint` of an integral float constant that fits `ty`: the integer, whatever

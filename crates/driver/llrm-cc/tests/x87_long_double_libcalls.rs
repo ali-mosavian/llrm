@@ -27,9 +27,9 @@ const ROWS: [(&str, &[&str], &[&str]); 2] = [
 /// One function per routine of the table, named by it, calling the builtin of
 /// its shape: what the operands and the result are is the node's.
 fn source() -> String {
-    llrm_sdag::actions::libm_f80_routines()
+    llrm_sdag::actions::libm_long_double_routines()
         .map(|(op, operands, routine)| {
-            let name = routine.strip_suffix('l').expect("an f80 routine ends in l");
+            let name = routine.strip_suffix('l').expect("a long double routine ends in l");
             let (result, params, args) = match op {
                 ISD::FLdexp => ("long double", "long double x, int n", "x, n"),
                 ISD::FFrexp => ("long double", "long double x, int *e", "x, e"),
@@ -55,7 +55,7 @@ const INLINE_NODES: [ISD; 8] =
 /// The routines `text` calls or jumps to that llrm calls too, by exact name and
 /// sorted.
 fn routines_called(text: &str) -> Vec<String> {
-    let names: BTreeSet<&str> = llrm_sdag::actions::libm_f80_routines()
+    let names: BTreeSet<&str> = llrm_sdag::actions::libm_long_double_routines()
         .filter(|(op, _, _)| !INLINE_NODES.contains(op))
         .map(|(_, _, routine)| routine)
         .collect();
