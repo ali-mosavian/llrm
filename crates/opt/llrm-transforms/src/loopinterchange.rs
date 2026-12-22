@@ -84,9 +84,11 @@ use llrm_analysis::scev::expr::{Kind, Scev};
 use llrm_analysis::scev::{Cx, ScalarEvolution};
 use llrm_mir::loopinfo::Loop;
 use llrm_mir::module::{BlockId, Function, InstId, Operand};
-use llrm_mir::opcode::{BinaryOp, Flags, IntPredicate, Opcode};
+use llrm_mir::opcode::{Flags, IntPredicate, Opcode};
 use llrm_mir::passes::{self, Analyses, FunctionPass, PreservedAnalyses};
-use llrm_mir::valuetracking::guarantee::{may_read_from_memory, may_throw, may_write_to_memory, will_return};
+use llrm_mir::valuetracking::guarantee::{
+    is_fp_math_operator, may_read_from_memory, may_throw, may_write_to_memory, will_return,
+};
 use llrm_support::hash::HashMap;
 
 use crate::loopinterchange_transform::{InnerReduction, Plan, form_lcssa_recursively, transform};
@@ -756,7 +758,9 @@ impl<'a, 'b> Checker<'a, 'b> {
             | RecurKind::FMulAdd => {
                 for inst in rd.reduction_op_chain(self.cx, phi, l) {
                     let instruction = function.instruction(inst);
-                    if is_fp_math_operator(self.cx, inst) && instruction.flags.contains(Flags::NINF) {
+                    if is_fp_math_operator(&self.cx.context.types, instruction)
+                        && instruction.flags.contains(Flags::NINF)
+                    {
                         has_no_inf.push(inst);
                     }
                 }
@@ -1287,25 +1291,6 @@ impl<'a, 'b> Checker<'a, 'b> {
             }
         }
         true
-    }
-}
-
-/// `isa<FPMathOperator>`.
-fn is_fp_math_operator(
-    cx: &Cx,
-    inst: InstId,
-) -> bool {
-    let instruction = cx.function.instruction(inst);
-    let float = |ty| matches!(cx.context.types.get(ty), llrm_mir::types::Type::Float(_));
-    match instruction.opcode {
-        Opcode::Binary(op) => {
-            matches!(
-                op,
-                BinaryOp::FAdd | BinaryOp::FSub | BinaryOp::FMul | BinaryOp::FDiv | BinaryOp::FRem
-            )
-        }
-        Opcode::FNeg | Opcode::FCmp(_) | Opcode::Select | Opcode::Phi | Opcode::Call(_) => float(instruction.ty),
-        _ => false,
     }
 }
 

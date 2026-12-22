@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -99,6 +100,20 @@ def _bench_builds(target: str, first: str, work: Path) -> dict:
 PRODUCERS = (_run_test_builds, _bench_builds)
 
 
+def exe_bytes(exe: Path) -> int:
+    """The EXE's bytes, less what pads an LE object to whole pages: a code change inside its last 4096 B page left the file's size as it was."""
+    image = exe.read_bytes()
+    header = struct.unpack_from("<I", image, 0x3C)[0] if len(image) >= 0x40 else 0
+    if image[header : header + 2] != b"LE":
+        return len(image)
+    page, objects, count = (struct.unpack_from("<I", image, header + at)[0] for at in (0x28, 0x40, 0x44))
+    padding = 0
+    for index in range(count - 1):  # the last page of the image is stored short
+        used, _, _, _, pages, _ = struct.unpack_from("<6I", image, header + objects + 24 * index)
+        padding += max(0, pages * page - used)
+    return len(image) - padding
+
+
 def measure(targets: list[str], work: Path, jobs: int = 8) -> dict[str, int | str]:
     """Every gated program's -Os EXE bytes, or why it did not build."""
     builds = {}
@@ -113,7 +128,7 @@ def measure(targets: list[str], work: Path, jobs: int = 8) -> dict[str, int | st
             made = build()
         except Exception as error:  # a tool's failure is this program's, not the run's
             made = f"{type(error).__name__}: {error}"
-        return made.stat().st_size if isinstance(made, Path) else REFUSED + str(made).strip()[-300:]
+        return exe_bytes(made) if isinstance(made, Path) else REFUSED + str(made).strip()[-300:]
 
     # the bench runtime is built once, by the first bench program: the rest wait for it in order
     serial = [key for key in builds if "/bench/" in f"/{key}"]

@@ -47,7 +47,9 @@ fn compile(
         .current_dir(dir)
         .env("LLRM_CC_TARGET", "x86_64-linux")
         .env_remove("LLRM_VERIFY")
-        .args(["-m64", level, flag, "-o", output, "a.c"])
+        .arg("-m64")
+        .args(level.split(' '))
+        .args([flag, "-o", output, "a.c"])
         .output()
         .unwrap();
     assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
@@ -56,7 +58,8 @@ fn compile(
 #[test]
 fn bytes_of_a_vector_are_packed_not_stored_one_by_one() {
     let scratch = tempfile::tempdir().unwrap();
-    compile(scratch.path(), KERNEL, "-S", "a.s", "-O2");
+    // Not unrolled, so the counts are one iteration's.
+    compile(scratch.path(), KERNEL, "-fno-unroll-loops", "a.s", "-O2 -S");
     let listing = std::fs::read_to_string(scratch.path().join("a.s")).unwrap();
     let body = listing.split("clamp_row proc").nth(1).unwrap().split("clamp_row endp").next().unwrap();
     // The select mask is compare lanes, which signed packs keep unmasked

@@ -58,6 +58,7 @@ use llrm_mir::module::{BlockId, Function, InstId, Operand, ValueDef};
 use llrm_mir::opcode::{BinaryOp, Flags, Opcode};
 use llrm_mir::passes::{Analyses, FunctionPass, Outer, PreservedAnalyses, Unit};
 use llrm_mir::types::{Type, TypeId};
+use llrm_mir::valuetracking::guarantee::is_fp_math_operator;
 use llrm_mir::valuetracking::{Query, pattern};
 use llrm_support::hash::HashMap;
 
@@ -516,16 +517,7 @@ impl<'a> Reassociator<'a> {
         &self,
         inst: InstId,
     ) -> bool {
-        match self.function.instruction(inst).opcode {
-            Opcode::Binary(op) => {
-                matches!(
-                    op,
-                    BinaryOp::FAdd | BinaryOp::FSub | BinaryOp::FMul | BinaryOp::FDiv | BinaryOp::FRem
-                )
-            }
-            Opcode::FNeg => true,
-            _ => false,
-        }
+        is_fp_math_operator(&self.context.types, self.function.instruction(inst))
     }
 
     /// `isReassociableOp(V, Opcode...)`: `v` is a one-use binary operator of

@@ -10758,12 +10758,13 @@ impl Compiler {
     /// extended precision and the optimizer may keep a variable in a register:
     /// the stored value is made a `round` of itself, which a promoted
     /// variable keeps. One that is exact in its type already loses the round
-    /// in the optimizer (`simplify`'s `exact_in_type`).
+    /// in the optimizer (`simplify`'s `exact_in_type`). A target without an
+    /// extended float evaluates in the type itself, so nothing is rounded.
     fn rounded_store(
         &mut self,
         mut operands: Vec<Operand>,
     ) -> Vec<Operand> {
-        if !self.options.float_store {
+        if !self.options.float_store || self.options.without_extended_float {
             return operands;
         }
         let Some(&Operand::Value(value)) = operands.get(1) else { return operands };
