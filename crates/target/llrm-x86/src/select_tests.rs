@@ -721,6 +721,18 @@ fn test_discarded_x87_result_has_a_register_pop_encoding() {
     assert_eq!(hex(&made(emitted(&what)).code), "ddd8");
 }
 
+/// `fscale` names no operand: st(0) scaled by st(1), and no other pair.
+#[test]
+fn test_a_scale_is_encoded_for_the_top_two_slots_only() {
+    let scale = |dest, source| {
+        sem(Operation::FloatArith, Some("fscale"), vec![st(dest)], vec![st(dest), st(source)], None, false)
+    };
+    assert_eq!(hex(&made(emitted(&scale(0, 1))).code), "d9fd");
+    for (dest, source) in [(0, 0), (0, 2), (1, 0)] {
+        assert!(emitted(&scale(dest, source)).is_none(), "{dest} {source}");
+    }
+}
+
 // tests/test_select_float_stack.py
 #[test]
 fn test_register_arithmetic_preserves_operand_direction() {

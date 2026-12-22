@@ -19,9 +19,10 @@
 //!   `ccc` only): x86-32 Linux writes every call so, and no pin triple does.
 //! - D11: `llvm.sqrt.f64` is `llvm.sqrt.f32` under `no-builtins` too. The pin
 //!   asks its library for `sqrtf`, which has no function there.
-//! - D12: `llvm.exp2(itofp(n))` stays, and `llvm.pow(2, itofp(n))` is it, where
-//!   the target computes `llvm.exp2` in line (`Tti::computes_exp2_in_line`):
-//!   the pin's `llvm.ldexp` is a call. Exit: `llvm.ldexp` in line on the x87.
+//! - D12: DEVIATE LDEXP-IN-LINE (owner x87, exit 2027-03-13, with FLDEXP-X87):
+//!   `llvm.ldexp` is formed too where the target computes it in line
+//!   (`Tti::computes_ldexp_in_line`) and the compile states no `ldexp`: the
+//!   pin's is a call of it.
 
 use llrm_mir::edit::Position;
 use llrm_mir::intrinsics::{FloatBinary, FloatFunction, Intrinsic, mangle};
@@ -543,8 +544,8 @@ pub(super) fn int_to_fp_value(
 }
 
 /// `ldexp(1.0, n)` for `i2f` an `itofp(n)`: `llvm.ldexp` where `intrinsic`
-/// (the call replaced does not access memory), else a call of the routine
-/// the compile states. No intrinsic where `llvm.exp2` is in line (D12).
+/// (the call replaced does not access memory) and the target computes it in
+/// line (D12) or the compile states the routine, else a call of the routine.
 pub(super) fn ldexp_of_int_to_fp(
     unit: &mut Unit,
     site: &Site,
@@ -554,10 +555,10 @@ pub(super) fn ldexp_of_int_to_fp(
 ) -> Option<Operand> {
     // The pin forms the intrinsic under `no-builtins` too.
     let routine = if intrinsic_form {
-        let exp2_in_line = llrm_mir::tti::Ty::of(&unit.context.types, call.ty)
+        let in_line = llrm_mir::tti::Ty::of(&unit.context.types, call.ty)
             .zip(site.tti)
-            .is_some_and(|(ty, tti)| tti.computes_exp2_in_line(ty));
-        if exp2_in_line || !states(site, Family::LDEXP.of(call.kind)) {
+            .is_some_and(|(ty, tti)| tti.computes_ldexp_in_line(ty));
+        if !in_line && !states(site, Family::LDEXP.of(call.kind)) {
             return None;
         }
         None

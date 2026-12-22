@@ -2635,20 +2635,20 @@ impl Tti for X86 {
             || (bits == 64 && !self.quad && self.real_mode.is_none() && !self.wide_divide_libcall.get())
     }
 
+    /// `fscale` (DEVIATE FLDEXP-X87), on a value the x87 holds.
+    fn computes_ldexp_in_line(
+        &self,
+        ty: Ty,
+    ) -> bool {
+        ty == Ty::X87 || (!self.sse2 && ty.is_float())
+    }
+
     /// `FSQRT` is legal on every scalar float: the SSE instruction, or x87's.
     fn have_fast_sqrt(
         &self,
         ty: Ty,
     ) -> bool {
         matches!(ty, Ty::Float | Ty::Double | Ty::X87)
-    }
-
-    /// On a value the x87 holds: SSE2 has no such instruction.
-    fn computes_exp2_in_line(
-        &self,
-        ty: Ty,
-    ) -> bool {
-        ty == Ty::X87 || (!self.sse2 && ty.is_float())
     }
 
     /// `X86TTIImpl::isFCmpOrdCheaperThanFCmpZero`
@@ -3465,11 +3465,11 @@ mod capability_tests {
 
     use super::X86;
 
-    /// The x87 computes `llvm.exp2`; a `double` in an SSE register is a call.
+    /// The x87 has `fscale`; a `double` in an SSE register is a call.
     #[test]
-    fn exp2_is_in_line_on_an_x87_value_only() {
+    fn ldexp_is_in_line_on_an_x87_value_only() {
         let in_line = |cpu: &str| {
-            [Ty::Float, Ty::Double, Ty::X87, Ty::Int(32)].map(|ty| X86::of_cpu(cpu).unwrap().computes_exp2_in_line(ty))
+            [Ty::Float, Ty::Double, Ty::X87, Ty::Int(32)].map(|ty| X86::of_cpu(cpu).unwrap().computes_ldexp_in_line(ty))
         };
         assert_eq!(in_line("i486"), [true, true, true, false]);
         assert_eq!(in_line("x86-64"), [false, false, true, false]);

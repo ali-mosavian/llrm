@@ -237,3 +237,34 @@ long double g(int n) { return __builtin_exp2l(n); }
         }
     }
 }
+
+/// `2**n` without `errno` is one x87 sequence at 16 and 32 bits, and names no
+/// `ldexp` at 16 bits, where no library has it. It was the 18-byte `exp2`
+/// there and `fscale` at 32 bits.
+#[test]
+fn a_power_of_two_is_the_same_x87_sequence_at_16_and_32_bits() {
+    // One at a time: x86-32 merges functions with the same body.
+    const SOURCES: [&str; 4] = [
+        "double f(int n) { return __builtin_exp2(n); }",
+        "double f(int n) { return __builtin_pow(2.0, n); }",
+        "long double f(int n) { return __builtin_exp2l(n); }",
+        "double f(double x, int n) { return __builtin_ldexp(x, n); }",
+    ];
+    let x87 = |target: &str, level: &str, source: &str| -> Vec<String> {
+        let (_, target_flags) = libm_calls::TARGETS.into_iter().find(|(name, _)| *name == target).expect("a target");
+        let text = libm_calls::listing_of(target, target_flags, &["-fno-math-errno", level], source);
+        assert!(!text.contains("ldexp"), "{target} {level}:\n{text}");
+        let names = text.lines().filter_map(|line| line.split_whitespace().next());
+        names.filter(|name| name.starts_with('f') && *name != "f").map(str::to_owned).collect()
+    };
+    if !tools::needs("x86_16-dos") || !tools::needs("x86_32-linux") {
+        return;
+    }
+    for level in ["-O1", "-O2", "-O3", "-Os"] {
+        for source in SOURCES {
+            let wide = x87("x86_32-linux", level, source);
+            assert_eq!(wide.iter().filter(|name| *name == "fscale").count(), 1, "{level} {source}: {wide:?}");
+            assert_eq!(x87("x86_16-dos", level, source), wide, "{level} {source}");
+        }
+    }
+}
