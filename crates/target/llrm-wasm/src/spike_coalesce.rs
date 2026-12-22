@@ -20,7 +20,7 @@ use llrm_spike_mf::tolir::to_lir;
 use llrm_spike_mf::{Inst as MInst, Kind, MFunction, Operand as MOperand, Reg};
 
 use crate::dagisel::generated::instrinfo::{desc, flag};
-use crate::mir::{Function, Operand, VReg, ValType, is_copy};
+use crate::mir::{Function, Inst, Operand, VReg, ValType, is_copy};
 use crate::{REGISTER_INFO, reg};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -166,27 +166,50 @@ pub fn coalesce(f: &mut Function) -> usize {
     // a copy the join made redundant (`CR_Erase`: the register already holds
     // the value, or the copy is dead); the instruction must go too, or its
     // zero is written into the register the join gave to the live value, or
-    // the redundant copy is kept as a store nothing reads.
-    let kept: llrm_support::hash::HashSet<(usize, usize)> = converted
-        .body
-        .blocks
-        .iter()
-        .flat_map(|block| block.insns.iter())
-        .filter_map(|insn| converted.origin.get((insn.at / 2) as usize).copied())
-        .collect();
-    let converted_all: llrm_support::hash::HashSet<(usize, usize)> = converted.origin.iter().copied().collect();
-    for (at, block) in f.blocks.iter_mut().enumerate() {
-        let mut position = 0;
-        block.retain(|inst| {
-            let here = (at, position);
-            position += 1;
-            !((inst.opcode == crate::mir::IMPLICIT_DEF || is_copy(inst.opcode))
-                && converted_all.contains(&here)
-                && !kept.contains(&here))
-        });
-    }
+    // the redundant copy is kept as a store nothing reads. Where it
+    // rematerializes a constant for a copy (`reMaterializeDef`), a clone of
+    // the definition, under its `at`, defines the copy's value: the clone
+    // takes the copy's place, and the definition goes if nothing else reads it.
     let map = converted.joined();
     let rename = |r: VReg| -> VReg { map.survivor(r + 1) - 1 };
+    let mut kept = llrm_support::hash::HashSet::<(usize, usize)>::default();
+    let mut clones = llrm_support::hash::HashMap::<(usize, VReg), Inst>::default();
+    for (at, block) in converted.body.blocks.iter().enumerate() {
+        for insn in block.insns.iter() {
+            let Some(&origin) = converted.origin.get((insn.at / 2) as usize) else { continue };
+            let inst = &f.blocks[origin.0][origin.1];
+            match (&insn.defines[..], inst.defs().next()) {
+                (&[value], Some(defined)) if rename(value - 1) != rename(defined) => {
+                    clones.insert((at, rename(value - 1)), inst.clone());
+                }
+                _ => {
+                    kept.insert(origin);
+                }
+            }
+        }
+    }
+    let converted_all: llrm_support::hash::HashSet<(usize, usize)> = converted.origin.iter().copied().collect();
+    for (at, block) in f.blocks.iter_mut().enumerate() {
+        let insts = std::mem::take(block);
+        for (position, inst) in insts.into_iter().enumerate() {
+            let here = (at, position);
+            let erasable = inst.opcode == crate::mir::IMPLICIT_DEF
+                || is_copy(inst.opcode)
+                || desc(inst.opcode).is_some_and(|d| d.has(flag::REMATERIALIZABLE));
+            if !erasable || !converted_all.contains(&here) || kept.contains(&here) {
+                block.push(inst);
+                continue;
+            }
+            let Some(value) = inst.defs().next().map(rename).filter(|_| is_copy(inst.opcode)) else { continue };
+            let Some(mut clone) = clones.remove(&(at, value)) else { continue };
+            for operand in &mut clone.operands {
+                if let Operand::Def(r) = operand {
+                    *r = value;
+                }
+            }
+            block.push(clone);
+        }
+    }
     let mut joined = 0;
     for block in f.blocks.iter_mut() {
         for inst in block.iter_mut() {
@@ -310,5 +333,14 @@ mod tests {
         f.succs = vec![vec![]];
         coalesce(&mut f);
         assert!(f.blocks[0].iter().all(|inst| !is_copy(inst.opcode)), "{:?}", f.blocks[0]);
+        // The write-back dropped the rematerialized constant with the copy, so
+        // `%b` was never set: a QB `REDIM` looped past its array bounds and
+        // trapped on wasm32.
+        let used = f.blocks[0].iter().find(|inst| inst.opcode == op::MUL_I32).unwrap().operands[2];
+        let Operand::Use(used) = used else { panic!("{used:?}") };
+        let made = f.blocks[0]
+            .iter()
+            .any(|inst| inst.opcode == op::CONST_I32 && inst.operands == [Operand::Def(used), Operand::Imm(7)]);
+        assert!(made, "{:?}", f.blocks[0]);
     }
 }
