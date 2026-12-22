@@ -200,23 +200,23 @@ fn each_fold_leaves_the_call_it_forms_and_not_the_one_it_replaces() {
     }
 }
 
-/// What `exp2` of an int compiles to on a target: the routine called with
-/// `errno`, a library call, and without, an intrinsic; `None` calls none.
-const EXP2_OF_AN_INT: [(&str, Option<&str>, Option<&str>); 7] = [
-    ("x86_32-linux", Some("ldexp"), Some("ldexp")),
-    ("x86_64-linux", Some("ldexp"), Some("ldexp")),
+/// The routines `exp2` of an int calls on a target, for `double` and `long
+/// double`: with `errno`, a library call, and without, an intrinsic.
+const EXP2_OF_AN_INT: [(&str, &[&str], &[&str]); 7] = [
+    // Without `errno` the x87 computes it: no call where it holds the value.
+    ("x86_32-linux", &["ldexp", "ldexp"], &[]),
+    ("x86_64-linux", &["ldexp", "ldexp"], &["ldexp"]),
     // -ffreestanding: `exp2` is no library call, `llvm.exp2` still folds.
-    ("arm64-linux", Some("exp2"), Some("ldexp")),
-    // -ffreestanding, and the x87 computes `llvm.exp2` in line.
-    ("x86_16-dos", Some("exp2"), None),
+    ("x86_16-dos", &["exp2", "exp2"], &[]),
+    ("arm64-linux", &["exp2", "exp2"], &["ldexp", "ldexp"]),
     // The compile states no `ldexp`.
-    ("m68k-68000", Some("exp2"), Some("exp2")),
-    ("6502-cc65", Some("exp2"), Some("exp2")),
-    ("z80-sdcc", Some("exp2"), Some("exp2")),
+    ("m68k-68000", &["exp2", "exp2"], &["exp2", "exp2"]),
+    ("6502-cc65", &["exp2", "exp2"], &["exp2", "exp2"]),
+    ("z80-sdcc", &["exp2", "exp2"], &["exp2", "exp2"]),
 ];
 
-/// `exp2(n)` is `ldexp(1, n)`, for `double` and `long double`, only where the
-/// target states `ldexp`: elsewhere the link would not find it.
+/// `exp2(n)` is `ldexp(1, n)` only where the target states `ldexp`, else the
+/// link would not find it, and only in place of a call.
 #[test]
 fn exp2_of_an_int_is_ldexp_only_where_the_target_states_it() {
     const SOURCE: &str = "double f(int n) { return __builtin_exp2(n); }
@@ -231,8 +231,8 @@ long double g(int n) { return __builtin_exp2l(n); }
         for (flags, expected) in [(ERRNO, call), (&["-fno-math-errno"][..], intrinsic)] {
             let text = libm_calls::listing_of(target, target_flags, flags, SOURCE);
             for routine in ["exp2", "ldexp"] {
-                let count = if expected == Some(routine) { 2 } else { 0 };
-                assert_eq!(libm_calls::called(&text, routine).len(), count, "{target} {flags:?}: {routine}\n{text}");
+                let calls = expected.iter().filter(|&&name| name == routine).count();
+                assert_eq!(libm_calls::called(&text, routine).len(), calls, "{target} {flags:?}: {routine}\n{text}");
             }
         }
     }

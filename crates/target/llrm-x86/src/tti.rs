@@ -2633,6 +2633,14 @@ impl Tti for X86 {
         matches!(ty, Ty::Float | Ty::Double | Ty::X87)
     }
 
+    /// On a value the x87 holds: SSE2 has no such instruction.
+    fn computes_exp2_in_line(
+        &self,
+        ty: Ty,
+    ) -> bool {
+        ty == Ty::X87 || (!self.sse2 && ty.is_float())
+    }
+
     /// `X86TTIImpl::isFCmpOrdCheaperThanFCmpZero`
     /// ([X86TargetTransformInfo.cpp#L7435](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86TargetTransformInfo.cpp#L7435)).
     fn is_fcmp_ord_cheaper_than_fcmp_zero(
@@ -3443,9 +3451,19 @@ mod pieces_tests {
 #[cfg(test)]
 mod capability_tests {
     use llrm_mir::target::Tuning;
-    use llrm_mir::tti::Tti;
+    use llrm_mir::tti::{Tti, Ty};
 
     use super::X86;
+
+    /// The x87 computes `llvm.exp2`; a `double` in an SSE register is a call.
+    #[test]
+    fn exp2_is_in_line_on_an_x87_value_only() {
+        let in_line = |cpu: &str| {
+            [Ty::Float, Ty::Double, Ty::X87, Ty::Int(32)].map(|ty| X86::of_cpu(cpu).unwrap().computes_exp2_in_line(ty))
+        };
+        assert_eq!(in_line("i486"), [true, true, true, false]);
+        assert_eq!(in_line("x86-64"), [false, false, true, false]);
+    }
 
     /// `interleave_groups` is a capability, not a deviation (X86V3-ILV
     /// retired): strided groups widen only where the target has vector values

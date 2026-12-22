@@ -181,6 +181,8 @@ pub struct Tuned {
     pub cheap_ctlz: bool,
     /// `FSQRT` is legal on `double`.
     pub fast_sqrt: bool,
+    /// `Tti::computes_exp2_in_line`, on every type.
+    pub exp2_in_line: bool,
     /// `Tti::is_fcmp_ord_cheaper_than_fcmp_zero` is false, as X86's.
     pub ord_dear: bool,
     /// `Tuning::price_fills`.
@@ -217,6 +219,7 @@ pub struct Flagged {
     /// instruction.
     pub cheap_ctlz: bool,
     pub fast_sqrt: bool,
+    pub exp2_in_line: bool,
     pub ord_dear: bool,
     pub no_cmov: bool,
     pub no_global_base: bool,
@@ -281,6 +284,13 @@ impl llrm_mir::tti::Tti for Flagged {
         ty: tti::Ty,
     ) -> bool {
         self.fast_sqrt && matches!(ty, tti::Ty::Double | tti::Ty::Float)
+    }
+
+    fn computes_exp2_in_line(
+        &self,
+        _ty: tti::Ty,
+    ) -> bool {
+        self.exp2_in_line
     }
 
     fn is_fcmp_ord_cheaper_than_fcmp_zero(
@@ -490,6 +500,7 @@ impl llrm_mir::target::Machine for Tuned {
             || self.string_runs_at_speed
             || self.cheap_ctlz
             || self.fast_sqrt
+            || self.exp2_in_line
             || self.second_ipsccp
             || self.ord_dear
             || self.unswitch_threshold.is_some()
@@ -513,6 +524,7 @@ impl llrm_mir::target::Machine for Tuned {
                     string_runs_at_speed: self.string_runs_at_speed,
                     cheap_ctlz: self.cheap_ctlz,
                     fast_sqrt: self.fast_sqrt,
+                    exp2_in_line: self.exp2_in_line,
                     second_ipsccp: self.second_ipsccp,
                     ord_dear: self.ord_dear,
                     soft_float: false,
