@@ -42,8 +42,11 @@ fn a_loop_carried_float_sum_ties_the_accumulator() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("f.ll");
     std::fs::write(&input, IR.replace("@LAYOUT@", &common::datalayout("x86-m64"))).unwrap();
-    let done =
-        Command::new(env!("CARGO_BIN_EXE_llrm-llc")).args(["-O2", "-S", "-o", "-"]).arg(&input).output().unwrap();
+    let done = Command::new(env!("CARGO_BIN_EXE_llrm-llc"))
+        .args(["-O2", "--llc-passes-only", "-S", "-o", "-"])
+        .arg(&input)
+        .output()
+        .unwrap();
     assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
     let asm = String::from_utf8_lossy(&done.stdout);
     assert!(asm.contains("addss xmm0, xmm") && !asm.contains("movaps xmm0, xmm"), "{asm}");
