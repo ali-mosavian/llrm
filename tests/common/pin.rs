@@ -134,7 +134,7 @@ pub fn loops(
     text: &str,
     function: Option<&str>,
 ) -> Vec<usize> {
-    let mut labels = std::collections::HashMap::new();
+    let mut labels = std::collections::BTreeMap::new();
     let mut code: Vec<String> = vec![];
     for line in body(text, function) {
         match line {
