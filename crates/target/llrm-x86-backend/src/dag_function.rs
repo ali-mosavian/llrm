@@ -600,6 +600,7 @@ fn tables(arch: &dyn Target) -> std::sync::Arc<Tables> {
                         (llrm_x86_dagisel::x86_llrm::FCOS_OPCODE, "COS_Fp80"),
                         (llrm_x86_dagisel::x86_llrm::FATAN_OPCODE, "ATAN_Fp80"),
                         (llrm_x86_dagisel::x86_llrm::FRINT_OPCODE, "RNDINT_Fp80"),
+                        (llrm_x86_dagisel::x86_llrm::FSCALE_OPCODE, "SCALE_Fp80"),
                         (llrm_x86_dagisel::x86_llrm::IST16_OPCODES[0], "IST_Fp16m32"),
                         (llrm_x86_dagisel::x86_llrm::IST16_OPCODES[1], "IST_Fp16m64"),
                         (llrm_x86_dagisel::x86_llrm::IST16_OPCODES[2], "IST_Fp16m80"),

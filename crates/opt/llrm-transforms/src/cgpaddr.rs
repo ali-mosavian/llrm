@@ -302,6 +302,16 @@ impl CgpAddr {
         let masks = one_flag
             && masks_sunk(unit.context, unit.function, lowering_for(analyses, CgpStep::MaskSinking).as_deref());
         let phis = phis_sunk(unit.function);
+        let filled = {
+            let outer = std::rc::Rc::clone(analyses.outer());
+            let target = outer.target();
+            let at_size = unit.function.optimizes_for_size();
+            let stores = target.tuning().memset_store_limit(at_size);
+            target.tti().is_some_and(|tti| {
+                let cell = |alignment| tti.fill_cell_bytes(alignment, at_size);
+                crate::cgpfillpad::padded(unit.context, unit.layout, &outer.globals, stores, &cell, unit.function)
+            })
+        };
         // `optimizeCallInst`'s memory intrinsics: their pointers' known
         // alignment.
         let aligned = {
@@ -395,6 +405,7 @@ impl CgpAddr {
             // A block went or came: the blocks and edges are not as they were.
             PreservedAnalyses::none()
         } else if phis
+            || filled
             || aligned
             || lowered
             || branched

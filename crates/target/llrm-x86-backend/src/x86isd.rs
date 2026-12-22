@@ -76,6 +76,10 @@ pub const LLRM_FSTATUS: ISD = ISD::Target(24595);
 /// `EFLAGS` where `word & mask == value` is `E`. `test ah, mask` for a zero or
 /// a mask value, `and` then `cmp` otherwise.
 pub const LLRM_STATUS_TEST: ISD = ISD::Target(24596);
+/// `x * 2**n` on the x87: `x`, and `n` as an `f80`. Selected as `fscale`, which
+/// takes `x` in st(0) and `n` in st(1) and leaves `n`.
+/// Formed by `lower_fldexp` (FLDEXP-X87). Owner x87.
+pub const LLRM_FSCALE: ISD = ISD::Target(24598);
 /// `X86ISD::VASTART_SAVE_XMM_REGS` (the pin's number): `chain, al, frame index
 /// of the register save area, offset of the first vector register's slot`,
 /// the vector argument registers not taken by named parameters stored there
@@ -114,6 +118,7 @@ pub fn private_name(code: u16) -> Option<&'static str> {
         24595 => "X86ISD::LLRM_FSTATUS",
         24596 => "X86ISD::LLRM_STATUS_TEST",
         24597 => "X86ISD::LLRM_PACK",
+        24598 => "X86ISD::LLRM_FSCALE",
         _ => return None,
     })
 }

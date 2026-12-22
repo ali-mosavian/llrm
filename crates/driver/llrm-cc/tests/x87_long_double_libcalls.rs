@@ -1,5 +1,5 @@
 //! A routine the legalizer calls with an `x87_fp80` operand or result
-//! (`tanl` for `llvm.tan.f80`, `fmal`, `ldexpl`, `frexpl`, `modfl`, `powl`) was
+//! (`tanl` for `llvm.tan.f80`, `fmal`, `frexpl`, `modfl`, `powl`) was
 //! refused ("convert node to libcall"): only `float` and `double` were placed.
 //! It is called as a source call of it is: the operands on the stack, the
 //! result in `st(0)`.
@@ -48,9 +48,10 @@ fn source() -> String {
 }
 
 /// The nodes llrm expands inline where the pin calls libm (SD214: `fsin`,
-/// `fcos`, `fexp`, `fln`, `fatan`, `flog2`, `fexp2`, `frndint`).
-const INLINE_NODES: [ISD; 8] =
-    [ISD::FSin, ISD::FCos, ISD::FExp, ISD::FLog, ISD::FAtan, ISD::FLog2, ISD::FExp2, ISD::FRint];
+/// `fcos`, `fexp`, `fln`, `fatan`, `flog2`, `fexp2`, `frndint`; FLDEXP-X87:
+/// `fscale`).
+const INLINE_NODES: [ISD; 9] =
+    [ISD::FSin, ISD::FCos, ISD::FExp, ISD::FLog, ISD::FAtan, ISD::FLog2, ISD::FExp2, ISD::FRint, ISD::FLdexp];
 
 /// The routines `text` calls or jumps to that llrm calls too, by exact name and
 /// sorted.

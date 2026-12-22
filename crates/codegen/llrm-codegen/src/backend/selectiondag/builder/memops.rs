@@ -696,7 +696,12 @@ impl Builder<'_> {
         byte: bool,
         opt_size: bool,
     ) -> u64 {
-        let ops = Self::mem_ops(size, self.widest_mem_op_sse(size, !byte), self.memset_store_limit(opt_size), false);
+        let ops = Self::mem_ops(
+            size,
+            self.widest_mem_op_sse(size, !byte),
+            self.target.tuning.memset_store_limit(opt_size),
+            false,
+        );
         self.raised_alignment(ops, align)
     }
 
@@ -716,27 +721,6 @@ impl Builder<'_> {
             raised /= 2;
         }
         align.max(raised)
-    }
-
-    /// The most stores an inline fill may be.
-    fn memset_store_limit(
-        &self,
-        opt_size: bool,
-    ) -> usize {
-        let tuning = &self.target.tuning;
-        if opt_size {
-            return tuning.max_stores_per_memset_opt_size;
-        }
-        // DEVIATE SD223: at the speed rate `fill_is_smaller` prices the
-        // fill against the stores, so the pin's count
-        // (`MaxStoresPerMemset`) is the limit, not the
-        // target's fitted one: a 32-byte clear is eight
-        // stores where the fill loses (parity -O2: `rep stosd`
-        // 46 clk over the stores). Owner llrm-target-x86-m16.
-        if self.arch.full().is_some() && self.target.size_trade.is_some() {
-            return tuning.max_stores_per_memset.max(llrm_mir::target::Tuning::PIN.max_stores_per_memset);
-        }
-        tuning.max_stores_per_memset
     }
 
     /// `DstAlignCanChange` of `getMemcpyLoadsAndStores` and `getMemsetStores`
@@ -1616,7 +1600,7 @@ impl Builder<'_> {
                 }
             }
             _ => {
-                let limit = self.memset_store_limit(opt_size);
+                let limit = self.target.tuning.memset_store_limit(opt_size);
                 let inline = match constant {
                     Some(bytes)
                         if !self.fill_is_smaller(
@@ -1720,7 +1704,7 @@ impl Builder<'_> {
         let tuning = &self.target.tuning;
         let chain = match which {
             Intrinsic::MemSet => {
-                let limit = self.memset_store_limit(opt_size);
+                let limit = self.target.tuning.memset_store_limit(opt_size);
                 let inline = match constant {
                     Some(bytes) => self.inline_memset(root, dst, other, bytes, limit, dst_align)?,
                     None => None,

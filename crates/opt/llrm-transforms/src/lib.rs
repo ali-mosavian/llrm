@@ -101,6 +101,9 @@ pub mod cfg;
 pub mod cgpaddr;
 pub mod cgpbranch;
 pub mod cgpcondsplit;
+pub mod cgpfillpad;
+#[cfg(test)]
+mod cgpfillpad_tests;
 pub mod cgpmath;
 pub mod cgpmemalign;
 #[cfg(test)]

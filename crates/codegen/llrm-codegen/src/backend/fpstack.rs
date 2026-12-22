@@ -561,6 +561,11 @@ impl Fps<'_> {
             && what.name.as_deref().is_some_and(|name| name.starts_with("fcmov"))
         {
             self.handle_cond_mov_fp(step, what, operands[0], operands[1], results[0])?;
+        } else if let (Some("fscale"), [value, exponent], [result]) =
+            (what.name.as_deref(), operands.as_slice(), results.as_slice())
+        {
+            let (value, exponent, result) = (*value, *exponent, *result);
+            self.handle_scale_fp(step, what, value, exponent, result)?;
         } else if what.op == Operation::Compare && operands.len() == 2 && results.is_empty() {
             self.handle_compare_fp(step, operands[0], operands[1])?;
         } else if what.op == Operation::Compare
@@ -911,6 +916,38 @@ impl Fps<'_> {
         if left != right && kills_right {
             self.free_stack_slot_after(right)?;
         }
+        Ok(())
+    }
+
+    /// `result := value * 2**exponent` as `fscale`, whose operands are st(0)
+    /// and st(1) and no other (`handleSpecialFP`'s fixed inputs): the value
+    /// on top is replaced by the result, the exponent below it stays or is
+    /// released (`fstp st(1)`).
+    fn handle_scale_fp(
+        &mut self,
+        step: &Step,
+        what: Semantics,
+        value: u32,
+        exponent: u32,
+        result: u32,
+    ) -> Result<(), Raised> {
+        self.slot(exponent)?;
+        let scaled = if step.kills(value) && value != exponent {
+            value
+        } else {
+            let copy = self.take_fresh();
+            self.duplicate_to_top(value, copy)?;
+            copy
+        };
+        self.shuffle_stack_top(&[scaled, exponent])?;
+        self.emit(Semantics { dests: vec![st(0)], sources: vec![st(0), st(1)], ..what });
+        // The result may have the number of an operand that dies here, so it
+        // is named last.
+        if step.kills(exponent) {
+            self.free_stack_slot_after(exponent)?;
+        }
+        let slot = self.slot(scaled)?;
+        self.values[slot] = result;
         Ok(())
     }
 

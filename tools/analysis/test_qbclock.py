@@ -675,7 +675,7 @@ def bench_with_durations(tmp_path, monkeypatch, durations, arch="arm64"):
 
 
 def test_a_guest_run_past_300_s_is_counted_and_a_hung_one_is_unmeasured(tmp_path, monkeypatch, capsys):
-    """qbclock cut every guest run at 300 s: gcc's dbl_fn under qemu at load 18 ran longer, and the exception stopped the whole arm64 level."""
+    """qbclock cut every guest run at 300 s: gcc's run of a QB program under qemu at load 18 ran longer, and the exception stopped the whole arm64 level."""
     monkeypatch.delenv("LLRM_EXEC_TIMEOUT", raising=False)
     assert bench_with_durations(tmp_path, monkeypatch, {"quick.bas": 1, "slow.bas": 600, "hung.bas": float("inf")}) == 0
     out = capsys.readouterr().out
