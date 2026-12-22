@@ -311,6 +311,8 @@ pub struct X86InstrInfo<'a> {
     pub address_reference_milliweight: u32,
     /// `Tuning::spill_fold`.
     pub fold_spill: Option<llrm_mir::target::SpillFoldClocks>,
+    /// `Tuning::folds_subreg_spills`.
+    pub folds_subreg_spills: bool,
 }
 
 impl TargetInstrInfo for X86InstrInfo<'_> {
@@ -510,6 +512,9 @@ impl TargetInstrInfo for X86InstrInfo<'_> {
         reg: u32,
         cell: &Mem,
     ) -> Option<Arc<Insn>> {
+        if !self.folds_subreg_spills && writes_a_part(one, reg, cell, self.bits) {
+            return None;
+        }
         fold_memory_operand(one, reg, cell, self.bits, self.classes)
     }
 
@@ -520,6 +525,9 @@ impl TargetInstrInfo for X86InstrInfo<'_> {
         cell: &Mem,
         xmm: &dyn Fn(u32) -> bool,
     ) -> Option<Arc<Insn>> {
+        if !self.folds_subreg_spills && writes_a_part(one, reg, cell, self.bits) {
+            return None;
+        }
         fold_with_classes(one, reg, cell, self.bits, self.classes, Some(xmm))
     }
 
@@ -557,6 +565,20 @@ impl TargetInstrInfo for X86InstrInfo<'_> {
     ) -> bool {
         crate::backend::target::needs_data_group(one)
     }
+}
+
+/// "Don't fold subreg spills": whether `one` defines a part of `reg`, whose
+/// slot is `cell`. A dword def in long mode defines the whole register.
+/// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86InstrInfo.cpp#L7969>
+fn writes_a_part(
+    one: &Insn,
+    reg: u32,
+    cell: &Mem,
+    bits: u32,
+) -> bool {
+    let part = |held: &Held| held.width < cell.width && !(bits == 64 && held.width == 4);
+    let mut dests = one.what.iter().flat_map(|what| &what.dests);
+    dests.any(|loc| matches!(loc, Loc::Held(held) if held.value == reg && part(held)))
 }
 
 /// `foldMemoryOperand`: `one` with `cell` for every operand naming `reg`, or
@@ -1022,6 +1044,41 @@ mod tests {
         assert!(folded.undefs.is_empty(), "the folded add still names v1: {folded:?}");
     }
 
+    /// The pin folds a read of part of a spilled register and not a def of
+    /// part of it, whose narrow store a load of the slot cannot forward from.
+    /// DEVIATE SUBREG-SPILL folds both.
+    #[test]
+    fn test_a_def_of_part_of_a_spilled_register_folds_only_where_the_table_says() {
+        let byte = || Loc::Held(Held { value: 1, width: 1, offset: 0 });
+        let one = || Loc::Imm(Imm { value: 1, width: 1, address: None });
+        let def = Semantics {
+            name: Some("mov".into()),
+            dests: vec![byte()],
+            sources: vec![one()],
+            ..Semantics::new(Operation::Move)
+        };
+        let read =
+            Semantics { name: Some("cmp".into()), sources: vec![byte(), one()], ..Semantics::new(Operation::Compare) };
+        let def = Arc::new(Insn::new(0, None, Some(def), vec![1], vec![]));
+        let read = Arc::new(Insn::new(1, None, Some(read), vec![], vec![1]));
+        let classes = RegisterClasses::of(&llrm_x86_m32::M32);
+        let folds = |one: &Arc<Insn>, width: u32, folds_subreg_spills: bool| {
+            let tii = X86InstrInfo {
+                bits: 32,
+                classes: &classes,
+                basic_semantics: false,
+                address_reference_milliweight: 1000,
+                fold_spill: None,
+                folds_subreg_spills,
+            };
+            tii.fold_memory_operand(one, 1, &Mem::new(Some(Addr::new(Space::Frame, -4)), width)).is_some()
+        };
+        assert!(!folds(&def, 4, false), "a byte def of a dword");
+        assert!(folds(&def, 1, false), "a byte def of a byte");
+        assert!(folds(&read, 4, false), "a byte read of a dword");
+        assert!(folds(&def, 4, true), "the deviation");
+    }
+
     /// `x ? -1 : 0` in a spilled function at m32 (the same at m16) -O1/-O2/-Os
     /// was `neg ecx; sbb dword ptr [slot], eax`: both reads of `sbb v, v`
     /// are undef, the fold put the destination in a cell nothing wrote and left
@@ -1108,6 +1165,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         };
         let flat = X86InstrInfo {
             bits: 32,
@@ -1115,6 +1173,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         };
         assert!(m16.reference_weight(&insn, 7) > 1.0, "the base of the cell");
         assert_eq!(m16.reference_weight(&insn, 8), 1.0, "the loaded value");
@@ -1125,6 +1184,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         };
         assert_eq!(long.reference_weight(&insn, 7), 1.0, "long mode weighs the pin's way");
     }
@@ -1150,6 +1210,7 @@ mod tests {
                 basic_semantics: false,
                 address_reference_milliweight: milli,
                 fold_spill: None,
+                folds_subreg_spills: false,
             }
             .reference_weight(&insn, 7)
         };
@@ -1217,6 +1278,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         };
         let body = x87_body(vec![
             fld(0, 1, global(0, 0)),
@@ -1237,6 +1299,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         };
         let body = x87_body(vec![
             fld(0, 1, global(0, 0)),
@@ -1258,6 +1321,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         };
         let basic = X86InstrInfo { basic_semantics: true, ..plain };
         assert_eq!(plain.argument_loads(&body), BTreeSet::from([1]));

@@ -327,6 +327,8 @@ pub fn greedy_rewritten(
                 .ok()
                 .filter(|profile| !profile.bytes_strict())
                 .and_then(|profile| profile.target().tuning().spill_fold),
+            folds_subreg_spills: targets::profile(cpu)
+                .is_ok_and(|profile| profile.target().tuning().folds_subreg_spills),
         },
         tri: &crate::greedy::targetinfo::X86TunedRegisterInfo(csr_cost_scale),
         size: crate::greedy::greedy::OPT_SIZE.with(std::cell::Cell::get),

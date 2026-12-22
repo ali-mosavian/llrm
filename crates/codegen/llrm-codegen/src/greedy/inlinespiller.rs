@@ -790,11 +790,13 @@ impl<'a> InlineSpiller<'a> {
         }
         let new = lis.next_virtual_register();
         lis.reserve_virtual_register(new);
-        // A write of part of the register keeps the rest: it reads it too (a
+        // A write of part of a live register keeps the rest: it reads it too (a
         // sub-register def without `undef`).
         // (A reload the spiller made writes the whole register, whatever width
         // its destination was named with.)
-        let partial = old.iter().any(|one| !one.spill_reload && written_narrower(one, reg, cell_width));
+        let before = lis.indexes.get_instruction_index(members[0]).get_base_index();
+        let partial = lis.interval(reg).live_at(&before)
+            && old.iter().any(|one| !one.spill_reload && written_narrower(one, reg, cell_width));
         let reads = partial || old.iter().any(|one| one.uses.contains(&reg));
         let writes = old.iter().any(|one| one.defines.contains(&reg));
         let renamed: Vec<Arc<Insn>> =
@@ -2486,6 +2488,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         });
         let tables = Rc::new(Tables::default());
         for value in 1..=4 {
@@ -2524,6 +2527,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         });
         let copy = |name: &str| x87(0, Operation::Move, name, vec![held(2)], vec![held(1)], vec![2], vec![1]);
         assert_eq!(tii.copy_source(&copy("cp")), Some(1));
@@ -2561,6 +2565,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         };
         let tables = Rc::new(Tables::default());
         for value in 1..=3 {
@@ -2624,6 +2629,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         };
         let tables = Rc::new(Tables::default());
         for value in 1..=5 {
@@ -2672,6 +2678,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         };
         let tables = Rc::new(Tables::default());
         tables.remat.borrow_mut().insert(2);
@@ -2725,6 +2732,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         };
         let tables = Rc::new(Tables::default());
         for value in 2..=4 {
@@ -2809,6 +2817,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         };
         let order_of = |_: u32| Vec::new();
         let mut spiller = InlineSpiller::new(
@@ -2915,6 +2924,7 @@ mod tests {
                 basic_semantics: false,
                 address_reference_milliweight: 3000,
                 fold_spill: None,
+                folds_subreg_spills: false,
             };
             let tables = Rc::new(Tables::default());
             tables.widths.borrow_mut().insert(1, 2);
@@ -2993,6 +3003,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         });
         let tables = Rc::new(Tables::default());
         tables.widths.borrow_mut().insert(1, 2);
@@ -3019,6 +3030,70 @@ mod tests {
             .collect();
         assert_eq!(reloads, 0, "no def reloads the pair");
         assert_eq!(lanes, vec![Some(0), Some(1)], "each def stores its byte");
+    }
+
+    /// `mov cl, 5` of a spilled dword the rest of which is undefined was a byte
+    /// store into the dword's slot, and the dword load after it waited for the
+    /// store to leave the store buffer (known_loads_walks m32 -O2: a third of
+    /// its cycles). The pin defines the register and stores all of it, with no
+    /// reload before the def.
+    #[test]
+    fn test_a_byte_def_of_a_spilled_dword_stores_the_dword() {
+        use crate::model::ir::Imm;
+        let mov = |at: i64, dest: Held, source: Loc, uses: Vec<u32>| {
+            let what = Semantics {
+                name: Some("mov".into()),
+                dests: vec![Loc::Held(dest)],
+                sources: vec![source],
+                ..Semantics::new(Operation::Move)
+            };
+            Arc::new(Insn::new(at, Some((at, at + 1)), Some(what), vec![dest.value], uses))
+        };
+        let insns = vec![
+            mov(0, Held { value: 1, width: 1, offset: 0 }, Loc::Imm(Imm { value: 5, width: 1, address: None }), vec![]),
+            mov(1, Held { value: 2, width: 4, offset: 0 }, Loc::Held(Held { value: 1, width: 4, offset: 0 }), vec![1]),
+        ];
+        let body = LirBody::new(
+            "byte",
+            0,
+            vec![crate::model::lir::Block::from(LirBlock::new(0, insns))],
+            IndexMap::default(),
+            IndexMap::default(),
+        );
+        let mut lis = LiveIntervals::new(&body);
+        for value in 1..=2 {
+            let li = lis.compute_virt_reg_interval(value);
+            lis.insert_interval(li);
+        }
+        let registers = Regs(&llrm_x86_m32::REGISTER_INFO);
+        let mut matrix = LiveRegMatrix::new(RegisterInfo::new(registers), Box::new(NoFixed));
+        let mut frame = Frame::new(0);
+        let classes = RegisterClasses::of(&llrm_x86_m32::M32);
+        let tii = crate::greedy::tii::X86InstrInfo {
+            bits: 32,
+            classes: &classes,
+            basic_semantics: false,
+            address_reference_milliweight: 1000,
+            fold_spill: None,
+            folds_subreg_spills: false,
+        };
+        let tables = Rc::new(Tables::default());
+        tables.widths.borrow_mut().insert(1, 4);
+        let order_of = |_: u32| Vec::new();
+        let mut spiller = InlineSpiller::new(&mut frame, &tii, registers, &order_of, tables);
+        let (env, original) = (Env, Default::default());
+        let mut vrai = VirtRegAuxInfo::new(&env, &original);
+        let (mut shrunk, mut made) = (Vec::new(), Vec::new());
+        let ctx = SpillContext { lis: &mut lis, matrix: &mut matrix, vrai: &mut vrai, shrunk: &mut shrunk };
+        spiller.spill(ctx, 1, &mut made);
+        let written = |one: &Arc<Insn>| match one.what.as_ref()?.dests.as_slice() {
+            [Loc::Mem(cell)] => Some(cell.width),
+            _ => None,
+        };
+        let insns = lis.block_insns(0);
+        assert_eq!(insns.iter().filter_map(written).collect::<Vec<_>>(), [4], "the store is as wide as the slot");
+        let def = insns.iter().position(|one| written(one).is_some()).expect("the def stores");
+        assert!(!insns[..def].iter().any(|one| one.spill_reload), "the rest is undefined: nothing to reload");
     }
 
     /// A reload the spiller made names its destination by the width it was
@@ -3068,6 +3143,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         });
         let tables = Rc::new(Tables::default());
         tables.widths.borrow_mut().insert(1, 2);
@@ -3132,6 +3208,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         };
         let order_of = |_: u32| Vec::new();
         let mut spiller = InlineSpiller::new(
@@ -3234,6 +3311,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         };
         let tables = Rc::new(Tables::default());
         for value in 1..=2 {
@@ -3262,6 +3340,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         };
         assert!(tii.write_zero_extends(4, 8) && !tii.write_zero_extends(2, 8) && !tii.write_zero_extends(4, 4));
         let wide = |value| Held { value, width: 8, offset: 0 };
@@ -3324,6 +3403,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         };
         let tables = Rc::new(Tables::default());
         for (value, width) in [(1, 4), (2, 1), (3, 4), (4, 4)] {

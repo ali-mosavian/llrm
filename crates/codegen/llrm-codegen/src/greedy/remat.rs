@@ -529,6 +529,7 @@ mod tests {
                     basic_semantics: false,
                     address_reference_milliweight: 3000,
                     fold_spill: None,
+                    folds_subreg_spills: false,
                 }
             ),
             BTreeSet::from([1])
@@ -672,6 +673,7 @@ mod tests {
                     basic_semantics: false,
                     address_reference_milliweight: 3000,
                     fold_spill: None,
+                    folds_subreg_spills: false,
                 }
             ),
             BTreeSet::from([1])
@@ -686,6 +688,7 @@ mod tests {
                     basic_semantics: false,
                     address_reference_milliweight: 3000,
                     fold_spill: None,
+                    folds_subreg_spills: false,
                 }
             )
             .is_empty(),
