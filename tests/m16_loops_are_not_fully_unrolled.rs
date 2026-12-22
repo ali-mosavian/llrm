@@ -21,29 +21,6 @@ fn at_o2_a_nest_of_eight_trip_loops_keeps_its_multiplies_in_a_loop() {
     assert!(multiplies <= 8, "{multiplies} multiplies\n{text}");
 }
 
-/// `MaxStoresPerMemset` 16 at -O2 made a 32-byte zeroing eight 6-byte
-/// `mov dword ptr [bp-N], 0` (48 bytes) where the fill is about 13: m16 takes
-/// its 4-store limit at every level (matmul.nib 2090 -> 405, main 374).
-#[test]
-fn at_o2_a_32_byte_memset_is_a_fill_not_eight_stores() {
-    let scratch = tempfile::tempdir().unwrap();
-    let directory = scratch.path();
-    std::fs::write(
-        directory.join("z.c"),
-        "extern void use(char *p);\nvoid f(void) { char b[32]; __builtin_memset(b, 0, 32); use(b); }\n",
-    )
-    .unwrap();
-    let output = common::cc::llrm_c()
-        .current_dir(directory)
-        .args(["-O2", "-m16", "-march=i386", "-S", "-o", "z.s", "z.c"])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let text = std::fs::read_to_string(directory.join("z.s")).unwrap();
-    assert!(text.contains("rep stos"), "{text}");
-    assert!(text.matches("mov dword ptr [bp").count() <= 4, "{text}");
-}
-
 /// A six-statement callee with three callers was copied three times by
 /// 225-threshold inlining three copies at -O2 (jpeg_single.nib: one
 /// 2439-instruction `_main`, 11693 bytes against main's 6016); m16's bar is 50.
@@ -94,9 +71,10 @@ fn at_o2_a_1024_byte_zeroing_is_rep_stosd() {
 
 /// An aligned 32-byte zeroing at -Os keeps the 16-bit fill (`xor ax, ax; rep
 /// stosw`); the dword form's `xor eax, eax` and wider moves grew fpbench.nib,
-/// jpeg_*.nib and nbody_single.nib by 13 bytes. At -O2 it is `rep stosd`.
+/// jpeg_*.nib and nbody_single.nib by 13 bytes. At -O2 it is eight dword
+/// stores, fewer clocks than the fill (row M16-MEMSET-SPEED).
 #[test]
-fn at_os_an_aligned_fill_is_words_and_at_o2_dwords() {
+fn at_os_an_aligned_fill_is_words_and_at_o2_stores() {
     let scratch = tempfile::tempdir().unwrap();
     let directory = scratch.path();
     std::fs::write(
@@ -115,7 +93,8 @@ fn at_os_an_aligned_fill_is_words_and_at_o2_dwords() {
     };
     let size = listing("-Os");
     assert!(size.contains("rep stosw") && !size.contains("stosd"), "{size}");
-    assert!(listing("-O2").contains("rep stosd"));
+    let speed = listing("-O2");
+    assert!(!speed.contains("rep stos") && speed.matches("mov dword ptr [bp").count() == 8, "{speed}");
 }
 
 /// -O3 unroll-and-jam (partial and runtime unrolling on, partial threshold
