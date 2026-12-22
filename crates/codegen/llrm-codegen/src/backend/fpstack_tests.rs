@@ -91,6 +91,66 @@ fn test_two_live_operands_are_computed_on_a_copy() {
     assert_eq!(count(&result, "fld"), 3, "two loads and the copy: {:?}", names(&result));
 }
 
+/// `fscale` reads st(0) and st(1) and leaves st(1): each of its operands dies
+/// or stays, under another value or not, and the results are the same.
+#[test]
+fn test_a_scale_takes_the_top_two_slots_whatever_lives_on() {
+    let cells = [frame_cell(-8, 8), frame_cell(-16, 8), frame_cell(-24, 8), frame_cell(-32, 8)];
+    for (value_stays, exponent_stays, exponent_first) in
+        [(false, false, false), (false, false, true), (true, false, true), (false, true, false), (true, true, true)]
+    {
+        let (first, second) = if exponent_first { (2, 1) } else { (1, 2) };
+        let mut steps = vec![
+            _load(first, &cells[first as usize - 1]),
+            _load(second, &cells[second as usize - 1]),
+            _load(3, &cells[2]),
+            _store(&cells[0], 3),
+            _store(&cells[1], 3),
+            _arithmetic("fscale", 4, fl(1), fl(2)),
+            _store(&cells[3], 4),
+        ];
+        let mut expected = vec![100.0, 100.0, 40.0];
+        for (stays, value, number) in [(value_stays, 1, 5.0), (exponent_stays, 2, 3.0), (true, 3, 100.0)] {
+            if stays {
+                steps.push(_store(&cells[3], value));
+                expected.push(number);
+            }
+        }
+        let result = fps(&_body(steps));
+        let insns = result.insns();
+        let (_, stack, stores) = _x87_traced(&insns, &[(&cells[0], 5.0), (&cells[1], 3.0), (&cells[2], 100.0)]);
+        let case = (value_stays, exponent_stays, exponent_first);
+        assert_eq!(stores.iter().map(|(_, value)| *value).collect::<Vec<_>>(), expected, "{case:?}");
+        assert!(stack.is_empty(), "{case:?}");
+        assert_eq!(count(&result, "fscale"), 1, "{case:?}: {:?}", names(&result));
+    }
+}
+
+/// The allocator gives a scale's result the register of an operand that dies
+/// at it. With the exponent's, the result was popped in its place and
+/// `ldexp(x, n)` returned `n`.
+#[test]
+fn test_a_scale_into_an_operands_register_keeps_the_result() {
+    let cells = [frame_cell(-8, 8), frame_cell(-16, 8), frame_cell(-24, 8)];
+    for (result, value_stays) in [(1, false), (2, false), (2, true)] {
+        let mut steps = vec![
+            _load(2, &cells[1]),
+            _load(1, &cells[0]),
+            _arithmetic("fscale", result, fl(1), fl(2)),
+            _store(&cells[2], result),
+        ];
+        let mut expected = vec![40.0];
+        if value_stays {
+            steps.push(_store(&cells[2], 1));
+            expected.push(5.0);
+        }
+        let scaled = fps(&_body(steps));
+        let (_, stack, stores) = _x87_traced(&scaled.insns(), &[(&cells[0], 5.0), (&cells[1], 3.0)]);
+        assert_eq!(stores.iter().map(|(_, value)| *value).collect::<Vec<_>>(), expected, "{result} {value_stays}");
+        assert!(stack.is_empty(), "{result} {value_stays}");
+    }
+}
+
 /// `popStackAfter`: both operands die, so the pop folds into the instruction.
 #[test]
 fn test_two_dying_operands_use_the_popping_form() {

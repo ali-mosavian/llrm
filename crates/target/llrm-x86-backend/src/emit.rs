@@ -3839,8 +3839,8 @@ impl Emitter<'_, '_> {
     /// `ILD_Fp32m64`, `CHS_Fp32` ...) as the forms the stackifier reads:
     /// `FloatLoad` `fld` of a cell, `fldz`, `fld1`, `fild`; `FloatStore`
     /// `fst`, `fist`; `FloatArith` `fadd` ... on two values or a value and
-    /// a cell (`fiadd` for an integer cell); `FloatUnary` `fchs`, `fabs`,
-    /// `fsqrt`. A floating value is one 10-byte `Held` whatever its
+    /// a cell (`fiadd` for an integer cell), and `fscale`; `FloatUnary` `fchs`,
+    /// `fabs`, `fsqrt`. A floating value is one 10-byte `Held` whatever its
     /// register class; the cell says the memory size. `None`: not one of
     /// them.
     fn x87(
@@ -3938,7 +3938,7 @@ impl Emitter<'_, '_> {
                         .extend(self.ctx.registers.rfp_registers().iter().rev().take(scratch).copied());
                 }
             }
-            "ADD" | "SUB" | "SUBR" | "MUL" | "DIV" | "DIVR" => {
+            "ADD" | "SUB" | "SUBR" | "MUL" | "DIV" | "DIVR" | "SCALE" => {
                 let Loc::Held(left) = self.operand(node.ops[0])? else {
                     return Err(EmitError::Unsupported(format!("{name}: an operand that is no register")));
                 };

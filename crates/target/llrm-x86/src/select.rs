@@ -1458,6 +1458,7 @@ pub static BARE: LazyLock<IndexMap<&'static str, &'static str>> = LazyLock::new(
         ("fchs", "FCHS"),
         ("fabs", "FABS"),
         ("frndint", "FRNDINT"),
+        ("fscale", "FSCALE"),
         ("fsin", "FSIN"),
         ("fcos", "FCOS"),
         ("fld1", "FLD1"),
@@ -2170,6 +2171,10 @@ pub fn float_stack(
         .flatten();
     if let Some((dest, source)) = arith {
         let name = name.unwrap_or("None");
+        // Its operands are st(0) and st(1), and no other.
+        if name == "fscale" {
+            return ((dest, source) == (0, 1)).then(|| bare(name, at)).flatten();
+        }
         if !["fadd", "fsub", "fsubr", "fmul", "fdiv", "fdivr"].contains(&name) || (dest != 0 && source != 0) {
             return None;
         }

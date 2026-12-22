@@ -333,8 +333,6 @@ struct Site<'a> {
     routines: &'a [Routine],
     /// The function is `"no-builtins"`.
     no_builtins: bool,
-    /// The target's prices and capabilities, where it states them.
-    tti: Option<&'a dyn llrm_mir::tti::Tti>,
 }
 
 fn put_char(
@@ -684,7 +682,6 @@ impl FunctionPass for SimplifyLibCalls {
         // for the pointer's width.
         let info = target_library_info(&outer, size_bits);
         let env = Env { globals: &outer.globals, layout: unit.layout };
-        let tti = outer.target().tti();
         let mut changed = false;
         let calls: Vec<InstId> = unit
             .function
@@ -718,17 +715,7 @@ impl FunctionPass for SimplifyLibCalls {
             );
             let Some(global) = llrm_mir::memory::callee(unit.context, unit.function, call) else { continue };
             let Some(value) = outer.globals.get(global.0 as usize) else { continue };
-            let site = Site {
-                env,
-                call,
-                int,
-                size,
-                optimize_size,
-                info: &info,
-                routines: &self.routines,
-                no_builtins,
-                tti: tti.as_deref(),
-            };
+            let site = Site { env, call, int, size, optimize_size, info: &info, routines: &self.routines, no_builtins };
             // `optimizeCall` reads the intrinsics first; `no-builtins` turns
             // off library functions only.
             if let Some(intrinsic) = value.intrinsic() {

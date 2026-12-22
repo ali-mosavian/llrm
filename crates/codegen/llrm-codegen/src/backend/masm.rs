@@ -4319,6 +4319,8 @@ fn _instruction_unprefixed(
         Operation::FloatArith if matches!(what.sources[what.sources.len() - 1], Loc::Mem(_)) => {
             vec![format!("{name} {}", last(&sources))]
         }
+        // Its operands are always st(0) and st(1): the assembler takes none.
+        Operation::FloatArith if name == "fscale" => vec![name.to_owned()],
         Operation::FloatArith | Operation::FloatArithPop => vec![format!("{name} {}, {}", dests[0], last(&sources))],
         Operation::FloatUnary => vec![name.to_owned()],
         // `retf n` removes the arguments too.
