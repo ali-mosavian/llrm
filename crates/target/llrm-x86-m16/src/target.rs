@@ -367,11 +367,11 @@ impl Machine for Dos {
                 // 2026-12-31): the pin's ColorSlot shares any two slots whose
                 // ranges do not overlap. Here a word shares no slot a double
                 // word holds through a loop, in size-optimized code only
-                // (`Profile::slots_loop_width_rule`): -Os os_bytes +20 B
-                // without it over 234 programs (matmul.bas +16); at speed it
+                // (`Profile::slots_loop_width_rule`): without it 2 of
+                // 194 -Os bench cells grow (jpeg_fixed.nib +6 B,
+                // jpeg_single.nib +5) and 4 shrink by 2 (12-21); at speed it
                 // cost priced clocks (misaligned operands, 3 clk each) in 4 of
-                // 6
-                // -O2 bench cells (12-04).
+                // 6 -O2 bench cells (12-04).
                 slots_loop_width_rule: true,
                 // DEVIATE CARRY-SI-M16 (owner x86-m16, exit 2026-12-31): see
                 // Tuning.
