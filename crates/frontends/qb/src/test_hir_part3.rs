@@ -2446,14 +2446,16 @@ fn test_a_call_after_a_loop_that_moved_ds_gets_the_data_group_back() {
     let procedure = &text[start..start + text[start..].find(" endp").expect("endp")];
     // The loop moves DS; every call, in layout order, finds it back on the data
     // group.
-    assert!(procedure.contains("mov ds, "), "{procedure}");
+    assert!(procedure.contains("pop ds"), "{procedure}");
     let mut moved = false;
+    let mut before = "";
     for line in procedure.lines().map(str::trim) {
-        if let Some(source) = line.strip_prefix("mov ds, ") {
-            moved = source != "ss";
+        if line == "pop ds" || line.starts_with("mov ds, ") {
+            moved = line != "pop ds" || before != "push ss";
         } else if line.starts_with("call ") {
             assert!(!moved, "{line} with DS moved\n{procedure}");
         }
+        before = line;
     }
 }
 

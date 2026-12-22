@@ -78,6 +78,7 @@ const UNOPTIMIZED: &[&str] = &[
     "CopyPropagation",
     "LateFused",
     "KnownZero",
+    "GroupFromRegister",
     "BreakFalseDeps",
     "LiveRangeShrink",
     "X86OptimizeLEAs",
@@ -168,6 +169,7 @@ const SLOTS: &[(&str, &str)] = &[
     ("CopyPropagation", "copyprop@18"),
     ("LateFused", "copyprop@18"),
     ("KnownZero", "copyprop@18"),
+    ("GroupFromRegister", "copyprop@18"),
     ("BreakFalseDeps", "breakfalsedeps@19"),
 ];
 
@@ -498,6 +500,12 @@ pub fn machine_with<'a>(
         // Beyond the pin (GCC's postreload-cse): a move of a zero the register
         // holds.
         Box::new(crate::backend::knownzero::KnownZero),
+        // Ours, for segmented targets: after every pass that shares or hoists
+        // loads of the data group's constant.
+        Box::new(crate::backend::datagroup::GroupFromRegister {
+            data: segments.data,
+            size: target.size || target.min_size,
+        }),
         // The pin's pre-emit pass: the distances are those of the final order.
         Box::new(crate::backend::breakfalsedeps::BreakFalseDeps),
     ];

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/masm.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/masm.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/masm.rs sha256:534ada3b9cbc764dddb8dfacef991b332ce6c8003745213fe927e9f1b053d958 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/masm.rs sha256:e28b1d955bdc92976e5f520668e8316bc408288b03962cd4c9834a8b35bc371d -->
 
 # masm
 
@@ -51,8 +51,8 @@ is kept only if it is no longer in bytes.
 
 Under `-g` the items also carry marks (line starts, body start and end,
 where a variable's value is defined) which encode to no bytes. A move of an
-immediate into a segment register, which x86 lacks, is written `push imm;
-pop seg`.
+immediate or a segment register into a segment register, which x86 lacks,
+is written `push x; pop seg`.
 
 The frame and the saved registers are set up at the Save block rather than
 the entry when `shrinkwrap::wrapped` says so, and are taken back before the
