@@ -1,10 +1,11 @@
 //! A build of a compile takes the function pipelines an earlier build ran over
 //! the same, and gives what it gives alone.
 
+use llrm_mir::passes::{Analyses, FunctionPass, PassManager, PreservedAnalyses, Unit};
 use llrm_mir::program::Program;
 
 use crate::pipeline::{self, Applied};
-use crate::reuse::{Counts, counts, memoized};
+use crate::reuse::{Counts, counts, joined, memoized};
 use crate::trial;
 
 /// `text` through the mid-end, and the function pipelines run and taken for it.
@@ -184,4 +185,55 @@ fn a_body_is_taken_after_the_dead_globals_are_dropped() {
     assert_only_the_leaf_ran(base, again);
     let (none_dead, _) = after(&module(PLAIN), &module(PLAIN));
     assert_eq!(base.made + base.taken, none_dead.made + none_dead.taken, "each run after the drop is kept too");
+}
+
+/// Declares `@helper` for a body of two instructions.
+struct Helped;
+
+impl FunctionPass for Helped {
+    fn name(&self) -> &'static str {
+        "helped"
+    }
+
+    fn run(
+        &mut self,
+        unit: &mut Unit,
+        analyses: &mut Analyses,
+    ) -> PreservedAnalyses {
+        let runs = joined(unit.context).expect("inside a compile");
+        runs.run(&"helped".into(), unit, analyses, |unit, _| {
+            if unit.function.live_instructions() == 2 {
+                let ty = unit.function.ty;
+                unit.declared.declare("helper", ty);
+            }
+            PreservedAnalyses::all()
+        })
+    }
+}
+
+/// One pass over a module asks its names for each function in turn. `@second`
+/// found the `@helper` that `@first` had declared, and that was not noted as
+/// its own question: in a build whose `@first` needs none, `@second`'s run was
+/// taken and nobody declared `@helper`.
+#[test]
+fn a_function_that_used_anothers_declaration_makes_its_own_without_it() {
+    let text = |first: &str| {
+        format!(
+            "define i16 @first(i16 %x) {{\nb0:\n{first}  ret i16 %x\n}}\n\
+             define i16 @second(i16 %x) {{\nb0:\n  %r = add i16 %x, 1\n  ret i16 %r\n}}\n"
+        )
+    };
+    let helped = |text: &str| {
+        let mut module = llrm_analysis::testing::parsed(text);
+        joined(&mut module.context);
+        let mut passes = PassManager::default();
+        passes.add(Helped);
+        passes.run_module(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned())).expect("runs");
+        llrm_mir::print::module(&module)
+    };
+    let again = memoized(|| {
+        helped(&text("  %r = add i16 %x, 1\n"));
+        helped(&text(""))
+    });
+    assert!(again.contains("declare i16 @helper(i16)"), "@second needs it:\n{again}");
 }

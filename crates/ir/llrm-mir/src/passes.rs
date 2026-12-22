@@ -243,7 +243,8 @@ pub struct Declared {
     /// Variables in a section that state an alignment: `canIncreaseAlignment`
     /// refuses them. Known only from `of`; `None`: no variable is raised.
     fixed: Option<HashSet<GlobalId>>,
-    /// What the pass asked of the names, in order, and was answered.
+    /// What this run of the pass asked of the names, in order, and was
+    /// answered.
     asked: Vec<Asked>,
 }
 
@@ -436,9 +437,17 @@ impl Declared {
         }
     }
 
-    /// What the run over the function asked and left, before `place`: the
-    /// module's metadata nodes, which number the ones made, are the caller's to
-    /// compare.
+    /// Starts the questions of a run over one function: the runs before it
+    /// asked their own. Whether nothing they made is still to be placed: what
+    /// [`Declared::left`] gives after the run is then the run's alone.
+    pub fn begin(&mut self) -> bool {
+        self.asked.clear();
+        self.pending.is_empty() && self.nodes.is_empty() && self.raised.is_empty()
+    }
+
+    /// What the run since [`Declared::begin`] asked and left, before `place`:
+    /// the module's metadata nodes, which number the ones made, are the
+    /// caller's to compare.
     pub fn left(&self) -> Left {
         Left {
             asked: self.asked.clone(),

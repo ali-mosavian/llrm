@@ -280,7 +280,9 @@ impl Runs {
         run: impl FnOnce(&mut Unit, &mut Analyses) -> PreservedAnalyses,
     ) -> PreservedAnalyses {
         let at = self.at(unit.context);
-        let Some(key) = key(passes, unit, analyses.outer_unread(), &self.0.borrow()[&at].split) else {
+        let alone = unit.declared.begin();
+        let key = key(passes, unit, analyses.outer_unread(), &self.0.borrow()[&at].split).filter(|_| alone);
+        let Some(key) = key else {
             count(&llrm_mir::passes::running_function(), false);
             return run(unit, analyses);
         };
