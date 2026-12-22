@@ -286,3 +286,110 @@ fn a_multiply_by_a_negative_constant_is_a_subtract_of_the_positive_one_where_con
     assert_eq!(run(true), (ISD::FSub, Some(0.0245f64.to_bits().into())));
     assert_eq!(run(false), (ISD::FAdd, Some((-0.0245f64).to_bits().into())));
 }
+
+/// `copysign(x, (double)y)` kept the widening of `y`, a `__extendsfdf2` call
+/// where floats are soft (`visitFCOPYSIGN` drops the cast). A cast from
+/// `f128` stays: x86 keeps no `f128` sign in an SSE register.
+#[test]
+fn a_copysign_takes_the_source_of_an_extended_or_rounded_sign_operand() {
+    let mut dag = dag();
+    let x = arg(&mut dag, F64, 1);
+    let y = arg(&mut dag, F32, 2);
+    let wide = dag.get_node(ISD::FpExtend, F64, &[y]);
+    let copy = dag.get_node(ISD::FCopySign, F64, &[x, wide]);
+    let root = combined(&mut dag, copy);
+    assert_eq!((dag.opcode(root), dag.operand(root, 0), dag.operand(root, 1)), (ISD::FCopySign, x, y));
+
+    let (a, b) = (arg(&mut dag, F32, 3), load(&mut dag, F64, 4));
+    let flag = dag.get_constant_with(0, EVT::I32, true, false);
+    let narrow = dag.get_node(ISD::FpRound, F32, &[b, flag]);
+    let copy = dag.get_node(ISD::FCopySign, F32, &[a, narrow]);
+    let root = combined(&mut dag, copy);
+    assert_eq!((dag.opcode(root), dag.operand(root, 0), dag.operand(root, 1)), (ISD::FCopySign, a, b));
+
+    let q = load(&mut dag, F128, 5);
+    let from_quad = dag.get_node(ISD::FpRound, F64, &[q, flag]);
+    let copy = dag.get_node(ISD::FCopySign, F64, &[x, from_quad]);
+    assert_eq!(combined(&mut dag, copy), copy);
+}
+
+/// Constant `copysign` stayed a node, mixed types included.
+#[test]
+fn a_copysign_of_two_constants_folds() {
+    let mut dag = dag();
+    let two = double(&mut dag, 2.0);
+    let minus = dag.get_constant_fp((-1.5f32).to_bits().into(), F32);
+    let copy = dag.get_node(ISD::FCopySign, F64, &[two, minus]);
+    let root = combined(&mut dag, copy);
+    assert_eq!(bits(&dag, root), Some((-2.0f64).to_bits().into()));
+}
+
+/// `copysign(fabs x, y << 63 as a float)` is a disjoint `or` of the bits; a
+/// magnitude that may be negative is not.
+#[test]
+fn a_copysign_of_a_sign_mask_onto_a_fabs_is_a_disjoint_or() {
+    let mut dag = dag();
+    let (x, s) = (arg(&mut dag, F64, 1), arg(&mut dag, EVT::I64, 2));
+    let abs = dag.get_node(ISD::FAbs, F64, &[x]);
+    let shift = dag.get_constant(63, EVT::I64);
+    let shl = dag.get_node(ISD::Shl, EVT::I64, &[s, shift]);
+    let mask = dag.get_node(ISD::BitCast, F64, &[shl]);
+    let copy = dag.get_node(ISD::FCopySign, F64, &[abs, mask]);
+    let root = combined(&mut dag, copy);
+    assert_eq!(dag.opcode(root), ISD::BitCast);
+    let or = dag.operand(root, 0);
+    assert_eq!(dag.opcode(or), ISD::Or);
+    assert!(dag.node(or).flags.has(SDNodeFlags::DISJOINT));
+    let copy = dag.get_node(ISD::FCopySign, F64, &[x, mask]);
+    assert_eq!(combined(&mut dag, copy), copy);
+}
+
+/// `fp_round(copysign(x, y))` is `copysign(fp_round x, y)`: the sign operand
+/// keeps its own type.
+#[test]
+fn a_round_of_a_copysign_rounds_the_magnitude_only() {
+    let mut dag = dag();
+    let (x, y) = (arg(&mut dag, F64, 1), arg(&mut dag, F64, 2));
+    let copy = dag.get_node(ISD::FCopySign, F64, &[x, y]);
+    let flag = dag.get_constant_with(0, EVT::I32, true, false);
+    let round = dag.get_node(ISD::FpRound, F32, &[copy, flag]);
+    let root = combined(&mut dag, round);
+    assert_eq!((dag.opcode(root), dag.value_type(root), dag.operand(root, 1)), (ISD::FCopySign, F32, y));
+    assert_eq!(dag.opcode(dag.operand(root, 0)), ISD::FpRound);
+}
+
+/// `bitcast(copysign(2.0, x))` stayed a node that is an x87 or libcall
+/// operation; the pin joins the constant's magnitude and `x`'s sign bit.
+#[test]
+fn an_integer_cast_of_a_copysign_onto_a_constant_is_and_or() {
+    let mut dag = dag_with_copysign();
+    DagCombiner::new(&mut dag, &mut NoCombines, CombineLevel::BeforeLegalizeTypes).run();
+    let root = dag.get_root();
+    assert_eq!(dag.opcode(root), ISD::Or);
+    let kinds: Vec<_> = (0..2).map(|at| dag.opcode(dag.operand(root, at))).collect();
+    assert!(kinds.contains(&ISD::And), "{kinds:?}");
+    assert!(!has_copysign(&dag, root));
+    // `i64` is not legal at x86_32 once types are legalized: the cast stays.
+    let tli = TargetLowering::x86_32(Features::default(), MVT::I32);
+    let mut dag = dag_with_copysign();
+    DagCombiner::new(&mut dag, &mut NoCombines, CombineLevel::AfterLegalizeTypes).with_tli(&tli).run();
+    assert!(has_copysign(&dag, dag.get_root()));
+}
+
+fn dag_with_copysign() -> SelectionDAG {
+    let mut dag = dag();
+    let x = arg(&mut dag, F64, 1);
+    let two = double(&mut dag, 2.0);
+    let copy = dag.get_node(ISD::FCopySign, F64, &[two, x]);
+    let bits = dag.get_node(ISD::BitCast, EVT::I64, &[copy]);
+    dag.set_root(bits);
+    dag
+}
+
+fn has_copysign(
+    dag: &SelectionDAG,
+    value: SDValue,
+) -> bool {
+    dag.opcode(value) == ISD::FCopySign
+        || (0..dag.node(value).ops.len()).any(|at| has_copysign(dag, dag.operand(value, at)))
+}

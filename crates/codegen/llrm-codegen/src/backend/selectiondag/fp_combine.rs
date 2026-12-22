@@ -28,7 +28,7 @@ use super::dag::{NodeData, SDNodeFlags, SDValue};
 use super::dag_combiner::{CombineHooks, CombineLevel, DagCombiner};
 use super::fp_value::{self, FpClass};
 use super::isd::ISD;
-use super::mvt::EVT;
+use super::mvt::{EVT, MVT};
 
 /// `TargetLowering::NegatibleCost`, in the pin's order; `Expensive` is `None`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -530,6 +530,74 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
             })
     }
 
+    /// `visitFCOPYSIGN`: constants, the sign operand's extend or round, and
+    /// `fabs(x) | signmask` as a disjoint `or`. The pin's
+    /// `SimplifyDemandedBits(N)` is not run: the walk is integer-only, as for
+    /// `visitFNEG` and `visitFABS`.
+    pub(super) fn visit_fcopysign(
+        &mut self,
+        node: SDValue,
+    ) -> Option<SDValue> {
+        let (n0, n1) = (self.dag.operand(node, 0), self.dag.operand(node, 1));
+        let vt = self.dag.value_type(node);
+        if let (Some(a), Some(b)) = (self.fp_bits(n0), self.fp_bits(n1))
+            && let Some(c) = fp_value::copy_sign(vt, a, self.dag.value_type(n1), b)
+        {
+            return Some(self.dag.get_constant_fp(c, vt));
+        }
+        if matches!(self.dag.opcode(n1), ISD::FpExtend | ISD::FpRound)
+            && Self::can_combine_copysign_extend_round(
+                self.dag.value_type(n1),
+                self.dag.value_type(self.dag.operand(n1, 0)),
+            )
+        {
+            let sign = self.dag.operand(n1, 0);
+            return Some(self.dag.get_node(ISD::FCopySign, vt, &[n0, sign]));
+        }
+        if self.dag.value_type(n1) != vt || vt.is_vector() {
+            return None;
+        }
+        let width = vt.size_in_bits();
+        if !self.sign_bit_is_zero_fp(n0, 0)
+            || super::known_bits::known_bits(self.dag, n1).zero != super::fold::mask(width - 1)
+        {
+            return None;
+        }
+        let int_vt = EVT::integer(width);
+        let (a, b) = (self.dag.get_node(ISD::BitCast, int_vt, &[n0]), self.dag.get_node(ISD::BitCast, int_vt, &[n1]));
+        let or = self.dag.get_node_flags(ISD::Or, int_vt, &[a, b], SDNodeFlags::DISJOINT);
+        Some(self.dag.get_node(ISD::BitCast, vt, &[or]))
+    }
+
+    /// `CanCombineFCOPYSIGN_EXTEND_ROUND(XTy, YTy)`: the types of the sign
+    /// operand's cast and of its source.
+    fn can_combine_copysign_extend_round(
+        x: EVT,
+        y: EVT,
+    ) -> bool {
+        x == y || !(y == EVT::Simple(MVT::F128) || y.is_vector())
+    }
+
+    /// `SelectionDAG::SignBitIsZeroFP`.
+    fn sign_bit_is_zero_fp(
+        &self,
+        op: SDValue,
+        depth: u32,
+    ) -> bool {
+        if depth >= MAX_DEPTH {
+            return false;
+        }
+        match self.dag.opcode(op) {
+            ISD::FAbs => true,
+            ISD::FExp | ISD::FExp2 | ISD::FExp10 => self.dag.node(op).flags.has(SDNodeFlags::NO_NANS),
+            ISD::FMinNum | ISD::FMaxNum => {
+                self.sign_bit_is_zero_fp(self.dag.operand(op, 1), depth + 1)
+                    && self.sign_bit_is_zero_fp(self.dag.operand(op, 0), depth + 1)
+            }
+            _ => false,
+        }
+    }
+
     /// `visitFABS`: a constant.
     pub(super) fn visit_fabs(
         &mut self,
@@ -609,7 +677,8 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         {
             return Some(self.dag.get_constant_fp(c, vt));
         }
-        let inner = self.dag.operand(n0, 0);
+        // A leaf (a register, `undef`) has no operand to look through.
+        let inner = *self.dag.node(n0).ops.first()?;
         match self.dag.opcode(n0) {
             // fold (fp_round (fp_extend x)) -> x
             ISD::FpExtend if self.dag.value_type(inner) == vt => Some(inner),
@@ -627,6 +696,15 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
                 let flag =
                     self.dag.get_constant_with(u128::from(trunc && inner_trunc), self.dag.value_type(n1), true, false);
                 Some(self.dag.get_node(ISD::FpRound, vt, &[inner, flag]))
+            }
+            // fold (fp_round (copysign X, Y)) -> (copysign (fp_round X), Y)
+            ISD::FCopySign
+                if self.dag.has_one_use(n0.node)
+                    && Self::can_combine_copysign_extend_round(vt, self.dag.value_type(n0)) =>
+            {
+                let tmp = self.dag.get_node(ISD::FpRound, vt, &[inner, n1]);
+                self.add_to_worklist(tmp.node);
+                Some(self.dag.get_node(ISD::FCopySign, vt, &[tmp, self.dag.operand(n0, 1)]))
             }
             _ => None,
         }
