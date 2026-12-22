@@ -40,13 +40,28 @@
 //! The runtime's interrupt handlers load their own data segment, so a value
 //! held in DS is safe from them.
 //!
+//! [`GroupFromRegister`] is the other direction, at size: where a body never
+//! writes the data segment register, the register is a shorter name for the
+//! group than its constant, which takes two bytes and a relocation.
+//!
+//! ```text
+//!   push DGROUP; pop es   4 B     =>     push ds; pop es   2 B
+//!   mov  ax, DGROUP       3 B     =>     mov  ax, ds       2 B
+//!   push DGROUP           3 B     =>     push ds           1 B
+//! ```
+//!
+//! It runs after the passes that share or hoist loads of the constant, so
+//! they see one value. At speed the constant stays: a push of a segment
+//! register is 3 clocks on a 486 and of a constant 1.
+//!
 //! # Example
-//! No honest example: the file has no unit test, and a small program that makes
-//! the allocator put a selector in `ds` under `-mstack-is-data` was not found.
+//! `s[i + 80] = s[i]`, counted down, over a near array at m16 -Os: the string
+//! move is preceded by `push ds; pop es`.
 //!
 //! # Used by
 //! Register allocation (`allocate.rs`): `names_data_segment` before it,
-//! `restored` on the allocated body it keeps.
+//! `restored` on the allocated body it keeps. The machine phases (`flow.rs`):
+//! `GroupFromRegister`.
 //!
 //! # See also
 //! `-m[no-]stack-is-data`; [`crate::backend`]
@@ -134,6 +149,81 @@ pub fn restored(
         out.blocks[index] = block.with_insns(insns);
     }
     out
+}
+
+/// The data group's constant read from the register that holds it.
+pub struct GroupFromRegister {
+    /// The data segment register of the target, if it has one.
+    pub data: Option<RegId>,
+    /// Tuned for size.
+    pub size: bool,
+}
+
+impl crate::model::passes::LIRTransform for GroupFromRegister {
+    fn class_name(&self) -> &'static str {
+        "GroupFromRegister"
+    }
+
+    fn name(&self) -> &str {
+        "groupfromregister"
+    }
+
+    fn transform(
+        &mut self,
+        body: LirBody,
+    ) -> Result<LirBody, String> {
+        Ok(match self.data.filter(|_| self.size) {
+            Some(data) => _from_register(body, data),
+            None => body,
+        })
+    }
+}
+
+/// `body` with each move and push of the data group's constant one of `data`,
+/// unless something in the body writes `data`.
+fn _from_register(
+    body: LirBody,
+    data: RegId,
+) -> LirBody {
+    let insns = || body.blocks.iter().flat_map(|block| &block.insns);
+    let disturbs = |one: &Insn| {
+        _writes_data(one, data)
+            || one.clobbers.iter().chain(one.delivers.iter().map(|(_, to)| to)).any(|to| ir::root(*to) == data)
+    };
+    if !insns().any(|one| _moves_group(one)) || insns().any(|one| disturbs(one)) {
+        return body;
+    }
+    let register = Loc::Reg(ir::Reg { register: data, width: 2 });
+    let blocks = body
+        .blocks
+        .iter()
+        .map(|block| {
+            if !block.insns.iter().any(|one| _moves_group(one)) {
+                return block.clone();
+            }
+            let named = |one: &Arc<Insn>| {
+                let Some(what) = one.what.as_ref().filter(|_| _moves_group(one)) else { return Arc::clone(one) };
+                let what = Semantics { sources: vec![register.clone()], ..what.clone() };
+                Arc::new(Insn { what: Some(what), ..(**one).clone() })
+            };
+            block.with_insns(block.insns.iter().map(named).collect::<Vec<_>>())
+        })
+        .collect::<Vec<_>>();
+    body.with_blocks(blocks)
+}
+
+/// A move or push whose one source is the data group's selector, as a word.
+fn _moves_group(one: &Insn) -> bool {
+    one.what
+        .as_ref()
+        .is_some_and(
+            |what| matches!(what.op, Operation::Move | Operation::Push)
+                && matches!(
+                    what.sources[..],
+                    [Loc::Imm(ir::Imm { value: 0, width: 2, address: Some(Addr { space, index, disp: 0, .. }) })]
+                        if (space, index) == crate::hir::symbols::DGROUP
+                ),
+        )
 }
 
 /// Walk `insns` from `dirty`, returning whether the register may hold
@@ -275,3 +365,7 @@ fn _prefixed(
     }
     Some(ir::Mem { addr: Some(Addr { segment: through.iced(), ..addr }), ..cell.clone() })
 }
+
+#[cfg(test)]
+#[path = "datagroup_tests.rs"]
+mod tests;

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/datagroup.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/datagroup.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/datagroup.rs sha256:89d440bed7e25a38c8825831037ad4587f17f156c27a4e0b905857ca62029f5c -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/datagroup.rs sha256:632ba07bc1b58ec256cced2e68f598c970b9acb3e2ff688c1627ce975ddb70a3 -->
 
 # datagroup
 
@@ -45,13 +45,28 @@ itself, and then `data_free` is false here.
 The runtime's interrupt handlers load their own data segment, so a value
 held in DS is safe from them.
 
+`GroupFromRegister` is the other direction, at size: where a body never
+writes the data segment register, the register is a shorter name for the
+group than its constant, which takes two bytes and a relocation.
+
+```text
+  push DGROUP; pop es   4 B     =>     push ds; pop es   2 B
+  mov  ax, DGROUP       3 B     =>     mov  ax, ds       2 B
+  push DGROUP           3 B     =>     push ds           1 B
+```
+
+It runs after the passes that share or hoist loads of the constant, so
+they see one value. At speed the constant stays: a push of a segment
+register is 3 clocks on a 486 and of a constant 1.
+
 ## Example
-No honest example: the file has no unit test, and a small program that makes
-the allocator put a selector in `ds` under `-mstack-is-data` was not found.
+`s[i + 80] = s[i]`, counted down, over a near array at m16 -Os: the string
+move is preceded by `push ds; pop es`.
 
 ## Used by
 Register allocation (`allocate.rs`): `names_data_segment` before it,
-`restored` on the allocated body it keeps.
+`restored` on the allocated body it keeps. The machine phases (`flow.rs`):
+`GroupFromRegister`.
 
 ## See also
 `-m[no-]stack-is-data`; `crate::backend`

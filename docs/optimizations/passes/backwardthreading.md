@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/backwardthreading.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/backwardthreading.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/backwardthreading.rs sha256:ac70437815d1593ae5d33c18c6f83a330aa32671863898c856f9c818aa7f73c2 -->
+<!-- src: crates/opt/llrm-transforms/src/backwardthreading.rs sha256:e7e07f9e033c771357f8c9c655a93092871ef974a48ab257929fa61c4010c9f0 -->
 
 # backwardthreading
 
@@ -43,7 +43,9 @@ at most `MAX_CHAIN` (3) blocks and `bb` (GCC's `max-fsm-thread-length` is
 10); the facts are the ranges of branch edges that dominate `q` and what
 every way into a block agrees on (`entered_with`; GCC asks ranger); the path
 may not copy more than `max-jump-thread-duplication-stmts` (15)
-instructions; a function with `optsize` or `minsize` is left alone.
+instructions; a function with `optsize` or `minsize` is left alone; a path
+round a loop on a test the loop never changes is left to SimplifyCFG where
+the arms are single blocks that rejoin (`half_unswitches`).
 
 ## Example
 ```text
