@@ -22,9 +22,14 @@ fn listing() -> String {
     std::fs::read_to_string(scratch.path().join("a.s")).unwrap()
 }
 
-/// `sub sp, N` of the listing.
+/// The frame of the listing: `sub sp, N` or `enter N, 0`.
 fn frame_bytes(asm: &str) -> u32 {
-    asm.lines().find_map(|line| line.trim().strip_prefix("sub sp, ")?.parse().ok()).unwrap_or(0)
+    asm.lines()
+        .find_map(|line| {
+            let line = line.trim();
+            line.strip_prefix("sub sp, ").or_else(|| line.strip_prefix("enter ")?.strip_suffix(", 0"))?.parse().ok()
+        })
+        .unwrap_or(0)
 }
 
 /// Stores of `eax` to a frame cell.
@@ -44,4 +49,5 @@ fn a_value_loaded_from_a_cell_is_not_copied_to_a_spill_cell() {
 fn the_check_counts_the_store_it_names() {
     assert_eq!(stores_of_eax("    mov dword ptr [bp-8], eax\n"), 1);
     assert_eq!(frame_bytes("    sub sp, 12\n"), 12);
+    assert_eq!(frame_bytes("    enter 8, 0\n"), 8);
 }

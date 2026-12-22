@@ -4,3 +4,7 @@ repetitions = 1
 
 [region]
 c = "bench_sfm16_dbg"
+
+[gaps]
+bas = "#784 only the C version is written"
+nib = "#784 only the C version is written"

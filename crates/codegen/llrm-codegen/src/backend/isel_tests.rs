@@ -1305,7 +1305,8 @@ define i16 @f() addrspace(1) {{
             // The segment is loaded from `ss` itself (MachineCopyPropagation).
             "mov eax, 16843009",
             "mov cx, 1",
-            "mov es, ss",
+            "push ss",
+            "pop es",
             "rep stosd",
             "stosw",
             "stosb",
@@ -5641,7 +5642,7 @@ define i16 @f(i16 %n) addrspace(1) {
     let lines = listing(text, "f");
     let at = |found: &dyn Fn(&String) -> bool| lines.iter().position(found).unwrap_or_else(|| panic!("{lines:?}"));
     let (counted, selected, moved) =
-        (at(&|one| one.starts_with("and ")), at(&|one| one.ends_with(", ss")), at(&|one| one.starts_with("rep movs")));
+        (at(&|one| one.starts_with("and ")), at(&|one| one == "pop es"), at(&|one| one.starts_with("rep movs")));
     assert!(counted < selected && selected < moved, "{lines:?}");
 }
 

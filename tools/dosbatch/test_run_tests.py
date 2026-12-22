@@ -138,6 +138,14 @@ def test_a_program_naming_a_data_file_that_exists_nowhere_does_not_build(tmp_pat
     assert "data file missing" in run_tests.build(program, tmp_path, "T000")
 
 
+def test_a_c_program_the_runner_links_calls_no_libc():
+    """The link brings `report` and no C library: rmw_store_is_the_root and strict_fptrunc_call_argument printed with printf and
+    every configuration of both failed to link (`printf_` is an undefined reference), from 2026-12-19 on."""
+    sources = {program.source for program in run_tests.discover(["c"])}
+    assert len(sources) > 100
+    assert [source.name for source in sorted(sources) if "#include <stdio.h>" in source.read_text()] == []
+
+
 def test_jobs_are_dealt_round_robin_over_the_launches_with_none_lost_or_empty():
     import run_tests
 
