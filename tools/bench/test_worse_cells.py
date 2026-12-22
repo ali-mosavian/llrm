@@ -105,3 +105,23 @@ def test_stored_references_without_priced_clocks_are_judged_on_clocks_and_say_so
     rows, _, missing = worse_cells.worse({"p/c/O2": {"code_bytes": 100, "clocks": 100, "priced_clocks": 103}}, tmp_path)
     assert rows == []
     assert any(line.startswith("note: ") and "priced_clocks" in line for line in missing), missing
+
+
+def test_a_basic_os_cell_is_judged_against_the_references_one_level(tmp_path):
+    """The BASICs have one level, /O, stored as O2: all 32 -Os cells of the QB table read MISSING, exit 2, and the comparison was done by hand."""
+    cell = "code_bytes = 100\nclocks = 100\ndata_bytes = 0\nbss_bytes = 0\n"
+    folder(tmp_path, "p", "".join(f"[{name}.O2]\n{cell}" for name in ("bc", "pds71", "vbdos")))
+    ours = {"code_bytes": 99, "clocks": 900, "data_bytes": 0, "bss_bytes": 0}
+    assert worse_cells.worse({"p/bq16/Os": ours}, tmp_path) == ([], [], [])
+    rows, _, missing = worse_cells.worse({"p/bq16/Os": {**ours, "code_bytes": 101}}, tmp_path)
+    assert rows == [("p/bq16/Os", ["B 101 vs 100(bc) +1.0%"])] and missing == []
+
+
+def test_the_summary_prints_the_count_and_the_spread(tmp_path):
+    """"0 worse" is a count of judged cells, not of cells found; the geomean goes with the ends of the range."""
+    cell = "code_bytes = 100\nhelper_bytes = 0\nclocks = 100\n"
+    folder(tmp_path, "p", f"[bcc.O2]\n{cell}")
+    folder(tmp_path, "q", f"[bcc.O2]\n{cell}")
+    judged = worse_cells.ratios({"p/c/O2": {"code_bytes": 1, "clocks": 25}, "q/c/O3": {"code_bytes": 1, "clocks": 101}, "q/c/O2": {"code_bytes": 1, "clocks": 100}}, tmp_path)
+    assert [key for key, _ in judged] == ["p/c/O2", "q/c/O2", "q/c/O3"]
+    assert worse_cells.summary(judged) == ["judged O2: 2 cells, 0 worse, ours/best geomean 0.500, 0.250 to 1.000", "judged O3: 1 cells, 1 worse, ours/best geomean 1.010, 1.010 to 1.010"]

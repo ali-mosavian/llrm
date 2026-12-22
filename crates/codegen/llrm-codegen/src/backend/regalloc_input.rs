@@ -40,8 +40,8 @@
 //! show the LIR it hands over; read `lirtext.rs` for the text format.
 //!
 //! # Used by
-//! Tests of [`crate::backend::allocate`], [`crate::backend::ssaspill`],
-//! [`crate::backend::loopslots`] and the jumps and total-allocation test files.
+//! Tests of [`crate::backend::allocate`], [`crate::backend::ssaspill`]
+//! and the jumps and total-allocation test files.
 //! Compiled only under `cfg(test)`.
 
 use std::cell::RefCell;

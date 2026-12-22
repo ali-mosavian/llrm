@@ -55,4 +55,4 @@ The frame hands out slots ([`Frame`](https://github.com/ali-mosavian/llrm/blob/8
 
 ## After the spill
 
-`allocate` requeues the reloads (which are unspillable, so they may evict) and recomputes facts. The cost of the spill is its weight; the executed cost of the finished body counts the reloads, stores and remats apart (`LLRM_DEBUG=cost`, [debugging](debugging.md)). Frame traffic in loops is then reduced after allocation by [loopslots and forwarding](after-allocation.md#spill-traffic).
+`allocate` requeues the reloads (which are unspillable, so they may evict) and recomputes facts. The cost of the spill is its weight; the executed cost of the finished body counts the reloads, stores and remats apart (`LLRM_DEBUG=cost`, [debugging](debugging.md)). Frame traffic in loops is then reduced after allocation by [PostRaLicm and forwarding](after-allocation.md#spill-traffic).

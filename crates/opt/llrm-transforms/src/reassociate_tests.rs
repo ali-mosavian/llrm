@@ -856,3 +856,25 @@ fn a_vector_operation_is_left_alone() {
         assert!(!reassociated(&mut module), "{op}");
     }
 }
+
+/// `x + x + x` of an `fp128` is `x * 3.0` (the pin's `opt
+/// -passes=reassociate`): the factor held the bits of the double 3.0, a number
+/// near zero as an `fp128`.
+#[test]
+fn a_repeated_fp128_term_is_multiplied_by_its_count() {
+    check_text(
+        "define fp128 @f(fp128 %x) {
+b0:
+  %a = fadd fast fp128 %x, %x
+  %r = fadd fast fp128 %a, %x
+  ret fp128 %r
+}
+",
+        "define fp128 @f(fp128 %x) {
+b0:
+  %0 = fmul fast fp128 %x, 3.000000e+00
+  ret fp128 %0
+}
+",
+    );
+}

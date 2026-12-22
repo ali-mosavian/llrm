@@ -453,23 +453,6 @@ fn float_number(
     }
 }
 
-/// The constant of `kind` nearest `value`, rounding to nearest even as
-/// `APFloat::convert` does (an `X86Fp80` constant is never folded: it is held
-/// as the nearest double).
-fn float_constant(
-    context: &Context,
-    ty: TypeId,
-    kind: FloatKind,
-    value: f64,
-) -> ConstantId {
-    let bits = match kind {
-        FloatKind::Float => u64::from((value as f32).to_bits()),
-        FloatKind::Double | FloatKind::X86Fp80 => value.to_bits(),
-        FloatKind::F128 => unreachable!("float_number gives no fp128, so nothing folds into one"),
-    };
-    context.constant(Constant { ty, kind: ConstantKind::Float(bits) })
-}
-
 /// `ConstantFoldUnaryInstruction` of `fneg`
 /// ([ConstantFold.cpp:530](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/IR/ConstantFold.cpp#L530)):
 /// poison and undef stay, a number flips its sign bit (NaNs too), a vector
@@ -672,7 +655,7 @@ pub fn cast(
             if from == FloatKind::X86Fp80 || (kind == FloatKind::X86Fp80 && !widened) || value.is_nan() {
                 return None;
             }
-            Some(float_constant(context, to, kind, value))
+            Some(context.constant(Constant { ty: to, kind: ConstantKind::float(kind, value) }))
         }
         (CastOp::FPToSI | CastOp::FPToUI, Type::Int(width)) if width <= 128 => {
             let (from, value) = float_number(context, c)?;
@@ -874,7 +857,7 @@ pub fn float_binary(
         return None;
     }
     let ty = context.get(c1).ty;
-    Some(float_constant(context, ty, kind, r))
+    Some(context.constant(Constant { ty, kind: ConstantKind::float(kind, r) }))
 }
 
 /// What `evaluateICmpRelation` finds of two pointer constants (an

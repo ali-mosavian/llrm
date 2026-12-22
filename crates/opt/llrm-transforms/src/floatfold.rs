@@ -172,8 +172,7 @@ pub(crate) fn float_constant(
     kind: FloatKind,
     number: f64,
 ) -> Operand {
-    let bits = if kind == FloatKind::Float { u64::from((number as f32).to_bits()) } else { number.to_bits() };
-    Operand::Constant(context.constant(Constant { ty, kind: ConstantKind::Float(bits) }))
+    Operand::Constant(context.constant(Constant { ty, kind: ConstantKind::float(kind, number) }))
 }
 
 /// What the language lets a pass do to a floating operation (`Facts` of its

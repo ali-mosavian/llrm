@@ -512,7 +512,6 @@ impl Flags {
         (Flags::NUSW, "nusw"),
         (Flags::NUW, "nuw"),
         (Flags::NSW, "nsw"),
-        (Flags::NNEG, "nneg"),
         (Flags::SAMESIGN, "samesign"),
         (Flags::FAST, "fast"),
         (Flags::REASSOC, "reassoc"),
@@ -522,8 +521,15 @@ impl Flags {
         (Flags::ARCP, "arcp"),
         (Flags::CONTRACT, "contract"),
         (Flags::AFN, "afn"),
+        // `uitofp fast nneg`: the reader takes the fast-math flags first.
+        (Flags::NNEG, "nneg"),
         (Flags::TABLE, "table"),
     ];
+
+    /// Whether `word` spells a fast-math flag, `fast` or one of its parts.
+    pub fn is_fast_math_name(word: &str) -> bool {
+        Self::NAMES.iter().any(|(flag, name)| *name == word && Flags::FAST.contains(*flag))
+    }
 
     pub fn contains(
         self,

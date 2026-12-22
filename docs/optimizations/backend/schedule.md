@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/schedule.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/schedule.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/schedule.rs sha256:4f9f0fce3d7060dffa3ab92e58f77c9753b871c999eb2f105cb6b521c17a0b9c -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/schedule.rs sha256:c847175c37334ac87e466d10646788d2a6a1c5c81e7e8708653e794af4ab53ee -->
 
 # schedule
 
@@ -68,7 +68,7 @@ From unit test `test_out_of_order_profile_fills_an_imul_dependency_gap` in
 `schedule_tests.rs` (P6 profile).
 
 ## Runs
-Once per body, the machine phase after `loopslots` and before `jumps`
+Once per body, the machine phase after `postralicm` and before `jumps`
 (`flow::machine_with`), in every machine at every -O level. A body is
 returned unchanged, sharing its instructions, when nothing moved, and for an
 in-order profile without Pentium pairing (the 386 and 486).

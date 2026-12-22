@@ -372,7 +372,7 @@ and its output:
 * The exit block reads `[bp-0x10]` into `BX`, `[bp-0xe]` into `SI`, and `[bp-0x12]` as the memory operand of the last `add`.
 * The `cost` line is `executed`: 33 reloads, 3 spill stores and 6 remats, each counted by the expected executions of its block.
 
-The code after `LoopSlots`, `Peephole` and layout:
+The code after `Peephole`, `PostRaLicm` and layout:
 
 ```
 L0_0:
