@@ -36,6 +36,6 @@ pub fn output(
         .arg("-o")
         .arg(&object)
         .arg(&ir));
-    run(Command::new("aarch64-linux-gnu-gcc").arg("-static").arg("-o").arg(&program).arg(&object));
+    run(Command::new("aarch64-linux-gnu-gcc").arg("-static").arg("-o").arg(&program).arg(&object).arg("-lm"));
     Some(run(Command::new("qemu-aarch64").arg(&program)))
 }
