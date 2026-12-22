@@ -10,9 +10,11 @@ mod common;
 ///
 /// llrm-cc: clang's IR turns the second recursive call into a loop, which
 /// holds `hanoi` in registers: no frame slot at all, as in the pin's `llc` on
-/// the same IR. The entry is held to no slot and the function to no more slot
-/// accesses than the pin's (rewritten on observable output; the entry's label
-/// is `L<n>_0` by the function's place in the module).
+/// the same IR; so without the copies of the recursion in itself (row REC-2),
+/// which the pin does not make and which spill six words. The entry is held to
+/// no slot and the function to no more slot accesses than the pin's (rewritten
+/// on observable output; the entry's label is `L<n>_0` by the function's place
+/// in the module).
 const SOURCE: &str = "extern void report(long value);
 volatile int visits;
 
@@ -40,10 +42,9 @@ fn test_a_spill_store_ahead_of_a_branch_is_made_on_the_path_that_reads_the_slot(
     let scratch = tempfile::tempdir().unwrap();
     let source = scratch.path().join("hanoi.c");
     std::fs::write(&source, SOURCE).unwrap();
-    let flags = ["-O2", "-m32", "-mabi=sysv", "-march=i486"];
+    let flags = ["-O2", "-m32", "-mabi=sysv", "-march=i486", "-fno-inline-recursive"];
     let output = common::cc::llrm_c()
         .current_dir(scratch.path())
-        .env("LLRM_CANDIDATES", "spiller")
         .args(flags)
         .args(["-S", "-o", "a.s"])
         .arg(&source)

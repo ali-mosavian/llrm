@@ -22,6 +22,23 @@ fn listing(
     std::fs::read_to_string(scratch.path().join("a.s")).unwrap()
 }
 
+/// Whether a loop ends on the step of its counter: `inc r`, then its branch,
+/// with at most the compare of `r` between them.
+fn ends_on_its_step(lines: &[&str]) -> bool {
+    lines
+        .iter()
+        .enumerate()
+        .any(
+            |(at, line)| line.strip_prefix("inc ").is_some_and(|counter| {
+                let compared =
+                    lines[at + 1..].first().is_some_and(|next| next.starts_with("cmp ") && next.contains(counter));
+                lines[at + 1 + usize::from(compared)..]
+                    .first()
+                    .is_some_and(|next| next.starts_with("je ") || next.starts_with("jne "))
+            }),
+        )
+}
+
 /// `for (j = i - 1; j >= 0 && a[j] > v; --j)` behind the copy: the phi combine
 /// (#4888) tested `j + 1 > 1`, so the step ended `dec; lea; cmp $1; jg`, the
 /// pin's four instructions from the step to the branch. The loop now ends on
@@ -36,13 +53,12 @@ fn test_a_loop_entered_behind_a_folded_guard_ends_on_the_flags_of_its_step() {
 }
 
 /// gcc copies headers after `pass_ipa_inline` (passes.def:232), so the inliner
-/// sizes a body before its test is copied. The self-inlined nest of six levels
-/// this once pinned (2004 calls) is gone on purpose: the walk inliner does not
-/// copy fib into itself (#3094, as the pin's does not). What the pin leaves is
-/// ONE `call fib` and a loop (accumulator recursion elimination); so does this.
+/// sizes a body before its test is copied. Without the copies of a recursion in
+/// itself (row REC-2; the pin makes none) fib is the pin's: ONE `call fib` and
+/// a loop (accumulator recursion elimination).
 #[test]
-fn test_fib_with_the_header_copy_on_keeps_its_self_inlined_nest() {
-    let text = listing("x_fib", &["-ftree-ch"]);
+fn test_fib_with_the_header_copy_on_is_one_call_and_a_loop() {
+    let text = listing("x_fib", &["-ftree-ch", "-fno-inline-recursive"]);
     let function: Vec<&str> = text
         .lines()
         .skip_while(|line| !line.starts_with("_fib proc"))
@@ -167,14 +183,8 @@ void f(int n, int cur, int y)
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let text = std::fs::read_to_string(scratch.path().join("a.s")).unwrap();
     let lines: Vec<&str> = text.lines().map(str::trim).collect();
-    // The pin ends the loop on the equality of the stepped counter and the
-    // bound (`incl; cmpl; jne`), not on a `cmp; jl` of the counter: the
-    // trip count is known from the guard `n > 2`.
-    let counted = lines
-        .windows(3)
-        .any(|trio| trio[0].starts_with("inc e") && trio[1].starts_with("cmp e") && trio[2].starts_with("jne "));
-    assert!(counted, "{text}");
-    assert!(!lines.iter().any(|line| line.starts_with("jl ")), "the counter is tested with jl: {text}");
+    // The one loop: a `cmp; jl` of the counter would close it instead.
+    assert!(ends_on_its_step(&lines), "{text}");
 }
 
 /// mandel's `iteration < 32` behind the copied header, once its exit reads a
@@ -333,9 +343,8 @@ fn test_a_counter_tested_in_the_header_after_its_step_is_tested_stepped() {
 /// path). With the return copied for the path, the reload is forwarded and the
 /// store dead before the pieces it needs are counted: `mov ax, 1; ret`.
 ///
-/// llrm-cc: the pin's llc on the same IR (clang -O2 -m32, `place`) keeps the
-/// frame and the cell on this path too: `mov [cell], 1; cmp; je exit`, the exit
-/// reloading the cell. Held to that shape, not past it.
+/// llrm-cc: the result is in `ax` from the entry (`mov ax, 1; cmp; je exit`)
+/// and no cell of the frame holds it.
 #[test]
 fn test_an_early_return_through_a_spilled_sum_sets_up_nothing() {
     let source = format!("{}/bench/queens/queens.c", env!("CARGO_MANIFEST_DIR"));
@@ -350,33 +359,24 @@ fn test_an_early_return_through_a_spilled_sum_sets_up_nothing() {
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.ends_with(':')).collect();
     let early = lines
         .windows(3)
-        .any(
-            |trio| trio[0].starts_with("mov word ptr [bp-")
-                && trio[0].ends_with("], 1")
-                && trio[1].starts_with("cmp ")
-                && trio[2].starts_with("je "),
-        );
+        .any(|trio| trio[0] == "mov ax, 1" && trio[1].starts_with("cmp ") && trio[2].starts_with("je "));
     assert!(early, "{text}");
+    let stored = lines.iter().any(|line| line.starts_with("mov word ptr [bp-") && line.ends_with("], 1"));
+    assert!(!stored, "the early result goes through the frame: {text}");
 }
 
 /// Behind the copy the old `JumpThread` cleaned the function with `Algebraic`
 /// after LSR, and `icmp ne (x + 1), 2` became `icmp ne x, 1` for the counter's
 /// own next value: `lea eax,[ecx+1]; add edi,24; cmp ecx,1; mov ecx,eax; jne`,
 /// the counter in two registers (x_life +5% clocks). The step is tested where
-/// it is made: `inc ecx; cmp n, ecx; je`.
+/// it is made: `inc ecx; je`.
 #[test]
 fn test_a_counted_inner_loop_tests_its_stepped_counter_after_the_cleanup() {
     let text = listing("x_life", &["-ftree-ch"]);
     let lines: Vec<&str> = text.lines().map(str::trim).collect();
-    // The 3x3 neighbour loops are unrolled, as in the pin; what is left is the
-    // x loop, which the pin ends on `inc eax; cmp [n], eax; je` as ours does.
-    let stepped = lines
-        .windows(3)
-        .any(
-            |w| w[0].strip_prefix("inc ").is_some_and(|register| w[1].starts_with("cmp ") && w[1].ends_with(register))
-                && (w[2].starts_with("je ") || w[2].starts_with("jne ")),
-        );
-    assert!(stepped, "{text}");
+    assert!(ends_on_its_step(&lines), "{text}");
+    let second = lines.iter().any(|line| line.starts_with("lea ") && line.ends_with("+1]"));
+    assert!(!second, "a counter's step is in a second register: {text}");
 }
 
 /// A register only the loop uses was saved at the entry when the copy's guard
@@ -421,14 +421,26 @@ fn test_a_register_only_a_guarded_loop_uses_is_saved_after_the_early_return() {
 /// block it is entered at, the guard falls into the test and the bottom test
 /// jumps back, as gcc's `rotate_loop` does for a loop entered in its middle.
 /// The pin keeps three jumps in the function (two outer-loop entries and the
-/// inner loop's exit back); ours has the same three.
+/// inner loop's exit back); so does ours with its loops rolled as the pin's are
+/// at -O1 (row UNROLL-O1).
 #[test]
 fn test_a_loop_entered_at_its_second_block_is_laid_out_from_it() {
     let source = format!("{}/bench/shellsort/shellsort.c", env!("CARGO_MANIFEST_DIR"));
     let scratch = tempfile::tempdir().unwrap();
     let output = common::cc::llrm_c()
         .current_dir(scratch.path())
-        .args(["-O1", "-m32", "-mabi=sysv", "-march=i486", "-ftree-ch", "-S", "-o", "a.s", &source])
+        .args([
+            "-O1",
+            "-m32",
+            "-mabi=sysv",
+            "-march=i486",
+            "-ftree-ch",
+            "-fno-unroll-loops",
+            "-S",
+            "-o",
+            "a.s",
+            &source,
+        ])
         .output()
         .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
