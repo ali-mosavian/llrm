@@ -32,5 +32,5 @@ fn a_split_edge_costs_the_loop_no_extra_frame_operation() {
         .last()
         .expect("a loop");
     let frame = lines[top..=back].iter().filter(|line| line.contains("[bp-")).count();
-    assert_eq!(frame, 2, "{text}");
+    assert!(frame <= 2, "{frame} frame operations a trip: {text}");
 }

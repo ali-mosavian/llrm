@@ -72,7 +72,8 @@ fn a_dense_switch_is_a_jump_through_a_table() {
     assert!(flat.contains("jmp dword ptr $J"), "{flat}");
     assert!(flat.matches("    dd L0_").count() >= 10, "{flat}");
     let real = listing(&["-m16", "-O2"]);
-    assert!(real.contains("jmp word ptr $J"), "{real}");
+    // Its table is in the code segment.
+    assert!(real.contains("jmp word ptr cs:$J"), "{real}");
     assert!(real.matches("    dw L0_").count() >= 10, "{real}");
     // Tuned for size the table is still the smaller code.
     assert!(listing(&["-m32", "-Os"]).contains("jmp dword ptr $J"));
