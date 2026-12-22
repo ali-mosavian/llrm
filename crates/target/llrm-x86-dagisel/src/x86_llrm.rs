@@ -67,6 +67,12 @@ pub const LLRM_PACK: u16 = 24597;
 /// `push hi; push lo; pop r32`.
 pub const PACK_OPCODE: u16 = 30028;
 
+/// `X86ISD::LLRM_FSCALE`: `x * 2**n` on the x87.
+pub const LLRM_FSCALE: u16 = 24598;
+
+/// The machine opcode `LLRM_FSCALE` becomes (`fscale`).
+pub const FSCALE_OPCODE: u16 = 30029;
+
 /// `X86ISD::LLRM_TC_RETURN` (sdag-a): `TC_RETURN` at m16, where the pin has no
 /// pattern for it (a far callee is jumped to, `jmp far`).
 pub const LLRM_TC_RETURN: u16 = 24587;
@@ -102,6 +108,7 @@ pub fn llrm_opcode(node: u16) -> Option<u16> {
         LLRM_PORT => Some(PORT_OPCODE),
         LLRM_PUSHF => Some(PUSHF_OPCODE),
         LLRM_PACK => Some(PACK_OPCODE),
+        LLRM_FSCALE => Some(FSCALE_OPCODE),
         LLRM_TC_RETURN => Some(TC_RETURN_OPCODE),
         n if LLRM_NODES.contains(&n) => Some(LLRM_ASM_OPCODE),
         _ => None,

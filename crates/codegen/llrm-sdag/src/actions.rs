@@ -1867,11 +1867,14 @@ impl TargetLowering {
             for vt in [MVT::F32, MVT::F64] {
                 t.set_ops(&[Undef, Poison], &[vt], Expand);
                 t.set_operation_action(FCopySign, vt, Expand);
+                t.set_operation_action(FLdexp, vt, Custom);
             }
         }
         // L806..L870: f80
         t.set_ops(&[Undef, Poison], &[MVT::F80], Expand);
         t.set_operation_action(FCopySign, MVT::F80, Expand);
+        // `fscale` (FLDEXP-X87) wherever the x87 holds the value.
+        t.set_operation_action(FLdexp, MVT::F80, Custom);
         // L936..L938: `pow` is the C library's
         t.set_ops(&[FPow], &[MVT::F32, MVT::F64, MVT::F80], Expand);
         t.keeps_f64_constants = features.sse2;

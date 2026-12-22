@@ -72,6 +72,8 @@ pub mod x86isd {
     pub const CMP: ISD = ISD::Target(508);
     /// `X86ISD::LLRM_PACK` (`crate::x86isd`): a dword from two words.
     pub const LLRM_PACK: ISD = ISD::Target(24597);
+    /// `X86ISD::LLRM_FSCALE` (`crate::x86isd`): `x * 2**n` on the x87.
+    pub const LLRM_FSCALE: ISD = ISD::Target(24598);
     /// `X86ISD::MUL_IMM`: a multiply by 3, 5 or 9 that is one `lea`.
     pub const MUL_IMM: ISD = ISD::Target(694);
     /// `X86ISD::VSHLI`, `VSRAI`, `VSRLI`: a vector shifted by an `i8` target
@@ -1100,6 +1102,7 @@ impl Hooks for X86Lowering<'_> {
             ISD::VAStart => lower_vastart(dag, node),
             ISD::FpToSInt | ISD::FpToUInt => lower_fp_to_int(dag, node, self.sse2),
             ISD::LRint | ISD::LLRint => lower_lrint(dag, node, self.sse2),
+            ISD::FLdexp => Some(lower_fldexp(dag, node)),
             ISD::SIntToFp | ISD::UIntToFp => lower_int_to_fp(dag, node, self.sse2),
             ISD::StrictSIntToFp => lower_strict_sint_to_fp(dag, node, self.sse2),
             ISD::StrictFpToSInt => lower_strict_fp_to_sint(dag, node, self.sse2),
@@ -3645,6 +3648,23 @@ fn lower_lrint(
     Some(dag.get_load(result_vt, fist, slot, info))
 }
 
+/// `x * 2**n` of a value the x87 holds: `fscale`, with `n` through `fild`.
+///
+/// DEVIATE FLDEXP-X87 (owner x87, exit 2027-03-13, or when the pin selects
+/// `fscale`): the pin calls `ldexp`. gcc's `ldexpxf3_i387` with
+/// `-funsafe-math-optimizations`. The node sets no `errno`; the result is an
+/// `f80` until it is stored, as that of any x87 operation is.
+fn lower_fldexp(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+) -> SDValue {
+    let (value, exponent) = (dag.operand(node, 0), dag.operand(node, 1));
+    // Converted here and not by a `SINT_TO_FP`: `node` would still read the
+    // exponent beside it, and its load would not be the `fild`'s.
+    let exponent = fild_of_int(dag, EVT::Simple(MVT::F80), exponent);
+    dag.get_node(x86isd::LLRM_FSCALE, dag.value_type(node), &[value, exponent])
+}
+
 /// `BuildFILD` without SSE: `fild` of the `src_vt` integer at `slot`.
 fn build_fild(
     dag: &mut SelectionDAG,
@@ -3656,6 +3676,66 @@ fn build_fild(
 ) -> SDValue {
     let info = MemInfo { mem_vt: src_vt, ..info };
     dag.intern(x86isd::FILD, &[dst, EVT::OTHER], &[chain, slot], SDNodeFlags::default(), NodeData::Mem(info))
+}
+
+/// The access of a whole stack temporary.
+fn stack_info(
+    index: i32,
+    vt: EVT,
+    size: u32,
+) -> MemInfo {
+    MemInfo {
+        mem_vt: vt,
+        align: size,
+        volatile: false,
+        base: MemBase::Stack(index),
+        ext: None,
+        space: 0,
+        ordering: None,
+    }
+}
+
+/// The integer `src` stored to a stack slot and `fild`ed.
+fn fild_through_slot(
+    dag: &mut SelectionDAG,
+    dst: EVT,
+    src: SDValue,
+) -> SDValue {
+    let src_vt = dag.value_type(src);
+    let size = src_vt.size_in_bits() / 8;
+    let index = dag.create_stack_temporary(size, size);
+    let slot = dag.get_frame_index(dag.config().pointer, index);
+    let info = stack_info(index, src_vt, size);
+    let stored = dag.get_store(dag.entry_node(), src, slot, info);
+    build_fild(dag, dst, src_vt, stored, slot, info)
+}
+
+/// The signed integer `src`, read by one node, as the x87 float `dst`.
+///
+/// DEVIATE SD332 (exit: the pin gains it; re-check at each pin bump): a
+/// plain one-use load of an `i16` or `i32` is `fild`ed from its own
+/// address, as combineSIntToFP does for `i64` only. The stack slot's store
+/// and reload are gone and `fimul`/`fiadd` read the operand in place.
+fn fild_of_int(
+    dag: &mut SelectionDAG,
+    dst: EVT,
+    src: SDValue,
+) -> SDValue {
+    let src_vt = dag.value_type(src);
+    if matches!(src_vt, EVT::I16 | EVT::I32)
+        && is_non_ext_load(dag, src)
+        && dag.users(src).count() == 1
+        && let NodeData::Mem(info) = dag.node(src).data
+        && !info.volatile
+        && info.ordering.is_none()
+        && info.mem_vt == src_vt
+    {
+        let (load_chain, address) = (dag.operand(src, 0), dag.operand(src, 1));
+        let fild = build_fild(dag, dst, src_vt, load_chain, address, info);
+        dag.replace_all_uses_with(SDValue { node: src.node, res: 1 }, SDValue { node: fild.node, res: 1 });
+        return fild;
+    }
+    fild_through_slot(dag, dst, src)
 }
 
 /// `LowerSINT_TO_FP` and `LowerUINT_TO_FP` for the x87: the integer stored to
@@ -3750,40 +3830,16 @@ fn lower_int_to_fp(
             return None;
         }
     }
-    // DEVIATE SD332 (exit: the pin gains it; re-check at each pin bump): a
-    // plain one-use load of an `i16` or `i32` is `fild`ed from its own
-    // address, as combineSIntToFP does for `i64` only. The stack slot's store
-    // and reload are gone and `fimul`/`fiadd` read the operand in place.
-    if signed && matches!(src_vt, EVT::I16 | EVT::I32) && is_non_ext_load(dag, src) && dag.users(src).count() == 1 {
-        let NodeData::Mem(info) = dag.node(src).data else { return None };
-        if !info.volatile && info.ordering.is_none() && info.mem_vt == src_vt {
-            let (load_chain, address) = (dag.operand(src, 0), dag.operand(src, 1));
-            let fild = build_fild(dag, dst, src_vt, load_chain, address, info);
-            dag.replace_all_uses_with(SDValue { node: src.node, res: 1 }, SDValue { node: fild.node, res: 1 });
-            return Some(fild);
-        }
+    if signed {
+        return Some(fild_of_int(dag, dst, src));
+    }
+    if src_vt != EVT::I32 && src_vt != EVT::I64 {
+        return Some(fild_through_slot(dag, dst, src));
     }
     let chain = dag.entry_node();
-    let store_info = |index: i32, vt: EVT, size: u32| MemInfo {
-        mem_vt: vt,
-        align: size,
-        volatile: false,
-        base: MemBase::Stack(index),
-        ext: None,
-        space: 0,
-        ordering: None,
-    };
-    if signed || (src_vt != EVT::I32 && src_vt != EVT::I64) {
-        let size = src_vt.size_in_bits() / 8;
-        let index = dag.create_stack_temporary(size, size);
-        let slot = dag.get_frame_index(pointer, index);
-        let info = store_info(index, src_vt, size);
-        let stored = dag.get_store(chain, src, slot, info);
-        return Some(build_fild(dag, dst, src_vt, stored, slot, info));
-    }
     let index = dag.create_stack_temporary(8, 8);
     let slot = dag.get_frame_index(pointer, index);
-    let info = store_info(index, EVT::I32, 8);
+    let info = stack_info(index, EVT::I32, 8);
     if src_vt == EVT::I32 {
         let high_slot = {
             let four = dag.get_constant(4, pointer);
@@ -3794,7 +3850,7 @@ fn lower_int_to_fp(
         let high = dag.get_store(low, zero, high_slot, info);
         return Some(build_fild(dag, dst, EVT::I64, high, slot, info));
     }
-    let info = store_info(index, EVT::I64, 8);
+    let info = stack_info(index, EVT::I64, 8);
     let stored = dag.get_store(chain, src, slot, info);
     let fild = build_fild(dag, EVT::Simple(MVT::F80), EVT::I64, stored, slot, info);
     let zero = dag.get_constant(0, EVT::I64);
