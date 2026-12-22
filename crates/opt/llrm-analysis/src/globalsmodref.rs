@@ -89,7 +89,7 @@ use crate::aa::{MemoryEffects, ModRefInfo};
 
 /// `GlobalsAAResult::FunctionInfo`: what a function does to memory, in
 /// general and to each tracked global.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct FunctionInfo {
     mod_ref: Option<ModRefInfo>,
     may_read_any_global: bool,
@@ -157,6 +157,24 @@ pub struct GlobalsModRef {
     /// `select` case) that escape by no use but being joined: `covers` takes
     /// one for what it was.
     joined: BTreeSet<GlobalId>,
+}
+
+impl GlobalsModRef {
+    /// A number that is the same for two results where a body that names only
+    /// the globals `ids` reads the same of both.
+    pub fn read_by(
+        &self,
+        ids: &BTreeSet<GlobalId>,
+    ) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = llrm_mir::hash::Fx::default();
+        self.unknown_functions_with_local_linkage.hash(&mut hasher);
+        for id in ids {
+            let held = [&self.non_address_taken, &self.unexported, &self.joined].map(|set| set.contains(id));
+            (id, held, self.functions.get(id)).hash(&mut hasher);
+        }
+        hasher.finish()
+    }
 }
 
 /// `isDefinitionExact`.

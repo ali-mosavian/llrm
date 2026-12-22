@@ -61,6 +61,171 @@ impl<K: PartialEq, V: Clone> Reuse<K, V> {
     }
 }
 
+/// The switches a pass reads, one bit each in what a run read ([`observed`]).
+mod switch {
+    pub const UNROLL: u32 = 1;
+    pub const NESTS: u32 = 1 << 1;
+    pub const UNROTATED: u32 = 1 << 2;
+    pub const MORE: u32 = 1 << 3;
+    pub const LATCH: u32 = 1 << 4;
+    pub const LOOKUPS: u32 = 1 << 5;
+    pub const LSR: u32 = 1 << 6;
+    pub const COPY_LOOPS: u32 = 1 << 7;
+    pub const HINTED: u32 = 1 << 8;
+    pub const NEGATIVE: u32 = 1 << 9;
+    pub const LOOP_CALLS: u32 = 1 << 10;
+    pub const PIN_INLINES: u32 = 1 << 11;
+    pub const SPEED_UNROLL: u32 = 1 << 12;
+    pub const LSR_ORDER: u32 = 1 << 13;
+    /// The sites a trial inlines or keeps as calls: lists, not kept.
+    pub const SITES: u32 = 1 << 14;
+}
+
+thread_local! {
+    /// The switches read since [`observed`] began.
+    static READ: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Notes that the code being made depends on the switch `one`.
+fn read(one: u32) {
+    READ.with(|cell| cell.set(cell.get() | one));
+}
+
+/// Every switch as it stands, for a run's result to be kept under those it
+/// read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Settings {
+    unroll: Option<u32>,
+    speed: Option<SpeedUnroll>,
+    /// By the bits of [`switch`].
+    on: u32,
+}
+
+impl Settings {
+    pub(crate) fn now() -> Self {
+        let flags = [
+            (switch::NESTS, &NESTS_REFUSED),
+            (switch::UNROTATED, &UNROTATED),
+            (switch::MORE, &MORE),
+            (switch::LATCH, &LATCH_KEPT),
+            (switch::LOOKUPS, &LOOKUPS_REFUSED),
+            (switch::LSR, &LSR_SKIPPED),
+            (switch::COPY_LOOPS, &COPY_LOOPS_KEPT),
+            (switch::HINTED, &HINTED_CALLS_KEPT),
+            (switch::NEGATIVE, &NEGATIVE_CALLS_KEPT),
+            (switch::LOOP_CALLS, &LOOP_CALLS_KEPT),
+            (switch::PIN_INLINES, &PIN_INLINES),
+            (switch::LSR_ORDER, &LSR_ALTERNATE),
+        ];
+        let on = flags.into_iter().filter(|(_, flag)| flag.with(Cell::get)).fold(0, |on, (bit, _)| on | bit);
+        Self { unroll: TRIAL.with(Cell::get), speed: SPEED_UNROLL.with(Cell::get), on }
+    }
+
+    /// Whether a run that read the switches `read` reads the same in `other`.
+    pub(crate) fn agrees(
+        &self,
+        other: &Self,
+        read: u32,
+    ) -> bool {
+        read & switch::SITES == 0
+            && (self.on ^ other.on) & read == 0
+            && (read & switch::UNROLL == 0 || self.unroll == other.unroll)
+            && (read & switch::SPEED_UNROLL == 0 || self.speed == other.speed)
+    }
+}
+
+/// What the passes note for the drivers, as one value: what a run noted is
+/// noted again where its result is taken.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Notes {
+    eligible: (Vec<String>, u64),
+    left: (Vec<String>, usize),
+    /// In the order of `NAMED`.
+    named: [Vec<String>; 7],
+    lookups: usize,
+    lsr_rewrote: usize,
+    /// The refused, the accepted and the accepted hot sites.
+    sites: [Vec<Site>; 3],
+    speed: UnrollDecisions,
+}
+
+type Names = std::thread::LocalKey<RefCell<Vec<String>>>;
+/// The lists of functions, each once.
+const NAMED: [&Names; 7] =
+    [&NESTED, &ROTATED, &LATCH_COPIED, &COPY_CALLS, &LOOP_YIELDS, &NEGATIVE_YIELDS, &HINT_YIELDS];
+const SITES: [&std::thread::LocalKey<RefCell<Vec<Site>>>; 3] = [&REFUSED, &ACCEPTED, &ACCEPTED_HOT];
+
+impl Notes {
+    /// What was noted, replaced by `with`.
+    fn swap(with: Notes) -> Notes {
+        let mut named = with.named.into_iter();
+        let mut sites = with.sites.into_iter();
+        Notes {
+            eligible: ELIGIBLE.with(|list| list.replace(with.eligible)),
+            left: LEFT.with(|list| list.replace(with.left)),
+            named: NAMED.map(|list| list.with(|list| list.replace(named.next().unwrap_or_default()))),
+            lookups: LOOKUPS_BUILT.with(|count| count.replace(with.lookups)),
+            lsr_rewrote: LSR_REWROTE.with(|count| count.replace(with.lsr_rewrote)),
+            sites: SITES.map(|list| list.with(|list| list.replace(sites.next().unwrap_or_default()))),
+            speed: SPEED_UNROLLS.with(|count| count.replace(with.speed)),
+        }
+    }
+
+    /// Notes these after what is noted already, as the run that made them did.
+    pub(crate) fn note(&self) {
+        fn join<T: Clone + PartialEq>(
+            held: &mut Vec<T>,
+            more: &[T],
+        ) {
+            for one in more {
+                if !held.contains(one) {
+                    held.push(one.clone());
+                }
+            }
+        }
+        ELIGIBLE.with(|list| {
+            let mut list = list.borrow_mut();
+            join(&mut list.0, &self.eligible.0);
+            list.1 += self.eligible.1;
+        });
+        LEFT.with(|list| {
+            let mut list = list.borrow_mut();
+            join(&mut list.0, &self.left.0);
+            list.1 += self.left.1;
+        });
+        for (list, more) in NAMED.iter().zip(&self.named) {
+            list.with(|list| join(&mut list.borrow_mut(), more));
+        }
+        LOOKUPS_BUILT.with(|count| count.set(count.get() + self.lookups));
+        LSR_REWROTE.with(|count| count.set(count.get() + self.lsr_rewrote));
+        for (list, more) in SITES.iter().zip(&self.sites) {
+            list.with(|list| join(&mut list.borrow_mut(), more));
+        }
+        SPEED_UNROLLS.with(|cell| {
+            let mut seen = cell.get();
+            seen.made += self.speed.made;
+            seen.refused += self.speed.refused;
+            seen.inlined += self.speed.inlined;
+            seen.unswitched += self.speed.unswitched;
+            seen.trial_inlined += self.speed.trial_inlined;
+            seen.lsr_orders += self.speed.lsr_orders;
+            cell.set(seen);
+        });
+    }
+}
+
+/// `run`, the switches it read and what it noted, which is noted.
+pub(crate) fn observed<T>(run: impl FnOnce() -> T) -> (T, u32, Notes) {
+    let outer = READ.with(|cell| cell.replace(0));
+    let before = Notes::swap(Notes::default());
+    let made = run();
+    let noted = Notes::swap(before);
+    noted.note();
+    let own = READ.with(|cell| cell.replace(0));
+    READ.with(|cell| cell.set(outer | own));
+    (made, own, noted)
+}
+
 thread_local! {
     /// The unrolled size under which every loop is unrolled, set while the
     /// trial compile runs.
@@ -160,6 +325,7 @@ pub fn take_ipra_matters() -> bool {
 /// in bytes; the units cannot say what the copies fold to, so the finished
 /// object decides.
 pub fn keeping_hinted_calls() -> bool {
+    read(switch::HINTED);
     HINTED_CALLS_KEPT.with(Cell::get)
 }
 
@@ -176,6 +342,7 @@ pub fn with_kept_hinted_calls<T>(body: impl FnOnce() -> T) -> T {
 /// a one-line accessor the pin's cost calls a shrinking inline (`code_byte`,
 /// `if (c->out >= c->lim) ...`), and gcc's `-Os` outlines.
 pub fn keeping_negative_calls() -> bool {
+    read(switch::NEGATIVE);
     NEGATIVE_CALLS_KEPT.with(Cell::get)
 }
 
@@ -195,6 +362,7 @@ pub fn with_kept_negative_calls<T>(body: impl FnOnce() -> T) -> T {
 /// is running. A loop site is its own bundle, so a bundle the clock cap refuses
 /// cannot put back the cold sites' bytes (see [`keeping_hinted_calls`]).
 pub fn keeping_loop_calls() -> bool {
+    read(switch::LOOP_CALLS);
     LOOP_CALLS_KEPT.with(Cell::get)
 }
 
@@ -261,6 +429,7 @@ pub fn take_hint_yields() -> Vec<String> {
 /// running. The table is data bytes against the compares' code bytes, which
 /// only the object prices.
 pub fn refusing_lookup_tables() -> bool {
+    read(switch::LOOKUPS);
     LOOKUPS_REFUSED.with(Cell::get)
 }
 
@@ -286,6 +455,7 @@ pub fn take_lookup_tables() -> usize {
 /// is running. What the pass's choice leaves (a pointer kept across a call, a
 /// start computed in an outer loop's preheader) is priced by the object only.
 pub fn skipping_lsr() -> bool {
+    read(switch::LSR);
     LSR_SKIPPED.with(Cell::get)
 }
 
@@ -314,6 +484,7 @@ pub fn take_lsr_rewrites() -> usize {
 /// bytes than the loop depends on the sequence around it, so the object
 /// decides.
 pub fn keeping_copy_loops() -> bool {
+    read(switch::COPY_LOOPS);
     COPY_LOOPS_KEPT.with(Cell::get)
 }
 
@@ -347,6 +518,7 @@ pub fn take_copy_calls() -> Vec<String> {
 /// cell worse; re-measure by 2027-01-14): whether the trial compile that does
 /// not copy a loop latch is running.
 pub fn keeping_latches() -> bool {
+    read(switch::LATCH);
     LATCH_KEPT.with(Cell::get)
 }
 
@@ -376,6 +548,7 @@ pub fn take_latch_copies() -> Vec<String> {
 
 /// The trial threshold in force, if a trial compile is running.
 pub fn active() -> Option<u32> {
+    read(switch::UNROLL);
     TRIAL.with(Cell::get)
 }
 
@@ -427,6 +600,7 @@ pub fn with_nests_refused<T>(body: impl FnOnce() -> T) -> T {
 
 /// Whether the compile running refuses the nest trial's loops.
 pub(crate) fn nests_refused() -> bool {
+    read(switch::NESTS);
     NESTS_REFUSED.with(Cell::get)
 }
 
@@ -523,6 +697,7 @@ mod tests {
 /// x86-m32, exit 2027-03-13): whether the trial compile that leaves
 /// such loops unrotated is running.
 pub fn unrotated() -> bool {
+    read(switch::UNROTATED);
     UNROTATED.with(Cell::get)
 }
 
@@ -557,6 +732,7 @@ pub fn take_rotated() -> Vec<String> {
 /// pin rotates them at -Os; RS1 leaves them, and the finished code decides
 /// which pays (hot loops: fewer executed instructions for a few bytes).
 pub fn rotates_more() -> bool {
+    read(switch::MORE);
     MORE.with(Cell::get)
 }
 
@@ -700,6 +876,7 @@ pub(crate) fn inlines(
     caller: &str,
     callees: &[String],
 ) -> bool {
+    read(switch::SITES);
     INLINED.with(|list| list.borrow().iter().any(|one| one.caller == caller && one.callees == callees))
 }
 
@@ -712,6 +889,7 @@ thread_local! {
 /// Whether the byte rate that refuses a growing inline is off, for the compile
 /// of the pin's own inline decisions.
 pub fn pinning_inlines() -> bool {
+    read(switch::PIN_INLINES);
     PIN_INLINES.with(Cell::get)
 }
 
@@ -775,6 +953,7 @@ pub(crate) fn outlines(
     callees: &[String],
     hot: bool,
 ) -> bool {
+    read(switch::SITES);
     let all = if hot { &OUTLINE_HOT_ALL } else { &OUTLINE_ALL };
     all.with(Cell::get)
         || OUTLINED.with(|list| list.borrow().iter().any(|one| one.caller == caller && one.callees == callees))
@@ -851,6 +1030,7 @@ pub fn groups(
 
 /// Whether a trial compile is running.
 pub(crate) fn inlining() -> bool {
+    read(switch::SITES);
     INLINED.with(|list| !list.borrow().is_empty())
 }
 
@@ -1134,6 +1314,7 @@ thread_local! {
 /// sum4's (the same deltas, 8 B worse): what differs is what the allocator
 /// does with the registers, so the finished module decides.
 pub fn lsr_alternate_order() -> bool {
+    read(switch::LSR_ORDER);
     LSR_ALTERNATE.with(Cell::get)
 }
 
@@ -1156,6 +1337,7 @@ pub(crate) fn note_lsr_order() {
 
 /// The Z80-UNROLL-SPEED-TRIAL variant in force, if a trial compile is running.
 pub fn speed_unroll() -> Option<SpeedUnroll> {
+    read(switch::SPEED_UNROLL);
     SPEED_UNROLL.with(Cell::get)
 }
 

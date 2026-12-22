@@ -45,7 +45,7 @@ thread_local! {
 }
 
 /// Whether nothing is taken: `LLRM_NO_REUSE`, or inside `without`.
-fn off() -> bool {
+pub fn off() -> bool {
     crate::env_flag!("LLRM_NO_REUSE") || OFF.with(std::cell::Cell::get)
 }
 
@@ -61,6 +61,33 @@ pub fn without<T>(run: impl FnOnce() -> T) -> T {
 pub struct Lowered<T> {
     pub made: T,
     pub taken: bool,
+}
+
+impl<T, R> Memo<T, R> {
+    /// The first part of `key` no earlier lowering of `name` has, for
+    /// `LLRM_DEBUG=reuse`.
+    fn differs(
+        &self,
+        name: &str,
+        key: &Key,
+        stands: &impl Fn(&R) -> bool,
+    ) -> &'static str {
+        let entries = self.entries.borrow();
+        let Some(mut left) = entries.get(name).map(|all| all.iter().collect::<Vec<_>>()) else { return "all" };
+        let parts: [(&'static str, &dyn Fn(&Entry<T, R>) -> bool); 4] = [
+            ("text", &|one| one.key.text == key.text),
+            ("surroundings", &|one| one.key.surroundings == key.surroundings),
+            ("settings", &|one| one.key.settings == key.settings),
+            ("reads", &|one| one.reads.iter().all(stands)),
+        ];
+        for (part, same) in parts {
+            left.retain(|one| same(one));
+            if left.is_empty() {
+                return part;
+            }
+        }
+        "nothing"
+    }
 }
 
 impl<T: Clone, R: Clone> Memo<T, R> {
@@ -92,6 +119,7 @@ impl<T: Clone, R: Clone> Memo<T, R> {
             );
             return Ok(Lowered { made: again, taken: false });
         }
+        crate::debug!("reuse", "{name} differs in {}", self.differs(name, &key, &stands));
         let (made, reads) = make()?;
         self.entries.borrow_mut().entry(name.to_owned()).or_default().push(Entry { key, reads, made: made.clone() });
         Ok(Lowered { made, taken: false })

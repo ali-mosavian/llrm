@@ -76,3 +76,52 @@ fn a_function_is_lowered_again_where_a_cell_it_added_is_there_already() {
     let (after, alone) = after_and_alone(&format!("{first}{user}"), &format!("{second}{user}"));
     assert_eq!(after, alone);
 }
+
+/// How many functions the second of `first` and `second` lowers, built one
+/// after the other in a compile, `second` under `with`.
+fn lowered_again(
+    first: &str,
+    second: &str,
+    with: impl FnOnce(&dyn Fn() -> String) -> String,
+) -> usize {
+    let (after, count) = assemble::memoized(|| {
+        text(&module(first));
+        let before = assemble::machinings();
+        let after = with(&|| text(&module(second)));
+        (after, assemble::machinings() - before)
+    });
+    assert_eq!(after, text(&module(second)), "built after another, it came out other than alone");
+    count
+}
+
+const LEAVES: &str = "define i16 @p(i16 %x) {\nb0:\n  %r = add i16 %x, 7\n  ret i16 %r\n}\n\
+    define i16 @q(i16 %x) {\nb0:\n  %r = load i16, ptr @cell\n  ret i16 %r\n}\n";
+
+/// A trial that kept a call added its declaration to the module, and one that
+/// kept a switch dropped its table: every function was lowered again for the
+/// text of globals it does not name (99 of 435 lowerings of a QB module, and
+/// 123 for the order of all their names).
+#[test]
+fn a_global_no_function_names_lowers_none_again() {
+    let cell = "@cell = global i16 0\n";
+    let more = "@cell = global i16 0\n@more = internal constant [2 x i16] [i16 1, i16 2]\n";
+    let declared = "declare void @other(i16) nounwind\n";
+    assert_eq!(lowered_again(&format!("{cell}{LEAVES}"), &format!("{more}{declared}{LEAVES}"), |build| build()), 0);
+}
+
+/// The code names data by the global's id: `@q` alone reads `@cell`'s.
+#[test]
+fn a_global_whose_id_moved_lowers_the_functions_that_name_it() {
+    let cell = "@cell = global i16 0\n";
+    let moved = "@before = global i16 3\n@cell = global i16 0\n";
+    let count = lowered_again(&format!("{cell}{LEAVES}"), &format!("{moved}{LEAVES}"), |build| build());
+    assert!(count > 0 && count < lowered_again("", &format!("{moved}{LEAVES}"), |build| build()), "{count}");
+}
+
+/// CSR-OS-TRIAL's build lowered every function of the module again: a leaf that
+/// uses no callee-saved register is the same with their first use free.
+#[test]
+fn a_function_with_no_callee_saved_register_is_not_lowered_for_their_price() {
+    let source = format!("@cell = global i16 0\n{LEAVES}");
+    assert_eq!(lowered_again(&source, &source, |build| crate::greedy::greedy::with_free_csr(build)), 0);
+}

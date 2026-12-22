@@ -148,6 +148,7 @@ impl Pool {
         let id = match found {
             Some(id) => id,
             None => {
+                crate::backend::reads::note_taken();
                 let id = self.first + self.count;
                 self.count += 1;
                 self.entries.insert(bytes, id);
@@ -160,21 +161,11 @@ impl Pool {
     /// The cells holding +0.0 or +1.0 (a float or a double), by the id of their
     /// address, and the x87 instruction that loads the same value with no
     /// memory operand: what an operation read from such a cell is made again
-    /// by when its memory form cannot stay (`fpstack`).
+    /// by when its memory form cannot stay (`fpstack`). Not logged: a body
+    /// looks up the cells it names, which it asked `cell` for.
     #[must_use]
     pub fn x87_cells(&self) -> crate::support::hash::HashMap<i64, &'static str> {
-        crate::backend::reads::note_x87(self);
-        self.x87_sorted(i64::MAX).into_iter().collect()
-    }
-
-    /// The x87-loadable cells of ids below `below`, by id.
-    #[must_use]
-    pub fn x87_sorted(
-        &self,
-        below: i64,
-    ) -> Vec<(i64, &'static str)> {
-        let mut cells: Vec<(i64, &'static str)> = self
-            .entries
+        self.entries
             .iter()
             .filter_map(|(bytes, &id)| {
                 let value = match bytes.len() {
@@ -184,10 +175,7 @@ impl Pool {
                 };
                 x87_constant(value).filter(|(_, negated)| !negated).map(|(name, _)| (id, name))
             })
-            .filter(|(id, _)| *id < below)
-            .collect();
-        cells.sort_unstable();
-        cells
+            .collect()
     }
 
     /// Where the pool is now, for [`Pool::rewind`]: what a selection that is
@@ -210,6 +198,7 @@ impl Pool {
     /// where the module is assembled: a body that was selected and not kept
     /// leaves an id nothing names.
     pub fn table(&mut self) -> i64 {
+        crate::backend::reads::note_taken();
         let id = self.first + self.count;
         self.count += 1;
         id

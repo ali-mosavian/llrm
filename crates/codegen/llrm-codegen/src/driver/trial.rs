@@ -732,14 +732,9 @@ impl Size<'_> {
             rotation_work(one, self.options, dimension.prices_proven_trips(), dimension.prices_called_work()),
         ))
     }
-}
 
-impl Trials for Size<'_> {
-    type Trial = Dimension;
-    type State = Vec<Dimension>;
-    type Built = Variant;
-
-    fn extend(
+    /// `Trials::extend` for `dimension`, timed by its caller.
+    fn extended(
         &mut self,
         dimension: Dimension,
         accepted: &Vec<Dimension>,
@@ -768,6 +763,25 @@ impl Trials for Size<'_> {
         let backend: Vec<Dimension> = next.iter().copied().filter(|one| one.is_backend()).collect();
         let variant = compiled_with(&backend, || built(program, self.name, self.again))?;
         Ok(Some(Candidate { state: next, built: variant }))
+    }
+}
+
+impl Trials for Size<'_> {
+    type Trial = Dimension;
+    type State = Vec<Dimension>;
+    type Built = Variant;
+
+    fn extend(
+        &mut self,
+        dimension: Dimension,
+        accepted: &Vec<Dimension>,
+        best: &Variant,
+        alone: bool,
+    ) -> Result<Option<Candidate<Vec<Dimension>, Variant>>, String> {
+        llrm_support::debug::timed_by(
+            || format!("trial {}", dimension.name()),
+            || self.extended(dimension, accepted, best, alone),
+        )
     }
 
     fn keeps(
@@ -839,10 +853,13 @@ fn compiled_module_at_size(
     unpadded: &dyn Fn(&masm::Module) -> Option<Sizes>,
 ) -> Result<masm::Module, String> {
     let _ = Noted::take();
-    let base_program = optimized_program(module.clone(), options)?;
-    let mut noted = Noted::take();
-    let _ = crate::greedy::greedy::take_csr_decisions();
-    let base = built(base_program, name, options)?;
+    let (mut noted, base) = llrm_support::debug::timed("trial base", || {
+        let base_program = optimized_program(module.clone(), options)?;
+        let noted = Noted::take();
+        let _ = crate::greedy::greedy::take_csr_decisions();
+        let base = built(base_program, name, options)?;
+        Ok::<_, String>((noted, base))
+    })?;
     noted.csr = crate::greedy::greedy::take_csr_decisions();
     // OS-OUTLINE-TRIAL's compile cost grows with its candidates, its gain does
     // not: a module of many candidate callees is not tried

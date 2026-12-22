@@ -243,11 +243,57 @@ pub struct Declared {
     /// Variables in a section that state an alignment: `canIncreaseAlignment`
     /// refuses them. Known only from `of`; `None`: no variable is raised.
     fixed: Option<HashSet<GlobalId>>,
+    /// What the pass asked of the names, in order, and was answered.
+    asked: Vec<Asked>,
+}
+
+/// One question a pass asked of the module's names, and its answer.
+#[derive(Clone, Debug, PartialEq)]
+enum Asked {
+    Name(String, Option<GlobalId>),
+    Prefix(String, bool),
+}
+
+/// What one run of a function pass asked of the module's names and left to be
+/// placed in it, kept to be left again where the answers are the same
+/// ([`Declared::left`], [`Declared::leave`]).
+#[derive(Clone, Debug)]
+pub struct Left {
+    asked: Vec<Asked>,
+    /// The global the next declaration was to be.
+    next: u32,
+    pending: Vec<Pending>,
+    nodes: Vec<crate::module::MetadataNode>,
+    special: std::collections::BTreeMap<crate::module::MetadataId, crate::module::Special>,
+    raised: Vec<(GlobalId, u64, bool)>,
+}
+
+impl Left {
+    /// The constants the tables left hold.
+    pub fn named_constants(&self) -> impl Iterator<Item = crate::context::ConstantId> + '_ {
+        self.pending
+            .iter()
+            .filter_map(
+                |one| match one {
+                    Pending::Table(_, variable, _) => variable.initializer,
+                    _ => None,
+                },
+            )
+    }
+
+    /// Whether two runs left the same.
+    pub fn agrees(
+        &self,
+        other: &Left,
+    ) -> bool {
+        format!("{:?}", (&self.pending, &self.nodes, &self.special, &self.raised))
+            == format!("{:?}", (&other.pending, &other.nodes, &other.special, &other.raised))
+    }
 }
 
 /// How big another function is (`Function::getInstructionCount`), which a
 /// function pass cannot see: the manager counts the functions a constant names.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Size {
     /// Named by no constant, or not counted: nothing is known.
     Unknown,
@@ -333,6 +379,7 @@ impl Declared {
             sizes: HashMap::default(),
             raised: Vec::new(),
             fixed: Some(fixed_alignments(module)),
+            asked: Vec::new(),
         }
     }
 
@@ -359,6 +406,7 @@ impl Declared {
             sizes: HashMap::default(),
             raised: Vec::new(),
             fixed: None,
+            asked: Vec::new(),
         }
     }
 
@@ -384,7 +432,67 @@ impl Declared {
             sizes: HashMap::default(),
             raised: Vec::new(),
             fixed: None,
+            asked: Vec::new(),
         }
+    }
+
+    /// What the run over the function asked and left, before `place`: the
+    /// module's metadata nodes, which number the ones made, are the caller's to
+    /// compare.
+    pub fn left(&self) -> Left {
+        Left {
+            asked: self.asked.clone(),
+            next: self.next - self.pending.len() as u32,
+            pending: self.pending.clone(),
+            nodes: self.nodes.clone(),
+            special: self.special.clone(),
+            raised: self.raised.clone(),
+        }
+    }
+
+    /// Whether what `left` asked of the names is answered the same here and
+    /// what it declared gets the ids it had.
+    pub fn answers(
+        &mut self,
+        left: &Left,
+    ) -> bool {
+        (left.pending.is_empty() || left.next == self.next)
+            && left.asked.iter().all(|one| match one {
+                Asked::Name(name, was) => self.names().get(name).copied() == *was,
+                Asked::Prefix(prefix, was) => self.names().keys().any(|name| name.starts_with(prefix)) == *was,
+            })
+    }
+
+    /// Leaves what a run left whose questions [`Declared::answers`].
+    pub fn leave(
+        &mut self,
+        left: &Left,
+    ) {
+        for one in &left.pending {
+            let (Pending::Function(name, ..) | Pending::Routine(name, ..) | Pending::Table(name, ..)) = one;
+            let id = GlobalId(self.next);
+            self.next += 1;
+            self.names().insert(name.clone(), id);
+            self.pending.push(one.clone());
+        }
+        self.nodes.extend(left.nodes.iter().cloned());
+        self.special.extend(left.special.iter().map(|(id, one)| (*id, one.clone())));
+        self.raised.extend(left.raised.iter().copied());
+    }
+
+    /// The global `name`, as this run was told. A name this run declared is no
+    /// question to the module.
+    fn asked(
+        &mut self,
+        name: &str,
+    ) -> Option<GlobalId> {
+        let found = self.names().get(name).copied();
+        let first = self.next - self.pending.len() as u32;
+        let own = found.is_some_and(|id| id.0 >= first);
+        if !own && !self.asked.iter().any(|one| matches!(one, Asked::Name(held, _) if held == name)) {
+            self.asked.push(Asked::Name(name.to_owned(), found));
+        }
+        found
     }
 
     fn names(&mut self) -> &mut HashMap<String, GlobalId> {
@@ -550,7 +658,7 @@ impl Declared {
         &mut self,
         name: &str,
     ) -> Option<GlobalId> {
-        self.names().get(name).copied()
+        self.asked(name)
     }
 
     /// Whether the module or this pass declares a global named `prefix...`.
@@ -558,7 +666,9 @@ impl Declared {
         &mut self,
         prefix: &str,
     ) -> bool {
-        self.names().keys().any(|name| name.starts_with(prefix))
+        let found = self.names().keys().any(|name| name.starts_with(prefix));
+        self.asked.push(Asked::Prefix(prefix.to_owned(), found));
+        found
     }
 
     /// The function `name` of type `ty`, declared where the module has none.
@@ -567,7 +677,7 @@ impl Declared {
         name: &str,
         ty: crate::types::TypeId,
     ) -> GlobalId {
-        if let Some(&id) = self.names().get(name) {
+        if let Some(id) = self.asked(name) {
             return id;
         }
         let id = GlobalId(self.next);
@@ -589,7 +699,7 @@ impl Declared {
         attrs: Vec<crate::opcode::Attribute>,
         parameters: Vec<Vec<crate::opcode::Attribute>>,
     ) -> GlobalId {
-        if let Some(&id) = self.names().get(name) {
+        if let Some(id) = self.asked(name) {
             return id;
         }
         let id = GlobalId(self.next);
@@ -627,8 +737,7 @@ impl Declared {
             let name = name.clone();
             return self.names()[&name];
         }
-        let name =
-            (0..).map(|n| format!("{stem}.{n}")).find(|name| !self.names().contains_key(name)).expect("a free name");
+        let name = (0..).map(|n| format!("{stem}.{n}")).find(|name| self.asked(name).is_none()).expect("a free name");
         let id = GlobalId(self.next);
         self.next += 1;
         self.names().insert(name.clone(), id);

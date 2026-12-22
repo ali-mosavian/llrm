@@ -84,3 +84,22 @@ fn an_alias_follows_its_aliasee_when_a_global_before_it_is_deleted() {
     assert_eq!(module.global(aliasee).name.as_deref(), Some("v"));
     assert_eq!(print::module(&module), "@v = global i32 3\n\n@a = alias i32, ptr @v\n");
 }
+
+/// A build joined to an earlier one holds a constant for each global that one
+/// declared: the pass that drops the dead globals read past the end for one
+/// this build never declared (an interpreter's module at -Os panicked).
+#[test]
+fn test_a_constant_of_a_global_the_module_never_declared_is_dropped_with_the_dead() {
+    use crate::context::{Constant, ConstantKind, Context, GlobalId};
+    let text = "@dead = internal global i16 0\n@kept = global i16 1\n";
+    let mut earlier: Context = parse::module(text).unwrap().context;
+    let ptr = earlier.types.ptr(0);
+    let declared = earlier.constant(Constant { ty: ptr, kind: ConstantKind::Global(GlobalId(2)) });
+    let mut module = parse::module(text).unwrap();
+    let split = module.context.join(&mut earlier, 1).expect("the types agree");
+    assert!(split.is_empty(), "one module parsed twice has one numbering");
+    assert_eq!(module.context.get(declared).kind, ConstantKind::Global(GlobalId(2)));
+    module.retain_globals(&|id| id.0 != 0);
+    assert_eq!(module.context.get(declared).kind, ConstantKind::Poison);
+    assert_eq!(module.context.numbering(), 0, "ids that name other globals are of no build's numbering");
+}

@@ -1697,6 +1697,16 @@ impl<'a> RAGreedy<'a> {
         }
     }
 
+    /// Whether a callee-saved register's first use costs anything here: asked
+    /// where one would be used, so a function with none is the same with
+    /// CSR-OS-TRIAL on and off.
+    fn prices_first_use(&self) -> bool {
+        if OPT_SIZE.with(std::cell::Cell::get) {
+            crate::backend::reads::note(|| crate::backend::reads::Read::CsrFree(csr_free()));
+        }
+        self.csr_cost.get_frequency() != 0
+    }
+
     /// `tryAssignCSRFirstTime` (RegAllocGreedy.cpp#L2384): a callee-saved
     /// register costs a `push` and a `pop` the first time it is used, so a
     /// cheaper split (or spill) of the range wins over it. The register to use,
@@ -1783,9 +1793,9 @@ impl<'a> RAGreedy<'a> {
             // recpow -O1 m32 --isel=old went from allocating to an
             // error. The recolored range takes the CSR.
             if depth == 0
-                && self.csr_cost.get_frequency() != 0
                 && is_unused_callee_saved_reg(self.env, &self.matrix, phys)
                 && new_vregs.is_empty()
+                && self.prices_first_use()
             {
                 let csr = self.try_assign_csr_first_time(virt, &order, phys, &mut cost_per_use_limit, new_vregs);
                 // Return now if we decide to use a CSR or create new vregs due

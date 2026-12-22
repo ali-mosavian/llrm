@@ -1,0 +1,187 @@
+//! A build of a compile takes the function pipelines an earlier build ran over
+//! the same, and gives what it gives alone.
+
+use llrm_mir::program::Program;
+
+use crate::pipeline::{self, Applied};
+use crate::reuse::{Counts, counts, memoized};
+use crate::trial;
+
+/// `text` through the mid-end, and the function pipelines run and taken for it.
+fn built(text: &str) -> (String, Counts) {
+    let before = counts();
+    let mut module = llrm_analysis::testing::parsed(text);
+    Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), |program| {
+        pipeline::applied(program, &Applied::default())
+    })
+    .and_then(|done| done)
+    .expect("optimizes");
+    let now = counts();
+    (llrm_mir::print::module(&module), Counts { made: now.made - before.made, taken: now.taken - before.taken })
+}
+
+/// `second` built after `first` in one compile, checked against `second` built
+/// alone; the pipelines of each build.
+fn after(
+    first: &str,
+    second: &str,
+) -> (Counts, Counts) {
+    let (alone, _) = built(second);
+    let ((_, base), (text, again)) = memoized(|| (built(first), built(second)));
+    assert_eq!(text, alone, "built after another module of the compile, it came out other than alone");
+    (base, again)
+}
+
+/// `@leaf` with `body`, which `@caller` calls, and two functions that name
+/// neither. The builds of a compile start from one module: a `body` is of
+/// constants the others name, and the last.
+fn module(body: &str) -> String {
+    format!(
+        "@cell = global i16 0
+
+define i16 @caller(i16 %x) noinline {{
+b0:
+  store i16 5, ptr @cell
+  %r = call i16 @leaf(i16 %x)
+  %v = load i16, ptr @cell
+  %s = add i16 %r, %v
+  ret i16 %s
+}}
+
+define i16 @other(i16 %x) noinline {{
+b0:
+  %a = mul i16 %x, 12
+  %b = add i16 %a, 0
+  ret i16 %b
+}}
+
+define i16 @loops(i16 %n) noinline {{
+b0:
+  br label %b1
+
+b1:
+  %i = phi i16 [ 0, %b0 ], [ %j, %b2 ]
+  %t = icmp slt i16 %i, %n
+  br i1 %t, label %b2, label %b3
+
+b2:
+  store i16 %i, ptr @cell
+  %j = add i16 %i, 1
+  br label %b1
+
+b3:
+  ret i16 0
+}}
+
+define i16 @leaf(i16 %x) noinline {{
+b0:
+{body}}}
+"
+    )
+}
+
+/// Whether of [`module`]'s four functions only `@leaf`'s pipelines were made.
+fn assert_only_the_leaf_ran(
+    base: Counts,
+    again: Counts,
+) {
+    let all = base.made + base.taken;
+    assert!(base.made >= 4 && again.made + again.taken == all, "{again:?} of {base:?}: a run went uncounted");
+    assert!(again.made > 0 && again.made <= all / 4, "{again:?} of {base:?}: @leaf is run and no other");
+}
+
+const PLAIN: &str = "  %r = add i16 %x, 1\n  ret i16 %r\n";
+
+/// Every -Os trial ran every function's whole pipeline again: on a module of
+/// an interpreter 1755 runs, 478 of them distinct, over half the compile.
+#[test]
+fn a_module_built_again_runs_no_function_pipeline() {
+    let text = module(PLAIN);
+    let (base, again) = after(&text, &text);
+    assert!(base.made >= 4, "{base:?}: a pipeline a function");
+    assert_eq!(again, Counts { made: 0, taken: base.made + base.taken });
+}
+
+/// `@leaf` alone differs, in what its callers cannot see.
+#[test]
+fn a_function_that_changed_is_run_again_and_no_other() {
+    let changed = module("  %r = sub i16 %x, 1\n  ret i16 %r\n");
+    let (base, again) = after(&module(PLAIN), &changed);
+    assert_only_the_leaf_ran(base, again);
+}
+
+/// `@caller`'s text is the same, and the leaf it calls now writes the cell it
+/// loads after the call: taken from the first build, the load was 5.
+#[test]
+fn a_caller_is_run_again_where_its_callee_writes_other_memory() {
+    let changed = module("  store i16 %x, ptr @cell\n  %r = add i16 %x, 1\n  ret i16 %r\n");
+    let (_, again) = after(&module(PLAIN), &changed);
+    assert!(again.made >= 2, "{again:?}: @leaf and @caller");
+    assert!(again.taken > 0, "{again:?}: the others are taken");
+}
+
+/// A constant table's cell folds into the body that loads it, whose text does
+/// not say what the table holds.
+#[test]
+fn a_body_is_run_again_where_a_constant_it_loads_changed() {
+    let table = |held: &str| {
+        format!(
+            "@a = constant [2 x i16] [i16 7, i16 3]\n\
+             @b = constant [2 x i16] [i16 3, i16 7]\n\
+             @table = internal constant [2 x i16] {held}\n\
+             define i16 @f() {{\nb0:\n  \
+             %v = load i16, ptr getelementptr ([2 x i16], ptr @table, i16 0, i16 1)\n  \
+             ret i16 %v\n}}\n\
+             define i16 @g(i16 %x) {{\nb0:\n  %r = add i16 %x, 3\n  ret i16 %r\n}}\n"
+        )
+    };
+    let (_, again) = after(&table("[i16 7, i16 3]"), &table("[i16 3, i16 7]"));
+    assert!(again.taken > 0, "{again:?}: @g is taken");
+    assert_eq!(again.taken, again.made, "{again:?}: @g is taken and @f is not");
+}
+
+/// `@f` names `@at` alone, and folds to what the constant `@at` points to
+/// holds.
+#[test]
+fn a_body_is_run_again_where_a_constant_behind_one_it_loads_changed() {
+    let held = |value: i16| {
+        format!(
+            "@a = constant i16 7\n\
+             @b = constant i16 3\n\
+             @held = internal constant i16 {value}\n\
+             @at = internal constant [1 x ptr] [ptr @held]\n\
+             define i16 @f() {{\nb0:\n  \
+             %p = load ptr, ptr @at\n  \
+             %v = load i16, ptr %p\n  \
+             ret i16 %v\n}}\n"
+        )
+    };
+    let (base, again) = after(&held(7), &held(3));
+    assert!(base.made > 0 && again.made > 0, "{again:?} of {base:?}: @f is run again");
+}
+
+/// A trial's switch reaches only the bodies that ask for it, and what they note
+/// for the driver is noted again where a run is taken.
+#[test]
+fn a_switch_no_pass_asked_for_does_not_run_a_body_again() {
+    let text = module(PLAIN);
+    memoized(|| {
+        let (base, first) = built(&text);
+        let (made, again) = trial::with_refused_lookup_tables(|| built(&text));
+        assert_eq!(made, base);
+        assert!(first.made >= 4, "{first:?}: a pipeline a function");
+        assert_eq!(again, Counts { made: 0, taken: first.made + first.taken });
+    });
+}
+
+/// The passes after the globals nothing names are dropped run on renumbered
+/// constants: 377 of a module's 393 late runs were made again, for no build's
+/// ids were another's past that point.
+#[test]
+fn a_body_is_taken_after_the_dead_globals_are_dropped() {
+    let text = |leaf: &str| format!("@dead = internal global i16 9\n{}", module(leaf));
+    let (base, again) = after(&text(PLAIN), &text("  %r = sub i16 %x, 1\n  ret i16 %r\n"));
+    assert_only_the_leaf_ran(base, again);
+    let (none_dead, _) = after(&module(PLAIN), &module(PLAIN));
+    assert_eq!(base.made + base.taken, none_dead.made + none_dead.taken, "each run after the drop is kept too");
+}

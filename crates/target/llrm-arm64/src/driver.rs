@@ -550,20 +550,16 @@ fn lowered_with(
     let platform = platform_of_machine(program);
     crate::lir_view::set_darwin(platform == Platform::Darwin);
     crate::ipra::clear();
-    let (texts, surroundings): (llrm_support::hash::HashMap<String, String>, std::rc::Rc<str>) =
-        llrm_support::debug::timed("arm64 memo key", || match memo {
-            Some(_) => {
-                (llrm_mir::print::functions(module).into_iter().collect(), llrm_mir::print::surroundings(module).into())
-            }
-            None => Default::default(),
-        });
+    let texts = llrm_support::debug::timed("arm64 memo key", || {
+        memo.map(|memo| (memo, llrm_codegen::backend::reuse::Texts::of(module)))
+    });
     let lower = |id: llrm_mir::context::GlobalId| -> Result<(crate::emit::Function, crate::ipra::Written), String> {
         let fresh = || lower_function(program, id, platform, lines);
-        let Some(memo) = memo else { return fresh().map(|(function, written, _)| (function, written)) };
+        let Some((memo, texts)) = &texts else { return fresh().map(|(function, written, _)| (function, written)) };
         let name = module.global(id).name.owned().ok_or("an unnamed function")?;
-        let text = llrm_support::debug::timed("arm64 memo key", || llrm_codegen::backend::reuse::text(&name, &texts))
+        let text = llrm_support::debug::timed("arm64 memo key", || texts.text(&name))
             .ok_or_else(|| format!("@{name}: not printed"))?;
-        crate::lowered::lowered(memo, &name, text, &surroundings, fresh)
+        crate::lowered::lowered(memo, &name, text, &texts.around, fresh)
     };
     if !interprocedural_register_use(platform) {
         let mut out = Vec::new();
@@ -665,6 +661,18 @@ pub fn object_with(
 /// left is compiled again with the decision reversed, and the finished code
 /// decides.
 fn compiled(
+    text: &str,
+    platform: Platform,
+    level: Level,
+    debug: bool,
+    refuse_aliases: bool,
+) -> Result<(Program, Vec<crate::emit::Function>), String> {
+    let compile = || compiled_trying(text, platform, level, debug, refuse_aliases);
+    if matches!(level, Level::Os | Level::Oz) { llrm_transforms::reuse::memoized(compile) } else { compile() }
+}
+
+/// [`compiled`], the runs of its builds kept by the caller.
+fn compiled_trying(
     text: &str,
     platform: Platform,
     level: Level,
