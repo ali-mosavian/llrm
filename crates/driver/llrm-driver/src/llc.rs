@@ -713,30 +713,33 @@ fn options_for(
             .map(|name| (name.to_owned(), number, pattern.replace('*', name)))
             .collect();
         // `strlen` where the convention is System V's (DEVIATE D11 of
-        // `pipeline::Options::library`); the compare routines wherever the
-        // object is ELF, whose C library is a hosted one (`bcmp` is not in
-        // Watcom's or DOS's).
-        let stated: Option<Vec<&'static str>> = match default.cc.as_deref() {
-            Some("sysv") if default.symbol.contains_key(format) => {
-                Some(["strlen"].into_iter().chain(llrm_mir::libfunc::HOSTED_COMPARE).collect())
-            }
-            _ if format == "elf" => Some(llrm_mir::libfunc::HOSTED_COMPARE.to_vec()),
-            _ => None,
-        };
+        // `pipeline::Options::library`); the compare routines there and
+        // wherever the object is ELF, whose C library is a hosted one (`bcmp`
+        // is not in Watcom's or DOS's), as are the math routines.
+        let sysv = default.cc.as_deref() == Some("sysv") && default.symbol.contains_key(format);
+        let hosted = format == "elf";
+        let mut stated: Vec<&'static str> = Vec::new();
+        if sysv {
+            stated.push("strlen");
+        }
+        if sysv || hosted {
+            stated.extend(llrm_mir::libfunc::HOSTED_COMPARE);
+        }
+        if hosted {
+            stated.extend(llrm_mir::libfunc::HOSTED_MATH);
+        }
+        options.pipeline.library =
+            llrm_mir::libfunc::Routine::stated(stated, |name| pattern.replace('*', name), number);
         // A hosted 32-bit object calls libgcc's i64 divide routines, as the
         // pin does; the inline routine stays where the runtime lists none
         // (DOS).
-        if format == "elf" && bound.target.layout().mode == 32 {
+        if hosted && bound.target.layout().mode == 32 {
             options
                 .libcalls
                 .extend(
                     ["__divdi3", "__udivdi3", "__moddi3", "__umoddi3"]
                         .map(|name| (name.to_owned(), number, pattern.replace('*', name))),
                 );
-        }
-        if let Some(names) = stated {
-            options.pipeline.library =
-                llrm_mir::libfunc::Routine::stated(names, |name| pattern.replace('*', name), number);
         }
     }
     // The pin's clang IR at 16 and 32 bits has the forwarding of a global's
@@ -889,11 +892,14 @@ mod options_tests {
         let symbols: Vec<_> = sysv.pipeline.library.iter().map(|routine| routine.symbol.as_str()).collect();
         assert_eq!(symbols, ["_strlen", "_memcmp", "_bcmp"]);
         // x86-64 Linux: `memcmp` and `bcmp` (`memcmp(p, q, n) == 0` stayed a
-        // `memcmp` call there); its `strlen` is not stated. A DOS object states
-        // none: Watcom's library has no `bcmp`.
+        // `memcmp` call there) and the math routines; its `strlen` is not
+        // stated. A DOS object states none: Watcom's library has no
+        // `bcmp`.
         let long = options(&["-m64", "-mabi=sysv"], "elf");
         let symbols: Vec<_> = long.pipeline.library.iter().map(|routine| routine.symbol.as_str()).collect();
-        assert_eq!(symbols, ["memcmp", "bcmp"]);
+        let hosted =
+            llrm_mir::libfunc::HOSTED_COMPARE.into_iter().chain(llrm_mir::libfunc::HOSTED_MATH.iter().copied());
+        assert_eq!(symbols, hosted.collect::<Vec<_>>());
     }
 }
 

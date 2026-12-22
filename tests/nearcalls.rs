@@ -67,7 +67,7 @@ fn test_nib_enters_an_unexported_function_near() {
 
 #[test]
 fn test_basic_enters_a_module_internal_procedure_near() {
-    let source = "DECLARE FUNCTION Down% (n AS INTEGER)\nn% = INT(RND * 5)\nPRINT Down%(n%)\nFUNCTION Down% (n AS INTEGER)\n  IF n = 0 THEN Down% = 0 ELSE Down% = Down%(n - 1) + n\nEND FUNCTION\n";
+    let source = "DECLARE FUNCTION Down% (n AS INTEGER)\nn% = INT(RND * 5)\nPRINT Down%(n%)\nFUNCTION Down% (n AS INTEGER)\n  IF n = 0 THEN Down% = 0 ELSE Down% = n - Down%(n - 1)\nEND FUNCTION\n";
     let asm = compiled(
         "llrm-qb",
         "near.bas",
@@ -145,11 +145,11 @@ fn test_nib_passes_a_global_array_slice_as_its_offset() {
     assert!(!body.contains("les ") && !body.contains("es:[") && !body.contains("[bp+"), "{asm}");
 }
 
-/// Queens' `q` is a local array, so its far pointer is SS:offset: a callee
-/// given only that reads it through `ss:`, one word on the stack, where `les`
-/// loaded a segment for it at every call.
+/// Queens' `q` is a local array, so its far pointer is SS:offset, and SS is
+/// DGROUP: a callee given only that reads it as near data, one word in a
+/// register, where `les` loaded a segment for it at every call.
 #[test]
-fn test_nib_reads_a_local_array_slice_through_ss() {
+fn test_nib_reads_a_local_array_slice_as_near_data() {
     let asm = compiled(
         "llrm-nib",
         "queens.nib",
@@ -157,7 +157,7 @@ fn test_nib_reads_a_local_array_slice_through_ss() {
         &["-fno-inline-functions", "-fno-inline-functions-called-once"],
     );
     let body = procedure(&asm, "_safe");
-    assert!(body.contains("ss:[") && !body.contains("les "), "{asm}");
+    assert!(!body.contains("les ") && !body.contains("es:[") && !body.contains("[bp+"), "{asm}");
 }
 
 /// The exit of the DEVIATE above: the pin's shape, the two checks stay (the

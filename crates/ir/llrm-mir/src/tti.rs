@@ -4476,6 +4476,15 @@ pub trait Tti {
         false
     }
 
+    /// Whether `llvm.exp2` on `ty` is instructions, not a call of the routine
+    /// (the x87's `f2xm1` and `fscale`). Default: a call.
+    fn computes_exp2_in_line(
+        &self,
+        _ty: Ty,
+    ) -> bool {
+        false
+    }
+
     /// `isFCmpOrdCheaperThanFCmpZero`
     /// ([TargetTransformInfoImpl.h:581](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/include/llvm/Analysis/TargetTransformInfoImpl.h#L581)):
     /// whether `fcmp ord v, v` is cheaper than `fcmp oge v, 0.0` (X86: no).

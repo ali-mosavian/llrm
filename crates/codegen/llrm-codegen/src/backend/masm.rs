@@ -46,8 +46,8 @@
 //!
 //! Under `-g` the items also carry marks (line starts, body start and end,
 //! where a variable's value is defined) which encode to no bytes. A move of an
-//! immediate into a segment register, which x86 lacks, is written `push imm;
-//! pop seg`.
+//! immediate or a segment register into a segment register, which x86 lacks,
+//! is written `push x; pop seg`.
 //!
 //! The frame and the saved registers are set up at the Save block rather than
 //! the entry when `shrinkwrap::wrapped` says so, and are taken back before the
@@ -2820,17 +2820,19 @@ fn built(
             match what.op {
                 // an empty inline-asm block: it kept the order, it has no bytes
                 Operation::Barrier if what.name.as_deref() == Some("membarrier") => {}
-                Operation::Move if _segment(regs, &what.dests[0]) && matches!(what.sources[0], Loc::Imm(_)) => {
-                    // x86 has no immediate move into a segment register; the
-                    // stack holds it for one instruction.
-                    let Loc::Imm(source) = &what.sources[0] else { unreachable!() };
+                Operation::Move
+                    if _segment(regs, &what.dests[0])
+                        && (matches!(what.sources[0], Loc::Imm(_)) || _segment(regs, &what.sources[0])) =>
+                {
+                    // x86 moves neither an immediate nor a segment register
+                    // into a segment register; the stack holds it for one
+                    // instruction.
+                    let source = match &what.sources[0] {
+                        Loc::Imm(source) => Loc::Imm(ir::Imm { width: 2, ..source.clone() }),
+                        register => register.clone(),
+                    };
                     out.extend([
-                        Item::owned(semantics(
-                            Operation::Push,
-                            "push",
-                            vec![],
-                            vec![Loc::Imm(ir::Imm { width: 2, ..source.clone() })],
-                        )),
+                        Item::owned(semantics(Operation::Push, "push", vec![], vec![source])),
                         Item::owned(semantics(Operation::Pop, "pop", what.dests.clone(), vec![])),
                     ]);
                 }

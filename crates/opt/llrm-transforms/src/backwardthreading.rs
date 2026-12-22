@@ -39,7 +39,9 @@
 //! 10); the facts are the ranges of branch edges that dominate `q` and what
 //! every way into a block agrees on (`entered_with`; GCC asks ranger); the path
 //! may not copy more than `max-jump-thread-duplication-stmts` (15)
-//! instructions; a function with `optsize` or `minsize` is left alone.
+//! instructions; a function with `optsize` or `minsize` is left alone; a path
+//! round a loop on a test the loop never changes is left to SimplifyCFG where
+//! the arms are single blocks that rejoin (`half_unswitches`).
 //!
 //! # Example
 //! ```text
@@ -638,6 +640,52 @@ fn stays_in_loop(
     l.contains(q) && ((back_edge && l.get_header() == arm) || rest.all(|block| l.contains(block)))
 }
 
+/// Whether `q -> rest`, whose last block is `bb`, would unswitch half a loop:
+/// it goes round the loop of `bb` on a test the loop never changes, and the
+/// arms are single blocks that rejoin. SimplifyCFG makes one body of those,
+/// the test a select above the loop; threaded, the loop is there twice and one
+/// copy still tests every trip. An arm that holds a loop (queens' column loop)
+/// has no such form.
+fn half_unswitches(
+    function: &Function,
+    loops: &LoopInfo<BlockId>,
+    bb: BlockId,
+    branch: &Branch,
+    q: BlockId,
+    mut rest: impl Iterator<Item = BlockId>,
+) -> bool {
+    let Some(l) = loops.get_loop_for(bb) else { return false };
+    let invariant = |value| match value {
+        Operand::Value(id) => match function.value(id).def {
+            ValueDef::Instruction(inst) => function.parent(inst).is_some_and(|block| !l.contains(block)),
+            _ => true,
+        },
+        _ => true,
+    };
+    l.contains(q)
+        && rest.any(|block| block == l.get_header())
+        && invariant(branch.lhs)
+        && invariant(branch.rhs)
+        && rejoins(function, bb, branch)
+}
+
+/// Whether the arms of `bb`'s branch are at most one block each and meet
+/// right after.
+fn rejoins(
+    function: &Function,
+    bb: BlockId,
+    branch: &Branch,
+) -> bool {
+    let after = |arm| match function.successors(arm)[..] {
+        [join] if single_predecessor(function, arm) == Some(bb) => Some(join),
+        _ => None,
+    };
+    let (from_true, from_false) = (after(branch.if_true), after(branch.if_false));
+    from_true == Some(branch.if_false)
+        || from_false == Some(branch.if_true)
+        || (from_true.is_some() && from_true == from_false)
+}
+
 /// The first path the facts at a predecessor decide and the facts at its
 /// join do not.
 fn find(
@@ -698,7 +746,10 @@ fn find(
                 if arm == bb || chain.contains(&arm) {
                     continue;
                 }
-                if !stays_in_loop(loops, arm, q, chain.iter().copied().chain([bb]), chain_limit > 1) {
+                let path = || chain.iter().copied().chain([bb]);
+                if !stays_in_loop(loops, arm, q, path(), chain_limit > 1)
+                    || half_unswitches(function, loops, bb, &branch, q, path())
+                {
                     continue;
                 }
                 return Some(Path { q, chain: chain.clone(), bb, arm });
@@ -752,7 +803,9 @@ fn join_decided(
         if arm == bb {
             continue;
         }
-        if !stays_in_loop(loops, arm, q, std::iter::once(bb), chain_limit > 1) {
+        if !stays_in_loop(loops, arm, q, std::iter::once(bb), chain_limit > 1)
+            || half_unswitches(function, loops, bb, branch, q, std::iter::once(bb))
+        {
             continue;
         }
         return Some(Path { q, chain: Vec::new(), bb, arm });
