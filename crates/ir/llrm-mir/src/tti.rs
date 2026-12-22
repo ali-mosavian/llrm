@@ -2670,6 +2670,16 @@ pub trait Tti {
         0
     }
 
+    /// The bytes a constant fill too long for stores writes at once, of memory
+    /// at `alignment`.
+    fn fill_cell_bytes(
+        &self,
+        _alignment: u64,
+        _at_size: bool,
+    ) -> u64 {
+        1
+    }
+
     /// `Tuning::rep_stos_at_size_max`.
     fn rep_stos_at_size_max(&self) -> u64 {
         128

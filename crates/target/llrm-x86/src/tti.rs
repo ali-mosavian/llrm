@@ -1518,6 +1518,21 @@ impl Tti for X86 {
         self.tuning.rep_stos_unit_min
     }
 
+    /// A dword at speed, at any alignment. At size the widest `stos` without a
+    /// prefix, a word in real mode and a dword elsewhere (`stosq` has a REX),
+    /// no wider than the alignment or `Tuning::rep_stos_unit_min`.
+    fn fill_cell_bytes(
+        &self,
+        alignment: u64,
+        at_size: bool,
+    ) -> u64 {
+        if !at_size {
+            return 4;
+        }
+        let widest = if self.real_mode.is_some() { 2 } else { 4 };
+        alignment.max(self.tuning.rep_stos_unit_min).min(widest)
+    }
+
     fn has_cmov(&self) -> bool {
         self.cmov
     }
