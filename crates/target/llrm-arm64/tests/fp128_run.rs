@@ -50,3 +50,13 @@ fn the_factor_of_a_repeated_long_double_term_is_a_long_double() {
         }
     }
 }
+
+/// `exp2l(n)` is `ldexpl(1, n)`, and that 1 is a `long double`.
+#[test]
+fn exp2l_of_an_int_is_the_power_of_two() {
+    for level in ["-O1", "-O2", "-Os"] {
+        if let Some(said) = support::output("long_double_exp2_of_int", level) {
+            assert_eq!(said, "1024\n0.125\n", "{level}");
+        }
+    }
+}

@@ -5,7 +5,6 @@
 //! `optimizeStringNCpy` (:879), at d1106deb71cc.
 
 use llrm_mir::edit::Position;
-use llrm_mir::libfunc::Routine;
 use llrm_mir::module::Operand;
 use llrm_mir::opcode::{Flags, Opcode};
 use llrm_mir::passes::Unit;
@@ -89,14 +88,13 @@ pub(super) fn stp_cpy(
 fn str_len_mem_copy(
     unit: &mut Unit,
     site: &Site,
-    routines: &[Routine],
     source: Operand,
     dest: Operand,
     len: u64,
 ) -> Option<Rewrite> {
     let pointer = unit.context.types.ptr(0);
     let call = NewCall { standard: "strlen", args: vec![dest], returns: site.size, params: vec![pointer] };
-    let measured = emit(unit, routines, site.info, call, Position::Before(site.call))?;
+    let measured = emit(unit, site.routines, site.info, call, Position::Before(site.call))?;
     let length = Operand::Value(unit.function.instruction(measured).result.expect("strlen returns a length"));
     let byte = unit.context.types.int(8);
     let made = unit
@@ -112,7 +110,6 @@ fn str_len_mem_copy(
 pub(super) fn str_cat(
     unit: &mut Unit,
     site: &Site,
-    routines: &[Routine],
 ) -> Option<Rewrite> {
     let operands = unit.function.instruction(site.call).operands.to_vec();
     let (dest, source) = (operands[0], operands[1]);
@@ -120,7 +117,7 @@ pub(super) fn str_cat(
     if len == 0 {
         return Some(Rewrite::Value(dest));
     }
-    str_len_mem_copy(unit, site, routines, source, dest, len)
+    str_len_mem_copy(unit, site, source, dest, len)
 }
 
 /// `optimizeStrNCat`: a constant bound at least the source's length is
@@ -128,7 +125,6 @@ pub(super) fn str_cat(
 pub(super) fn str_n_cat(
     unit: &mut Unit,
     site: &Site,
-    routines: &[Routine],
 ) -> Option<Rewrite> {
     let operands = unit.function.instruction(site.call).operands.to_vec();
     let (dest, source, size) = (operands[0], operands[1], operands[2]);
@@ -144,7 +140,7 @@ pub(super) fn str_n_cat(
     if bound < len {
         return None;
     }
-    str_len_mem_copy(unit, site, routines, source, dest, len)
+    str_len_mem_copy(unit, site, source, dest, len)
 }
 
 /// `optimizeStringNCpy` (`end` for `stpncpy`), for the bounds it copies with

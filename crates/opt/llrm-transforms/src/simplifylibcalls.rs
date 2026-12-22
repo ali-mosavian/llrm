@@ -32,13 +32,16 @@
 //! the compile states it. `strlen` of a constant string is its length, of a
 //! `select` of two the `select` of their lengths, and `strlen(x) == 0` is
 //! `*x == 0` (`length.rs`). The floating-point arms that form no library symbol
-//! (`cos(-x)`, `pow(x, 1)`, `pow(x, 0.5)`, `sqrt(x * x)`) are `math.rs`.
+//! (`cos(-x)`, `pow(x, 1)`, `pow(x, 0.5)`, `sqrt(x * x)`) are `math.rs` and
+//! `pow.rs`.
 //!
 //! # Deviations
-//! - D1: `puts`, `putchar`, `fwrite`, `fputc`, `fputs`, `memcmp` and `bcmp` are
-//!   formed only where the compile states them in `Options::library`, as
-//!   `strlen` is (loopidiom D11); the pin reads the triple. Exit:
-//!   `Target::library` naming them.
+//! - D1: `puts`, `putchar`, `fwrite`, `fputc`, `fputs`, `memcmp`, `bcmp` and
+//!   the math routines (`exp`, `exp2`, `ldexp`, `sqrt` and the `float` forms
+//!   the shrinks call) are formed only where the compile states them in
+//!   `Options::library`, as `strlen` is (loopidiom D11), and so are
+//!   `llvm.exp2`, `llvm.exp10` and `llvm.ldexp`, which lower to a call of
+//!   theirs; the pin reads the triple. Exit: `Target::library` naming them.
 //! - D2: the other arms (`sprintf`, `snprintf`, the other `str*`, `memchr`, the
 //!   math but `math.rs`'s) are untranslated, and so are
 //!   `iprintf`/`__small_printf`, `optimizeErrorReporting` and the argument
@@ -70,7 +73,7 @@ use llrm_mir::context::{Constant, ConstantKind};
 use llrm_mir::edit::Position;
 use llrm_mir::libfunc::{Generic, LibFunc, Routine, TargetLibraryInfo};
 use llrm_mir::module::{InstId, Operand, UnnamedAddr};
-use llrm_mir::opcode::{Attribute, CallInfo, CastOp, Flags, Opcode};
+use llrm_mir::opcode::{Attribute, CallInfo, CastOp, Flags, Opcode, Tail};
 use llrm_mir::passes::{Analyses, Dominators, FunctionPass, Loops, PreservedAnalyses, Unit};
 use llrm_mir::types::{Type, TypeId};
 use llrm_mir::valuetracking::Query;
@@ -82,7 +85,9 @@ mod copy;
 mod length;
 mod math;
 mod memops;
+mod pow;
 mod search;
+mod shrink;
 
 /// One table per module: the target's library, else the pin's defaults for
 /// the pointer's width.
@@ -227,6 +232,18 @@ enum Rewrite {
     Call(NewCall),
 }
 
+/// What a call formed in place of another keeps of it: the flags the builder
+/// gives it, the tail kind (`copyFlags`) and the attributes
+/// `emitUnaryFloatFnCall` is handed.
+#[derive(Default)]
+pub(crate) struct Carried {
+    pub(crate) flags: Flags,
+    pub(crate) tail: Tail,
+    pub(crate) attrs: Vec<Attribute>,
+    pub(crate) return_attrs: Vec<Attribute>,
+    pub(crate) argument_attrs: Vec<Vec<Attribute>>,
+}
+
 /// The call of the stated routine `new`, placed at `at`; none where the
 /// compile does not state it. A routine the module lacks is declared as the
 /// pin's `emitLibCall` does: with what the library states of it
@@ -238,6 +255,18 @@ pub(crate) fn emit(
     new: NewCall,
     at: Position,
 ) -> Option<InstId> {
+    emit_carrying(unit, routines, info, new, Carried::default(), at)
+}
+
+/// `emit` of a call that keeps what `carried` says of the one it replaces.
+pub(crate) fn emit_carrying(
+    unit: &mut Unit,
+    routines: &[Routine],
+    info: &TargetLibraryInfo,
+    new: NewCall,
+    carried: Carried,
+    at: Position,
+) -> Option<InstId> {
     let routine = routines.iter().find(|one| one.standard == new.standard)?;
     let ty =
         unit.context.types.intern(Type::Function { returns: new.returns, parameters: new.params, variadic: false });
@@ -246,18 +275,23 @@ pub(crate) fn emit(
     let callee_id = unit.declared.routine(&routine.symbol, ty, routine.calling_convention, attrs, parameters);
     let callee =
         Operand::Constant(unit.context.constant(Constant { ty: pointer, kind: ConstantKind::Global(callee_id) }));
+    let argument_attrs = if carried.argument_attrs.len() == new.args.len() {
+        carried.argument_attrs
+    } else {
+        vec![Vec::new(); new.args.len()]
+    };
     let info = CallInfo {
         function_type: ty,
         calling_convention: routine.calling_convention,
-        return_attrs: Vec::new(),
-        argument_attrs: vec![Vec::new(); new.args.len()],
-        attrs: Vec::new(),
-        tail: Default::default(),
+        return_attrs: carried.return_attrs,
+        argument_attrs,
+        attrs: carried.attrs,
+        tail: carried.tail,
     };
     let mut operands = new.args;
     operands.push(callee);
     let call =
-        unit.function.create_instruction(Opcode::Call(Box::new(info)), new.returns, operands, Flags::default(), None);
+        unit.function.create_instruction(Opcode::Call(Box::new(info)), new.returns, operands, carried.flags, None);
     unit.function.insert(call, at).expect("a placed call");
     Some(call)
 }
@@ -295,6 +329,12 @@ struct Site<'a> {
     optimize_size: bool,
     /// The target's library: what a routine formed here is declared with.
     info: &'a TargetLibraryInfo,
+    /// The routines the compile states the program links.
+    routines: &'a [Routine],
+    /// The function is `"no-builtins"`.
+    no_builtins: bool,
+    /// The target's prices and capabilities, where it states them.
+    tti: Option<&'a dyn llrm_mir::tti::Tti>,
 }
 
 fn put_char(
@@ -644,6 +684,7 @@ impl FunctionPass for SimplifyLibCalls {
         // for the pointer's width.
         let info = target_library_info(&outer, size_bits);
         let env = Env { globals: &outer.globals, layout: unit.layout };
+        let tti = outer.target().tti();
         let mut changed = false;
         let calls: Vec<InstId> = unit
             .function
@@ -677,7 +718,17 @@ impl FunctionPass for SimplifyLibCalls {
             );
             let Some(global) = llrm_mir::memory::callee(unit.context, unit.function, call) else { continue };
             let Some(value) = outer.globals.get(global.0 as usize) else { continue };
-            let site = Site { env, call, int, size, optimize_size, info: &info };
+            let site = Site {
+                env,
+                call,
+                int,
+                size,
+                optimize_size,
+                info: &info,
+                routines: &self.routines,
+                no_builtins,
+                tti: tti.as_deref(),
+            };
             // `optimizeCall` reads the intrinsics first; `no-builtins` turns
             // off library functions only.
             if let Some(intrinsic) = value.intrinsic() {
@@ -717,8 +768,8 @@ impl FunctionPass for SimplifyLibCalls {
                 LibFunc::Memchr => search::mem_chr(unit, &site),
                 LibFunc::Strcpy => copy::str_cpy(unit, &site),
                 LibFunc::Stpcpy => copy::stp_cpy(unit, &site),
-                LibFunc::Strcat => copy::str_cat(unit, &site, &self.routines),
-                LibFunc::Strncat => copy::str_n_cat(unit, &site, &self.routines),
+                LibFunc::Strcat => copy::str_cat(unit, &site),
+                LibFunc::Strncat => copy::str_n_cat(unit, &site),
                 LibFunc::Strncpy => copy::str_n_cpy(unit, &site),
                 LibFunc::Strpbrk => search::str_pbrk(unit, &site),
                 LibFunc::Strspn => search::str_spn(unit, &site, true),

@@ -142,3 +142,20 @@ fn a_decorated_declaration_is_its_library_function() {
     assert_eq!(of(&plain, "_strcmp"), None, "an undecorating target reads the name as is");
     assert_eq!(of(&plain, "strcmp"), Some(LibFunc::Strcmp));
 }
+
+/// `exp10` is Darwin's alone, called `__exp10` (and `__exp10f`, no `exp10l`):
+/// `Generic` stated it as the standard name, so a Linux target was told its
+/// libm had a routine glibc does not export.
+#[test]
+fn exp10_is_darwins_alone() {
+    let generic = generic(64);
+    let darwin = TargetLibraryInfo::new(&Darwin { int_bits: 32, size_t_bits: 64 });
+    for func in [LibFunc::Exp10, LibFunc::Exp10f, LibFunc::Exp10l] {
+        assert!(!generic.has(func), "{func:?}");
+    }
+    assert_eq!(darwin.name_of("exp10"), Some("__exp10"));
+    assert_eq!(darwin.name_of("exp10f"), Some("__exp10f"));
+    assert_eq!(darwin.name_of("exp10l"), None);
+    assert_eq!(generic.name_of("exp10"), None);
+    assert_eq!(generic.name_of("exp"), Some("exp"));
+}
