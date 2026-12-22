@@ -11,7 +11,8 @@ mod common;
 /// llrm-cc: clang's IR turns the second recursive call into a loop, which
 /// holds `hanoi` in registers: no frame slot at all, as in the pin's `llc` on
 /// the same IR; so without the copies of the recursion in itself (row REC-2),
-/// which the pin does not make and which spill six words. The entry is held to
+/// which the pin does not make and which spill six words (with them ours has one
+/// frame access more than the pin's llc: row M32-HANOI-SPILL). The entry is held to
 /// no slot and the function to no more slot accesses than the pin's (rewritten
 /// on observable output; the entry's label is `L<n>_0` by the function's place
 /// in the module).

@@ -6,7 +6,7 @@ mod common;
 /// constant pool entry plus a displacement is not in our DAG"): zz_f.c did
 /// not compile.
 #[test]
-fn test_u64_constant_to_double_reads_the_fudge_at_plus_four() {
+fn test_a_u64_constant_converts_to_double_at_o0() {
     let source = "typedef unsigned long long u64;\n\
                   double f(void) { u64 big = 0xFFFFFFFFFFFFFFFFULL; double e = (double)big; return e; }\n";
     let scratch = tempfile::tempdir().unwrap();
