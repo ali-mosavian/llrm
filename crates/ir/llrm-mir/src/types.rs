@@ -164,6 +164,27 @@ impl Types {
         id
     }
 
+    /// Whether an id both tables have names one type in both.
+    pub(crate) fn agrees(
+        &self,
+        other: &Types,
+    ) -> bool {
+        self.named == other.named && self.types.iter().zip(other.types.iter()).all(|(a, b)| a == b)
+    }
+
+    /// The types `longer`, whose first ids are this table's, has past the last
+    /// here.
+    pub(crate) fn append_from(
+        &self,
+        longer: &Types,
+    ) {
+        for at in self.types.len()..longer.types.len() {
+            let ty = longer.types.get(at).clone();
+            let id = TypeId(self.types.push(ty.clone()) as u32);
+            self.interned.borrow_mut().entry(ty).or_insert(id);
+        }
+    }
+
     #[inline]
     pub fn get(
         &self,

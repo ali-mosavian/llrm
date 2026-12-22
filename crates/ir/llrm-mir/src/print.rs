@@ -45,20 +45,48 @@ pub fn functions(module: &Module) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Each global in order, by the name [`symbol`] gives it, as [`module`] prints
+/// it.
+pub fn globals(module: &Module) -> Vec<(String, String)> {
+    let printer = Printer {
+        context: &module.context,
+        globals: global_names(module),
+        comdats: comdat_markers(module),
+        module: Some(module),
+        labels: Default::default(),
+    };
+    module
+        .globals
+        .iter()
+        .enumerate()
+        .map(|(at, global)| {
+            let text = match &global.kind {
+                GlobalKind::Function(function) => printer.function(at, global, function),
+                GlobalKind::Variable(_) => printer.placed_variable(module, at, global),
+            };
+            (printer.globals[at].trim_start_matches('@').trim_matches('"').to_owned(), text)
+        })
+        .collect()
+}
+
+/// `name` as a text names it after its `@`, without the quotes.
+pub fn symbol(name: &str) -> String {
+    quoted(name).trim_matches('"').to_owned()
+}
+
 pub fn module(module: &Module) -> String {
     printed(module, true)
 }
 
-/// [`module`] without the functions it defines: what a function's code may
-/// read of its module beside its own text (types, variables, declarations,
-/// metadata).
-pub fn surroundings(module: &Module) -> String {
+/// [`module`] without its functions and variables: what the code of every
+/// function in it may read (the layout, the types, aliases and metadata).
+pub fn around(module: &Module) -> String {
     printed(module, false)
 }
 
 fn printed(
     module: &Module,
-    defined: bool,
+    globals: bool,
 ) -> String {
     let mut out = String::new();
     let printer = Printer {
@@ -97,22 +125,13 @@ fn printed(
             .globals
             .iter()
             .enumerate()
-            .filter(|(_, one)| matches!(one.kind, GlobalKind::Variable(_)))
-            .map(
-                |(at, one)| {
-                    printer.variable(
-                        at,
-                        one,
-                        module.global_metadata.get(&(at as u32)),
-                        one.name.owned().and_then(|name| module.sections.get(&name)),
-                    )
-                },
-            ),
+            .filter(|(_, one)| globals && matches!(one.kind, GlobalKind::Variable(_)))
+            .map(|(at, one)| printer.placed_variable(module, at, one)),
     );
     section(&mut out, module.aliases.iter().map(|one| printer.alias(one)));
     for (at, global) in module.globals.iter().enumerate() {
         if let GlobalKind::Function(function) = &global.kind
-            && (defined || function.is_declaration())
+            && globals
         {
             if !out.is_empty() {
                 out.push('\n');
@@ -656,6 +675,21 @@ impl Printer<'_> {
                     self.globals[alias.aliasee.0 as usize], alias.offset
                 )
             },
+        )
+    }
+
+    /// Variable `at` with its attachments and section.
+    fn placed_variable(
+        &self,
+        module: &Module,
+        at: usize,
+        global: &GlobalValue,
+    ) -> String {
+        self.variable(
+            at,
+            global,
+            module.global_metadata.get(&(at as u32)),
+            global.name.owned().and_then(|name| module.sections.get(&name)),
         )
     }
 

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/reads.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/reads.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/reads.rs sha256:69b8c40712b784f98cc53d8545ceb0dc86f12cf778710390052e44dbcbdde7d0 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/reads.rs sha256:0ddbf5d011a7e274ba957cfa31db75c27857ff71f9134aab0838365f35cb5ce0 -->
 
 # reads
 
@@ -10,9 +10,9 @@ recorded reads of `crate::backend::reuse` for the x86 backend.
 Each reader logs what it was told while a function is lowered (`logged`):
 a callee's written registers, whether it takes part, whether anything calls
 the function, the stack and object alignment, a callee's memory effects, the
-combiner's size rule, the leaf fold's switch, and the constants pool at
-entry. A function is taken from an earlier build only where every read
-gives the same answer again (`Read::stands`).
+combiner's size rule, the leaf fold's switch, CSR-OS-TRIAL's, and the cells
+of the constants pool it asked for. A function is taken from an earlier
+build only where every read gives the same answer again (`Read::stands`).
 
 ## Used by
 `assemble::made`, which every assembly of an -Os trial lowers through.

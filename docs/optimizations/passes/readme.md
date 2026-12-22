@@ -2,7 +2,7 @@
 
 # Passes
 
-From the `//!` headers of `crates/opt/llrm-transforms/src`: 333 documented, 0 undocumented.
+From the `//!` headers of `crates/opt/llrm-transforms/src`: 334 documented, 0 undocumented.
 
 The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipeline every driver runs: the order of the passes, the per-body fixed point, and which options switch them off.
 
@@ -280,6 +280,7 @@ The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipel
 | reassociate_tree | Reassociate's expression trees: collect the leaves of a tree of one associative operation with their weights, and write a new leaf list back into the tree's own nodes. | `crate::reassociate` (`ReassociateExpression`) and | [reassociate_tree](reassociate_tree.md) |
 | ree | Redundant extension elimination across a phi: gcc's [`ree.cc`](https://gcc.gnu.org/git/?p=gcc.git;a=blob;f=gcc/ree.cc) (`pass_ree`), as the rewrite of MIR before isel. | Once per body, after `cgpaddr` and before `extload`. With `wanted("ree")`. | [ree](ree.md) |
 | remidiom | The remainder idiom `x - (x / c) * c` read back as `x % c`, where the target keeps the divide. | After `lsr` and `differences`, in the strength slot | [remidiom](remidiom.md) |
+| reuse | The function pipelines one compile has run, kept for the builds its trials make. | `pipeline::Fixed`, inside `memoized`: the -Os trials of | [reuse](reuse.md) |
 | rpoattrs | LLVM's `ReversePostOrderFunctionAttrsPass`: `norecurse` for an internal function whose every use is a call from a `norecurse` function. | After `available-externally` in the module pipeline | [rpoattrs](rpoattrs.md) |
 | runtimechecks | Runtime memory checks: code that proves, when a loop is entered, that the groups of pointers it accesses do not overlap. | Called by [`crate::loopversioning`](loopversioning.md); the vectorizer will call it too. | [runtimechecks](runtimechecks.md) |
 | sccp | Sparse conditional constant propagation. | Named by `calledvaluepropagation`, `functionspecialization`, `ipsccp`, `pipeline`. | [sccp](sccp.md) |
@@ -324,7 +325,7 @@ The order the passes run in: [pipeline](pipeline.md), The MIR optimization pipel
 | tailcallelim | Tail calls are marked, and a function's calls to itself in tail position become a loop, as LLVM's `TailCallElim`. | As `tailrec`, the name its option (`sibcalls`) and slot (`tailrec@688`) | [tailcallelim](tailcallelim.md) |
 | tailmerge | The blocks that end the function with the same terminator become one block each: SimplifyCFG's `tailMergeBlocksWithSimilarFunctionTerminators`. | Named by `fold`, `jumps`, `simplifycfg`. | [tailmerge](tailmerge.md) |
 | transform | The helpers [`crate::gvn`], [`crate::dead`], [`crate::decide`], share: equal calls, liveness of values, and cleanup of phis after an edge goes. | [`crate::gvn`](gvn.md) calls `equal_calls` on each function it numbers; | [transform](transform.md) |
-| trial | The state a target's driver and a pass share for a trial compile: the module is compiled again with one decision of the pass reversed, and the driver keeps whichever result it prices smaller or cheaper. | Named by `assemble`, `inlinecost`, `jumpthreading`, `llc`, `looprotate`, `loopunrollpass`, `lsr_pass`, `pipeline`, `price`, `process`, `simpleloopunswitch`, `switchlookup`, `trialrun`, `tti`, `walk`. | [trial](trial.md) |
+| trial | The state a target's driver and a pass share for a trial compile: the module is compiled again with one decision of the pass reversed, and the driver keeps whichever result it prices smaller or cheaper. | Named by `assemble`, `inlinecost`, `jumpthreading`, `llc`, `looprotate`, `loopunrollpass`, `lsr_pass`, `pipeline`, `price`, `process`, `reuse`, `simpleloopunswitch`, `switchlookup`, `trialrun`, `tti`, `walk`. | [trial](trial.md) |
 | trivialunswitch | A branch in a loop's header on a loop-invariant condition, one side of which leaves the loop, is decided in the preheader instead of on every trip. | In the function pipeline's fixed point, after `loopmotion` and before | [trivialunswitch](trivialunswitch.md) |
 | trunc_inst_combine | An expression graph that ends in a `trunc` is evaluated at the narrow width, as LLVM's `TruncInstCombine` (a part of `AggressiveInstCombine`). | As `aggressive-instcombine@678`, after `instcombine` and before `tailrec` | [trunc_inst_combine](trunc_inst_combine.md) |
 | twoentryphi | A two-entry phi that a branch chooses between becomes a `select`, the arms' cheap code hoisted into the branch's block: the `foldTwoEntryPHINode` step of SimplifyCFG. | Named by `alwaysundef`, `branchtocommon`, `condstores`, `condtocond`, `constanthoisting`, `hoistcommon`, `icmpchain`, `knownpred`, `loopdeletion`, `loopsplit`, `simplifycfg`, `sinkcommon`, `speculate`, `switcharms`, `switchdead`, `switchlookup`, `switchopt`, `switchphi`, `switchpow2`, `switchrange`, `switchreduce`, `switchselect`, `switchvalue`, `undefpred`. | [twoentryphi](twoentryphi.md) |

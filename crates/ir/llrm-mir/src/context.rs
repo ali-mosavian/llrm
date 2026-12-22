@@ -4,6 +4,7 @@ use std::cell::RefCell;
 
 use crate::apfloat::{ApFloat, IEEE_DOUBLE, IEEE_QUAD};
 use crate::arena::Arena;
+use crate::dense::IdSet;
 use crate::fpclass::RoundingMode;
 use crate::hash::HashMap;
 use crate::opcode::{BinaryOp, CastOp};
@@ -16,6 +17,15 @@ impl ConstantId {
     /// Its place among the interned constants: later ids are made later.
     pub fn index(self) -> usize {
         self.0 as usize
+    }
+}
+
+impl crate::dense::Dense for ConstantId {
+    fn index(self) -> usize {
+        self.0 as usize
+    }
+    fn at(index: usize) -> Self {
+        ConstantId(crate::dense::Dense::at(index))
     }
 }
 
@@ -124,6 +134,11 @@ pub struct Context {
     constants: Arena<Constant>,
     interned: Box<RefCell<HashMap<Constant, ConstantId>>>,
     extensions: Extensions,
+    /// Which numbering of ids this context was last joined to
+    /// ([`Context::join`]); 0 for none: a copy, or one renumbered since.
+    numbering: u64,
+    /// How often its constants were renumbered or replaced.
+    renumbered: usize,
 }
 
 impl Clone for Context {
@@ -134,6 +149,8 @@ impl Clone for Context {
             constants: self.constants.clone(),
             interned: self.interned.clone(),
             extensions: self.extensions.clone(),
+            numbering: 0,
+            renumbered: self.renumbered,
         }
     }
 }
@@ -200,6 +217,121 @@ impl Context {
         self.constants.get(id.0 as usize)
     }
 
+    /// The numbering [`Context::join`] gave, 0 for none.
+    pub fn numbering(&self) -> u64 {
+        self.numbering
+    }
+
+    /// How often its constants were renumbered or replaced: two builds of one
+    /// module are at the same point where this is the same.
+    pub fn renumbered(&self) -> usize {
+        self.renumbered
+    }
+
+    /// What a [`Context::reserve`]d id holds until a join tells what it names:
+    /// no code has a value of type void.
+    fn reserved(&self) -> Constant {
+        Constant { ty: self.types.void(), kind: ConstantKind::Poison }
+    }
+
+    /// Gives each id below `count` that has no constant a place no one can ask
+    /// for, so that the next constant interned is of a later id.
+    pub fn reserve(
+        &self,
+        count: usize,
+    ) {
+        while self.constants.len() < count {
+            self.constants.push(self.reserved());
+        }
+    }
+
+    pub fn constant_count(&self) -> usize {
+        self.constants.len()
+    }
+
+    /// Whether no id names one constant here and another in `held`.
+    pub fn agrees(
+        &self,
+        held: &Context,
+    ) -> bool {
+        let reserved = self.reserved();
+        self.types.agrees(&held.types)
+            && self
+                .constants
+                .iter()
+                .zip(held.constants.iter())
+                .all(|(ours, theirs)| ours == theirs || *ours == reserved || *theirs == reserved)
+    }
+
+    /// Makes an id of `held` name here what it names there, and the other way
+    /// round: each gets the types and constants it lacks, and `numbering` is
+    /// this one's from now on. The ids that name two things (a global one build
+    /// dropped and the other kept moved the ids after it), or what this one
+    /// interns under another id, those of what holds one included; None, and
+    /// nothing changed, where a type's do.
+    pub fn join(
+        &mut self,
+        held: &mut Context,
+        numbering: u64,
+    ) -> Option<IdSet<ConstantId>> {
+        if !self.types.agrees(&held.types) {
+            return None;
+        }
+        held.types.append_from(&self.types);
+        self.types.append_from(&held.types);
+        let count = self.constants.len().max(held.constants.len());
+        self.reserve(count);
+        held.reserve(count);
+        let reserved = self.reserved();
+        let mut split = IdSet::new();
+        for at in 0..count {
+            let (ours, theirs) = (self.constants.get(at), held.constants.get(at));
+            let known = if *ours == reserved { theirs } else { ours };
+            if members(&known.kind).iter().any(|one| split.contains(one)) {
+                split.insert(ConstantId(at as u32));
+            } else if *ours == reserved && *theirs != reserved {
+                let theirs = theirs.clone();
+                self.place(at, theirs);
+            } else if *theirs == reserved && *ours != reserved {
+                let ours = ours.clone();
+                held.place(at, ours);
+            } else if ours != theirs {
+                split.insert(ConstantId(at as u32));
+            }
+            // One constant under two ids: a body made here holds the interned.
+            let interned = self.interned.get_mut().get(self.constants.get(at));
+            if interned.is_some_and(|one| one.0 as usize != at) {
+                split.insert(ConstantId(at as u32));
+            }
+        }
+        self.numbering = numbering;
+        Some(split)
+    }
+
+    /// `constant` at the reserved id `at`.
+    fn place(
+        &mut self,
+        at: usize,
+        constant: Constant,
+    ) {
+        self.constants.set(at, constant.clone());
+        self.interned.get_mut().entry(constant).or_insert(ConstantId(at as u32));
+    }
+
+    /// The types and constants `longer`, whose first ids are this one's, has
+    /// past the last here.
+    pub fn append_from(
+        &self,
+        longer: &Context,
+    ) {
+        self.types.append_from(&longer.types);
+        for at in self.constants.len()..longer.constants.len() {
+            let constant = longer.constants.get(at).clone();
+            let id = ConstantId(self.constants.push(constant.clone()) as u32);
+            self.interned.borrow_mut().entry(constant).or_insert(id);
+        }
+    }
+
     /// `constant` of `from`, interned here: none for one that names a
     /// global or a type only `from` defines.
     pub fn imported(
@@ -226,6 +358,8 @@ impl Context {
         &mut self,
         renumbered: &dyn Fn(GlobalId) -> Option<GlobalId>,
     ) {
+        self.numbering = 0;
+        self.renumbered += 1;
         for constant in self.constants.iter_mut() {
             match constant.kind {
                 ConstantKind::Global(global) => {
@@ -271,6 +405,8 @@ impl Context {
         if numbered.is_empty() {
             return;
         }
+        self.numbering = 0;
+        self.renumbered += 1;
         for (at, constant) in self.constants.iter_mut().enumerate() {
             if let Some(&value) = numbered.get(&at) {
                 constant.kind = ConstantKind::Expr(ConstantExpr::Cast { op: crate::opcode::CastOp::IntToPtr, value });
@@ -342,6 +478,17 @@ impl Context {
     }
 }
 
+/// The constants `kind` is made of.
+fn members(kind: &ConstantKind) -> Vec<ConstantId> {
+    match kind {
+        ConstantKind::Aggregate(members) => members.clone(),
+        ConstantKind::Expr(ConstantExpr::GetElementPtr { operands, .. }) => operands.clone(),
+        ConstantKind::Expr(ConstantExpr::Cast { value, .. }) => vec![*value],
+        ConstantKind::Expr(ConstantExpr::Binary { lhs, rhs, .. }) => vec![*lhs, *rhs],
+        _ => Vec::new(),
+    }
+}
+
 /// The low `bits` bits set.
 pub fn mask(bits: u32) -> u128 {
     if bits >= 128 { u128::MAX } else { (1u128 << bits) - 1 }
@@ -372,5 +519,79 @@ mod tests {
         assert_eq!(float(FloatKind::F128, 1.0), ConstantKind::Float128(0x3FFF << 112));
         assert_eq!(float(FloatKind::F128, -0.0), ConstantKind::Float128(1 << 127));
         assert_eq!(float(FloatKind::F128, 0.1), ConstantKind::Float128(0x3FFB_9999_9999_9999_A000_0000_0000_0000));
+    }
+
+    fn number(
+        context: &Context,
+        value: i128,
+    ) -> ConstantId {
+        context.int(context.types.int(16), value)
+    }
+
+    /// Two builds of a module each intern a constant of their own past what
+    /// they began with: under one id, the first build's bodies named the
+    /// second's. Joined, the later id is the later constant's.
+    #[test]
+    fn a_joined_context_gives_no_id_to_two_constants() {
+        let mut held = Context::new();
+        number(&held, 1);
+        let mut build = held.clone();
+        let first = number(&held, 2);
+        assert!(build.join(&mut held, 1).expect("the types agree").is_empty());
+        let second = number(&build, 3);
+        assert_ne!(first, second);
+        assert_eq!(number(&build, 2), first);
+    }
+
+    /// An id reserved for another numbering's constant is no constant's until
+    /// a join brings it.
+    #[test]
+    fn a_reserved_id_is_filled_by_the_build_that_knows_it() {
+        let mut held = Context::new();
+        number(&held, 1);
+        let mut build = held.clone();
+        held.reserve(2);
+        let late = number(&build, 2);
+        assert!(build.join(&mut held, 1).expect("the types agree").is_empty());
+        assert_eq!(held.get(late), build.get(late));
+        assert_eq!(number(&held, 2), late);
+    }
+
+    /// A build that dropped another global names another one by the same id:
+    /// that constant, and one made of it, are told apart; the rest are
+    /// shared.
+    #[test]
+    fn an_id_that_names_two_globals_is_split_with_what_holds_it() {
+        let made = |global: u32| {
+            let context = Context::new();
+            let ptr = context.types.ptr(0);
+            let one = number(&context, 1);
+            let named = context.constant(Constant { ty: ptr, kind: ConstantKind::Global(GlobalId(global)) });
+            let cast = ConstantKind::Expr(ConstantExpr::Cast { op: CastOp::PtrToInt, value: named });
+            let holds = context.constant(Constant { ty: context.types.int(16), kind: cast });
+            (context, one, named, holds)
+        };
+        let ((mut held, ..), (mut build, one, named, holds)) = (made(4), made(5));
+        let split = build.join(&mut held, 1).expect("the types agree");
+        assert_eq!([one, named, holds].map(|id| split.contains(&id)), [false, true, true]);
+    }
+
+    /// A build that interned a constant before the join, past an id reserved
+    /// for the same constant: both ids name it, and only the build's own is
+    /// what it would give a body. The other passed for shared, and a kept
+    /// body brought a switch's table under an id the build never makes
+    /// (`LLRM_MEMO_VERIFY=1` at m32 -Os).
+    #[test]
+    fn an_id_the_build_has_the_constant_under_another_of_is_split() {
+        let mut held = Context::new();
+        number(&held, 1);
+        let mut build = held.clone();
+        let theirs = number(&held, 2);
+        build.reserve(2);
+        let ours = number(&build, 2);
+        assert_ne!(ours, theirs);
+        let split = build.join(&mut held, 1).expect("the types agree");
+        assert_eq!(number(&build, 2), ours);
+        assert_eq!([ours, theirs].map(|id| split.contains(&id)), [false, true]);
     }
 }

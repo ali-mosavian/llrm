@@ -1284,6 +1284,46 @@ impl Function {
         hasher.finish()
     }
 
+    /// Whether every pass finds in `other` what it finds here: equal, each
+    /// instruction where it stands and each arena slot included, in contexts
+    /// whose ids name the same.
+    pub fn is_the_same_as(
+        &self,
+        other: &Function,
+    ) -> bool {
+        self == other && self.instructions.iter().zip(&other.instructions).all(|(a, b)| a.link == b.link)
+    }
+
+    /// The constants its code, personality and debug records name.
+    pub fn named_constants(&self) -> impl Iterator<Item = ConstantId> + '_ {
+        let records = self.debug_records.iter().flat_map(|one| match one.what {
+            DebugWhat::Declare(one) | DebugWhat::Value(one) | DebugWhat::Piece { value: one, .. } => [Some(one), None],
+            DebugWhat::Assign { value, address, .. } => [value, address],
+            DebugWhat::Args(_) | DebugWhat::GonePiece { .. } | DebugWhat::Gone => [None, None],
+        });
+        let operands = self.instructions.iter().flat_map(|one| one.operands.iter().copied());
+        operands
+            .chain(records.flatten())
+            .chain(self.debug_arglists.iter().flatten().copied())
+            .filter_map(|one| match one {
+                Operand::Constant(id) => Some(id),
+                _ => None,
+            })
+            .chain(self.personality)
+    }
+
+    /// A number equal for functions that are [`Function::is_the_same_as`] each
+    /// other.
+    pub fn digest(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = crate::hash::Fx::default();
+        (self.values.len(), self.blocks.len(), &self.layout, self.debug_records.len()).hash(&mut hasher);
+        for one in &self.instructions {
+            (&one.opcode, one.ty, &one.operands, one.link).hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
     pub fn mark(&self) -> Mark {
         Mark { uid: self.lineage.uid, branch: self.lineage.branch, at: self.lineage.logged }
     }
@@ -1906,7 +1946,8 @@ impl Module {
     }
 
     /// The module without the globals `keep` refuses, the rest renumbered
-    /// in their order; a constant naming one gone becomes poison.
+    /// in their order; a constant naming one gone, or one only another build
+    /// of the module declared ([`Context::join`]), becomes poison.
     pub fn retain_globals(
         &mut self,
         keep: &dyn Fn(GlobalId) -> bool,
@@ -1919,7 +1960,7 @@ impl Module {
                 GlobalId(next - 1)
             }));
         }
-        self.context.renumber_globals(&|global| renumbered[global.0 as usize]);
+        self.context.renumber_globals(&|global| renumbered.get(global.0 as usize).copied().flatten());
         // An alias follows its aliasee, and goes with it.
         self.aliases.retain_mut(|alias| match renumbered[alias.aliasee.0 as usize] {
             Some(now) => {

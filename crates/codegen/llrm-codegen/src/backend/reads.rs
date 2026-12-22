@@ -5,9 +5,9 @@
 //! Each reader logs what it was told while a function is lowered (`logged`):
 //! a callee's written registers, whether it takes part, whether anything calls
 //! the function, the stack and object alignment, a callee's memory effects, the
-//! combiner's size rule, the leaf fold's switch, and the constants pool at
-//! entry. A function is taken from an earlier build only where every read
-//! gives the same answer again (`Read::stands`).
+//! combiner's size rule, the leaf fold's switch, CSR-OS-TRIAL's, and the cells
+//! of the constants pool it asked for. A function is taken from an earlier
+//! build only where every read gives the same answer again (`Read::stands`).
 //!
 //! # Used by
 //! `assemble::made`, which every assembly of an -Os trial lowers through.
@@ -42,12 +42,12 @@ pub enum Read {
     ChainRule(bool),
     /// Whether the leaf fold is off (LEAF-FOLD-TRIAL's second compile).
     LeafFoldOff(bool),
-    /// The constants pool at entry: the ids handed out so far.
-    PoolCount(i64),
+    /// Whether a callee-saved register's first use is free (CSR-OS-TRIAL).
+    CsrFree(bool),
+    /// The id the pool's next cell or table gets, where the function takes one.
+    NextCell(i64),
     /// A cell of the pool at entry: its id, or none.
     Pooled(Vec<u8>, Option<i64>),
-    /// The pool's x87-loadable cells at entry.
-    X87(Vec<(i64, &'static str)>),
 }
 
 /// What the reads are checked against.
@@ -72,9 +72,9 @@ impl Read {
             }
             Self::ChainRule(was) => crate::backend::combiner::rule_lifted() == *was,
             Self::LeafFoldOff(was) => crate::backend::leaffold::off() == *was,
-            Self::PoolCount(was) => now.pool.count() == *was,
+            Self::CsrFree(was) => crate::greedy::greedy::csr_free() == *was,
+            Self::NextCell(was) => now.pool.next_id() == *was,
             Self::Pooled(bytes, was) => now.pool.id_of(bytes) == *was,
-            Self::X87(was) => now.pool.x87_sorted(i64::MAX) == *was,
         }
     }
 }
@@ -95,7 +95,7 @@ pub fn logged<T>(
     pool: &Pool,
     lower: impl FnOnce() -> T,
 ) -> (T, Vec<Read>) {
-    let log = Log { reads: vec![Read::PoolCount(pool.count())], own_from: pool.next_id() };
+    let log = Log { reads: Vec::new(), own_from: pool.next_id() };
     let outer = LOG.with(|one| one.replace(Some(log)));
     let made = lower();
     let log = LOG.with(|one| one.replace(outer)).expect("the log stays");
@@ -126,11 +126,15 @@ pub fn note_pooled(
     });
 }
 
-/// Log the pool's x87 cells, those from before the function.
-pub fn note_x87(pool: &Pool) {
+/// Log that the function takes an id of the pool: its first is the pool's next
+/// at entry, and the rest follow.
+pub fn note_taken() {
     LOG.with(|one| {
         if let Some(log) = one.borrow_mut().as_mut() {
-            log.reads.push(Read::X87(pool.x87_sorted(log.own_from)));
+            let first = Read::NextCell(log.own_from);
+            if !log.reads.contains(&first) {
+                log.reads.push(first);
+            }
         }
     });
 }

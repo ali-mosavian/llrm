@@ -241,6 +241,19 @@ fn lowered(
     policy: &Policy,
     backend: Options,
 ) -> Result<Lowered, String> {
+    let compile = || lowered_trying(text, cpu, level, dump, policy, backend);
+    if matches!(level, Level::Os | Level::Oz) { llrm_transforms::reuse::memoized(compile) } else { compile() }
+}
+
+/// [`lowered`], the runs of its builds kept by the caller.
+fn lowered_trying(
+    text: &str,
+    cpu: Cpu,
+    level: Level,
+    dump: Option<&std::path::Path>,
+    policy: &Policy,
+    backend: Options,
+) -> Result<Lowered, String> {
     use llrm_transforms::trial;
     let _ = trial::take();
     let _ = trial::take_refused();

@@ -228,44 +228,30 @@ thread_local! {
     static MEMO: RefCell<Option<Rc<Memo>>> = const { RefCell::new(None) };
 }
 
-/// `compile` with each function its assemblies lower kept for the next: a
-/// trial's build takes the functions it did not change.
+/// `compile` with each function its builds optimize and its assemblies lower
+/// kept for the next: a trial's build takes the functions it did not change.
 pub fn memoized<T>(compile: impl FnOnce() -> T) -> T {
     let outer = MEMO.with(|memo| memo.replace(Some(Rc::new(Memo::default()))));
-    let made = compile();
+    let made = llrm_transforms::reuse::memoized(compile);
     MEMO.with(|memo| memo.replace(outer));
     made
 }
 
-/// What a module's functions are keyed by: their texts, their surroundings
-/// and the build's settings. Global ids name data in the code, so their order
-/// is a setting.
+/// What a module's functions are keyed by: their texts, what is around them
+/// and the build's settings.
 struct Keys {
-    texts: crate::support::hash::HashMap<String, String>,
-    surroundings: Rc<str>,
+    texts: crate::backend::reuse::Texts,
     settings: String,
 }
 
 impl Keys {
-    fn of(
-        module: &Module,
-        settings: String,
-    ) -> Self {
-        let names: Vec<&str> = module.globals.iter().map(|global| global.name.as_deref().unwrap_or_default()).collect();
-        Self {
-            texts: llrm_mir::print::functions(module).into_iter().collect(),
-            surroundings: llrm_mir::print::surroundings(module).into(),
-            settings: format!("{settings}\n{}", names.join(",")),
-        }
-    }
-
     fn key(
         &self,
         name: &str,
     ) -> Option<crate::backend::reuse::Key> {
         Some(crate::backend::reuse::Key {
-            text: crate::backend::reuse::text(name, &self.texts)?,
-            surroundings: self.surroundings.clone(),
+            text: self.texts.text(name)?,
+            surroundings: self.texts.around.clone(),
             settings: self.settings.clone(),
         })
     }
@@ -419,15 +405,14 @@ pub fn assembled_by(
     let keys = MEMO
         .with(|memo| memo.borrow().is_some())
         .then(
-            || Keys::of(
-                module,
-                format!(
-                    "{code} {elf} {selector:?} {:p} {} {segments:?} {libcalls:?} {cpu:?} csr-free {}",
+            || Keys {
+                texts: crate::backend::reuse::Texts::numbered(module),
+                settings: format!(
+                    "{code} {elf} {selector:?} {:p} {} {segments:?} {libcalls:?} {cpu:?}",
                     selection,
                     arch.name(),
-                    crate::greedy::greedy::csr_free()
                 ),
-            ),
+            },
         );
     // Callees first, so what a function that takes part writes is known when
     // its callers are selected.

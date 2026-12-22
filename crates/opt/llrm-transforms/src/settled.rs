@@ -103,7 +103,7 @@ struct Record {
 }
 
 /// What a body reads outside its instructions: of itself, and of the module.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Slice {
     own: u64,
     /// One number for each part of the module's facts
@@ -245,6 +245,15 @@ pub fn slice(
     unit: &Unit,
     held: &std::rc::Rc<Outer>,
 ) -> Slice {
+    slice_naming(unit, held, &named(&*unit.context, &*unit.function, unit.metadata, held))
+}
+
+/// [`slice`] of a body taken to name the globals `named`.
+pub(crate) fn slice_naming(
+    unit: &Unit,
+    held: &std::rc::Rc<Outer>,
+    named: &BTreeSet<GlobalId>,
+) -> Slice {
     let outer = &**held;
     // What is read here is not what a pass reads.
     let saved = read::swap(0);
@@ -270,7 +279,6 @@ pub fn slice(
         numbered(&|hasher| unit.metadata.len().hash(hasher)),
     ];
     own_parts.hash(&mut own);
-    let named = named(context, function, unit.metadata, outer);
     let mut cache = FACTS.with(|cache| cache.take());
     if !cache.outer.as_ref().and_then(std::rc::Weak::upgrade).is_some_and(|then| std::rc::Rc::ptr_eq(&then, held)) {
         cache = Facts { outer: Some(std::rc::Rc::downgrade(held)), ..Facts::default() };
@@ -278,7 +286,7 @@ pub fn slice(
     unit.id.is_some_and(|id| named.contains(&id)).hash(&mut own);
     let summaries = outer.cached_ref::<Summaries>().and_then(|one| one.as_ref().ok());
     let (mut callees, mut known, mut declared) = (Vec::new(), Vec::new(), Vec::new());
-    for &id in &named {
+    for &id in named {
         let Some(global) = outer.globals.get(id.0 as usize) else { continue };
         if let Some(&(declaration, effects, summary)) = cache.each.get(&id) {
             declared.push(declaration);
@@ -368,7 +376,7 @@ pub fn slice(
         hasher.finish()
     };
     let globals =
-        outer.cached_ref::<GlobalsAA>().and_then(|one| one.as_ref().ok()).map(|globals| globals.read_by(&named));
+        outer.cached_ref::<GlobalsAA>().and_then(|one| one.as_ref().ok()).map(|globals| globals.read_by(named));
     let globals = numbered(&|hasher| globals.hash(hasher));
     let slice = Slice { own: own.finish(), parts: [one_of(callees), one_of(known), globals, 0, one_of(declared)] };
     FACTS.with(|held| held.replace(cache));
@@ -394,7 +402,7 @@ thread_local! {
 
 /// The globals `function` names: what it calls, what it takes the address of,
 /// what its personality and the module's metadata name.
-fn named(
+pub(crate) fn named(
     context: &Context,
     function: &Function,
     metadata: &[llrm_mir::module::MetadataNode],

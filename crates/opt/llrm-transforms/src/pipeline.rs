@@ -1658,6 +1658,11 @@ pub fn applied(
     program: &mut Program,
     applied: &Applied,
 ) -> Result<(), String> {
+    // A trial's build of the module starts with the ids the builds before it
+    // made, so that a body it does not change stays one of theirs.
+    for module in &mut program.modules {
+        crate::reuse::joined(&mut module.context);
+    }
     recorded(program, applied).map(|_| ())
 }
 
@@ -2433,6 +2438,9 @@ pub struct Fixed {
     dump: Option<PathBuf>,
     /// Bodies run, naming each one's dump.
     runs: usize,
+    /// What its runs are kept under for a trial's builds ([`crate::reuse`]):
+    /// the list and its options. None where a run writes files.
+    kept_as: Option<std::rc::Rc<str>>,
 }
 
 impl Fixed {
@@ -2464,6 +2472,7 @@ impl Fixed {
             only: only.is_some(),
             dump: applied.dump.clone(),
             runs: 0,
+            kept_as: None,
         }
     }
 
@@ -2480,6 +2489,7 @@ impl Fixed {
         let mut one = Self::linear(&quiet, phase);
         one.passes.retain(|pass| pass.name() == slot);
         one.only = true;
+        one.kept_as = None;
         one
     }
 
@@ -2518,6 +2528,8 @@ impl Fixed {
         linear.unswitch = None;
         // It has its own slot (`loop-interchange@1631`) in `Phase::Late`.
         linear.interchange = None;
+        linear.kept_as =
+            applied.dump.is_none().then(|| format!("{phase:?} {:?} {:?}", applied.only, applied.options).into());
         linear
     }
 
@@ -2596,7 +2608,22 @@ impl FunctionPass for Fixed {
         "pipeline"
     }
 
+    /// The passes over the body, or what an earlier build's left of the same
+    /// one ([`crate::reuse`]).
     fn run(
+        &mut self,
+        unit: &mut Unit,
+        analyses: &mut Analyses,
+    ) -> PreservedAnalyses {
+        match self.kept_as.clone().and_then(|passes| Some((passes, crate::reuse::joined(unit.context)?))) {
+            Some((passes, runs)) => runs.run(&passes, unit, analyses, |unit, analyses| self.run_over(unit, analyses)),
+            None => self.run_over(unit, analyses),
+        }
+    }
+}
+
+impl Fixed {
+    fn run_over(
         &mut self,
         unit: &mut Unit,
         analyses: &mut Analyses,

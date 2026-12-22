@@ -56,16 +56,15 @@ pub fn functions(
     options: Options,
     lower: impl Fn(&str) -> Result<Vec<Item>, String>,
 ) -> Result<Vec<(String, Vec<Item>)>, String> {
-    let texts: llrm_support::hash::HashMap<String, String> = llrm_mir::print::functions(module).into_iter().collect();
-    let surroundings: std::rc::Rc<str> = llrm_mir::print::surroundings(module).into();
+    let texts = reuse::Texts::of(module);
     let settings = format!("{options:?} {cpu:?}");
     names
         .iter()
         .map(|name| {
-            let text = reuse::text(name, &texts).ok_or_else(|| format!("@{name}: not printed"))?;
+            let text = texts.text(name).ok_or_else(|| format!("@{name}: not printed"))?;
             // the function's labels are numbered by its place in the module
             let number = module.named(name).map_or(0, |id| crate::compile::function_number(module, id));
-            let key = Key { text, surroundings: surroundings.clone(), settings: format!("{settings} number {number}") };
+            let key = Key { text, surroundings: texts.around.clone(), settings: format!("{settings} number {number}") };
             let got = memo.lowered(
                 name,
                 key,

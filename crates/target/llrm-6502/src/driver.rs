@@ -1468,8 +1468,7 @@ fn callers(
 /// What a module's functions are keyed by: their texts in the module and in
 /// each alternative, the module around them and the build's settings.
 struct Keys {
-    texts: Vec<Option<llrm_support::hash::HashMap<String, String>>>,
-    surroundings: Rc<str>,
+    texts: Vec<Option<llrm_codegen::backend::reuse::Texts>>,
     settings: String,
 }
 
@@ -1482,22 +1481,13 @@ impl Keys {
         // The printed text renumbers the blocks; the labels of the code keep
         // their ids (`main_b42`), so the ids are part of the key.
         let printed = |one: &llrm_mir::module::Module| {
-            llrm_mir::print::functions(one)
-                .into_iter()
-                .map(|(name, text)| {
-                    let ids: Vec<u32> = one
-                        .named(&name)
-                        .and_then(|id| one.global(id).function())
-                        .map(|function| function.layout().iter().map(|block| block.0).collect())
-                        .unwrap_or_default();
-                    (name, format!("{text}\n; blocks {ids:?}"))
-                })
-                .collect::<llrm_support::hash::HashMap<_, _>>()
+            llrm_codegen::backend::reuse::Texts::of(one).noting(one, |function| {
+                format!("\n; blocks {:?}", function.layout().iter().map(|block| block.0).collect::<Vec<_>>())
+            })
         };
         let names: Vec<&str> = module.globals.iter().map(|global| global.name.as_deref().unwrap_or_default()).collect();
         Self {
             texts: std::iter::once(Some(module)).chain(alternatives.each()).map(|one| one.map(printed)).collect(),
-            surroundings: llrm_mir::print::surroundings(module).into(),
             settings: format!(
                 "{:?} {:?} {} {} {}\n{}",
                 request.cpu,
@@ -1516,14 +1506,12 @@ impl Keys {
     ) -> Option<llrm_codegen::backend::reuse::Key> {
         let mut text = String::new();
         for texts in &self.texts {
-            text.push_str(
-                &texts.as_ref().and_then(|texts| llrm_codegen::backend::reuse::text(name, texts)).unwrap_or_default(),
-            );
+            text.push_str(&texts.as_ref().and_then(|texts| texts.text(name)).unwrap_or_default());
             text.push('\u{0}');
         }
         Some(llrm_codegen::backend::reuse::Key {
             text,
-            surroundings: self.surroundings.clone(),
+            surroundings: self.texts[0].as_ref()?.around.clone(),
             settings: self.settings.clone(),
         })
     }

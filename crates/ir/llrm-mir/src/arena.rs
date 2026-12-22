@@ -96,6 +96,19 @@ impl<T> Arena<T> {
         index
     }
 
+    /// Puts `value` in place of entry `index`, which must have been pushed.
+    pub fn set(
+        &mut self,
+        index: usize,
+        value: T,
+    ) {
+        assert!(index < self.held.len.get(), "entry {index} of {}", self.held.len.get());
+        let (chunk, offset) = locate(index);
+        // SAFETY: as in `get`, and `&mut self` leaves no reference to the
+        // entry.
+        unsafe { *self.held.chunks.get_mut()[chunk].as_ptr().add(offset) = value };
+    }
+
     #[inline]
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &T> + ExactSizeIterator {
         (0..self.len()).map(|at| self.get(at))
