@@ -293,8 +293,10 @@ impl Machine for Dos {
                 return llrm_mir::target::Tuning::PIN;
             }
             llrm_mir::target::Tuning {
-                // Trial: arm64's -Os unrotate rule (header priced against the
-                // branches removed).
+                // DEVIATE ROTATION-HEADER-M16 (owner x86-m16, review
+                // 2027-01-14, exit 2027-03-13): at -Os a loop's header is
+                // copied above it only where the copy is no bigger than the
+                // branches it removes; the pin copies up to its header limit.
                 rotation_header_priced_at_size: true,
                 // DEVIATE PACK-PUSH (see `Tti::packs_words_by_push_at_size`).
                 packs_words_by_push_at_size: true,

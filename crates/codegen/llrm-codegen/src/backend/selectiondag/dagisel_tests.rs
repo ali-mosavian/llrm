@@ -568,6 +568,39 @@ fn a_float_load_from_the_constant_pool_folds_the_entry_into_the_address() {
     );
 }
 
+/// A pool entry read four bytes in (the upper half of a constant, or the
+/// second of two corrections) panicked: "a constant pool entry plus a
+/// displacement is not in our DAG". The address keeps entry and displacement.
+#[test]
+fn a_load_four_bytes_into_a_pool_entry_keeps_the_displacement() {
+    use super::dag::{NodeData, SDNodeFlags};
+    let mut dag = SelectionDAG::new(DagConfig::default());
+    let f32_vt = EVT::Simple(super::mvt::MVT::F32);
+    dag.constant_pool.push((0x5F80_0000_0000_0000, EVT::Simple(super::mvt::MVT::F64)));
+    let entry =
+        dag.intern(ISD::TargetConstantPool, &[EVT::I32], &[], SDNodeFlags::default(), NodeData::PoolIndex(0, 0));
+    let base = dag.get_node(super::x86_lowering::x86isd::WRAPPER, EVT::I32, &[entry]);
+    let four = dag.get_constant(4, EVT::I32);
+    let address = dag.get_node(ISD::Add, EVT::I32, &[base, four]);
+    let chain = dag.entry_node();
+    let info = MemInfo {
+        mem_vt: f32_vt,
+        align: 4,
+        volatile: false,
+        base: MemBase::ConstantPool(0),
+        ext: None,
+        space: 0,
+        ordering: None,
+    };
+    let load = dag.get_load(f32_vt, chain, address, info);
+    let mut adapter = DagisAdapter::new(&mut dag);
+
+    assert_eq!(select_node(&Selector::new(table::TABLE), &mut adapter, &mut hooks(), load.node), Outcome::Selected);
+
+    let read = |op: &super::dag::SDValue| matches!(dag.nodes()[op.node as usize].data, NodeData::PoolIndex(0, 4));
+    assert!(dag.nodes()[load.node as usize].ops.iter().any(read), "the entry at +4 is in the address group");
+}
+
 /// The use queries read the use list, not the arena: the counts and the
 /// "only user" answer are the same as a scan of every live node gives.
 #[test]

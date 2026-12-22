@@ -135,6 +135,20 @@ def test_the_pins_llc_refuses_ir_with_a_numbered_cc_on_a_function(tmp_path):
     pin.llc(["-O2"], CC_MODULE.replace("cc 1005", "fastcc"), pin.target("m32"), bin_dir=tmp_path)
 
 
+def test_the_pins_llc_takes_the_numbered_cc_that_is_its_c_convention(tmp_path):
+    """2026-12-22: the refusal of 2026-12-03 took `cc 1003` (sysvcc) too, which on i386 System V is the pin's C convention: six root
+    tests that compare `-mabi=sysv` with the pin's llc were red for 19 days."""
+    pin = load()
+    fake(tmp_path, "llc")
+    system_v = CC_MODULE.replace("cc 1005", "cc 1003")
+    assert "cc 1003" not in pin.llc(["-O2"], system_v, pin.target("m32"), bin_dir=tmp_path).stdout
+    with pytest.raises(pin.Refused, match="cc 1005"):
+        pin.llc(["-O2"], system_v + CC_MODULE, pin.target("m32"), bin_dir=tmp_path)
+    for other, mode in (("cc 1002", "m32"), ("cc 1003", "m16")):
+        with pytest.raises(pin.Refused, match=other):
+            pin.llc(["-O2"], CC_MODULE.replace("cc 1005", other), pin.target(mode), bin_dir=tmp_path)
+
+
 def test_a_dump_that_names_pentium4_reaches_the_pin_as_one_cpu():
     """A clang -m32 dump's own group says pentium4 and +sse2; the retarget added a second group, leaving two CPUs on every function and the pin's
     column riding on which one LLVM's merge kept. Now the dump's words are dropped: one `target-cpu`, the target's."""

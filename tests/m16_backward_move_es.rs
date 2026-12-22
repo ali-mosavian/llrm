@@ -19,9 +19,9 @@ attributes #0 = { nounwind \"no-builtins\" \"target-cpu\"=\"i486\" \"target-feat
 
 /// The move was `std; rep movsd ...; cld` on whatever ES held: idiom_edges.c
 /// `bytes_down(1)` copied nothing when no string move had set ES before it
-/// (wrong output at -O2 under both selectors). It now begins `push ds; pop es`.
+/// (wrong output at -O2 under both selectors). ES is loaded before it.
 #[test]
-fn test_a_backward_move_loads_es_from_ds() {
+fn test_a_backward_move_loads_es_first() {
     let scratch = tempfile::tempdir().unwrap();
     std::fs::write(scratch.path().join("a.ll"), ir()).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_llrm-llc"))
@@ -31,5 +31,6 @@ fn test_a_backward_move_loads_es_from_ds() {
         .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let asm = String::from_utf8_lossy(&output.stdout);
-    assert!(asm.contains("db 01eh,007h,0fdh,"), "{asm}");
+    let (before, _) = asm.split_once("db 0fdh,").unwrap_or_else(|| panic!("no inline move:\n{asm}"));
+    assert!(before.contains("pushw DGROUP\n    pop es\n"), "{asm}");
 }

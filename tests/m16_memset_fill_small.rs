@@ -18,18 +18,19 @@ fn listing(
     std::fs::read_to_string(directory.join("a.s")).unwrap()
 }
 
-/// 12 bytes at -Os were three dword stores (18 bytes with the `66` prefixes
-/// and the setup), kept by a fitted 10_000 milliclocks/B rate against the
-/// 16-byte `rep stosb` fill.
+/// 14 bytes at -Os were stores, kept by a fitted 10_000 milliclocks/B rate
+/// against the smaller fill. At 12 the two are the same size and the stores
+/// take fewer clocks.
 #[test]
-fn test_a_12_byte_clear_at_size_is_the_smaller_fill() {
-    let text = listing(&["-Os"], 12);
-    assert!(text.contains("rep stosb"), "{text}");
+fn test_a_clear_at_size_is_a_fill_where_that_is_smaller() {
+    let (fill, stores) = (listing(&["-Os"], 14), listing(&["-Os"], 12));
+    assert!(fill.contains("rep stosw"), "{fill}");
+    assert!(!stores.contains("rep stos"), "{stores}");
 }
 
 /// At speed the fill's extra clocks outweigh its 2 bytes at 500 milliclocks/B.
 #[test]
 fn test_a_12_byte_clear_at_speed_stays_stores() {
     let text = listing(&["-O2"], 12);
-    assert!(!text.contains("rep stosb"), "{text}");
+    assert!(!text.contains("rep stos"), "{text}");
 }
