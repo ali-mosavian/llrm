@@ -128,25 +128,38 @@ pub fn jumps(instructions: &[String]) -> usize {
 }
 
 /// The length, in instructions, of each loop closed by a backward jump: from
-/// its target label to the jump, both counted.
+/// its target label to the jump, both counted. A jump the target cannot reach
+/// (a cold block's back to a shared exit) closes none.
 pub fn loops(
     text: &str,
     function: Option<&str>,
 ) -> Vec<usize> {
-    let mut at: Vec<(String, usize)> = vec![];
-    let mut count = 0;
-    let mut out = vec![];
+    let mut labels = std::collections::HashMap::new();
+    let mut code: Vec<String> = vec![];
     for line in body(text, function) {
         match line {
-            Line::Label(label) => at.push((label, count)),
-            Line::Instruction(text) => {
-                count += 1;
-                let target = text.strip_prefix('j').and_then(|rest| rest.split_whitespace().nth(1));
-                if let Some((_, from)) = target.and_then(|name| at.iter().find(|(label, _)| label == name)) {
-                    out.push(count - from);
-                }
-            }
+            Line::Label(label) => _ = labels.insert(label, code.len()),
+            Line::Instruction(text) => code.push(text),
         }
     }
-    out
+    let target = |at: usize| {
+        let mut words = code[at].split_whitespace();
+        words.next().filter(|first| first.starts_with('j')).and_then(|_| labels.get(words.next()?).copied())
+    };
+    let reaches = |from: usize, to: usize| {
+        let (mut seen, mut left) = (vec![false; code.len()], vec![from]);
+        while let Some(at) = left.pop() {
+            if at >= code.len() || std::mem::replace(&mut seen[at], true) {
+                continue;
+            }
+            left.extend(target(at));
+            if !code[at].starts_with("jmp") && !code[at].starts_with("ret") {
+                left.push(at + 1);
+            }
+        }
+        seen[to]
+    };
+    (0..code.len())
+        .filter_map(|at| target(at).filter(|from| *from <= at && reaches(*from, at)).map(|from| at + 1 - from))
+        .collect()
 }

@@ -243,6 +243,14 @@ fn test_a_loop_with_two_tests_that_leave_it_has_both_copied() {
     assert!(folded, "{text}");
 }
 
+/// `common::pin::loops` took any backward jump for a loop, so sum_three's empty
+/// case, laid after the return it jumps back to, read as a second loop of five.
+#[test]
+fn test_a_cold_block_that_jumps_back_to_the_return_is_no_loop() {
+    let listing = "f:\ntest eax, eax\nje cold\ntop:\nadd ecx, 2\ndec eax\njne top\nout:\npop esi\nret\ncold:\nxor eax, eax\njmp out\n";
+    assert_eq!(common::pin::loops(listing, Some("f")), [3]);
+}
+
 /// With no flag the copy is on and `Hoist` runs before the counters are
 /// chosen: `sum_three`'s three row loads leave the loop and its counter runs
 /// to zero, `add ax, [p+i] x3; add i, 2; jne` (5 instructions a trip). Hoist
