@@ -266,8 +266,9 @@ impl Context {
     /// Makes an id of `held` name here what it names there, and the other way
     /// round: each gets the types and constants it lacks, and `numbering` is
     /// this one's from now on. The ids that name two things (a global one build
-    /// dropped and the other kept moved the ids after it), those of what holds
-    /// one included; None, and nothing changed, where a type's do.
+    /// dropped and the other kept moved the ids after it), or what this one
+    /// interns under another id, those of what holds one included; None, and
+    /// nothing changed, where a type's do.
     pub fn join(
         &mut self,
         held: &mut Context,
@@ -295,6 +296,11 @@ impl Context {
                 let ours = ours.clone();
                 held.place(at, ours);
             } else if ours != theirs {
+                split.insert(ConstantId(at as u32));
+            }
+            // One constant under two ids: a body made here holds the interned.
+            let interned = self.interned.get_mut().get(self.constants.get(at));
+            if interned.is_some_and(|one| one.0 as usize != at) {
                 split.insert(ConstantId(at as u32));
             }
         }
@@ -568,5 +574,24 @@ mod tests {
         let ((mut held, ..), (mut build, one, named, holds)) = (made(4), made(5));
         let split = build.join(&mut held, 1).expect("the types agree");
         assert_eq!([one, named, holds].map(|id| split.contains(&id)), [false, true, true]);
+    }
+
+    /// A build that interned a constant before the join, past an id reserved
+    /// for the same constant: both ids name it, and only the build's own is
+    /// what it would give a body. The other passed for shared, and a kept
+    /// body brought a switch's table under an id the build never makes
+    /// (`LLRM_MEMO_VERIFY=1` at m32 -Os).
+    #[test]
+    fn an_id_the_build_has_the_constant_under_another_of_is_split() {
+        let mut held = Context::new();
+        number(&held, 1);
+        let mut build = held.clone();
+        let theirs = number(&held, 2);
+        build.reserve(2);
+        let ours = number(&build, 2);
+        assert_ne!(ours, theirs);
+        let split = build.join(&mut held, 1).expect("the types agree");
+        assert_eq!(number(&build, 2), ours);
+        assert_eq!([ours, theirs].map(|id| split.contains(&id)), [false, true]);
     }
 }

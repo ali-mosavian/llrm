@@ -332,10 +332,15 @@ impl Runs {
                 (Some(kept), Some(made)) => kept.is_the_same_as(made),
                 (kept, made) => kept.is_none() == made.is_none(),
             };
+            let parts = [("body", same), ("declared", kept.left.agrees(&left)), ("notes", kept.notes == notes)];
+            let other: Vec<_> = parts.iter().filter(|(_, same)| !same).map(|(part, _)| *part).collect();
             assert!(
-                same && kept.left.agrees(&left) && kept.notes == notes,
-                "LLRM_MEMO_VERIFY: the passes of an earlier build leave @{} other than they do here:\n{}\nagainst\n{}",
+                other.is_empty(),
+                "LLRM_MEMO_VERIFY: the passes of an earlier build leave @{} other than they do here in {other:?}, \
+                 {:?} against {:?}:\n{}\nagainst\n{}",
                 key.name,
+                (&kept.left, &kept.notes),
+                (&left, &notes),
                 llrm_mir::print::body(unit.context, kept.after.as_ref().unwrap_or(&kept.before)),
                 llrm_mir::print::body(unit.context, unit.function),
             );
