@@ -1116,6 +1116,27 @@ pub struct SizeFill {
 }
 
 impl Tuning {
+    /// The most stores a constant fill is expanded to; one of more is the
+    /// target's fill.
+    ///
+    /// DEVIATE SD223: at the speed rate the stores are priced against the fill,
+    /// so the pin's count (`MaxStoresPerMemset`) is the limit, not the target's
+    /// fitted one: a 32-byte clear is eight stores where the fill loses (parity
+    /// -O2: `rep stosd` 46 clk over the stores). Owner llrm-target-x86-m16.
+    #[must_use]
+    pub fn memset_store_limit(
+        &self,
+        at_size: bool,
+    ) -> usize {
+        if at_size {
+            self.max_stores_per_memset_opt_size
+        } else if self.speed_milliclocks_per_byte > 0 {
+            self.max_stores_per_memset.max(Self::PIN.max_stores_per_memset)
+        } else {
+            self.max_stores_per_memset
+        }
+    }
+
     /// How many of `full` trial builds a module or function whose largest
     /// function has `largest` instructions makes: all up to the cap
     /// (`trial_insts_max_at_size` for a size build, where set), past it
