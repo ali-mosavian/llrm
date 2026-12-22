@@ -453,14 +453,10 @@ pub fn apply_shadow(
     context: &llrm_mir::context::Context,
     edit: &ShadowEdit,
 ) {
-    use llrm_mir::context::{Constant, ConstantKind};
-    let float = |value: f64| {
-        let bits = match context.types.get(edit.dest) {
-            llrm_mir::types::Type::Float(llrm_mir::types::FloatKind::Float) => u64::from((value as f32).to_bits()),
-            _ => value.to_bits(),
-        };
-        Operand::Constant(context.constant(Constant { ty: edit.dest, kind: ConstantKind::Float(bits) }))
+    let llrm_mir::types::Type::Float(kind) = *context.types.get(edit.dest) else {
+        unreachable!("a shadow variable is a float")
     };
+    let float = |value: f64| crate::floatfold::float_constant(context, edit.dest, kind, value);
     let old_phi = function.instruction(edit.phi).operands.clone();
     let latch_arm = 1 - edit.entry_arm;
     let sub = function.instruction(edit.incr).opcode == Opcode::Binary(BinaryOp::Sub);
