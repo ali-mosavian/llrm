@@ -318,6 +318,31 @@ mod tests {
         assert_eq!(float_stores(&["p.bas", "-fexcess-precision=fast"]), (false, false));
     }
 
+    /// How many `round` ops the HIR of one SINGLE sum has, built as `argv`.
+    fn rounds(argv: &[&str]) -> usize {
+        let dir = std::env::temp_dir().join(format!("qb_round_{}_{}", std::process::id(), argv.len()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bas = dir.join("p.bas");
+        let dump = dir.join("p.hir");
+        std::fs::write(&bas, b"x! = 1.5\r\ny! = x! + .1\r\nPRINT y!\r\nEND\r\n").unwrap();
+        let mut argv: Vec<String> = argv.iter().map(|one| one.to_string()).collect();
+        argv.push(bas.to_string_lossy().into_owned());
+        let parsed = parse_args(&argv).expect("parses");
+        crate::driver::parsed(&bas, &parsed.frontend, Some(&dump)).expect("lowers");
+        let text = std::fs::read_to_string(&dump).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        text.matches("\"round\"").count()
+    }
+
+    /// arm64 and wasm32 got x87's `round` of a stored float; the text handed
+    /// to the pin held `fpround double`, which its verifier rejects.
+    #[test]
+    fn a_target_without_extended_float_stores_without_rounding() {
+        assert!(rounds(&[]) > 0, "the control: x87 rounds what it stores");
+        assert_eq!(rounds(&["--arm64=linux"]), 0);
+        assert_eq!(rounds(&["--wasm32"]), 0);
+    }
+
     /// llrm-qb called the Microsoft VB-DOS runtime unless told otherwise; the
     /// default is llrm's.
     #[test]

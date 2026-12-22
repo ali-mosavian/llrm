@@ -176,6 +176,16 @@ impl Default for Z80Tti {
 pub const SPEED_MILLICLOCKS_PER_BYTE: i64 = 3000;
 
 impl Tti for Z80Tti {
+    /// DEVIATE SINKINV-Z80 (owner x86-m64, exit 2027-03-13, row SINKINV-Z80):
+    /// the pin's `sinkUnusedInvariants` (IndVarSimplify.cpp L2201) makes the
+    /// public corpus 1,183 B larger at z80 (-Os +375 B, 8 programs).
+    fn sinks_unused_invariants(
+        &self,
+        _for_size: bool,
+    ) -> bool {
+        false
+    }
+
     /// DEVIATE COMMON-INSTS-O1 (owner m68k, exit 2027-03-13, row
     /// COMMON-INSTS-O1): the -O2 function pipeline's hoisting and sinking
     /// SimplifyCFG (L832) also runs at -O1, as before the pin's plain one
