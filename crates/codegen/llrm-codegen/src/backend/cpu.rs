@@ -532,7 +532,7 @@ impl Profile {
     /// wide: the target's rule, in size-optimized code only. Priced with
     /// the misaligned operands the 486 charges 3 clocks for, the rule lost
     /// clocks in 10 of 12 m16 bench cells (jpeg_fixed~bounds -Os -4.7%,
-    /// stft_fixed -O2 -7.4%); at -Os it keeps 20 B over 234 programs.
+    /// stft_fixed -O2 -7.4%); at -Os it keeps 3 B over 194 bench cells.
     pub fn slots_loop_width_rule(&self) -> bool {
         (self.size || self.min_size) && self.target().tuning().slots_loop_width_rule
     }

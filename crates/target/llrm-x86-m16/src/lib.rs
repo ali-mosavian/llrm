@@ -324,7 +324,10 @@ impl llrm_target::Target for M16 {
         price: &dyn Fn(&str) -> i64,
         prefix: i64,
     ) -> llrm_mir::target::OperationCosts {
-        target::DESCRIPTION.operations(price, prefix)
+        llrm_mir::target::OperationCosts {
+            ext_tsp_for_size: llrm_mir::target::ExtTspForSize::Units,
+            ..target::DESCRIPTION.operations(price, prefix)
+        }
     }
 
     fn address_forms(

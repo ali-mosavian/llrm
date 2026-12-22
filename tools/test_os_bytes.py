@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import struct
 import sys
 from pathlib import Path
 
@@ -243,3 +244,31 @@ def test_a_known_target_that_measures_no_program_exits_2(tmp_path, monkeypatch, 
     assert os_bytes.main() == 2
     said = capsys.readouterr()
     assert said.out == "" and "no program" in said.err, said
+
+
+def le_image(code: int, stack: int = 0x20000) -> bytes:
+    """A flat EXE as jwlink writes it: an LE image of `code` bytes padded to whole pages, then 70 bytes of data below a stack."""
+    pages = -(-code // 4096)
+    header, table, start = 0x40, 0x40 + 0xB0, 0x200
+    out = bytearray(start)
+    out[:2], out[0x3C:0x40] = b"MZ", struct.pack("<I", header)
+    out[header : header + 2] = b"LE"
+    for at, value in ((0x14, pages + 1), (0x28, 4096), (0x2C, 70), (0x40, table - header), (0x44, 2), (0x80, start)):
+        struct.pack_into("<I", out, header + at, value)
+    struct.pack_into("<6I", out, table, code, 0x10000, 0x2005, 1, pages, 0)
+    struct.pack_into("<6I", out, table + 24, stack + 70, 0x20000, 0x2003, pages + 1, 1, 0)
+    return bytes(out + b"\x90" * code + bytes(pages * 4096 - code) + b"d" * 70)
+
+
+def test_a_flat_exe_is_measured_without_the_padding_of_its_code_pages(tmp_path):
+    """613 B of -Os code left 54 m32 programs and the EXE sizes showed 8 B: the code is padded to whole 4096 B pages."""
+    sizes = {}
+    for code in (4100, 4000, 3900):
+        (exe := tmp_path / f"{code}.exe").write_bytes(le_image(code))
+        sizes[code] = os_bytes.exe_bytes(exe)
+    assert (sizes[4100] - sizes[4000], sizes[4000] - sizes[3900]) == (100, 100)
+
+
+def test_a_real_mode_exe_is_its_file_size(tmp_path):
+    (exe := tmp_path / "a.exe").write_bytes(b"MZ" + bytes(98))
+    assert os_bytes.exe_bytes(exe) == 100
