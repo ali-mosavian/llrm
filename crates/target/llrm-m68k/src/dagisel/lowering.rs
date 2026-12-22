@@ -108,7 +108,7 @@ pub fn target_lowering_with(
     tl.set_soft_float_libcall_names();
     tl.set_soft_f80_libcall_names();
     // RuntimeLibcalls.def: the C library's `rint`, `sqrt`, ... for every target
-    tl.set_libm_libcall_names();
+    tl.set_libm_libcall_names(MVT::F80);
     tl.set_signed_conversion_of_nonneg();
     for vt in [MVT::I1, MVT::I8, MVT::I16, MVT::I32, MVT::I64, MVT::I128] {
         for ext in [LoadExt::SExtLoad, LoadExt::ZExtLoad, LoadExt::ExtLoad] {
