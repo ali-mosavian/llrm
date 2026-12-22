@@ -22,7 +22,7 @@ const COUNT: &str = "extern void use(int);\nvoid count(int n) { int i; for (i = 
 
 /// The pin copies the header above the loop at -Os too, two loads of the byte;
 /// here the copy is priced against the jump it saves
-/// (`Tuning::rotation_header_priced_at_size`) and is longer.
+/// (row ROTATION-HEADER-M16) and is longer.
 #[test]
 fn at_os_a_header_with_a_load_is_not_copied() {
     let text = rotate_size_listing(WALK, &["-m16", "-march=i386", "-Os"]);
