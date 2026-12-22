@@ -720,3 +720,68 @@ join:
     );
     assert_eq!(text.matches("store ").count(), 2, "{text}");
 }
+
+const BIG: &str = "E-p:16:16-i32:16-i64:16-f80:16-n8:16:32";
+const LITTLE: &str = "e-p:16:16-i32:16-i64:16-f80:16-n8:16:32";
+
+/// `visitLoadInst` and `visitStoreInst` of @f under `layout`.
+fn combined_in(
+    layout: &str,
+    text: &str,
+) -> String {
+    let mut module = parsed(&format!("target datalayout = \"{layout}\"\n{text}"));
+    let globals = module.globals.clone();
+    let metadata = module.metadata.clone();
+    let layout = DataLayout::parse(layout).expect("parses");
+    let (context, function) = module.function_mut("f").expect("@f");
+    combine_with(context, &globals, &metadata, &layout, function, |c, inst| {
+        match c.function.instruction(inst).opcode {
+            Opcode::Load { .. } => c.visit_load(inst),
+            Opcode::Store { .. } => c.visit_store(inst),
+            _ => Visit::None,
+        }
+    });
+    printed(&module)
+}
+
+/// On m68k `bitcast (load x86_fp80) to i80` became `load i80`, and the store
+/// of such a cast `store x86_fp80`: the image has a pad word the i80 lacks, so
+/// the wrong bytes were read and written.
+#[test]
+fn a_padded_f80_is_not_loaded_or_stored_as_its_integer() {
+    let load = "define i80 @f(ptr %p) {
+b0:
+  %x = load x86_fp80, ptr %p
+  %y = bitcast x86_fp80 %x to i80
+  ret i80 %y
+}
+";
+    let store = "define void @f(ptr %p, i80 %y) {
+b0:
+  %x = bitcast i80 %y to x86_fp80
+  store x86_fp80 %x, ptr %p
+  ret void
+}
+";
+    let out = combined_in(BIG, load);
+    assert!(out.contains("load x86_fp80") && out.contains("bitcast"), "{out}");
+    let out = combined_in(BIG, store);
+    assert!(out.contains("store x86_fp80") && out.contains("bitcast"), "{out}");
+    assert!(combined_in(LITTLE, load).contains("load i80"), "contiguous: the integer load");
+    assert!(combined_in(LITTLE, store).contains("store i80"), "contiguous: the integer store");
+}
+
+/// The store-to-load forwarding put a `bitcast` between an f80 stored and an
+/// i80 loaded back on m68k: the load read 10 of the image's 12 bytes.
+#[test]
+fn a_padded_f80_store_does_not_forward_to_an_integer_load() {
+    let text = "define i80 @f(ptr %p, x86_fp80 %x) {
+b0:
+  store x86_fp80 %x, ptr %p
+  %y = load i80, ptr %p
+  ret i80 %y
+}
+";
+    assert!(combined_in(BIG, text).contains("load i80"), "{}", combined_in(BIG, text));
+    assert!(!combined_in(LITTLE, text).contains("load i80"), "{}", combined_in(LITTLE, text));
+}

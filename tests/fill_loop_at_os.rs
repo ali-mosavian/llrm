@@ -38,16 +38,14 @@ fn at_o2_the_same_loop_is_fills() {
     assert!(text.contains("rep stos"), "{text}");
 }
 
-/// bdb4328bed: a size-only fill pays its clocks in the bytes it saves (10
-/// clocks a byte at m16 -Os). This 64-trip loop is 19 B against the fill's 16,
-/// and the rule prices the fill's extra clocks above 3 B x 10, so
-/// the loop stays. It was one fill before the rule; corpus
-/// -Os modules are 41 B smaller in all with it (sc.c 11499 to 11484).
+/// bdb4328bed priced a size-only fill's extra clocks against the bytes it
+/// saves, so this 64-trip loop stayed. -Os is judged by bytes: the fill is
+/// 17 B, the loop 20.
 #[test]
-fn at_os_stores_into_one_object_stay_a_loop_when_the_fill_saves_too_little() {
+fn at_os_stores_into_one_object_are_one_fill_where_it_is_fewer_bytes() {
     let text = fill_listing(ONE_OBJECT, &["-Os"]);
-    assert!(!text.contains("rep stos"), "{text}");
-    assert!(text.contains("jne"), "{text}");
+    assert!(text.contains("rep stos"), "{text}");
+    assert!(!text.contains("jne"), "{text}");
 }
 
 const WORD_FILL: &str = "unsigned short screen[2000];\nvoid clear_tail(void)\n{\n    int i;\n    for (i = 1920; i < 2000; ++i)\n        screen[i] = 0x0720;\n}\n";
