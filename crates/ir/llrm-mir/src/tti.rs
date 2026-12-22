@@ -4466,6 +4466,16 @@ pub trait Tti {
         false
     }
 
+    /// Whether `llvm.ldexp` of `ty` is instructions of the target, not a call
+    /// of the C library's `ldexp`: a pass may then form it where the program
+    /// links no such routine. Default: a call.
+    fn computes_ldexp_in_line(
+        &self,
+        _ty: Ty,
+    ) -> bool {
+        false
+    }
+
     /// `haveFastSqrt`: a legal `FSQRT` on `ty`
     /// ([BasicTTIImpl.h:674](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/include/llvm/CodeGen/BasicTTIImpl.h#L674)).
     /// Default: none, for a target without an FPU or a sqrt instruction.

@@ -1052,6 +1052,26 @@ fn test_exp2_of_an_int_to_fp_is_ldexp() {
     }
 }
 
+/// Not the pin's answer (D12): a target that computes `llvm.ldexp` in line
+/// needs no routine for it. DOS states none, and its `exp2(n)` was the x87's
+/// 18-byte `exp2` where x86-32 Linux had `fscale`.
+#[test]
+fn test_an_in_line_ldexp_is_formed_where_no_routine_is_stated() {
+    let after = |ldexp_in_line: bool, call: &str| {
+        let target = crate::testing::Tuned { ldexp_in_line, ..Default::default() };
+        let function = format!(
+            "define double @f(i32 %n) {{\nb0:\n  %e = sitofp i32 %n to double\n  %r = call double @{call}\n  ret double %r\n}}\n"
+        );
+        run_on(std::rc::Rc::new(target), stated(&["exp2"]), &function).join("\n")
+    };
+    for intrinsic in ["llvm.exp2.f64(double %e)", "llvm.pow.f64(double 2.0, double %e)"] {
+        assert!(after(true, intrinsic).contains("@llvm.ldexp.f64.i32("), "{intrinsic}: {}", after(true, intrinsic));
+        assert!(!after(false, intrinsic).contains("ldexp"), "{intrinsic}: {}", after(false, intrinsic));
+    }
+    // With `errno` it would be a call of the routine nobody states.
+    assert!(!after(true, "exp2(double %e)").contains("ldexp"));
+}
+
 /// The 1 of an `fp128` `ldexp` is an `fp128`: as a double's bits, `exp2l(10)`
 /// on arm64 is 3e-4944.
 #[test]
