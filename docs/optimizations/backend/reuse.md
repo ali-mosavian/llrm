@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/reuse.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/reuse.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/reuse.rs sha256:f4dae5b8c201caf166ace2f92d8c414c22e80c71229bef9a77c17e8aa7571f02 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/reuse.rs sha256:fb7da06581bb8f13a088f47001b0f392b16f53da3c1697357ff6180106cf13b8 -->
 
 # reuse
 
@@ -9,12 +9,13 @@ A trial builds the module again with one decision reversed, and most
 functions come out as they were. A function is taken from an earlier build
 where every input its lowering reads is the same:
 
-- its printed IR, header and body (`llrm_mir::print::functions`): the
-  attributes, `optsize`/`minsize` and `target-features` among them;
-- the headers of the defined functions it names (`text`): a call reads its
-  callee's signature, attributes and linkage;
-- the module around it (`llrm_mir::print::surroundings`): the data layout,
-  types, variables, declarations, metadata;
+- its printed IR, header and body: the attributes, `optsize`/`minsize` and
+  `target-features` among them;
+- the headers of the defined functions it names, the variables and the
+  declarations (`Texts::text`), and no other global of the module: a trial
+  that adds a table or drops a declaration leaves the rest as they were;
+- the module around them (`llrm_mir::print::around`): the data layout,
+  types, metadata;
 - the target's settings for the build (`Key::settings`): the level and each
   trial switch the backend reads;
 - each fact of another function its lowering read (a callee's written
