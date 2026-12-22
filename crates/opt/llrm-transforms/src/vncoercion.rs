@@ -258,6 +258,12 @@ pub fn can_coerce_must_aliased_value_to_load(
     if stored_ty == load_ty {
         return true;
     }
+    // The pin takes the stored bits as the bytes in memory; an f80's are not.
+    if !layout.memory_is_bit_pattern(&context.types, stored_ty)
+        || !layout.memory_is_bit_pattern(&context.types, load_ty)
+    {
+        return false;
+    }
     let min_store_size = size_bits(context, layout, stored_ty);
     let load_size = size_bits(context, layout, load_ty);
 
@@ -460,6 +466,9 @@ pub fn analyze_load_from_clobbering_mem_inst(
     load_ptr: Operand,
     mi: MemIntrinsic,
 ) -> Option<u64> {
+    if !layout.memory_is_bit_pattern(&context.types, load_ty) {
+        return None;
+    }
     match mi {
         MemIntrinsic::Set { dest, length, .. } => {
             // If the mem operation is a non-constant size, we can't handle it.
@@ -489,6 +498,11 @@ fn get_store_value_for_load_helper(
         (builder.context.types.get(src_ty), builder.context.types.get(load_ty))
         && a == b
     {
+        return src_val;
+    }
+    // The same type at the same address is the value itself; a type that is
+    // not its bit pattern has no integer to go through.
+    if src_ty == load_ty && offset == 0 && !builder.layout.memory_is_bit_pattern(&builder.context.types, src_ty) {
         return src_val;
     }
     let store_size = size_bits(builder.context, builder.layout, src_ty).div_ceil(8);

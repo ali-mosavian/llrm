@@ -145,7 +145,7 @@ fn get_available_load_store(
         Opcode::Load { .. } => {
             let same_address = are_equivalent_address_values(function, strip(instruction.operands[0]), access.ptr);
             let value = Operand::Value(instruction.result?);
-            (same_address && layout.is_bit_or_noop_pointer_castable(types, instruction.ty, access.ty))
+            (same_address && layout.is_memory_castable(types, instruction.ty, access.ty))
                 .then_some(Available { value, is_load_cse: true })
         }
         // If this is a store through Ptr, the value is available.
@@ -156,7 +156,7 @@ fn get_available_load_store(
             let value = instruction.operands[0];
             let value_ty = function.operand_type(unit.context, value)?;
             let found = |value| Some(Available { value, is_load_cse: false });
-            if layout.is_bit_or_noop_pointer_castable(types, value_ty, access.ty) {
+            if layout.is_memory_castable(types, value_ty, access.ty) {
                 return found(value);
             }
             if layout.size_bits(types, access.ty) <= layout.size_bits(types, value_ty)
@@ -208,7 +208,7 @@ fn memset_available(
     };
     let ty = unit.context.types.int(load_size as u32);
     let found = unit.context.types.get(access.ty) == &Type::Int(load_size as u32) || {
-        unit.layout.is_bit_or_noop_pointer_castable(&unit.context.types, ty, access.ty)
+        unit.layout.is_memory_castable(&unit.context.types, ty, access.ty)
     };
     found.then(|| Operand::Constant(unit.context.int(ty, splat as i128)))
 }

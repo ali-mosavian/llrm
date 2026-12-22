@@ -45,8 +45,7 @@ int main(void) {
             y.f = csf_d(x.f, a.d);
             put32(y.u);
         }
-    // Long double: the sign and exponent word (the mantissa words are not read: at -O2 m68k loses a long double's high
-    // mantissa word through any call, a fault of its own).
+    // Long double: the sign and exponent word, then the mantissa.
     static const long double l[] = {0.0L, -0.0L, 1.5L, -1.5L, 1e300L, -1e-300L};
     for (unsigned i = 0; i < sizeof l / sizeof l[0]; i++)
         for (unsigned j = 0; j < sizeof l / sizeof l[0]; j++) {
@@ -54,8 +53,12 @@ int main(void) {
             x.l = csl(l[i], l[j]);
 #ifdef __m68k__
             report((long)(x.w[0] >> 16));
+            put32(x.w[1]);
+            put32(x.w[2]);
 #else
             report((long)(x.w[2] & 0xffff));
+            put32(x.w[1]);
+            put32(x.w[0]);
 #endif
         }
     return 0;

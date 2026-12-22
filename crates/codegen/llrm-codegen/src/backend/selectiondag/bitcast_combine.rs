@@ -70,6 +70,9 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         if let Some(fp) = self.fold_bitcasted_fp_logic(node) {
             return Some(fp);
         }
+        if let Some(bits) = self.fold_bitcast_of_copysign(node) {
+            return Some(bits);
+        }
         let (vt, load) = (self.dag.value_type(node), self.dag.operand(node, 0));
         if let Some(folded) = self.fold_constant_vector_bitcast(node) {
             return Some(folded);
@@ -166,6 +169,57 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         let lhs = self.dag.get_node(ISD::BitCast, vt, &[lhs]);
         let rhs = self.dag.get_node(ISD::BitCast, vt, &[rhs]);
         Some(self.dag.get_node(op, vt, &[lhs, rhs]))
+    }
+
+    /// `(bitcast (fcopysign cst, x))` is `(or (and (bitcast x), sign),
+    /// (and cst, (not sign)))`. (The pin's `ppcf128` arm is not ported: no
+    /// such type.)
+    fn fold_bitcast_of_copysign(
+        &mut self,
+        node: SDValue,
+    ) -> Option<SDValue> {
+        let vt = self.dag.value_type(node);
+        let copy = self.dag.operand(node, 0);
+        if self.dag.opcode(copy) != ISD::FCopySign
+            || !self.dag.has_one_use(copy.node)
+            || !vt.is_integer()
+            || vt.is_vector()
+        {
+            return None;
+        }
+        let (cst, x) = (self.dag.operand(copy, 0), self.dag.operand(copy, 1));
+        if !matches!(self.dag.node(cst).data, NodeData::ConstFp { .. }) {
+            return None;
+        }
+        let x_width = self.dag.value_type(x).size_in_bits();
+        let x_int = EVT::integer(x_width);
+        // `isTypeLegal`: every type is until the types are legalized.
+        if self.level >= CombineLevel::AfterLegalizeTypes && !self.tli.is_some_and(|tli| tli.types.is_type_legal(x_int))
+        {
+            return None;
+        }
+        let mut x = self.dag.get_node(ISD::BitCast, x_int, &[x]);
+        self.add_to_worklist(x.node);
+        let width = vt.size_in_bits();
+        if x_width < width {
+            x = self.dag.get_node(ISD::SignExtend, vt, &[x]);
+        } else if x_width > width {
+            // The sign bit goes to the top before the truncation.
+            let by = self.dag.get_constant(u128::from(x_width - width), x_int);
+            x = self.dag.get_node(ISD::Srl, x_int, &[x, by]);
+            self.add_to_worklist(x.node);
+            x = self.dag.get_node(ISD::Truncate, vt, &[x]);
+        }
+        self.add_to_worklist(x.node);
+        let sign = 1u128 << (width - 1);
+        let sign_mask = self.dag.get_constant(sign, vt);
+        let x = self.dag.get_node(ISD::And, vt, &[x, sign_mask]);
+        self.add_to_worklist(x.node);
+        let cst = self.dag.get_node(ISD::BitCast, vt, &[cst]);
+        let keep = self.dag.get_constant(!sign & super::fold::mask(width), vt);
+        let cst = self.dag.get_node(ISD::And, vt, &[cst, keep]);
+        self.add_to_worklist(cst.node);
+        Some(self.dag.get_node(ISD::Or, vt, &[x, cst]))
     }
 
     /// `foldBitcastedFPLogic`: `(bitcast fp (xor (bitcast int x) signmask))` is

@@ -107,7 +107,7 @@ impl Writer<'_> {
                     Some(block) => relocs.push(Reloc { at, symbol: symbol_of(*function, block), addend: 0 }),
                     None => {
                         let bytes = self.layout.pointer(0).bits as usize / 8;
-                        out[at..at + bytes].copy_from_slice(&1u64.to_le_bytes()[..bytes]);
+                        self.put(out, at, &1u64.to_le_bytes()[..bytes]);
                     }
                 }
                 Ok(())
@@ -401,6 +401,31 @@ mod tests {
         let relocs = &all.iter().find(|one| one.name == "r").expect("the variable").relocs;
         assert_eq!(relocs.len(), 1);
         assert_eq!((relocs[0].at, relocs[0].symbol.as_str(), relocs[0].addend), (0, "g", 2));
+    }
+
+    /// The address of a deleted block is the pointer 1 in the layout's byte
+    /// order: m68k wrote it as the bytes 1, 0, 0, 0.
+    #[test]
+    fn the_address_of_a_deleted_block_is_one_in_the_layouts_byte_order() {
+        for (order, expected) in [("E", [0, 0, 0, 1]), ("e", [1, 0, 0, 0])] {
+            let mut module = crate::parse::module(&format!(
+                "target datalayout = \"{order}-p:32:16:32-n8:16:32\"\n\
+                 @t = global [1 x ptr] [ptr blockaddress(@f, %gone)]\n\
+                 define void @f() {{\nb0:\n  ret void\ngone:\n  ret void\n}}\n"
+            ))
+            .expect("parses");
+            let layout = DataLayout::parse(module.datalayout.as_deref().expect("a datalayout")).expect("a layout");
+            let function = module.function_mut("f").expect("@f").1;
+            let gone = function.layout()[1];
+            let last = function.terminator(gone).expect("its ret");
+            function.erase(last).expect("no use left");
+            function.erase_block(gone).expect("an empty block");
+            let all =
+                variables_with_blocks(&module, &layout, &|name| name.to_owned(), Some(&|_, _| "block".to_owned()))
+                    .expect("laid out");
+            let table = all.iter().find(|one| one.name == "t").expect("the variable");
+            assert_eq!((&table.bytes[..], table.relocs.len()), (&expected[..], 0), "{order}");
+        }
     }
 
     /// `ConstantKind::Bytes` is the image of an `[N x i8]`; given a wider

@@ -89,6 +89,7 @@ use std::fmt;
 use std::rc::Rc;
 
 use llrm_mir::context::{ConstantExpr, ConstantKind};
+use llrm_mir::datalayout::DataLayout;
 use llrm_mir::dense::IdMap;
 use llrm_mir::intrinsics::Intrinsic;
 use llrm_mir::module::{BlockId, InstId, Operand, ValueId};
@@ -500,17 +501,32 @@ pub fn initialized(
     let written = MemRef::of(unit, inst)?;
     let addr = written.addr()?;
     let fact = _put(unit, inst, &IndexMap::default())?;
-    _cell(&Cells::from_iter([((addr, written.width), fact)]), reference)
+    _cell(unit.layout, &Cells::from_iter([((addr, written.width), fact)]), reference)
+}
+
+/// Byte `at` of the `size`-byte memory image of `fact`, where it is known.
+fn image_byte(
+    layout: &DataLayout,
+    fact: &Known,
+    at: u32,
+    size: u32,
+) -> Option<BigInt> {
+    let place = layout.byte_place(at.into(), size.into());
+    (place < u64::from(fact.width / 8)).then(|| (&fact.n >> (8 * place)) & BigInt::from(255))
 }
 
 /// `fact` as byte cells at `reference`'s fixed address.
 pub fn _fragments(
+    layout: &DataLayout,
     reference: &MemRef,
     fact: &Known,
 ) -> Cells {
     let addr = reference.addr().expect("a fragment is of an addressed cell");
-    (0..reference.width.min(fact.width / 8))
-        .map(|offset| ((addr.plus(i64::from(offset)), 1), Known::new((&fact.n >> (offset * 8)) & BigInt::from(255), 8)))
+    (0..reference.width)
+        .filter_map(|at| {
+            let byte = image_byte(layout, fact, at, reference.width)?;
+            Some(((addr.plus(i64::from(at)), 1), Known::new(byte, 8)))
+        })
         .collect()
 }
 
@@ -660,7 +676,7 @@ fn _killed(
         owned.kill(reached, |where_| queries.may_overlap(*where_, &reference), displaced);
         if let Some(put) = &put {
             if reference.object && reference.addr().is_some() {
-                for (where_, fact) in _fragments(&reference, put) {
+                for (where_, fact) in _fragments(unit.layout, &reference, put) {
                     owned.insert(where_, fact, |where_| queries.place(*where_));
                 }
             }
@@ -683,6 +699,7 @@ fn _read(
 
 /// What `here` says the bytes `reference` reads hold, where every one is known.
 pub fn _cell(
+    layout: &DataLayout,
     here: &Cells,
     reference: &MemRef,
 ) -> Option<Known> {
@@ -697,15 +714,16 @@ pub fn _cell(
         let fragments = here
             .iter()
             .flat_map(|((address, width), fact)| {
-                (0..(*width).min(fact.width / 8))
+                (0..*width)
                     .filter(move |byte| address.plus(i64::from(*byte)) == wanted)
-                    .map(move |byte| (&fact.n >> (8 * byte)) & BigInt::from(255))
+                    .filter_map(move |byte| image_byte(layout, fact, byte, *width))
             })
             .collect::<BTreeSet<_>>();
         if fragments.len() != 1 {
             return None;
         }
-        number |= fragments.into_iter().next().expect("one fragment") << (8 * offset);
+        number |= fragments.into_iter().next().expect("one fragment")
+            << (8 * layout.byte_place(offset.into(), reference.width.into()));
     }
     Some(Known::new(number, bits))
 }
@@ -786,7 +804,7 @@ pub fn _result(
         if let Some(bits) = crate::memory::constant_bits(unit, &reference) {
             return Some(Known::new(bits, width));
         }
-        return _read(_cell(here?, &reference).as_ref(), width);
+        return _read(_cell(unit.layout, here?, &reference).as_ref(), width);
     }
     if op.opcode == Opcode::Cast(CastOp::Trunc) {
         return _read(_operand(unit, op.operands[0], known, here).as_ref(), width);
@@ -1180,7 +1198,7 @@ fn exit_loads(
         }
         let mut cells = Cells::default();
         for (reference, fact) in &exit.stores {
-            cells.extend(_fragments(&queries.resolve(reference), fact));
+            cells.extend(_fragments(unit.layout, &queries.resolve(reference), fact));
         }
         for (_, inst) in function.walk() {
             let Some((reference, result)) = avail::loaded_into(unit, accesses, inst) else { continue };
@@ -1189,7 +1207,7 @@ fn exit_loads(
                 continue;
             }
             let reference = _addressed(unit, &reference, registers);
-            let Some(fact) = _cell(&cells, &queries.resolve(&reference)) else { continue };
+            let Some(fact) = _cell(unit.layout, &cells, &queries.resolve(&reference)) else { continue };
             if graph.clobbers_ignoring_invariance(inst, &reference) == graph.clobbers_at_end(exit.header, &reference) {
                 found.insert(result, fact);
             }
@@ -1405,8 +1423,10 @@ pub fn cells_read(
         let Some(provider) = provider_of(unit, &accesses, &graph, &reference, &|one| ask(&graph, one), &stores) else {
             continue;
         };
-        let Some(fact) = provided(&provider, 8 * reference.width, &|site| _put(unit, site, &known)) else { continue };
-        cells.extend(_fragments(&queries.resolve(&reference), &fact));
+        let Some(fact) = provided(unit.layout, &provider, 8 * reference.width, &|site| _put(unit, site, &known)) else {
+            continue;
+        };
+        cells.extend(_fragments(unit.layout, &queries.resolve(&reference), &fact));
     }
     cells
 }
@@ -1414,6 +1434,7 @@ pub fn cells_read(
 /// What `provider`'s stores put in the `width` bits a load reads, where all
 /// agree: `put` is the number a store puts.
 pub fn provided(
+    layout: &DataLayout,
     provider: &Provider,
     width: u32,
     put: &dyn Fn(InstId) -> Option<Known>,
@@ -1433,12 +1454,13 @@ pub fn provided(
                 let mut seen = BTreeSet::new();
                 for (site, at) in from {
                     let put = put(*site).filter(|put| put.width > 8 * at)?;
-                    seen.insert((&put.n >> (8 * at)) & BigInt::from(255));
+                    seen.insert(image_byte(layout, &put, *at, put.width.div_ceil(8))?);
                 }
                 if seen.len() != 1 {
                     return None;
                 }
-                number |= seen.into_iter().next().expect("one byte") << (8 * k);
+                number |=
+                    seen.into_iter().next().expect("one byte") << (8 * layout.byte_place(k as u64, bytes.len() as u64));
             }
             Some(Known::new(number, width))
         }
@@ -1512,7 +1534,7 @@ pub fn known_walked_over(
                             .or_else(|| {
                                 let values = providers.get(&target)?;
                                 let width = _width(unit, Operand::Value(target))?;
-                                provided(values, width, &|site| _put(unit, site, &facts))
+                                provided(unit.layout, values, width, &|site| _put(unit, site, &facts))
                             })
                             .or_else(|| left.get(&target).cloned())
                     } else {

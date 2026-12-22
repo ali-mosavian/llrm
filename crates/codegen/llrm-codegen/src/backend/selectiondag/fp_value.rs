@@ -76,6 +76,18 @@ pub fn abs(
     Some(bits & !(1u128 << sign))
 }
 
+/// `x` with the sign of `sign` (`copySign`); the operands may differ in type.
+pub fn copy_sign(
+    vt: EVT,
+    bits: u128,
+    sign_vt: EVT,
+    sign_bits: u128,
+) -> Option<u128> {
+    let (sign, ..) = layout(vt)?;
+    let (source, ..) = layout(sign_vt)?;
+    Some(bits & !(1u128 << sign) | (sign_bits >> source & 1) << sign)
+}
+
 /// The positive integer `value` (`getConstantFP(2.0, ..)`).
 pub fn from_integer(
     vt: EVT,
