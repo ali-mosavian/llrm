@@ -5,6 +5,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | Doc | Holds |
 |---|---|
 | [cross-build](cross-build.md) | Building the llrm binaries for Linux, macOS and Windows on a Linux host: `tools/xbuild.sh`, the tool per target, the fast check, known limits |
+| [m68k-sink-live-through-card](m68k-sink-live-through-card.md) | the pin's invariant sink: m68k +9.3% clocks in one Os program, arm64 +2.1% instructions in one Os cell; owner m64, decide by 2027-01-14 |
 | [intrinsics-gen-card-2026-12-21](intrinsics-gen-card-2026-12-21.md) | `tools/intrinsics/gen.py` fails at base; `intrinsic_attrs.rs` holds 3 hand-edited rows; owner x87 |
 | [m16-builder-libm-card-2026-12-21](m16-builder-libm-card-2026-12-21.md) | The DAG builder misses `_sqrt` at m16: it builds a generic library table, not the target's; decide by 2027-01-14 |
 | [arm64-fminnum-card-2026-12-20](arm64-fminnum-card-2026-12-20.md) | arm64 calls fmin/fmax where the pin selects fminnm: FMinNum has no pin opcode; decide by 2027-01-14 |
@@ -55,6 +56,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [m32-ra-invariant-spill-card](m32-ra-invariant-spill-card.md) | m32 -O3 subcalls: S reloaded at the cold-handler call (lowest spill weight; ours < pin, gcc keeps it in ebx); open loss row, exit 2027-03-13; note: m32 -Os cycles move with code layout (no row) |
 | [stale-oracle-relation](stale-oracle-relation.md) | `LLRM_CHECK_STALE`: what a held GlobalsAA result is compared with; default settled, `=strict` the pin's |
 | [emit-attrs-same-inlining-card](emit-attrs-same-inlining-card.md) | QB m64 -Os +33 B after the emit attrs: seven changed functions not shown pin-equal; controlled same-inlining test; decision 2027-01-14 |
+| [loop-fill-one-decision-card](loop-fill-one-decision-card.md) | Two passes price a loop fill by different rules; finish the `LoopIdiomRecognize` port and delete the old loop half; review 2027-01-14 |
 | [m64-worse-cells-card](m64-worse-cells-card.md) | m64 bench cells worse than best at d9710a5db3 (single O3, dbl_fn O3, localarr Os, strings Os note): causes, rows, re-measure 2027-01-14 |
 | [trial-layer-reuse](trial-layer-reuse.md) | -Os trial builds: the two reuse layers (backend lowering, mid-end walk step) share one `Memo` type and the `LLRM_MEMO_VERIFY` / `LLRM_NO_REUSE` switches; code order and tests |
 | [qb-table-m64m32-12-17](qb-table-m64m32-12-17.tsv) | QB against the best of gcc-15 and clang, m64 and m32, O1/O2/O3/Os: bytes, instructions:u, 486 model clocks (m32), compile cost; tip 18b87e7357, one command per cell |

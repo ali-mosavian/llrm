@@ -1054,7 +1054,8 @@ pub(crate) fn llvm_order(
     // SROA runs mem2reg on what it splits: one slot, nothing between
     // (SROA.cpp `promoteAllocas`).
     let translated = applied.options.sroa;
-    // DEVIATE (owner wasm, exit 2026-11-20), -O1 and -Og only (no GVN `pre`),
+    // DEVIATE WRITE-THROUGH (owner x86-m64, exit 2027-03-13, row
+    // WRITE-THROUGH), -O1 and -Og only (no GVN `pre`),
     // and where `write_through` is on: the write-through `Promote`
     // after PromoteMemToReg forwards a store of a global to the load after it,
     // which LLVM's InstCombine does in `visitLoadInst`
@@ -1129,7 +1130,8 @@ pub(crate) fn llvm_order(
         Phase::Cleanup => vec![
             Box::new(Together {
                 name: "promote@1241",
-                // DEVIATE as in the SROA slot (owner w2, exit 2026-11-20).
+                // DEVIATE WRITE-THROUGH (owner x86-m64, exit 2027-03-13), as in
+                // the SROA slot.
                 parts: if applied.options.mem2reg {
                     let mut parts: Vec<Box<dyn FunctionPass>> = vec![Box::new(mem2reg::Mem2Reg)];
                     parts.extend(write_through());
