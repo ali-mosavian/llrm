@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use llrm_lir::registers::RegId;
+use llrm_mir::target::{FrequencyOrder, JumpBytes};
 
 use super::*;
 use crate::backend::frame::Frame;
@@ -3123,7 +3124,7 @@ fn test_the_latch_stays_below_the_inner_loop_it_falls_from() {
         made
     };
     let order = |top: Option<TopClocks>| {
-        let placed = super::_placed_ext(&source, false, false, None, None, top, 0, None, true).unwrap();
+        let placed = super::_placed_ext(&source, false, false, None, None, top, 0, ExtTspForSize::Off, true).unwrap();
         placed.blocks.iter().map(|one| one.at).collect::<Vec<_>>()
     };
     let at = |order: &[i64], block: i64| order.iter().position(|&one| one == block).unwrap();
@@ -3162,7 +3163,7 @@ fn test_a_latch_copied_into_two_arms_goes_above_the_header() {
         made
     };
     let order = |top: Option<TopClocks>| {
-        let placed = super::_placed_ext(&source, false, false, None, None, top, 0, None, true).unwrap();
+        let placed = super::_placed_ext(&source, false, false, None, None, top, 0, ExtTspForSize::Off, true).unwrap();
         placed.blocks.iter().map(|one| one.at).collect::<Vec<_>>()
     };
     let at = |order: &[i64], block: i64| order.iter().position(|&one| one == block).unwrap();
@@ -3182,7 +3183,9 @@ fn test_a_latch_copied_into_two_arms_goes_above_the_header() {
 fn test_a_diamond_is_placed_as_the_pin_does_under_the_loop_top_clocks() {
     use super::placement::TopClocks;
     let order = |top: Option<TopClocks>| {
-        let placed = super::_placed_ext(&weighted_diamond(0.7), false, false, None, None, top, 0, None, true).unwrap();
+        let placed =
+            super::_placed_ext(&weighted_diamond(0.7), false, false, None, None, top, 0, ExtTspForSize::Off, true)
+                .unwrap();
         placed.blocks.iter().map(|one| one.at).collect::<Vec<_>>()
     };
     assert_eq!(order(Some(TopClocks { jump_clocks: 3.0, saved_clocks: 2.0 })), order(None));
@@ -3212,17 +3215,19 @@ fn loop_with_rare_arm(hot: f64) -> LirBody {
 }
 
 /// -Os layout by unit Ext-TSP weights ended the loop on its latch, so every
-/// pass took a jump back and another into the body; QB's `exec_loop` ran +4%
-/// executed instructions. Weighed by how often a loop's blocks run, the
-/// latch falls into the header and the exit moves out of the way.
+/// pass took a jump back and another into the body, for no byte less (x86-m32
+/// x_popcount +8.5% instructions). The order by frequency is as small, so it is
+/// kept: the latch falls into the header and the exit moves out of the way.
 #[test]
 fn test_ext_tsp_at_size_keeps_a_loops_hot_arm_falling_through_the_loop() {
-    let order = |ext_tsp: Option<bool>| {
+    let bytes = JumpBytes { instruction: 3, short: 2, reach: 127, near: 5, near_conditional: 6 };
+    let either = ExtTspForSize::UnitsOrFrequency(FrequencyOrder { runs: 1, most_blocks: 128, bytes });
+    let order = |ext_tsp: ExtTspForSize| {
         let placed =
             super::_placed_ext(&loop_with_rare_arm(0.9), true, false, None, None, None, 0, ext_tsp, true).unwrap();
         placed.blocks.iter().map(|one| one.at).collect::<Vec<_>>()
     };
     let falls = |order: &[i64]| order.windows(2).any(|pair| pair == [30, 3]);
-    assert!(falls(&order(Some(true))), "{:?}", order(Some(true)));
-    assert!(!falls(&order(Some(false))), "control: unit weights {:?}", order(Some(false)));
+    assert!(falls(&order(either)), "{:?}", order(either));
+    assert!(!falls(&order(ExtTspForSize::Units)), "control: unit weights {:?}", order(ExtTspForSize::Units));
 }

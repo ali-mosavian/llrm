@@ -6708,7 +6708,12 @@ fn a_counted_loop_that_runs_less_rotated_stays_rotated_at_m32_os() {
     let text = include_str!("tests_data/crc_table_loop.ll");
     let (built, _) = compiled(&flags(&["-m32", "-Os", "-march=i486"]), text, "bench_x_crc32").unwrap();
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
-    let back = listing
+    assert!(!jumps_back(&listing), "a loop is unrotated, a jmp back to its guard: {listing}");
+}
+
+/// Whether an unconditional `jmp` goes to a label above it.
+fn jumps_back(listing: &str) -> bool {
+    listing
         .lines()
         .enumerate()
         .any(
@@ -6716,8 +6721,7 @@ fn a_counted_loop_that_runs_less_rotated_stays_rotated_at_m32_os() {
                 let Some(target) = line.trim().strip_prefix("jmp ") else { return false };
                 listing.lines().position(|label| label == format!("{target}:")).is_some_and(|label| label < at)
             },
-        );
-    assert!(!back, "a loop is unrotated, a jmp back to its guard: {listing}");
+        )
 }
 
 /// x86-m32 x_prefix -Os: the outer loop's rotation copies its guard into two
@@ -6832,7 +6836,8 @@ fn a_module_with_a_function_over_the_trial_cap_takes_no_os_trial_on_m64() {
 /// object file and 2 B longer in code (the padding between functions moved), so
 /// the trial compares the bytes without padding. Since #10479 (Ext-TSP
 /// placement) the rotated module is 166 B and the unrotated 162 B, but it runs
-/// 10,992 more work (`LLRM_DEBUG=trial`): the rotated loops stay.
+/// 10,992 more work (`LLRM_DEBUG=trial`): the rotated loops stay. Since Ext-TSP
+/// by unit counts both are 164 B, so the loops' shape tells them apart.
 #[test]
 fn the_rotation_trial_keeps_the_rotated_loops_that_run_less_though_the_unrotated_module_is_smaller() {
     let text = include_str!("tests_data/bubble_sort.ll");
@@ -6845,7 +6850,9 @@ fn the_rotation_trial_keeps_the_rotated_loops_that_run_less_though_the_unrotated
         llrm_target::Target::objects(&llrm_x86_m32::M32),
     )
     .unwrap();
-    assert_eq!(bytes, 166, "{bytes} bytes: 162 is the unrotated module kept, 166 the rotated one");
+    assert_eq!(bytes, 164);
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    assert!(!jumps_back(&listing), "a loop is unrotated, a jmp back to its guard: {listing}");
 }
 
 /// COMPILE-OSROT: the rotation trial assembled the functions that differ twice

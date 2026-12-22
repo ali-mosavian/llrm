@@ -269,14 +269,13 @@ fn fold_fdiv_constant_divisor(
         return Visit::None;
     }
     let reciprocal = if kind == FloatKind::Float { f64::from(1.0f32 / value as f32) } else { 1.0 / value };
-    let bits = if kind == FloatKind::Float { u64::from((reciprocal as f32).to_bits()) } else { reciprocal.to_bits() };
     // ConstantFoldBinaryOpOperands(FDiv, 1.0, C): a denormal or infinite
     // reciprocal of an arcp division is left (`isNormalFP` guards the pin's).
     if !is_normal(kind, reciprocal) {
         return Visit::None;
     }
     let ty = instruction.ty;
-    let recip = Operand::Constant(c.context.constant(Constant { ty, kind: ConstantKind::Float(bits) }));
+    let recip = Operand::Constant(c.context.constant(Constant { ty, kind: ConstantKind::float(kind, reciprocal) }));
     c.replace_with_binop(inst, BinaryOp::FMul, dividend, recip, instruction.flags)
 }
 
