@@ -173,17 +173,30 @@ pub fn coalesce(f: &mut Function) -> usize {
     let map = converted.joined();
     let rename = |r: VReg| -> VReg { map.survivor(r + 1) - 1 };
     let mut kept = llrm_support::hash::HashSet::<(usize, usize)>::default();
-    let mut clones = llrm_support::hash::HashMap::<(usize, VReg), Inst>::default();
+    // The clones by the block and the kept instruction each follows: where the
+    // copy it replaced stood.
+    let mut clones = llrm_support::hash::HashMap::<(usize, Option<usize>), Vec<Inst>>::default();
     for (at, block) in converted.body.blocks.iter().enumerate() {
+        let mut after = None;
         for insn in block.insns.iter() {
             let Some(&origin) = converted.origin.get((insn.at / 2) as usize) else { continue };
             let inst = &f.blocks[origin.0][origin.1];
             match (&insn.defines[..], inst.defs().next()) {
                 (&[value], Some(defined)) if rename(value - 1) != rename(defined) => {
-                    clones.insert((at, rename(value - 1)), inst.clone());
+                    let mut clone = inst.clone();
+                    for operand in &mut clone.operands {
+                        if let Operand::Def(r) = operand {
+                            *r = rename(value - 1);
+                        }
+                    }
+                    clones.entry((at, after)).or_default().push(clone);
                 }
                 _ => {
                     kept.insert(origin);
+                    // a copy the coalescer hoisted here stays where it was
+                    if origin.0 == at {
+                        after = Some(origin.1);
+                    }
                 }
             }
         }
@@ -191,6 +204,7 @@ pub fn coalesce(f: &mut Function) -> usize {
     let converted_all: llrm_support::hash::HashSet<(usize, usize)> = converted.origin.iter().copied().collect();
     for (at, block) in f.blocks.iter_mut().enumerate() {
         let insts = std::mem::take(block);
+        block.extend(clones.remove(&(at, None)).into_iter().flatten());
         for (position, inst) in insts.into_iter().enumerate() {
             let here = (at, position);
             let erasable = inst.opcode == crate::mir::IMPLICIT_DEF
@@ -198,16 +212,8 @@ pub fn coalesce(f: &mut Function) -> usize {
                 || desc(inst.opcode).is_some_and(|d| d.has(flag::REMATERIALIZABLE));
             if !erasable || !converted_all.contains(&here) || kept.contains(&here) {
                 block.push(inst);
-                continue;
             }
-            let Some(value) = inst.defs().next().map(rename).filter(|_| is_copy(inst.opcode)) else { continue };
-            let Some(mut clone) = clones.remove(&(at, value)) else { continue };
-            for operand in &mut clone.operands {
-                if let Operand::Def(r) = operand {
-                    *r = value;
-                }
-            }
-            block.push(clone);
+            block.extend(clones.remove(&(at, Some(position))).into_iter().flatten());
         }
     }
     let mut joined = 0;
@@ -342,5 +348,61 @@ mod tests {
             .iter()
             .any(|inst| inst.opcode == op::CONST_I32 && inst.operands == [Operand::Def(used), Operand::Imm(7)]);
         assert!(made, "{:?}", f.blocks[0]);
+    }
+
+    /// What each `MUL` of the block computes.
+    fn products(f: &Function) -> Vec<i64> {
+        let mut values = llrm_support::hash::HashMap::<VReg, i64>::default();
+        let mut made = Vec::new();
+        for inst in &f.blocks[0] {
+            let of = |at: usize| match inst.operands[at] {
+                Operand::Use(r) => values[&r],
+                Operand::Imm(v) => v,
+                ref other => panic!("{other:?}"),
+            };
+            let value = match inst.opcode {
+                op::CONST_I32 => of(1),
+                op::ADD_I32 => of(1) + of(2),
+                op::MUL_I32 => of(1) * of(2),
+                opcode if is_copy(opcode) => of(1),
+                _ => continue,
+            };
+            if inst.opcode == op::MUL_I32 {
+                made.push(value);
+            }
+            values.insert(inst.defs().next().unwrap(), value);
+        }
+        made
+    }
+
+    /// Two constants rematerialized into one register in one block, after a
+    /// redundant copy: a clone matched by its value took another's place.
+    #[test]
+    fn each_rematerialized_constant_stands_where_its_copy_did() {
+        let mut f = Function::default();
+        for _ in 0..5 {
+            f.new_vreg(ValType::I32);
+        }
+        let (x, y, b, s, t) = (0, 1, 2, 3, 4);
+        let copy = ValType::I32.copy();
+        let two =
+            |opcode, def, one, other| Inst::new(opcode, &[Operand::Def(def), Operand::Use(one), Operand::Use(other)]);
+        f.blocks = vec![vec![
+            Inst::new(op::CONST_I32, &[Operand::Def(x), Operand::Imm(7)]),
+            Inst::new(op::CONST_I32, &[Operand::Def(y), Operand::Imm(9)]),
+            Inst::new(copy, &[Operand::Def(b), Operand::Use(x)]),
+            Inst::new(copy, &[Operand::Def(b), Operand::Use(x)]),
+            two(op::ADD_I32, x, x, x),
+            two(op::MUL_I32, s, x, b),
+            Inst::new(copy, &[Operand::Def(b), Operand::Use(y)]),
+            two(op::ADD_I32, y, y, y),
+            two(op::MUL_I32, t, y, b),
+            two(op::ADD_I32, t, s, t),
+            Inst::new(op::RETURN, &[Operand::Use(t)]),
+        ]];
+        f.succs = vec![vec![]];
+        let wanted = products(&f);
+        coalesce(&mut f);
+        assert_eq!(products(&f), wanted, "{:?}", f.blocks[0]);
     }
 }
