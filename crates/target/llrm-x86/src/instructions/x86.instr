@@ -101,6 +101,7 @@ fsqrt     funary     s/s                -          x87_div      -               
 frndint   funary     s/s                -          x87_add      -                       -       -       -/C0,C1,C2,C3   Frndint
 fsin      funary     s/s                -          x87_div      -                       -       -       -/C0,C1,C2,C3   Fsin
 fcos      funary     s/s                -          x87_div      -                       -       -       -/C0,C1,C2,C3   Fcos
+fscale    farith     s/s,s              -          x87_mul      -                       -       -       -/C0,C1,C2,C3   Fscale
 fcom      cmp        -/s,ms             -          x87_add      -                       -       -       -/C0,C1,C2,C3   Fcom_m64fp
 fxch      xchg       s,s/s,s            -          x87_exchange  -                       -       -       -/C0,C1,C2,C3   Fxch_st0_sti
 fsubr     farith     s/s,ms             -          x87_add      -                       -       -       -/C0,C1,C2,C3   Fsubr_m64fp

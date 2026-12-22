@@ -4476,19 +4476,20 @@ pub trait Tti {
         false
     }
 
-    /// `haveFastSqrt`: a legal `FSQRT` on `ty`
-    /// ([BasicTTIImpl.h:674](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/include/llvm/CodeGen/BasicTTIImpl.h#L674)).
-    /// Default: none, for a target without an FPU or a sqrt instruction.
-    fn have_fast_sqrt(
+    /// Whether `llvm.ldexp` of `ty` is instructions of the target, not a call
+    /// of the C library's `ldexp`: a pass may then form it where the program
+    /// links no such routine. Default: a call.
+    fn computes_ldexp_in_line(
         &self,
         _ty: Ty,
     ) -> bool {
         false
     }
 
-    /// Whether `llvm.exp2` on `ty` is instructions, not a call of the routine
-    /// (the x87's `f2xm1` and `fscale`). Default: a call.
-    fn computes_exp2_in_line(
+    /// `haveFastSqrt`: a legal `FSQRT` on `ty`
+    /// ([BasicTTIImpl.h:674](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/include/llvm/CodeGen/BasicTTIImpl.h#L674)).
+    /// Default: none, for a target without an FPU or a sqrt instruction.
+    fn have_fast_sqrt(
         &self,
         _ty: Ty,
     ) -> bool {

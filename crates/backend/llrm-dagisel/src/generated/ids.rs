@@ -420,6 +420,7 @@ pub mod x86isd {
     pub const LLRM_CALL_FLAGS: u16 = 24585;
     pub const LLRM_CODE: u16 = 24582;
     pub const LLRM_FARCALL: u16 = 24584;
+    pub const LLRM_FSCALE: u16 = 24598;
     pub const LLRM_FSTATUS: u16 = 24595;
     pub const LLRM_PACK: u16 = 24597;
     pub const LLRM_PORT: u16 = 24586;
@@ -1416,6 +1417,7 @@ pub fn x86isd_id(name: &str) -> Option<u16> {
         "LLRM_CALL_FLAGS" => 24585,
         "LLRM_CODE" => 24582,
         "LLRM_FARCALL" => 24584,
+        "LLRM_FSCALE" => 24598,
         "LLRM_FSTATUS" => 24595,
         "LLRM_PACK" => 24597,
         "LLRM_PORT" => 24586,

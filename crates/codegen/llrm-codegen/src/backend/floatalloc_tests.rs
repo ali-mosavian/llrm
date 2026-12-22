@@ -112,6 +112,7 @@ fn arith(
         "fmul" => d * s,
         "fdiv" => d / s,
         "fdivr" => s / d,
+        "fscale" => d * s.trunc().exp2(),
         _ => panic!("{name}"),
     }
 }
