@@ -17,6 +17,8 @@
 //!   math arm are untranslated. Vectors are left alone.
 //! - D10: a call in `sysvcc` is a C call (`isCallingConvCCompatible` names
 //!   `ccc` only): x86-32 Linux writes every call so, and no pin triple does.
+//! - D11: `llvm.sqrt.f64` is `llvm.sqrt.f32` under `no-builtins` too. The pin
+//!   asks its library for `sqrtf`, which has no function there.
 
 use llrm_mir::edit::Position;
 use llrm_mir::intrinsics::{FloatBinary, FloatFunction, Intrinsic, mangle};

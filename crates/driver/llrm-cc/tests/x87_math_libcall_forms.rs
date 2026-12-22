@@ -128,16 +128,15 @@ fn main_source(case: &Case) -> String {
 }
 
 /// Each folded function prints what gcc's build does, with no flags, with
-/// `-fno-math-errno` and with the flags that let its fold fire. (`-ffast-math`
-/// is not among them for a function that converts an `int`: the parser of the
-/// backend takes no fast-math flags on `sitofp`.)
+/// `-fno-math-errno`, with `-ffast-math` and with the flags that let its fold
+/// fire.
 #[test]
 fn a_folded_pow_returns_gccs_value() {
     if !cfg!(target_arch = "x86_64") {
         return;
     }
     for (index, case) in CASES.iter().enumerate() {
-        for flags in [&[][..], &["-fno-math-errno"], case.flags] {
+        for flags in [&[][..], &["-fno-math-errno"], &["-ffast-math"], case.flags] {
             gcc_reference::runs_as_gccs_build(
                 &format!("x87-math-forms-{index}"),
                 &source(case),
@@ -196,6 +195,44 @@ fn each_fold_leaves_the_call_it_forms_and_not_the_one_it_replaces() {
             if let Some(name) = case.called {
                 let calls = exact_calls(&text, name);
                 assert!(!calls.is_empty(), "{target} {}: no call of {name}\n{text}", case.function);
+            }
+        }
+    }
+}
+
+/// What `exp2` of an int compiles to on a target: the routine called with
+/// `errno`, a library call, and without, an intrinsic; `None` calls none.
+const EXP2_OF_AN_INT: [(&str, Option<&str>, Option<&str>); 7] = [
+    ("x86_32-linux", Some("ldexp"), Some("ldexp")),
+    ("x86_64-linux", Some("ldexp"), Some("ldexp")),
+    // -ffreestanding: `exp2` is no library call, `llvm.exp2` still folds.
+    ("arm64-linux", Some("exp2"), Some("ldexp")),
+    // -ffreestanding, and the x87 computes `llvm.exp2` in line.
+    ("x86_16-dos", Some("exp2"), None),
+    // The compile states no `ldexp`.
+    ("m68k-68000", Some("exp2"), Some("exp2")),
+    ("6502-cc65", Some("exp2"), Some("exp2")),
+    ("z80-sdcc", Some("exp2"), Some("exp2")),
+];
+
+/// `exp2(n)` is `ldexp(1, n)`, for `double` and `long double`, only where the
+/// target states `ldexp`: elsewhere the link would not find it.
+#[test]
+fn exp2_of_an_int_is_ldexp_only_where_the_target_states_it() {
+    const SOURCE: &str = "double f(int n) { return __builtin_exp2(n); }
+long double g(int n) { return __builtin_exp2l(n); }
+";
+    for (target, target_flags) in libm_calls::TARGETS {
+        if !tools::needs(target) {
+            continue;
+        }
+        let (_, call, intrinsic) =
+            EXP2_OF_AN_INT.into_iter().find(|(name, ..)| *name == target).expect("a stated target");
+        for (flags, expected) in [(ERRNO, call), (&["-fno-math-errno"][..], intrinsic)] {
+            let text = libm_calls::listing_of(target, target_flags, flags, SOURCE);
+            for routine in ["exp2", "ldexp"] {
+                let count = if expected == Some(routine) { 2 } else { 0 };
+                assert_eq!(libm_calls::called(&text, routine).len(), count, "{target} {flags:?}: {routine}\n{text}");
             }
         }
     }

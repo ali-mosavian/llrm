@@ -627,6 +627,15 @@ fn test_no_builtins_stops_the_exp2_intrinsic_not_the_ldexp_one() {
     assert!(formed("  %r = call double @llvm.exp2.f64(double %i)").contains(ldexp));
 }
 
+/// Not the pin's answer (D11): it keeps the double root under `no-builtins`.
+#[test]
+fn test_no_builtins_keeps_the_float_sqrt_intrinsic() {
+    let after = run(
+        "define float @f(float %x) #3 {\nb0:\n  %e = fpext float %x to double\n  %s = call double @llvm.sqrt.f64(double %e)\n  %t = fptrunc double %s to float\n  ret float %t\n}\n",
+    );
+    assert_eq!(after[0], "%0 = call float @llvm.sqrt.f32(float %x)");
+}
+
 /// A `pow` that reads memory becomes no `ldexp` where the compile states none,
 /// or the runtime has none; and no `sext` is left behind.
 #[test]
@@ -1041,6 +1050,18 @@ fn test_exp2_of_an_int_to_fp_is_ldexp() {
     {
         assert!(stays.iter().any(|line| line.contains("@exp2(")), "{stays:?}");
     }
+}
+
+/// The 1 of an `fp128` `ldexp` is an `fp128`: as a double's bits, `exp2l(10)`
+/// on arm64 is 3e-4944.
+#[test]
+fn test_exp2l_of_an_int_to_fp128_is_ldexpl_of_an_fp128_one() {
+    let after = run_module(
+        std::rc::Rc::new(llrm_mir::target::Neutral),
+        stated(&["ldexpl"]),
+        "declare fp128 @exp2l(fp128)\ndefine fp128 @f(i32 %n) {\nb0:\n  %e = sitofp i32 %n to fp128\n  %r = call fp128 @exp2l(fp128 %e)\n  ret fp128 %r\n}\n",
+    );
+    assert!(has(&after, "call fp128 @ldexpl(fp128 1.000000e+00, i32 %n)"), "{after:?}");
 }
 
 /// `@f(float %x, float %y)` of `callee(double, ..)` of the extended
