@@ -37,3 +37,16 @@ fn a_spilled_long_double_call_result_keeps_all_its_bits() {
         assert_eq!(said, "1 2 4 8 16 32 64 128 256 \n");
     }
 }
+
+/// `x + x + x` is `x * 3.0L`, and the factor held a double's bits: `thrice(7)`
+/// printed 0 for 21 at `-O1` and `-O2`, and `-Os` did not compile.
+/// Only `fp128` was wrong: the x87's and m68k's `long double` printed 21 before
+/// too. m68k has no test, as its libgcc does not follow the 68000 convention.
+#[test]
+fn the_factor_of_a_repeated_long_double_term_is_a_long_double() {
+    for level in ["-O1", "-O2", "-Os"] {
+        if let Some(said) = support::output("long_double_fast_factor", level) {
+            assert_eq!(said, "21\n", "{level}");
+        }
+    }
+}
