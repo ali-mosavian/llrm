@@ -1,4 +1,4 @@
-# sieve c -Os on m16: 120 B against ow's 111 (card, 2026-12-19)
+# sieve c -Os on m16: 118 B against ow's 111 (card, 2026-12-19)
 
 A known worse cell against the best reference (ow), stated in [m16-open-rows](m16-open-rows.md) (M16-SIEVE-RET). No fix exists within the rules: each part below is either the pin's behaviour or has fewer than 3 independent public sites. Review 2027-01-14.
 
@@ -24,3 +24,9 @@ Re-measured at bd331706f4: still 120 B against ow's 111, the only m16 -Os cell a
 Carrying the phi as two 16-bit halves, as LLVM does for an illegal i32, would break the m16 32-bit rule and still give 112 B: refused 2026-12-21.
 
 Above the best by 9 B at 1 site, from the m16 ABI's structure. The cell stays on the owed list: this card is not a waiver.
+
+## 2026-12-21: Ext-TSP for size
+
+m16 places blocks by Ext-TSP at -Os (EXT-TSP-SIZE): the `jmp` from the outer latch to the exit is gone, 120 -> 118 B, for +4.2% clocks. 7 B stay owed.
+
+The entry guard `test dx,dx; je` (4 B) tests for nothing: `rep stosb` stores no byte at 0 and `cmp dx,3; jb` takes the same exit. Not built: 1 of 298 m16 programs has such a guard, and 3 of 163 variable-length fills and copies of QuickrBasic at m32 -Os.

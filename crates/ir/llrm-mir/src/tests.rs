@@ -1163,6 +1163,42 @@ fn nofpclass_reads_and_prints_back() {
     assert_eq!(round(&once), once);
 }
 
+/// Under `-ffast-math` clang puts the fast-math flags on every conversion of an
+/// integer, which was refused at parse ("expected a type, found `fast`"). Each
+/// instruction the pin's reader takes them on, with `fast` and with every flag
+/// but one; they come before `nneg`.
+#[test]
+fn fast_math_flags_read_and_print_back_on_every_instruction_that_takes_them() {
+    for flags in ["fast", "nnan ninf", "reassoc", "reassoc nnan ninf nsz arcp contract"] {
+        let instructions = [
+            format!("fneg {flags} double %x"),
+            format!("fadd {flags} double %x, %x"),
+            format!("fsub {flags} double %x, %x"),
+            format!("fmul {flags} double %x, %x"),
+            format!("fdiv {flags} double %x, %x"),
+            format!("frem {flags} double %x, %x"),
+            format!("fcmp {flags} olt double %x, %x"),
+            format!("fptrunc {flags} double %x to float"),
+            format!("fpext {flags} float %y to double"),
+            format!("sitofp {flags} i32 %n to double"),
+            format!("uitofp {flags} i32 %n to double"),
+            format!("uitofp {flags} nneg i32 %n to double"),
+            format!("select {flags} i1 %c, double %x, double %x"),
+            format!("phi {flags} double [ %x, %b0 ]"),
+            format!("call {flags} double @g(double %x)"),
+            format!("tail call {flags} double @g(double %x)"),
+        ];
+        for instruction in instructions {
+            let text = format!(
+                "{DATALAYOUT}\ndeclare double @g(double)\n\ndefine void @f(double %x, float %y, i32 %n, i1 %c) {{\nb0:\n  br label %b1\nb1:\n  %r = {instruction}\n  ret void\n}}\n"
+            );
+            let once = round(&text);
+            assert!(once.contains(&instruction), "`{instruction}` missing:\n{once}");
+            assert_eq!(round(&once), once);
+        }
+    }
+}
+
 /// The other attributes the pin's reader takes that this one refused, each
 /// where LLVM writes it: on a function or a parameter. `vscale_range` stays
 /// refused (`valuetracking::boundary_tests`).

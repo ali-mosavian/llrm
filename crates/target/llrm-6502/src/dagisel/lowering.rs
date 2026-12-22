@@ -195,7 +195,7 @@ pub fn target_lowering(c_symbol_prefix: &str) -> TargetLowering {
     // softened floats: compiler-rt's routines
     tl.set_soft_float_libcall_names();
     // RuntimeLibcalls.def: the C library's `rint`, `sqrt`, ... for every target
-    tl.set_libm_libcall_names();
+    tl.set_libm_libcall_names(MVT::F80);
     let prefix = c_symbol_prefix.to_owned();
     tl.set_c_symbol(move |name| crate::abi::c_symbol(&prefix, name));
     tl

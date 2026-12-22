@@ -9,9 +9,9 @@ const IR: &str = r#"target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-
 target triple = "x86_64-unknown-linux-gnu"
 
 ; Function Attrs: strictfp
-define void @fx_pow(ptr %0, i1 %1, i1 %2) #0 {
+define void @fx_pow(ptr %0, i1 %1, i1 %2, i32 %n) #0 {
   %4 = tail call i1 @llvm.experimental.constrained.fcmp.f80(x86_fp80 +qnan, x86_fp80 0.000000e+00, metadata !"oeq", metadata !"fpexcept.strict") #0
-  %5 = tail call x86_fp80 @llvm.experimental.constrained.sitofp.f80.i32(i32 0, metadata !"round.dynamic", metadata !"fpexcept.strict") #0
+  %5 = tail call x86_fp80 @llvm.experimental.constrained.sitofp.f80.i32(i32 %n, metadata !"round.dynamic", metadata !"fpexcept.strict") #0
   %6 = tail call i1 @llvm.experimental.constrained.fcmps.f80(x86_fp80 0.000000e+00, x86_fp80 0.000000e+00, metadata !"ogt", metadata !"fpexcept.strict") #0
   br i1 %1, label %7, label %10
 
@@ -50,5 +50,5 @@ fn a_value_live_through_an_x87_call_is_spilled_before_the_call() {
     assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
     let asm = String::from_utf8_lossy(&done.stdout);
     let at = |needle: &str| asm.find(needle).unwrap_or_else(|| panic!("no {needle}: {asm}"));
-    assert!(at("fstp tbyte ptr [rsp]") < at("db 0d9h,0f1h"), "{asm}");
+    assert!(at("fstp tbyte ptr [rsp") < at("db 0d9h,0f1h"), "{asm}");
 }

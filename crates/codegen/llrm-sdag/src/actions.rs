@@ -101,6 +101,9 @@ pub enum LoadExt {
 
 const INTS: [MVT; 6] = [MVT::I1, MVT::I8, MVT::I16, MVT::I32, MVT::I64, MVT::I128];
 const FLOATS: [MVT; 3] = [MVT::F32, MVT::F64, MVT::F80];
+/// Every scalar float type (`MVT::fp_valuetypes`), what the pin's defaults
+/// cover.
+const SCALAR_FLOATS: [MVT; 4] = [MVT::F32, MVT::F64, MVT::F80, MVT::F128];
 
 /// The constrained nodes whose result is a float.
 const STRICT_FP: [ISD; 10] = [
@@ -252,8 +255,8 @@ pub struct TargetLowering {
 
 /// The C library's float routines of `RuntimeLibcalls.def` that
 /// [`TargetLowering::set_libm_libcall_names`] names: the node, its operand
-/// count, and the routine by `f32`, `f64`, `f80`. The legalizer calls one for
-/// a node the target does not have ([`libm_operands`]).
+/// count, and the routine by `float`, `double`, `long double`. The legalizer
+/// calls one for a node the target does not have ([`libm_operands`]).
 const LIBM: [(ISD, usize, [&str; 3]); 36] = [
     (ISD::FRem, 2, ["fmodf", "fmod", "fmodl"]),
     (ISD::FPow, 2, ["powf", "pow", "powl"]),
@@ -300,9 +303,9 @@ pub fn libm_operands(op: ISD) -> Option<usize> {
     LIBM.iter().find(|(one, _, _)| *one == op).map(|(_, operands, _)| *operands)
 }
 
-/// The `f80` routine of each [`LIBM`] node, with the node and its operand
-/// count.
-pub fn libm_f80_routines() -> impl Iterator<Item = (ISD, usize, &'static str)> {
+/// The `long double` routine of each [`LIBM`] node, with the node and its
+/// operand count.
+pub fn libm_long_double_routines() -> impl Iterator<Item = (ISD, usize, &'static str)> {
     LIBM.iter().map(|(op, operands, names)| (*op, *operands, names[2]))
 }
 
@@ -340,8 +343,6 @@ impl TargetLowering {
             min_stack_argument_alignment: 1,
         };
         table.set_default_integer_libcalls();
-        // `RTLIB::RINT_F128` ([`Self::libcall_name`]) is libm's
-        std::sync::Arc::make_mut(&mut table.maps).c_library.insert("rintl", ());
         // `TargetLoweringBase`: `VAARG` is expanded unless the target says
         // otherwise.
         table.set_operation_action(ISD::VAArg, MVT::Other, Action::Expand);
@@ -424,16 +425,19 @@ impl TargetLowering {
 
     /// `RTLIB::RINT_F32` and the other libm routines of `RuntimeLibcalls.def`:
     /// the C library's names, `f` for `float`, none for `double`, `l` for
-    /// the 80-bit `long double`.
-    pub fn set_libm_libcall_names(&mut self) {
+    /// `long_double`, the type the target's `long double` is.
+    pub fn set_libm_libcall_names(
+        &mut self,
+        long_double: MVT,
+    ) {
         for (op, _, names) in LIBM {
-            for (vt, name) in [MVT::F32, MVT::F64, MVT::F80].into_iter().zip(names) {
+            for (vt, name) in [MVT::F32, MVT::F64, long_double].into_iter().zip(names) {
                 self.set_c_library_libcall_name(op, vt, name);
             }
         }
     }
 
-    /// `RTLIB::POWI_F32` and `_F64`: libgcc's `__powisf2` and `__powidf2`
+    /// `RTLIB::POWI_F32`, `_F64` and `_F128`: libgcc's `__powi?f2`
     /// (the pin's x86 and AArch64 libraries have no `__powixf2`). A target
     /// that links libgcc states them; the others take `pow`. DEVIATE
     /// POWI-RUNTIME x87-parity 2027-03-13 (or when the runtime has
@@ -443,6 +447,7 @@ impl TargetLowering {
     pub fn set_libgcc_powi_libcall_names(&mut self) {
         self.set_libcall_name(ISD::FPowI, MVT::F32, "__powisf2");
         self.set_libcall_name(ISD::FPowI, MVT::F64, "__powidf2");
+        self.set_libcall_name(ISD::FPowI, MVT::F128, "__powitf2");
     }
 
     /// Every routine the target may call after legalization (the names of
@@ -661,16 +666,13 @@ impl TargetLowering {
         if vt == MVT::F128 {
             // `RTLIB::ADD_F128` and the rest: every target calls the
             // compiler-rt routine
-            return match op {
-                ISD::FAdd => libcalls::name(Libcall::Add(vt)),
-                ISD::FSub => libcalls::name(Libcall::Sub(vt)),
-                ISD::FMul => libcalls::name(Libcall::Mul(vt)),
-                ISD::FDiv => libcalls::name(Libcall::Div(vt)),
-                // `RTLIB::RINT_F128`: libm's, not compiler-rt's, so not in
-                // `libcalls::TABLE` (soft-float symbols only).
-                ISD::FRint => Some("rintl"),
-                _ => None,
-            };
+            match op {
+                ISD::FAdd => return libcalls::name(Libcall::Add(vt)),
+                ISD::FSub => return libcalls::name(Libcall::Sub(vt)),
+                ISD::FMul => return libcalls::name(Libcall::Mul(vt)),
+                ISD::FDiv => return libcalls::name(Libcall::Div(vt)),
+                _ => {}
+            }
         }
         let shift = matches!(op, ISD::Shl | ISD::Srl | ISD::Sra);
         // a forced shift call (a module that links the shift routine anyway)
@@ -1071,33 +1073,42 @@ impl TargetLowering {
         self.set_ops(&[SignExtendInReg], &MVT::vectors().collect::<Vec<_>>(), Action::Expand);
         self.set_operation_action(Trap, MVT::Other, Action::Expand);
         self.set_operation_action(DebugTrap, MVT::Other, Action::Expand);
-        self.set_ops(&[ConstantFP], &FLOATS, Action::Expand);
+        self.set_ops(&[ConstantFP], &SCALAR_FLOATS, Action::Expand);
         // TargetLoweringBase.cpp#L851: a class test of a float is expanded.
-        self.set_ops(&[IsFpClass], &FLOATS, Action::Expand);
+        self.set_ops(&[IsFpClass], &SCALAR_FLOATS, Action::Expand);
         // TargetLoweringBase.cpp#L864: a target without minss/maxss has no
         // pseudo min/max node, so `combineSelectToPseudoMinMax`
         // (legal-or-custom only) leaves the select alone. Every value type
         // defaults to Expand there, the vectors too.
-        self.set_ops(&[PseudoFMin, PseudoFMax], &FLOATS, Action::Expand);
+        self.set_ops(&[PseudoFMin, PseudoFMax], &SCALAR_FLOATS, Action::Expand);
         self.set_ops(&[PseudoFMin, PseudoFMax], &MVT::vectors().collect::<Vec<_>>(), Action::Expand);
         // TargetLoweringBase.cpp#L842: the C library's functions without an
         // instruction are expanded (a call of the routine, [`LIBM`]); the
         // nodes the table had before keep the targets' own actions.
-        self.set_ops(&[FTan, FAsin, FAcos, FAtan2, FSinh, FCosh, FTanh, FExp10, FLog10], &FLOATS, Action::Expand);
+        self.set_ops(
+            &[FTan, FAsin, FAcos, FAtan2, FSinh, FCosh, FTanh, FExp10, FLog10],
+            &SCALAR_FLOATS,
+            Action::Expand,
+        );
+        // The rest of L842's and `FROUND`, which the targets state for their
+        // other types: none has an `f128` instruction.
+        let rounding = [FFloor, FCeil, FTrunc, FRint, FNearbyInt, FRound, FRoundEven];
+        self.set_ops(&rounding, &[MVT::F128], Action::Expand);
+        self.set_ops(&[FExp, FExp2, FLog, FLog2, FAtan], &[MVT::F128], Action::Expand);
         // L915: the exponent operations are Expand; a routine is preferred
         // to the expansion (`LegalizeDAG.cpp` L3941..L3985).
-        self.set_ops(&[FLdexp, FPowI, FFrexp, FModf], &FLOATS, Action::Expand);
+        self.set_ops(&[FLdexp, FPowI, FFrexp, FModf], &SCALAR_FLOATS, Action::Expand);
         // TargetLoweringBase.cpp#L1004: the integer roundings are a call of
         // the routine; the x87's f80 follows at X86ISelLowering.cpp#L848.
-        self.set_ops(&[LRint, LLRint, LRound, LLRound], &[MVT::F32, MVT::F64], Action::LibCall);
+        self.set_ops(&[LRint, LLRint, LRound, LLRound], &[MVT::F32, MVT::F64, MVT::F128], Action::LibCall);
         // TargetLoweringBase.cpp#L842: no target here has minNum/maxNum as an
         // instruction (`expandFMINNUM_FMAXNUM`, else the routine).
-        self.set_ops(&[FMinNum, FMaxNum], &FLOATS, Action::Expand);
+        self.set_ops(&[FMinNum, FMaxNum], &SCALAR_FLOATS, Action::Expand);
         // TargetLoweringBase.cpp#L930: constrained operations default to
         // expand (ConstrainedOps.def's DAG_INSTRUCTION list).
         // The default covers every type (a conversion is keyed by either side).
-        self.set_ops(&STRICT_FP, &FLOATS, Action::Expand);
-        self.set_ops(&STRICT_FP_CONVERT, &FLOATS, Action::Expand);
+        self.set_ops(&STRICT_FP, &SCALAR_FLOATS, Action::Expand);
+        self.set_ops(&STRICT_FP_CONVERT, &SCALAR_FLOATS, Action::Expand);
         self.set_ops(&STRICT_FP_CONVERT, &[MVT::I8, MVT::I16, MVT::I32, MVT::I64], Action::Expand);
     }
 
@@ -1595,7 +1606,8 @@ impl TargetLowering {
         t.set_ops(&[FPow], &floats, Expand);
         // TargetLoweringBase.cpp#L851: no instruction, so a call of libm's.
         t.set_ops(&[FExp, FExp2, FLog, FLog2, FAtan], &floats, Expand);
-        t.set_libm_libcall_names();
+        // `isLongDoubleF128`: AAPCS64's `long double`.
+        t.set_libm_libcall_names(MVT::F128);
         t.set_ops(&[FCopySign], &floats, Custom);
         t.set_ops(&[FpExtend], &[MVT::F32], Legal);
         t.set_ops(&[FpExtend], &[MVT::F64], Custom);
@@ -1630,18 +1642,13 @@ impl TargetLowering {
         // are RTLIB calls, the compares and selects and the conversions to and
         // from it are `Custom` (`LowerF128Call`).
         let quad = [MVT::F128];
-        t.set_ops(&[FAdd, FSub, FMul, FDiv], &quad, LibCall);
+        t.set_ops(&[FAdd, FSub, FMul, FDiv, FRem], &quad, LibCall);
         // The sign-bit operations are Expand, a rewrite of the bits
-        // (`ExpandFNEG`). The pin's FCOS, FMA, FSIN and FSQRT
-        // are Expand too, to libcalls this table does not name yet (FRINT's is
-        // `rintl`).
+        // (`ExpandFNEG`); the others' expansion is libm's routine.
         // <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L641>
-        t.set_ops(&[FAbs, FCopySign, FNeg, FRint], &quad, Expand);
-        t.set_ops(&[ConstantFP], &quad, Expand);
+        t.set_ops(&[FAbs, FCopySign, FNeg], &quad, Expand);
+        t.set_ops(&[FCos, FMA, FPow, FSin, FSqrt], &quad, Expand);
         t.set_ops(&[SetCC, BrCC, Select, SelectCC], &quad, Custom);
-        // A constrained operation on `f128` is a routine on its chain.
-        t.set_ops(&STRICT_FP, &quad, Expand);
-        t.set_ops(&STRICT_FP_CONVERT, &quad, Expand);
         t.set_ops(&[FpExtend], &quad, Custom);
         // `LowerSETCC` softens a strict compare on its own chain.
         t.set_ops(&[StrictFSetCC, StrictFSetCCS], &quad, Custom);
@@ -1868,7 +1875,7 @@ impl TargetLowering {
         // L936..L938: `pow` is the C library's
         t.set_ops(&[FPow], &[MVT::F32, MVT::F64, MVT::F80], Expand);
         t.keeps_f64_constants = features.sse2;
-        t.set_libm_libcall_names();
+        t.set_libm_libcall_names(MVT::F80);
         // L764..L860: the x87 loads of 0.0 and 1.0 (`fldz`, `fld1`, and `fchs`)
         // L690..L706: SSE has only +0.0 (`xorps`, `xorpd`)
         for (vt, one, sign) in [

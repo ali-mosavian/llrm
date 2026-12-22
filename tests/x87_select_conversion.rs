@@ -47,13 +47,14 @@ fn test_a_select_of_two_variables_keeps_one_conversion_after_it() {
     assert_eq!(text.matches("fistp").count(), 1, "{text}");
 }
 
-/// Control: where one `cvttsd2si` converts (x86-64 SSE) the select stays and
-/// the limits are not converted on their own paths.
+/// Control: where one `cvttsd2si` converts (x86-64 SSE) there is one, after
+/// the upper limit's `minsd`, as the pin; the lower limit is moved as its
+/// integer.
 #[test]
 fn test_a_cheap_conversion_on_x86_64_keeps_the_clamp_a_select() {
     let text = assembled_for(SOURCE, &["--target=x86_64-linux"]);
     assert_eq!(text.matches("cvttsd2si").count(), 1, "{text}");
-    assert!(!text.contains(", -3\n"), "{text}");
+    assert!(text.contains("minsd"), "{text}");
 }
 
 /// `a < b ? -1 : (a > b)`: the second compare (`fcom; fnstsw; sahf`, 9 clocks

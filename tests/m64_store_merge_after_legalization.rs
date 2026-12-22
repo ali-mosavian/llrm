@@ -9,7 +9,7 @@ use std::process::Command;
 #[test]
 fn constant_array_stores_past_the_chain_depth_still_merge() {
     let done = Command::new(env!("CARGO_BIN_EXE_llrm-llc"))
-        .args(["-m64", "-O2", "-S", "-o", "-", "tests/llc/m64_matmul_stack_stores.ll"])
+        .args(["-m64", "-O2", "--llc-passes-only", "-S", "-o", "-", "tests/llc/m64_matmul_stack_stores.ll"])
         .output()
         .unwrap();
     assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
