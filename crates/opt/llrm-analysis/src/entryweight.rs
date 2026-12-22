@@ -13,41 +13,15 @@
 //! entry_weight(@f) = 4 * 1 = 4.0   ; an outside caller gives at least 1
 //! ```
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use llrm_mir::callgraph;
 use llrm_mir::context::GlobalId;
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::module::{BlockId, Function, GlobalKind, InstId, Linkage, Module};
 use llrm_support::hash::HashMap;
 
 use crate::blockfreq::BlockFrequencies;
-
-#[cfg(test)]
-thread_local! {
-    /// The bodies read for their calls.
-    static BODIES_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// The callers of each function, in the module's order, and their direct calls
-/// of it, in the body's.
-type Callers = HashMap<GlobalId, Vec<(GlobalId, Vec<InstId>)>>;
-
-fn callers(module: &Module) -> Callers {
-    let mut found = Callers::default();
-    for (caller, _, function) in module.functions() {
-        #[cfg(test)]
-        BODIES_READ.with(|read| read.set(read.get() + 1));
-        for (_, call) in function.walk() {
-            let Some(callee) = llrm_mir::memory::callee(&module.context, function, call) else { continue };
-            let of = found.entry(callee).or_default();
-            match of.last_mut() {
-                Some((last, calls)) if *last == caller => calls.push(call),
-                _ => of.push((caller, vec![call])),
-            }
-        }
-    }
-    found
-}
 
 fn local(linkage: Linkage) -> bool {
     matches!(linkage, Linkage::Internal | Linkage::Private)
@@ -97,7 +71,7 @@ pub fn entry_weight(
     fn weight(
         module: &Module,
         layout: &DataLayout,
-        callers: &Callers,
+        callers: &BTreeMap<GlobalId, Vec<(GlobalId, InstId)>>,
         function: GlobalId,
         addressed: &BTreeSet<GlobalId>,
         depth: usize,
@@ -110,15 +84,16 @@ pub fn entry_weight(
         }
         visiting.push(function);
         let mut total = 0.0;
-        for (caller_id, sites) in callers.get(&function).into_iter().flatten() {
-            let caller_id = *caller_id;
+        let calls = callers.get(&function).map_or(&[][..], Vec::as_slice);
+        for sites in calls.chunk_by(|one, next| one.0 == next.0) {
+            let caller_id = sites[0].0;
             if visiting.contains(&caller_id) {
                 continue;
             }
             let GlobalKind::Function(caller) = &module.global(caller_id).kind else { continue };
             let inner = weight(module, layout, callers, caller_id, addressed, depth - 1, visiting, frequencies);
             let table = frequencies.entry(caller_id).or_insert_with(|| caller_frequencies(module, layout, caller));
-            for &call in sites {
+            for &(_, call) in sites {
                 let local = caller.parent(call).and_then(|block| relative_to_entry(table, block)).unwrap_or(1.0);
                 total += local * inner;
             }
@@ -126,8 +101,17 @@ pub fn entry_weight(
         visiting.pop();
         if outside || total == 0.0 { total.max(1.0) } else { total }
     }
-    weight(module, layout, &callers(module), function, addressed, ENTRY_DEPTH, &mut Vec::new(), &mut frequencies)
-        .min(ENTRY_CAP)
+    weight(
+        module,
+        layout,
+        &callgraph::callers(module),
+        function,
+        addressed,
+        ENTRY_DEPTH,
+        &mut Vec::new(),
+        &mut frequencies,
+    )
+    .min(ENTRY_CAP)
 }
 
 #[cfg(test)]
@@ -155,11 +139,11 @@ mod tests {
         let id = |name: &str| {
             GlobalId(module.globals.iter().position(|one| one.name.as_deref() == Some(name)).expect("defined") as u32)
         };
-        let before = BODIES_READ.with(std::cell::Cell::get);
+        let before = callgraph::body_reads();
         // Both of the level above call it, and so on up: 2^7 paths of one
         // call each.
         assert_eq!(entry_weight(&module, &layout, id("a0"), &BTreeSet::new()), 128.0);
-        let read = BODIES_READ.with(std::cell::Cell::get) - before;
+        let read = callgraph::body_reads() - before;
         assert_eq!(read, module.globals.len(), "bodies read");
     }
 }
