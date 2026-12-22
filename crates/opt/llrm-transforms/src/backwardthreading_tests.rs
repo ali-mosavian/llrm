@@ -521,3 +521,44 @@ fn a_block_a_thread_copied_is_not_threaded_again() {
     let blocks = text.lines().filter(|line| line.ends_with(':')).count();
     assert!(blocks <= 24, "{blocks} blocks:\n{text}");
 }
+
+/// `if (flag) a[i] += 3; else a[i] -= 5;` in a loop: `flag` never changes in
+/// it, and the arms rejoin.
+const INVARIANT: &str = "define i16 @f(i16 %flag, i16 %n) {
+entry:
+  br label %head
+
+head:
+  %i = phi i16 [ 0, %entry ], [ %next, %latch ]
+  %sum = phi i16 [ 0, %entry ], [ %sum2, %latch ]
+  %g = icmp eq i16 %flag, 0
+  br i1 %g, label %less, label %more
+
+more:
+  %up = add i16 %sum, 3
+  br label %latch
+
+less:
+  %down = add i16 %sum, -5
+  br label %latch
+
+latch:
+  %sum2 = phi i16 [ %up, %more ], [ %down, %less ]
+  %next = add i16 %i, 1
+  %done = icmp eq i16 %next, %n
+  br i1 %done, label %exit, label %head
+
+exit:
+  ret i16 %sum2
+}
+";
+
+/// The path round the loop was threaded for the arm that knows `flag`: two
+/// loops, one of them still testing it every trip (m16 -O2 and -O3: two `add`
+/// bodies, 30 lines, where the pin has one body and a select above the loop).
+#[test]
+fn a_test_the_loop_never_changes_is_not_threaded_round_it() {
+    let inputs: &[&[i128]] = &[&[1, 4], &[0, 3], &[7, 1], &[0, 1]];
+    let (text, changed) = threaded_on(INVARIANT, inputs);
+    assert!(!changed, "half the loop is unswitched:\n{text}");
+}
