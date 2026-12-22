@@ -6,7 +6,8 @@ use llrm_6502::driver::{Level, Request, assembly};
 
 /// `check` counts the pairs of ±0, ±1.5, ±inf and ±NaN whose `copysign` is not
 /// the magnitude bits of the first with the sign bit of the second, `float` and
-/// `double`.
+/// `double`, and the mixed `double` with a widened `float` sign and `float`
+/// with a narrowed `double` one.
 fn program() -> String {
     let singles = [0u32, 0x8000_0000, 0x3fc0_0000, 0xbfc0_0000, 0x7f80_0000, 0xff80_0000, 0x7fc0_0000, 0xffc0_0000];
     let doubles = singles.map(|bits| f64::from(f32::from_bits(bits)).to_bits());
@@ -32,12 +33,24 @@ define double @csd(double %a, double %b) noinline {{
   ret double %r
 }}
 
+define double @csm(double %a, float %b) noinline {{
+  %e = fpext float %b to double
+  %r = call double @llvm.copysign.f64(double %a, double %e)
+  ret double %r
+}}
+
+define float @csn(float %a, double %b) noinline {{
+  %t = fptrunc double %b to float
+  %r = call float @llvm.copysign.f32(float %a, float %t)
+  ret float %r
+}}
+
 define i8 @check() {{
 entry:
   br label %loop
 loop:
   %k = phi i16 [ 0, %entry ], [ %next, %loop ]
-  %bad = phi i8 [ 0, %entry ], [ %sum2, %loop ]
+  %bad = phi i8 [ 0, %entry ], [ %sum4, %loop ]
   %i = lshr i16 %k, 3
   %j = and i16 %k, 7
   %fi = getelementptr i32, ptr @f, i16 %i
@@ -62,17 +75,33 @@ loop:
   %rd = call double @csd(double %ad, double %bd)
   %gf = bitcast float %rf to i32
   %gd = bitcast double %rd to i64
+  %rm = call double @csm(double %ad, float %bf)
+  %rn = call float @csn(float %af, double %bd)
+  %gm = bitcast double %rm to i64
+  %gn = bitcast float %rn to i32
+  %sx = zext i32 %s32 to i64
+  %sh = shl i64 %sx, 32
+  %wantm = or i64 %m64, %sh
+  %sy = lshr i64 %s64, 32
+  %sz = trunc i64 %sy to i32
+  %wantn = or i32 %m32, %sz
+  %e3 = icmp ne i64 %gm, %wantm
+  %e4 = icmp ne i32 %gn, %wantn
+  %z3 = zext i1 %e3 to i8
+  %z4 = zext i1 %e4 to i8
   %e1 = icmp ne i32 %gf, %want32
   %e2 = icmp ne i64 %gd, %want64
   %z1 = zext i1 %e1 to i8
   %z2 = zext i1 %e2 to i8
   %sum1 = add i8 %bad, %z1
   %sum2 = add i8 %sum1, %z2
+  %sum3 = add i8 %sum2, %z3
+  %sum4 = add i8 %sum3, %z4
   %next = add i16 %k, 1
   %more = icmp ult i16 %next, 64
   br i1 %more, label %loop, label %done
 done:
-  ret i8 %sum2
+  ret i8 %sum4
 }}
 ",
         common::pipeline::datalayout()

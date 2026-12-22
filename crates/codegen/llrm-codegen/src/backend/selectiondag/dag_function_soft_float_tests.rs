@@ -167,7 +167,15 @@ fn calls_of_cc(
     params: &str,
     ret: &str,
 ) -> Vec<String> {
-    let declare = if body.contains("llvm.fabs") { "declare float @llvm.fabs.f32(float)\n" } else { "" };
+    let declare: String = [
+        ("llvm.fabs", "declare float @llvm.fabs.f32(float)\n"),
+        ("llvm.copysign.f64", "declare double @llvm.copysign.f64(double, double)\n"),
+        ("llvm.copysign.f32", "declare float @llvm.copysign.f32(float, float)\n"),
+    ]
+    .iter()
+    .filter(|(name, _)| body.contains(name))
+    .map(|(_, line)| *line)
+    .collect();
     let text = format!(
         "target datalayout = \"@m16-datalayout@\"
 {declare}define {cc} {ret} @f({params}) \"use-soft-float\"=\"true\" {{
@@ -219,6 +227,19 @@ fn a_soft_double_is_two_registers_and_calls_the_df3_routines() {
     );
     assert_eq!(calls_of("%r = fpext float %a to double\nret double %r", "float %a", "double"), ["__extendsfdf2"]);
     assert_eq!(calls_of("%r = fptrunc double %a to float\nret float %r", "double %a", "float"), ["__truncdfsf2"]);
+}
+
+/// `copysign(double x, (double)float y)` converted `y` with `__extendsfdf2`
+/// (and the narrowing one `__truncdfsf2`) for a sign bit: the sign operand's
+/// cast is dropped, as the pin's `visitFCOPYSIGN` does.
+#[test]
+fn a_soft_copysign_of_a_cast_sign_operand_calls_no_conversion() {
+    let widened =
+        "%e = fpext float %b to double\n%r = call double @llvm.copysign.f64(double %a, double %e)\nret double %r";
+    assert_eq!(calls_of(widened, "double %a, float %b", "double"), Vec::<String>::new());
+    let narrowed =
+        "%t = fptrunc double %b to float\n%r = call float @llvm.copysign.f32(float %a, float %t)\nret float %r";
+    assert_eq!(calls_of(narrowed, "float %a, double %b", "float"), Vec::<String>::new());
 }
 
 /// An `i64` converts through the `di` routines, its value in two registers.

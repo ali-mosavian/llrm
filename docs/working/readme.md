@@ -55,6 +55,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [m32-ra-invariant-spill-card](m32-ra-invariant-spill-card.md) | m32 -O3 subcalls: S reloaded at the cold-handler call (lowest spill weight; ours < pin, gcc keeps it in ebx); open loss row, exit 2027-03-13; note: m32 -Os cycles move with code layout (no row) |
 | [stale-oracle-relation](stale-oracle-relation.md) | `LLRM_CHECK_STALE`: what a held GlobalsAA result is compared with; default settled, `=strict` the pin's |
 | [emit-attrs-same-inlining-card](emit-attrs-same-inlining-card.md) | QB m64 -Os +33 B after the emit attrs: seven changed functions not shown pin-equal; controlled same-inlining test; decision 2027-01-14 |
+| [loop-fill-one-decision-card](loop-fill-one-decision-card.md) | Two passes price a loop fill by different rules; finish the `LoopIdiomRecognize` port and delete the old loop half; review 2027-01-14 |
 | [m64-worse-cells-card](m64-worse-cells-card.md) | m64 bench cells worse than best at d9710a5db3 (single O3, dbl_fn O3, localarr Os, strings Os note): causes, rows, re-measure 2027-01-14 |
 | [trial-layer-reuse](trial-layer-reuse.md) | -Os trial builds: the two reuse layers (backend lowering, mid-end walk step) share one `Memo` type and the `LLRM_MEMO_VERIFY` / `LLRM_NO_REUSE` switches; code order and tests |
 | [qb-table-m64m32-12-17](qb-table-m64m32-12-17.tsv) | QB against the best of gcc-15 and clang, m64 and m32, O1/O2/O3/Os: bytes, instructions:u, 486 model clocks (m32), compile cost; tip 18b87e7357, one command per cell |

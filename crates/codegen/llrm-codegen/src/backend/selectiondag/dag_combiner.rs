@@ -1363,6 +1363,7 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
             ISD::FpExtend => self.visit_fp_extend(node),
             ISD::SIntToFp | ISD::FpToSInt => self.visit_fp_int_convert(node),
             ISD::FAbs => self.visit_fabs(node),
+            ISD::FCopySign => self.visit_fcopysign(node),
             ISD::FDiv => self.visit_fdiv(node),
             ISD::Shl | ISD::Srl => self
                 .visit_shift(node)

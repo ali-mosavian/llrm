@@ -20,7 +20,7 @@
 use llrm_mir::knownbits::Bits;
 use llrm_sdag::mvt::EVT;
 
-use super::dag::{BooleanContents, SDValue, SelectionDAG};
+use super::dag::{BooleanContents, NodeData, SDValue, SelectionDAG};
 use super::fold::mask;
 use super::isd::ISD;
 
@@ -392,6 +392,26 @@ fn walk_vector_nodes(
     }
 }
 
+/// `computeKnownBits` of a scalar float: a constant's bits, and a cast of
+/// the same width is its operand's.
+fn walk_float(
+    dag: &SelectionDAG,
+    value: SDValue,
+    depth: u32,
+) -> KnownBits {
+    let width = dag.value_type(value).size_in_bits();
+    if let NodeData::ConstFp { bits } = dag.node(value).data {
+        return KnownBits::constant(bits, width);
+    }
+    if depth < MAX_DEPTH && dag.opcode(value) == ISD::BitCast {
+        let source = dag.operand(value, 0);
+        if !dag.value_type(source).is_vector() && dag.value_type(source).size_in_bits() == width {
+            return walk(dag, source, depth + 1);
+        }
+    }
+    KnownBits::unknown(width)
+}
+
 fn walk(
     dag: &SelectionDAG,
     value: SDValue,
@@ -402,6 +422,9 @@ fn walk(
     let vt = dag.value_type(value);
     if vt.is_vector() && vt.element().is_integer() {
         return walk_vector(dag, value, depth);
+    }
+    if vt.is_floating_point() && !vt.is_vector() {
+        return walk_float(dag, value, depth);
     }
     if !vt.is_integer() {
         return KnownBits::unknown(1);
