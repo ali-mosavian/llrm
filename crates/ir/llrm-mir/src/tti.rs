@@ -1807,6 +1807,15 @@ pub trait Tti {
         30
     }
 
+    /// DEVIATE SUBREG-SPILL: `Tuning::folds_subreg_spills`, or its form for
+    /// size in a function that is optimized for `size`.
+    fn folds_subreg_spills(
+        &self,
+        _size: bool,
+    ) -> bool {
+        false
+    }
+
     /// Whether one wider store of constants may start off its own size
     /// (`allowsMemoryAccess` calls the unaligned store fast). False: it starts
     /// at a multiple of its size.

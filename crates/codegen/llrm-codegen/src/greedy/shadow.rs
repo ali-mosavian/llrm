@@ -1952,6 +1952,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         };
         let plain = |at: i64, defines: &[u32], uses: &[u32]| {
             Arc::new(Insn::new(at, None, None, defines.to_vec(), uses.to_vec()))
@@ -2014,6 +2015,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         };
         let held = |value, width| Loc::Held(Held { value, width, offset: 0 });
         let mov = |to: Loc, from: Loc| Semantics {
@@ -2142,6 +2144,7 @@ mod tests {
                 basic_semantics: false,
                 address_reference_milliweight: 3000,
                 fold_spill: None,
+                folds_subreg_spills: false,
             },
             tri: &crate::greedy::targetinfo::X86RegisterInfo,
             size: false,
@@ -2258,6 +2261,7 @@ mod tests {
                 basic_semantics: false,
                 address_reference_milliweight: 3000,
                 fold_spill: None,
+                folds_subreg_spills: false,
             },
             tri: &crate::greedy::targetinfo::X86RegisterInfo,
             size: false,
@@ -2445,6 +2449,7 @@ mod tests {
                     basic_semantics: false,
                     address_reference_milliweight: 3000,
                     fold_spill: None,
+                    folds_subreg_spills: false,
                 },
                 tri: &crate::greedy::targetinfo::X86RegisterInfo,
                 size: false,
@@ -2515,6 +2520,7 @@ mod tests {
                 basic_semantics: false,
                 address_reference_milliweight: 3000,
                 fold_spill: None,
+                folds_subreg_spills: false,
             },
             tri: &crate::greedy::targetinfo::X86RegisterInfo,
             size: false,
@@ -2673,6 +2679,7 @@ mod tests {
                 basic_semantics: false,
                 address_reference_milliweight: 3000,
                 fold_spill: None,
+                folds_subreg_spills: false,
             },
             tri: &crate::greedy::targetinfo::X86RegisterInfo,
             size: false,
@@ -2750,6 +2757,7 @@ mod tests {
                 basic_semantics: false,
                 address_reference_milliweight: 3000,
                 fold_spill: None,
+                folds_subreg_spills: false,
             },
             tri: &crate::greedy::targetinfo::X86RegisterInfo,
             size: false,
@@ -2803,6 +2811,7 @@ mod tests {
                 basic_semantics: false,
                 address_reference_milliweight: 3000,
                 fold_spill: None,
+                folds_subreg_spills: false,
             },
             tri: &crate::greedy::targetinfo::X86RegisterInfo,
             size: false,
@@ -2849,6 +2858,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         };
         let env = BodySplitEnv::new(
             &body,
@@ -2894,6 +2904,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         };
         let env = BodySplitEnv::new(
             &body,
@@ -2950,6 +2961,7 @@ mod tests {
             basic_semantics: false,
             address_reference_milliweight: 3000,
             fold_spill: None,
+            folds_subreg_spills: false,
         };
         let env = BodySplitEnv::new(
             &body,
@@ -3036,6 +3048,7 @@ mod tests {
                 basic_semantics: false,
                 address_reference_milliweight: 3000,
                 fold_spill: None,
+                folds_subreg_spills: false,
             },
             classes.registers,
             &lis,

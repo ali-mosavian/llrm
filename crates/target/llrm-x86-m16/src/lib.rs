@@ -786,6 +786,7 @@ mod tuning_tests {
             "DEVIATE EXT-LOAD-COST: a widening load costs the extend's clocks over a load"
         );
         assert!(table.spill_fold.is_some(), "DEVIATE SPILL-FOLD: a folded spill is priced in clocks");
+        assert!(table.folds_subreg_spills, "DEVIATE SUBREG-SPILL: the 486 clocks have no store-forward stall");
         assert_eq!(
             table.rep_stos_unit_min, 2,
             "DEVIATE REP-STOS-UNIT-MIN: a misaligned word store has no penalty on 486/P5"
@@ -842,6 +843,7 @@ mod tuning_tests {
                 read_only_in_code: false,
                 ext_load_extra_clocks: 0,
                 spill_fold: None,
+                folds_subreg_spills: false,
                 rep_stos_unit_min: 1,
                 packs_words_by_push_at_size: false,
                 ..table

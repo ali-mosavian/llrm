@@ -189,8 +189,19 @@ pub fn encode_final(inst: &Inst) -> Result<Encoded, String> {
     }
 }
 
+thread_local! {
+    static ENCODINGS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many instructions this thread has encoded since it began: what a test
+/// counts to see that a price asked again encodes nothing.
+pub fn encodings() -> usize {
+    ENCODINGS.with(std::cell::Cell::get)
+}
+
 /// `encodeInstruction`.
 pub fn encode(inst: &Inst) -> Result<Encoded, String> {
+    ENCODINGS.with(|count| count.set(count.get() + 1));
     let (width, pieces) = match crate::divide::encoding(inst.opcode) {
         Some(row) => row,
         None => local::bits(inst.opcode).ok_or_else(|| format!("no encoding for {}", inst.opcode))?,

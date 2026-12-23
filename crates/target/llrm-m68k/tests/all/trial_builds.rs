@@ -160,3 +160,18 @@ fn a_build_that_reaches_the_same_function_takes_the_call_targets_chosen_before()
     assert!(allocated >= 2, "premise: {allocated} build reached the search");
     assert!(searches < allocated, "{searches} searches for {allocated} builds");
 }
+
+/// Every trial build ran the shared `MachineLICM` to ask whether it would
+/// change the function, and only the first build's answer was read: 5% of the
+/// instructions of a 68000 -Os compile of 125 C modules. It runs for the
+/// first build, and for its own trial on the choices the others ended on.
+#[test]
+fn a_size_build_asks_what_licm_would_hoist_once_and_not_in_every_trial() {
+    let module = module();
+    let before = runs();
+    let options = Options { size: true, ..Options::default() };
+    items_with(&module, "f", Cpu::M68000, options).expect("compiles");
+    let (early, hoists) = (runs().early - before.early, runs().hoists - before.hoists);
+    assert!(early > 2, "premise: the trials change the early stage, {early} runs of it");
+    assert!((1..=2).contains(&hoists), "{hoists} runs of `MachineLICM` in {early} early stages");
+}
