@@ -49,8 +49,10 @@ def test_a_prefix_on_a_repeated_string_instruction_is_charged_once_not_each_iter
 
 
 def test_the_forms_the_table_prices_are_read_from_it():
-    """`pop reg` was 1 clock and `ret` and `leave` literals of the emulator's own; the table has 4, 5 and 5."""
-    assert harness.cost(one(32, 0x58), False, True, 0) == clocks.clocks("pop_r") == 4
+    """`ret` and `leave` were literals of the emulator's own; the table has 5 and 5. Its `pop reg` was 4, the two-byte `8F /0` form's: the
+    sheet has 1 for `58+r` and 5 for memory (page 132), and the compiler cleaned a call's arguments with `add` where a `pop` is as fast."""
+    assert harness.cost(one(32, 0x58), False, True, 0) == clocks.clocks("pop_r") == 1
+    assert harness.cost(one(32, 0x8F, 0x00), False, True, 0) == clocks.clocks("pop_m") == 5
     assert harness.cost(one(32, 0xC3), False, True, 0) == clocks.clocks("ret_near")
     assert harness.cost(one(32, 0xC9), False, True, 0) == clocks.clocks("leave") == 5
     assert harness.cost(one(16, 0xCB), False, True, 0) == clocks.clocks("ret_far", far=True)

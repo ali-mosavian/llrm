@@ -1258,9 +1258,10 @@ fn test_affine_address_is_a_word_lea_where_the_sum_is_a_real_mode_address() {
         // CX names no word address: the dword form `lea ax,[ecx-4]`, which the
         // 486 prices at its two clocks and a prefix, as the pair.
         ("not an address register", RegId::CX, ("sub", im(4, 2)), vec!["lea", "call"], RegId::ECX, RegId::None, -4),
-        // Two index registers are no word address either: the dword form, `lea
-        // ax,[esi+edi]`, in the pair's bytes and clocks.
-        ("two indexes", RegId::SI, ("add", rl(RegId::DI, 2)), vec!["lea", "call"], RegId::ESI, RegId::EDI, 0),
+        // Two index registers are no word address either, and the dword
+        // form `lea ax,[esi+edi]` is the pair's 4 bytes at 3 clocks: prefix and
+        // index.
+        ("two indexes", RegId::SI, ("add", rl(RegId::DI, 2)), vec!["mov", "add", "call"], RegId::None, RegId::None, 0),
     ] {
         let ax = rl(RegId::AX, 2);
         let insns = vec![

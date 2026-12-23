@@ -85,6 +85,7 @@ use llrm_lir::registers::RegId;
 use llrm_lir::registers::Regs;
 
 use crate::backend::cpu::{self as targets, Profile, ProfileOrName};
+use crate::backend::formlatency::lea_form;
 use crate::backend::peephole::{_lanes, _register_effects, Lanes};
 use crate::backend::select;
 use crate::model::ir::{Imm, Loc, Operation, Space};
@@ -207,7 +208,7 @@ pub fn _form(one: &Insn) -> &'static str {
     let what = one.what.as_ref().expect("a safe form has semantics");
     let name = what.name.as_deref();
     if what.op == Operation::Address {
-        return "lea";
+        return lea_form(what);
     }
     if what.op == Operation::Multiply {
         // `_safe` admits only Reg and Imm operands here.

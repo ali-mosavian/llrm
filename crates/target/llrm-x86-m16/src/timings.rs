@@ -113,7 +113,7 @@ mod tests {
             )
         );
         for (k, row) in [
-            ("pop_m", [6, 1, 4, 3, 3, 4, 4]),
+            ("pop_m", [5, 1, 4, 3, 3, 4, 4]),
             ("mul_r16", [13, 11, 4, 4, 3, 5, 3]),
             ("lea", [1, 1, 1, 1, 1, 1, 1]),
             ("x87_div_m", [73, 39, 38, 62, 58, 24, 30]),
@@ -130,8 +130,8 @@ mod tests {
     /// them so.
     #[test]
     fn the_cost_and_latency_tables_list_the_forms_they_did() {
-        assert_eq!(COST.len(), 64);
-        assert_eq!(LATENCY.len(), 64);
+        assert_eq!(COST.len(), 65);
+        assert_eq!(LATENCY.len(), 65);
         assert_eq!(COST.keys().next(), Some(&"alu_rr"));
         assert_eq!(COST.keys().last(), Some(&"jcc_not_taken"));
         assert_eq!(LATENCY.keys().last(), Some(&"jcc_not_taken"));
