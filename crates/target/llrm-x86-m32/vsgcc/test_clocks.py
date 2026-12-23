@@ -1,6 +1,7 @@
 """The emulator's clocks are the compiler's own `timings.times` (clocks.py), and a prefix costs what the table says."""
 import clocks
 import harness
+import pytest
 from iced_x86 import Decoder
 
 
@@ -30,7 +31,7 @@ def test_an_operand_size_prefix_costs_a_clock_on_a_486():
 def test_a_prefix_on_a_repeated_string_instruction_is_charged_once_not_each_iteration():
     """`rep stosd` in real mode is F3 66 AB; the emulator charged the 66h on every iteration: seven dwords cost 7 clocks over the 486's
     one, and lru c -O2 read +9 clocks for a fill that is +3 (the pass priced it right)."""
-    raw = bytes([0x66, 0xAB])
+    raw = bytes([0xF3, 0x66, 0xAB])
     ins, prefixes = Decoder(16, raw).decode(), clocks.prefixes(raw)
     assert prefixes == 1
     cell, setup = clocks.clocks("rep_stos_cell"), clocks.clocks("rep_stos")
@@ -98,3 +99,46 @@ def test_a_multiply_costs_the_data_sheet_note_3_figure_from_the_descriptions_bou
     # a CPU whose description states other bounds is priced by them, not by the 486's literals
     monkeypatch.setitem(clocks._FLAT[1], "smul_max_w4", 74)
     assert harness.multiply_clocks(0x7FFFFFFF, True) == 13 + (74 - 13) * (31 - 3) // 29
+
+
+# (code bits, bytes, the branch taken, clocks) as Intel 240440-002 prints them: Table 10.1 (pages 132-143) and Table 10.2 (page 144).
+SHEET = [
+    (16, "f8", False, 2), (16, "f9", False, 2), (16, "f5", False, 2), (16, "fc", False, 2), (16, "fd", False, 2),    # clc stc cmc cld std
+    (16, "fa", False, 5), (16, "fb", False, 5), (16, "90", False, 1), (16, "9f", False, 3), (16, "9e", False, 2),    # cli sti nop lahf sahf
+    (16, "9c", False, 4), (32, "9c", False, 3), (16, "9d", False, 9), (32, "9d", False, 6),                          # pushf popf
+    (16, "60", False, 11), (16, "61", False, 9), (16, "d7", False, 4),                                               # pusha popa xlat
+    (16, "cd21", False, 30), (32, "cd80", False, 44), (16, "cc", False, 26), (16, "cf", False, 15), (32, "cf", False, 20),  # int int3 iret
+    (16, "c41f", False, 6), (16, "c51f", False, 6), (32, "c41b", False, 12), (16, "0fb41f", False, 6),               # les lds lfs
+    (16, "1e", False, 3), (16, "8cd8", False, 3), (16, "8c1f", False, 3),                                            # push ds; mov ax/[bx], ds
+    (32, "0f9ac0", True, 4), (32, "0f90c0", True, 4), (32, "0f94c0", True, 4),                                       # setp seto sete
+    (16, "87d8", False, 3), (16, "8707", False, 5),                                                                  # xchg
+    (32, "0fa3c8", False, 3), (32, "0fba2001", False, 3), (32, "0fa308", False, 8),                                  # bt eax,ecx; [eax],1; [eax],ecx
+    (32, "0fabc8", False, 6), (32, "0fba2801", False, 8), (32, "0fb308", False, 13),                                 # bts btr
+    (32, "0fbcc1", False, 6), (32, "0fbd01", False, 7), (32, "0fc8", False, 1),                                      # bsf bsr bswap
+    (16, "d1d8", False, 3), (16, "d11f", False, 4), (16, "d3d8", False, 8), (16, "c11f03", False, 9), (16, "d327", False, 4),  # rcr; shl [bx],cl
+    (16, "d40a", False, 15), (16, "d50a", False, 14), (16, "27", False, 2), (16, "2f", False, 2), (16, "37", False, 3), (16, "3f", False, 3),
+    (16, "e2fe", True, 7), (16, "e2fe", False, 6), (16, "e1fe", True, 9), (16, "e0fe", False, 6), (16, "e3fe", True, 8), (16, "e3fe", False, 5),
+    (16, "ffd3", True, 5), (16, "ff17", True, 5), (16, "ff1f", True, 17), (16, "ff2f", True, 13), (16, "ea00000000", True, 17),  # call bx, [bx]; far [bx]; jmp far
+    (16, "ec", False, 14), (16, "e460", False, 14), (32, "e460", False, 9), (16, "ee", False, 16), (32, "ee", False, 10),        # in out
+    (16, "6d", False, 17), (16, "6f", False, 17), (16, "a7", False, 8), (16, "ad", False, 5), (16, "a5", False, 7), (16, "af", False, 6), (16, "ab", False, 5),
+    (16, "f3a7", False, 14), (16, "f3ad", False, 11), (16, "f2af", False, 12), (16, "f3ab", False, 11), (16, "f36d", False, 24), (16, "f36f", False, 22),
+]
+
+
+def test_an_instruction_costs_what_the_486_sheet_prints():
+    """An integer instruction the model did not know cost 1 clock and nothing said so: `int 21h` 1 for 30, `lds` 1 for 6. `loop` read as a
+    conditional jump, a far call through memory as a near one (3 for 17), `lodsw` 2 for 5, and a string instruction with no repeat paid a repeat's setup."""
+    wrong = []
+    for bits, code, taken, want in SHEET:
+        ins = Decoder(bits, bytes.fromhex(code)).decode()
+        got = harness.cost(ins, taken, True, 0)
+        if got != want:
+            wrong.append(f"{bits} {ins}: {got}, the sheet has {want}")
+    assert not wrong, "\n".join(wrong)
+
+
+def test_an_instruction_with_no_price_is_refused():
+    """The model ended in `return 1`, so a program's total held prices nobody had set."""
+    for bits, code in ((32, "0fa2"), (16, "0f31"), (32, "660fefc0"), (16, "0f20c0")):   # cpuid, rdtsc, pxor, mov eax,cr0
+        with pytest.raises(ValueError, match="no price"):
+            harness.cost(Decoder(bits, bytes.fromhex(code)).decode(), False, True, 0)

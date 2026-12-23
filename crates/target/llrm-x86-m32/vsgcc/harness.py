@@ -15,7 +15,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from iced_x86 import Code, CpuidFeature, Decoder, MemorySize, MemorySizeExt, Mnemonic, OpKind, Formatter, FormatterSyntax, FlowControl, Register, RegisterExt
+from iced_x86 import Code, CodeSize, Decoder, MemorySize, MemorySizeExt, Mnemonic, OpKind, Formatter, FormatterSyntax, FlowControl, Register, RegisterExt
 from unicorn import UC_ARCH_X86, UC_HOOK_CODE, UC_MODE_32, Uc
 from unicorn.x86_const import UC_X86_REG_FPCW, UC_X86_REG_EAX, UC_X86_REG_EBX, UC_X86_REG_ECX, UC_X86_REG_EDX, UC_X86_REG_EBP, UC_X86_REG_ESI, UC_X86_REG_EDI, UC_X86_REG_ESP, UC_X86_REG_EIP
 
@@ -63,7 +63,6 @@ BASE = 0x10000
 # The x87 control word a process starts with (extended precision, round to nearest, exceptions masked); a fresh unicorn CPU holds 0.
 FPU_CONTROL_WORD = 0x37F
 OMF_VARIANTS = ("llrmO1", "llrm", "llrmO3", "llrmOs")   # "llrm" is -O2
-X87 = {CpuidFeature.FPU, CpuidFeature.FPU287, CpuidFeature.FPU287XL_ONLY, CpuidFeature.FPU387, CpuidFeature.FPU387SL_ONLY}
 # The rest of the 486's x87 table (Intel 240440-002, least of each range): no compiler is favoured by a price it lacks.
 X87_CLOCKS = {
     Mnemonic.FRNDINT: 21, Mnemonic.FSCALE: 30, Mnemonic.FXTRACT: 16, Mnemonic.FPREM: 70, Mnemonic.FPREM1: 72,
@@ -79,6 +78,37 @@ X87_CLOCKS = {
     Mnemonic.FCMOVNE: 4, Mnemonic.FCMOVNU: 4, Mnemonic.FCMOVU: 4, Mnemonic.FCOMI: 4, Mnemonic.FCOMIP: 4,
     Mnemonic.FUCOMI: 4, Mnemonic.FUCOMIP: 4, Mnemonic.FISTTP: 29,
     Mnemonic.FNINIT: 17, Mnemonic.FICOM: 15, Mnemonic.FICOMP: 15, Mnemonic.FSTCW: 3, Mnemonic.FNSTCW: 3,
+}
+# The sheet's integer instructions the compiler's table has no row for: Table 10.1 (pages 132-143) and Table 10.2 (page 144), cache hit.
+# The register's clocks and the memory's, the least of each range.
+INTEGER_CLOCKS = {
+    Mnemonic.NOP: (1, 1), Mnemonic.WAIT: (1, 1), Mnemonic.BSWAP: (1, 1), Mnemonic.XCHG: (3, 5), Mnemonic.XADD: (3, 4), Mnemonic.CMPXCHG: (6, 7),
+    Mnemonic.BSF: (6, 7), Mnemonic.BSR: (6, 7), Mnemonic.XLATB: (4, 4), Mnemonic.LAHF: (3, 3), Mnemonic.SAHF: (2, 2), Mnemonic.HLT: (4, 4),
+    Mnemonic.CLC: (2, 2), Mnemonic.STC: (2, 2), Mnemonic.CMC: (2, 2), Mnemonic.CLD: (2, 2), Mnemonic.STD: (2, 2), Mnemonic.CLI: (5, 5), Mnemonic.STI: (5, 5),
+    Mnemonic.PUSHA: (11, 11), Mnemonic.PUSHAD: (11, 11), Mnemonic.POPA: (9, 9), Mnemonic.POPAD: (9, 9), Mnemonic.BOUND: (7, 7),
+    Mnemonic.AAA: (3, 3), Mnemonic.AAS: (3, 3), Mnemonic.AAM: (15, 15), Mnemonic.AAD: (14, 14), Mnemonic.DAA: (2, 2), Mnemonic.DAS: (2, 2),
+}
+# A bit test's: a register, memory by an immediate, memory by a register.
+BIT_CLOCKS = {Mnemonic.BT: (3, 3, 8), Mnemonic.BTS: (6, 8, 13), Mnemonic.BTR: (6, 8, 13), Mnemonic.BTC: (6, 8, 13)}
+# Real mode's clocks and protected mode's, to the same level.
+MODE_CLOCKS = {
+    Mnemonic.PUSHF: (4, 3), Mnemonic.PUSHFD: (4, 3), Mnemonic.POPF: (9, 6), Mnemonic.POPFD: (9, 6), Mnemonic.IRET: (15, 20), Mnemonic.IRETD: (15, 20),
+    Mnemonic.INT: (26 + 4, 44), Mnemonic.INT3: (26, 44), Mnemonic.OUT: (16, 10),
+    Mnemonic.LDS: (6, 12), Mnemonic.LES: (6, 12), Mnemonic.LFS: (6, 12), Mnemonic.LGS: (6, 12), Mnemonic.LSS: (6, 12),
+}
+# Taken and not.
+COUNTED_BRANCHES = {Mnemonic.LOOP: (7, 6), Mnemonic.LOOPE: (9, 6), Mnemonic.LOOPNE: (9, 6), Mnemonic.JCXZ: (8, 5), Mnemonic.JECXZ: (8, 5)}
+# A string instruction alone, and a repeat's setup and iteration.
+STRING_CLOCKS = {
+    (Mnemonic.CMPSB, Mnemonic.CMPSW, Mnemonic.CMPSD): (8, 7, 7),
+    (Mnemonic.LODSB, Mnemonic.LODSW, Mnemonic.LODSD): (5, 7, 4),
+    (Mnemonic.SCASB, Mnemonic.SCASW, Mnemonic.SCASD): (6, 7, 5),
+    (Mnemonic.STOSB, Mnemonic.STOSW, Mnemonic.STOSD): (5, clocks.clocks("rep_stos"), clocks.clocks("rep_stos_cell")),
+    (Mnemonic.MOVSB, Mnemonic.MOVSW, Mnemonic.MOVSD): (7, clocks.clocks("rep_movs"), clocks.clocks("rep_movs_cell")),
+}
+PORT_STRING_CLOCKS = {  # real mode's and protected mode's
+    (Mnemonic.INSB, Mnemonic.INSW, Mnemonic.INSD): ((17, 16, 8), (10, 10, 8)),
+    (Mnemonic.OUTSB, Mnemonic.OUTSW, Mnemonic.OUTSD): ((17, 17, 5), (10, 11, 5)),
 }
 MEMORY = {OpKind.MEMORY, OpKind.MEMORY_SEG_SI, OpKind.MEMORY_SEG_ESI, OpKind.MEMORY_ESDI, OpKind.MEMORY_ESEDI}
 
@@ -280,9 +310,13 @@ def misaligned_operands(uc, ins):
 SHIFTS = (Mnemonic.SHL, Mnemonic.SHR, Mnemonic.SAR, Mnemonic.ROL, Mnemonic.ROR)
 ALU = (Mnemonic.ADD, Mnemonic.SUB, Mnemonic.AND, Mnemonic.OR, Mnemonic.XOR, Mnemonic.ADC, Mnemonic.SBB)
 SETS = (Mnemonic.SETA, Mnemonic.SETAE, Mnemonic.SETB, Mnemonic.SETBE, Mnemonic.SETE, Mnemonic.SETNE, Mnemonic.SETG, Mnemonic.SETGE,
-        Mnemonic.SETL, Mnemonic.SETLE, Mnemonic.SETS, Mnemonic.SETNS)
+        Mnemonic.SETL, Mnemonic.SETLE, Mnemonic.SETS, Mnemonic.SETNS, Mnemonic.SETP, Mnemonic.SETNP, Mnemonic.SETO, Mnemonic.SETNO)
 IMMEDIATES = (OpKind.IMMEDIATE8, OpKind.IMMEDIATE8TO32, OpKind.IMMEDIATE32, OpKind.IMMEDIATE16, OpKind.IMMEDIATE8TO16,
               OpKind.IMMEDIATE8TO64, OpKind.IMMEDIATE32TO64)
+NEAR_BRANCHES = (OpKind.NEAR_BRANCH16, OpKind.NEAR_BRANCH32, OpKind.NEAR_BRANCH64)
+FAR_BRANCHES = (OpKind.FAR_BRANCH16, OpKind.FAR_BRANCH32)
+ONE_CARRY_SHIFTS = {getattr(Code, f"{m}_RM{w}_1") for m in ("RCL", "RCR") for w in (8, 16, 32)}
+SYSTEM_MOVES = {getattr(Code, name) for name in ("MOV_R32_CR", "MOV_CR_R32", "MOV_R32_DR", "MOV_DR_R32", "MOV_R32_TR", "MOV_TR_R32")}
 ONE_SHIFTS = {getattr(Code, f"{m}_RM{w}_1") for m in ("SHL", "SHR", "SAR", "ROL", "ROR") for w in (8, 16, 32)}
 
 
@@ -301,8 +335,28 @@ def cost(ins, taken, first_rep, mem, multiplier=None, prefixes=0):
     return _form_clocks(ins, taken, first_rep, multiplier) + (prefixes * clocks.PREFIX if first_rep else 0)
 
 
+def _string_clocks(ins, protected):
+    """(alone, a repeat's setup, its iteration) of a string instruction, or None."""
+    for names, row in STRING_CLOCKS.items():
+        if ins.mnemonic in names:
+            return row
+    for names, rows in PORT_STRING_CLOCKS.items():
+        if ins.mnemonic in names:
+            return rows[protected]
+    return None
+
+
+def _unpriced(ins):
+    return ValueError(f"the model has no price for {Formatter(FormatterSyntax.INTEL).format(ins)}")
+
+
+def _is_segment(ins, operand):
+    return ins.op_kind(operand) == OpKind.REGISTER and RegisterExt.is_segment_register(ins.op_register(operand))
+
+
 def _form_clocks(ins, taken, first_rep, multiplier):
     m = ins.mnemonic
+    protected = ins.code_size != CodeSize.CODE16
     n = ins.op_count
     k0 = ins.op_kind(0) if n else None
     k1 = ins.op_kind(1) if n > 1 else None
@@ -310,8 +364,12 @@ def _form_clocks(ins, taken, first_rep, multiplier):
     src_mem = k1 in MEMORY
     imm = k1 in IMMEDIATES
     if m == Mnemonic.MOV:
-        if k0 == OpKind.REGISTER and RegisterExt.is_segment_register(ins.op_register(0)):
+        if _is_segment(ins, 0):
             return clocks.clocks("mov_seg_r")
+        if _is_segment(ins, 1):
+            return clocks.UNTABLED["mov_r_seg"]
+        if ins.code in SYSTEM_MOVES:
+            raise _unpriced(ins)
         return clocks.clocks("mov_mr" if dst_mem else "mov_rm" if src_mem else "mov_ri" if imm else "mov_rr")
     if m == Mnemonic.LEA:
         return clocks.clocks("lea")
@@ -324,9 +382,11 @@ def _form_clocks(ins, taken, first_rep, multiplier):
     if m in (Mnemonic.INC, Mnemonic.DEC, Mnemonic.NEG, Mnemonic.NOT):
         return clocks.clocks("alu_mr" if dst_mem else "alu_rr")
     if m == Mnemonic.PUSH:
+        if _is_segment(ins, 0):
+            return clocks.UNTABLED["push_seg"]
         return clocks.clocks("push_m" if dst_mem else "push_i" if k0 in IMMEDIATES else "push_r")
     if m == Mnemonic.POP:
-        if k0 == OpKind.REGISTER and RegisterExt.is_segment_register(ins.op_register(0)):
+        if _is_segment(ins, 0):
             return clocks.clocks("pop_seg")
         return clocks.clocks("pop_m" if dst_mem else "pop_r")
     if m in (Mnemonic.SHLD, Mnemonic.SHRD):
@@ -338,6 +398,9 @@ def _form_clocks(ins, taken, first_rep, multiplier):
         if dst_mem:
             return clocks.UNTABLED["shift_imm_mem"]
         return clocks.clocks("shift_r1" if ins.code in ONE_SHIFTS else "shift_ri")
+    if m in (Mnemonic.RCL, Mnemonic.RCR):
+        by = "one" if ins.code in ONE_CARRY_SHIFTS else "count"
+        return clocks.UNTABLED[f"rcr_{by}" + ("_mem" if dst_mem else "")]
     if m in (Mnemonic.IMUL, Mnemonic.MUL):
         # Data dependent: 13 to 42 by the multiplier; 13 was the least, which made every product cheap.
         return multiply_clocks(multiplier if multiplier is not None else 0, m == Mnemonic.IMUL)
@@ -349,12 +412,14 @@ def _form_clocks(ins, taken, first_rep, multiplier):
         return clocks.audited(f"{'sdiv' if signed else 'udiv'}_w{2 if width == 2 else 4}")
     if m in (Mnemonic.CDQ, Mnemonic.CWD, Mnemonic.CWDE, Mnemonic.CBW):
         return clocks.clocks("cdq")
-    if m == Mnemonic.XCHG:
-        return clocks.clocks("xchg_rr")
     if m in SETS:
         return clocks.clocks("setcc")
     if m == Mnemonic.CALL:
-        return clocks.clocks("call_far", far=True) if k0 in (OpKind.FAR_BRANCH16, OpKind.FAR_BRANCH32) else clocks.clocks("call_near")
+        if k0 in FAR_BRANCHES:
+            return clocks.clocks("call_far", far=True)
+        if ins.is_call_far_indirect:
+            return clocks.UNTABLED["call_far_indirect"]
+        return clocks.clocks("call_near") if k0 in NEAR_BRANCHES else clocks.UNTABLED["call_indirect"]
     if m == Mnemonic.RET:
         return clocks.clocks("ret_pop") if n else clocks.clocks("ret_near")
     if m == Mnemonic.RETF:
@@ -364,19 +429,21 @@ def _form_clocks(ins, taken, first_rep, multiplier):
     if m == Mnemonic.LEAVE:
         return clocks.clocks("leave")
     if m == Mnemonic.JMP:
-        return clocks.clocks("jmp_short" if k0 in (OpKind.NEAR_BRANCH16, OpKind.NEAR_BRANCH32, OpKind.NEAR_BRANCH64) else "jmp_indirect")
+        if k0 in FAR_BRANCHES:
+            return clocks.UNTABLED["jmp_far"]
+        if ins.is_jmp_far_indirect:
+            return clocks.UNTABLED["jmp_far_indirect"]
+        return clocks.clocks("jmp_short" if k0 in NEAR_BRANCHES else "jmp_indirect")
+    if m in COUNTED_BRANCHES:
+        return COUNTED_BRANCHES[m][not taken]
     if ins.flow_control == FlowControl.CONDITIONAL_BRANCH:
         return clocks.clocks("jcc") if taken else clocks.clocks("jcc_not_taken")
-    if m in (Mnemonic.STOSB, Mnemonic.STOSW, Mnemonic.STOSD):
-        return clocks.clocks("rep_stos_cell") + (clocks.clocks("rep_stos") if first_rep else 0)
-    if m in (Mnemonic.MOVSB, Mnemonic.MOVSW, Mnemonic.MOVSD):
-        return clocks.clocks("rep_movs_cell") + (clocks.clocks("rep_movs") if first_rep else 0)
-    if m in (Mnemonic.CMPSB, Mnemonic.CMPSW, Mnemonic.CMPSD):
-        return clocks.UNTABLED["cmps"] + (clocks.UNTABLED["cmps_first"] if first_rep else 0)
-    if m in (Mnemonic.SCASB, Mnemonic.SCASW, Mnemonic.SCASD):
-        return clocks.UNTABLED["scas"] + (clocks.UNTABLED["scas_first"] if first_rep else 0)
-    if m in (Mnemonic.LODSB, Mnemonic.LODSW, Mnemonic.LODSD):
-        return clocks.UNTABLED["loads"]
+    string = _string_clocks(ins, protected)
+    if string is not None:
+        alone, setup, iteration = string
+        if not (ins.has_rep_prefix or ins.has_repne_prefix):
+            return alone
+        return iteration + (setup if first_rep else 0)
     if m in (Mnemonic.FLD, Mnemonic.FLD1, Mnemonic.FLDZ):
         if m == Mnemonic.FLD and dst_mem:
             return clocks.UNTABLED["fld_m80"] if ins.memory_size == MemorySize.FLOAT80 else clocks.clocks("x87_load")
@@ -420,11 +487,16 @@ def _form_clocks(ins, taken, first_rep, multiplier):
         return clocks.UNTABLED["fidiv32" if ins.memory_size == MemorySize.INT32 else "fidiv16"]
     if m in X87_CLOCKS:
         return X87_CLOCKS[m]
-    if m == Mnemonic.SAHF:
-        return clocks.clocks("sahf")
-    if X87.intersection(ins.cpuid_features()):
-        raise ValueError(f"the model has no price for the x87 instruction {Formatter(FormatterSyntax.INTEL).format(ins)}")
-    return 1
+    if m in INTEGER_CLOCKS:
+        return INTEGER_CLOCKS[m][dst_mem or src_mem]
+    if m in BIT_CLOCKS:
+        register, by_immediate, by_register = BIT_CLOCKS[m]
+        return register if not dst_mem else by_immediate if imm else by_register
+    if m == Mnemonic.IN:
+        return 14 if not protected else 9 if imm else 8
+    if m in MODE_CLOCKS:
+        return MODE_CLOCKS[m][protected]
+    raise _unpriced(ins)
 
 
 def built_abi():
