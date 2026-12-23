@@ -3,7 +3,7 @@
 //! cycles (m32 -O1 to -O3). The pin never folds a def of part of a register
 //! into its slot (X86InstrInfo.cpp#L7969).
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 #[path = "common/scratch.rs"]
 mod scratch;
@@ -13,7 +13,7 @@ mod tools;
 /// The dword loads of a slot the last store to which, in the same straight
 /// line, was a byte's.
 fn stalled_loads(text: &str) -> Vec<&str> {
-    let mut bytes = HashSet::new();
+    let mut bytes = BTreeSet::new();
     let mut stalled = Vec::new();
     for line in text.lines().map(str::trim) {
         if line.ends_with(':') {

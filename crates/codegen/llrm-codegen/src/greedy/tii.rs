@@ -315,6 +315,22 @@ pub struct X86InstrInfo<'a> {
     pub folds_subreg_spills: bool,
 }
 
+impl X86InstrInfo<'_> {
+    /// "Don't fold subreg spills": whether `one` defines a part of `reg`, whose
+    /// slot is `cell`. A def that extends to the slot defines the whole.
+    /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86InstrInfo.cpp#L7969>
+    fn writes_a_part(
+        &self,
+        one: &Insn,
+        reg: u32,
+        cell: &Mem,
+    ) -> bool {
+        let part = |held: &Held| held.width < cell.width && !self.write_zero_extends(held.width, cell.width);
+        let mut dests = one.what.iter().flat_map(|what| &what.dests);
+        dests.any(|loc| matches!(loc, Loc::Held(held) if held.value == reg && part(held)))
+    }
+}
+
 impl TargetInstrInfo for X86InstrInfo<'_> {
     fn is_plain_move(
         &self,
@@ -512,7 +528,7 @@ impl TargetInstrInfo for X86InstrInfo<'_> {
         reg: u32,
         cell: &Mem,
     ) -> Option<Arc<Insn>> {
-        if !self.folds_subreg_spills && writes_a_part(one, reg, cell, self.bits) {
+        if !self.folds_subreg_spills && self.writes_a_part(one, reg, cell) {
             return None;
         }
         fold_memory_operand(one, reg, cell, self.bits, self.classes)
@@ -525,7 +541,7 @@ impl TargetInstrInfo for X86InstrInfo<'_> {
         cell: &Mem,
         xmm: &dyn Fn(u32) -> bool,
     ) -> Option<Arc<Insn>> {
-        if !self.folds_subreg_spills && writes_a_part(one, reg, cell, self.bits) {
+        if !self.folds_subreg_spills && self.writes_a_part(one, reg, cell) {
             return None;
         }
         fold_with_classes(one, reg, cell, self.bits, self.classes, Some(xmm))
@@ -565,20 +581,6 @@ impl TargetInstrInfo for X86InstrInfo<'_> {
     ) -> bool {
         crate::backend::target::needs_data_group(one)
     }
-}
-
-/// "Don't fold subreg spills": whether `one` defines a part of `reg`, whose
-/// slot is `cell`. A dword def in long mode defines the whole register.
-/// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86InstrInfo.cpp#L7969>
-fn writes_a_part(
-    one: &Insn,
-    reg: u32,
-    cell: &Mem,
-    bits: u32,
-) -> bool {
-    let part = |held: &Held| held.width < cell.width && !(bits == 64 && held.width == 4);
-    let mut dests = one.what.iter().flat_map(|what| &what.dests);
-    dests.any(|loc| matches!(loc, Loc::Held(held) if held.value == reg && part(held)))
 }
 
 /// `foldMemoryOperand`: `one` with `cell` for every operand naming `reg`, or
