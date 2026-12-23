@@ -965,12 +965,13 @@ fn is_word_vector(ty: VectorTy) -> bool {
 impl Tti for X86 {
     /// DEVIATE SINKINV-M16 (owner x86-m64, exit 2027-03-13, row SINKINV-M16):
     /// in real mode at size a chain sunk out of an inner loop's preheader keeps
-    /// its operands live across that loop, in registers the function must save.
-    fn sinks_unused_invariants(
+    /// its operands live across that loop, in registers the function must save;
+    /// such a chain stays.
+    fn invariant_sink(
         &self,
         for_size: bool,
-    ) -> bool {
-        !(for_size && self.real_mode.is_some())
+    ) -> InvariantSink {
+        if for_size && self.real_mode.is_some() { InvariantSink::Guarded } else { InvariantSink::Always }
     }
 
     fn name(&self) -> &'static str {
@@ -3483,7 +3484,7 @@ mod pieces_tests {
 #[cfg(test)]
 mod capability_tests {
     use llrm_mir::target::Tuning;
-    use llrm_mir::tti::{Tti, Ty};
+    use llrm_mir::tti::{InvariantSink, Tti, Ty};
 
     use super::X86;
 

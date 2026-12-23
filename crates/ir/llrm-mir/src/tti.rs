@@ -742,6 +742,16 @@ impl std::ops::Sub for Saving {
     }
 }
 
+/// What `sinkUnusedInvariants` moves to a loop's exit.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InvariantSink {
+    /// Every value the loop never reads, as the pin.
+    Always,
+    /// Those chains that leave no more values live across the loop.
+    Guarded,
+    Never,
+}
+
 /// The target a cost is for.
 pub trait Tti {
     /// The implementation's name, for what reports which target priced a
@@ -3842,15 +3852,16 @@ pub trait Tti {
         Saving::default()
     }
 
-    /// Whether `IndVarSimplify` runs `sinkUnusedInvariants`. The pin runs it
-    /// on every target and for either goal; z80 opts out (DEVIATE SINKINV-Z80),
-    /// x86-m16 where bytes rank first (DEVIATE SINKINV-M16).
+    /// How `IndVarSimplify` runs `sinkUnusedInvariants`. The pin runs it
+    /// whole on every target and for either goal; z80 opts out (DEVIATE
+    /// SINKINV-Z80), x86-m16 guards it where bytes rank first (DEVIATE
+    /// SINKINV-M16).
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/Scalar/IndVarSimplify.cpp)
-    fn sinks_unused_invariants(
+    fn invariant_sink(
         &self,
         _for_size: bool,
-    ) -> bool {
-        true
+    ) -> InvariantSink {
+        InvariantSink::Always
     }
 
     /// Whether InstCombine makes `scmp`/`ucmp` of a select chain
@@ -4974,7 +4985,10 @@ mod pin_default_tests {
     /// is the one target that is worse with it).
     #[test]
     fn a_target_that_states_nothing_runs_the_pins_sink() {
-        assert!(Basic.sinks_unused_invariants(false) && Basic.sinks_unused_invariants(true));
+        assert_eq!(
+            (Basic.invariant_sink(false), Basic.invariant_sink(true)),
+            (InvariantSink::Always, InvariantSink::Always)
+        );
     }
 }
 

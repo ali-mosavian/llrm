@@ -12,6 +12,10 @@
 //! only the outer latch reads it, and it moves there instead of living across
 //! the inner loop.
 //!
+//! Sinking trades the result's life across the loop for its operands' lives.
+//! Under [`InvariantSink::Guarded`] a chain stays where more operands would
+//! start to cross the loop than results stop crossing it.
+//!
 //! ```text
 //!  outer:  %i.next = add %i, 1           outer:  br label %inner
 //!          br label %inner         ==>   inner:  ...
@@ -30,8 +34,9 @@ use llrm_analysis::graph::loops::Loop;
 use llrm_mir::context::Context;
 use llrm_mir::edit::Position;
 use llrm_mir::memory::{self, Callees};
-use llrm_mir::module::{Function, InstId, Operand};
+use llrm_mir::module::{Function, InstId, Operand, ValueDef, ValueId};
 use llrm_mir::opcode::Opcode;
+use llrm_mir::tti::InvariantSink;
 
 use crate::local::may_have_side_effects;
 
@@ -44,10 +49,14 @@ pub fn sunk(
     declarations: &Declarations,
     function: &mut Function,
     loops: &[Loop],
+    policy: InvariantSink,
 ) -> bool {
+    if policy == InvariantSink::Never {
+        return false;
+    }
     let mut changed = false;
     for loop_ in loops {
-        changed |= sunk_from(context, callees, declarations, function, loop_);
+        changed |= sunk_from(context, callees, declarations, function, loop_, policy);
     }
     changed
 }
@@ -58,13 +67,16 @@ fn sunk_from(
     declarations: &Declarations,
     function: &mut Function,
     loop_: &Loop,
+    policy: InvariantSink,
 ) -> bool {
     let exits: BTreeSet<i64> = loop_.exits(function).into_iter().map(|(_, to)| to).collect();
     let (Some(&exit), 1) = (exits.iter().next(), exits.len()) else { return false };
     let Some(preheader) = loop_.preheader(function) else { return false };
     let (preheader, exit) = (cfg::block(preheader), cfg::block(exit));
-    let mut changed = false;
     let held: Vec<InstId> = function.iter_block(preheader).collect();
+    // The candidates, in the order they move: backwards, so a value only
+    // candidates read is one too.
+    let mut moving: Vec<InstId> = Vec::new();
     // The last is the terminator.
     for &inst in held.iter().rev().skip(1) {
         let opcode = &function.instruction(inst).opcode;
@@ -78,28 +90,106 @@ fn sunk_from(
             continue;
         }
         let Some(result) = function.instruction(inst).result else { continue };
-        let used_in_loop = function
+        let used = function
             .users(result)
             .iter()
-            .any(
-                |one| {
-                    let user = function.instruction(one.user);
-                    let at = match (&user.opcode, user.operands.get(one.index as usize + 1)) {
-                        (Opcode::Phi, Some(&Operand::Block(from))) => Some(from),
-                        _ => function.parent(one.user),
-                    };
-                    at.is_some_and(|at| at == preheader || loop_.body.contains(&cfg::id(at)))
-                },
-            );
-        if used_in_loop {
-            continue;
+            .any(|one| !moving.contains(&one.user) && within(function, loop_, preheader, one.user, one.index));
+        if !used {
+            moving.push(inst);
         }
+    }
+    if policy == InvariantSink::Guarded {
+        moving = spared(function, loop_, preheader, moving);
+    }
+    let mut changed = false;
+    for inst in moving {
         let first = function.iter_block(exit).find(|&one| function.instruction(one).opcode != Opcode::Phi);
         let Some(first) = first else { continue };
         function.move_to(inst, Position::Before(first)).expect("a placed instruction");
         changed = true;
     }
     changed
+}
+
+/// Whether operand `index` of `user` is read in the preheader or the loop (a
+/// phi's use counts at its incoming block).
+fn within(
+    function: &Function,
+    loop_: &Loop,
+    preheader: llrm_mir::module::BlockId,
+    user: InstId,
+    index: u32,
+) -> bool {
+    let read = function.instruction(user);
+    let at = match (&read.opcode, read.operands.get(index as usize + 1)) {
+        (Opcode::Phi, Some(&Operand::Block(from))) => Some(from),
+        _ => function.parent(user),
+    };
+    at.is_some_and(|at| at == preheader || loop_.body.contains(&cfg::id(at)))
+}
+
+/// `moving` without the chains whose move raises the values live across the
+/// loop: a chain is the candidates joined by a def and its use.
+fn spared(
+    function: &Function,
+    loop_: &Loop,
+    preheader: llrm_mir::module::BlockId,
+    moving: Vec<InstId>,
+) -> Vec<InstId> {
+    let operands = |inst: InstId| {
+        function
+            .instruction(inst)
+            .operands
+            .iter()
+            .filter_map(
+                |operand| match operand {
+                    Operand::Value(value) => Some(*value),
+                    _ => None,
+                },
+            )
+    };
+    let defined_by = |value: ValueId| match function.value(value).def {
+        ValueDef::Instruction(def) if moving.contains(&def) => Some(def),
+        _ => None,
+    };
+    // `moving` runs users before defs, so a chain's number flows to its defs.
+    let mut chain: Vec<usize> = (0..moving.len()).collect();
+    for (at, &inst) in moving.iter().enumerate() {
+        for def in operands(inst).filter_map(defined_by) {
+            let (other, mine) = (chain[moving.iter().position(|&one| one == def).expect("a candidate")], chain[at]);
+            for one in &mut chain {
+                if *one == other {
+                    *one = mine;
+                }
+            }
+        }
+    }
+    let raises = |id: usize| {
+        let members = || moving.iter().enumerate().filter(|&(at, _)| chain[at] == id).map(|(_, &inst)| inst);
+        // Results read after the loop: each crossed it, and no longer does.
+        let saved = members()
+            .filter_map(|inst| function.instruction(inst).result)
+            .filter(|&result| function.users(result).iter().any(|one| !moving.contains(&one.user)))
+            .count();
+        // Operands that nothing else keeps alive across the loop.
+        let added: BTreeSet<u32> = members()
+            .flat_map(operands)
+            .filter(|&value| defined_by(value).is_none())
+            .filter(|&value| {
+                !function
+                    .users(value)
+                    .iter()
+                    .any(
+                        |one| !moving.contains(&one.user)
+                            && (function.parent(one.user) != Some(preheader)
+                                || within(function, loop_, preheader, one.user, one.index)),
+                    )
+            })
+            .map(|value| value.0)
+            .collect();
+        added.len() > saved
+    };
+    moving.iter().enumerate().filter(|&(at, _)| !raises(chain[at])).map(|(_, &inst)| inst).collect()
 }
 
 #[cfg(test)]
