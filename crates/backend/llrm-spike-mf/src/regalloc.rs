@@ -845,9 +845,11 @@ pub fn fold_reserved_copies<T: Target>(function: &mut MFunction<T::Class>) {
             predecessors[to].push(b);
         }
     }
+    let mentions = Mentions::of::<T>(function, &candidates);
     let mut replace: HashMap<u32, RegId> = HashMap::default();
     for (&v, &(copy_block, copy_at, p)) in &candidates {
-        if !written_in_live_range::<T>(function, &successors, &predecessors, v, copy_block, copy_at, p) {
+        let writes = &mentions.writes[&T::root(p)];
+        if !mentions.written_in_live_range(v, (copy_block, copy_at), writes, &successors, &predecessors) {
             replace.insert(v, p);
         }
     }
@@ -871,75 +873,105 @@ pub fn fold_reserved_copies<T: Target>(function: &mut MFunction<T::Class>) {
     }
 }
 
-/// Whether `p` is written between the copy that defines `v` and a use of `v`.
-/// A use in a phi counts as written: the edge's end is not placed here.
-fn written_in_live_range<T: Target>(
-    function: &MFunction<T::Class>,
-    successors: &[Vec<usize>],
-    predecessors: &[Vec<usize>],
-    v: u32,
-    copy_block: usize,
-    copy_at: usize,
-    p: RegId,
-) -> bool {
-    let reads =
-        |inst: &Inst| inst.operands.iter().any(|operand| matches!(operand, Operand::Use(Reg::Virt(u)) if *u == v));
-    let writes = |inst: &Inst| {
-        inst.operands
-            .iter()
-            .any(
-                |operand| matches!(
-                    operand,
-                    Operand::Def(Reg::Phys(q)) if T::root(*q) == T::root(p)
-                ),
-            )
-    };
-    if function
-        .blocks
-        .iter()
-        .flat_map(|block| &block.phis)
-        .any(|phi| phi.incoming.iter().any(|(_, r)| *r == Reg::Virt(v)))
-    {
-        return true;
-    }
-    // the last use of `v` in each block, and the blocks `v` is live into
-    let mut last_use = vec![None; function.blocks.len()];
-    let mut live_in = vec![false; function.blocks.len()];
-    let mut work = Vec::new();
-    for (b, block) in function.blocks.iter().enumerate() {
-        for (i, inst) in block.insts.iter().enumerate() {
-            if reads(inst) {
-                last_use[b] = Some(i);
-                if (b, i) != (copy_block, copy_at) && (b != copy_block || i < copy_at) && !live_in[b] {
-                    live_in[b] = true;
-                    work.push(b);
+thread_local! {
+    static MENTIONS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many instructions this thread read for the uses and writes
+/// [`fold_reserved_copies`] asks about: what a test counts to see that one
+/// reading serves every copy.
+pub fn mentions_read() -> usize {
+    MENTIONS_READ.with(std::cell::Cell::get)
+}
+
+/// Where the candidates of [`fold_reserved_copies`] are used and the registers
+/// they copy are written, from one reading of the function.
+struct Mentions {
+    /// The block and instruction of each use of a candidate, in order.
+    uses: HashMap<u32, Vec<(usize, usize)>>,
+    in_phi: HashSet<u32>,
+    /// By root and block, the instructions that write the register, in order.
+    writes: HashMap<RegId, HashMap<usize, Vec<usize>>>,
+}
+
+impl Mentions {
+    fn of<T: Target>(
+        function: &MFunction<T::Class>,
+        candidates: &HashMap<u32, (usize, usize, RegId)>,
+    ) -> Self {
+        let mut found = Mentions { uses: HashMap::default(), in_phi: HashSet::default(), writes: HashMap::default() };
+        for (_, _, p) in candidates.values() {
+            found.writes.entry(T::root(*p)).or_default();
+        }
+        for (b, block) in function.blocks.iter().enumerate() {
+            for (_, register) in block.phis.iter().flat_map(|phi| &phi.incoming) {
+                if let Reg::Virt(v) = register {
+                    found.in_phi.insert(*v);
+                }
+            }
+            MENTIONS_READ.with(|count| count.set(count.get() + block.insts.len()));
+            for (i, inst) in block.insts.iter().enumerate() {
+                for operand in &inst.operands {
+                    match operand {
+                        Operand::Use(Reg::Virt(v)) if candidates.contains_key(v) => {
+                            found.uses.entry(*v).or_default().push((b, i));
+                        }
+                        Operand::Def(Reg::Phys(q)) => {
+                            if let Some(blocks) = found.writes.get_mut(&T::root(*q)) {
+                                blocks.entry(b).or_default().push(i);
+                            }
+                        }
+                        _ => {}
+                    }
                 }
             }
         }
+        found
     }
-    while let Some(b) = work.pop() {
-        for &before in &predecessors[b] {
-            if before != copy_block && !live_in[before] {
-                live_in[before] = true;
-                work.push(before);
-            }
-        }
-    }
-    for (b, block) in function.blocks.iter().enumerate() {
-        let live_out = successors[b].iter().any(|&to| live_in[to]);
-        let from = if b == copy_block { copy_at + 1 } else { 0 };
-        let to = if live_out {
-            block.insts.len()
-        } else if live_in[b] || b == copy_block {
-            last_use[b].map_or(from, |last| (last + 1).max(from))
-        } else {
-            continue;
-        };
-        if block.insts.get(from..to).is_some_and(|range| range.iter().any(writes)) {
+
+    /// Whether one of `writes` stands between the copy at `(copy_block,
+    /// copy_at)` that defines `v` and a use of `v`. A use in a phi counts as
+    /// written: the edge's end is not placed here.
+    fn written_in_live_range(
+        &self,
+        v: u32,
+        (copy_block, copy_at): (usize, usize),
+        writes: &HashMap<usize, Vec<usize>>,
+        successors: &[Vec<usize>],
+        predecessors: &[Vec<usize>],
+    ) -> bool {
+        if self.in_phi.contains(&v) {
             return true;
         }
+        // the last use of `v` in each block, and the blocks `v` is live into
+        let mut last_use: HashMap<usize, usize> = HashMap::default();
+        let mut live_in: HashSet<usize> = HashSet::default();
+        let mut work = Vec::new();
+        for &(b, i) in self.uses.get(&v).into_iter().flatten() {
+            last_use.insert(b, i);
+            if (b != copy_block || i < copy_at) && live_in.insert(b) {
+                work.push(b);
+            }
+        }
+        while let Some(b) = work.pop() {
+            work.extend(
+                predecessors[b].iter().copied().filter(|&before| before != copy_block && live_in.insert(before)),
+            );
+        }
+        // a block `v` is live out of is the copy's or one it is live into
+        let elsewhere = live_in.iter().copied().filter(|&b| b != copy_block);
+        elsewhere
+            .chain([copy_block])
+            .any(
+                |b| {
+                    let Some(written) = writes.get(&b) else { return false };
+                    let from = if b == copy_block { copy_at + 1 } else { 0 };
+                    let first = written.partition_point(|&at| at < from);
+                    let live_out = successors[b].iter().any(|to| live_in.contains(to));
+                    written.get(first).is_some_and(|&at| live_out || last_use.get(&b).is_some_and(|&last| at <= last))
+                },
+            )
     }
-    false
 }
 
 /// A node of the interference graph: a virtual register, or a physical one by
