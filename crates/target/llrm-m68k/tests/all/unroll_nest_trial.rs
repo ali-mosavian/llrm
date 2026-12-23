@@ -62,6 +62,17 @@ fn the_trials_kept_side_is_lowered_once() {
     assert_eq!(llrm_m68k::driver::lowerings() - before, 2, "one function, lowered with and without the unroll");
 }
 
+/// Each trial's build read the module's text again: 4% of the instructions of
+/// an arm64 -Os compile of 126 C modules, 2% of a 68000 one.
+#[test]
+fn a_trials_builds_read_the_module_once() {
+    use llrm_mir::counts::{Event, get};
+    let before = get(Event::ModulesParsed);
+    let out = assembly(NEST, cpu_of("68020").unwrap(), Level::O2).expect("compiles");
+    assert!(!out.contains("tbl"), "premise: the unroll was tried:\n{out}");
+    assert_eq!(get(Event::ModulesParsed) - before, 1, "times the text was read");
+}
+
 /// One function of mul_constants: 200 trips of constants only. -O2 ran the loop
 /// with a `__mulsi3` call a trip where -O1 returned the constant.
 const FOLDS: &str = "target datalayout = \"E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16\"
