@@ -124,13 +124,13 @@ fn test_guarded_a_chain_that_adds_live_values_stays() {
     assert!(text.split_once("inner:").expect("inner").0.contains("%i.next = "), "{text}");
 }
 
-/// An operand whose only other use ran before the loops is not live across
-/// them: counted as live, a two-operand sum moved and cost a register.
+/// Operands whose only other uses ran before the loops are not live across
+/// them: counted as live, the sum moved and cost two registers.
 #[test]
 fn test_guarded_a_use_before_the_loop_keeps_nothing_alive() {
-    let text = summed()
-        .replace("  %x = load i32, ptr @g\n", "")
-        .replace("b0:\n", "b0:\n  %x = load i32, ptr @g\n  store i32 %x, ptr @h\n");
+    let before =
+        "b0:\n  %x = load i32, ptr @g\n  %y = load i32, ptr @h\n  store i32 %x, ptr @h\n  store i32 %y, ptr @g\n";
+    let text = summed().replace("  %x = load i32, ptr @g\n  %y = load i32, ptr @h\n", "").replace("b0:\n", before);
     let mut guarded = parsed(&text);
     sunk_under(&mut guarded, InvariantSink::Guarded);
     let text = printed(&guarded);
