@@ -84,6 +84,13 @@ fn _operands(ops: &str) -> Vec<&str> {
     if ops.is_empty() { Vec::new() } else { ops.split(',').map(str::trim).collect() }
 }
 
+fn _unpriced(
+    mnem: &str,
+    ops: &str,
+) -> ! {
+    panic!("the model has no price for {mnem} {ops}")
+}
+
 pub fn classify(
     mnem: &str,
     ops: &str,
@@ -261,7 +268,7 @@ pub fn classify(
         }
         return "alu_rr";
     }
-    "unknown"
+    _unpriced(mnem, ops)
 }
 
 /// Not everything can be issued one per cycle and forgotten. For these the
@@ -326,8 +333,8 @@ pub fn score(rows: &[Row]) -> (Totals, Vec<Detail>) {
 
     for (raw, mnem, ops) in rows {
         let kind = classify(mnem, ops, raw);
-        let mut c = COST.get(kind).unwrap_or(&COST["unknown"]).to_vec();
-        let mut lat = LATENCY.get(kind).unwrap_or(&LATENCY["unknown"]).to_vec();
+        let mut c = COST.get(kind).unwrap_or_else(|| _unpriced(mnem, ops)).to_vec();
+        let mut lat = LATENCY.get(kind).unwrap_or_else(|| _unpriced(mnem, ops)).to_vec();
         let mut notes = Vec::new();
         let a = _operands(ops);
         let mut srcs = regs_of(ops);

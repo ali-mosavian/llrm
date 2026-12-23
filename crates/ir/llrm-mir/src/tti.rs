@@ -3865,6 +3865,12 @@ pub trait Tti {
         InvariantSink::Always
     }
 
+    /// `TargetLowering::preferSelectsOverBooleanArithmetic` of a scalar: the
+    /// price of `scmp`/`ucmp` is two selects, not two extensions and a `sub`.
+    fn prefers_selects_over_boolean_arithmetic(&self) -> bool {
+        false
+    }
+
     /// Whether InstCombine makes `scmp`/`ucmp` of a select chain
     /// (`foldSelectToCmp`). The pin does so on every target.
     /// DEVIATE (2026-11-07, owner wasm, exit 2026-11-21): off by default; on,
