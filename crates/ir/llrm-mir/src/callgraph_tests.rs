@@ -156,3 +156,35 @@ b0:
     let named = crate::callgraph::addressed(&listed);
     assert!(named.contains(&id(&listed, "leaf")), "an indirect call's list still names its callees");
 }
+
+/// An entry weight counted from the plain calls alone would lose the calls of
+/// a callee by an `invoke` or with other arguments than it takes: `callers`
+/// has them all, in the body's order, where `direct_calls` refuses the callee.
+#[test]
+fn callers_has_the_calls_direct_calls_refuses_in_the_bodys_order() {
+    let module = parse::module(
+        "define void @leaf(i32 %x) {
+b0:
+  ret void
+}
+
+define void @caller() {
+b0:
+  call void @leaf(i32 1)
+  call void @leaf()
+  call void @leaf(i32 2)
+  invoke void @leaf(i32 3) to label %b1 unwind label %b1
+b1:
+  ret void
+}
+",
+    )
+    .expect("parses");
+    let (leaf, caller) = (id(&module, "leaf"), id(&module, "caller"));
+    let function = module.global(caller).function().expect("a function");
+    let body: Vec<_> = function.walk().map(|(_, inst)| (caller, inst)).take(4).collect();
+    assert_eq!(crate::callgraph::callers(&module)[&leaf], body);
+    let direct = crate::callgraph::direct_calls(&module);
+    assert_eq!(direct.sites[&leaf], [body[0], body[2]]);
+    assert!(direct.refused.contains(&leaf));
+}
