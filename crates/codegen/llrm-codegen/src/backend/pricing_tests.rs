@@ -34,6 +34,14 @@ fn test_memory_inc_dec_neg_are_priced_as_a_read_modify_write() {
     }
 }
 
+/// The scheduler took an instruction form it had no price for as two clocks.
+#[test]
+#[should_panic(expected = "no price for cbw")]
+fn test_the_scheduler_refuses_a_form_with_no_price() {
+    let what = ir::Semantics { name: Some("cbw".into()), ..ir::Semantics::new(ir::Operation::Extend) };
+    schedule::_form(&lir::Insn::new(0, Some((0, 0)), Some(what), vec![], vec![]));
+}
+
 #[test]
 fn test_scalar_double_shifts_use_the_integer_shift_price() {
     for mnemonic in ["shld", "shrd"] {
