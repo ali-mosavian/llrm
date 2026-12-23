@@ -325,9 +325,7 @@ impl X86InstrInfo<'_> {
         reg: u32,
         cell: &Mem,
     ) -> bool {
-        let part = |held: &Held| held.width < cell.width && !self.write_zero_extends(held.width, cell.width);
-        let mut dests = one.what.iter().flat_map(|what| &what.dests);
-        dests.any(|loc| matches!(loc, Loc::Held(held) if held.value == reg && part(held)))
+        defined_widths(one, reg).any(|width| width < cell.width && !self.write_zero_extends(width, cell.width))
     }
 }
 
@@ -776,6 +774,22 @@ pub(crate) fn _with<F: FnOnce(&mut Insn)>(
     let mut made = one.clone();
     change(&mut made);
     Arc::new(made)
+}
+
+/// The widths `one` defines `reg` at.
+pub(crate) fn defined_widths(
+    one: &Insn,
+    reg: u32,
+) -> impl Iterator<Item = u32> {
+    one.what
+        .iter()
+        .flat_map(|what| &what.dests)
+        .filter_map(
+            move |loc| match loc {
+                Loc::Held(held) if held.value == reg => Some(held.width),
+                _ => None,
+            },
+        )
 }
 
 /// How wide this instruction reads or writes the value, defaulting to a word.

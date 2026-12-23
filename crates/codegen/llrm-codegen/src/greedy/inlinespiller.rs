@@ -69,7 +69,7 @@ use llrm_lir::registers::{RegId, Regs};
 use super::greedy::{SpillContext, Spiller};
 use super::liverangeedit::{LiveRangeEdit, NoDelegate};
 use super::matrix::LiveRegMatrix;
-use super::tii::TargetInstrInfo;
+use super::tii::{TargetInstrInfo, defined_widths};
 use crate::backend::frame::FrameInfo;
 use crate::liveness::liveintervals::LiveIntervals;
 use crate::liveness::liverange::{LiveRange, Vn};
@@ -796,7 +796,7 @@ impl<'a> InlineSpiller<'a> {
         // its destination was named with.)
         let before = lis.indexes.get_instruction_index(members[0]).get_base_index();
         let partial = lis.interval(reg).live_at(&before)
-            && old.iter().any(|one| !one.spill_reload && written_narrower(one, reg, cell_width));
+            && old.iter().any(|one| !one.spill_reload && defined_widths(one, reg).any(|width| width < cell_width));
         let reads = partial || old.iter().any(|one| one.uses.contains(&reg));
         let writes = old.iter().any(|one| one.defines.contains(&reg));
         let renamed: Vec<Arc<Insn>> =
@@ -1250,26 +1250,6 @@ fn copy_at_width(
             ..what.clone()
         });
     })
-}
-
-/// Whether `one` writes only part of `reg` (its def narrower than the cell).
-fn written_narrower(
-    one: &Insn,
-    reg: u32,
-    width: u32,
-) -> bool {
-    one.what
-        .as_ref()
-        .is_some_and(
-            |what| what.dests
-                .iter()
-                .any(
-                    |loc| matches!(
-                        loc,
-                        Loc::Held(held) if held.value == reg && held.width < width
-                    ),
-                ),
-        )
 }
 
 // Registers a spill worked out the interval of without making them.
