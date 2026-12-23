@@ -22,19 +22,35 @@ pub struct Key {
     pub settings: String,
 }
 
-struct Entry<T, R> {
-    key: Key,
+/// The inputs a memo keeps a result by.
+pub trait Inputs: Sized + 'static {
+    /// Each input's name and whether two keys agree in it, the cheapest first;
+    /// keys that agree in all are one.
+    const PARTS: &'static [(&'static str, fn(&Self, &Self) -> bool)];
+}
+
+impl Inputs for Key {
+    const PARTS: &'static [(&'static str, fn(&Self, &Self) -> bool)] = &[
+        ("text", |a, b| a.text == b.text),
+        ("surroundings", |a, b| a.surroundings == b.surroundings),
+        ("settings", |a, b| a.settings == b.settings),
+    ];
+}
+
+struct Entry<T, R, K> {
+    key: K,
     reads: Vec<R>,
     made: T,
 }
 
 /// Each function's lowerings by name, one per distinct input; `T` the
-/// target's lowered function, `R` one read of another function's facts.
-pub struct Memo<T, R> {
-    entries: RefCell<HashMap<String, Vec<Entry<T, R>>>>,
+/// target's lowered function, `R` one read of another function's facts, `K`
+/// what it is made from.
+pub struct Memo<T, R, K = Key> {
+    entries: RefCell<HashMap<String, Vec<Entry<T, R, K>>>>,
 }
 
-impl<T, R> Default for Memo<T, R> {
+impl<T, R, K> Default for Memo<T, R, K> {
     fn default() -> Self {
         Self { entries: RefCell::new(HashMap::default()) }
     }
@@ -65,41 +81,35 @@ pub struct Lowered<T, R> {
     pub taken: bool,
 }
 
-impl<T, R> Memo<T, R> {
+impl<T, R, K: Inputs> Memo<T, R, K> {
     /// The first part of `key` no earlier lowering of `name` has, for
     /// `LLRM_DEBUG=reuse`.
     fn differs(
         &self,
         name: &str,
-        key: &Key,
+        key: &K,
         stands: &impl Fn(&R) -> bool,
     ) -> &'static str {
         let entries = self.entries.borrow();
         let Some(mut left) = entries.get(name).map(|all| all.iter().collect::<Vec<_>>()) else { return "all" };
-        let parts: [(&'static str, &dyn Fn(&Entry<T, R>) -> bool); 4] = [
-            ("text", &|one| one.key.text == key.text),
-            ("surroundings", &|one| one.key.surroundings == key.surroundings),
-            ("settings", &|one| one.key.settings == key.settings),
-            ("reads", &|one| one.reads.iter().all(stands)),
-        ];
-        for (part, same) in parts {
-            left.retain(|one| same(one));
+        for (part, same) in K::PARTS {
+            left.retain(|one| same(&one.key, key));
             if left.is_empty() {
                 return part;
             }
         }
-        "nothing"
+        if left.iter().any(|one| one.reads.iter().all(stands)) { "nothing" } else { "reads" }
     }
 }
 
-impl<T: Clone, R: Clone> Memo<T, R> {
+impl<T: Clone, R: Clone, K: Inputs> Memo<T, R, K> {
     /// `name` under `key`: an earlier lowering whose reads `stands` still
     /// holds for, or `make`'s (the lowering and the reads it made). Under
     /// `LLRM_MEMO_VERIFY`, a take is made again and checked by `same`.
     pub fn lowered(
         &self,
         name: &str,
-        key: Key,
+        key: K,
         stands: impl Fn(&R) -> bool,
         same: impl Fn(&T, &T) -> bool,
         make: impl FnOnce() -> Result<(T, Vec<R>), String>,
@@ -114,7 +124,9 @@ impl<T: Clone, R: Clone> Memo<T, R> {
             .get(name)
             .and_then(
                 |all| all.iter()
-                    .find(|entry| entry.key == key && entry.reads.iter().all(&stands))
+                    .find(|entry| {
+                        K::PARTS.iter().all(|(_, same)| same(&entry.key, &key)) && entry.reads.iter().all(&stands)
+                    })
                     .map(|entry| (entry.made.clone(), entry.reads.clone())),
             );
         if let Some((made, reads)) = found {

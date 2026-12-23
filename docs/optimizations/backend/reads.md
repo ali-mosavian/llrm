@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/reads.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/reads.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/reads.rs sha256:5c59a0b35211186e60e63cd2e891c8f73a963ad5edbfffdd7ce0bdbe036a6814 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/reads.rs sha256:5f39be17e0cd24d20ecfcbe9ad482fad3d71f58b1eb4caf79d52c7008d747b77 -->
 
 # reads
 
@@ -16,7 +16,7 @@ build only where every read gives the same answer again (`Read::stands`).
 
 ## Used by
 `assemble::kept`, which every assembly of an -Os trial lowers through: the
-function, and its selection alone.
+function, its selection alone, and the machine phases from a selection.
 
 ## Example
 `f` calls `g`. A trial changes `g`'s body so it writes `cx`; `f`'s text and

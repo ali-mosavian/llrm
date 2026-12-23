@@ -286,6 +286,22 @@ impl<T> std::fmt::Debug for Derived<T> {
 }
 
 impl LirBody {
+    /// Whether each instruction says to a debugger what `other`'s does: what
+    /// `==` leaves out ([`DebugTags`]).
+    #[must_use]
+    pub fn tagged_as(
+        &self,
+        other: &Self,
+    ) -> bool {
+        let tags = |body: &Self| {
+            body.insns()
+                .iter()
+                .map(|one| (one.debug.defines.clone(), one.debug.before.clone(), one.debug.slot))
+                .collect::<Vec<_>>()
+        };
+        tags(self) == tags(other)
+    }
+
     /// One more than the largest value the body names or its owner has
     /// ([`LirBody::value_floor`]), or one
     /// (`MachineRegisterInfo::createVirtualRegister`'s next number).

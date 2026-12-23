@@ -11,7 +11,7 @@
 //!
 //! # Used by
 //! `assemble::kept`, which every assembly of an -Os trial lowers through: the
-//! function, and its selection alone.
+//! function, its selection alone, and the machine phases from a selection.
 //!
 //! # Example
 //! `f` calls `g`. A trial changes `g`'s body so it writes `cx`; `f`'s text and
