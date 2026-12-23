@@ -260,7 +260,8 @@ fn lowered_trying(
     let _ = trial::take_refused();
     trial::clear_nested();
     let memo: Rc<crate::lowered::Memo> = Rc::default();
-    let mut base = lowered_once(text, cpu, level, dump, policy)?;
+    let read = program_for(text, cpu)?;
+    let mut base = lowered_once(&read, cpu, level, dump, policy)?;
     let backend = Options { code_model: model_of(&base, backend.code_model)?, ..backend };
     let (mut noted, mut units) = trial::take();
     let mut refused_sites = trial::take_refused();
@@ -305,15 +306,15 @@ fn lowered_trying(
                 trial::with_kept_loop_calls(|| {
                     if hint_kept {
                         trial::with_kept_hinted_calls(|| {
-                            trial::with_kept_negative_calls(|| lowered_once(text, cpu, level, None, policy))
+                            trial::with_kept_negative_calls(|| lowered_once(&read, cpu, level, None, policy))
                         })
                     } else {
-                        lowered_once(text, cpu, level, None, policy)
+                        lowered_once(&read, cpu, level, None, policy)
                     }
                 })
             } else {
                 trial::with_kept_hinted_calls(|| {
-                    trial::with_kept_negative_calls(|| lowered_once(text, cpu, level, None, policy))
+                    trial::with_kept_negative_calls(|| lowered_once(&read, cpu, level, None, policy))
                 })
             };
             if let Ok(other) = other {
@@ -377,7 +378,7 @@ fn lowered_trying(
     if small && is_program && (!sites.is_empty() || !outlined.is_empty()) {
         let built = |refused: &[trial::Site], accepted: &[trial::Site]| {
             let module = trial::with_inlined(refused, || {
-                trial::with_outlined(accepted, || lowered_once(text, cpu, level, None, policy))
+                trial::with_outlined(accepted, || lowered_once(&read, cpu, level, None, policy))
             });
             let notes = trial::take();
             let _ = (trial::take_refused(), trial::take_accepted());
@@ -503,7 +504,7 @@ fn lowered_trying(
             trial::with_inlined(&inlined, || {
                 trial::with_outlined(&kept_outlined, || {
                     trial::with(if refuse_nests { limit_without_nests.unwrap_or(limit) } else { limit }, || {
-                        lowered_once(text, cpu, level, None, policy)
+                        lowered_once(&read, cpu, level, None, policy)
                     })
                 })
             })
@@ -557,16 +558,16 @@ fn lowered_trying(
     }
 }
 
-/// `text` through the shared mid-end, the expansions m68k needs, and the
+/// `read` through the shared mid-end, the expansions m68k needs, and the
 /// module's own mid-end, once: what both the assembly and the object print.
 fn lowered_once(
-    text: &str,
+    read: &Program,
     cpu: Cpu,
     level: Level,
     dump: Option<&std::path::Path>,
     policy: &Policy,
 ) -> Result<Module, String> {
-    let mut program = program_for(text, cpu)?;
+    let mut program = read.clone();
     policy.mark(&mut program)?;
     let mut options =
         MidEnd { library: c_library(), lower_switches: !crate::dagisel::function::SWITCHES_IN_DAG, ..level.mid_end() };

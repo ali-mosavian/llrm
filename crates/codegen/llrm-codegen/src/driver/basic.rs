@@ -1072,6 +1072,7 @@ pub fn assembled(
             libcalls: &options.libcalls,
             // The main body's frame is static and a naked one has none.
             reserves_call_frame: id != main && super::framed(module, id) && matches!(frame, Frame::Own),
+            keys: None,
         };
         let (procedure, landing, statics) =
             llrm_support::debug::in_function(module.global(id).name.as_deref().unwrap_or_default(), || {

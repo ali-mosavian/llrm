@@ -147,6 +147,7 @@
 
 use std::collections::BTreeSet;
 
+use llrm_analysis::entryweight::Frequencies;
 use llrm_mir::context::{ConstantId, ConstantKind, Context, GlobalId};
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::dense::{IdMap, IdSet};
@@ -3695,8 +3696,9 @@ fn caller_entry_weight(
     layout: &DataLayout,
     function: GlobalId,
     addressed: &BTreeSet<GlobalId>,
+    frequencies: &Frequencies,
 ) -> f64 {
-    llrm_analysis::entryweight::entry_weight(module, layout, function, addressed)
+    llrm_analysis::entryweight::entry_weight(module, layout, function, addressed, frequencies)
 }
 
 fn caller_global_name(
@@ -3871,6 +3873,7 @@ pub fn sites(
         tti,
         decided,
         None,
+        &Frequencies::default(),
     )
 }
 
@@ -3892,11 +3895,12 @@ pub fn sites_with_trials(
     tti: Option<&dyn llrm_mir::tti::Tti>,
     mut decided: Option<&mut Vec<(InstId, GlobalId, InlineCost)>>,
     mut trials: Option<&mut llrm_support::hash::SparseIdMap<InstId, crate::inline::Candidate>>,
+    held: &Frequencies,
 ) -> llrm_support::hash::SparseIdMap<InstId, crate::inline::Candidate> {
     let mut out = llrm_support::hash::SparseIdMap::default();
     let GlobalKind::Function(caller) = &module.global(caller_id).kind else { return out };
-    let context = DecideContext { counts, addressed, recursive, params, size, always_only, tti };
-    let frequencies = caller_frequencies(module, layout, caller);
+    let context = DecideContext { counts, addressed, recursive, params, size, always_only, tti, frequencies: held };
+    let frequencies = held.of(module, layout, caller_id, caller);
     // The calls to each callee here: a private callee all of whose calls are
     // here goes with the last one inlined.
     let mut here: llrm_support::hash::IndexMap<GlobalId, i64> = Default::default();
@@ -3988,6 +3992,8 @@ pub struct DecideContext<'a> {
     /// `-fno-inline-functions`: only `alwaysinline` is inlined.
     pub always_only: bool,
     pub tti: Option<&'a dyn llrm_mir::tti::Tti>,
+    /// The frequencies of the module's functions, kept from site to site.
+    pub frequencies: &'a Frequencies,
 }
 
 thread_local! {
@@ -4030,7 +4036,7 @@ fn other_sites_inline(
         if calls.is_empty() {
             continue;
         }
-        let frequencies = caller_frequencies(module, layout, other);
+        let frequencies = context.frequencies.of(module, layout, other_id, other);
         for one in calls {
             let inlined = decide(module, layout, other_id, one, context, &frequencies, None, &Default::default())
                 .is_some_and(|decision| {
@@ -4077,7 +4083,7 @@ pub fn decide(
     if callee.layout().is_empty() || callee_id == caller_id || !crate::inline::copyable(module, callee) {
         return None;
     }
-    let entry_weight = || caller_entry_weight(module, layout, caller_id, context.addressed);
+    let entry_weight = || caller_entry_weight(module, layout, caller_id, context.addressed, context.frequencies);
     let calls_left = context.counts.get(&callee_id).map(|count| count - taken.get(&callee_id).copied().unwrap_or(0));
     let mut site = Site {
         module,

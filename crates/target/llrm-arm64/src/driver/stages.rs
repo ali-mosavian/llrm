@@ -3,6 +3,8 @@
 //! read, so a trial that changes only a later stage takes the earlier ones as
 //! they were built. A build that writes the stages takes none.
 
+use std::cell::OnceCell;
+
 use llrm_mir::program::Program;
 use llrm_transforms::trial::{self, Reuse, Site};
 
@@ -48,6 +50,7 @@ pub(super) struct Stages<'a> {
     level: Level,
     debug: bool,
     refuse_aliases: bool,
+    read: OnceCell<Program>,
     after_mid_end: Reuse<MidEnd, Program>,
     after_merge: Reuse<(MidEnd, bool), Program>,
 }
@@ -66,6 +69,7 @@ impl<'a> Stages<'a> {
             level,
             debug,
             refuse_aliases,
+            read: OnceCell::new(),
             after_mid_end: Reuse::default(),
             after_merge: Reuse::default(),
         }
@@ -93,7 +97,11 @@ impl<'a> Stages<'a> {
         })
     }
 
+    /// The program as its text states it, read once for every build.
     fn parsed(&self) -> Result<Program, String> {
+        if let Some(read) = self.read.get() {
+            return Ok(read.clone());
+        }
         let mut program = program(self.text, self.platform)?;
         if self.refuse_aliases {
             // The text carries no alias: refuse it rather than drop the symbol.
@@ -102,7 +110,7 @@ impl<'a> Stages<'a> {
         if self.debug {
             llrm_mir::dbgimport::types_and_globals(&mut program.modules[0]);
         }
-        Ok(program)
+        Ok(self.read.get_or_init(|| program).clone())
     }
 
     fn optimized(

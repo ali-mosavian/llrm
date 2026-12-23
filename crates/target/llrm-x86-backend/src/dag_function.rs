@@ -1558,7 +1558,13 @@ fn selected_in(
     // callers: a block of a function called from a loop runs more than once
     // per call of the function. One where there is none to count.
     let entry_weight = if hot_mul {
-        llrm_analysis::entryweight::entry_weight(module, &layout, id, &llrm_mir::callgraph::addressed(module))
+        llrm_analysis::entryweight::entry_weight(
+            module,
+            &layout,
+            id,
+            &llrm_mir::callgraph::addressed(module),
+            &Default::default(),
+        )
     } else {
         1.0
     };

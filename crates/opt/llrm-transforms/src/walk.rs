@@ -417,6 +417,9 @@ impl ProgramPass for Walk {
             // What argument promotion reads of each body, kept across
             // components.
             let mut promotion = crate::argpromotion::PromotionIndex::default();
+            // What the inliner reads of each body's flow, kept from site to
+            // site.
+            let frequencies = llrm_analysis::entryweight::Frequencies::default();
             for members in components {
                 // The members of a component spliced and not yet simplified,
                 // with the calls each holds.
@@ -483,6 +486,7 @@ impl ProgramPass for Walk {
                                             || (!self.speed_rate && tti.inline_trials_at_o1())
                                     }))
                                     .then_some(&mut trials),
+                                    &frequencies,
                                 )
                             };
                             let mut constant = constant;
@@ -852,6 +856,7 @@ impl ProgramPass for Walk {
                                             Some(tti),
                                             Some(&mut seen),
                                             None,
+                                            &frequencies,
                                         );
                                         if remarks {
                                             for (call, callee, cost) in &seen {
@@ -1209,6 +1214,7 @@ impl ProgramPass for Walk {
                                                 &program.layout,
                                                 id,
                                                 &addressed,
+                                                &frequencies,
                                             );
                                             calls.iter().all(|one| {
                                                 site_frequencies.get(one).copied().unwrap_or(1.0) * entry <= 1.0

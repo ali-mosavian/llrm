@@ -25,6 +25,7 @@ use crate::types::{FloatKind, StructBody, Type, TypeId};
 type Parsed<T> = Result<T, ParseError>;
 
 pub fn module(text: &str) -> Parsed<Module> {
+    crate::counts::bump(crate::counts::Event::ModulesParsed);
     let mut parser = Parser::new(lex(text)?);
     parser.prescan()?;
     parser.top_level()?;

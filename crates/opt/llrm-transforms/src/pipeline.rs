@@ -744,7 +744,8 @@ impl FunctionPass for Together {
         let mut changed = false;
         let mut cfg = true;
         for part in &mut self.parts {
-            let preserved = llrm_mir::passes::run_checked(part.as_mut(), unit, analyses);
+            let preserved =
+                llrm_mir::passes::spanned(part.name(), || llrm_mir::passes::run_checked(part.as_mut(), unit, analyses));
             if !preserved.are_all_preserved() {
                 changed = true;
                 cfg &= preserved.cfg_preserved();
@@ -755,6 +756,78 @@ impl FunctionPass for Together {
             (false, _) => PreservedAnalyses::all(),
             (true, true) => PreservedAnalyses::none().preserve_cfg(),
             (true, false) => PreservedAnalyses::none(),
+        }
+    }
+}
+
+/// The function passes between two module passes, all of them over one function
+/// before the next, as the pin's code generation runs its own
+/// (`FPPassManager::runOnFunction`): one result an -Os trial's builds take from
+/// an earlier one ([`crate::reuse`]).
+#[derive(Default)]
+struct List(Vec<Box<dyn FunctionPass>>);
+
+impl List {
+    fn add(
+        &mut self,
+        pass: impl FunctionPass + 'static,
+    ) {
+        self.0.push(Box::new(pass));
+    }
+
+    /// The list as `name` in `manager`; pass by pass where each one is
+    /// observed.
+    fn close(
+        self,
+        name: &'static str,
+        manager: &mut PassManager,
+        applied: &Applied,
+    ) {
+        if manager.observes_each_pass() {
+            self.0.into_iter().for_each(|pass| manager.add_boxed(pass));
+            return;
+        }
+        let names: Vec<_> = self.0.iter().map(|pass| pass.name()).collect();
+        let kept_as = format!("{name} {names:?} {:?}", applied.options).into();
+        manager.add(Kept { list: Together { name, parts: self.0 }, kept_as });
+    }
+}
+
+/// A closed [`List`].
+struct Kept {
+    list: Together,
+    kept_as: std::rc::Rc<str>,
+}
+
+impl FunctionPass for Kept {
+    fn name(&self) -> &'static str {
+        self.list.name()
+    }
+
+    fn parts(&self) -> Vec<&'static str> {
+        self.list.parts()
+    }
+
+    fn translations(&self) -> Vec<&'static str> {
+        self.list.translations()
+    }
+
+    fn adds_memory_operations(&self) -> bool {
+        self.list.adds_memory_operations()
+    }
+
+    fn reads(&self) -> llrm_mir::footprint::Footprint {
+        self.list.reads()
+    }
+
+    fn run(
+        &mut self,
+        unit: &mut Unit,
+        analyses: &mut Analyses,
+    ) -> PreservedAnalyses {
+        match crate::reuse::joined(unit.context) {
+            Some(runs) => runs.run(&self.kept_as, unit, analyses, |unit, analyses| self.list.run(unit, analyses)),
+            None => self.list.run(unit, analyses),
         }
     }
 }
@@ -2123,22 +2196,23 @@ fn llc_side(
     // (WebAssemblyTargetMachine.cpp#L329): LSR and CodeGenPrepare see the
     // switch, not the `indirectbr`.
     expand_indirect_br(manager, program);
+    let mut list = List::default();
     // `AArch64PassConfig::addIRPasses`, after AtomicExpand and before LSR.
     if applied.options.atomic_cfg_tidy && applied.options.simplifycfg {
-        manager.add(simplifycfg::SimplifyCfg { options: simplifycfg::Options::ATOMIC_TIDY });
+        list.add(simplifycfg::SimplifyCfg { options: simplifycfg::Options::ATOMIC_TIDY });
     }
     // DEVIATE LATE-MEMCPYOPT-SIZE (owner x86-m32, exit 2027-03-13): the pin
     // runs MemCpyOpt once, before the sink and the phi folds that leave a
     // compound literal as `memset(tmp); ...; memcpy(dst, tmp)`; run again, the
     // copy is a memset of `dst` and `tmp` is dead.
     if applied.options.prefers_size() && program.target.tti().is_some_and(|tti| tti.late_memcpyopt_at_size()) {
-        manager.add(memcpyopt::MemCpyOpt);
-        manager.add(deadstore::DeadStoreElimination);
+        list.add(memcpyopt::MemCpyOpt);
+        list.add(deadstore::DeadStoreElimination);
     }
     // Before LSR: a factor of two or a scale the product carries still shows as
     // a shift.
     if applied.options.wanted("fixednarrow") {
-        manager.add(fixednarrow::FixedNarrow);
+        list.add(fixednarrow::FixedNarrow);
     }
     // llvm-mos's late loop optimizations: MOSIndexIV, then IndVarSimplify
     // (MOSTargetMachine.cpp), before LSR, for a target with an index width.
@@ -2149,73 +2223,73 @@ fn llc_side(
         && !llrm_support::env_flag!("LLRM_NO_LATE_INDEX_IV")
         && program.target.tti().is_some_and(|tti| tti.index_iv_width().is_some())
     {
-        manager.add(loopsimplify::LoopSimplify);
-        manager.add(lcssa::LoopClosedSSA);
-        manager.add(mosindexiv::MosIndexIv);
-        manager.add(loopsimplify::LoopSimplify);
-        manager.add(lcssa::LoopClosedSSA);
+        list.add(loopsimplify::LoopSimplify);
+        list.add(lcssa::LoopClosedSSA);
+        list.add(mosindexiv::MosIndexIv);
+        list.add(loopsimplify::LoopSimplify);
+        list.add(lcssa::LoopClosedSSA);
         if !llrm_support::env_flag!("LLRM_EXP_NO_LATE_INDVARS") {
-            manager.add(indvars::IndVars { lftr: indvars::lftr_default(), size: applied.options.prefers_size() });
+            list.add(indvars::IndVars { lftr: indvars::lftr_default(), size: applied.options.prefers_size() });
         }
-        manager.add(dead::Dead);
+        list.add(dead::Dead);
     }
     // Each loop's counters chosen once, on the loop the passes above leave.
     for pass in strength_slot(applied) {
-        manager.add_boxed(pass);
+        list.0.push(pass);
     }
     // `addIRPasses`: PartiallyInlineLibCalls follows LSR (the pin's
     // `-disable-partial-libcall-inlining` is `LLRM_NO_PARTIAL_LIBCALLS`).
     if applied.options.wanted("partialinline") && !llrm_support::env_flag!("LLRM_NO_PARTIAL_LIBCALLS") {
-        manager.add(partialinline::PartiallyInlineLibCalls);
+        list.add(partialinline::PartiallyInlineLibCalls);
     }
     // On the pointers LSR chose: a huge one a loop keeps in one window is far
     // there.
     if applied.options.wanted("window") {
-        manager.add(window::Window { size: applied.options.prefers_size() });
+        list.add(window::Window { size: applied.options.prefers_size() });
     }
     // A loop entered at its body runs it at least once: what it loads
     // unchanged may now leave it, as MachineLICM follows LLVM's LSR.
     if applied.options.wanted("hoist") && !llvm_motion(applied) {
-        manager.add(crate::licm::Licm { apply: true, speculate: true });
+        list.add(crate::licm::Licm { apply: true, speculate: true });
     }
     // After hoist, which would move a constant `gep` out of its loop.
     if applied.options.wanted("gepoffset") {
-        manager.add(gepoffset::GepOffset);
+        list.add(gepoffset::GepOffset);
     }
     // After gepoffset, which leaves the constant part of an address in its own
     // `gep`.
     if applied.options.wanted("gepbyteindex") {
-        manager.add(gepbyteindex::GepByteIndex);
+        list.add(gepbyteindex::GepByteIndex);
     }
     // After gvn's last partial redundancy elimination, which makes the phis it
     // sinks.
     // The pin's `addIRPasses` slot for SelectOptimize, before CodeGenPrepare;
     // SELOPT-C at the speed rate.
     if applied.options.prices_bytes() && applied.options.wanted("selectoptimize") {
-        manager.add(crate::selectoptimize::SelectOptimizePass { late: false });
+        list.add(crate::selectoptimize::SelectOptimizePass { late: false });
     }
     // The pin's `addIRPasses` slot for InterleavedAccess, after SelectOptimize.
     if applied.options.wanted("interleavedaccess") {
-        manager.add(crate::interleavedaccess_pass::InterleavedAccess);
+        list.add(crate::interleavedaccess_pass::InterleavedAccess);
     }
     // The pin's `addCodeGenPrepare` runs TypePromotion, then CodeGenPrepare.
     if applied.options.wanted("typepromotion") {
-        manager.add(typepromotion_pass::TypePromotion);
+        list.add(typepromotion_pass::TypePromotion);
     }
     // CodeGenPrepare's sinking: compares, masks, address phis and the address
     // arithmetic of a block's accesses, made in the block that uses them.
     if applied.options.wanted("cgpaddr") {
-        manager.add(cgpaddr::CgpAddr);
+        list.add(cgpaddr::CgpAddr);
     }
     // DEVIATE CB1 (owner x87, exit 2026-12-31): clock-priced, so not -Os.
     if !applied.options.prefers_size() && applied.options.wanted("cgpcondsplit") {
-        manager.add(crate::cgpcondsplit::CondSplit);
+        list.add(crate::cgpcondsplit::CondSplit);
     }
     // DEVIATE SELOPT-MINMAX (owner x86-m32-b, exit 2027-03-13; measured #10286
     // 2026-11-18: x_heapsort -O3 38,726 -> 35,085 clk, 378 -> 365 B; re-measure
     // by 2027-01-14): before the arms are sunk.
     if applied.options.prices_bytes() && applied.options.wanted("selectoptimize") {
-        manager.add(crate::selectoptimize::MinMaxToSelects);
+        list.add(crate::selectoptimize::MinMaxToSelects);
     }
     // DEVIATE CS2 (owner x86-m32, exit 2027-03-10), at the speed rate; and
     // DEVIATE SELBR-SPEED (owner m64, exit 2027-03-13), see
@@ -2224,18 +2298,18 @@ fn llc_side(
     if (applied.options.prices_bytes() || applied.options.for_size || selects_at_speed)
         && applied.options.wanted("cgpselectarms")
     {
-        manager.add(crate::cgpselect::SelectArms { size: applied.options.for_size });
+        list.add(crate::cgpselect::SelectArms { size: applied.options.for_size });
     }
     // DEVIATE SELECT-OPT-I486 (owner x86-m32, exit 2027-03-12): after the
     // arms are sunk, for a target without a conditional move.
     if applied.options.prices_bytes() && applied.options.wanted("selectoptimize") {
-        manager.add(crate::selectoptimize::SelectOptimizePass { late: true });
+        list.add(crate::selectoptimize::SelectOptimizePass { late: true });
     }
     // The branches `cgpselectarms` and the late `selectoptimize` made do not
     // exist when the pin's `CodeGenPrepare` runs (isel makes them), so an
     // address read on both sides of one is sunk again.
     if (applied.options.prices_bytes() || applied.options.for_size) && applied.options.wanted("cgpaddr") {
-        manager.add(cgpaddr::CgpAddrAfterBranches);
+        list.add(cgpaddr::CgpAddrAfterBranches);
     }
     // After cgpaddr, with the other passes that make the forms isel sees:
     // the pin's DAGCombiner makes one extending load for a load and its
@@ -2244,30 +2318,31 @@ fn llc_side(
     // `extload` makes one extending load of. gcc's `-fsplit-paths`: -O3 and
     // a target that asks (`Tti::split_paths_at_o3`).
     if applied.options.wanted("splitpaths") && unroll_level(&applied.options) >= 3 {
-        manager.add(splitpaths::SplitPaths);
+        list.add(splitpaths::SplitPaths);
     }
     if applied.options.wanted("ree") {
-        manager.add(ree::Ree);
+        list.add(ree::Ree);
     }
     if applied.options.wanted("extload") {
-        manager.add(extload::ExtLoad);
+        list.add(extload::ExtLoad);
     }
     // Last of the passes that reshape the body, as gcc's `pass_lower_switch`
     // follows its optimizations.
     if applied.options.switch_conversion && applied.options.wanted("switchconv") {
-        manager.add(switchlower::SwitchLower {
+        list.add(switchlower::SwitchLower {
             convert: true,
             jump_tables: applied.options.jump_tables,
             size: applied.options.prefers_size(),
         });
     }
     if applied.options.lower_switches && applied.options.wanted("switchlower") {
-        manager.add(switchlower::SwitchLower {
+        list.add(switchlower::SwitchLower {
             convert: false,
             jump_tables: applied.options.jump_tables,
             size: applied.options.prefers_size(),
         });
     }
+    list.close("llc-side", manager, applied);
     // The pin's last module pass (PassBuilderPipelines.cpp#L1714), after every
     // body is final.
     // `MergeFunctions`: off in the pin's pipeline; a target that wants it at
