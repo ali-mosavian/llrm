@@ -220,15 +220,41 @@ struct Left {
     pooled: (Vec<(Vec<u8>, i64)>, i64),
 }
 
-type Memo<T> = crate::backend::reuse::Memo<(T, Left), reads::Read>;
+type Memo<T, K = crate::backend::reuse::Key> = crate::backend::reuse::Memo<(T, Left), reads::Read, K>;
 
-/// What a compile's builds take from each other: a function machined, and its
-/// selection, which most trials of the machine phases leave as it was.
+/// What a compile's builds take from each other: a function machined, its
+/// selection, which most trials of the machine phases leave as it was, and what
+/// the phases made of a selection, which most trials of the IR make again.
 #[derive(Default)]
 struct Memos {
     machined: Memo<Machined>,
     staged: Memo<Staged>,
+    routed: Memo<Routed, Route>,
 }
+
+/// All that the machine phases start from, besides what they log as read
+/// ([`reads`]).
+struct Route {
+    from: Staged,
+    /// The constants `from` names, which it holds by id alone.
+    constants: Vec<(Vec<u8>, i64)>,
+    /// `constrain::narrowing`.
+    narrowing: bool,
+    settings: String,
+}
+
+impl crate::backend::reuse::Inputs for Route {
+    const PARTS: &'static [(&'static str, fn(&Self, &Self) -> bool)] = &[
+        ("narrowing", |a, b| a.narrowing == b.narrowing),
+        ("settings", |a, b| a.settings == b.settings),
+        ("constants", |a, b| a.constants == b.constants),
+        ("selection", |a, b| a.from.same_as(&b.from)),
+    ];
+}
+
+/// A function through the machine phases, and whether a cold read was given a
+/// copy on the way (`constrain::narrowed`).
+type Routed = (Machined, bool);
 
 thread_local! {
     /// The memo of the compile `memoized` runs, which every assembly in it
@@ -269,10 +295,10 @@ impl Keys {
 /// where the key and the reads stand; what it left behind is noted again either
 /// way. Second, whether the combiner left a chain in it; third, whether it was
 /// taken.
-fn kept<T: Clone>(
-    memo: impl Fn(&Memos) -> &Memo<T>,
+fn kept<T: Clone, K: crate::backend::reuse::Inputs>(
+    memo: impl Fn(&Memos) -> &Memo<T, K>,
     name: &str,
-    key: Option<crate::backend::reuse::Key>,
+    key: Option<K>,
     pool: &Rc<RefCell<Pool>>,
     target: &Target<'_>,
     same: impl Fn(&T, &T) -> bool,
@@ -1111,14 +1137,13 @@ pub fn machined(
     target: &Target<'_>,
 ) -> Result<Machined, String> {
     let first = staged(module, name, abi, pool, target, 0)?;
-    let _ = constrain::narrowed();
-    let mut kept = machined_once(module, name, abi, pool, target, first.clone())?;
+    let (mut kept, narrowed) = routed(module, name, abi, pool, target, &first)?;
     // A cold read of a narrowly confined value given a copy is kept only where
     // the function costs less for it: the copy is a move executed where the
     // read is, and pays only if the value's other references then find
     // registers (sieve -O2: one move a trip, nothing gained).
-    if constrain::narrowed() {
-        let plain = constrain::narrowing(false, || machined_once(module, name, abi, pool, target, first.clone()))?;
+    if narrowed {
+        let (plain, _) = constrain::narrowing(false, || routed(module, name, abi, pool, target, &first))?;
         if let Some((with, without)) = route_cost_if_priced(&kept, target).zip(route_cost_if_priced(&plain, target)) {
             if without <= with {
                 kept = plain;
@@ -1137,7 +1162,7 @@ pub fn machined(
         // Selected the same without the facts, it is made the same: only the
         // callee facts reach the selector.
         if !again.same_as(&first) {
-            let plain = machined_once(module, name, abi, pool, &plain_target, again)?;
+            let (plain, _) = routed(module, name, abi, pool, &plain_target, &again)?;
             // Its own cost leaves the pushes and pops of the registers it saves
             // out: they are the frame's, made after.
             let priced = |made: &Machined| route_cost(made, target);
@@ -1198,6 +1223,42 @@ fn calls_known(
                 .and_then(|id| module.global(id).name.as_deref())
                 .is_some_and(|callee| facts.written(callee).is_some()),
         )
+}
+
+/// `from` through the machine phases, or what they made of an equal selection
+/// in an earlier build.
+fn routed(
+    module: &Module,
+    name: &str,
+    abi: &dyn Abi,
+    pool: &Rc<RefCell<Pool>>,
+    target: &Target<'_>,
+    from: &Staged,
+) -> Result<Routed, String> {
+    let key = target
+        .keys
+        .map(
+            |keys| Route {
+                from: from.clone(),
+                constants: pool.borrow().named_by(&from.body),
+                narrowing: constrain::narrows(),
+                settings: keys.settings.clone(),
+            },
+        );
+    let (routed, ..) = kept(
+        |memos| &memos.routed,
+        name,
+        key,
+        pool,
+        target,
+        Routed::eq,
+        || {
+            let _ = constrain::narrowed();
+            let made = machined_once(module, name, abi, pool, target, from.clone())?;
+            Ok((made, constrain::narrowed()))
+        },
+    )?;
+    Ok(routed)
 }
 
 fn machined_once(
@@ -1450,6 +1511,9 @@ impl Staged {
         other: &Staged,
     ) -> bool {
         self.body == other.body
+            && self.body.tagged_as(&other.body)
+            && self.fast == other.fast
+            && self.classes.available == other.classes.available
             && self.frame == other.frame
             && format!("{:?}", self.convention) == format!("{:?}", other.convention)
             && self.calls == other.calls

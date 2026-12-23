@@ -125,3 +125,13 @@ fn a_function_with_no_callee_saved_register_is_not_lowered_for_their_price() {
     let source = format!("@cell = global i16 0\n{LEAVES}");
     assert_eq!(lowered_again(&source, &source, |build| crate::greedy::greedy::with_free_csr(build)), 0);
 }
+
+/// A trial that changed a function's IR and not what was selected for it put it
+/// through the machine phases again: a third of what they did, by instructions,
+/// in an x86-32 -Os compile of 126 C modules.
+#[test]
+fn a_function_selected_as_before_is_not_put_through_the_machine_phases_again() {
+    let wraps = LEAVES.replace("add i16", "add nsw i16");
+    let cell = "@cell = global i16 0\n";
+    assert_eq!(lowered_again(&format!("{cell}{LEAVES}"), &format!("{cell}{wraps}"), |build| build()), 0);
+}

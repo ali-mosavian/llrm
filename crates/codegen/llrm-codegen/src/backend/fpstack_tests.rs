@@ -519,6 +519,31 @@ fn test_a_pool_constant_made_a_load_again_is_loaded_by_its_own_instruction() {
     assert_eq!((count(&plain, "fld1"), count(&plain, "fxch")), (0, 0), "{:?}", names(&plain));
 }
 
+/// A body holds a pool constant by its id alone, and in another build the id is
+/// another constant's: a result kept by the body is kept by these too
+/// (`assemble::Route`), and its instruction is marked for a debugger outside
+/// `==`.
+#[test]
+fn equal_bodies_are_told_apart_by_their_constants_and_debug_tags() {
+    let named = |value: f32| {
+        let mut pool = crate::backend::constpool::Pool::new(1000);
+        let cell = pool.cell(value.to_le_bytes().to_vec());
+        pool.cell(7.0_f32.to_le_bytes().to_vec());
+        let body = _body(vec![_load(1, &cell)]);
+        (pool.named_by(&body), body)
+    };
+    let ((one, body), (five, other)) = (named(1.0), named(5.0));
+    assert!(body == other && body.tagged_as(&other), "premise: the bodies are equal");
+    assert_eq!(one, [(1.0_f32.to_le_bytes().to_vec(), 1000)]);
+    assert_eq!(five, [(5.0_f32.to_le_bytes().to_vec(), 1000)]);
+
+    let mut insn = body.insns()[0].as_ref().clone();
+    insn.debug.defines.push(1);
+    let mut tagged = body.clone();
+    tagged.blocks[0].insns = vec![std::sync::Arc::new(insn)].into();
+    assert!(body == tagged && !body.tagged_as(&tagged));
+}
+
 /// A P5 pairs `fxch` with the operation: the memory form keeps it.
 #[test]
 fn test_a_memory_form_below_the_top_keeps_its_exchange_where_exchange_is_free() {
