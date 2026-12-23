@@ -938,7 +938,7 @@ pub fn items_bytes(items: &[Item]) -> usize {
     items
         .iter()
         .map(|item| match item {
-            Item::Inst(inst) => crate::encode::encode(inst).map_or(6, |one| one.bytes.len()),
+            Item::Inst(inst) => crate::instprice::size_of(inst).unwrap_or(6),
             Item::Bytes(bytes) => bytes.len(),
             Item::Table(labels) => 4 * labels.len(),
             Item::WordTable(labels) => 2 * labels.len(),

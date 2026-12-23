@@ -356,9 +356,8 @@ fn price(
         vec![operands[0].clone(), operands[0].clone(), operands[2].clone()]
     };
     let inst = mc::Inst { opcode: one.opcode, operands };
-    let bytes = crate::encode::encode(&inst).ok()?.bytes.len() as u32;
-    let clocks = crate::timing::cost(cpu, &mc::print(&inst).ok()?, bytes, false).ok()?.clocks;
-    Some((clocks, bytes))
+    let (bytes, clocks) = crate::instprice::price_of(cpu, &inst).ok()?;
+    Some((clocks, bytes as u32))
 }
 
 pub(crate) fn cheapest(
@@ -697,9 +696,8 @@ fn data_add_price(
 ) -> Option<(u32, u32)> {
     let d0 = mc::Operand::Reg(llrm_lir::registers::RegId::from(reg::D0));
     let inst = mc::Inst { opcode, operands: vec![d0.clone(), d0, mc::Operand::Imm(value)] };
-    let bytes = crate::encode::encode(&inst).ok()?.bytes.len() as u32;
-    let clocks = crate::timing::cost(cpu, &mc::print(&inst).ok()?, bytes, false).ok()?.clocks;
-    Some((clocks, bytes))
+    let (bytes, clocks) = crate::instprice::price_of(cpu, &inst).ok()?;
+    Some((clocks, bytes as u32))
 }
 
 /// The clocks of the two-byte register copy `text` on `cpu`.

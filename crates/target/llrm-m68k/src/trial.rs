@@ -66,7 +66,7 @@ fn relaxed_sizes(
     let mut sizes: Vec<usize> = items
         .iter()
         .map(|item| match item {
-            Item::Inst(inst) => crate::encode::encode(inst).ok().map(|encoded| encoded.bytes.len()),
+            Item::Inst(inst) => crate::instprice::size_of(inst).ok(),
             Item::Bytes(bytes) => Some(bytes.len()),
             Item::Table(labels) => Some(4 * labels.len()),
             Item::WordTable(labels) => Some(2 * labels.len()),
