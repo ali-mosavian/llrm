@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/reads.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/reads.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/reads.rs sha256:0ddbf5d011a7e274ba957cfa31db75c27857ff71f9134aab0838365f35cb5ce0 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/reads.rs sha256:5c59a0b35211186e60e63cd2e891c8f73a963ad5edbfffdd7ce0bdbe036a6814 -->
 
 # reads
 
@@ -15,7 +15,8 @@ of the constants pool it asked for. A function is taken from an earlier
 build only where every read gives the same answer again (`Read::stands`).
 
 ## Used by
-`assemble::made`, which every assembly of an -Os trial lowers through.
+`assemble::kept`, which every assembly of an -Os trial lowers through: the
+function, and its selection alone.
 
 ## Example
 `f` calls `g`. A trial changes `g`'s body so it writes `cx`; `f`'s text and

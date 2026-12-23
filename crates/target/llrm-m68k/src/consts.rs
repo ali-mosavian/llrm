@@ -92,9 +92,8 @@ fn price(
     cpu: Cpu,
 ) -> Option<(u32, u32)> {
     let one = mc::Inst { opcode, operands };
-    let bytes = crate::encode::encode(&one).ok()?.bytes.len() as u32;
-    let clocks = crate::timing::cost(cpu, &mc::print(&one).ok()?, bytes, false).ok()?.clocks;
-    Some((clocks, bytes))
+    let (bytes, clocks) = crate::instprice::price_of(cpu, &one).ok()?;
+    Some((clocks, bytes as u32))
 }
 
 /// The cheapest `moveq` and step per value, and `move.l #imm` for comparison.

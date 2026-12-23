@@ -6,7 +6,7 @@
 //! unchanged and the one fact it reads of another function still holds:
 //! [`crate::routine::mulsi3_share`].
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 
 use llrm_codegen::backend::reuse::{self, Key};
 use llrm_mir::Module;
@@ -46,36 +46,48 @@ fn reading<T>(run: impl FnOnce() -> T) -> (T, Vec<Read>) {
     (made, own)
 }
 
-/// The functions `names` of `module`, each taken from `memo` or lowered by
-/// `lower`.
-pub fn functions(
-    memo: &Memo,
-    module: &Module,
-    names: &[String],
-    cpu: Cpu,
-    options: Options,
-    lower: impl Fn(&str) -> Result<Vec<Item>, String>,
-) -> Result<Vec<(String, Vec<Item>)>, String> {
-    let texts = reuse::Texts::of(module);
-    let settings = format!("{options:?} {cpu:?}");
-    names
-        .iter()
-        .map(|name| {
-            let text = texts.text(name).ok_or_else(|| format!("@{name}: not printed"))?;
-            // the function's labels are numbered by its place in the module
-            let number = module.named(name).map_or(0, |id| crate::compile::function_number(module, id));
-            let key = Key { text, surroundings: texts.around.clone(), settings: format!("{settings} number {number}") };
-            let got = memo.lowered(
+/// The lowerings of one module's functions: the compile's memo, and what the
+/// module is keyed by, printed once for all of them.
+pub struct Lowerings<'a> {
+    memo: &'a Memo,
+    module: &'a Module,
+    texts: OnceCell<reuse::Texts>,
+}
+
+impl<'a> Lowerings<'a> {
+    pub fn of(
+        memo: &'a Memo,
+        module: &'a Module,
+    ) -> Self {
+        Lowerings { memo, module, texts: OnceCell::new() }
+    }
+
+    /// The function `name`, taken from the memo or lowered by `lower`.
+    pub fn function(
+        &self,
+        name: &str,
+        cpu: Cpu,
+        options: Options,
+        lower: impl FnOnce() -> Result<Vec<Item>, String>,
+    ) -> Result<Vec<Item>, String> {
+        let module = self.module;
+        let texts = self.texts.get_or_init(|| reuse::Texts::of(module));
+        let text = texts.text(name).ok_or_else(|| format!("@{name}: not printed"))?;
+        // the function's labels are numbered by its place in the module
+        let number = module.named(name).map_or(0, |id| crate::compile::function_number(module, id));
+        let settings = format!("{options:?} {cpu:?} number {number}");
+        let got = self
+            .memo
+            .lowered(
                 name,
-                key,
+                Key { text, surroundings: texts.around.clone(), settings },
                 |read| crate::routine::mulsi3_share(module, name, cpu, read.price) == read.share,
                 |one, other| format!("{one:?}") == format!("{other:?}"),
                 || {
-                    let (items, reads) = reading(|| lower(name));
+                    let (items, reads) = reading(lower);
                     Ok((items?, reads))
                 },
             )?;
-            Ok((name.clone(), got.made))
-        })
-        .collect()
+        Ok(got.made)
+    }
 }

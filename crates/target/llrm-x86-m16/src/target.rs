@@ -389,6 +389,9 @@ impl Machine for Dos {
                     copy: self.costs.load.max(self.costs.store),
                     wide_copy: self.costs.prefix,
                 }),
+                // DEVIATE SUBREG-SPILL (owner x87, exit 2027-03-13): see
+                // Tuning.
+                folds_subreg_spills: true,
                 // DEVIATE: the same bar for a partial unroll: the O3
                 // unroll-and-jam (partial and runtime on) copied matmul's outer
                 // body, 455 code bytes against 297, past Borland C's 298.
