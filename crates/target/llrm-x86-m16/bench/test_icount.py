@@ -166,6 +166,14 @@ class ServiceTests(unittest.TestCase):
         self.assertGreaterEqual(zeroed.region.clocks - empty.region.clocks, 2048 * 4)  # rep_stos_cell
         self.assertLess(zeroed.region.load - empty.region.load, 2048 * 3)  # it stores no zeros
 
+    def test_an_instruction_the_program_rewrites_is_priced_as_what_runs(self):
+        """BC's floating-point emulator rewrites each `int 34h`-`3Dh` as a `nop` and an x87 instruction once it has run. The count kept the first
+        decode of an address: nbody_single's loops paid 30 clocks for each `nop`, 4 times the program's clocks."""
+        body = "    mov cx, 2\nagain:\n    cli\n    mov byte ptr cs:[again], {opcode}\n    loop again"
+        kept, rewritten = (self.run_body(body.format(opcode=opcode)) for opcode in ("0FAh", "90h"))
+        self.assertEqual((kept.error, rewritten.error), ("", ""))
+        self.assertEqual(kept.region.clocks - rewritten.region.clocks, 5 - 1)  # the second `cli`, a `nop` by then
+
     def test_a_program_that_asks_for_the_current_drive_runs_to_its_exit(self):
         """`int 21h ah=19h` (QuickBASIC's startup, grep.bas and stft_single.bas) stopped the run with `int 21h ah=0x19`: those
         programs had no clock row. The drive is C: (2) and AL carries it to the exit code."""

@@ -27,7 +27,7 @@ from unicorn.x86_const import (
     UC_X86_REG_AX, UC_X86_REG_BX, UC_X86_REG_CS, UC_X86_REG_CX, UC_X86_REG_DS, UC_X86_REG_DX, UC_X86_REG_EFLAGS, UC_X86_REG_SI,
     UC_X86_REG_ES, UC_X86_REG_FPCW, UC_X86_REG_IP, UC_X86_REG_SP, UC_X86_REG_SS,
 )
-from iced_x86 import Decoder, MemorySizeExt, Mnemonic, OpKind, Register, RegisterExt
+from iced_x86 import Decoder, Instruction, MemorySizeExt, Mnemonic, OpKind, Register, RegisterExt
 
 PSP = 0x1000
 LOAD = PSP + 0x10  # the image's first paragraph
@@ -167,11 +167,11 @@ def _multiplier(multiplier_of, uc, one):
         return None
 
 
-def _decode(raw: bytes) -> tuple[int, bool, bool]:
-    """(memory operands, is a return, is repeated) of the instruction at the start of `raw`."""
+def _decode(raw: bytes) -> tuple[Instruction, int, bool, bool]:
+    """(instruction, memory operands, is a return, is repeated) of `raw`."""
     one = Decoder(16, raw).decode()
     memory = 0 if one.mnemonic == Mnemonic.LEA else sum(1 for at in range(one.op_count) if one.op_kind(at) in MEMORY_KINDS)
-    return memory, one.mnemonic in RETURNS, one.has_rep_prefix or one.has_repe_prefix or one.has_repne_prefix
+    return one, memory, one.mnemonic in RETURNS, one.has_rep_prefix or one.has_repe_prefix or one.has_repne_prefix
 
 
 def dos_file(cwd: Path, name: str) -> Path:
@@ -220,10 +220,8 @@ def run(exe: Path, entry: int | None, cwd: Path, limit: int = LIMIT, watch: set 
         counts.load = load_clocks(size - header * 16)
         counts.clocks = counts.load
     price, multiplier_of, _prefixes = _prices()
-    decoded: dict[int, tuple[int, bool, bool]] = {}
-    instructions = {}  # address -> iced instruction
-    prefixes = {}  # address -> operand- and address-size prefixes it carries
-    pads = set()  # addresses of a `nop` that follows `push cs; call near`: jwlink's return-address pad
+    # By the bytes, not the address: BC's floating-point emulator rewrites each `int 34h`-`3Dh` as the x87 instruction once it has run.
+    decoded: dict[bytes, tuple[Instruction, int, bool, bool, int]] = {}
     target = None if entry is None else LOAD * 16 + entry
 
     steps = [0]
@@ -239,10 +237,11 @@ def run(exe: Path, entry: int | None, cwd: Path, limit: int = LIMIT, watch: set 
                 return
             state["active"] = True
             state["entry_sp"] = uc.reg_read(UC_X86_REG_SP)
-        info = decoded.get(address)
+        raw = bytes(uc.mem_read(address, min(size, 15)))
+        info = decoded.get(raw)
         if info is None:
-            info = decoded[address] = _decode(bytes(uc.mem_read(address, min(size, 15))))
-        memory, returns, repeated = info
+            info = decoded[raw] = (*_decode(raw), _prefixes(raw))
+        one, memory, returns, repeated, prefixes = info
         # A repeated string instruction fires the hook once per iteration, and once more with CX at 0, when it does nothing.
         if repeated and uc.reg_read(UC_X86_REG_CX) == 0:
             return
@@ -256,13 +255,6 @@ def run(exe: Path, entry: int | None, cwd: Path, limit: int = LIMIT, watch: set 
                 state["active"] = False
                 state["done"] = True
             return
-        one = instructions.get(address)
-        if one is None:
-            raw = bytes(uc.mem_read(address, min(size, 15)))
-            one = instructions[address] = Decoder(16, raw, ip=address).decode()
-            prefixes[address] = _prefixes(raw)
-            if raw[:1] == b"\x90" and bytes(uc.mem_read(address - 4, 2)) == b"\x0e\xe8":
-                pads.add(address)
         # An instruction costs what it did once the next one's address says whether its branch was taken.
         before = state.get("before")
         if before is not None:
@@ -270,18 +262,18 @@ def run(exe: Path, entry: int | None, cwd: Path, limit: int = LIMIT, watch: set 
         state["first"] = not (repeated and before is not None and before[0] == address)
         # The 486's multiply is data dependent: its multiplier, read before the instruction runs.
         factor = _multiplier(multiplier_of, uc, one) if one.mnemonic in (Mnemonic.MUL, Mnemonic.IMUL) else None
-        state["before"] = (address, one, memory, factor, prefixes[address])
+        state["before"] = (address, one, memory, factor, prefixes)
         counts.instructions += 1
         counts.memory_operands += memory
         if memory:
             on486, onp5 = _misaligned(uc, one)
             counts.misaligned += on486
             counts.misaligned_p5 += onp5
-        if address in pads:
+        if raw == b"\x90" and bytes(uc.mem_read(address - 4, 2)) == b"\x0e\xe8":  # after `push cs; call near`: jwlink's return-address pad
             counts.pad_nops += 1
-            counts.pad_clocks += price(one, False, True, 0, None, prefixes[address])
+            counts.pad_clocks += price(one, False, True, 0, None, prefixes)
         if returns and uc.reg_read(UC_X86_REG_SP) == state["entry_sp"]:
-            counts.clocks += price(one, True, True, memory, factor, prefixes[address])
+            counts.clocks += price(one, True, True, memory, factor, prefixes)
             state["active"] = False
             state["done"] = True
 
