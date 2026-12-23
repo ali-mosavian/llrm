@@ -681,6 +681,16 @@ pub struct Tuning {
     /// cells) priced clocks geomean 0.24% better, 30 cells changed; best grep
     /// C -27.9%, worst lru C +8.7% (row SPILL-FOLD).
     pub spill_fold: Option<SpillFoldClocks>,
+    /// DEVIATE SUBREG-SPILL (owner x87, exit 2027-03-13): a def of part of a
+    /// spilled register folds into a store of that part. The pin's x86 never
+    /// folds one ("Don't fold subreg spills", X86InstrInfo.cpp#L7969): a load
+    /// of the whole slot after it cannot forward from the narrow store. The
+    /// 486 clocks have no such stall: the fold saves a reload. false: the
+    /// pin's.
+    pub folds_subreg_spills: bool,
+    /// DEVIATE SUBREG-SPILL in size-optimized functions only: the narrow store
+    /// is shorter than a register and a whole store.
+    pub folds_subreg_spills_at_size: bool,
     /// `-unswitch-threshold` of the non-trivial loop unswitch (-O3): the cost
     /// (loop size times copies) a candidate must stay under; none: 50.
     pub unswitch_threshold: Option<i64>,
@@ -1265,6 +1275,8 @@ impl Tuning {
         late_memcpyopt_at_size: false,
         sink_common_phi_cost: 0,
         spill_fold: None,
+        folds_subreg_spills: false,
+        folds_subreg_spills_at_size: false,
         unswitch_threshold: None,
         phiopt_one_feeding_statement: false,
         inline_threshold: None,
@@ -2444,6 +2456,7 @@ mod tests {
         assert!(!pin.slots_loop_width_rule);
         assert!(pin.carry_slot_indexes);
         assert_eq!(pin.address_reference_milliweight, 1000);
+        assert!(!pin.folds_subreg_spills && !pin.folds_subreg_spills_at_size);
         assert_eq!(pin.inline_threshold, None);
         assert_eq!((pin.inline_threshold_o1, pin.inline_threshold_o2, pin.inline_threshold_o3), (None, None, None));
     }
