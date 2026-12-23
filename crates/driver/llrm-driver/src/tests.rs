@@ -6767,6 +6767,28 @@ fn the_os_trials_compile_each_dimension_against_the_base_once() {
     assert!(selections <= 10, "{selections} selections of two functions: more than five compiles");
 }
 
+/// A build that frees the callee-saved registers, leaves the leaf fold off or
+/// lifts the combiner's rule selected each function it made again, though
+/// selection reads none of the three: a third of the functions made for a C
+/// module at x86-32 -Os.
+#[test]
+fn a_function_made_again_for_a_machine_phase_is_not_selected_again() {
+    let text = include_str!("tests_data/recchop_trials.ll");
+    let count = || {
+        let selections = llrm_mir::counts::get(llrm_mir::counts::Event::Selections);
+        (llrm_codegen::backend::assemble::machinings(), selections as usize)
+    };
+    let before = count();
+    let taken = compiled(&flags(&["-m32", "-Os", "-march=i486"]), text, "bench_recchop").unwrap();
+    let after = count();
+    let (machined, selected) = (after.0 - before.0, after.1 - before.1);
+    let alone = llrm_codegen::backend::reuse::without(|| {
+        compiled(&flags(&["-m32", "-Os", "-march=i486"]), text, "bench_recchop")
+    });
+    assert!(taken == alone.unwrap(), "a selection taken from another build changed the object");
+    assert!(selected < machined, "{selected} selections for {machined} functions made");
+}
+
 /// TRIAL-CAP-M32: -Os on a module with a 2,000+ instruction function beside a
 /// rotated loop ran the -Os trials, each a mid-end over the whole module: 4.3x
 /// the compile time of the one build. A module with a function over
