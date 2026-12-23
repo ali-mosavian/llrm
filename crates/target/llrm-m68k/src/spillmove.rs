@@ -72,10 +72,7 @@ fn price_of(
     operands: Vec<mc::Operand>,
     cpu: Cpu,
 ) -> Option<(usize, u32)> {
-    let one = mc::Inst { opcode, operands };
-    let bytes = crate::encode::encode(&one).ok()?.bytes.len();
-    let clocks = crate::timing::cost(cpu, &mc::print(&one).ok()?, bytes as u32, false).ok()?.clocks;
-    Some((bytes, clocks))
+    crate::instprice::price_of(cpu, &mc::Inst { opcode, operands }).ok()
 }
 
 /// Spills and reloads as `move.l` where the codes are dead, as described above.
