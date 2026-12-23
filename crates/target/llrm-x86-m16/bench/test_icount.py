@@ -91,12 +91,12 @@ class CountTests(unittest.TestCase):
         self.assertEqual((result.region.instructions, result.region.memory_operands), (34, 34))
 
     def test_a_region_costs_the_486s_clocks_by_vsgccs_table(self):
-        """1 + 5 dec + 4 jnz taken at 3 and one not at 1 + 3 movs and cld at 1 + the rep movsw (15 for the first,
-        3 for each of the 15 after) + 2 movs + a ret at 5 = 90. A branch taken costs more than one not taken: the
+        """1 + 5 dec + 4 jnz taken at 3 and one not at 1 + 3 movs at 1 + cld at 2 + the rep movsw (15 for the first,
+        3 for each of the 15 after) + 2 movs + a ret at 5 = 91. A branch taken costs more than one not taken: the
         stream's price, not the count's."""
         entry = maps.find(maps.symbols(self.listing), "region")
         result = icount.run(self.exe, entry, self.directory)
-        self.assertEqual(result.region.clocks, 1 + 5 + (4 * 3 + 1) + 4 + (15 + 15 * 3) + 2 + 5)
+        self.assertEqual(result.region.clocks, 1 + 5 + (4 * 3 + 1) + 3 + 2 + (15 + 15 * 3) + 2 + 5)
 
     def test_a_rep_with_nothing_to_repeat_costs_nothing(self):
         """The hook still fires once with CX at 0: 4 instructions in `other`, not 5, and no memory operand."""
@@ -165,6 +165,14 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(stored.region.clocks - stored.region.load, empty.region.clocks - empty.region.load)  # the same instructions
         self.assertGreaterEqual(zeroed.region.clocks - empty.region.clocks, 2048 * 4)  # rep_stos_cell
         self.assertLess(zeroed.region.load - empty.region.load, 2048 * 3)  # it stores no zeros
+
+    def test_an_instruction_the_program_rewrites_is_priced_as_what_runs(self):
+        """BC's floating-point emulator rewrites each `int 34h`-`3Dh` as a `nop` and an x87 instruction once it has run. The count kept the first
+        decode of an address: nbody_single's loops paid 30 clocks for each `nop`, 4 times the program's clocks."""
+        body = "    mov cx, 2\nagain:\n    cli\n    mov byte ptr cs:[again], {opcode}\n    loop again"
+        kept, rewritten = (self.run_body(body.format(opcode=opcode)) for opcode in ("0FAh", "90h"))
+        self.assertEqual((kept.error, rewritten.error), ("", ""))
+        self.assertEqual(kept.region.clocks - rewritten.region.clocks, 5 - 1)  # the second `cli`, a `nop` by then
 
     def test_a_program_that_asks_for_the_current_drive_runs_to_its_exit(self):
         """`int 21h ah=19h` (QuickBASIC's startup, grep.bas and stft_single.bas) stopped the run with `int 21h ah=0x19`: those
