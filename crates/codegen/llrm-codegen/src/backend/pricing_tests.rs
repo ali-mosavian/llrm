@@ -129,6 +129,20 @@ fn test_shifts_by_one_decode_the_same_on_every_host() {
     );
 }
 
+/// An instruction the model did not know cost two clocks in every report, and
+/// nothing said so.
+#[test]
+#[should_panic(expected = "the model has no price for frndint")]
+fn test_an_instruction_with_no_price_is_refused() {
+    report("frndint", "d9fc");
+}
+
+#[test]
+#[should_panic(expected = "the model has no price for rep movsw")]
+fn test_a_form_the_table_has_no_row_for_is_refused() {
+    report("rep movsw", "f3a5");
+}
+
 /// Python's `report()` over every case: count, alone, bulk and notes.
 const PYTHON: &str = "\
 and: BC halves| 6 [8, 8, 10, 7, 7, 9, 11] [8.0, 8.0, 2.0, 1.5, 2.0, 2.0, 1.5] []

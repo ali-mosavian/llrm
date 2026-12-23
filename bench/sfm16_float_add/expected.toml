@@ -1,3 +1,3 @@
-reason = "BASIC references re-measured under the stored-bytes rule of sizes.py: BC_VARS is stored data, not bss"
-blessed = "2026-11-14"
-corpus = "7f45f23b7d569b355f194745a6e542b0"
+reason = "reference clocks at the 486 data sheet's integer prices (Intel 240440-002, Tables 10.1 and 10.2), once for code the runtime rewrites"
+blessed = "2026-12-23"
+corpus = "803550359712b6c6444b7ea723bf3941"
