@@ -150,11 +150,13 @@ pub enum Event {
     /// A whole function scanned for a floating-point value or operand
     /// (`floatfacts::touches`).
     FloatScans,
+    /// A module read from its text (`parse::module`).
+    ModulesParsed,
 }
 
 const SLOTS: usize = 64;
 
-const NAMES: [&str; 55] = [
+const NAMES: [&str; 56] = [
     "function_clones",
     "function_forks",
     "machinings",
@@ -210,6 +212,7 @@ const NAMES: [&str; 55] = [
     "push_fold_visits",
     "dead_copies_erased",
     "float_scans",
+    "modules_parsed",
 ];
 
 /// A pass's runs and the instructions of the functions it ran over.
