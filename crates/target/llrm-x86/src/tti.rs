@@ -1073,6 +1073,13 @@ impl Tti for X86 {
         self.tuning.csr_cost_scale
     }
 
+    fn folds_subreg_spills(
+        &self,
+        size: bool,
+    ) -> bool {
+        self.tuning.folds_subreg_spills || size && self.tuning.folds_subreg_spills_at_size
+    }
+
     fn unroll_trial_at_size(&self) -> Option<u32> {
         self.tuning.unroll_trial_at_size
     }

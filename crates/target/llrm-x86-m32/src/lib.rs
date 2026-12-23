@@ -293,6 +293,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // `Tuning::late_memcpyopt_at_size`. QB m32 Os dialog.c `bind` 391 ->
         // 337 B (gcc 309), no file worse.
         late_memcpyopt_at_size: true,
+        // DEVIATE SUBREG-SPILL (owner x87, exit 2027-03-13): see
+        // `Tuning::folds_subreg_spills_at_size`.
+        folds_subreg_spills_at_size: true,
         // Not priced: cost 1 takes exec.o at Os 1.7-3.1% fewer instructions
         // for +614 B and two counted cells (row M32-SINK-COMMON-PHI).
         sink_common_phi_cost: 0,
