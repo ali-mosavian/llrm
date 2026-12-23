@@ -13,15 +13,21 @@
 //! entry_weight(@f) = 4 * 1 = 4.0   ; an outside caller gives at least 1
 //! ```
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 
 use llrm_mir::callgraph;
 use llrm_mir::context::GlobalId;
 use llrm_mir::datalayout::DataLayout;
-use llrm_mir::module::{BlockId, Function, GlobalKind, InstId, Linkage, Module};
+use llrm_mir::facts::Fact;
+use llrm_mir::module::{BlockId, Function, GlobalKind, InstId, Linkage, Mark, Module};
+use llrm_mir::opcode::Opcode;
 use llrm_support::hash::HashMap;
 
 use crate::blockfreq::BlockFrequencies;
+use crate::effects;
 
 fn local(linkage: Linkage) -> bool {
     matches!(linkage, Linkage::Internal | Linkage::Private)
@@ -46,6 +52,62 @@ pub fn caller_frequencies(
     BlockFrequencies::of_bpi(caller, &bpi)
 }
 
+/// The [`caller_frequencies`] of a module's functions, each kept while its body
+/// and what they read of the module stay as they were (the pin's `GetBFI`
+/// reads an analysis its manager keeps). For one stretch of passes in which no
+/// global is renumbered. `LLRM_MEMO_VERIFY=1`: each one taken is made again
+/// and must be equal.
+#[derive(Default)]
+pub struct Frequencies(RefCell<HashMap<GlobalId, (Mark, u64, Rc<BlockFrequencies>)>>);
+
+impl Frequencies {
+    pub fn of(
+        &self,
+        module: &Module,
+        layout: &DataLayout,
+        id: GlobalId,
+        function: &Function,
+    ) -> Rc<BlockFrequencies> {
+        let (mark, outside) = (function.mark(), read_outside(module, function));
+        let held = self.0.borrow().get(&id).filter(|one| one.0 == mark && one.1 == outside).map(|one| one.2.clone());
+        if let Some(held) = held {
+            if llrm_support::env_flag!("LLRM_MEMO_VERIFY") {
+                assert!(
+                    *held == caller_frequencies(module, layout, function),
+                    "LLRM_MEMO_VERIFY: the frequencies kept of @{} are not its own",
+                    module.global(id).name.as_deref().unwrap_or("?")
+                );
+            }
+            return held;
+        }
+        let made = Rc::new(caller_frequencies(module, layout, function));
+        self.0.borrow_mut().insert(id, (mark, outside, made.clone()));
+        made
+    }
+}
+
+/// A number for what `BranchProbabilityInfo` reads outside the body of
+/// `function`: the facts its calls' callees state and its branches' `prof`
+/// nodes.
+fn read_outside(
+    module: &Module,
+    function: &Function,
+) -> u64 {
+    let mut hasher = llrm_mir::hash::Fx::default();
+    for (_, inst) in function.walk() {
+        let one = function.instruction(inst);
+        if matches!(one.opcode, Opcode::Call(_) | Opcode::Invoke(_)) {
+            [Fact::ThreeWayCompare, Fact::NoReturn, Fact::Cold]
+                .map(|fact| effects::states(&module.context, &module.globals, function, inst, fact))
+                .hash(&mut hasher);
+        }
+        for (_, node) in one.metadata.iter().filter(|(kind, _)| kind == "prof") {
+            module.metadata.get(node.0 as usize).map(|node| &node.operands).hash(&mut hasher);
+        }
+    }
+    hasher.finish()
+}
+
 /// `block`'s frequency over the entry's; none where the entry's is 0.
 pub fn relative_to_entry(
     frequencies: &BlockFrequencies,
@@ -64,10 +126,10 @@ pub fn entry_weight(
     layout: &DataLayout,
     function: GlobalId,
     addressed: &BTreeSet<GlobalId>,
+    frequencies: &Frequencies,
 ) -> f64 {
     const ENTRY_DEPTH: usize = 8;
     const ENTRY_CAP: f64 = 256.0;
-    let mut frequencies: HashMap<GlobalId, BlockFrequencies> = HashMap::default();
     fn weight(
         module: &Module,
         layout: &DataLayout,
@@ -76,7 +138,7 @@ pub fn entry_weight(
         addressed: &BTreeSet<GlobalId>,
         depth: usize,
         visiting: &mut Vec<GlobalId>,
-        frequencies: &mut HashMap<GlobalId, BlockFrequencies>,
+        frequencies: &Frequencies,
     ) -> f64 {
         let outside = !local(module.global(function).linkage) || addressed.contains(&function);
         if depth == 0 {
@@ -92,26 +154,17 @@ pub fn entry_weight(
             }
             let GlobalKind::Function(caller) = &module.global(caller_id).kind else { continue };
             let inner = weight(module, layout, callers, caller_id, addressed, depth - 1, visiting, frequencies);
-            let table = frequencies.entry(caller_id).or_insert_with(|| caller_frequencies(module, layout, caller));
+            let table = frequencies.of(module, layout, caller_id, caller);
             for &(_, call) in sites {
-                let local = caller.parent(call).and_then(|block| relative_to_entry(table, block)).unwrap_or(1.0);
+                let local = caller.parent(call).and_then(|block| relative_to_entry(&table, block)).unwrap_or(1.0);
                 total += local * inner;
             }
         }
         visiting.pop();
         if outside || total == 0.0 { total.max(1.0) } else { total }
     }
-    weight(
-        module,
-        layout,
-        &callgraph::callers(module),
-        function,
-        addressed,
-        ENTRY_DEPTH,
-        &mut Vec::new(),
-        &mut frequencies,
-    )
-    .min(ENTRY_CAP)
+    weight(module, layout, &callgraph::callers(module), function, addressed, ENTRY_DEPTH, &mut Vec::new(), frequencies)
+        .min(ENTRY_CAP)
 }
 
 #[cfg(test)]
@@ -142,8 +195,49 @@ mod tests {
         let before = callgraph::body_reads();
         // Both of the level above call it, and so on up: 2^7 paths of one
         // call each.
-        assert_eq!(entry_weight(&module, &layout, id("a0"), &BTreeSet::new()), 128.0);
+        assert_eq!(entry_weight(&module, &layout, id("a0"), &BTreeSet::new(), &Frequencies::default()), 128.0);
         let read = callgraph::body_reads() - before;
         assert_eq!(read, module.globals.len(), "bodies read");
+    }
+
+    /// The inliner made the frequencies of every other caller of a callee for
+    /// each site it priced, over bodies that had not changed: 1.3% of an x86-32
+    /// -Os compile of 126 C modules. Made once; again where the body or a
+    /// callee's facts change.
+    #[test]
+    fn the_frequencies_of_a_body_are_made_once_until_what_they_read_changes() {
+        let text = "declare void @log()
+define void @f(i16 %x) {
+b0:
+  %c = icmp slt i16 %x, 7
+  br i1 %c, label %b1, label %b2
+
+b1:
+  call void @log()
+  br label %b2
+
+b2:
+  ret void
+}
+";
+        let mut module = llrm_mir::parse::module(text).expect("the text parses");
+        let (layout, held) = (DataLayout::default(), Frequencies::default());
+        let asked = |module: &Module| {
+            let made = llrm_mir::counts::get(llrm_mir::counts::Event::BranchProbabilities);
+            let function = module.global(GlobalId(1)).function().expect("@f");
+            let found = held.of(module, &layout, GlobalId(1), function);
+            let made = llrm_mir::counts::get(llrm_mir::counts::Event::BranchProbabilities) - made;
+            assert_eq!(*found, caller_frequencies(module, &layout, function), "not the body's own");
+            (made, found)
+        };
+        let (made, before) = asked(&module);
+        assert_eq!(made, 1);
+        assert_eq!(asked(&module).0, 0, "made again of a body that had not changed");
+
+        let GlobalKind::Function(log) = &mut module.globals[0].kind else { panic!("@log") };
+        log.attrs.push(llrm_mir::opcode::Attribute::Flag("cold".into()));
+        let (made, after) = asked(&module);
+        assert_eq!(made, 1, "a callee turned cold");
+        assert!(before != after, "premise: the call's block runs less where its callee is cold");
     }
 }
