@@ -466,6 +466,19 @@ fn a_bisection_limit_skips_the_runs_after_it() {
     assert!(printed.contains("@g(i1 %c) {\nentry:\n  br i1 %c, label %a, label %b"), "{printed}");
 }
 
+/// The pipeline kept its own list of the observers that need its passes apart,
+/// which a new one here would have been missing from: its passes would have
+/// been dumped or skipped as one.
+#[test]
+fn a_dump_or_a_bisection_observes_each_pass_and_a_verifier_does_not() {
+    let observes = |manager: PassManager| manager.observes_each_pass();
+    assert!(observes(PassManager { dump: Some("out".into()), ..Default::default() }));
+    assert!(observes(PassManager { dump_inputs: true, ..Default::default() }));
+    assert!(observes(PassManager { bisect: Some(1), ..Default::default() }));
+    assert!(!observes(PassManager { verify_each: true, verify_invalidation: true, ..Default::default() }));
+    assert!(!observes(PassManager::default()));
+}
+
 thread_local! {
     static SEEN: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
 }

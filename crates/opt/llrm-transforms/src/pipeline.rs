@@ -775,15 +775,15 @@ impl List {
         self.0.push(Box::new(pass));
     }
 
-    /// The list as `name` in `manager`; pass by pass where each one's result is
-    /// written out or counted.
+    /// The list as `name` in `manager`; pass by pass where each one is
+    /// observed.
     fn close(
         self,
         name: &'static str,
         manager: &mut PassManager,
         applied: &Applied,
     ) {
-        if manager.dump.is_some() || manager.dump_inputs || manager.bisect.is_some() {
+        if manager.observes_each_pass() {
             self.0.into_iter().for_each(|pass| manager.add_boxed(pass));
             return;
         }
