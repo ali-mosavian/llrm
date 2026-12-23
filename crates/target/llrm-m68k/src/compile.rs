@@ -955,6 +955,16 @@ pub fn libcalls_for(
     cpu: Cpu,
     options: Options,
 ) -> u8 {
+    libcalls_built_by(module, cpu, options, |name, options| items_with(module, name, cpu, options))
+}
+
+/// [`libcalls_for`], a function's build under some options made by `build`.
+pub fn libcalls_built_by(
+    module: &Module,
+    cpu: Cpu,
+    options: Options,
+    build: impl Fn(&str, Options) -> Result<Vec<Item>, String>,
+) -> u8 {
     let kinds = crate::libcalls::chosen(
         module,
         cpu,
@@ -979,7 +989,7 @@ pub fn libcalls_for(
                 slot_registers: false,
                 ..options
             };
-            items_with(module, name, cpu, options).map(|items| items_bytes(&items))
+            build(name, options).map(|items| items_bytes(&items))
         },
     );
     crate::libcalls::mask(&kinds)
