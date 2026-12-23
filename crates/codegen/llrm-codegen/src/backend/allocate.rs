@@ -296,8 +296,9 @@ pub fn greedy_rewritten(
     // `MachineRegisterInfo::getRegClass` is all `RAGreedy` reads of isel.
     let confined = crate::backend::regclass::classes(&current, &empty, segments, classes);
     let sets = crate::backend::regclass::Sets::of(classes);
+    let size = crate::greedy::greedy::OPT_SIZE.with(std::cell::Cell::get);
     // PINLESS-X86-CSR-SCALE: the size path keeps the pin's 30.
-    let csr_cost_scale = if crate::greedy::greedy::OPT_SIZE.with(std::cell::Cell::get) {
+    let csr_cost_scale = if size {
         llrm_mir::target::Tuning::PIN.csr_cost_scale
     } else {
         targets::profile(cpu)
@@ -328,10 +329,10 @@ pub fn greedy_rewritten(
                 .filter(|profile| !profile.bytes_strict())
                 .and_then(|profile| profile.target().tuning().spill_fold),
             folds_subreg_spills: targets::profile(cpu)
-                .is_ok_and(|profile| profile.target().tuning().folds_subreg_spills),
+                .is_ok_and(|profile| profile.target().tti().is_some_and(|tti| tti.folds_subreg_spills(size))),
         },
         tri: &crate::greedy::targetinfo::X86TunedRegisterInfo(csr_cost_scale),
-        size: crate::greedy::greedy::OPT_SIZE.with(std::cell::Cell::get),
+        size,
         lane_pins: false,
         carry_slot_indexes: targets::profile(cpu).map_or(true, |profile| {
             // m16 states its table on the machine, m32 and m64 on the TTI.

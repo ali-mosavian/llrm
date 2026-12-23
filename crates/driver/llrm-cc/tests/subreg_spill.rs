@@ -3,26 +3,34 @@
 //! cycles (m32 -O1 to -O3). The pin never folds a def of part of a register
 //! into its slot (X86InstrInfo.cpp#L7969).
 
-use std::collections::BTreeSet;
+use std::collections::HashSet;
 
 #[path = "common/scratch.rs"]
 mod scratch;
 #[path = "common/tools.rs"]
 mod tools;
 
-/// The slots `[esp + n]` a `width` move writes (`written`) or reads.
-fn slots(
-    text: &str,
-    width: &str,
-    written: bool,
-) -> BTreeSet<String> {
-    text.lines()
-        .filter_map(|line| line.trim().strip_prefix("mov "))
-        .filter_map(|operands| operands.split_once(", "))
-        .map(|(dest, source)| if written { dest } else { source })
-        .filter_map(|place| place.strip_prefix(width)?.strip_prefix(" ptr [esp"))
-        .map(str::to_owned)
-        .collect()
+/// The dword loads of a slot the last store to which, in the same straight
+/// line, was a byte's.
+fn stalled_loads(text: &str) -> Vec<&str> {
+    let mut bytes = HashSet::new();
+    let mut stalled = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if line.ends_with(':') {
+            bytes.clear();
+        }
+        let Some((dest, source)) = line.strip_prefix("mov ").and_then(|operands| operands.split_once(", ")) else {
+            continue;
+        };
+        if let Some(slot) = dest.strip_prefix("byte ptr ") {
+            bytes.insert(slot);
+        } else if let Some(slot) = dest.strip_prefix("dword ptr ") {
+            bytes.remove(slot);
+        } else if source.strip_prefix("dword ptr ").is_some_and(|slot| bytes.contains(slot)) {
+            stalled.push(line);
+        }
+    }
+    stalled
 }
 
 #[test]
@@ -40,9 +48,7 @@ fn a_spilled_dword_is_not_written_by_the_byte() {
             .unwrap();
         assert!(run.status.success(), "{level}: {}", String::from_utf8_lossy(&run.stderr));
         let text = std::fs::read_to_string(dir.join("p.s")).unwrap();
-        let (bytes, dwords) = (slots(&text, "byte", true), slots(&text, "dword", false));
-        assert!(!dwords.is_empty(), "premise: a dword is spilled at {level}");
-        let both: Vec<_> = bytes.intersection(&dwords).collect();
-        assert!(both.is_empty(), "{level}: written as a byte, read as a dword: {both:?}");
+        assert!(text.contains(", dword ptr [esp"), "premise: a dword is spilled at {level}");
+        assert_eq!(stalled_loads(&text), [""; 0], "{level}: a dword load right after a byte store of its slot");
     }
 }
