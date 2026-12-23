@@ -3769,6 +3769,26 @@ pub struct PassManager {
 }
 
 impl PassManager {
+    /// Whether each pass's own result is written out or counted, so that
+    /// passes joined into one would be seen as one. The verifiers do not ask
+    /// for it: they check the joined pass a compile without them runs. Every
+    /// field is named, so a new observer does not compile until it is placed.
+    pub fn observes_each_pass(&self) -> bool {
+        let PassManager {
+            dump,
+            dump_inputs,
+            bisect,
+            verify_each: _,
+            verify_invalidation: _,
+            passes: _,
+            required: _,
+            stateless: _,
+            program_required: _,
+            runs: _,
+        } = self;
+        dump.is_some() || *dump_inputs || bisect.is_some()
+    }
+
     /// `pass`, already boxed.
     pub fn add_boxed(
         &mut self,

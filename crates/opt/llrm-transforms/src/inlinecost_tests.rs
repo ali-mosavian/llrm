@@ -1067,6 +1067,7 @@ fn test_one_site_is_decided_as_the_site_list_decides_it() {
         size: CallerSize::Speed,
         always_only: false,
         tti: None,
+        frequencies: &Default::default(),
     };
     let llrm_mir::module::GlobalKind::Function(caller) = &module.global(main).kind else { panic!("main") };
     let frequencies = crate::inlinecost::caller_frequencies(&module, &layout, caller);
