@@ -1,146 +1,170 @@
-reason = "BASIC references re-measured under the stored-bytes rule of sizes.py: BC_VARS is stored data, not bss"
-blessed = "2026-11-14"
+reason = "reference clocks at the 486 data sheet's integer prices (Intel 240440-002, Tables 10.1 and 10.2), once for code the runtime rewrites"
+blessed = "2026-12-23"
 corpus = "d945645e73220bb6ce3429ae46813022"
 
 [ow.O1]
 instructions = 306
 memory_operands = 84
-clocks = 649
-priced_clocks = 649
+clocks = 703
+layout_clocks = 700
+pad_nops = 3
+priced_clocks = 703
 code_bytes = 519
-helper_bytes = 24
 data_bytes = 0
 bss_bytes = 78
+helper_bytes = 24
 kernel_ms = 0.0056
 
 [ow.O2]
 instructions = 300
 memory_operands = 87
-clocks = 620
-priced_clocks = 620
+clocks = 659
+layout_clocks = 657
+pad_nops = 2
+priced_clocks = 659
 code_bytes = 540
-helper_bytes = 24
 data_bytes = 0
 bss_bytes = 78
+helper_bytes = 24
 kernel_ms = 0.0055
 
 [ow.Os]
 instructions = 306
 memory_operands = 84
-clocks = 649
-priced_clocks = 649
+clocks = 703
+layout_clocks = 700
+pad_nops = 3
+priced_clocks = 703
 code_bytes = 519
-helper_bytes = 24
 data_bytes = 0
 bss_bytes = 78
+helper_bytes = 24
 kernel_ms = 0.0056
 
 [bcc.O1]
 instructions = 242
 memory_operands = 77
-clocks = 501
-priced_clocks = 531
+clocks = 600
+layout_clocks = 600
+pad_nops = 0
+priced_clocks = 630
 code_bytes = 511
-helper_bytes = 0
 data_bytes = 0
 bss_bytes = 78
+helper_bytes = 0
 kernel_ms = 0.0047
 
 [bcc.O2]
 instructions = 195
 memory_operands = 80
-clocks = 411
-priced_clocks = 411
+clocks = 510
+layout_clocks = 510
+pad_nops = 0
+priced_clocks = 510
 code_bytes = 500
-helper_bytes = 0
 data_bytes = 0
 bss_bytes = 78
+helper_bytes = 0
 kernel_ms = 0.0041
 
 [bcc.Os]
 instructions = 242
 memory_operands = 77
-clocks = 501
-priced_clocks = 531
+clocks = 600
+layout_clocks = 600
+pad_nops = 0
+priced_clocks = 630
 code_bytes = 511
-helper_bytes = 0
 data_bytes = 0
 bss_bytes = 78
+helper_bytes = 0
 kernel_ms = 0.0047
 
 [tc.O1]
 instructions = 379
 memory_operands = 154
-clocks = 880
-priced_clocks = 904
+clocks = 979
+layout_clocks = 975
+pad_nops = 4
+priced_clocks = 1003
 code_bytes = 653
-helper_bytes = 25
 data_bytes = 0
 bss_bytes = 78
+helper_bytes = 25
 kernel_ms = 0.0065
 
 [tc.O2]
 instructions = 383
 memory_operands = 154
-clocks = 858
-priced_clocks = 882
+clocks = 957
+layout_clocks = 953
+pad_nops = 4
+priced_clocks = 981
 code_bytes = 659
-helper_bytes = 25
 data_bytes = 0
 bss_bytes = 78
+helper_bytes = 25
 kernel_ms = 0.0066
 
 [tc.Os]
 instructions = 379
 memory_operands = 154
-clocks = 880
-priced_clocks = 904
+clocks = 979
+layout_clocks = 975
+pad_nops = 4
+priced_clocks = 1003
 code_bytes = 653
-helper_bytes = 25
 data_bytes = 0
 bss_bytes = 78
+helper_bytes = 25
 kernel_ms = 0.0065
 
 [tcpp.O1]
 instructions = 411
 memory_operands = 87
-clocks = 883
-priced_clocks = 913
+clocks = 1024
+layout_clocks = 1024
+pad_nops = 0
+priced_clocks = 1054
 code_bytes = 665
-helper_bytes = 23
 data_bytes = 0
 bss_bytes = 78
+helper_bytes = 23
 kernel_ms = 0.0069
 
 [tcpp.O2]
 instructions = 411
 memory_operands = 87
-clocks = 883
-priced_clocks = 913
+clocks = 1024
+layout_clocks = 1024
+pad_nops = 0
+priced_clocks = 1054
 code_bytes = 667
-helper_bytes = 23
 data_bytes = 0
 bss_bytes = 78
+helper_bytes = 23
 kernel_ms = 0.0069
 
 [tcpp.Os]
 instructions = 411
 memory_operands = 87
-clocks = 883
-priced_clocks = 913
+clocks = 1024
+layout_clocks = 1024
+pad_nops = 0
+priced_clocks = 1054
 code_bytes = 665
-helper_bytes = 23
 data_bytes = 0
 bss_bytes = 78
+helper_bytes = 23
 kernel_ms = 0.0069
 
 [bc.O2]
 instructions = 422
 memory_operands = 175
-clocks = 1134
-layout_clocks = 1134
+clocks = 1246
+layout_clocks = 1246
 pad_nops = 0
-priced_clocks = 1146
+priced_clocks = 1258
 code_bytes = 658
 data_bytes = 81
 bss_bytes = 0
@@ -149,10 +173,10 @@ kernel_ms = 0.0126
 [pds71.O2]
 instructions = 417
 memory_operands = 175
-clocks = 1127
-layout_clocks = 1127
+clocks = 1239
+layout_clocks = 1239
 pad_nops = 0
-priced_clocks = 1139
+priced_clocks = 1251
 code_bytes = 634
 data_bytes = 81
 bss_bytes = 0
@@ -161,10 +185,10 @@ kernel_ms = 0.0128
 [vbdos.O2]
 instructions = 451
 memory_operands = 185
-clocks = 1179
-layout_clocks = 1179
+clocks = 1301
+layout_clocks = 1301
 pad_nops = 0
-priced_clocks = 1227
+priced_clocks = 1349
 code_bytes = 640
 data_bytes = 81
 bss_bytes = 0

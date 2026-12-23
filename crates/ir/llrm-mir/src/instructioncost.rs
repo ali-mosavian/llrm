@@ -62,6 +62,34 @@ pub fn operand_type(
     }
 }
 
+/// `llvm.scmp` or `llvm.ucmp` of any integer width.
+fn is_three_way_compare(name: &str) -> bool {
+    ["llvm.scmp", "llvm.ucmp"]
+        .iter()
+        .any(|one| name.strip_prefix(one).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')))
+}
+
+/// `BasicTTIImplBase::getTypeBasedIntrinsicInstrCost` for `scmp` and `ucmp`:
+/// the two compares (`>` and `<`), then two selects where the target prefers
+/// them to boolean arithmetic, else two zero extensions of the compares and a
+/// `sub`. A target that prices the intrinsic itself keeps its price.
+/// <https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/include/llvm/CodeGen/BasicTTIImpl.h#L3072>
+fn three_way_compare_cost(
+    tti: &dyn Tti,
+    ret: Ty,
+    arg: Ty,
+    kind: CostKind,
+) -> Cost {
+    let compares = tti.cmp_sel_cost(CmpSel::ICmp, arg, kind) * 2;
+    if tti.prefers_selects_over_boolean_arithmetic() {
+        compares + tti.cmp_sel_cost(CmpSel::Select, ret, kind) * 2
+    } else {
+        compares
+            + tti.cast_cost(CastKind::ZExt, ret, Ty::Int(1), kind) * 2
+            + tti.arithmetic_cost(ArithOp::Sub, ret, kind, OperandInfo::ANY, OperandInfo::ANY)
+    }
+}
+
 /// `llvm.fshl` or `llvm.fshr` of any integer width.
 fn is_funnel_shift(name: &str) -> bool {
     ["llvm.fshl", "llvm.fshr"]
@@ -640,6 +668,9 @@ pub fn instruction_cost_known(
                         match ret {
                             Some(ty @ Ty::Int(_)) if !priced.valid && is_funnel_shift(name) => {
                                 funnel_shift_cost(tti, ty, kind, operands, &|at| info(at))
+                            }
+                            Some(ty @ Ty::Int(_)) if !priced.valid && is_three_way_compare(name) => {
+                                three_way_compare_cost(tti, ty, arguments[0], kind)
                             }
                             _ => priced,
                         }
