@@ -104,6 +104,7 @@ fn test_a_chain_moves_together() {
 /// `nested` with a sum of two loads in the inner loop's preheader that only the
 /// latch reads. Sinking it keeps both loads live across the inner loop where
 /// the sum was: at x86-m16 -Os two registers to save, +30 B in one program.
+/// Trading one value for one grew three more, by up to 6 B.
 fn summed() -> String {
     let body = nested("  %x = load i32, ptr @g\n  %y = load i32, ptr @h\n  %s = add i32 %x, %y\n")
         .replace("%go = icmp ult i32 %i.next, %n", "%w = add i32 %s, %i.next\n  %go = icmp ult i32 %w, %n");
@@ -119,6 +120,19 @@ fn test_guarded_a_chain_that_adds_live_values_stays() {
     sunk_under(&mut guarded, InvariantSink::Guarded);
     let text = printed(&guarded);
     assert!(text.split_once("inner:").expect("inner").0.contains("%s = "), "{text}");
-    // One value for one: the increment still moves.
-    assert!(!text.split_once("inner:").expect("inner").0.contains("%i.next = "), "{text}");
+    // One value for one stays too: it only moves the pressure.
+    assert!(text.split_once("inner:").expect("inner").0.contains("%i.next = "), "{text}");
+}
+
+/// An operand whose only other use ran before the loops is not live across
+/// them: counted as live, a two-operand sum moved and cost a register.
+#[test]
+fn test_guarded_a_use_before_the_loop_keeps_nothing_alive() {
+    let text = summed()
+        .replace("  %x = load i32, ptr @g\n", "")
+        .replace("b0:\n", "b0:\n  %x = load i32, ptr @g\n  store i32 %x, ptr @h\n");
+    let mut guarded = parsed(&text);
+    sunk_under(&mut guarded, InvariantSink::Guarded);
+    let text = printed(&guarded);
+    assert!(text.split_once("inner:").expect("inner").0.contains("%s = "), "{text}");
 }

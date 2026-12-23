@@ -13,8 +13,8 @@
 //! the inner loop.
 //!
 //! Sinking trades the result's life across the loop for its operands' lives.
-//! Under [`InvariantSink::Guarded`] a chain stays where more operands would
-//! start to cross the loop than results stop crossing it.
+//! Under [`InvariantSink::Guarded`] a chain stays where its operands would
+//! start to cross the loop, unless they are fewer than the results that stop.
 //!
 //! ```text
 //!  outer:  %i.next = add %i, 1           outer:  br label %inner
@@ -26,6 +26,7 @@
 //! # Example
 //! From unit test `test_an_increment_only_the_latch_reads_moves_there`.
 
+use std::cell::LazyCell;
 use std::collections::BTreeSet;
 
 use llrm_analysis::cfg::{self, Around};
@@ -34,7 +35,7 @@ use llrm_analysis::graph::loops::Loop;
 use llrm_mir::context::Context;
 use llrm_mir::edit::Position;
 use llrm_mir::memory::{self, Callees};
-use llrm_mir::module::{Function, InstId, Operand, ValueDef, ValueId};
+use llrm_mir::module::{BlockId, Function, InstId, Operand, ValueDef, ValueId};
 use llrm_mir::opcode::Opcode;
 use llrm_mir::tti::InvariantSink;
 
@@ -93,13 +94,17 @@ fn sunk_from(
         let used = function
             .users(result)
             .iter()
-            .any(|one| !moving.contains(&one.user) && within(function, loop_, preheader, one.user, one.index));
+            .any(
+                |one| !moving.contains(&one.user)
+                    && read_at(function, one.user, one.index)
+                        .is_some_and(|at| at == preheader || loop_.body.contains(&cfg::id(at))),
+            );
         if !used {
             moving.push(inst);
         }
     }
     if policy == InvariantSink::Guarded {
-        moving = spared(function, loop_, preheader, moving);
+        moving = spared(function, loop_, exit, moving);
     }
     let mut changed = false;
     for inst in moving {
@@ -111,21 +116,39 @@ fn sunk_from(
     changed
 }
 
-/// Whether operand `index` of `user` is read in the preheader or the loop (a
-/// phi's use counts at its incoming block).
-fn within(
+/// The block operand `index` of `user` is read in: a phi's use counts at its
+/// incoming block.
+fn read_at(
     function: &Function,
-    loop_: &Loop,
-    preheader: llrm_mir::module::BlockId,
     user: InstId,
     index: u32,
-) -> bool {
+) -> Option<BlockId> {
     let read = function.instruction(user);
-    let at = match (&read.opcode, read.operands.get(index as usize + 1)) {
+    match (&read.opcode, read.operands.get(index as usize + 1)) {
         (Opcode::Phi, Some(&Operand::Block(from))) => Some(from),
         _ => function.parent(user),
+    }
+}
+
+/// The blocks control reaches from `exit` before it computes `value` again: a
+/// use in one of them holds `value` across the loop.
+fn after(
+    function: &Function,
+    exit: BlockId,
+    value: ValueId,
+) -> BTreeSet<i64> {
+    let defined = match function.value(value).def {
+        ValueDef::Instruction(def) => function.parent(def),
+        ValueDef::Argument(_) => None,
     };
-    at.is_some_and(|at| at == preheader || loop_.body.contains(&cfg::id(at)))
+    let mut seen = BTreeSet::new();
+    let mut work = vec![exit];
+    while let Some(block) = work.pop() {
+        if Some(block) != defined && seen.insert(cfg::id(block)) {
+            work.extend(function.successors(block).iter().copied());
+        }
+    }
+    seen
 }
 
 /// `moving` without the chains whose move raises the values live across the
@@ -133,7 +156,7 @@ fn within(
 fn spared(
     function: &Function,
     loop_: &Loop,
-    preheader: llrm_mir::module::BlockId,
+    exit: BlockId,
     moving: Vec<InstId>,
 ) -> Vec<InstId> {
     let operands = |inst: InstId| {
@@ -176,18 +199,19 @@ fn spared(
             .flat_map(operands)
             .filter(|&value| defined_by(value).is_none())
             .filter(|&value| {
+                let after = LazyCell::new(|| after(function, exit, value));
                 !function
                     .users(value)
                     .iter()
                     .any(
                         |one| !moving.contains(&one.user)
-                            && (function.parent(one.user) != Some(preheader)
-                                || within(function, loop_, preheader, one.user, one.index)),
+                            && read_at(function, one.user, one.index)
+                                .is_some_and(|at| loop_.body.contains(&cfg::id(at)) || after.contains(&cfg::id(at))),
                     )
             })
             .map(|value| value.0)
             .collect();
-        added.len() > saved
+        added.len() >= saved && !added.is_empty()
     };
     moving.iter().enumerate().filter(|&(at, _)| !raises(chain[at])).map(|(_, &inst)| inst).collect()
 }

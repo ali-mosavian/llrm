@@ -747,7 +747,8 @@ impl std::ops::Sub for Saving {
 pub enum InvariantSink {
     /// Every value the loop never reads, as the pin.
     Always,
-    /// Those chains that leave no more values live across the loop.
+    /// Those chains that keep no operand live across the loop, or leave
+    /// fewer values live.
     Guarded,
     Never,
 }
