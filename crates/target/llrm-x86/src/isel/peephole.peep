@@ -237,8 +237,9 @@ rule shuttle
             !same_root(t, s), encodable($0)
     rewrite @1: =@1 map renamed(t, s) ; @2: mov t, s {defines: joined_defines(@0, @2)}
 
-// `T = S; T = op(T); D = T` is `D = S; D = op(D)` when T dies at the copy: the
-// allocator could not give T the register its result is wanted in.
+// `T = S; T = op(T); D = T` is `D = S; D = op(D)` when T dies at the copy.
+// DEVIATE TIED-RESULT-COPY (owner x87, exit 2027-03-13): the pin makes such an `add` an `lea` whatever it costs
+// (`tryInstructionTransform`), and its MachineCopyPropagation moves an `lea`'s result, never a tied one's.
 rule delivered
     match   mov t:reg, s:reg ; any(Binary|Unary|Multiply) t / t, .. ; mov d:reg, t
     when    free(@0, synthetic_tied), free(@1, tied), free(@2, synthetic_tied), same_width(t, s), same_width(t, d),
