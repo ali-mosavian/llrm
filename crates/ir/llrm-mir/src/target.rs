@@ -685,7 +685,8 @@ pub struct Tuning {
     /// spilled register folds into a store of that part. The pin's x86 never
     /// folds one ("Don't fold subreg spills", X86InstrInfo.cpp#L7969): a load
     /// of the whole slot after it cannot forward from the narrow store. The
-    /// 486 clocks have no such stall: the fold saves a reload. false: the pin's.
+    /// 486 clocks have no such stall: the fold saves a reload. false: the
+    /// pin's.
     pub folds_subreg_spills: bool,
     /// DEVIATE SUBREG-SPILL in size-optimized functions only: the narrow store
     /// is shorter than a register and a whole store.
