@@ -561,6 +561,11 @@ pub(crate) fn vector_divide_by_constant_cost(
 }
 
 impl Tti for AArch64 {
+    /// AArch64TargetLowering: scalars prefer selects.
+    fn prefers_selects_over_boolean_arithmetic(&self) -> bool {
+        true
+    }
+
     /// The DAG legalizes an access of any byte size (an `i48` is a 32-bit and
     /// a 16-bit store), as the pin's does: SROA cuts the slices where the pin
     /// cuts them.
