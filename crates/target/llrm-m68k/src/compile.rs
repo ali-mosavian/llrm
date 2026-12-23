@@ -492,7 +492,7 @@ pub fn items_with(
     // no cell passes a gcc/clang clock bar either way). The slot registers
     // stay on in the one build.
     let one_build = !wants_size && !options.strict;
-    let finished = |options: Options| -> Result<(Vec<Item>, (bool, bool), Options), String> {
+    let finished = |options: Options| -> Result<(Vec<Item>, bool, Options), String> {
         let (plain, saved, chosen, shared) =
             items_trials(module, name, cpu, Options { relax_classes: false, ..options }, prefixes)?;
         if !options.relax_classes || !saved || one_build {
@@ -513,7 +513,7 @@ pub fn items_with(
     // on
     let held = options.data_constants && wants_size;
     let options = Options { slot_registers: options.slot_registers && one_build, data_constants: false, ..options };
-    let (mut kept, (shared, licm_changes), mut kept_options) = finished(options)?;
+    let (mut kept, shared, mut kept_options) = finished(options)?;
     if prefixes.capped.get() {
         return Ok(kept);
     }
@@ -565,7 +565,7 @@ pub fn items_with(
     // The pin runs `MachineLICM` at every level; here -O1 and -Os make it a
     // build, on the choices the other trials ended on, kept only where it pays:
     // fewer clocks at -O1, fewer bytes (then clocks) at -Os.
-    if licm_changes {
+    if licm_trial_wanted(options, wants_size) && licm_changes(module, name, cpu, options, prefixes)? {
         let (hoisted, _) = items_once(module, name, cpu, Options { licm_trial: true, ..kept_options }, prefixes)?;
         let better = if wants_size {
             crate::trial::keeps(&hoisted, &kept, cpu, price)
@@ -635,7 +635,7 @@ fn items_trials(
     cpu: Cpu,
     options: Options,
     prefixes: &Prefixes,
-) -> Result<(Vec<Item>, bool, Options, (bool, bool)), String> {
+) -> Result<(Vec<Item>, bool, Options, bool), String> {
     let mut options = options;
     let (mut kept, touched) = first_build(module, name, cpu, options, prefixes)?;
     let saved = touched.global_copies;
@@ -644,7 +644,7 @@ fn items_trials(
     let insts = kept.iter().filter(|item| matches!(item, Item::Inst(_))).count();
     if crate::dagisel::function::tuning().trial_builds(size_build(module, name, options), insts, 1) == 0 {
         prefixes.capped.set(true);
-        return Ok((kept, false, options, (false, false)));
+        return Ok((kept, false, options, false));
     }
     if llrm_support::debug::enabled("builds") {
         eprintln!(
@@ -670,7 +670,7 @@ fn items_trials(
     // div_constants_short +232 B. -O2 68020 over 165 programs: -154 B, 10
     // smaller, 6 larger; matmul 4472 M to 2258 M instructions.
     if !touched.any() || (!wants_size && !options.strict) {
-        return Ok((kept, saved, options, (touched.shared_cse, touched.licm)));
+        return Ok((kept, saved, options, touched.shared_cse));
     }
     let price = crate::timing::Price::of(wants_size);
     let set = TrialSet::at(wants_size);
@@ -774,7 +774,7 @@ fn items_trials(
             kept = plain;
         }
     }
-    Ok((kept, saved, options, (touched.shared_cse, touched.licm)))
+    Ok((kept, saved, options, touched.shared_cse))
 }
 
 /// Whether `function` carries through the extend flag: an `addx`, `subx` or
@@ -849,9 +849,6 @@ struct Touched {
     data_constants: bool,
     /// The shared `MachineCSE` changed the function.
     shared_cse: bool,
-    /// The shared `MachineLICM`, which this build left off, would change the
-    /// function.
-    licm: bool,
     /// A spill slot moved into an address register ([`crate::slotreg`]).
     slot_registers: bool,
     /// An instruction reads a spill slot in place ([`crate::spillfold`]).
@@ -889,8 +886,8 @@ fn size_build(
             .is_some_and(|one| has(&one.attrs, "optsize") || has(&one.attrs, "minsize"))
 }
 
-/// Whether -O1/-Os, which leave the shared `MachineLICM` off, probe it for a
-/// trial build.
+/// Whether -O1/-Os, which leave the shared `MachineLICM` off, try it in a
+/// build of its own.
 fn licm_trial_wanted(
     options: Options,
     wants_size: bool,
@@ -913,6 +910,20 @@ fn licm_runs(
     wants_size: bool,
 ) -> bool {
     options.shared_licm && (options.licm_trial || (!wants_size && !options.strict))
+}
+
+/// Whether the shared `MachineLICM` would change the function as `options`
+/// build it: a trial of it has nothing to gain where it would not.
+fn licm_changes(
+    module: &Module,
+    name: &str,
+    cpu: Cpu,
+    options: Options,
+    prefixes: &Prefixes,
+) -> Result<bool, String> {
+    let rewritten = rewritten(module, name, cpu, options, prefixes)?;
+    let hoisted = hoisted(&rewritten, prefixes)?;
+    Ok(!same_instructions(&rewritten.prepared.0, &hoisted))
 }
 
 fn same_instructions(
@@ -992,7 +1003,7 @@ struct Selection {
 }
 
 thread_local! {
-    static RUNS: std::cell::Cell<Runs> = const { std::cell::Cell::new(Runs { builds: 0, selections: 0, early: 0, late: 0, allocations: 0, expansions: 0, searches: 0 }) };
+    static RUNS: std::cell::Cell<Runs> = const { std::cell::Cell::new(Runs { builds: 0, selections: 0, early: 0, hoists: 0, late: 0, allocations: 0, expansions: 0, searches: 0 }) };
 }
 
 /// How often this thread ran each stage of a build: the regression tests of
@@ -1003,6 +1014,8 @@ pub struct Runs {
     pub selections: usize,
     /// The rewrites up to the shared `MachineCSE`.
     pub early: usize,
+    /// The shared `MachineLICM`.
+    pub hoists: usize,
     /// The rewrites from `MachineSink` to allocation.
     pub late: usize,
     /// Builds that reached allocation.
@@ -1091,6 +1104,10 @@ type Prepared = (crate::mfunc::MFunction, Touched);
 #[derive(Default)]
 struct Prefixes {
     emitted: Memo<Selection, Emission>,
+    /// The machine rewrites before the shared stages.
+    rewritten: Memo<(Selection, String), Rc<Prepared>>,
+    /// ... and the shared `MachineLICM` over them.
+    hoisted: Memo<(Selection, String), Rc<crate::mfunc::MFunction>>,
     early: Memo<(Selection, String), Prepared>,
     late: Memo<(Selection, String), Prepared>,
     /// The first build of the trial sequence, by the options it was made with.
@@ -1162,6 +1179,11 @@ fn before_late_stage(options: Options) -> Options {
     }
 }
 
+/// The options that only the shared stages and those after them read.
+fn before_shared_stages(options: Options) -> Options {
+    Options { shared_cse: false, licm_trial: false, ..before_late_stage(options) }
+}
+
 /// The options that only allocation and the stages after it read.
 fn before_allocation(options: Options) -> Options {
     Options {
@@ -1183,23 +1205,37 @@ pub fn function_number(
     module.functions().filter(|(_, _, one)| !one.is_declaration()).position(|(one, _, _)| one == id).unwrap_or(0)
 }
 
-/// One build of the function, and the optional rewrites that changed it.
-fn items_once(
+/// A function after the machine rewrites and before the shared stages.
+struct Rewritten {
+    key: (Selection, String),
+    prepared: Rc<Prepared>,
+}
+
+/// `one` after the shared `MachineLICM`.
+fn hoisted(
+    one: &Rewritten,
+    prefixes: &Prefixes,
+) -> Result<Rc<crate::mfunc::MFunction>, String> {
+    prefixes
+        .hoisted
+        .get_or(
+            one.key.clone(),
+            || {
+                counted(|runs| runs.hoists += 1);
+                crate::regalloc::shared_licm(&one.prepared.0, one.key.0.wants_size).map(Rc::new)
+            },
+        )
+}
+
+/// Selection, emission and the machine rewrites of `name`.
+fn rewritten(
     module: &Module,
     name: &str,
     cpu: Cpu,
     options: Options,
     prefixes: &Prefixes,
-) -> Result<(Vec<Item>, Touched), String> {
-    // one full select, allocate and emit; a function with optional rewrites
-    // runs it again per trial
-    counted(|runs| runs.builds += 1);
-    let _build = llrm_support::debug::span("m68k build");
-    if llrm_support::debug::enabled("builds") {
-        eprintln!("[builds] {name}");
-    }
+) -> Result<Rewritten, String> {
     let id = module.named(name).ok_or_else(|| format!("no function @{name}"))?;
-    let number = function_number(module, id);
     let wants_size =
         module.global(id).function().is_some_and(|one| llrm_spike_mf::mfunc::built_for_size(options.size, one));
     // DEVIATE M68K-SIZE-LIBCALL (`crate::libcalls`): the 68000 and 68010 always
@@ -1262,86 +1298,102 @@ fn items_once(
                 Ok((function, chain.used(), chain.synthesized()))
             },
         )?;
+    let key = (selection, format!("{:?}", before_shared_stages(options)));
+    let prepared = prefixes.rewritten.get_or(key.clone(), || {
+        let mut function = emitted.clone();
+        let mut touched = Touched::default();
+        touched.carry_chain = options.carry_chain && uses_extend(&function);
+        touched.mul_trial = options.mul == crate::dagisel::mulprice::Mode::Trial && mul_used;
+        touched.mul_synthesized = mul_synthesized;
+        function.returns_twice =
+            module.global(id).function().is_some_and(|one| llrm_mir::memory::calls_returns_twice(module, one));
+        // `addMachineSSAOptimization`: what selection built and nothing
+        // reads, before the selects become branches
+        llrm_spike_mf::dead_machine_instruction_elim(&mut function);
+        if options.short {
+            crate::cmpelim::eliminate_tests(&mut function, options.hoist_flag_setters, options.rematerialize_arguments);
+            if options.reuse_shift_flags {
+                crate::cmpshift::reuse_shift_flags(&mut function);
+            }
+            crate::shiftadd::shifts_to_adds(&mut function);
+            crate::negadd::negative_adds_to_subq(&mut function);
+            crate::boolbyte::scc_booleans(&mut function);
+            crate::addrroles::address_roles(&mut function);
+            crate::addrarith::address_adds(&mut function, cpu, wants_size, options.compare_destinations, false);
+            crate::addrload::address_loads(&mut function);
+            // a trial only runs at a size or strict build: elsewhere the
+            // first build is the one kept
+            if options.address_data_uses && (wants_size || options.strict) {
+                touched.address_data_uses =
+                    crate::addrarith::address_adds(&mut function, cpu, wants_size, options.compare_destinations, true)
+                        > 0;
+            }
+            crate::foldload::fold_loads(&mut function);
+            crate::divrem::remainders_from_quotients(&mut function);
+            if wants_size {
+                crate::foldarg::fold_argument_loads(&mut function);
+            }
+            if options.compare_destinations {
+                touched.compare_destinations = crate::addrcmp::widen_compare_destinations(&mut function) > 0;
+            }
+            // priced inside the pass (`Price`), so a function it changed is
+            // not built again
+            if options.sext_adds {
+                crate::sextacc::sign_extended_words(&mut function, cpu, crate::timing::Price::of(wants_size));
+            }
+            if options.narrow_sext {
+                crate::narrowext::narrow_extensions(&mut function, cpu);
+            }
+            if options.class_split {
+                touched.class_split = crate::classsplit::hold_in_data_registers(&mut function) > 0;
+            }
+            if options.word_jump_tables {
+                crate::wordtable::word_offset_tables(&mut function);
+            }
+            if cpu.at_least(Cpu::M68020) {
+                crate::scaledindex::scale_indexes(&mut function);
+            }
+            if options.indexed && options.post_inc_across_blocks {
+                crate::loopinc::post_increment_across_blocks(&mut function);
+            }
+        }
+        function.odds = Some(edge_odds(module, name)?);
+        expand_cmov(&mut function)?;
+        if options.shared_early_tail_dup {
+            function = crate::regalloc::shared_early_tail_duplicate(&function, wants_size)?;
+        }
+        Ok(Rc::new((function, touched)))
+    })?;
+    Ok(Rewritten { key, prepared })
+}
+
+/// One build of the function, and the optional rewrites that changed it.
+fn items_once(
+    module: &Module,
+    name: &str,
+    cpu: Cpu,
+    options: Options,
+    prefixes: &Prefixes,
+) -> Result<(Vec<Item>, Touched), String> {
+    // one full select, allocate and emit; a function with optional rewrites
+    // runs it again per trial
+    counted(|runs| runs.builds += 1);
+    let _build = llrm_support::debug::span("m68k build");
+    if llrm_support::debug::enabled("builds") {
+        eprintln!("[builds] {name}");
+    }
+    let id = module.named(name).ok_or_else(|| format!("no function @{name}"))?;
+    let number = function_number(module, id);
     let sp = llrm_support::debug::span("m68k prealloc");
+    let rewritten = rewritten(module, name, cpu, options, prefixes)?;
+    let selection = rewritten.key.0.clone();
+    let wants_size = selection.wants_size;
     let (function, touched) =
         prefixes.early.get_or((selection.clone(), format!("{:?}", before_late_stage(options))), || {
             counted(|runs| runs.early += 1);
-            let mut function = emitted.clone();
-            let mut touched = Touched::default();
-            touched.carry_chain = options.carry_chain && uses_extend(&function);
-            touched.mul_trial = options.mul == crate::dagisel::mulprice::Mode::Trial && mul_used;
-            touched.mul_synthesized = mul_synthesized;
-            function.returns_twice =
-                module.global(id).function().is_some_and(|one| llrm_mir::memory::calls_returns_twice(module, one));
-            // `addMachineSSAOptimization`: what selection built and nothing
-            // reads, before the selects become branches
-            llrm_spike_mf::dead_machine_instruction_elim(&mut function);
-            if options.short {
-                crate::cmpelim::eliminate_tests(
-                    &mut function,
-                    options.hoist_flag_setters,
-                    options.rematerialize_arguments,
-                );
-                if options.reuse_shift_flags {
-                    crate::cmpshift::reuse_shift_flags(&mut function);
-                }
-                crate::shiftadd::shifts_to_adds(&mut function);
-                crate::negadd::negative_adds_to_subq(&mut function);
-                crate::boolbyte::scc_booleans(&mut function);
-                crate::addrroles::address_roles(&mut function);
-                crate::addrarith::address_adds(&mut function, cpu, wants_size, options.compare_destinations, false);
-                crate::addrload::address_loads(&mut function);
-                // a trial only runs at a size or strict build: elsewhere the
-                // first build is the one kept
-                if options.address_data_uses && (wants_size || options.strict) {
-                    touched.address_data_uses = crate::addrarith::address_adds(
-                        &mut function,
-                        cpu,
-                        wants_size,
-                        options.compare_destinations,
-                        true,
-                    ) > 0;
-                }
-                crate::foldload::fold_loads(&mut function);
-                crate::divrem::remainders_from_quotients(&mut function);
-                if wants_size {
-                    crate::foldarg::fold_argument_loads(&mut function);
-                }
-                if options.compare_destinations {
-                    touched.compare_destinations = crate::addrcmp::widen_compare_destinations(&mut function) > 0;
-                }
-                // priced inside the pass (`Price`), so a function it changed is
-                // not built again
-                if options.sext_adds {
-                    crate::sextacc::sign_extended_words(&mut function, cpu, crate::timing::Price::of(wants_size));
-                }
-                if options.narrow_sext {
-                    crate::narrowext::narrow_extensions(&mut function, cpu);
-                }
-                if options.class_split {
-                    touched.class_split = crate::classsplit::hold_in_data_registers(&mut function) > 0;
-                }
-                if options.word_jump_tables {
-                    crate::wordtable::word_offset_tables(&mut function);
-                }
-                if cpu.at_least(Cpu::M68020) {
-                    crate::scaledindex::scale_indexes(&mut function);
-                }
-                if options.indexed && options.post_inc_across_blocks {
-                    crate::loopinc::post_increment_across_blocks(&mut function);
-                }
-            }
-            function.odds = Some(edge_odds(module, name)?);
-            expand_cmov(&mut function)?;
-            if options.shared_early_tail_dup {
-                function = crate::regalloc::shared_early_tail_duplicate(&function, wants_size)?;
-            }
-            if licm_runs(options, wants_size) {
-                function = crate::regalloc::shared_licm(&function, wants_size)?;
-            } else if licm_trial_wanted(options, wants_size) {
-                let hoisted = crate::regalloc::shared_licm(&function, wants_size)?;
-                touched.licm = !same_instructions(&function, &hoisted);
-            }
+            let (before, mut touched) = (&rewritten.prepared.0, rewritten.prepared.1);
+            let mut function =
+                if licm_runs(options, wants_size) { (*hoisted(&rewritten, prefixes)?).clone() } else { before.clone() };
             if options.shared_cse {
                 let shared = crate::regalloc::shared_cse(&function)?;
                 touched.shared_cse = !same_instructions(&function, &shared);
