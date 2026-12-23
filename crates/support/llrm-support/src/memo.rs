@@ -57,9 +57,11 @@ pub fn without<T>(run: impl FnOnce() -> T) -> T {
     made
 }
 
-/// A lowering, and whether it was taken from an earlier build.
-pub struct Lowered<T> {
+/// A lowering, the reads it stands on, and whether it was taken from an earlier
+/// build.
+pub struct Lowered<T, R> {
     pub made: T,
+    pub reads: Vec<R>,
     pub taken: bool,
 }
 
@@ -101,28 +103,45 @@ impl<T: Clone, R: Clone> Memo<T, R> {
         stands: impl Fn(&R) -> bool,
         same: impl Fn(&T, &T) -> bool,
         make: impl FnOnce() -> Result<(T, Vec<R>), String>,
-    ) -> Result<Lowered<T>, String> {
+    ) -> Result<Lowered<T, R>, String> {
         if off() {
-            return Ok(Lowered { made: make()?.0, taken: false });
+            let (made, reads) = make()?;
+            return Ok(Lowered { made, reads, taken: false });
         }
-        let found = self.entries.borrow().get(name).and_then(|all| {
-            all.iter().find(|entry| entry.key == key && entry.reads.iter().all(&stands)).map(|entry| entry.made.clone())
-        });
-        if let Some(made) = found {
+        let found = self
+            .entries
+            .borrow()
+            .get(name)
+            .and_then(
+                |all| all.iter()
+                    .find(|entry| entry.key == key && entry.reads.iter().all(&stands))
+                    .map(|entry| (entry.made.clone(), entry.reads.clone())),
+            );
+        if let Some((made, reads)) = found {
             if !crate::env_flag!("LLRM_MEMO_VERIFY") {
-                return Ok(Lowered { made, taken: true });
+                return Ok(Lowered { made, reads, taken: true });
             }
-            let (again, _) = make()?;
+            let (again, reads) = make()?;
             assert!(
                 same(&made, &again),
                 "LLRM_MEMO_VERIFY: @{name} taken from an earlier build differs from its lowering"
             );
-            return Ok(Lowered { made: again, taken: false });
+            return Ok(Lowered { made: again, reads, taken: false });
         }
         crate::debug!("reuse", "{name} differs in {}", self.differs(name, &key, &stands));
         let (made, reads) = make()?;
-        self.entries.borrow_mut().entry(name.to_owned()).or_default().push(Entry { key, reads, made: made.clone() });
-        Ok(Lowered { made, taken: false })
+        self.entries
+            .borrow_mut()
+            .entry(name.to_owned())
+            .or_default()
+            .push(
+                Entry {
+                    key,
+                    reads: reads.clone(),
+                    made: made.clone(),
+                },
+            );
+        Ok(Lowered { made, reads, taken: false })
     }
 }
 

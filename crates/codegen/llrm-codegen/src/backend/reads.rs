@@ -10,7 +10,8 @@
 //! build only where every read gives the same answer again (`Read::stands`).
 //!
 //! # Used by
-//! `assemble::made`, which every assembly of an -Os trial lowers through.
+//! `assemble::kept`, which every assembly of an -Os trial lowers through: the
+//! function, and its selection alone.
 //!
 //! # Example
 //! `f` calls `g`. A trial changes `g`'s body so it writes `cx`; `f`'s text and
@@ -90,12 +91,13 @@ thread_local! {
     static LOG: RefCell<Option<Log>> = const { RefCell::new(None) };
 }
 
-/// `lower` with what it reads logged; `pool` the pool at entry.
+/// `lower` with what it reads logged; `own_from` the id the pool's next cell
+/// gets.
 pub fn logged<T>(
-    pool: &Pool,
+    own_from: i64,
     lower: impl FnOnce() -> T,
 ) -> (T, Vec<Read>) {
-    let log = Log { reads: Vec::new(), own_from: pool.next_id() };
+    let log = Log { reads: Vec::new(), own_from };
     let outer = LOG.with(|one| one.replace(Some(log)));
     let made = lower();
     let log = LOG.with(|one| one.replace(outer)).expect("the log stays");
@@ -137,6 +139,18 @@ pub fn note_taken() {
             }
         }
     });
+}
+
+/// Log the reads of a stage of the function being lowered, itself logged alone
+/// or taken from an earlier build: the function stands on them too.
+pub fn note_all(reads: &[Read]) {
+    for read in reads {
+        match read {
+            Read::Pooled(bytes, id) => note_pooled(bytes, *id),
+            Read::NextCell(_) => note_taken(),
+            _ => note(|| read.clone()),
+        }
+    }
 }
 
 /// `llrm_mir::memory::of`, a call's callee logged.
