@@ -613,6 +613,11 @@ pub fn narrowed() -> bool {
     PEELED.with(|made| made.replace(false))
 }
 
+/// Whether a cold read may be given a copy ([`narrowing`]).
+pub fn narrows() -> bool {
+    NARROW.with(Cell::get)
+}
+
 /// Run `route` with the copies for cold reads on or off.
 pub fn narrowing<T>(
     on: bool,

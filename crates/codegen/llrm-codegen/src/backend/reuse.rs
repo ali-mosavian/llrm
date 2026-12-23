@@ -36,7 +36,7 @@ use std::rc::Rc;
 use llrm_mir::module::{Function, Module};
 
 use crate::support::hash::HashMap;
-pub use crate::support::memo::{Key, Keyed, Lowered, Memo, without};
+pub use crate::support::memo::{Inputs, Key, Keyed, Lowered, Memo, without};
 
 /// What the functions of one build are keyed by: each global's text by its
 /// printed name, and the module around them.
