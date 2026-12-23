@@ -68,6 +68,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::rc::Rc;
 
 use llrm_debug::{DebugObjectTarget, Described};
 use llrm_lir::registers::Regs;
@@ -78,6 +79,7 @@ use llrm_target::object::{CodeModel, Format};
 use llrm_x86::mc::backend::X86Backend;
 
 use crate::backend::masm;
+use crate::backend::reuse::{Inputs, Memo};
 use crate::backend::select;
 use crate::model::ir::{self, Loc, Operation, Semantics, Space};
 use crate::model::lir::SrcLoc;
@@ -1027,9 +1029,15 @@ pub fn _code(
     sizes: &mut IndexMap<String, usize>,
     pref_align: bool,
 ) -> Result<(), Error> {
-    _code_by(segment, index, module, group, symbols, sizes, pref_align, |procedure, number| {
-        masm::listing(procedure, number).map_err(|error| error.0)
+    _laid(segment, index, module, group, symbols, sizes, pref_align, |procedure, number| {
+        encoded(module, procedure, number)
     })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The procedures encoded, for a test of what an assembly takes.
+    static ENCODED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// [`_code`], each procedure's items as `listed` gives them.
@@ -1043,7 +1051,114 @@ pub fn _code_by(
     pref_align: bool,
     listed: impl for<'p> Fn(&'p masm::Procedure, usize) -> Result<Vec<masm::Item<'p>>, String>,
 ) -> Result<(), Error> {
-    let regs = module.registers;
+    _laid(segment, index, module, group, symbols, sizes, pref_align, |procedure, number| {
+        items_encoded(module, procedure, number, &listed(procedure, number)?)
+    })
+}
+
+/// What a procedure's encoded items are made from, besides the names it asks
+/// for.
+pub(crate) struct Listed {
+    procedure: masm::Procedure,
+    /// Its place in the module, which its labels carry.
+    number: usize,
+    model: CodeModel,
+}
+
+impl Inputs for Listed {
+    const PARTS: &'static [(&'static str, fn(&Self, &Self) -> bool)] = &[
+        ("number", |a, b| a.number == b.number),
+        ("model", |a, b| a.model == b.model),
+        ("procedure", |a, b| a.procedure == b.procedure),
+        ("debug tags", |a, b| a.procedure.body.tagged_as(&b.procedure.body)),
+    ];
+}
+
+/// A name the module was asked for, and its answer.
+type Asked = ((Space, i64), Option<String>);
+
+/// Each procedure's items as a compile's assemblies encoded them.
+pub(crate) type Encodings = Memo<Rc<Vec<Encoded>>, Asked, Listed>;
+
+/// `procedure`'s items, encoded, or those of an earlier assembly of the
+/// compile: a trial sizes every procedure and changes a few.
+fn encoded(
+    module: &masm::Module,
+    procedure: &masm::Procedure,
+    number: usize,
+) -> Result<Vec<Encoded>, String> {
+    let make = || {
+        #[cfg(test)]
+        ENCODED.with(|count| count.set(count.get() + 1));
+        let items = masm::listing(procedure, number).map_err(|error| error.0)?;
+        let asked = items.iter().flat_map(|item| asked(module, item)).collect();
+        Ok::<_, String>((items_encoded(module, procedure, number, &items)?, asked))
+    };
+    crate::backend::assemble::with_encodings(|encodings| {
+        // Only a size build is encoded for each trial; another is encoded once.
+        let Some(encodings) = encodings.filter(|_| procedure.size) else { return Ok(make()?.0) };
+        let key = Listed { procedure: procedure.clone(), number, model: module.object.code_model() };
+        let kept = encodings.lowered(
+            &procedure.name,
+            key,
+            |(at, was)| module.names.get(at) == was.as_ref(),
+            |a, b| a == b,
+            || make().map(|(items, asked)| (Rc::new(items), asked)),
+        )?;
+        Ok(Rc::unwrap_or_clone(kept.made))
+    })
+}
+
+/// The names encoding `item` may ask `module` for.
+fn asked<'a>(
+    module: &'a masm::Module,
+    item: &'a masm::Item<'_>,
+) -> impl Iterator<Item = Asked> + 'a {
+    let what = match item {
+        masm::Item::Semantics(what) => Some(what),
+        _ => None,
+    };
+    what.into_iter()
+        .flat_map(|what| what.dests.iter().chain(&what.sources))
+        .filter_map(
+            |one| {
+                let addr = match one {
+                    Loc::Mem(ir::Mem { addr, .. }) | Loc::Address(ir::AddressRef { addr, .. }) => addr.as_ref(),
+                    Loc::Imm(ir::Imm { address, .. }) => address.as_ref(),
+                    _ => None,
+                }?;
+                let at = (addr.space, addr.index);
+                Some((at, module.names.get(&at).cloned()))
+            },
+        )
+}
+
+fn items_encoded(
+    module: &masm::Module,
+    procedure: &masm::Procedure,
+    number: usize,
+    items: &[masm::Item],
+) -> Result<Vec<Encoded>, String> {
+    let mut made = Vec::with_capacity(items.len());
+    for item in items {
+        let one = _items(module.registers, item, &module.names, number, module.object.code_model());
+        made.extend(one.map_err(|error| format!("{}: {error}", procedure.name))?);
+    }
+    Ok(made)
+}
+
+/// [`_code`], each procedure's encoded items as `encoded` gives them.
+#[expect(clippy::too_many_arguments, reason = "the segment's tables, as `_code` takes them")]
+fn _laid(
+    segment: &mut Segment,
+    index: usize,
+    module: &masm::Module,
+    group: &[usize],
+    symbols: &mut IndexMap<String, (usize, usize)>,
+    sizes: &mut IndexMap<String, usize>,
+    pref_align: bool,
+    encoded: impl Fn(&masm::Procedure, usize) -> Result<Vec<Encoded>, String>,
+) -> Result<(), Error> {
     let mut items: Vec<Encoded> = Vec::new();
     for &number in group {
         let procedure = &module.procedures[number];
@@ -1059,12 +1174,7 @@ pub fn _code_by(
             items.push(Encoded::Align(masm::CodeAlign { log2: function, max_skip: 0 }));
         }
         items.push(Encoded::Label(masm::Label { name: procedure.name.clone() }));
-        for item in listed(procedure, number).map_err(Unencodable)? {
-            match _items(regs, &item, &module.names, number, module.object.code_model()) {
-                Ok(encoded) => items.extend(encoded),
-                Err(error) => return Err(Unencodable(format!("{}: {error}", procedure.name)).into()),
-            }
-        }
+        items.extend(encoded(procedure, number).map_err(Unencodable)?);
         items.push(Encoded::End(end));
         let table = module.code_data.get(&procedure.name).map_or(&[][..], Vec::as_slice);
         items.extend(_table(table, module.object.code_model())?);
@@ -2206,12 +2316,8 @@ mod tests {
         assert_eq!(layout(200, "far").0, 4 + 200 + 3 + 300);
     }
 
-    /// The module of
-    /// `test_externals_are_declared_in_the_order_jwasm_declares_them`,
-    /// whose jwasm half is deferred: text and object bytes as Python writes
-    /// them.
-    #[test]
-    fn test_externals_module_matches_python() {
+    /// A procedure that reads the datum named by id 7 and calls a far routine.
+    fn externals() -> masm::Module {
         let load = semantics(
             Operation::Move,
             "mov",
@@ -2221,7 +2327,7 @@ mod tests {
         let call = semantics(Operation::Call, "call", vec![], vec![]);
         let leave = semantics(Operation::Return, "retf", vec![], vec![]);
         let insns = vec![insn(1, load), insn(2, call), insn(3, leave)];
-        let built = masm::Module {
+        masm::Module {
             debug: None,
             registers: crate::backend::registerinfo::test_regs(),
             code: "GET_TEXT".into(),
@@ -2249,7 +2355,16 @@ mod tests {
             object: llrm_target::Target::object(&llrm_x86_m16::M16),
             requests: BTreeSet::new(),
             stack: 0,
-        };
+        }
+    }
+
+    /// The module of
+    /// `test_externals_are_declared_in_the_order_jwasm_declares_them`,
+    /// whose jwasm half is deferred: text and object bytes as Python writes
+    /// them.
+    #[test]
+    fn test_externals_module_matches_python() {
+        let built = externals();
         assert_eq!(
             masm::text(&built).unwrap(),
             ".model medium\n.386\n\npublic _get\n.data\nextern _d:byte\nextern _f:far\n.code GET_TEXT\n_get proc far\n\
@@ -2261,6 +2376,44 @@ mod tests {
                  07004809000302010a9807004800000504010f9a040006ff025b8c0900025f6400025f6600df900b000001045f676574\
                  000000c1a00d00010000a100009a00000000cb4c9c0a00c401160101cc045602558a02000074")
         );
+    }
+
+    /// Each -Os trial's assembly encoded every procedure again to size it,
+    /// changed or not. One whose data goes by another name is encoded again.
+    #[test]
+    fn a_procedure_encoded_by_an_earlier_assembly_is_not_encoded_again() {
+        let object = |module: &masm::Module| {
+            let made = built_inner(
+                module,
+                "get.c",
+                CodeLayout::OneSegment,
+                Format::Elf,
+                llrm_target::Target::objects(&llrm_x86_m32::M32),
+            );
+            format!("{:?}", made.expect("encodes").object)
+        };
+        let sized = || {
+            let mut module = externals();
+            module.procedures[0].size = true;
+            module
+        };
+        let base = sized();
+        let mut another = sized();
+        another.names.insert((Space::External, 8), "_unread".into());
+        let mut renamed = sized();
+        renamed.names.insert((Space::External, 7), "_e".into());
+        renamed.externs.iter_mut().find(|one| one.0 == "_d").expect("declared").0 = "_e".into();
+        crate::backend::assemble::memoized(|| {
+            let again = |module: &masm::Module| {
+                let before = ENCODED.with(std::cell::Cell::get);
+                (object(module), ENCODED.with(std::cell::Cell::get) - before)
+            };
+            let first = again(&base);
+            assert_eq!(first.1, 1);
+            assert_eq!(again(&another), (first.0.clone(), 0));
+            let (other, count) = again(&renamed);
+            assert!(count == 1 && other != first.0 && other.contains("_e"), "{count}: {other}");
+        });
     }
 
     /// One group of three procedures: `_a` calls `_b` across a `_pad` of `pad`
