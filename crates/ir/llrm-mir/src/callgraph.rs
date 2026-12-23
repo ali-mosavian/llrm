@@ -423,15 +423,23 @@ fn named_through(
     out
 }
 
+/// A call that names its callee.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DirectCall {
+    pub callee: GlobalId,
+    pub inst: InstId,
+    /// Whether it passes what the callee's own type takes and is no `invoke`
+    /// (see [`DirectCalls`]).
+    pub plain: bool,
+}
+
 /// What one body says of the module's calls and names, the part of
 /// [`direct_calls`] and [`addressed`] that reads the body alone: a pass that
 /// keeps them across edits rereads the bodies it is told changed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BodyCalls {
-    /// Its plain direct calls: the callee and the call.
-    pub sites: Vec<(GlobalId, InstId)>,
-    /// The callees of its calls that are not plain (see [`DirectCalls`]).
-    pub refused: Vec<GlobalId>,
+    /// Its direct calls, in the body's order.
+    pub calls: Vec<DirectCall>,
     /// The functions it names but as a callee, and its personality.
     pub named: BTreeSet<GlobalId>,
 }
@@ -466,20 +474,15 @@ pub fn body_calls(
                 .filter_map(|&operand| if let Operand::Constant(id) = operand { Some(id) } else { None }),
         );
         let Some(callee) = callee else { continue };
-        match &instruction.opcode {
-            // DeadArgumentElimination.cpp `surveyFunction`: a call whose
-            // function type is not the callee's own is a use that keeps
-            // the signature.
-            Opcode::Call(info)
-                if instruction.operands.len()
-                    == module.global(callee).function().map_or(0, |one| one.parameters().len()) + 1
-                    && module.global(callee).function().is_some_and(|one| one.ty == info.function_type) =>
-            {
-                found.sites.push((callee, inst));
-            }
-            Opcode::Call(_) | Opcode::Invoke(_) => found.refused.push(callee),
-            _ => {}
-        }
+        // DeadArgumentElimination.cpp `surveyFunction`: a call whose function
+        // type is not the callee's own is a use that keeps the signature.
+        let plain = match &instruction.opcode {
+            Opcode::Call(info) => module.global(callee).function().is_some_and(|one| {
+                one.ty == info.function_type && instruction.operands.len() == one.parameters().len() + 1
+            }),
+            _ => false,
+        };
+        found.calls.push(DirectCall { callee, inst, plain });
     }
     found.named = named_through(context, work);
     found
@@ -519,19 +522,53 @@ pub fn direct_only_naming(
 /// Every plain direct call of each function, and the functions some call of
 /// which is not one: an `invoke`, or a call with more or fewer arguments than
 /// parameters.
+#[derive(Default)]
 pub struct DirectCalls {
     pub sites: BTreeMap<GlobalId, Vec<(GlobalId, InstId)>>,
     pub refused: BTreeSet<GlobalId>,
 }
 
-pub fn direct_calls(module: &Module) -> DirectCalls {
-    let mut found = DirectCalls { sites: BTreeMap::new(), refused: BTreeSet::new() };
-    for (caller, _, function) in module.functions().filter(|(_, _, function)| !function.is_declaration()) {
-        let body = body_calls(module, function);
-        for (callee, inst) in body.sites {
-            found.sites.entry(callee).or_default().push((caller, inst));
+impl DirectCalls {
+    /// Takes in the calls `body`, `caller`'s, makes.
+    pub fn add(
+        &mut self,
+        caller: GlobalId,
+        body: &BodyCalls,
+    ) {
+        for call in &body.calls {
+            if call.plain {
+                self.sites.entry(call.callee).or_default().push((caller, call.inst));
+            } else {
+                self.refused.insert(call.callee);
+            }
         }
-        found.refused.extend(body.refused);
+    }
+}
+
+/// Each defined function and what its body says, in the module's order.
+fn bodies(module: &Module) -> impl Iterator<Item = (GlobalId, BodyCalls)> {
+    module
+        .functions()
+        .filter(|(_, _, function)| !function.is_declaration())
+        .map(|(id, _, function)| (id, body_calls(module, function)))
+}
+
+pub fn direct_calls(module: &Module) -> DirectCalls {
+    let mut found = DirectCalls::default();
+    for (caller, body) in bodies(module) {
+        found.add(caller, &body);
+    }
+    found
+}
+
+/// Every direct call of each function, plain or not, with its caller: a
+/// caller's calls together and in its body's order.
+pub fn callers(module: &Module) -> BTreeMap<GlobalId, Vec<(GlobalId, InstId)>> {
+    let mut found: BTreeMap<GlobalId, Vec<(GlobalId, InstId)>> = BTreeMap::new();
+    for (caller, body) in bodies(module) {
+        for call in body.calls {
+            found.entry(call.callee).or_default().push((caller, call.inst));
+        }
     }
     found
 }

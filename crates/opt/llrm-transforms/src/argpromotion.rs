@@ -256,14 +256,11 @@ impl PromotionIndex {
         module: &Module,
     ) -> (BTreeSet<GlobalId>, DirectCalls) {
         let mut named = module_named(module, &BTreeSet::new());
-        let mut found = DirectCalls { sites: BTreeMap::new(), refused: BTreeSet::new() };
+        let mut found = DirectCalls::default();
         for (caller, _, _) in module.functions() {
             let Some(body) = self.bodies.get(&caller) else { continue };
             named.extend(body.named.iter().copied());
-            for &(callee, inst) in &body.sites {
-                found.sites.entry(callee).or_default().push((caller, inst));
-            }
-            found.refused.extend(body.refused.iter().copied());
+            found.add(caller, body);
         }
         (direct_only_naming(module, &named), found)
     }
