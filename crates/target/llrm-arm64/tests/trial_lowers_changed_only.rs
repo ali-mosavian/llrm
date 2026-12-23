@@ -64,3 +64,14 @@ fn a_function_no_trial_changes_is_selected_once() {
     assert!(priced > 8 + 8, "premise: the module was built more than once ({priced} functions priced)");
     assert_eq!(with - without, 8, "8 functions no trial changes were selected {} times", with - without);
 }
+
+/// Each trial's build read the module's text again: 4% of the instructions of
+/// an -Os compile of 126 C modules.
+#[test]
+fn a_trials_builds_read_the_module_once() {
+    let (parsed, mid) = (get(Event::ModulesParsed), driver::mid_ends());
+    driver::assembly(&module(1), Platform::Linux, Level::Os).expect("lowers");
+    let mid = driver::mid_ends() - mid;
+    assert!(mid >= 2, "premise: a trial ran the mid-end again ({mid} runs)");
+    assert_eq!(get(Event::ModulesParsed) - parsed, 1, "times the text was read, over {mid} mid-ends");
+}

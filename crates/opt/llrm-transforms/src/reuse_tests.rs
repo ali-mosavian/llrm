@@ -237,3 +237,35 @@ fn a_function_that_used_anothers_declaration_makes_its_own_without_it() {
     });
     assert!(again.contains("declare i16 @helper(i16)"), "@second needs it:\n{again}");
 }
+
+/// The passes from the late cleanup to CodeGenPrepare each ran over every
+/// function in every build of a trial, with no result kept: 5% of the
+/// instructions of an x86-32 -Os compile of 126 C modules, 7% of an arm64 one.
+#[test]
+fn the_passes_before_selection_are_taken_too() {
+    use llrm_mir::counts::{Event, get};
+    let text = "define void @fill(ptr %p, i16 %n) {
+b0:
+  br label %b1
+
+b1:
+  %i = phi i16 [ 0, %b0 ], [ %j, %b1 ]
+  %at = getelementptr i16, ptr %p, i16 %i
+  store volatile i16 %i, ptr %at
+  %j = add i16 %i, 1
+  %t = icmp slt i16 %j, %n
+  br i1 %t, label %b1, label %b2
+
+b2:
+  ret void
+}
+";
+    let looked_at = || {
+        let before = get(Event::LsrLoops);
+        built(text);
+        get(Event::LsrLoops) - before
+    };
+    let (first, second) = memoized(|| (looked_at(), looked_at()));
+    assert!(first > 0, "premise: LSR looks at the loop");
+    assert_eq!(second, 0, "loops LSR looked at again in a build that changed nothing");
+}
