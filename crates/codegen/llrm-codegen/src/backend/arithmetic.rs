@@ -287,9 +287,8 @@ fn positive_chains_ranked<'a>(
                     &target.address_forms,
                     4,
                     i64::from(target.operand_bytes),
-                    scale,
                     false,
-                    2,
+                    llrm_mir::target::LeaParts { scale, count: 2, indexed: true },
                 )
             })
             .flatten()
@@ -434,12 +433,12 @@ mod tests {
         }
     }
 
-    /// x_switch's `r * 1103515245`: the chain of 15 clocks on a 486 at m32,
-    /// the same one the search always found.
+    /// x_switch's `r * 1103515245`: the chain of 21 clocks on a 486 at m32,
+    /// where a `lea` with an index register is 2.
     #[test]
-    fn test_the_wide_lcg_multiplier_is_a_15_clock_chain_on_a_486() {
+    fn test_the_wide_lcg_multiplier_is_a_21_clock_chain_on_a_486() {
         let m32 = targets::tuned_for(&llrm_x86_m32::M32, "486", false).unwrap();
-        assert_eq!(cheapest_chain(1103515245, m32).unwrap().unwrap().1, 15);
+        assert_eq!(cheapest_chain(1103515245, m32).unwrap().unwrap().1, 21);
     }
 
     /// x3, x5 and x9 were `shl`, `add` and a copy (or an `imul` at -Os) where

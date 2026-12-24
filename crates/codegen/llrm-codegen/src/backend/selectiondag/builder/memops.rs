@@ -2336,7 +2336,7 @@ impl Builder<'_> {
             let plan = plan_of(self, pointer_type)?;
             let result = self.lower_call(target_symbol, values, &extends, &[], &plan, first, pointer_type, false)?;
             // DEVIATE MEMLIB-RETURNED (owner llrm-target-6502, exit
-            // 2026-12-31): the pin keeps `dst` across the call.
+            // 2027-03-13): the pin keeps `dst` across the call.
             if let (true, Some(result), Operand::Value(destination)) =
                 (self.target.mem_libcalls_return_dest, result, destination)
             {

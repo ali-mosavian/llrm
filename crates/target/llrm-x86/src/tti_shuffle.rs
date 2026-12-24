@@ -3,7 +3,7 @@
 //! one register or more (a vector under a register widens to it, a longer one
 //! splits into registers, as the pin's `getTypeLegalizationCost` does).
 //!
-//! DEVIATE X86SHUF-SPLIT (owner x86, exit 2026-12-31): a shuffle whose mask
+//! DEVIATE X86SHUF-SPLIT (owner x86, exit 2027-03-31): a shuffle whose mask
 //! is not the vector's length (other than an extract of a run or a
 //! concatenation) and a mask of more than 16 `i1` lanes are not priced.
 //!

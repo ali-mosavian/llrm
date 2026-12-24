@@ -84,6 +84,12 @@ fn _operands(ops: &str) -> Vec<&str> {
     if ops.is_empty() { Vec::new() } else { ops.split(',').map(str::trim).collect() }
 }
 
+/// Whether the address `text` has an index register: a scaled one, or two.
+fn _indexed(text: &str) -> bool {
+    let general = |name: &&str| W16.contains(name) || W32.contains(name);
+    text.contains('*') || text.split(|c: char| !c.is_ascii_alphanumeric()).filter(general).count() > 1
+}
+
 fn _unpriced(
     mnem: &str,
     ops: &str,
@@ -166,7 +172,7 @@ pub fn classify(
         return "les";
     }
     if mnem == "lea" {
-        return "lea";
+        return if _indexed(src) { "lea_index" } else { "lea" };
     }
     if mnem == "push" {
         return if mem(dst) {

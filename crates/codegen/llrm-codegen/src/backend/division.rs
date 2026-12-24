@@ -309,7 +309,7 @@ fn positive_reciprocal<'a>(
                 total += match *name {
                     "shl" => arithmetic::shift(cpu, *count)?,
                     "fadd" | "fsub" => arithmetic::shift(cpu, *count)? + cost("alu_rr")?,
-                    "flea" => cost("lea")?,
+                    "flea" => cost("lea_index")?,
                     _ => cost("alu_rr")?,
                 };
             }
@@ -513,7 +513,7 @@ pub fn unsigned_reciprocal<'a>(
                     total += match *name {
                         "shl" => arithmetic::shift(cpu, *count)?,
                         "fadd" | "fsub" => arithmetic::shift(cpu, *count)? + cost("alu_rr")?,
-                        "flea" => cost("lea")?,
+                        "flea" => cost("lea_index")?,
                         _ => cost("alu_rr")?,
                     };
                 }
