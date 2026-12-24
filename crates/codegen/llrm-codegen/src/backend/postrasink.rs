@@ -30,8 +30,9 @@
 //! the same rule, with cells instead of registers: the one successor whose
 //! reachable blocks may read the slot (`Reads`, cell liveness worked out once
 //! for the function) receives it, provided nothing after the store in its block
-//! may read or overwrite the cell or touch `r`. A target entered from elsewhere
-//! too, such as a loop header, takes no store.
+//! may read or overwrite the cell or touch `r`. A copy or store of a register
+//! the lane model does not hold (a vector one) stays (`tracked`). A target
+//! entered from elsewhere too, such as a loop header, takes no store.
 //!
 //! The point is shrink wrapping. A path that returns at once then has no copy
 //! and no store of a saved register, and the prologue can be placed after the
@@ -110,6 +111,8 @@
 //!   <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineSink.cpp#L2243>
 
 use std::sync::Arc;
+
+use llrm_lir::registers::{RegId, Regs};
 
 use crate::backend::copysink::{copy_of, touches};
 use crate::backend::peephole::{_lanes, Lanes};
@@ -335,6 +338,16 @@ impl Reads {
     }
 }
 
+/// The lanes of `register`, by which [`touches`] tells whether an instruction
+/// reads or writes it; `None` for a register the lane model does not hold (it
+/// has the integer and segment ones), whose writers `touches` cannot see.
+fn tracked(
+    regs: Regs,
+    register: RegId,
+) -> Option<Lanes> {
+    Some(_lanes(regs, register)).filter(|lanes| !lanes.is_empty())
+}
+
 /// `body` with each copy moved into the one successor that reads it. One pass
 /// over the blocks, as LLVM makes: a copy that lands in a block is seen when
 /// that block's turn comes, and reverse post-order puts it after the block it
@@ -368,7 +381,7 @@ pub fn sunk(body: &LirBody) -> LirBody {
         for index in (0..insns[&at].len()).rev() {
             let one = Arc::clone(&insns[&at][index]);
             if let Some((source, cell)) = spill_store_of(&one) {
-                let read = _lanes(regs, source.register);
+                let Some(read) = tracked(regs, source.register) else { continue };
                 let readers: Vec<i64> = to
                     .iter()
                     .copied()
@@ -399,8 +412,10 @@ pub fn sunk(body: &LirBody) -> LirBody {
                 continue;
             }
             let Some((dest, source)) = copy_of(&one) else { continue };
-            let (written, read) = (_lanes(regs, dest.register), _lanes(regs, source.register));
-            if written.is_empty() || read.is_empty() || !written.is_disjoint(&read) {
+            let (Some(written), Some(read)) = (tracked(regs, dest.register), tracked(regs, source.register)) else {
+                continue;
+            };
+            if !written.is_disjoint(&read) {
                 continue;
             }
             let readers: Vec<i64> = to
@@ -586,7 +601,7 @@ mod tests {
     const BX: RegId = RegId::BX;
     const DI: RegId = RegId::DI;
     const DX: RegId = RegId::DX;
-    use llrm_lir::registers::RegId;
+    use llrm_lir::registers::{RegId, Regs};
 
     use super::{latched, sunk};
     use crate::model::ir::{Loc, Operation, Reg, Semantics};
@@ -861,22 +876,24 @@ mod tests {
         assert!(large <= 3 * small, "40 stores read {small} blocks, 80 read {large}");
     }
 
-    /// `mov [slot], ebx` (the planes copy) was sunk into the arm that reads the
-    /// slot, past `mov [slot], esi` (the stride, stored over it): the arm read
-    /// the planes where it wanted the stride, and pack_ref of qb-m32's fill_ops
-    /// packed wrong rows.
-    #[test]
-    fn test_a_spill_store_does_not_move_past_a_later_store_to_its_cell() {
+    /// The spill stores left in block 1 and those moved into block 5, the one
+    /// reader of the cell, of a block 1 that stores `source` to the cell and
+    /// goes on with `then`, given a maker of stores to that cell. x86-64: the
+    /// default real-mode file has no `movaps`, and what it cannot tell stays.
+    fn stores_after_sinking(
+        source: Reg,
+        then: impl Fn(&dyn Fn(i64, Reg) -> Arc<Insn>) -> Vec<Arc<Insn>>,
+    ) -> (usize, usize) {
         use crate::objectfile::module::{Addr, Space};
         let addr = Addr {
             space: Space::Frame,
-            disp: -8,
+            disp: -16,
             index: -1,
             base: iced_x86::Register::None,
             segment: iced_x86::Register::None,
             linked_direct: false,
         };
-        let cell = crate::model::ir::Mem { through: RegId::BP, ..crate::model::ir::Mem::new(Some(addr), 2) };
+        let cell = crate::model::ir::Mem { through: RegId::BP, ..crate::model::ir::Mem::new(Some(addr), source.width) };
         let store = |at, source| {
             Arc::new(Insn {
                 spill_store: true,
@@ -885,7 +902,7 @@ mod tests {
                     Operation::Move,
                     "mov",
                     vec![Loc::Mem(cell.clone())],
-                    vec![r(source)],
+                    vec![Loc::Reg(source)],
                     None,
                 ))
             })
@@ -894,41 +911,59 @@ mod tests {
             reads_complete: true,
             ..Arc::unwrap_or_clone(insn(9, Operation::Return, "ret", vec![], vec![], None))
         });
-        let body = LirBody::new(
+        let mut entry = vec![store(1, source)];
+        entry.extend(then(&store));
+        entry.push(insn(3, Operation::Compare, "cmp", vec![], vec![r(AX), r(BX)], None));
+        entry.push(insn(4, Operation::Branch, "jl", vec![], vec![], Some(5)));
+        let reload = insn(5, Operation::Move, "mov", vec![Loc::Reg(source)], vec![Loc::Mem(cell.clone())], None);
+        let mut body = LirBody::new(
             "f",
             1,
             vec![
-                block(
-                    1,
-                    vec![
-                        store(1, BX),
-                        store(2, DI),
-                        copy(3, DI, AX),
-                        insn(3, Operation::Compare, "cmp", vec![], vec![r(AX), r(BX)], None),
-                        insn(4, Operation::Branch, "jl", vec![], vec![], Some(5)),
-                    ],
-                    vec![5, 9],
-                )
-                .into(),
-                block(
-                    5,
-                    vec![
-                        insn(5, Operation::Move, "mov", vec![r(DX)], vec![Loc::Mem(cell.clone())], None),
-                        insn(6, Operation::Jump, "jmp", vec![], vec![], Some(9)),
-                    ],
-                    vec![9],
-                )
-                .into(),
+                block(1, entry, vec![5, 9]).into(),
+                block(5, vec![reload, insn(6, Operation::Jump, "jmp", vec![], vec![], Some(9))], vec![9]).into(),
                 block(9, vec![ret], vec![]).into(),
             ],
             IndexMap::default(),
             IndexMap::default(),
         );
+        body.registers = Some(Regs(&llrm_x86_m64::REGISTER_INFO));
+        body.bits = 64;
         let after = sunk(&body);
         let stores = |at| {
             after.blocks.iter().find(|block| block.at == at).unwrap().insns.iter().filter(|one| one.spill_store).count()
         };
-        assert_eq!((stores(1), stores(5)), (2, 0), "the older store ran after the newer one");
+        (stores(1), stores(5))
+    }
+
+    /// `mov [slot], ebx` (the planes copy) was sunk into the arm that reads the
+    /// slot, past `mov [slot], esi` (the stride, stored over it): the arm read
+    /// the planes where it wanted the stride, and pack_ref of qb-m32's fill_ops
+    /// packed wrong rows.
+    #[test]
+    fn test_a_spill_store_does_not_move_past_a_later_store_to_its_cell() {
+        let [first, second] = [BX, DI].map(|register| Reg { register, width: 2 });
+        let stores = stores_after_sinking(first, |store| vec![store(2, second), copy(3, DI, AX)]);
+        assert_eq!(stores, (2, 0), "the older store ran after the newer one");
+    }
+
+    /// fpbench -O3 (m64, built with the pin's phi-tree trimming on) spilled the
+    /// x positions from `xmm0` after `xmm0` was loaded with the y ones: -2067
+    /// for 1298. `touches` sees no write of a vector register, so the store
+    /// moved past the load.
+    #[test]
+    fn test_a_vector_spill_store_does_not_move_past_a_write_of_its_register() {
+        let [stored, other] = [RegId::XMM0, RegId::XMM1].map(|register| Reg { register, width: 16 });
+        let stores = stores_after_sinking(stored, |_| {
+            vec![insn(2, Operation::Move, "movaps", vec![Loc::Reg(stored)], vec![Loc::Reg(other)], None)]
+        });
+        assert_eq!(stores, (1, 0), "the store ran after its register was written");
+    }
+
+    /// The premise of the two above: with nothing in its way the store moves.
+    #[test]
+    fn test_a_spill_store_moves_into_the_one_block_that_reads_its_cell() {
+        assert_eq!(stores_after_sinking(Reg { register: DI, width: 2 }, |_| Vec::new()), (0, 1));
     }
 
     /// x_cordic -Os (m32): the back edge's `mov eax, ebx; jmp` ran 2,200 times
