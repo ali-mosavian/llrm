@@ -529,14 +529,6 @@ impl llrm_target::Target for M32 {
         true
     }
 
-    // DEVIATE LICM-SWITCH-OS-M32 (owner x86-m32, exit 2026-12-31): at -Os the
-    // walk goes below a large switch. With the pin's stop QB m32 -Os grew
-    // +47 B (exec.c, the 222-way dispatch of exec_loop; 126/126 modules); at
-    // O1-O3 the stop cut instructions:u (QB bench geomean 0.9995).
-    fn licm_large_switch(&self) -> fn(bool) -> Option<usize> {
-        |size| (!size).then_some(llrm_target::LICM_LARGE_SWITCH)
-    }
-
     // DEVIATE SPLIT-PARAMS (owner x86-m32, exit 2026-12-31): the pin has no
     // such split; its entry copy of an argument into a kept register (RA
     // placement) blocks ShrinkWrap. gcc's IRA splits it
@@ -963,12 +955,12 @@ impl llrm_target::Target for M32 {
 
 #[cfg(test)]
 mod tests {
-    /// LICM-SWITCH-OS-M32: the pin's stop below a large switch grew QB m32 -Os
-    /// +47 B (exec.c); m32 keeps it at O1-O3 only.
+    /// The pin's stop below a large switch at every level: walking below it
+    /// at -Os left QB m32 exec.c 208 B larger.
     #[test]
-    fn test_m32_licm_stops_below_a_large_switch_except_at_size() {
+    fn test_m32_licm_stops_below_a_large_switch_at_every_level() {
         let stop = llrm_target::Target::licm_large_switch(&super::M32);
-        assert_eq!([stop(false), stop(true)], [Some(25), None]);
+        assert_eq!([stop(false), stop(true)], [Some(25), Some(25)]);
     }
 
     /// A loop header's alignment pad had a 10 byte limit (gcc's `.p2align
