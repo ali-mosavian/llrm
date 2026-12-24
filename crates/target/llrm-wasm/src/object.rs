@@ -159,6 +159,11 @@ fn custom(
     section(out, SECTION_CUSTOM, &body);
 }
 
+/// `WASM_MEMARG_HAS_MEM_ORDER`.
+const MEMARG_HAS_MEM_ORDER: u64 = 0x10;
+/// `WASM_MEM_ORDER_RMW_ACQ_REL`: `getEncodedMemOrder` of a read-modify-write.
+const MEM_ORDER_RMW_ACQ_REL: u8 = 0x11;
+
 /// `encodeInstruction`: the opcode bytes, then the immediates by operand class.
 pub fn encode_instruction(
     out: &mut Vec<u8>,
@@ -231,8 +236,16 @@ pub fn encode_instruction(
         return;
     }
     // `encodeP2AlignAndMemOrder`: a `seq_cst` order before a `p2align` has no
-    // byte; a fence's is one.
+    // byte, any other is a flag of the `p2align` and the byte after it; a
+    // fence's is one.
     let ordered_access = asm.kinds.starts_with(&["MemOrder", "P2Align"]);
+    let mut immediates = immediates.peekable();
+    let order = match immediates.peek() {
+        Some(&&Operand::Imm(order)) if ordered_access && order != crate::mir::MEM_ORDER_SEQ_CST => {
+            Some(if asm.text.contains(".rmw") { MEM_ORDER_RMW_ACQ_REL } else { order as u8 })
+        }
+        _ => None,
+    };
     for (kind, operand) in asm.kinds.iter().zip(immediates).skip(usize::from(ordered_access)) {
         match *operand {
             Operand::F32(bits) => {
@@ -268,6 +281,10 @@ pub fn encode_instruction(
             "i32imm_op" => sleb(out, i64::from(value as i32)),
             "i64imm_op" => sleb(out, value),
             "offset32_op" => uleb(out, u64::from(value as u32)),
+            "P2Align" => {
+                uleb(out, value as u64 | order.map_or(0, |_| MEMARG_HAS_MEM_ORDER));
+                out.extend(order);
+            }
             "f32imm_op" | "f64imm_op" | "function32_op" | "function64_op" | "global_op" => {
                 panic!("operand class {kind} of {} is not encoded yet", asm.text)
             }

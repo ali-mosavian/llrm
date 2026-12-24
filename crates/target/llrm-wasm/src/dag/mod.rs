@@ -220,6 +220,8 @@ pub fn compile_function_with(
     f.hidden = global.is_some_and(|global| global.visibility == llrm_mir::Visibility::Hidden);
     if let Some(global) = global {
         f.name = crate::driver::symbol_name(global);
+        f.relaxed_atomics =
+            global.function().map(crate::features::Features::of).transpose()?.is_some_and(|one| one.has("relaxed-atomics"));
     }
     lower_memory_pseudos(&mut f);
     // A routine the legalizer or the builder calls (`fmod`, `memcpy`) is in no
