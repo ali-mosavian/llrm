@@ -7,7 +7,7 @@
 //! `PreprocessISelDAG`. Reason: the slice does not reach them. Exit: M7.
 
 use llrm_codegen::backend::registerinfo::RegId;
-use llrm_codegen::backend::selectiondag::dag_combiner::{CombineHooks, CombineLevel, DagCombiner};
+use llrm_codegen::backend::selectiondag::dag_combiner::{BooleanCompare, CombineHooks, CombineLevel, DagCombiner};
 use llrm_codegen::backend::selectiondag::dag_select::do_instruction_selection_with;
 use llrm_codegen::backend::selectiondag::dagisel_adapter::PinRegisters;
 use llrm_codegen::backend::selectiondag::function_lowering::FunctionLoweringInfo;
@@ -317,6 +317,15 @@ fn near_power_factor(c: u128) -> bool {
 }
 
 impl CombineHooks for Z80Combines {
+    /// DEVIATE M16B-BOOL-SETCC (owner m16, exit 2027-03-31): only of a compare;
+    /// the pin also takes an `and` with 1. Measured 2026-12-24, the pin's form
+    /// against this over `tests/run/c` and `bench`: +51 B at -Os and +49 B at
+    /// -O1 to -O3, 3 programs larger and none smaller
+    /// (`shift_until_idioms` +31 B). Exit: the pin's form when none is larger.
+    fn simplify_boolean_compare(&self) -> BooleanCompare {
+        BooleanCompare::OfACompare
+    }
+
     /// `isTruncateFree` and `isZExtFree` for a pair or a long and its low
     /// byte or word: the narrow value is a lane of the wide one, and an
     /// any-extension leaves the high lanes unwritten. `ShrinkDemandedOp` then

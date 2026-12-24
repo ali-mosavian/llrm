@@ -67,6 +67,18 @@ pub enum MulPlan {
     Neg(Box<MulPlan>),
 }
 
+/// Which `N0` of `(setcc N0, 0|1, eq|ne)`, known to be 0 or 1, is the answer
+/// itself ([`CombineHooks::simplify_boolean_compare`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BooleanCompare {
+    /// None: the compare stays.
+    Never,
+    /// Only another compare.
+    OfACompare,
+    /// Any value known to be 0 or 1.
+    OfAnyBoolean,
+}
+
 /// The machine opcodes of a target's multiply of two half-width operands into
 /// a full-width product (`mulu.w` / `muls.w`).
 #[derive(Clone, Copy)]
@@ -847,12 +859,8 @@ pub trait CombineHooks {
     /// 1
     /// ([TargetLowering.cpp#L5185](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L5185)):
     /// the boolean itself or, of a compare, its inverse, at any type.
-    /// DEVIATE M16B-BOOL-SETCC (owner m16, exit 2026-12-31): only of a compare
-    /// (`N0` a `setcc`): the pin's other `N0` (an `and` with 1) reaches a
-    /// conjunction as a `truncate`, which the `ccmp` chain does not take as
-    /// a leaf (`a_pointer_compare_is_a_ccmp_leaf`).
-    fn simplify_boolean_compare(&self) -> bool {
-        true
+    fn simplify_boolean_compare(&self) -> BooleanCompare {
+        BooleanCompare::OfAnyBoolean
     }
 
     fn has_target_combine(
@@ -1528,21 +1536,21 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         //
         // [pin]:
         // https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L5270
-        // `(setcc (setcc a, b, cc), 0|1, eq|ne)` is the inner compare or its
-        // inverse ([L5185][pin]). DEVIATE: only for an inner `setcc` (known 0/1
-        // by construction), without `isTypeLegal(VT)`: the combiner visits a
-        // branch before the condition it reads is settled.
-        //
-        // [pin]:
-        // https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L5185
         // `SimplifySetCC`'s "SETCC (X), [0|1], [EQ|NE] -> X if X is known 0/1"
         // ([L5185][pin]), whatever the boolean's type: after the types are
         // legalized a compare of a compare is `i32` over `i32`, and the inner
         // one or its inverse is the answer.
-        if self.hooks.simplify_boolean_compare()
+        //
+        // [pin]:
+        // https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L5185
+        let takes = match self.hooks.simplify_boolean_compare() {
+            BooleanCompare::Never => false,
+            BooleanCompare::OfACompare => self.dag.opcode(n0) == ISD::SetCC,
+            BooleanCompare::OfAnyBoolean => self.dag.opcode(n0) == ISD::SetCC || vt != EVT::I1,
+        };
+        if takes
             && matches!(cond, CondCode::SetEq | CondCode::SetNe)
             && matches!(c1, 0 | 1)
-            && self.dag.opcode(n0) == ISD::SetCC
             && self.tli.is_some_and(|tli| tli.types.is_type_legal(vt))
             && vt.size_in_bits() <= op_type.size_in_bits()
             && (op_type == EVT::I1

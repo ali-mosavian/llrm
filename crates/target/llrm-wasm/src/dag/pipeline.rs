@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 
 use llrm_codegen::backend::registerinfo::RegId;
 use llrm_codegen::backend::selectiondag::chain_combine::AliasOracle;
-use llrm_codegen::backend::selectiondag::dag_combiner::{CombineHooks, CombineLevel, DagCombiner};
+use llrm_codegen::backend::selectiondag::dag_combiner::{BooleanCompare, CombineHooks, CombineLevel, DagCombiner};
 use llrm_codegen::backend::selectiondag::dag_select::do_instruction_selection_with;
 use llrm_codegen::backend::selectiondag::dagisel_adapter::{DagisAdapter, PinRegisters};
 use llrm_codegen::backend::selectiondag::function_lowering::FunctionLoweringInfo;
@@ -135,8 +135,8 @@ impl CombineHooks for WasmCombines {
     /// Measured 2026-12-08 over the repo's C programs at -O2 and -Os, on
     /// against off: one object differs, `mem_length_boundaries_m32.c` -Os,
     /// +9 B.
-    fn simplify_boolean_compare(&self) -> bool {
-        false
+    fn simplify_boolean_compare(&self) -> BooleanCompare {
+        BooleanCompare::Never
     }
 
     /// `visitFREEZE` pushes a freeze to the operands the pin cannot prove
