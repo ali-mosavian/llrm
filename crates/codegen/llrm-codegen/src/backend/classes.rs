@@ -115,6 +115,16 @@ pub struct RegisterClasses {
     pub def_register_class: fn(&str) -> Option<&'static str>,
 }
 
+/// `RegisterClassInfo::compute`: the registers a function keeps for its caller
+/// are given out after those it may destroy, each group in the class's order
+/// (`X86RegisterInfo.td`'s for x86).
+pub fn put_saved_last(
+    order: &mut [RegId],
+    saved: impl Fn(RegId) -> bool,
+) {
+    order.sort_by_key(|one| saved(*one));
+}
+
 impl RegisterClasses {
     /// The target's: from the `fixed` column of its instruction forms. A pin
     /// that tells the members of a family apart (`les`, `lds`, `lfs` and
@@ -223,6 +233,16 @@ impl RegisterClasses {
         };
         classes.status_word = classes.found_status_word();
         classes
+    }
+
+    /// These classes in a function that keeps `saved` (roots) for its caller.
+    pub fn with_saved_last(
+        &self,
+        saved: &[RegId],
+    ) -> Self {
+        let mut ordered = self.clone();
+        put_saved_last(&mut ordered.available, |one| saved.contains(&one));
+        ordered
     }
 
     /// These classes for a function with no frame register (LLVM's `hasFP`
@@ -392,6 +412,26 @@ mod tests {
         let (first, second) = (RegisterClasses::of(&llrm_x86_m64::M64), RegisterClasses::of(&llrm_x86_m64::M64));
         assert_eq!(first.status_word(), second.status_word());
         assert!(llrm_target::instr::parsed() - before <= 1, "the forms were read twice");
+    }
+
+    /// m16's file stated the order of its cdecl, which destroys BX: a Watcom
+    /// function, which keeps BX too, was given BX before SI and DI.
+    #[test]
+    fn the_registers_a_convention_keeps_are_given_out_last() {
+        use llrm_target::Target;
+        let classes = RegisterClasses::of(&llrm_x86_m16::M16);
+        let order = |convention: &str| {
+            let one = llrm_x86_m16::M16.calling().named(convention).expect("a convention of m16");
+            let kept: Vec<RegId> = llrm_x86_m16::M16
+                .convention_callee_saved(one)
+                .iter()
+                .map(|(whole, _)| classes.registers.root(*whole))
+                .collect();
+            classes.with_saved_last(&kept).available
+        };
+        use RegId as R;
+        assert_eq!(order("cdecl16"), [R::EAX, R::ECX, R::EDX, R::EBX, R::ESI, R::EDI]);
+        assert_eq!(order("watcall16"), [R::EAX, R::ECX, R::EDX, R::ESI, R::EDI, R::EBX]);
     }
 
     #[test]

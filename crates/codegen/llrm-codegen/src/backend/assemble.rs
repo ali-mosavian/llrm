@@ -1775,6 +1775,8 @@ fn selected(
     } else {
         Rc::clone(target.classes)
     };
+    let kept: Vec<RegId> = registers.saved.iter().map(|(whole, _)| classes.registers.root(*whole)).collect();
+    let classes = Rc::new(classes.with_saved_last(&kept));
     if llrm_support::env_flag!("ISEL_DUMP") {
         println!(
             "{}",
