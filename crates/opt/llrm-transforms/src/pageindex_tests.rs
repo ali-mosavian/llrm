@@ -250,6 +250,59 @@ done:
     }
 }
 
+/// `strlen` returns its walking pointer less its start. The page walk rebuilt
+/// the pointer to subtract, so the 6502 priced it 46 B against the plain walk's
+/// 37 and put the pointer walk back. The distance is the page count and the
+/// index; a distance from another pointer is still subtracted.
+#[test]
+fn a_walks_distance_is_its_page_count_and_index() {
+    let text = "define i16 @f(i16 %n) {
+entry:
+  %a = alloca [600 x i8]
+  br label %fill
+fill:
+  %i = phi i16 [ 0, %entry ], [ %i2, %fill ]
+  %p = getelementptr inbounds i8, ptr %a, i16 %i
+  %m = icmp ne i16 %i, %n
+  %v = zext i1 %m to i8
+  store i8 %v, ptr %p
+  %i2 = add i16 %i, 1
+  %c = icmp ult i16 %i2, 600
+  br i1 %c, label %fill, label %ready
+ready:
+  %s = getelementptr inbounds i8, ptr %a, i16 7
+  br label %scan
+scan:
+  %q = phi ptr [ %s, %ready ], [ %q2, %scan ]
+  %x = load i8, ptr %q
+  %q2 = getelementptr inbounds i8, ptr %q, i16 1
+  %z = icmp eq i8 %x, 0
+  br i1 %z, label %done, label %scan
+done:
+  %qi = ptrtoint ptr %q to i16
+  %si = ptrtoint ptr %s to i16
+  %d = sub i16 %qi, %si
+  ret i16 %d
+}
+";
+    let before = llrm_mir::parse::module(text).expect("parses");
+    let mut after = before.clone();
+    crate::pageindex::indexed(&mut after, 8).expect("rewrites");
+    let printed = llrm_mir::print::module(&after);
+    assert_eq!(llrm_mir::verify::verify(&after), Vec::<String>::new(), "{printed}");
+    assert!(!printed.contains("ptrtoint"), "the pointer is rebuilt to subtract:\n{printed}");
+    for n in [7, 8, 262, 263, 264, 519, 520, 599] {
+        assert_eq!(answer(&after, n), answer(&before, n), "end {n}");
+    }
+    let other = text.replace("%si = ptrtoint ptr %s to i16", "%si = ptrtoint ptr %a to i16");
+    let before = llrm_mir::parse::module(&other).expect("parses");
+    let mut after = before.clone();
+    crate::pageindex::indexed(&mut after, 8).expect("rewrites");
+    for n in [7, 263, 520] {
+        assert_eq!(answer(&after, n), answer(&before, n), "from the buffer, end {n}");
+    }
+}
+
 /// The wrap block runs once per page, not once per trip: the pass says so on
 /// its branch (`!prof`), and a price that weighs a block by its loop alone
 /// priced lz4's page-walked copy slower than the pointer walk it replaced.
