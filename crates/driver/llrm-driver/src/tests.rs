@@ -3549,11 +3549,16 @@ fn a_32_bit_function_with_a_pushed_register_has_the_pins_eh_frame() {
 /// function (and at `ret`) read the wrong return address.
 #[test]
 fn a_cleaned_up_argument_push_gives_the_frame_address_back() {
-    let text = format!(
-        "{SYSV32}declare i32 @g(i32)\ndefine i32 @f(i32 %a) \"disable-tail-calls\"=\"true\" {{\n  %r = call i32 @g(i32 %a)\n  %s = add i32 %r, 1\n  ret i32 %s\n}}\n"
-    );
-    let frame = eh_frame_in(&["-m32", "-mabi=sysv", "-fobject-format=elf", "-O2"], &text);
-    assert_eq!(frame[frame.len() - 7..], hex("440e08480e0400"));
+    // Two words go with `add esp, 8`, one with the shorter `pop ecx`.
+    for (words, tail) in [(2, "450e08410e0c480e040000"), (1, "440e08460e0400")] {
+        let (types, arguments) = (vec!["i32"; words].join(", "), vec!["i32 %a"; words].join(", "));
+        let text = format!(
+            "{SYSV32}declare i32 @g({types})\ndefine i32 @f(i32 %a) \"disable-tail-calls\"=\"true\" {{\n  %r = call i32 @g({arguments})\n  %s = add i32 %r, 1\n  ret i32 %s\n}}\n"
+        );
+        let frame = eh_frame_in(&["-m32", "-mabi=sysv", "-fobject-format=elf", "-O2"], &text);
+        let tail = hex(tail);
+        assert_eq!(frame[frame.len() - tail.len()..], tail, "{words} words");
+    }
 }
 
 /// A frame whose registers are pushed before the locals' space (`saved_first`,
