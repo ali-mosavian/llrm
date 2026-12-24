@@ -616,8 +616,8 @@ pub struct Tuning {
     /// fewer registers address than hold a value. Measured
     /// 2026-12-24, 1000 against 3000: -Os +512 B over 244 programs (31 larger,
     /// 4 smaller, worst jpeg_fixed.bas +64 B); 152 bench cells a level, clocks
-    /// geomean +0.13% (-O1), +0.14% (-O2), +0.15% (-O3), worst quicksort C
-    /// +16.3%, best sfm16_float_cmp C -4.1%. matmul -Os is larger for this
+    /// geomean +0.14% (-O1), +0.15% (-O2), +0.16% (-O3), worst quicksort C
+    /// +16.2%, best sfm16_float_cmp C -4.0%. matmul -Os is larger for this
     /// weight (closed Os row M16-OS-MATMUL-DIVISOR), not for a defect.
     pub address_reference_milliweight: u32,
     /// DEVIATE BACKTHREAD-REL (owner x86-m64, exit 2027-02-15):
@@ -699,17 +699,17 @@ pub struct Tuning {
     /// so a call on a cold arm (cons_putc) no longer pushes three registers;
     /// the size path keeps 30.
     pub csr_cost_scale: u32,
-    /// DEVIATE BFS-1 (owner x86-m16, exit 2026-12-31): the inliner's
+    /// DEVIATE BFS-1 (owner x86-m16, exit 2027-03-31): the inliner's
     /// cold-call-site test reads the site's frequency from a flow in which
     /// edges into `unreachable`-ended failure blocks carry no mass, where the
     /// block has another successor. The pin reads the full flow, in which
     /// checks (`!prof` 2^-20 failure edges) in deep loop nests leak most of
     /// the mass and make the code after them cold (threshold 45, no bonuses).
     ///
-    /// Measured 2026-11-26 on the m16 corpus (C, Nib, BASIC at -O1..-Os, 776
-    /// cells): 8 differ. With the pin's rule jpeg_fixed and jpeg_single grow
-    /// 5..199 B at every level (-Os +23 and +19 B) for -0.15%..+0.07% clocks,
-    /// so the deviation stays.
+    /// Measured 2026-12-24 on m16 (C, Nib, BASIC, 152 cells a level): with the
+    /// pin's rule jpeg_fixed and jpeg_single (Nib) are +79 B together at -O1,
+    /// +125 B at -O2 and +215 B at -O3, and 0.01% to 0.13% slower; every other
+    /// cell and -Os (244 programs) are the same.
     /// false: the pin's.
     pub cold_site_ignores_sinks: bool,
     /// DEVIATE LASTCALL-COLD (owner x87, exit 2026-12-31): a local
@@ -781,9 +781,7 @@ pub struct Tuning {
     /// stays there, the load narrow: the extension is made only where it is
     /// read, not on every path through the load's block (grep m16 -O2: the
     /// i486 `movzx` is 3 clocks against 1, and the hit test runs every
-    /// trip). 0: the pin. Measured 2026-12-24, 0 against this, 152 m16 bench
-    /// cells a level: clocks geomean +0.18% to +0.19% (-O1 to -O3), 19 slower,
-    /// 1 faster, worst grep +12.7%; -Os +8 B over 244 programs.
+    /// trip). 0: the pin. Numbers: row EXT-LOAD-COST.
     pub ext_load_extra_clocks: i64,
     /// The inliner's D11 bound holds a caller optimized for size on this target
     /// (the real-mode description's `inline_size_guard` is the same bound
