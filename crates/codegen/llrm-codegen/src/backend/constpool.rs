@@ -158,6 +158,27 @@ impl Pool {
         Mem { disp_width: 2, ..Mem::new(Some(Addr { index: id, ..Addr::new(Space::Segment, 0) }), width) }
     }
 
+    /// The cells `body` names by id, with their bytes.
+    #[must_use]
+    pub fn named_by(
+        &self,
+        body: &crate::model::lir::LirBody,
+    ) -> Vec<(Vec<u8>, i64)> {
+        if self.entries.is_empty() {
+            return Vec::new();
+        }
+        let named: std::collections::BTreeSet<i64> = body
+            .insns()
+            .iter()
+            .filter_map(|one| one.what.as_ref())
+            .flat_map(|what| what.dests.iter().chain(&what.sources))
+            .filter_map(|place| place.address().and_then(|one| one.addr))
+            .filter(|addr| addr.space == Space::Segment)
+            .map(|addr| addr.index)
+            .collect();
+        self.entries.iter().filter(|(_, id)| named.contains(id)).map(|(bytes, id)| (bytes.clone(), *id)).collect()
+    }
+
     /// The cells holding +0.0 or +1.0 (a float or a double), by the id of their
     /// address, and the x87 instruction that loads the same value with no
     /// memory operand: what an operation read from such a cell is made again
