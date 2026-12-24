@@ -277,11 +277,12 @@ fn links_callees(found: &mut std::collections::BTreeSet<String>) {
 /// each grew with a per-product rule: +93 B and +49 B for a routine four sites
 /// do not pay).
 ///
-/// DEVIATE 6502-WIDEN-IMAGE (owner llrm-target-6502, exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24): the pin
-/// decides each product alone and links no routine by count. Exit: with the
-/// shared inline-or-call cost model. Measured 2026-12-06, the pass off (an env
-/// switch on one binary), 81 programs at pad 0: overflow_builtins +149 B and
-/// +21,056 clk at -Os, the only program that moves.
+/// DEVIATE 6502-WIDEN-IMAGE (owner llrm-target-6502, exit 2027-03-13, measured
+/// 2026-12-24 in deviation-card-6502-2026-12-24): the pin decides each product
+/// alone and links no routine by count. Exit: with the shared inline-or-call
+/// cost model. Measured 2026-12-06, the pass off (an env switch on one binary),
+/// 81 programs at pad 0: overflow_builtins +149 B and +21,056 clk at -Os, the
+/// only program that moves.
 ///
 /// `from_module[i]` is whether `selections[i]` was selected from `module`
 /// itself.
@@ -419,8 +420,9 @@ fn module_bytes(
 /// product link, llc 0d2de4a353): -337 B and +4,165 clk at -O1 (call_keeps
 /// -155, frameless -93, compound_assignment_types -89 B), no program larger;
 /// -O2 to -Os unchanged. Exit: the pin's value no larger on those three
-/// programs at -O1. DEVIATE 6502-MUL-CALL-TRIAL (owner 6502, exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24,
-/// with 6502-MUL-IMAGE): translation of the repo's module-level re-selections
+/// programs at -O1. DEVIATE 6502-MUL-CALL-TRIAL (owner 6502, exit 2027-03-13,
+/// measured 2026-12-24 in deviation-card-6502-2026-12-24, with 6502-MUL-IMAGE):
+/// translation of the repo's module-level re-selections
 /// (`expand_when_unshared`, `widen_when_it_pays`, and `OS-INLINE-TRIAL`'s
 /// compile-twice-keep-the-fewer-bytes); the pin decides each multiply alone
 /// ([`DAGCombiner::visitMUL`]), and llvm-mos and gcc expand it. The module is

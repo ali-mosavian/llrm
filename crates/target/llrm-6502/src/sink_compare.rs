@@ -16,8 +16,9 @@
 //! switch (81 programs, 6502 product link, llc bdecfe9cc0): div_constants_short
 //! -24/-29/-12 B at -O1/-O2/-Os, -O2 clocks -5,191 over 6 programs, no program
 //! larger or slower. Exit: the pin's value is no larger on div_constants_short
-//! at -Os. DEVIATE SINK-COMPARE (owner 6502, exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24): it works on the
-//! expanded 6502 text, for the instructions that write only `a` and the flags,
+//! at -Os. DEVIATE SINK-COMPARE (owner 6502, exit 2027-03-13, measured
+//! 2026-12-24 in deviation-card-6502-2026-12-24): it works on the expanded 6502
+//! text, for the instructions that write only `a` and the flags,
 //! and the fall-through must leave the flags unread (it sees the work's, not
 //! the compare's) and the work must not read the carry it enters with. Retired
 //! by: translating `MachineSink` at the pre-expansion (MIR) level, where the

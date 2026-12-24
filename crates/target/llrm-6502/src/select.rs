@@ -1407,14 +1407,15 @@ pub(crate) fn priced(
 /// module's clocks they save is at least `[share.speed] division16` times the
 /// share of its bytes they add (the image they link).
 ///
-/// DEVIATE 6502-DIV-16 (owner 6502, exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24): the pin's `__udivhi3`
-/// is one routine. Reason: -O1 counts bytes; the compact routine is 39 bytes
-/// smaller and slower a call on average (`hotdivision::saved_at_speed_16`).
-/// Measured 2026-12-01 against the pin's value by a switch (81 programs, 6502
-/// product link, llc 0d2de4a353): -290 B at -O1 (compound_assignment_types
-/// -152, idioms -138), +4,813 clk. At -O2/-O3 the rate of 12 kept the compact
-/// routine where the judge prefers the pin's, so those levels price at the
-/// judge's rate: compound_assignment_types now takes the pin's routine, idioms
+/// DEVIATE 6502-DIV-16 (owner 6502, exit 2027-03-13, measured 2026-12-24 in
+/// deviation-card-6502-2026-12-24): the pin's `__udivhi3` is one routine.
+/// Reason: -O1 counts bytes; the compact routine is 39 bytes smaller and slower
+/// a call on average (`hotdivision::saved_at_speed_16`). Measured 2026-12-01
+/// against the pin's value by a switch (81 programs, 6502 product link, llc
+/// 0d2de4a353): -290 B at -O1 (compound_assignment_types -152, idioms -138),
+/// +4,813 clk. At -O2/-O3 the rate of 12 kept the compact routine where the
+/// judge prefers the pin's, so those levels price at the judge's rate:
+/// compound_assignment_types now takes the pin's routine, idioms
 /// keeps the compact one (the estimate undercounts its divisions; the pin is
 /// better there by 1,360 clocks + 3 B). Exit: the pin's value is no larger on
 /// compound_assignment_types and idioms at -O1, and ties idioms at -O2.

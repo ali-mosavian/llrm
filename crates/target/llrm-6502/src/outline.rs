@@ -86,7 +86,8 @@ pub fn run_at(
 /// header block: a loop here weighs these where it has no entry, the pin's
 /// [`LOOP_TRIPS`] guess.
 ///
-/// DEVIATE 6502-OUTLINE-COUNTED-TRIPS (owner 6502, exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24, row
+/// DEVIATE 6502-OUTLINE-COUNTED-TRIPS (owner 6502, exit 2027-03-13, measured
+/// 2026-12-24 in deviation-card-6502-2026-12-24, row
 /// 6502-OUTLINE-COUNTED-TRIPS): the pin's `MachineOutliner` prices bytes alone
 /// and its block frequencies know no trip count, so a 200-trip loop weighed 32
 /// and kept 29 calls of 12 clocks a trip for 3,975 bytes, 23 clocks a byte, in

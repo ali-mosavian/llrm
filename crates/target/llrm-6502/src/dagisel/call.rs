@@ -66,12 +66,13 @@ fn kind(
 /// The location of each argument and the bytes the stack ones take; a word's
 /// two bytes are named as their pair.
 ///
-/// DEVIATE A-X-ARGS (beyond the pin; owner 6502, exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24): a byte
-/// argument arrives in `a`, then `x`, as in llvm-mos's CC_MOS. The 2026-11-08
-/// corpus A/B (mean clocks over 4 pads, base ca092f05a2) lowers bytes in every
-/// changed program. Clocks worse, each by one page-crossing cliff on one pad
-/// (the change is a byte shorter, so code after it moves across a page; the
-/// instruction counts are equal or lower): O2 rep_tails +235, word_compares
+/// DEVIATE A-X-ARGS (beyond the pin; owner 6502, exit 2027-03-13, measured
+/// 2026-12-24 in deviation-card-6502-2026-12-24): a byte argument arrives in
+/// `a`, then `x`, as in llvm-mos's CC_MOS. The 2026-11-08 corpus A/B (mean
+/// clocks over 4 pads, base ca092f05a2) lowers bytes in every changed program.
+/// Clocks worse, each by one page-crossing cliff on one pad (the change is a
+/// byte shorter, so code after it moves across a page; the instruction counts
+/// are equal or lower): O2 rep_tails +235, word_compares
 /// +40, int_compared_with_float +54, huffman_decode +36; O1 word_compares +40,
 /// huffman_decode +1; Os huffman_decode +5, memory_expansion +47437 for -214 B.
 /// A counted loop whose bound arrives in `a` keeps its index in `a` (`tax; sta

@@ -651,13 +651,13 @@ pub trait CombineHooks {
         false
     }
 
-    /// DEVIATE SD257 (owner llrm-target-6502, exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24; measured
-    /// 2026-12-06, off on the 6502: word_compares +35 B and +7,894 clk at
-    /// every level, the only program that moves in 81):
-    /// `ShrinkDemandedOp` sizes the narrow type by the bits that are
-    /// demanded and not known zero, not by the demanded bits alone (the
-    /// pin). Off elsewhere: x86-64 `div_constants_short` +80 B (the
-    /// narrowed `imul` loses its fusion).
+    /// DEVIATE SD257 (owner llrm-target-6502, exit 2027-03-13, measured
+    /// 2026-12-24 in deviation-card-6502-2026-12-24; measured 2026-12-06,
+    /// off on the 6502: word_compares +35 B and +7,894 clk at every level,
+    /// the only program that moves in 81): `ShrinkDemandedOp` sizes the
+    /// narrow type by the bits that are demanded and not known zero, not by
+    /// the demanded bits alone (the pin). Off elsewhere: x86-64
+    /// `div_constants_short` +80 B (the narrowed `imul` loses its fusion).
     fn known_zero_narrowing(&self) -> bool {
         false
     }
