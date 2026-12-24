@@ -13,9 +13,27 @@
 //! mov  v6, v3        -> (copy)   -> 0
 //! ```
 
+use llrm_lir::registers::RegId;
+
 use crate::backend::cpu::Profile;
-use crate::model::ir::{Loc, Operation};
+use crate::model::ir::{Loc, Operation, Semantics};
 use crate::model::lir::Insn;
+
+/// The row that prices the `lea` `what`: one with an index register has its
+/// own.
+pub fn lea_form(what: &Semantics) -> &'static str {
+    let indexed = what
+        .sources
+        .iter()
+        .any(
+            |place| match place {
+                Loc::Address(address) => address.index_through != RegId::None,
+                Loc::Mem(cell) => cell.index.is_some() || cell.index_through != RegId::None,
+                _ => false,
+            },
+        );
+    if indexed { "lea_index" } else { "lea" }
+}
 
 /// The row of the target's latency table that prices `one`.
 pub fn form_of(one: &Insn) -> Option<&'static str> {
@@ -36,7 +54,7 @@ pub fn form_of(one: &Insn) -> Option<&'static str> {
         Operation::Multiply => "imul_r32",
         Operation::Divide if loads => "idiv_m32",
         Operation::Divide => "idiv_r32",
-        Operation::Address => "lea",
+        Operation::Address => lea_form(what),
         Operation::Funnel => "shift_ri",
         Operation::Push => "push_r",
         Operation::Pop => "pop_r",

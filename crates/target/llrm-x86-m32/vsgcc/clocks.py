@@ -68,7 +68,7 @@ UNTABLED = {
     "shld_imm": 2, "shld_imm_mem": 3, "shld_cl": 3, "shld_cl_mem": 4,  # SHLD/SHRD r,r,imm; m,r,imm; r,r,CL; m,r,CL (page of 240440-002 to cite)
     "div_b": 16, "idiv_b": 19,                                    # DIV/IDIV r/m8
     "rcr_one": 3, "rcr_one_mem": 4, "rcr_count": 8, "rcr_count_mem": 9,  # RCL/RCR by 1; by CL or an immediate up to the operand's width
-    "enter": 14, "lea_index": 2, "mov_r_seg": 3, "push_seg": 3,
+    "enter": 14, "mov_r_seg": 3, "push_seg": 3,
     "call_indirect": 5, "call_far_indirect": 17, "jmp_far": 17, "jmp_far_indirect": 13,  # real mode's far forms
     "fld_reg": 4, "fst_reg": 3, "fchs": 6, "fabs": 3, "fcom": 4, "fnstsw": 3, "fnstcw": 4, "fild": 13, "fist": 29, "fsqrt": 83,
     "fld_m80": 6, "fstp_m80": 6, "fst_m32": 7,                    # FLD m80, FSTP m80, FST/FSTP m32 (Table 10.3: the table's x87_load 3 and x87_store 8 are the m32/m64 and m64 rows)

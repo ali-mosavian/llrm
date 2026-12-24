@@ -85,6 +85,7 @@ use llrm_lir::registers::RegId;
 use llrm_lir::registers::Regs;
 
 use crate::backend::cpu::{self as targets, Profile, ProfileOrName};
+use crate::backend::formlatency::lea_form;
 use crate::backend::peephole::{_lanes, _register_effects, Lanes};
 use crate::backend::select;
 use crate::model::ir::{Imm, Loc, Operation, Space};
@@ -202,14 +203,14 @@ pub fn _safe(
     Some((reads, writes))
 }
 
-/// The audited profile key for a safe selected form, or `unknown`.
+/// The audited profile key for a safe selected form.
 pub fn _form(one: &Insn) -> &'static str {
     let what = one.what.as_ref().expect("a safe form has semantics");
     let name = what.name.as_deref();
     if what.op == Operation::Address {
-        return "lea";
+        return lea_form(what);
     }
-    if name == Some("imul") {
+    if what.op == Operation::Multiply {
         // `_safe` admits only Reg and Imm operands here.
         let wide = what
             .dests
@@ -222,7 +223,11 @@ pub fn _form(one: &Insn) -> &'static str {
                     _ => false,
                 },
             );
-        return if wide { "imul_r32" } else { "mul_r16" };
+        return match (wide, name) {
+            (true, Some("mul")) => "mul_r32",
+            (true, _) => "imul_r32",
+            (false, _) => "mul_r16",
+        };
     }
     if matches!(name, Some("mov" | "movsx" | "movzx")) {
         if name == Some("movzx") {
@@ -248,18 +253,14 @@ pub fn _form(one: &Insn) -> &'static str {
     if [Operation::Binary, Operation::Unary, Operation::Compare].contains(&what.op) {
         return "alu_rr";
     }
-    "unknown"
+    panic!("no price for {}", name.unwrap_or("an unnamed form"))
 }
 
 pub fn _latency(
     one: &Insn,
     cpu: &Profile,
 ) -> i64 {
-    let form = _form(one);
-    match cpu.latency(form) {
-        Ok(latency) => 1.max(latency),
-        Err(_) => 1,
-    }
+    cpu.latency(_form(one)).expect("the CPU's table has every form's latency").max(1)
 }
 
 /// The profile's 16/8-to-32-bit merge delay on one real dependency edge.
