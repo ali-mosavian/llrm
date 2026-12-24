@@ -1,6 +1,7 @@
 """The 486's clocks per instruction form, read from the targets' `timings.times`: the table the compiler prices by is the one the
 emulator counts by. A form the table has no row for is in `UNTABLED` below, each with its source, and `test_clocks.py` keeps the two
 apart."""
+import itertools
 import tomllib
 from pathlib import Path
 
@@ -75,13 +76,11 @@ UNTABLED = {
 }
 
 
+REPEATS = {0xF2, 0xF3}  # priced with the string instruction they repeat
+PRICED_PREFIXES = {0x66, 0x67, 0xF0, 0x26, 0x2E, 0x36, 0x3E, 0x64, 0x65}  # operand size, address size, lock, a segment's
+
+
 def prefixes(raw: bytes) -> int:
-    """How many operand-size and address-size prefixes (66h, 67h) lead `raw`: 16-bit code carries 66h on every dword instruction and
-    flat code on every word one, and each costs the 486 a clock (`prefix` in timings.times)."""
-    count = 0
-    for byte in raw[:4]:
-        if byte in (0x66, 0x67):
-            count += 1
-        elif byte not in (0xF2, 0xF3, 0x2E, 0x36, 0x3E, 0x26, 0x64, 0x65):
-            break
-    return count
+    """How many prefixes the 486 spends a clock on (Table 10.1, page 140; `prefix` in timings.times) lead `raw`."""
+    leading = itertools.takewhile(lambda byte: byte in PRICED_PREFIXES | REPEATS, raw)
+    return sum(byte in PRICED_PREFIXES for byte in leading)

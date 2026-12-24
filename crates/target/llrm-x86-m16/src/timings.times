@@ -130,6 +130,7 @@ div_r16                =    =    =    =    =    =    =    =
 lahf                    =    =    =    =    =    =    =    =
 sahf                    =    =    2    =    =    =    =    =
 lea                     =    =    =    =    =    =    =    =
+lea_index               =    =    =    =    =    =    =    =
 rep_stos                =    =    =   =    =    =    =    = 
 rep_stos_cell           =    =    =    =    =    =    =    =
 rep_movs                =   =    =    =    =    =    =    =    # Intel's 80386 table: REP MOVS is 8+4n.
@@ -215,6 +216,7 @@ unknown                 -    =    =    =    =    =    =    =
 alu_ri                  =    =    =    =    =    =    =    =   # ... reg,imm
 ret_pop                =    13    4   =     =    =    =   = 
 lea                     =    =    =    =    =    =    =    =
+lea_index               =    =    =    =    =    =    =    =
 rep_stos                =    =    =   =    =    =    =    = 
 rep_stos_cell           =    =    =    =    =    =    =    =
 rep_movs                =   =    =    =    =    =    =    = 

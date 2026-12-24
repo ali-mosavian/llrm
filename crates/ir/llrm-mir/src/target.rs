@@ -1829,6 +1829,9 @@ pub struct OperationCosts {
     pub multiply_high: i64,
     pub shift: i64,
     pub address: i64,
+    /// What an index register in the address adds to it (the 486's `lea`: one
+    /// clock); 0 where the target states none.
+    pub address_index: i64,
     /// What a `lea` of dwords costs where a prefix widens it (real mode: the
     /// operand-size and address-size prefixes, `66 67 8D ModRM` and a SIB byte
     /// or a displacement); 0 where the target states none, and the price is
@@ -2109,6 +2112,17 @@ impl OperationCosts {
     }
 }
 
+/// What a `lea`'s address is made of, as its price reads it.
+#[derive(Clone, Copy, Debug)]
+pub struct LeaParts {
+    /// The index register's scale.
+    pub scale: i64,
+    /// How many it names: the registers and the displacement.
+    pub count: usize,
+    /// Whether one is an index register.
+    pub indexed: bool,
+}
+
 /// What one `lea` of `width`-byte values costs, where the target has an
 /// address form for it. A `word` one is a plain address (a base and an
 /// index, unscaled, no prefix); any other takes a form that scales, which
@@ -2119,24 +2133,24 @@ pub fn three_operand_of(
     forms: &[AddressForm],
     width: i64,
     operand: i64,
-    scale: i64,
     word: bool,
-    parts: usize,
+    parts: LeaParts,
 ) -> Option<i64> {
+    let address = costs.address + if parts.indexed { costs.address_index } else { 0 };
     if word {
-        return forms.iter().any(|form| !form.secondary && form.index_width == 2).then_some(costs.address);
+        return forms.iter().any(|form| !form.secondary && form.index_width == 2).then_some(address);
     }
-    let form = forms.iter().find(|form| form.index_width == 4 && form.scales.contains(&scale))?;
+    let form = forms.iter().find(|form| form.index_width == 4 && form.scales.contains(&parts.scale))?;
     if costs.address_dword > 0 && width != operand {
         return Some(
-            costs.address_dword + costs.address_third * parts.saturating_sub(2) as i64 + form.use_cost - costs.prefix,
+            costs.address_dword + costs.address_third * parts.count.saturating_sub(2) as i64 + form.use_cost
+                - costs.prefix,
         );
     }
-    Some(costs.sized(costs.address, width, operand) + form.use_cost)
+    Some(costs.sized(address, width, operand) + form.use_cost)
 }
 
-/// [`three_operand_of`] for an address of two parts (a base and an index, or a
-/// base and a displacement).
+/// [`three_operand_of`] for a base and an index.
 pub fn three_operand(
     costs: &OperationCosts,
     forms: &[AddressForm],
@@ -2145,7 +2159,7 @@ pub fn three_operand(
     scale: i64,
     word: bool,
 ) -> Option<i64> {
-    three_operand_of(costs, forms, width, operand, scale, word, 2)
+    three_operand_of(costs, forms, width, operand, word, LeaParts { scale, count: 2, indexed: true })
 }
 
 impl Default for OperationCosts {
@@ -2164,6 +2178,7 @@ impl Default for OperationCosts {
             multiply_high: 1,
             shift: 1,
             address: 1,
+            address_index: 0,
             address_dword: 0,
             address_third: 0,
             carry: 1,
@@ -2409,6 +2424,19 @@ mod operand_size_tests {
         assert_eq!(three_operand(&costs, &real, 2, 2, 1, true), Some(2));
     }
 
+    /// `lea eax,[ebx+edx*2]` was priced as `lea eax,[ebx+4]`: the 486 takes a
+    /// clock more for the index register.
+    #[test]
+    fn an_index_register_adds_its_price_to_a_lea() {
+        let costs = OperationCosts { address: 1, address_index: 1, prefix: 1, ..OperationCosts::default() };
+        let forms = [form(2, false, 0), form(4, false, 0)];
+        let plain = LeaParts { scale: 1, count: 2, indexed: false };
+        for word in [false, true] {
+            assert_eq!(three_operand_of(&costs, &forms, 4, 4, word, plain), Some(1));
+            assert_eq!(three_operand_of(&costs, &forms, 4, 4, word, LeaParts { indexed: true, ..plain }), Some(2));
+        }
+    }
+
     /// Real mode's `lea`: 3 bytes in words (`8D 40 07`), 5 as dwords behind the
     /// two prefixes (`67 66 8D 40 07`), 6 with a base, an index and a
     /// displacement (`67 66 8D 44 01 07`); all three read as one price
@@ -2419,11 +2447,12 @@ mod operand_size_tests {
         let costs =
             OperationCosts { address: 6, prefix: 1, address_dword: 10, address_third: 2, ..OperationCosts::default() };
         let real = [form(2, false, 0), form(4, true, 1)];
-        assert_eq!(three_operand_of(&costs, &real, 2, 2, 1, true, 3), Some(6));
+        let three = LeaParts { scale: 1, count: 3, indexed: true };
+        assert_eq!(three_operand_of(&costs, &real, 2, 2, true, three), Some(6));
         assert_eq!(three_operand(&costs, &real, 4, 2, 1, false), Some(10));
-        assert_eq!(three_operand_of(&costs, &real, 4, 2, 1, false, 3), Some(12));
+        assert_eq!(three_operand_of(&costs, &real, 4, 2, false, three), Some(12));
         let unstated = OperationCosts { address: 6, prefix: 1, ..OperationCosts::default() };
-        assert_eq!(three_operand_of(&unstated, &real, 4, 2, 1, false, 3), Some(8));
+        assert_eq!(three_operand_of(&unstated, &real, 4, 2, false, three), Some(8));
     }
 }
 
