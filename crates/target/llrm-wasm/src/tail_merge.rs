@@ -475,7 +475,8 @@ mod tests {
     #[test]
     fn a_shared_access_is_ordered_where_either_was() {
         let store = |ordered: bool| {
-            let mut one = Inst::new(op::STORE_I32_A32, &[Operand::Imm(2), Operand::Imm(0), Operand::Use(0), Operand::Use(1)]);
+            let mut one =
+                Inst::new(op::STORE_I32_A32, &[Operand::Imm(2), Operand::Imm(0), Operand::Use(0), Operand::Use(1)]);
             one.mem = Some(Mem { size: 4, align: 4, ordered });
             one
         };

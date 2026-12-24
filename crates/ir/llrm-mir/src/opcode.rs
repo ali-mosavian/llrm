@@ -29,8 +29,8 @@ impl AtomicOrdering {
         }
     }
 
-    /// `getMergedAtomicOrdering`: the weakest ordering as strong as both, what a
-    /// compare-exchange needs of its success and failure orderings.
+    /// `getMergedAtomicOrdering`: the weakest ordering as strong as both, what
+    /// a compare-exchange needs of its success and failure orderings.
     pub fn merged(
         self,
         other: Self,
