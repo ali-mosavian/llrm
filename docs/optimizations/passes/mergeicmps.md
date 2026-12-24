@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/mergeicmps.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/mergeicmps.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/mergeicmps.rs sha256:a401fc6de984e2f6edd546a0c4f5adbcbb1d7b8897c20e7ed33032139a9b8988 -->
+<!-- src: crates/opt/llrm-transforms/src/mergeicmps.rs sha256:1dacc30e22f5443c271e16ae8dac451405b4f31f5982bae61ed5bf6f6c5fb184 -->
 
 # mergeicmps
 
@@ -40,7 +40,7 @@ DEVIATE 3 (exit 2026-12-31,
 `valuetracking::dereferenceable` has no context instruction, so what the
 pin proves from an assume or a free before it is not seen.
 
-DEVIATE 4 (exit 2026-12-31,
+DEVIATE MERGEICMPS-PROF (owner midend, exit 2027-03-31, checked 2026-12-24,
 [mergeComparisons](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/MergeICmps.cpp#L650)):
 the merged location is the first compare's, and a merge of several blocks
 has no `!prof` (`computeMergedBranchWeights` is untranslated).
