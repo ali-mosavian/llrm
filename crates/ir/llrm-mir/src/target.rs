@@ -606,35 +606,19 @@ pub struct Tuning {
     /// B, O2 -998 B (synth -944), O3 -863 B, Os +15 B; instructions:u +0.17%
     /// to +0.19% at O1-O3 (worst strings +0.9%).
     pub carry_slot_indexes: bool,
-    /// DEVIATE RA-CLK (x86 m16; owner x86-m16, exit 2026-12-31): the spill
+    /// DEVIATE RA-CLK (x86 m16; owner x86-m16, exit 2027-03-31): the spill
     /// weight of a value that is an address component (the base, index or
     /// selector of a memory operand) is this many thousandths of a reference
     /// alike; 1000: the pin's `getSpillWeight`, which weighs every reference
     /// alike. Spilled, such a value is reloaded into one of the few registers
     /// 16-bit addressing allows (bx, bp, si, di) before the access, where any
     /// other value is folded or moves through any register. Applies only where
-    /// fewer registers address than hold a value. A/B 2026-11-09 vs 1000, 141
-    /// bench cells at -O1/-O2/-Os, outputs identical: -Os +235 B, -O2 +80 B
-    /// (12 worse, 5 better), -O1 as below (strict on both axes). Weights 3000,
-    /// 4000 and 6000 give the same code on the 14-program sample.
-    /// -O1 cells (bytes, clocks; 3000 -> 1000): w1000 better 8: sfm16_float
-    /// 2248/176044 -> 2236/174044, sfm16_float_{add,div,f2i,i2f,mul,sub}
-    /// 1893/16016 -> 1888/16016, 1905/44772 -> 1900/44772, 1920/17338 ->
-    /// 1915/17338, 1868/11229 -> 1863/11229, 1898/19595 -> 1893/19595,
-    /// 1898/17195 -> 1893/17195, stft_fixed 1074/48760 -> 1064/48760; worse 7:
-    /// jpeg_fixed 2967/74028620 -> 2973/74062036, jpeg_single 2817/86293387
-    /// -> 2823/86326803, matmul 293/23467 -> 299/23531, recchop 177/11429 ->
-    /// 183/11556, sfm16_float_cmp 1993/44039 -> 1994/45240, shellsort
-    /// 172/11672 -> 176/11993, stft_single 842/49421 -> 844/49421;
-    /// trades 2: grep 497/49952 -> 523/49865, quicksort 252/319777 ->
-    /// 261/303228. Closed Os row M16-OS-MATMUL-DIVISOR: matmul -Os 289 B/23807
-    /// clk against 284/23679 at 1000 is this weight's price, not a defect.
-    /// The heavier address component evicts v91 from ECX, adding 3 stack
-    /// moves (+5 B at -Os, -6 B at -O1); dists cc 381b0a8398f2, llc
-    /// 16601539e87f. Re-measured 2026-12-01 against 1000: -Os +728 B over 43
-    /// of 230 programs; C and Nib bench -O2 +184 B, -O3 +201 B over 25 of 110
-    /// cells, clocks geomean 0.09% better; worst cell stft_fixed C -O2, +2.5%
-    /// clk, +10 B.
+    /// fewer registers address than hold a value. Measured
+    /// 2026-12-24, 1000 against 3000: -Os +512 B over 244 programs (31 larger,
+    /// 4 smaller, worst jpeg_fixed.bas +64 B); 152 bench cells a level, clocks
+    /// geomean +0.13% (-O1), +0.14% (-O2), +0.15% (-O3), worst quicksort C
+    /// +16.3%, best sfm16_float_cmp C -4.1%. matmul -Os is larger for this
+    /// weight (closed Os row M16-OS-MATMUL-DIVISOR), not for a defect.
     pub address_reference_milliweight: u32,
     /// DEVIATE BACKTHREAD-REL (owner x86-m64, exit 2027-02-15):
     /// backward threading also reads the compares of one pair of values as
@@ -790,16 +774,16 @@ pub struct Tuning {
     /// takes over as the loop's exit test (`lftr`), saved each trip besides
     /// the scaled index. 0: the pin (no outer-loop reduction).
     pub counter_exit_compare_clocks: i64,
-    /// DEVIATE EXT-LOAD-COST (owner llrm-target-x86-m16, exit 2026-12-31):
+    /// DEVIATE EXT-LOAD-COST (owner llrm-target-x86-m16, exit 2027-03-31):
     /// the clocks a load that widens (`movzx`) costs over the plain load. CGP's
     /// `optimizeExt` moves an extension next to its load, as the pin does where
     /// the extending load is legal; above 0 an extension in another block
     /// stays there, the load narrow: the extension is made only where it is
     /// read, not on every path through the load's block (grep m16 -O2: the
     /// i486 `movzx` is 3 clocks against 1, and the hit test runs every
-    /// trip). 0: the pin. Measured 2026-12-03, 0 against this, 608 m16 bench
-    /// cells: clocks geomean +0.17% to +0.19% (-O1 to -Os), 19 cells slower,
-    /// worst grep +12.8%.
+    /// trip). 0: the pin. Measured 2026-12-24, 0 against this, 152 m16 bench
+    /// cells a level: clocks geomean +0.18% to +0.19% (-O1 to -O3), 19 slower,
+    /// 1 faster, worst grep +12.7%; -Os +8 B over 244 programs.
     pub ext_load_extra_clocks: i64,
     /// The inliner's D11 bound holds a caller optimized for size on this target
     /// (the real-mode description's `inline_size_guard` is the same bound
@@ -1829,6 +1813,9 @@ pub struct OperationCosts {
     pub multiply_high: i64,
     pub shift: i64,
     pub address: i64,
+    /// What an index register in the address adds to it (the 486's `lea`: one
+    /// clock); 0 where the target states none.
+    pub address_index: i64,
     /// What a `lea` of dwords costs where a prefix widens it (real mode: the
     /// operand-size and address-size prefixes, `66 67 8D ModRM` and a SIB byte
     /// or a displacement); 0 where the target states none, and the price is
@@ -1970,9 +1957,10 @@ pub struct OperationCosts {
     /// 6502 table was fit. m68k reads it exactly: it counts one word per
     /// operand, so both reads agree.
     ///
-    /// DEVIATE CALL-ARGS-SKIP (owner 6502, exit 2026-12-31): its
-    /// `function_bytes` and `operation_counts` have read the call this way
-    /// since SZ2; its table was fit with it. Exit: refit with the flag on.
+    /// DEVIATE CALL-ARGS-SKIP (owner 6502, exit 2027-03-13, measured 2026-12-24
+    /// in deviation-card-6502-2026-12-24): its `function_bytes` and
+    /// `operation_counts` have read the call this way since SZ2; its table
+    /// was fit with it. Exit: refit with the flag on.
     pub exact_call_arguments: bool,
     /// Whether `function_bytes` prices a shift by a constant of whole native
     /// words as the moves of the words that stay (an `i64` shifted by 32 on a
@@ -2109,6 +2097,17 @@ impl OperationCosts {
     }
 }
 
+/// What a `lea`'s address is made of, as its price reads it.
+#[derive(Clone, Copy, Debug)]
+pub struct LeaParts {
+    /// The index register's scale.
+    pub scale: i64,
+    /// How many it names: the registers and the displacement.
+    pub count: usize,
+    /// Whether one is an index register.
+    pub indexed: bool,
+}
+
 /// What one `lea` of `width`-byte values costs, where the target has an
 /// address form for it. A `word` one is a plain address (a base and an
 /// index, unscaled, no prefix); any other takes a form that scales, which
@@ -2119,24 +2118,24 @@ pub fn three_operand_of(
     forms: &[AddressForm],
     width: i64,
     operand: i64,
-    scale: i64,
     word: bool,
-    parts: usize,
+    parts: LeaParts,
 ) -> Option<i64> {
+    let address = costs.address + if parts.indexed { costs.address_index } else { 0 };
     if word {
-        return forms.iter().any(|form| !form.secondary && form.index_width == 2).then_some(costs.address);
+        return forms.iter().any(|form| !form.secondary && form.index_width == 2).then_some(address);
     }
-    let form = forms.iter().find(|form| form.index_width == 4 && form.scales.contains(&scale))?;
+    let form = forms.iter().find(|form| form.index_width == 4 && form.scales.contains(&parts.scale))?;
     if costs.address_dword > 0 && width != operand {
         return Some(
-            costs.address_dword + costs.address_third * parts.saturating_sub(2) as i64 + form.use_cost - costs.prefix,
+            costs.address_dword + costs.address_third * parts.count.saturating_sub(2) as i64 + form.use_cost
+                - costs.prefix,
         );
     }
-    Some(costs.sized(costs.address, width, operand) + form.use_cost)
+    Some(costs.sized(address, width, operand) + form.use_cost)
 }
 
-/// [`three_operand_of`] for an address of two parts (a base and an index, or a
-/// base and a displacement).
+/// [`three_operand_of`] for a base and an index.
 pub fn three_operand(
     costs: &OperationCosts,
     forms: &[AddressForm],
@@ -2145,7 +2144,7 @@ pub fn three_operand(
     scale: i64,
     word: bool,
 ) -> Option<i64> {
-    three_operand_of(costs, forms, width, operand, scale, word, 2)
+    three_operand_of(costs, forms, width, operand, word, LeaParts { scale, count: 2, indexed: true })
 }
 
 impl Default for OperationCosts {
@@ -2164,6 +2163,7 @@ impl Default for OperationCosts {
             multiply_high: 1,
             shift: 1,
             address: 1,
+            address_index: 0,
             address_dword: 0,
             address_third: 0,
             carry: 1,
@@ -2409,6 +2409,19 @@ mod operand_size_tests {
         assert_eq!(three_operand(&costs, &real, 2, 2, 1, true), Some(2));
     }
 
+    /// `lea eax,[ebx+edx*2]` was priced as `lea eax,[ebx+4]`: the 486 takes a
+    /// clock more for the index register.
+    #[test]
+    fn an_index_register_adds_its_price_to_a_lea() {
+        let costs = OperationCosts { address: 1, address_index: 1, prefix: 1, ..OperationCosts::default() };
+        let forms = [form(2, false, 0), form(4, false, 0)];
+        let plain = LeaParts { scale: 1, count: 2, indexed: false };
+        for word in [false, true] {
+            assert_eq!(three_operand_of(&costs, &forms, 4, 4, word, plain), Some(1));
+            assert_eq!(three_operand_of(&costs, &forms, 4, 4, word, LeaParts { indexed: true, ..plain }), Some(2));
+        }
+    }
+
     /// Real mode's `lea`: 3 bytes in words (`8D 40 07`), 5 as dwords behind the
     /// two prefixes (`67 66 8D 40 07`), 6 with a base, an index and a
     /// displacement (`67 66 8D 44 01 07`); all three read as one price
@@ -2419,11 +2432,12 @@ mod operand_size_tests {
         let costs =
             OperationCosts { address: 6, prefix: 1, address_dword: 10, address_third: 2, ..OperationCosts::default() };
         let real = [form(2, false, 0), form(4, true, 1)];
-        assert_eq!(three_operand_of(&costs, &real, 2, 2, 1, true, 3), Some(6));
+        let three = LeaParts { scale: 1, count: 3, indexed: true };
+        assert_eq!(three_operand_of(&costs, &real, 2, 2, true, three), Some(6));
         assert_eq!(three_operand(&costs, &real, 4, 2, 1, false), Some(10));
-        assert_eq!(three_operand_of(&costs, &real, 4, 2, 1, false, 3), Some(12));
+        assert_eq!(three_operand_of(&costs, &real, 4, 2, false, three), Some(12));
         let unstated = OperationCosts { address: 6, prefix: 1, ..OperationCosts::default() };
-        assert_eq!(three_operand_of(&unstated, &real, 4, 2, 1, false, 3), Some(8));
+        assert_eq!(three_operand_of(&unstated, &real, 4, 2, false, three), Some(8));
     }
 }
 

@@ -2156,7 +2156,7 @@ fn _loaded_scaled_add<'a>(
     }
     let target_cpu = targets::profile(cpu)?;
     let old = target_cpu.operations.shift + target_cpu.operations.add;
-    let mut new = target_cpu.operations.address + target_cpu.operations.prefix;
+    let mut new = target_cpu.operations.address + target_cpu.operations.address_index + target_cpu.operations.prefix;
     if temporary.width < 4 {
         new += target_cpu.partial_register_stall;
     }
@@ -2473,16 +2473,19 @@ fn _affine_address(
     let stalls = if dest.width < 4 { partial.len() as i64 * cpu.partial_register_stall } else { 0 };
     // The target's own price of the form (`three_operand`): a word address has
     // no prefix and reads no dword register.
-    let scale = address.scale;
+    let shape = llrm_mir::target::LeaParts {
+        scale: address.scale,
+        count: terms.len() + usize::from(disp != 0),
+        indexed: address.index_through != RegId::None,
+    };
     let width = i64::from(dest.width);
     let Some(form) = llrm_mir::target::three_operand_of(
         &cpu.operations,
         &cpu.address_forms,
         width,
         i64::from(cpu.operand_bytes),
-        scale,
         word,
-        terms.len() + usize::from(disp != 0),
+        shape,
     ) else {
         return Ok(None);
     };

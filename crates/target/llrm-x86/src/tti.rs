@@ -965,12 +965,13 @@ fn is_word_vector(ty: VectorTy) -> bool {
 impl Tti for X86 {
     /// DEVIATE SINKINV-M16 (owner x86-m64, exit 2027-03-13, row SINKINV-M16):
     /// in real mode at size a chain sunk out of an inner loop's preheader keeps
-    /// its operands live across that loop, in registers the function must save.
-    fn sinks_unused_invariants(
+    /// its operands live across that loop, in registers the function must save;
+    /// such a chain stays.
+    fn invariant_sink(
         &self,
         for_size: bool,
-    ) -> bool {
-        !(for_size && self.real_mode.is_some())
+    ) -> InvariantSink {
+        if for_size && self.real_mode.is_some() { InvariantSink::Guarded } else { InvariantSink::Always }
     }
 
     fn name(&self) -> &'static str {
@@ -2351,7 +2352,7 @@ impl Tti for X86 {
     /// and constants that differ by lane dearer ones (`SSE2ConstCostTable`);
     /// the operand information has no uniform flag, so the first is priced as
     /// the dearer variable and the second as a uniform constant (DEVIATE
-    /// X86V5, owner x86-m64, exit 2026-12-31).
+    /// X86V5, owner x86-m64, exit 2027-03-31).
     /// DEVIATE WIDEN-MULT (owner x86-m64, exit 2027-03-10, row WIDEN-MULT): a
     /// multiply of two lanes that are signed extensions of 16 bits or fewer
     /// is lowered as `pmullw`, `pmulhw`, the two unpacks and a
