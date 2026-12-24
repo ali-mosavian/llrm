@@ -478,7 +478,7 @@ impl Builder<'_, '_, '_> {
     }
 
     fn scalars(&self) -> Scalars<'_, '_> {
-        Scalars { function: self.function, unit: self.unit, made: &self.made }
+        Scalars { function: self.function, unit: self.unit, made: &self.made, tti: self.tti }
     }
 
     /// `getSameOpcode({a, b})` finds a common or alternate operation.
@@ -1344,7 +1344,7 @@ fn lane_bits(
     }
 }
 
-fn lane_ty_of(
+pub(crate) fn lane_ty_of(
     context: &Context,
     ty: TypeId,
 ) -> Option<Ty> {

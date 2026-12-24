@@ -15,18 +15,19 @@
 //!
 //! DEVIATE SLP9 (owner midend, exit 2026-12-31): interchangeable operations
 //! (`BinOpSameOpcodeHelper`, `CmpSamePredicateHelper`) are not one opcode, and
-//! broadcast loads and masked gathers, legal on no baseline target, score as
-//! they do where illegal.
+//! masked gathers, legal on no baseline target, score as they do where illegal.
 
 use llrm_analysis::memory::{MemRef, Unit as MemUnit};
 use llrm_mir::context::ConstantKind;
 use llrm_mir::dense::IdMap;
 use llrm_mir::module::{Function, InstId, Operand, ValueDef};
 use llrm_mir::opcode::{BinaryOp, CastOp, Opcode};
+use llrm_mir::tti::{Tti, VectorTy};
 use llrm_mir::types::Type;
 
 /// `LookAheadHeuristics`' scores (l.1081).
 const CONSECUTIVE_LOADS: i32 = 40;
+const SPLAT_LOADS: i32 = 30;
 const REVERSED_LOADS: i32 = 30;
 const SAME_ENTRY: i32 = 30;
 const MASKED_GATHER: i32 = 10;
@@ -39,6 +40,8 @@ const ALT_OPCODES: i32 = 10;
 pub(crate) const SPLAT: i32 = 10;
 const UNDEF: i32 = 10;
 const FAIL: i32 = 0;
+/// `UsesLimit`.
+const USES_LIMIT: usize = 64;
 /// `slp-max-look-ahead-depth`.
 const MAX_LEVEL: usize = 2;
 
@@ -49,6 +52,7 @@ pub(crate) struct Scalars<'a, 'u> {
     pub(crate) function: &'a Function,
     pub(crate) unit: &'a MemUnit<'u>,
     pub(crate) made: &'a IdMap<InstId, usize>,
+    pub(crate) tti: &'a dyn Tti,
 }
 
 impl Scalars<'_, '_> {
@@ -199,11 +203,13 @@ impl Scalars<'_, '_> {
     }
 
     /// `getShallowScore` of `a` in the lane before `b`'s, in vectors of
-    /// `lanes`; `main_alt` are the operations the column has taken.
+    /// `lanes`, read by `users`; `main_alt` are the operations the column has
+    /// taken.
     fn shallow(
         &self,
         a: Operand,
         b: Operand,
+        users: [Option<InstId>; 2],
         lanes: usize,
         main_alt: &[Operand],
     ) -> i32 {
@@ -224,6 +230,7 @@ impl Scalars<'_, '_> {
             return match a {
                 _ if self.undefined(a) => UNDEF,
                 Operand::Constant(_) => SAME_CONSTANTS,
+                _ if self.inst_of(a).is_some_and(|inst| self.broadcasts(inst, users, lanes)) => SPLAT_LOADS,
                 _ => SPLAT,
             };
         }
@@ -316,6 +323,28 @@ impl Scalars<'_, '_> {
         same_entry()
     }
 
+    /// Whether `inst` is a load the target broadcasts to `lanes` in one
+    /// instruction (`isLegalBroadcastLoad`), and no reader but the lanes and
+    /// `users` needs it as a scalar.
+    fn broadcasts(
+        &self,
+        inst: InstId,
+        users: [Option<InstId>; 2],
+        lanes: usize,
+    ) -> bool {
+        let instruction = self.function.instruction(inst);
+        let (Opcode::Load { .. }, Some(result)) = (&instruction.opcode, instruction.result) else { return false };
+        let Some(lane) = crate::slptree::lane_ty_of(self.unit.context, instruction.ty) else { return false };
+        if !self.tti.legal_broadcast_load(VectorTy { lane, count: lanes as u32 }) {
+            return false;
+        }
+        let readers = self.function.users(result);
+        let count = readers.iter().count();
+        count == lanes
+            || (count < USES_LIMIT
+                && readers.iter().all(|used| users.contains(&Some(used.user)) || self.made.contains_key(&used.user)))
+    }
+
     /// The vector and the constant lane an `extractelement` reads.
     fn extracted(
         &self,
@@ -362,11 +391,12 @@ impl Scalars<'_, '_> {
         &self,
         a: Operand,
         b: Operand,
+        users: [Option<InstId>; 2],
         level: usize,
         lanes: usize,
         main_alt: &[Operand],
     ) -> i32 {
-        let mut score = self.shallow(a, b, lanes, main_alt);
+        let mut score = self.shallow(a, b, users, lanes, main_alt);
         let (Some(first), Some(second)) = (self.inst_of(a), self.inst_of(b)) else { return score };
         let (one, two) = (self.operands(first), self.operands(second));
         let opcode = |inst: InstId| &self.function.instruction(inst).opcode;
@@ -394,7 +424,8 @@ impl Scalars<'_, '_> {
                 if used[other] {
                     continue;
                 }
-                let found = self.score_at_level(*operand, two[other], level + 1, lanes, &[]);
+                let found =
+                    self.score_at_level(*operand, two[other], [Some(first), Some(second)], level + 1, lanes, &[]);
                 if found > FAIL && best.is_none_or(|(most, _)| found > most) {
                     best = Some((found, other));
                 }
@@ -484,7 +515,7 @@ pub(crate) fn look_ahead_score(
     const ALL_USERS_VECTORIZED: i32 = 10;
     let operand = data[lane][candidate];
     let (left, right) = if lane > last { (previous, operand) } else { (operand, previous) };
-    let score = scalars.score_at_level(left, right, 1, data.len(), main_alt);
+    let score = scalars.score_at_level(left, right, [None, None], 1, data.len(), main_alt);
     if score == FAIL {
         return FAIL;
     }

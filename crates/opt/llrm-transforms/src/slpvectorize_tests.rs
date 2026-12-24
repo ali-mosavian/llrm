@@ -1195,3 +1195,17 @@ fn a_bundle_of_one_argument_calls_is_read_with_its_own_operand_count() {
     let text = run(CALLS_OF_TWO_OPERANDS);
     assert_eq!(text.matches("call i32 @fib").count(), 4, "{text}");
 }
+
+const SPLAT_LOAD_OPERAND: &str = include_str!("../tests/slp/splat_load_operand.ll");
+
+/// One load read by three lanes of four scored as any repeated value; arm64
+/// broadcasts it in one `ld1r`, so the pin scores it as high as reversed loads
+/// (`ScoreSplatLoads`) and puts it in one column beside the vector load. Four
+/// scalar stores stayed; the text is the pin's.
+#[test]
+fn a_load_the_target_can_broadcast_is_kept_in_one_operand() {
+    let text = run(SPLAT_LOAD_OPERAND);
+    assert!(text.contains("load <2 x float>"), "{text}");
+    assert!(text.contains("<i32 0, i32 1, i32 1, i32 1>"), "the repeated load is one column: {text}");
+    assert_eq!(text.matches("store <4 x float>").count(), 1, "{text}");
+}
