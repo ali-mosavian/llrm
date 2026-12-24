@@ -155,11 +155,12 @@ fn peek_through_inserts(
 
 /// What a caller takes as defined beyond the pin's table.
 ///
-/// DEVIATE SD213-OS translate 2026-12-31: at `-Os` the combiner takes a load
-/// through a defined pointer as defined, as the list before the translation
-/// did (`wrapv_overflow_check`: +3 B at x86_16, +1 B at x86_32 with the pin's
-/// table, which has no `LOAD`). Exit: re-measure on the 230-EXE gate at every
-/// pin move; closes when the translated form is no larger on the gate.
+/// DEVIATE SD213-OS (owner translate, exit 2027-03-24, checked 2026-12-24): at
+/// `-Os` the combiner takes a load through a defined pointer as defined, as the
+/// list before the translation did (`wrapv_overflow_check`: +3 B at x86_16, +1
+/// B at x86_32 with the pin's table, which has no `LOAD`). Exit: re-measure on
+/// the 230-EXE gate at every pin move; closes when the translated form is no
+/// larger on the gate.
 #[derive(Clone, Copy, Default)]
 pub struct Assume {
     pub loads: bool,

@@ -3246,14 +3246,15 @@ pub fn zeroes(body: &LirBody) -> LirBody {
 
 /// `zeroes`, and with `ones`, `mov r,-1` as `or r,-1` on the same condition.
 ///
-/// DEVIATE MO1 (owner x87, exit 2026-12-31): at `minsize` the pin loads an imm8
-/// with `push imm8; pop r` (`MOV32ImmSExti8`, [X86InstrCompiler.td:353],
-/// expanded by `ExpandMOVImmSExti8`, [X86InstrInfo.cpp:6236]; pin d1106deb71).
-/// Here -Os loads -1 with `or r,-1`: the same three bytes, one clock where push
-/// and pop take five, and no stack traffic. 12-02, off: 111 m32 -Os programs
-/// +444 B in all (4 B each), x_jpeg_single +6.6% clocks, the rest within 1
-/// clock; O1-O3 identical. Exit: -Os is at or below main without it, then
-/// `ones` is `LirBody::min_size` only and the pin's push/pop applies.
+/// DEVIATE MO1 (owner x87, exit 2027-03-24, checked 2026-12-24): at `minsize`
+/// the pin loads an imm8 with `push imm8; pop r` (`MOV32ImmSExti8`,
+/// [X86InstrCompiler.td:353], expanded by `ExpandMOVImmSExti8`,
+/// [X86InstrInfo.cpp:6236]; pin d1106deb71). Here -Os loads -1 with `or r,-1`:
+/// the same three bytes, one clock where push and pop take five, and no stack
+/// traffic. Off: m32 -Os +660 B over 81 of the 126 host BASIC modules and +378
+/// B over 82 C programs, m64 +159 B and +103 B; O1-O3 identical. Exit: -Os is
+/// at or below main without it, then `ones` is `LirBody::min_size` only and the
+/// pin's push/pop applies.
 ///
 /// [X86InstrCompiler.td:353]:
 /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86InstrCompiler.td#L353

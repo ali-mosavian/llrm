@@ -463,10 +463,11 @@ impl Walk<'_> {
         }
         // Heuristic 1: a cheap computation is shared only when the definition
         // is local or in an immediate predecessor (`CSBB->isSuccessor(BB)`).
-        // DEVIATE CSE7 (owner anyisa, exit 2026-12-31): a `lea` counts as cheap
-        // here. The pin's `LEA32r` is not `isAsCheapAsAMove`, so it shares one
-        // at any distance and its allocator splits the long range; ours spilled
-        // (x_life -O3 +2.6% clk: `lea eax, _g[ecx]` shared across a loop held a
+        // DEVIATE CSE7 (owner anyisa, exit 2027-03-24, checked 2026-12-24): a
+        // `lea` counts as cheap here. The pin's `LEA32r` is not
+        // `isAsCheapAsAMove`, so it shares one at any distance and its
+        // allocator splits the long range; ours spilled (x_ld_horner
+        // -O3 +2.0% clk; x_life: `lea eax, _g[ecx]` shared across a loop held a
         // register and reloaded the bound each trip; x_transpose +14 B).
         if (crate::backend::machinesink::as_cheap_as_a_move_named(one, self.cheap_immediate, self.cheap_row)
             || !self.lea_follows_pin && one.what.as_ref().is_some_and(|what| what.op == Operation::Address))
