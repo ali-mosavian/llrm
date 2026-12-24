@@ -3484,7 +3484,7 @@ mod pieces_tests {
 #[cfg(test)]
 mod capability_tests {
     use llrm_mir::target::Tuning;
-    use llrm_mir::tti::{InvariantSink, Tti, Ty};
+    use llrm_mir::tti::{Tti, Ty};
 
     use super::X86;
 
