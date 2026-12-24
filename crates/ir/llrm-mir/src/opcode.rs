@@ -581,13 +581,12 @@ impl Flags {
     }
 
     /// The words LLVM prints, `fast` standing for all seven fast-math flags.
-    pub fn words(self) -> Vec<&'static str> {
+    pub fn words(self) -> impl Iterator<Item = &'static str> {
         let fast = self.contains(Flags::FAST);
         Flags::NAMES
             .iter()
-            .filter(|(flag, _)| self.contains(*flag) && (!fast || flag.0 < 1 << 8 || *flag == Flags::FAST))
+            .filter(move |(flag, _)| self.contains(*flag) && (!fast || flag.0 < 1 << 8 || *flag == Flags::FAST))
             .map(|(_, name)| *name)
-            .collect()
     }
 }
 
