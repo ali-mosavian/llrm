@@ -2,7 +2,9 @@
 
 **TL;DR:** 38 markers carry a fresh off-versus-on number on 168 programs. Each is renewed to 2027-03-13 unless it is listed under *The pin wins*. A-X-ARGS and CALL-ARGS-SKIP have no switch and are decided below.
 
-Instrument: one release build of b0dbd7ce83 (tip 657263c9c5 plus the `LLRM_DEVIATE_OFF` switch); `tools/6502/ours_cr.py`, 6502, pad 0, `tests/run/c`, 168 programs, levels O1 O2 O3 Os. A cell is the sum over the programs that move, *switch off minus on* (positive: ours is smaller or faster), then the number of programs that move. Judged as the rulings say: bytes at O1 and Os, clocks + 3 per byte at O2 and O3. Each switch moved bytes on at least one program; `6502-RET-TAIL` moved none until its second call site was switched too, `6502-NEG-SHIFT` moves no corpus program (its row says so) and differs on `word_shift`-style IR.
+Instrument: one release build of tip 657263c9c5 with a local patch, not in the tree, that makes the site of each marker take the pin's form when the environment variable `LLRM_DEVIATE_OFF` names its id (the markers that already have a kill switch use it: `LLRM_6502_NO_ROUND2`, `_NO_SAVE_TRIAL`, `_NO_STEP_TRIAL`, `_NO_MUL_CALL`, `_TAILMERGE=0`, `_WIDEN_RETURNS=0`). Then `tools/6502/ours_cr.py` on the 6502, pad 0, `tests/run/c`, 168 programs, levels O1 O2 O3 Os, once with no switch and once per id. A cell is the sum over the programs that move, *switch off minus on* (positive: ours is smaller or faster), then the number of programs that move. Judged as the rulings say: bytes at O1 and Os, clocks + 3 per byte at O2 and O3.
+
+Doubting the switches: the run without a switch was repeated after the last patch edit and is byte-identical at O1 and Os. Each switch moved bytes on at least one program, with two cases worth keeping. `6502-RET-TAIL` moved nothing at first: the return-tail copy is made at two call sites (`peephole::run_with` and `run_pair`), and a switch at one left the other copying. `6502-NEG-SHIFT` moves no corpus program (its row says so) and differs on a small IR of the shape its test uses.
 
 | Marker | Off by | O1 | O2 | O3 | Os |
 |---|---|---|---|---|---|
@@ -63,4 +65,4 @@ Each is renewed with the loss stated; none is retired (the byte ratchet would re
 - `A-X-ARGS`: the argument placement is the ABI that `mos_rt.s` and compiler-rt read, as llvm-mos's `CC_MOS`: the pin has no 6502 target, so there is nothing to switch to. Stays.
 - `CALL-ARGS-SKIP`: the 6502 table reads `exact_call_arguments = false` (grep `crates/target/llrm-6502/src/tti.rs`); the exit is a refit of that table with the flag on, not a switch. Stays.
 
-Fail-first: `tools/deviate.py --today 2027-01-08` listed 41 of these markers as expired before this change and lists none after.
+Fail-first: `tools/deviate.py --today 2027-01-08` lists 41 of these markers as expired on the tip and none with this change.
