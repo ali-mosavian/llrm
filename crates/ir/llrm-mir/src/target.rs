@@ -591,17 +591,14 @@ pub struct Tuning {
     /// `{0,+,1}` beat `{-1,+,1}` where clang 20 keeps the post-incremented
     /// index.
     pub lsr_constant_setup_is_one: bool,
-    /// Deviations CARRY-SI-M16 (exit 2026-12-31) and CARRY-SI-M64 (its own
+    /// Deviations CARRY-SI-M16 (exit 2027-03-31) and CARRY-SI-M64 (its own
     /// exit, at its site): the coalescer's slot indexes reach the allocator
     /// through the pre-RA scheduler with the entries its erased and moved
     /// instructions left empty (the pin's one `SlotIndexes`), so range
     /// sizes, and the dequeue and spill weights that divide by them, are
     /// the pin's. false: the function is numbered afresh after the
     /// scheduler, as the x86 numbers were tuned (A/B 2026-11-07: x86_32 O1
-    /// 14 cells +704 B worse). m16, measured 2026-12-02 against true: -Os
-    /// +152 B over 18 of 230 programs (worst known_loads_walks +38 B); bench
-    /// -O1 +38 B, -O2 +35 B, -O3 +78 B over 20 to 22 of 110 cells, clocks
-    /// geomean 0.13% worse (worst grep C +10.6% clk, +4 B). m64, true minus
+    /// 14 cells +704 B worse). m16: row CARRY-SI-M16. m64, true minus
     /// false, measured 2026-12-03 (QB 126 modules, 14 bench programs): O1 -23
     /// B, O2 -998 B (synth -944), O3 -863 B, Os +15 B; instructions:u +0.17%
     /// to +0.19% at O1-O3 (worst strings +0.9%).

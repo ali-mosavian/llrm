@@ -323,14 +323,12 @@ impl Machine for Dos {
                 speed_milliclocks_per_byte: crate::timings::speed_milliclocks_per_byte(),
                 price_fills: true,
                 multiply_chains_at_speed: true,
-                // DEVIATE LSR-SIZE-M16 (owner m16, exit 2026-12-31): at -Os LSR
+                // DEVIATE LSR-SIZE-M16 (owner m16, exit 2027-03-31): at -Os LSR
                 // orders formulae by x86 bytes, as m32 does
                 // (`Tuning::lsr_size_order`). A global's base with the field
                 // offset in the displacement (`[bx+4]`) over a biased base
                 // (`_V+4`) saved 3 to 6 B in 11 -Os objects, none larger.
-                // Measured 2026-12-02 against the pin's order: -Os +466 B over
-                // 31 of 230 programs (worst jpeg_fixed +48 B); bench -O1 +68
-                // B over 5 of 110 cells, -O2 and -O3 no cell.
+                // Numbers: row LSR-SIZE-M16.
                 lsr_size_order: true,
                 // DEVIATE SD446 (owner m16, exit 2026-12-31): in size-optimized
                 // code a divide by a constant weighs its bytes at the size rate
@@ -374,7 +372,7 @@ impl Machine for Dos {
                 // cost priced clocks (misaligned operands, 3 clk each) in 4 of
                 // 6 -O2 bench cells (12-04).
                 slots_loop_width_rule: true,
-                // DEVIATE CARRY-SI-M16 (owner x86-m16, exit 2026-12-31): see
+                // DEVIATE CARRY-SI-M16 (owner x86-m16, exit 2027-03-31): see
                 // Tuning.
                 carry_slot_indexes: false,
                 // DEVIATE RA-CLK (owner x86-m16, exit 2027-03-31): see Tuning.
