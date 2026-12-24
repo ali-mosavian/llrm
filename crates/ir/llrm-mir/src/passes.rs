@@ -1310,9 +1310,40 @@ impl ModuleAnalysis for FunctionUses {
     }
 }
 
+/// The module's metadata nodes, by id: one copy for every proxy made while
+/// they stand.
+pub struct Metadata;
+
+impl ModuleAnalysis for Metadata {
+    type Result = Vec<MetadataNode>;
+    const NAME: &'static str = "metadata";
+    fn run(
+        module: &Module,
+        analyses: &mut ModuleAnalyses,
+    ) -> Self::Result {
+        analyses.metadata_open = false;
+        module.metadata.clone()
+    }
+
+    fn unchanged(
+        module: &Module,
+        analyses: &mut ModuleAnalyses,
+        previous: &Self::Result,
+    ) -> bool {
+        // Function passes add metadata nodes and change none: where only bodies
+        // were edited the length says.
+        let appended_only = !analyses.metadata_open;
+        let same = if appended_only { previous.len() == module.metadata.len() } else { *previous == module.metadata };
+        if same {
+            analyses.metadata_open = false;
+        }
+        same
+    }
+}
+
 /// The metadata the type tree was last made from.
 #[derive(Default)]
-struct TbaaSeen(Option<Vec<MetadataNode>>);
+struct TbaaSeen(Option<Rc<Vec<MetadataNode>>>);
 
 /// The module's `!tbaa` type tree.
 pub struct TypeAncestry;
@@ -1324,9 +1355,10 @@ impl ModuleAnalysis for TypeAncestry {
         module: &Module,
         analyses: &mut ModuleAnalyses,
     ) -> Self::Result {
-        analyses.metadata_open = false;
-        analyses.memo::<TbaaSeen>().0 = Some(module.metadata.clone());
-        crate::tbaa::Tbaa::of(&module.metadata)
+        let nodes = analyses.get::<Metadata>(module);
+        let tree = crate::tbaa::Tbaa::of(&nodes);
+        analyses.memo::<TbaaSeen>().0 = Some(nodes);
+        tree
     }
 
     fn unchanged(
@@ -1334,18 +1366,8 @@ impl ModuleAnalysis for TypeAncestry {
         analyses: &mut ModuleAnalyses,
         _: &Self::Result,
     ) -> bool {
-        // Function passes add metadata nodes and change none: where only bodies
-        // were edited the length says.
-        let appended_only = !analyses.metadata_open;
-        analyses
-            .memo::<TbaaSeen>()
-            .0
-            .as_ref()
-            .is_some_and(
-                |then| if appended_only { then.len() == module.metadata.len() } else { *then == module.metadata },
-            )
-            .then(|| analyses.metadata_open = false)
-            .is_some()
+        let nodes = analyses.get::<Metadata>(module);
+        analyses.memo::<TbaaSeen>().0.as_ref().is_some_and(|then| Rc::ptr_eq(then, &nodes))
     }
 }
 
@@ -1691,7 +1713,7 @@ impl PreservedAnalyses {
 /// no other body; its program; and the module analyses required.
 #[derive(Clone)]
 pub struct Outer {
-    pub metadata: Vec<MetadataNode>,
+    pub metadata: Rc<Vec<MetadataNode>>,
     pub globals: Rc<Vec<GlobalValue>>,
     program: Rc<ProgramProxy>,
     modules: HashMap<TypeId, Rc<dyn Any>>,
@@ -1773,7 +1795,7 @@ impl Outer {
             modules.insert(key, Rc::new(callees));
         }
         Outer {
-            metadata: self.metadata.clone(),
+            metadata: Rc::clone(&self.metadata),
             globals,
             program: Rc::clone(&self.program),
             modules,
@@ -3180,7 +3202,7 @@ impl ModuleAnalyses {
     fn release_outer_holders(&mut self) {
         self.outer = None;
         let stale = Rc::new(Outer {
-            metadata: Vec::new(),
+            metadata: Rc::default(),
             globals: Rc::default(),
             program: Rc::clone(&self.program),
             modules: HashMap::default(),
@@ -3390,7 +3412,7 @@ impl ModuleAnalyses {
             let outer = match &self.outer {
                 Some(outer) => Rc::clone(outer),
                 None => Rc::new(Outer {
-                    metadata: Vec::new(),
+                    metadata: Rc::default(),
                     globals: Rc::default(),
                     program: Rc::clone(&self.program),
                     modules: HashMap::default(),
@@ -3491,6 +3513,7 @@ impl ModuleAnalyses {
             Kind::of::<CallRegisters>(),
             Kind::of::<GlobalSizes>(),
             Kind::of::<Declarations>(),
+            Kind::of::<Metadata>(),
             Kind::of::<TypeAncestry>(),
         ]
         .into_iter()
@@ -3517,13 +3540,9 @@ impl ModuleAnalyses {
         let globals = Rc::clone(&modules[&TypeId::of::<Declarations>()])
             .downcast::<Vec<GlobalValue>>()
             .expect("keyed by its type");
-        let now = Outer {
-            metadata: module.metadata.clone(),
-            globals,
-            program: Rc::clone(&self.program),
-            modules,
-            memo: Memo::default(),
-        };
+        let metadata =
+            Rc::clone(&modules[&TypeId::of::<Metadata>()]).downcast::<Vec<MetadataNode>>().expect("keyed by its type");
+        let now = Outer { metadata, globals, program: Rc::clone(&self.program), modules, memo: Memo::default() };
         if !self.outer.as_ref().is_some_and(|old| old.same(&now)) {
             self.outer = Some(Rc::new(now));
         }
