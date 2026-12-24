@@ -1317,9 +1317,9 @@ pub fn trial_pays(
     }
 }
 
-/// Whether `name` as the loops in `alt` costs less than the calls in
-/// `selected`: fewer bytes, the clocks (a trip through a loop weighs ten) only
-/// breaking a tie. A function either can't be priced for keeps its calls.
+/// Whether `name` as `alt` costs less than as `selected`, by
+/// [`alternative_pays`]; a trip through a loop weighs ten. A function either
+/// can't be priced for keeps `selected`.
 fn cheaper(
     module: &llrm_mir::module::Module,
     name: &str,
@@ -1366,15 +1366,29 @@ fn cheaper(
         eprintln!("cheaper {name}: alternative (clocks, bytes) {alt_cost:?} against kept {kept_cost:?}");
     }
     Ok(match (alt_cost, kept_cost) {
-        // -O1 keeps no more bytes and no more clocks (6502-UNROLL-O1)
-        (Some(alt), Some(kept)) if strict_at_o1 && request.level == Level::O1 => {
-            alt.0 <= kept.0 && alt.1 <= kept.1 && alt != kept
-        }
-        // bytes first at every level, clocks break a tie (user ruling
-        // 2026-11-14)
-        (Some(alt), Some(kept)) => (alt.1, alt.0) < (kept.1, kept.0),
+        (Some(alt), Some(kept)) => alternative_pays(request.level, alt, kept, strict_at_o1),
         _ => false,
     })
+}
+
+/// Whether a function's other form, `alt` (clocks, bytes), replaces `kept`.
+/// -O2 and -O3: fewer clocks, a byte worth the judge's rate (`routines.toml`
+/// `[judge]`, user ruling 2026-11-25). Else bytes first, clocks break a tie;
+/// with `strict_at_o1`, -O1 takes no more of either (6502-UNROLL-O1).
+pub fn alternative_pays(
+    level: Level,
+    alt: (u64, u64),
+    kept: (u64, u64),
+    strict_at_o1: bool,
+) -> bool {
+    let judged = |(clocks, bytes): (u64, u64)| {
+        (clocks + u64::from(crate::routines::judge_clocks_per_byte()) * bytes, clocks)
+    };
+    match level {
+        Level::O2 | Level::O3 => judged(alt) < judged(kept),
+        Level::O1 if strict_at_o1 => alt.0 <= kept.0 && alt.1 <= kept.1 && alt != kept,
+        _ => (alt.1, alt.0) < (kept.1, kept.0),
+    }
 }
 
 /// The modules `tail` selects a function from beside the program's own: each
