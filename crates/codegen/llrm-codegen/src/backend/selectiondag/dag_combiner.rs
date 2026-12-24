@@ -2669,12 +2669,12 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
     /// operands, `sext (setcc x, y)` is the compare made at the sext's own type
     /// (or at the matching integer vector, then resized).
     ///
-    /// DEVIATE FS1 (owner translate, exit 2026-12-31: translated or measured
-    /// and dropped): the pin's vector arm for a compare whose operands are
-    /// free to extend (constants, simple loads), and `SimplifySelectCC`
-    /// ahead of the closing select, are not translated. A scalar `sext
-    /// (setcc x, y)` is `select (setcc x, y), -1,
-    /// 0` ([`Self::sext_setcc_as_select`]).
+    /// DEVIATE FS1 (owner translate, exit 2027-03-24, checked 2026-12-24, card
+    /// docs/working/deviation-card-x87-structural-2026-12-24.md): the pin's
+    /// vector arm for a compare whose operands are free to extend
+    /// (constants, simple loads), and `SimplifySelectCC` ahead of the
+    /// closing select, are not translated. A scalar `sext (setcc x, y)` is
+    /// `select (setcc x, y), -1, 0` ([`Self::sext_setcc_as_select`]).
     fn fold_sext_setcc(
         &mut self,
         node: SDValue,

@@ -15,13 +15,14 @@
 //! - `llrm-wasm`, which applies the grouping to its machine code after
 //!   selection (`color_frame`).
 
-/// DEVIATE SC1 (owner translate, exit 2026-12-31: translated or measured and
-/// dropped): the pin's StackColoring runs on MIR after selection and merges the
-/// frame objects its LIFETIME_START/END pseudos bound; this groups the allocas
-/// on the IR, with the old selector's rule, before the objects are made. Same
-/// frames on the shapes measured ((4,4) -> (4,2)); exit: the MIR-level pass
-/// over the markers the DAG builder keeps. Grouping before selection, it also
-/// has to hold the order the pin's reads off the code: `first_uses`.
+/// DEVIATE SC1 (owner translate, exit 2027-03-24, checked 2026-12-24, card
+/// docs/working/deviation-card-x87-structural-2026-12-24.md): the pin's
+/// StackColoring runs on MIR after selection and merges the frame objects its
+/// LIFETIME_START/END pseudos bound; this groups the allocas on the IR, with
+/// the old selector's rule, before the objects are made. Same frames on the
+/// shapes measured ((4,4) -> (4,2)); exit: the MIR-level pass over the markers
+/// the DAG builder keeps. Grouping before selection, it also has to hold the
+/// order the pin's reads off the code: `first_uses`.
 ///
 /// What StackColoring grouped.
 pub struct Sharing {
