@@ -182,14 +182,10 @@ pub trait CombineHooks {
     }
 
     /// `foldSextSetcc`'s closing arm for a scalar: `sext (setcc)` is `select
-    /// (setcc), -1, 0`. The pin does it for every target that keeps selects
-    /// of constants. DEVIATE SXS1 (owner translate, exit 2026-12-31: translated
-    /// or measured and dropped): off by default; m68k and wasm32 grow by a
-    /// few bytes on it (the select's lowering there is not the pin's), z80
-    /// and 6502 shrink. Exit: each target's owner answers true once its
-    /// select lowering matches.
+    /// (setcc), -1, 0`, as the pin has it for every target that keeps selects
+    /// of constants. Only wasm32 answers false (DEVIATE SXS1, in its hooks).
     fn sext_setcc_as_select(&self) -> bool {
-        false
+        true
     }
 
     /// `foldSelectCCToShiftAnd` (the "gzip trick"): `x < 0 ? A : 0` is `and
