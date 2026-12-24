@@ -67,8 +67,9 @@
 //! 7. `getMRVFunctionsTracked` is visited in module order (a `SmallPtrSet` in
 //!    the pin); which returns are zapped does not depend on it.
 //! 9. DEVIATE IPSCCP-DEAD-FN (owner midend, exit 2027-03-31; row
-//!    IPSCCP-DEAD-FN): a function the specializer found dead is not erased (erasing renumbers the module's
-//!    globals under the program pass's analyses and the ids this pass returns):
+//!    IPSCCP-DEAD-FN): a function the specializer found dead is not erased
+//!    (erasing renumbers the module's globals under the program pass's analyses
+//!    and the ids this pass returns):
 //!    its entry never runs, so the rewrite empties it to `unreachable`, the
 //!    calls left to it are poison, and GlobalDCE deletes it. Exit: a module
 //!    global erase.
