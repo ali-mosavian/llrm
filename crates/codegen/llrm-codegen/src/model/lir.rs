@@ -293,13 +293,11 @@ impl LirBody {
         &self,
         other: &Self,
     ) -> bool {
-        let tags = |body: &Self| {
-            body.insns()
-                .iter()
-                .map(|one| (one.debug.defines.clone(), one.debug.before.clone(), one.debug.slot))
-                .collect::<Vec<_>>()
-        };
-        tags(self) == tags(other)
+        let (own, others) = (self.insns(), other.insns());
+        own.len() == others.len()
+            && own.iter().zip(&others).all(|(a, b)| {
+                a.debug.defines == b.debug.defines && a.debug.before == b.debug.before && a.debug.slot == b.debug.slot
+            })
     }
 
     /// One more than the largest value the body names or its owner has
