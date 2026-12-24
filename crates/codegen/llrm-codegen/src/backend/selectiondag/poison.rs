@@ -20,8 +20,9 @@
 //! `visitFREEZE` (a `freeze` of a value that is not undef or poison is the
 //! value) and the push of a `freeze` through an operation, in the combiner.
 //!
-//! DEVIATE SD213 translate 2026-12-31: the nodes this DAG has no opcode for
-//! (the rounding and `minnum` family, `abd`, `ctls`, `insert_subvector`,
+//! DEVIATE SD213 (owner translate, exit 2027-03-24, checked 2026-12-24, card
+//! docs/working/deviation-card-x87-structural-2026-12-24.md): the nodes this
+//! DAG has no opcode for (`abd`, `fminimum` and its kin, `insert_subvector`,
 //! `splat_vector`, `vector_inreg` extensions) are not in the tables, and no
 //! target hook adds to them (the pin's X86 and AArch64 hooks list target
 //! nodes). Exit: each opcode joins the table with the node.
@@ -386,6 +387,7 @@ fn can_create_lanes(
         | ISD::BSwap
         | ISD::CtTz
         | ISD::CtLz
+        | ISD::CtLs
         | ISD::CtPop
         | ISD::BitReverse
         | ISD::Parity
@@ -447,7 +449,9 @@ fn can_create_lanes(
         | ISD::FRem
         | ISD::FCopySign
         | ISD::FMA
-        | ISD::FpExtend => false,
+        | ISD::FpExtend
+        | ISD::FMinNum
+        | ISD::FMaxNum => false,
         // A shift by an amount that may be out of range makes poison.
         ISD::Shl | ISD::Srl | ISD::Sra => valid_maximum_shift_amount(dag, op, demanded, depth + 1).is_none(),
         ISD::CtTzZeroPoison | ISD::CtLzZeroPoison => {

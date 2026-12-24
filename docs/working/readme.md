@@ -331,7 +331,7 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [m68k-known-loads-card](m68k-known-loads-card.md) | KNOWN-LOADS-WALKS: name the allocation cause of the extra moves in `known_loads_walks`; first cause by 2027-01-14 |
 | [m68k-shift-two-counts-card](m68k-shift-two-counts-card.md) | SHIFT-TWO-COUNTS: `shift_two_counts` 68020 -O2/-O3 1.11x gcc; pin-equal, gcc keeps 0xFF in a register; price by 2027-01-14 |
 | [m68k-word-sign-zero-guard-card](m68k-word-sign-zero-guard-card.md) | SIGN-ZERO-GUARD: `word_sign_zero_guard` 68020 -O2/-O3 +13 clk at 18% fewer bytes; three shapes to price by 2027-01-14 |
-| [deviation-card-x87-structural-2026-12-24](deviation-card-x87-structural-2026-12-24.md) | Ten structural deviations re-read against the pin on 2026-12-24: nine stay to 2027-03-24, VPEE6 retired |
+| [deviation-card-x87-structural-2026-12-24](deviation-card-x87-structural-2026-12-24.md) | Eleven structural deviations re-read against the pin on 2026-12-24: ten stay to 2027-03-24, VPEE6 retired |
 | [open-cells-os-x86](open-cells-os-x86.md) | x86 Os cells over the best bar, QB hostperf |
 | [m1-divide-probe-2026-12-02](m1-divide-probe-2026-12-02.md) | M1-MUL multiply chains on a divide-by-constant probe: instructions, clocks, bytes on and off |
 | [qb-clock-table-2026-12-02](qb-clock-table-2026-12-02.md) | QB m32 486-model clocks, SD446-MUL on/off and ours against gcc/clang, O1-O3, 14 programs and divide-path probes |
