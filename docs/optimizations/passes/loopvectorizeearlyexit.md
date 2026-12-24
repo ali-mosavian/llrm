@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/loopvectorizeearlyexit.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/loopvectorizeearlyexit.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/loopvectorizeearlyexit.rs sha256:3caebf407a99d095896dd901483918cd21b7f056782281ba78821210ee92a918 -->
+<!-- src: crates/opt/llrm-transforms/src/loopvectorizeearlyexit.rs sha256:cfd220017dc30368e9f792b5ba7a2511638370e327cde6896c4adc347bc2439e -->
 
 # loopvectorizeearlyexit
 
@@ -47,8 +47,6 @@ body (the original):   from %bc.resume.val
   reduction of the mask per vector iteration) and of `vector.early.exit`
   (`calculateEarlyExitCost`) is not added to the plan, so a VF may be chosen
   that the pin's prices would refuse.
-- VPEE6 a port takes the loops only where `Tti::vectorizes_early_exit` says
-  its backend selects the vector loop (x86-64 only; arm64 not checked).
 
 The rows' owner is x86-m64, exit 2026-12-31.
 
