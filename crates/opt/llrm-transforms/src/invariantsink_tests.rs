@@ -2,6 +2,7 @@
 
 use llrm_mir::memory::Callees;
 use llrm_mir::module::Function;
+use llrm_mir::tti::InvariantSink;
 
 use super::sunk as sunk_with;
 use crate::testing::{f, parsed, printed, results};
@@ -43,11 +44,18 @@ exit:
 
 /// `function` sunk, its loops found for it.
 fn sunk(module: &mut llrm_mir::module::Module) -> bool {
+    sunk_under(module, InvariantSink::Always)
+}
+
+fn sunk_under(
+    module: &mut llrm_mir::module::Module,
+    policy: InvariantSink,
+) -> bool {
     let context = module.context.clone();
     let globals = module.globals.clone();
     let function: &mut Function = f(module);
     let loops = llrm_analysis::cfg::loops_of(function);
-    sunk_with(&context, &Callees::default(), &globals, function, &loops)
+    sunk_with(&context, &Callees::default(), &globals, function, &loops, policy)
 }
 
 /// `text` sunk, printed, where it computes what it did.
@@ -91,4 +99,40 @@ fn test_a_chain_moves_together() {
     assert!(changed);
     let (outer, _) = after.split_once("inner:").expect("inner");
     assert!(!outer.contains("%u = ") && !outer.contains("%v = "), "{after}");
+}
+
+/// `nested` with a sum of two loads in the inner loop's preheader that only the
+/// latch reads. Sinking it keeps both loads live across the inner loop where
+/// the sum was: at x86-m16 -Os two registers to save, +30 B in one program.
+/// Trading one value for one grew three more, by up to 6 B.
+fn summed() -> String {
+    let body = nested("  %x = load i32, ptr @g\n  %y = load i32, ptr @h\n  %s = add i32 %x, %y\n")
+        .replace("%go = icmp ult i32 %i.next, %n", "%w = add i32 %s, %i.next\n  %go = icmp ult i32 %w, %n");
+    format!("@g = global i32 2\n@h = global i32 3\n\n{body}")
+}
+
+#[test]
+fn test_guarded_a_chain_that_adds_live_values_stays() {
+    let mut pin = parsed(&summed());
+    sunk(&mut pin);
+    assert!(!printed(&pin).split_once("inner:").expect("inner").0.contains("%s = "), "the pin moves it");
+    let mut guarded = parsed(&summed());
+    sunk_under(&mut guarded, InvariantSink::Guarded);
+    let text = printed(&guarded);
+    assert!(text.split_once("inner:").expect("inner").0.contains("%s = "), "{text}");
+    // One value for one stays too: it only moves the pressure.
+    assert!(text.split_once("inner:").expect("inner").0.contains("%i.next = "), "{text}");
+}
+
+/// Operands whose only other uses ran before the loops are not live across
+/// them: counted as live, the sum moved and cost two registers.
+#[test]
+fn test_guarded_a_use_before_the_loop_keeps_nothing_alive() {
+    let before =
+        "b0:\n  %x = load i32, ptr @g\n  %y = load i32, ptr @h\n  store i32 %x, ptr @h\n  store i32 %y, ptr @g\n";
+    let text = summed().replace("  %x = load i32, ptr @g\n  %y = load i32, ptr @h\n", "").replace("b0:\n", before);
+    let mut guarded = parsed(&text);
+    sunk_under(&mut guarded, InvariantSink::Guarded);
+    let text = printed(&guarded);
+    assert!(text.split_once("inner:").expect("inner").0.contains("%s = "), "{text}");
 }
