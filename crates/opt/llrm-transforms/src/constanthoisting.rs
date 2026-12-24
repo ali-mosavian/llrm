@@ -29,12 +29,14 @@
 //! constant `gep` expressions are not hoisted. The pin's option is off by
 //! default and a MIR operand is never a constant expression.
 //!
-//! DEVIATE CONSTHOIST-BLOCKFREQ (owner midend, exit 2027-03-31, checked 2026-12-24, card docs/working/deviation-card-x87-unparsed-2026-12-24.md,
+//! DEVIATE CONSTHOIST-BLOCKFREQ (owner midend, exit 2027-03-31, checked
+//! 2026-12-24, card docs/working/deviation-card-x87-unparsed-2026-12-24.md,
 //! [`consthoist-with-block-frequency`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/ConstantHoisting.cpp#L78)):
 //! block frequencies are always used; the option is on by default, so the
 //! dominator-only insertion point search is not translated.
 //!
-//! DEVIATE CONSTHOIST-OPTSIZE (owner midend, exit 2027-03-31, checked 2026-12-24, card docs/working/deviation-card-x87-unparsed-2026-12-24.md,
+//! DEVIATE CONSTHOIST-OPTSIZE (owner midend, exit 2027-03-31, checked
+//! 2026-12-24, card docs/working/deviation-card-x87-unparsed-2026-12-24.md,
 //! [`optsize`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/ConstantHoisting.cpp#L937)):
 //! `shouldOptimizeForSize` reads the function's `optsize` or `minsize`; there
 //! is no profile summary.
