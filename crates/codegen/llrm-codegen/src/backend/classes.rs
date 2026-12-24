@@ -39,6 +39,7 @@
 //! another target's.
 
 use std::collections::BTreeSet;
+use std::rc::Rc;
 
 use llrm_lir::registers::RegId;
 use llrm_target::Target;
@@ -235,14 +236,19 @@ impl RegisterClasses {
         classes
     }
 
-    /// These classes in a function that keeps `saved` (roots) for its caller.
+    /// These classes in a function that keeps `saved` (roots) for its caller:
+    /// the same ones where the order has them last already.
     pub fn with_saved_last(
-        &self,
+        self: &Rc<Self>,
         saved: &[RegId],
-    ) -> Self {
-        let mut ordered = self.clone();
-        put_saved_last(&mut ordered.available, |one| saved.contains(&one));
-        ordered
+    ) -> Rc<Self> {
+        let keeps = |one| saved.contains(&one);
+        if self.available.iter().is_sorted_by_key(|one| keeps(*one)) {
+            return Rc::clone(self);
+        }
+        let mut ordered = Self::clone(self);
+        put_saved_last(&mut ordered.available, keeps);
+        Rc::new(ordered)
     }
 
     /// These classes for a function with no frame register (LLVM's `hasFP`
@@ -419,7 +425,7 @@ mod tests {
     #[test]
     fn the_registers_a_convention_keeps_are_given_out_last() {
         use llrm_target::Target;
-        let classes = RegisterClasses::of(&llrm_x86_m16::M16);
+        let classes = Rc::new(RegisterClasses::of(&llrm_x86_m16::M16));
         let order = |convention: &str| {
             let one = llrm_x86_m16::M16.calling().named(convention).expect("a convention of m16");
             let kept: Vec<RegId> = llrm_x86_m16::M16
@@ -427,11 +433,20 @@ mod tests {
                 .iter()
                 .map(|(whole, _)| classes.registers.root(*whole))
                 .collect();
-            classes.with_saved_last(&kept).available
+            classes.with_saved_last(&kept).available.clone()
         };
         use RegId as R;
         assert_eq!(order("cdecl16"), [R::EAX, R::ECX, R::EDX, R::EBX, R::ESI, R::EDI]);
         assert_eq!(order("watcall16"), [R::EAX, R::ECX, R::EDX, R::ESI, R::EDI, R::EBX]);
+    }
+
+    /// Every function compiled copied the classes, forms and all, to put in
+    /// order what was in order.
+    #[test]
+    fn classes_with_the_kept_registers_last_already_are_not_copied() {
+        let classes = Rc::new(RegisterClasses::of(&llrm_x86_m16::M16));
+        assert!(Rc::ptr_eq(&classes, &classes.with_saved_last(&[RegId::EBX, RegId::ESI, RegId::EDI])));
+        assert!(!Rc::ptr_eq(&classes, &classes.with_saved_last(&[RegId::EAX])));
     }
 
     #[test]
