@@ -1609,8 +1609,7 @@ mod tests {
         assert!(!run(2, true, true), "the argument, the phi, two values and the sum reach 10");
     }
 
-    /// m16 gates hoists by pressure again: its address registers are their
-    /// own class (ADDR16), so the pin's per-set limit answers.
+    /// m16 gates hoists by the pin's pressure sets.
     #[test]
     fn test_m16_gates_hoists_by_pressure() {
         assert!(crate::backend::classes::RegisterClasses::m16().hoist_by_pressure);
