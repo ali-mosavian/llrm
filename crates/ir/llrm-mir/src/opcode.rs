@@ -905,6 +905,66 @@ pub enum Tail {
     NoTail,
 }
 
+/// A value a copy shares until one of the two is edited: a function is copied
+/// for each trial and memo, and few of its calls are changed after.
+pub struct Shared<T>(std::sync::Arc<T>);
+
+impl<T> Shared<T> {
+    pub fn new(value: T) -> Self {
+        Self(std::sync::Arc::new(value))
+    }
+}
+
+impl<T> Clone for Shared<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<T> std::ops::Deref for Shared<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+/// An edit is this one's alone.
+impl<T: Clone> std::ops::DerefMut for Shared<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        std::sync::Arc::make_mut(&mut self.0)
+    }
+}
+
+impl<T: PartialEq> PartialEq for Shared<T> {
+    fn eq(
+        &self,
+        other: &Self,
+    ) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0) || self.0 == other.0
+    }
+}
+
+impl<T: Eq> Eq for Shared<T> {}
+
+impl<T: std::hash::Hash> std::hash::Hash for Shared<T> {
+    fn hash<H: std::hash::Hasher>(
+        &self,
+        state: &mut H,
+    ) {
+        self.0.hash(state);
+    }
+}
+
+impl<T: std::fmt::Debug> std::fmt::Debug for Shared<T> {
+    fn fmt(
+        &self,
+        out: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        self.0.fmt(out)
+    }
+}
+
 /// What a call or invoke carries beside its operands.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct CallInfo {
@@ -1011,7 +1071,7 @@ pub enum Opcode {
     Br,
     Switch,
     IndirectBr,
-    Invoke(Box<CallInfo>),
+    Invoke(Shared<CallInfo>),
     Resume,
     Unreachable,
     FNeg,
@@ -1063,7 +1123,7 @@ pub enum Opcode {
     /// list; the target's `VAARG` legalization says how.
     VaArg,
     Freeze,
-    Call(Box<CallInfo>),
+    Call(Shared<CallInfo>),
     LandingPad {
         cleanup: bool,
         clauses: Vec<Clause>,
@@ -1203,7 +1263,7 @@ mod tests {
     #[test]
     fn opcode_equality_compares_the_variant_and_its_payload() {
         let info = || {
-            Box::new(CallInfo {
+            Shared::new(CallInfo {
                 function_type: crate::context::Context::default().types.void(),
                 calling_convention: 0,
                 return_attrs: Vec::new(),

@@ -181,7 +181,7 @@ pub fn expanded(
             tail,
         };
         let made = function.create_instruction(
-            Opcode::Call(Box::new(info)),
+            Opcode::Call(llrm_mir::opcode::Shared::new(info)),
             returns,
             vec![dst, src, len, Operand::Constant(reference)],
             Flags::default(),

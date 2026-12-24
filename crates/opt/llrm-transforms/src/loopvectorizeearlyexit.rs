@@ -569,7 +569,7 @@ fn call(
     let pointer = context.types.ptr(0);
     arguments.push(Operand::Constant(context.constant(Constant { ty: pointer, kind: ConstantKind::Global(callee) })));
     let made = function.create_instruction(
-        Opcode::Call(Box::new(CallInfo {
+        Opcode::Call(llrm_mir::opcode::Shared::new(CallInfo {
             function_type,
             calling_convention: 0,
             return_attrs: Vec::new(),

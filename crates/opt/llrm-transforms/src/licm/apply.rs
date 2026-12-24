@@ -398,7 +398,7 @@ fn hoist_min_max(
     };
     let name = format!("invariant.{}{}", if signed { "s" } else { "u" }, if use_min { "min" } else { "max" });
     let bound = function.create_instruction(
-        Opcode::Call(Box::new(info)),
+        Opcode::Call(llrm_mir::opcode::Shared::new(info)),
         bound_ty,
         vec![rhs1, rhs2, Operand::Constant(callee)],
         Flags::default(),
