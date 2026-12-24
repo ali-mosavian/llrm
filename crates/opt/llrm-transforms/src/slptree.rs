@@ -2080,7 +2080,7 @@ fn trim_non_profitable(
     Some((tree, total))
 }
 
-/// DEVIATE SLP6 (owner midend, exit 2026-12-31): the scalars of a tree of phis
+/// DEVIATE SLP6 (owner midend, exit 2027-03-31): the scalars of a tree of phis
 /// stand as vectors where the last of each bundle is (`BlockScheduling` would
 /// move them, and any scalar between): no bundle stores or calls, a bundle of
 /// loads has no write among them (no alias analysis), and no lane depends on
