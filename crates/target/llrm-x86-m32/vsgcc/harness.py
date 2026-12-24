@@ -537,13 +537,23 @@ def fresh_stub():
     return built
 
 
+def object_digest(elf):
+    """What the object beside the image `elf` says now."""
+    import hashlib
+    return hashlib.sha256(elf.with_suffix(".o").read_bytes()).hexdigest()
+
+
+def record_elf(elf):
+    """Say which object the image `elf` was linked from, as build.sh does; the tests that link one do."""
+    elf.with_suffix(".elf.src").write_text(object_digest(elf))
+
+
 def fresh_elf(prog, variant):
     """The linked image of `variant`, if build.sh linked it from the object now beside it: it does not relink an object
     overwritten later, and the stale image ran as if it were the new code (x_fir, x_spill_store_order, 2026-11-16)."""
-    import hashlib
     elf = OUT / "b" / f"{prog}.{variant}.elf"
     obj, record = elf.with_suffix(".o"), elf.with_suffix(".elf.src")
-    assert record.exists() and obj.exists() and record.read_text() == hashlib.sha256(obj.read_bytes()).hexdigest(), \
+    assert record.exists() and obj.exists() and record.read_text() == object_digest(elf), \
         f"{elf} was not built from {obj}: relink it (build.sh)"
     return elf
 
