@@ -1,7 +1,7 @@
 //! Writes MIR as LLVM's assembly language, following LLVM's `AsmWriter`
 //! except that function attributes are written inline, not as `#N` groups.
 
-use std::fmt::Write;
+use std::fmt::{self, Write};
 
 /// MIR keeps a `llvm.experimental.noalias.scope.decl` call's node as this
 /// attachment and the call without operands; the pin's text has it as the
@@ -179,8 +179,10 @@ pub fn body(
     context: &Context,
     function: &Function,
 ) -> String {
-    Printer { context, globals: Vec::new(), comdats: Vec::new(), module: None, labels: Default::default() }
-        .blocks(function, &Slots::new(function))
+    let mut out = String::new();
+    let _ = Printer { context, globals: Vec::new(), comdats: Vec::new(), module: None, labels: Default::default() }
+        .blocks(&mut out, function, &Slots::new(function));
+    out
 }
 
 /// A 128-bit digest (not a cryptographic one) of what `body` prints, without
@@ -367,8 +369,56 @@ fn section(
 
 /// `name` as LLVM writes it after a sigil: bare when it can be, else quoted.
 pub fn quoted(name: &str) -> String {
-    let bare = !name.is_empty() && !name.as_bytes()[0].is_ascii_digit() && name.bytes().all(is_name);
-    if bare { name.to_owned() } else { string(name.as_bytes()) }
+    Quoted(name).to_string()
+}
+
+/// [`quoted`], written where it is shown.
+pub(crate) struct Quoted<'a>(pub &'a str);
+
+impl fmt::Display for Quoted<'_> {
+    fn fmt(
+        &self,
+        out: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
+        let name = self.0;
+        let bare = !name.is_empty() && !name.as_bytes()[0].is_ascii_digit() && name.bytes().all(is_name);
+        if bare { out.write_str(name) } else { out.write_str(&string(name.as_bytes())) }
+    }
+}
+
+/// What `write` writes, where it is shown: a part of a line, with no string of
+/// its own.
+pub(crate) fn written(write: impl Fn(&mut fmt::Formatter<'_>) -> fmt::Result) -> impl fmt::Display {
+    struct Written<F>(F);
+    impl<F: Fn(&mut fmt::Formatter<'_>) -> fmt::Result> fmt::Display for Written<F> {
+        fn fmt(
+            &self,
+            out: &mut fmt::Formatter<'_>,
+        ) -> fmt::Result {
+            self.0(out)
+        }
+    }
+    Written(write)
+}
+
+/// `items` as `one` writes each, a comma between two.
+pub(crate) fn list<'a, T>(
+    items: &'a [T],
+    one: impl Fn(&mut fmt::Formatter<'_>, &'a T) -> fmt::Result,
+) -> impl fmt::Display {
+    written(move |out| {
+        items
+            .iter()
+            .enumerate()
+            .try_for_each(
+                |(at, item)| {
+                    if at > 0 {
+                        out.write_str(", ")?;
+                    }
+                    one(out, item)
+                },
+            )
+    })
 }
 
 /// A quoted string, escaping as LLVM does.
@@ -503,41 +553,61 @@ fn attributes(
     context: &Context,
     attrs: &[Attribute],
 ) -> String {
-    attrs
-        .iter()
-        .map(|one| match one {
-            Attribute::Flag(name) => name.to_string(),
-            Attribute::Int(name, value) if name == "align" => format!("align {value}"),
-            Attribute::Int(name, value) => format!("{name}({value})"),
-            Attribute::Type(name, ty) => format!("{name}({})", context.types.display(*ty)),
-            Attribute::Memory(effects) => {
-                let list: Vec<String> = effects
-                    .iter()
-                    .map(|(location, access)| match location {
-                        Some(location) => format!("{location}: {access}"),
-                        None => access.clone(),
-                    })
-                    .collect();
-                format!("memory({})", list.join(", "))
-            }
-            Attribute::Range { ty, lower, upper } => {
-                let bits = context.types.int_bits(*ty).expect("a range is of an integer type");
-                format!("range({} {}, {})", context.types.display(*ty), signed(*lower, bits), signed(*upper, bits))
-            }
-            Attribute::Initializes(ranges) => {
-                let list: Vec<String> = ranges.iter().map(|(lower, upper)| format!("({lower}, {upper})")).collect();
-                format!("initializes({})", list.join(", "))
-            }
-            Attribute::Str(key, None) => string(key.as_bytes()),
-            Attribute::Str(key, Some(value)) => format!("{}={}", string(key.as_bytes()), string(value.as_bytes())),
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut text = spaced(context, attrs).to_string();
+    // The space before the first.
+    text.drain(..text.len().min(1));
+    text
 }
 
-/// ` attrs`, or nothing.
-fn spaced(text: String) -> String {
-    if text.is_empty() { text } else { format!(" {text}") }
+/// Each of `attrs` after a space.
+fn spaced<'a>(
+    context: &'a Context,
+    attrs: &'a [Attribute],
+) -> impl fmt::Display + 'a {
+    written(move |out| {
+        attrs
+            .iter()
+            .try_for_each(
+                |one| {
+                    out.write_str(" ")?;
+                    attribute(out, context, one)
+                },
+            )
+    })
+}
+
+/// `, align N`, or nothing.
+fn aligned(align: Option<u64>) -> impl fmt::Display {
+    written(move |out| align.map_or(Ok(()), |one| write!(out, ", align {one}")))
+}
+
+fn attribute(
+    out: &mut fmt::Formatter<'_>,
+    context: &Context,
+    one: &Attribute,
+) -> fmt::Result {
+    match one {
+        Attribute::Flag(name) => write!(out, "{name}"),
+        Attribute::Int(name, value) if name == "align" => write!(out, "align {value}"),
+        Attribute::Int(name, value) => write!(out, "{name}({value})"),
+        Attribute::Type(name, ty) => write!(out, "{name}({})", context.types.shown(*ty)),
+        Attribute::Memory(effects) => {
+            let effects = list(effects, |out, (location, access)| match location {
+                Some(location) => write!(out, "{location}: {access}"),
+                None => write!(out, "{access}"),
+            });
+            write!(out, "memory({effects})")
+        }
+        Attribute::Range { ty, lower, upper } => {
+            let bits = context.types.int_bits(*ty).expect("a range is of an integer type");
+            write!(out, "range({} {}, {})", context.types.shown(*ty), signed(*lower, bits), signed(*upper, bits))
+        }
+        Attribute::Initializes(ranges) => {
+            write!(out, "initializes({})", list(ranges, |out, (lower, upper)| write!(out, "({lower}, {upper})")))
+        }
+        Attribute::Str(key, None) => out.write_str(&string(key.as_bytes())),
+        Attribute::Str(key, Some(value)) => write!(out, "{}={}", string(key.as_bytes()), string(value.as_bytes())),
+    }
 }
 
 struct Printer<'a> {
@@ -551,9 +621,28 @@ struct Printer<'a> {
 }
 
 /// A function's local names: named values as they are, the rest numbered.
-struct Slots {
-    values: HashMap<ValueId, String>,
-    blocks: HashMap<BlockId, String>,
+struct Slots<'a> {
+    values: HashMap<ValueId, Label<'a>>,
+    blocks: HashMap<BlockId, Label<'a>>,
+}
+
+/// A value's or block's name, else its slot.
+#[derive(Clone, Copy)]
+enum Label<'a> {
+    Named(&'a str),
+    Slot(usize),
+}
+
+impl fmt::Display for Label<'_> {
+    fn fmt(
+        &self,
+        out: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
+        match self {
+            Label::Named(name) => Quoted(name).fmt(out),
+            Label::Slot(at) => at.fmt(out),
+        }
+    }
 }
 
 /// The label each parameter and result is written with, `%` left off: its
@@ -561,7 +650,7 @@ struct Slots {
 pub fn value_labels(function: &Function) -> crate::dense::IdMap<ValueId, String> {
     let mut labels = crate::dense::IdMap::new();
     for (value, label) in Slots::new(function).values {
-        labels.insert(value, label);
+        labels.insert(value, label.to_string());
     }
     labels
 }
@@ -571,19 +660,19 @@ pub fn value_labels(function: &Function) -> crate::dense::IdMap<ValueId, String>
 pub fn block_labels(function: &Function) -> crate::dense::IdMap<BlockId, String> {
     let mut labels = crate::dense::IdMap::new();
     for (block, label) in Slots::new(function).blocks {
-        labels.insert(block, label);
+        labels.insert(block, label.to_string());
     }
     labels
 }
 
-impl Slots {
-    fn new(function: &Function) -> Self {
+impl<'a> Slots<'a> {
+    fn new(function: &'a Function) -> Self {
         let mut next = 0;
-        let mut name = |given: &Option<String>| match given {
-            Some(name) => quoted(name),
+        let mut name = |given: &'a Option<String>| match given {
+            Some(name) => Label::Named(name),
             None => {
                 next += 1;
-                (next - 1).to_string()
+                Label::Slot(next - 1)
             }
         };
         let mut values = HashMap::default();
@@ -601,7 +690,7 @@ impl Slots {
         }
         // A block replaced by another is named by the replacement's label.
         for &(old, _) in &function.address_forward {
-            if let Some(label) = function.resolve_block_address(old).and_then(|new| blocks.get(&new).cloned()) {
+            if let Some(label) = function.resolve_block_address(old).and_then(|new| blocks.get(&new).copied()) {
                 blocks.insert(old, label);
             }
         }
@@ -617,8 +706,8 @@ impl Printer<'_> {
     fn ty(
         &self,
         ty: TypeId,
-    ) -> String {
-        self.types().display(ty)
+    ) -> impl fmt::Display + '_ {
+        self.types().shown(ty)
     }
 
     fn linkage(linkage: Linkage) -> Option<&'static str> {
@@ -716,8 +805,8 @@ impl Printer<'_> {
             words.push("externally_initialized".to_owned());
         }
         words.push((if variable.constant { "constant" } else { "global" }).to_owned());
-        words.push(self.ty(variable.ty));
-        words.extend(variable.initializer.map(|one| self.constant(one)));
+        words.push(self.ty(variable.ty).to_string());
+        words.extend(variable.initializer.map(|one| self.constant(one).to_string()));
         let section = section.map(|one| format!(", section \"{one}\"")).unwrap_or_default();
         let comdat = self.comdats.get(at).and_then(Option::as_ref).map(|one| format!(", {one}")).unwrap_or_default();
         let align = variable.align.map(|one| format!(", align {one}")).unwrap_or_default();
@@ -739,7 +828,7 @@ impl Printer<'_> {
             .iter()
             .enumerate()
             .map(|(index, &ty)| {
-                let attrs = spaced(attributes(&self.context, &function.parameter_attrs[index]));
+                let attrs = spaced(self.context, &function.parameter_attrs[index]);
                 let name = if declaration {
                     String::new()
                 } else {
@@ -761,15 +850,15 @@ impl Printer<'_> {
         }
         words.extend(Self::visibility(global.visibility).map(str::to_owned));
         words.extend(Self::convention(function.calling_convention));
-        let return_attrs = attributes(&self.context, &function.return_attrs);
+        let return_attrs = attributes(self.context, &function.return_attrs);
         if !return_attrs.is_empty() {
             words.push(return_attrs);
         }
-        words.push(self.ty(returns));
+        words.push(self.ty(returns).to_string());
         words.push(format!("{}({})", self.globals[at], parameters.join(", ")));
         words.extend(Self::unnamed_addr(global.unnamed_addr).map(str::to_owned));
         words.extend(Self::address_space(global.address_space));
-        let attrs = attributes(&self.context, &function.attrs);
+        let attrs = attributes(self.context, &function.attrs);
         if !attrs.is_empty() {
             words.push(attrs);
         }
@@ -795,7 +884,7 @@ impl Printer<'_> {
             return out;
         }
         out.push_str(" {\n");
-        out.push_str(&self.blocks(function, &slots));
+        let _ = self.blocks(&mut out, function, &slots);
         // `LLRM_USELISTS=1`: the use-list orders, as
         // `-preserve-ll-uselistorder`.
         static USELISTS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -817,16 +906,16 @@ impl Printer<'_> {
 
     fn blocks(
         &self,
+        out: &mut String,
         function: &Function,
         slots: &Slots,
-    ) -> String {
-        let mut out = String::new();
+    ) -> fmt::Result {
         for (index, &block) in function.layout.iter().enumerate() {
             if index > 0 {
                 out.push('\n');
             }
             if index > 0 || function.block(block).name.is_some() {
-                let _ = writeln!(out, "{}:", slots.blocks[&block]);
+                writeln!(out, "{}:", slots.blocks[&block])?;
             }
             for inst in function.iter_block(block) {
                 for record in function.debug_records().iter().filter(|one| one.before == inst) {
@@ -836,7 +925,7 @@ impl Printer<'_> {
                         .chain(record.location.iter())
                         .map(|node| format!(", !{}", node.0))
                         .collect();
-                    let _ = match record.what {
+                    match record.what {
                         DebugWhat::Declare(at) => writeln!(
                             out,
                             "  #dbg_declare({}, !{}{extra})",
@@ -855,7 +944,7 @@ impl Printer<'_> {
                             function
                                 .debug_args(list)
                                 .iter()
-                                .map(|&one| self.typed(function, slots, one))
+                                .map(|&one| self.typed(function, slots, one).to_string())
                                 .collect::<Vec<_>>()
                                 .join(", "),
                             record.variable.0
@@ -873,22 +962,28 @@ impl Printer<'_> {
                         DebugWhat::Assign { value, address, id, address_expression } => writeln!(
                             out,
                             "  #dbg_assign({}, !{}, !{}, !{}, {}, !{}, !{})",
-                            value.map_or_else(|| "i1 poison".to_owned(), |one| self.typed(function, slots, one)),
+                            value.map_or_else(
+                                || "i1 poison".to_owned(),
+                                |one| self.typed(function, slots, one).to_string()
+                            ),
                             record.variable.0,
                             record.expression.map_or(0, |one| one.0),
                             id.0,
-                            address.map_or_else(|| "ptr poison".to_owned(), |one| self.typed(function, slots, one)),
+                            address.map_or_else(
+                                || "ptr poison".to_owned(),
+                                |one| self.typed(function, slots, one).to_string()
+                            ),
                             address_expression.0,
                             record.location.map_or(0, |one| one.0)
                         ),
-                    };
+                    }?;
                 }
                 out.push_str("  ");
-                out.push_str(&self.instruction(function, slots, inst));
+                self.instruction(out, function, slots, inst)?;
                 out.push('\n');
             }
         }
-        out
+        Ok(())
     }
 
     fn signature(
@@ -901,310 +996,314 @@ impl Printer<'_> {
         }
     }
 
-    fn operand(
-        &self,
-        slots: &Slots,
+    fn operand<'s>(
+        &'s self,
+        slots: &'s Slots,
         operand: Operand,
-    ) -> String {
-        match operand {
-            Operand::Value(id) => format!("%{}", slots.values[&id]),
+    ) -> impl fmt::Display + 's {
+        written(move |out| match operand {
+            Operand::Value(id) => write!(out, "%{}", slots.values[&id]),
             Operand::Constant(id) => match &self.context.get(id).kind {
                 // The block is a label of the function it names, which may not
                 // be the one printed: `constant` asks the module.
                 ConstantKind::Expr(ConstantExpr::BlockAddress { function, block }) if self.module.is_none() => {
                     match slots.blocks.get(block) {
-                        Some(label) => format!("blockaddress({}, %{label})", self.global_name(*function)),
+                        Some(label) => write!(out, "blockaddress({}, %{label})", self.global_name(*function)),
                         // Erased with nothing to take its address: LLVM's own
                         // stand-in, a pointer no `indirectbr` lists.
-                        None => "inttoptr (i32 1 to ptr)".to_owned(),
+                        None => out.write_str("inttoptr (i32 1 to ptr)"),
                     }
                 }
-                _ => self.constant(id),
+                _ => self.write_constant(out, id),
             },
-            Operand::Block(id) => format!("%{}", slots.blocks[&id]),
-        }
+            Operand::Block(id) => write!(out, "%{}", slots.blocks[&id]),
+        })
     }
 
-    fn typed(
-        &self,
-        function: &Function,
-        slots: &Slots,
+    fn typed<'s>(
+        &'s self,
+        function: &'s Function,
+        slots: &'s Slots,
         operand: Operand,
-    ) -> String {
-        match operand {
-            Operand::Block(_) => format!("label {}", self.operand(slots, operand)),
-            _ => format!(
+    ) -> impl fmt::Display + 's {
+        written(move |out| match operand {
+            Operand::Block(_) => write!(out, "label {}", self.operand(slots, operand)),
+            _ => write!(
+                out,
                 "{} {}",
-                self.ty(function.operand_type(&self.context, operand).expect("a value")),
+                self.ty(function.operand_type(self.context, operand).expect("a value")),
                 self.operand(slots, operand)
             ),
-        }
+        })
     }
 
     fn instruction(
         &self,
+        out: &mut String,
         function: &Function,
         slots: &Slots,
         id: InstId,
-    ) -> String {
+    ) -> fmt::Result {
         let inst = function.instruction(id);
         let ops = &inst.operands;
         let typed = |at: usize| self.typed(function, slots, ops[at]);
         let bare = |at: usize| self.operand(slots, ops[at]);
-        let flags = inst.flags.words().iter().map(|word| format!(" {word}")).collect::<String>();
-        let mut body = match &inst.opcode {
-            Opcode::Ret if ops.is_empty() => "ret void".to_owned(),
-            Opcode::Ret | Opcode::Resume => format!("{} {}", inst.opcode.mnemonic(), typed(0)),
-            Opcode::Br if ops.len() == 1 => format!("br {}", typed(0)),
-            Opcode::Br => format!("br {}, {}, {}", typed(0), typed(1), typed(2)),
+        let flags = written(|out| inst.flags.words().try_for_each(|word| write!(out, " {word}")));
+        let every = |ops| list(ops, |out, &one| write!(out, "{}", self.typed(function, slots, one)));
+        if let Some(result) = inst.result {
+            write!(out, "%{} = ", slots.values[&result])?;
+        }
+        match &inst.opcode {
+            Opcode::Ret if ops.is_empty() => out.write_str("ret void")?,
+            Opcode::Ret | Opcode::Resume => write!(out, "{} {}", inst.opcode.mnemonic(), typed(0))?,
+            Opcode::Br if ops.len() == 1 => write!(out, "br {}", typed(0))?,
+            Opcode::Br => write!(out, "br {}, {}, {}", typed(0), typed(1), typed(2))?,
             Opcode::Switch => {
-                let cases: String = ops[2..]
-                    .chunks(2)
-                    .map(|pair| {
-                        format!(
-                            "    {}, {}\n",
-                            self.typed(function, slots, pair[0]),
-                            self.typed(function, slots, pair[1])
-                        )
-                    })
-                    .collect();
-                format!("switch{flags} {}, {} [\n{cases}  ]", typed(0), typed(1))
+                writeln!(out, "switch{flags} {}, {} [", typed(0), typed(1))?;
+                for at in (2..ops.len()).step_by(2) {
+                    writeln!(out, "    {}, {}", typed(at), typed(at + 1))?;
+                }
+                out.push_str("  ]");
             }
             Opcode::IndirectBr => {
-                let targets: Vec<String> = ops[1..].iter().map(|&target| self.typed(function, slots, target)).collect();
-                format!("indirectbr {}, [{}]", typed(0), targets.join(", "))
+                write!(out, "indirectbr {}, [{}]", typed(0), every(&ops[1..]))?;
             }
-            Opcode::Unreachable => "unreachable".to_owned(),
-            Opcode::FNeg | Opcode::Freeze => format!("{}{flags} {}", inst.opcode.mnemonic(), typed(0)),
-            Opcode::Binary(_) => format!("{}{flags} {}, {}", inst.opcode.mnemonic(), typed(0), bare(1)),
-            Opcode::Cast(_) => format!("{}{flags} {} to {}", inst.opcode.mnemonic(), typed(0), self.ty(inst.ty)),
+            Opcode::Unreachable => out.write_str("unreachable")?,
+            Opcode::FNeg | Opcode::Freeze => write!(out, "{}{flags} {}", inst.opcode.mnemonic(), typed(0))?,
+            Opcode::Binary(_) => write!(out, "{}{flags} {}, {}", inst.opcode.mnemonic(), typed(0), bare(1))?,
+            Opcode::Cast(_) => write!(out, "{}{flags} {} to {}", inst.opcode.mnemonic(), typed(0), self.ty(inst.ty))?,
             Opcode::ICmp(predicate) => {
-                format!("icmp{flags} {} {}, {}", spelling(&INT_PREDICATE, *predicate), typed(0), bare(1))
+                write!(out, "icmp{flags} {} {}, {}", spelling(&INT_PREDICATE, *predicate), typed(0), bare(1))?
             }
             Opcode::FCmp(predicate) => {
-                format!("fcmp{flags} {} {}, {}", spelling(&FLOAT_PREDICATE, *predicate), typed(0), bare(1))
+                write!(out, "fcmp{flags} {} {}, {}", spelling(&FLOAT_PREDICATE, *predicate), typed(0), bare(1))?
             }
-            Opcode::Select => format!("select{flags} {}, {}, {}", typed(0), typed(1), typed(2)),
+            Opcode::Select => write!(out, "select{flags} {}, {}, {}", typed(0), typed(1), typed(2))?,
             Opcode::Phi => {
-                let inputs: Vec<String> = ops
-                    .chunks(2)
-                    .map(|pair| format!("[ {}, {} ]", self.operand(slots, pair[0]), self.operand(slots, pair[1])))
-                    .collect();
-                format!("phi{flags} {} {}", self.ty(inst.ty), inputs.join(", "))
+                write!(out, "phi{flags} {} ", self.ty(inst.ty))?;
+                for at in (0..ops.len()).step_by(2) {
+                    write!(out, "{}[ {}, {} ]", if at > 0 { ", " } else { "" }, bare(at), bare(at + 1))?;
+                }
             }
             Opcode::ExtractValue(indices) | Opcode::InsertValue(indices) => {
-                let values: Vec<String> = (0..ops.len()).map(typed).collect();
-                let indices: Vec<String> = indices.iter().map(u32::to_string).collect();
-                format!("{} {}, {}", inst.opcode.mnemonic(), values.join(", "), indices.join(", "))
+                let indices = list(indices, |out, one| write!(out, "{one}"));
+                write!(out, "{} {}, {indices}", inst.opcode.mnemonic(), every(ops))?;
             }
-            Opcode::ExtractElement | Opcode::InsertElement => {
-                let values: Vec<String> = (0..ops.len()).map(typed).collect();
-                format!("{} {}", inst.opcode.mnemonic(), values.join(", "))
-            }
+            Opcode::ExtractElement | Opcode::InsertElement => write!(out, "{} {}", inst.opcode.mnemonic(), every(ops))?,
             Opcode::ShuffleVector(mask) => {
-                let lanes: Vec<String> = mask
-                    .iter()
-                    .map(|&lane| if lane < 0 { "i32 poison".to_owned() } else { format!("i32 {lane}") })
-                    .collect();
-                format!("shufflevector {}, {}, <{} x i32> <{}>", typed(0), typed(1), mask.len(), lanes.join(", "))
+                let lanes = list(
+                    mask,
+                    |out, &lane| if lane < 0 { out.write_str("i32 poison") } else { write!(out, "i32 {lane}") },
+                );
+                write!(out, "shufflevector {}, {}, <{} x i32> <{lanes}>", typed(0), typed(1), mask.len())?;
             }
             Opcode::Alloca { allocated, align, address_space } => {
-                let mut text = format!("alloca {}", self.ty(*allocated));
+                write!(out, "alloca {}", self.ty(*allocated))?;
                 if !ops.is_empty() {
-                    let _ = write!(text, ", {}", typed(0));
+                    write!(out, ", {}", typed(0))?;
                 }
                 if let Some(align) = align {
-                    let _ = write!(text, ", align {align}");
+                    write!(out, ", align {align}")?;
                 }
                 if *address_space != 0 {
-                    let _ = write!(text, ", addrspace({address_space})");
+                    write!(out, ", addrspace({address_space})")?;
                 }
-                text
             }
-            Opcode::VaArg => format!("va_arg {}, {}", typed(0), self.ty(inst.ty)),
+            Opcode::VaArg => write!(out, "va_arg {}, {}", typed(0), self.ty(inst.ty))?,
             Opcode::Load { align, volatile } => {
-                let align = align.map(|one| format!(", align {one}")).unwrap_or_default();
-                format!("load {}{}, {}{align}", if *volatile { "volatile " } else { "" }, self.ty(inst.ty), typed(0))
+                let align = aligned(*align);
+                write!(
+                    out,
+                    "load {}{}, {}{align}",
+                    if *volatile { "volatile " } else { "" },
+                    self.ty(inst.ty),
+                    typed(0)
+                )?
             }
             Opcode::Store { align, volatile } => {
-                let align = align.map(|one| format!(", align {one}")).unwrap_or_default();
-                format!("store {}{}, {}{align}", if *volatile { "volatile " } else { "" }, typed(0), typed(1))
+                let align = aligned(*align);
+                write!(out, "store {}{}, {}{align}", if *volatile { "volatile " } else { "" }, typed(0), typed(1))?
             }
             Opcode::Atomic(info) => {
-                let align = info.align.map(|one| format!(", align {one}")).unwrap_or_default();
+                let align = aligned(info.align);
                 let volatile = if info.volatile { "volatile " } else { "" };
                 let scope = if info.single_thread { " syncscope(\"singlethread\")" } else { "" };
                 let order = info.ordering.spelling();
                 match info.kind {
                     AtomicKind::Load => {
-                        format!("load atomic {volatile}{}, {}{scope} {order}{align}", self.ty(inst.ty), typed(0))
+                        write!(out, "load atomic {volatile}{}, {}{scope} {order}{align}", self.ty(inst.ty), typed(0))?
                     }
                     AtomicKind::Store => {
-                        format!("store atomic {volatile}{}, {}{scope} {order}{align}", typed(0), typed(1))
+                        write!(out, "store atomic {volatile}{}, {}{scope} {order}{align}", typed(0), typed(1))?
                     }
                     AtomicKind::Rmw(op) => {
                         let name = RMW_OPS.iter().find(|(one, _)| *one == op).map_or("xchg", |(_, name)| name);
-                        format!("atomicrmw {volatile}{name} {}, {}{scope} {order}{align}", typed(0), typed(1))
+                        write!(out, "atomicrmw {volatile}{name} {}, {}{scope} {order}{align}", typed(0), typed(1))?
                     }
-                    AtomicKind::CmpXchg { failure, weak } => format!(
+                    AtomicKind::CmpXchg { failure, weak } => write!(
+                        out,
                         "cmpxchg {}{volatile}{}, {}, {}{scope} {order} {}{align}",
                         if weak { "weak " } else { "" },
                         typed(0),
                         typed(1),
                         typed(2),
                         failure.spelling()
-                    ),
-                    AtomicKind::Fence => format!("fence{scope} {order}"),
+                    )?,
+                    AtomicKind::Fence => write!(out, "fence{scope} {order}")?,
                 }
             }
             Opcode::GetElementPtr { source } => {
-                let rest: Vec<String> = (0..ops.len()).map(typed).collect();
-                format!("getelementptr{flags} {}, {}", self.ty(*source), rest.join(", "))
+                write!(out, "getelementptr{flags} {}, {}", self.ty(*source), every(ops))?;
             }
             Opcode::Call(info) | Opcode::Invoke(info) => {
                 let invoke = matches!(inst.opcode, Opcode::Invoke(_));
                 let arguments = if invoke { &ops[..ops.len() - 3] } else { &ops[..ops.len() - 1] };
                 let (returns, _, variadic) = self.signature(info.function_type);
-                let callee_ty = if variadic { self.ty(info.function_type) } else { self.ty(returns) };
-                let arguments: Vec<String> = arguments
-                    .iter()
-                    .enumerate()
-                    .map(|(at, &one)| {
-                        let attrs = spaced(attributes(&self.context, &info.argument_attrs[at]));
-                        format!(
-                            "{}{attrs} {}",
-                            self.ty(function.operand_type(&self.context, one).expect("a value")),
-                            self.operand(slots, one)
-                        )
-                    })
-                    .collect();
-                // The pin's spelling of a scope declaration: its node is the
-                // argument.
-                let scope_decl = inst.metadata.iter().find(|(kind, _)| kind == SCOPE_DECL_KIND);
-                let arguments = match scope_decl {
-                    Some((_, node)) if arguments.is_empty() => vec![format!("metadata !{}", node.0)],
-                    _ => arguments,
-                };
+                let callee_ty = self.ty(if variadic { info.function_type } else { returns });
                 let tail = match info.tail {
                     Tail::None => "",
                     Tail::Tail => "tail ",
                     Tail::MustTail => "musttail ",
                     Tail::NoTail => "notail ",
                 };
-                let return_attrs = spaced(attributes(&self.context, &info.return_attrs));
-                let callee_operand = *ops.last().expect("a callee");
-                let callee = self.operand(slots, callee_operand);
-                let convention =
-                    Self::convention(info.calling_convention).map_or_else(String::new, |one| format!(" {one}"));
-                let space =
-                    match function.operand_type(&self.context, callee_operand).map(|ty| self.context.types.get(ty)) {
-                        Some(Type::Pointer(space)) if *space != 0 => format!(" addrspace({space})"),
-                        _ => String::new(),
-                    };
-                let mut text = format!(
-                    "{tail}{}{flags}{convention}{return_attrs}{space} {callee_ty} {callee}({}){}",
-                    inst.opcode.mnemonic(),
-                    arguments.join(", "),
-                    spaced(attributes(&self.context, &info.attrs))
-                );
-                if invoke {
-                    let _ = write!(text, "\n          to {} unwind {}", typed(ops.len() - 3), typed(ops.len() - 2));
+                write!(out, "{tail}{}{flags}", inst.opcode.mnemonic())?;
+                if let Some(convention) = Self::convention(info.calling_convention) {
+                    write!(out, " {convention}")?;
                 }
-                text
+                write!(out, "{}", spaced(self.context, &info.return_attrs))?;
+                let callee = *ops.last().expect("a callee");
+                if let Some(Type::Pointer(space @ 1..)) =
+                    function.operand_type(self.context, callee).map(|ty| self.context.types.get(ty))
+                {
+                    write!(out, " addrspace({space})")?;
+                }
+                write!(out, " {callee_ty} {}(", self.operand(slots, callee))?;
+                for (at, &one) in arguments.iter().enumerate() {
+                    write!(
+                        out,
+                        "{}{}{} {}",
+                        if at > 0 { ", " } else { "" },
+                        self.ty(function.operand_type(self.context, one).expect("a value")),
+                        spaced(self.context, &info.argument_attrs[at]),
+                        self.operand(slots, one)
+                    )?;
+                }
+                // The pin's spelling of a scope declaration: its node is the
+                // argument.
+                let scope_decl = inst.metadata.iter().find(|(kind, _)| kind == SCOPE_DECL_KIND);
+                if let Some((_, node)) = scope_decl.filter(|_| arguments.is_empty()) {
+                    write!(out, "metadata !{}", node.0)?;
+                }
+                write!(out, "){}", spaced(self.context, &info.attrs))?;
+                if invoke {
+                    write!(out, "\n          to {} unwind {}", typed(ops.len() - 3), typed(ops.len() - 2))?;
+                }
             }
             Opcode::LandingPad { cleanup, clauses } => {
-                let mut text = format!("landingpad {}", self.ty(inst.ty));
+                write!(out, "landingpad {}", self.ty(inst.ty))?;
                 if *cleanup {
-                    text.push_str("\n          cleanup");
+                    out.push_str("\n          cleanup");
                 }
                 for (at, clause) in clauses.iter().enumerate() {
                     let word = if *clause == Clause::Catch { "catch" } else { "filter" };
-                    let _ = write!(text, "\n          {word} {}", typed(at));
+                    write!(out, "\n          {word} {}", typed(at))?;
                 }
-                text
             }
-        };
+        }
         let spelled_as_argument = matches!(inst.opcode, Opcode::Call(_)) && ops.len() == 1;
         for (kind, node) in &inst.metadata {
             if spelled_as_argument && kind == SCOPE_DECL_KIND {
                 continue;
             }
-            let _ = write!(body, ", !{kind} !{}", node.0);
+            write!(out, ", !{kind} !{}", node.0)?;
         }
-        match inst.result {
-            Some(result) => format!("%{} = {body}", slots.values[&result]),
-            None => body,
-        }
+        Ok(())
     }
 
     fn typed_constant(
         &self,
         id: ConstantId,
-    ) -> String {
-        format!("{} {}", self.ty(self.context.get(id).ty), self.constant(id))
+    ) -> impl fmt::Display + '_ {
+        written(move |out| {
+            write!(out, "{} ", self.ty(self.context.get(id).ty))?;
+            self.write_constant(out, id)
+        })
     }
 
     fn global_name(
         &self,
         global: GlobalId,
-    ) -> String {
-        self.globals.get(global.0 as usize).cloned().unwrap_or_else(|| format!("@{}", global.0))
+    ) -> impl fmt::Display + '_ {
+        written(move |out| match self.globals.get(global.0 as usize) {
+            Some(name) => out.write_str(name),
+            None => write!(out, "@{}", global.0),
+        })
     }
 
     fn constant(
         &self,
         id: ConstantId,
-    ) -> String {
+    ) -> impl fmt::Display + '_ {
+        written(move |out| self.write_constant(out, id))
+    }
+
+    fn write_constant(
+        &self,
+        out: &mut fmt::Formatter<'_>,
+        id: ConstantId,
+    ) -> fmt::Result {
         let Constant { ty, kind } = self.context.get(id);
-        let members =
-            |ids: &[ConstantId]| ids.iter().map(|&one| self.typed_constant(one)).collect::<Vec<_>>().join(", ");
+        let members = |ids| list(ids, |out, &one| write!(out, "{}", self.typed_constant(one)));
         match kind {
             ConstantKind::Int(bits) => match self.types().int_bits(*ty) {
-                Some(1) => (if *bits == 0 { "false" } else { "true" }).to_owned(),
-                Some(width) => signed(*bits, width).to_string(),
+                Some(1) => out.write_str(if *bits == 0 { "false" } else { "true" }),
+                Some(width) => write!(out, "{}", signed(*bits, width)),
                 None => unreachable!("an integer constant has an integer type"),
             },
             ConstantKind::Float(_) if matches!(self.types().get(*ty), Type::Float(FloatKind::X86Fp80)) => {
-                fp80(&crate::fp80::value(kind).expect("a double widens to x86_fp80"))
+                out.write_str(&fp80(&crate::fp80::value(kind).expect("a double widens to x86_fp80")))
             }
             ConstantKind::Float(bits) => match self.types().get(*ty) {
-                Type::Float(kind) => float(*kind, *bits),
+                Type::Float(kind) => out.write_str(&float(*kind, *bits)),
                 _ => unreachable!("a floating constant has a floating type"),
             },
-            ConstantKind::Float80(_) => fp80(&crate::fp80::value(kind).expect("a Float80 is an x86_fp80")),
-            ConstantKind::Float128(bits) => wide_float(
+            ConstantKind::Float80(_) => {
+                out.write_str(&fp80(&crate::fp80::value(kind).expect("a Float80 is an x86_fp80")))
+            }
+            ConstantKind::Float128(bits) => out.write_str(&wide_float(
                 &ApFloat::from_bits(IEEE_QUAD, *bits),
                 format!("0xL{:016X}{:016X}", *bits as u64, (*bits >> 64) as u64),
                 FP128_TEN_REACH,
-            ),
-            ConstantKind::Null => "null".to_owned(),
-            ConstantKind::Poison => "poison".to_owned(),
-            ConstantKind::Undef => "undef".to_owned(),
-            ConstantKind::Zero => "zeroinitializer".to_owned(),
-            ConstantKind::Bytes(bytes) => format!("c{}", string(bytes)),
-            ConstantKind::MetadataString(text) => format!("!{}", string(text.as_bytes())),
-            ConstantKind::Global(global) => self.global_name(*global),
+            )),
+            ConstantKind::Null => out.write_str("null"),
+            ConstantKind::Poison => out.write_str("poison"),
+            ConstantKind::Undef => out.write_str("undef"),
+            ConstantKind::Zero => out.write_str("zeroinitializer"),
+            ConstantKind::Bytes(bytes) => write!(out, "c{}", string(bytes)),
+            ConstantKind::MetadataString(text) => write!(out, "!{}", string(text.as_bytes())),
+            ConstantKind::Global(global) => write!(out, "{}", self.global_name(*global)),
             ConstantKind::Aggregate(ids) => match self.types().get(*ty) {
-                Type::Array { .. } => format!("[{}]", members(ids)),
-                Type::Vector { .. } => format!("<{}>", members(ids)),
-                Type::Struct { packed: true, .. } => format!("<{{ {} }}>", members(ids)),
+                Type::Array { .. } => write!(out, "[{}]", members(ids)),
+                Type::Vector { .. } => write!(out, "<{}>", members(ids)),
+                Type::Struct { packed: true, .. } => write!(out, "<{{ {} }}>", members(ids)),
                 Type::Named(name) if self.types().body(name).is_some_and(|body| body.packed) => {
-                    format!("<{{ {} }}>", members(ids))
+                    write!(out, "<{{ {} }}>", members(ids))
                 }
-                _ if ids.is_empty() => "{}".to_owned(),
-                _ => format!("{{ {} }}", members(ids)),
+                _ if ids.is_empty() => out.write_str("{}"),
+                _ => write!(out, "{{ {} }}", members(ids)),
             },
             ConstantKind::Expr(ConstantExpr::GetElementPtr { source, inbounds, nusw, nuw, operands }) => {
-                let rest: Vec<String> = operands.iter().map(|&one| self.typed_constant(one)).collect();
-                format!(
+                write!(
+                    out,
                     "getelementptr {}({}, {})",
                     gep_flag_words(*inbounds, *nusw, *nuw),
                     self.ty(*source),
-                    rest.join(", ")
+                    members(operands)
                 )
             }
             ConstantKind::Expr(ConstantExpr::Binary { op, lhs, rhs }) => {
-                format!(
+                write!(
+                    out,
                     "{} ({}, {})",
                     spelling(&crate::opcode::BINARY, *op),
                     self.typed_constant(*lhs),
@@ -1217,18 +1316,22 @@ impl Printer<'_> {
                 let label = labels
                     .entry(*function)
                     .or_insert_with(|| match self.module.map(|module| &module.global(*function).kind) {
-                        Some(GlobalKind::Function(body)) => Slots::new(body).blocks.into_iter().collect(),
+                        Some(GlobalKind::Function(body)) => Slots::new(body)
+                            .blocks
+                            .into_iter()
+                            .map(|(block, label)| (block, label.to_string()))
+                            .collect(),
                         _ => crate::dense::IdMap::new(),
                     })
                     .get(block)
                     .cloned();
                 match label {
-                    Some(label) => format!("blockaddress({}, %{label})", self.global_name(*function)),
-                    None => "inttoptr (i32 1 to ptr)".to_owned(),
+                    Some(label) => write!(out, "blockaddress({}, %{label})", self.global_name(*function)),
+                    None => out.write_str("inttoptr (i32 1 to ptr)"),
                 }
             }
             ConstantKind::Expr(ConstantExpr::Cast { op, value }) => {
-                format!("{} ({} to {})", spelling(&CAST, *op), self.typed_constant(*value), self.ty(*ty))
+                write!(out, "{} ({} to {})", spelling(&CAST, *op), self.typed_constant(*value), self.ty(*ty))
             }
         }
     }
@@ -1243,7 +1346,7 @@ impl Printer<'_> {
                 MetadataOperand::Null => "null".to_owned(),
                 MetadataOperand::Node(node) => format!("!{}", node.0),
                 MetadataOperand::String(text) => format!("!{}", string(text.as_bytes())),
-                MetadataOperand::Constant(id) => self.typed_constant(*id),
+                MetadataOperand::Constant(id) => self.typed_constant(*id).to_string(),
                 MetadataOperand::Ident(word) => word.clone(),
             })
             .collect::<Vec<_>>()
@@ -1267,7 +1370,7 @@ impl Printer<'_> {
                     MetadataOperand::String(text) => string(text.as_bytes()),
                     MetadataOperand::Constant(id) => match &self.context.get(*id).kind {
                         ConstantKind::Int(value) => (*value as u64 as i64).to_string(),
-                        _ => self.typed_constant(*id),
+                        _ => self.typed_constant(*id).to_string(),
                     },
                     MetadataOperand::Ident(word) => word.clone(),
                 };

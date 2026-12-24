@@ -167,7 +167,7 @@ pub fn lea_start(
         costs.address_dword
             + costs.address_third * (terms.len() + usize::from(cell.offset != 0)).saturating_sub(2) as i64
     } else {
-        costs.sized(costs.address, width, operand)
+        costs.sized(costs.address + costs.address_index, width, operand)
     };
     Some((*dest, terms, cell.offset, price))
 }

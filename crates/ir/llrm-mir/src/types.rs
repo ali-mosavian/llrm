@@ -1,6 +1,7 @@
 //! Types, uniqued by the context as LLVM's are, so a type is a copyable id.
 
 use std::cell::{Cell, RefCell};
+use std::fmt;
 
 use crate::arena::Arena;
 use crate::hash::HashMap;
@@ -331,30 +332,55 @@ impl Types {
         &self,
         id: TypeId,
     ) -> String {
-        let list = |ids: &[TypeId]| ids.iter().map(|&one| self.display(one)).collect::<Vec<_>>().join(", ");
+        self.shown(id).to_string()
+    }
+
+    /// [`Types::display`], written where it is shown.
+    pub fn shown(
+        &self,
+        id: TypeId,
+    ) -> impl fmt::Display + '_ {
+        crate::print::written(move |out| self.write(out, id))
+    }
+
+    fn write(
+        &self,
+        out: &mut fmt::Formatter<'_>,
+        id: TypeId,
+    ) -> fmt::Result {
+        let list = |ids| crate::print::list(ids, |out, &one: &TypeId| self.write(out, one));
         match self.get(id) {
-            Type::Void => "void".to_owned(),
-            Type::Label => "label".to_owned(),
-            Type::Metadata => "metadata".to_owned(),
-            Type::Token => "token".to_owned(),
-            Type::Int(bits) => format!("i{bits}"),
-            Type::Float(FloatKind::Float) => "float".to_owned(),
-            Type::Float(FloatKind::Double) => "double".to_owned(),
-            Type::Float(FloatKind::X86Fp80) => "x86_fp80".to_owned(),
-            Type::Float(FloatKind::F128) => "fp128".to_owned(),
-            Type::Pointer(0) => "ptr".to_owned(),
-            Type::Pointer(space) => format!("ptr addrspace({space})"),
-            Type::Array { element, count } => format!("[{count} x {}]", self.display(*element)),
-            Type::Vector { element, count } => format!("<{count} x {}>", self.display(*element)),
-            Type::Struct { fields, packed } => struct_text(&list(fields), *packed),
-            Type::Named(name) => format!("%{}", crate::print::quoted(name)),
+            Type::Void => out.write_str("void"),
+            Type::Label => out.write_str("label"),
+            Type::Metadata => out.write_str("metadata"),
+            Type::Token => out.write_str("token"),
+            Type::Int(bits) => write!(out, "i{bits}"),
+            Type::Float(FloatKind::Float) => out.write_str("float"),
+            Type::Float(FloatKind::Double) => out.write_str("double"),
+            Type::Float(FloatKind::X86Fp80) => out.write_str("x86_fp80"),
+            Type::Float(FloatKind::F128) => out.write_str("fp128"),
+            Type::Pointer(0) => out.write_str("ptr"),
+            Type::Pointer(space) => write!(out, "ptr addrspace({space})"),
+            Type::Array { element, count } => {
+                write!(out, "[{count} x ")?;
+                self.write(out, *element)?;
+                out.write_str("]")
+            }
+            Type::Vector { element, count } => {
+                write!(out, "<{count} x ")?;
+                self.write(out, *element)?;
+                out.write_str(">")
+            }
+            Type::Struct { fields, packed } => out.write_str(&struct_text(&list(fields).to_string(), *packed)),
+            Type::Named(name) => write!(out, "%{}", crate::print::Quoted(name)),
             Type::Function { returns, parameters, variadic } => {
                 let dots = match (*variadic, parameters.is_empty()) {
                     (false, _) => "",
                     (true, true) => "...",
                     (true, false) => ", ...",
                 };
-                format!("{} ({}{dots})", self.display(*returns), list(parameters))
+                self.write(out, *returns)?;
+                write!(out, " ({}{dots})", list(parameters))
             }
         }
     }

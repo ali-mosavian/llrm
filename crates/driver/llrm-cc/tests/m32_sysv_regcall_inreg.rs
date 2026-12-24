@@ -30,7 +30,7 @@ fn test_a_regcall_function_under_the_sysv_abi_passes_its_arguments_on_the_stack(
     let before: Vec<&str> = listing[..call].lines().rev().take(3).collect();
     assert!(before.iter().any(|line| line.trim_start().starts_with("push")), "the argument is not pushed:\n{listing}");
     assert!(
-        listing[call..].lines().nth(1).is_some_and(|line| line.contains("add esp")),
+        listing[call..].lines().nth(1).is_some_and(|line| line.contains("pop ecx")),
         "no stack cleanup:\n{listing}"
     );
 }

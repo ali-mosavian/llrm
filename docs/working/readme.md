@@ -14,6 +14,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [watcom-libcall-saves-card-2026-12-20](watcom-libcall-saves-card-2026-12-20.md) | A Watcom float libcall saves ECX/EDX a source call does not: 4 bytes a site; decide by 2027-01-14 |
 | [select-group-card-2026-12-20](select-group-card-2026-12-20.md) | SELECT-GROUP (one branch for two selects of one float compare): no repo program changes; revive at three public sites; review 2027-01-14 |
 | [x2-card-2026-12-15](x2-card-2026-12-15.md) | X2 (x87 constant merge): no measured benefit; decide by 2026-12-27, else retire |
+| [x86-unported-2026-12-24](deviation-card-x86-unported-2026-12-24.md) | six x86 markers for unported code: all stay to 2027-03-31 |
 | [llrm-cc-measure](llrm-cc-measure.md) | What llrm-cc costs and emits beside the pin: `tools/cc_cost.py`, method, rows, withdrawn tables |
 | [early-taildup-plan](early-taildup-plan.md) | Early Tail Duplication translation: pin functions and lines, what LIR gives it, three steps with dates (2026-11-03..08) |
 | [constraint-elimination-plan](constraint-elimination-plan.md) | ConstraintElimination translation: why, the order CE-1 to CE-4 with dates, the oracle |
@@ -129,6 +130,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [arm64-class-rows](arm64-class-rows.md) | arm64 backend against the pin's llc on the 126 QB units, per DEVIATE class (2026-12-02) |
 | [arm64-qb-fp128-inline-o3](arm64-qb-fp128-inline-o3.md) | A64-DBLFN-O3: a QB bench program at -O3 +0.31% over gcc, traced to one inlining choice (2026-12-16) |
 | [expired-marker-card-2026-12-18](expired-marker-card-2026-12-18.md) | eleven expired id-less DEVIATE markers: decision per marker by 2027-01-14, none renewed without a number |
+| [deviation-card-6502-2026-12-24](deviation-card-6502-2026-12-24.md) | the 6502 deviations that lapse 2027-01-08: off-versus-on numbers on 168 programs, renewed to 2027-03-13, six where the pin wins at a level |
 | [arm64-os-gcc-gaps-card](arm64-os-gcc-gaps-card.md) | ARM64-OS-QB: 33 of 95 -Os objects above gcc, causes and what is not traced (2026-12-16) |
 | [x87-select-moves-card](x87-select-moves-card.md) | X87-SELECT-MOVES: a float select through integer moves, built and measured at m16 -O2: −0.009%, one module worse; no head (review 2027-01-14) |
 | [m32-os-gcc-gaps-card](m32-os-gcc-gaps-card.md) | M32-OS-QB: 32 of 126 -Os modules above gcc by cause (m64: 54); none a pin gap; trial-order probes, no head (review 2027-01-14) |
