@@ -112,10 +112,8 @@
 
 use std::sync::Arc;
 
-use llrm_lir::registers::{RegId, Regs};
-
 use crate::backend::copysink::{copy_of, touches};
-use crate::backend::peephole::{_lanes, Lanes};
+use crate::backend::peephole::{Lanes, tracked};
 use crate::model::ir::{Loc, Mem, Operation, Reg};
 use crate::model::lir::{Block, Insn, LirBody};
 use crate::support::hash::IndexMap;
@@ -338,16 +336,6 @@ impl Reads {
     }
 }
 
-/// The lanes of `register`, by which [`touches`] tells whether an instruction
-/// reads or writes it; `None` for a register the lane model does not hold (it
-/// has the integer and segment ones), whose writers `touches` cannot see.
-fn tracked(
-    regs: Regs,
-    register: RegId,
-) -> Option<Lanes> {
-    Some(_lanes(regs, register)).filter(|lanes| !lanes.is_empty())
-}
-
 /// `body` with each copy moved into the one successor that reads it. One pass
 /// over the blocks, as LLVM makes: a copy that lands in a block is seen when
 /// that block's turn comes, and reverse post-order puts it after the block it
@@ -544,7 +532,7 @@ pub fn latched(body: &LirBody) -> LirBody {
             .all(
                 |one| {
                     let (dest, _) = copy_of(one).expect("a copy");
-                    _lanes(regs, dest.register).iter().all(|lane| !wanted.contains(lane))
+                    tracked(regs, dest.register).is_some_and(|lanes| lanes.is_disjoint(wanted))
                 },
             );
         if !dead {
@@ -966,42 +954,56 @@ mod tests {
         assert_eq!(stores_after_sinking(Reg { register: DI, width: 2 }, |_| Vec::new()), (0, 1));
     }
 
+    /// Block 1 branches to block 5, which returns after `read`, or to block 7,
+    /// which runs `copied` and jumps: back to 1, or on to a return.
+    fn edge(
+        copied: Arc<Insn>,
+        read: Option<Arc<Insn>>,
+        back_edge: bool,
+    ) -> LirBody {
+        let cmp = insn(2, Operation::Compare, "cmp", vec![], vec![r(AX), r(BX)], None);
+        let branch = insn(3, Operation::Branch, "jge", vec![], vec![], Some(5));
+        let ret = |at| {
+            Arc::new(Insn {
+                reads_complete: true,
+                ..Arc::unwrap_or_clone(insn(at, Operation::Return, "ret", vec![], vec![], None))
+            })
+        };
+        let to = if back_edge { 1 } else { 9 };
+        let mut blocks = vec![
+            block(1, vec![cmp, branch], vec![5, 7]).into(),
+            block(5, read.into_iter().chain([ret(6)]).collect(), vec![]).into(),
+            block(7, vec![copied, insn(8, Operation::Jump, "jmp", vec![], vec![], Some(to))], vec![to]).into(),
+        ];
+        if !back_edge {
+            blocks.push(block(9, vec![ret(9)], vec![]).into());
+        }
+        LirBody::new("edge", 1, blocks, IndexMap::default(), IndexMap::default())
+    }
+
+    /// The instructions of the block at `at`, by name.
+    fn names(
+        body: &LirBody,
+        at: i64,
+    ) -> Vec<String> {
+        body.blocks
+            .iter()
+            .find(|one| one.at == at)
+            .expect("a block")
+            .insns
+            .iter()
+            .filter_map(|one| one.what.as_ref()?.name.as_deref().map(str::to_owned))
+            .collect()
+    }
+
     /// x_cordic -Os (m32): the back edge's `mov eax, ebx; jmp` ran 2,200 times
     /// beside a `jge` not taken and a taken `jmp`; the copy before the
     /// compare, where the exit does not read EAX, leaves one `jl`.
     #[test]
     fn test_an_edge_copy_runs_in_the_branching_block_where_the_other_way_does_not_read_it() {
         let build = |exit_reads: bool, back_edge: bool| {
-            let cmp = insn(2, Operation::Compare, "cmp", vec![], vec![r(AX), r(BX)], None);
-            let branch = insn(3, Operation::Branch, "jge", vec![], vec![], Some(5));
-            let ret = |at| {
-                Arc::new(Insn {
-                    reads_complete: true,
-                    ..Arc::unwrap_or_clone(insn(at, Operation::Return, "ret", vec![], vec![], None))
-                })
-            };
-            let use_di = insn(5, Operation::Binary, "add", vec![r(AX)], vec![r(AX), r(DI)], None);
-            let to = if back_edge { 1 } else { 9 };
-            let mut blocks = vec![
-                block(1, vec![cmp, branch], vec![5, 7]).into(),
-                block(5, if exit_reads { vec![use_di, ret(6)] } else { vec![ret(6)] }, vec![]).into(),
-                block(7, vec![copy(7, DI, DX), insn(8, Operation::Jump, "jmp", vec![], vec![], Some(to))], vec![to])
-                    .into(),
-            ];
-            if !back_edge {
-                blocks.push(block(9, vec![ret(9)], vec![]).into());
-            }
-            LirBody::new("edge", 1, blocks, IndexMap::default(), IndexMap::default())
-        };
-        let names = |body: &LirBody, at: i64| {
-            body.blocks
-                .iter()
-                .find(|one| one.at == at)
-                .expect("a block")
-                .insns
-                .iter()
-                .filter_map(|one| one.what.as_ref()?.name.as_deref().map(str::to_owned))
-                .collect::<Vec<_>>()
+            let read = insn(5, Operation::Binary, "add", vec![r(AX)], vec![r(AX), r(DI)], None);
+            edge(copy(7, DI, DX), exit_reads.then_some(read), back_edge)
         };
         let after = latched(&build(false, true));
         assert_eq!(names(&after, 1), ["cmp", "mov", "jge"]);
@@ -1013,6 +1015,18 @@ mod tests {
         // jump to save.
         let forward = latched(&build(false, false));
         assert_eq!(names(&forward, 1), ["cmp", "jge"]);
+    }
+
+    /// The exit reads `xmm0`, which the lanes live into it do not say: the
+    /// copy ran before the branch and the exit read the next trip's value.
+    #[test]
+    fn test_an_edge_copy_of_a_vector_register_stays_on_its_edge() {
+        let [value, next, sum] =
+            [RegId::XMM0, RegId::XMM1, RegId::XMM2].map(|register| Loc::Reg(Reg { register, width: 16 }));
+        let copied = insn(7, Operation::Move, "mov", vec![value.clone()], vec![next], None);
+        let read = insn(5, Operation::FloatArith, "addps", vec![sum.clone()], vec![sum, value], None);
+        let after = latched(&edge(copied, Some(read), true));
+        assert_eq!((names(&after, 1).len(), names(&after, 7).len()), (2, 2), "the copy ran on the way out too");
     }
 
     /// `postrasink` solved the liveness of the body for itself (decoding every
