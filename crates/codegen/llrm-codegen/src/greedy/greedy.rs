@@ -85,6 +85,13 @@ pub fn csr_free() -> bool {
     CSR_FREE.with(std::cell::Cell::get)
 }
 
+/// Log that the body being allocated at -Os depends on CSR-OS-TRIAL's switch.
+fn note_csr_free() {
+    if OPT_SIZE.with(std::cell::Cell::get) {
+        crate::backend::reads::note(|| crate::backend::reads::Read::CsrFree(csr_free()));
+    }
+}
+
 /// Runs `body` with a callee-saved register's first use free at -Os.
 pub fn with_free_csr<T>(body: impl FnOnce() -> T) -> T {
     let before = CSR_FREE.with(|cell| cell.replace(true));
@@ -1697,12 +1704,12 @@ impl<'a> RAGreedy<'a> {
         }
     }
 
-    /// Whether a callee-saved register's first use costs anything here: asked
-    /// where one would be used, so a function with none is the same with
-    /// CSR-OS-TRIAL on and off.
+    /// Whether a callee-saved register's first use costs anything here. Free,
+    /// it is a read of CSR-OS-TRIAL's switch: the price could refuse the
+    /// register.
     fn prices_first_use(&self) -> bool {
-        if OPT_SIZE.with(std::cell::Cell::get) {
-            crate::backend::reads::note(|| crate::backend::reads::Read::CsrFree(csr_free()));
+        if csr_free() {
+            note_csr_free();
         }
         self.csr_cost.get_frequency() != 0
     }
@@ -1798,6 +1805,12 @@ impl<'a> RAGreedy<'a> {
                 && self.prices_first_use()
             {
                 let csr = self.try_assign_csr_first_time(virt, &order, phys, &mut cost_per_use_limit, new_vregs);
+                // The price refused the register; taken, it is what a free
+                // first use takes, and the function is the same
+                // under either.
+                if csr.is_none() {
+                    note_csr_free();
+                }
                 // Return now if we decide to use a CSR or create new vregs due
                 // to pre-splitting.
                 if csr.is_some() || !new_vregs.is_empty() {
