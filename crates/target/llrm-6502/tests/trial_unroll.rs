@@ -72,16 +72,17 @@ fn a_fill_and_a_sum_that_fold_are_unrolled_to_a_constant() {
     assert!(loops == 0 && text.contains("#104"), "the loops stay (sum is 360 = $168):\n{text}");
 }
 
-/// 16 trips that fold nothing: 306 B more for 1,858 clocks (6 clk/B). Bytes
-/// first (ruling 2026-11-14) put it back at every level; at -O2 and -O3 the
-/// judge's 3 clk/B keeps it (DEVIATE 6502-UNROLL-RATE), -Os still puts it back.
+/// 16 trips that fold nothing: 306 B more for 339 clocks (sim65), short of the
+/// judge's 3 a byte (DEVIATE 6502-UNROLL-RATE). A loop entered at a step's
+/// label was priced without its head, the trial read 1,858 clocks and kept it
+/// at -O2.
 #[test]
-fn an_unroll_that_folds_nothing_is_kept_where_the_clocks_repay_the_bytes() {
+fn an_unroll_whose_clocks_do_not_repay_the_bytes_is_put_back() {
     let xors = |level| {
         let text = assembly(&module(NOT_FOLDING), &Request::new(level)).unwrap();
         text.lines().filter(|line| line.trim_start().starts_with("eor")).count()
     };
-    assert!(xors(Level::O2) >= 8, "-O2 kept the loop: the unroll repays 6 clk a byte");
+    assert!(xors(Level::O2) < 8, "-O2 copied the 16 trips out for a clock a byte");
     assert!(xors(Level::Os) < 8, "-Os copied the 16 trips out");
 }
 
