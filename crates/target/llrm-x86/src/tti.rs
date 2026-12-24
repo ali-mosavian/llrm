@@ -2352,7 +2352,7 @@ impl Tti for X86 {
     /// and constants that differ by lane dearer ones (`SSE2ConstCostTable`);
     /// the operand information has no uniform flag, so the first is priced as
     /// the dearer variable and the second as a uniform constant (DEVIATE
-    /// X86V5, owner x86-m64, exit 2026-12-31).
+    /// X86V5, owner x86-m64, exit 2027-03-31).
     /// DEVIATE WIDEN-MULT (owner x86-m64, exit 2027-03-10, row WIDEN-MULT): a
     /// multiply of two lanes that are signed extensions of 16 bits or fewer
     /// is lowered as `pmullw`, `pmulhw`, the two unpacks and a

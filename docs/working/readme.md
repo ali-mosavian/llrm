@@ -14,6 +14,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [watcom-libcall-saves-card-2026-12-20](watcom-libcall-saves-card-2026-12-20.md) | A Watcom float libcall saves ECX/EDX a source call does not: 4 bytes a site; decide by 2027-01-14 |
 | [select-group-card-2026-12-20](select-group-card-2026-12-20.md) | SELECT-GROUP (one branch for two selects of one float compare): no repo program changes; revive at three public sites; review 2027-01-14 |
 | [x2-card-2026-12-15](x2-card-2026-12-15.md) | X2 (x87 constant merge): no measured benefit; decide by 2026-12-27, else retire |
+| [x86-unported-2026-12-24](deviation-card-x86-unported-2026-12-24.md) | six x86 markers for unported code: all stay to 2027-03-31 |
 | [llrm-cc-measure](llrm-cc-measure.md) | What llrm-cc costs and emits beside the pin: `tools/cc_cost.py`, method, rows, withdrawn tables |
 | [early-taildup-plan](early-taildup-plan.md) | Early Tail Duplication translation: pin functions and lines, what LIR gives it, three steps with dates (2026-11-03..08) |
 | [constraint-elimination-plan](constraint-elimination-plan.md) | ConstraintElimination translation: why, the order CE-1 to CE-4 with dates, the oracle |

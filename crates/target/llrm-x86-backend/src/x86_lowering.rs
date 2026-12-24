@@ -4936,7 +4936,7 @@ fn lower_shuffle_reduction(
 /// out (`movd`/`movq`), then shifted and narrowed for a byte. A variable lane
 /// is the pin's too: through memory.
 ///
-/// DEVIATE X86V6 (owner x86, exit 2026-12-31): the pin reads a byte outside the
+/// DEVIATE X86V6 (owner x86, exit 2027-03-31): the pin reads a byte outside the
 /// low dword as half of a `pextrw` word where the vector's other extracts
 /// allow.
 fn lower_extract_vector_elt(
