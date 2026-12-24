@@ -22,11 +22,12 @@
 //! `llvm.vector.reduce.*` of the result is combined with the values left over
 //! as `op.rdx` (flags other than wrap are what `createOp` keeps).
 //!
-//! DEVIATE SLP-RDX1 (owner anyisa, exit 2026-12-31): the old load-slice path
-//! runs first and the tree path only when it finds nothing; the tree's total
-//! on jpeg_fixed is -6 where the pin's is -4 (no per-entry oracle yet); the
-//! windows of loads that are already in ascending order and whose scalars
-//! have one use; no
+//! DEVIATE SLP-RDX1 (owner anyisa, exit 2027-03-31, checked 2026-12-24, card
+//! docs/working/deviation-card-m16-unmeasured-2026-12-24.md): the old
+//! load-slice path runs first and the tree path only when it finds nothing; the
+//! tree's total on jpeg_fixed is -6 where the pin's is -4 (no per-entry oracle
+//! yet); the windows of loads that are already in ascending order and whose
+//! scalars have one use; no
 //! reordered or externally used lanes (`ExternalUses`, the reorder
 //! shuffle), no scale by the loop's trip count (it multiplies every entry and
 //! the reduction alike, so the sign of the total is the one used here), no

@@ -368,7 +368,7 @@ def _form_clocks(ins, taken, first_rep, multiplier):
             raise _unpriced(ins)
         return clocks.clocks("mov_mr" if dst_mem else "mov_rm" if src_mem else "mov_ri" if imm else "mov_rr")
     if m == Mnemonic.LEA:
-        return clocks.clocks("lea")
+        return clocks.clocks("lea") if ins.memory_index == Register.NONE else clocks.UNTABLED["lea_index"]
     if m in (Mnemonic.MOVZX, Mnemonic.MOVSX):
         return clocks.clocks("movzx")
     if m in ALU:

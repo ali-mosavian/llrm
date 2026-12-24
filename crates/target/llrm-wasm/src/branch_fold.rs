@@ -19,9 +19,10 @@
 //!
 //! Tail merging is `tail_merge`'s.
 //!
-//! DEVIATE WASM-BF1 (owner wasm, exit 2026-12-31): not in a function with a
-//! personality (try scopes name their blocks). No C function has one: 0 cells.
-//! Exit: EH scope membership on the blocks.
+//! DEVIATE WASM-BF1 (owner wasm, exit 2027-03-31, checked 2026-12-24, card
+//! docs/working/deviation-card-m16-unmeasured-2026-12-24.md): not in a function
+//! with a personality (try scopes name their blocks). No C function has one: 0
+//! cells. Exit: EH scope membership on the blocks.
 //!
 //! # See also
 //! `BranchFolding.cpp`, pin d1106deb71cc: `OptimizeBlock`, `IsBranchOnlyBlock`.
