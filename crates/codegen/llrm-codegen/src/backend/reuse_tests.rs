@@ -2,9 +2,12 @@
 //! lowering it again: each fact it read of another function is checked.
 
 use crate::abi::qb::HirAbi;
+use crate::abi::runtime::Reg;
 use crate::backend::assemble;
-use crate::backend::cpu::ProfileOrName;
+use crate::backend::cpu::{self, Profile, ProfileOrName};
 use crate::backend::masm;
+use crate::backend::reads::{self, Read};
+use crate::greedy::greedy::with_free_csr;
 
 fn module(text: &str) -> llrm_mir::Module {
     crate::testing::module(&format!("target datalayout = \"@m16-datalayout@\"\n{text}")).expect("parses")
@@ -14,12 +17,15 @@ fn text(module: &llrm_mir::Module) -> String {
     let abi = HirAbi {
         runtime: crate::hir::model::RuntimeProfile::Freestanding,
         objects: Default::default(),
-        preserved: Default::default(),
+        preserved: [Reg::Si, Reg::Di].into(),
         stack_check: None,
         hosted: false,
     };
-    let built = assemble::assembled(module, &abi, "T_TEXT", ProfileOrName::Name("486"), &crate::backend::target::BASIC)
-        .expect("assembles");
+    // The trials are of a size build, and so are their switches.
+    let size = Profile { size: true, ..cpu::profile("486").unwrap().clone() };
+    let built =
+        assemble::assembled(module, &abi, "T_TEXT", ProfileOrName::Profile(&size), &crate::backend::target::BASIC)
+            .expect("assembles");
     masm::text(&built).expect("prints")
 }
 
@@ -123,7 +129,26 @@ fn a_global_whose_id_moved_lowers_the_functions_that_name_it() {
 #[test]
 fn a_function_with_no_callee_saved_register_is_not_lowered_for_their_price() {
     let source = format!("@cell = global i16 0\n{LEAVES}");
-    assert_eq!(lowered_again(&source, &source, |build| crate::greedy::greedy::with_free_csr(build)), 0);
+    assert_eq!(lowered_again(&source, &source, |build| with_free_csr(build)), 0);
+}
+
+/// CSR-OS-TRIAL's build lowered every function that uses a callee-saved
+/// register again, though one that takes it at its price is the same.
+#[test]
+fn a_function_that_takes_its_callee_saved_register_at_its_price_is_not_lowered_for_a_free_one() {
+    let source = "declare i16 @g(i16)\n\
+        define i16 @f(i16 %x) {\n\
+        b0:\n  \
+          %a = call i16 @g(i16 %x)\n  \
+          %b = call i16 @g(i16 %a)\n  \
+          %c = call i16 @g(i16 %a)\n  \
+          %d = call i16 @g(i16 %a)\n  \
+          %r = add i16 %d, %a\n  \
+          ret i16 %r\n\
+        }\n";
+    let (_, read) = reads::logged(0, || with_free_csr(|| text(&module(source))));
+    assert!(read.contains(&Read::CsrFree(true)), "@f takes no callee-saved register: {read:?}");
+    assert_eq!(lowered_again(source, source, |build| with_free_csr(build)), 0);
 }
 
 /// A trial that changed a function's IR and not what was selected for it put it

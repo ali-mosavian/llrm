@@ -104,15 +104,17 @@ impl LIRTransform for LeafFold {
         if !self.size {
             return Ok(body);
         }
+        let made = folded(&body);
+        // With no leaf to fold the body is the same with the fold off.
+        if made.blocks.len() == body.blocks.len() {
+            return Ok(body);
+        }
         let off = off();
         crate::backend::reads::note(|| crate::backend::reads::Read::LeafFoldOff(off));
         if off {
             return Ok(body);
         }
-        let made = folded(&body);
-        if made.blocks.len() != body.blocks.len() {
-            FOLDED.with(|one| one.set(true));
-        }
+        FOLDED.with(|one| one.set(true));
         Ok(made)
     }
 }
@@ -390,6 +392,19 @@ mod tests {
         let phi = &at(&done, 9).unwrap().phis[0];
         assert!(phi.incoming.contains(&(0, 11)) && phi.incoming.contains(&(4, 12)), "{:?}", phi.incoming);
         assert!(at(&done, 3).is_some() && phi.incoming.contains(&(3, 13)), "one fold a branching block");
+    }
+
+    /// LEAF-FOLD-TRIAL's build put every function through the machine phases
+    /// again, though the fold changes only one that has such a leaf.
+    #[test]
+    fn a_body_with_no_leaf_to_fold_does_not_read_the_trials_switch() {
+        use crate::backend::reads::{Read, logged};
+        let read = |body: LirBody| logged(0, || LeafFold { size: true }.transform(body).unwrap()).1;
+        let folds = || chain(of("jmp", Operation::Jump, Some(4)));
+        let none = || folded(&folds());
+        assert_eq!((read(none()), without(|| read(none()))), (vec![], vec![]));
+        assert_eq!(read(folds()), [Read::LeafFoldOff(false)]);
+        assert_eq!(without(|| read(folds())), [Read::LeafFoldOff(true)]);
     }
 
     /// The same for a block that jumps to its leaf, not branches.
