@@ -1,6 +1,6 @@
 # Decision card: measured deviations, 2026-12-24
 
-SXS1 is converted for every port but wasm, and 43 stay to 2027-03-24. Pin d1106deb71cc.
+SXS1 is converted for every port but wasm and z80, and 43 stay to 2027-03-24. Pin d1106deb71cc.
 
 How: a scratch compiler on the tree of #11975 turned each rule off by name. It is not in any head. A made-up name changed nothing. Sizes: 319 C programs (`tests/run/c`, `bench`) and the 126 host BASIC modules, O1 to O3 and Os; x86 ELF sizes at O1 to O3 include alignment. Clocks: the vsgcc harness at m32, `tools/bench` at m16, `tools/6502/ratchet_cells.py` at the 6502. Instructions: `perf` on x86-64 and m32.
 
@@ -8,7 +8,7 @@ How: a scratch compiler on the tree of #11975 turned each rule off by name. It i
 
 | Rule | With the pin's form | Decision |
 |---|---|---|
-| SXS1 | 6502 `select_of_constants` -507 to -579 B; z80, m68k, x86 no size change; wasm +83 B over 10 programs | The pin's form, except on wasm. |
+| SXS1 | 6502 `select_of_constants` -507 to -579 B; m68k, x86 no size change; wasm +83 B over 10 programs; z80 no size change over 252 programs, +3 B on `reload_high_lane` | The pin's form, except on wasm and z80. |
 
 ## Kept: the pin's form costs clocks or bytes
 

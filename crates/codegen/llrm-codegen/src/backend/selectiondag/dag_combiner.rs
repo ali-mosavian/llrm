@@ -183,7 +183,8 @@ pub trait CombineHooks {
 
     /// `foldSextSetcc`'s closing arm for a scalar: `sext (setcc)` is `select
     /// (setcc), -1, 0`, as the pin has it for every target that keeps selects
-    /// of constants. Only wasm32 answers false (DEVIATE SXS1, in its hooks).
+    /// of constants. Only wasm32 and z80 answer false (DEVIATE SXS1, in their
+    /// hooks).
     fn sext_setcc_as_select(&self) -> bool {
         true
     }
