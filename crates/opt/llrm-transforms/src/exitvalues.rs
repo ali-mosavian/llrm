@@ -201,7 +201,7 @@ fn rewrite_loop_exit_values(
     // that motivated it is corpus m16 -Os. A target whose wide multiplies are
     // library calls takes it too (`Tti::sizes_exit_values`).
     //
-    // DEVIATE M68K-EXITVAL-SPEED (owner m68k, exit 2026-12-31): such a target
+    // DEVIATE M68K-EXITVAL-SPEED (owner m68k, exit 2027-03-31): such a target
     // takes it at speed too. Without it (2026-12-07): corpus +172/+56 B per
     // level (68000/68020, two programs, clocks unchanged), QuickrBasic
     // double.c +6 to +12 B, and the sum of squares of a 16-bit counter calls
