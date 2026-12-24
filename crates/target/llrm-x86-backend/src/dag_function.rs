@@ -1030,27 +1030,6 @@ fn div_prices(
         divide_long: costs.divide_long,
         margin: costs.divide_margin,
         product: Some(llrm_codegen::backend::selectiondag::dag::ProductPrice(std::rc::Rc::new(product))),
-        bytes: {
-            // Size-optimized code only (`optsize`, the function's own): at
-            // speed the pin's clocks decide.
-            let rate = cpu.size_milliclocks_per_byte();
-            let size = machine.size_costs();
-            (rate > 0 && machine.tti().is_some_and(|tti| tti.divide_by_bytes())).then(|| {
-                llrm_codegen::backend::selectiondag::dag::DivBytes {
-                    prefix: size.prefix,
-                    add: size.add,
-                    shift: size.shift,
-                    extend: size.extend,
-                    multiply: size.multiply,
-                    multiply_long: size.multiply_long,
-                    multiply_high: size.multiply_high,
-                    divide: size.divide,
-                    divide_long: size.divide_long,
-                    milliclocks_per_byte: rate,
-                    frequency: 1.0,
-                }
-            })
-        },
     })
 }
 
@@ -1631,7 +1610,7 @@ fn selected_in(
             return refuse("register arguments outside the entry block");
         }
         if let Some(frequencies) = &frequencies {
-            built.dag.set_divide_frequency(frequencies.relative_to_entry(parent));
+            built.dag.set_block_frequency(frequencies.relative_to_entry(parent));
         }
         built.dag.set_divide_live(div_live.get(&parent).copied().unwrap_or(0));
         built.dag.live_in_phys = built.live_ins.iter().map(|&(register, vreg)| (vreg, register)).collect();

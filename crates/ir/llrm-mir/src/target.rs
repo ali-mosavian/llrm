@@ -98,11 +98,6 @@ pub struct Tuning {
     /// DEVIATE (loopidioms.rs `variable_copy_pays`): the copy stays a loop
     /// where the inline `rep movs` that replaces it is more bytes.
     pub libc_memcpy: bool,
-    /// DEVIATE SD446: a divide by a constant is chosen against the
-    /// multiply-high sequence, in size-optimized code, by clocks plus bytes at
-    /// `size_milliclocks_per_byte` (`hardware_divide_wins`); false, and at
-    /// speed: the clocks and margin alone.
-    pub divide_by_bytes: bool,
     /// A divide by a constant of a type narrower than a word keeps its `div`
     /// (DIV-OPTSIZE-1) only while at most this many values are live across it;
     /// 0: always. The `div` pins eax, edx and the divisor's register, the
@@ -1190,7 +1185,6 @@ impl Tuning {
         pops_arguments_cold_only_at_size: false,
         pushes_pad_at_size: false,
         keeps_sahf_where_bytes_are_held: false,
-        divide_by_bytes: false,
         narrow_divide_live_limit: 0,
         narrow_divide_live_max_bits: 31,
         narrow_divide_live_at_size: true,

@@ -1441,10 +1441,6 @@ impl Tti for X86 {
         self.tuning.sink_spares_ranges
     }
 
-    fn divide_by_bytes(&self) -> bool {
-        self.tuning.divide_by_bytes
-    }
-
     fn stores_merge_in_backend(&self) -> bool {
         self.tuning.stores_merge_in_backend
     }

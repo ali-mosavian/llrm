@@ -2589,11 +2589,6 @@ pub trait Tti {
         false
     }
 
-    /// `Tuning::divide_by_bytes`.
-    fn divide_by_bytes(&self) -> bool {
-        false
-    }
-
     /// `Tuning::stores_merge_in_backend`.
     fn stores_merge_in_backend(&self) -> bool {
         false
