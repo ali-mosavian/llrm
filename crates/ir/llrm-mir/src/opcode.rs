@@ -29,6 +29,18 @@ impl AtomicOrdering {
         }
     }
 
+    /// `getMergedAtomicOrdering`: the weakest ordering as strong as both, what a
+    /// compare-exchange needs of its success and failure orderings.
+    pub fn merged(
+        self,
+        other: Self,
+    ) -> Self {
+        match (self, other) {
+            (Self::Acquire, Self::Release) | (Self::Release, Self::Acquire) => Self::AcqRel,
+            _ => self.max(other),
+        }
+    }
+
     pub fn named(word: &str) -> Option<Self> {
         [Self::Unordered, Self::Monotonic, Self::Acquire, Self::Release, Self::AcqRel, Self::SeqCst]
             .into_iter()
