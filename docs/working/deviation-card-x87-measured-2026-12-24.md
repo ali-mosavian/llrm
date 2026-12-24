@@ -1,6 +1,6 @@
 # Decision card: measured deviations, 2026-12-24
 
-CSE6 is converted, SXS1 is converted for every port but wasm, and 42 stay to 2027-03-24. Pin d1106deb71cc.
+SXS1 is converted for every port but wasm, and 43 stay to 2027-03-24. Pin d1106deb71cc.
 
 How: a scratch compiler on the tree of #11975 turned each rule off by name. It is not in any head. A made-up name changed nothing. Sizes: 319 C programs (`tests/run/c`, `bench`) and the 126 host BASIC modules, O1 to O3 and Os; x86 ELF sizes at O1 to O3 include alignment. Clocks: the vsgcc harness at m32, `tools/bench` at m16, `tools/6502/ratchet_cells.py` at the 6502. Instructions: `perf` on x86-64 and m32.
 
@@ -8,7 +8,6 @@ How: a scratch compiler on the tree of #11975 turned each rule off by name. It i
 
 | Rule | With the pin's form | Decision |
 |---|---|---|
-| CSE6 | Clocks and instructions equal or lower; modules m32 +48 B at O3, m64 -35 B at Os; no other port changes | The pin's form. |
 | SXS1 | 6502 `select_of_constants` -507 to -579 B; z80, m68k, x86 no size change; wasm +83 B over 10 programs | The pin's form, except on wasm. |
 
 ## Kept: the pin's form costs clocks or bytes
@@ -17,7 +16,7 @@ The figures of a rule with a row are on its row.
 
 | Rule | With the pin's form |
 |---|---|
-| CB1, CONSTRAINED-CONVERT, CSE7, CSR4, IPRA-OS-TRIAL, LASTCALL-COLD, MEM-OS, ML2, R-BUF1, SELOPT-X87, SINK-X87, SLOTS-LOOPWIDTH, SQ1, TL3, TM-LOOPS, TS1, X1, Z80-TRE-PRICE, 6502-MUL-IMAGE, 6502-RT-VARIANT-OS | See the rows. |
+| CB1, CONSTRAINED-CONVERT, CSE6, CSE7, CSR4, IPRA-OS-TRIAL, LASTCALL-COLD, MEM-OS, ML2, R-BUF1, SELOPT-X87, SINK-X87, SLOTS-LOOPWIDTH, SQ1, TL3, TM-LOOPS, TS1, X1, Z80-TRE-PRICE, 6502-MUL-IMAGE, 6502-RT-VARIANT-OS | See the rows. |
 | CCMP-OS | arm64 Os +12 B over 2 programs. |
 | CFO-BYTES | m32 Os: +528 B over 91 C programs, +323 B over 60 modules; stackover -O1 +4.6% instructions. |
 | FC-AFTER-COALESCE | m32: modules Os +161 B, div8_os -O2 +6.6% instructions. m16 Os: -256 B over 244 linked programs, 5 larger (scroll.bas +16 B). m16 takes the pin's order once none of the five grows. |
