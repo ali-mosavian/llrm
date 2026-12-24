@@ -378,7 +378,7 @@ impl Machine for Dos {
                 // DEVIATE CARRY-SI-M16 (owner x86-m16, exit 2026-12-31): see
                 // Tuning.
                 carry_slot_indexes: false,
-                // DEVIATE RA-CLK (owner x86-m16, exit 2026-12-31): see Tuning.
+                // DEVIATE RA-CLK (owner x86-m16, exit 2027-03-31): see Tuning.
                 address_reference_milliweight: 3000,
                 // DEVIATE SPILL-FOLD (owner x86-m16, review 2027-01-14, exit
                 // 2027-03-13): see Tuning.
@@ -436,7 +436,7 @@ impl Machine for Dos {
                 keep_constant_displacements: true,
                 frame_slot_is_free_base: true,
                 // DEVIATE EXT-LOAD-COST (owner llrm-target-x86-m16, exit
-                // 2026-12-31): see
+                // 2027-03-31): see
                 // `Tuning::ext_load_extra_clocks`.
                 ext_load_extra_clocks: (self.costs.extend - self.costs.load).max(0),
                 lsr_address_fewest_registers: true,

@@ -360,10 +360,11 @@ impl CombineHooks for X86Lowering<'_> {
 
     /// `X86TargetLowering::shouldFoldConstantShiftPairToMask` is the default
     /// (true) unless the target has fast shift masks. DEVIATE X86-SHIFTPAIR-OS
-    /// (owner x86-m16, exit 2026-12-31): at `-Os` on m16 the pair stays where
+    /// (owner x86-m16, exit 2027-03-31): at `-Os` on m16 the pair stays where
     /// the mask is dearer in bytes than the second shift: a 32-bit `shl 16;
     /// shr 12` is 8 B, `shl 4` and a 32-bit `and` 11 B (the runtime's `ad`,
-    /// `far`: +16 B in every bench EXE). Exit: the pin's fold priced by bytes
+    /// `far`). Measured 2026-12-24, the pin's fold: +200 B over 16 of 244
+    /// programs, none smaller. Exit: the pin's fold priced by bytes
     /// at every x86 size build.
     fn should_fold_constant_shift_pair_to_mask(
         &self,
