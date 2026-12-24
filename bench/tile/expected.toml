@@ -1,5 +1,5 @@
-reason = "reference clocks at the 486 data sheet's integer prices (Intel 240440-002, Tables 10.1 and 10.2), once for code the runtime rewrites"
-blessed = "2026-12-23"
+reason = "every prefix and a `lea`'s index register at the 486 data sheet's clock each (Intel 240440-002, Tables 10.1 and 10.2)"
+blessed = "2026-12-24"
 corpus = "22830461b74c44e5f8f0128a9a7a0a82"
 
 [ow.O1]
@@ -185,10 +185,10 @@ kernel_ms = 1.6285
 [vbdos.O2]
 instructions = 25413
 memory_operands = 11220
-clocks = 48745
-layout_clocks = 48745
+clocks = 48746
+layout_clocks = 48746
 pad_nops = 0
-priced_clocks = 48769
+priced_clocks = 48770
 code_bytes = 343
 data_bytes = 8213
 bss_bytes = 0
