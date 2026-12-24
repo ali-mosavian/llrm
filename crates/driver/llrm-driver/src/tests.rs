@@ -3565,11 +3565,16 @@ fn a_32_bit_function_with_a_pushed_register_has_the_pins_eh_frame() {
 /// function (and at `ret`) read the wrong return address.
 #[test]
 fn a_cleaned_up_argument_push_gives_the_frame_address_back() {
-    let text = format!(
-        "{SYSV32}declare i32 @g(i32)\ndefine i32 @f(i32 %a) \"disable-tail-calls\"=\"true\" {{\n  %r = call i32 @g(i32 %a)\n  %s = add i32 %r, 1\n  ret i32 %s\n}}\n"
-    );
-    let frame = eh_frame_in(&["-m32", "-mabi=sysv", "-fobject-format=elf", "-O2"], &text);
-    assert_eq!(frame[frame.len() - 7..], hex("440e08480e0400"));
+    // Two words go with `add esp, 8`, one with the shorter `pop ecx`.
+    for (words, tail) in [(2, "450e08410e0c480e040000"), (1, "440e08460e0400")] {
+        let (types, arguments) = (vec!["i32"; words].join(", "), vec!["i32 %a"; words].join(", "));
+        let text = format!(
+            "{SYSV32}declare i32 @g({types})\ndefine i32 @f(i32 %a) \"disable-tail-calls\"=\"true\" {{\n  %r = call i32 @g({arguments})\n  %s = add i32 %r, 1\n  ret i32 %s\n}}\n"
+        );
+        let frame = eh_frame_in(&["-m32", "-mabi=sysv", "-fobject-format=elf", "-O2"], &text);
+        let tail = hex(tail);
+        assert_eq!(frame[frame.len() - tail.len()..], tail, "{words} words");
+    }
 }
 
 /// A frame whose registers are pushed before the locals' space (`saved_first`,
@@ -6801,6 +6806,48 @@ fn a_function_made_again_for_a_machine_phase_is_not_selected_again() {
         llrm_codegen::backend::reuse::without(|| compiled(&flags(&["-m32", "-Os", "-march=i486"]), SPARSE_SWITCH, "f"));
     assert!(taken == alone.unwrap(), "a selection taken from another build changed the object");
     assert!(selected < machined, "{selected} selections for {machined} functions made");
+}
+
+/// SWITCH-LOOKUP-TRIAL: a switch that a later check kept a switch was noted as
+/// a table, and the module compiled again without tables, for the same code.
+/// Where a table is built the trial still runs.
+#[test]
+fn the_table_trial_is_skipped_only_where_no_table_is_built() {
+    let body = |attrs: &str| {
+        let cases: String = (0..12).map(|at| format!("i32 {at}, label %c{at}\n")).collect();
+        let blocks: String = (0..12).map(|at| format!("c{at}:\n  br label %end\n")).collect();
+        let inputs: String = [3, 14, 15, 92, 65, 35, 89, 79, 32, 38, 46, 26]
+            .iter()
+            .enumerate()
+            .map(|(at, value)| format!("[ {value}, %c{at} ], "))
+            .collect();
+        format!(
+            "define i32 @f(i32 %x) {attrs} {{\nb0:\n  switch i32 %x, label %d [\n{cases}]\n{blocks}\
+             d:\n  br label %end\nend:\n  %p = phi i32 {inputs}[ 1, %d ]\n  ret i32 %p\n}}\n"
+        )
+    };
+    // The function pipelines run or taken: as many for each compile of @f.
+    let pipelines = |text: &str| {
+        let count = || {
+            let counts = llrm_transforms::reuse::counts();
+            counts.made + counts.taken
+        };
+        let before = count();
+        let text =
+            format!("target datalayout = \"@m32-datalayout@\"\ntarget triple = \"i486-unknown-linux-gnu\"\n{text}");
+        let (built, _) =
+            compiled(&flags(&["-m32", "-Os", "-march=i486", "-fno-tree-switch-conversion"]), &text, "f").unwrap();
+        let made = count() - before;
+        let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+        (made, listing.contains("switch$table"))
+    };
+    let (once, _) = pipelines("define i32 @f(i32 %x) optsize {\n  %r = add i32 %x, 1\n  ret i32 %r\n}\n");
+    let (kept, table) = pipelines(&body("optsize \"no-jump-tables\"=\"true\""));
+    assert!(once > 0 && !table, "premise: {once} pipelines a compile, and no table");
+    assert_eq!(kept, once, "a module with no table was compiled again without tables");
+    let (built, table) = pipelines(&body("optsize"));
+    assert!(table, "premise: a table is built");
+    assert!(built > once, "a module with a table was not tried without it: {built} pipelines, {once} a compile");
 }
 
 /// TRIAL-CAP-M32: -Os on a module with a 2,000+ instruction function beside a

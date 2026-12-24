@@ -45,9 +45,9 @@ class Counts:
     # The 486's clocks over the same instructions: vsgcc's table (crates/target/llrm-x86-m32/vsgcc/harness.py), the one the
     # m32 comparison with gcc and clang prices by. A branch taken costs more than one not taken, so it is the stream's, not the count's.
     clocks: int = 0
-    # jwlink's far-call rewrite pads the return address with a `nop` that runs where the call's `push cs` sits at an even offset and with a
-    # free `ds` prefix where it sits at an odd one (M16-CLOCK-FARCALL-PAD): an odd-sized change earlier in the segment moves the nop between call sites.
-    # `pad_nops` are the executed ones, read from the bytes (`0E E8 rel16 90`); `clocks` stays raw, `layout_clocks` is it without them.
+    # jwlink's far-call rewrite pads the return address with a `nop` where the call's `push cs` sits at an even offset and with a `ds`
+    # prefix where it sits at an odd one (M16-CLOCK-FARCALL-PAD): a clock either way.
+    # `pad_nops` are the executed nops, read from the bytes (`0E E8 rel16 90`); `clocks` stays raw, `layout_clocks` is it without either pad.
     pad_nops: int = 0
     pad_clocks: int = 0
     # Executed operands that cross a dword boundary: the 486 adds 3 clocks to each (i486 data sheet 240440-002, 10.1, assumption 2).
@@ -272,6 +272,8 @@ def run(exe: Path, entry: int | None, cwd: Path, limit: int = LIMIT, watch: set 
         if raw == b"\x90" and bytes(uc.mem_read(address - 4, 2)) == b"\x0e\xe8":  # after `push cs; call near`: jwlink's return-address pad
             counts.pad_nops += 1
             counts.pad_clocks += price(one, False, True, 0, None, prefixes)
+        elif raw[:2] == b"\x3e\xe8" and bytes(uc.mem_read(address - 1, 1)) == b"\x0e":  # `push cs; ds call near`: its other pad
+            counts.pad_clocks += price(one, True, True, memory, None, prefixes) - price(one, True, True, memory, None, 0)
         if returns and uc.reg_read(UC_X86_REG_SP) == state["entry_sp"]:
             counts.clocks += price(one, True, True, memory, factor, prefixes)
             state["active"] = False

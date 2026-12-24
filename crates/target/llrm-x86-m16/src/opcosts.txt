@@ -16,6 +16,7 @@ divide_long = idiv_r32
 divide_margin = 25
 shift = shift_ri
 address = lea
+address_index = lea_index - lea
 # Not stated in clocks: the dword form is `address` and the prefixes. In bytes it is the encoding (see [size]).
 address_dword = 0
 address_third = 0
@@ -77,6 +78,7 @@ imul_r32 = 8
 idiv_r32 = 8
 shift_ri = 6
 lea = 6
+lea_index = 6
 movzx = 6
 setcc = 3
 mov_rr = 4

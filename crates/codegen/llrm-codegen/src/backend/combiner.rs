@@ -65,9 +65,10 @@
 //! depth 0 and the latency of its definition. Calls at depth 0, as the pin,
 //! measured +233 B net (23 cells; x86 O2, Os). Exit: a trace analysis on LIR.
 //!
-//! DEVIATE MC3 (owner anyisa, exit 2026-12-31): reads of a value are
-//! counted from the operands and phis of the body (`hasOneNonDBGUse`), and a
-//! value's one definition is found in a table made once, not
+//! DEVIATE MC3 (owner anyisa, exit 2027-03-24, checked 2026-12-24, card
+//! docs/working/deviation-card-x87-structural-2026-12-24.md): reads of a value
+//! are counted from the operands and phis of the body (`hasOneNonDBGUse`), and
+//! a value's one definition is found in a table made once, not
 //! `MachineRegisterInfo`'s use-def chains. No kill flags exist in LIR, so none
 //! are carried over, and the new instructions copy the old ones' fields except
 //! the operands.

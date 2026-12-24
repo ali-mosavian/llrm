@@ -16,12 +16,14 @@
 //! `selects_interleaved_accesses`.
 //!
 //! # Limits
-//! DEVIATE IAP-1 (owner anyisa, exit 2026-12-31): a load
-//! with extract or binary-operator users (`tryReplaceExtracts`,
-//! `replaceBinOpShuffles`); a sub-vector over 128 bits (several stores);
-//! pointer elements; every 64-bit factor-2 store (the pin keeps those with
-//! element 0 first and no paired store nearby); every nontemporal factor-2
-//! store (the pin keeps them at `-Os`).
+//! DEVIATE IAP-1 (owner anyisa, exit 2027-03-31, checked 2026-12-24, card
+//! docs/working/deviation-card-m16-unmeasured-2026-12-24.md): left as they are,
+//! where the pin makes `ldN`/`stN`: a load with extract or binary-operator
+//! users (`tryReplaceExtracts`, `replaceBinOpShuffles`); a sub-vector over 128
+//! bits (several stores); pointer elements; every 64-bit factor-2 store (the
+//! pin keeps those with element 0 first and no paired store nearby); every
+//! nontemporal store (the pin leaves only factor 2, not at `-Os`, of a legal
+//! type).
 
 use llrm_mir::context::{Constant, ConstantKind, Context};
 use llrm_mir::edit::Position;

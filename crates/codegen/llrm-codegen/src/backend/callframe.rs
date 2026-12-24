@@ -1129,13 +1129,15 @@ impl CallFrameOpt {
     }
 
     /// Whether the call cleanup of `words` slots in a block that runs `runs`
-    /// times a call is pops, as the emitter decides it.
+    /// times a call is pops, as the emitter decides it. Only for size: at
+    /// speed a push and its pop are an instruction and a clock more than the
+    /// reserved frame's store, and the pin's rule counts the `add`.
     fn pops_cleanup(
         &self,
         words: i64,
         runs: Option<f64>,
     ) -> bool {
-        self.cleanup.as_ref().is_some_and(|cpu| cpu.pops_arguments_in_block(words, runs).unwrap_or(false))
+        self.cleanup.as_ref().is_some_and(|cpu| cpu.size && cpu.pops_arguments_in_block(words, runs).unwrap_or(false))
     }
 
     /// The bytes the target encodes `what` in, every value in `value` and

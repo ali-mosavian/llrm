@@ -28,6 +28,15 @@ def test_an_operand_size_prefix_costs_a_clock_on_a_486():
     assert harness.cost(ins, False, True, 0) == 1, "a cost asked with no prefixes counts none"
 
 
+def test_every_prefix_the_486_sheet_prices_costs_its_clock():
+    """A segment prefix and `lock` cost nothing: a far access through `es:` read a clock cheap on every run. The sheet has 1 for each (page 140)."""
+    for prefix in (0x26, 0x2E, 0x36, 0x3E, 0x64, 0x65, 0x66, 0x67, 0xF0):
+        assert clocks.prefixes(bytes([prefix, 0x01, 0x07])) == 1, hex(prefix)
+    assert clocks.prefixes(bytes([0x26, 0x66, 0x67, 0x8B, 0x03])) == 3      # mov eax, es:[ebx] in real mode
+    assert clocks.prefixes(bytes([0xF3, 0x26, 0xA5])) == 1                  # rep movs from es:
+    assert clocks.prefixes(bytes([0x01, 0x26, 0x66, 0x67])) == 0            # an operand's byte is no prefix
+
+
 def test_a_prefix_on_a_repeated_string_instruction_is_charged_once_not_each_iteration():
     """`rep stosd` in real mode is F3 66 AB; the emulator charged the 66h on every iteration: seven dwords cost 7 clocks over the 486's
     one, and lru c -O2 read +9 clocks for a fill that is +3 (the pass priced it right)."""
@@ -40,8 +49,10 @@ def test_a_prefix_on_a_repeated_string_instruction_is_charged_once_not_each_iter
 
 
 def test_the_forms_the_table_prices_are_read_from_it():
-    """`pop reg` was 1 clock and `ret` and `leave` literals of the emulator's own; the table has 4, 5 and 5."""
-    assert harness.cost(one(32, 0x58), False, True, 0) == clocks.clocks("pop_r") == 4
+    """`ret` and `leave` were literals of the emulator's own; the table has 5 and 5. Its `pop reg` was 4, the two-byte `8F /0` form's: the
+    sheet has 1 for `58+r` and 5 for memory (page 132), and the compiler cleaned a call's arguments with `add` where a `pop` is as fast."""
+    assert harness.cost(one(32, 0x58), False, True, 0) == clocks.clocks("pop_r") == 1
+    assert harness.cost(one(32, 0x8F, 0x00), False, True, 0) == clocks.clocks("pop_m") == 5
     assert harness.cost(one(32, 0xC3), False, True, 0) == clocks.clocks("ret_near")
     assert harness.cost(one(32, 0xC9), False, True, 0) == clocks.clocks("leave") == 5
     assert harness.cost(one(16, 0xCB), False, True, 0) == clocks.clocks("ret_far", far=True)
@@ -119,6 +130,7 @@ SHEET = [
     (16, "d40a", False, 15), (16, "d50a", False, 14), (16, "27", False, 2), (16, "2f", False, 2), (16, "37", False, 3), (16, "3f", False, 3),
     (16, "e2fe", True, 7), (16, "e2fe", False, 6), (16, "e1fe", True, 9), (16, "e0fe", False, 6), (16, "e3fe", True, 8), (16, "e3fe", False, 5),
     (16, "ffd3", True, 5), (16, "ff17", True, 5), (16, "ff1f", True, 17), (16, "ff2f", True, 13), (16, "ea00000000", True, 17),  # call bx, [bx]; far [bx]; jmp far
+    (16, "8d5f04", False, 1), (16, "8d18", False, 2), (32, "8d4304", False, 1), (32, "8d0453", False, 2), (32, "8d044500000000", False, 2),  # lea; an index
     (16, "ec", False, 14), (16, "e460", False, 14), (32, "e460", False, 9), (16, "ee", False, 16), (32, "ee", False, 10),        # in out
     (16, "6d", False, 17), (16, "6f", False, 17), (16, "a7", False, 8), (16, "ad", False, 5), (16, "a5", False, 7), (16, "af", False, 6), (16, "ab", False, 5),
     (16, "f3a7", False, 14), (16, "f3ad", False, 11), (16, "f2af", False, 12), (16, "f3ab", False, 11), (16, "f36d", False, 24), (16, "f36f", False, 22),

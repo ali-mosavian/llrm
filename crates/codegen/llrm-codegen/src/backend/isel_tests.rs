@@ -2634,10 +2634,25 @@ define void @f(ptr %p, i16 %i) addrspace(1) {
             "add bx, word ptr [bp+6]",
             "mov word ptr [bx], 0",
             "push bx",
-            "call take",
-            "add sp, 2"
+            "call take"
         ]
     );
+}
+
+/// The 486's table priced `pop r` at the 4 clocks of its `8F /0` form, and one
+/// pushed word was dropped with `add sp, 2`, 3 bytes: `pop cx` is 1 clock and
+/// 1.
+#[test]
+fn test_one_pushed_word_is_popped_after_its_call() {
+    let text = "declare void @take(i16)
+define void @f(i16 %x) addrspace(1) {
+  call void @take(i16 %x)
+  ret void
+}
+";
+    let got = listing_on("486", text, "f");
+    let call = got.iter().position(|one| one == "call take").expect("the call");
+    assert_eq!(got[call + 1], "pop cx", "{got:#?}");
 }
 
 /// A block laid out before the one defining the address it reads is
@@ -4974,7 +4989,8 @@ define i16 @f() addrspace(1) {
             "db 0fah",
             "xor ax, ax",
             "db 0cdh,01ah",
-            "lea ax, [ecx+edx]",
+            "mov ax, cx",
+            "add ax, dx",
             "pop bp",
             "retf"
         ]

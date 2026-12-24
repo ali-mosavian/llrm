@@ -34,6 +34,39 @@ fn test_memory_inc_dec_neg_are_priced_as_a_read_modify_write() {
     }
 }
 
+/// `lea eax,[ebx+edx*2]` was priced as `lea eax,[ebx+4]`: one clock on the
+/// 486, which takes two with an index register.
+#[test]
+fn test_a_lea_with_an_index_register_is_its_own_priced_form() {
+    for (address, form) in
+        [("[bp-0x4]", "lea"), ("[bx+si]", "lea_index"), ("[eax+eax]", "lea_index"), ("[edx*2+0x4]", "lea_index")]
+    {
+        assert_eq!(classify("lea", &format!("ax,{address}"), ""), form, "{address}");
+    }
+    let lea = |index_through| {
+        let address = ir::AddressRef { through: RegId::EBX, index_through, ..ir::AddressRef::new(None) };
+        let what = ir::Semantics {
+            name: Some("lea".into()),
+            dests: vec![ir::Loc::Reg(ir::Reg { register: RegId::EAX, width: 4 })],
+            sources: vec![ir::Loc::Address(address)],
+            ..ir::Semantics::new(ir::Operation::Address)
+        };
+        schedule::_form(&lir::Insn::new(0, Some((0, 0)), Some(what), vec![], vec![]))
+    };
+    assert_eq!((lea(RegId::None), lea(RegId::EDX)), ("lea", "lea_index"));
+    let i486 = crate::backend::cpu::profile("486").unwrap();
+    assert_eq!((i486.cost("lea"), i486.cost("lea_index")), (Ok(1), Ok(2)));
+    assert_eq!((i486.cost("pop_r"), i486.cost("pop_m")), (Ok(1), Ok(5)));
+}
+
+/// The scheduler took an instruction form it had no price for as two clocks.
+#[test]
+#[should_panic(expected = "no price for cbw")]
+fn test_the_scheduler_refuses_a_form_with_no_price() {
+    let what = ir::Semantics { name: Some("cbw".into()), ..ir::Semantics::new(ir::Operation::Extend) };
+    schedule::_form(&lir::Insn::new(0, Some((0, 0)), Some(what), vec![], vec![]));
+}
+
 #[test]
 fn test_scalar_double_shifts_use_the_integer_shift_price() {
     for mnemonic in ["shld", "shrd"] {
@@ -143,32 +176,33 @@ fn test_a_form_the_table_has_no_row_for_is_refused() {
     report("rep movsw", "f3a5");
 }
 
-/// Python's `report()` over every case: count, alone, bulk and notes.
+/// Python's `report()` over every case: count, alone, bulk and notes; the 486's
+/// `pop r` is 1 clock since.
 const PYTHON: &str = "\
 and: BC halves| 6 [8, 8, 10, 7, 7, 9, 11] [8.0, 8.0, 2.0, 1.5, 2.0, 2.0, 1.5] []
 and: widened| 5 [12, 11, 10, 7, 7, 9, 11] [12.0, 11.0, 1.7, 1.2, 1.7, 1.7, 1.2] []
 and: widened, no dx| 3 [7, 7, 10, 7, 7, 9, 11] [7.0, 7.0, 1.0, 0.8, 1.0, 1.0, 0.8] []
 chain: BC halves| 10 [16, 16, 18, 13, 13, 15, 19] [16.0, 16.0, 3.3, 2.5, 3.3, 3.3, 2.5] []
 chain: widened| 5 [13, 13, 18, 13, 13, 15, 19] [13.0, 13.0, 1.7, 1.2, 1.7, 1.7, 1.2] []
-mul: stock fast| 14 [68, 34, 45, 14, 15, 17, 46] [68.0, 34.0, 45.3, 14.5, 15.3, 17.3, 46.5] []
-mul: stock full| 22 [103, 62, 48, 16, 18, 20, 48] [103.0, 62.0, 48.0, 16.5, 18.0, 20.0, 48.5] []
-mul: mgl call| 11 [82, 35, 50, 14, 14, 16, 49] [82.0, 35.0, 50.3, 13.8, 14.3, 16.3, 48.8] ['lcp']
+mul: stock fast| 14 [65, 34, 45, 14, 15, 17, 46] [65.0, 34.0, 45.3, 14.5, 15.3, 17.3, 46.5] []
+mul: stock full| 22 [97, 62, 48, 16, 18, 20, 48] [97.0, 62.0, 48.0, 16.5, 18.0, 20.0, 48.5] []
+mul: mgl call| 11 [79, 35, 50, 14, 14, 16, 49] [79.0, 35.0, 50.3, 13.8, 14.3, 16.3, 48.8] ['lcp']
 mul: mgl pow2| 6 [11, 8, 4, 3, 3, 4, 5] [11.0, 8.0, 2.0, 1.5, 2.0, 2.0, 1.5] []
-mul: qbopt absorbed, memory| 5 [40, 18, 14, 11, 10, 13, 14] [40.0, 18.0, 1.7, 1.2, 1.7, 1.7, 1.2] []
-mul: qbopt absorbed, register| 6 [47, 19, 11, 9, 8, 10, 10] [47.0, 19.0, 2.0, 1.5, 2.0, 2.0, 1.5] []
-cmp: stock| 20 [74, 34, 51, 18, 20, 22, 52] [74.0, 34.0, 50.7, 18.5, 19.7, 21.7, 51.5] []
-cmp: mgl call| 11 [59, 26, 44, 14, 14, 16, 46] [59.0, 26.0, 44.3, 13.8, 14.3, 16.3, 45.8] []
+mul: qbopt absorbed, memory| 5 [34, 18, 14, 11, 10, 13, 14] [34.0, 18.0, 1.7, 1.2, 1.7, 1.7, 1.2] []
+mul: qbopt absorbed, register| 6 [35, 19, 11, 9, 8, 10, 10] [35.0, 19.0, 2.0, 1.5, 2.0, 2.0, 1.5] []
+cmp: stock| 20 [68, 34, 51, 18, 20, 22, 52] [68.0, 34.0, 50.7, 18.5, 19.7, 21.7, 51.5] []
+cmp: mgl call| 11 [53, 26, 44, 14, 14, 16, 46] [53.0, 26.0, 44.3, 13.8, 14.3, 16.3, 45.8] []
 cmp: mgl inlined| 6 [11, 9, 7, 5, 5, 6, 8] [11.0, 9.0, 2.0, 1.5, 2.0, 2.0, 1.5] []
-cmp: qbopt absorbed, memory| 4 [12, 9, 11, 8, 8, 9, 12] [12.0, 9.0, 1.3, 1.0, 1.3, 1.3, 1.0] []
-cmp: qbopt absorbed, stack| 10 [18, 15, 25, 13, 14, 18, 23] [18.0, 15.0, 3.3, 2.5, 3.3, 3.3, 2.5] ['partial-reg']
-div256: stock| 33 [138, 91, 97, 67, 69, 71, 95] [138.0, 91.0, 97.0, 66.8, 69.0, 71.0, 94.8] []
-div256: mgl call| 15 [111, 79, 90, 56, 56, 57, 76] [111.0, 79.0, 90.3, 56.5, 56.3, 57.3, 75.5] ['lcp']
-div256: mgl shift| 14 [66, 32, 45, 14, 15, 17, 46] [66.0, 32.0, 45.3, 14.5, 15.3, 17.3, 46.5] []
-div: qbopt absorbed, memory| 7 [62, 58, 48, 44, 43, 43, 33] [62.0, 58.0, 47.0, 43.5, 43.0, 42.0, 30.5] ['lcp']
-div: qbopt absorbed, register| 7 [68, 58, 48, 44, 43, 42, 32] [68.0, 58.0, 47.0, 43.5, 43.0, 42.0, 30.5] ['lcp']
-rmi4: stock| 31 [133, 89, 96, 66, 68, 70, 94] [133.0, 89.0, 96.3, 66.2, 68.3, 70.3, 94.2] []
-rmi4: qbopt absorbed, memory| 8 [64, 60, 48, 44, 43, 43, 33] [64.0, 60.0, 47.3, 43.8, 43.3, 42.3, 30.8] ['lcp']
-rmi4: qbopt absorbed, register| 8 [70, 60, 48, 44, 43, 42, 32] [70.0, 60.0, 47.3, 43.8, 43.3, 42.3, 30.8] ['lcp']
+cmp: qbopt absorbed, memory| 4 [9, 9, 11, 8, 8, 9, 12] [9.0, 9.0, 1.3, 1.0, 1.3, 1.3, 1.0] []
+cmp: qbopt absorbed, stack| 10 [15, 15, 25, 13, 14, 18, 23] [15.0, 15.0, 3.3, 2.5, 3.3, 3.3, 2.5] ['partial-reg']
+div256: stock| 33 [126, 91, 97, 67, 69, 71, 95] [126.0, 91.0, 97.0, 66.8, 69.0, 71.0, 94.8] []
+div256: mgl call| 15 [105, 79, 90, 56, 56, 57, 76] [105.0, 79.0, 90.3, 56.5, 56.3, 57.3, 75.5] ['lcp']
+div256: mgl shift| 14 [63, 32, 45, 14, 15, 17, 46] [63.0, 32.0, 45.3, 14.5, 15.3, 17.3, 46.5] []
+div: qbopt absorbed, memory| 7 [56, 58, 48, 44, 43, 43, 33] [56.0, 58.0, 47.0, 43.5, 43.0, 42.0, 30.5] ['lcp']
+div: qbopt absorbed, register| 7 [56, 58, 48, 44, 43, 42, 32] [56.0, 58.0, 47.0, 43.5, 43.0, 42.0, 30.5] ['lcp']
+rmi4: stock| 31 [124, 89, 96, 66, 68, 70, 94] [124.0, 89.0, 96.3, 66.2, 68.3, 70.3, 94.2] []
+rmi4: qbopt absorbed, memory| 8 [58, 60, 48, 44, 43, 43, 33] [58.0, 60.0, 47.3, 43.8, 43.3, 42.3, 30.8] ['lcp']
+rmi4: qbopt absorbed, register| 8 [58, 60, 48, 44, 43, 42, 32] [58.0, 60.0, 47.3, 43.8, 43.3, 42.3, 30.8] ['lcp']
 loop| 6 [16, 6, 2, 2, 2, 2, 2] [16.0, 6.0, 2.0, 1.5, 2.0, 2.0, 1.5] []
 ";
 

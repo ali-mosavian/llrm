@@ -14,7 +14,7 @@
 //! that replaces them.
 //!
 //! Translation: `BranchFolder::TailMergeBlocks` (`BranchFolding.cpp`).
-//! DEVIATE 6502-TAIL-MERGE (owner 6502, exit 2026-12-31): it runs on the
+//! DEVIATE 6502-TAIL-MERGE (owner 6502, exit 2027-03-13): it runs on the
 //! expanded instructions of one function, where LLVM merges machine blocks; the
 //! merged tail stays where the latch had it and the other block jumps into it.
 //! After the layout choice, so its bytes do not tip it (`alloc::emit_on`).

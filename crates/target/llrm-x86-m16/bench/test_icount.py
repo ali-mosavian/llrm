@@ -300,15 +300,16 @@ def farcall(directory: Path, pad: str, after: str) -> Path:
 @unittest.skipUnless((BIN / "jwasm").exists(), "needs jwasm and jwlink beside llrm's binaries (cargo build)")
 class FarCallPadTests(unittest.TestCase):
     def test_the_pad_nop_of_a_rewritten_far_call_is_counted_apart_from_the_clocks(self):
-        """M16-CLOCK-FARCALL-PAD: jwlink pads `push cs; call near` with a `nop` at an even offset and a `ds` prefix at an odd one, so a
-        one-byte shift earlier in the segment moved 1 clk x the call's executions between sites (jpeg_fixed +172, jpeg_single -170 clk
-        on #8545 with the same code). `layout_clocks` is the same for both layouts; the raw clocks differ by the nop."""
+        """M16-CLOCK-FARCALL-PAD: jwlink pads `push cs; call near` with a `nop` at an even offset and a `ds` prefix at an odd one. The
+        prefix was counted free, so a one-byte shift earlier in the segment moved 1 clk x the call's executions between sites (jpeg_fixed
+        +172, jpeg_single -170 clk on #8545 with the same code). Each pad is a clock, and `layout_clocks` has neither."""
         with tempfile.TemporaryDirectory() as name:
             directory = Path(name)
             even = icount.run(farcall(directory, "", "    nop\n"), None, directory, whole=True)
             odd = icount.run(farcall(directory, "    db 3Eh\n", ""), None, directory, whole=True)
         self.assertEqual((even.region.pad_nops, odd.region.pad_nops), (1, 0))
-        self.assertEqual(even.region.layout_clocks, odd.region.layout_clocks, "the nop is the only difference between the layouts")
+        self.assertEqual(even.region.layout_clocks, odd.region.layout_clocks, "the pad is the only difference between the layouts")
+        self.assertEqual((even.region.pad_clocks, odd.region.pad_clocks), (1, 1))
 
 
 if __name__ == "__main__":

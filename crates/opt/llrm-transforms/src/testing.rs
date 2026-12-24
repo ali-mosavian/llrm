@@ -174,7 +174,7 @@ pub struct Tuned {
     pub index_iv_width: Option<u32>,
     /// `Tti::unswitch_threshold_override`.
     pub unswitch_threshold: Option<i64>,
-    /// `Tti::sinks_unused_invariants`.
+    /// `Tti::invariant_sink` is `Always`, else `Never`.
     pub sinks_invariants: bool,
     /// `ctlz` costs one unit, as on a target with a count-leading-zeros
     /// instruction.
@@ -328,11 +328,11 @@ impl llrm_mir::tti::Tti for Flagged {
         self.phiopt_one_statement
     }
 
-    fn sinks_unused_invariants(
+    fn invariant_sink(
         &self,
         _for_size: bool,
-    ) -> bool {
-        self.sinks_invariants
+    ) -> tti::InvariantSink {
+        if self.sinks_invariants { tti::InvariantSink::Always } else { tti::InvariantSink::Never }
     }
 
     fn has_cmov(&self) -> bool {

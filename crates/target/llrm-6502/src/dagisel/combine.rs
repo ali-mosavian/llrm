@@ -55,7 +55,8 @@ impl CombineHooks for MosLateCombines {
         wide == EVT::I16 && narrow == EVT::I8
     }
 
-    /// DEVIATE 6502-SHIFTPAIR-MASK (owner llrm-target-6502, exit 2026-12-31):
+    /// DEVIATE 6502-SHIFTPAIR-MASK (owner llrm-target-6502, exit 2027-03-13,
+    /// measured 2026-12-24 in deviation-card-6502-2026-12-24):
     /// the pin folds `(srl (shl x, c1), c2)` to a mask. Our isel has no cheap
     /// `and (shl x, n)` for the 32-bit constant shift: a 4-iteration
     /// `rol`/`dex`/`bne` loop where the pair stays an outlined `lsr` chain
@@ -130,13 +131,14 @@ impl CombineHooks for MosLateCombines {
 /// `or` (`x << 1` of an argument: 22 B against 8), where the word shift is one
 /// chain of `asl; rol` through A.
 ///
-/// DEVIATE 6502-PAIR-SHIFT (owner 6502, exit 2026-12-31): the pin
-/// legalizes the word into byte lanes before this fold sees it. Measured
-/// 2026-12-01 by pinning the fold (llc 0d2de4a353): no change on the 81
-/// corpus programs at any level; `word_shift.rs` goes from 8 B to 17 B for
-/// `x << 1` and 11 B to 21 B for `x << 2` at -O2 (judge clocks + 3 B, both
-/// worse). Exit: the pin's fold passes `word_shift.rs` and the `lz4`
-/// tests, or the corpus holds a program the two differ on.
+/// DEVIATE 6502-PAIR-SHIFT (owner 6502, exit 2027-03-13, measured 2026-12-24 in
+/// deviation-card-6502-2026-12-24): the pin legalizes the word into byte lanes
+/// before this fold sees it. Measured 2026-12-01 by pinning the fold (llc
+/// 0d2de4a353): no change on the 81 corpus programs at any level;
+/// `word_shift.rs` goes from 8 B to 17 B for `x << 1` and 11 B to 21 B for `x
+/// << 2` at -O2 (judge clocks + 3 B, both worse). Exit: the pin's fold passes
+/// `word_shift.rs` and the `lz4` tests, or the corpus holds a program the two
+/// differ on.
 fn keeps_pair_shift_whole(
     dag: &SelectionDAG,
     shift: SDValue,
@@ -183,7 +185,7 @@ impl CombineHooks for MosCombines {
         wide == EVT::I16 && narrow == EVT::I8
     }
 
-    /// DEVIATE 6502-SHIFTPAIR-MASK (owner llrm-target-6502, exit 2026-12-31):
+    /// DEVIATE 6502-SHIFTPAIR-MASK (owner llrm-target-6502, exit 2027-03-13):
     /// the pin folds `(srl (shl x, c1), c2)` to a mask. Our isel has no cheap
     /// `and (shl x, n)` for the 32-bit constant shift: a 4-iteration
     /// `rol`/`dex`/`bne` loop where the pair stays an outlined `lsr` chain
@@ -431,12 +433,12 @@ fn is_global_address(
 /// where the word subtract made both bytes (`isspace`'s `c >= 9 && c <= 13`,
 /// `adc #255` on the high byte and a borrow chain into the compare).
 ///
-/// DEVIATE SD258 (owner llrm-target-6502, exit 2026-12-31): the pin keeps the
-/// word range check (`foldRangeTest`'s result) for the target to lower; a
-/// target with byte lanes gains the narrower subtract. Not a pin combine.
-/// Measured 2026-12-06, off (an env switch on one binary),
-/// `select_copy_compare_range`: +5 B and +511 clk at every level; the 81
-/// programs do not move.
+/// DEVIATE SD258 (owner llrm-target-6502, exit 2027-03-13, measured 2026-12-24
+/// in deviation-card-6502-2026-12-24): the pin keeps the word range check
+/// (`foldRangeTest`'s result) for the target to lower; a target with byte lanes
+/// gains the narrower subtract. Not a pin combine. Measured 2026-12-06, off (an
+/// env switch on one binary), `select_copy_compare_range`: +5 B and +511 clk at
+/// every level; the 81 programs do not move.
 fn range_on_low_byte(
     dag: &mut SelectionDAG,
     node: SDValue,
@@ -762,13 +764,14 @@ fn word_with_loaded_byte(
 /// outside lets `out + (0 - w)` be `out - w`, one borrow chain over the two
 /// loaded bytes, not a negation chain and an add chain (lz4 -O2 335 -> 320 B).
 ///
-/// DEVIATE 6502-NEG-SHIFT (owner 6502, exit 2026-12-31): the
-/// pin's legalizer splits the narrowed form into byte lanes and combines
-/// them; the word stays whole here (see [`word_with_loaded_byte`]). Measured
-/// 2026-12-01 by pinning the fold (llc 0d2de4a353): no change on the 81
-/// corpus programs at any level; the lz4 exit test goes from 312 B to 322 B
-/// and `back_offset.rs` from one subtract chain to 2 `adc` (38 B). Exit: the
-/// pin's fold passes both tests, or the corpus holds a program they differ on.
+/// DEVIATE 6502-NEG-SHIFT (owner 6502, exit 2027-03-13, measured 2026-12-24 in
+/// deviation-card-6502-2026-12-24): the pin's legalizer splits the narrowed
+/// form into byte lanes and combines them; the word stays whole here (see
+/// [`word_with_loaded_byte`]). Measured 2026-12-01 by pinning the fold (llc
+/// 0d2de4a353): no change on the 81 corpus programs at any level; the lz4 exit
+/// test goes from 312 B to 322 B and `back_offset.rs` from one subtract chain
+/// to 2 `adc` (38 B). Exit: the pin's fold passes both tests, or the corpus
+/// holds a program they differ on.
 fn negated_high_byte_minus(
     dag: &mut SelectionDAG,
     node: SDValue,

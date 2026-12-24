@@ -230,6 +230,7 @@ struct Memos {
     machined: Memo<Machined>,
     staged: Memo<Staged>,
     routed: Memo<Routed, Route>,
+    encodings: crate::backend::objbuild::Encodings,
 }
 
 /// All that the machine phases start from, besides what they log as read
@@ -269,6 +270,12 @@ pub fn memoized<T>(compile: impl FnOnce() -> T) -> T {
     let made = llrm_transforms::reuse::memoized(compile);
     MEMO.with(|memo| memo.replace(outer));
     made
+}
+
+/// `with` the encodings the running compile keeps; none outside [`memoized`].
+pub(crate) fn with_encodings<T>(with: impl FnOnce(Option<&crate::backend::objbuild::Encodings>) -> T) -> T {
+    let memos = MEMO.with(|memo| memo.borrow().clone());
+    with(memos.as_deref().map(|memos| &memos.encodings))
 }
 
 /// What a module's functions are keyed by: their texts, what is around them

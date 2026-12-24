@@ -140,6 +140,7 @@ pub const AT_DEFAULT: &[(&str, &str)] = &[
     ("direct_store", "0: an absolute store is priced as any store (unmeasured, open)"),
     ("ext_tsp_for_size", "Off: the pin ships -apply-ext-tsp-for-size off"),
     ("native_bits", "0: a price is for the operation as the type has it, as on every target but the 6502"),
+    ("address_index", "0: an indexed `lea` is priced as `address` (unmeasured, open)"),
     ("address_dword", "m68k states no address-size prefix; the price is `address` alone"),
     ("address_third", "same"),
     ("return_pops", "the caller pops its arguments"),

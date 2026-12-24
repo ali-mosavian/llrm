@@ -495,7 +495,7 @@ thread_local! {
 /// value counts where it is defined, where it is read first (a live-in, in
 /// the preheader), and not again where the read is its last.
 ///
-/// DEVIATE ML1 (owner x86-m32, exit 2026-12-31): the pin's walk is of the
+/// DEVIATE ML1 (owner x86-m32, exit 2027-03-31): the pin's walk is of the
 /// instructions as `Hoist` leaves them; here the pressure of a loop is counted
 /// ahead of its hoists, once, and a hoist adds its cost to every block
 /// (`UpdateBackTraceRegPressure`), as the pin does: counting again after each

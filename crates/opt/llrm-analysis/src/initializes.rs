@@ -342,11 +342,11 @@ pub(crate) struct Accessed {
 /// constant-length `memset`/`memcpy`/`memmove`; None (the whole pointee) for
 /// any other use, an interposable definition or a parameter that is not used.
 ///
-/// DEVIATE I3 (owner anyisa, exit 2026-12-31: ask upstream or drop): LLVM
-/// states only the must-write bytes (`inferInitializes`,
-/// FunctionAttrs.cpp:1118), and its `BasicAAResult::getModRefInfo(Call, Loc)`
-/// takes a pointer argument as `getForArgument`, the whole object when the
-/// callee is not sized
+/// DEVIATE I3 (owner anyisa, exit 2027-03-31, checked 2026-12-24, card
+/// docs/working/deviation-card-m16-unmeasured-2026-12-24.md): LLVM states only
+/// the must-write bytes (`inferInitializes`, FunctionAttrs.cpp:1118), and its
+/// `BasicAAResult::getModRefInfo(Call, Loc)` takes a pointer argument as
+/// `getForArgument`, the whole object when the callee is not sized
 /// (<https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Analysis/BasicAliasAnalysis.cpp>,
 /// the "Refine the modref info for argument memory" loop). The may-access
 /// ranges narrow that loop to the bytes the callee body touches.

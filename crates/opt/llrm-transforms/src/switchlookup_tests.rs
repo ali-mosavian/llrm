@@ -676,3 +676,29 @@ fn test_a_table_is_aligned_as_one_of_its_cells() {
     let words = [70000, 14, 15, 920, 65, 35, 89, 790, 32, 38, 46, 260];
     assert!(aligned("i32", &words).ends_with("], align 4"), "{}", aligned("i32", &words));
 }
+
+/// A switch that a later check left as it was had asked for the size trial's
+/// switch and noted a table: the trial's build ran its function's pipeline
+/// again, for the same code.
+#[test]
+fn a_switch_that_stays_one_asks_for_no_trial() {
+    let cases: Vec<(i128, i128)> =
+        (0..12).map(|at| (at, [3, 14, 15, 92, 65, 35, 89, 79, 32, 38, 46, 26][at as usize])).collect();
+    let text = diamond("i32", &cases, 1).replace("(i32 %x) {", "(i32 %x) optsize {");
+    let mut tti = X86::of_cpu("i486").expect("a cpu");
+    tti.tuning.switch_lookup_trial_at_size = true;
+    let layout = DataLayout::parse("e-p:32:32-i64:32-n8:16:32").expect("a layout");
+    let asked = |options: &Options| {
+        let mut module = parsed(&text);
+        let outer = Outer::of(&module, None);
+        let spec = Speculation { tti: &tti, layout: &layout, outer: &outer };
+        let mut declared = Declared::of(&module);
+        let (context, function) = module.function_mut("f").expect("@f");
+        let (_, read, _) = crate::trial::observed(|| simplified_with(options, context, &spec, &mut declared, function));
+        declared.place(&mut module).expect("the declarations are placed");
+        let built = printed(&module).contains("switch.table");
+        (built, read != 0, crate::trial::take_lookup_tables())
+    };
+    assert_eq!(asked(&Options::L1438), (true, true, 1), "premise: the late slot builds the table");
+    assert_eq!(asked(&Options::L1682), (false, false, 0));
+}

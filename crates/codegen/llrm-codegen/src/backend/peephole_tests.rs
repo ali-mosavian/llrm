@@ -1258,9 +1258,10 @@ fn test_affine_address_is_a_word_lea_where_the_sum_is_a_real_mode_address() {
         // CX names no word address: the dword form `lea ax,[ecx-4]`, which the
         // 486 prices at its two clocks and a prefix, as the pair.
         ("not an address register", RegId::CX, ("sub", im(4, 2)), vec!["lea", "call"], RegId::ECX, RegId::None, -4),
-        // Two index registers are no word address either: the dword form, `lea
-        // ax,[esi+edi]`, in the pair's bytes and clocks.
-        ("two indexes", RegId::SI, ("add", rl(RegId::DI, 2)), vec!["lea", "call"], RegId::ESI, RegId::EDI, 0),
+        // Two index registers are no word address either, and the dword
+        // form `lea ax,[esi+edi]` is the pair's 4 bytes at 3 clocks: prefix and
+        // index.
+        ("two indexes", RegId::SI, ("add", rl(RegId::DI, 2)), vec!["mov", "add", "call"], RegId::None, RegId::None, 0),
     ] {
         let ax = rl(RegId::AX, 2);
         let insns = vec![
@@ -6149,6 +6150,41 @@ fn a_shuttle_does_not_rename_a_register_that_is_the_shift_count() {
     let input = body("count", 1, vec![block(1, insns, vec![]).into()]);
 
     assert_eq!(shuttles(rules(), &input), input);
+}
+
+/// `mov cx,ax; add cx,ax; mov si,cx` kept its third instruction: a copy the
+/// allocator left goes back into an `lea` that made the value, not into a tied
+/// pair, and a BASIC program at -Os grew 2 bytes when the pair was the cheaper.
+#[test]
+fn tied_work_is_done_in_the_register_its_result_is_copied_to() {
+    let (ax, cx, si) = (rl(RegId::AX, 2), rl(RegId::CX, 2), rl(RegId::SI, 2));
+    let made = |operand: &Loc, last: &Loc| {
+        let finish = Insn {
+            reads_complete: true,
+            ..insn(5, Some((5, 5)), Some(sem(Operation::Return, "ret", vec![], vec![])), vec![], vec![])
+        };
+        let insns = vec![
+            point(1, sem(Operation::Move, "mov", vec![cx.clone()], vec![ax.clone()]), vec![2], vec![1]),
+            point(
+                2,
+                sem(Operation::Binary, "add", vec![cx.clone()], vec![cx.clone(), operand.clone()]),
+                vec![3],
+                vec![2, 1],
+            ),
+            point(3, sem(Operation::Move, "mov", vec![si.clone()], vec![cx.clone()]), vec![4], vec![3]),
+            point(4, sem(Operation::Compare, "cmp", vec![], vec![last.clone(), im(0, 2)]), vec![], vec![4]),
+            Arc::new(finish),
+        ];
+        let input = body("deliver", 1, vec![block(1, insns, vec![]).into()]);
+        let after = shuttles(rules(), &input);
+        (after != input, whats(&after.insns()).iter().map(|what| what.dests.clone()).collect::<Vec<_>>())
+    };
+
+    let (changed, dests) = made(&ax, &si);
+    assert!(changed);
+    assert_eq!(dests[..2], [vec![si.clone()], vec![si.clone()]]);
+    assert!(!made(&si, &si).0, "the operation reads the copy's destination");
+    assert!(!made(&ax, &cx).0, "the first register is read after the copy");
 }
 
 /// A block and its successor, which compares first: of the flags, only what

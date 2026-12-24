@@ -1705,8 +1705,9 @@ pub(crate) fn try_inserts(
 /// `isGatherShuffledEntry`, the whole-vector case: a gather of the scalars a
 /// bundle of the tree has, in its order, is that bundle's vector (the bundle
 /// may have been made after the gather: the tree is walked depth first, and
-/// stops at `MAX_DEPTH`). DEVIATE SLP8 (owner midend, exit 2026-12-31): a
-/// bundle in another order, or only some of whose scalars the gather reads,
+/// stops at `MAX_DEPTH`). DEVIATE SLP8 (owner midend, exit 2027-03-31, checked
+/// 2026-12-24, card docs/working/deviation-card-m16-unmeasured-2026-12-24.md):
+/// a bundle in another order, or only some of whose scalars the gather reads,
 /// stays a gather. Reusing a permuted one changed no byte of the C corpus or
 /// QB on x86-64 at -O2/-O3 (2026-12-07).
 fn share_gathers(entries: &mut Vec<Entry>) {
@@ -2482,11 +2483,11 @@ pub(crate) fn cost_kind(function: &Function) -> CostKind {
 /// tree with a poor-throughput operation (`fdiv`, `sdiv`:
 /// `bypassesInstCountCheck`) stands where it is profitable.
 ///
-/// DEVIATE SLP-INSTCOUNT (owner anyisa, exit 2026-12-31): no
+/// DEVIATE SLP-INSTCOUNT (owner anyisa, exit 2027-03-31, checked 2026-12-24,
+/// card docs/working/deviation-card-m16-unmeasured-2026-12-24.md): no
 /// fused-multiply-add, min/max or non-vectorizable call adjustments of the
 /// scalar count, no reversed-gather or copyable counts, and no trim of the
-/// splat roots the pin drops to fit the budget; the poor-throughput test is the
-/// divide opcodes.
+/// subtrees the pin drops to fit the budget.
 fn is_divide_op(op: BinaryOp) -> bool {
     matches!(
         op,

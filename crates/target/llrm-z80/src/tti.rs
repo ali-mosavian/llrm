@@ -179,11 +179,11 @@ impl Tti for Z80Tti {
     /// DEVIATE SINKINV-Z80 (owner x86-m64, exit 2027-03-13, row SINKINV-Z80):
     /// the pin's `sinkUnusedInvariants` (IndVarSimplify.cpp L2201) makes the
     /// public corpus 1,183 B larger at z80 (-Os +375 B, 8 programs).
-    fn sinks_unused_invariants(
+    fn invariant_sink(
         &self,
         _for_size: bool,
-    ) -> bool {
-        false
+    ) -> InvariantSink {
+        InvariantSink::Never
     }
 
     /// DEVIATE COMMON-INSTS-O1 (owner m68k, exit 2027-03-13, row

@@ -651,13 +651,13 @@ pub trait CombineHooks {
         false
     }
 
-    /// DEVIATE SD257 (owner llrm-target-6502, exit 2026-12-31; measured
-    /// 2026-12-06, off on the 6502: word_compares +35 B and +7,894 clk at
-    /// every level, the only program that moves in 81):
-    /// `ShrinkDemandedOp` sizes the narrow type by the bits that are
-    /// demanded and not known zero, not by the demanded bits alone (the
-    /// pin). Off elsewhere: x86-64 `div_constants_short` +80 B (the
-    /// narrowed `imul` loses its fusion).
+    /// DEVIATE SD257 (owner llrm-target-6502, exit 2027-03-13, measured
+    /// 2026-12-24 in deviation-card-6502-2026-12-24; measured 2026-12-06,
+    /// off on the 6502: word_compares +35 B and +7,894 clk at every level,
+    /// the only program that moves in 81): `ShrinkDemandedOp` sizes the
+    /// narrow type by the bits that are demanded and not known zero, not by
+    /// the demanded bits alone (the pin). Off elsewhere: x86-64
+    /// `div_constants_short` +80 B (the narrowed `imul` loses its fusion).
     fn known_zero_narrowing(&self) -> bool {
         false
     }
@@ -2669,12 +2669,12 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
     /// operands, `sext (setcc x, y)` is the compare made at the sext's own type
     /// (or at the matching integer vector, then resized).
     ///
-    /// DEVIATE FS1 (owner translate, exit 2026-12-31: translated or measured
-    /// and dropped): the pin's vector arm for a compare whose operands are
-    /// free to extend (constants, simple loads), and `SimplifySelectCC`
-    /// ahead of the closing select, are not translated. A scalar `sext
-    /// (setcc x, y)` is `select (setcc x, y), -1,
-    /// 0` ([`Self::sext_setcc_as_select`]).
+    /// DEVIATE FS1 (owner translate, exit 2027-03-24, checked 2026-12-24, card
+    /// docs/working/deviation-card-x87-structural-2026-12-24.md): the pin's
+    /// vector arm for a compare whose operands are free to extend
+    /// (constants, simple loads), and `SimplifySelectCC` ahead of the
+    /// closing select, are not translated. A scalar `sext (setcc x, y)` is
+    /// `select (setcc x, y), -1, 0` ([`Self::sext_setcc_as_select`]).
     fn fold_sext_setcc(
         &mut self,
         node: SDValue,

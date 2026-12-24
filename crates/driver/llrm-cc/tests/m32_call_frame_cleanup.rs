@@ -13,10 +13,18 @@ fn listing(
     test: &str,
     source: &str,
 ) -> String {
+    compiled(test, "-Os", source)
+}
+
+fn compiled(
+    test: &str,
+    level: &str,
+    source: &str,
+) -> String {
     let dir = scratch::dir(&format!("cfcleanup-{test}"));
     std::fs::write(dir.join("a.c"), source).unwrap();
     let run = tools::cc("x86_32-linux")
-        .args(["-Os", "-m32", "-w", "-S", "-o"])
+        .args([level, "-m32", "-march=i486", "-w", "-S", "-o"])
         .arg(dir.join("a.s"))
         .arg(dir.join("a.c"))
         .output()
@@ -70,4 +78,21 @@ fn m32_os_pushes_that_pad_every_call_lose_to_the_aligned_area() {
     let fire = body(&text, "fire");
     assert!(!fire.iter().any(|line| line.starts_with("push")), "{fire:#?}");
     assert_eq!(fire.iter().filter(|line| line.starts_with("sub esp")).count(), 1, "{fire:#?}");
+}
+
+/// With the 486's `pop` at its one clock, a pushed argument and its `pop ecx`
+/// were fewer bytes than the reserved area's `mov [esp], r`, and won at speed:
+/// one instruction more a call in 160 of 161 programs.
+#[test]
+fn m32_at_speed_a_one_word_call_stores_into_the_reserved_area() {
+    let text = compiled(
+        "speed",
+        "-O2",
+        "void g(int);\n\
+         void s(int *);\n\
+         void hot(int n) { int x; s(&x); for (int i = 0; i < n; i++) { g(i); g(i + x); } }\n",
+    );
+    let hot = body(&text, "hot");
+    assert!(!hot.contains(&"pop ecx"), "{hot:#?}");
+    assert!(hot.iter().any(|line| line.starts_with("mov dword ptr [esp], ")), "{hot:#?}");
 }

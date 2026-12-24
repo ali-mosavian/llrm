@@ -92,6 +92,7 @@ movzx        =   =
 setcc        =   =
 cdq          =   =
 lea          =   =
+lea_index    =   =
 imul_r32     =   = 
 imul_m32     =   = 
 mul_r32      =   = 
@@ -178,6 +179,7 @@ movzx        =   =
 setcc        =   =
 cdq          =   =
 lea          =   =
+lea_index    =   =
 imul_r32     =   = 
 imul_m32     =   = 
 mul_r32      =   = 

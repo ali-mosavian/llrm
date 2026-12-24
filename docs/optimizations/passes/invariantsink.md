@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/invariantsink.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/invariantsink.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/invariantsink.rs sha256:9797cda46696f42e3f445e0e9cfb744162c9745b1b440fb42cfb1790fa531f75 -->
+<!-- src: crates/opt/llrm-transforms/src/invariantsink.rs sha256:fcf10801f8be8e378b640ca73b0db016ec7146e821e24fa87d242776e85444e3 -->
 
 # invariantsink
 
@@ -16,6 +16,10 @@ walk is backwards, so a chain of such values moves together.
 A counter's increment that an inner loop's preheader holds is such a value:
 only the outer latch reads it, and it moves there instead of living across
 the inner loop.
+
+Sinking trades the result's life across the loop for its operands' lives.
+Under `InvariantSink::Guarded` a chain stays where its operands would
+start to cross the loop, unless they are fewer than the results that stop.
 
 ```text
  outer:  %i.next = add %i, 1           outer:  br label %inner

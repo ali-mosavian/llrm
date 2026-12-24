@@ -1767,7 +1767,38 @@ fn a_body_is_told_apart_by_a_digest_that_agrees_with_its_text_and_prints_nothing
     assert!(made <= 40, "a digest of 300 instructions made {made} allocations");
     let before = counted::made();
     let _ = print::body(&module.context, function);
-    assert!(counted::made() - before > 300, "premise: printing allocates a string a line");
+    assert!(counted::made() > before, "premise: allocations are counted");
+}
+
+/// Printing a function made a string of each operand, type and instruction and
+/// copied each into the next: 3% of an m32 -Os compile, whose trials key their
+/// functions by their texts.
+#[test]
+fn printing_an_instruction_allocates_no_string() {
+    let printed = |count: usize| {
+        let body: String = (0..count)
+            .map(|at| {
+                format!(
+                    "  %p{at} = getelementptr inbounds [4 x i32], ptr %p, i32 0, i32 {at}\n  \
+                     %v{at} = load i32, ptr %p{at}, align 4\n  %{at} = add nsw i32 %v{at}, 7\n  \
+                     %c{at} = call i32 @g(i32 noundef %{at}, ptr @t)\n  store i32 %c{at}, ptr %p{at}, align 4\n"
+                )
+            })
+            .collect();
+        let text = format!(
+            "@t = external global i32\n\ndeclare i32 @g(i32 noundef, ptr)\n\n\
+             define void @f(ptr %p) {{\nentry:\n{body}  ret void\n}}\n"
+        );
+        let module = parse::module(&text).expect("parses");
+        let before = counted::made();
+        let functions = print::functions(&module);
+        let made = counted::made() - before;
+        assert_eq!(functions[0].1, &text[text.find("define").expect("a function")..]);
+        made
+    };
+    // The text and its tables of names grow by doubling.
+    let (short, long) = (printed(8), printed(512));
+    assert!(long < short + 60, "{short} allocations for 40 instructions, {long} for 2560");
 }
 
 /// `undef` was a word MIR did not read: a function returning it was refused.

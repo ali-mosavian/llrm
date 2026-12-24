@@ -32,7 +32,7 @@
 //! 5. `exitsink::sunk`: final updates only exit phis read move to the exits.
 //!    `invariantsink::sunk` (`sinkUnusedInvariants`): a loop preheader's values
 //!    the loop does not read move to its exit, unless the target opts out
-//!    (`Tti::sinks_unused_invariants`).
+//!    (`Tti::invariant_sink`).
 //!
 //! # Example
 //! Step 1, the widening, on `for (unsigned short i = 0; i < n; ++i) a[i] = 1`
@@ -110,6 +110,7 @@
 use llrm_analysis::cfg;
 use llrm_analysis::scev::analysis::{ScevSession, Scevs};
 use llrm_mir::passes::{self, Analyses, FunctionPass, PreservedAnalyses};
+use llrm_mir::tti::InvariantSink;
 
 use crate::dead;
 
@@ -331,10 +332,11 @@ impl FunctionPass for IndVars {
         let loops = &shape.loops;
         let sunk = crate::exitsink::sunk(unit.function, loops);
         // `sinkUnusedInvariants`, the last step of the pin's run; a target may
-        // opt out (`Tti::sinks_unused_invariants`).
-        let sunk = outer.target().tti().is_some_and(|tti| tti.sinks_unused_invariants(self.size))
-            && crate::invariantsink::sunk(unit.context, outer.callees(), &outer.globals, unit.function, loops)
-            || sunk;
+        // guard it or opt out (`Tti::invariant_sink`).
+        let policy = outer.target().tti().map_or(InvariantSink::Never, |tti| tti.invariant_sink(self.size));
+        let sunk =
+            crate::invariantsink::sunk(unit.context, outer.callees(), &outer.globals, unit.function, loops, policy)
+                || sunk;
         // The pin deletes what an edit stopped reading as it goes; a sweep of
         // the function (0.8 M Ir on d_faces' largest body) found the same.
         let dead = (floats
