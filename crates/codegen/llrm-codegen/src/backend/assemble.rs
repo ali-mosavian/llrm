@@ -1735,24 +1735,12 @@ fn selected(
                 .map(|(at, bytes)| (*at, *bytes))
                 .chain(body.call_pops.iter().map(|(at, bytes)| (*at, *bytes)))
                 .collect(),
-            // Tuned for size any inline code keeps the frame register until
-            // masm has compared the two forms; x87 register operations alone
-            // do not otherwise, nor at size where the target says its
-            // register allocation is the only form
-            // (`register_inline_frees_frame_at_size`).
-            if target.cpu.size && !target.cpu.register_inline_frees_frame_at_size {
-                !inline.is_empty()
-            } else {
-                inline
-                    .iter()
-                    .any(
-                        |(at, bytes)| !crate::backend::framefree::inline_frame_free(
-                            u32::from(body.bits),
-                            target.basic,
-                            inline_places.get(at),
-                        ) && !crate::backend::framefree::register_operations_only(bytes),
-                    )
-            },
+            // x87 and SSE register operations alone leave the frame register
+            // free, as in the pin.
+            inline.iter().any(|(at, bytes)| {
+                !crate::backend::framefree::inline_frame_free(u32::from(body.bits), target.basic, inline_places.get(at))
+                    && !crate::backend::framefree::register_operations_only(bytes)
+            }),
             false,
             landing.is_some(),
         ) {
