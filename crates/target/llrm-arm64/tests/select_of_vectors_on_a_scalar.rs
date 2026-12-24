@@ -5,6 +5,9 @@
 
 use std::process::Command;
 
+#[path = "support/cross_tools.rs"]
+mod cross_tools;
+
 const HEAD: &str = "target triple = \"aarch64-unknown-linux-gnu\"\n\
 target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32\"\n";
 
@@ -62,11 +65,7 @@ fn a_select_of_vectors_stores_the_arm_its_condition_names() {
     let (ir, c, object, program) = (dir.join("r.ll"), dir.join("d.c"), dir.join("r.o"), dir.join("r"));
     std::fs::write(&ir, module()).unwrap();
     run_command(Command::new(env!("CARGO_BIN_EXE_llrm-arm64-llc")).args(["-O1", "-o"]).arg(&object).arg(&ir));
-    for (tool, package) in [("aarch64-linux-gnu-gcc", "gcc-aarch64-linux-gnu"), ("qemu-aarch64", "qemu-user")] {
-        if Command::new(tool).arg("--version").output().is_err() {
-            panic!("environment fault: {tool} is missing; build it with `apt install {package}`");
-        }
-    }
+    cross_tools::require();
     let mut driver = String::from("#include <stdio.h>\n#include <string.h>\n");
     let mut checks = String::new();
     for (at, &(_, size, lanes)) in CASES.iter().enumerate() {
