@@ -478,11 +478,14 @@ pub fn estimate_weighted(
     // a step ladder (`INC16`, `INC32`, `DEC16`, `DEC32`, a pair `PSUB`) steps
     // the byte above only when the one below wrapped, one run in 256: a branch
     // to its label (`_pa<N>`, `_pa<N>_<k>`) is taken, and the lines it skips
-    // do not run
+    // do not run. A label among them is another way in: the branch enters a
+    // loop whose last step stands at its head, and skips nothing
     let mut skipped = vec![false; lines.len()];
     let mut leaves = vec![false; lines.len()];
     for (at, &(runs_on, target)) in flow.iter().enumerate() {
-        if let Some(to) = target.filter(|&to| runs_on && to > at && is_step_label(lines[to])) {
+        let own =
+            |to: usize| lines[at + 1..to].iter().all(|line| !line.trim_end().ends_with(':') || is_step_label(line));
+        if let Some(to) = target.filter(|&to| runs_on && to > at && is_step_label(lines[to]) && own(to)) {
             leaves[at] = true;
             skipped[at + 1..to].fill(true);
         }
@@ -540,7 +543,10 @@ pub fn estimate_weighted(
         if skipped[at] {
             continue;
         }
-        let called = routines.iter().find(|(name, _)| mnemonic == "jsr" && operand.trim() == *name).map_or(0, |r| r.1);
+        let called = routines
+            .iter()
+            .find(|(name, _)| matches!(mnemonic, "jsr" | "jmp") && operand.trim() == *name)
+            .map_or(0, |r| r.1);
         out.cycles += (u64::from(cost.cycles + taken) + called)
             * block.zip(weight_of).map_or_else(|| 10u64.pow(depth[at].min(3)), |(block, weight_of)| weight_of(block));
     }

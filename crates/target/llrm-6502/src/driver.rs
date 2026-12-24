@@ -1381,9 +1381,8 @@ pub fn alternative_pays(
     kept: (u64, u64),
     strict_at_o1: bool,
 ) -> bool {
-    let judged = |(clocks, bytes): (u64, u64)| {
-        (clocks + u64::from(crate::routines::judge_clocks_per_byte()) * bytes, clocks)
-    };
+    let judged =
+        |(clocks, bytes): (u64, u64)| (clocks + u64::from(crate::routines::judge_clocks_per_byte()) * bytes, clocks);
     match level {
         Level::O2 | Level::O3 => judged(alt) < judged(kept),
         Level::O1 if strict_at_o1 => alt.0 <= kept.0 && alt.1 <= kept.1 && alt != kept,
