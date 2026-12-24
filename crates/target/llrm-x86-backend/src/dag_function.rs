@@ -1082,7 +1082,7 @@ fn selected_in(
     // narrower than the widest native integer (m16), -Os keeps `imul` as well:
     // the chains grow its objects (27 of 175 by 3550 B, tests/run/c -Os).
     let bytes_beat_clocks = cpu.size && layout.pointer(0).bits < layout.largest_legal_integer();
-    // SD446: a target that trades bytes for clocks at speed prices a constant
+    // SD446-MUL-M16: a target that trades bytes for clocks at speed prices a constant
     // multiply by its block's frequency (the IR one: no machine block exists
     // before selection).
     let mul_rate =
