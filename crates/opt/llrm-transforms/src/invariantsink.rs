@@ -26,12 +26,13 @@
 //! # Example
 //! From unit test `test_an_increment_only_the_latch_reads_moves_there`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use llrm_analysis::cfg::{self, Around};
 use llrm_analysis::effects::Declarations;
 use llrm_analysis::graph::loops::Loop;
 use llrm_mir::context::Context;
+use llrm_mir::dense::{IdMap, IdSet};
 use llrm_mir::edit::Position;
 use llrm_mir::memory::{self, Callees};
 use llrm_mir::module::{BlockId, Function, InstId, Operand, ValueDef, ValueId};
@@ -77,7 +78,7 @@ fn sunk_from(
     // The candidates, in the order they move: backwards, so a value only
     // candidates read is one too.
     let mut moving: Vec<InstId> = Vec::new();
-    let mut moved: BTreeSet<InstId> = BTreeSet::new();
+    let mut moved: IdSet<InstId> = IdSet::new();
     // The last is the terminator.
     for &inst in held.iter().rev().skip(1) {
         let opcode = &function.instruction(inst).opcode;
@@ -136,11 +137,11 @@ fn reached(
     function: &Function,
     exit: BlockId,
     stop: Option<BlockId>,
-) -> BTreeSet<i64> {
-    let mut seen = BTreeSet::new();
+) -> IdSet<BlockId> {
+    let mut seen = IdSet::new();
     let mut work = vec![exit];
     while let Some(block) = work.pop() {
-        if Some(block) != stop && seen.insert(cfg::id(block)) {
+        if Some(block) != stop && seen.insert(block) {
             work.extend(function.successors(block).iter().copied());
         }
     }
@@ -155,7 +156,10 @@ fn spared(
     exit: BlockId,
     moving: Vec<InstId>,
 ) -> Vec<InstId> {
-    let places: BTreeMap<InstId, usize> = moving.iter().enumerate().map(|(at, &inst)| (inst, at)).collect();
+    let mut places: IdMap<InstId, usize> = IdMap::new();
+    for (at, &inst) in moving.iter().enumerate() {
+        places.insert(inst, at);
+    }
     let operands = |inst: InstId| {
         function
             .instruction(inst)
@@ -184,24 +188,28 @@ fn spared(
 
     // Whether a use that stays holds `value` across the loop: one in the loop,
     // or one reached from the exit before `value` is computed again.
-    let mut after: BTreeMap<Option<i64>, BTreeSet<i64>> = BTreeMap::new();
+    let mut after: IdMap<BlockId, IdSet<BlockId>> = IdMap::new();
+    let mut after_argument: Option<IdSet<BlockId>> = None;
     let mut holds = |value: ValueId| {
         let stop = defined_by(value).and_then(|def| function.parent(def));
-        let after = after.entry(stop.map(cfg::id)).or_insert_with(|| reached(function, exit, stop));
+        let after = match stop {
+            Some(block) => after.get_or_insert_with(block, || reached(function, exit, stop)),
+            None => after_argument.get_or_insert_with(|| reached(function, exit, stop)),
+        };
         function
             .users(value)
             .iter()
             .any(
                 |one| !places.contains_key(&one.user)
                     && read_at(function, one.user, one.index)
-                        .is_some_and(|at| loop_.body.contains(&cfg::id(at)) || after.contains(&cfg::id(at))),
+                        .is_some_and(|at| loop_.body.contains(&cfg::id(at)) || after.contains(&at)),
             )
     };
-    let mut held: BTreeMap<u32, bool> = BTreeMap::new();
+    let mut held: IdMap<ValueId, bool> = IdMap::new();
     // Per chain: its results read after the loop, each of which stops
     // crossing it, and the operands that start to.
     let mut saved = vec![0; moving.len()];
-    let mut added: Vec<BTreeSet<u32>> = vec![BTreeSet::new(); moving.len()];
+    let mut starts: Vec<(usize, ValueId)> = Vec::new();
     for (at, &inst) in moving.iter().enumerate() {
         let of = root(&mut chain, at);
         if let Some(result) = function.instruction(inst).result
@@ -210,15 +218,21 @@ fn spared(
             saved[of] += 1;
         }
         for value in operands(inst).filter(|&value| candidate(value).is_none()) {
-            if !*held.entry(value.0).or_insert_with(|| holds(value)) {
-                added[of].insert(value.0);
+            if !*held.get_or_insert_with(value, || holds(value)) {
+                starts.push((of, value));
             }
         }
+    }
+    starts.sort_unstable();
+    starts.dedup();
+    let mut added = vec![0; moving.len()];
+    for (of, _) in starts {
+        added[of] += 1;
     }
     let stays: Vec<bool> = (0..moving.len())
         .map(|at| {
             let of = root(&mut chain, at);
-            !added[of].is_empty() && added[of].len() >= saved[of]
+            added[of] > 0 && added[of] >= saved[of]
         })
         .collect();
     moving.into_iter().zip(stays).filter(|&(_, stays)| !stays).map(|(inst, _)| inst).collect()
