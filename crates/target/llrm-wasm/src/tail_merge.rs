@@ -14,13 +14,7 @@
 //! the block it came from. The blocks are renumbered into layout order at the
 //! end (`apply_order`).
 //!
-//! DEVIATE WASM-TM1 (owner wasm, exit 2026-12-31): not in a function with a
-//! personality (try scopes name their blocks), `shouldOptimizeForSize` is the
-//! optimization level (`-Os`, `-Oz`), not the function's attribute, as in
-//! `tail_duplicate`, and instructions are the same only when their memory
-//! operand is too. Ignoring the memory operand moves no wasm32 cell (-O2, -Os),
-//! and no C function has a personality. Exit: the three conditions are the
-//! pin's.
+//! A function with a personality is left alone: WASM-BF1 (`branch_fold`).
 //!
 //! # See also
 //! `BranchFolder::{TailMergeBlocks, TryTailMergeBlocks, ProfitableToMerge}`,
@@ -34,7 +28,7 @@ use llrm_spike_mf::tailmerge::{Exits, TailMergeFunction, tail_merge_blocks};
 use crate::branch_fold::reversed;
 use crate::dagisel::generated::ids::opcode as op;
 use crate::dagisel::generated::instrinfo::{desc, flag};
-use crate::mir::{Function, Inst, Operand};
+use crate::mir::{Function, Inst, Mem, Operand};
 
 fn has(
     inst: &Inst,
@@ -199,7 +193,7 @@ impl TailMergeFunction for Tails<'_> {
         one: &Inst,
         other: &Inst,
     ) -> bool {
-        one.opcode == other.opcode && one.operands == other.operands && one.mem == other.mem
+        one.opcode == other.opcode && one.operands == other.operands
     }
 
     fn hash_inst(
@@ -347,14 +341,19 @@ impl TailMergeFunction for Tails<'_> {
     }
 
     /// `ReplaceTailWithBranchTo`: the block ends before `at` and goes to
-    /// `dest`, by falling into it or by a jump.
+    /// `dest`, by falling into it or by a jump. `mergeCommonTails`: an access
+    /// of the kept tail is ordered where the one it stands for was
+    /// (`cloneMergedMemRefs`).
     fn replace_tail_with_branch_to(
         &mut self,
         block: usize,
         at: usize,
         dest: usize,
     ) {
-        self.f.blocks[block].truncate(at);
+        let dropped = self.f.blocks[block].split_off(at);
+        for (kept, gone) in self.f.blocks[dest].iter_mut().rev().zip(dropped.iter().rev()) {
+            kept.mem = kept.mem.zip(gone.mem).map(|(one, other)| Mem { ordered: one.ordered || other.ordered, ..one });
+        }
         if self.next(block) != Some(dest) {
             self.f.blocks[block].push(Inst::new(op::BR, &[Operand::Block(dest as u32)]));
         }
@@ -469,6 +468,26 @@ mod tests {
         assert!(tail_merge(&mut f, false));
         assert_eq!(consts(&f, 10..13), 3);
         succs_match_code(&f);
+    }
+
+    /// The shared tail of a volatile and a plain store is ordered: the plain
+    /// one's operand would let a later pass move a call over it.
+    #[test]
+    fn a_shared_access_is_ordered_where_either_was() {
+        let store = |ordered: bool| {
+            let mut one = Inst::new(op::STORE_I32_A32, &[Operand::Imm(2), Operand::Imm(0), Operand::Use(0), Operand::Use(1)]);
+            one.mem = Some(Mem { size: 4, align: 4, ordered });
+            one
+        };
+        for ordered in [[true, false], [false, true]] {
+            let mut f = two_arms();
+            for (arm, ordered) in [1, 2].into_iter().zip(ordered) {
+                f.blocks[arm].insert(1, store(ordered));
+            }
+            assert!(tail_merge(&mut f, false));
+            let left: Vec<_> = f.blocks.iter().flatten().filter_map(|inst| inst.mem).map(|mem| mem.ordered).collect();
+            assert_eq!(left, [true], "{ordered:?}");
+        }
     }
 
     /// Rebuilding the predecessors after every edge change called

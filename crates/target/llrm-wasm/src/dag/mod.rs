@@ -230,14 +230,11 @@ pub fn compile_function_with(
     argument_move(&mut f);
     set_p2align_operands(&mut f);
     fix_br_table_defaults(&mut f);
+    // `shouldOptimizeForSize`: the function's attribute.
+    let for_size = matches!(options.level, crate::driver::Level::Os | crate::driver::Level::Oz)
+        || global.and_then(|global| global.function()).is_some_and(|one| one.optimizes_for_size());
     if options.level != crate::driver::Level::O0 {
-        if crate::early_tail_duplicate::early_tail_duplicate(
-            &mut f,
-            matches!(
-                options.level,
-                crate::driver::Level::Os | crate::driver::Level::Oz
-            ),
-        ) {
+        if crate::early_tail_duplicate::early_tail_duplicate(&mut f, for_size) {
             remove_unreachable_blocks(&mut f);
         }
         f.sync_preds();
@@ -267,10 +264,6 @@ pub fn compile_function_with(
     ) {
         crate::spike_coalesce::coalesce(&mut f);
     }
-    let for_size = matches!(
-        options.level,
-        crate::driver::Level::Os | crate::driver::Level::Oz
-    );
     if options.level != crate::driver::Level::O0 {
         // `BranchFolder::OptimizeFunction`: tail merging, then the branches,
         // until neither changes anything.
