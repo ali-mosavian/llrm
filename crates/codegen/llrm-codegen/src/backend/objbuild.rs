@@ -66,6 +66,7 @@
 //! # See also
 //! [`crate::backend::masm`] for the items, `asm` for the encoder.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::rc::Rc;
@@ -557,10 +558,11 @@ fn live_inner(module: &masm::Module) -> Result<masm::Module, Error> {
     }
     let mut reached: BTreeSet<String> =
         module.publics.iter().cloned().chain(module.aliases.iter().map(|alias| alias.target.clone())).collect();
+    let names = Names::of(&module.names);
     for (number, procedure) in module.procedures.iter().enumerate() {
         reached.insert(procedure.name.clone());
         for item in masm::listing(procedure, number)? {
-            for one in _items(regs, &item, &module.names, number, module.object.code_model())? {
+            for one in _items(regs, &item, &names, number, module.object.code_model())? {
                 match one {
                     Encoded::Piece(Piece { fixups, .. }) => {
                         reached.extend(fixups.iter().map(|fixup| _target(&fixup.name).to_owned()));
@@ -1052,7 +1054,7 @@ pub fn _code_by(
     listed: impl for<'p> Fn(&'p masm::Procedure, usize) -> Result<Vec<masm::Item<'p>>, String>,
 ) -> Result<(), Error> {
     _laid(segment, index, module, group, symbols, sizes, pref_align, |procedure, number| {
-        items_encoded(module, procedure, number, &listed(procedure, number)?)
+        Ok(items_encoded(module, procedure, number, &listed(procedure, number)?)?.0)
     })
 }
 
@@ -1075,7 +1077,28 @@ impl Inputs for Listed {
 }
 
 /// A name the module was asked for, and its answer.
-type Asked = ((Space, i64), Option<String>);
+type Asked = ((Space, i64), String);
+
+/// A module's names, as encoding reads them: the only way to one logs it.
+pub struct Names<'a> {
+    names: &'a IndexMap<(Space, i64), String>,
+    asked: RefCell<Vec<Asked>>,
+}
+
+impl<'a> Names<'a> {
+    fn of(names: &'a IndexMap<(Space, i64), String>) -> Self {
+        Self { names, asked: RefCell::default() }
+    }
+
+    fn get(
+        &self,
+        at: (Space, i64),
+    ) -> &'a String {
+        let name = self.names.get(&at).unwrap_or_else(|| panic!("KeyError: ({}, {})", at.0.repr(), at.1));
+        self.asked.borrow_mut().push((at, name.clone()));
+        name
+    }
+}
 
 /// Each procedure's items as a compile's assemblies encoded them.
 pub(crate) type Encodings = Memo<Rc<Vec<Encoded>>, Asked, Listed>;
@@ -1091,8 +1114,7 @@ fn encoded(
         #[cfg(test)]
         ENCODED.with(|count| count.set(count.get() + 1));
         let items = masm::listing(procedure, number).map_err(|error| error.0)?;
-        let asked = items.iter().flat_map(|item| asked(module, item)).collect();
-        Ok::<_, String>((items_encoded(module, procedure, number, &items)?, asked))
+        items_encoded(module, procedure, number, &items)
     };
     crate::backend::assemble::with_encodings(|encodings| {
         // Only a size build is encoded for each trial; another is encoded once.
@@ -1101,7 +1123,7 @@ fn encoded(
         let kept = encodings.lowered(
             &procedure.name,
             key,
-            |(at, was)| module.names.get(at) == was.as_ref(),
+            |(at, was)| module.names.get(at) == Some(was),
             |a, b| a == b,
             || make().map(|(items, asked)| (Rc::new(items), asked)),
         )?;
@@ -1109,42 +1131,19 @@ fn encoded(
     })
 }
 
-/// The names encoding `item` may ask `module` for.
-fn asked<'a>(
-    module: &'a masm::Module,
-    item: &'a masm::Item<'_>,
-) -> impl Iterator<Item = Asked> + 'a {
-    let what = match item {
-        masm::Item::Semantics(what) => Some(what),
-        _ => None,
-    };
-    what.into_iter()
-        .flat_map(|what| what.dests.iter().chain(&what.sources))
-        .filter_map(
-            |one| {
-                let addr = match one {
-                    Loc::Mem(ir::Mem { addr, .. }) | Loc::Address(ir::AddressRef { addr, .. }) => addr.as_ref(),
-                    Loc::Imm(ir::Imm { address, .. }) => address.as_ref(),
-                    _ => None,
-                }?;
-                let at = (addr.space, addr.index);
-                Some((at, module.names.get(&at).cloned()))
-            },
-        )
-}
-
 fn items_encoded(
     module: &masm::Module,
     procedure: &masm::Procedure,
     number: usize,
     items: &[masm::Item],
-) -> Result<Vec<Encoded>, String> {
+) -> Result<(Vec<Encoded>, Vec<Asked>), String> {
+    let names = Names::of(&module.names);
     let mut made = Vec::with_capacity(items.len());
     for item in items {
-        let one = _items(module.registers, item, &module.names, number, module.object.code_model());
+        let one = _items(module.registers, item, &names, number, module.object.code_model());
         made.extend(one.map_err(|error| format!("{}: {error}", procedure.name))?);
     }
-    Ok(made)
+    Ok((made, names.asked.into_inner()))
 }
 
 /// [`_code`], each procedure's encoded items as `encoded` gives them.
@@ -1323,7 +1322,7 @@ fn _table(
 pub fn _items(
     regs: Regs,
     item: &masm::Item,
-    names: &IndexMap<(Space, i64), String>,
+    names: &Names,
     number: usize,
     model: CodeModel,
 ) -> Result<Vec<Encoded>, Unencodable> {
@@ -1398,7 +1397,7 @@ pub fn _part(
 pub fn _encoded(
     regs: Regs,
     what: &Semantics,
-    names: &IndexMap<(Space, i64), String>,
+    names: &Names,
     model: CodeModel,
 ) -> Result<Piece, Unencodable> {
     let relocated = what.sources.iter().any(|one| matches!(one, Loc::Imm(ir::Imm { address: Some(_), .. })));
@@ -1480,9 +1479,7 @@ pub fn _encoded(
             loc
         };
         pack_field(&mut code, at, loc, addend).map_err(|error| Unencodable(error.0))?;
-        let name = names
-            .get(&(addr.space, addr.index))
-            .unwrap_or_else(|| panic!("KeyError: ({}, {})", addr.space.repr(), addr.index));
+        let name = names.get((addr.space, addr.index));
         fixups.insert(at, Fixup::new(at, loc, name.clone()));
     }
     Ok(Piece { code, fixups: fixups.into_values().collect() })
@@ -2780,7 +2777,7 @@ mod tests {
         );
         let names = IndexMap::from_iter([((Space::Segment, 3), "S%".to_owned())]);
 
-        let piece = _encoded(regs, &what, &names, CodeModel::Segmented16).unwrap();
+        let piece = _encoded(regs, &what, &Names::of(&names), CodeModel::Segmented16).unwrap();
 
         let [fixup] = piece.fixups.as_slice() else { panic!("{:?}", piece.fixups) };
         assert_eq!(
@@ -2801,6 +2798,7 @@ mod tests {
         let names =
             IndexMap::from_iter([((Space::External, 3), "sink".to_owned()), ((Space::External, 4), "a".to_owned())]);
 
+        let names = Names::of(&names);
         let piece = _encoded(regs, &what, &names, CodeModel::Flat64).unwrap();
 
         let mut named: Vec<_> = piece.fixups.iter().map(|one| (one.name.as_str(), one.at)).collect();
@@ -2809,6 +2807,9 @@ mod tests {
         assert_eq!(named[0].0, "a");
         assert_eq!(named[1].0, "sink");
         assert_ne!(named[0].1, named[1].1, "both fixups on one field: {named:?}");
+        // What a kept encoding is checked against holds each name it took.
+        let asked: BTreeSet<String> = names.asked.into_inner().into_iter().map(|(_, name)| name).collect();
+        assert!(asked.iter().eq(["a", "sink"]), "{asked:?}");
     }
 
     /// Code was never aligned: every function began where the last ended.
