@@ -660,15 +660,6 @@ impl Plan {
         if !should_build_lookup_table(context, spec, cases.len(), table_size, &result_types, opt_size) {
             return None;
         }
-        // DEVIATE SWITCH-LOOKUP-TRIAL: the table is built in the base compile
-        // and refused in the trial's.
-        if opt_size && spec.tti.switch_lookup_trial_at_size() {
-            if crate::trial::refusing_lookup_tables() {
-                return None;
-            }
-            crate::trial::note_lookup_table();
-        }
-
         if cond_is_index && has_default_results {
             // Grow the table to cover all possible index values to avoid the
             // range check; the default result fills the new holes.
@@ -717,6 +708,17 @@ impl Plan {
         // they may inhibit further optimization.
         if !options.convert_switch_to_lookup_table && (any_tables || any_bit_maps || need_mask) {
             return None;
+        }
+
+        // DEVIATE SWITCH-LOOKUP-TRIAL: the table is built in the base compile
+        // and refused in the trial's. Asked last: a switch that stays one
+        // either way depends on no trial, and gives it nothing to
+        // change.
+        if opt_size && spec.tti.switch_lookup_trial_at_size() {
+            if crate::trial::refusing_lookup_tables() {
+                return None;
+            }
+            crate::trial::note_lookup_table();
         }
 
         Some(Plan {
