@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/indvars.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/indvars.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/indvars.rs sha256:59fa1c4681e87b9b11946e9bc0d8a1c2ae7755f3bee3e2ff92f93fcdb9c6ceb7 -->
+<!-- src: crates/opt/llrm-transforms/src/indvars.rs sha256:a2b4cf1f28f0d8e33f03b066ddbf42af5ff78b2752011f20b9b56ebbfe6b8b64 -->
 
 # indvars
 
@@ -37,7 +37,7 @@ One run is these steps.
 5. `exitsink::sunk`: final updates only exit phis read move to the exits.
    `invariantsink::sunk` (`sinkUnusedInvariants`): a loop preheader's values
    the loop does not read move to its exit, unless the target opts out
-   (`Tti::sinks_unused_invariants`).
+   (`Tti::invariant_sink`).
 
 ## Example
 Step 1, the widening, on `for (unsigned short i = 0; i < n; ++i) a[i] = 1`

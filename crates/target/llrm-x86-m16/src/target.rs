@@ -378,7 +378,7 @@ impl Machine for Dos {
                 // DEVIATE CARRY-SI-M16 (owner x86-m16, exit 2026-12-31): see
                 // Tuning.
                 carry_slot_indexes: false,
-                // DEVIATE RA-CLK (owner x86-m16, exit 2026-12-31): see Tuning.
+                // DEVIATE RA-CLK (owner x86-m16, exit 2027-03-31): see Tuning.
                 address_reference_milliweight: 3000,
                 // DEVIATE SPILL-FOLD (owner x86-m16, review 2027-01-14, exit
                 // 2027-03-13): see Tuning.
@@ -436,7 +436,7 @@ impl Machine for Dos {
                 keep_constant_displacements: true,
                 frame_slot_is_free_base: true,
                 // DEVIATE EXT-LOAD-COST (owner llrm-target-x86-m16, exit
-                // 2026-12-31): see
+                // 2027-03-31): see
                 // `Tuning::ext_load_extra_clocks`.
                 ext_load_extra_clocks: (self.costs.extend - self.costs.load).max(0),
                 lsr_address_fewest_registers: true,
@@ -789,11 +789,12 @@ mod encoding_tests {
     /// bytes): inc + add (5 bytes) lost to the six-byte `lea`.
     #[test]
     fn a_lea_is_priced_at_its_encoding_by_width_and_parts() {
-        use llrm_mir::target::{Machine, three_operand, three_operand_of};
+        use llrm_mir::target::{LeaParts, Machine, three_operand, three_operand_of};
         let sized = super::Dos::default().size_costs();
         let forms = super::address_forms(&sized, 0);
         let price = |width, word| three_operand(&sized, &forms, width, 2, 1, word).expect("a form");
-        let three = three_operand_of(&sized, &forms, 4, 2, 1, false, 3).expect("a form");
+        let three = three_operand_of(&sized, &forms, 4, 2, false, LeaParts { scale: 1, count: 3, indexed: true })
+            .expect("a form");
         assert_eq!((price(2, true), price(4, false), three), (2 * 3, 2 * 5, 2 * 6));
     }
 

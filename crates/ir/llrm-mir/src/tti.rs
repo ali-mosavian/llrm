@@ -742,6 +742,17 @@ impl std::ops::Sub for Saving {
     }
 }
 
+/// What `sinkUnusedInvariants` moves to a loop's exit.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InvariantSink {
+    /// Every value the loop never reads, as the pin.
+    Always,
+    /// Those chains that keep no operand live across the loop, or leave
+    /// fewer values live.
+    Guarded,
+    Never,
+}
+
 /// The target a cost is for.
 pub trait Tti {
     /// The implementation's name, for what reports which target priced a
@@ -824,8 +835,7 @@ pub trait Tti {
     /// `-enable-early-exit-vectorization` (default true in the pin) where the
     /// backend selects what the vector loop makes: a vector `icmp`,
     /// `reduce.or` of an `i1` vector, and `select` and `reduce.umin` of the
-    /// lane numbers. DEVIATE VPEE6, owner x87-cordic-2, exit 2026-12-31: on
-    /// where a port says so; only x86-64 does.
+    /// lane numbers. Every port with vector registers says so.
     fn vectorizes_early_exit(&self) -> bool {
         false
     }
@@ -2026,11 +2036,12 @@ pub trait Tti {
     /// 6502 product link, llc bdecfe9cc0): loop_fusion -506 B and -1,548 clk at
     /// -O2/-O3, -505 B at -Os, the only program it changes. Exit: the pin's
     /// value is no larger on loop_fusion at -Os. DEVIATE WRITEONLY-LATE
-    /// (beyond the pin; owner 6502, exit 2026-12-31, row 6502-INLINE-RATE):
-    /// whether the stores of a global no body loads any more are removed
-    /// after the late unroll as well. The pin's GlobalOpt runs before it,
-    /// so an array the unrolled loops fold every read of keeps its
-    /// stores (loop_fusion -O2 inlined and unrolled: 1,237 B against 133 B).
+    /// (beyond the pin; owner 6502, exit 2027-03-13, measured 2026-12-24 in
+    /// deviation-card-6502-2026-12-24, row 6502-INLINE-RATE): whether the
+    /// stores of a global no body loads any more are removed after the late
+    /// unroll as well. The pin's GlobalOpt runs before it, so an array the
+    /// unrolled loops fold every read of keeps its stores (loop_fusion -O2
+    /// inlined and unrolled: 1,237 B against 133 B).
     fn write_only_after_late_unroll(&self) -> bool {
         false
     }
@@ -2256,8 +2267,9 @@ pub trait Tti {
         0
     }
 
-    /// DEVIATE UNROLL-TRIAL (beyond the pin; owner 6502, exit 2026-12-31): the
-    /// unrolled size, in the unroll units, up to which a loop the threshold
+    /// DEVIATE UNROLL-TRIAL (beyond the pin; owner 6502, exit 2027-03-13,
+    /// measured 2026-12-24 in deviation-card-6502-2026-12-24): the unrolled
+    /// size, in the unroll units, up to which a loop the threshold
     /// refused is unrolled on trial: the function is simplified and priced
     /// whole, and the unroll stays only if it pays. `None`: no trial.
     fn unroll_trial_threshold(&self) -> Option<u32> {
@@ -2288,7 +2300,7 @@ pub trait Tti {
     /// 6502 product link, llc bdecfe9cc0): huffman_decode -37 B at -Os, the
     /// only program it changes. Exit: the pin's value is no larger on
     /// huffman_decode at -Os. DEVIATE UNROLL-PRICED-OS (owner 6502, exit
-    /// 2026-12-31): whether a full unroll that `-Os` admits by the pin's
+    /// 2027-03-13): whether a full unroll that `-Os` admits by the pin's
     /// size estimate (`LoopSize + 1`, counted in IR instructions) is priced
     /// on the backend's bytes as at -O2, so one that adds a byte stays a
     /// loop. The estimate counts the loop's counter and exit test as code
@@ -2316,12 +2328,13 @@ pub trait Tti {
     /// 6502 product link, llc bdecfe9cc0): int64_division -3,099 B at -Os, the
     /// only program it changes. Exit: the pin's value is no larger on
     /// int64_division at -Os. DEVIATE UNROLL-TRIAL-NEST-OS (owner 6502,
-    /// exit 2026-12-31): the same at -Os: an innermost loop the pin refuses
-    /// by `LoopSize + 1` is tried at the cost the analysis finds once the
-    /// trips' constants fold, scaled by the boost the pin gives at -O2 (its
-    /// -Os boost is 100), and kept only if the module is smaller
-    /// (`trial_pays`). A nest the pin unrolls whole at -O2 folds to 62 B
-    /// (int64_division); at -Os it stayed 3,336 B.
+    /// exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24):
+    /// the same at -Os: an innermost loop the pin refuses by `LoopSize + 1`
+    /// is tried at the cost the analysis finds once the trips' constants
+    /// fold, scaled by the boost the pin gives at -O2 (its -Os boost is
+    /// 100), and kept only if the module is smaller (`trial_pays`). A nest
+    /// the pin unrolls whole at -O2 folds to 62 B (int64_division); at -Os
+    /// it stayed 3,336 B.
     fn unroll_trial_analyzed_at_size(&self) -> bool {
         false
     }
@@ -3842,15 +3855,16 @@ pub trait Tti {
         Saving::default()
     }
 
-    /// Whether `IndVarSimplify` runs `sinkUnusedInvariants`. The pin runs it
-    /// on every target and for either goal; z80 opts out (DEVIATE SINKINV-Z80),
-    /// x86-m16 where bytes rank first (DEVIATE SINKINV-M16).
+    /// How `IndVarSimplify` runs `sinkUnusedInvariants`. The pin runs it
+    /// whole on every target and for either goal; z80 opts out (DEVIATE
+    /// SINKINV-Z80), x86-m16 guards it where bytes rank first (DEVIATE
+    /// SINKINV-M16).
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/Scalar/IndVarSimplify.cpp)
-    fn sinks_unused_invariants(
+    fn invariant_sink(
         &self,
         _for_size: bool,
-    ) -> bool {
-        true
+    ) -> InvariantSink {
+        InvariantSink::Always
     }
 
     /// `TargetLowering::preferSelectsOverBooleanArithmetic` of a scalar: the
@@ -3890,11 +3904,12 @@ pub trait Tti {
     /// Whether InstCombine leaves `icmp (udiv X, C), K` alone while the
     /// quotient has another use. The pin folds it into a range test of `X`
     /// on every target (`foldICmpDivConstant`). DEVIATE ICMPDIV-1 (owner 6502,
-    /// exit 2026-12-31): where a divide is a library call, the fold keeps the
-    /// dividend live across it beside the quotient the loop carries. Measured
-    /// 2026-12-01 against the pin's value by a switch (81 programs, 6502
-    /// product link, llc 0d2de4a353): only idioms differs; the pin is 7 B
-    /// smaller at -O1/-Os (bytes decide, so the pin wins there) and slower by
+    /// exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24):
+    /// where a divide is a library call, the fold keeps the dividend live
+    /// across it beside the quotient the loop carries. Measured 2026-12-01
+    /// against the pin's value by a switch (81 programs, 6502 product link,
+    /// llc 0d2de4a353): only idioms differs; the pin is 7 B smaller at
+    /// -O1/-Os (bytes decide, so the pin wins there) and slower by
     /// 24, 2,533 and 102,733 clk at -O1, -O2, -Os: at -O2 the deviation wins
     /// on clocks + 3 B by about 2,500. Exit: the fold is level-gated to the
     /// pin's at -O1/-Os, or the pin ties idioms at -O1.
@@ -4147,7 +4162,8 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-N (owner 6502, exit 2026-12-31): integer widths LSR takes as
+    /// DEVIATE LSR-N (owner 6502, exit 2027-03-13, measured 2026-12-24 in
+    /// deviation-card-6502-2026-12-24): integer widths LSR takes as
     /// native induction variables besides the datalayout's `n`. The pin's
     /// `IVUsers` skips every type `isLegalInteger` refuses, so on a
     /// datalayout of `n8` no 16- or 32-bit counter, product or pointer is
@@ -4254,9 +4270,10 @@ pub trait Tti {
         scale <= 1 || self.scaled_index_insns() == 0
     }
 
-    /// DEVIATE GEP-BYTE-INDEX (owner 6502, exit 2026-12-31): measured
-    /// 2026-12-01 against the pin's value by a switch (81 programs, 6502
-    /// product link, llc 0d2de4a353): no change on the corpus at any level; the
+    /// DEVIATE GEP-BYTE-INDEX (owner 6502, exit 2027-03-13, measured 2026-12-24
+    /// in deviation-card-6502-2026-12-24): measured 2026-12-01 against the
+    /// pin's value by a switch (81 programs, 6502 product link, llc
+    /// 0d2de4a353): no change on the corpus at any level; the
     /// test `gep_byte_index.rs` fails without it (the sat_builtins `la[i]`
     /// stays a 16-bit shift and add in a pointer pair, no `g,x`). Exit: the
     /// pin's value passes that test, or the corpus holds a program they
@@ -4980,7 +4997,10 @@ mod pin_default_tests {
     /// is the one target that is worse with it).
     #[test]
     fn a_target_that_states_nothing_runs_the_pins_sink() {
-        assert!(Basic.sinks_unused_invariants(false) && Basic.sinks_unused_invariants(true));
+        assert_eq!(
+            (Basic.invariant_sink(false), Basic.invariant_sink(true)),
+            (InvariantSink::Always, InvariantSink::Always)
+        );
     }
 }
 

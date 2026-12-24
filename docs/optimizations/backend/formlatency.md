@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/formlatency.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/formlatency.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/formlatency.rs sha256:2c16873dfe69daefbc6d03d680cd39bf079da71164beeb39f1c685c25b77eb0a -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/formlatency.rs sha256:7166bd6d50e4663eb6ce234e1b57f5092aafd1feb016329b8af0fab052475654 -->
 
 # formlatency
 
@@ -19,4 +19,4 @@ mov  v6, v3        -> (copy)   -> 0
 ```
 
 ## Used by
-Named by `cmovconversion`, `combiner`.
+Named by `cmovconversion`, `combiner`, `schedule`.

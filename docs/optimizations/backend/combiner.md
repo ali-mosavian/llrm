@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/combiner.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/combiner.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/combiner.rs sha256:f055900cb160119609905cd54248a6f15b86b5ecf04ea717f010e3912c812ec4 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/combiner.rs sha256:1f90fc2668d9ffd53f7561efa5097754c2c8687c8e6b84ec87704ca2b468f270 -->
 
 # combiner
 
@@ -70,9 +70,10 @@ two calls arrive in order (still O(n)). A value made outside the block has
 depth 0 and the latency of its definition. Calls at depth 0, as the pin,
 measured +233 B net (23 cells; x86 O2, Os). Exit: a trace analysis on LIR.
 
-DEVIATE MC3 (owner anyisa, exit 2026-12-31): reads of a value are
-counted from the operands and phis of the body (`hasOneNonDBGUse`), and a
-value's one definition is found in a table made once, not
+DEVIATE MC3 (owner anyisa, exit 2027-03-24, checked 2026-12-24, card
+docs/working/deviation-card-x87-structural-2026-12-24.md): reads of a value
+are counted from the operands and phis of the body (`hasOneNonDBGUse`), and
+a value's one definition is found in a table made once, not
 `MachineRegisterInfo`'s use-def chains. No kill flags exist in LIR, so none
 are carried over, and the new instructions copy the old ones' fields except
 the operands.
