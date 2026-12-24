@@ -783,7 +783,8 @@ pub fn _lanes(
         return Lanes::span(register, 0, width as u32);
     }
     let full = full32(regs, register);
-    if !regs.in_class(full, llrm_lir::registers::class::INT) || regs.is_stack(full) {
+    let held = regs.in_class(full, llrm_lir::registers::class::INT) || regs.in_float_class(full);
+    if !held || regs.is_stack(full) {
         return Lanes::new();
     }
     let start = regs.get(register).map_or(0, |one| one.lane / 8);
@@ -792,9 +793,9 @@ pub fn _lanes(
     Lanes::span(full, start, bytes)
 }
 
-/// [`_lanes`] of `register`, or `None` where the lane model does not hold it (a
-/// vector or x87 register, the stack pointer): no lane set says who reads or
-/// writes such a register, and no lanes would read as nobody.
+/// [`_lanes`] of `register`, or `None` where the lane model does not hold it
+/// (an x87 register, the stack pointer): no lane set says who reads or writes
+/// such a register, and no lanes would read as nobody.
 pub(crate) fn tracked(
     regs: Regs,
     register: RegId,

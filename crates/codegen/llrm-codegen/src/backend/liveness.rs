@@ -2,12 +2,12 @@
 //! block, and what one instruction reads and writes.
 //!
 //! # How it works
-//! A lane is one byte of a general or segment register, or one flag bit
-//! ([`crate::backend::lanes`]). `effect` gives an instruction's reads and
-//! writes: as it decodes (`_register_effects`), else as its contract declares
-//! (`_declared`: a call's `requires`, `clobbers` and `delivers`, a return's
-//! explicit results and the architectural state its epilogue needs). An
-//! instruction with neither is unknown and may read anything. The answer is
+//! A lane is one byte of a general or segment register, a vector register, or
+//! one flag bit ([`crate::backend::lanes`]). `effect` gives an instruction's
+//! reads and writes: as it decodes (`_register_effects`), else as its contract
+//! declares (`_declared`: a call's `requires`, `clobbers` and `delivers`, a
+//! return's explicit results and the architectural state its epilogue needs).
+//! An instruction with neither is unknown and may read anything. The answer is
 //! worked out once per instruction and kept on it.
 //!
 //! A shift's effect also lists the bytes it moves, `(written, source)`: a
@@ -86,10 +86,16 @@ pub fn _return_state(regs: Regs) -> Vec<RegId> {
     [Some(regs.stack), regs.data_segment, regs.stack_segment, regs.code_segment].into_iter().flatten().collect()
 }
 
+/// Every register the lane model holds: integer, segment and vector.
+pub(crate) fn _held(regs: Regs) -> impl Iterator<Item = RegId> {
+    let vectors = regs.0.entries().map(|(register, _)| register).filter(move |register| regs.in_float_class(*register));
+    regs.0.integer_registers().iter().copied().chain(regs.0.segments()).chain(vectors)
+}
+
 /// Every lane a body can name. "Dead" here means every lane but the live ones.
 pub fn _universe(regs: Regs) -> Lanes {
     let mut lanes = _flag_lanes(0xFFFF_FFFF);
-    for register in regs.integer_registers().iter().copied().chain(regs.segments()) {
+    for register in _held(regs) {
         lanes.include(_lanes(regs, register));
     }
     lanes

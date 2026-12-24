@@ -5442,7 +5442,8 @@ fn test_copy_propagation_walks_only_the_blocks_that_hold_a_copy() {
 }
 
 /// The lanes of a register follow the description: a high byte is lane 1 of its
-/// root, the stack pointer and what the file omits have none.
+/// root, a vector register is one lane, and the stack pointer and what the
+/// file omits have none.
 #[test]
 fn the_lanes_of_a_register_are_the_descriptions() {
     let regs = crate::backend::registerinfo::test_regs();
@@ -5454,6 +5455,8 @@ fn the_lanes_of_a_register_are_the_descriptions() {
             && _lanes(regs, RegId::ESP).is_empty()
             && _lanes(regs, RegId::XMM0).is_empty()
     );
+    let long = llrm_lir::registers::Regs(&llrm_x86_m64::REGISTER_INFO);
+    assert_eq!(_lanes(long, RegId::XMM9), [(RegId::XMM9, 0)].into_iter().collect());
 }
 
 /// `lea eax, [bx-52]` took a local's address after `mov ebp, ebx`: a frame
