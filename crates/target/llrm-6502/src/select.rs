@@ -1407,7 +1407,7 @@ pub(crate) fn priced(
 /// module's clocks they save is at least `[share.speed] division16` times the
 /// share of its bytes they add (the image they link).
 ///
-/// DEVIATE 6502-DIV-16 (owner 6502, exit 2026-12-31): the pin's `__udivhi3`
+/// DEVIATE 6502-DIV-16 (owner 6502, exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24): the pin's `__udivhi3`
 /// is one routine. Reason: -O1 counts bytes; the compact routine is 39 bytes
 /// smaller and slower a call on average (`hotdivision::saved_at_speed_16`).
 /// Measured 2026-12-01 against the pin's value by a switch (81 programs, 6502

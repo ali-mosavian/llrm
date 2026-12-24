@@ -159,7 +159,7 @@ pub fn select_block(
         .map_err(|why| Refusal::Legalize(format!("{why:?}")))?;
     DagCombiner::new(dag, &mut MosLateCombines, CombineLevel::AfterLegalizeTypes).with_tli(&tli).run();
     DagLegalizer::new(dag, &tli, &mut lowering).run().map_err(|why| Refusal::Legalize(format!("{why:?}")))?;
-    // DEVIATE 6502-ASSERT (owner 6502, exit 2026-12-31): the pin keeps an
+    // DEVIATE 6502-ASSERT (owner 6502, exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24): the pin keeps an
     // assertion to selection; one a truncation reads blocks the byte
     // narrowing of a loaded boolean (`lda g`), leaving `lda (zp),y`. Measured
     // 2026-12-01 (0d2de4a353, the pin's form vs this, tests/run/c, Os-O3):

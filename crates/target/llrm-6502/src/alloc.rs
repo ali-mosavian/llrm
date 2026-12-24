@@ -451,7 +451,7 @@ pub fn shared_save_gain(n: u32) -> i64 {
 /// compound_assignment_types +32, int64_division +14 B at -O1,
 /// div_constants_short +4,885 B at -O2 (-O2 judged at clocks + 3 B: net
 /// -2.41M). Exit: the pin's convention no larger net at -O1 and -Os.
-/// DEVIATE 6502-IPRA-RT (owner 6502, exit 2026-12-31): the pin runs without
+/// DEVIATE 6502-IPRA-RT (owner 6502, exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24): the pin runs without
 /// IPRA (`-enable-ipra`, `RegUsageInfo`); gcc's `-fipa-ra` is on.
 fn runtime_clobbers(callee: &str) -> Option<std::sync::Arc<std::collections::BTreeSet<RegId>>> {
     // the size levels call the compact variant in its place
@@ -2235,7 +2235,7 @@ fn cell_of(name: &str) -> &str {
 /// B and -29.2M clk at -O1, -1,372 B and -30.8M clk at -O2/-O3, -1,630 B at -Os
 /// (+229M clk there, where bytes decide); no program larger. Exit: four results
 /// in the tables (below), or the pin's value no larger on those three programs
-/// at -Os. DEVIATE 6502-DIVREM-PAIR (owner 6502, exit 2026-12-31): the pair is
+/// at -Os. DEVIATE 6502-DIVREM-PAIR (owner 6502, exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24): the pair is
 /// made over the instructions, not in the combiner. Reason: the node of a long
 /// pair has four result words and the selector tables hold two results
 /// (`decode.rs` `num_vts`), shared by every target. Exit: with four results in

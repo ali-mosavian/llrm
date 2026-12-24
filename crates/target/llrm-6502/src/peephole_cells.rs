@@ -498,7 +498,7 @@ fn spill_slot(name: &str) -> bool {
         && !name.contains(['+', '-', '(', ' '])
 }
 
-/// DEVIATE SPILL-COPY-FOLD (beyond the pin; owner 6502, exit 2026-12-31;
+/// DEVIATE SPILL-COPY-FOLD (beyond the pin; owner 6502, exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24;
 /// measured 2026-12-06, the pass off (an env switch on one binary), 81 programs
 /// at pad 0: +49 B at -Os (overflow_builtins +30, call_keeps +17), +113 B at
 /// -O1, +51 B at -O2/-O3 with div_constants_short +34,861 clk; exit: a

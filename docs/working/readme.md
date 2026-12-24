@@ -127,6 +127,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 | [arm64-class-rows](arm64-class-rows.md) | arm64 backend against the pin's llc on the 126 QB units, per DEVIATE class (2026-12-02) |
 | [arm64-qb-fp128-inline-o3](arm64-qb-fp128-inline-o3.md) | A64-DBLFN-O3: a QB bench program at -O3 +0.31% over gcc, traced to one inlining choice (2026-12-16) |
 | [expired-marker-card-2026-12-18](expired-marker-card-2026-12-18.md) | eleven expired id-less DEVIATE markers: decision per marker by 2027-01-14, none renewed without a number |
+| [deviation-card-6502-2026-12-24](deviation-card-6502-2026-12-24.md) | the 6502 deviations that lapse 2027-01-08: off-versus-on numbers on 168 programs, renewed to 2027-03-13, six where the pin wins at a level |
 | [arm64-os-gcc-gaps-card](arm64-os-gcc-gaps-card.md) | ARM64-OS-QB: 33 of 95 -Os objects above gcc, causes and what is not traced (2026-12-16) |
 | [x87-select-moves-card](x87-select-moves-card.md) | X87-SELECT-MOVES: a float select through integer moves, built and measured at m16 -O2: −0.009%, one module worse; no head (review 2027-01-14) |
 | [m32-os-gcc-gaps-card](m32-os-gcc-gaps-card.md) | M32-OS-QB: 32 of 126 -Os modules above gcc by cause (m64: 54); none a pin gap; trial-order probes, no head (review 2027-01-14) |

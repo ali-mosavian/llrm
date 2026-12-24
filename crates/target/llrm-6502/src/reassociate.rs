@@ -15,7 +15,7 @@
 //! ```
 //!
 //! Pass: LLVM's `DAGCombiner::visitADD` and `Reassociate` fold `(x + c1) + c2`
-//! of one value. DEVIATE REASSOC (owner 6502, exit 2026-12-31): here the two
+//! of one value. DEVIATE REASSOC (owner 6502, exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24): here the two
 //! sums are separate nodes (the range test's `x - 97` and the fold's `x - 32`),
 //! so the machine text is where one register holds both. Measured 2026-12-02
 //! against the pass off (81 programs, 6502 product link, llc 16ccfa2855): off

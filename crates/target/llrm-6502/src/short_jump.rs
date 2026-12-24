@@ -12,7 +12,7 @@
 //! The target must be within reach with room to spare, as it runs on the
 //! relaxed text and a branch that missed would be long.
 //!
-//! DEVIATE 6502-TAIL-MERGE (owner 6502, exit 2026-12-31): LLVM keeps the
+//! DEVIATE 6502-TAIL-MERGE (owner 6502, exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24): LLVM keeps the
 //! unconditional branch and never reads the flags a fall-through leaves; on the
 //! 6502 `jmp` is three bytes against a branch's two and the flags are free.
 //! Measured 2026-12-01 against the pin's value by a switch (81 programs, 6502

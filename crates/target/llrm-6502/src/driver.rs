@@ -341,7 +341,7 @@ fn backend_flow(
     save_drop_trial(done, crate::alloc::take_save_drops(), request)
 }
 
-/// DEVIATE 6502-SAVE-DROP-TRIAL (owner 6502, exit 2026-12-31): a
+/// DEVIATE 6502-SAVE-DROP-TRIAL (owner 6502, exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24): a
 /// module whose carry saves were dropped before allocation (`drops`) has its
 /// kept program written again with them dropped after it, and the text with
 /// fewer bytes is kept (a tie keeps the first). The pin has one form. Reason:
@@ -400,7 +400,7 @@ fn flow_once(
     assembly_trials(built, text, request)
 }
 
-/// DEVIATE 6502-LONG-STEP-TRIAL (owner 6502, exit 2026-12-31, row
+/// DEVIATE 6502-LONG-STEP-TRIAL (owner 6502, exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24, row
 /// 6502-LONG-STEP-TRIAL), at -O1 and -Os: a
 /// module that has a long plus or minus one stepped with an early exit
 /// (`INC32`/`DEC32`, llvm-mos `G_INC`/`G_DEC`) or a long equality tested byte
@@ -479,7 +479,7 @@ fn image_bytes_of(
     Ok(code + data_bytes(assembly) + crate::mulimage::image_bytes(&routines))
 }
 
-/// DEVIATE OS-INLINE-TRIAL-6502 (owner 6502, exit 2026-12-31), at -O1 and -Os,
+/// DEVIATE OS-INLINE-TRIAL-6502 (owner 6502, exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24), at -O1 and -Os,
 /// Measured 2026-12-02 against the pin's value by a switch (81 programs, 6502
 /// product link, llc 026064804d): the pin is larger by 106 B at -O1
 /// (memcpy_libcall +80, loop_fusion +26) and 826 B at -Os (loop_fusion +718,
@@ -1080,7 +1080,7 @@ fn tail(
     Ok(Assembled { text: equates(&request.platform) + &files + &text + &data.0, clocks, bytes, functions, source })
 }
 
-/// DEVIATE UNROLL-TRIAL (owner llrm-target-6502, exit 2026-12-31): the program
+/// DEVIATE UNROLL-TRIAL (owner llrm-target-6502, exit 2027-03-13): the program
 /// compiled again with every loop under the target's trial size unrolled, kept
 /// if its assembly is priced cheaper. The pin's threshold unrolls a loop by its
 /// own units and by what the loop folds of itself (at most ten trips); an array
@@ -1088,7 +1088,7 @@ fn tail(
 /// a program with a loop the threshold refused is compiled twice, and each
 /// build is written out once: the winner's text is the one priced.
 ///
-/// DEVIATE UNROLL-TRIAL-TIME (owner llrm-target-6502, exit 2026-12-31): a
+/// DEVIATE UNROLL-TRIAL-TIME (owner llrm-target-6502, exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24): a
 /// program with a candidate loop is compiled twice. Measured 2026-12-06, the
 /// trial off (an env switch on one binary), user-mode instructions of `llrm-cc
 /// -S` over the 81 programs: -Os 8,855.56 G with, 8,855.57 G without; -O2
@@ -1172,7 +1172,7 @@ fn trial_unrolled(
     // 6502 product link, llc bdecfe9cc0): loop_fusion -648 B and -73,501 clk at
     // -O2/-O3, -723 B at -Os, the only program it changes. Exit: the pin's
     // value is no larger on loop_fusion at -Os and no worse at clocks + 3 B at
-    // -O2. DEVIATE INLINE-UNROLL-TRIAL (owner 6502, exit 2026-12-31, row
+    // -O2. DEVIATE INLINE-UNROLL-TRIAL (owner 6502, exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24, row
     // 6502-INLINE-RATE): the pin's inlines all made and the loops they bring
     // unrolled. Neither trial above prices that pair: the inline trial prices
     // the chain rolled, the unroll trial the callees as calls (loop_fusion -O2:
@@ -1569,7 +1569,7 @@ pub fn machine() -> Rc<dyn llrm_mir::target::Machine> {
 /// +226 clk; clocks + 3 B -35 at -O1, -27 at -O2, +25 at -O3), the only program
 /// it changes; -Os is the pin's. Exit: the pin's value no larger on
 /// memmove_overlap at -O1. DEVIATE 6502-MEM-LIMITS (owner 6502, exit
-/// 2026-12-31): bytes first at every level (6502-UNROLL-RATE). The pin's
+/// 2027-03-13): bytes first at every level (6502-UNROLL-RATE). The pin's
 /// `MaxStoresPerMemcpy` and `MaxStoresPerMemmove` are 8 at speed and 4 tuned
 /// for size (X86ISelLowering.cpp); a constant copy of more than four pieces is
 /// a call at -Os (memmove_overlap's 27 bytes: about 14 word pairs inline

@@ -651,7 +651,7 @@ pub trait CombineHooks {
         false
     }
 
-    /// DEVIATE SD257 (owner llrm-target-6502, exit 2026-12-31; measured
+    /// DEVIATE SD257 (owner llrm-target-6502, exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24; measured
     /// 2026-12-06, off on the 6502: word_compares +35 B and +7,894 clk at
     /// every level, the only program that moves in 81):
     /// `ShrinkDemandedOp` sizes the narrow type by the bits that are
