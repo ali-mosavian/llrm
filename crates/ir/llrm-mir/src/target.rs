@@ -606,35 +606,19 @@ pub struct Tuning {
     /// B, O2 -998 B (synth -944), O3 -863 B, Os +15 B; instructions:u +0.17%
     /// to +0.19% at O1-O3 (worst strings +0.9%).
     pub carry_slot_indexes: bool,
-    /// DEVIATE RA-CLK (x86 m16; owner x86-m16, exit 2026-12-31): the spill
+    /// DEVIATE RA-CLK (x86 m16; owner x86-m16, exit 2027-03-31): the spill
     /// weight of a value that is an address component (the base, index or
     /// selector of a memory operand) is this many thousandths of a reference
     /// alike; 1000: the pin's `getSpillWeight`, which weighs every reference
     /// alike. Spilled, such a value is reloaded into one of the few registers
     /// 16-bit addressing allows (bx, bp, si, di) before the access, where any
     /// other value is folded or moves through any register. Applies only where
-    /// fewer registers address than hold a value. A/B 2026-11-09 vs 1000, 141
-    /// bench cells at -O1/-O2/-Os, outputs identical: -Os +235 B, -O2 +80 B
-    /// (12 worse, 5 better), -O1 as below (strict on both axes). Weights 3000,
-    /// 4000 and 6000 give the same code on the 14-program sample.
-    /// -O1 cells (bytes, clocks; 3000 -> 1000): w1000 better 8: sfm16_float
-    /// 2248/176044 -> 2236/174044, sfm16_float_{add,div,f2i,i2f,mul,sub}
-    /// 1893/16016 -> 1888/16016, 1905/44772 -> 1900/44772, 1920/17338 ->
-    /// 1915/17338, 1868/11229 -> 1863/11229, 1898/19595 -> 1893/19595,
-    /// 1898/17195 -> 1893/17195, stft_fixed 1074/48760 -> 1064/48760; worse 7:
-    /// jpeg_fixed 2967/74028620 -> 2973/74062036, jpeg_single 2817/86293387
-    /// -> 2823/86326803, matmul 293/23467 -> 299/23531, recchop 177/11429 ->
-    /// 183/11556, sfm16_float_cmp 1993/44039 -> 1994/45240, shellsort
-    /// 172/11672 -> 176/11993, stft_single 842/49421 -> 844/49421;
-    /// trades 2: grep 497/49952 -> 523/49865, quicksort 252/319777 ->
-    /// 261/303228. Closed Os row M16-OS-MATMUL-DIVISOR: matmul -Os 289 B/23807
-    /// clk against 284/23679 at 1000 is this weight's price, not a defect.
-    /// The heavier address component evicts v91 from ECX, adding 3 stack
-    /// moves (+5 B at -Os, -6 B at -O1); dists cc 381b0a8398f2, llc
-    /// 16601539e87f. Re-measured 2026-12-01 against 1000: -Os +728 B over 43
-    /// of 230 programs; C and Nib bench -O2 +184 B, -O3 +201 B over 25 of 110
-    /// cells, clocks geomean 0.09% better; worst cell stft_fixed C -O2, +2.5%
-    /// clk, +10 B.
+    /// fewer registers address than hold a value. Measured
+    /// 2026-12-24, 1000 against 3000: -Os +512 B over 244 programs (31 larger,
+    /// 4 smaller, worst jpeg_fixed.bas +64 B); 152 bench cells a level, clocks
+    /// geomean +0.13% (-O1), +0.14% (-O2), +0.15% (-O3), worst quicksort C
+    /// +16.3%, best sfm16_float_cmp C -4.1%. matmul -Os is larger for this
+    /// weight (closed Os row M16-OS-MATMUL-DIVISOR), not for a defect.
     pub address_reference_milliweight: u32,
     /// DEVIATE BACKTHREAD-REL (owner x86-m64, exit 2027-02-15):
     /// backward threading also reads the compares of one pair of values as
@@ -790,16 +774,16 @@ pub struct Tuning {
     /// takes over as the loop's exit test (`lftr`), saved each trip besides
     /// the scaled index. 0: the pin (no outer-loop reduction).
     pub counter_exit_compare_clocks: i64,
-    /// DEVIATE EXT-LOAD-COST (owner llrm-target-x86-m16, exit 2026-12-31):
+    /// DEVIATE EXT-LOAD-COST (owner llrm-target-x86-m16, exit 2027-03-31):
     /// the clocks a load that widens (`movzx`) costs over the plain load. CGP's
     /// `optimizeExt` moves an extension next to its load, as the pin does where
     /// the extending load is legal; above 0 an extension in another block
     /// stays there, the load narrow: the extension is made only where it is
     /// read, not on every path through the load's block (grep m16 -O2: the
     /// i486 `movzx` is 3 clocks against 1, and the hit test runs every
-    /// trip). 0: the pin. Measured 2026-12-03, 0 against this, 608 m16 bench
-    /// cells: clocks geomean +0.17% to +0.19% (-O1 to -Os), 19 cells slower,
-    /// worst grep +12.8%.
+    /// trip). 0: the pin. Measured 2026-12-24, 0 against this, 152 m16 bench
+    /// cells a level: clocks geomean +0.18% to +0.19% (-O1 to -O3), 19 slower,
+    /// 1 faster, worst grep +12.7%; -Os +8 B over 244 programs.
     pub ext_load_extra_clocks: i64,
     /// The inliner's D11 bound holds a caller optimized for size on this target
     /// (the real-mode description's `inline_size_guard` is the same bound

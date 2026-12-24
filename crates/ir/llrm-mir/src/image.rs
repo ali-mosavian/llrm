@@ -332,12 +332,12 @@ pub fn variables_with_blocks(
 /// decreasing alignment, the module's order among equals, so no narrow item
 /// pads the wider one after it and the widest start the section.
 ///
-/// DEVIATE DATA-ORDER-OS x86-m16 2026-12-31: the pin's AsmPrinter emits
+/// DEVIATE DATA-ORDER-OS x86-m16 2027-03-31: the pin's AsmPrinter emits
 /// globals in the module's order (`emitGlobalVariable` over `M.globals()`),
 /// padding each to its alignment; at -Os the padding is bytes saved for
 /// nothing. Exit: the Os bytes stage over the m16 programs, with this order
-/// off, no longer exceeds it (net -56 B at 60c9c52c0b), or the pin orders
-/// globals by alignment.
+/// off, no longer exceeds it (+24 B over 3 of 244 at 657263c9c5, none smaller,
+/// 2026-12-24), or the pin orders globals by alignment.
 pub fn size_first<T>(
     items: &mut [T],
     align: impl Fn(&T) -> u64,
