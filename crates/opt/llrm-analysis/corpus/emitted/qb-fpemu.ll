@@ -1,17 +1,17 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$data = internal global [8 x i8] zeroinitializer
 @$qb$statementTable = internal constant [0 x i8] zeroinitializer
-@"X&" = internal global [4 x i8] zeroinitializer
-@"Y&" = internal global [4 x i8] zeroinitializer
-@"Q&" = internal global [4 x i8] zeroinitializer
-@"R&" = internal global [4 x i8] zeroinitializer
-@"M&" = internal global [4 x i8] zeroinitializer
-@"A#" = internal global [8 x i8] zeroinitializer
-@"B#" = internal global [8 x i8] zeroinitializer
-@"C#" = internal global [8 x i8] zeroinitializer
-@"S!" = internal global [4 x i8] zeroinitializer
-@"T!" = internal global [4 x i8] zeroinitializer
+@"X&" = internal global [1 x i32] zeroinitializer, align 1
+@"Y&" = internal global [1 x i32] zeroinitializer, align 1
+@"Q&" = internal global [1 x i32] zeroinitializer, align 1
+@"R&" = internal global [1 x i32] zeroinitializer, align 1
+@"M&" = internal global [1 x i32] zeroinitializer, align 1
+@"A#" = internal global [1 x double] zeroinitializer, align 1
+@"B#" = internal global [1 x double] zeroinitializer, align 1
+@"C#" = internal global [1 x double] zeroinitializer, align 1
+@"S!" = internal global [1 x float] zeroinitializer, align 1
+@"T!" = internal global [1 x float] zeroinitializer, align 1
 @$arguments$12 = internal global [18 x i8] zeroinitializer
 @$string4 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\04\00", ptr getelementptr (i8, ptr @$string4, i16 4), [4 x i8] c"DIV=" }>
 @$string5 = internal constant <{ [2 x i8], ptr, [6 x i8] }> <{ [2 x i8] c"\05\00", ptr getelementptr (i8, ptr @$string5, i16 4), [6 x i8] c"FADD=\00" }>
@@ -27,14 +27,14 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @$string15 = internal constant <{ [2 x i8], ptr, [6 x i8] }> <{ [2 x i8] c"\05\00", ptr getelementptr (i8, ptr @$string15, i16 4), [6 x i8] c"FCMP=\00" }>
 @$string16 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\04\00", ptr getelementptr (i8, ptr @$string16, i16 4), [4 x i8] c"DONE" }>
 
-define internal cc 1000 void @__main() addrspace(1) "llrm-fp-eval"="x87-extended" {
+define internal cc 1000 void @__main() addrspace(1) norecurse "llrm-fp-eval"="x87-extended" {
 b1:
   store i32 1073741831, ptr @"X&", !tbaa !2
   store i32 1024, ptr @"Y&", !tbaa !2
   %0 = load i32, ptr @"X&", !tbaa !2
   %1 = load i32, ptr @"Y&", !tbaa !2
   %2 = icmp eq i32 %1, 0
-  br i1 %2, label %b2, label %b3
+  br i1 %2, label %b2, label %b3, !prof !9
 
 b2:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 11) cold
@@ -89,7 +89,7 @@ b6:
   %26 = load i32, ptr @"X&", !tbaa !2
   %27 = load i32, ptr @"Y&", !tbaa !2
   %28 = icmp eq i32 %27, 0
-  br i1 %28, label %b7, label %b8
+  br i1 %28, label %b7, label %b8, !prof !9
 
 b7:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 11) cold
@@ -223,7 +223,13 @@ declare cc 1000 void @llrm.qb.B$PESD(ptr) addrspace(1)
 declare cc 1000 void @llrm.qb.B$CEND() addrspace(1)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}
