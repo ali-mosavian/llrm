@@ -563,6 +563,16 @@ fn a_store_tree_with_an_unprofitable_subtree_is_trimmed_not_dropped() {
     assert!(text.contains("store <2 x double>"), "{text}");
 }
 
+/// Only the trees of stores, inserts and reductions were trimmed: the products
+/// and quotients under two phis cost more as vectors than the gather of the
+/// quotients, and the phis stayed scalar. The pin's opt makes this one vector
+/// phi; arm64 nbody_fixed -O2 ran 9.3% fewer instructions.
+#[test]
+fn a_phi_tree_with_an_unprofitable_subtree_is_trimmed_not_dropped() {
+    let text = run(include_str!("../tests/slp/trim_phi_tree.ll"));
+    assert_eq!(text.matches("phi <2 x i64>").count(), 1, "{text}");
+}
+
 /// A phi tree whose loop is laid out with its latch before the block that
 /// computes the lanes the latch reads: with the one-block lift it panicked
 /// (`a tree scalar: instruction 14's result still has 1 users`), the scalars

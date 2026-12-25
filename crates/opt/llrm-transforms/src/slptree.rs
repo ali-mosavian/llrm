@@ -1497,18 +1497,7 @@ pub(crate) fn try_phis(
         reduction: None,
         kept: Default::default(),
     };
-    let made = builder.made;
-    if tiny_and_not_fully_vectorizable(&tree) {
-        llrm_support::debug!("slp", "phi tree x{}: tiny", phis.len());
-        return None;
-    }
-    if !schedulable_phis(function, &tree) {
-        llrm_support::debug!("slp", "phi tree x{}: not schedulable", phis.len());
-        return None;
-    }
-    let cost = cost_of(unit, function, &tree, &made, 0, tti, scaler)?;
-    llrm_support::debug!("slp", "phi tree of {} entries x{}: cost {cost}", tree.entries.len(), phis.len());
-    (cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost)).then_some(tree)
+    profitable(unit, function, tree, "phi", tti, scaler)
 }
 
 /// The instructions of the function that compute from their operands alone and
@@ -1597,18 +1586,7 @@ pub(crate) fn try_seeds(
         reduction: None,
         kept: Default::default(),
     };
-    let made = builder.made;
-    if tiny_and_not_fully_vectorizable(&tree) {
-        llrm_support::debug!("slp", "seed tree x{}: tiny", seeds.len());
-        return None;
-    }
-    if !schedulable_phis(function, &tree) {
-        llrm_support::debug!("slp", "seed tree x{}: not schedulable", seeds.len());
-        return None;
-    }
-    let cost = cost_of(unit, function, &tree, &made, 0, tti, scaler)?;
-    llrm_support::debug!("slp", "seed tree of {} entries x{}: cost {cost}", tree.entries.len(), seeds.len());
-    (cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost)).then_some(tree)
+    profitable(unit, function, tree, "seed", tti, scaler)
 }
 
 /// `tryToVectorizeList` for the inserts of a buildvector chain: the tree whose
@@ -1688,18 +1666,7 @@ pub(crate) fn try_inserts(
         reduction: None,
         kept: Default::default(),
     };
-    if tiny_and_not_fully_vectorizable(&tree) {
-        llrm_support::debug!("slp", "insert tree x{}: tiny", inserts.len());
-        return None;
-    }
-    if !schedulable_phis(function, &tree) {
-        llrm_support::debug!("slp", "insert tree x{}: not schedulable", inserts.len());
-        return None;
-    }
-    let (tree, cost) = trim_non_profitable(unit, function, tree, 0, tti, scaler)?;
-    llrm_support::debug!("slp", "insert tree of {} entries x{}: cost {cost}", tree.entries.len(), inserts.len());
-    let made = made_of(&tree);
-    (cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost)).then_some(tree)
+    profitable(unit, function, tree, "insert", tti, scaler)
 }
 
 /// `isGatherShuffledEntry`, the whole-vector case: a gather of the scalars a
@@ -1936,6 +1903,31 @@ fn made_of(tree: &Tree) -> IdMap<InstId, usize> {
     made
 }
 
+/// The end of `tryToVectorizeList`: `tree`, trimmed, if it can be scheduled and
+/// pays. `kind` names it in the debug output.
+fn profitable(
+    unit: &MemUnit,
+    function: &Function,
+    tree: Tree,
+    kind: &str,
+    tti: &dyn Tti,
+    scaler: &Scaler,
+) -> Option<Tree> {
+    let lanes = tree.entries[0].lanes.len();
+    if tiny_and_not_fully_vectorizable(&tree) {
+        llrm_support::debug!("slp", "{kind} tree x{lanes}: tiny");
+        return None;
+    }
+    if !schedulable_phis(function, &tree) {
+        llrm_support::debug!("slp", "{kind} tree x{lanes}: not schedulable");
+        return None;
+    }
+    let (tree, cost) = trim_non_profitable(unit, function, tree, 0, tti, scaler)?;
+    llrm_support::debug!("slp", "{kind} tree of {} entries x{lanes}: cost {cost}", tree.entries.len());
+    let made = made_of(&tree);
+    (cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost)).then_some(tree)
+}
+
 /// `calculateTreeCostAndTrimNonProfitable`: the subtree under an entry whose
 /// cost, with the extracts of its lanes, is more than the buildvector of the
 /// entry's own scalars is dropped for that gather (DEVIATE SLP-RDX2: no
@@ -1943,12 +1935,6 @@ fn made_of(tree: &Tree) -> IdMap<InstId, usize> {
 /// tree is kept when it costs less than the restored one, or the same when a
 /// subtree cost as much as its gather. The tree and its cost, the reduction's
 /// included.
-///
-/// DEVIATE SLP-TRIM-PHI (owner anyisa, exit 2026-12-31): the pin trims every
-/// tree; phi trees are not trimmed here. Ours are 39 entries where the pin's
-/// nbody trees are ~90 (a deeper tree, DEVIATE SLP-RDX2 and the gathers it
-/// leaves), and trimming the smaller tree vectorizes a different first group:
-/// nbody_phis gives 1 vector phi pair, the pin's 4.
 fn trim_non_profitable(
     unit: &MemUnit,
     function: &Function,
