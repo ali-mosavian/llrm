@@ -1159,7 +1159,7 @@ fn trial_unrolled(
                 // One loop that grows the code took the unrolls beside it along
                 // (spill_store_order -O1: 410 B and 354,159 clk, 444 B and
                 // 826,719 with a fourth loop in the trial).
-                next = taken.narrower(saved);
+                next = candidates.narrower(&taken, saved);
             }
         } else if debug {
             eprintln!("trial unroll {without:?}: {growth} instructions more: put back unpriced");

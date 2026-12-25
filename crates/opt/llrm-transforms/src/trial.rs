@@ -642,20 +642,32 @@ impl Candidates {
         self.loops.iter().map(|one| one.size).sum()
     }
 
-    /// What a second trial leaves out, where the first took these loops, saved
-    /// `saved` clocks and did not pay: those that hold a loop, and the largest
-    /// of the rest with those near its size, each where that leaves one.
-    /// `None` where neither does, or where the unrolls saved nothing to keep.
+    /// What a second trial for these loops leaves out, where the first unrolled
+    /// `taken`, saved `saved` clocks and did not pay: of those it took, the
+    /// ones that hold a loop, and the largest of the rest with those near
+    /// its size, each where that leaves a loop. `None` where neither does,
+    /// or where the unrolls saved nothing to keep and no function's loops
+    /// went untried (an unrolled callee stays a call, and its caller keeps
+    /// its loops).
     pub fn narrower(
         &self,
+        taken: &Candidates,
         saved: i64,
     ) -> Option<Without> {
-        let single = self.loops.iter().filter(|one| !one.nest).count();
-        let nests = (1..self.loops.len()).contains(&single);
-        let left = || self.loops.iter().filter(|one| !(nests && one.nest)).map(|one| one.size);
-        let bar = left().max()? * NEAR_LARGEST_PERCENT / 100;
-        let size = left().any(|size| size < bar).then_some(bar);
-        (saved > 0 && (nests || size.is_some())).then_some(Without { nests, size })
+        let untried = self.functions.iter().any(|name| !taken.functions.contains(name));
+        if saved <= 0 && !untried {
+            return None;
+        }
+        let leaves = |without: Without| {
+            let mut loops = self.loops.iter().chain(&taken.loops);
+            loops.any(|one| !(without.nests && one.nest) && without.size.is_none_or(|bar| one.size < bar))
+        };
+        let nests = taken.loops.iter().any(|one| one.nest) && leaves(Without { nests: true, size: None });
+        let largest = taken.loops.iter().filter(|one| !(nests && one.nest)).map(|one| one.size).max();
+        let size = largest
+            .map(|size| size * NEAR_LARGEST_PERCENT / 100)
+            .filter(|&bar| leaves(Without { nests, size: Some(bar) }));
+        (nests || size.is_some()).then_some(Without { nests, size })
     }
 }
 
@@ -762,24 +774,34 @@ pub fn keeps_at_o1(
 mod tests {
     use super::{Candidates, Noted, Without};
 
-    fn taken(loops: &[(u64, bool)]) -> Candidates {
+    fn loops(
+        function: &str,
+        loops: &[(u64, bool)],
+    ) -> Candidates {
         let loops = loops.iter().map(|&(size, nest)| Noted { size, nest }).collect();
-        Candidates { functions: vec!["f".to_owned()], loops }
+        Candidates { functions: vec![function.to_owned()], loops }
+    }
+
+    /// The second trial after a first that took all of `noted`.
+    fn after(
+        noted: &[(u64, bool)],
+        saved: i64,
+    ) -> Option<Without> {
+        loops("f", noted).narrower(&loops("f", noted), saved)
     }
 
     /// long_equality -O2: without its loop of 362 units alone the trial made
     /// the same code, +501 B; without the 326 beside it, -15 B.
     #[test]
     fn a_second_trial_leaves_out_the_loops_near_the_largest() {
-        let without = taken(&[(362, false), (326, false), (120, false)]).narrower(1).unwrap();
+        let without = after(&[(362, false), (326, false), (120, false)], 1).unwrap();
         assert!(!without.nests && without.size.is_some_and(|bar| (121..=326).contains(&bar)), "{without:?}");
     }
 
     #[test]
     fn a_second_trial_leaves_out_the_nests_where_a_single_loop_stays() {
-        let mixed = taken(&[(900, true), (100, false)]);
-        assert_eq!(mixed.narrower(1), Some(Without { nests: true, size: None }));
-        let nests = taken(&[(900, true), (100, true)]).narrower(1).unwrap();
+        assert_eq!(after(&[(900, true), (100, false)], 1), Some(Without { nests: true, size: None }));
+        let nests = after(&[(900, true), (100, true)], 1).unwrap();
         assert!(!nests.nests && nests.size.is_some());
     }
 
@@ -789,10 +811,21 @@ mod tests {
     #[test]
     fn there_is_no_second_trial_with_nothing_to_gain() {
         let two = [(400, false), (100, false)];
-        assert_eq!(taken(&two).narrower(0), None);
-        assert!(taken(&two).narrower(1).is_some());
-        assert_eq!(taken(&two[..1]).narrower(1), None);
-        assert_eq!(taken(&[(400, false), (390, false)]).narrower(1), None);
+        assert_eq!(after(&two, 0), None);
+        assert!(after(&two, 1).is_some());
+        assert_eq!(after(&two[..1], 1), None);
+        assert_eq!(after(&[(400, false), (390, false)], 1), None);
+    }
+
+    /// stack_arrays_copy: the callee's loop unrolled kept the call, so the
+    /// trial never reached the caller's loops, which fold (174 B, 17
+    /// without it).
+    #[test]
+    fn a_second_trial_reaches_the_loops_the_first_hid() {
+        let mut noted = loops("main", &[(562, false), (422, false)]);
+        noted.functions.push("bench".to_owned());
+        let without = noted.narrower(&loops("bench", &[(562, false)]), -2565).unwrap();
+        assert!(without.size.is_some_and(|bar| (423..=562).contains(&bar)), "{without:?}");
     }
 
     #[test]
