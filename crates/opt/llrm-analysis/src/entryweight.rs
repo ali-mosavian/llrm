@@ -14,15 +14,15 @@
 //! ```
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
-use llrm_mir::callgraph;
+use llrm_mir::callgraph::{Callers, CallersOf};
 use llrm_mir::context::GlobalId;
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::facts::Fact;
-use llrm_mir::module::{BlockId, Function, GlobalKind, InstId, Linkage, Mark, Module};
+use llrm_mir::module::{BlockId, Function, GlobalKind, Linkage, Mark, Module};
 use llrm_mir::opcode::Opcode;
 use llrm_support::hash::HashMap;
 
@@ -52,13 +52,17 @@ pub fn caller_frequencies(
     BlockFrequencies::of_bpi(caller, &bpi)
 }
 
-/// The [`caller_frequencies`] of a module's functions, each kept while its body
-/// and what they read of the module stay as they were (the pin's `GetBFI`
-/// reads an analysis its manager keeps). For one stretch of passes in which no
-/// global is renumbered. `LLRM_MEMO_VERIFY=1`: each one taken is made again
-/// and must be equal.
+/// What [`entry_weight`] reads of a module's bodies: the [`caller_frequencies`]
+/// of its functions, each kept while its body and what they read of the module
+/// stay as they were (the pin's `GetBFI` reads an analysis its manager keeps),
+/// and who calls whom. For one stretch of passes in which no global is
+/// renumbered. `LLRM_MEMO_VERIFY=1`: what is taken is made again and must be
+/// equal.
 #[derive(Default)]
-pub struct Frequencies(RefCell<HashMap<GlobalId, (Mark, u64, Rc<BlockFrequencies>)>>);
+pub struct Frequencies {
+    tables: RefCell<HashMap<GlobalId, (Mark, u64, Rc<BlockFrequencies>)>>,
+    callers: RefCell<Callers>,
+}
 
 impl Frequencies {
     pub fn of(
@@ -69,7 +73,8 @@ impl Frequencies {
         function: &Function,
     ) -> Rc<BlockFrequencies> {
         let (mark, outside) = (function.mark(), read_outside(module, function));
-        let held = self.0.borrow().get(&id).filter(|one| one.0 == mark && one.1 == outside).map(|one| one.2.clone());
+        let held =
+            self.tables.borrow().get(&id).filter(|one| one.0 == mark && one.1 == outside).map(|one| one.2.clone());
         if let Some(held) = held {
             if llrm_support::env_flag!("LLRM_MEMO_VERIFY") {
                 assert!(
@@ -81,7 +86,7 @@ impl Frequencies {
             return held;
         }
         let made = Rc::new(caller_frequencies(module, layout, function));
-        self.0.borrow_mut().insert(id, (mark, outside, made.clone()));
+        self.tables.borrow_mut().insert(id, (mark, outside, made.clone()));
         made
     }
 }
@@ -133,7 +138,7 @@ pub fn entry_weight(
     fn weight(
         module: &Module,
         layout: &DataLayout,
-        callers: &BTreeMap<GlobalId, Vec<(GlobalId, InstId)>>,
+        callers: &CallersOf,
         function: GlobalId,
         addressed: &BTreeSet<GlobalId>,
         depth: usize,
@@ -146,16 +151,14 @@ pub fn entry_weight(
         }
         visiting.push(function);
         let mut total = 0.0;
-        let calls = callers.get(&function).map_or(&[][..], Vec::as_slice);
-        for sites in calls.chunk_by(|one, next| one.0 == next.0) {
-            let caller_id = sites[0].0;
+        for (&caller_id, sites) in callers.get(&function).into_iter().flatten() {
             if visiting.contains(&caller_id) {
                 continue;
             }
             let GlobalKind::Function(caller) = &module.global(caller_id).kind else { continue };
             let inner = weight(module, layout, callers, caller_id, addressed, depth - 1, visiting, frequencies);
             let table = frequencies.of(module, layout, caller_id, caller);
-            for &(_, call) in sites {
+            for &call in sites {
                 let local = caller.parent(call).and_then(|block| relative_to_entry(&table, block)).unwrap_or(1.0);
                 total += local * inner;
             }
@@ -163,12 +166,18 @@ pub fn entry_weight(
         visiting.pop();
         if outside || total == 0.0 { total.max(1.0) } else { total }
     }
-    weight(module, layout, &callgraph::callers(module), function, addressed, ENTRY_DEPTH, &mut Vec::new(), frequencies)
-        .min(ENTRY_CAP)
+    let mut callers = frequencies.callers.borrow_mut();
+    let callers = callers.of(module);
+    if llrm_support::env_flag!("LLRM_MEMO_VERIFY") {
+        assert!(callers == Callers::default().of(module), "LLRM_MEMO_VERIFY: the callers kept are not the module's");
+    }
+    weight(module, layout, callers, function, addressed, ENTRY_DEPTH, &mut Vec::new(), frequencies).min(ENTRY_CAP)
 }
 
 #[cfg(test)]
 mod tests {
+    use llrm_mir::callgraph;
+
     use super::*;
 
     /// Every caller reached read each body of the module again for the calls
@@ -198,6 +207,33 @@ mod tests {
         assert_eq!(entry_weight(&module, &layout, id("a0"), &BTreeSet::new(), &Frequencies::default()), 128.0);
         let read = callgraph::body_reads() - before;
         assert_eq!(read, module.globals.len(), "bodies read");
+    }
+
+    /// The inliner weighs the caller of each site it prices, and each weight
+    /// read every body of the module for its calls: 98 of the 4,232 Minstr of
+    /// 128 functions and their calls. A second weight over the same bodies
+    /// reads none.
+    #[test]
+    fn the_calls_of_a_body_are_read_once_for_every_weight() {
+        let text = "define internal void @leaf() {
+  ret void
+}
+define internal void @mid() {
+  call void @leaf()
+  ret void
+}
+define void @top() {
+  call void @mid()
+  call void @mid()
+  ret void
+}
+";
+        let module = llrm_mir::parse::module(text).expect("the text parses");
+        let (layout, held) = (DataLayout::default(), Frequencies::default());
+        let weight = |id| entry_weight(&module, &layout, GlobalId(id), &BTreeSet::new(), &held);
+        let before = callgraph::body_reads();
+        assert_eq!([weight(0), weight(1), weight(2)], [2.0, 2.0, 1.0]);
+        assert_eq!(callgraph::body_reads() - before, module.globals.len(), "bodies read for three weights");
     }
 
     /// The inliner made the frequencies of every other caller of a callee for
