@@ -286,9 +286,8 @@ fn refined(
 }
 
 /// `request`, or its twin that rates LSR's solutions by the target's alternate
-/// order (`Request::lsr_alternate`) where the module comes out no bigger and no
-/// slower after allocation (z80 counts both axes: lz4 -O2 is 1 B smaller and
-/// 23% slower, its second `ldir` lost): the pin's order took histo -O1 from 348
+/// order (`Request::lsr_alternate`) where the module prices lower after
+/// allocation, bytes first: the pin's order took histo -O1 from 348
 /// B to 291 B and cost sum4 its `djnz`, and the cost vectors of the two loops
 /// are the same. The second compile is made only where a loop's solution
 /// differs under the other order (`UnrollDecisions::lsr_orders`). DEVIATE
@@ -310,7 +309,7 @@ fn lsr_choice(
         eprintln!("lsr key: {} loops differ, held {:?}, alternate {:?}", decisions.lsr_orders, prices.0, prices.1);
     }
     let chosen = match prices {
-        (Ok(held), Ok(alternate)) if dominates(alternate, held) => other,
+        (Ok(held), Ok(alternate)) if prefers(request.level, alternate, held) => other,
         _ => request,
     };
     // keep only the lines of the module that stays
@@ -327,9 +326,8 @@ fn lsr_choice(
 /// (`fill` unrolled and then inlined, 740 B larger). Variants: no unroll that
 /// adds bytes, at -O2 the -O3 threshold, no inline that adds bytes, and both
 /// (switch_table_in_code -O2: `step` inlined into a loop of 9 trips, 138 B
-/// larger), and no non-trivial unswitch, taken only where the module is smaller
-/// and no slower (queens -O3: `place` copied for one branch a trip, 93 B and
-/// 108745 T over -O2). A tie keeps the request.
+/// larger), and no non-trivial unswitch (queens -O3: `place` copied for one
+/// branch a trip, 93 B and 108745 T over -O2). A tie keeps the request.
 fn unroll_choice(
     ir: &str,
     request: Request,
@@ -381,12 +379,7 @@ fn unroll_choice(
         if llrm_support::env_set("LLRM_DEBUG_UNROLL") {
             eprintln!("unroll {variant:?}: {price:?}, held {:?}", best.0);
         }
-        // an unswitch that buys clocks is kept even where the module is
-        // bigger: -O3 is judged on clocks as well (loop_versioning: 308 B
-        // smaller without it, 69% slower)
-        let better =
-            if variant == SpeedUnroll::NoUnswitch { price.0 < best.0.0 && price.1 <= best.0.1 } else { price < best.0 };
-        if better {
+        if prefers(best.1.level, price, best.0) {
             best = (price, other);
         }
     }
