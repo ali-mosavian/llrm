@@ -1133,9 +1133,10 @@ fn trial_unrolled(
     let own = |program: &mut Option<Program>| if joint { program.clone() } else { program.take() };
     let mut best: Option<Assembled> = None;
     let mut kept = assembled;
-    let mut next = (!eligible.is_empty()).then(trial::Without::default);
-    while let Some(without) = next.take() {
-        let (other, taken) = trial::attempt(limit, without, || program(text, request));
+    let mut next = (!eligible.is_empty()).then(Vec::new);
+    let mut retries = 0;
+    while let Some(out) = next.take() {
+        let (other, taken) = trial::attempt(limit, &out, || program(text, request));
         let other = other?;
         let growth = instructions(&other).saturating_sub(size);
         if trial_fits(growth) {
@@ -1148,7 +1149,7 @@ fn trial_unrolled(
             let pays = trial_pays(request.level, saved, added, eligible.len());
             if debug {
                 eprintln!(
-                    "trial unroll {without:?}: {added:+} bytes, {saved:+} clocks saved: {}",
+                    "trial unroll without {out:?}: {added:+} bytes, {saved:+} clocks saved: {}",
                     if pays { "kept" } else { "put back" }
                 );
             }
@@ -1159,12 +1160,15 @@ fn trial_unrolled(
                 // One loop that grows the code took the unrolls beside it along
                 // (spill_store_order -O1: 410 B and 354,159 clk, 444 B and
                 // 826,719 with a fourth loop in the trial).
-                next = candidates.narrower(&taken, without, saved);
+                if retries < NARROWER_TRIALS {
+                    next = candidates.narrower(&taken, &out, saved);
+                    retries += 1;
+                }
             }
         } else if debug {
             // not tried again: fcmp_all's second trial did not pay and took its
             // compile from 1.0 to 4.2 times the work at -O2
-            eprintln!("trial unroll {without:?}: {growth} instructions more: put back unpriced");
+            eprintln!("trial unroll without {out:?}: {growth} instructions more: put back unpriced");
         }
     }
     if best.is_none() {
@@ -1231,6 +1235,12 @@ fn trial_unrolled(
     }
     Ok(if pays { tried } else { priced })
 }
+
+/// How many times a refused unroll trial runs again without some of the loops
+/// it took. Each compiles the program: over tests/run/c the second adds 3% to
+/// the compile's instructions at -O2 and 1% at -Os, for fill_nest -O1 393 ->
+/// 220 B and 285,319 -> 54,304 clk.
+const NARROWER_TRIALS: usize = 2;
 
 /// The instructions a trial may add before it is priced: the byte limit below
 /// at about eight bytes an instruction (the programs' trials cost 5 to 60).

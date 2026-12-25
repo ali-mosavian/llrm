@@ -24,6 +24,8 @@ early_exit_widths	O2	1048	1049	#11937 (the pin's sinkUnusedInvariants): corpus n
 early_exit_widths	O3	1048	1049	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
 fcmp_all	O2	14284	14337	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
 fcmp_all	O3	14284	14337	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+fcmp_pair_shared	O2	7593	7981	row 6502-TRIAL-RETRY
+fcmp_pair_shared	O3	7593	7981	row 6502-TRIAL-RETRY
 fill_nest	O2	393	1065	row 6502-TRIAL-RETRY
 fill_nest	O3	393	1065	row 6502-TRIAL-RETRY
 frameless	Os	1476	1514	#11728 (no long-shift chain at Os): 15 programs smaller, 2 larger, net -219 B
@@ -33,8 +35,6 @@ long_compare_chain	O2	2261	2263	#11937 (the pin's sinkUnusedInvariants): corpus 
 long_compare_chain	O3	2261	2263	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
 long_step_boundaries	O2	430	499	row 6502-TRIAL-RETRY
 long_step_boundaries	O3	430	499	row 6502-TRIAL-RETRY
-loop_interchange	O2	1091	3161	row 6502-TRIAL-RETRY
-loop_interchange	O3	1091	3161	row 6502-TRIAL-RETRY
 memory_expansion	O2	31685	31696	row 6502-ALT-CLOCKS
 memory_expansion	O3	31685	31696	row 6502-ALT-CLOCKS
 mul_words_to_long	O2	324	502	row 6502-TRIAL-RETRY
@@ -47,6 +47,8 @@ object_extent_loop_f32	O1	2479	2513	#11937 (the pin's sinkUnusedInvariants): cor
 object_extent_loop_f32	O2	2479	2513	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
 object_extent_loop_f32	O3	2479	2513	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
 object_extent_loop_f32	Os	2452	2473	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+rep_count	O2	257	843	row 6502-TRIAL-RETRY
+rep_count	O3	257	843	row 6502-TRIAL-RETRY
 shift_two_counts	O2	496	720	row 6502-TRIAL-RETRY
 shift_two_counts	O3	496	720	row 6502-TRIAL-RETRY
 shift_until_idioms	O2	1540	1987	row 6502-TRIAL-RETRY

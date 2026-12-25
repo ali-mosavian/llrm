@@ -197,12 +197,13 @@ fn can_completely_duplicate_in(
 /// none (`visitBr`), so that block falls through.
 fn falls_through(
     body: &LirBody,
-    tail: &Block,
+    place: usize,
 ) -> bool {
+    let tail = &body.blocks[place];
     if can_fall_through(tail) {
         return true;
     }
-    let next = body.blocks.iter().position(|block| block.at == tail.at).and_then(|at| body.blocks.get(at + 1));
+    let next = body.blocks.get(place + 1);
     real(tail)
         .next_back()
         .is_some_and(
@@ -215,10 +216,11 @@ fn falls_through(
 
 fn candidate(
     body: &LirBody,
-    tail: &Block,
+    place: usize,
     size: bool,
 ) -> bool {
-    if falls_through(body, tail) || tail.succ.contains(&tail.at) {
+    let tail = &body.blocks[place];
+    if falls_through(body, place) || tail.succ.contains(&tail.at) {
         return false;
     }
     // DEVIATE ET4: `size` wins over the indirect jump's limit.
@@ -256,19 +258,37 @@ pub fn should_tail_duplicate(
     simple: bool,
     size: bool,
 ) -> bool {
-    should_tail_duplicate_in(&Preds::of(body), body, tail, simple, size)
+    place_of(body, tail.at).is_some_and(|place| should_tail_duplicate_in(&Preds::of(body), body, place, simple, size))
+}
+
+/// Where block `at` stands in the layout: a walk of it, so a caller that goes
+/// through the blocks in order passes the place it is at instead.
+fn place_of(
+    body: &LirBody,
+    at: i64,
+) -> Option<usize> {
+    #[cfg(test)]
+    PLACES_SOUGHT.with(|sought| sought.set(sought.get() + 1));
+    body.blocks.iter().position(|block| block.at == at)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Calls of `place_of`, for the test that `duplicated` makes none.
+    static PLACES_SOUGHT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn should_tail_duplicate_in(
     preds: &Preds,
     body: &LirBody,
-    tail: &Block,
+    place: usize,
     simple: bool,
     size: bool,
 ) -> bool {
-    if !candidate(body, tail, size) {
+    if !candidate(body, place, size) {
         return false;
     }
+    let tail = &body.blocks[place];
     let indirect_end = indirect_end(tail);
     let after = successors(tail);
     if preds.places(tail.at).len() > EDGES && after.len() > EDGES {
@@ -406,22 +426,22 @@ pub fn tail_duplicate(
     tail: i64,
     size: bool,
 ) -> Option<LirBody> {
-    tail_duplicate_in(&Preds::of(body), body, tail, size)
+    tail_duplicate_in(&Preds::of(body), body, place_of(body, tail)?, size)
 }
 
 fn tail_duplicate_in(
     graph: &Preds,
     body: &LirBody,
-    tail: i64,
+    at: usize,
     size: bool,
 ) -> Option<LirBody> {
-    let at = body.blocks.iter().position(|block| block.at == tail)?;
     let block = &body.blocks[at];
-    if !candidate(body, block, size) {
+    let tail = block.at;
+    if !candidate(body, at, size) {
         return None;
     }
     let simple = is_simple_in(graph, block);
-    if !should_tail_duplicate_in(graph, body, block, simple, size) {
+    if !should_tail_duplicate_in(graph, body, at, simple, size) {
         return None;
     }
     if simple {
@@ -668,8 +688,8 @@ pub fn duplicated(
         while place < body.blocks.len() {
             let at = body.blocks[place].at;
             // Most blocks fail the cheap tests: no scan of the body for them.
-            if candidate(&body, &body.blocks[place], size)
-                && let Some(made) = tail_duplicate_in(&graph, &body, at, size)
+            if candidate(&body, place, size)
+                && let Some(made) = tail_duplicate_in(&graph, &body, place, size)
             {
                 body = made;
                 graph = Preds::of(&body);
@@ -1252,5 +1272,15 @@ mod tests {
             block(9, vec![of("ret", Operation::Return, None, false)], &[]),
         ];
         assert!(tail_duplicate(&body(blocks), 3, false).is_none());
+    }
+
+    /// Every block was found again by a walk of the layout, up to four times:
+    /// the pass took 19 Minstr over 256 joins and 71 over 512.
+    #[test]
+    fn going_through_the_blocks_seeks_the_place_of_none() {
+        let before = PLACES_SOUGHT.with(std::cell::Cell::get);
+        let done = duplicated(join(vec![work(3)]), false);
+        assert!(done.blocks.iter().all(|block| block.at != 3), "premise: the join is copied into its arms");
+        assert_eq!(PLACES_SOUGHT.with(std::cell::Cell::get) - before, 0);
     }
 }

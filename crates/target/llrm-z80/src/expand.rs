@@ -952,6 +952,17 @@ impl Printer<'_> {
                     self.push(format!("ld {}, a", name(d)));
                 }
             }
+            // a word less a word between any pairs (`ldir::difference`)
+            "SUB16A" => {
+                let (dl, dh) = lanes(self.register(inst, 0)?)?;
+                let (al, ah) = lanes(self.register(inst, 1)?)?;
+                let (bl, bh) = lanes(self.register(inst, 2)?)?;
+                for (mnemonic, to, one, other) in [("sub", dl, al, bl), ("sbc", dh, ah, bh)] {
+                    self.push(format!("ld a, {}", name(one)));
+                    self.push(format!("{mnemonic} a, {}", name(other)));
+                    self.push(format!("ld {}, a", name(to)));
+                }
+            }
             // the block's operands past the table's index are its entries, the
             // successors
             "JPHL" => {

@@ -8,6 +8,7 @@ use llrm_spike_mf::regalloc::{Assignment, Target, eliminate_phis_with, two_addre
 use llrm_spike_mf::tolir::allocate_greedy;
 use llrm_transforms::trial::UnrollDecisions;
 
+use crate::dagisel::pipeline::{GENERIC_FORM, ILP};
 use crate::driver::Level;
 use crate::driver::{Request, selections_with_alternatives};
 use crate::expand::{self, Line, finish};
@@ -679,15 +680,18 @@ fn machine_function_with(
 ) -> Result<MFunction, String> {
     let (_, source, scheduled) =
         selected.iter().find(|(one, ..)| one == name).ok_or_else(|| format!("no function @{name}"))?;
-    let selection = if crate::dagisel::pipeline::ILP.with(std::cell::Cell::get) { scheduled } else { source };
+    let selection = if ILP.with(std::cell::Cell::get) { scheduled } else { source };
     let selection = selection.as_ref().map_err(Clone::clone)?;
     let selection = match &selection.generic {
-        Some(generic) if crate::dagisel::pipeline::GENERIC_FORM.with(std::cell::Cell::get) => generic,
+        Some(generic) if GENERIC_FORM.with(std::cell::Cell::get) => generic,
         _ => selection,
     };
     let mut function = emit(name, selection)?;
     function.returns_twice = selection.returns_twice;
     expand_cmov(&mut function)?;
+    if COPY_LOOPS_AS_LDIR.with(std::cell::Cell::get) {
+        crate::ldir::copy_loops_to_ldir(&mut function);
+    }
     crate::ldir::known_counts_to_bare_ldir(&mut function);
     if duplicate {
         tail_duplicate_returns(&mut function);
@@ -1769,8 +1773,8 @@ fn write_ambient_state_but_pinned(both: &mut Both) {
         SLOT_BY_CONFLICTS.with(|one| one.get()),
         expand::BYTES_FIRST.with(|one| one.get()),
         expand::PRICING.with(|one| one.get()),
-        crate::dagisel::pipeline::ILP.with(|one| one.get()),
-        crate::dagisel::pipeline::GENERIC_FORM.with(|one| one.get()),
+        ILP.with(|one| one.get()),
+        GENERIC_FORM.with(|one| one.get()),
     );
 }
 
@@ -4346,9 +4350,10 @@ fn dominates(
     new != old && new.0 <= old.0 && new.1 <= old.1
 }
 
-/// The function `name` allocated, in the cheaper of its two carry forms where
-/// it has both (`Selection::generic`, DEVIATE Z80-CARRY-PRICE): the smaller,
-/// then the faster, at every level.
+/// The function `name` allocated, in the cheapest of its forms
+/// ([`cheaper_form`]): with the carry ops or without them where it has both
+/// (`Selection::generic`, DEVIATE Z80-CARRY-PRICE), and with its byte-copy
+/// loops as loops or as `ldir` (DEVIATE Z80-LDIR-LOOP).
 fn lines_of(
     selected: &Selections,
     name: &str,
@@ -4418,23 +4423,48 @@ fn lines_made(
     number: usize,
     request: &Request,
 ) -> Result<Vec<Line>, String> {
-    let carry = lines_of_form(selected, name, number, request);
+    let level = request.level;
+    let one = || lines_of_form(selected, name, number, request);
     let has_generic = selected.iter().any(|(one, source, scheduled)| {
         one == name && [source, scheduled].into_iter().any(|form| form.as_ref().is_ok_and(|s| s.generic.is_some()))
     });
-    if !has_generic {
-        return carry.map(Form::lines_in_force);
-    }
-    crate::dagisel::pipeline::GENERIC_FORM.with(|one| one.set(true));
-    let generic = lines_of_form(selected, name, number, request);
-    crate::dagisel::pipeline::GENERIC_FORM.with(|one| one.set(false));
-    let speed = !matches!(request.level, Level::Os | Level::Oz);
-    match (carry, generic) {
-        (Ok(carry), Ok(generic)) => {
-            let (with, without) = (carry.price(speed), generic.price(speed));
-            Ok(if cheaper(request.level, without, with) { generic } else { carry }.lines_in_force())
-        }
-        (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one.lines_in_force()),
+    let carries = || if has_generic { cheaper_form(&GENERIC_FORM, level, one) } else { one() };
+    let form =
+        if has_copy_loop(selected, name) { cheaper_form(&COPY_LOOPS_AS_LDIR, level, carries) } else { carries() };
+    form.map(Form::lines_in_force)
+}
+
+thread_local! {
+    /// Set while the form of a function whose byte-copy loops are `ldir` is
+    /// made (`ldir::copy_loops_to_ldir`).
+    static COPY_LOOPS_AS_LDIR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the function `name` has a loop `ldir` can stand for: only then is
+/// that form of it made.
+fn has_copy_loop(
+    selected: &Selections,
+    name: &str,
+) -> bool {
+    machine_function_with(selected, name, false).is_ok_and(|function| crate::ldir::has_copy_loop(&function))
+}
+
+/// The cheaper of the two forms `make` makes of a function, with `switch` off
+/// and on: the smaller, then the faster, the first where they tie. Where one
+/// fails the other stays.
+fn cheaper_form(
+    switch: &'static std::thread::LocalKey<std::cell::Cell<bool>>,
+    level: Level,
+    make: impl Fn() -> Result<Form, String>,
+) -> Result<Form, String> {
+    let off = make();
+    switch.with(|one| one.set(true));
+    let on = make();
+    switch.with(|one| one.set(false));
+    let speed = !matches!(level, Level::Os | Level::Oz);
+    match (off, on) {
+        (Ok(off), Ok(on)) => Ok(if cheaper(level, on.price(speed), off.price(speed)) { on } else { off }),
+        (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one),
         (Err(why), Err(_)) => Err(why),
     }
 }
@@ -4506,19 +4536,7 @@ fn lines_of_form(
     };
     // The function is scheduled by `Source` and by `ILP` (DEVIATE Z80S1, in
     // `dagisel/pipeline.rs`); `ILP` replaces `Source` only where it is cheaper.
-    let source = scheduled();
-    crate::dagisel::pipeline::ILP.with(|one| one.set(true));
-    let ilp = scheduled();
-    crate::dagisel::pipeline::ILP.with(|one| one.set(false));
-    match (source, ilp) {
-        (Ok(source), Ok(ilp)) => {
-            let speed = !matches!(request.level, Level::Os | Level::Oz);
-            Ok(if cheaper(request.level, ilp.price(speed), source.price(speed)) { ilp } else { source })
-        }
-        (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one),
-        (Err(why), Err(_)) => Err(why),
-    }
-    .map(|form| {
+    cheaper_form(&ILP, request.level, scheduled).map(|form| {
         let speed = !matches!(request.level, Level::Os | Level::Oz);
         let lines = if request.sp_frame { crate::sp_frame::without_ix(form.lines, speed) } else { form.lines };
         Form { lines: expand::relax(lines, speed), ..form }
