@@ -113,6 +113,12 @@ const LSHRSI3_BASE: u32 = 55;
 /// cheap byte move and any other count is dearer.
 pub const TYPICAL_WIDE_SHIFT: u32 = 12;
 
+/// The bytes assumed for an `ldir` whose count is not a constant in sight: the
+/// trips the pin's `BranchProbabilityInfo` gives a loop of unknown count (its
+/// back edge is taken 31 times in 32), so a copy and the loop it stands for are
+/// weighed by one count.
+const TYPICAL_COPY: u32 = 32;
+
 /// The 64-bit divide and remainder routines' clocks, the call instruction
 /// through the return: (routine, base, a bit of the dividend). Measured as
 /// whole programs in ucsim (a volatile 64-bit dividend of 3, 24, 40 and 63 bits
@@ -307,10 +313,9 @@ fn routine_clocks_of(
     };
     let immediate = |register: &str| immediate_in(before, register);
     // `ldir` is 21 T a pass and 16 on the last, bc passes: the table has one
-    // pass; the rest of an inline copy or fill whose count is `ld bc, #n`
-    // (a count in sight only; any other write leaves the one pass)
+    // pass; the rest are those of the count, `ld bc, #n` where it is in sight
     if text == "ldir" {
-        return immediate("bc").map_or(0, |count| (21 * count).saturating_sub(26));
+        return (21 * immediate("bc").unwrap_or(TYPICAL_COPY)).saturating_sub(26);
     }
     let Some(routine) = text.strip_prefix("call ").map(str::trim) else { return 0 };
     let counted = |base: u32, per: u32| base + per * immediate("a").unwrap_or(TYPICAL_SHIFT) - CALL;
@@ -496,7 +501,8 @@ mod tests {
             routine_clocks("ldir", &["ld bc, #127", "ld (hl), #0", "ld e, l", "ld d, h", "inc de"]),
             21 * 127 - 26
         );
-        assert_eq!(routine_clocks("ldir", &["ld hl, #_a"]), 0);
+        // a count not in sight was one pass, 21 T for any copy
+        assert_eq!(routine_clocks("ldir", &["ld hl, #_a"]), 21 * TYPICAL_COPY - 26);
         assert_eq!(routine_clocks("call __memmove", &["ld hl, #_a"]), 90 + 21 * 32 - 17);
         assert_eq!(routine_clocks("call __strlen", &["ld hl, #_s"]), 79 + 21 * 16 - 17);
         // a divisor under 128 takes the 16-step shape, a larger one the 9-step
