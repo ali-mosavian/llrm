@@ -4108,7 +4108,7 @@ thread_local! {
 /// 57 B for the calls, the shift routines the copies call), so the functions
 /// the call makes smaller keep it only where together they save what the
 /// routines cost (switch_table_holes -Os: 40 B saved, 57 B routine).
-/// DEVIATE z80-callinline-price z80 2026-12-31 (replaces
+/// DEVIATE z80-callinline-price z80 2027-03-31 (replaces
 /// z80-mul-function-price; see `prefers`): the pin's `decomposeMulByConstant`
 /// has no such choice. Every runtime routine a variant reaches is already
 /// priced (`runtime_size`), so no libcall is left out of the total.
@@ -4370,7 +4370,7 @@ fn decomposed_functions(
 /// Whether the module price `new` (bytes, clocks) is strictly better than
 /// `old`: bytes first at every level (call_keeps: `churn` 920 B / 8709 T with
 /// the routines against 1136 B / 6922 T inline crossed the bytes bar).
-/// DEVIATE z80-callinline-price z80 2026-12-31: the pin keys a call against
+/// DEVIATE z80-callinline-price z80 2027-03-31: the pin keys a call against
 /// inline on `optsize` alone (`ForCodeSize`) and prices neither the routine's
 /// clocks nor the bytes against each other. It prices the multiply calls and
 /// the long shift calls (`size_shift_call`) by the same model
