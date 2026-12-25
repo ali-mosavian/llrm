@@ -214,6 +214,20 @@ fn a_trial_selects_each_build_once() {
     assert_eq!(functions, 2 * once, "two builds, one selection each");
 }
 
+/// Every retry of a refused trial had the whole growth limit again:
+/// loop_interchange -Os 20.0 -> 46.3 G instructions of compile (2026-12-25).
+#[test]
+fn the_trials_of_a_compile_share_the_growth_limit() {
+    let selected = |copies: usize| {
+        let body: Vec<_> = (0..copies).map(|one| NOT_FOLDING.replace("@hash", &format!("@hash{one}"))).collect();
+        let before = llrm_6502::driver::selected();
+        assembly(&module(&body.join("\n")), &Request::new(Level::Os)).unwrap();
+        llrm_6502::driver::selected() - before
+    };
+    assert!(selected(2) > 4, "a small program's trial is tried again (premise)");
+    assert_eq!(selected(12), 24, "twelve functions, the build and one trial");
+}
+
 /// A 4-trip loop that calls out each trip: unrolled it saves 252 clocks for 96
 /// more bytes (2.6 clk/B, measured 235 for +96, 2.4), under the 3 clk/B a byte
 /// is worth at -O2. The estimate weighed the loop at ten trips and kept it at

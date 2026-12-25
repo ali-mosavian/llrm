@@ -1135,11 +1135,12 @@ fn trial_unrolled(
     let mut kept = assembled;
     let mut next = (!eligible.is_empty()).then(Vec::new);
     let mut retries = 0;
+    let mut grown = 0;
     while let Some(out) = next.take() {
         let (other, taken) = trial::attempt(limit, &out, || program(text, request));
         let other = other?;
-        let growth = instructions(&other).saturating_sub(size);
-        if trial_fits(growth) {
+        grown += instructions(&other).saturating_sub(size);
+        if trial_fits(grown) {
             let priced = match kept.take() {
                 Some(done) => done,
                 None => tail(own(&mut built).expect("the program"), request, true, false)?,
@@ -1168,7 +1169,7 @@ fn trial_unrolled(
         } else if debug {
             // not tried again: fcmp_all's second trial did not pay and took its
             // compile from 1.0 to 4.2 times the work at -O2
-            eprintln!("trial unroll without {out:?}: {growth} instructions more: put back unpriced");
+            eprintln!("trial unroll without {out:?}: {grown} instructions more in all: put back unpriced");
         }
     }
     if best.is_none() {
@@ -1242,14 +1243,16 @@ fn trial_unrolled(
 /// 220 B and 285,319 -> 54,304 clk.
 const NARROWER_TRIALS: usize = 2;
 
-/// The instructions a trial may add before it is priced: the byte limit below
+/// The instructions the unroll trials of a compile may add together before one
+/// is not priced (each had the whole of it: loop_interchange -Os spent 131%
+/// more on two retries than without them): the byte limit below
 /// at about eight bytes an instruction (the programs' trials cost 5 to 60).
 /// Pricing selects every function, which is where the time goes: `fcmp_all`'s
 /// trial grew 1,423 instructions to 4,231 and took 14 s to price, 85,508 bytes
 /// more.
 const TRIAL_GROWTH_INSTRUCTIONS: usize = 2048;
 
-/// Whether a trial that adds `growth` instructions is priced at all.
+/// Whether a trial is priced at all, `growth` instructions added so far.
 pub fn trial_fits(growth: usize) -> bool {
     growth <= TRIAL_GROWTH_INSTRUCTIONS
 }
