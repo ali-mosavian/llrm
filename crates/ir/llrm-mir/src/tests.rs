@@ -2060,11 +2060,11 @@ fn a_scope_declaration_prints_its_node_as_the_argument_and_reads_back() {
     assert_eq!(crate::print::module(&again), printed);
 }
 
-/// The declaration `declare void @llvm.experimental.noalias.scope.decl(metadata)`
-/// a dump prints was read as a function of one parameter, and the call, which
-/// has none, "called an intrinsic with an incompatible signature" under
-/// `LLRM_VERIFY`: every corpus module with a scope declaration failed
-/// `tools/test_corpus_llc.py`.
+/// The declaration `declare void
+/// @llvm.experimental.noalias.scope.decl(metadata)` a dump prints was read as a
+/// function of one parameter, and the call, which has none, "called an
+/// intrinsic with an incompatible signature" under `LLRM_VERIFY`: every corpus
+/// module with a scope declaration failed `tools/test_corpus_llc.py`.
 #[test]
 fn a_dump_with_a_scope_declaration_verifies_once_read_back() {
     let text = "declare void @llvm.experimental.noalias.scope.decl(metadata)\n\
