@@ -267,7 +267,11 @@ impl Types {
         &self,
         id: TypeId,
     ) -> Option<u32> {
-        self.int_bits(self.scalar_type(id))
+        match self.get(id) {
+            Type::Int(bits) => Some(*bits),
+            Type::Vector { element, .. } => self.int_bits(*element),
+            _ => None,
+        }
     }
 
     #[inline]
