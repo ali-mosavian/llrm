@@ -116,6 +116,7 @@ mod wasm_hooks;
 mod wide_compare;
 mod wide_counts;
 mod wide_division;
+mod wide_products;
 mod wide_shifts;
 mod window;
 mod x86_64_legal;

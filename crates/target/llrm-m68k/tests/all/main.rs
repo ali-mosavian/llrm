@@ -338,6 +338,7 @@ mod shift_parts;
 mod shiftadd;
 mod short;
 mod sibcall_after_branch;
+mod signed_wide_product;
 mod six_array_walks;
 mod size_calibration;
 mod size_libcalls;
