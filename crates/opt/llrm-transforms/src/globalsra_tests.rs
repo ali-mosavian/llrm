@@ -343,3 +343,26 @@ b0:
     );
     assert!(after.contains("store i16 258, ptr @c.0") && after.contains("store i16 772, ptr @c.1"), "{after}");
 }
+
+/// Every store looked at every piece of its variable: `fjoins` of 1,024 joins
+/// took 2.6 of the splitting's 2.8 Ginstr so.
+#[test]
+fn a_store_does_not_look_at_every_piece() {
+    let looked = |pieces: usize| {
+        let mut text =
+            format!("@c = internal global [{pieces} x i16] zeroinitializer\n\ndefine void @f(i16 %x) {{\nb0:\n");
+        for piece in 0..pieces {
+            let at = format!("ptr getelementptr inbounds (i8, ptr @c, i32 {})", 2 * piece);
+            text += &format!("  store i16 %x, {at}\n  %v{piece} = load i16, {at}\n");
+        }
+        text += "  ret void\n}\n";
+        let mut module = parsed(&text);
+        let layout = llrm_analysis::testing::layout(&module);
+        super::LOOKED_AT.with(|one| one.set(0));
+        super::split(&mut module, &layout, llrm_x86_m16::spaces());
+        super::LOOKED_AT.with(std::cell::Cell::get)
+    };
+    let (small, large) = (looked(128), looked(256));
+    assert!(small > 0, "premise: the stores are matched with the pieces");
+    assert!(large < 3 * small, "{small} pieces looked at for 128 stores, {large} for 256");
+}
