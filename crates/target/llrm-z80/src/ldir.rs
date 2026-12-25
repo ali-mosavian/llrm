@@ -17,6 +17,10 @@
 //! instruction, and the ends of the source and the destination copied out of
 //! what it leaves (`hl` and `de`).
 //!
+//! Instead of a count of its own the loop may step a value, a pointer or not,
+//! up to a bound (`again unless s' == end`): the bound less the start is the
+//! count, again with zero for the whole range.
+//!
 //! A count of zero takes the loop once round its whole range: 65536 trips of a
 //! word, as `ldir`'s own zero, and 256 of a byte. No test of the count is
 //! needed; a byte the way in has tested is widened as it is. A volatile access
@@ -54,19 +58,21 @@ pub fn copy_loops_to_ldir(function: &mut MFunction) {
     }
 }
 
-/// The width of a loop's counter.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Width {
-    Byte,
-    Word,
-}
-
-/// A step of a register by one: the instruction, its result and what it steps.
+/// A step of a register by one: the instruction, its operation, its result and
+/// what it steps.
 #[derive(Clone, Copy)]
 struct Step {
     at: usize,
+    op: &'static str,
     out: Reg,
     from: Reg,
+}
+
+/// The value the loop is left at.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Bound {
+    Constant(i64),
+    Value(Reg),
 }
 
 /// What a register of the loop holds, each value under its first name: a value,
@@ -83,19 +89,18 @@ struct Body {
     /// The pointer of the one load, and of the one store of what it loaded.
     from: Held,
     to: Held,
-    /// The pointers' steps, and the count's.
-    ups: Vec<Step>,
-    down: Step,
-    width: Width,
+    steps: Vec<Step>,
+    /// The result of a step the jump tests, and what for.
+    tested: (Reg, Bound),
     held: HashMap<Reg, Held>,
 }
 
 impl Body {
-    /// `insts` as the body of a copy loop whose jump reads whether the count is
-    /// zero: nothing else is in it.
+    /// `insts` as the body of a copy loop whose jump reads whether a stepped
+    /// value is at its bound: nothing else is in it.
     fn of(insts: &[Inst]) -> Option<Body> {
         let mut held: HashMap<Reg, Held> = HashMap::default();
-        let (mut from, mut to, mut ups, mut downs, mut tested) = (None, None, Vec::new(), Vec::new(), None);
+        let (mut from, mut to, mut steps, mut tested) = (None, None, Vec::<Step>::new(), None);
         for (at, inst) in insts.iter().enumerate() {
             let what = |reg: Reg| held.get(&reg).copied().unwrap_or(Held::Value(reg));
             let value = |reg: Reg| match what(reg) {
@@ -125,27 +130,29 @@ impl Body {
                     let sum = Held::Sum(value(one)?, value(other)?);
                     held.insert(out, sum);
                 }
-                (Kind::Op("INC16"), &[Operand::Def(out), Operand::Use(of)]) => {
-                    ups.push(Step { at, out, from: value(of)? });
-                }
-                (Kind::Op(op @ ("DEC16" | "DEC8")), &[Operand::Def(out), Operand::Use(of)]) => {
-                    downs.push((Step { at, out, from: value(of)? }, op));
-                    // `dec r` tests its result, `dec rr` leaves the flags alone
+                (Kind::Op(op @ ("INC16" | "DEC16" | "DEC8")), &[Operand::Def(out), Operand::Use(of)]) => {
+                    steps.push(Step { at, op, out, from: value(of)? });
+                    // `dec r` tests its result, the words' steps leave the
+                    // flags alone
                     if inst.sets_flags() {
-                        tested = Some(out);
+                        tested = Some((out, Bound::Constant(0)));
                     }
                 }
-                (Kind::Op("CP8i" | "CP16i"), &[_, Operand::Use(of), Operand::Imm(0), ..]) => {
-                    tested = Some(value(of)?);
+                (Kind::Op("CP8i" | "CP16i"), &[_, Operand::Use(of), Operand::Imm(bound), ..]) => {
+                    tested = Some((value(of)?, Bound::Constant(bound)));
                     // the word's test goes through `a`
+                    held.remove(&Reg::Phys(reg::A));
+                }
+                (Kind::Op("CP16"), &[_, Operand::Use(one), Operand::Use(other), ..]) => {
+                    let (one, other) = (value(one)?, value(other)?);
+                    let stepped = |reg: Reg| steps.iter().any(|step| step.out == reg);
+                    tested = Some(if stepped(one) { (one, Bound::Value(other)) } else { (other, Bound::Value(one)) });
                     held.remove(&Reg::Phys(reg::A));
                 }
                 _ => return None,
             }
         }
-        let &[(down, op)] = &downs[..] else { return None };
-        let width = if op == "DEC8" { Width::Byte } else { Width::Word };
-        (tested == Some(down.out)).then_some(Body { from: from?, to: to?, ups, down, width, held })
+        Some(Body { from: from?, to: to?, steps, tested: tested?, held })
     }
 
     /// The first name of what `reg` holds.
@@ -169,17 +176,15 @@ struct Carried {
 }
 
 impl Carried {
-    /// The phi of `block` for `value`, stepped by one of `steps` and coming
-    /// back as that step's result from the block `back`.
+    /// The phi of `block` for `value`, stepped by `step` and coming back as its
+    /// result from the block `back`.
     fn of(
         block: &Block,
         body: &Body,
-        value: Reg,
-        steps: &[Step],
+        step: Step,
         back: usize,
     ) -> Option<Carried> {
-        let phi = block.phis.iter().find(|phi| phi.result == value)?;
-        let step = *steps.iter().find(|step| step.from == value)?;
+        let phi = block.phis.iter().find(|phi| phi.result == step.from)?;
         let [one, other] = phi.incoming[..] else { return None };
         let (entered, looped) = if one.0 == back { (other, one) } else { (one, other) };
         (looped.0 == back && entered.0 != back && body.first_name(looped.1) == step.out).then_some(Carried {
@@ -190,6 +195,13 @@ impl Carried {
     }
 }
 
+impl Carried {
+    /// The load of a constant as wide as the value.
+    fn load(&self) -> &'static str {
+        if self.step.op == "DEC8" { "LD8ri" } else { "LD16ri" }
+    }
+}
+
 /// The address of one side of the copy: a carried value, plus an offset the
 /// loop leaves alone where it has one.
 struct Pointer {
@@ -197,13 +209,13 @@ struct Pointer {
     offset: Option<Reg>,
 }
 
-/// The register `ldir` leaves what is read after the loop in.
+/// What a value read after the loop is the last value of.
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum End {
     Source,
     Destination,
-    /// The count, zero.
-    Count,
+    /// The value tested: the bound.
+    Tested,
 }
 
 /// A loop that copies bytes.
@@ -212,8 +224,9 @@ struct CopyLoop {
     exit: u32,
     source: Pointer,
     destination: Pointer,
-    count: Carried,
-    width: Width,
+    /// The value the loop tests, and what it is left at.
+    tested: Carried,
+    bound: Bound,
     /// The names read after the loop, and what each is the last value of.
     ends: Vec<(Reg, End)>,
 }
@@ -277,11 +290,11 @@ fn copied_from(
     reg
 }
 
-/// The byte `reg` is loaded with, if it is a constant.
-fn constant_byte(
+/// What `reg` is loaded with, if it is a constant.
+fn known_constant(
     function: &MFunction,
     reg: Reg,
-) -> Option<u8> {
+) -> Option<i64> {
     let reg = copied_from(function, reg);
     function
         .blocks
@@ -289,49 +302,57 @@ fn constant_byte(
         .flat_map(|block| &block.insts)
         .find_map(
             |inst| match (inst.kind, &inst.operands[..]) {
-                (Kind::Op("LD8ri"), &[Operand::Def(to), Operand::Imm(value)]) if to == reg => Some(value as u8),
+                (Kind::Op("LD8ri" | "LD16ri"), &[Operand::Def(to), Operand::Imm(value)]) if to == reg => Some(value),
                 _ => None,
             },
         )
 }
 
-/// Whether `value` was tested on the only way to the edge from the block at
-/// `from` to the one at `to`, and is not zero there: the guard of a
-/// `while (n--)` the mid-end turned.
-fn known_nonzero(
+/// What the flags at the end of `block` compare: the compare's place, a value
+/// held in `a` or itself, and what with, both by the first name of a copy.
+fn compared(
     function: &MFunction,
-    value: Reg,
+    block: &Block,
+) -> Option<(usize, Reg, Bound)> {
+    let at = block.insts.iter().rposition(|inst| inst.call || inst.sets_flags())?;
+    let first_name = |reg: Reg| copied_from(function, reg);
+    match (block.insts[at].kind, &block.insts[at].operands[..]) {
+        (Kind::Op("CP8i" | "CP16i"), &[_, Operand::Use(of), Operand::Imm(with), ..]) => {
+            let held = block.insts[..at].iter().rev().find(|inst| inst.operands.contains(&Operand::Def(of)));
+            let value = match held.map(|inst| (inst.kind, &inst.operands[..])) {
+                Some((Kind::Copy, &[_, Operand::Use(from)])) if matches!(of, Reg::Phys(_)) => from,
+                _ => of,
+            };
+            Some((at, first_name(value), Bound::Constant(with)))
+        }
+        (Kind::Op("CP16"), &[_, Operand::Use(one), Operand::Use(other), ..]) => {
+            Some((at, first_name(one), Bound::Value(first_name(other))))
+        }
+        _ => None,
+    }
+}
+
+/// The guard of a `while` loop the mid-end turned: the block and the compare on
+/// the only way to the edge from the block at `from` to the one at `to` that
+/// takes another way where the two values it compares, `wanted`, are equal.
+fn guard(
+    function: &MFunction,
     mut from: usize,
     mut to: usize,
-) -> bool {
-    let first_name = |reg: Reg| copied_from(function, reg);
-    let value = first_name(value);
-    // the value the flags at the end of `block` test, held in `a` or itself
-    let tested = |block: &Block| {
-        let test = block.insts.iter().rposition(|inst| inst.call || inst.sets_flags())?;
-        let (Kind::Op("CP8i" | "CP16i"), &[_, Operand::Use(of), Operand::Imm(0), ..]) =
-            (block.insts[test].kind, &block.insts[test].operands[..])
-        else {
-            return None;
-        };
-        let held = block.insts[..test].iter().rev().find(|inst| inst.operands.contains(&Operand::Def(of)));
-        match held.map(|inst| (inst.kind, &inst.operands[..])) {
-            Some((Kind::Copy, &[_, Operand::Use(from)])) if matches!(of, Reg::Phys(_)) => Some(first_name(from)),
-            _ => Some(first_name(of)),
-        }
-    };
+    wanted: impl Fn(Reg, Bound) -> bool,
+) -> Option<(usize, usize)> {
     let cfg = Cfg::new(function);
     for _ in 0..function.blocks.len() {
         let block = &function.blocks[from];
-        if zero_branch(block).is_some_and(|(zero, not)| not == function.blocks[to].id && zero != not)
-            && tested(block) == Some(value)
-        {
-            return true;
+        if zero_branch(block).is_some_and(|(equal, not)| not == function.blocks[to].id && equal != not) {
+            if let Some((at, ..)) = compared(function, block).filter(|&(_, one, other)| wanted(one, other)) {
+                return Some((from, at));
+            }
         }
-        let [before] = cfg.preds[from][..] else { return false };
+        let [before] = cfg.preds[from][..] else { return None };
         (from, to) = (before, from);
     }
-    false
+    None
 }
 
 /// A new virtual register.
@@ -359,20 +380,20 @@ fn defined_in(block: &Block) -> HashSet<Reg> {
 }
 
 impl Pointer {
-    /// The pointer as it enters the loop at `at`; an offset is added by the
-    /// loop's own instruction.
+    /// The pointer as it enters the loop.
     fn start(
         &self,
         function: &mut MFunction,
-        at: usize,
         into: &mut Vec<Inst>,
     ) -> Reg {
         let Some(offset) = self.offset else { return self.carried.entry };
-        let add = function.blocks[at].insts.iter().find(|inst| inst.kind == Kind::Op("ADD16"));
-        let mut add = add.expect("an offset is added in the loop").clone();
         let (hl, sum) = (Reg::Phys(reg::HL), fresh(function, Class::Gr16));
-        add.operands = vec![Operand::Def(hl), Operand::Use(hl), Operand::Use(offset)];
-        into.extend([Inst::copy(hl, self.carried.entry), add, Inst::copy(sum, hl)]);
+        let operands = vec![Operand::Def(hl), Operand::Use(hl), Operand::Use(offset)];
+        into.extend([
+            Inst::copy(hl, self.carried.entry),
+            Inst { sets_flags: true, commutable: true, ..Inst::new(Kind::Op("ADD16"), operands) },
+            Inst::copy(sum, hl),
+        ]);
         sum
     }
 }
@@ -387,35 +408,41 @@ impl CopyLoop {
         let (exit, back) = repeats_until_zero(function, at)?;
         let body = Body::of(&block.insts[..block.insts.len() - 2])?;
         let defined = defined_in(block);
+        let stays = |reg: Reg| matches!(reg, Reg::Virt(_)) && !defined.contains(&reg);
+        let carried = |step: &Step| Carried::of(block, &body, *step, back);
         let pointer = |held: Held| {
-            let carried = |value: Reg| Carried::of(block, &body, value, &body.ups, back);
+            let up =
+                |value: Reg| body.steps.iter().find(|step| step.from == value && step.op == "INC16").and_then(carried);
             let plus = |value: Reg, offset: Reg| {
-                let stays = matches!(offset, Reg::Virt(_)) && !defined.contains(&offset);
-                Some(Pointer { carried: carried(value).filter(|_| stays)?, offset: Some(offset) })
+                Some(Pointer { carried: up(value).filter(|_| stays(offset))?, offset: Some(offset) })
             };
             match held {
-                Held::Value(value) => Some(Pointer { carried: carried(value)?, offset: None }),
+                Held::Value(value) => Some(Pointer { carried: up(value)?, offset: None }),
                 Held::Sum(one, other) => plus(one, other).or_else(|| plus(other, one)),
                 Held::Byte => None,
             }
         };
         let (source, destination) = (pointer(body.from)?, pointer(body.to)?);
-        let count = Carried::of(block, &body, body.down.from, &[body.down], back)?;
-        // every value the loop carries is one of these
-        let steps = [source.carried.step.at, destination.carried.step.at];
-        if body.from == body.to
-            || block.phis.len() != body.ups.len() + 1
-            || body.ups.iter().any(|step| !steps.contains(&step.at))
-        {
+        let (result, bound) = body.tested;
+        let tested = carried(body.steps.iter().find(|step| step.out == result)?)?;
+        let countable = match (tested.step.op, bound) {
+            ("INC16", Bound::Value(bound)) => stays(bound),
+            ("INC16", Bound::Constant(_)) => true,
+            (_, bound) => matches!(bound, Bound::Constant(0)),
+        };
+        // every value the loop carries is one of the three
+        let used: HashSet<usize> =
+            [&source.carried, &destination.carried, &tested].into_iter().map(|one| one.step.at).collect();
+        if !countable || body.from == body.to || used.len() != body.steps.len() || used.len() != block.phis.len() {
             return None;
         }
-        let mut copy = CopyLoop { exit, source, destination, count, width: body.width, ends: Vec::new() };
+        let mut copy = CopyLoop { exit, source, destination, tested, bound, ends: Vec::new() };
         copy.ends = copy.read_after(function, at, &body, &defined)?;
         Some(copy)
     }
 
     /// The names of the loop, those `defined` in it, that are read after it.
-    /// None where one is not the last value of a pointer or of the count:
+    /// None where one is not the last value of a pointer or of what it tests:
     /// `ldir` leaves no other.
     fn read_after(
         &self,
@@ -428,7 +455,7 @@ impl CopyLoop {
         let lasts = [
             (last(&self.source), End::Source),
             (last(&self.destination), End::Destination),
-            (Some(self.count.step.out), End::Count),
+            (Some(self.tested.step.out), End::Tested),
         ];
         let others = || function.blocks.iter().enumerate().filter(|(index, _)| *index != at).map(|(_, block)| block);
         let read =
@@ -458,22 +485,16 @@ impl CopyLoop {
     ) {
         let (hl, de, bc) = (Reg::Phys(reg::HL), Reg::Phys(reg::DE), Reg::Phys(reg::BC));
         let mut insts = Vec::new();
-        let source = self.source.start(function, at, &mut insts);
-        let destination = self.destination.start(function, at, &mut insts);
-        let count = match self.width {
-            Width::Word => self.count.entry,
-            Width::Byte => self.trips_of_a_byte(function, at, &mut insts),
-        };
+        let source = self.source.start(function, &mut insts);
+        let destination = self.destination.start(function, &mut insts);
+        let count = self.trips(function, at, &mut insts);
         // of the six orders, the one the allocator makes the smallest code of
         insts.extend([Inst::copy(de, source), Inst::copy(bc, count), Inst::copy(hl, destination), ldir()]);
-        let zero = match self.width {
-            Width::Byte => "LD8ri",
-            Width::Word => "LD16ri",
-        };
-        insts.extend(self.ends.iter().map(|&(name, end)| match end {
-            End::Source => Inst::copy(name, hl),
-            End::Destination => Inst::copy(name, de),
-            End::Count => constant(zero, name, 0),
+        insts.extend(self.ends.iter().map(|&(name, end)| match (end, self.bound) {
+            (End::Source, _) => Inst::copy(name, hl),
+            (End::Destination, _) => Inst::copy(name, de),
+            (End::Tested, Bound::Value(bound)) => Inst::copy(name, bound),
+            (End::Tested, Bound::Constant(bound)) => constant(self.tested.load(), name, bound),
         }));
         let (loop_id, id) = (function.blocks[at].id, function.fresh_block_id());
         for operand in function.blocks.iter_mut().flat_map(|block| &mut block.insts).flat_map(|inst| &mut inst.operands)
@@ -491,6 +512,57 @@ impl CopyLoop {
         block.insts = insts;
     }
 
+    /// The trips of the loop as a word, zero for all 65536.
+    fn trips(
+        &self,
+        function: &mut MFunction,
+        at: usize,
+        into: &mut Vec<Inst>,
+    ) -> Reg {
+        let start = self.tested.entry;
+        match (self.tested.step.op, self.bound) {
+            ("DEC8", _) => self.trips_of_a_byte(function, at, into),
+            ("DEC16", _) => start,
+            (_, Bound::Value(bound)) => self.trips_to(bound, function, at, into),
+            (_, Bound::Constant(bound)) => {
+                let word = fresh(function, Class::Gr16);
+                if let Some(start) = known_constant(function, start) {
+                    into.push(constant("LD16ri", word, (bound - start) & 0xFFFF));
+                    return word;
+                }
+                into.push(constant("LD16ri", word, bound & 0xFFFF));
+                let trips = fresh(function, Class::Gr16);
+                into.push(difference(trips, word, start));
+                trips
+            }
+        }
+    }
+
+    /// The trips of a loop that steps its start up to `bound`. A guard that
+    /// compares the two tests their difference for zero instead: 2 B for 6.
+    fn trips_to(
+        &self,
+        bound: Reg,
+        function: &mut MFunction,
+        at: usize,
+        into: &mut Vec<Inst>,
+    ) -> Reg {
+        let trips = fresh(function, Class::Gr16);
+        let less = difference(trips, bound, self.tested.entry);
+        let (one, other) = (copied_from(function, self.tested.entry), copied_from(function, bound));
+        let both = |a: Reg, b: Bound| (a, b) == (one, Bound::Value(other)) || (a, b) == (other, Bound::Value(one));
+        let Some((block, compare)) = guard(function, self.tested.entered, at, both) else {
+            into.push(less);
+            return trips;
+        };
+        let insts = &mut function.blocks[block].insts;
+        insts[compare].kind = Kind::Op("CP16i");
+        insts[compare].operands[1] = Operand::Use(trips);
+        insts[compare].operands[2] = Operand::Imm(0);
+        insts.insert(compare, less);
+        trips
+    }
+
     /// The trips of a byte counter as a word, `((n - 1) & 255) + 1`: 256 for
     /// zero. A constant is worked out here, and the byte is widened as it is
     /// where the way in shows it is not zero; else the steps are the loop's own
@@ -501,16 +573,18 @@ impl CopyLoop {
         at: usize,
         into: &mut Vec<Inst>,
     ) -> Reg {
-        let known = constant_byte(function, self.count.entry);
-        let nonzero = known_nonzero(function, self.count.entry, self.count.entered, at);
+        let known = known_constant(function, self.tested.entry);
+        let count = copied_from(function, self.tested.entry);
+        let is_zero = |value: Reg, with: Bound| (value, with) == (count, Bound::Constant(0));
+        let nonzero = guard(function, self.tested.entered, at, is_zero).is_some();
         let [less, wide, trips] = [Class::Gr8, Class::Gr16, Class::Gr16].map(|class| fresh(function, class));
         let widen = |byte: Reg| Inst::new(Kind::Op("ZEXT8"), vec![Operand::Def(wide), Operand::Use(byte)]);
         if let Some(count) = known {
-            into.push(constant("LD16ri", trips, i64::from(count.wrapping_sub(1)) + 1));
+            into.push(constant("LD16ri", trips, ((count - 1) & 0xFF) + 1));
             return trips;
         }
         if nonzero {
-            into.push(widen(self.count.entry));
+            into.push(widen(self.tested.entry));
             return wide;
         }
         let insts = &function.blocks[at].insts;
@@ -519,12 +593,24 @@ impl CopyLoop {
             ..insts[step.at].clone()
         };
         into.extend([
-            stepped(self.count.step, less, self.count.entry),
+            stepped(self.tested.step, less, self.tested.entry),
             widen(less),
             stepped(self.source.carried.step, trips, wide),
         ]);
         trips
     }
+}
+
+/// `one` less `other` into `to`, byte by byte through `a`: the result is wanted
+/// in `bc`, where `sbc hl` does not leave it.
+fn difference(
+    to: Reg,
+    one: Reg,
+    other: Reg,
+) -> Inst {
+    let clobbered = [reg::FLAGS, reg::A].map(|reg| Operand::Def(Reg::Phys(reg)));
+    let operands = [Operand::Def(to), Operand::Use(one), Operand::Use(other)].into_iter().chain(clobbered);
+    Inst { sets_flags: true, ..Inst::new(Kind::Op("SUB16A"), operands.collect()) }
 }
 
 /// `load`, `LD8ri` or `LD16ri`, of `value` into `to`.

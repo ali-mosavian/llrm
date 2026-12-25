@@ -57,6 +57,26 @@ fn copy_loop_at_offset() -> String {
     )
 }
 
+/// [`copy_loop`] left when the pointer `tested` (`%p1`, the source, or `%q1`)
+/// is at the end `%n` points to: `while (s != e) *d++ = *s++`.
+fn copy_loop_to_an_end(tested: &str) -> String {
+    copy_loop("load", "store")
+        .replace("i16 %n)", "ptr %n)")
+        .replace("  %k = phi i16 [ %n, %entry ], [ %k1, %loop ]\n", "")
+        .replace("  %k1 = add i16 %k, -1\n", "")
+        .replace("icmp eq i16 %k1, 0", &format!("icmp eq ptr {tested}, %n"))
+}
+
+/// [`copy_loop_to_an_end`] of the source behind a test for an empty range.
+fn guarded_copy_loop_to_an_end() -> String {
+    copy_loop_to_an_end("%p1")
+        .replace(
+            "entry:\n  br label %loop",
+            "entry:\n  %none = icmp eq ptr %s, %n\n  br i1 %none, label %out, label %loop",
+        )
+        .replace("out:\n  ret ptr %q1", "out:\n  %end = phi ptr [ %d, %entry ], [ %q1, %loop ]\n  ret ptr %end")
+}
+
 fn have(tool: &str) -> bool {
     Command::new("which").arg(tool).output().is_ok_and(|o| o.status.success())
 }
@@ -132,6 +152,57 @@ fn a_constant_byte_count_is_loaded_as_a_word() {
     let ir = copy_loop("load", "store").replace("[ %n, %entry ]", "[ 40, %entry ]");
     let body = text(&ir, "cp", 0, &Request::new(Level::O2)).expect("compiles");
     assert!(body.contains("ld bc, #40") && body.contains("ldir"), "{body}");
+}
+
+/// A loop left at an end pointer has no count: the end less the start is one.
+/// It was kept as a loop, 13 B for 10 with either pointer tested.
+#[test]
+fn a_copy_to_an_end_pointer_is_an_ldir() {
+    for tested in ["%p1", "%q1"] {
+        for level in [Level::O1, Level::O2, Level::O3, Level::Os, Level::Oz] {
+            let body = text(&copy_loop_to_an_end(tested), "cp", 0, &Request::new(level)).expect("compiles");
+            assert!(body.contains("ldir") && !body.contains("jr nz"), "{tested} {level:?}:\n{body}");
+        }
+    }
+}
+
+/// The bytes copied and the end returned are the loop's, whichever pointer it
+/// tests, with the destination over the source too.
+#[test]
+fn a_copy_to_an_end_pointer_stops_at_it() {
+    if !can_run() {
+        return;
+    }
+    for (tested, start) in [("%p1", 0x9000), ("%q1", 0x9001)] {
+        let ir = copy_loop_to_an_end(tested);
+        assert_eq!(run(&ir, 0x9001, start + 4), (vec![1, 1, 1, 1, 1], 0x9005), "{tested}");
+        assert_eq!(run(&ir, 0x9001, start + 1), (vec![1, 1, 3, 4, 5], 0x9002), "{tested}");
+    }
+}
+
+/// The guard of the loop compares the two values the count is the difference
+/// of: it tests the difference, one subtraction for the two.
+#[test]
+fn the_guard_of_a_copy_to_an_end_pointer_tests_the_count() {
+    let ir = guarded_copy_loop_to_an_end();
+    let body = text(&ir, "cp", 0, &Request::new(Level::O2)).expect("compiles");
+    assert!(body.contains("ldir") && body.matches("sub a, ").count() == 1, "{body}");
+    if !can_run() {
+        return;
+    }
+    assert_eq!(run(&ir, 0x9001, 0x9000), (vec![1, 2, 3, 4, 5], 0x9001));
+    assert_eq!(run(&ir, 0x9001, 0x9004), (vec![1, 1, 1, 1, 1], 0x9005));
+}
+
+/// LSR counts the second of two copies up from -400 to zero: a count too.
+#[test]
+fn a_copy_that_counts_up_is_an_ldir() {
+    let ir = byte_count_then_word_count().replace("[ %n, %one ]", "[ 400, %one ]");
+    let body = text(&ir, "cp", 0, &Request::new(Level::O2)).expect("compiles");
+    assert!(body.contains("ld bc, #400") && body.matches("ldir").count() == 2, "{body}");
+    if can_run() {
+        assert_eq!(run(&ir, 0x9100, 7).1, 0x9100 + 7 + 400);
+    }
 }
 
 /// Each access of a volatile copy happens once and in order, which `ldir` does
