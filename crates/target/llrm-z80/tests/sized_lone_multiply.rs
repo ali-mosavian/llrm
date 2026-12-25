@@ -24,18 +24,11 @@ fn dot_at_os_calls_the_multiply_routine() {
     assert!(os.0 <= 400, "-Os {os:?}: the product is partial products again");
 }
 
-/// A function with a long divide has the speed routines as its one alternative.
-/// Giving it the lone multiply's call instead took them away: copy_runs -Os
-/// went from 953 B / 204,454 T to 767 B / 729,429 T.
+/// The module of `copy_runs` at -Os is 767 B with the size routine of its long
+/// divide and 953 B with the speed routine, which was taken for its clocks.
 #[test]
-fn copy_runs_at_os_keeps_the_speed_routine_of_its_divide() {
+fn copy_runs_at_os_is_the_smaller_module() {
     let ir = include_str!("data/copy_runs_divide_os.ll");
     let os = priced(ir, Level::Os);
-    // the speed routine is the larger one: 953 B against the size routine's 767
-    // B (the model reads the size routine as the faster, 250,034 clocks
-    // against 328,067; ucsim says 3.6x slower, see
-    // z80-module-clock-estimate.md) 24 B of the 953 are LSR's (the
-    // alternate order, LSR-KEY-TRIAL: 929 B, the same `__modsi3` call); the
-    // size routine's module is 767 B
-    assert!(os.0 >= 900, "-Os {os:?}: the divide lost its speed routine");
+    assert!(os.0 <= 767, "-Os {os:?}: the divide is the speed routine again");
 }

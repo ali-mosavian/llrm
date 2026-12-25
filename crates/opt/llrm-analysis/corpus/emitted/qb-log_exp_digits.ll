@@ -1,10 +1,10 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$data = internal global [8 x i8] zeroinitializer
 @$qb$statementTable = internal constant [0 x i8] zeroinitializer
-@"X#" = internal global [8 x i8] zeroinitializer
+@"X#" = internal global [1 x double] zeroinitializer, align 1
 @$qb$readData = internal constant [43 x i8] c" 10, 3, 2, 0.5, 7.25, 123.456, 1E-5, 99999\00"
-@"I!" = internal global [4 x i8] zeroinitializer
+@"I!" = internal global [1 x float] zeroinitializer, align 1
 @$arguments$3 = internal global [38 x i8] zeroinitializer
 @$float5 = internal constant [4 x i8] zeroinitializer
 @$float6 = internal constant [8 x i8] zeroinitializer
@@ -13,7 +13,7 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @$float9 = internal constant [8 x i8] c"\9A\99\99\99\99\99\0D@"
 @$float10 = internal constant [8 x i8] c"\00\00\00\00\00\00Y@"
 
-define internal cc 1000 void @__main() addrspace(1) noinline "llrm-fp-eval"="x87-extended" {
+define internal cc 1000 void @__main() addrspace(1) norecurse noinline runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   call cc 1000 addrspace(1) void @"llrm.qb.$QB$DATA:0"()
   store i16 1, ptr @$arguments$3, !tbaa !2
@@ -63,7 +63,7 @@ b5:
   %25 = load double, ptr @"X#", !tbaa !2
   %26 = load double, ptr @$float6, !tbaa !2
   %27 = fcmp ole double %25, %26
-  br i1 %27, label %b7, label %b8
+  br i1 %27, label %b7, label %b8, !prof !9
 
 b6:
   ret void
@@ -85,7 +85,7 @@ b8:
   %35 = fdiv double %33, %34
   %36 = load double, ptr @$float8, !tbaa !2
   %37 = fcmp oge double %35, %36
-  br i1 %37, label %b9, label %b10
+  br i1 %37, label %b9, label %b10, !prof !9
 
 b9:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 6) cold
@@ -104,7 +104,7 @@ b10:
   %45 = fmul double %43, %44
   %46 = load double, ptr @$float6, !tbaa !2
   %47 = fcmp ole double %45, %46
-  br i1 %47, label %b11, label %b12
+  br i1 %47, label %b11, label %b12, !prof !9
 
 b11:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5) cold
@@ -124,7 +124,7 @@ b12:
   %56 = fdiv double %54, %55
   %57 = load double, ptr @$float8, !tbaa !2
   %58 = fcmp oge double %56, %57
-  br i1 %58, label %b13, label %b14
+  br i1 %58, label %b13, label %b14, !prof !9
 
 b13:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 6) cold
@@ -162,7 +162,13 @@ declare double @llvm.exp.f64(double) nocallback nofree nosync nounwind speculata
 declare cc 1000 void @llrm.qb.B$PER8(double) addrspace(1)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}

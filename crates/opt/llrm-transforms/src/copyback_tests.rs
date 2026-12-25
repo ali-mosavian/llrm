@@ -144,3 +144,28 @@ b0:
     assert_eq!(far_stores(&after), 0, "{after}");
     assert!(!after.contains("ptr nocapture readonly %p") && !after.contains("(ptr %slot)"), "{after}");
 }
+
+/// Each store of a value read from its own address looked for the read from the
+/// start of the block: `p[i] ^= x` 4,096 times took 172 of the 218 Minstr of
+/// the interprocedural step.
+#[test]
+fn the_instructions_looked_at_for_a_copy_out_grow_with_the_block() {
+    let looked = |updates: usize| {
+        let mut text = String::from("define void @f(ptr %p) {\nb0:\n");
+        for at in 0..updates {
+            text += &format!(
+                "  %q{at} = getelementptr i16, ptr %p, i16 {at}
+  %v{at} = load i16, ptr %q{at}
+  store i16 %v{at}, ptr %q{at}
+"
+            );
+        }
+        text += "  ret void\n}\n";
+        crate::copyback::LOOKED_AT.with(|one| one.set(0));
+        assert!(crate::copyback::elided(&mut parsed(&text)).is_empty());
+        crate::copyback::LOOKED_AT.with(std::cell::Cell::get)
+    };
+    let (small, large) = (looked(32), looked(64));
+    assert!(small > 0, "premise: the stores are looked at");
+    assert!(large <= 2 * small + 2, "{small} instructions looked at for 32 updates, {large} for 64");
+}

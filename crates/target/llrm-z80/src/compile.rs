@@ -8,6 +8,7 @@ use llrm_spike_mf::regalloc::{Assignment, Target, eliminate_phis_with, two_addre
 use llrm_spike_mf::tolir::allocate_greedy;
 use llrm_transforms::trial::UnrollDecisions;
 
+use crate::dagisel::pipeline::{GENERIC_FORM, ILP};
 use crate::driver::Level;
 use crate::driver::{Request, selections_with_alternatives};
 use crate::expand::{self, Line, finish};
@@ -574,14 +575,7 @@ fn settled(
             .collect()
     };
     let divides = Selections::new(renamed(DIVIDE));
-    let mut both = renamed(BOTH);
-    // the multiply's choice is its own: the combined form is not priced by the
-    // regret rule
-    for (_, source, scheduled) in &mut both {
-        for form in [source, scheduled].into_iter().filter_map(|form| form.as_mut().ok()) {
-            form.wide_alternative = false;
-        }
-    }
+    let both = renamed(BOTH);
     let taken = decomposed_functions(&main, &divides, request);
     let main_after: Vec<_> = main
         .iter()
@@ -686,15 +680,18 @@ fn machine_function_with(
 ) -> Result<MFunction, String> {
     let (_, source, scheduled) =
         selected.iter().find(|(one, ..)| one == name).ok_or_else(|| format!("no function @{name}"))?;
-    let selection = if crate::dagisel::pipeline::ILP.with(std::cell::Cell::get) { scheduled } else { source };
+    let selection = if ILP.with(std::cell::Cell::get) { scheduled } else { source };
     let selection = selection.as_ref().map_err(Clone::clone)?;
     let selection = match &selection.generic {
-        Some(generic) if crate::dagisel::pipeline::GENERIC_FORM.with(std::cell::Cell::get) => generic,
+        Some(generic) if GENERIC_FORM.with(std::cell::Cell::get) => generic,
         _ => selection,
     };
     let mut function = emit(name, selection)?;
     function.returns_twice = selection.returns_twice;
     expand_cmov(&mut function)?;
+    if COPY_LOOPS_AS_LDIR.with(std::cell::Cell::get) {
+        crate::ldir::copy_loops_to_ldir(&mut function);
+    }
     crate::ldir::known_counts_to_bare_ldir(&mut function);
     if duplicate {
         tail_duplicate_returns(&mut function);
@@ -1233,18 +1230,6 @@ mod tests {
             // equal bytes: the clocks decide
             assert!(prefers(level, (1000, 11000), (1000, 14300)), "{level:?}");
         }
-    }
-
-    /// The functions whose alternative is the speed routines or the shift loops
-    /// keep the relative regret, at the size levels too (loop_interchange,
-    /// copy_runs, data_int64 -Os).
-    #[test]
-    fn the_wide_alternatives_keep_the_relative_regret() {
-        let (inline, calls) = ((1916, 11124), (1473, 12449));
-        assert!(prefers_by_regret(calls, inline) && !prefers_by_regret(inline, calls));
-        // a form 1% smaller for 30% more clocks does not
-        assert!(!prefers_by_regret((990, 14300), (1000, 11000)));
-        assert!(prefers_by_regret((1000, 11000), (990, 14300)));
     }
 
     /// div_constants_long -O1 took `call __ashlsi3` for a xorshift step (-14 B,
@@ -1788,8 +1773,8 @@ fn write_ambient_state_but_pinned(both: &mut Both) {
         SLOT_BY_CONFLICTS.with(|one| one.get()),
         expand::BYTES_FIRST.with(|one| one.get()),
         expand::PRICING.with(|one| one.get()),
-        crate::dagisel::pipeline::ILP.with(|one| one.get()),
-        crate::dagisel::pipeline::GENERIC_FORM.with(|one| one.get()),
+        ILP.with(|one| one.get()),
+        GENERIC_FORM.with(|one| one.get()),
     );
 }
 
@@ -2312,9 +2297,8 @@ fn drop_repeated_slot_accesses(
 }
 
 /// Whether the push and pop form of a function stays: where it prices lower
-/// by the rule that picks the other variants (`prefers`: bytes first at the
-/// size levels, the smaller relative regret at -O1, weighted clocks plus 3 a
-/// byte otherwise), or where either price is missing.
+/// by the rule that picks the other variants (`prefers`), or where either price
+/// is missing.
 fn keeps_stacked(
     level: Level,
     framed: Option<(u32, u64)>,
@@ -4272,41 +4256,23 @@ fn decomposed_functions(
                 || selected.iter().any(|(one, selection, _)| one == name && selection.as_ref().is_ok_and(|s| s.sized))
         })
         .collect();
-    // a function whose alternative is the speed routines or the shift loops (a
-    // long divide, a variable 64-bit shift) is priced by the smaller
-    // relative regret at the size levels too: the size routines are a bit a
-    // trip (a divide of a long 6.1k T, 4 to 6x the speed routine's), and
-    // bytes first took them where the module stayed far under its bar in
-    // bytes and over it in clocks (loop_interchange, copy_runs, data_int64 -Os)
-    let regret: Vec<bool> = either
-        .iter()
-        .map(|(name, ..)| {
-            alternatives
-                .iter()
-                .any(
-                    |(one, source, scheduled)| one == name
-                        && [source, scheduled].into_iter().any(|form| form.as_ref().is_ok_and(|s| s.wide_alternative)),
-                )
-        })
-        .collect();
     // a function whose alternative is the call for its module's one long
-    // multiply: taken only where it gives up neither axis (loop_versioning:
-    // 323 B / 1.04M T against 447 B / 1.75M T; word_compares -12 B for 35%
-    // more clocks stays as it was)
+    // multiply: at the speed levels taken only where it gives up neither axis
+    // (loop_versioning: 323 B / 1.04M T against 447 B / 1.75M T;
+    // word_compares -12 B for 35% more clocks stays as it was)
     let lone: Vec<bool> = either
         .iter()
-        .map(|(name, ..)| {
-            alternatives
-                .iter()
-                .any(
-                    |(one, source, scheduled)| one == name
-                        && [source, scheduled].into_iter().any(|form| form.as_ref().is_ok_and(|s| s.lone_alternative)),
-                )
+        .zip(&size_first)
+        .map(|((name, ..), size_first)| {
+            !size_first
+                && alternatives.iter().any(|(one, source, scheduled)| {
+                    one == name
+                        && [source, scheduled].into_iter().any(|form| form.as_ref().is_ok_and(|s| s.lone_alternative))
+                })
         })
         .collect();
     let with_alternative = || (0..either.len()).filter(|at| either[*at].2.is_some());
-    let all_sized = with_alternative().all(|at| size_first[at] && !regret[at]);
-    let regretful = with_alternative().all(|at| size_first[at] && regret[at]);
+    let all_sized = with_alternative().all(|at| size_first[at]);
     let descend = |start: HashSet<usize>| {
         let mut chosen = start;
         let mut best = total(&chosen);
@@ -4323,8 +4289,6 @@ fn decomposed_functions(
                 let price = total(&other);
                 let better = if lone[at] {
                     dominates(price, best)
-                } else if size_first[at] && regret[at] {
-                    prefers_by_regret(price, best)
                 } else if size_first[at] {
                     prefers(Level::Os, price, best)
                 } else if level != Level::O0 {
@@ -4345,19 +4309,13 @@ fn decomposed_functions(
     // a tie keeps the faster form: the alternative at the size levels is the
     // inline form, at the others the all-calls form
     let module_level = if all_sized { Level::Os } else { level };
-    let (first, second) = if all_sized || regretful {
+    let (first, second) = if all_sized {
         (descend(every), descend(HashSet::default()))
     } else {
         (descend(HashSet::default()), descend(every))
     };
     let every_lone = with_alternative().all(|at| lone[at]);
-    let second_wins = if regretful {
-        prefers_by_regret(second.0, first.0)
-    } else if every_lone {
-        dominates(second.0, first.0)
-    } else {
-        prefers(module_level, second.0, first.0)
-    };
+    let second_wins = if every_lone { dominates(second.0, first.0) } else { prefers(module_level, second.0, first.0) };
     let chosen = if second_wins { second.1 } else { first.1 };
     either
         .iter()
@@ -4392,26 +4350,10 @@ fn dominates(
     new != old && new.0 <= old.0 && new.1 <= old.1
 }
 
-/// The smaller relative regret (a form's worse axis against the best of the two
-/// on that axis), so a form that gives up a few percent of one axis for a large
-/// part of the other wins, and the reverse does not: for the functions whose
-/// alternative is the speed routines or the shift loops, at the size levels
-/// too.
-fn prefers_by_regret(
-    new: (u32, u64),
-    old: (u32, u64),
-) -> bool {
-    let regret = |one: (u32, u64), other: (u32, u64)| {
-        let (bytes, clocks) =
-            (f64::from(one.0) / f64::from(one.0.min(other.0).max(1)), one.1 as f64 / other.1.min(one.1).max(1) as f64);
-        bytes.max(clocks)
-    };
-    regret(new, old) < regret(old, new)
-}
-
-/// The function `name` allocated, in the cheaper of its two carry forms where
-/// it has both (`Selection::generic`, DEVIATE Z80-CARRY-PRICE): the smaller,
-/// then the faster, at every level.
+/// The function `name` allocated, in the cheapest of its forms
+/// ([`cheaper_form`]): with the carry ops or without them where it has both
+/// (`Selection::generic`, DEVIATE Z80-CARRY-PRICE), and with its byte-copy
+/// loops as loops or as `ldir` (DEVIATE Z80-LDIR-LOOP).
 fn lines_of(
     selected: &Selections,
     name: &str,
@@ -4481,23 +4423,48 @@ fn lines_made(
     number: usize,
     request: &Request,
 ) -> Result<Vec<Line>, String> {
-    let carry = lines_of_form(selected, name, number, request);
+    let level = request.level;
+    let one = || lines_of_form(selected, name, number, request);
     let has_generic = selected.iter().any(|(one, source, scheduled)| {
         one == name && [source, scheduled].into_iter().any(|form| form.as_ref().is_ok_and(|s| s.generic.is_some()))
     });
-    if !has_generic {
-        return carry.map(Form::lines_in_force);
-    }
-    crate::dagisel::pipeline::GENERIC_FORM.with(|one| one.set(true));
-    let generic = lines_of_form(selected, name, number, request);
-    crate::dagisel::pipeline::GENERIC_FORM.with(|one| one.set(false));
-    let speed = !matches!(request.level, Level::Os | Level::Oz);
-    match (carry, generic) {
-        (Ok(carry), Ok(generic)) => {
-            let (with, without) = (carry.price(speed), generic.price(speed));
-            Ok(if cheaper(request.level, without, with) { generic } else { carry }.lines_in_force())
-        }
-        (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one.lines_in_force()),
+    let carries = || if has_generic { cheaper_form(&GENERIC_FORM, level, one) } else { one() };
+    let form =
+        if has_copy_loop(selected, name) { cheaper_form(&COPY_LOOPS_AS_LDIR, level, carries) } else { carries() };
+    form.map(Form::lines_in_force)
+}
+
+thread_local! {
+    /// Set while the form of a function whose byte-copy loops are `ldir` is
+    /// made (`ldir::copy_loops_to_ldir`).
+    static COPY_LOOPS_AS_LDIR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the function `name` has a loop `ldir` can stand for: only then is
+/// that form of it made.
+fn has_copy_loop(
+    selected: &Selections,
+    name: &str,
+) -> bool {
+    machine_function_with(selected, name, false).is_ok_and(|function| crate::ldir::has_copy_loop(&function))
+}
+
+/// The cheaper of the two forms `make` makes of a function, with `switch` off
+/// and on: the smaller, then the faster, the first where they tie. Where one
+/// fails the other stays.
+fn cheaper_form(
+    switch: &'static std::thread::LocalKey<std::cell::Cell<bool>>,
+    level: Level,
+    make: impl Fn() -> Result<Form, String>,
+) -> Result<Form, String> {
+    let off = make();
+    switch.with(|one| one.set(true));
+    let on = make();
+    switch.with(|one| one.set(false));
+    let speed = !matches!(level, Level::Os | Level::Oz);
+    match (off, on) {
+        (Ok(off), Ok(on)) => Ok(if cheaper(level, on.price(speed), off.price(speed)) { on } else { off }),
+        (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one),
         (Err(why), Err(_)) => Err(why),
     }
 }
@@ -4569,19 +4536,7 @@ fn lines_of_form(
     };
     // The function is scheduled by `Source` and by `ILP` (DEVIATE Z80S1, in
     // `dagisel/pipeline.rs`); `ILP` replaces `Source` only where it is cheaper.
-    let source = scheduled();
-    crate::dagisel::pipeline::ILP.with(|one| one.set(true));
-    let ilp = scheduled();
-    crate::dagisel::pipeline::ILP.with(|one| one.set(false));
-    match (source, ilp) {
-        (Ok(source), Ok(ilp)) => {
-            let speed = !matches!(request.level, Level::Os | Level::Oz);
-            Ok(if cheaper(request.level, ilp.price(speed), source.price(speed)) { ilp } else { source })
-        }
-        (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one),
-        (Err(why), Err(_)) => Err(why),
-    }
-    .map(|form| {
+    cheaper_form(&ILP, request.level, scheduled).map(|form| {
         let speed = !matches!(request.level, Level::Os | Level::Oz);
         let lines = if request.sp_frame { crate::sp_frame::without_ix(form.lines, speed) } else { form.lines };
         Form { lines: expand::relax(lines, speed), ..form }

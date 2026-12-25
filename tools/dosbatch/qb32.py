@@ -162,6 +162,11 @@ def runtime_sources(portable: list[Path], own: list[Path]) -> list[Path]:
     return sorted([*qbruntime.portable_not_replaced(portable, own), *own])
 
 
+def c_flags() -> list[str]:
+    """What the runtime's C is compiled with: the Open Watcom convention its names (`_gd_set_mode`) and register use follow. A test's C that calls the runtime takes the same."""
+    return ["-mabi=watcom", "-I", str(RUNTIME), "-I", str(platform()), *qbruntime.device_includes(platform())]
+
+
 def build(work: Path) -> dict[str, Path]:
     """The runtime's objects, by source name: the portable C, the target's own, and the OS layer's."""
     work.mkdir(parents=True, exist_ok=True)
@@ -176,7 +181,7 @@ def build(work: Path) -> dict[str, Path]:
 
         def produce(source=source, obj=obj):
             if source.suffix == ".c":
-                dosbatch._host(*dosbatch.c_compile(source, obj, TARGET, "-Os", include, [], ["-mabi=watcom", "-I", str(RUNTIME), "-I", str(platform()), *qbruntime.device_includes(platform())]))
+                dosbatch._host(*dosbatch.c_compile(source, obj, TARGET, "-Os", include, [], c_flags()))
             else:
                 dosbatch.assemble(source, obj)
 
