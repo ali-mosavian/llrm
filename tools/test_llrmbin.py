@@ -6,6 +6,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import llrmbin  # noqa: E402
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _no_pipeline_switch_in_the_environment(monkeypatch):
+    """The runner's tool-tests stage exports LLRM_VERIFY=1: llrmbin refuses any pipeline switch in its environment, so seven tests read "changes the pipeline" instead of what they check."""
+    import envguard
+
+    for stray in envguard.stray():
+        monkeypatch.delenv(stray.split("=", 1)[0])
 
 
 class ResolverTests(unittest.TestCase):
