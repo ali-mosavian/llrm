@@ -257,21 +257,30 @@ fn a_replaced_operand_names_the_value_it_read_and_the_one_it_reads() {
     assert_eq!(touched.named.iter().collect::<std::collections::BTreeSet<_>>(), [a, c, result].into_iter().collect());
 }
 
-/// A move changes neither who reads a value nor what makes it. Named, each
-/// value a loop sink handed from one exit to the next was asked for being dead,
-/// down its whole chain of readers: 50,026 walks for 128 loops, 787 of the 978
-/// Minstr IndVars took.
+/// A move changes where values live, not what makes or reads them: the digest
+/// names them (a liveness update that did not hear of a move kept stale ranges)
+/// and says that none can have become dead by it.
 #[test]
-fn a_moved_instruction_names_no_value() {
+fn a_moved_instruction_names_its_values_and_none_may_be_dead() {
     let mut module = module();
     let f = module.function_mut("f").expect("@f").1;
-    let (x, _) = named(f, "x");
+    let (x, result) = named(f, "x");
     let before = store(f);
     let mark = f.mark();
     f.move_to(x, Position::Before(before)).expect("moved");
     let touched = f.touched_since(mark).expect("history");
-    assert!(touched.insts.contains(&x), "premise: the move is in the digest");
-    assert_eq!(touched.named.iter().collect::<Vec<_>>(), []);
+    let read = f
+        .instruction(x)
+        .operands
+        .iter()
+        .filter_map(
+            |one| match one {
+                Operand::Value(value) => Some(*value),
+                _ => None,
+            },
+        );
+    assert_eq!(touched.named.iter().collect::<std::collections::BTreeSet<_>>(), read.chain([result]).collect());
+    assert_eq!(touched.may_be_dead.iter().collect::<Vec<_>>(), []);
 }
 
 /// A switch of many arms retargeted, then its whole list replaced: the digest
