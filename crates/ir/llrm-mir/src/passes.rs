@@ -790,13 +790,21 @@ impl Declared {
         self.raised.push((id, align, if_free));
     }
 
+    /// The globals whose alignment `place` raises: their declaration moves
+    /// though no body does, so the analyses that list declarations are told.
+    pub fn raised_ids(&self) -> impl Iterator<Item = GlobalId> + '_ {
+        self.raised.iter().map(|(id, ..)| *id)
+    }
+
     /// Whether a table is among the declarations made: its initializer may
     /// hold the address of a global no code took before.
     pub fn tables_pending(&self) -> bool {
         self.pending.iter().any(|one| matches!(one, Pending::Table(..)))
     }
 
-    /// The declarations made, added to `module`; how many.
+    /// The declarations made, added to `module`, and the alignments raised;
+    /// how many of both: what a caller that goes on trusting the analyses'
+    /// listing of the declarations tests for.
     pub fn place(
         &mut self,
         module: &mut Module,
@@ -823,6 +831,7 @@ impl Declared {
             };
             assert_eq!(Some(&id), self.names().get(&name), "declared in order");
         }
+        let raised = self.raised.len();
         for (id, align, if_free) in std::mem::take(&mut self.raised) {
             if let GlobalKind::Variable(variable) = &mut module.globals[id.0 as usize].kind {
                 let kept = if if_free { &mut variable.align_if_free } else { &mut variable.align };
@@ -834,7 +843,7 @@ impl Declared {
         module.special.append(&mut self.special);
         self.located.clear();
         self.first_node = module.metadata.len() as u32;
-        Ok(made)
+        Ok(made + raised)
     }
 }
 
@@ -4130,7 +4139,9 @@ impl PassManager {
                 if declared.tables_pending() {
                     analyses.abandon_stateless();
                 }
+                let raised: Vec<GlobalId> = declared.raised_ids().collect();
                 spanned("declared", || declared.place(module))?;
+                analyses.edited.extend(raised);
                 if sized
                     && let Some(size) = declared.sizes.get_mut(&GlobalId(at as u32))
                     && let GlobalKind::Function(function) = &module.globals[at].kind
