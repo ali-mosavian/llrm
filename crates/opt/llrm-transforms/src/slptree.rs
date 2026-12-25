@@ -1531,7 +1531,7 @@ pub(crate) fn try_phis(
         reduction: None,
         kept: Default::default(),
     };
-    profitable(unit, function, tree, "phi", tti, scaler)
+    profitable(unit, function, tree, ListRoot::Phis, tti, scaler)
 }
 
 /// The instructions of the function that compute from their operands alone and
@@ -1620,7 +1620,7 @@ pub(crate) fn try_seeds(
         reduction: None,
         kept: Default::default(),
     };
-    profitable(unit, function, tree, "seed", tti, scaler)
+    profitable(unit, function, tree, ListRoot::Seeds, tti, scaler)
 }
 
 /// `tryToVectorizeList` for the inserts of a buildvector chain: the tree whose
@@ -1701,7 +1701,7 @@ pub(crate) fn try_inserts(
         reduction: None,
         kept: Default::default(),
     };
-    profitable(unit, function, tree, "insert", tti, scaler)
+    profitable(unit, function, tree, ListRoot::Inserts, tti, scaler)
 }
 
 /// `isGatherShuffledEntry`, the whole-vector case: a gather of the scalars a
@@ -1940,28 +1940,56 @@ fn made_of(tree: &Tree) -> IdMap<InstId, usize> {
     made
 }
 
-/// The end of `tryToVectorizeList`: `tree`, trimmed, if it can be scheduled and
-/// pays. `kind` names it in the debug output.
+/// What the list `tryToVectorizeList` is given is made of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ListRoot {
+    Phis,
+    Inserts,
+    Seeds,
+}
+
+impl ListRoot {
+    /// Whether a subtree that costs more than its gather is dropped, or the
+    /// tree pays as a whole.
+    ///
+    /// DEVIATE SLP-TRIM-SEEDS (owner x86-m16, exit 2027-03-31): the pin trims
+    /// every list. Measured 2026-12-25, trimming the seeds too: x86-64 -Os
+    /// +54 B (fpbench and nbody_single, 27 B each); no other object of the C
+    /// corpus on eight targets differs.
+    fn trims(self) -> bool {
+        self != Self::Seeds
+    }
+}
+
+/// The end of `tryToVectorizeList`: the tree under `root`, trimmed where such a
+/// tree is, if it can be scheduled and pays.
 fn profitable(
     unit: &MemUnit,
     function: &Function,
     tree: Tree,
-    kind: &str,
+    root: ListRoot,
     tti: &dyn Tti,
     scaler: &Scaler,
 ) -> Option<Tree> {
     let lanes = tree.entries[0].lanes.len();
     if tiny_and_not_fully_vectorizable(&tree) {
-        llrm_support::debug!("slp", "{kind} tree x{lanes}: tiny");
+        llrm_support::debug!("slp", "{root:?} tree x{lanes}: tiny");
         return None;
     }
     if !schedulable_phis(function, &tree) {
-        llrm_support::debug!("slp", "{kind} tree x{lanes}: not schedulable");
+        llrm_support::debug!("slp", "{root:?} tree x{lanes}: not schedulable");
         return None;
     }
-    let (tree, cost) = trim_non_profitable(unit, function, tree, 0, tti, scaler)?;
-    llrm_support::debug!("slp", "{kind} tree of {} entries x{lanes}: cost {cost}", tree.entries.len());
-    let made = made_of(&tree);
+    let (tree, made, cost) = if root.trims() {
+        let (tree, cost) = trim_non_profitable(unit, function, tree, 0, tti, scaler)?;
+        let made = made_of(&tree);
+        (tree, made, cost)
+    } else {
+        let made = made_of(&tree);
+        let cost = cost_of(unit, function, &tree, &made, 0, tti, scaler)?;
+        (tree, made, cost)
+    };
+    llrm_support::debug!("slp", "{root:?} tree of {} entries x{lanes}: cost {cost}", tree.entries.len());
     (cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost)).then_some(tree)
 }
 
