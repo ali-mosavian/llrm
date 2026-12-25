@@ -222,9 +222,8 @@ fn loop_carried_doubles_become_vector_phis_when_the_loop_is_two_blocks() {
     let text = run(&nbody_phis_two_blocks());
     // The pin makes six (`llvm-build-assert-a64/bin/opt
     // -mtriple=aarch64-linux-gnu -passes=slp-vectorizer -S`, source
-    // d1106deb71cc); this pass makes three: the inst-count veto declines
-    // the fourth tree. Not yet the pin's count.
-    assert_eq!(text.matches("phi <2 x double>").count(), 3, "{text}");
+    // d1106deb71cc); this pass makes four. Not yet the pin's count.
+    assert_eq!(text.matches("phi <2 x double>").count(), 4, "{text}");
 }
 
 /// fcmp_all -O2 (x86_64): every phi tree was checked for a cycle of bundles
