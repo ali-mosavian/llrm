@@ -1,6 +1,6 @@
-# Decision card: ten structural markers, checked 2026-12-24
+# Decision card: eleven structural markers, checked 2026-12-24
 
-Pin d1106deb71cc, source `llvm/lib/CodeGen`. Nine stay to 2027-03-24: matching the pin needs a structure or a translation we do not have. One is retired. No cost is claimed; only VSEL2 was compiled on both sides.
+Pin d1106deb71cc, source `llvm/lib/CodeGen`. Ten stay to 2027-03-24: matching the pin needs a structure or a translation we do not have. One is retired. No cost is claimed; only VSEL2 was compiled on both sides.
 
 | Marker | Pin line read | Still differs? | Decision |
 |---|---|---|---|
@@ -12,6 +12,7 @@ Pin d1106deb71cc, source `llvm/lib/CodeGen`. Nine stay to 2027-03-24: matching t
 | VSEL1 | DAGCombiner.cpp:14698 `visitVSELECT` | Yes | Stays: ours has the `not` flip, the constant masks, `combineVSelectWithAllOnesOrZeros` and `combineSelectToPseudoMinMax`; the folds between are untranslated. |
 | VSEL2 | the `ugt` function of `llrm-arm64/tests/vselect_zero_arm.rs`: `llc -O2` against `llrm-arm64-llc -S -O2` | Yes: 11 instructions, ours 13 | Stays until the combine that leaves one `bic` is found: ours has two `mvn` and an `and`. |
 | FS1 | DAGCombiner.cpp:15972 `foldSextSetcc`, its `IsFreeToExtend` arm | Yes | Stays: that arm is for a vector compare whose operands extend for free; untranslated. |
+| SD213 | SelectionDAG.cpp:5938 `canCreateUndefOrPoison`; hooks at X86ISelLowering.cpp:46463, AArch64ISelLowering.cpp:36184 | Yes | `ctls`, `fminnum` and `fmaxnum` now match. The rest stays: those nodes have no opcode here, and no target hook exists. |
 | SC1 | TargetPassConfig.cpp:1351, StackColoring.cpp:1208 `StackColoring::run` | Yes, in where it runs | Stays: ours groups the allocas on the IR before selection, the pin merges frame objects on MIR after it. |
 | VPEE6 | LoopVectorize.cpp:407 `-enable-early-exit-vectorization` | No | Retired: x86-64 and arm64 both vectorize these loops, and no other port has vector registers. |
 

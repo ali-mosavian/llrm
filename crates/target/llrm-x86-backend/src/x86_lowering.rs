@@ -345,11 +345,12 @@ impl CombineHooks for X86Lowering<'_> {
     /// `X86TargetLowering::shouldNormalizeToSelectSequence` is true unless CCMP
     /// (APX) keeps the `and`/`or` tree.
     ///
-    /// DEVIATE SQ1 (owner greedy-subreg, exit 2026-12-31): only where there is
-    /// a `cmov`. Without one the split is two branches where the merged
-    /// condition was one `sete`/`or`/branch; the pin's `EmitLoweredSelect`
-    /// shares the compare of back-to-back selects, ours does not: +16 B at m32
-    /// -O2 (sfm16_*), +4 at m16. Exit: the select expansion shares the flags.
+    /// DEVIATE SQ1 (owner greedy-subreg, exit 2027-03-24, checked 2026-12-24):
+    /// only where there is a `cmov`. Without one the split is two branches
+    /// where the merged condition was one `sete`/`or`/branch; the pin's
+    /// `EmitLoweredSelect` shares the compare of back-to-back selects, ours
+    /// does not: the 126 host BASIC modules grow 9 B at m32 -Os and 125 B
+    /// at -O2. Exit: the select expansion shares the flags.
     fn normalize_to_select_sequence(
         &self,
         _vt: EVT,
@@ -3102,14 +3103,15 @@ fn combine_sub_xor_constant(
     Some(dag.get_node(ISD::Add, vt, &[new_xor, bumped]))
 }
 
-/// DEVIATE SD448 (owner x87, exit 2026-12-31; recheck at every pin bump,
-/// dropped where the pin has the fold): `sub C, (xor X, M)` is `add X, C - M`
-/// when `M` is a low-bit mask and `X` has no bits above it, so the `xor` is
-/// `M - X`. `__floatsisf`'s shift amount `26 - (n ^ 31)` is `n - 5`: one
-/// `lea` where the `sub` took `mov cl, 26; sub cl, bl`. The pin has no such
-/// fold, and its `convertToThreeAddressWithLEA` takes no 8-bit add on 32-bit
-/// targets (TA-10). 12-02, off: QB m32 (126 objects) pterm.o -O1 +16 B,
-/// -Os, -O2 and -O3 identical; C corpus, bench and 81 kernels identical.
+/// DEVIATE SD448 (owner x87, exit 2027-03-24, checked 2026-12-24; recheck at
+/// every pin bump, dropped where the pin has the fold): `sub C, (xor X, M)` is
+/// `add X, C - M` when `M` is a low-bit mask and `X` has no bits above it, so
+/// the `xor` is `M - X`. `__floatsisf`'s shift amount `26 - (n ^ 31)` is `n -
+/// 5`: one `lea` where the `sub` took `mov cl, 26; sub cl, bl`. The pin has no
+/// such fold, and its `convertToThreeAddressWithLEA` takes no 8-bit add on
+/// 32-bit targets (TA-10). Off: one instruction more (`xor; neg` for `dec`) in
+/// one of the 126 host BASIC modules at -O1 to -O3, m32 and m64; C corpus,
+/// bench and 81 kernels identical.
 /// `__floatsisf` no longer reaches it (its 8-bit `sub` stays). Where the
 /// target has no three-address add (m16) the `add` needs a copy and is a byte
 /// longer, so it is not made there.
@@ -5925,14 +5927,14 @@ fn combine_fmin_num_fmax_num(
     Some(dag.get_select(vt, first_is_nan, second, min_or_max))
 }
 
-/// DEVIATE X87-SHARE (owner x87, exit 2026-12-31; the pin canonicalizes
-/// `-X * C` to `X * -C`, [InstCombineMulDivRem.cpp#L1036][canon], and shares
-/// only equal products): `a + v*(-C)` is `a - v*C` and `a - v*(-C)` is `a +
-/// v*C`, exact in IEEE (`v*(-C)` is `-(v*C)`, the add of a negated value the
-/// subtract). Where the product with the positive constant is already in the
-/// DAG the negative one is not made, so `c*v` and `(-c)*v` are one multiply on
-/// the x87 stack, not two. x_jpeg_single -O3 -4.5% clk, -O1 -5.4% against
-/// off (12-02, vsgcc harness); no other m32 kernel or program changes.
+/// DEVIATE X87-SHARE (owner x87, exit 2027-03-24, checked 2026-12-24; the pin
+/// canonicalizes `-X * C` to `X * -C`, [InstCombineMulDivRem.cpp#L1036][canon],
+/// and shares only equal products): `a + v*(-C)` is `a - v*C` and `a - v*(-C)`
+/// is `a + v*C`, exact in IEEE (`v*(-C)` is `-(v*C)`, the add of a negated
+/// value the subtract). Where the product with the positive constant is already
+/// in the DAG the negative one is not made, so `c*v` and `(-c)*v` are one
+/// multiply on the x87 stack, not two. Off: jpeg_single +4.8% clk at -O2 and
+/// +5.0% at -O3 (vsgcc harness); no other m32 program changes.
 ///
 /// [canon]:
 /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/InstCombine/InstCombineMulDivRem.cpp#L1036

@@ -63,7 +63,7 @@ def marks(source: Path, *flags: str, tmp: Path) -> tuple[int, int, int]:
         [str(harness.LLRM), *flags, "-O2", "--dump", str(dump), "-c", "-o", str(tmp / "k.obj"), str(source)],
         capture_output=True,
         text=True,
-        env=harness.cc_env(16 if "--target=x86_16-wat" in flags else 32),
+        env=harness.cc_env(),
     )
     assert done.returncode == 0, done.stderr
     text = next(dump.glob("*-globaldce.ll")).read_text()
