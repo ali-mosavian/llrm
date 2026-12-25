@@ -1,4 +1,4 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$data = internal global [0 x i8] zeroinitializer
 @$qb$statementTable = internal constant [294 x i8] c"\01\00\00\00\01\00\00\00\01\00\00\00\00\00\01\00\00\00\03\00\00\00\02\00\00\00\00\00\01\00\00\00\04\00\00\00\05\00\00\00\00\00\01\00\00\00\05\00\00\00\08\00\00\00\00\00\01\00\00\00\06\00\00\00\0C\00\00\00\00\00\01\00\00\00\02\00\00\00\0D\00\00\00\00\00\01\00\00\00\08\00\00\00\13\00\00\00\00\00\01\00\00\00\09\00\00\00\14\00\00\00\00\00\02\00\00\00\01\00\00\00\01\00\00\00\00\00\02\00\00\00\02\00\00\00\01\00\00\00\84\03\02\00\00\00\03\00\00\00\02\00\00\00\89\03\02\00\00\00\04\00\00\00\04\00\00\00\8C\03\02\00\00\00\05\00\00\00\0A\00\00\00\8C\03\03\00\00\00\01\00\00\00\01\00\00\00\00\00\03\00\00\00\02\00\00\00\01\00\00\00\8E\03\03\00\00\00\03\00\00\00\03\00\00\00\98\03\03\00\00\00\04\00\00\00\06\00\00\00\98\03\04\00\00\00\02\00\00\00\01\00\00\00\A2\03\04\00\00\00\04\00\00\00\03\00\00\00\A2\03\04\00\00\00\03\00\00\00\04\00\00\00\AC\03\04\00\00\00\0A\00\00\00\0B\00\00\00\AC\03"
@@ -12,7 +12,7 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @"$QB$ERL$INNER%" = internal constant [1 x i16] [i16 910]
 @"$QB$ERL$LEAF%" = internal constant [2 x i16] [i16 930, i16 940]
 
-define internal cc 1000 void @__main() addrspace(1) noinline "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
+define internal cc 1000 void @__main() addrspace(1) norecurse noinline runtimeframe "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
 frame:
   %site = alloca i16
   call addrspace(1) void @llrm.qb.frame(ptr %site)
@@ -149,7 +149,7 @@ next:
   unreachable
 }
 
-define cc 1000 void @CALLER(ptr dereferenceable(2) %0) addrspace(1) noinline "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
+define cc 1000 void @CALLER(ptr dereferenceable(2) nonnull noundef %0) addrspace(1) noinline runtimeframe "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
 frame:
   %1 = alloca i16
   %2 = alloca i32
@@ -239,7 +239,7 @@ next:
   unreachable
 }
 
-define cc 1000 i16 @"INNER%"(ptr dereferenceable(2) %0) addrspace(1) noinline "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
+define cc 1000 i16 @"INNER%"(ptr dereferenceable(2) nonnull noundef %0) addrspace(1) noinline runtimeframe "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
 frame:
   %1 = alloca i16
   %2 = alloca i16
@@ -312,7 +312,7 @@ next:
   unreachable
 }
 
-define cc 1000 i16 @"LEAF%"(ptr dereferenceable(2) %0) addrspace(1) noinline "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
+define cc 1000 i16 @"LEAF%"(ptr dereferenceable(2) nonnull noundef %0) addrspace(1) mustprogress noinline runtimeframe "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
 frame:
   %1 = alloca i16
   %site = alloca i16
@@ -327,13 +327,13 @@ b1:
 b2:
   %2 = load i16, ptr %0
   %3 = icmp eq i16 %2, 0
-  br i1 %3, label %b4, label %b5
+  br i1 %3, label %b4, label %b5, !prof !9
 
 b3:
   %4 = load i16, ptr %0
   %5 = sext i16 %4 to i32
   %6 = icmp eq i32 %5, 0
-  br i1 %6, label %b8, label %b9
+  br i1 %6, label %b8, label %b9, !prof !9
 
 b4:
   store i16 0, ptr %site
@@ -470,7 +470,13 @@ declare cc 1000 void @llrm.qb.onerror(i1) addrspace(1) nounwind frame_bound
 declare cc 1000 void @llrm.qb.frame(ptr) addrspace(1) nounwind
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}

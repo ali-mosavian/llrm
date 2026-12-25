@@ -6,6 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import llrmbin  # noqa: E402
+import pytest  # noqa: E402
 
 
 class ResolverTests(unittest.TestCase):

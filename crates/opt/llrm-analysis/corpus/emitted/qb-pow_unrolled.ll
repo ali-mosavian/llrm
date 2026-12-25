@@ -1,15 +1,15 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$data = internal global [4 x i8] zeroinitializer
 @$qb$statementTable = internal constant [0 x i8] zeroinitializer
-@"D#" = internal global [8 x i8] zeroinitializer
-@"I%" = internal global [2 x i8] zeroinitializer
+@"D#" = internal global [1 x double] zeroinitializer, align 1
+@"I%" = internal global [1 x i16] zeroinitializer, align 1
 @$float3 = internal constant [8 x i8] c"\FD\FF\8F\1E\C4\BC\D6B"
 @$arguments$6 = internal global [10 x i8] zeroinitializer
 @$float5 = internal constant [8 x i8] c"\00\00\00\00\00\00$@"
 @$float6 = internal constant [8 x i8] c"\00\00\00\00\E0\FF\DF@"
 
-define internal cc 1000 void @__main() addrspace(1) "llrm-fp-eval"="x87-extended" {
+define internal cc 1000 void @__main() addrspace(1) norecurse "llrm-fp-eval"="x87-extended" {
 b1:
   store i16 -7, ptr @"I%", !tbaa !2
   store i16 7, ptr @$data, !tbaa !2
@@ -46,7 +46,7 @@ b5:
   %16 = fmul double %15, %13
   %17 = load double, ptr @$float6, !tbaa !2
   %18 = fcmp oge double %16, %17
-  br i1 %18, label %b7, label %b8
+  br i1 %18, label %b7, label %b8, !prof !9
 
 b6:
   ret void
@@ -61,16 +61,17 @@ b8:
   %21 = fpround double %20 to double
   store double %21, ptr @"D#", !tbaa !2
   %22 = load double, ptr @"D#", !tbaa !2
-  %23 = getelementptr i8, ptr @$arguments$6, i16 2
-  store double %22, ptr %23, !tbaa !2
+  %23 = fpround double %22 to double
   %24 = getelementptr i8, ptr @$arguments$6, i16 2
-  %25 = load double, ptr %24, !tbaa !2
-  call cc 1000 addrspace(1) void @llrm.qb.B$PER8(double %25)
-  %26 = load i16, ptr @"I%", !tbaa !2
-  %27 = getelementptr i8, ptr @$data, i16 2
-  %28 = load i16, ptr %27, !tbaa !2
-  %29 = add nsw i16 %26, %28
-  store i16 %29, ptr @"I%", !tbaa !2
+  store double %23, ptr %24, !tbaa !2
+  %25 = getelementptr i8, ptr @$arguments$6, i16 2
+  %26 = load double, ptr %25, !tbaa !2
+  call cc 1000 addrspace(1) void @llrm.qb.B$PER8(double %26)
+  %27 = load i16, ptr @"I%", !tbaa !2
+  %28 = getelementptr i8, ptr @$data, i16 2
+  %29 = load i16, ptr %28, !tbaa !2
+  %30 = add nsw i16 %27, %29
+  store i16 %30, ptr @"I%", !tbaa !2
   br label %b2
 }
 
@@ -83,7 +84,13 @@ declare double @llvm.exp2.f64(double) nocallback nofree nosync nounwind speculat
 declare cc 1000 void @llrm.qb.B$PER8(double) addrspace(1)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}
