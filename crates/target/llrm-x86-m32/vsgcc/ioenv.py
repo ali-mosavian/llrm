@@ -1,7 +1,7 @@
 """The files a bench program opens, and the emulation of the file API stub.s holds (bench_io_shim.h, grep's `input_read`).
 
-A program's `// data:` line names them as tools/m68k_exec_sweep.py reads it: `@signal` (SIGNAL, generated), `@dickens` (standard input,
-the first `ci_bytes` of bench.toml: the cut the default bench times, with `NAME.ci.out` as its answer), else a path relative to the source (or, for a kernel `x_NAME`, to bench/NAME).
+A program's `// data:` line names them as tools/m68k_exec_sweep.py reads it: `@signal` (SIGNAL, generated), `@dickens` (standard input),
+each cut to bench.toml's `ci_bytes` where it has one (what the default bench times, with `NAME.ci.out` as its answer), else a path relative to the source (or, for a kernel `x_NAME`, to bench/NAME).
 """
 import hashlib
 import re
@@ -15,6 +15,12 @@ FIRST_HANDLE = 3
 CALLS = ("input_read", "vs_open_read", "vs_create", "vs_read", "vs_write", "vs_close")
 
 
+def settings(directory: Path) -> dict:
+    """The program's bench.toml, empty where it has none."""
+    toml = directory / "bench.toml"
+    return tomllib.loads(toml.read_text()) if toml.is_file() else {}
+
+
 def inputs(source: Path) -> tuple[dict[str, bytes], bytes | None]:
     """(files by the name the program opens, bytes of standard input) from the `// data:` line of SOURCE."""
     found = re.search(r"^//\s*data:\s*(\S+)", source.read_text(), re.M)
@@ -23,10 +29,10 @@ def inputs(source: Path) -> tuple[dict[str, bytes], bytes | None]:
     sys.path.insert(0, str(REPO / "tools/dosbatch"))
     import corpus
     what = found[1]
+    cut = settings(source.parent).get("ci_bytes")
     if what == "@signal":
-        return {"SIGNAL": corpus.path("signal").read_bytes()}, None
+        return {"SIGNAL": corpus.path("signal").read_bytes()[:cut]}, None
     if what == "@dickens":
-        cut = tomllib.loads((source.parent / "bench.toml").read_text())["ci_bytes"]
         return {}, corpus.path("dickens").read_bytes()[:cut]
     target = (source.parent / what).resolve()
     if not target.is_file():   # a kernel x_NAME is a copy of bench/NAME: its data stayed there
@@ -40,9 +46,7 @@ def uses_files(source: Path) -> bool:
 
 def answer_name(prog: str, directory: Path) -> str:
     """The `.out` file a run is checked against: `NAME.ci.out` for a program fed a cut of its corpus."""
-    toml = directory / "bench.toml"
-    settings = tomllib.loads(toml.read_text()) if toml.is_file() else {}
-    return f"{prog}.ci.out" if settings.get("ci_bytes") else f"{prog}.out"
+    return f"{prog}.ci.out" if settings(directory).get("ci_bytes") else f"{prog}.out"
 
 
 class Files:

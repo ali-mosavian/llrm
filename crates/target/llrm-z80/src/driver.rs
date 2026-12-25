@@ -702,9 +702,9 @@ pub fn selections_reusing(
     // A function that calls itself twice is also selected without the
     // tail-recursion elimination (`prepare::multi_recursive`): the caller
     // keeps the loop or the plain recursion, whichever the module price
-    // says. DEVIATE Z80-TRE-PRICE (owner x87-b, exit 2026-12-31): the pin
-    // eliminates unpriced, and its x86 pays a spill for the carried values
-    // where the z80 pays a frame access of 3 B.
+    // says. DEVIATE Z80-TRE-PRICE (owner x87-b, exit 2027-03-24, checked
+    // 2026-12-24): the pin eliminates unpriced, and its x86 pays a spill
+    // for the carried values where the z80 pays a frame access of 3 B.
     let recursive = MULTI_RECURSIVE.with(|held| std::mem::take(&mut *held.borrow_mut()));
     let wanted: Vec<&String> = recursive
         .iter()
