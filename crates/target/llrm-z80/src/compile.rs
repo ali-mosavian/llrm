@@ -4357,9 +4357,8 @@ fn decomposed_functions(
         })
         .collect();
     // a function whose alternative is the call for its module's one long
-    // multiply: at the speed levels taken only where it gives up neither axis
-    // (loop_versioning: 323 B / 1.04M T against 447 B / 1.75M T;
-    // word_compares -12 B for 35% more clocks stays as it was)
+    // multiply: priced by the module at the speed levels, since the routine is
+    // its alone (loop_versioning: 323 B / 1.04M T against 447 B / 1.75M T)
     let lone: Vec<bool> = either
         .iter()
         .zip(&size_first)
@@ -4388,7 +4387,7 @@ fn decomposed_functions(
                 }
                 let price = total(&other);
                 let better = if lone[at] {
-                    dominates(price, best)
+                    prefers(level, price, best)
                 } else if size_first[at] {
                     prefers(Level::Os, price, best)
                 } else if level != Level::O0 {
@@ -4414,9 +4413,7 @@ fn decomposed_functions(
     } else {
         (descend(HashSet::default()), descend(every))
     };
-    let every_lone = with_alternative().all(|at| lone[at]);
-    let second_wins = if every_lone { dominates(second.0, first.0) } else { prefers(module_level, second.0, first.0) };
-    let chosen = if second_wins { second.1 } else { first.1 };
+    let chosen = if prefers(module_level, second.0, first.0) { second.1 } else { first.1 };
     either
         .iter()
         .enumerate()
@@ -4439,15 +4436,6 @@ fn prefers(
     old: (u32, u64),
 ) -> bool {
     cheaper(level, new, old)
-}
-
-/// Whether the price `new` (bytes, clocks) is no bigger and no slower than
-/// `old`, and not the same.
-fn dominates(
-    new: (u32, u64),
-    old: (u32, u64),
-) -> bool {
-    new != old && new.0 <= old.0 && new.1 <= old.1
 }
 
 /// The function `name` allocated, in the cheapest of its forms
