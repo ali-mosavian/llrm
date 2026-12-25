@@ -143,6 +143,44 @@ out:
     assert!(!block(&after, "head").contains("switch"), "{after}");
 }
 
+/// A switch on an invariant with an exit case, a default and the other cases in
+/// the loop: the exit case was copied before the loop but never taken out of
+/// the loop's switch, so the pass unswitched it again for ever (demo-deedlines
+/// at -O2 never finished).
+#[test]
+fn a_switch_whose_exit_is_shared_with_another_exit_is_made_once() {
+    let text = "define i16 @f(i16 %n, i16 %m) {
+b0:
+  br label %head
+
+head:
+  %i = phi i16 [ 0, %b0 ], [ %next, %latch ]
+  switch i16 %n, label %body [
+    i16 0, label %test
+    i16 1, label %out
+  ]
+
+test:
+  %t = icmp eq i16 %m, 1
+  br i1 %t, label %out, label %body
+
+body:
+  br label %latch
+
+latch:
+  %next = add i16 %i, 1
+  %done = icmp eq i16 %next, 64
+  br i1 %done, label %out, label %head
+
+out:
+  ret i16 0
+}
+";
+    let after = unswitched(text, &[&[0, 0], &[0, 1], &[1, 0], &[2, 0]]);
+    assert!(block(&after, "b0").contains("switch i16 %n"), "{after}");
+    assert!(!block(&after, "head").contains("i16 1,"), "the exit case left the loop's switch: {after}");
+}
+
 /// Exit values the loop computes are not there if the loop is not entered.
 #[test]
 fn an_exit_value_the_loop_computes_keeps_the_branch() {
