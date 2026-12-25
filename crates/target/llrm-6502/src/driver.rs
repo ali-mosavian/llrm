@@ -1145,9 +1145,20 @@ fn trial_unrolled(
                 Some(done) => done,
                 None => tail(own(&mut built).expect("the program"), request, true, false)?,
             };
-            let tried = tail(other, request, true, false)?;
-            let (saved, added) = (priced.clocks - tried.clocks, tried.bytes - priced.bytes);
-            let pays = trial_pays(request.level, saved, added, eligible.len());
+            let price = |tried: &Assembled| {
+                let (saved, added) = (priced.clocks - tried.clocks, tried.bytes - priced.bytes);
+                (saved, added, trial_pays(request.level, saved, added, eligible.len()))
+            };
+            // A retry is written with one layout first: a function's variants
+            // only make it cheaper, and most retries are put back.
+            let once = (!out.is_empty())
+                .then(|| crate::alloc::with_variant((true, true, true), || tail(other.clone(), request, true, false)))
+                .transpose()?;
+            let tried = match once {
+                Some(once) if !price(&once).2 => once,
+                _ => tail(other, request, true, false)?,
+            };
+            let (saved, added, pays) = price(&tried);
             if debug {
                 eprintln!(
                     "trial unroll without {out:?}: {added:+} bytes, {saved:+} clocks saved: {}",
@@ -1238,9 +1249,9 @@ fn trial_unrolled(
 }
 
 /// How many times a refused unroll trial runs again without some of the loops
-/// it took. Each compiles the program: over tests/run/c the second adds 3% to
-/// the compile's instructions at -O2 and 1% at -Os, for fill_nest -O1 393 ->
-/// 220 B and 285,319 -> 54,304 clk.
+/// it took. Together they add 10.5% to the compile's instructions over
+/// tests/run/c at -O2 and 3.3% at -Os; the second takes fill_nest -O1 from 393
+/// to 220 B and 285,319 to 54,304 clk.
 const NARROWER_TRIALS: usize = 2;
 
 /// The instructions the unroll trials of a compile may add together before one
@@ -1527,9 +1538,10 @@ impl Keys {
         Self {
             texts: std::iter::once(Some(module)).chain(alternatives.each()).map(|one| one.map(printed)).collect(),
             settings: format!(
-                "{:?} {:?} {} {} {}\n{}",
+                "{:?} {:?} {:?} {} {} {}\n{}",
                 request.cpu,
                 request.level,
+                crate::alloc::fixed_variant(),
                 request.platform.zero_page,
                 request.platform.c_symbol_prefix,
                 crate::dagisel::function::switches(),

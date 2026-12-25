@@ -214,18 +214,32 @@ fn a_trial_selects_each_build_once() {
     assert_eq!(functions, 2 * once, "two builds, one selection each");
 }
 
+/// The functions selected, and the times one was written, for `copies` loops
+/// that fold nothing, at -Os.
+fn work(copies: usize) -> (usize, usize) {
+    use llrm_6502::{alloc::emit_runs, driver::selected};
+    let body: Vec<_> = (0..copies).map(|one| NOT_FOLDING.replace("@hash", &format!("@hash{one}"))).collect();
+    let before = (selected(), emit_runs());
+    assembly(&module(&body.join("\n")), &Request::new(Level::Os)).unwrap();
+    (selected() - before.0, emit_runs() - before.1)
+}
+
 /// Every retry of a refused trial had the whole growth limit again:
 /// loop_interchange -Os 20.0 -> 46.3 G instructions of compile (2026-12-25).
 #[test]
 fn the_trials_of_a_compile_share_the_growth_limit() {
-    let selected = |copies: usize| {
-        let body: Vec<_> = (0..copies).map(|one| NOT_FOLDING.replace("@hash", &format!("@hash{one}"))).collect();
-        let before = llrm_6502::driver::selected();
-        assembly(&module(&body.join("\n")), &Request::new(Level::Os)).unwrap();
-        llrm_6502::driver::selected() - before
-    };
-    assert!(selected(2) > 4, "a small program's trial is tried again (premise)");
-    assert_eq!(selected(12), 24, "twelve functions, the build and one trial");
+    assert!(work(2).0 > 4, "a small program's trial is tried again (premise)");
+    assert_eq!(work(12).0, 24, "twelve functions, the build and one trial");
+}
+
+/// A retry that is put back was written in every layout variant:
+/// copysign_soft_double -Os 3.3 -> 8.2 G instructions of compile (2026-12-25).
+#[test]
+fn a_retry_that_is_put_back_is_written_once() {
+    let ((_, alone), (selected, written)) = (work(1), work(2));
+    let retried = selected - 4;
+    assert!(alone > 2, "a build tries variants (premise)");
+    assert!(written <= 2 * alone + retried, "{written} for {alone} each and {retried} retried");
 }
 
 /// A 4-trip loop that calls out each trip: unrolled it saves 252 clocks for 96
