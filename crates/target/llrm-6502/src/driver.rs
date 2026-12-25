@@ -1155,11 +1155,11 @@ fn trial_unrolled(
             kept = Some(priced);
             if pays {
                 best = Some(tried);
-            } else if without == trial::Without::default() {
+            } else {
                 // One loop that grows the code took the unrolls beside it along
                 // (spill_store_order -O1: 410 B and 354,159 clk, 444 B and
                 // 826,719 with a fourth loop in the trial).
-                next = candidates.narrower(&taken, saved);
+                next = candidates.narrower(&taken, without, saved);
             }
         } else if debug {
             eprintln!("trial unroll {without:?}: {growth} instructions more: put back unpriced");

@@ -642,32 +642,32 @@ impl Candidates {
         self.loops.iter().map(|one| one.size).sum()
     }
 
-    /// What a second trial for these loops leaves out, where the first unrolled
-    /// `taken`, saved `saved` clocks and did not pay: of those it took, the
-    /// ones that hold a loop, and the largest of the rest with those near
-    /// its size, each where that leaves a loop. `None` where neither does,
-    /// or where the unrolls saved nothing to keep and no function's loops
-    /// went untried (an unrolled callee stays a call, and its caller keeps
-    /// its loops).
+    /// What the next trial for these loops leaves out, where the one `without`
+    /// some unrolled `taken`, saved `saved` clocks and did not pay: first the
+    /// loops that hold a loop, then the largest with those near its size, each
+    /// once and where that leaves a loop. `None` where the unrolls saved
+    /// nothing to keep, unless the first trial left a function's loops
+    /// untried (an unrolled callee stays a call, and its caller keeps its
+    /// loops).
     pub fn narrower(
         &self,
         taken: &Candidates,
+        without: Without,
         saved: i64,
     ) -> Option<Without> {
-        let untried = self.functions.iter().any(|name| !taken.functions.contains(name));
-        if saved <= 0 && !untried {
+        let untried =
+            without == Without::default() && self.functions.iter().any(|name| !taken.functions.contains(name));
+        if without.size.is_some() || (saved <= 0 && !untried) {
             return None;
         }
-        let leaves = |without: Without| {
+        let leaves = |next: &Without| {
             let mut loops = self.loops.iter().chain(&taken.loops);
-            loops.any(|one| !(without.nests && one.nest) && without.size.is_none_or(|bar| one.size < bar))
+            loops.any(|one| !(next.nests && one.nest) && next.size.is_none_or(|bar| one.size < bar))
         };
-        let nests = taken.loops.iter().any(|one| one.nest) && leaves(Without { nests: true, size: None });
-        let largest = taken.loops.iter().filter(|one| !(nests && one.nest)).map(|one| one.size).max();
-        let size = largest
-            .map(|size| size * NEAR_LARGEST_PERCENT / 100)
-            .filter(|&bar| leaves(Without { nests, size: Some(bar) }));
-        (nests || size.is_some()).then_some(Without { nests, size })
+        let nests = taken.loops.iter().any(|one| one.nest).then_some(Without { nests: true, size: None });
+        let largest = taken.loops.iter().map(|one| one.size).max()?;
+        let smaller = Without { size: Some(largest * NEAR_LARGEST_PERCENT / 100), ..without };
+        nests.filter(leaves).or(Some(smaller).filter(leaves))
     }
 }
 
@@ -787,7 +787,7 @@ mod tests {
         noted: &[(u64, bool)],
         saved: i64,
     ) -> Option<Without> {
-        loops("f", noted).narrower(&loops("f", noted), saved)
+        loops("f", noted).narrower(&loops("f", noted), Without::default(), saved)
     }
 
     /// long_equality -O2: without its loop of 362 units alone the trial made
@@ -803,6 +803,19 @@ mod tests {
         assert_eq!(after(&[(900, true), (100, false)], 1), Some(Without { nests: true, size: None }));
         let nests = after(&[(900, true), (100, true)], 1).unwrap();
         assert!(!nests.nests && nests.size.is_some());
+    }
+
+    /// loop_interchange -O2: +6,722 B without its nests, +2,070 B and 111,561
+    /// clk saved without the largest of the rest too.
+    #[test]
+    fn the_largest_loops_go_after_the_nests_and_only_once() {
+        let noted = loops("f", &[(900, true), (400, false), (100, false)]);
+        let single = loops("f", &[(400, false), (100, false)]);
+        let nests = Without { nests: true, size: None };
+        let both = noted.narrower(&single, nests, 1).unwrap();
+        assert!(both.nests && both.size.is_some());
+        assert_eq!(noted.narrower(&single, both, 1), None);
+        assert_eq!(noted.narrower(&single, nests, 0), None);
     }
 
     /// Each trial compiles the program again: retrying them all took 46% more
@@ -824,7 +837,7 @@ mod tests {
     fn a_second_trial_reaches_the_loops_the_first_hid() {
         let mut noted = loops("main", &[(562, false), (422, false)]);
         noted.functions.push("bench".to_owned());
-        let without = noted.narrower(&loops("bench", &[(562, false)]), -2565).unwrap();
+        let without = noted.narrower(&loops("bench", &[(562, false)]), Without::default(), -2565).unwrap();
         assert!(without.size.is_some_and(|bar| (423..=562).contains(&bar)), "{without:?}");
     }
 

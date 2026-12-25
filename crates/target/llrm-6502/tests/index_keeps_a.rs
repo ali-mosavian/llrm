@@ -1,8 +1,8 @@
 //! What an index register or the flags already hold is not made again.
 
 use llrm_6502::asm::Asm;
-use llrm_6502::short_jump::jump_to_branch;
 use llrm_6502::peephole::{drop_reloads, hoist_loop_constant, restore_from_index};
+use llrm_6502::short_jump::jump_to_branch;
 
 fn after(
     pass: fn(&mut Asm),
@@ -53,7 +53,8 @@ fn a_reload_goes_where_the_flags_are_the_registers_already() {
         "  lda rc6\n  sta rc16\n  stx rc7\n  bne l\n"
     );
     for text in [
-        // the flags are of `x`, of a sum `a` no longer is, or come in by a label
+        // the flags are of `x`, of a sum `a` no longer is, or come in by a
+        // label
         "  lda rc6\n  ldx rc3\n  sta rc16\n  lda rc16\n  bne l\n",
         "  lda rc6\n  cmp #3\n  sta rc16\n  lda rc16\n  bne l\n",
         "m:\n  sta rc16\n  lda rc16\n  bne l\n",
