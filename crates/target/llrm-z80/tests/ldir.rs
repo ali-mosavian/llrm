@@ -77,6 +77,17 @@ fn guarded_copy_loop_to_an_end() -> String {
         .replace("out:\n  ret ptr %q1", "out:\n  %end = phi ptr [ %d, %entry ], [ %q1, %loop ]\n  ret ptr %end")
 }
 
+/// [`guarded_copy_loop_to_an_end`] whose source and end get new names between
+/// the guard and the loop.
+fn renamed_after_the_guard() -> String {
+    guarded_copy_loop_to_an_end()
+        .replace("label %out, label %loop\nloop:\n", "label %out, label %pre\npre:\n  %si = ptrtoint ptr %s to i16\n  %ei = ptrtoint ptr %n to i16\n  br label %loop\nloop:\n")
+        .replace("%p = phi ptr [ %s, %entry ]", "%p = phi i16 [ %si, %pre ]")
+        .replace("[ %d, %entry ], [ %q1, %loop ]\n  %b = load i8, ptr %p\n", "[ %d, %pre ], [ %q1, %loop ]\n  %from = inttoptr i16 %p to ptr\n  %b = load i8, ptr %from\n")
+        .replace("%p1 = getelementptr i8, ptr %p, i16 1", "%p1 = add i16 %p, 1")
+        .replace("icmp eq ptr %p1, %n", "icmp eq i16 %p1, %ei")
+}
+
 fn have(tool: &str) -> bool {
     Command::new("which").arg(tool).output().is_ok_and(|o| o.status.success())
 }
@@ -132,6 +143,18 @@ fn can_run() -> bool {
     found
 }
 
+/// `ir`, a guarded copy to an end pointer, is an `ldir` with one subtraction,
+/// and copies nothing for an empty range.
+fn the_guard_tests_the_count(ir: &str) {
+    let body = text(ir, "cp", 0, &Request::new(Level::O2)).expect("compiles");
+    assert!(body.contains("ldir") && body.matches("sub a, ").count() == 1, "{body}");
+    if !can_run() {
+        return;
+    }
+    assert_eq!(run(ir, 0x9001, 0x9000), (vec![1, 2, 3, 4, 5], 0x9001));
+    assert_eq!(run(ir, 0x9001, 0x9004), (vec![1, 1, 1, 1, 1], 0x9005));
+}
+
 /// The loop was kept at every level: 11 B and 42 T a byte for 4 B and 21 T.
 /// With the source an offset from the destination, as in lz4's match copy, it
 /// was 49 B for 21.
@@ -184,14 +207,14 @@ fn a_copy_to_an_end_pointer_stops_at_it() {
 /// of: it tests the difference, one subtraction for the two.
 #[test]
 fn the_guard_of_a_copy_to_an_end_pointer_tests_the_count() {
-    let ir = guarded_copy_loop_to_an_end();
-    let body = text(&ir, "cp", 0, &Request::new(Level::O2)).expect("compiles");
-    assert!(body.contains("ldir") && body.matches("sub a, ").count() == 1, "{body}");
-    if !can_run() {
-        return;
-    }
-    assert_eq!(run(&ir, 0x9001, 0x9000), (vec![1, 2, 3, 4, 5], 0x9001));
-    assert_eq!(run(&ir, 0x9001, 0x9004), (vec![1, 1, 1, 1, 1], 0x9005));
+    the_guard_tests_the_count(&guarded_copy_loop_to_an_end());
+}
+
+/// The difference was taken at the guard of names made after it: the compiler
+/// panicked ("a unique value").
+#[test]
+fn the_guard_tests_the_count_of_values_renamed_after_it() {
+    the_guard_tests_the_count(&renamed_after_the_guard());
 }
 
 /// LSR counts the second of two copies up from -400 to zero: a count too.

@@ -548,18 +548,18 @@ impl CopyLoop {
         into: &mut Vec<Inst>,
     ) -> Reg {
         let trips = fresh(function, Class::Gr16);
-        let less = difference(trips, bound, self.tested.entry);
         let (one, other) = (copied_from(function, self.tested.entry), copied_from(function, bound));
         let both = |a: Reg, b: Bound| (a, b) == (one, Bound::Value(other)) || (a, b) == (other, Bound::Value(one));
         let Some((block, compare)) = guard(function, self.tested.entered, at, both) else {
-            into.push(less);
+            into.push(difference(trips, bound, self.tested.entry));
             return trips;
         };
         let insts = &mut function.blocks[block].insts;
         insts[compare].kind = Kind::Op("CP16i");
         insts[compare].operands[1] = Operand::Use(trips);
         insts[compare].operands[2] = Operand::Imm(0);
-        insts.insert(compare, less);
+        // the names the compare reads: the loop's own may be made after it
+        insts.insert(compare, difference(trips, other, one));
         trips
     }
 
