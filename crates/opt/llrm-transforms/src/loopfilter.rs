@@ -20,6 +20,8 @@
 
 use std::cell::RefCell;
 
+use llrm_analysis::cfg;
+use llrm_analysis::graph::loops::Loop;
 use llrm_mir::module::BlockId;
 
 thread_local! {
@@ -100,6 +102,11 @@ pub fn retain(headers: &mut Vec<BlockId>) {
             headers.retain(|header| only.contains(header));
         }
     });
+}
+
+/// The loops of `loops` in the scope; all of them without one.
+pub fn visited(loops: &[Loop]) -> Vec<&Loop> {
+    loops.iter().filter(|one| allows(cfg::block(one.header))).collect()
 }
 
 #[cfg(test)]

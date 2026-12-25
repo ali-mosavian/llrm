@@ -136,3 +136,20 @@ fn test_guarded_a_use_before_the_loop_keeps_nothing_alive() {
     let text = printed(&guarded);
     assert!(text.split_once("inner:").expect("inner").0.contains("%s = "), "{text}");
 }
+
+/// A run for one loop of a loop pass manager sinks from that loop alone, as the
+/// pin's `sinkUnusedInvariants(L)`: it walked every loop on each run.
+#[test]
+fn test_a_run_for_one_loop_leaves_the_others() {
+    let mut module = parsed(&nested(""));
+    let headers: Vec<_> =
+        llrm_analysis::cfg::loops_of(f(&mut module)).iter().map(|one| llrm_analysis::cfg::block(one.header)).collect();
+    let moved: Vec<bool> = headers
+        .iter()
+        .map(|&header| {
+            let _scope = crate::loopfilter::only(&[header]);
+            sunk(&mut module.clone())
+        })
+        .collect();
+    assert_eq!(moved.iter().filter(|&&one| one).count(), 1, "only the inner loop's preheader holds a value: {moved:?}");
+}

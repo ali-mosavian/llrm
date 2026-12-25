@@ -1203,3 +1203,39 @@ fn test_a_run_reads_the_managers_tree_and_loops_not_its_own() {
     managed(&mut module, IndVars { lftr: true, size: false });
     assert_eq!(llrm_analysis::scev::analysis::sessions_made() - before, 0, "{}", printed(&module));
 }
+
+/// A value a sink hands from one loop to the next has the readers it had, so
+/// it is not asked for being dead: each was, down its whole chain of readers,
+/// at every loop (50,026 walks for 128 loops, 787 of the 978 Minstr IndVars
+/// took).
+#[test]
+fn test_the_dead_sweep_leaves_what_a_sink_only_moved() {
+    let followed = |chain: usize| {
+        let mut text = String::from("define i32 @f(i32 %n) {\nb0:\n  %s0 = xor i32 %n, 1\n");
+        for at in 1..=chain {
+            text += &format!("  %s{at} = xor i32 %s{}, {}\n", at - 1, at + 1);
+        }
+        text += &format!(
+            "  br label %b1
+
+b1:
+  %i = phi i32 [ 0, %b0 ], [ %j, %b1 ]
+  %j = add i32 %i, 1
+  %v = load volatile i32, ptr null
+  %c = icmp slt i32 %v, %n
+  br i1 %c, label %b1, label %b2
+
+b2:
+  ret i32 %s{chain}
+}}
+"
+        );
+        let mut module = parsed(&text);
+        crate::dead::FOLLOWED.with(|one| one.set(0));
+        let machine = crate::testing::Tuned { sinks_invariants: true, ..Default::default() };
+        let after = crate::testing::managed_on(&mut module, IndVars { lftr: false, size: false }, machine);
+        assert!(after.find("b2:") < after.find(" xor "), "premise: the chain is sunk: {after}");
+        crate::dead::FOLLOWED.with(std::cell::Cell::get)
+    };
+    assert_eq!(followed(16), followed(4));
+}

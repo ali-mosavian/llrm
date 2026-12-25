@@ -175,6 +175,7 @@ fn sharing_a_gather_renumbers_a_shuffled_gathers_source() {
         lanes: lanes.map(|id| Operand::Value(ValueId(id))).to_vec(),
         insts: Vec::new(),
         operands: Vec::new(),
+        user: None,
         lane_ty: int,
         reuse: Vec::new(),
         blocks: Vec::new(),
@@ -206,6 +207,7 @@ fn a_shuffle_of_a_trimmed_entry_is_a_plain_gather() {
         lanes: vec![Operand::Value(ValueId(1)), Operand::Value(ValueId(2))],
         insts: Vec::new(),
         operands: Vec::new(),
+        user: None,
         lane_ty: int,
         reuse: Vec::new(),
         blocks: Vec::new(),
@@ -216,6 +218,40 @@ fn a_shuffle_of_a_trimmed_entry_is_a_plain_gather() {
     let mut entries = vec![entry(super::Kind::Gather, None), entry(super::Kind::Gather, Some(0))];
     super::compact(&mut entries, &[true, true], &[0, 1]);
     assert_eq!(entries[1].source, None);
+}
+
+/// A load read by a product and by the sum over it: trimming the product took
+/// the load too, and the sum then read the entry that got its number.
+#[test]
+fn an_entry_a_kept_one_reads_outlives_the_one_it_was_made_for() {
+    use llrm_mir::module::{Operand, ValueId};
+
+    let int = llrm_mir::context::Context::default().types.int(64);
+    let entry = |kind, id: u32, operands: &[usize], user| super::Entry {
+        kind,
+        lanes: vec![Operand::Value(ValueId(id)), Operand::Value(ValueId(id + 1))],
+        insts: Vec::new(),
+        operands: operands.to_vec(),
+        user,
+        lane_ty: int,
+        reuse: Vec::new(),
+        blocks: Vec::new(),
+        insert: None,
+        source: None,
+        copyable: Vec::new(),
+    };
+    let binary = super::Kind::Binary;
+    let entries = [
+        entry(super::Kind::Store, 0, &[1], None),
+        entry(binary(llrm_mir::opcode::BinaryOp::Add), 2, &[2, 3], Some(0)),
+        entry(binary(llrm_mir::opcode::BinaryOp::Mul), 4, &[3, 4], Some(1)),
+        entry(super::Kind::Load, 6, &[], Some(2)),
+        entry(super::Kind::Gather, 8, &[], Some(2)),
+    ];
+    assert_eq!(super::subtrees(&entries)[2], [3, 4]);
+    let deleted = [false, false, false, true, true];
+    let gather_of = [None, None, Some(3), None, None];
+    assert_eq!(super::still_read(&entries, &deleted, &gather_of), [3]);
 }
 
 /// Every block of a function rebuilt the whole function's instruction

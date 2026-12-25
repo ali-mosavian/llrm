@@ -740,6 +740,7 @@ pub const ANALYSES: &[AnalysisEntry] = &[
         "none",
         "none: DEVIATE; TypeBasedAA is the pin's counterpart (not translated)",
     ),
+    old_analysis("metadata", "Metadata", "none", "none: DEVIATE; LLVM's passes read the module's own nodes"),
     old_analysis("declarations", "Declarations", "none", "none: DEVIATE or delete candidate"),
     old_analysis(
         "assume-declared",
