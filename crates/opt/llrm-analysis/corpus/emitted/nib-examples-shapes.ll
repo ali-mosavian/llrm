@@ -1,4 +1,4 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$str1 = internal constant [12 x i8] c"\08\00\05\00\05\00area \00"
 @$str2 = internal constant [12 x i8] c"\08\00\05\00\05\00mode \00"
@@ -6,15 +6,15 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @$str4 = internal constant [15 x i8] c"\08\00\08\00\08\00 columns\00"
 @$str5 = internal constant [15 x i8] c"\08\00\08\00\08\00text is \00"
 
-define internal cc 1005 i32 @area(ptr addrspace(1) nonnull dereferenceable(10) readonly noalias nocapture %0) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i32 @area(ptr addrspace(1) nonnull dereferenceable(10) readonly noalias nocapture %0) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = alloca i32
-  %2 = load i8, ptr addrspace(1) %0, !range !5
+  %2 = load i8, ptr addrspace(1) %0, !range !11
   %3 = icmp eq i8 %2, 0
   br i1 %3, label %b4, label %b3
 
 b3:
-  %4 = load i8, ptr addrspace(1) %0, !range !5
+  %4 = load i8, ptr addrspace(1) %0, !range !11
   %5 = icmp eq i8 %4, 1
   br i1 %5, label %b6, label %b5
 
@@ -61,7 +61,7 @@ b6:
   ret i32 %37
 }
 
-define internal cc 1005 i16 @columns(i8 %0) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i16 @columns(i8 %0) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = icmp eq i8 %0, 0
   br i1 %1, label %b4, label %b3
@@ -80,7 +80,7 @@ b6:
   ret i16 40
 }
 
-define internal cc 1005 i16 @main() addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i16 @main() addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %0 = alloca i16
   %1 = alloca i16
@@ -195,8 +195,14 @@ declare cc 1005 void @N$PU1(i8) addrspace(1) memory(inaccessiblemem: readwrite)
 declare cc 1005 void @N$PU2(i16) addrspace(1) memory(inaccessiblemem: readwrite)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
-!5 = !{i8 0, i8 3}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}
+!11 = !{i8 0, i8 3}
