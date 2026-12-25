@@ -1,5 +1,6 @@
-//! A long divide in a function tuned for size is priced by the bits its
-//! dividend is proven to need, not by a typical width.
+//! The bits the dividend of a long divide is proven to need, which its clocks
+//! are priced by; a function tuned for size takes the smaller routine whatever
+//! they are.
 
 use llrm_z80::compile::text;
 use llrm_z80::driver::{Level, Request};
@@ -61,21 +62,14 @@ exit:
     text(&ir, "f", 0, &Request::new(Level::Os)).expect("compiles")
 }
 
-/// bench/switch -Os called `__s_modsi3` (6.3k T a call) for a state under
-/// 65537 whose remainders by 10 and 14 take 17 dividend bits, 5.4k T on the
-/// speed routine, not the 24 a typical dividend is priced at (7.7k T).
+/// The speed routine was taken for a state under 65537, whose remainders by 10
+/// and 14 it gives in fewer clocks: 186 B more.
 #[test]
-fn a_remainder_of_a_state_the_loop_keeps_under_65537_is_the_speed_routine() {
-    let out = digit_loop(65537, "urem", "urem", 80);
-    assert!(out.contains("call __umodsi3") && !out.contains("__s_"), "{out}");
-}
-
-/// The same loop over a state of 31 bits: its digit is 27 steps, 10k T a trip
-/// against the size routine's 6.3k, and the size routine stays.
-#[test]
-fn a_remainder_of_a_state_that_needs_the_whole_word_stays_the_size_routine() {
-    let out = digit_loop(2147483647, "urem", "urem", 80);
-    assert!(out.contains("call __s_umodsi3") && !out.contains("call __umodsi3"), "{out}");
+fn a_remainder_of_a_function_tuned_for_size_is_the_size_routine_whatever_its_range() {
+    for modulus in [65537, 2147483647] {
+        let out = digit_loop(modulus, "urem", "urem", 80);
+        assert!(out.contains("call __s_umodsi3") && !out.contains("call __umodsi3"), "{modulus}:\n{out}");
+    }
 }
 
 /// The ranges proven of the dividends of `body`'s divides, in order.
@@ -108,13 +102,11 @@ fn a_dividend_is_asserted_by_the_range_the_middle_end_proves() {
     assert_eq!(ranges(signed), vec![(-32768, 32767)]);
 }
 
-/// bench/switch -Os: the function's multiplies (`digit * digit * 37`, a call or
-/// shifts) were its alternative, so its three remainders kept the size routine
-/// (6.3k T each: 46.7M T, 31.2M with the speed routine for 186 B). A function
-/// with both has the choice on each.
+/// bench/switch -Os: a function with multiplies has its choice on each of the
+/// two, and took the speed routine for its three remainders, 186 B more.
 #[test]
-fn a_divide_beside_a_multiply_of_the_same_function_takes_the_speed_routine() {
+fn a_divide_beside_a_multiply_of_the_same_function_is_the_size_routine() {
     let out =
         text(include_str!("data/switch_remainders.ll"), "bench_switch", 0, &Request::new(Level::Os)).expect("compiles");
-    assert!(out.contains("call __modsi3") && !out.contains("__s_modsi3"), "{out}");
+    assert!(out.contains("call __s_modsi3") && !out.contains("call __modsi3"), "{out}");
 }

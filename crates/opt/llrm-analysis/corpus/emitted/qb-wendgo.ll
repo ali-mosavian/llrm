@@ -1,19 +1,19 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$data = internal global [4 x i8] zeroinitializer
 @$qb$statementTable = internal constant [0 x i8] zeroinitializer
-@"KON%" = internal global [202 x i8] zeroinitializer, align 2
+@"KON%" = internal global [101 x i16] zeroinitializer, align 2
 @"KON%$descriptor" = internal constant <{ ptr addrspace(1), [6 x i8], ptr, [6 x i8] }> <{ ptr addrspace(1) addrspacecast (ptr @"KON%" to ptr addrspace(1)), [6 x i8] c"\00\00\00\00\01@", ptr @"KON%", [6 x i8] c"\02\00e\00\00\00" }>
-@"PA%" = internal global [2 x i8] zeroinitializer
-@"I%" = internal global [2 x i8] zeroinitializer
+@"PA%" = internal global [1 x i16] zeroinitializer, align 1
+@"I%" = internal global [1 x i16] zeroinitializer, align 1
 @$string4 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\03\00", ptr getelementptr (i8, ptr @$string4, i16 4), [4 x i8] c"PA=\00" }>
 @$string5 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\04\00", ptr getelementptr (i8, ptr @$string5, i16 4), [4 x i8] c"DONE" }>
 
-define internal cc 1000 void @__main() addrspace(1) "llrm-fp-eval"="x87-extended" {
+define internal cc 1000 void @__main() addrspace(1) norecurse "llrm-fp-eval"="x87-extended" {
 b1:
   store i16 355, ptr @"PA%", !tbaa !2
   %0 = getelementptr inbounds i16, ptr @"KON%", i16 75
-  store i16 1, ptr %0, !tbaa !2
+  store i16 1, ptr %0, !tbaa !4
   store i16 1, ptr @"I%", !tbaa !2
   store i16 10, ptr @$data, !tbaa !2
   %1 = getelementptr i8, ptr @$data, i16 2
@@ -30,13 +30,13 @@ b3:
   %5 = load i16, ptr @"I%", !tbaa !2
   %6 = load i16, ptr @$data, !tbaa !2
   %7 = icmp sle i16 %5, %6
-  br i1 %7, label %b5, label %b6
+  br i1 %7, label %b5, label %b6, !prof !10
 
 b4:
   %8 = load i16, ptr @"I%", !tbaa !2
   %9 = load i16, ptr @$data, !tbaa !2
   %10 = icmp sge i16 %8, %9
-  br i1 %10, label %b5, label %b6
+  br i1 %10, label %b5, label %b6, !prof !10
 
 b5:
   call cc 1000 addrspace(1) void @TURN()
@@ -56,7 +56,7 @@ b6:
   unreachable
 }
 
-define cc 1000 void @TURN() addrspace(1) "llrm-fp-eval"="x87-extended" {
+define cc 1000 void @TURN() addrspace(1) mustprogress "llrm-fp-eval"="x87-extended" {
 b1:
   br label %b4
 
@@ -68,7 +68,7 @@ b3:
 
 b4:
   %0 = getelementptr inbounds i16, ptr @"KON%", i16 75
-  %1 = load i16, ptr %0, !tbaa !2
+  %1 = load i16, ptr %0, !tbaa !4
   %2 = icmp eq i16 %1, 1
   br i1 %2, label %b5, label %b6
 
@@ -98,7 +98,7 @@ b9:
 
 b11:
   %10 = getelementptr inbounds i16, ptr @"KON%", i16 77
-  %11 = load i16, ptr %10, !tbaa !2
+  %11 = load i16, ptr %10, !tbaa !4
   %12 = icmp eq i16 %11, 1
   br i1 %12, label %b12, label %b13
 
@@ -135,7 +135,13 @@ declare cc 1000 void @llrm.qb.B$PESD(ptr) addrspace(1)
 declare cc 1000 void @llrm.qb.B$CEND() addrspace(1)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}

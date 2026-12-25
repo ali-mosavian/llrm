@@ -79,6 +79,7 @@ mod switch {
     pub const LSR_ORDER: u32 = 1 << 13;
     /// The sites a trial inlines or keeps as calls: lists, not kept.
     pub const SITES: u32 = 1 << 14;
+    pub const LARGEST: u32 = 1 << 15;
 }
 
 thread_local! {
@@ -96,6 +97,7 @@ fn read(one: u32) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Settings {
     unroll: Option<u32>,
+    largest: Option<u64>,
     speed: Option<SpeedUnroll>,
     /// By the bits of [`switch`].
     on: u32,
@@ -118,7 +120,12 @@ impl Settings {
             (switch::LSR_ORDER, &LSR_ALTERNATE),
         ];
         let on = flags.into_iter().filter(|(_, flag)| flag.with(Cell::get)).fold(0, |on, (bit, _)| on | bit);
-        Self { unroll: TRIAL.with(Cell::get), speed: SPEED_UNROLL.with(Cell::get), on }
+        Self {
+            unroll: TRIAL.with(Cell::get),
+            largest: LARGEST_REFUSED.with(Cell::get),
+            speed: SPEED_UNROLL.with(Cell::get),
+            on,
+        }
     }
 
     /// Whether a run that read the switches `read` reads the same in `other`.
@@ -130,6 +137,7 @@ impl Settings {
         read & switch::SITES == 0
             && (self.on ^ other.on) & read == 0
             && (read & switch::UNROLL == 0 || self.unroll == other.unroll)
+            && (read & switch::LARGEST == 0 || self.largest == other.largest)
             && (read & switch::SPEED_UNROLL == 0 || self.speed == other.speed)
     }
 }
@@ -139,6 +147,7 @@ impl Settings {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Notes {
     eligible: Candidates,
+    taken: Candidates,
     left: (Vec<String>, usize),
     /// In the order of `NAMED`.
     named: [Vec<String>; 7],
@@ -162,6 +171,7 @@ impl Notes {
         let mut sites = with.sites.into_iter();
         Notes {
             eligible: ELIGIBLE.with(|list| list.replace(with.eligible)),
+            taken: TAKEN.with(|list| list.replace(with.taken)),
             left: LEFT.with(|list| list.replace(with.left)),
             named: NAMED.map(|list| list.with(|list| list.replace(named.next().unwrap_or_default()))),
             lookups: LOOKUPS_BUILT.with(|count| count.replace(with.lookups)),
@@ -183,12 +193,13 @@ impl Notes {
                 }
             }
         }
-        ELIGIBLE.with(|list| {
-            let mut list = list.borrow_mut();
-            join(&mut list.functions, &self.eligible.functions);
-            list.sizes.extend_from_slice(&self.eligible.sizes);
-            list.nests |= self.eligible.nests;
-        });
+        for (list, more) in [(&ELIGIBLE, &self.eligible), (&TAKEN, &self.taken)] {
+            list.with(|list| {
+                let mut list = list.borrow_mut();
+                join(&mut list.functions, &more.functions);
+                list.loops.extend_from_slice(&more.loops);
+            });
+        }
         LEFT.with(|list| {
             let mut list = list.borrow_mut();
             join(&mut list.0, &self.left.0);
@@ -231,7 +242,9 @@ thread_local! {
     /// The unrolled size under which every loop is unrolled, set while the
     /// trial compile runs.
     static TRIAL: Cell<Option<u32>> = const { Cell::new(None) };
-    static ELIGIBLE: RefCell<Candidates> = const { RefCell::new(Candidates { functions: Vec::new(), sizes: Vec::new(), nests: false }) };
+    static ELIGIBLE: RefCell<Candidates> = const { RefCell::new(Candidates { functions: Vec::new(), loops: Vec::new() }) };
+    /// The loops the trial compile unrolled ([`attempt`]).
+    static TAKEN: RefCell<Candidates> = const { RefCell::new(Candidates { functions: Vec::new(), loops: Vec::new() }) };
     /// The functions whose noted loop has a subloop (UNROLL-NEST-O1), kept
     /// until [`clear_nested`].
     static NESTED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -569,25 +582,43 @@ pub(crate) fn note(
     size: u64,
     nest: bool,
 ) {
-    ELIGIBLE.with(|list| {
-        let mut list = list.borrow_mut();
-        if !list.functions.iter().any(|one| one == function) {
-            list.functions.push(function.to_owned());
-        }
-        list.sizes.push(size);
-        list.nests |= nest;
-    });
+    ELIGIBLE.with(|list| list.borrow_mut().add(function, Noted { size, nest }));
 }
 
-/// The loops the threshold refused that a trial may take.
+/// Notes that the trial compile running unrolled a loop of `size` in
+/// `function`.
+pub(crate) fn note_taken(
+    function: &str,
+    size: u64,
+    nest: bool,
+) {
+    TAKEN.with(|list| list.borrow_mut().add(function, Noted { size, nest }));
+}
+
+/// A loop the threshold refused.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Noted {
+    /// Its unrolled size.
+    pub size: u64,
+    /// Whether it holds a loop.
+    pub nest: bool,
+}
+
+/// The loops the threshold refused that a trial may take, or that one took.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Candidates {
     /// The functions that hold one, each once.
     pub functions: Vec<String>,
-    /// The unrolled size of each loop.
-    pub sizes: Vec<u64>,
-    /// Whether one of them holds a loop.
+    pub loops: Vec<Noted>,
+}
+
+/// The loops under the threshold that a trial leaves out.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Without {
+    /// Those that hold a loop ([`nests_refused`]).
     pub nests: bool,
+    /// Those of this size or larger ([`size_refused`]).
+    pub size: Option<u64>,
 }
 
 impl Candidates {
@@ -595,21 +626,75 @@ impl Candidates {
         self.functions.is_empty()
     }
 
-    /// The unrolled size of the loops together.
-    pub fn units(&self) -> u64 {
-        self.sizes.iter().sum()
+    fn add(
+        &mut self,
+        function: &str,
+        one: Noted,
+    ) {
+        if !self.functions.iter().any(|name| name == function) {
+            self.functions.push(function.to_owned());
+        }
+        self.loops.push(one);
     }
 
-    /// The trial threshold that leaves out the largest of the loops under
-    /// `limit`: `None` where that leaves none.
-    pub fn without_largest(
-        &self,
-        limit: u32,
-    ) -> Option<u32> {
-        let under = |bar: u64| self.sizes.iter().copied().filter(|&size| size < bar).max();
-        let largest = under(u64::from(limit))?;
-        under(largest).and(u32::try_from(largest).ok())
+    /// The unrolled size of the loops together.
+    pub fn units(&self) -> u64 {
+        self.loops.iter().map(|one| one.size).sum()
     }
+
+    /// What the next trial for these loops leaves out, where the one `without`
+    /// some unrolled `taken`, saved `saved` clocks and did not pay: first the
+    /// loops that hold a loop, then the largest with those near its size, each
+    /// once and where that leaves a loop. `None` where the unrolls saved
+    /// nothing to keep, unless the first trial left a function's loops
+    /// untried (an unrolled callee stays a call, and its caller keeps its
+    /// loops).
+    pub fn narrower(
+        &self,
+        taken: &Candidates,
+        without: Without,
+        saved: i64,
+    ) -> Option<Without> {
+        let untried =
+            without == Without::default() && self.functions.iter().any(|name| !taken.functions.contains(name));
+        if without.size.is_some() || (saved <= 0 && !untried) {
+            return None;
+        }
+        let leaves = |next: &Without| {
+            let mut loops = self.loops.iter().chain(&taken.loops);
+            loops.any(|one| !(next.nests && one.nest) && next.size.is_none_or(|bar| one.size < bar))
+        };
+        let nests = taken.loops.iter().any(|one| one.nest).then_some(Without { nests: true, size: None });
+        let largest = taken.loops.iter().map(|one| one.size).max()?;
+        let smaller = Without { size: Some(largest * NEAR_LARGEST_PERCENT / 100), ..without };
+        nests.filter(leaves).or(Some(smaller).filter(leaves))
+    }
+}
+
+/// A loop of this part of the largest's size goes with it: another unroll pass
+/// measures the largest smaller and takes it back under a bar at its own size
+/// (long_equality: 362 units, then 326).
+const NEAR_LARGEST_PERCENT: u64 = 85;
+
+/// `body` compiled as the trial under `limit` without the loops of `without`,
+/// and the loops it unrolled.
+pub fn attempt<T>(
+    limit: u32,
+    without: Without,
+    body: impl FnOnce() -> T,
+) -> (T, Candidates) {
+    let taken = TAKEN.with(|list| std::mem::take(&mut *list.borrow_mut()));
+    let largest = LARGEST_REFUSED.with(|cell| cell.replace(without.size));
+    let made = with(limit, || if without.nests { with_nests_refused(body) } else { body() });
+    LARGEST_REFUSED.with(|cell| cell.set(largest));
+    (made, TAKEN.with(|list| list.replace(taken)))
+}
+
+/// Whether the trial compile running refuses a loop for its `size`. The bar is
+/// apart from the threshold, which also sets how the loop is measured.
+pub(crate) fn size_refused(size: u64) -> bool {
+    read(switch::LARGEST);
+    LARGEST_REFUSED.with(Cell::get).is_some_and(|refused| size >= refused)
 }
 
 /// The loops noted since the last call.
@@ -621,6 +706,8 @@ thread_local! {
     /// Set while a trial compile runs that leaves the loops with a subloop
     /// to the threshold the target states.
     static NESTS_REFUSED: Cell<bool> = const { Cell::new(false) };
+    /// The size from which the trial compile running refuses a loop.
+    static LARGEST_REFUSED: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 /// Runs `body` with the nest trial's loops refused ([`nests_refused`]).
@@ -685,6 +772,75 @@ pub fn keeps_at_o1(
 
 #[cfg(test)]
 mod tests {
+    use super::{Candidates, Noted, Without};
+
+    fn loops(
+        function: &str,
+        loops: &[(u64, bool)],
+    ) -> Candidates {
+        let loops = loops.iter().map(|&(size, nest)| Noted { size, nest }).collect();
+        Candidates { functions: vec![function.to_owned()], loops }
+    }
+
+    /// The second trial after a first that took all of `noted`.
+    fn after(
+        noted: &[(u64, bool)],
+        saved: i64,
+    ) -> Option<Without> {
+        loops("f", noted).narrower(&loops("f", noted), Without::default(), saved)
+    }
+
+    /// long_equality -O2: without its loop of 362 units alone the trial made
+    /// the same code, +501 B; without the 326 beside it, -15 B.
+    #[test]
+    fn a_second_trial_leaves_out_the_loops_near_the_largest() {
+        let without = after(&[(362, false), (326, false), (120, false)], 1).unwrap();
+        assert!(!without.nests && without.size.is_some_and(|bar| (121..=326).contains(&bar)), "{without:?}");
+    }
+
+    #[test]
+    fn a_second_trial_leaves_out_the_nests_where_a_single_loop_stays() {
+        assert_eq!(after(&[(900, true), (100, false)], 1), Some(Without { nests: true, size: None }));
+        let nests = after(&[(900, true), (100, true)], 1).unwrap();
+        assert!(!nests.nests && nests.size.is_some());
+    }
+
+    /// loop_interchange -O2: +6,722 B without its nests, +2,070 B and 111,561
+    /// clk saved without the largest of the rest too.
+    #[test]
+    fn the_largest_loops_go_after_the_nests_and_only_once() {
+        let noted = loops("f", &[(900, true), (400, false), (100, false)]);
+        let single = loops("f", &[(400, false), (100, false)]);
+        let nests = Without { nests: true, size: None };
+        let both = noted.narrower(&single, nests, 1).unwrap();
+        assert!(both.nests && both.size.is_some());
+        assert_eq!(noted.narrower(&single, both, 1), None);
+        assert_eq!(noted.narrower(&single, nests, 0), None);
+    }
+
+    /// Each trial compiles the program again: retrying them all took 46% more
+    /// instructions over tests/run/c at -O2, 20 points of it on
+    /// div_constants_short, whose unrolls cost clocks.
+    #[test]
+    fn there_is_no_second_trial_with_nothing_to_gain() {
+        let two = [(400, false), (100, false)];
+        assert_eq!(after(&two, 0), None);
+        assert!(after(&two, 1).is_some());
+        assert_eq!(after(&two[..1], 1), None);
+        assert_eq!(after(&[(400, false), (390, false)], 1), None);
+    }
+
+    /// stack_arrays_copy: the callee's loop unrolled kept the call, so the
+    /// trial never reached the caller's loops, which fold (174 B, 17
+    /// without it).
+    #[test]
+    fn a_second_trial_reaches_the_loops_the_first_hid() {
+        let mut noted = loops("main", &[(562, false), (422, false)]);
+        noted.functions.push("bench".to_owned());
+        let without = noted.narrower(&loops("bench", &[(562, false)]), Without::default(), -2565).unwrap();
+        assert!(without.size.is_some_and(|bar| (423..=562).contains(&bar)), "{without:?}");
+    }
+
     #[test]
     fn the_work_is_priced_only_on_a_tie_in_bytes() {
         let unpriced = || -> Result<f64, ()> { panic!("priced though the bytes decide") };

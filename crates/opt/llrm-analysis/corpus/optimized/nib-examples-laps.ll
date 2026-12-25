@@ -1,4 +1,4 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$str1 = internal constant [11 x i8] c"\08\00\04\00\04\00lap \00"
 @$str2 = internal constant [9 x i8] c"\08\00\02\00\02\00: \00"
@@ -13,127 +13,145 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @$str11 = internal constant [15 x i8] c"\08\00\08\00\08\00s pace: \00"
 @$str12 = internal constant [20 x i8] c"\08\00\0D\00\0D\00s for 12 laps\00"
 
-define cc 1005 i16 @main() addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
-  %1 = alloca [4 x i8]
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str1, i16 6))
-  tail call cc 1005 addrspace(1) void @N$PU2(i16 1)
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str2, i16 6))
-  tail call cc 1005 addrspace(1) void @N$PI2(i16 62)
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str3, i16 6))
-  tail call cc 1005 addrspace(1) void @N$PN()
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str1, i16 6))
-  tail call cc 1005 addrspace(1) void @N$PU2(i16 2)
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str2, i16 6))
-  tail call cc 1005 addrspace(1) void @N$PI2(i16 58)
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str3, i16 6))
-  tail call cc 1005 addrspace(1) void @N$PN()
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str1, i16 6))
-  tail call cc 1005 addrspace(1) void @N$PU2(i16 3)
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str2, i16 6))
-  tail call cc 1005 addrspace(1) void @N$PI2(i16 60)
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str3, i16 6))
-  tail call cc 1005 addrspace(1) void @N$PN()
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str1, i16 6))
-  tail call cc 1005 addrspace(1) void @N$PU2(i16 4)
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str2, i16 6))
-  tail call cc 1005 addrspace(1) void @N$PI2(i16 57)
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str3, i16 6))
-  tail call cc 1005 addrspace(1) void @N$PN()
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str4, i16 6))
-  tail call cc 1005 addrspace(1) void @N$PU2(i16 4)
-  tail call cc 1005 addrspace(1) void @N$PN()
-  %2 = tail call cc 1005 addrspace(1) ptr @N$BGRW(ptr getelementptr inbounds nuw (i8, ptr @$str5, i16 6), i16 2, i16 4)
-  store ptr getelementptr inbounds nuw (i8, ptr @$str6, i16 6), ptr %2
-  %3 = getelementptr i8, ptr %2, i16 2
-  store i16 12, ptr %3
-  %4 = getelementptr inbounds nuw i8, ptr %2, i16 4
-  store ptr getelementptr inbounds nuw (i8, ptr @$str7, i16 6), ptr %4
-  %5 = getelementptr i8, ptr %2, i16 6
-  store i16 9, ptr %5
-  store i32 655370, ptr %1
-  %6 = getelementptr i8, ptr %2, i16 -4
-  %7 = load i16, ptr %6
-  %8 = addrspacecast ptr %1 to ptr addrspace(5)
-  %9 = icmp eq i16 %7, 0
-  br i1 %9, label %b35, label %10
+define cc 1005 i16 @main() addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" llrm-end-biased {
+b1:
+  %0 = alloca [4 x i8]
+  %1 = alloca [8 x i8]
+  store i32 3801150, ptr %1
+  %2 = getelementptr inbounds nuw i8, ptr %1, i16 4
+  store i32 3735612, ptr %2
+  %3 = getelementptr inbounds nuw i8, ptr %0, i16 2
+  br label %b12
 
-10:
-  %11 = add i16 %7, -1
-  %12 = call i16 @llvm.umin.i16(i16 %11, i16 1)
-  %13 = add nuw nsw i16 %12, 1
-  %14 = getelementptr i8, ptr %2, i16 2
+b6:
+  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str4, i16 6))
+  %4 = add nuw i16 %21, 1
+  tail call cc 1005 addrspace(1) void @N$PU2(i16 %4)
+  tail call cc 1005 addrspace(1) void @N$PN()
+  %5 = tail call cc 1005 addrspace(1) ptr @N$BGRW(ptr getelementptr inbounds nuw (i8, ptr @$str5, i16 6), i16 2, i16 4)
+  store ptr getelementptr inbounds nuw (i8, ptr @$str6, i16 6), ptr %5
+  %6 = getelementptr i8, ptr %5, i16 2
+  store i16 12, ptr %6
+  %7 = getelementptr inbounds nuw i8, ptr %5, i16 4
+  store ptr getelementptr inbounds nuw (i8, ptr @$str7, i16 6), ptr %7
+  %8 = getelementptr i8, ptr %5, i16 6
+  store i16 9, ptr %8
+  br label %b14
+
+b12:
+  %9 = phi i16 [ -8, %b1 ], [ %22, %b12 ]
+  %10 = phi i16 [ 0, %b1 ], [ %21, %b12 ]
+  %11 = phi i16 [ 0, %b1 ], [ %12, %b12 ]
+  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str1, i16 6))
+  %12 = add nuw nsw i16 %11, 1
+  %13 = add i16 %11, 1
+  tail call cc 1005 addrspace(1) void @N$PU2(i16 %13)
+  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str2, i16 6))
+  %14 = getelementptr i8, ptr %1, i16 %9
+  %15 = getelementptr i8, ptr %14, i16 8
+  %16 = addrspacecast ptr %15 to ptr addrspace(5)
+  %17 = load i16, ptr addrspace(5) %16
+  tail call cc 1005 addrspace(1) void @N$PI2(i16 %17)
+  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str3, i16 6))
+  tail call cc 1005 addrspace(1) void @N$PN()
+  %18 = getelementptr inbounds nuw [2 x i8], ptr %1, i16 %10
+  %19 = load i16, ptr %18, !tbaa !2
+  %20 = icmp slt i16 %17, %19
+  %21 = select i1 %20, i16 %11, i16 %10
+  %22 = add nsw i16 %9, 2
+  %exitcond = icmp eq i16 %22, 0
+  br i1 %exitcond, label %b6, label %b12
+
+b14:
+  %.sroa.phi = phi ptr [ %0, %b6 ], [ %3, %b14 ]
+  %23 = phi i1 [ true, %b6 ], [ false, %b14 ]
+  store i16 10, ptr %.sroa.phi, !tbaa !2
+  br i1 %23, label %b14, label %b16
+
+b16:
+  %24 = getelementptr i8, ptr %5, i16 -4
+  %25 = load i16, ptr %24
+  %invariant.umin = tail call i16 @llvm.umin.i16(i16 %25, i16 2)
+  %26 = icmp eq i16 %25, 0
+  br i1 %26, label %44, label %27
+
+27:
   br label %b23
 
 b23:
-  %15 = phi ptr [ %27, %b29 ], [ %14, %10 ]
-  %16 = phi ptr addrspace(5) [ %26, %b29 ], [ %8, %10 ]
-  %17 = phi i16 [ %25, %b29 ], [ %13, %10 ]
-  %18 = getelementptr i8, ptr %15, i16 -2
-  %19 = load i16, ptr %15
-  %20 = load i16, ptr addrspace(5) %16
-  %21 = icmp slt i16 %19, %20
-  %22 = load ptr, ptr %18
-  tail call cc 1005 addrspace(1) void @N$PS(ptr %22)
-  br i1 %21, label %b28, label %b27
+  %28 = phi i16 [ %43, %b27 ], [ 0, %27 ]
+  %29 = shl nuw nsw i16 %28, 2
+  %30 = getelementptr inbounds nuw i8, ptr %5, i16 %29
+  %31 = shl nuw nsw i16 %28, 1
+  %32 = getelementptr i8, ptr %30, i16 2
+  %33 = load i16, ptr %32
+  %34 = getelementptr inbounds i8, ptr %0, i16 %31
+  %35 = addrspacecast ptr %34 to ptr addrspace(5)
+  %36 = load i16, ptr addrspace(5) %35
+  %37 = icmp slt i16 %33, %36
+  %38 = load ptr, ptr %30
+  tail call cc 1005 addrspace(1) void @N$PS(ptr %38)
+  br i1 %37, label %b26, label %b25
+
+b25:
+  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str8, i16 6))
+  tail call cc 1005 addrspace(1) void @N$PI2(i16 %36)
+  br label %b27
+
+b26:
+  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str9, i16 6))
+  %39 = getelementptr i8, ptr %5, i16 %29
+  %40 = getelementptr i8, ptr %39, i16 2
+  %41 = load i16, ptr %40
+  %42 = sub i16 %36, %41
+  tail call cc 1005 addrspace(1) void @N$PI2(i16 %42)
+  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str10, i16 6))
+  br label %b27
 
 b27:
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str8, i16 6))
-  tail call cc 1005 addrspace(1) void @N$PI2(i16 %20)
-  br label %b29
+  tail call cc 1005 addrspace(1) void @N$PN()
+  %43 = add nuw nsw i16 %28, 1
+  %exitcond1 = icmp eq i16 %43, %invariant.umin
+  br i1 %exitcond1, label %44, label %b23
 
-b28:
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str9, i16 6))
-  %23 = load i16, ptr %15
-  %24 = sub i16 %20, %23
-  tail call cc 1005 addrspace(1) void @N$PI2(i16 %24)
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str10, i16 6))
+44:
   br label %b29
 
 b29:
+  %45 = phi i16 [ 696, %44 ], [ %48, %b29 ]
+  %46 = phi i16 [ %47, %b29 ], [ 58, %44 ]
+  tail call cc 1005 addrspace(1) void @N$PI2(i16 %46)
+  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str11, i16 6))
+  tail call cc 1005 addrspace(1) void @N$PI2(i16 %45)
+  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str12, i16 6))
   tail call cc 1005 addrspace(1) void @N$PN()
-  %25 = add nsw i16 %17, -1
-  %26 = getelementptr i8, ptr addrspace(5) %16, i16 2
-  %27 = getelementptr i8, ptr %15, i16 4
-  %28 = icmp eq i16 %25, 0
-  br i1 %28, label %b35, label %b23
+  %47 = add nuw nsw i16 %46, 1
+  %48 = add nuw nsw i16 %45, 12
+  %exitcond2 = icmp eq i16 %47, 61
+  br i1 %exitcond2, label %b33, label %b29
 
-b34:
-  tail call cc 1005 addrspace(1) void @N$BDRP(ptr nonnull %2)
+b32:
+  tail call cc 1005 addrspace(1) void @N$BDRP(ptr nonnull %5)
   ret i16 0
 
-b35:
-  tail call cc 1005 addrspace(1) void @N$PI2(i16 58)
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str11, i16 6))
-  tail call cc 1005 addrspace(1) void @N$PI2(i16 696)
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str12, i16 6))
-  tail call cc 1005 addrspace(1) void @N$PN()
-  tail call cc 1005 addrspace(1) void @N$PI2(i16 59)
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str11, i16 6))
-  tail call cc 1005 addrspace(1) void @N$PI2(i16 708)
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str12, i16 6))
-  tail call cc 1005 addrspace(1) void @N$PN()
-  tail call cc 1005 addrspace(1) void @N$PI2(i16 60)
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str11, i16 6))
-  tail call cc 1005 addrspace(1) void @N$PI2(i16 720)
-  tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str12, i16 6))
-  tail call cc 1005 addrspace(1) void @N$PN()
-  %29 = getelementptr i8, ptr %2, i16 -4
-  %30 = load i16, ptr %29
-  %31 = icmp eq i16 %30, 0
-  br i1 %31, label %b34, label %32
+b33:
+  %49 = getelementptr i8, ptr %5, i16 -4
+  %50 = load i16, ptr %49
+  %51 = icmp eq i16 %50, 0
+  br i1 %51, label %b32, label %52
 
-32:
-  br label %b38
+52:
+  br label %b36
 
-b38:
-  %33 = phi ptr [ %2, %32 ], [ %37, %b38 ]
-  %34 = phi i16 [ %30, %32 ], [ %36, %b38 ]
-  %35 = load ptr, ptr %33
-  tail call cc 1005 addrspace(1) void @N$BDRP(ptr %35)
-  %36 = add i16 %34, -1
-  %37 = getelementptr i8, ptr %33, i16 4
-  %exitcond = icmp eq i16 %36, 0
-  br i1 %exitcond, label %b34, label %b38
+b36:
+  %53 = phi ptr [ %5, %52 ], [ %57, %b36 ]
+  %54 = phi i16 [ %50, %52 ], [ %56, %b36 ]
+  %55 = load ptr, ptr %53
+  tail call cc 1005 addrspace(1) void @N$BDRP(ptr %55)
+  %56 = add i16 %54, -1
+  %57 = getelementptr i8, ptr %53, i16 4
+  %exitcond3 = icmp eq i16 %56, 0
+  br i1 %exitcond3, label %b32, label %b36
 }
 
 declare cc 1005 void @N$PS(ptr) addrspace(1)
@@ -153,9 +171,15 @@ declare cc 1005 void @N$BDRP(ptr) addrspace(1)
 declare i16 @llvm.umin.i16(i16, i16) nocallback nofree nosync nounwind speculatable willreturn memory(none)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
-!5 = !{i16 0, i16 16384}
-!6 = !{i16 0, i16 -32768}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{i16 0, i16 16384}
+!10 = !{i16 0, i16 -32768}
+!11 = !{!"branch_weights", i32 1, i32 1048575}
+!12 = !{!"branch_weights", i32 1048575, i32 1}

@@ -1133,13 +1133,11 @@ fn trial_unrolled(
     let own = |program: &mut Option<Program>| if joint { program.clone() } else { program.take() };
     let mut best: Option<Assembled> = None;
     let mut kept = assembled;
-    let mut next = (!eligible.is_empty()).then_some((limit, false));
-    let mut smaller = 0;
-    while let Some((bar, nests_refused)) = next.take() {
-        let build = || trial::with(bar, || program(text, request));
-        let other = if nests_refused { trial::with_nests_refused(build)? } else { build()? };
+    let mut next = (!eligible.is_empty()).then(trial::Without::default);
+    while let Some(without) = next.take() {
+        let (other, taken) = trial::attempt(limit, without, || program(text, request));
+        let other = other?;
         let growth = instructions(&other).saturating_sub(size);
-        let without = if nests_refused { " without nests" } else { "" };
         if trial_fits(growth) {
             let priced = match kept.take() {
                 Some(done) => done,
@@ -1150,26 +1148,24 @@ fn trial_unrolled(
             let pays = trial_pays(request.level, saved, added, eligible.len());
             if debug {
                 eprintln!(
-                    "trial unroll under {bar}{without}: {added:+} bytes, {saved:+} clocks saved: {}",
+                    "trial unroll {without:?}: {added:+} bytes, {saved:+} clocks saved: {}",
                     if pays { "kept" } else { "put back" }
                 );
             }
             kept = Some(priced);
             if pays {
                 best = Some(tried);
-                break;
+            } else {
+                // One loop that grows the code took the unrolls beside it along
+                // (spill_store_order -O1: 410 B and 354,159 clk, 444 B and
+                // 826,719 with a fourth loop in the trial).
+                next = candidates.narrower(&taken, without, saved);
             }
         } else if debug {
-            eprintln!("trial unroll under {bar}{without}: {growth} instructions more: put back unpriced");
+            // not tried again: fcmp_all's second trial did not pay and took its
+            // compile from 1.0 to 4.2 times the work at -O2
+            eprintln!("trial unroll {without:?}: {growth} instructions more: put back unpriced");
         }
-        next = if candidates.nests && !nests_refused {
-            Some((bar, true))
-        } else if smaller < SMALLER_TRIALS {
-            smaller += 1;
-            candidates.without_largest(bar).map(|bar| (bar, nests_refused))
-        } else {
-            None
-        };
     }
     if best.is_none() {
         best = kept.take();
@@ -1235,12 +1231,6 @@ fn trial_unrolled(
     }
     Ok(if pays { tried } else { priced })
 }
-
-/// A refused unroll trial is run again without the loops that still hold a
-/// loop, then this many times without its largest loop: one loop that grows
-/// the code took the unrolls beside it along (spill_store_order -O1: 410 B and
-/// 354,159 clk, 444 B and 826,719 with a fourth loop in the trial).
-const SMALLER_TRIALS: usize = 2;
 
 /// The instructions a trial may add before it is priced: the byte limit below
 /// at about eight bytes an instruction (the programs' trials cost 5 to 60).

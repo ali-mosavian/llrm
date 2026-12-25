@@ -1,14 +1,14 @@
 //! A `jmp` taken where a flag is known: a two-byte branch.
 //!
 //! # How it works
-//! The flags a `jmp` is reached with are known in three cases: the branch before
-//! it fell through (`bne x; jmp t`: the zero flag is set), a load of a constant
-//! set them (`ldy #0; jmp t`: zero), or a transfer of a register a branch above
-//! tested did (`cpx #0; beq x; ...; txa; jmp t`: not zero). The opposite branch to `t` is
-//! then always taken, one byte shorter and as fast. A constant load of an index
-//! register moves down to the `jmp` past straight instructions that leave that
-//! register alone, when the flags are written again at `t` before they are
-//! read.
+//! The flags a `jmp` is reached with are known in three cases: the branch
+//! before it fell through (`bne x; jmp t`: the zero flag is set), a load of a
+//! constant set them (`ldy #0; jmp t`: zero), or a transfer of a register a
+//! branch above tested did (`cpx #0; beq x; ...; txa; jmp t`: not zero). The
+//! opposite branch to `t` is then always taken, one byte shorter and as fast. A
+//! constant load of an index register moves down to the `jmp` past straight
+//! instructions that leave that register alone, when the flags are written
+//! again at `t` before they are read.
 //!
 //! The target must be within reach with room to spare, as it runs on the
 //! relaxed text and a branch that missed would be long.
@@ -156,7 +156,10 @@ fn tested_zero(
         // what `a` keeps, by name: an unlisted instruction may write it
         Registers::A => {
             use Op::*;
-            !matches!(inst.op, Sta | Stx | Sty | Stz | Ldx | Ldy | Tax | Tay | Inx | Iny | Dex | Dey | Cmp | Cpx | Cpy)
+            !matches!(
+                inst.op,
+                Sta | Stx | Sty | Stz | Ldx | Ldy | Tax | Tay | Inx | Iny | Dex | Dey | Cmp | Cpx | Cpy
+            )
                 && !matches!(inst.op, Clc | Sec | Nop | Pha)
                 && !inst.op.is_branch()
         }
@@ -185,10 +188,13 @@ fn tests_zero_of(
         Registers::Y => Op::Cpy,
         _ => Op::Cmp,
     };
-    lines.last().and_then(Line::inst).is_some_and(|inst| {
-        (inst.op == compare && literal(&inst.operand) == Some(0))
-            || matches!(inst.flags(), Flags::Of(set) if set.contains(register))
-    })
+    lines
+        .last()
+        .and_then(Line::inst)
+        .is_some_and(
+            |inst| (inst.op == compare && literal(&inst.operand) == Some(0))
+                || matches!(inst.flags(), Flags::Of(set) if set.contains(register)),
+        )
 }
 
 /// The bytes between the line `from` and `to`, taken as 3 for what is not an

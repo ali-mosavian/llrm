@@ -1,21 +1,21 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$data = internal global [8 x i8] zeroinitializer
 @$qb$statementTable = internal constant [378 x i8] c"\01\00\00\00\01\00\00\00\01\00\00\00\00\00\01\00\00\00\03\00\00\00\02\00\00\00\00\00\01\00\00\00\07\00\00\00\0D\00\00\00\00\00\01\00\00\00\0B\00\00\00\15\00\00\00\00\00\01\00\00\00\08\00\00\00\19\00\00\00\00\00\01\00\00\00\0C\00\00\00\1B\00\00\00\00\00\01\00\00\00\0D\00\00\00\1C\00\00\00\00\00\01\00\00\00\0F\00\00\00\1E\00\00\00\00\00\01\00\00\00\11\00\00\00!\00\00\00\00\00\01\00\00\00\14\00\00\00)\00\00\00\00\00\01\00\00\00\10\00\00\00)\00\00\00\00\00\01\00\00\00\15\00\00\00+\00\00\00\00\00\01\00\00\00\16\00\00\00,\00\00\00\00\00\01\00\00\00\18\00\00\00,\00\00\00\00\00\01\00\00\00\1A\00\00\00/\00\00\00\00\00\01\00\00\00\1D\00\00\007\00\00\00\00\00\01\00\00\00\19\00\00\009\00\00\00\00\00\01\00\00\00\1E\00\00\00;\00\00\00\00\00\01\00\00\00\1F\00\00\00<\00\00\00\00\00\01\00\00\00#\00\00\00G\00\00\00\00\00\01\00\00\00%\00\00\00K\00\00\00\00\00\01\00\00\00(\00\00\00U\00\00\00\00\00\01\00\00\00$\00\00\00Y\00\00\00\00\00\01\00\00\00)\00\00\00]\00\00\00\00\00\01\00\00\00\02\00\00\00^\00\00\00\00\00\01\00\00\00+\00\00\00b\00\00\00\00\00\01\00\00\00,\00\00\00c\00\00\00\00\00"
-@"K%" = internal global [2 x i8] zeroinitializer
+@"K%" = internal global [1 x i16] zeroinitializer, align 1
 @$string3 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\04\00", ptr getelementptr (i8, ptr @$string3, i16 4), [4 x i8] c"done" }>
-@"J%" = internal global [2 x i8] zeroinitializer
+@"J%" = internal global [1 x i16] zeroinitializer, align 1
 @$string4 = internal constant <{ [2 x i8], ptr, [6 x i8] }> <{ [2 x i8] c"\06\00", ptr getelementptr (i8, ptr @$string4, i16 4), [6 x i8] c"w done" }>
-@"I%" = internal global [2 x i8] zeroinitializer
+@"I%" = internal global [1 x i16] zeroinitializer, align 1
 @$string5 = internal constant <{ [2 x i8], ptr, [6 x i8] }> <{ [2 x i8] c"\06\00", ptr getelementptr (i8, ptr @$string5, i16 4), [6 x i8] c"d done" }>
-@"N%" = internal global [2 x i8] zeroinitializer
+@"N%" = internal global [1 x i16] zeroinitializer, align 1
 @$string6 = internal constant <{ [2 x i8], ptr, [2 x i8] }> <{ [2 x i8] c"\01\00", ptr getelementptr (i8, ptr @$string6, i16 4), [2 x i8] c"k\00" }>
 @$string7 = internal constant <{ [2 x i8], ptr, [6 x i8] }> <{ [2 x i8] c"\06\00", ptr getelementptr (i8, ptr @$string7, i16 4), [6 x i8] c"a done" }>
 @$string8 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\03\00", ptr getelementptr (i8, ptr @$string8, i16 4), [4 x i8] c"err\00" }>
 @$QB$ACTIVE = internal global i16 0
 @$QB$ERL = internal global i16 0
 
-define internal cc 1000 void @__main() addrspace(1) noinline "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
+define internal cc 1000 void @__main() addrspace(1) norecurse noinline runtimeframe "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
 frame:
   %site = alloca i16
   call addrspace(1) void @llrm.qb.frame(ptr %site)
@@ -61,7 +61,7 @@ b7:
   %11 = sub i16 %10, 1
   %12 = sext i16 %11 to i32
   %13 = icmp eq i32 %12, 0
-  br i1 %13, label %b9, label %b10
+  br i1 %13, label %b9, label %b10, !prof !9
 
 b8:
   store i16 1, ptr %site
@@ -113,7 +113,7 @@ b17:
   %24 = sub i16 %23, 2
   %25 = sext i16 %24 to i32
   %26 = icmp eq i32 %25, 0
-  br i1 %26, label %b18, label %b19
+  br i1 %26, label %b18, label %b19, !prof !9
 
 b18:
   store i16 2, ptr %site
@@ -155,7 +155,7 @@ b26:
   %33 = sub i16 %32, 2
   %34 = sext i16 %33 to i32
   %35 = icmp eq i32 %34, 0
-  br i1 %35, label %b27, label %b28
+  br i1 %35, label %b27, label %b28, !prof !9
 
 b27:
   store i16 4, ptr %site
@@ -217,7 +217,7 @@ b37:
   %52 = sub i16 %51, 2
   %53 = sext i16 %52 to i32
   %54 = icmp eq i32 %53, 0
-  br i1 %54, label %b38, label %b39
+  br i1 %54, label %b38, label %b39, !prof !9
 
 b38:
   store i16 7, ptr %site
@@ -475,7 +475,13 @@ declare cc 1000 void @llrm.qb.onerror(i1) addrspace(1) nounwind frame_bound
 declare cc 1000 void @llrm.qb.frame(ptr) addrspace(1) nounwind
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}
