@@ -4,6 +4,7 @@
 //! instructions and gives the pass a budget of seconds that the quadratic form
 //! overran by an order of magnitude.
 
+use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 use llrm_spike_mf::mfunc::{Block, Inst, Kind, MFunction, Operand, Reg};
@@ -67,9 +68,9 @@ fn many_crossed_reload_runs_are_nested_with_one_report() {
     }
     let mut f: MFunction<Class> = MFunction::new("f");
     f.blocks = vec![Block { id: 0, insts, phis: Vec::new() }];
-    let assignment = Assignment(Vec::new());
+    let (mut f, assignment) = (Cow::Owned(f), Assignment(Vec::new()));
     within(Duration::from_secs(3), "nest_reloads on 400 crossed runs", || {
         assert!(nest_reloads(&mut f, &assignment));
     });
-    assert_eq!(stack_slot_report_by(&mut f, &assignment, false, false).pushed, [0, 1]);
+    assert_eq!(stack_slot_report_by(f.to_mut(), &assignment, false, false).pushed, [0, 1]);
 }

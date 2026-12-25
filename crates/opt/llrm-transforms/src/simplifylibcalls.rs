@@ -290,8 +290,15 @@ pub(crate) fn emit_carrying(
     };
     let mut operands = new.args;
     operands.push(callee);
-    let call =
-        unit.function.create_instruction(Opcode::Call(Box::new(info)), new.returns, operands, carried.flags, None);
+    let call = unit
+        .function
+        .create_instruction(
+            Opcode::Call(llrm_mir::opcode::Shared::new(info)),
+            new.returns,
+            operands,
+            carried.flags,
+            None,
+        );
     unit.function.insert(call, at).expect("a placed call");
     Some(call)
 }

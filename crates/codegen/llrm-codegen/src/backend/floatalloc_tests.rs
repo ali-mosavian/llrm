@@ -1037,6 +1037,35 @@ fn test_a_block_ahead_is_scanned_once_however_many_blocks_ask_for_it() {
     assert!(scans <= n as usize + 1, "{scans} scans for {} blocks", n + 1);
 }
 
+/// With no bundle fixed ahead yet, `Ahead::order` walked every block to the end
+/// of the function and found nothing, for each block it was asked for: 3.1 M
+/// blocks for the 6,150 of a function of 512 float joins, a tenth of its
+/// compile.
+#[test]
+fn test_the_blocks_looked_at_for_an_order_ahead_grow_with_the_function() {
+    let visits = |n: i64| {
+        let (source, cell) = (frame_cell(-10, 10), frame_cell(-20, 10));
+        let original = _body(vec![_load(1, &source), _store(&cell, 1)]);
+        let (load, store) = (original.insns()[0].clone(), original.insns()[1].clone());
+        let moved = Arc::new(Insn { at: 16 * n, covers: Some((16 * n, 16 * n + 8)), ..(*store).clone() });
+        let mut body = original.clone();
+        body.blocks = vec![block(0, vec![load], vec![16]).into()];
+        body.blocks.extend((1..n).map(|k| block(16 * k, Vec::new(), vec![16 * (k + 1)]).into()));
+        body.blocks.push(block(16 * n, vec![moved], vec![]).into());
+        let before = crate::backend::fpstack::ORDER_VISITS.with(std::cell::Cell::get);
+        crate::backend::fpstack::converted(
+            &body,
+            &crate::backend::classes::RegisterClasses::of(&llrm_x86_m16::M16),
+            None,
+        )
+        .expect("a chain of blocks carrying a float");
+        crate::backend::fpstack::ORDER_VISITS.with(std::cell::Cell::get) - before
+    };
+    let (small, large) = (visits(32), visits(64));
+    assert!(small > 0, "premise: an order is asked for");
+    assert!(large <= 2 * small + 2, "{small} blocks looked at for a chain of 32, {large} for 64");
+}
+
 /// A double live across a call that returns a double: the allocator reloads it
 /// right after the call, ahead of the pseudo-op that takes the call's result,
 /// so the result arrives under it. The stackifier refused that, "a call's

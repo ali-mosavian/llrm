@@ -131,10 +131,10 @@ pub enum Refusal {
 struct WasmCombines;
 
 impl CombineHooks for WasmCombines {
-    /// DEVIATE WASM-BOOL-COMPARE (owner wasm, exit 2026-12-31): the pin folds.
-    /// Measured 2026-12-08 over the repo's C programs at -O2 and -Os, on
-    /// against off: one object differs, `mem_length_boundaries_m32.c` -Os,
-    /// +9 B.
+    /// DEVIATE WASM-BOOL-COMPARE (owner wasm, exit 2027-03-31): the pin folds.
+    /// Measured 2026-12-24 over `tests/run/c` and `bench` at -O1 to -O3 and
+    /// -Os, the pin's fold against this: one object differs,
+    /// `mem_length_boundaries_m32.c` -Os, +8 B.
     fn simplify_boolean_compare(&self) -> bool {
         false
     }
@@ -152,6 +152,16 @@ impl CombineHooks for WasmCombines {
         &self,
         _vt: EVT,
     ) -> bool {
+        false
+    }
+
+    /// DEVIATE SXS1 (owner translate, exit 2027-03-24, checked 2026-12-24): the
+    /// pin makes `sext (setcc)` `select (setcc), -1, 0` here too. Its form is
+    /// 83 B larger over the 10 C programs of 250 it changes (-O2 and -Os
+    /// alike, worst select_of_constants.c +56 B; one shrinks, 5 B): the
+    /// select's two constants cost more bytes than the subtraction from
+    /// zero.
+    fn sext_setcc_as_select(&self) -> bool {
         false
     }
 

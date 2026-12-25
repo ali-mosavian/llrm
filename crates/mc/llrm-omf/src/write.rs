@@ -333,9 +333,8 @@ fn resolved(
     extern_index: &[usize],
     comdats: &Comdats,
     section: &Section,
-    at: usize,
+    reloc: &Reloc,
 ) -> Result<Resolved, Error> {
-    let reloc = section.relocs.iter().find(|one| one.at == at).expect("the caller names a fixup");
     let (loc, relative) = location(writer, reloc)?;
     let in_group = |section: usize| object.omf_groups.iter().position(|group| group.members.contains(&section));
     let (method, datum, group) = match reloc.target {
@@ -482,6 +481,33 @@ fn linsym(
         .collect()
 }
 
+/// Each fixup of a section by its place: its subrecord's fix data, its location
+/// and its field's width.
+type Subrecords = std::collections::BTreeMap<usize, (Vec<u8>, (u8, bool), usize)>;
+
+/// The fixups placed in `bytes`, in order.
+fn placed_in(
+    subrecords: &Subrecords,
+    bytes: std::ops::Range<usize>,
+) -> impl Iterator<Item = (usize, &(Vec<u8>, (u8, bool), usize))> {
+    subrecords
+        .range(bytes)
+        .map(
+            |(&at, one)| {
+                #[cfg(test)]
+                LOOKED_AT.with(|looked| looked.set(looked.get() + 1));
+                (at, one)
+            },
+        )
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Fixups `placed_in` has looked at, for the test that a record looks at
+    /// its own.
+    static LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Section `index`'s LEDATA and FIXUPP records, or its COMDAT and FIXUPP
 /// records where `named`.
 fn ledata(
@@ -494,13 +520,13 @@ fn ledata(
 ) -> Result<Vec<Rc<omf::Record>>, Error> {
     let bits = u32::from(object.bits);
     let section = &object.sections[index];
-    let mut at_sorted: Vec<usize> = section.relocs.iter().map(|one| one.at).collect();
-    at_sorted.sort_unstable();
+    let mut relocs: Vec<&Reloc> = section.relocs.iter().collect();
+    relocs.sort_by_key(|one| one.at);
     let mut image = section.image.clone();
-    let mut subrecords = std::collections::BTreeMap::new();
-    for &at in &at_sorted {
-        let made = resolved(writer, object, extern_index, comdats, section, at)?;
-        let reloc = section.relocs.iter().find(|one| one.at == at).expect("sorted from them");
+    let mut subrecords = Subrecords::new();
+    for reloc in relocs {
+        let at = reloc.at;
+        let made = resolved(writer, object, extern_index, comdats, section, reloc)?;
         if Some(reloc.kind) == writer.debug_target(16).segment_base && made.value != 0 {
             return Err(unencodable(format!("{}: a segment base with an addend", section.name)));
         }
@@ -524,12 +550,11 @@ fn ledata(
         object.omf_groups.iter().position(|group| group.members.contains(&index)).map_or(0, |one| one as i64 + 1);
     for &[mut start, end] in &section.spans {
         while start < end {
-            let mut stop = end.min(start + CHUNK);
-            for &at in &at_sorted {
-                if at < stop && stop < at + subrecords[&at].2 {
-                    stop = at;
-                }
-            }
+            let whole = end.min(start + CHUNK);
+            // The first field the end would cut goes to the next record.
+            let stop = placed_in(&subrecords, start..whole)
+                .find(|&(at, &(_, _, width))| whole < at + width)
+                .map_or(whole, |(at, _)| at);
             let payload = &image[start..stop];
             out.push(if let Some(named) = named {
                 let flags = if out.is_empty() { 0 } else { COMDAT_CONTINUATION };
@@ -539,11 +564,8 @@ fn ledata(
             } else {
                 omf::ledata_record(index as i64 + 1, start as i64, payload)?
             });
-            let located: Vec<Vec<u8>> = at_sorted
-                .iter()
-                .filter(|&&at| start <= at && at < stop)
-                .map(|&at| {
-                    let (subrecord, (loc, relative), _) = &subrecords[&at];
+            let located: Vec<Vec<u8>> = placed_in(&subrecords, start..stop)
+                .map(|(at, (subrecord, (loc, relative), _))| {
                     let (loc, relative) = (*loc, *relative);
                     let offset = at - start;
                     let lead = 0x80 | if relative { 0 } else { 0x40 } | (loc as usize) << 2 | offset >> 8;
@@ -1017,6 +1039,24 @@ mod tests {
             .collect();
         assert_eq!(cuts.last(), Some(&size));
         assert!(!cuts.iter().any(|cut| starts.iter().any(|low| low < cut && *cut < low + 4)), "{cuts:?}");
+    }
+
+    /// Every data record looked at every fixup of its section: the object of
+    /// `fjoins` took x3.7 for twice the joins.
+    #[test]
+    fn a_data_record_looks_at_its_own_fixups() {
+        let looked = |chunks: usize| {
+            let size = chunks * CHUNK;
+            let relocs = (0..size / 8).map(|at| Reloc::new(8 * at, Fix::pc_rel(4, 4), Target::Symbol(0), 0)).collect();
+            let made =
+                object(32u8, vec![section("T", vec![0; size], relocs)], vec![symbol("f", Definition::Undefined)]);
+            LOOKED_AT.with(|one| one.set(0));
+            write(&made).unwrap();
+            LOOKED_AT.with(std::cell::Cell::get)
+        };
+        let (small, large) = (looked(8), looked(16));
+        assert!(small > 0, "premise: the section's fixups are looked at");
+        assert!(large <= 2 * small, "{small} fixups looked at for 8 records, {large} for 16");
     }
 
     /// A call to an undefined symbol is a self-relative fixup, whose field

@@ -6795,6 +6795,48 @@ fn a_function_made_again_for_a_machine_phase_is_not_selected_again() {
     assert!(selected < machined, "{selected} selections for {machined} functions made");
 }
 
+/// SWITCH-LOOKUP-TRIAL: a switch that a later check kept a switch was noted as
+/// a table, and the module compiled again without tables, for the same code.
+/// Where a table is built the trial still runs.
+#[test]
+fn the_table_trial_is_skipped_only_where_no_table_is_built() {
+    let body = |attrs: &str| {
+        let cases: String = (0..12).map(|at| format!("i32 {at}, label %c{at}\n")).collect();
+        let blocks: String = (0..12).map(|at| format!("c{at}:\n  br label %end\n")).collect();
+        let inputs: String = [3, 14, 15, 92, 65, 35, 89, 79, 32, 38, 46, 26]
+            .iter()
+            .enumerate()
+            .map(|(at, value)| format!("[ {value}, %c{at} ], "))
+            .collect();
+        format!(
+            "define i32 @f(i32 %x) {attrs} {{\nb0:\n  switch i32 %x, label %d [\n{cases}]\n{blocks}\
+             d:\n  br label %end\nend:\n  %p = phi i32 {inputs}[ 1, %d ]\n  ret i32 %p\n}}\n"
+        )
+    };
+    // The function pipelines run or taken: as many for each compile of @f.
+    let pipelines = |text: &str| {
+        let count = || {
+            let counts = llrm_transforms::reuse::counts();
+            counts.made + counts.taken
+        };
+        let before = count();
+        let text =
+            format!("target datalayout = \"@m32-datalayout@\"\ntarget triple = \"i486-unknown-linux-gnu\"\n{text}");
+        let (built, _) =
+            compiled(&flags(&["-m32", "-Os", "-march=i486", "-fno-tree-switch-conversion"]), &text, "f").unwrap();
+        let made = count() - before;
+        let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+        (made, listing.contains("switch$table"))
+    };
+    let (once, _) = pipelines("define i32 @f(i32 %x) optsize {\n  %r = add i32 %x, 1\n  ret i32 %r\n}\n");
+    let (kept, table) = pipelines(&body("optsize \"no-jump-tables\"=\"true\""));
+    assert!(once > 0 && !table, "premise: {once} pipelines a compile, and no table");
+    assert_eq!(kept, once, "a module with no table was compiled again without tables");
+    let (built, table) = pipelines(&body("optsize"));
+    assert!(table, "premise: a table is built");
+    assert!(built > once, "a module with a table was not tried without it: {built} pipelines, {once} a compile");
+}
+
 /// TRIAL-CAP-M32: -Os on a module with a 2,000+ instruction function beside a
 /// rotated loop ran the -Os trials, each a mid-end over the whole module: 4.3x
 /// the compile time of the one build. A module with a function over
@@ -7759,6 +7801,23 @@ fn a_shuffle_of_a_mask_is_promoted_with_its_inputs_at_m64() {
     assert!(!llrm_codegen::backend::masm::text(&built).unwrap().is_empty());
 }
 
+/// One condition that chooses between two float vectors was refused
+/// (`CannotSelect("Select")`), between two integer vectors it was not.
+#[test]
+fn a_scalar_condition_chooses_between_vectors_of_every_type_at_m64() {
+    for vector in ["<16 x i8>", "<8 x i16>", "<4 x i32>", "<2 x i64>", "<4 x float>", "<2 x double>"] {
+        let text = format!(
+            "target datalayout = \"@m64-datalayout@\"\n\
+             target triple = \"x86_64-unknown-linux-gnu\"\n\
+             define {vector} @f(i32 %n, {vector} %a, {vector} %b) {{\n  %c = icmp sgt i32 %n, 1\n\
+             \x20 %r = select i1 %c, {vector} %a, {vector} %b\n  ret {vector} %r\n}}\n"
+        );
+        let (built, _) = compiled(&flags(&["-m64", "-O2"]), &text, "f").unwrap_or_else(|why| panic!("{vector}: {why}"));
+        let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+        assert!(listing.contains("cmp") && listing.contains("xmm1"), "{vector}: {listing}");
+    }
+}
+
 /// x86-m64 -O2: a vector compare against a constant, made again in each block
 /// that reads one lane of it (CodeGenPrepare's `sinkCmpExpression`), stayed one
 /// `pcmpgtb [const]` per block: the folded constant-pool load was not an
@@ -7786,6 +7845,29 @@ fn a_vector_compare_against_a_constant_is_made_once_across_blocks_at_m64() {
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
     let compares = listing.lines().filter(|line| line.trim_start().starts_with("pcmpgtb")).count();
     assert_eq!(compares, 1, "one compare per lane block: {listing}");
+}
+
+/// `a = y - y; (a + a) * y + a` read xmm1, which nothing sets, from -O1 to
+/// -Os: the copy of `a` was dropped and its product renamed though `a` is read
+/// again. A vector register has no lanes, and no lanes read as dead ones.
+#[test]
+fn a_float_read_again_keeps_its_register_at_m64() {
+    let text = "target datalayout = \"@m64-datalayout@\"\n\
+                target triple = \"x86_64-unknown-linux-gnu\"\n\
+                define float @f(float %y) {\n  %a = fsub float %y, %y\n  %b = fadd float %a, %a\n\
+                \x20 %c = fmul float %b, %y\n  %d = fadd float %c, %a\n  ret float %d\n}\n";
+    let (built, _) = compiled(&flags(&["-m64", "-O2"]), text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    let mut set = vec!["xmm0"];
+    let mut read = 0;
+    for line in listing.lines() {
+        let Some((to, from)) = line.split_once(',') else { continue };
+        let Some(to) = to.split_whitespace().last().filter(|to| to.starts_with("xmm")) else { continue };
+        assert!(set.contains(&from.trim()), "{from} is read and never set:\n{listing}");
+        read += 1;
+        set.push(to);
+    }
+    assert!(read >= 4, "{listing}");
 }
 
 /// `udiv`/`urem` of an `i32` by 19 (a ring buffer's `(i + 1) % 19`) was the

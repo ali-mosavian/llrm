@@ -76,7 +76,13 @@ fn call(
     };
     let mut operands = arguments;
     operands.push(callee);
-    let inst = function.create_instruction(Opcode::Call(Box::new(info)), void, operands, Flags::default(), None);
+    let inst = function.create_instruction(
+        Opcode::Call(llrm_mir::opcode::Shared::new(info)),
+        void,
+        operands,
+        Flags::default(),
+        None,
+    );
     function.insert(inst, Position::Before(before)).expect("a placed call");
     inst
 }

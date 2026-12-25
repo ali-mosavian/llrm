@@ -274,10 +274,6 @@ impl CombineHooks for Aarch64Lowering {
         false
     }
 
-    fn sext_setcc_as_select(&self) -> bool {
-        true
-    }
-
     fn reduce_load_width_through_freeze(&self) -> bool {
         true
     }
@@ -564,12 +560,13 @@ impl LegalizeHooks for Aarch64Lowering {
         dag: &mut SelectionDAG,
         node: SDValue,
     ) -> Option<SDValue> {
-        // A branch on a constrained `f128` compare: the legalizer meets the
-        // branch before the compare (users first), so the compare is softened
-        // here and the branch reads the routine's result against zero as flags,
-        // as the pin's `BR_CC` of the softened `SETCC` does. The branch may
-        // read the compare through the `xor c, 1` that inverts it. What read
-        // the compare's chain reads the routines' now.
+        // A branch on a constrained compare: the legalizer meets the branch
+        // before the compare (users first), so the compare is lowered here
+        // and the branch reads its flags (`f128`: the routine's result
+        // against zero), as the pin's `BR_CC` of the lowered `SETCC` does. The
+        // branch may read the compare through the `xor c, 1` that
+        // inverts it. What read the compare's chain reads the lowered
+        // compare's now.
         if dag.opcode(node) == ISD::BrCond {
             let cond = dag.operand(node, 1);
             let inverted = dag.opcode(cond) == ISD::Xor && dag.constant(dag.operand(cond, 1)) == Some(1);
@@ -586,7 +583,11 @@ impl LegalizeHooks for Aarch64Lowering {
                     chain = out;
                     Some(value)
                 };
-                if let Some(Some(value)) = super::f128::compare(dag, compare, &mut call) {
+                let lowered = match super::f128::compare(dag, compare, &mut call) {
+                    Some(value) => value.map(|value| (value, chain)),
+                    None => Some(super::lowering::strict_fsetcc(dag, compare)),
+                };
+                if let Some((value, chain)) = lowered {
                     dag.replace_all_uses_with(SDValue { node: compare.node, res: 1 }, chain);
                     let value = if inverted && dag.opcode(value) == ISD::SetCC {
                         // `xor (setcc c), 1` is the compare of the inverse
@@ -642,6 +643,10 @@ impl LegalizeHooks for Aarch64Lowering {
             ISD::BrInd => super::lowering::lower_br_ind(dag, node),
             ISD::SetCC if dag.value_type(dag.operand(node, 0)).is_vector() => super::vector::lower_vsetcc(dag, node),
             ISD::SetCC => super::lowering::lower_setcc(dag, node),
+            ISD::StrictFSetCC | ISD::StrictFSetCCS => {
+                let (value, chain) = super::lowering::strict_fsetcc(dag, node);
+                Some(dag.get_node_multi(ISD::MergeValues, &[dag.value_type(value), EVT::OTHER], &[value, chain]))
+            }
             ISD::Select => super::lowering::lower_select(dag, node),
             ISD::SelectCC => super::lowering::lower_select_cc_node(dag, node),
             ISD::Xor => super::lowering::lower_xor(dag, node),

@@ -1,6 +1,8 @@
 """`python3 -m unittest discover -s crates/target/llrm-z80/tests/programs`"""
 
 import importlib.util
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -256,6 +258,25 @@ class SweepInstrument(unittest.TestCase):
         self.assertIsNone(guard.softfloat_library_missing({"Z80_LIBC_EXTRA": "/lib"}, False, False))
         self.assertIsNone(guard.softfloat_library_missing({}, sdcc_only=True, no_softfloat=False))
         self.assertIsNone(guard.softfloat_library_missing({}, sdcc_only=False, no_softfloat=True))
+
+    def test_the_library_script_checks_its_library_from_any_directory(self):
+        """Run by a relative path, as the refusal above names it, `z80_lib.sh` changed directory and then looked for its two checks
+        beside the path it was run by: the library was built, unchecked, and the script exited 1. A relative OUTDIR landed in the
+        repository. The compilers are stubs, so the check names what they do not define."""
+        script = run.ROOT / "runtime/compiler-rt/tests/z80_lib.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            stub = Path(tmp, "sdasz80")
+            stub.write_text('#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\n: > "$2"\n')
+            stub.chmod(0o755)
+            done = subprocess.run(
+                ["bash", os.path.relpath(script, os.path.realpath(tmp)), "lib"],
+                cwd=tmp,
+                env={"PATH": f"{tmp}:{os.environ['PATH']}", "LLRM_Z80_LLC": str(stub), "LLRM_PIN_CLANG": str(stub)},
+                capture_output=True,
+                text=True,
+            )
+            self.assertIn("FAIL: not defined: __adddf3", done.stdout, done.stderr)
+            self.assertTrue(Path(tmp, "lib", "div64.rel").exists())
 
     def test_the_sdcc_compile_gets_the_timeout_the_run_asked_for(self):
         """div_constants_long's `-ma` variants (--max-allocs-per-node 200000) need over 300 s: the fixed limit dropped 2 of 4 SDCC

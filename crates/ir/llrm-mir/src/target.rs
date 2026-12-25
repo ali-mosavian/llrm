@@ -198,11 +198,12 @@ pub struct Tuning {
     /// +542 B, no executed-instruction gain; row IPRA-DSO-LOCAL). The
     /// environment variable `LLRM_IPRA_BINDS_LOCAL` turns it on for a run.
     pub ipra_binds_local: bool,
-    /// DEVIATE IPRA-OS-TRIAL (beyond the pin; owner x87, exit
-    /// 2026-12-31): at -Os a module where a function calls a locally binding
-    /// one is assembled again with `ipra_binds_local` and the smaller object
-    /// kept. QB m64 Os -396 B over 126 objects (15 better, 0 worse;
-    /// 2026-12-02), tests/c Os -190 B, none worse. false: the pin's.
+    /// DEVIATE IPRA-OS-TRIAL (beyond the pin; owner x87, exit 2027-03-24,
+    /// checked 2026-12-24): at -Os a module where a function calls a locally
+    /// binding one is assembled again with `ipra_binds_local` and the
+    /// smaller object kept. m64 -Os: -454 B over 16 of the 126 host BASIC
+    /// modules and -2,730 B over 31 C programs, none worse. false: the
+    /// pin's.
     pub ipra_trial_at_size: bool,
     /// Whether the -Os inliner counts the saving of a callee that goes with its
     /// last call in instruction units, as the pin does. False (D13): the
@@ -591,17 +592,14 @@ pub struct Tuning {
     /// `{0,+,1}` beat `{-1,+,1}` where clang 20 keeps the post-incremented
     /// index.
     pub lsr_constant_setup_is_one: bool,
-    /// Deviations CARRY-SI-M16 (exit 2026-12-31) and CARRY-SI-M64 (its own
+    /// Deviations CARRY-SI-M16 (exit 2027-03-31) and CARRY-SI-M64 (its own
     /// exit, at its site): the coalescer's slot indexes reach the allocator
     /// through the pre-RA scheduler with the entries its erased and moved
     /// instructions left empty (the pin's one `SlotIndexes`), so range
     /// sizes, and the dequeue and spill weights that divide by them, are
     /// the pin's. false: the function is numbered afresh after the
     /// scheduler, as the x86 numbers were tuned (A/B 2026-11-07: x86_32 O1
-    /// 14 cells +704 B worse). m16, measured 2026-12-02 against true: -Os
-    /// +152 B over 18 of 230 programs (worst known_loads_walks +38 B); bench
-    /// -O1 +38 B, -O2 +35 B, -O3 +78 B over 20 to 22 of 110 cells, clocks
-    /// geomean 0.13% worse (worst grep C +10.6% clk, +4 B). m64, true minus
+    /// 14 cells +704 B worse). m16: row CARRY-SI-M16. m64, true minus
     /// false, measured 2026-12-03 (QB 126 modules, 14 bench programs): O1 -23
     /// B, O2 -998 B (synth -944), O3 -863 B, Os +15 B; instructions:u +0.17%
     /// to +0.19% at O1-O3 (worst strings +0.9%).
@@ -616,8 +614,8 @@ pub struct Tuning {
     /// fewer registers address than hold a value. Measured
     /// 2026-12-24, 1000 against 3000: -Os +512 B over 244 programs (31 larger,
     /// 4 smaller, worst jpeg_fixed.bas +64 B); 152 bench cells a level, clocks
-    /// geomean +0.13% (-O1), +0.14% (-O2), +0.15% (-O3), worst quicksort C
-    /// +16.3%, best sfm16_float_cmp C -4.1%. matmul -Os is larger for this
+    /// geomean +0.14% (-O1), +0.15% (-O2), +0.16% (-O3), worst quicksort C
+    /// +16.2%, best sfm16_float_cmp C -4.0%. matmul -Os is larger for this
     /// weight (closed Os row M16-OS-MATMUL-DIVISOR), not for a defect.
     pub address_reference_milliweight: u32,
     /// DEVIATE BACKTHREAD-REL (owner x86-m64, exit 2027-02-15):
@@ -699,25 +697,25 @@ pub struct Tuning {
     /// so a call on a cold arm (cons_putc) no longer pushes three registers;
     /// the size path keeps 30.
     pub csr_cost_scale: u32,
-    /// DEVIATE BFS-1 (owner x86-m16, exit 2026-12-31): the inliner's
+    /// DEVIATE BFS-1 (owner x86-m16, exit 2027-03-31): the inliner's
     /// cold-call-site test reads the site's frequency from a flow in which
     /// edges into `unreachable`-ended failure blocks carry no mass, where the
     /// block has another successor. The pin reads the full flow, in which
     /// checks (`!prof` 2^-20 failure edges) in deep loop nests leak most of
     /// the mass and make the code after them cold (threshold 45, no bonuses).
     ///
-    /// Measured 2026-11-26 on the m16 corpus (C, Nib, BASIC at -O1..-Os, 776
-    /// cells): 8 differ. With the pin's rule jpeg_fixed and jpeg_single grow
-    /// 5..199 B at every level (-Os +23 and +19 B) for -0.15%..+0.07% clocks,
-    /// so the deviation stays.
+    /// Measured 2026-12-24 on m16 (C, Nib, BASIC, 152 cells a level): with the
+    /// pin's rule jpeg_fixed and jpeg_single (Nib) are +79 B together at -O1,
+    /// +125 B at -O2 and +215 B at -O3, and 0.01% to 0.13% slower; every other
+    /// cell and -Os (244 programs) are the same.
     /// false: the pin's.
     pub cold_site_ignores_sinks: bool,
-    /// DEVIATE LASTCALL-COLD (owner x87, exit 2026-12-31): a local
-    /// function with one call keeps the `LastCallToStatic` bonus where the
-    /// call site is cold. GCC's `-finline-functions-called-once` inlines it
-    /// whatever the site's frequency (inlining it removes the body and the
-    /// call: bytes). false: the pin's, which drops the bonus and uses the cold
-    /// threshold.
+    /// DEVIATE LASTCALL-COLD (owner x87, exit 2027-03-24, checked 2026-12-24):
+    /// a local function with one call keeps the `LastCallToStatic` bonus
+    /// where the call site is cold. GCC's `-finline-functions-called-once`
+    /// inlines it whatever the site's frequency (inlining it removes the
+    /// body and the call: bytes). false: the pin's, which drops the bonus
+    /// and uses the cold threshold.
     pub inline_last_call_in_cold_site: bool,
     /// Read-only data (a private constant, a jump table) that one procedure
     /// only loads from follows that procedure in its code segment and is read
@@ -781,9 +779,7 @@ pub struct Tuning {
     /// stays there, the load narrow: the extension is made only where it is
     /// read, not on every path through the load's block (grep m16 -O2: the
     /// i486 `movzx` is 3 clocks against 1, and the hit test runs every
-    /// trip). 0: the pin. Measured 2026-12-24, 0 against this, 152 m16 bench
-    /// cells a level: clocks geomean +0.18% to +0.19% (-O1 to -O3), 19 slower,
-    /// 1 faster, worst grep +12.7%; -Os +8 B over 244 programs.
+    /// trip). 0: the pin. Numbers: row EXT-LOAD-COST.
     pub ext_load_extra_clocks: i64,
     /// The inliner's D11 bound holds a caller optimized for size on this target
     /// (the real-mode description's `inline_size_guard` is the same bound
@@ -1065,12 +1061,13 @@ pub struct Tuning {
     /// DEVIATE IND-PREFIX (`Tti::narrow_counter_is_taxed`): 16-bit counters
     /// are widened like illegal ones, for the operand-size prefix.
     pub prefixed_16_bit_counters: bool,
-    /// DEVIATE MEM-OS (owner anyisa, exit 2026-12-31), the neighbour of SD541:
-    /// tuned for size, a constant `memcpy`/`memmove` whose load and store
-    /// pieces take more bytes than the call of the library routine (`mov
-    /// edx, n` and the call) is the call, at the target's `CopyPrice`. The pin
-    /// counts pieces (`MaxStoresPerMemcpyOptSize`). gcc -Os calls from 32 B
-    /// (mv64 10 B against the pin's 31). None: the pin's pieces.
+    /// DEVIATE MEM-OS (owner anyisa, exit 2027-03-24, checked 2026-12-24), the
+    /// neighbour of SD541: tuned for size, a constant `memcpy`/`memmove`
+    /// whose load and store pieces take more bytes than the call of the
+    /// library routine (`mov edx, n` and the call) is the call, at the
+    /// target's `CopyPrice`. The pin counts pieces
+    /// (`MaxStoresPerMemcpyOptSize`). gcc -Os calls from 32 B (mv64 10 B
+    /// against the pin's 31). None: the pin's pieces.
     pub size_copy_price: Option<CopyPrice>,
     /// DEVIATE REC5-1 (owner x86, exit 2026-12-31): IPSCCP widens a range that
     /// keeps growing to its half-line, keeping the sign, not to overdefined
@@ -1354,7 +1351,7 @@ pub struct GlobalMerge {
     pub max_offset: u64,
     /// `OnlyOptimizeForSize`: only uses in `minsize` functions count.
     pub size_only: bool,
-    /// DEVIATE ARM64-GM-OPTSIZE arm64 2026-12-31 (closes when ours is at or
+    /// DEVIATE ARM64-GM-OPTSIZE arm64 2027-03-31 (closes when ours is at or
     /// under the pin at Os bytes and O3 instrs: class row CLASS-LOOP): with
     /// `size_only`, uses in `optsize` functions count too, not
     /// only `minsize` ones (the pin's `-Os` merges nothing; gcc's section

@@ -118,7 +118,7 @@ pub fn declare_scopes(
             tail: Default::default(),
         };
         let inst = function.create_instruction(
-            Opcode::Call(Box::new(info)),
+            Opcode::Call(llrm_mir::opcode::Shared::new(info)),
             void,
             vec![Operand::Constant(target)],
             Flags::default(),

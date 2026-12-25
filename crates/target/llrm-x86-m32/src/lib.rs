@@ -116,9 +116,9 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         // pin's rule is +780 B on tests/run/c and bench (113 of 233 modules
         // change, none smaller), +361 B on 84 QuickrBasic modules.
         pops_arguments_at_size: true,
-        // DEVIATE CFO-BYTES (owner x87, exit 2026-12-31): the frame's
-        // phase is chosen for its calls, and push or reserve is decided in
-        // encoded bytes (rows M32-CFO-BYTES-OS/-O2).
+        // DEVIATE CFO-BYTES (owner x87, exit 2027-03-24, checked 2026-12-24):
+        // the frame's phase is chosen for its calls, and push or reserve is
+        // decided in encoded bytes (rows M32-CFO-BYTES-OS/-O2).
         call_frames_in_bytes: true,
         // x86-m32 -O1..-O3 are judged by executed instructions: `movzx` is one
         // (QB m32 instructions:u -5.9%, x_strlen +348 k clk on the 486 is its
@@ -360,7 +360,7 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
             setup: [11, 12],
             fst: [4, 6],
         }),
-        // DEVIATE LASTCALL-COLD (owner x87, exit 2026-12-31):
+        // DEVIATE LASTCALL-COLD (owner x87, exit 2027-03-24):
         // see `Tuning`.
         inline_last_call_in_cold_site: true,
         // DEVIATE SZ1 (owner x86-m32, exit 2027-03-13): D11 holds at -Os, so a

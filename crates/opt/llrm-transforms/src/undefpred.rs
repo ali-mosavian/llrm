@@ -84,7 +84,7 @@ fn assumed(
         attrs: Vec::new(),
         tail: Tail::default(),
     };
-    before(function, Opcode::Call(Box::new(info)), void, vec![condition, callee]);
+    before(function, Opcode::Call(llrm_mir::opcode::Shared::new(info)), void, vec![condition, callee]);
 }
 
 /// The predecessor of `block` that gives it an input that is undefined

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/postrasink.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/postrasink.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/postrasink.rs sha256:22f13d62d1b79ebf1a0b8376a09e8743674881be731e29ee32eff53abe752c27 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/postrasink.rs sha256:3341e54ee886373249b9476d00c88c9e8f911ca2bfd17caf860cf76d9271055b -->
 
 # postrasink
 
@@ -35,8 +35,9 @@ A spill store `mov [slot], r` (a plain store to a fixed frame cell) moves by
 the same rule, with cells instead of registers: the one successor whose
 reachable blocks may read the slot (`Reads`, cell liveness worked out once
 for the function) receives it, provided nothing after the store in its block
-may read or overwrite the cell or touch `r`. A target entered from elsewhere
-too, such as a loop header, takes no store.
+may read or overwrite the cell or touch `r`. A copy or store of a register
+the lane model does not hold (a vector one) stays (`tracked`). A target
+entered from elsewhere too, such as a loop header, takes no store.
 
 The point is shrink wrapping. A path that returns at once then has no copy
 and no store of a saved register, and the prologue can be placed after the

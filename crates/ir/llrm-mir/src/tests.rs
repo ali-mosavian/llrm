@@ -922,7 +922,7 @@ fn a_callees_parameter_attributes_say_an_argument_is_only_read_without_site_list
         let (_, function) = module.function_mut("f").expect("@f");
         let call = function.iter_block(function.layout()[0]).next().expect("the call");
         let crate::opcode::Opcode::Call(info) = function.instruction(call).opcode.clone() else { panic!("a call") };
-        function.set_call_attributes(call, info.attrs, info.return_attrs, Vec::new());
+        function.set_call_attributes(call, info.attrs.clone(), info.return_attrs.clone(), Vec::new());
         let (_, _, function) =
             module.functions().find(|(_, global, _)| global.name.as_deref() == Some("f")).expect("@f");
         crate::memory::only_reads_argument(&module.context, &module.globals, function, call, 0)
@@ -1801,6 +1801,44 @@ fn printing_an_instruction_allocates_no_string() {
     assert!(long < short + 60, "{short} allocations for 40 instructions, {long} for 2560");
 }
 
+/// A copy of a function made each call's attribute lists again: 1.2% of an m32
+/// -Os compile, whose trials and memos copy every function. A copy now shares
+/// them, and an edit of one of the two is that one's alone.
+#[test]
+fn a_copy_of_a_function_shares_its_calls_attributes_until_one_is_edited() {
+    let module = |calls: usize| {
+        let body = "  call void @g(ptr noundef nonnull align 4 %p, i32 noundef signext 1) nounwind willreturn\n";
+        let text = format!(
+            "declare void @g(ptr, i32)\n\ndefine void @f(ptr %p) {{\nb0:\n{}  ret void\n}}\n",
+            body.repeat(calls)
+        );
+        parse::module(&text).expect("parses")
+    };
+    let copied = |calls: usize| {
+        let mut module = module(calls);
+        let (_, function) = module.function_mut("f").expect("@f");
+        let before = counted::made();
+        let copy = function.clone();
+        let made = counted::made() - before;
+        assert!(copy == *function);
+        made
+    };
+    // Its operands are each instruction's own.
+    let (few, many) = (copied(8), copied(512));
+    assert!(many - few < 504 * 3 / 2, "{} allocations for 504 more calls", many - few);
+
+    let mut module = module(1);
+    let (_, function) = module.function_mut("f").expect("@f");
+    let call = function.iter_block(function.layout()[0]).next().expect("the call");
+    let mut copy = function.clone();
+    copy.set_call_attributes(call, Vec::new(), Vec::new(), Vec::new());
+    let attributes = |function: &crate::module::Function| match &function.instruction(call).opcode {
+        crate::opcode::Opcode::Call(info) => info.attrs.len(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!((attributes(function), attributes(&copy)), (2, 0));
+}
+
 /// `undef` was a word MIR did not read: a function returning it was refused.
 /// It prints as `undef`, apart from `poison`.
 #[test]
@@ -2058,6 +2096,20 @@ fn a_scope_declaration_prints_its_node_as_the_argument_and_reads_back() {
     assert!(!printed.contains("!noalias.scope.decl"), "{printed}");
     let again = parse::module(&printed).unwrap();
     assert_eq!(crate::print::module(&again), printed);
+}
+
+/// The declaration `declare void
+/// @llvm.experimental.noalias.scope.decl(metadata)` a dump prints was read as a
+/// function of one parameter, and the call, which has none, "called an
+/// intrinsic with an incompatible signature" under `LLRM_VERIFY`: every corpus
+/// module with a scope declaration failed `tools/test_corpus_llc.py`.
+#[test]
+fn a_dump_with_a_scope_declaration_verifies_once_read_back() {
+    let text = "declare void @llvm.experimental.noalias.scope.decl(metadata)\n\
+                define void @f() {\n  call void @llvm.experimental.noalias.scope.decl(metadata !2)\n  ret void\n}\n\
+                !0 = distinct !{!0, !\"d\"}\n!1 = distinct !{!1, !0, !\"s\"}\n!2 = !{!1}\n";
+    let module = parse::module(text).unwrap();
+    assert_eq!(crate::verify::verify(&module), Vec::<String>::new());
 }
 
 /// An AArch64 block (`llrm.a64.asm.`) keeps its tag through its name and takes

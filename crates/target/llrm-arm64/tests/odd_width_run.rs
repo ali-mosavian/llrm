@@ -6,8 +6,8 @@
 
 use std::process::Command;
 
-#[path = "../../../driver/llrm-cc/tests/common/env_fault.rs"]
-mod env_fault;
+#[path = "support/cross_tools.rs"]
+mod cross_tools;
 
 const WIDTHS: [u32; 4] = [24, 40, 48, 56];
 
@@ -80,14 +80,7 @@ fn run(command: &mut Command) -> String {
 /// SROA cuts now must still compute the same bytes as the C semantics.
 #[test]
 fn odd_width_accesses_compute_their_bytes_at_every_level() {
-    for tool in ["aarch64-linux-gnu-gcc", "qemu-aarch64"] {
-        if Command::new(tool).arg("--version").output().is_err() {
-            env_fault::fail(env_fault::message(
-                &format!("{tool} is missing"),
-                "apt install gcc-aarch64-linux-gnu qemu-user",
-            ));
-        }
-    }
+    cross_tools::require();
     let scratch = tempfile::tempdir().unwrap();
     let dir = scratch.path();
     let (ir, c, driver_object) = (dir.join("r.ll"), dir.join("d.c"), dir.join("d.o"));

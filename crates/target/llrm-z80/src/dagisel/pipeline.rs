@@ -103,8 +103,8 @@ thread_local! {
     pub static CALL_SHIFTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Set while a function with a long divide is
     /// selected the second time, a function tuned for size calling the speed
-    /// routines (`target_lowering(true)`); priced against the size routines by
-    /// the smaller relative regret (`compile::decomposed_functions`).
+    /// routines (`target_lowering(true)`); priced against the size routines
+    /// (`compile::decomposed_functions`).
     pub static SPEED_ROUTINES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Set while a function is selected with the words of its long adds and
     /// subtracts left to the generic expansion (an add and a compare of the
@@ -344,6 +344,16 @@ impl CombineHooks for Z80Combines {
         _shift: SDValue,
         _level: CombineLevel,
     ) -> bool {
+        false
+    }
+
+    /// DEVIATE SXS1 (owner translate, exit 2027-03-24, checked 2026-12-24): the
+    /// pin makes `sext (setcc)` `select (setcc), -1, 0` here too; ours makes
+    /// that select later, in `lower_extend`. Early, no program of 252 changes
+    /// size at any level, and a spilled word shifted by a byte is 3 B larger
+    /// (130 to 133): one more joined copy moves the allocator's weights.
+    /// Exit: no larger early.
+    fn sext_setcc_as_select(&self) -> bool {
         false
     }
 

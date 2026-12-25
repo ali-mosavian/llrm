@@ -1,6 +1,6 @@
 # What the runtime's memcpy costs a call, in clocks, when a function with the copy as a call is priced
-# against the same function with it as a loop (bytes first, clocks break a tie). Memcpy's own figures are
-# measured from mos_rt.s.
+# against the same function with it as a loop (`driver::alternative_pays`). Memcpy's own figures are measured from
+# mos_rt.s.
 [copy]
 # Entry and exit: the page count, the return value, the saved byte.
 entry_clocks = 60
@@ -31,7 +31,8 @@ __ashrdi3 = "__ashrdi3c"
 
 [judge]
 # What a byte of code is worth in clocks at -O2 and -O3: the judge of those levels is clocks + 3 * bytes (user
-# ruling 2026-11-25). The unroll and inline trials and the outliner's in-loop places price a byte at it.
+# ruling 2026-11-25). The unroll and inline trials, a function's other forms (the page walk,
+# the copy as a loop) and the outliner's in-loop places price a byte at it.
 clocks_per_byte = 3
 
 [outline_rate]
@@ -75,7 +76,7 @@ outline = 1
 # The runtime families a module chooses an entry of at size (-Os, -Oz), in this order, each on the texts the earlier
 # ones left: the texts calling one of `calls` are written again with the choices `set` made and `clear` unmade, and
 # the module keeps the variant of fewer bytes, routines linked counted, clocks breaking a tie (`trial::chooses_at_size`,
-# `select::variant_chosen_at_size`). DEVIATE 6502-RT-VARIANT-OS (owner x87-cordic-2, exit 2026-12-31): the pin's runtime
+# `select::variant_chosen_at_size`). DEVIATE 6502-RT-VARIANT-OS (owner x87, exit 2027-03-24, checked 2026-12-24): the pin's runtime
 # has one entry a routine.
 [[size_variant]]
 # The long divisions: the compact 32-step walk, or the speed family with the small wide path (stops at the

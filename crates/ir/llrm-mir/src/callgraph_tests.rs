@@ -182,9 +182,52 @@ b1:
     .expect("parses");
     let (leaf, caller) = (id(&module, "leaf"), id(&module, "caller"));
     let function = module.global(caller).function().expect("a function");
-    let body: Vec<_> = function.walk().map(|(_, inst)| (caller, inst)).take(4).collect();
-    assert_eq!(crate::callgraph::callers(&module)[&leaf], body);
+    let body: Vec<_> = function.walk().map(|(_, inst)| inst).take(4).collect();
+    assert_eq!(crate::callgraph::Callers::default().of(&module)[&leaf][&caller], body);
     let direct = crate::callgraph::direct_calls(&module);
-    assert_eq!(direct.sites[&leaf], [body[0], body[2]]);
+    assert_eq!(direct.sites[&leaf], [(caller, body[0]), (caller, body[2])]);
     assert!(direct.refused.contains(&leaf));
+}
+
+/// Kept callers are those of the module as it is after a call goes, a body
+/// becomes a declaration, and a callee loses its last caller; a body no edit
+/// reached is not read again.
+#[test]
+fn kept_callers_follow_the_edits_and_read_only_the_bodies_they_reached() {
+    use crate::callgraph::{Callers, body_reads};
+    let mut module = parse::module(
+        "define void @leaf() {
+  ret void
+}
+define void @other() {
+  ret void
+}
+define void @one() {
+  call void @leaf()
+  call void @other()
+  ret void
+}
+define void @two() {
+  call void @leaf()
+  ret void
+}
+",
+    )
+    .expect("parses");
+    let mut kept = Callers::default();
+    let mut agrees = |module: &crate::Module| {
+        let before = body_reads();
+        let found = kept.of(module).clone();
+        let read = body_reads() - before;
+        assert_eq!(&found, Callers::default().of(module));
+        read
+    };
+    assert_eq!(agrees(&module), 4);
+    assert_eq!(agrees(&module), 0, "read again with nothing edited");
+    let (_, one) = module.function_mut("one").expect("@one");
+    let call = one.walk().map(|(_, inst)| inst).nth(1).expect("a call");
+    one.erase(call).expect("nothing reads it");
+    assert_eq!(agrees(&module), 1, "one body was edited");
+    module.function_mut("two").expect("@two").1.delete_body();
+    assert_eq!(agrees(&module), 0, "a declaration has no body");
 }
