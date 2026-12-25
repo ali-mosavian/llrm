@@ -5,5 +5,8 @@
 mod env_fault;
 
 pub fn require() {
-    env_fault::require_commands(&["aarch64-linux-gnu-gcc", "qemu-aarch64"], "apt install gcc-aarch64-linux-gnu qemu-user");
+    env_fault::require_commands(
+        &["aarch64-linux-gnu-gcc", "qemu-aarch64"],
+        "apt install gcc-aarch64-linux-gnu qemu-user",
+    );
 }
