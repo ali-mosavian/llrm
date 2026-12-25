@@ -1,23 +1,23 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
-@"BENCHHI&" = internal global [4 x i8] zeroinitializer
-@"BENCHLO&" = internal global [4 x i8] zeroinitializer
-@"BENCHFRAME&" = internal global [4 x i8] zeroinitializer
-@"DSPBASE%" = internal global [2 x i8] zeroinitializer
+@"BENCHHI&" = internal global [1 x i32] zeroinitializer, align 4
+@"BENCHLO&" = internal global [1 x i32] zeroinitializer, align 4
+@"BENCHFRAME&" = internal unnamed_addr global [1 x i32] zeroinitializer, align 4
+@"DSPBASE%" = internal unnamed_addr global [1 x i16] zeroinitializer, align 2
 @BUFFER$ = internal global [32767 x i8] zeroinitializer
-@"BUFOFS&" = internal global [4 x i8] zeroinitializer
-@"TEXT%" = internal global [9062 x i8] zeroinitializer, align 2
+@"BUFOFS&" = internal unnamed_addr global [1 x i32] zeroinitializer, align 4
+@"TEXT%" = internal global [4531 x i16] zeroinitializer, align 2
 @TEXT$descriptor = internal constant <{ ptr addrspace(1), [6 x i8], ptr, [6 x i8] }> <{ ptr addrspace(1) addrspacecast (ptr @"TEXT%" to ptr addrspace(1)), [6 x i8] c"\00\00\00\00\01@", ptr @"TEXT%", [6 x i8] c"\02\00\B3\11\00\00" }>
-@"MASK%" = internal global [9062 x i8] zeroinitializer, align 2
+@"MASK%" = internal global [4531 x i16] zeroinitializer, align 2
 @MASK$descriptor = internal constant <{ ptr addrspace(1), [6 x i8], ptr, [6 x i8] }> <{ ptr addrspace(1) addrspacecast (ptr @"MASK%" to ptr addrspace(1)), [6 x i8] c"\00\00\00\00\01@", ptr @"MASK%", [6 x i8] c"\02\00\B3\11\00\00" }>
 @b$seg = external global [2 x i8]
 @$string7 = internal constant <{ [2 x i8], ptr, [8 x i8] }> <{ [2 x i8] c"\08\00", ptr getelementptr (i8, ptr @$string7, i16 4), [8 x i8] c"text.bsv" }>
 @$string8 = internal constant <{ [2 x i8], ptr, [8 x i8] }> <{ [2 x i8] c"\08\00", ptr getelementptr (i8, ptr @$string8, i16 4), [8 x i8] c"mask.bsv" }>
 @$string9 = internal constant <{ [2 x i8], ptr, [8 x i8] }> <{ [2 x i8] c"\08\00", ptr getelementptr (i8, ptr @$string9, i16 4), [8 x i8] c"dem1.raw" }>
 @$arguments$20 = internal global [36 x i8] zeroinitializer
-@"X2%" = internal global [2 x i8] zeroinitializer
-@"X%" = internal global [2 x i8] zeroinitializer
-@"Y%" = internal global [2 x i8] zeroinitializer
+@"X2%" = internal unnamed_addr global [1 x i16] zeroinitializer, align 2
+@"X%" = internal unnamed_addr global [1 x i16] zeroinitializer, align 2
+@"Y%" = internal unnamed_addr global [1 x i16] zeroinitializer, align 2
 @$string11 = internal constant <{ [2 x i8], ptr, [20 x i8] }> <{ [2 x i8] c"\14\00", ptr getelementptr (i8, ptr @$string11, i16 4), [20 x i8] c"press Escape to exit" }>
 @$string13 = internal constant <{ [2 x i8], ptr, [8 x i8] }> <{ [2 x i8] c"\08\00", ptr getelementptr (i8, ptr @$string13, i16 4), [8 x i8] c"-NOSOUND" }>
 @$string14 = internal constant <{ [2 x i8], ptr, [8 x i8] }> <{ [2 x i8] c"\07\00", ptr getelementptr (i8, ptr @$string14, i16 4), [8 x i8] c"pal.dat\00" }>
@@ -28,13 +28,14 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @$string19 = internal constant <{ [2 x i8], ptr, [2 x i8] }> <{ [2 x i8] c"\01\00", ptr getelementptr (i8, ptr @$string19, i16 4), [2 x i8] c"T\00" }>
 @$string20 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\04\00", ptr getelementptr (i8, ptr @$string20, i16 4), [4 x i8] c".BIN" }>
 
-define internal cc 1000 void @__main() addrspace(1) "llrm-fp-eval"="x87-extended" noreturn {
+define internal cc 1005 void @__main() addrspace(1) norecurse "llrm-fp-eval"="x87-extended" noreturn {
 b1:
+  tail call cc 1000 addrspace(1) void @llrm.qb.$QB$ZBSS()
   %0 = sext i16 ptrtoint (ptr addrspace(2) addrspacecast (ptr @BUFFER$ to ptr addrspace(2)) to i16) to i32
   %1 = shl nsw i32 %0, 4
   %2 = sext i16 ptrtoint (ptr addrspace(1) addrspacecast (ptr @BUFFER$ to ptr addrspace(1)) to i16) to i32
   %3 = add nsw i32 %1, %2
-  store i32 %3, ptr @"BUFOFS&", !tbaa !2
+  store i32 %3, ptr @"BUFOFS&", align 4, !tbaa !2
   store i16 ptrtoint (ptr addrspace(2) addrspacecast (ptr @"TEXT%" to ptr addrspace(2)) to i16), ptr @b$seg, !tbaa !2
   tail call cc 1000 addrspace(1) void @llrm.qb.B$BLOD(ptr @$string7, i16 ptrtoint (ptr addrspace(1) addrspacecast (ptr @"TEXT%" to ptr addrspace(1)) to i16), i16 1)
   store i16 ptrtoint (ptr addrspace(2) addrspacecast (ptr @"MASK%" to ptr addrspace(2)) to i16), ptr @b$seg, !tbaa !2
@@ -47,10 +48,10 @@ b1:
   tail call cc 1000 addrspace(1) void @BENCHMARK(ptr @$arguments$20)
   %4 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$TIMR()
   %5 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$TIMR()
-  %promoted1 = load i16, ptr @"X%", align 1
-  %promoted2 = load i16, ptr @"Y%", align 1
-  %promoted3 = load i16, ptr @"X2%", align 1, !tbaa !2
-  %promoted4 = load i32, ptr @"BENCHFRAME&", align 1
+  %promoted1 = load i16, ptr @"X%", align 2
+  %promoted2 = load i16, ptr @"Y%", align 2
+  %promoted3 = load i16, ptr @"X2%", align 2, !tbaa !2
+  %promoted4 = load i32, ptr @"BENCHFRAME&", align 4
   br label %b3
 
 b3:
@@ -62,27 +63,12 @@ b3:
   %11 = add i16 %10, %7
   store i16 %11, ptr @"X2%", !tbaa !2
   %12 = icmp sgt i16 %11, 150
-  br i1 %12, label %14, label %b7
-
-b4:
-  store i16 1, ptr getelementptr inbounds nuw (i8, ptr @$arguments$20, i16 32), align 16, !tbaa !2
-  tail call cc 1000 addrspace(1) void @BENCHMARK(ptr getelementptr inbounds nuw (i8, ptr @$arguments$20, i16 32))
-  tail call cc 1000 addrspace(1) void @llrm.qb.B$CEND()
-  unreachable
-
-b7:
   %13 = icmp slt i16 %11, 20
-  br i1 %13, label %14, label %b10
-
-14:
-  %sink = phi i16 [ -1, %b3 ], [ 1, %b7 ]
-  br label %b10
-
-b10:
-  %15 = phi i16 [ %10, %b7 ], [ %sink, %14 ]
+  %14 = select i1 %13, i16 1, i16 %10
+  %15 = select i1 %12, i16 -1, i16 %14
   tail call cc 1000 addrspace(1) void @llrm.qb.B$N1I2(i16 %11, i16 100)
   store i16 16, ptr getelementptr inbounds nuw (i8, ptr @$arguments$20, i16 2), !tbaa !2
-  store float 1.600000e+01, ptr getelementptr inbounds nuw (i8, ptr @$arguments$20, i16 4), !tbaa !2
+  store float 1.600000e+01, ptr getelementptr inbounds nuw (i8, ptr @$arguments$20, i16 4), align 4, !tbaa !2
   %16 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$RND0()
   %17 = load float, ptr %16
   store i16 64, ptr getelementptr inbounds nuw (i8, ptr @$arguments$20, i16 8), align 8, !tbaa !2
@@ -91,16 +77,22 @@ b10:
   %20 = fcmp olt float %18, %19
   %21 = sext i1 %20 to i16
   store i16 %21, ptr getelementptr inbounds nuw (i8, ptr @$arguments$20, i16 10), !tbaa !2
-  %22 = sitofp i16 %21 to float
+  %22 = sitofp i1 %20 to float
   %23 = fadd float %19, %22
   store i16 200, ptr getelementptr inbounds nuw (i8, ptr @$arguments$20, i16 12), align 4, !tbaa !2
   %24 = fadd float %23, 2.000000e+02
   %25 = tail call i16 @llvm.lrint.i16.f32(float %24)
-  %26 = load float, ptr getelementptr inbounds nuw (i8, ptr @$arguments$20, i16 4), !tbaa !2
+  %26 = load float, ptr getelementptr inbounds nuw (i8, ptr @$arguments$20, i16 4), align 4, !tbaa !2
   tail call cc 1000 addrspace(1) void @llrm.qb.B$CIRC(float %26, i16 %25)
-  %27 = srem i32 %6, 8
+  %27 = and i32 %6, 7
   %28 = icmp eq i32 %27, 0
   br i1 %28, label %b11, label %b16
+
+b4:
+  store i16 1, ptr getelementptr inbounds nuw (i8, ptr @$arguments$20, i16 32), align 16, !tbaa !2
+  tail call cc 1000 addrspace(1) void @BENCHMARK(ptr getelementptr inbounds nuw (i8, ptr @$arguments$20, i16 32))
+  tail call cc 1000 addrspace(1) void @llrm.qb.B$CEND()
+  unreachable
 
 b11:
   %29 = add i16 %9, 15
@@ -115,7 +107,7 @@ b11:
   %35 = fcmp olt float %33, %34
   %36 = sext i1 %35 to i16
   store i16 %36, ptr getelementptr inbounds nuw (i8, ptr @$arguments$20, i16 16), align 16, !tbaa !2
-  %37 = sitofp i16 %36 to float
+  %37 = sitofp i1 %35 to float
   %38 = fadd float %34, %37
   %39 = tail call i16 @llvm.lrint.i16.f32(float %38)
   store i16 %39, ptr @"X%", !tbaa !2
@@ -127,7 +119,7 @@ b11:
   %44 = fcmp olt float %42, %43
   %45 = sext i1 %44 to i16
   store i16 %45, ptr getelementptr inbounds nuw (i8, ptr @$arguments$20, i16 20), align 4, !tbaa !2
-  %46 = sitofp i16 %45 to float
+  %46 = sitofp i1 %44 to float
   %47 = fadd float %43, %46
   %48 = tail call i16 @llvm.lrint.i16.f32(float %47)
   store i16 %48, ptr @"Y%", !tbaa !2
@@ -149,7 +141,7 @@ b11:
   %57 = fcmp olt float %55, %56
   %58 = sext i1 %57 to i16
   store i16 %58, ptr getelementptr inbounds nuw (i8, ptr @$arguments$20, i16 24), align 8, !tbaa !2
-  %59 = sitofp i16 %58 to float
+  %59 = sitofp i1 %57 to float
   %60 = fadd float %56, %59
   %61 = tail call i16 @llvm.lrint.i16.f32(float %60)
   store i16 %61, ptr @"X%", !tbaa !2
@@ -161,7 +153,7 @@ b11:
   %66 = fcmp olt float %64, %65
   %67 = sext i1 %66 to i16
   store i16 %67, ptr getelementptr inbounds nuw (i8, ptr @$arguments$20, i16 28), align 4, !tbaa !2
-  %68 = sitofp i16 %67 to float
+  %68 = sitofp i1 %66 to float
   %69 = fadd float %65, %68
   %70 = tail call i16 @llvm.lrint.i16.f32(float %69)
   store i16 %70, ptr @"Y%", !tbaa !2
@@ -175,8 +167,8 @@ b11:
   br label %b16
 
 b16:
-  %74 = phi i16 [ %70, %b11 ], [ %8, %b10 ]
-  %75 = phi i16 [ %61, %b11 ], [ %9, %b10 ]
+  %74 = phi i16 [ %70, %b11 ], [ %8, %b3 ]
+  %75 = phi i16 [ %61, %b11 ], [ %9, %b3 ]
   %76 = icmp sgt i32 %6, 1500
   br i1 %76, label %b20, label %b22
 
@@ -188,12 +180,12 @@ b20:
 
 b22:
   %77 = add i32 %6, 1
-  store i32 %77, ptr @"BENCHFRAME&", !tbaa !2
+  store i32 %77, ptr @"BENCHFRAME&", align 4, !tbaa !2
   %78 = icmp sgt i32 %77, 2999
-  br i1 %78, label %b4, label %b3
+  br i1 %78, label %b4, label %b3, !prof !13
 }
 
-define cc 1000 range(i16 0, 2) i16 @DMADONE(ptr dereferenceable(2) nocapture readonly %0) addrspace(1) "llrm-fp-eval"="x87-extended" willreturn nounwind nofree norecurse {
+define cc 1000 range(i16 0, 2) i16 @DMADONE(ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %0) addrspace(1) "llrm-fp-eval"="x87-extended" willreturn nounwind nofree norecurse {
 b1:
   %1 = tail call i8 @llrm.ia16.in.i8(i16 3)
   %2 = tail call i8 @llrm.ia16.in.i8(i16 3)
@@ -220,40 +212,44 @@ b5:
 
 define cc 1000 void @INIT() addrspace(1) "llrm-fp-eval"="x87-extended" norecurse {
 b1:
-  %0 = load i16, ptr @"DSPBASE%", !tbaa !2
-  %1 = add i16 %0, 6
-  tail call void @llrm.ia16.out.i8(i16 %1, i8 1)
-  %2 = tail call i8 @llrm.ia16.in.i8(i16 %1)
-  %3 = tail call i8 @llrm.ia16.in.i8(i16 %1)
-  %4 = tail call i8 @llrm.ia16.in.i8(i16 %1)
-  %5 = tail call i8 @llrm.ia16.in.i8(i16 %1)
-  tail call void @llrm.ia16.out.i8(i16 %1, i8 0)
-  %6 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$FCMD()
-  %7 = tail call cc 1000 addrspace(1) i16 @llrm.qb.B$INS2(ptr %6, ptr @$string13)
-  %8 = icmp eq i16 %7, 0
-  %9 = load i16, ptr @"DSPBASE%", !tbaa !2
-  %10 = add i16 %9, 14
-  %11 = tail call i8 @llrm.ia16.in.i8(i16 %10)
-  %12 = ashr i8 %11, 7
-  %13 = add i16 %9, 10
-  %14 = tail call i8 @llrm.ia16.in.i8(i16 %13)
-  %15 = icmp eq i8 %14, -86
-  %16 = select i1 %15, i8 %12, i8 0
-  %17 = icmp eq i8 %16, 0
-  %18 = select i1 %17, i1 %8, i1 false
-  %19 = select i1 %18, float -1.000000e+00, float 0.000000e+00
-  %20 = add i16 %9, 12
-  br label %21
+  %0 = alloca i16
+  %1 = load i16, ptr @"DSPBASE%", !tbaa !2
+  %2 = add i16 %1, 6
+  tail call void @llrm.ia16.out.i8(i16 %2, i8 1)
+  br label %b5
 
-21:
-  %22 = tail call i8 @llrm.ia16.in.i8(i16 %20)
-  %23 = icmp sgt i8 %22, -1
-  br i1 %23, label %24, label %21
+b5:
+  %3 = phi float [ 1.000000e+00, %b1 ], [ %8, %b5 ]
+  %4 = load i16, ptr @"DSPBASE%", !tbaa !2
+  %5 = add i16 %4, 6
+  %6 = tail call i8 @llrm.ia16.in.i8(i16 %5)
+  %7 = fadd float %3, 1.000000e+00
+  %8 = fpround float %7 to float
+  %9 = fcmp ugt float %8, 4.000000e+00
+  br i1 %9, label %b6, label %b5
 
-24:
-  tail call void @llrm.ia16.out.i8(i16 %20, i8 -47)
-  %25 = fcmp une float %19, 0.000000e+00
-  br i1 %25, label %b13, label %b15
+b6:
+  %10 = load i16, ptr @"DSPBASE%", !tbaa !2
+  %11 = add i16 %10, 6
+  tail call void @llrm.ia16.out.i8(i16 %11, i8 0)
+  %12 = tail call cc 1000 addrspace(1) ptr @llrm.qb.B$FCMD()
+  %13 = tail call cc 1000 addrspace(1) i16 @llrm.qb.B$INS2(ptr %12, ptr @$string13)
+  %14 = icmp eq i16 %13, 0
+  %15 = load i16, ptr @"DSPBASE%", !tbaa !2
+  %16 = add i16 %15, 14
+  %17 = tail call i8 @llrm.ia16.in.i8(i16 %16)
+  %18 = load i16, ptr @"DSPBASE%", !tbaa !2
+  %19 = add i16 %18, 10
+  %20 = tail call i8 @llrm.ia16.in.i8(i16 %19)
+  %21 = icmp ne i8 %20, -86
+  %22 = icmp sgt i8 %17, -1
+  %23 = select i1 %21, i1 true, i1 %22
+  %24 = select i1 %23, i1 %14, i1 false
+  %25 = select i1 %24, float -1.000000e+00, float 0.000000e+00
+  store i16 209, ptr %0, !tbaa !2
+  call cc 1000 addrspace(1) void @SENDDSP(ptr %0)
+  %26 = fcmp une float %25, 0.000000e+00
+  br i1 %26, label %b13, label %b15
 
 b13:
   tail call cc 1000 addrspace(1) void @PLAYMUSIC()
@@ -263,39 +259,39 @@ b15:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$CSCN(i16 1, i16 13, i16 2)
   store i16 -24576, ptr @b$seg, !tbaa !2
   tail call cc 1000 addrspace(1) void @llrm.qb.B$BLOD(ptr @$string14, i16 -1536, i16 1)
-  %26 = load i16, ptr @b$seg, !tbaa !2
-  %27 = inttoptr i16 %26 to ptr addrspace(2)
+  %27 = load i16, ptr @b$seg, !tbaa !2
+  %28 = inttoptr i16 %27 to ptr addrspace(2)
   br label %b19
 
 b19:
-  %28 = phi float [ 0.000000e+00, %b15 ], [ %49, %b19 ]
-  %29 = addrspacecast ptr addrspace(2) %27 to ptr addrspace(1)
-  %30 = tail call i16 @llvm.lrint.i16.f32(float %28)
-  %31 = trunc i16 %30 to i8
-  tail call void @llrm.ia16.out.i8(i16 968, i8 %31) memory(inaccessiblemem: readwrite)
-  %32 = fmul float %28, 3.000000e+00
-  %33 = fadd float %32, 6.400000e+04
-  %34 = tail call i32 @llvm.lrint.i32.f32(float %33)
-  %35 = trunc i32 %34 to i16
-  %36 = getelementptr i8, ptr addrspace(1) %29, i16 %35
-  %37 = load volatile i8, ptr addrspace(1) %36
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %37) memory(inaccessiblemem: readwrite)
-  %38 = fadd float %33, 1.000000e+00
-  %39 = tail call i32 @llvm.lrint.i32.f32(float %38)
-  %40 = trunc i32 %39 to i16
-  %41 = getelementptr i8, ptr addrspace(1) %29, i16 %40
-  %42 = load volatile i8, ptr addrspace(1) %41
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %42) memory(inaccessiblemem: readwrite)
-  %43 = fadd float %33, 2.000000e+00
-  %44 = tail call i32 @llvm.lrint.i32.f32(float %43)
-  %45 = trunc i32 %44 to i16
-  %46 = getelementptr i8, ptr addrspace(1) %29, i16 %45
-  %47 = load volatile i8, ptr addrspace(1) %46
-  tail call void @llrm.ia16.out.i8(i16 969, i8 %47) memory(inaccessiblemem: readwrite)
-  %48 = fadd float %28, 1.000000e+00
-  %49 = fpround float %48 to float
-  %50 = fcmp ole float %49, 2.550000e+02
-  br i1 %50, label %b19, label %b20
+  %29 = phi float [ 0.000000e+00, %b15 ], [ %50, %b19 ]
+  %30 = addrspacecast ptr addrspace(2) %28 to ptr addrspace(1)
+  %31 = tail call i16 @llvm.lrint.i16.f32(float %29)
+  %32 = trunc i16 %31 to i8
+  tail call void @llrm.ia16.out.i8(i16 968, i8 %32) memory(inaccessiblemem: readwrite)
+  %33 = fmul float %29, 3.000000e+00
+  %34 = fadd float %33, 6.400000e+04
+  %35 = tail call i32 @llvm.lrint.i32.f32(float %34)
+  %36 = trunc i32 %35 to i16
+  %37 = getelementptr i8, ptr addrspace(1) %30, i16 %36
+  %38 = load volatile i8, ptr addrspace(1) %37
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %38) memory(inaccessiblemem: readwrite)
+  %39 = fadd float %34, 1.000000e+00
+  %40 = tail call i32 @llvm.lrint.i32.f32(float %39)
+  %41 = trunc i32 %40 to i16
+  %42 = getelementptr i8, ptr addrspace(1) %30, i16 %41
+  %43 = load volatile i8, ptr addrspace(1) %42
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %43) memory(inaccessiblemem: readwrite)
+  %44 = fadd float %34, 2.000000e+00
+  %45 = tail call i32 @llvm.lrint.i32.f32(float %44)
+  %46 = trunc i32 %45 to i16
+  %47 = getelementptr i8, ptr addrspace(1) %30, i16 %46
+  %48 = load volatile i8, ptr addrspace(1) %47
+  tail call void @llrm.ia16.out.i8(i16 969, i8 %48) memory(inaccessiblemem: readwrite)
+  %49 = fadd float %29, 1.000000e+00
+  %50 = fpround float %49 to float
+  %51 = fcmp ugt float %50, 2.550000e+02
+  br i1 %51, label %b20, label %b19
 
 b20:
   tail call cc 1000 addrspace(1) void @llrm.qb.B$DSG0()
@@ -303,93 +299,67 @@ b20:
 }
 
 define cc 1000 void @PLAYMUSIC() addrspace(1) "llrm-fp-eval"="x87-extended" norecurse {
+b1:
+  %0 = alloca i16
+  %1 = alloca i16
+  %2 = alloca i16
+  %3 = alloca i16
+  %4 = alloca i16
   tail call cc 1000 addrspace(1) void @llrm.qb.B$GET3(i16 1, ptr addrspace(1) addrspacecast (ptr @BUFFER$ to ptr addrspace(1)), i16 32767)
   tail call void @llrm.ia16.out.i8(i16 10, i8 5)
   tail call void @llrm.ia16.out.i8(i16 12, i8 2)
   tail call void @llrm.ia16.out.i8(i16 11, i8 73)
   tail call void @llrm.ia16.out.i8(i16 2, i8 0)
   tail call void @llrm.ia16.out.i8(i16 2, i8 0)
-  %1 = load i32, ptr @"BUFOFS&", !tbaa !2
-  %2 = trunc i32 %1 to i8
-  %3 = and i32 %1, 255
-  %4 = sub i32 %1, %3
-  %5 = sdiv i32 %4, 255
-  tail call void @llrm.ia16.out.i8(i16 3, i8 %2)
-  %6 = trunc i32 %5 to i8
-  tail call void @llrm.ia16.out.i8(i16 3, i8 %6)
-  %7 = sdiv i32 %1, 65536
-  %8 = trunc i32 %7 to i8
-  tail call void @llrm.ia16.out.i8(i16 131, i8 %8)
+  %5 = load i32, ptr @"BUFOFS&", align 4, !tbaa !2
+  %6 = trunc i32 %5 to i16
+  %7 = and i16 %6, 255
+  %8 = and i32 %5, -256
+  %9 = sdiv i32 %8, 255
+  %10 = trunc i32 %9 to i16
+  %11 = trunc i32 %5 to i8
+  tail call void @llrm.ia16.out.i8(i16 3, i8 %11)
+  %12 = trunc i32 %9 to i8
+  tail call void @llrm.ia16.out.i8(i16 3, i8 %12)
+  %13 = load i32, ptr @"BUFOFS&", align 4, !tbaa !2
+  %14 = sdiv i32 %13, 65536
+  %15 = trunc i32 %14 to i8
+  tail call void @llrm.ia16.out.i8(i16 131, i8 %15)
   tail call void @llrm.ia16.out.i8(i16 10, i8 1)
-  %9 = load i16, ptr @"DSPBASE%", !tbaa !2
-  %10 = add i16 %9, 12
-  br label %11
-
-11:
-  %12 = tail call i8 @llrm.ia16.in.i8(i16 %10)
-  %13 = icmp sgt i8 %12, -1
-  br i1 %13, label %14, label %11
-
-14:
-  tail call void @llrm.ia16.out.i8(i16 %10, i8 64)
-  br label %15
-
-15:
-  %16 = tail call i8 @llrm.ia16.in.i8(i16 %10)
-  %17 = icmp sgt i8 %16, -1
-  br i1 %17, label %18, label %15
-
-18:
-  tail call void @llrm.ia16.out.i8(i16 %10, i8 6)
-  br label %19
-
-19:
-  %20 = tail call i8 @llrm.ia16.in.i8(i16 %10)
-  %21 = icmp sgt i8 %20, -1
-  br i1 %21, label %22, label %19
-
-22:
-  tail call void @llrm.ia16.out.i8(i16 %10, i8 20)
-  br label %23
-
-23:
-  %24 = tail call i8 @llrm.ia16.in.i8(i16 %10)
-  %25 = icmp sgt i8 %24, -1
-  br i1 %25, label %26, label %23
-
-26:
-  tail call void @llrm.ia16.out.i8(i16 %10, i8 %2)
-  br label %27
-
-27:
-  %28 = tail call i8 @llrm.ia16.in.i8(i16 %10)
-  %29 = icmp sgt i8 %28, -1
-  br i1 %29, label %30, label %27
-
-30:
-  tail call void @llrm.ia16.out.i8(i16 %10, i8 %6)
+  store i16 64, ptr %0, !tbaa !2
+  call cc 1000 addrspace(1) void @SENDDSP(ptr %0)
+  store i16 -250, ptr %1, !tbaa !2
+  call cc 1000 addrspace(1) void @SENDDSP(ptr %1)
+  store i16 20, ptr %2, !tbaa !2
+  call cc 1000 addrspace(1) void @SENDDSP(ptr %2)
+  store i16 %7, ptr %3, !tbaa !2
+  call cc 1000 addrspace(1) void @SENDDSP(ptr %3)
+  store i16 %10, ptr %4, !tbaa !2
+  call cc 1000 addrspace(1) void @SENDDSP(ptr %4)
   ret void
 }
 
-define cc 1000 void @SENDDSP(ptr dereferenceable(2) nocapture readonly %0) addrspace(1) "llrm-fp-eval"="x87-extended" nounwind nofree norecurse {
+define cc 1000 void @SENDDSP(ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %0) addrspace(1) "llrm-fp-eval"="x87-extended" nounwind nofree norecurse {
 b1:
-  %1 = load i16, ptr @"DSPBASE%", !tbaa !2
-  %2 = add i16 %1, 12
   br label %b2
 
 b2:
+  %1 = load i16, ptr @"DSPBASE%", !tbaa !2
+  %2 = add i16 %1, 12
   %3 = tail call i8 @llrm.ia16.in.i8(i16 %2)
   %4 = icmp sgt i8 %3, -1
   br i1 %4, label %b4, label %b2
 
 b4:
-  %5 = load i16, ptr %0
-  %6 = trunc i16 %5 to i8
-  tail call void @llrm.ia16.out.i8(i16 %2, i8 %6)
+  %5 = load i16, ptr @"DSPBASE%", !tbaa !2
+  %6 = add i16 %5, 12
+  %7 = load i16, ptr %0
+  %8 = trunc i16 %7 to i8
+  tail call void @llrm.ia16.out.i8(i16 %6, i8 %8)
   ret void
 }
 
-define cc 1000 void @BENCHMARK(ptr dereferenceable(2) nocapture readonly %0) addrspace(1) "llrm-fp-eval"="x87-extended" {
+define cc 1000 void @BENCHMARK(ptr dereferenceable(2) nonnull noundef nocapture nofree readonly "llrm.reads"="0:2" "llrm.writes"="" %0) addrspace(1) "llrm-fp-eval"="x87-extended" llrm-end-biased {
 b1:
   %1 = alloca i32
   %2 = alloca i32
@@ -411,14 +381,14 @@ b5:
   %8 = phi i32 [ 0, %b1 ], [ %14, %b5 ]
   %9 = load volatile i8, ptr addrspace(1) %5
   %10 = zext i8 %9 to i32
-  %11 = add i32 %7, %10
+  %11 = add nsw i32 %7, %10
   %12 = srem i32 %11, 65521
-  %13 = add i32 %12, %8
+  %13 = add nsw i32 %12, %8
   %14 = srem i32 %13, 65521
   %15 = add nsw i32 %6, -1
   %16 = getelementptr i8, ptr addrspace(1) %5, i16 1
-  %exitcond1 = icmp eq i32 %15, 0
-  br i1 %exitcond1, label %b6, label %b5
+  %exitcond = icmp eq i32 %15, 0
+  br i1 %exitcond, label %b6, label %b5
 
 b6:
   %17 = load i16, ptr %0
@@ -429,79 +399,81 @@ b6:
   call cc 1000 addrspace(1) void @llrm.qb.B$BSAV(ptr %21, i16 0, i16 -1536)
   call cc 1000 addrspace(1) void @llrm.qb.B$DSG0()
   call void @llrm.ia16.out.i8(i16 967, i8 0) memory(inaccessiblemem: readwrite)
-  %22 = getelementptr i8, ptr %3, i16 2
+  %22 = getelementptr inbounds i8, ptr %3, i16 2
   %23 = load i16, ptr %22, !tbaa !2
+  %24 = inttoptr i16 %23 to ptr addrspace(2), !llrm.descriptor !15
   br label %b10
 
 b10:
-  %24 = phi i16 [ %31, %b10 ], [ -1536, %b6 ]
-  %25 = inttoptr i16 %23 to ptr addrspace(2)
-  %26 = addrspacecast ptr addrspace(2) %25 to ptr addrspace(1)
-  %27 = getelementptr i8, ptr addrspace(1) %26, i16 %24
+  %25 = phi i16 [ %31, %b10 ], [ -1536, %b6 ]
+  %26 = addrspacecast ptr addrspace(2) %24 to ptr addrspace(1)
+  %27 = getelementptr i8, ptr addrspace(1) %26, i16 %25
   %28 = getelementptr i8, ptr addrspace(1) %27, i16 1536
   %29 = call i8 @llrm.ia16.in.i8(i16 969) memory(inaccessiblemem: readwrite)
   %30 = zext i8 %29 to i16
-  store i16 %30, ptr addrspace(1) %28, !tbaa !6
-  %31 = add nsw i16 %24, 2
-  %exitcond = icmp eq i16 %31, 0
-  br i1 %exitcond, label %b11, label %b10
+  store i16 %30, ptr addrspace(1) %28, !tbaa !10
+  %31 = add nsw i16 %25, 2
+  %exitcond1 = icmp eq i16 %31, 0
+  br i1 %exitcond1, label %b11, label %b10
 
 b11:
-  %32 = getelementptr inbounds nuw i8, ptr %3, i16 20
-  %33 = getelementptr i8, ptr %3, i16 2
-  %34 = load i16, ptr %33, !tbaa !2
-  %35 = inttoptr i16 %34 to ptr addrspace(2)
-  %36 = addrspacecast ptr addrspace(2) %35 to ptr addrspace(1)
-  %37 = addrspacecast ptr addrspace(1) %36 to ptr addrspace(2)
-  %38 = ptrtoint ptr addrspace(2) %37 to i16
-  store i16 %38, ptr @b$seg, !tbaa !2
-  %39 = load i16, ptr %0
-  %40 = call cc 1000 addrspace(1) ptr @llrm.qb.B$STI2(i16 %39)
-  %41 = call cc 1000 addrspace(1) ptr @llrm.qb.B$LTRM(ptr %40)
-  %42 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr @$string17, ptr %41)
-  %43 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr %42, ptr @$string18)
-  %44 = load i16, ptr %33, !tbaa !2
-  %45 = inttoptr i16 %44 to ptr addrspace(2)
-  %46 = addrspacecast ptr addrspace(2) %45 to ptr addrspace(1)
-  %47 = ptrtoint ptr addrspace(1) %46 to i16
-  call cc 1000 addrspace(1) void @llrm.qb.B$BSAV(ptr %43, i16 %47, i16 1536)
-  %48 = load i16, ptr %32, !tbaa !2
-  %49 = inttoptr i16 %48 to ptr addrspace(2)
-  %50 = addrspacecast ptr addrspace(2) %49 to ptr addrspace(1)
-  %51 = load i32, ptr @"BENCHHI&", !tbaa !2
-  store i32 %51, ptr addrspace(1) %50, !tbaa !8
-  %52 = getelementptr i8, ptr addrspace(1) %50, i16 4
-  %53 = load i32, ptr @"BENCHLO&", !tbaa !2
-  store i32 %53, ptr addrspace(1) %52, !tbaa !8
-  %54 = getelementptr i8, ptr addrspace(1) %50, i16 8
-  %55 = load i32, ptr %1, !tbaa !2
-  store i32 %55, ptr addrspace(1) %54, !tbaa !8
-  %56 = getelementptr i8, ptr addrspace(1) %50, i16 12
-  %57 = load i32, ptr %2, !tbaa !2
-  store i32 %57, ptr addrspace(1) %56, !tbaa !8
-  %58 = getelementptr i8, ptr addrspace(1) %50, i16 16
-  store i32 %14, ptr addrspace(1) %58, !tbaa !8
-  %59 = getelementptr i8, ptr addrspace(1) %50, i16 20
-  store i32 %12, ptr addrspace(1) %59, !tbaa !8
-  %60 = addrspacecast ptr addrspace(1) %50 to ptr addrspace(2)
-  %61 = ptrtoint ptr addrspace(2) %60 to i16
-  store i16 %61, ptr @b$seg, !tbaa !2
-  %62 = load i16, ptr %0
-  %63 = call cc 1000 addrspace(1) ptr @llrm.qb.B$STI2(i16 %62)
-  %64 = call cc 1000 addrspace(1) ptr @llrm.qb.B$LTRM(ptr %63)
-  %65 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr @$string19, ptr %64)
-  %66 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr %65, ptr @$string20)
-  %67 = load i16, ptr %32, !tbaa !2
-  %68 = inttoptr i16 %67 to ptr addrspace(2)
-  %69 = addrspacecast ptr addrspace(2) %68 to ptr addrspace(1)
-  %70 = ptrtoint ptr addrspace(1) %69 to i16
-  call cc 1000 addrspace(1) void @llrm.qb.B$BSAV(ptr %66, i16 %70, i16 24)
+  %32 = addrspacecast ptr addrspace(2) %24 to ptr addrspace(1)
+  %33 = getelementptr inbounds nuw i8, ptr %3, i16 20
+  %34 = addrspacecast ptr addrspace(1) %32 to ptr addrspace(2)
+  %35 = ptrtoint ptr addrspace(2) %34 to i16
+  store i16 %35, ptr @b$seg, !tbaa !2
+  %36 = load i16, ptr %0
+  %37 = call cc 1000 addrspace(1) ptr @llrm.qb.B$STI2(i16 %36)
+  %38 = call cc 1000 addrspace(1) ptr @llrm.qb.B$LTRM(ptr %37)
+  %39 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr @$string17, ptr %38)
+  %40 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr %39, ptr @$string18)
+  %41 = getelementptr inbounds i8, ptr %3, i16 2
+  %42 = load i16, ptr %41, !tbaa !2
+  %43 = inttoptr i16 %42 to ptr addrspace(2), !llrm.descriptor !15
+  %44 = addrspacecast ptr addrspace(2) %43 to ptr addrspace(1)
+  %45 = ptrtoint ptr addrspace(1) %44 to i32
+  %46 = trunc i32 %45 to i16
+  call cc 1000 addrspace(1) void @llrm.qb.B$BSAV(ptr %40, i16 %46, i16 1536)
+  %47 = load i16, ptr %33, !tbaa !2
+  %48 = inttoptr i16 %47 to ptr addrspace(2), !llrm.descriptor !15
+  %49 = addrspacecast ptr addrspace(2) %48 to ptr addrspace(1)
+  %50 = load i32, ptr @"BENCHHI&", align 4, !tbaa !2
+  store i32 %50, ptr addrspace(1) %49, !tbaa !12
+  %51 = getelementptr i8, ptr addrspace(1) %49, i16 4
+  %52 = load i32, ptr @"BENCHLO&", align 4, !tbaa !2
+  store i32 %52, ptr addrspace(1) %51, !tbaa !12
+  %53 = getelementptr i8, ptr addrspace(1) %49, i16 8
+  %54 = load i32, ptr %1, !tbaa !2
+  store i32 %54, ptr addrspace(1) %53, !tbaa !12
+  %55 = getelementptr i8, ptr addrspace(1) %49, i16 12
+  %56 = load i32, ptr %2, !tbaa !2
+  store i32 %56, ptr addrspace(1) %55, !tbaa !12
+  %57 = getelementptr i8, ptr addrspace(1) %49, i16 16
+  store i32 %14, ptr addrspace(1) %57, !tbaa !12
+  %58 = getelementptr i8, ptr addrspace(1) %49, i16 20
+  store i32 %12, ptr addrspace(1) %58, !tbaa !12
+  %59 = addrspacecast ptr addrspace(1) %49 to ptr addrspace(2)
+  %60 = ptrtoint ptr addrspace(2) %59 to i16
+  store i16 %60, ptr @b$seg, !tbaa !2
+  %61 = load i16, ptr %0
+  %62 = call cc 1000 addrspace(1) ptr @llrm.qb.B$STI2(i16 %61)
+  %63 = call cc 1000 addrspace(1) ptr @llrm.qb.B$LTRM(ptr %62)
+  %64 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr @$string19, ptr %63)
+  %65 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr %64, ptr @$string20)
+  %66 = load i16, ptr %33, !tbaa !2
+  %67 = inttoptr i16 %66 to ptr addrspace(2), !llrm.descriptor !15
+  %68 = addrspacecast ptr addrspace(2) %67 to ptr addrspace(1)
+  %69 = ptrtoint ptr addrspace(1) %68 to i32
+  %70 = trunc i32 %69 to i16
+  call cc 1000 addrspace(1) void @llrm.qb.B$BSAV(ptr %65, i16 %70, i16 24)
   call cc 1000 addrspace(1) void @llrm.qb.B$DSG0()
   call cc 1000 addrspace(1) void @TSCSNAP(ptr @"BENCHHI&", ptr @"BENCHLO&")
   call cc 1000 addrspace(1) void @llrm.qb.B$ERAS(ptr nonnull %4)
   call cc 1000 addrspace(1) void @llrm.qb.B$ERAS(ptr nonnull %3)
   ret void
 }
+
+declare cc 1000 void @llrm.qb.$QB$ZBSS() addrspace(1) nocallback nounwind
 
 declare cc 1000 void @llrm.qb.B$BLOD(ptr, i16, i16) addrspace(1) nocallback
 
@@ -564,11 +536,18 @@ declare cc 1000 void @llrm.qb.B$ERAS(ptr nocapture noretain) addrspace(1) nocall
 declare void @llvm.memset.p0.i16(ptr nocapture writeonly, i8, i16, i1 immarg) nocallback nofree nosync nounwind willreturn memory(argmem: write)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
-!5 = !{!"allocation.0", !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
 !6 = !{!5, !5, i64 0}
-!7 = !{!"allocation.1", !3, i64 0}
+!7 = !{!"absolute", !0, i64 0}
 !8 = !{!7, !7, i64 0}
+!9 = !{!"allocation.0", !3, i64 0}
+!10 = !{!9, !9, i64 0}
+!11 = !{!"allocation.1", !3, i64 0}
+!12 = !{!11, !11, i64 0}
+!13 = !{!"branch_weights", i32 1, i32 1048575}
+!14 = !{!"branch_weights", i32 1048575, i32 1}
+!15 = !{}

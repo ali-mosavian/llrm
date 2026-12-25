@@ -42,7 +42,8 @@ use llrm_mir::tti::InvariantSink;
 use crate::local::may_have_side_effects;
 
 /// Every loop's unused preheader values sunk; whether any moved. `loops` are
-/// the body's, innermost first: a sink moves an instruction between blocks
+/// the body's, innermost first, those in the loop pass manager's scope visited
+/// ([`crate::loopfilter`]): a sink moves an instruction between blocks
 /// and leaves the blocks and edges as they are.
 pub fn sunk(
     context: &Context,
@@ -56,7 +57,7 @@ pub fn sunk(
         return false;
     }
     let mut changed = false;
-    for loop_ in loops {
+    for loop_ in crate::loopfilter::visited(loops) {
         changed |= sunk_from(context, callees, declarations, function, loop_, policy);
     }
     changed

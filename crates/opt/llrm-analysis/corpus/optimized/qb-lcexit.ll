@@ -1,16 +1,16 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
-@"STOPAT%" = internal global [2 x i8] zeroinitializer
+@"STOPAT%" = internal global [1 x i16] zeroinitializer, align 2
 @$string4 = internal constant <{ [2 x i8], ptr, [6 x i8] }> <{ [2 x i8] c"\06\00", ptr getelementptr (i8, ptr @$string4, i16 4), [6 x i8] c"COUNT=" }>
 @$string5 = internal constant <{ [2 x i8], ptr, [6 x i8] }> <{ [2 x i8] c"\06\00", ptr getelementptr (i8, ptr @$string5, i16 4), [6 x i8] c"TOTAL=" }>
 @$string6 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\04\00", ptr getelementptr (i8, ptr @$string6, i16 4), [4 x i8] c"DONE" }>
 
-define internal cc 1000 void @__main() addrspace(1) "llrm-fp-eval"="x87-extended" noreturn norecurse {
+define internal cc 1005 void @__main() addrspace(1) norecurse "llrm-fp-eval"="x87-extended" noreturn {
 b1:
   tail call cc 1005 addrspace(1) void @llrm.qb.B$RDI2(ptr addrspace(1) addrspacecast (ptr @"STOPAT%" to ptr addrspace(1)))
   %0 = load i16, ptr @"STOPAT%"
   %1 = icmp eq i16 %0, 0
-  br i1 %1, label %b4, label %2
+  br i1 %1, label %b4, label %2, !prof !15
 
 2:
   %3 = add i16 %0, -1
@@ -28,8 +28,8 @@ b1:
   br label %b4
 
 b4:
-  %15 = phi i32 [ %13, %2 ], [ 0, %b1 ]
-  %16 = phi i16 [ %14, %2 ], [ 0, %b1 ]
+  %15 = phi i32 [ 0, %b1 ], [ %13, %2 ]
+  %16 = phi i16 [ 0, %b1 ], [ %14, %2 ]
   tail call cc 1005 addrspace(1) void @llrm.qb.B$PSSD(ptr @$string4)
   tail call cc 1005 addrspace(1) void @llrm.qb.B$PEI2(i16 %16)
   tail call cc 1005 addrspace(1) void @llrm.qb.B$PSSD(ptr @$string5)
@@ -58,7 +58,18 @@ declare i33 @llvm.umin.i33(i33, i33) nocallback nofree nosync nounwind speculata
 declare i16 @llvm.umin.i16(i16, i16) nocallback nofree nosync nounwind speculatable willreturn memory(none)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}
+!11 = !{!"branch_weights", i32 1, i32 1048575}
+!12 = !{!"branch_weights", i32 1048577, i32 1048575}
+!13 = !{!"branch_weights", i32 1048577, i32 1048575}
+!14 = !{!"branch_weights", i32 1048575, i32 0}
+!15 = !{!"branch_weights", i32 2, i32 1048575}

@@ -910,15 +910,19 @@ fn unswitch_trivial_switch(
             run.function.create_instruction(Opcode::Br, void, vec![Operand::Block(common)], Flags::default(), None);
         run.function.insert(jump, Position::Before(si)).expect("a placed block");
         run.function.erase(si).expect("the switch had no users");
-    } else if default_exit_bb.is_some() {
-        assert!(!remaining.is_empty(), "if we had no cases we'd have a common successor");
-        // Move the last case to the default successor. This is valid as if the
-        // default got unswitched it cannot be reached. This has the advantage
-        // of being simple and keeping the number of edges from this switch to
-        // successors the same, and avoiding any phi update complexity.
-        let last = remaining.last().copied().expect("a case");
-        let mut operands = vec![loop_cond, Operand::Block(last.1)];
-        for &(value, to) in &remaining[..remaining.len() - 1] {
+    } else {
+        // The exit cases left the switch. If the default left too, move the
+        // last case to the default successor: valid as the default cannot be
+        // reached, simple, keeps the number of edges from this switch to
+        // successors the same, and avoids any phi update complexity.
+        let (default, cases) = if default_exit_bb.is_some() {
+            let (last, rest) = remaining.split_last().expect("if we had no cases we'd have a common successor");
+            (last.1, rest)
+        } else {
+            (default_dest, &remaining[..])
+        };
+        let mut operands = vec![loop_cond, Operand::Block(default)];
+        for &(value, to) in cases {
             operands.push(value);
             operands.push(Operand::Block(to));
         }

@@ -47,7 +47,7 @@ use llrm_lir::registers::RegId;
 use super::walk::Cx;
 use super::{Set, field};
 use crate::backend::lanes::Lanes;
-use crate::backend::peephole::{_lanes, _register_effects};
+use crate::backend::peephole::{_lanes, _register_effects, tracked};
 use crate::backend::{select, upperzero};
 use crate::model::ir::{self, Held, Imm, Loc, Mem, Operation, Reg, Space};
 use crate::model::lir::Insn;
@@ -134,14 +134,15 @@ pub fn upper_zero(
     upperzero::bit(register.register).is_some_and(|bit| cx.upper_zero(one) & bit != 0)
 }
 
-/// Every lane in `lanes` is dead after `one`.
+/// Every lane in `lanes` is dead after `one`. Nobody knows that of a register
+/// without lanes (`make::lanes`): neither this guard nor those below hold.
 pub fn dead(
     cx: &Cx,
     one: &Arc<Insn>,
-    lanes: Lanes,
+    lanes: impl Into<Option<Lanes>>,
 ) -> bool {
     let regs = cx.regs();
-    lanes.is_subset(&cx.dead_after(regs, one))
+    lanes.into().is_some_and(|lanes| lanes.is_subset(&cx.dead_after(regs, one)))
 }
 
 /// No instruction after `one` reads any lane in `lanes`, even where a call may
@@ -149,9 +150,9 @@ pub fn dead(
 pub fn unread(
     cx: &Cx,
     one: &Arc<Insn>,
-    lanes: Lanes,
+    lanes: impl Into<Option<Lanes>>,
 ) -> bool {
-    lanes.is_subset(&cx.unread_after(cx.regs(), one))
+    lanes.into().is_some_and(|lanes| lanes.is_subset(&cx.unread_after(cx.regs(), one)))
 }
 
 /// Nothing after this instruction reads an arithmetic flag.
@@ -179,17 +180,17 @@ pub fn flags_dead_out(
 
 pub fn empty(
     _cx: &Cx,
-    lanes: Lanes,
+    lanes: impl Into<Option<Lanes>>,
 ) -> bool {
-    lanes.is_empty()
+    lanes.into().is_some_and(|lanes| lanes.is_empty())
 }
 
 pub fn disjoint(
     _cx: &Cx,
-    one: Lanes,
-    other: Lanes,
+    one: impl Into<Option<Lanes>>,
+    other: impl Into<Option<Lanes>>,
 ) -> bool {
-    one.is_disjoint(&other)
+    one.into().zip(other.into()).is_some_and(|(one, other)| one.is_disjoint(&other))
 }
 
 fn emitted(
@@ -424,7 +425,7 @@ pub fn low_view(
     d: Reg,
 ) -> bool {
     let regs = cx.regs();
-    _lanes(regs, d.register).iter().all(|lane| lane.1 < d.width as u32)
+    tracked(regs, d.register).is_some_and(|lanes| lanes.iter().all(|lane| lane.1 < d.width as u32))
 }
 
 /// The code is for size (`shouldOptimizeForSize`).
@@ -587,7 +588,7 @@ pub fn clear_of(
     one: &Arc<Insn>,
 ) -> bool {
     let regs = cx.regs();
-    let (temporary, source) = (_lanes(regs, t.register), _lanes(regs, s.register));
+    let (Some(temporary), Some(source)) = (tracked(regs, t.register), tracked(regs, s.register)) else { return false };
     _register_effects(regs, cx.bits(), one, true, false)
         .is_some_and(|(reads, writes)| reads.is_disjoint(&temporary) && writes.is_disjoint(&temporary.or(&source)))
 }
