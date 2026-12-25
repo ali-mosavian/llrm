@@ -1027,7 +1027,9 @@ done:
     for level in [Level::O2, Level::Os] {
         let text = assembly(&ir, &Request::new(level)).unwrap();
         assert!(text.contains("  dey\n"), "no byte index at {level:?}:\n{text}");
-        assert!(!text.contains("_pa1"), "a pointer still steps by its low byte at {level:?}:\n{text}");
+        // from the load on: `n - 1` borrows once, before the loop
+        let (_, copy) = text.split_once("  lda (").expect("a load through a pointer");
+        assert!(!copy.contains("_pa"), "a pointer still steps by its low byte at {level:?}:\n{text}");
     }
 }
 
