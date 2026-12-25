@@ -2060,6 +2060,20 @@ fn a_scope_declaration_prints_its_node_as_the_argument_and_reads_back() {
     assert_eq!(crate::print::module(&again), printed);
 }
 
+/// The declaration `declare void @llvm.experimental.noalias.scope.decl(metadata)`
+/// a dump prints was read as a function of one parameter, and the call, which
+/// has none, "called an intrinsic with an incompatible signature" under
+/// `LLRM_VERIFY`: every corpus module with a scope declaration failed
+/// `tools/test_corpus_llc.py`.
+#[test]
+fn a_dump_with_a_scope_declaration_verifies_once_read_back() {
+    let text = "declare void @llvm.experimental.noalias.scope.decl(metadata)\n\
+                define void @f() {\n  call void @llvm.experimental.noalias.scope.decl(metadata !2)\n  ret void\n}\n\
+                !0 = distinct !{!0, !\"d\"}\n!1 = distinct !{!1, !0, !\"s\"}\n!2 = !{!1}\n";
+    let module = parse::module(text).unwrap();
+    assert_eq!(crate::verify::verify(&module), Vec::<String>::new());
+}
+
 /// An AArch64 block (`llrm.a64.asm.`) keeps its tag through its name and takes
 /// `i64` (`x`), `i32` (`w`) and vector (`v`) registers.
 #[test]
