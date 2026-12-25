@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/pageindex.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/pageindex.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/pageindex.rs sha256:6c3021d2cde6f391373f3155c27516fea63f04ee38b263092fc32cfaf0363075 -->
+<!-- src: crates/opt/llrm-transforms/src/pageindex.rs sha256:0c46bc6bf0d8a36770874991c001a85d99f96ae03a4bf69963573920273730f8 -->
 
 # pageindex
 
@@ -17,7 +17,8 @@ The pass rewrites the loops of one latch and one way in whose pointers are
 used only as the address of a byte load or store (or of a constant offset
 from it). Pointers it cannot rewrite keep their own steps. A loop rotated to
 load the next byte before it tests steps in the latch at that load, and the
-load reads the next page's base through a join block after it.
+load reads the next page's base through a join block after it. A pointer
+less its start, after the loop, is the pages walked and the index.
 
 DEVIATE (6502-6): it is not LLVM's. `MOSIndexIV` (llvm-mos) rewrites a
 pointer to a base and an 8-bit index only where `ScalarEvolution` proves the

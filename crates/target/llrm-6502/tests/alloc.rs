@@ -3574,17 +3574,16 @@ mod post_ra {
 }
 
 /// `x * 9` at the size level: the word arrives in A:X and is stored to its
-/// cells, which the counted loop shifts in place (23 B); three steps kept in
-/// `a` were 26. Before the A:X entry the loop needed a copy of the shifted byte
-/// and a reload (30 B against 26 for the run in `a`, k_mulax9); `shift_forms`
-/// prices the shapes that keep that copy.
+/// cells. The counted loop that shifted them in place was 23 B and 84 clocks;
+/// the three steps with the low byte in `a`, which the sum takes in either
+/// order, are 23 B and 59 (k_mulax9).
 #[test]
-fn a_short_word_shift_is_the_loop_where_that_is_shorter() {
+fn a_short_word_shift_before_a_sum_is_the_run_in_a() {
     let ir = "define i16 @m9(i16 %x) {\n  %p = mul i16 %x, 9\n  ret i16 %p\n}";
     let text = compile_at(ir, "m9", 16, Tuning::SIZE);
-    assert!(text.contains("dey") || text.contains("dex"), "no loop for three shifts:\n{text}");
+    assert!(!text.contains("dey") && !text.contains("dex"), "a loop for three shifts:\n{text}");
     let size = llrm_6502::timing::estimate(llrm_6502::dagisel::hooks::Cpu::Mos6502, &text).unwrap().bytes;
-    assert!(size <= 24, "{size} B:\n{text}");
+    assert!(size <= 23, "{size} B:\n{text}");
     for x in [0u16, 1, 0x00FF, 0x0100, 0x1234, 0xABCD, 0xFFFF] {
         let want = x.wrapping_mul(9);
         let setup = args(&[w16(x)]);

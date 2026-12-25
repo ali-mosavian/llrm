@@ -7,6 +7,9 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+#[path = "support/cross_tools.rs"]
+mod cross_tools;
+
 fn llc(
     level: &str,
     extra: &[&str],
@@ -44,12 +47,7 @@ fn a_realigned_frame_masks_the_stack_pointer_and_an_alloca_adds_the_base_pointer
 
 #[test]
 fn over_aligned_objects_are_aligned_and_the_callers_arguments_are_read_under_qemu() {
-    for tool in ["aarch64-linux-gnu-gcc", "qemu-aarch64"] {
-        assert!(
-            Command::new(tool).arg("--version").output().is_ok_and(|said| said.status.success()),
-            "environment fault: {tool} is missing"
-        );
-    }
+    cross_tools::require();
     for level in ["-O0", "-O1", "-O2", "-O3"] {
         let directory = tempfile::tempdir().unwrap();
         let ir = directory.path().join("t.ll");
@@ -74,12 +72,7 @@ fn over_aligned_objects_are_aligned_and_the_callers_arguments_are_read_under_qem
 /// masked stack pointer addresses are below it.
 #[test]
 fn a_realigned_frame_keeps_the_frame_address_chain_under_qemu() {
-    for tool in ["aarch64-linux-gnu-gcc", "qemu-aarch64"] {
-        assert!(
-            Command::new(tool).arg("--version").output().is_ok_and(|said| said.status.success()),
-            "environment fault: {tool} is missing"
-        );
-    }
+    cross_tools::require();
     for level in ["-O0", "-O1", "-O2"] {
         let directory = tempfile::tempdir().unwrap();
         let ir = directory.path().join("t.ll");

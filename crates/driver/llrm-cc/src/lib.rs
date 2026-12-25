@@ -186,15 +186,15 @@ pub struct Target {
     /// +3.2%; matmul -39%, quicksort -11%), +4714 B; QB +30217 B.
     #[serde(default)]
     pub speed_rate_at_o1: bool,
-    /// DEVIATE PRE-O1 (owner x86-m16, exit 2026-12-31; user ruling
+    /// DEVIATE PRE-O1 (owner x86-m16, exit 2027-03-31; user ruling
     /// 2026-11-14: -O1 to -O3 match the best compiler by clocks): `-ftree-pre`
     /// is the default at `-O1`, so GVN makes a partial redundancy full there as
     /// at -O2. The pin's -O1 GVN does not (`GVNOptions` default, PRE off).
     ///
-    /// Measured 2026-11-26 (d08d2613c7, m16 C/Nib/BASIC at -O1, 194 cells): the
-    /// pin's rule is +0.26% geomean clocks and +195 B; 17 cells slower
-    /// (rectwo +43%, bintree +17%, grep +11%), 9 faster (stft_fixed~bounds
-    /// -37%, recfloat -14%, lru -9%).
+    /// Measured 2026-12-24 (657263c9c5, m16 C/Nib/BASIC at -O1, 152 cells): the
+    /// pin's rule is +0.52% geomean clocks and +643 B; 19 cells slower
+    /// (rectwo +40%, bintree +23%, fib +19%), 6 faster (stft_fixed~bounds
+    /// -36%, lru -7%, recfloat -6%).
     #[serde(default)]
     pub pre_at_o1: bool,
     /// DEVIATE REC-O1 (owner x86-m32, exit 2027-03-13; measured #10101
