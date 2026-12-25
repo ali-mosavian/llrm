@@ -818,8 +818,13 @@ fn replace_with_pop_count(
         attrs: Vec::new(),
         tail: Tail::default(),
     };
-    let call =
-        function.create_instruction(Opcode::Call(Box::new(info)), ty, vec![root, callee], Flags::default(), None);
+    let call = function.create_instruction(
+        Opcode::Call(llrm_mir::opcode::Shared::new(info)),
+        ty,
+        vec![root, callee],
+        Flags::default(),
+        None,
+    );
     function.insert(call, Position::Before(inst)).expect("a placed instruction");
     let result = function.instruction(inst).result.expect("a value");
     function.replace_all_uses_with(result, Operand::Value(function.instruction(call).result.expect("a value")));
@@ -2314,7 +2319,7 @@ fn call_intrinsic_with_flags_before(
         tail: Tail::default(),
     };
     args.push(callee);
-    let call = function.create_instruction(Opcode::Call(Box::new(info)), ret, args, flags, None);
+    let call = function.create_instruction(Opcode::Call(llrm_mir::opcode::Shared::new(info)), ret, args, flags, None);
     function.insert(call, Position::Before(inst)).expect("a placed instruction");
     Operand::Value(function.instruction(call).result.expect("a value"))
 }

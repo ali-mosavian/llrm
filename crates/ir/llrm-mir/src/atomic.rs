@@ -127,8 +127,13 @@ pub fn hidden(module: &mut Module) -> Result<(), String> {
         };
         let mut operands = instruction.operands.clone();
         operands.push(Operand::Constant(reference));
-        let made =
-            function.create_instruction(Opcode::Call(Box::new(call)), instruction.ty, operands, Flags::default(), None);
+        let made = function.create_instruction(
+            Opcode::Call(crate::opcode::Shared::new(call)),
+            instruction.ty,
+            operands,
+            Flags::default(),
+            None,
+        );
         function.insert(made, crate::edit::Position::Before(inst)).map_err(|why| why.to_string())?;
         if let (Some(old), Some(new)) = (instruction.result, function.instruction(made).result) {
             function.replace_all_uses_with(old, Operand::Value(new));
@@ -460,8 +465,13 @@ fn libcall(
         tail: Tail::default(),
     };
     arguments.push(Operand::Constant(reference));
-    let made =
-        function.create_instruction(Opcode::Call(Box::new(info_call)), returns, arguments, Flags::default(), None);
+    let made = function.create_instruction(
+        Opcode::Call(crate::opcode::Shared::new(info_call)),
+        returns,
+        arguments,
+        Flags::default(),
+        None,
+    );
     function.insert(made, place).map_err(|why| why.to_string())?;
     let result = function.instruction(made).result;
     if let AtomicKind::CmpXchg { .. } = info.kind {
@@ -607,8 +617,13 @@ pub fn sync_libcalled(
             tail: Tail::default(),
         };
         arguments.push(Operand::Constant(reference));
-        let made =
-            function.create_instruction(Opcode::Call(Box::new(call_info)), value, arguments, Flags::default(), None);
+        let made = function.create_instruction(
+            Opcode::Call(crate::opcode::Shared::new(call_info)),
+            value,
+            arguments,
+            Flags::default(),
+            None,
+        );
         function.insert(made, place).map_err(|why| why.to_string())?;
         let old = Operand::Value(function.instruction(made).result.ok_or("a call result")?);
         if let AtomicKind::CmpXchg { .. } = info.kind {
