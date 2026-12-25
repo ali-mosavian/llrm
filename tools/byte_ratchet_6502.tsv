@@ -34,8 +34,8 @@ double_against_int	59	59	59	51
 double_to_int64	56	56	56	56
 double_to_uint64	881	923	923	872
 dse_merge_byte_order	17	17	17	17
-early_exit_index	626	626	626	626
-early_exit_widths	1049	1049	1049	1033
+early_exit_index	626	626	626	602
+early_exit_widths	1049	1049	1049	995
 extension_chain_fused	47	47	47	47
 f64_divide_mantissa_ge	6500	6679	6679	6441
 fcmp_all	18719	14337	14337	10360
