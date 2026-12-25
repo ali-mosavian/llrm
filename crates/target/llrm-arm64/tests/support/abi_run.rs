@@ -5,6 +5,9 @@
 
 use std::process::Command;
 
+#[path = "cross_tools.rs"]
+mod cross_tools;
+
 pub const TARGET: &str = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32\"\n\
                           target triple = \"aarch64-unknown-linux-gnu\"\n";
 
@@ -32,11 +35,7 @@ pub fn run_module(
     module: &str,
     c: &str,
 ) {
-    for (tool, package) in [("aarch64-linux-gnu-gcc", "gcc-aarch64-linux-gnu"), ("qemu-aarch64", "qemu-user")] {
-        if Command::new(tool).arg("--version").output().is_err() {
-            panic!("environment fault: {tool} is missing; build it with `apt install {package}`");
-        }
-    }
+    cross_tools::require();
     let scratch = tempfile::tempdir().unwrap();
     let dir = scratch.path();
     let (ll, source, object, program) = (dir.join("r.ll"), dir.join("d.c"), dir.join("r.o"), dir.join("r"));

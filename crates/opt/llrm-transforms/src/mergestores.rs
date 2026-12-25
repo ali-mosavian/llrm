@@ -417,7 +417,7 @@ pub fn merged_copies(
         };
         let void = context.types.void();
         let made = function.create_instruction(
-            Opcode::Call(Box::new(info)),
+            Opcode::Call(llrm_mir::opcode::Shared::new(info)),
             void,
             vec![call.destination, call.source, length, off, callee],
             Flags::default(),

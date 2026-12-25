@@ -354,8 +354,7 @@ impl FunctionPass for IndVars {
             && {
                 match unit.function.touched_since(start) {
                     Some(touched) => {
-                        let seeds: Vec<_> = touched.named.iter().collect();
-                        dead::dead_from(unit.context, outer.callees(), unit.function, seeds)
+                        dead::dead_from(unit.context, outer.callees(), unit.function, touched.may_be_dead.iter())
                     }
                     None => dead::dead(unit.context, outer.callees(), unit.function),
                 }

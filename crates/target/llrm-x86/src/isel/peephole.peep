@@ -180,7 +180,7 @@ group restored_copies
 rule restored_copy
     match   mov t:reg, s:reg ; ... clear_of(t, s, *) ; mov s, t
     when    free(@0, synthetic), free(@1, synthetic), same_width(t, s), width_in(t, [8, 16, 32]),
-            disjoint(lanes(t), lanes(s)), !empty(lanes(t)), !empty(lanes(s)), dead(@1, lanes(t))
+            disjoint(lanes(t), lanes(s)), dead(@1, lanes(t))
     rewrite anchor @0 ; anchor @1
 
 

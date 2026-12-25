@@ -11,11 +11,11 @@
 //! left alone: the pass runs after allocation, where there are none. Exit: the
 //! neutral machine function carries them (neutral-lir-need.md).
 //!
-//! DEVIATE TM-LOOPS (owner anyisa, exit 2026-12-31, cost +9 B Os 6502): blocks
-//! of different loops are never merged ([`TailMergeFunction::
-//! loop_header`], checked first in `profitable` where the pin checks EH
-//! scopes). The pin merges them and relies on `MachineBlockPlacement::
-//! rotateLoop`
+//! DEVIATE TM-LOOPS (owner anyisa, exit 2027-03-24, checked 2026-12-24, cost +3
+//! B Os 6502): blocks of different loops are never merged
+//! ([`TailMergeFunction:: loop_header`], checked first in `profitable` where
+//! the pin checks EH scopes). The pin merges them and relies on
+//! `MachineBlockPlacement:: rotateLoop`
 //! ([MachineBlockPlacement.cpp#L2423](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineBlockPlacement.cpp#L2423))
 //! to put the loop's test back at the bottom; for a loop with one entry and
 //! one exit its `FallThrough2Top >= ExitFreq` ties and nothing rotates, so a

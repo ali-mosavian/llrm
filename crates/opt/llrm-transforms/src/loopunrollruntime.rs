@@ -798,7 +798,13 @@ fn connect_epilog(
     };
     let call = env
         .function
-        .create_instruction(Opcode::Call(Box::new(info)), void_ty, vec![not_null2, target], Flags::default(), None);
+        .create_instruction(
+            Opcode::Call(llrm_mir::opcode::Shared::new(info)),
+            void_ty,
+            vec![not_null2, target],
+            Flags::default(),
+            None,
+        );
     env.function.insert(call, Position::Before(at)).expect("a placed call");
 }
 

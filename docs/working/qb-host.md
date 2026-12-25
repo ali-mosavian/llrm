@@ -14,7 +14,7 @@ runtime/qb/                portable runtime; touches the machine only through ru
   dev/interface.toml       the device ops: text, graphics (gd_*), keyboard, sound, timer, printer
   dev/dev.h gfxdev.h       their prototypes
   dev/dos/{m16,m32}        BIOS, VGA, speaker, clock (moved from runtime/qb/dos; same objects)
-  dev/host/                video.c (framebuffer, palette, gd_*, dev_text_*), tick.c, vgadata.c (font, palettes)
+  dev/host/                video.c (framebuffer, palette, gd_*, dev_text_*), tick.c, keys.c (key queue), vgadata.c (font, palettes)
   dev/headless/            scripted keys, tone log, virtual clock, PPM dump (tests)
   dev/sdl/                 present (window), input (events to keys), audio, sync (flush points), dev.c, host.c (main)
   posix/                   host platform glue: platform.h, xi.h, ad, block, startup, mathops, paintq

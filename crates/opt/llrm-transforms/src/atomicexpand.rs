@@ -130,7 +130,7 @@ pub fn expanded(
             tail: Tail::default(),
         };
         let swap = function.create_instruction(
-            Opcode::Call(Box::new(call_info)),
+            Opcode::Call(llrm_mir::opcode::Shared::new(call_info)),
             pair,
             vec![pointer, loaded, new, callee],
             Flags::default(),

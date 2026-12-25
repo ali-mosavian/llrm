@@ -563,6 +563,28 @@ fn a_store_tree_with_an_unprofitable_subtree_is_trimmed_not_dropped() {
     assert!(text.contains("store <2 x double>"), "{text}");
 }
 
+/// `((s * y ^ t) + s) & u ...`: the product is trimmed to a gather, and the
+/// load of `s`, made for it, went with it though the sum reads it too. The sum
+/// then read `u`'s load (arm64 -O2, silently), or an entry past the end (a
+/// panic). The pin prices a gather of `s`'s lanes for the sum, whose loads
+/// are then a vector of their own.
+#[test]
+fn the_sum_over_a_trimmed_product_still_reads_the_products_load() {
+    let text = run(include_str!("../tests/slp/trim_shared_load.ll"));
+    let sum = text.lines().find(|line| line.contains("add <2 x i64>")).expect("the tree pays");
+    let read = sum.rsplit(", ").next().expect("two operands");
+    let made = text.lines().find(|line| line.trim_start().starts_with(&format!("{read} ="))).expect("a definition");
+    assert!(made.contains("load <2 x i64>, ptr %s,"), "as the pin: {text}");
+}
+
+/// The same with less above the sum: with that gather the trimmed tree costs
+/// 1, the whole one 8, and the pin leaves both scalar.
+#[test]
+fn a_trimmed_tree_pays_for_the_gather_a_kept_entry_needs() {
+    let text = run(include_str!("../tests/slp/trim_shared_load_dropped.ll"));
+    assert!(!text.contains("<2 x i64>"), "{text}");
+}
+
 /// A phi tree whose loop is laid out with its latch before the block that
 /// computes the lanes the latch reads: with the one-block lift it panicked
 /// (`a tree scalar: instruction 14's result still has 1 users`), the scalars
