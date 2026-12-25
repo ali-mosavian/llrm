@@ -64,10 +64,14 @@ def test_a_file_reads_in_chunks_a_created_file_keeps_what_was_written_and_handle
     assert files.call(uc, "vs_close", [reader, 0, 0, 0]) == 0 and files.summary()["written"]["OUT"][0] == 3 and bytes(files.stdout) == b"xy"
 
 
-def test_grep_is_fed_the_cut_the_default_bench_times_and_checked_against_its_ci_answer():
-    """Fed all 10 MB it would reach the 300M-instruction cap, and `grep.out` is the answer for the whole file, not the cut."""
+def test_a_program_with_a_cut_is_fed_it_and_checked_against_its_ci_answer():
+    """Fed all 10 MB, grep would reach the 300M-instruction cap. stft_fixed was fed the whole signal and checked against the cut's answer: every compiler's cell read ok=False."""
     stdin = ioenv.inputs(harness.BENCH / "grep" / "grep.c")[1]
-    assert len(stdin) == 1048576 and harness.expected_file("grep").name == "grep.ci.out" and harness.expected_file("stft_fixed").name == "stft_fixed.out"
+    assert len(stdin) == 1048576 and harness.expected_file("grep").name == "grep.ci.out"
+    files = ioenv.inputs(harness.BENCH / "stft_fixed" / "stft_fixed.c")[0]
+    assert len(files["SIGNAL"]) == 16384 and harness.expected_file("stft_fixed").name == "stft_fixed.ci.out"
+    files = ioenv.inputs(harness.BENCH / "stft_single" / "stft_single.c")[0]
+    assert len(files["SIGNAL"]) == 131072 and harness.expected_file("stft_single").name == "stft_single.out"
 
 
 @pytest.fixture(scope="module")
@@ -133,4 +137,5 @@ def test_x87_code_runs_in_extended_precision_as_a_process_starts(fib_built):
     link = subprocess.run(["ld", "-m", linkrecipe.ld_emulation("x86-m32"), "-static", "-e", "0", "-Ttext=0x10000", f"--just-symbols={fib_built / 'stub.elf'}", "-o",
                            str(fib_built / "b" / "xprec.gccO1.elf"), str(fib_built / "b" / "xprec.gccO1.o")], capture_output=True, text=True)
     assert link.returncode == 0, link.stderr
+    harness.record_elf(fib_built / "b" / "xprec.gccO1.elf")
     assert harness.run("xprec", "gccO1")["reports"] == [1000]

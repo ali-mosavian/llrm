@@ -47,13 +47,9 @@ import sizes  # noqa: E402
 LLRM = llrmbin.bin_dir() / "llrm-cc"   # where cargo put it; build.sh and ctime.py use the same
 
 
-def cc_env(bits=32):
-    """The environment to run `LLRM` in: the caller's, with what llrm-cc needs. LLRM_CLANG_M16 is for 16-bit compiles
-    only: a 32-bit one given it refuses its clang as not the pinned one."""
-    env = {**os.environ, **llrmbin.cc_environment()}
-    if bits != 16:
-        env.pop("LLRM_CLANG_M16", None)
-    return env
+def cc_env():
+    """The environment to run `LLRM` in: the caller's, with what llrm-cc needs."""
+    return {**os.environ, **llrmbin.cc_environment()}
 
 
 STUB, SENT, STACK_TOP, MEM = 0x8000, 0x7000, 0x7F0000, 0x800000
@@ -537,13 +533,23 @@ def fresh_stub():
     return built
 
 
+def object_digest(elf):
+    """What the object beside the image `elf` says now."""
+    import hashlib
+    return hashlib.sha256(elf.with_suffix(".o").read_bytes()).hexdigest()
+
+
+def record_elf(elf):
+    """Say which object the image `elf` was linked from, as build.sh does; the tests that link one do."""
+    elf.with_suffix(".elf.src").write_text(object_digest(elf))
+
+
 def fresh_elf(prog, variant):
     """The linked image of `variant`, if build.sh linked it from the object now beside it: it does not relink an object
     overwritten later, and the stale image ran as if it were the new code (x_fir, x_spill_store_order, 2026-11-16)."""
-    import hashlib
     elf = OUT / "b" / f"{prog}.{variant}.elf"
     obj, record = elf.with_suffix(".o"), elf.with_suffix(".elf.src")
-    assert record.exists() and obj.exists() and record.read_text() == hashlib.sha256(obj.read_bytes()).hexdigest(), \
+    assert record.exists() and obj.exists() and record.read_text() == object_digest(elf), \
         f"{elf} was not built from {obj}: relink it (build.sh)"
     return elf
 

@@ -60,11 +60,11 @@ pub(crate) fn stored_bytes(length: i64) -> i64 {
 /// `limit` operations. A last operation wider than the bytes left overlaps the
 /// one before it.
 ///
-/// DEVIATE MEMCPY-EXACT-TAIL (owner x87, exit 2026-12-31): the pin overlaps
-/// only where the next narrower type cannot cover the rest (`NewVTSize <
-/// Size`); with `exact_tail` it also overlaps where that type covers it
-/// exactly (6 bytes: `i32` at 0 and 2, not `i32` and `i16`), so a later load
-/// straddling the split still forwards from one store.
+/// DEVIATE MEMCPY-EXACT-TAIL (owner x87, exit 2027-03-24, checked 2026-12-24):
+/// the pin overlaps only where the next narrower type cannot cover the rest
+/// (`NewVTSize < Size`); with `exact_tail` it also overlaps where that type
+/// covers it exactly (6 bytes: `i32` at 0 and 2, not `i32` and `i16`), so a
+/// later load straddling the split still forwards from one store.
 pub(crate) fn inline_widths(
     size: u64,
     widest: u64,

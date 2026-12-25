@@ -75,7 +75,7 @@ outline = 1
 # The runtime families a module chooses an entry of at size (-Os, -Oz), in this order, each on the texts the earlier
 # ones left: the texts calling one of `calls` are written again with the choices `set` made and `clear` unmade, and
 # the module keeps the variant of fewer bytes, routines linked counted, clocks breaking a tie (`trial::chooses_at_size`,
-# `select::variant_chosen_at_size`). DEVIATE 6502-RT-VARIANT-OS (owner x87-cordic-2, exit 2026-12-31): the pin's runtime
+# `select::variant_chosen_at_size`). DEVIATE 6502-RT-VARIANT-OS (owner x87, exit 2027-03-24, checked 2026-12-24): the pin's runtime
 # has one entry a routine.
 [[size_variant]]
 # The long divisions: the compact 32-step walk, or the speed family with the small wide path (stops at the

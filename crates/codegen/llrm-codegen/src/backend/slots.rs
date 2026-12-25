@@ -75,7 +75,7 @@ pub(crate) fn heaviest_first(
     sorted
 }
 
-/// DEVIATE SLOTS-LOOPWIDTH (owner greedy-subreg, exit 2026-12-31; keep with
+/// DEVIATE SLOTS-LOOPWIDTH (owner greedy-subreg, exit 2027-03-24; keep with
 /// the rows below, or drop): whether the slot at hand may hold
 /// `home`. A slot shares with a slot of its own kind (scratch or spill); with
 /// the width rule on, only with one as wide, or where neither is held in a
