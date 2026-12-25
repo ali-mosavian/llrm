@@ -2131,8 +2131,7 @@ fn a_long_long_divide_and_remainder_of_the_same_operands_are_one_call() {
     };
     for (ops, pair, other) in [(["udiv", "urem"], "divmddi4", "__udivdi3"), (["sdiv", "srem"], "divmddi4", "__divdi3")]
     {
-        // the routine's family (speed or size) is the module price's: a long
-        // long divide is priced by relative regret
+        // the routine's family (speed or size) is the module price's
         for (attr, level) in [("", Level::O2), ("optsize", Level::Os), ("", Level::O1)] {
             let ir = format!("target datalayout = \"{DATALAYOUT}\"\n{}", body(attr, ops));
             let out = text(&ir, "f", 0, &Request::new(level)).unwrap_or_else(|why| panic!("{why}"));
