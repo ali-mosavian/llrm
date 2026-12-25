@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 
 use llrm_codegen::backend::registerinfo::RegId;
 use llrm_codegen::backend::selectiondag::chain_combine::AliasOracle;
-use llrm_codegen::backend::selectiondag::dag_combiner::{BooleanCompare, CombineHooks, CombineLevel, DagCombiner};
+use llrm_codegen::backend::selectiondag::dag_combiner::{CombineHooks, CombineLevel, DagCombiner};
 use llrm_codegen::backend::selectiondag::dag_select::do_instruction_selection_with;
 use llrm_codegen::backend::selectiondag::dagisel_adapter::{DagisAdapter, PinRegisters};
 use llrm_codegen::backend::selectiondag::function_lowering::FunctionLoweringInfo;
@@ -131,14 +131,6 @@ pub enum Refusal {
 struct WasmCombines;
 
 impl CombineHooks for WasmCombines {
-    /// DEVIATE WASM-BOOL-COMPARE (owner wasm, exit 2027-03-31): the pin folds.
-    /// Measured 2026-12-24 over `tests/run/c` and `bench` at -O1 to -O3 and
-    /// -Os, the pin's fold against this: one object differs,
-    /// `mem_length_boundaries_m32.c` -Os, +8 B.
-    fn simplify_boolean_compare(&self) -> BooleanCompare {
-        BooleanCompare::Never
-    }
-
     /// `visitFREEZE` pushes a freeze to the operands the pin cannot prove
     /// defined, so the freeze `narrowSDivSRem` leaves on a byte does not hide
     /// its sign bits from `sext_inreg` (`div8_os` -O3 kept one per iteration).
