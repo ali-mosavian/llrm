@@ -4,7 +4,9 @@
 
 use llrm_spike_mf::mfunc::{Block, Inst, Kind, MFunction, Operand, Reg};
 use llrm_spike_mf::regalloc::Assignment;
-use llrm_z80::compile::{frameless_slots_are_a_stack, nest_reloads, slots_are_a_stack, stack_slot_report_by};
+use llrm_z80::compile::{
+    frameless_slots_are_a_stack, nest_reloads, sink_spills, slots_are_a_stack, stack_slot_report_by, take_slot_analyses,
+};
 use llrm_z80::reg;
 use llrm_z80::regalloc::Class;
 
@@ -203,4 +205,24 @@ fn words_saved_in_order_and_read_in_order_are_read_in_reverse_so_both_pop() {
     assert!(nest_reloads(&mut f, &Assignment(Vec::new())));
     let nested = stack_slot_report_by(&mut f, &Assignment(Vec::new()), false, false);
     assert_eq!(nested.pushed, [0, 1]);
+}
+
+/// Slot 1 is read and never saved, so a slot stays in the frame and the sunk
+/// spill goes back. The function as it was before the move had its report made
+/// too, for nothing: 3% of a compile went to the reports of `sink_spills`.
+#[test]
+fn a_sunk_spill_that_leaves_a_slot_in_the_frame_costs_one_report() {
+    let read = |slot, into| Inst::new(Kind::Op("RELOAD16"), vec![Operand::Def(Reg::Phys(into)), Operand::Frame(slot)]);
+    let insts = vec![
+        Inst::new(Kind::Op("SPILL16"), vec![Operand::Frame(0), Operand::Use(Reg::Phys(reg::BC))]),
+        read(1, reg::DE),
+        Inst::new(Kind::Op("DEF"), vec![Operand::Def(Reg::Phys(reg::BC)), Operand::Imm(0)]),
+        read(0, reg::BC),
+    ];
+    let mut f: MFunction<Class> = MFunction::new("f");
+    f.blocks = vec![Block { id: 0, insts: insts.clone(), phis: Vec::new() }];
+    take_slot_analyses();
+    assert!(!sink_spills(&mut f, &Assignment(Vec::new())));
+    assert_eq!(take_slot_analyses().0, 1);
+    assert_eq!(f.blocks[0].insts, insts, "the spill is back where it was");
 }

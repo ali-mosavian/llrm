@@ -90,7 +90,7 @@ pub fn prepare(
     Ok(Prepared { selections, alternatives, sources, level: request.level })
 }
 
-type SelectionKey = (String, Vec<(String, String)>);
+type SelectionKey = (String, &'static str);
 
 /// Each function selected with the DAG scheduled by `Source` and by `ILP`.
 type Selections = std::rc::Rc<
@@ -166,9 +166,6 @@ fn keep_data_text(
 /// What a compile of `ir` reads besides the text: the request and the LLRM_ and
 /// Z80_ switches of the environment.
 fn selection_key(request: &Request) -> SelectionKey {
-    let mut environment: Vec<(String, String)> =
-        std::env::vars().filter(|(name, _)| name.starts_with("LLRM_") || name.starts_with("Z80_")).collect();
-    environment.sort();
     (
         format!(
             "{:?}",
@@ -185,7 +182,7 @@ fn selection_key(request: &Request) -> SelectionKey {
                 request.lsr_alternate
             )
         ),
-        environment,
+        environment(),
     )
 }
 
@@ -982,7 +979,7 @@ fn price_now(
     let (function, assignment, slots, reads, frequencies) = one;
     let lines = finish(function, assignment, 0, slots, reads.clone());
     let kept = frequencies.as_ref().map(|own| expand::replace_frequencies(own.clone()));
-    let price = lines.ok().map(|lines| expand::price_emitted(&lines, !matches!(level, Level::Os | Level::Oz)));
+    let price = lines.ok().map(|lines| expand::price_finished(lines, !matches!(level, Level::Os | Level::Oz)));
     if let Some(kept) = kept {
         expand::replace_frequencies(kept);
     }
@@ -1755,18 +1752,29 @@ fn write_ambient_state(both: &mut Both) {
     write_ambient_state_but_pinned(both);
 }
 
+/// The switches of the environment, as text. They are those the process
+/// started with (`llrm_support::env_set`), so they are read once: a key is made
+/// for every price.
+fn environment() -> &'static str {
+    static SWITCHES: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let mut switches: Vec<(String, String)> =
+            std::env::vars().filter(|(name, _)| name.starts_with("LLRM_") || name.starts_with("Z80_")).collect();
+        switches.sort();
+        format!("{switches:?}")
+    });
+    &SWITCHES
+}
+
 /// [`write_ambient_state`] without the pinned copy mode.
 fn write_ambient_state_but_pinned(both: &mut Both) {
     use std::fmt::Write;
-    let mut environment: Vec<(String, String)> =
-        std::env::vars().filter(|(name, _)| name.starts_with("LLRM_") || name.starts_with("Z80_")).collect();
-    environment.sort();
+    let environment = environment();
     let mut frequencies: Vec<(u32, u64)> =
         expand::frequencies().into_iter().map(|(id, one)| (id, one.to_bits())).collect();
     frequencies.sort_unstable();
     let _ = write!(
         both,
-        "{}|{}|{}|{}|{}|{}|{}|{}|{environment:?}|{frequencies:?}|",
+        "{}|{}|{}|{}|{}|{}|{}|{}|{environment}|{frequencies:?}|",
         crate::regalloc::NO_FOLD.with(|one| one.get()),
         LOOPS_FOLDED.with(|one| one.get()),
         HOT_LOOP_FOLD.with(|one| one.get()),
@@ -3056,10 +3064,9 @@ pub fn nest_reloads(
     };
     let pushed =
         |function: &MFunction| stack_slot_report_by(&mut function.clone(), assignment, true, false).pushed.len();
-    let before = function.clone();
+    let mut before = None;
     let mut stored_at = std::collections::BTreeMap::new();
     let mut now = 0usize;
-    let mut reordered = false;
     for b in 0..function.blocks.len() {
         let mut at = 0;
         while at < function.blocks[b].insts.len() {
@@ -3089,8 +3096,8 @@ pub fn nest_reloads(
                     std::cmp::Reverse(reload(inst).map_or(0, |(_, slot)| stored_at.get(&slot).copied().unwrap_or(0)))
                 });
                 if sorted != insts[at..end] {
+                    before.get_or_insert_with(|| function.clone());
                     function.blocks[b].insts.splice(at..end, sorted);
-                    reordered = true;
                 }
             }
             now += end - at;
@@ -3099,7 +3106,8 @@ pub fn nest_reloads(
     }
     // one report for the function, not one per run: a slot read from many
     // places comes back to the stack only where every one of them is nested
-    if reordered && pushed(function) > pushed(&before) {
+    let Some(before) = before else { return false };
+    if pushed(function) > pushed(&before) {
         return true;
     }
     *function = before;
@@ -3122,11 +3130,11 @@ pub fn sink_spills(
         Reg::Phys(id) => id,
     };
     let report = |function: &MFunction| stack_slot_report_by(&mut function.clone(), assignment, true, false);
-    let before = function.clone();
-    let mut moved = false;
-    for block in &mut function.blocks {
+    let mut before = None;
+    for b in 0..function.blocks.len() {
         let mut at = 0;
-        while at < block.insts.len() {
+        while at < function.blocks[b].insts.len() {
+            let block = &function.blocks[b];
             let (Kind::Op("SPILL8" | "SPILL16"), [Operand::Frame(slot), Operand::Use(source)]) =
                 (block.insts[at].kind, &block.insts[at].operands[..])
             else {
@@ -3160,9 +3168,8 @@ pub fn sink_spills(
             }
             match last {
                 Some(last) => {
-                    let spill = block.insts.remove(at);
-                    block.insts.insert(last, spill);
-                    moved = true;
+                    before.get_or_insert_with(|| function.clone());
+                    function.blocks[b].insts[at..=last].rotate_left(1);
                 }
                 None => at += 1,
             }
@@ -3171,11 +3178,10 @@ pub fn sink_spills(
     // only where every slot is then a push and a pop: with a frame that stays,
     // the price's loop weights took the sunk variant for the cheaper one where
     // the hot slots had gone to the frame (tile -O1: +55% T for 2 B)
-    if moved {
-        let (now, then) = (report(function), report(&before));
-        if now.refused.is_empty() && now.pushed.len() > then.pushed.len() {
-            return true;
-        }
+    let Some(before) = before else { return false };
+    let now = report(function);
+    if now.refused.is_empty() && now.pushed.len() > report(&before).pushed.len() {
+        return true;
     }
     *function = before;
     false
