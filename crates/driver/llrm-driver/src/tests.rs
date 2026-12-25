@@ -7801,6 +7801,23 @@ fn a_shuffle_of_a_mask_is_promoted_with_its_inputs_at_m64() {
     assert!(!llrm_codegen::backend::masm::text(&built).unwrap().is_empty());
 }
 
+/// One condition that chooses between two float vectors was refused
+/// (`CannotSelect("Select")`), between two integer vectors it was not.
+#[test]
+fn a_scalar_condition_chooses_between_vectors_of_every_type_at_m64() {
+    for vector in ["<16 x i8>", "<8 x i16>", "<4 x i32>", "<2 x i64>", "<4 x float>", "<2 x double>"] {
+        let text = format!(
+            "target datalayout = \"@m64-datalayout@\"\n\
+             target triple = \"x86_64-unknown-linux-gnu\"\n\
+             define {vector} @f(i32 %n, {vector} %a, {vector} %b) {{\n  %c = icmp sgt i32 %n, 1\n\
+             \x20 %r = select i1 %c, {vector} %a, {vector} %b\n  ret {vector} %r\n}}\n"
+        );
+        let (built, _) = compiled(&flags(&["-m64", "-O2"]), &text, "f").unwrap_or_else(|why| panic!("{vector}: {why}"));
+        let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+        assert!(listing.contains("cmp") && listing.contains("xmm1"), "{vector}: {listing}");
+    }
+}
+
 /// x86-m64 -O2: a vector compare against a constant, made again in each block
 /// that reads one lane of it (CodeGenPrepare's `sinkCmpExpression`), stayed one
 /// `pcmpgtb [const]` per block: the folded constant-pool load was not an
@@ -7828,6 +7845,29 @@ fn a_vector_compare_against_a_constant_is_made_once_across_blocks_at_m64() {
     let listing = llrm_codegen::backend::masm::text(&built).unwrap();
     let compares = listing.lines().filter(|line| line.trim_start().starts_with("pcmpgtb")).count();
     assert_eq!(compares, 1, "one compare per lane block: {listing}");
+}
+
+/// `a = y - y; (a + a) * y + a` read xmm1, which nothing sets, from -O1 to
+/// -Os: the copy of `a` was dropped and its product renamed though `a` is read
+/// again. A vector register has no lanes, and no lanes read as dead ones.
+#[test]
+fn a_float_read_again_keeps_its_register_at_m64() {
+    let text = "target datalayout = \"@m64-datalayout@\"\n\
+                target triple = \"x86_64-unknown-linux-gnu\"\n\
+                define float @f(float %y) {\n  %a = fsub float %y, %y\n  %b = fadd float %a, %a\n\
+                \x20 %c = fmul float %b, %y\n  %d = fadd float %c, %a\n  ret float %d\n}\n";
+    let (built, _) = compiled(&flags(&["-m64", "-O2"]), text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    let mut set = vec!["xmm0"];
+    let mut read = 0;
+    for line in listing.lines() {
+        let Some((to, from)) = line.split_once(',') else { continue };
+        let Some(to) = to.split_whitespace().last().filter(|to| to.starts_with("xmm")) else { continue };
+        assert!(set.contains(&from.trim()), "{from} is read and never set:\n{listing}");
+        read += 1;
+        set.push(to);
+    }
+    assert!(read >= 4, "{listing}");
 }
 
 /// `udiv`/`urem` of an `i32` by 19 (a ring buffer's `(i + 1) % 19`) was the

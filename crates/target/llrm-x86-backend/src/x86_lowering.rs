@@ -2077,10 +2077,11 @@ fn lower_select(
     let vt = dag.value_type(node);
     // A vector with a scalar condition is a `CMOV` of the whole register
     // (`CMOV_VR128`).
-    let sse_vector = matches!(
-        vt,
-        EVT::Simple(MVT::V16I8 | MVT::V8I16 | MVT::V4I32 | MVT::V2I64)
-    );
+    let sse_vector =
+        matches!(
+            vt,
+            EVT::Simple(MVT::V16I8 | MVT::V8I16 | MVT::V4I32 | MVT::V2I64 | MVT::V4F32 | MVT::V2F64)
+        );
     if !vt.is_integer() && !vt.is_floating_point() && !sse_vector {
         return None;
     }

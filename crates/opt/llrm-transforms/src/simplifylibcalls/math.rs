@@ -100,7 +100,7 @@ fn call_before(
         tail,
     };
     operands.push(callee);
-    place(unit, site, Opcode::Call(Box::new(info)), ty, operands, flags)
+    place(unit, site, Opcode::Call(llrm_mir::opcode::Shared::new(info)), ty, operands, flags)
 }
 
 /// `B.CreateIntrinsic(name, overloads, args)` with the flags `flags`.

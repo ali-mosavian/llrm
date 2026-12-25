@@ -176,8 +176,7 @@ fn optimize_sqrt(
     unit.function.insert(libcall, Position::Before(end)).expect("a placed call");
     // This call no longer touches memory, so the back end may use the
     // instruction.
-    if let Opcode::Call(info) = unit.function.instruction(call).opcode.clone() {
-        let mut info = *info;
+    if let Opcode::Call(mut info) = unit.function.instruction(call).opcode.clone() {
         // The facts that state what the call touches go by the fact table; the
         // older spellings of a narrower effect are not facts and go by
         // name.
@@ -194,7 +193,7 @@ fn optimize_sqrt(
             )
         });
         info.attrs.push(Attribute::Memory(vec![(None, "none".to_owned())]));
-        unit.function.set_opcode(call, Opcode::Call(Box::new(info)));
+        unit.function.set_opcode(call, Opcode::Call(info));
     }
     let zero = Operand::Constant(unit.context.constant(Constant { ty, kind: ConstantKind::float_zero(kind) }));
     let argument = unit.function.instruction(call).operands[0];

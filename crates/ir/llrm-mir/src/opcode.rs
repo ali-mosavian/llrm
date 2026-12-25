@@ -2,6 +2,7 @@
 
 use std::cmp::Ordering;
 
+pub use crate::shared::Shared;
 use crate::types::TypeId;
 
 /// LLVM's `AtomicOrdering` (`unordered` and `not_atomic` aside: a plain access
@@ -1011,7 +1012,7 @@ pub enum Opcode {
     Br,
     Switch,
     IndirectBr,
-    Invoke(Box<CallInfo>),
+    Invoke(Shared<CallInfo>),
     Resume,
     Unreachable,
     FNeg,
@@ -1063,7 +1064,7 @@ pub enum Opcode {
     /// list; the target's `VAARG` legalization says how.
     VaArg,
     Freeze,
-    Call(Box<CallInfo>),
+    Call(Shared<CallInfo>),
     LandingPad {
         cleanup: bool,
         clauses: Vec<Clause>,
@@ -1203,7 +1204,7 @@ mod tests {
     #[test]
     fn opcode_equality_compares_the_variant_and_its_payload() {
         let info = || {
-            Box::new(CallInfo {
+            Shared::new(CallInfo {
                 function_type: crate::context::Context::default().types.void(),
                 calling_convention: 0,
                 return_attrs: Vec::new(),
