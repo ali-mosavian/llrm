@@ -33,3 +33,19 @@ fn a_branch_on_a_compare_of_a_compare_is_the_compare() {
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("i32.gt_u"), "{text}");
 }
+
+/// A branch on an overflow bit was a compare of the compare: `i32.lt_u;
+/// i32.const 1; i32.ne`, 14 instructions where the pin has 12.
+#[test]
+fn a_branch_on_an_overflow_bit_is_one_compare() {
+    let ir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ir/brcond_overflow.ll");
+    let out = Command::new(env!("CARGO_BIN_EXE_llrm-wasm-llc"))
+        .env("LLRM_WASM_BACKEND_ONLY", "1")
+        .args(["-S", "-o", "-"])
+        .arg(ir)
+        .output()
+        .expect("llrm-wasm-llc");
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("i32.ge_u") && !text.contains("i32.ne"), "{text}");
+}
