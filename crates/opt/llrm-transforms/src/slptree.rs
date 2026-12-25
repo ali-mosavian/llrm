@@ -3178,6 +3178,67 @@ enum Where {
     End(InstId),
 }
 
+impl Where {
+    fn inst(self) -> InstId {
+        match self {
+            Where::After(inst) | Where::End(inst) => inst,
+        }
+    }
+}
+
+/// The scalar of `entry` that stands last.
+fn last_scalar(
+    entry: &Entry,
+    position: &IdMap<InstId, usize>,
+) -> InstId {
+    *entry.insts.iter().max_by_key(|inst| position[*inst]).expect("a bundle")
+}
+
+/// Where the gather `at` is built: right before the first bundle that reads
+/// it. An entry trimmed to a gather can have several, in more than one block:
+/// then the first in the block of its lanes, which comes before the others, or
+/// the end of that block.
+fn gather_place(
+    function: &Function,
+    tree: &Tree,
+    at: usize,
+    position: &IdMap<InstId, usize>,
+) -> Where {
+    let mut places: Vec<Where> = Vec::new();
+    for user in tree.entries.iter().filter(|one| one.operands.contains(&at)) {
+        if user.kind == Kind::Phi {
+            // A phi's operand is made at the end of its edge's block.
+            let edges = user.operands.iter().zip(&user.blocks).filter(|(one, _)| **one == at);
+            places.extend(edges.map(|(_, block)| Where::End(function.terminator(*block).expect("a terminated block"))));
+        } else {
+            // A user's vector stands after its last scalar: the gather stands
+            // there too, before the user, after every lane it reads.
+            places.push(Where::After(last_scalar(user, position)));
+        }
+    }
+    let block = |place: &Where| function.parent(place.inst()).expect("a placed reader");
+    if places.iter().any(|place| block(place) != block(&places[0])) {
+        let mut homes = tree
+            .entries[at]
+            .lanes
+            .iter()
+            .filter_map(
+                |lane| match lane {
+                    Operand::Value(value) => match function.value(*value).def {
+                        ValueDef::Instruction(inst) => function.parent(inst),
+                        _ => None,
+                    },
+                    _ => None,
+                },
+            );
+        let home = homes.next().expect("a trimmed bundle's lanes are instructions");
+        assert!(homes.all(|block| block == home), "a bundle's lanes, the copyable ones too, stand in one block");
+        places.retain(|place| block(place) == home);
+        places.push(Where::End(function.terminator(home).expect("a terminated block")));
+    }
+    places.into_iter().min_by_key(|place| position[&place.inst()]).expect("a user")
+}
+
 /// The last phi of `block`: where the instructions that read the vector phis
 /// begin.
 fn last_phi(
@@ -3297,7 +3358,7 @@ pub(crate) fn emit(
 ) {
     let standing_position = standing(function, 0, || positions(function));
     let position = &*standing_position;
-    let last_of = |entry: &Entry| *entry.insts.iter().max_by_key(|inst| position[*inst]).expect("a bundle");
+    let last_of = |entry: &Entry| last_scalar(entry, position);
     let mut placer = Placer::default();
     // The vector of each entry, children first.
     let mut vectors: Vec<Option<Operand>> = vec![None; tree.entries.len()];
@@ -3358,20 +3419,8 @@ pub(crate) fn emit(
         let made = match &entry.kind {
             Kind::Extract(source) => Some(reused(context, function, &mut placer, last_of(entry), entry, *source)),
             Kind::Gather => {
-                // Built right before the bundle that reads it.
                 let source = entry.source.map(|source| vectors[source].expect("a source made first"));
-                let user = tree.entries.iter().position(|one| one.operands.contains(&at)).expect("a user");
-                let place = if tree.entries[user].kind == Kind::Phi {
-                    // A phi's operand is made at the end of its edge's block.
-                    let edge = tree.entries[user].operands.iter().position(|one| *one == at).expect("an operand");
-                    let block = tree.entries[user].blocks[edge];
-                    Where::End(function.terminator(block).expect("a terminated block"))
-                } else {
-                    // A user's vector stands after its last scalar: the gather
-                    // stands there too, before the user, after every lane it
-                    // reads.
-                    Where::After(last_of(&tree.entries[user]))
-                };
+                let place = gather_place(function, tree, at, position);
                 match source {
                     Some(source) => {
                         Some(shuffled(context, function, &mut placer, place, entry, source, None, &masks[at]))
