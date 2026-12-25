@@ -1175,8 +1175,11 @@ fn should_full_unroll(
             (!refuses_nest(run, lp)).then_some(limit)
         };
         let held = trial_size(run, se, analyzed, lp, eph, full_unroll_trip_count, unrolled_size, up);
-        if bar.is_some_and(|bar| held < u64::from(bar)) {
+        if bar.is_some_and(|bar| held < u64::from(bar)) && !trial::size_refused(held) {
             why(run, lp, "trial unroll");
+            if let Some(name) = function_name(run) {
+                trial::note_taken(name, held, !lp.is_innermost());
+            }
             return Some(full_unroll_trip_count);
         }
     }
@@ -1449,6 +1452,11 @@ fn analyzed_trial_size(
     }
 }
 
+/// The name of the function the pass runs on.
+fn function_name<'r>(run: &'r Run<'_>) -> Option<&'r str> {
+    run.this.and_then(|this| run.globals[this.0 as usize].name.as_deref())
+}
+
 /// DEVIATE UNROLL-TRIAL: a loop the walk refused is noted for the trial that
 /// follows it.
 fn note_for_trial(
@@ -1474,9 +1482,9 @@ fn note_for_trial(
         run.tti.unroll_trial_threshold()
     };
     if trial::active().is_none()
-        && let (Some(limit), Some(this)) = (threshold, run.this)
+        && let Some(limit) = threshold
         && unrolled_size < u64::from(limit)
-        && let Some(name) = run.globals[this.0 as usize].name.as_deref()
+        && let Some(name) = function_name(run)
     {
         trial::note(name, unrolled_size, !lp.is_innermost());
         if !lp.is_innermost() {
