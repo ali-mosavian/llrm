@@ -20,14 +20,24 @@ fn unrolled_at(
     opt_level: u32,
     slots: Option<u32>,
 ) -> bool {
+    let tuning =
+        slots.map(|slots| llrm_mir::target::Tuning { x87_stack_slots: Some(slots), ..llrm_mir::target::Tuning::PIN });
+    unrolled_tuned(module, opt_level, tuning)
+}
+
+/// `unrolled` at `-O{opt_level}`, with the target description's `tuning` where
+/// given.
+fn unrolled_tuned(
+    module: &mut Module,
+    opt_level: u32,
+    tuning: Option<llrm_mir::target::Tuning>,
+) -> bool {
     let (context, function) = module.function_mut("f").expect("@f");
     crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(module).expect("closes");
     let tti = X86::of_cpu("i486").expect("a cpu");
-    let tti = match slots {
-        Some(slots) => {
-            tti.with_tuning(llrm_mir::target::Tuning { x87_stack_slots: Some(slots), ..llrm_mir::target::Tuning::PIN })
-        }
+    let tti = match tuning {
+        Some(tuning) => tti.with_tuning(tuning),
         None => tti,
     };
     let options = Options {
@@ -2307,4 +2317,48 @@ done:
     assert!(!priced.is_empty(), "premise: the unroll was not priced: {}", printed(&module));
     let calls = printed(&module).matches("call void").count();
     assert_eq!(calls, 8, "{priced:?}\n{}", printed(&module));
+}
+
+/// The price of arrays held on the x87 stack solved the liveness of the whole
+/// function for every loop, those that forward no array and hold nothing too:
+/// 777 of the 954 Minstr full unrolling took over 128 loops.
+#[test]
+fn test_a_loop_that_forwards_no_array_solves_no_liveness_for_the_x87_stack() {
+    let solves = |text: &str| {
+        let tuning = llrm_mir::target::Tuning {
+            x87_stack_slots: Some(8),
+            unroll_promotion_fits_x87_stack: true,
+            unroll_milliclocks_per_byte: 250,
+            ..llrm_mir::target::Tuning::PIN
+        };
+        let mut module = parsed(text);
+        let before = llrm_analysis::liveness::solves();
+        unrolled_tuned(&mut module, 2, Some(tuning));
+        llrm_analysis::liveness::solves() - before
+    };
+    let forwards = "define float @f(float %x) {
+b0:
+  %acc = alloca [4 x float], align 4
+  call void @llvm.memset.p0.i16(ptr %acc, i8 0, i16 16, i1 false)
+  br label %b1
+
+b1:
+  %i = phi i16 [ 0, %b0 ], [ %next, %b1 ]
+  %q = getelementptr inbounds float, ptr %acc, i16 %i
+  %old = load float, ptr %q
+  %new = fadd float %old, %x
+  store float %new, ptr %q
+  %next = add i16 %i, 1
+  %go = icmp slt i16 %next, 4
+  br i1 %go, label %b1, label %b2
+
+b2:
+  %last = getelementptr inbounds float, ptr %acc, i16 3
+  %r = load float, ptr %last
+  ret float %r
+}
+declare void @llvm.memset.p0.i16(ptr, i8, i16, i1)
+";
+    assert!(solves(forwards) > 0, "premise: an array the trips forward is priced");
+    assert_eq!(solves(&counted(12)), 0);
 }

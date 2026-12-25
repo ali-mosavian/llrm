@@ -127,6 +127,10 @@ struct Entry {
     insts: Vec<InstId>,
     /// The entry of each operand, in the order the lanes are read.
     operands: Vec<usize>,
+    /// `UserTreeIndex`: the entry this one was made for (none: a root). An
+    /// entry of the same scalars reads its vector too, where the pin's has a
+    /// gather that costs nothing.
+    user: Option<usize>,
     /// The type of one lane (a compare's is `i1`).
     lane_ty: TypeId,
     /// `ReuseShuffleIndices`: `lanes` are the distinct scalars and the entry's
@@ -341,6 +345,7 @@ impl Builder<'_, '_, '_> {
                 lanes,
                 insts: Vec::new(),
                 operands: Vec::new(),
+                user: None,
                 lane_ty,
                 reuse: Vec::new(),
                 blocks: Vec::new(),
@@ -373,6 +378,7 @@ impl Builder<'_, '_, '_> {
             lanes,
             insts: Vec::new(),
             operands: Vec::new(),
+            user: None,
             lane_ty,
             reuse,
             blocks: Vec::new(),
@@ -937,6 +943,34 @@ impl Builder<'_, '_, '_> {
         Copyable { lanes, identity: Some(self.context().int(lane_ty, value)) }
     }
 
+    /// `operand` is what the root, the first entry, reads.
+    fn set_root_operand(
+        &mut self,
+        operand: usize,
+    ) {
+        self.entries[0].operands = vec![operand];
+        self.entries[operand].user = Some(0);
+    }
+
+    /// The operands of `user`, a bundle for each of `columns`.
+    fn build_operands(
+        &mut self,
+        user: usize,
+        columns: Vec<Vec<Operand>>,
+        depth: usize,
+    ) {
+        let mut operands = Vec::with_capacity(columns.len());
+        for column in columns {
+            let made = self.entries.len();
+            let operand = self.build(column, depth);
+            if operand >= made {
+                self.entries[operand].user = Some(user);
+            }
+            operands.push(operand);
+        }
+        self.entries[user].operands = operands;
+    }
+
     /// `buildTreeRec`.
     fn build(
         &mut self,
@@ -1109,6 +1143,7 @@ impl Builder<'_, '_, '_> {
             lanes: unique,
             insts: bundle.clone(),
             operands: Vec::new(),
+            user: None,
             lane_ty,
             reuse,
             blocks: Vec::new(),
@@ -1124,12 +1159,10 @@ impl Builder<'_, '_, '_> {
         }
         if let Some((blocks, columns)) = phi_columns {
             self.entries[entry].blocks = blocks;
-            let children: Vec<usize> = columns.into_iter().map(|column| self.build(column, depth + 1)).collect();
-            self.entries[entry].operands = children;
+            self.build_operands(entry, columns, depth + 1);
         } else if arity > 0 {
             let columns = self.columns(&insts, arity, swappable, skip, &copyable);
-            let children: Vec<usize> = columns.into_iter().map(|column| self.build(column, depth + 1)).collect();
-            self.entries[entry].operands = children;
+            self.build_operands(entry, columns, depth + 1);
         }
         entry
     }
@@ -1389,6 +1422,7 @@ pub(crate) fn try_window(
                 lanes: values.clone(),
                 insts: stores.to_vec(),
                 operands: Vec::new(),
+                user: None,
                 lane_ty: store_ty,
                 reuse: Vec::new(),
                 blocks: Vec::new(),
@@ -1402,7 +1436,7 @@ pub(crate) fn try_window(
     }
     let child = builder.build(values, 1);
     builder.splat_roots();
-    builder.entries[0].operands = vec![child];
+    builder.set_root_operand(child);
     // `isFullyVectorizableTinyTree` (SLPVectorizer.cpp L17625-17680): a root
     // of stores over one gather is a tree where `AreVectorizableGathers` holds.
     let gather = &builder.entries[child];
@@ -1659,6 +1693,7 @@ pub(crate) fn try_inserts(
                 lanes: values.clone(),
                 insts: inserts.to_vec(),
                 operands: Vec::new(),
+                user: None,
                 lane_ty,
                 reuse: Vec::new(),
                 blocks: Vec::new(),
@@ -1672,7 +1707,7 @@ pub(crate) fn try_inserts(
     }
     let child = builder.build(values, 1);
     builder.splat_roots();
-    builder.entries[0].operands = vec![child];
+    builder.set_root_operand(child);
     if builder.failed || builder.entries.len() < 2 {
         llrm_support::debug!("slp", "insert tree x{}: no tree", inserts.len());
         return None;
@@ -1771,6 +1806,7 @@ fn compact(
             *operand = renumber[*operand];
         }
         entry.source = entry.source.filter(|source| vector[*source]).map(|source| renumber[source]);
+        entry.user = entry.user.filter(|user| keep[*user]).map(|user| renumber[user]);
     }
 }
 
@@ -1862,6 +1898,7 @@ pub(crate) fn try_reduction(
                 lanes: values.to_vec(),
                 insts: info.links.clone(),
                 operands: Vec::new(),
+                user: None,
                 lane_ty: function.instruction(root).ty,
                 reuse: Vec::new(),
                 blocks: Vec::new(),
@@ -1875,7 +1912,7 @@ pub(crate) fn try_reduction(
     }
     let child = builder.build(values.to_vec(), 1);
     builder.splat_roots();
-    builder.entries[0].operands = vec![child];
+    builder.set_root_operand(child);
     if builder.failed || builder.entries.len() < 2 || builder.entries[child].kind == Kind::Gather {
         llrm_support::debug!(
             "slp",
@@ -1936,6 +1973,36 @@ fn made_of(tree: &Tree) -> IdMap<InstId, usize> {
     made
 }
 
+/// The entries made under each entry, itself not counted.
+fn subtrees(entries: &[Entry]) -> Vec<Vec<usize>> {
+    let mut under = vec![Vec::new(); entries.len()];
+    for (at, entry) in entries.iter().enumerate() {
+        let mut user = entry.user;
+        while let Some(one) = user {
+            under[one].push(at);
+            user = entries[one].user;
+        }
+    }
+    under
+}
+
+/// The `deleted` entries that one left as a vector reads: it was not the one
+/// they were made for. The pin's reader has a gather of those scalars, so the
+/// entry stays as one.
+fn still_read(
+    entries: &[Entry],
+    deleted: &[bool],
+    gather_of: &[Option<i64>],
+) -> Vec<usize> {
+    let vector = |at: usize| !deleted[at] && gather_of[at].is_none();
+    let mut read: Vec<usize> =
+        (0..entries.len()).filter(|at| vector(*at)).flat_map(|at| entries[at].operands.iter().copied()).collect();
+    read.retain(|at| deleted[*at]);
+    read.sort_unstable();
+    read.dedup();
+    read
+}
+
 /// `calculateTreeCostAndTrimNonProfitable`: the subtree under an entry whose
 /// cost, with the extracts of its lanes, is more than the buildvector of the
 /// entry's own scalars is dropped for that gather (DEVIATE SLP-RDX2: no
@@ -1960,27 +2027,19 @@ fn trim_non_profitable(
     let made = made_of(&tree);
     let costs = entry_costs(unit, function, &tree, &made, store_align, tti, scaler)?;
     let n = tree.entries.len();
-    // The entries under each entry, itself not counted.
-    let under = |at: usize| -> Vec<usize> {
-        let mut seen = vec![false; n];
-        let mut stack: Vec<usize> = tree.entries[at].operands.clone();
-        let mut found = Vec::new();
-        while let Some(next) = stack.pop() {
-            if !std::mem::replace(&mut seen[next], true) {
-                found.push(next);
-                stack.extend(tree.entries[next].operands.iter().copied());
-            }
-        }
-        found
-    };
-    let subtrees: Vec<Vec<usize>> = (0..n).map(under).collect();
+    let subtrees = subtrees(&tree.entries);
     let own = |at: usize| costs[at].0 + costs[at].1;
     let total = |at: usize| own(at) + subtrees[at].iter().map(|child| own(*child)).sum::<i64>();
     // `calculateTreeCostAndTrimNonProfitable`'s early exit: nothing to trim
     // when the tree already pays.
     let mut order: Vec<usize> = (0..n).collect();
     order.sort_by_key(|at| std::cmp::Reverse((total(*at), *at)));
-    let context = unit.context;
+    let gather_price = |at: usize| -> Option<i64> {
+        let entry = &tree.entries[at];
+        let lane = lane_ty_of(unit.context, entry.lane_ty)?;
+        let price = slpgather::gather_cost(tti, cost_kind(function), lane, &entry.lanes, &entry.reuse)?;
+        Some(price * entry_scale(function, &tree, at, scaler) as i64)
+    };
     let mut gather_of: Vec<Option<i64>> = vec![None; n];
     let mut deleted = vec![false; n];
     let mut prefer_trimmed = false;
@@ -2011,10 +2070,7 @@ fn trim_non_profitable(
         if subtree_total < 0 || subtree_total < entry.lanes.len() as i64 {
             continue;
         }
-        let lane = lane_ty_of(context, entry.lane_ty)?;
-        let mut gather = slpgather::gather_cost(tti, cost_kind(function), lane, &entry.lanes, &entry.reuse)?;
-        let scale = entry_scale(function, &tree, at, scaler) as i64;
-        gather *= scale;
+        let gather = gather_price(at)?;
         // Non-power-of-2 entries may have inflated costs: a margin of 1.
         let margin =
             i64::from(subtrees[at].iter().chain([&at]).any(|one| !tree.entries[*one].lanes.len().is_power_of_two()));
@@ -2027,6 +2083,10 @@ fn trim_non_profitable(
                 gather_of[*child] = None;
             }
         }
+    }
+    for at in still_read(&tree.entries, &deleted, &gather_of) {
+        deleted[at] = false;
+        gather_of[at] = Some(if tree.entries[at].kind == Kind::Gather { own(at) } else { gather_price(at)? });
     }
     let trimmed_cost: i64 = (0..n)
         .filter(|at| !deleted[*at])
@@ -3118,6 +3178,67 @@ enum Where {
     End(InstId),
 }
 
+impl Where {
+    fn inst(self) -> InstId {
+        match self {
+            Where::After(inst) | Where::End(inst) => inst,
+        }
+    }
+}
+
+/// The scalar of `entry` that stands last.
+fn last_scalar(
+    entry: &Entry,
+    position: &IdMap<InstId, usize>,
+) -> InstId {
+    *entry.insts.iter().max_by_key(|inst| position[*inst]).expect("a bundle")
+}
+
+/// Where the gather `at` is built: right before the first bundle that reads
+/// it. An entry trimmed to a gather can have several, in more than one block:
+/// then the first in the block of its lanes, which comes before the others, or
+/// the end of that block.
+fn gather_place(
+    function: &Function,
+    tree: &Tree,
+    at: usize,
+    position: &IdMap<InstId, usize>,
+) -> Where {
+    let mut places: Vec<Where> = Vec::new();
+    for user in tree.entries.iter().filter(|one| one.operands.contains(&at)) {
+        if user.kind == Kind::Phi {
+            // A phi's operand is made at the end of its edge's block.
+            let edges = user.operands.iter().zip(&user.blocks).filter(|(one, _)| **one == at);
+            places.extend(edges.map(|(_, block)| Where::End(function.terminator(*block).expect("a terminated block"))));
+        } else {
+            // A user's vector stands after its last scalar: the gather stands
+            // there too, before the user, after every lane it reads.
+            places.push(Where::After(last_scalar(user, position)));
+        }
+    }
+    let block = |place: &Where| function.parent(place.inst()).expect("a placed reader");
+    if places.iter().any(|place| block(place) != block(&places[0])) {
+        let mut homes = tree
+            .entries[at]
+            .lanes
+            .iter()
+            .filter_map(
+                |lane| match lane {
+                    Operand::Value(value) => match function.value(*value).def {
+                        ValueDef::Instruction(inst) => function.parent(inst),
+                        _ => None,
+                    },
+                    _ => None,
+                },
+            );
+        let home = homes.next().expect("a trimmed bundle's lanes are instructions");
+        assert!(homes.all(|block| block == home), "a bundle's lanes, the copyable ones too, stand in one block");
+        places.retain(|place| block(place) == home);
+        places.push(Where::End(function.terminator(home).expect("a terminated block")));
+    }
+    places.into_iter().min_by_key(|place| position[&place.inst()]).expect("a user")
+}
+
 /// The last phi of `block`: where the instructions that read the vector phis
 /// begin.
 fn last_phi(
@@ -3237,7 +3358,7 @@ pub(crate) fn emit(
 ) {
     let standing_position = standing(function, 0, || positions(function));
     let position = &*standing_position;
-    let last_of = |entry: &Entry| *entry.insts.iter().max_by_key(|inst| position[*inst]).expect("a bundle");
+    let last_of = |entry: &Entry| last_scalar(entry, position);
     let mut placer = Placer::default();
     // The vector of each entry, children first.
     let mut vectors: Vec<Option<Operand>> = vec![None; tree.entries.len()];
@@ -3298,20 +3419,8 @@ pub(crate) fn emit(
         let made = match &entry.kind {
             Kind::Extract(source) => Some(reused(context, function, &mut placer, last_of(entry), entry, *source)),
             Kind::Gather => {
-                // Built right before the bundle that reads it.
                 let source = entry.source.map(|source| vectors[source].expect("a source made first"));
-                let user = tree.entries.iter().position(|one| one.operands.contains(&at)).expect("a user");
-                let place = if tree.entries[user].kind == Kind::Phi {
-                    // A phi's operand is made at the end of its edge's block.
-                    let edge = tree.entries[user].operands.iter().position(|one| *one == at).expect("an operand");
-                    let block = tree.entries[user].blocks[edge];
-                    Where::End(function.terminator(block).expect("a terminated block"))
-                } else {
-                    // A user's vector stands after its last scalar: the gather
-                    // stands there too, before the user, after every lane it
-                    // reads.
-                    Where::After(last_of(&tree.entries[user]))
-                };
+                let place = gather_place(function, tree, at, position);
                 match source {
                     Some(source) => {
                         Some(shuffled(context, function, &mut placer, place, entry, source, None, &masks[at]))
