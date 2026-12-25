@@ -356,15 +356,19 @@ fn compute_known_bits_from_lerp_pattern(
     let sub_bc: Cell<Option<InstId>> = Cell::new(None);
 
     let match_sub_bc = |v: Operand| {
-        let found = match_binary(q, v, BinaryOp::Sub, Flags::NUW, false, &bind(&b), &bind(&c))
-            || match_binary(q, v, BinaryOp::Xor, none, false, &bind(&c), &bind(&b));
-        if found {
-            sub_bc.set(q.instruction_of(v).map(|(inst, _)| inst));
-        }
-        found
+        let Some((inst, instruction)) = q.instruction_of(v) else { return false };
+        let (left, right) = match instruction.opcode {
+            Opcode::Binary(BinaryOp::Sub) if instruction.flags.contains(Flags::NUW) => (&b, &c),
+            Opcode::Binary(BinaryOp::Xor) => (&c, &b),
+            _ => return false,
+        };
+        left.set(Some(instruction.operands[0]));
+        right.set(Some(instruction.operands[1]));
+        sub_bc.set(Some(inst));
+        true
     };
     let match_a_sub_bc =
-        |v: Operand| match_binary(q, v, BinaryOp::Mul, none, true, &bind(&a), &match_sub_bc) || match_sub_bc(v);
+        |v: Operand| match_sub_bc(v) || match_binary(q, v, BinaryOp::Mul, none, true, &bind(&a), &match_sub_bc);
     let match_cd =
         |v: Operand| match_binary(q, v, BinaryOp::Mul, none, true, &bind(&d), &specific(&c)) || specific(&c)(v);
     let matches = |lhs: Operand, rhs: Operand| match_a_sub_bc(lhs) && match_cd(rhs);
@@ -590,7 +594,12 @@ fn low_bit_partner(
     instruction: &Instruction,
 ) -> Option<Operand> {
     let ops = [instruction.operands[0], instruction.operands[1]];
-    let inner = [q.instruction_of(ops[1]), q.instruction_of(ops[0])];
+    let inner = [ops[1], ops[0]].map(|v| {
+        q.instruction_of(v).filter(|(_, i)| matches!(i.opcode, Opcode::Binary(BinaryOp::Add | BinaryOp::Sub)))
+    });
+    if inner.iter().all(Option::is_none) {
+        return None;
+    }
     let find = |want: BinaryOp, commutes: bool, x_first: bool| {
         for k in 0..2 {
             let Some((_, i)) = inner[k] else { continue };
@@ -1771,17 +1780,16 @@ pub fn compute_known_bits(
     depth: u32,
 ) -> KnownBits {
     crate::counts::bump(crate::counts::Event::KnownBitsComputed);
-    // DEVIATE (vectors, w11): the rules below are the scalar ones; a vector is
-    // what every lane holds, a splat constant's number, else nothing.
+    // A number, or the one every lane of a vector holds: more than a third of
+    // what is asked, and it says its own width.
+    if let Some((bits, width)) = q.int_constant(v) {
+        return KnownBits::constant(width, bits);
+    }
+    // DEVIATE (vectors, w11): the rules below are the scalar ones; nothing is
+    // known of any other vector's lanes.
     let (lane, width) = q.lane_and_width(v);
     if let Some(lane) = lane {
-        return match v {
-            Operand::Constant(id) => match q.context().splat_int(id) {
-                Some((bits, width)) => KnownBits::constant(width, bits),
-                None => KnownBits::unknown(lane),
-            },
-            _ => KnownBits::unknown(lane),
-        };
+        return KnownBits::unknown(lane);
     }
     let mut known = KnownBits::unknown(width.max(1));
     compute_known_bits_into(q, v, &mut known, depth);

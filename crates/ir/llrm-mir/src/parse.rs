@@ -19,7 +19,7 @@ use crate::opcode::{
     FLAG_ATTRIBUTES, FLOAT_PREDICATE, Flags, INT_ATTRIBUTES, INT_PREDICATE, Opcode, RMW_OPS, TARGET_FLAG_ATTRIBUTES,
     TYPE_ATTRIBUTES, Tail, UWTABLE_SYNC, spelled,
 };
-use crate::print::SCOPE_DECL_KIND;
+use crate::print::{SCOPE_DECL_KIND, SCOPE_DECL_NAME};
 use crate::types::{FloatKind, StructBody, Type, TypeId};
 
 type Parsed<T> = Result<T, ParseError>;
@@ -811,6 +811,14 @@ impl Parser {
                 break;
             }
             let ty = self.ty()?;
+            // The pin's spelling of a scope declaration's one parameter, which
+            // MIR's function does not have (`print` writes it back).
+            if parameters.is_empty()
+                && matches!(self.module.context.types.get(ty), Type::Metadata)
+                && matches!(&name, Name::Named(one) if one == SCOPE_DECL_NAME)
+            {
+                continue;
+            }
             let attrs = self.attributes(false)?;
             let at = parameters.len() as u32;
             let value = ValueId(local.function.values.len() as u32);
