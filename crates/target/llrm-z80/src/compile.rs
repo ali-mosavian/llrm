@@ -2164,11 +2164,10 @@ fn settle(
         frequencies = Some(moved);
     }
     // `MachineBlockPlacement` after the last branch fold, as the pin orders
-    // them. DEVIATE Z80-PLACE-OS (owner z80, exit 2027-01-14): not at -Os/-Oz,
+    // them. DEVIATE Z80-PLACE-OS (owner z80, exit 2027-03-25): not at -Os/-Oz,
     // where the whole-corpus A/B grew bytes (+124 B over 138 programs: a
     // rotated loop pushes a `jr` out of range and it becomes a `jp`).
-    // Renewed 2026-12-15 on whole-corpus A/B +124 B over 138 programs (first
-    // recorded in #10528, 2026-11-21); re-measure by 2027-01-07, owner z80.
+    // Renewed 2026-12-25 on row Z80-PLACE-OS (z80-deviation-rows.md).
     if !bytes_first {
         let odds = llrm_spike_mf::placement::loop_odds(&function);
         llrm_spike_mf::placement::place_blocks_priced::<_, Z80Registers>(&mut function, &odds, false, false, true);
@@ -3102,11 +3101,10 @@ fn stack_plan(
 /// slots pushes: a slot read again later can lose its `pop` and `push` peek to
 /// a reorder (frameless -O1 +4 B, rep_count -O2 +2 T a trip). Beyond the pin,
 /// which has only frame slots (DEVIATE Z80-SLOT-NEST, owner z80,
-/// exit 2027-01-14: spill placement that knows the stack). All the runs move at
+/// exit 2027-03-25: spill placement that knows the stack). All the runs move at
 /// once and stay where that makes more slots pushes: one report each way, so
 /// the cost is linear in the function. Whether they moved.
-/// Renewed 2026-12-15 on row Z80-SLOT-NEST (docs/working/above-main-rows.md);
-/// re-measure by 2027-01-07, owner z80.
+/// Renewed 2026-12-25 on row Z80-SLOT-NEST-OFF (z80-deviation-rows.md).
 pub fn nest_reloads(
     function: &mut Cow<MFunction>,
     assignment: &Assignment,
@@ -3341,9 +3339,7 @@ fn split_loop_constant_stores(function: &mut MFunction) -> bool {
 /// `InlineSpiller::reMaterializeFor`; DEVIATE Z80-IMM-USES (owner
 /// z80, exit 2027-03-13). Whether anything changed. Linear in the
 /// instructions.
-/// Renewed 2026-12-15: off minus on Os +31 B / +4.5 K T, O2 +31 B / +4.6 K T
-/// (5 of 149 cells; worst frameless +11 B). Re-measure by 2027-01-14, owner
-/// z80.
+/// Renewed 2026-12-25 on row Z80-IMM-USES-OFF (z80-deviation-rows.md).
 pub fn merge_lone_constant_stores(function: &mut MFunction) -> bool {
     let mut users: llrm_support::hash::HashMap<u32, usize> = llrm_support::hash::HashMap::default();
     let mut defs: llrm_support::hash::HashMap<u32, usize> = llrm_support::hash::HashMap::default();
@@ -4154,7 +4150,7 @@ thread_local! {
 /// 57 B for the calls, the shift routines the copies call), so the functions
 /// the call makes smaller keep it only where together they save what the
 /// routines cost (switch_table_holes -Os: 40 B saved, 57 B routine).
-/// DEVIATE z80-callinline-price z80 2026-12-31 (replaces
+/// DEVIATE z80-callinline-price z80 2027-03-25 (replaces
 /// z80-mul-function-price; see `prefers`): the pin's `decomposeMulByConstant`
 /// has no such choice. Every runtime routine a variant reaches is already
 /// priced (`runtime_size`), so no libcall is left out of the total.
@@ -4390,7 +4386,7 @@ fn decomposed_functions(
 /// Whether the module price `new` (bytes, clocks) is strictly better than
 /// `old`: bytes first at every level (call_keeps: `churn` 920 B / 8709 T with
 /// the routines against 1136 B / 6922 T inline crossed the bytes bar).
-/// DEVIATE z80-callinline-price z80 2026-12-31: the pin keys a call against
+/// DEVIATE z80-callinline-price z80 2027-03-25: the pin keys a call against
 /// inline on `optsize` alone (`ForCodeSize`) and prices neither the routine's
 /// clocks nor the bytes against each other. It prices the multiply calls and
 /// the long shift calls (`size_shift_call`) by the same model

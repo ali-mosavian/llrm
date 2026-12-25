@@ -1201,7 +1201,7 @@ mod moved_tests {
     }
 }
 
-/// DEVIATE Z80-UNROLL-SPEED-TRIAL (beyond the pin; owner z80, exit 2027-01-14):
+/// DEVIATE Z80-UNROLL-SPEED-TRIAL (beyond the pin; owner z80, exit 2027-03-25):
 /// a decision of the full unroll at -O2 and -O3 that a driver compiles the
 /// module again without, or with, and keeps the smaller object. Neither the
 /// pin's threshold nor the price (bytes added, clocks saved) can see what an
