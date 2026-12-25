@@ -347,7 +347,8 @@ pub fn constrained(
                         value,
                         register,
                     ) {
-                        // DEVIATE FC-LIVE-AFTER x87 2026-12-31: the
+                        // DEVIATE FC-LIVE-AFTER (owner x87, exit 2027-03-24,
+                        // checked 2026-12-24): the
                         // pin copies the value into the register and the read
                         // after it keeps the original; here the value takes
                         // the register and the later read takes the copy
