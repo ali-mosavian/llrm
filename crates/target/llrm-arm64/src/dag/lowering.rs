@@ -24,7 +24,9 @@
 //! [`LowerSELECT_CC`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L13094),
 //! [`LowerSELECT`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L13428).
 
+use llrm_codegen::backend::selectiondag::fold::mask;
 use llrm_codegen::backend::selectiondag::isd::{CondCode, ISD};
+use llrm_codegen::backend::selectiondag::known_bits::masked_value_is_zero;
 use llrm_codegen::backend::selectiondag::mvt::{EVT, MVT};
 use llrm_codegen::backend::selectiondag::{MemBase, MemInfo, NodeData, SDValue, SelectionDAG};
 use llrm_dagisel::generated::aarch64::ids::isd as a64;
@@ -776,6 +778,24 @@ fn branch_on_overflow(
     Some(dag.get_node(ISD::Target(a64::BRCOND), EVT::OTHER, &[chain, dest, ccode, flags]))
 }
 
+/// The condition a value of 0 or 1 meets against 0 where it meets `code`
+/// against 1.
+fn against_zero(code: CondCode) -> Option<CondCode> {
+    match code {
+        CondCode::SetNe | CondCode::SetULt | CondCode::SetLt => Some(CondCode::SetEq),
+        CondCode::SetEq | CondCode::SetUGe | CondCode::SetGe => Some(CondCode::SetNe),
+        _ => None,
+    }
+}
+
+/// Whether `value` is known to be 0 or 1.
+fn is_known_bit(
+    dag: &SelectionDAG,
+    value: SDValue,
+) -> bool {
+    masked_value_is_zero(dag, value, mask(dag.value_type(value).size_in_bits()) & !1)
+}
+
 /// `LowerBR_CC` node form.
 pub fn lower_br_cc_node(
     dag: &mut SelectionDAG,
@@ -809,6 +829,13 @@ fn lower_br_cc(
     {
         return Some(branch);
     }
+    let (code, rhs) = match against_zero(code).filter(|_| rhsc == Some(1) && lhs.res == 0) {
+        Some(flipped) if is_known_bit(dag, lhs) && !super::ccmp::is_conjunction(dag, lhs) => {
+            (flipped, dag.get_constant(0, dag.value_type(lhs)))
+        }
+        _ => (code, rhs),
+    };
+    let rhsc = signed_constant(dag, rhs);
     let branch =
         |dag: &mut SelectionDAG, opcode: u16, ops: &[SDValue]| Some(dag.get_node(ISD::Target(opcode), EVT::OTHER, ops));
     if rhsc == Some(0) {
