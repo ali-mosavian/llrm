@@ -94,6 +94,15 @@ def test_the_runner_refuses_a_batch_that_grows_net_bytes_and_skips_a_doc_change(
     assert ps.pre_merge_os_bytes(["docs/working/x.md", "README.md"], build=lambda: None, base=lambda *args: BASE, measure=lambda *args: {}) == []
 
 
+def test_a_measurement_of_no_program_is_refused_not_passed():
+    """A bad clang made every program refuse on both sides: 0 programs measured, "244 refused on both", and the gate returned no refusal."""
+    refused = {key: "refused: clang" for key in ("tests/run/c/a.c", "tests/run/c/b.c")}
+    for base, head in ((refused, refused), ({}, {}), (BASE, refused), (refused, BASE)):
+        refusals, _ = os_bytes.judge(base, head, set())
+        assert len(refusals) >= 1 and "nothing was measured" in refusals[0]
+    assert os_bytes.judge(BASE, BASE, set())[0] == []
+
+
 def test_a_change_to_a_link_or_build_tool_alone_is_measured():
     """The m16 link (tools/wat_link.py) and the runtime's flags (tools/dosbatch/qbruntime.py) move bytes as much as the compiler."""
     assert os_bytes.relevant(["tools/wat_link.py"]) and os_bytes.relevant(["tools/dosbatch/qbruntime.py"]) and not os_bytes.relevant(["docs/x.md"])

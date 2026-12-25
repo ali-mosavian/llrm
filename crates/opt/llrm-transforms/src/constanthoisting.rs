@@ -24,7 +24,7 @@
 //!                                  b1: store i64 %const, ptr %q
 //! ```
 //!
-//! DEVIATE 1 (exit 2026-12-31,
+//! DEVIATE 1 (exit 2027-03-31,
 //! [`consthoist-gep`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/ConstantHoisting.cpp#L84)):
 //! constant `gep` expressions are not hoisted. The pin's option is off by
 //! default and a MIR operand is never a constant expression.

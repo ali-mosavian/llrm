@@ -98,7 +98,13 @@ pub(crate) fn intrinsic_call(
     };
     let mut operands = args;
     operands.push(callee);
-    let call = function.create_instruction(Opcode::Call(Box::new(info)), ty, operands, Flags::default(), None);
+    let call = function.create_instruction(
+        Opcode::Call(llrm_mir::opcode::Shared::new(info)),
+        ty,
+        operands,
+        Flags::default(),
+        None,
+    );
     function.insert(call, Position::Before(at)).expect("a placed terminator");
     Operand::Value(function.instruction(call).result.expect("a call's value"))
 }

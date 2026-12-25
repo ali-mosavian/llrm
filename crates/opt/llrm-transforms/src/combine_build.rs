@@ -167,7 +167,7 @@ impl Combiner<'_> {
         };
         let mut operands = args.to_vec();
         operands.push(callee);
-        self.insert_before(at, Opcode::Call(Box::new(info)), ty, operands, Flags::default())
+        self.insert_before(at, Opcode::Call(llrm_mir::opcode::Shared::new(info)), ty, operands, Flags::default())
     }
 
     /// `Builder.CreateIntrinsic(umul/smul.with.overflow, {a, b})`: the call,
@@ -198,7 +198,13 @@ impl Combiner<'_> {
             attrs: Vec::new(),
             tail: Tail::default(),
         };
-        let new = self.insert_before(at, Opcode::Call(Box::new(info)), pair, vec![a, b, callee], Flags::default());
+        let new = self.insert_before(
+            at,
+            Opcode::Call(llrm_mir::opcode::Shared::new(info)),
+            pair,
+            vec![a, b, callee],
+            Flags::default(),
+        );
         self.value_of(new)
     }
 

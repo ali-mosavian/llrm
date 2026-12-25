@@ -82,6 +82,8 @@ thread_local! {
     /// Instructions the whole-function `dead` was given, for the tests that
     /// count them.
     pub(crate) static SCANNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Instructions `dead_from` followed readers through, for the same.
+    pub(crate) static FOLLOWED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 pub struct Dead;
@@ -203,6 +205,8 @@ fn _cone(
         if !seen.insert(inst) {
             continue;
         }
+        #[cfg(test)]
+        FOLLOWED.with(|followed| followed.set(followed.get() + 1));
         if _kept(context, callees, function, inst) {
             return None;
         }

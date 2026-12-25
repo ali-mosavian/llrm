@@ -598,10 +598,11 @@ fn priced_verdict(
     } else {
         if run.tti.unroll_assumes_unknown_loops_run() { ASSUMED_TRIPS.pow((lp.get_loop_depth() - 1).min(2)) } else { 1 }
     };
-    // DEVIATE UP2-X87 (owner x87, exit 2026-12-31): an element past the stack
-    // is stored and loaded again each run (nbody -O2 m32: the unroll priced
-    // to save 44 clocks a run ran 92 more: 14 more stores, 17 more exchanges;
-    // 12-02, off: nbody +6.3% clocks, +189 B; fpbench +0.7% clocks, +371 B).
+    // DEVIATE UP2-X87 (owner x87, exit 2027-03-24, checked 2026-12-24): an
+    // element past the stack is stored and loaded again each run (nbody -O2
+    // m32: the unroll priced to save 44 clocks a run ran 92 more: 14 more
+    // stores, 17 more exchanges; off: nbody +6.3% clocks, fpbench +0.7%,
+    // +560 B together).
     let spill_clocks = spilled * (clocks.float_store + clocks.float_load)
         + reduced_multiply_clocks(run, analyzed, lp, trips, projection);
     let saved = (saved_units * body_clocks / unit + constant_clocks - spill_clocks) * runs;
@@ -839,15 +840,15 @@ fn constant_operand_uses(
 }
 
 /// The stack slots a full unroll of `lp` costs beyond what the code already
-/// needs. DEVIATE UP2-X87 (owner x87, exit 2026-12-31): the arrays `lp` both
-/// reads and writes (`forwarded`) leave one live value per trip from the loop
-/// to their next read, and those values share the stack with whatever else is
-/// live in the blocks between: the peak of the float values live there, plus
-/// the copies' elements, against the slots the stack has (`room`) and against
-/// the peak the rolled function already has. nbody -O2 m32: the update loop's
-/// 2 arrays x 4 trips lie across the pair loops (peak 6 rolled, 14 unrolled,
-/// 4,005 `fxch`); fpbench -O2 m32: 2 arrays x 6 trips lie across straight-line
-/// code (peak 17 either way).
+/// needs. DEVIATE UP2-X87 (owner x87, exit 2027-03-24, checked 2026-12-24): the
+/// arrays `lp` both reads and writes (`forwarded`) leave one live value per
+/// trip from the loop to their next read, and those values share the stack with
+/// whatever else is live in the blocks between: the peak of the float values
+/// live there, plus the copies' elements, against the slots the stack has
+/// (`room`) and against the peak the rolled function already has. nbody -O2
+/// m32: the update loop's 2 arrays x 4 trips lie across the pair loops (peak 6
+/// rolled, 14 unrolled, 4,005 `fxch`); fpbench -O2 m32: 2 arrays x 6 trips lie
+/// across straight-line code (peak 17 either way).
 fn x87_spilled(
     run: &Run,
     lp: Loop,
@@ -855,6 +856,10 @@ fn x87_spilled(
     trips: u32,
     room: i64,
 ) -> i64 {
+    // Nothing held adds nothing to any block's peak, whatever the peaks are.
+    if forwarded.is_empty() {
+        return 0;
+    }
     let function = &*run.function;
     let is_float = |value: ValueId| {
         llrm_mir::tti::Ty::of(&run.context.types, function.value(value).ty).is_some_and(|ty| ty.is_float())

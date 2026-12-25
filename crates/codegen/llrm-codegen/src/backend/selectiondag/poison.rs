@@ -20,8 +20,9 @@
 //! `visitFREEZE` (a `freeze` of a value that is not undef or poison is the
 //! value) and the push of a `freeze` through an operation, in the combiner.
 //!
-//! DEVIATE SD213 translate 2026-12-31: the nodes this DAG has no opcode for
-//! (the rounding and `minnum` family, `abd`, `ctls`, `insert_subvector`,
+//! DEVIATE SD213 (owner translate, exit 2027-03-24, checked 2026-12-24, card
+//! docs/working/deviation-card-x87-structural-2026-12-24.md): the nodes this
+//! DAG has no opcode for (`abd`, `fminimum` and its kin, `insert_subvector`,
 //! `splat_vector`, `vector_inreg` extensions) are not in the tables, and no
 //! target hook adds to them (the pin's X86 and AArch64 hooks list target
 //! nodes). Exit: each opcode joins the table with the node.
@@ -154,11 +155,12 @@ fn peek_through_inserts(
 
 /// What a caller takes as defined beyond the pin's table.
 ///
-/// DEVIATE SD213-OS translate 2026-12-31: at `-Os` the combiner takes a load
-/// through a defined pointer as defined, as the list before the translation
-/// did (`wrapv_overflow_check`: +3 B at x86_16, +1 B at x86_32 with the pin's
-/// table, which has no `LOAD`). Exit: re-measure on the 230-EXE gate at every
-/// pin move; closes when the translated form is no larger on the gate.
+/// DEVIATE SD213-OS (owner translate, exit 2027-03-24, checked 2026-12-24): at
+/// `-Os` the combiner takes a load through a defined pointer as defined, as the
+/// list before the translation did (`wrapv_overflow_check`: +3 B at x86_16, +1
+/// B at x86_32 with the pin's table, which has no `LOAD`). Exit: re-measure on
+/// the 230-EXE gate at every pin move; closes when the translated form is no
+/// larger on the gate.
 #[derive(Clone, Copy, Default)]
 pub struct Assume {
     pub loads: bool,
@@ -386,6 +388,7 @@ fn can_create_lanes(
         | ISD::BSwap
         | ISD::CtTz
         | ISD::CtLz
+        | ISD::CtLs
         | ISD::CtPop
         | ISD::BitReverse
         | ISD::Parity
@@ -447,7 +450,9 @@ fn can_create_lanes(
         | ISD::FRem
         | ISD::FCopySign
         | ISD::FMA
-        | ISD::FpExtend => false,
+        | ISD::FpExtend
+        | ISD::FMinNum
+        | ISD::FMaxNum => false,
         // A shift by an amount that may be out of range makes poison.
         ISD::Shl | ISD::Srl | ISD::Sra => valid_maximum_shift_amount(dag, op, demanded, depth + 1).is_none(),
         ISD::CtTzZeroPoison | ISD::CtLzZeroPoison => {

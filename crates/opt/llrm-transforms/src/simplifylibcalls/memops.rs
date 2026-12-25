@@ -120,7 +120,9 @@ fn emit_intrinsic(
         tail: Tail::None,
     };
     let void = unit.context.types.void();
-    let made = unit.function.create_instruction(Opcode::Call(Box::new(info)), void, operands, Flags::default(), None);
+    let made = unit
+        .function
+        .create_instruction(Opcode::Call(llrm_mir::opcode::Shared::new(info)), void, operands, Flags::default(), None);
     unit.function.insert(made, Position::Before(site.call)).expect("a placed call");
     Some(())
 }

@@ -702,19 +702,21 @@ pub trait Target {
 
     /// Where the copies that put each fixed-register operand in its register
     /// (`FixedCopies`) are made: after the register coalescer, not before it.
-    /// DEVIATE FC-AFTER-COALESCE x87 2026-12-31: the pin selects them before
-    /// `RegisterCoalescer`, and a coalescer that sees them changed QuickrBasic
-    /// at -Os against the tip's order (qb-canonical, 126 objects: m32 +54 B,
-    /// m64 +84 B, m16 EXEs +16 B in 21 programs; after the coalescer m32
-    /// -48 B, m64 +39 B, m16 net -232 B). Exit: closes when the early order is
-    /// at most the late one on QB m32 and m64 Os and the m16 gate; re-measure
-    /// at every coalescer change.
+    /// DEVIATE FC-AFTER-COALESCE (owner x87, exit 2027-03-24, checked
+    /// 2026-12-24): the pin selects them before `RegisterCoalescer`. At m32
+    /// its order is 161 B larger over the 126 host BASIC modules at -Os,
+    /// and div8_os -O2 runs 6.6% more instructions. At m16 -Os it is 256 B
+    /// smaller over 244 linked programs and 5 grow (scroll.bas +16 B,
+    /// regparm3_matrix_31 +12 B, three by 2 to 4 B). Exit: m16 takes the
+    /// pin's order once none of the five grows, m32 once the modules do
+    /// not.
     ///
-    /// DEVIATE FC-AFTER-SCHEDULER x87 2026-12-31: x86-64 makes them right
-    /// before the allocator, as the tip did inside it. After the coalescer QB
-    /// m64 Os grew +29 B against the tip (B_GPUT +25 B: the allocator's ties
-    /// fall the other way); here, with the entry's last-parameter-first order,
-    /// it is the tip's bytes. Exit: closes when `AfterCoalescer` is at most the
+    /// DEVIATE FC-AFTER-SCHEDULER (owner x87, exit 2027-03-24, checked
+    /// 2026-12-24): x86-64 makes them right before the allocator, as the
+    /// tip did inside it. After the coalescer QB m64 Os grew +29 B against
+    /// the tip (B_GPUT +25 B: the allocator's ties fall the other way);
+    /// here, with the entry's last-parameter-first order, it is the tip's
+    /// bytes. Exit: closes when `AfterCoalescer` is at most the
     /// tip on QB m64 Os.
     fn fixed_copies_at(&self) -> FixedCopiesAt {
         FixedCopiesAt::BeforeTwoAddress

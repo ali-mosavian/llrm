@@ -154,7 +154,7 @@ Binaries are found at `LLRM_BIN`, else `$CARGO_TARGET_DIR/release`, else `target
 ## Code byte ceilings
 
 `tests/test_byte_ceilings.py` (step `pytest-programs`) holds each program of a target's corpus, per level, to the code bytes
-in `tools/byte_ratchet_TARGET.tsv`. A cell over its ceiling or no longer building fails. To accept a change, or lock in a
+in `tools/byte_ratchet_<target>.tsv`. A cell over its ceiling or no longer building fails. To accept a change, or lock in a
 smaller one:
 
     python3 tools/byte_ratchet.py z80 --update
