@@ -37,13 +37,15 @@
 //! loses the test: the exit's edge from the loop goes, the exit stays
 //! reachable from a `switch i32 0` in the preheader until SimplifyCFG.
 
+use std::rc::Rc;
+
 use llrm_mir::context::{Constant, ConstantKind, Context};
 use llrm_mir::dense::{IdMap, IdSet};
 use llrm_mir::domtree::DomTree;
 use llrm_mir::loopinfo::{Loop, LoopInfo};
 use llrm_mir::module::{BlockId, Function, InstId, Operand};
 use llrm_mir::opcode::{Flags, Opcode};
-use llrm_mir::passes::{Analyses, FunctionPass, PreservedAnalyses, Unit};
+use llrm_mir::passes::{Analyses, FunctionPass, Loops, PreservedAnalyses, Unit};
 
 use crate::loopdeletion::loop_blocks_rpo;
 
@@ -481,13 +483,13 @@ fn simplify_loop_cfg(
 }
 
 /// The pass over every loop of `function`, innermost first. Whether anything
-/// changed.
+/// changed. `loops` are the function's.
 pub fn loop_simplify_cfg(
     context: &Context,
     layout: &llrm_mir::datalayout::DataLayout,
     function: &mut Function,
+    mut loops: Rc<LoopInfo>,
 ) -> bool {
-    let mut loops = loops_of(function);
     let mut headers: Vec<BlockId> =
         loops.get_loops_in_reverse_sibling_preorder().iter().rev().map(|one| one.get_header()).collect();
     crate::loopfilter::retain(&mut headers);
@@ -496,7 +498,7 @@ pub fn loop_simplify_cfg(
     let mut stale = false;
     for header in headers {
         if stale {
-            loops = loops_of(function);
+            loops = Rc::new(loops_of(function));
             stale = false;
         }
         if !function.is_placed(header) || !loops.is_loop_header(header) {
@@ -533,9 +535,10 @@ impl FunctionPass for LoopSimplifyCfg {
     fn run(
         &mut self,
         unit: &mut Unit,
-        _analyses: &mut Analyses,
+        analyses: &mut Analyses,
     ) -> PreservedAnalyses {
-        if loop_simplify_cfg(&*unit.context, unit.layout, unit.function) {
+        let loops = analyses.get::<Loops>(&*unit.context, unit.layout, unit.function);
+        if loop_simplify_cfg(&*unit.context, unit.layout, unit.function, loops) {
             PreservedAnalyses::none()
         } else {
             PreservedAnalyses::all()

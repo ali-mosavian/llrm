@@ -14,3 +14,44 @@ switch_header_marker_loop	Os	246	250	11-21 (65e51f3e46) to 2026-12-12, one-time:
 wide_shift_by_one	Os	841	842	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 1302 B (llvm-mos); cause not traced
 zeroed_compound_literal	Os	346	352	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 361 B (llvm-mos-lto); cause not traced
 signbit_idioms	Os	1752	1754	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 3724 B (llvm-mos); cause not traced
+arg_registers_abi	Os	2643	2659	#11728 (no long-shift chain at Os): 15 programs smaller, 2 larger, net -219 B
+early_exit_index	O1	609	626	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+early_exit_index	O2	609	626	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+early_exit_index	O3	609	626	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+early_exit_index	Os	602	626	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+early_exit_widths	O1	1048	1049	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+early_exit_widths	O2	1048	1049	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+early_exit_widths	O3	1048	1049	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+fcmp_all	O2	14284	14337	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+fcmp_all	O3	14284	14337	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+fcmp_pair_shared	O2	7593	7981	row 6502-TRIAL-RETRY
+fcmp_pair_shared	O3	7593	7981	row 6502-TRIAL-RETRY
+fill_nest	O2	393	1065	row 6502-TRIAL-RETRY
+fill_nest	O3	393	1065	row 6502-TRIAL-RETRY
+frameless	Os	1476	1514	#11728 (no long-shift chain at Os): 15 programs smaller, 2 larger, net -219 B
+licm_duplicate_phi_input	O2	277	824	row 6502-TRIAL-RETRY
+licm_duplicate_phi_input	O3	277	824	row 6502-TRIAL-RETRY
+long_compare_chain	O2	2261	2263	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+long_compare_chain	O3	2261	2263	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+long_step_boundaries	O2	430	499	row 6502-TRIAL-RETRY
+long_step_boundaries	O3	430	499	row 6502-TRIAL-RETRY
+memory_expansion	O2	31685	31696	row 6502-ALT-CLOCKS
+memory_expansion	O3	31685	31696	row 6502-ALT-CLOCKS
+mul_words_to_long	O2	324	502	row 6502-TRIAL-RETRY
+mul_words_to_long	O3	324	502	row 6502-TRIAL-RETRY
+object_extent_loop	O1	8348	8391	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+object_extent_loop	O2	8725	8782	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+object_extent_loop	O3	8725	8782	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+object_extent_loop	Os	8174	8228	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+object_extent_loop_f32	O1	2479	2513	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+object_extent_loop_f32	O2	2479	2513	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+object_extent_loop_f32	O3	2479	2513	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+object_extent_loop_f32	Os	2452	2473	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+rep_count	O2	257	843	row 6502-TRIAL-RETRY
+rep_count	O3	257	843	row 6502-TRIAL-RETRY
+shift_two_counts	O2	496	720	row 6502-TRIAL-RETRY
+shift_two_counts	O3	496	720	row 6502-TRIAL-RETRY
+shift_until_idioms	O2	1540	1987	row 6502-TRIAL-RETRY
+shift_until_idioms	O3	1540	1987	row 6502-TRIAL-RETRY
+spill_store_order	O2	410	948	#11664 (intrinsics priced as the pin does) unrolls it: 540 B for 56K clk, over 3 clk/B (row 6502-UNROLL-RATE)
+spill_store_order	O3	394	948	#11664 (intrinsics priced as the pin does) unrolls it: 540 B for 56K clk, over 3 clk/B (row 6502-UNROLL-RATE)
