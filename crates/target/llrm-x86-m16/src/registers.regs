@@ -6,7 +6,8 @@
 # Allocation order is file order; in a function, the registers its convention keeps come last (`put_saved_last`, the pin's
 # RegisterClassInfo::compute).
 # DEVIATE M16-BX-FIRST (owner x86-m16, exit 2027-03-31): ebx stands before esi and edi, GR32 of X86RegisterInfo.td has it after
-# them. A word address needs one of the three, and only ebx has byte views. The pin's order is @COST@
+# them. A word address needs one of the three, and only ebx has byte views. The pin's order is
+# 44 B more over the 244 -Os programs and the same on the bench cells.
 # The segment registers carry the class of the address space they mean (data_segment, stack_segment, code_segment, far_segment).
 #
 # dwarf and codeview: the register's number in each debug format, `-` for none. CodeView's are
