@@ -21,7 +21,7 @@
 //! `SplitVecRes_BITCAST`, `SplitVecOp_BITCAST`, `SplitRes_Select`, all of
 //! [LegalizeVectorTypes.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/LegalizeVectorTypes.cpp).
 //!
-//! DEVIATE SV1 arm64 2026-12-31 (closes when ours is at or under the pin at Os
+//! DEVIATE SV1 arm64 2027-03-31 (closes when ours is at or under the pin at Os
 //! bytes and O3 instrs: class row CLASS-VLEG): a truncating store and the
 //! other nodes of `SplitVectorResult`'s switch are refused by name
 //! ([`LegalizeError::Unsupported`]).
@@ -404,7 +404,7 @@ impl TypeLegalizer<'_> {
             // of the four halves of the inputs, as many as its lanes need
             // (`processShuffleMasks`).
             //
-            // DEVIATE VL2 arm64 2026-12-31 (closes when ours is at or under the
+            // DEVIATE VL2 arm64 2027-03-31 (closes when ours is at or under the
             // pin at Os bytes and O3 instrs: class row CLASS-VLEG): the pin's
             // `TryPeekThroughShufflesInputs`, the use of an input shuffle's or
             // `CONCAT_VECTORS`'s own operands, is not translated.

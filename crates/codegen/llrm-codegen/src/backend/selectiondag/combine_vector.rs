@@ -22,7 +22,7 @@
 //! the canonical forms (a shuffle of undefs, of one vector twice, of an undef
 //! first operand, with references to an undef second operand) and a splat of
 //! a `SCALAR_TO_VECTOR` or of an `INSERT_VECTOR_ELT` into the lane is a
-//! `BUILD_VECTOR` of the scalar. DEVIATE VEC7-SHUFFLE arm64 2026-12-31 (closes
+//! `BUILD_VECTOR` of the scalar. DEVIATE VEC7-SHUFFLE arm64 2027-03-31 (closes
 //! when ours is at or under the pin at Os bytes and O3 instrs: class row CLASS-
 //! ): the commuted undef first operand, `replaceShuffleOfInsert`,
 //! `combineShuffleOfSplatVal`, `formSplatFromShuffles`, the splat of a binary
