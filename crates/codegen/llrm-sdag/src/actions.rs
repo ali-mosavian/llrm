@@ -1600,6 +1600,7 @@ impl TargetLowering {
         // `setOperationAction({SETCC, BR_CC, SELECT, SELECT_CC}, {f32, f64},
         // Custom)`
         t.set_ops(&[SetCC, BrCC, Select, SelectCC], &floats, Custom);
+        t.set_ops(&[StrictFSetCC, StrictFSetCCS], &floats, Custom);
         t.set_ops(&[FRem], &floats, LibCall);
         t.set_ops(&[FSin, FCos], &floats, Expand);
         // L829..L830
