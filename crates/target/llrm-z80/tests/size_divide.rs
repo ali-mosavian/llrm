@@ -1,5 +1,4 @@
-//! A long divide of a function tuned for size is the size routine or the speed
-//! one, by the module price.
+//! A long divide of a function tuned for size is the size routine.
 
 use llrm_z80::compile::text;
 use llrm_z80::driver::{Level, Request};
@@ -44,23 +43,16 @@ fn divide(
     text(&ir, "f", 0, &Request::new(level)).expect("compiles")
 }
 
-/// data_int64 -Os called the bit-a-time `__s_udivdi3` (99k T a divide, 8x the
-/// speed routine's) for 179 B fewer: 19038 T in a module that was 742 B. A
-/// module whose clocks the divide dominates takes the speed routine.
+/// The speed routine is 179 B larger. A function tuned for size took it where
+/// the divide was most of the module's clocks.
 #[test]
-fn a_long_long_divide_costing_the_module_its_clocks_is_the_speed_routine() {
+fn a_long_long_divide_is_the_size_routine_whatever_clocks_the_module_has() {
     for level in [Level::Os, Level::Oz] {
-        let out = divide(64, level, "");
-        assert!(out.contains("call __udivdi3") && !out.contains("__s_"), "{level:?}:\n{out}");
+        for rest in ["", HOT_LOOP] {
+            let out = divide(64, level, rest);
+            assert!(out.contains("call __s_udivdi3") && !out.contains("call __udivdi3"), "{level:?}:\n{out}");
+        }
     }
-}
-
-/// The same divide beside 40000 trips of a loop: its clocks are a rounding
-/// error there, the 179 B are not.
-#[test]
-fn a_long_long_divide_beside_a_hot_loop_stays_the_size_routine() {
-    let out = divide(64, Level::Os, HOT_LOOP);
-    assert!(out.contains("call __s_udivdi3") && !out.contains("call __udivdi3"), "{out}");
 }
 
 /// A remainder by a constant in a 100-trip loop, after `pad` functions of
@@ -98,21 +90,14 @@ exit:
     text(&ir, "f", 0, &Request::new(Level::Os)).expect("compiles")
 }
 
-/// copy_runs -Os called `__s_modsi3` (6.1k T a trip) in a 767 B module far
-/// under its bytes bar and over its clocks bar: 729429 T against 541410. The
-/// 315 B of the speed routine are a small part of a module that size.
+/// The speed routine is 315 B larger. It was taken in a module large enough for
+/// that to be a small part of its bytes.
 #[test]
-fn a_long_divide_in_a_loop_of_a_module_that_size_is_the_speed_routine() {
-    let out = loop_remainder(80);
-    assert!(out.contains("call __modsi3") && !out.contains("__s_"), "{out}");
-}
-
-/// Alone, the loop is 100 B: the routine's 315 B are the larger loss, and the
-/// size routine stays.
-#[test]
-fn a_long_divide_in_a_loop_of_a_small_module_stays_the_size_routine() {
-    let out = loop_remainder(0);
-    assert!(out.contains("call __s_modsi3") && !out.contains("call __modsi3"), "{out}");
+fn a_long_divide_in_a_loop_is_the_size_routine_whatever_the_size_of_the_module() {
+    for pad in [0, 80] {
+        let out = loop_remainder(pad);
+        assert!(out.contains("call __s_modsi3") && !out.contains("call __modsi3"), "{pad}:\n{out}");
+    }
 }
 
 /// div_constants_ulong -Os: the divide's speed routines rode on the alternative
