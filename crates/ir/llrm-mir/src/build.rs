@@ -470,7 +470,7 @@ impl Builder<'_> {
             tail: Default::default(),
         };
         let operands = arguments.iter().copied().chain([callee]).collect();
-        self.emit(Opcode::Call(Box::new(info)), returns, operands, Flags::default(), name)
+        self.emit(Opcode::Call(crate::opcode::Shared::new(info)), returns, operands, Flags::default(), name)
     }
 
     /// A call by convention `convention` that continues at `normal`, or at
@@ -498,7 +498,7 @@ impl Builder<'_> {
         };
         let operands =
             arguments.iter().copied().chain([Operand::Block(normal), Operand::Block(unwind), callee]).collect();
-        self.emit(Opcode::Invoke(Box::new(info)), returns, operands, Flags::default(), name)
+        self.emit(Opcode::Invoke(crate::opcode::Shared::new(info)), returns, operands, Flags::default(), name)
     }
 
     /// `landingpad ty catch clause..`, the first instruction of an unwind

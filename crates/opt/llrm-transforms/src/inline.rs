@@ -571,7 +571,7 @@ fn copy_byval_arguments(
         };
         let off = Operand::Constant(context.int(flag, 0));
         let made = function.create_instruction(
-            Opcode::Call(Box::new(info)),
+            Opcode::Call(llrm_mir::opcode::Shared::new(info)),
             void,
             vec![copy, source, length, off, callee_pointer],
             Flags::default(),
@@ -1168,7 +1168,13 @@ fn bracket_dynamic_stack(
         };
         let mut operands = operands;
         operands.push(Operand::Constant(target));
-        function.create_instruction(Opcode::Call(Box::new(info)), ret, operands, Flags::default(), None)
+        function.create_instruction(
+            Opcode::Call(llrm_mir::opcode::Shared::new(info)),
+            ret,
+            operands,
+            Flags::default(),
+            None,
+        )
     };
     let first = function.block(copy.entry).first().expect("a copied entry");
     let saved = call(context, function, save, save_ty, pointer, Vec::new());
@@ -1214,7 +1220,7 @@ fn insert_lifetimes(
                 tail: Default::default(),
             };
             function.create_instruction(
-                Opcode::Call(Box::new(info)),
+                Opcode::Call(llrm_mir::opcode::Shared::new(info)),
                 void,
                 vec![size, pointer, Operand::Constant(target)],
                 Flags::default(),

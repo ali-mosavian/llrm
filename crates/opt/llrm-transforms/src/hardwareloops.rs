@@ -522,8 +522,15 @@ impl Run<'_> {
         };
         let mut operands = args.to_vec();
         operands.push(callee);
-        let call =
-            self.function.create_instruction(Opcode::Call(Box::new(info)), returns, operands, Flags::default(), None);
+        let call = self
+            .function
+            .create_instruction(
+                Opcode::Call(llrm_mir::opcode::Shared::new(info)),
+                returns,
+                operands,
+                Flags::default(),
+                None,
+            );
         self.function.insert(call, Position::Before(at)).expect("a placed instruction");
         match self.function.instruction(call).result {
             Some(result) => Operand::Value(result),

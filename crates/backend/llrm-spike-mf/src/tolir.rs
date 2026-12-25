@@ -656,9 +656,11 @@ fn convert<T: Target>(
                 }
             }
         }
-        // DEVIATE 2b (owner greedy-subreg, exit 2026-12-31): greedy is not
-        // given a block no path reaches (LLVM removes them first);
-        // `from_lir` returns it as it was.
+        // DEVIATE 2b (owner greedy-subreg, exit 2027-03-24, checked
+        // 2026-12-24): greedy is not given a block no path reaches
+        // (LLVM removes them first); `from_lir` returns it as it was.
+        // One program of the corpus still brings such blocks here
+        // (`switch_header_marker_loop`, z80 -O1).
         let mut position = 0;
         while reachable[at] && position < block.insts.len() {
             let inst = &block.insts[position];
@@ -1900,14 +1902,14 @@ fn buffer_loads<T: Target>(
         .collect()
 }
 
-/// DEVIATE R-BUF1 (owner greedy-subreg, exit 2026-12-31): the frame objects a
-/// call fills and only loads read, each load straight after that call. The
-/// pin remakes a load only from an immutable object. Here the address of the
-/// object is stored once into the arguments of one call (copies aside) and
-/// reaches nothing else, so that call is the one write to the object; every
-/// load of it follows that call in its block with no call between, so a value
-/// loaded is the object's content wherever the value lives, and a load made
-/// again where it is read gives the same value.
+/// DEVIATE R-BUF1 (owner greedy-subreg, exit 2027-03-24, checked 2026-12-24):
+/// the frame objects a call fills and only loads read, each load straight after
+/// that call. The pin remakes a load only from an immutable object. Here the
+/// address of the object is stored once into the arguments of one call (copies
+/// aside) and reaches nothing else, so that call is the one write to the
+/// object; every load of it follows that call in its block with no call
+/// between, so a value loaded is the object's content wherever the value lives,
+/// and a load made again where it is read gives the same value.
 ///
 /// Worse row (owner greedy-subreg, exit 2026-11-28): z80 `float_in_memory_loop`
 /// -Os 326 -> 332 B. A remade load splits one value into two pieces and the

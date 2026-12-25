@@ -79,7 +79,7 @@ fn smoke(sanitize: Option<&str>) {
     for module in ["dev", "host", "input", "audio", "tone", "scale", "present", "sync"] {
         build.arg(qb.join(format!("dev/sdl/{module}.c")));
     }
-    for module in ["video", "vgadata", "tick"] {
+    for module in ["video", "vgadata", "tick", "keys"] {
         build.arg(qb.join(format!("dev/host/{module}.c")));
     }
     for source in [

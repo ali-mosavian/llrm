@@ -15,10 +15,10 @@
 //! prices: on x87 `fld`, `fadd` and `fstp` are 18 clocks against 3 for the
 //! branch, paid on every trip though `a` decides one in 25.
 //!
-//! DEVIATE CB1 (owner x87; exit 2026-12-31: the pin's DAG keeps the cone in
-//! the first block, and `splitBranchCondition` takes only an `or`/`and`
-//! instruction): `SimplifyCFG`'s `FoldBranchToCommonDest` made the select
-//! from two branches, and the cone, made before the first branch in the
+//! DEVIATE CB1 (owner x87, exit 2027-03-24, checked 2026-12-24: the pin's DAG
+//! keeps the cone in the first block, and `splitBranchCondition` takes only an
+//! `or`/`and` instruction): `SimplifyCFG`'s `FoldBranchToCommonDest` made the
+//! select from two branches, and the cone, made before the first branch in the
 //! source, stayed in front of both. gcc's `tree-ssa-sink` moves it behind the
 //! first test (sfm16_dbg -O1: 400 `fadd` against 384, +291 clocks).
 //!

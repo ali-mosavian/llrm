@@ -167,6 +167,23 @@ fn an_assertion_can_create_poison_and_a_plain_add_cannot() {
     assert!(!poison::can_create_undef_or_poison(&dag, sum, true, 0));
 }
 
+/// `ctls`, `fminnum` and `fmaxnum` make no poison of their own (the pin's
+/// `canCreateUndefOrPoison`). They were left out of the table, so a freeze of
+/// one stayed though its operands were defined.
+#[test]
+fn a_sign_bit_count_and_a_float_min_or_max_create_no_poison() {
+    let mut dag = dag();
+    let (x, f) = (dag.get_register(EVT::I32, 5), dag.get_register(EVT::Simple(MVT::F64), 6));
+    for (op, vt, operands) in [
+        (ISD::CtLs, EVT::I32, vec![x]),
+        (ISD::FMinNum, EVT::Simple(MVT::F64), vec![f, f]),
+        (ISD::FMaxNum, EVT::Simple(MVT::F64), vec![f, f]),
+    ] {
+        let node = dag.get_node(op, vt, &operands);
+        assert!(poison::guaranteed_not_undef_or_poison(&dag, Assume::default(), node, 0), "{op:?}");
+    }
+}
+
 /// DEVIATE SD213-OS: a target that trusts loads (x86 at -Os) drops the freeze
 /// of a load through a defined pointer, as the list did before the translation;
 /// the pin's table, the default, keeps it (`a_frozen_load_stays_frozen`).

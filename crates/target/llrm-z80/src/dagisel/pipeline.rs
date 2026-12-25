@@ -347,6 +347,16 @@ impl CombineHooks for Z80Combines {
         false
     }
 
+    /// DEVIATE SXS1 (owner translate, exit 2027-03-24, checked 2026-12-24): the
+    /// pin makes `sext (setcc)` `select (setcc), -1, 0` here too; ours makes
+    /// that select later, in `lower_extend`. Early, no program of 252 changes
+    /// size at any level, and a spilled word shifted by a byte is 3 B larger
+    /// (130 to 133): one more joined copy moves the allocator's weights.
+    /// Exit: no larger early.
+    fn sext_setcc_as_select(&self) -> bool {
+        false
+    }
+
     /// A shift is one `add hl, hl` or `sla`/`rl` pair a bit: `x * 36` is
     /// `((x << 3) + x) << 2`, 5 shifted bits, not `(x << 5) + (x << 2)`, 7.
     fn factor_trailing_zeros_of_mul(&self) -> bool {

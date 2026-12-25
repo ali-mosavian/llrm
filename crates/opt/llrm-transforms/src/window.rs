@@ -800,7 +800,7 @@ fn _windowed(
         attrs: Vec::new(),
         tail: Default::default(),
     };
-    let origin = _placed(function, Opcode::Call(Box::new(info)), far, vec![base, callee], at);
+    let origin = _placed(function, Opcode::Call(llrm_mir::opcode::Shared::new(info)), far, vec![base, callee], at);
     // The far recurrence starts at the first trip's lowest byte: the origin
     // itself walking up, its trips on walking down.
     if step > 0 {

@@ -199,7 +199,7 @@ impl ProgramPass for ModuleIpo {
                 modules[at].changed(id);
             }
         }
-        // DEVIATE W1 (narrowed, owner anyisa, exit 2026-12-31): the pin's
+        // DEVIATE W1 (narrowed, owner anyisa, exit 2027-03-31): the pin's
         // `deadargelim` follows the CGSCC walk, so the inliner prices a call
         // with the arguments nothing reads (x_idioms -Os `sumlong`, cost -10).
         // With the copier on, or at -Os, a function that calls itself loses
@@ -211,7 +211,7 @@ impl ProgramPass for ModuleIpo {
         // against 136 B after the walk). At every other level a tree
         // recursion (two or more self-calls) loses them too, as under
         // IPA-SRA: tail-call elimination would carry them as loop phis and
-        // the calls never merge (m16 hanoi -O2 405,508 clk against 199).
+        // the calls never merge (m16 hanoi -O2: row W1-STRUCT).
         let copier = Recursion::of(
             self.inline.recursive,
             self.inline.single,

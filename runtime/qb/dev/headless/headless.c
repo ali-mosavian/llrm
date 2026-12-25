@@ -4,11 +4,11 @@
 
 #include "dev.h"
 #include "headless.h"
+#include "keys.h"
 #include "tick.h"
 #include "video.h"
 
 enum {
-    KEY_BYTES = 256,
     TONE_LOG = 256,
     CTRL_Z = 26,
     DAY = 8640000,
@@ -18,10 +18,7 @@ enum {
     HUNDREDTHS_PER_MINUTE = 6000
 };
 
-/* The keys are pairs: the byte, and for an extended key (a byte of 0) its scan code. */
-static unsigned char keys[KEY_BYTES];
-static size_t key_head, key_tail;
-static int scan_pending, end_of_input;
+static int end_of_input;
 
 static HeadlessTone tones[TONE_LOG];
 static size_t tone_count;
@@ -69,8 +66,7 @@ static int on_screen = 1, printer = 0;
 void headless_reset(void)
 {
     host_video_reset();
-    key_head = key_tail = 0;
-    scan_pending = 0;
+    host_key_reset();
     end_of_input = 0;
     tone_count = 0;
     clock_now = 12L * HUNDREDTHS_PER_HOUR;
@@ -83,15 +79,10 @@ void headless_reset(void)
     printer = 0;
 }
 
-static void push(unsigned char byte)
-{
-    keys[key_tail++ % KEY_BYTES] = byte;
-}
-
 void headless_type(const char *text)
 {
     while (*text)
-        push((unsigned char)*text++);
+        host_key_push((unsigned char)*text++, 0);
 }
 
 void headless_set_end_of_input(int yes)
@@ -101,41 +92,19 @@ void headless_set_end_of_input(int yes)
 
 void headless_type_extended(unsigned scan)
 {
-    push(0);
-    push((unsigned char)scan);
-}
-
-static size_t waiting(void)
-{
-    return key_tail - key_head;
+    host_key_push(0, scan & 0xFF);
 }
 
 int dev_key_ready(void)
 {
-    return waiting() != 0 || end_of_input;
+    return host_key_waiting() || end_of_input;
 }
 
 unsigned char dev_key_read(void)
 {
-    if (!waiting())
-        return CTRL_Z;
-    return keys[key_head++ % KEY_BYTES];
-}
+    int key = host_key_take();
 
-int dev_key_peek_scan(void)
-{
-    if (waiting() < 2 || keys[key_head % KEY_BYTES] != 0)
-        return -1;
-    return keys[(key_head + 1) % KEY_BYTES];
-}
-
-void dev_key_discard(void)
-{
-    if (!waiting())
-        return;
-    if (keys[key_head % KEY_BYTES] == 0 && waiting() >= 2)
-        key_head++;
-    key_head++;
+    return key < 0 ? CTRL_Z : (unsigned char)key;
 }
 
 void dev_tone(unsigned hertz)

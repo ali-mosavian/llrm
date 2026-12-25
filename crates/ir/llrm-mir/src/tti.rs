@@ -2841,7 +2841,7 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE LG1, LG2 (owner anyisa, exit 2026-12-31):
+    /// DEVIATE LG1, LG2 (owner anyisa, exit 2027-03-31):
     /// `GenerateICmpZeroScales` scales a compare against zero by a factor
     /// whose product may wrap, where it is still a zero test
     /// (`lsr_generate`). False: `getExactSDiv`'s no-overflow check alone,
@@ -2849,7 +2849,13 @@ pub trait Tti {
     /// and the x86 family (pending w9's A/B: its override to the pin hangs
     /// on it) inherit true; wasm and m68k (odd half only) opt out. Exit:
     /// this default flips to the pin's (false) unless an inheriting target
-    /// carries its own row.
+    /// carries its own row. Measured 2026-12-24, each half off against on
+    /// (`tests/run/c` and `bench`). LG1: 6502 -Os +42 B, -O2 +38 B; arm64 +8,
+    /// +4 B; x86_64 +3, -16 B; m16 clocks +0.02% (recsum C +2.4%), -51 to
+    /// -197 B at -O1 to -O3. LG2: arm64 -O1 to -O3 +36 to +68 B; m68k +24 to
+    /// +40 B a level; m16 clocks +0.01 to +0.03% (stft_fixed BASIC up to
+    /// +3.8%); x86_32 -16 to -32 B and x86_64 -16 to +16 B, one to three
+    /// objects each.
     fn lsr_scales_zero_compare_past_overflow(&self) -> bool {
         true
     }
@@ -3886,14 +3892,13 @@ pub trait Tti {
 
     /// Whether InstCombine folds `icmp (phi C1, C2), C` into a phi of the
     /// folded compares (`foldICmpWithConstant`). The pin does so on every
-    /// target. DEVIATE ICMPPHI-1 (2026-11-12, owner wasm, exit 2026-12-31):
+    /// target. DEVIATE ICMPPHI-1 (2026-11-12, owner wasm, exit 2027-03-31):
     /// on for wasm only. Elsewhere the exit test of a counted loop becomes
-    /// a live i1 value the lowering handles badly. Measured 2026-12-01
-    /// (tests/run/c, pin default vs this, e61f10c315): -Os net +38 B 6502,
-    /// +37 z80, +21 x86_16, +13 x86_64, +12 arm64, +12 m68k, +2 x86_32; -O2
-    /// +49 z80, +36 x86_16, +8 arm64, 0 elsewhere. Worse on every target:
-    /// `long_shift_by_a_call_result`, `call_cleanup_keeps_pair`; also
-    /// `float_in_place_update` (z80 +105 B). Exit: re-measure at every pin
+    /// a live i1 value the lowering handles badly. Measured 2026-12-24
+    /// (`tests/run/c` and `bench`, the pin's form against this): -Os +48 B z80,
+    /// +45 6502, +32 x86_16, +28 arm64, +16 x86_32, +14 m68k-68000, +18
+    /// m68k-68020, +9 x86_64; -O2 +22 z80, +14 6502, 0 elsewhere. Larger on all
+    /// of them: `long_shift_by_a_call_result`. Exit: re-measure at every pin
     /// move; the flag is true everywhere when no target's -Os net is above
     /// 0.
     ///    [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp#L1369)
@@ -3921,12 +3926,12 @@ pub trait Tti {
     /// Whether InstCombine leaves `icmp eq/ne (select c, a, b), (select c, b,
     /// a)` alone. The pin compares the arms, `icmp eq/ne a, b`
     /// (`matchSymmetricPair`), on every target. DEVIATE SYMPAIR-1 (owner
-    /// llrm-target-wasm, exit 2026-12-31): at m16 a 64-bit arm compare is a
-    /// longer sequence than the two selects it replaces. Measured 2026-12-02
-    /// (the pin's form vs this, x86_16-dos, tests/run/c and bench, Os-O3): +4
-    /// B in each of the 7 `bench/sfm16_float_*` objects at Os and O2, 0 B in
-    /// 876 other cells; O2 clocks not measured. Exit: re-measure at every pin
-    /// move; the pin's form when no sfm16_float object is larger.
+    /// llrm-target-wasm, exit 2027-03-31): at m16 a 64-bit arm compare is a
+    /// longer sequence than the two selects it replaces. Measured 2026-12-24
+    /// (the pin's form against this, m16, 152 bench cells a level): +4 B in
+    /// each of 8 cells at -O1 to -O3, clocks the same; -Os the same over 244
+    /// programs. Exit: re-measure at every pin move; the pin's form when no
+    /// cell is larger.
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp)
     fn keeps_icmp_of_swapped_selects(&self) -> bool {
         false

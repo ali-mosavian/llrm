@@ -10,7 +10,7 @@
 //! operands, lane by lane for the lanes asked about; a `ConstantFP` is
 //! classified.
 //!
-//! DEVIATE NN1 arm64 2026-12-31 (closes when ours is at or under the pin at Os
+//! DEVIATE NN1 arm64 2027-03-31 (closes when ours is at or under the pin at Os
 //! bytes and O3 instrs: class row CLASS-VLEG): the pin
 //! ends in `computeKnownFPClass` and the target hook
 //! `isKnownNeverNaNForTargetNode`; neither is translated, so a node they alone

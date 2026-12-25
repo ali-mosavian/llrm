@@ -1,10 +1,11 @@
-/* The device interface's keyboard, speaker and clock over the sdl modules; the screen is host/video.c, the tick
-   host/tick.c. Every call that can wait looks for the window's closing, and the ones a program polls in a loop (keys,
+/* The device interface's keyboard, speaker and clock over the sdl modules; the screen is host/video.c, the queue of keys
+   host/keys.c, the tick host/tick.c. Every call that can wait looks for the window's closing, and the ones a program polls in a loop (keys,
    the clock) let a frame reach the screen. */
 #define _POSIX_C_SOURCE 200809L
 #include <time.h>
 
 #include "dev.h"
+#include "keys.h"
 #include "llrm_os.h"
 #include "qbsdl.h"
 
@@ -26,7 +27,7 @@ void host_video_mode_changed(void)
 int dev_key_ready(void)
 {
     leave_if_closed();
-    return sdl_key_waiting();
+    return host_key_waiting();
 }
 
 unsigned char dev_key_read(void)
@@ -35,22 +36,11 @@ unsigned char dev_key_read(void)
 
     for (;;) {
         leave_if_closed();
-        key = sdl_key_take();
+        key = host_key_take();
         if (key >= 0)
             return (unsigned char)key;
         sdl_sync_request();
     }
-}
-
-int dev_key_peek_scan(void)
-{
-    return sdl_key_peek_scan();
-}
-
-void dev_key_discard(void)
-{
-    if (sdl_key_take() == 0)
-        sdl_key_take();
 }
 
 void dev_tone(unsigned hertz)

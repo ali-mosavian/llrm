@@ -49,7 +49,7 @@ line_fill_clocks             =    =
 # TailDuplicatePass after allocation (the pin runs it for every x86 target): an interpreter's computed-goto dispatch,
 # factored into one block, is copied into each handler (`terminatorIsComputedGotoWithSuccessors`, up to 10 instructions).
 post_ra_tail_duplicate  1    1
-# DEVIATE TL4 (owner x87, exit 2026-12-31; row M32-OS-DISPATCH-FACTORED): see
+# DEVIATE TL4 (owner x87, exit 2027-03-24, checked 2026-12-24; row M32-OS-DISPATCH-FACTORED): see
 # TimingTable::skip_computed_goto_copies_at_size. At -Os bytes decide.
 skip_computed_goto_copies_at_size 1    1
 # As the pin: see TimingTable::register_inline_frees_frame_at_size.
@@ -61,7 +61,7 @@ tail_dup_hot_threshold  8    8
 # DEVIATE LOOP-TOP-JMP (owner x86-m32, exit 2026-12-31): see CpuTable::loop_top_prices_jumps. 486 measured, P5 off until measured.
 loop_top_prices_jumps   1    0
 pairing                 =    =
-# DEVIATE TA-LC (owner wasm, exit 2026-12-31): x_popcount +16 B off (see twoaddress.rs); P5 off until measured.
+# DEVIATE TA-LC (owner wasm, exit 2027-03-31): measured in twoaddress.rs; P5 off until measured.
 commute_loop_carried    1    0
 # DEVIATE TA-11 (owner x86-m32, exit 2026-12-31): see CpuTable::three_address_to_known_register. 486 measured, P5 off until measured.
 three_address_to_known_register 1 0

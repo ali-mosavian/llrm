@@ -516,10 +516,11 @@ impl Tti for M68k {
         "M68k"
     }
 
-    /// DEVIATE SINK-COMMON-SIZE-M68K (owner m68k, exit 2026-12-31;
+    /// DEVIATE SINK-COMMON-SIZE-M68K (owner m68k, exit 2027-03-31;
     /// M32-SINK-COMMON-SIZE, gcc `-fcrossjumping`): at -Os SimplifyCFG
-    /// sinks common code in every slot; the pin does so only in the late
-    /// one. Priced by the phis it makes.
+    /// sinks common code in every slot; the pin does so only in the mid and
+    /// vector slots (`PassBuilderPipelines.cpp` `.sinkCommonInsts(true)`), not
+    /// the late one. Priced by the phis it makes.
     fn sink_common_at_size(&self) -> bool {
         true
     }
@@ -629,7 +630,7 @@ impl Tti for M68k {
         true
     }
 
-    /// DEVIATE MERGEFUNC-OS-M68K (owner m68k, exit 2026-12-31; z80 and x86 m32
+    /// DEVIATE MERGEFUNC-OS-M68K (owner m68k, exit 2027-03-31; z80 and x86 m32
     /// have it): `MergeFunctions` is off in the pin's pipeline; at -Os two
     /// functions of one body are one, the other a `bra` to it. gcc's
     /// `-fipa-icf` folds them (shift_int32_variable: `shl`/`shl2`,
@@ -675,7 +676,7 @@ impl Tti for M68k {
         if table > 0 { 18 + 2 * table as i64 } else { 10 * clusters as i64 }
     }
 
-    /// DEVIATE NRW-1 (`narrowrange`, owner m68k, exit 2026-12-31): where the
+    /// DEVIATE NRW-1 (`narrowrange`, owner m68k, exit 2027-03-31): where the
     /// CPU has no 32-bit divide instruction (68000, 68010) the divide is a
     /// libcall, and `divu.w` (16 bits) is one instruction.
     fn range_narrowing_width(&self) -> Option<u32> {

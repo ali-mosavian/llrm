@@ -48,7 +48,7 @@ fn pairs() -> Vec<(Opcode, Opcode, Option<Opcode>)> {
     let types = crate::context::Context::default().types;
     let (void, i32_ty) = (types.void(), types.int(32));
     let call = |function_type, calling_convention| {
-        Box::new(CallInfo {
+        crate::opcode::Shared::new(CallInfo {
             function_type,
             calling_convention,
             return_attrs: Vec::new(),

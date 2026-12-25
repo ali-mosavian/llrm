@@ -137,7 +137,13 @@ impl LoopIdiomRecognize {
         };
         let call = run
             .function
-            .create_instruction(Opcode::Call(Box::new(info)), returns, vec![base, callee], Flags::default(), None);
+            .create_instruction(
+                Opcode::Call(llrm_mir::opcode::Shared::new(info)),
+                returns,
+                vec![base, callee],
+                Flags::default(),
+                None,
+            );
         run.function.insert(call, Position::Before(insert_at)).expect("a placed call");
         let length = Operand::Value(run.function.instruction(call).result.expect("strlen returns"));
 

@@ -1,6 +1,7 @@
 /* The headless device platform: the device interface over the host framebuffer (host/video.h) with a keyboard
    that is a script, a speaker that is a log, and a clock that is a number. Tests drive a program with it and
-   read the screen. Single-threaded: the program's calls and the test's are one thread. */
+   read the screen. The program's calls and the test's are one thread, but for the keys: another may type them
+   (host/keys.h). */
 #ifndef QB_HEADLESS_H
 #define QB_HEADLESS_H
 

@@ -343,9 +343,9 @@ impl Folder {
     }
 
     /// The distinct predecessors of each block, in layout order. DEVIATE T2
-    /// (owner x87, exit 2026-12-31; row M32-TM-IMOD-TAIL): the pin walks
-    /// `predecessors()` in edge-creation order, which picks the first
-    /// `THRESHOLD` of a block with more.
+    /// (owner x87, exit 2027-03-24, checked 2026-12-24; row M32-TM-IMOD-TAIL):
+    /// the pin walks `predecessors()` in edge-creation order, which picks
+    /// the first `THRESHOLD` of a block with more.
     fn predecessors(&self) -> IndexMap<i64, Vec<i64>> {
         #[cfg(test)]
         PREDECESSOR_MAPS.with(|one| one.set(one.get() + 1));
