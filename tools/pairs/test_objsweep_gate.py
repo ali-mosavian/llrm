@@ -1,4 +1,5 @@
 """The gate's objects leg: a leg passes on the changes it lists and on nothing else."""
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -40,15 +41,17 @@ def test_a_seeded_bad_object_is_caught():
     assert gate.seeded(b"\x7fELF\x01\x02") is None
 
 
-def test_the_m16_clang_of_the_pin_reaches_llrm_cc(tmp_path, monkeypatch):
-    """Without LLRM_CLANG_M16 every m16 cell failed on both sides: the m16 legs measured nothing."""
+def test_the_m16_clang_on_path_reaches_llrm_cc(tmp_path, monkeypatch):
+    """Without LLRM_CLANG_M16 every m16 cell failed on both sides: the m16 legs measured nothing. The clang is the one on PATH that lists the m16 target."""
     import llrmbin
+    import tool_default
 
-    sha = (llrmbin.REPO / "toolchain/clang/pin").read_text().splitlines()[1].split()[0]
-    clang = tmp_path / "scratch/clang-by-sha" / sha / "bin/clang"
-    clang.parent.mkdir(parents=True)
-    clang.touch()
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    target = tool_default.entries()["LLRM_CLANG_M16"][2]
+    exe = tool_default.entries()["LLRM_CLANG_M16"][0]
+    clang = tmp_path / exe
+    clang.write_text(f"#!/bin/sh\necho '    {target}  - m16'\n")
+    clang.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.delenv("LLRM_CLANG_M16", raising=False)
     assert llrmbin.cc_environment()["LLRM_CLANG_M16"] == str(clang)
 

@@ -220,3 +220,39 @@ fn a_known_bits_node_reads_the_operands_type_once() {
     let reads = super::query::TYPE_READS.with(|count| count.get());
     assert_eq!(reads, 1, "{reads} type reads for one leaf node");
 }
+
+/// A constant's bits were asked through its type, read again for each of the
+/// lane, the width and the number: 183,617 of the 469,220 known-bits asks of a
+/// chain of 64 inlined calls were of a constant.
+#[test]
+fn the_bits_of_a_constant_read_no_type() {
+    let module = parse::module("define i32 @f() {\n  ret i32 5\n}\n").expect("parses");
+    let layout = DataLayout::default();
+    let function = module.functions().next().expect("defined").2;
+    let query = Query::new(&module, function, &layout);
+    let (_, ret) = function.walk().next().expect("a return");
+    let five = function.instruction(ret).operands[0];
+    super::query::TYPE_READS.with(|count| count.set(0));
+    let known = super::known::compute_known_bits(&query, five, 0);
+    assert_eq!((known.width, known.one), (32, 5));
+    let reads = super::query::TYPE_READS.with(|count| count.get());
+    assert_eq!(reads, 0, "{reads} type reads for a constant");
+}
+
+/// An add asks whether it is `a * (b - c) + d * c`: a miss read the operand it
+/// tried as `b - c` again for each opcode of the pattern.
+#[test]
+fn a_miss_of_the_lerp_pattern_reads_an_operand_once_a_side() {
+    let module = parse::module(
+        "define i32 @f(i32 %p, i32 %q) {\n  %a = xor i32 %p, %q\n  %b = or i32 %a, 1\n  %c = add i32 %b, 6\n  ret i32 %c\n}\n",
+    )
+    .expect("parses");
+    let layout = DataLayout::default();
+    let function = module.functions().next().expect("defined").2;
+    let query = Query::new(&module, function, &layout);
+    let c = function.walk().filter_map(|(_, inst)| function.instruction(inst).result).last().expect("a result");
+    super::query::LOOKUPS.with(|count| count.set(0));
+    super::known::compute_known_bits(&query, Operand::Value(c), 0);
+    let lookups = super::query::LOOKUPS.with(|count| count.get());
+    assert!(lookups <= 11, "{lookups} operand lookups for a miss of the lerp pattern (13 before)");
+}

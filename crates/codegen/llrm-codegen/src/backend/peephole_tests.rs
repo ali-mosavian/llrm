@@ -89,6 +89,11 @@ fn body(
     LirBody::new(name, entry, blocks, IndexMap::default(), IndexMap::default())
 }
 
+/// `input` as x86-64 code: its registers are that target's.
+fn at_m64(input: LirBody) -> LirBody {
+    LirBody { bits: 64, registers: Some(llrm_lir::registers::Regs(&llrm_x86_m64::REGISTER_INFO)), ..input }
+}
+
 fn mem(
     addr: Option<Addr>,
     width: u32,
@@ -6187,6 +6192,27 @@ fn tied_work_is_done_in_the_register_its_result_is_copied_to() {
     assert!(!made(&ax, &cx).0, "the first register is read after the copy");
 }
 
+/// The same in vector registers, which have no lanes: nothing says that the
+/// first one is dead at the copy, and it was renamed though read again.
+#[test]
+fn tied_work_in_a_register_without_lanes_stays_where_it_is() {
+    let (x, a, b) = (rl(RegId::XMM0, 4), rl(RegId::XMM1, 4), rl(RegId::XMM2, 4));
+    let finish = Insn {
+        reads_complete: true,
+        ..insn(5, Some((5, 5)), Some(sem(Operation::Return, "ret", vec![], vec![])), vec![], vec![])
+    };
+    let add = |to: &Loc, from: &Loc| sem(Operation::Binary, "addss", vec![to.clone()], vec![to.clone(), from.clone()]);
+    let insns = vec![
+        point(1, sem(Operation::Move, "mov", vec![a.clone()], vec![x.clone()]), vec![2], vec![1]),
+        point(2, add(&a, &x), vec![3], vec![2, 1]),
+        point(3, sem(Operation::Move, "mov", vec![b.clone()], vec![a.clone()]), vec![4], vec![3]),
+        point(4, add(&b, &a), vec![5], vec![4, 3]),
+        Arc::new(finish),
+    ];
+    let input = at_m64(body("again", 1, vec![block(1, insns, vec![]).into()]));
+    assert_eq!(shuttles(&crate::backend::targets::x86_m64::RULES, &input), input);
+}
+
 /// A block and its successor, which compares first: of the flags, only what
 /// the first block's branch reads is live between them.
 fn flat_blocks(insns: Vec<Arc<Insn>>) -> LirBody {
@@ -6912,29 +6938,22 @@ fn a_swap_whose_temporary_is_read_later_is_not_an_xchg() {
     assert_eq!(swapped_registers(rules(), &input, &cpu), input);
 }
 
-/// 16-, 32- and 64-bit swaps become an `xchg`: it moves exactly the bits the
+/// 16- and 32-bit swaps become an `xchg`: it moves exactly the bits the
 /// moves did (a 16-bit `mov` keeps the upper bits, as `xchg r16` does; a 32-bit
 /// one clears them in both registers, as `xchg r32` does) and sets no flags.
 #[test]
-fn a_swap_of_16_32_and_64_bit_registers_is_one_xchg_for_size() {
+fn a_swap_of_16_and_32_bit_registers_is_one_xchg_for_size() {
     let mut cpu = peephole().cpu;
     cpu.size = true;
-    for (regs, width) in [
-        ([RegId::AX, RegId::BX, RegId::CX], 2),
-        ([RegId::EAX, RegId::EBX, RegId::ECX], 4),
-        ([RegId::RAX, RegId::RBX, RegId::RCX], 8),
-    ] {
-        let mut input = swap_through_a_temporary_of(regs, width, vec![]);
-        if width == 8 {
-            input.bits = 64;
-        }
+    for (regs, width) in [([RegId::AX, RegId::BX, RegId::CX], 2), ([RegId::EAX, RegId::EBX, RegId::ECX], 4)] {
+        let input = swap_through_a_temporary_of(regs, width, vec![]);
         let made = swapped_registers(rules(), &input, &cpu);
 
         assert_eq!(names_of(&made), ["xchg", "ret"], "{width} bytes");
     }
 }
 
-/// The rule covers 16-, 32- and 64-bit registers only (`width_in`): a byte swap
+/// The rule covers 16- and 32-bit registers only (`width_in`): a byte swap
 /// stays three moves.
 #[test]
 fn a_swap_of_byte_registers_stays_three_moves_for_size() {
