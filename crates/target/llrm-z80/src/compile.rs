@@ -1,6 +1,8 @@
 //! A function from IR to sdasz80 text: the shared DAG stages, then the Z80
 //! machine function, allocation, expansion and printing.
 
+use std::borrow::Cow;
+
 use llrm_codegen::coalescer::PinnedCopies;
 use llrm_lir::registers::{RegId, Regs};
 use llrm_spike_mf::cfg::Cfg;
@@ -2196,8 +2198,9 @@ fn settle(
     let mut best = framed;
     // the base's whole-function pass (a frame of spills only is a stack, and
     // no frame) is the start to beat
-    let mut frameless = function.clone();
-    if frameless_slots_are_a_stack(&mut frameless, &assignment) {
+    if is_a_frameless_stack(&function, &assignment) {
+        let mut frameless = function.clone();
+        spills_to_pushes(&mut frameless);
         best = (frameless, assignment.clone(), Vec::new(), reads.clone(), frequencies.clone());
         best_price = priced_in_loops(&best, level);
     }
@@ -2210,7 +2213,7 @@ fn settle(
     // the nested reload order is one more variant, priced like the others: a
     // slot read again later is a `pop` and a `push` where it is on top, and
     // the reorder can take that away (frameless -O1 +4 B)
-    let mut nested = function.clone();
+    let mut nested = Cow::Borrowed(&function);
     let nests = nest_reloads(&mut nested, &assignment) | sink_spills(&mut nested, &assignment);
     let variants: Vec<(bool, bool, bool)> = choices
         .iter()
@@ -2219,8 +2222,9 @@ fn settle(
         })
         .collect();
     for (peek, by_conflicts, nest) in variants {
-        let mut candidate = if nest { nested.clone() } else { function.clone() };
-        let report = stack_slot_report_by(&mut candidate, &assignment, peek, by_conflicts);
+        let source = if nest { &*nested } else { &function };
+        let plan = stack_plan(source, &assignment, peek, by_conflicts);
+        let report = &plan.report;
         if peek && !by_conflicts && !nest {
             if llrm_support::env_set("LLRM_Z80_STACK_WHY") {
                 for (slot, (stores, loads)) in &report.accesses {
@@ -2233,10 +2237,12 @@ fn settle(
             }
             STACK_REFUSALS.with(|one| one.borrow_mut().extend(report.refused.iter().copied()));
         }
-        let pushed = report.pushed;
+        let pushed = &report.pushed;
         if pushed.is_empty() {
             continue;
         }
+        let mut candidate = source.clone();
+        plan.apply(&mut candidate, &assignment);
         let mut slots = slots.clone();
         slots.retain(|(slot, _)| !pushed.contains(slot));
         if !slots.is_empty() {
@@ -2543,23 +2549,43 @@ pub fn frameless_slots_are_a_stack(
     function: &mut MFunction,
     assignment: &Assignment,
 ) -> bool {
+    let stack = is_a_frameless_stack(function, assignment);
+    if stack {
+        spills_to_pushes(function);
+    }
+    stack
+}
+
+/// Every spill of `function` as a `push` and every reload as a `pop`.
+fn spills_to_pushes(function: &mut MFunction) {
+    for inst in function.blocks.iter_mut().flat_map(|block| &mut block.insts) {
+        match inst.kind {
+            Kind::Op("SPILL8" | "SPILL16") => {
+                inst.kind = Kind::Op("PUSHP");
+                inst.operands.remove(0);
+                inst.may_store = false;
+            }
+            Kind::Op("RELOAD8" | "RELOAD16") => {
+                inst.kind = Kind::Op("POPP");
+                inst.operands.remove(1);
+                inst.may_load = false;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Whether every slot of `function` is a stack by the rules of
+/// [`frameless_slots_are_a_stack`].
+fn is_a_frameless_stack(
+    function: &MFunction,
+    assignment: &Assignment,
+) -> bool {
     use llrm_spike_mf::livephys::PhysLiveness;
     if !function.locals.is_empty() || !function.fixed.is_empty() {
         return false;
     }
-    let register = |reg: Reg| match reg {
-        Reg::Virt(v) => assignment.0[v as usize],
-        Reg::Phys(id) => id,
-    };
-    let spill = |inst: &Inst| match (inst.kind, &inst.operands[..]) {
-        (Kind::Op("SPILL8" | "SPILL16"), [Operand::Frame(slot), Operand::Use(reg)]) => {
-            Some((true, *slot, register(*reg)))
-        }
-        (Kind::Op("RELOAD8" | "RELOAD16"), [Operand::Def(reg), Operand::Frame(slot)]) => {
-            Some((false, *slot, register(*reg)))
-        }
-        _ => None,
-    };
+    let spill = |inst: &Inst| slot_access(inst, assignment);
     let mut any = false;
     let mut lane_of: std::collections::BTreeMap<i32, u8> = std::collections::BTreeMap::new();
     for inst in function.blocks.iter().flat_map(|block| &block.insts) {
@@ -2632,21 +2658,6 @@ pub fn frameless_slots_are_a_stack(
                     return false;
                 }
             }
-        }
-    }
-    for inst in function.blocks.iter_mut().flat_map(|block| &mut block.insts) {
-        match inst.kind {
-            Kind::Op("SPILL8" | "SPILL16") => {
-                inst.kind = Kind::Op("PUSHP");
-                inst.operands.remove(0);
-                inst.may_store = false;
-            }
-            Kind::Op("RELOAD8" | "RELOAD16") => {
-                inst.kind = Kind::Op("POPP");
-                inst.operands.remove(1);
-                inst.may_load = false;
-            }
-            _ => {}
         }
     }
     true
@@ -2739,12 +2750,76 @@ pub fn stack_slot_report_by(
     peek: bool,
     by_conflicts: bool,
 ) -> StackReport {
-    use llrm_spike_mf::livephys::PhysLiveness;
+    let plan = stack_plan(function, assignment, peek, by_conflicts);
+    plan.apply(function, assignment);
+    plan.report
+}
+
+/// The slots of a function that can be a stack, and what making them one needs:
+/// asking changes nothing, so a caller that only counts them copies no
+/// function.
+struct StackPlan {
+    report: StackReport,
+    /// The reloads, by block and instruction, that leave their slot on top.
+    peeks: std::collections::BTreeSet<(usize, usize)>,
+    /// The half of its pair each byte slot was stored from (`pair_lane`).
+    lane_of: std::collections::BTreeMap<i32, u8>,
+}
+
+impl StackPlan {
+    /// The slots of the plan as pushes and pops in `function`, the one it was
+    /// made for.
+    fn apply(
+        &self,
+        function: &mut MFunction,
+        assignment: &Assignment,
+    ) {
+        let pushed = |slot: i32| self.report.pushed.binary_search(&slot).is_ok();
+        for (b, block) in function.blocks.iter_mut().enumerate() {
+            let mut rewritten = Vec::with_capacity(block.insts.len());
+            for (at, mut inst) in std::mem::take(&mut block.insts).into_iter().enumerate() {
+                let mut after = None;
+                match slot_access(&inst, assignment) {
+                    Some((true, slot, _)) if pushed(slot) => {
+                        inst.kind = Kind::Op("PUSHP");
+                        inst.operands.remove(0);
+                        inst.may_store = false;
+                    }
+                    Some((false, slot, loaded)) if pushed(slot) => {
+                        inst.kind = Kind::Op(if self.peeks.contains(&(b, at)) { "PEEKP" } else { "POPP" });
+                        inst.operands.remove(1);
+                        inst.may_load = false;
+                        // the pop put the byte back in the half it was stored
+                        // from
+                        if let (Some(&stored), Some(pair)) = (self.lane_of.get(&slot), stack_pair(loaded)) {
+                            if stored != pair_lane(loaded) {
+                                let (lo, hi) = expand::lanes(pair).expect("a pair has two halves");
+                                let from = if stored == 1 { lo } else { hi };
+                                after = Some(Inst::copy(Reg::Phys(loaded), Reg::Phys(from)));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                rewritten.push(inst);
+                rewritten.extend(after);
+            }
+            block.insts = rewritten;
+        }
+    }
+}
+
+/// The access of a spill slot `inst` is: whether it stores, the slot, and the
+/// register it saves or restores.
+fn slot_access(
+    inst: &Inst,
+    assignment: &Assignment,
+) -> Option<(bool, i32, RegId)> {
     let register = |reg: Reg| match reg {
         Reg::Virt(v) => assignment.0[v as usize],
         Reg::Phys(id) => id,
     };
-    let spill = |inst: &Inst| match (inst.kind, &inst.operands[..]) {
+    match (inst.kind, &inst.operands[..]) {
         (Kind::Op("SPILL8" | "SPILL16"), [Operand::Frame(slot), Operand::Use(reg)]) => {
             Some((true, *slot, register(*reg)))
         }
@@ -2752,7 +2827,18 @@ pub fn stack_slot_report_by(
             Some((false, *slot, register(*reg)))
         }
         _ => None,
-    };
+    }
+}
+
+/// The plan of [`stack_slot_report_by`].
+fn stack_plan(
+    function: &MFunction,
+    assignment: &Assignment,
+    peek: bool,
+    by_conflicts: bool,
+) -> StackPlan {
+    use llrm_spike_mf::livephys::PhysLiveness;
+    let spill = |inst: &Inst| slot_access(inst, assignment);
     // the slots in play, less those no stack can hold
     let mut chosen: std::collections::BTreeSet<i32> = std::collections::BTreeSet::new();
     let mut barred: std::collections::BTreeMap<i32, StackRefusal> = std::collections::BTreeMap::new();
@@ -2819,7 +2905,8 @@ pub fn stack_slot_report_by(
     chosen.retain(|slot| !crossing.contains(slot));
     let mut refused: Vec<(i32, StackRefusal)> = barred.into_iter().collect();
     if chosen.is_empty() && chosen_crossing.is_empty() {
-        return StackReport { pushed: Vec::new(), refused, accesses };
+        let report = StackReport { pushed: Vec::new(), refused, accesses };
+        return StackPlan { report, peeks: Default::default(), lane_of };
     }
     let succs = llrm_spike_mf::regalloc::successors(function);
     let live = PhysLiveness::of::<Z80Registers>(function, assignment, &REGISTER_INFO);
@@ -3002,38 +3089,8 @@ pub fn stack_slot_report_by(
         let settled = violation(function, &chosen, &mut peeks);
         debug_assert!(settled.is_none(), "{settled:?}");
     }
-    for (b, block) in function.blocks.iter_mut().enumerate() {
-        let mut rewritten = Vec::with_capacity(block.insts.len());
-        for (at, mut inst) in std::mem::take(&mut block.insts).into_iter().enumerate() {
-            let mut after = None;
-            match spill(&inst) {
-                Some((true, slot, _)) if chosen.contains(&slot) => {
-                    inst.kind = Kind::Op("PUSHP");
-                    inst.operands.remove(0);
-                    inst.may_store = false;
-                }
-                Some((false, slot, loaded)) if chosen.contains(&slot) => {
-                    inst.kind = Kind::Op(if peeks.contains(&(b, at)) { "PEEKP" } else { "POPP" });
-                    inst.operands.remove(1);
-                    inst.may_load = false;
-                    // the pop put the byte back in the half it was stored from
-                    if let (Some(&stored), Some(pair)) = (lane_of.get(&slot), stack_pair(loaded)) {
-                        if stored != pair_lane(loaded) {
-                            let (lo, hi) = expand::lanes(pair).expect("a pair has two halves");
-                            let from = if stored == 1 { lo } else { hi };
-                            after = Some(Inst::copy(Reg::Phys(loaded), Reg::Phys(from)));
-                        }
-                    }
-                }
-                _ => {}
-            }
-            rewritten.push(inst);
-            rewritten.extend(after);
-        }
-        block.insts = rewritten;
-    }
     refused.sort_by_key(|(slot, _)| *slot);
-    StackReport { pushed: chosen.into_iter().collect(), refused, accesses }
+    StackPlan { report: StackReport { pushed: chosen.into_iter().collect(), refused, accesses }, peeks, lane_of }
 }
 
 /// Reloads that sit side by side and read different slots come back in the
@@ -3051,7 +3108,7 @@ pub fn stack_slot_report_by(
 /// Renewed 2026-12-15 on row Z80-SLOT-NEST (docs/working/above-main-rows.md);
 /// re-measure by 2027-01-07, owner z80.
 pub fn nest_reloads(
-    function: &mut MFunction,
+    function: &mut Cow<MFunction>,
     assignment: &Assignment,
 ) -> bool {
     let register = |reg: Reg| match reg {
@@ -3062,8 +3119,7 @@ pub fn nest_reloads(
         (Kind::Op("RELOAD8" | "RELOAD16"), [Operand::Def(reg), Operand::Frame(slot)]) => Some((register(*reg), *slot)),
         _ => None,
     };
-    let pushed =
-        |function: &MFunction| stack_slot_report_by(&mut function.clone(), assignment, true, false).pushed.len();
+    let pushed = |function: &MFunction| stack_plan(function, assignment, true, false).report.pushed.len();
     let mut before = None;
     let mut stored_at = std::collections::BTreeMap::new();
     let mut now = 0usize;
@@ -3097,7 +3153,7 @@ pub fn nest_reloads(
                 });
                 if sorted != insts[at..end] {
                     before.get_or_insert_with(|| function.clone());
-                    function.blocks[b].insts.splice(at..end, sorted);
+                    function.to_mut().blocks[b].insts.splice(at..end, sorted);
                 }
             }
             now += end - at;
@@ -3122,14 +3178,14 @@ pub fn nest_reloads(
 /// ld 0(iy), e; ld 1(iy), d`, 10 B against a `push de`). Kept only where it
 /// makes every slot a push (DEVIATE Z80-SLOT-NEST). Whether anything moved.
 pub fn sink_spills(
-    function: &mut MFunction,
+    function: &mut Cow<MFunction>,
     assignment: &Assignment,
 ) -> bool {
     let register = |reg: Reg| match reg {
         Reg::Virt(v) => assignment.0[v as usize],
         Reg::Phys(id) => id,
     };
-    let report = |function: &MFunction| stack_slot_report_by(&mut function.clone(), assignment, true, false);
+    let report = |function: &MFunction| stack_plan(function, assignment, true, false).report;
     let mut before = None;
     for b in 0..function.blocks.len() {
         let mut at = 0;
@@ -3169,7 +3225,7 @@ pub fn sink_spills(
             match last {
                 Some(last) => {
                     before.get_or_insert_with(|| function.clone());
-                    function.blocks[b].insts[at..=last].rotate_left(1);
+                    function.to_mut().blocks[b].insts[at..=last].rotate_left(1);
                 }
                 None => at += 1,
             }

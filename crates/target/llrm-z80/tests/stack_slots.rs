@@ -2,6 +2,8 @@
 //! byte slot saves its pair, so the other half must be dead once the pair is
 //! restored.
 
+use std::borrow::Cow;
+
 use llrm_spike_mf::mfunc::{Block, Inst, Kind, MFunction, Operand, Reg};
 use llrm_spike_mf::regalloc::Assignment;
 use llrm_z80::compile::{
@@ -201,9 +203,9 @@ fn words_saved_in_order_and_read_in_order_are_read_in_reverse_so_both_pop() {
     };
     let crossed = stack_slot_report_by(&mut body(), &Assignment(Vec::new()), false, false);
     assert_eq!(crossed.pushed.len(), 1, "the control: without the pass one slot stays in the frame");
-    let mut f = body();
+    let mut f = Cow::Owned(body());
     assert!(nest_reloads(&mut f, &Assignment(Vec::new())));
-    let nested = stack_slot_report_by(&mut f, &Assignment(Vec::new()), false, false);
+    let nested = stack_slot_report_by(f.to_mut(), &Assignment(Vec::new()), false, false);
     assert_eq!(nested.pushed, [0, 1]);
 }
 
@@ -221,6 +223,7 @@ fn a_sunk_spill_that_leaves_a_slot_in_the_frame_costs_one_report() {
     ];
     let mut f: MFunction<Class> = MFunction::new("f");
     f.blocks = vec![Block { id: 0, insts: insts.clone(), phis: Vec::new() }];
+    let mut f = Cow::Owned(f);
     take_slot_analyses();
     assert!(!sink_spills(&mut f, &Assignment(Vec::new())));
     assert_eq!(take_slot_analyses().0, 1);
