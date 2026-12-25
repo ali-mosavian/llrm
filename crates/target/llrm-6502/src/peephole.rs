@@ -391,6 +391,42 @@ pub(crate) fn references(
         .count()
 }
 
+/// The lines that name each label, made in one walk: [`references`] over every
+/// label of a program is quadratic (a tenth of div_constants_long's compile).
+struct LabelUses<'a> {
+    /// The first and the last instruction.
+    span: HashMap<&'a str, (usize, usize)>,
+    raw: Vec<&'a str>,
+}
+
+impl<'a> LabelUses<'a> {
+    fn of(lines: &'a [Line]) -> Self {
+        let mut uses = LabelUses { span: HashMap::default(), raw: Vec::new() };
+        for (at, line) in lines.iter().enumerate() {
+            match line {
+                Line::Inst(inst) => {
+                    if let Some(name) = inst.operand.name() {
+                        uses.span.entry(name).or_insert((at, at)).1 = at;
+                    }
+                }
+                Line::Raw(text) => uses.raw.push(text),
+                Line::Label(_) => {}
+            }
+        }
+        uses
+    }
+
+    /// Whether every use of `label` is an instruction of the lines `within`.
+    fn only_in(
+        &self,
+        label: &str,
+        within: std::ops::Range<usize>,
+    ) -> bool {
+        self.span.get(label).is_none_or(|(first, last)| within.contains(first) && within.contains(last))
+            && !self.raw.iter().any(|text| text.contains(label))
+    }
+}
+
 /// The flag a conditional branch tests: `c`, `z`, `n` or `v`.
 fn tested_flag(op: Op) -> Option<char> {
     match op {
@@ -679,13 +715,14 @@ pub fn drop_dead_repeat_load(asm: &mut Asm) {
 /// the load runs once, before the loop (`x` the same). The pin's MachineLICM
 /// hoists the constant; here the register keeps it.
 pub fn hoist_loop_constant(asm: &mut Asm) {
-    let mut at = 0;
-    while at < asm.lines.len() {
-        if let Some((load, before)) = hoistable_constant(&asm.lines, at) {
-            let moved = asm.lines.remove(load);
-            asm.lines.insert(before, moved);
-        }
-        at += 1;
+    let mut from = 0;
+    loop {
+        let uses = LabelUses::of(&asm.lines);
+        let found = (from..asm.lines.len()).find_map(|head| Some((head, hoistable_constant(&asm.lines, &uses, head)?)));
+        let Some((head, (load, before))) = found else { return };
+        let moved = asm.lines.remove(load);
+        asm.lines.insert(before, moved);
+        from = head + 1;
     }
 }
 
@@ -693,37 +730,52 @@ pub fn hoist_loop_constant(asm: &mut Asm) {
 /// place it goes to.
 fn hoistable_constant(
     lines: &[Line],
+    uses: &LabelUses,
     head: usize,
 ) -> Option<(usize, usize)> {
     let Line::Label(label) = &lines[head] else { return None };
+    let &(_, last) = uses.span.get(label.as_str())?;
+    if last <= head {
+        return None;
+    }
     // the entry falls into the label
     let mut before = head;
-    while before > 0 && matches!(&lines[before - 1], Line::Label(name) if references(lines, name) == 0) {
+    while before > 0
+        && matches!(
+            &lines[before - 1],
+            Line::Label(name) if uses.only_in(name, 0..0)
+        )
+    {
         before -= 1;
     }
     let entry = lines[..before].last()?.inst()?;
     if matches!(entry.op, Op::Jmp | Op::Bra | Op::Rts) {
         return None;
     }
-    let last = lines.iter().rposition(|line| line.inst().and_then(|inst| inst.operand.name()) == Some(label.as_str()))?;
-    if last <= head {
-        return None;
-    }
     let body = &lines[head..=last];
-    let quiet = body.iter().all(|line| match line {
-        // every other reference is a branch from inside the loop
-        Line::Label(name) => references(lines, name) == references(body, name),
-        Line::Inst(inst) => inst.op != Op::Jsr,
-        Line::Raw(_) => false,
-    });
+    let quiet = body
+        .iter()
+        .all(
+            |line| match line {
+                // every other reference is a branch from inside the loop
+                Line::Label(name) => uses.only_in(name, head..last + 1),
+                Line::Inst(inst) => inst.op != Op::Jsr,
+                Line::Raw(_) => false,
+            },
+        );
     if !quiet {
         return None;
     }
-    let (load, index) = body.iter().enumerate().find_map(|(at, line)| match line.inst()? {
-        Inst { op: Op::Ldy, operand: Operand::Imm(_), .. } => Some((at, Index::Y)),
-        Inst { op: Op::Ldx, operand: Operand::Imm(_), .. } => Some((at, Index::X)),
-        _ => None,
-    })?;
+    let (load, index) = body
+        .iter()
+        .enumerate()
+        .find_map(
+            |(at, line)| match line.inst()? {
+                Inst { op: Op::Ldy, operand: Operand::Imm(_), .. } => Some((at, Index::Y)),
+                Inst { op: Op::Ldx, operand: Operand::Imm(_), .. } => Some((at, Index::X)),
+                _ => None,
+            },
+        )?;
     let touches = |inst: &Inst| {
         let named = match index {
             Index::X => matches!(inst.op, Op::Txa | Op::Stx | Op::Cpx | Op::Phx),
@@ -744,12 +796,17 @@ fn hoistable_constant(
     let alone = body.iter().enumerate().all(|(at, line)| at == load || !line.inst().is_some_and(writes));
     // on every trip, before the register is read: no branch above the load
     // goes past it
-    let first = body[..load].iter().filter_map(Line::inst).all(|inst| {
-        !touches(inst)
-            && inst.op != Op::Rts
-            && (!(inst.op.is_branch() || inst.op == Op::Jmp)
-                || inst.target().is_some_and(|to| body[..load].iter().any(|line| matches!(line, Line::Label(l) if l == to))))
-    });
+    let first = body[..load]
+        .iter()
+        .filter_map(Line::inst)
+        .all(
+            |inst| !touches(inst)
+                && inst.op != Op::Rts
+                && (!(inst.op.is_branch() || inst.op == Op::Jmp)
+                    || inst
+                        .target()
+                        .is_some_and(|to| body[..load].iter().any(|line| matches!(line, Line::Label(l) if l == to)))),
+        );
     // `ldx #k; ...; txa` alone is `lda #k` (`load_straight_into_a`), a byte
     // less than the pair apart
     let mut readers = body.iter().filter_map(Line::inst).filter(|inst| touches(inst));
@@ -758,7 +815,8 @@ fn hoistable_constant(
         _ => true,
     };
     // the flags the loop is entered with and those of the load are unread; a
-    // `cpx #0` or `cpy #0` after the load goes with it there (`drop_zero_compares`)
+    // `cpx #0` or `cpy #0` after the load goes with it there
+    // (`drop_zero_compares`)
     let next = body[load + 1..].iter().filter_map(Line::inst).find(|inst| !matches!(inst.flags(), Flags::Keeps));
     let unread = next.is_some_and(|inst| matches!(inst.flags(), Flags::Of(_)))
         && (load == 1 || flags_unread_after(lines, head + 1));
@@ -2114,7 +2172,8 @@ fn index_restore(
     if lines[at].inst()?.op != Op::Pha {
         return None;
     }
-    let keeps = |line: &&Line| !line.inst().is_some_and(|inst| matches!(inst.op, Op::Sta | Op::Clc | Op::Sec | Op::Nop));
+    let keeps =
+        |line: &&Line| !line.inst().is_some_and(|inst| matches!(inst.op, Op::Sta | Op::Clc | Op::Sec | Op::Nop));
     let (index, back) = match lines[..at].iter().rev().find(keeps)?.inst()?.op {
         Op::Tax | Op::Txa => (Registers::X, Op::Txa),
         Op::Tay | Op::Tya => (Registers::Y, Op::Tya),
