@@ -210,7 +210,7 @@ int qb_host_program(int argc, char **argv)
 
     press(0, "a");
     press(SDLK_F1, 0);
-    for (turn = 0; turn < 100 && !sdl_key_waiting(); turn++)
+    for (turn = 0; turn < 100 && !host_key_waiting(); turn++)
         sdl_sync_request();
     key = B_INKY();
     CHECK(key->len == 1 && key->ptr[0] == 'a');

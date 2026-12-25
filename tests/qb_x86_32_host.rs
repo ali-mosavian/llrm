@@ -82,6 +82,7 @@ fn run(
         "dev/host/video.c",
         "dev/host/vgadata.c",
         "dev/host/tick.c",
+        "dev/host/keys.c",
         "../shared/posix/os.c",
     ] {
         sources.push(qb.join(extra));

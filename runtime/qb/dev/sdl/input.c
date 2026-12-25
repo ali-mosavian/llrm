@@ -1,18 +1,13 @@
-/* SDL's events as the keyboard of a PC: bytes (the character, or a control code), and for the function and cursor
-   keys a zero and the scan code. The SDL thread writes the queue and the worker reads it; one writer, one reader. */
+/* SDL's events as the keyboard of a PC (host/keys.h): the character, or a control code, and for the function and cursor
+   keys the scan code. The SDL thread writes the queue and the worker reads it. */
 #include <SDL.h>
 #include <stdatomic.h>
 #include <string.h>
 
+#include "keys.h"
 #include "qbsdl.h"
 
-enum { QUEUE = 256, EXTENDED = 0x100 };
-
-/* An entry is the byte, or EXTENDED | scan. */
-static uint16_t queue[QUEUE];
-static atomic_uint head, tail;
 static atomic_int interrupted;
-static int pending_scan = -1;
 
 /* CP437's characters 0x80 to 0xFF as Unicode, to type them. */
 static const uint16_t cp437_high[128] = {
@@ -30,53 +25,6 @@ static const uint16_t cp437_high[128] = {
 void sdl_input_open(void)
 {
     SDL_StartTextInput();
-}
-
-void sdl_key_push(unsigned ascii, unsigned scan)
-{
-    unsigned at = atomic_load_explicit(&tail, memory_order_relaxed);
-
-    if (at - atomic_load_explicit(&head, memory_order_acquire) >= QUEUE)
-        return;
-    queue[at % QUEUE] = (uint16_t)(ascii ? ascii : EXTENDED | scan);
-    atomic_store_explicit(&tail, at + 1, memory_order_release);
-}
-
-int sdl_key_waiting(void)
-{
-    return atomic_load_explicit(&head, memory_order_relaxed) != atomic_load_explicit(&tail, memory_order_acquire);
-}
-
-int sdl_key_take(void)
-{
-    unsigned at;
-    int key;
-
-    if (pending_scan >= 0) {
-        key = pending_scan;
-        pending_scan = -1;
-        return key;
-    }
-    if (!sdl_key_waiting())
-        return -1;
-    at = atomic_load_explicit(&head, memory_order_relaxed);
-    key = queue[at % QUEUE];
-    atomic_store_explicit(&head, at + 1, memory_order_release);
-    if (key & EXTENDED) {
-        pending_scan = key & 0xFF;
-        return 0;
-    }
-    return key;
-}
-
-int sdl_key_peek_scan(void)
-{
-    unsigned at;
-
-    if (pending_scan >= 0 || !sdl_key_waiting())
-        return -1;
-    at = atomic_load_explicit(&head, memory_order_relaxed);
-    return queue[at % QUEUE] & EXTENDED ? queue[at % QUEUE] & 0xFF : -1;
 }
 
 int sdl_interrupted(void)
@@ -120,17 +68,17 @@ static void key_down(const SDL_KeyboardEvent *event)
     int scan = scan_of(key);
 
     if (scan) {
-        sdl_key_push(0, (unsigned)scan);
+        host_key_push(0, (unsigned)scan);
     } else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
-        sdl_key_push('\r', 0);
+        host_key_push('\r', 0);
     } else if (key == SDLK_BACKSPACE) {
-        sdl_key_push(8, 0);
+        host_key_push(8, 0);
     } else if (key == SDLK_TAB) {
-        sdl_key_push(9, 0);
+        host_key_push(9, 0);
     } else if (key == SDLK_ESCAPE) {
-        sdl_key_push(27, 0);
+        host_key_push(27, 0);
     } else if ((event->keysym.mod & KMOD_CTRL) && key >= 'a' && key <= 'z') {
-        sdl_key_push((unsigned)(key - 'a' + 1), 0);
+        host_key_push((unsigned)(key - 'a' + 1), 0);
     }
 }
 
@@ -157,13 +105,13 @@ static void text(const char *utf8)
             continue;
         }
         if (code >= 0x20 && code < 0x7F) {
-            sdl_key_push(code, 0);
+            host_key_push(code, 0);
         } else {
             unsigned index;
 
             for (index = 0; index < 128; index++)
                 if (cp437_high[index] == code)
-                    sdl_key_push(0x80 + index, 0);
+                    host_key_push(0x80 + index, 0);
         }
     }
 }
