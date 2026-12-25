@@ -14,7 +14,9 @@ fn run(source: &str) -> String {
             std::rc::Rc::new(llrm_arm64::machine::Arm64Machine { platform: llrm_arm64::machine::Platform::Linux }),
         )
         .unwrap();
-    crate::testing::printed(&module)
+    let text = crate::testing::printed(&module);
+    assert_eq!(llrm_mir::verify::verify(&module), Vec::<String>::new(), "{text}");
+    text
 }
 
 const CONST_STORES: &str = include_str!("../tests/slp/const_stores80.ll");
@@ -583,6 +585,30 @@ fn the_sum_over_a_trimmed_product_still_reads_the_products_load() {
 fn a_trimmed_tree_pays_for_the_gather_a_kept_entry_needs() {
     let text = run(include_str!("../tests/slp/trim_shared_load_dropped.ll"));
     assert!(!text.contains("<2 x i64>"), "{text}");
+}
+
+/// A product and a difference below it read one bundle, trimmed to a gather:
+/// its vector was built before the product alone, after the difference that
+/// reads it, and isel refused the function ("value with no register").
+#[test]
+fn a_trimmed_bundle_two_entries_read_is_built_before_both() {
+    let text = run(include_str!("../tests/slp/trim_two_readers.ll"));
+    assert!(text.contains("mul <4 x i16>"), "{text}");
+    let lines: Vec<&str> = text.lines().map(str::trim_start).collect();
+    let sub = lines.iter().position(|line| line.contains("sub <4 x i16>")).expect("a difference");
+    let read = lines[sub].rsplit(", ").next().expect("two operands");
+    let made = lines.iter().position(|line| line.starts_with(&format!("{read} ="))).expect("a definition");
+    assert!(made < sub, "{text}");
+}
+
+/// Both a sum before the loop and a difference in it read one bundle, trimmed
+/// to a gather: its vector was built in the loop, after the sum, and arm64
+/// panicked on the function (`a unique value`).
+#[test]
+fn a_trimmed_bundle_read_before_and_in_a_loop_is_built_before_it() {
+    let text = run(include_str!("../tests/slp/trim_reader_before_loop.ll"));
+    let entry = text.split("br label").next().expect("the entry block");
+    assert!(entry.contains("fadd <4 x float>"), "{text}");
 }
 
 /// A phi tree whose loop is laid out with its latch before the block that
