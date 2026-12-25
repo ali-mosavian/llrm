@@ -3806,3 +3806,49 @@ done:
     let after = llrm_mir::print::module(&module);
     assert!(!after.contains(" mul "), "{after}");
 }
+
+/// IndVars runs for one loop at a time, but its two sinks walked every loop of
+/// the function each time: 2,144 exit phis looked at for 64 loops and 8,384 for
+/// 128, 1.5% of that compile.
+#[test]
+fn test_the_sinks_of_indvars_look_at_the_loop_the_group_runs_for() {
+    use llrm_mir::counts::{Event, get};
+
+    let looked = |loops: usize| {
+        let mut text = String::from("define i32 @f(i32 %n) {\nb0:\n  br label %l0\n\n");
+        for at in 0..loops {
+            let before = if at == 0 { "b0".to_owned() } else { format!("x{}", at - 1) };
+            text += &format!(
+                "l{at}:
+  %i{at} = phi i32 [ 0, %{before} ], [ %j{at}, %l{at} ]
+  %j{at} = add i32 %i{at}, 1
+  %v{at} = load volatile i32, ptr null
+  %c{at} = icmp slt i32 %v{at}, %n
+  br i1 %c{at}, label %l{at}, label %x{at}
+
+x{at}:
+  %e{at} = phi i32 [ %i{at}, %l{at} ]
+  store volatile i32 %e{at}, ptr null
+  br label %{}
+
+",
+                if at + 1 == loops { "end".to_owned() } else { format!("l{}", at + 1) }
+            );
+        }
+        text += "end:\n  ret i32 0\n}\n";
+        let indvars = || Box::new(crate::indvars::IndVars { lftr: false, size: false });
+        let group = super::PerLoop {
+            head: indvars(),
+            parts: Vec::new(),
+            fused: Default::default(),
+            created: Default::default(),
+            trial_follow: indvars(),
+        };
+        let before = (get(Event::ExitSinkPhis), get(Event::LoopExitScans));
+        crate::testing::managed(&mut crate::testing::parsed(&text), group);
+        (get(Event::ExitSinkPhis) - before.0, get(Event::LoopExitScans) - before.1)
+    };
+    let (few, many) = (looked(4), looked(16));
+    assert!(few.0 > 0 && few.1 > 0, "premise: the sinks look at the loops: {few:?}");
+    assert!(many.0 <= 4 * few.0 && many.1 <= 4 * few.1, "(phis, scans) {few:?} for 4 loops, {many:?} for 16");
+}

@@ -1238,7 +1238,11 @@ impl TargetLowering {
         }
         // `LowerSELECT`: a scalar condition over a vector is a `CMOV` of the
         // register.
-        t.set_ops(&[ISD::Select], &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64], Action::Custom);
+        t.set_ops(
+            &[ISD::Select],
+            &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64, MVT::V4F32, MVT::V2F64],
+            Action::Custom,
+        );
         // `LowerVSETCC`: the integer compares SSE2 has (`pcmpeq*`, `pcmpgt*`),
         // the others made from them; `v2i64` from the compares of its halves.
         t.set_ops(&[ISD::SetCC], &[MVT::V16I8, MVT::V8I16, MVT::V4I32, MVT::V2I64], Action::Custom);

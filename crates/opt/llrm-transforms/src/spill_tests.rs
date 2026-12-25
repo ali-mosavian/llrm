@@ -1196,3 +1196,33 @@ b0:
     crate::testing::managed(&mut module, Probe(std::rc::Rc::clone(&same)));
     assert!(same.get(), "the updated counted set differs from a fresh pass");
 }
+
+/// An instruction moved to another block takes the live ranges of its result
+/// and its operands with it, though no list of operands changed: an update that
+/// did not hear of them kept the result live between the two blocks.
+#[test]
+fn test_an_update_follows_an_instruction_moved_to_another_block() {
+    use llrm_mir::edit::Position;
+    use llrm_mir::opcode::{BinaryOp, Opcode};
+    let mut module = module(
+        "define i16 @f(i16 %x) {
+b0:
+  %s = add i16 %x, 1
+  br label %b1
+b1:
+  ret i16 %s
+}
+",
+    );
+    let (context, function) = module.function_mut("f").expect("@f");
+    let find = |function: &llrm_mir::module::Function, opcode| {
+        function.walk().map(|(_, inst)| inst).find(|&inst| function.instruction(inst).opcode == opcode).expect("one")
+    };
+    let (sum, ret) = (find(function, Opcode::Binary(BinaryOp::Add)), find(function, Opcode::Ret));
+    let before = std::rc::Rc::new(Pressure::of(context, function, 0));
+    let mark = function.mark();
+    function.move_to(sum, Position::Before(ret)).expect("moved");
+    let changes = function.changes_since(mark).expect("history");
+    let updated = Pressure::updated(before, changes, context, function, 0).expect("the edges are as they were");
+    assert_eq!(updated, Pressure::of(context, function, 0));
+}

@@ -856,6 +856,10 @@ fn x87_spilled(
     trips: u32,
     room: i64,
 ) -> i64 {
+    // Nothing held adds nothing to any block's peak, whatever the peaks are.
+    if forwarded.is_empty() {
+        return 0;
+    }
     let function = &*run.function;
     let is_float = |value: ValueId| {
         llrm_mir::tti::Ty::of(&run.context.types, function.value(value).ty).is_some_and(|ty| ty.is_float())
