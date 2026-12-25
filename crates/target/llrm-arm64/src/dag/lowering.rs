@@ -737,15 +737,9 @@ pub fn lower_brcond(
         } else {
             (cond, CondCode::SetNe)
         };
-    // `LowerBR_CC`'s `setcc([su]{add,sub,mul}o ==|!= 0|1)`: the branch reads
-    // the flags of the arithmetic, on the condition that says overflow
-    // (opposite for the inverted bit).
     let overflow = bit(dag, tested).unwrap_or(tested);
-    if is_xalu_overflow(dag, overflow)
-        && let Some((_, flags, overflowed)) = xalu_flags(dag, overflow.node)
-    {
-        let ccode = cond_const(dag, if code == CondCode::SetEq { overflowed ^ 1 } else { overflowed });
-        return Some(dag.get_node(ISD::Target(a64::BRCOND), EVT::OTHER, &[chain, dest, ccode, flags]));
+    if let Some(branch) = branch_on_overflow(dag, chain, overflow, code == CondCode::SetNe, dest) {
+        return Some(branch);
     }
     // `br_cc setne (and|or of compares), 1` (the pin's inversion by `setne
     // -1`): a `CCMP` chain.
@@ -763,6 +757,23 @@ pub fn lower_brcond(
     };
     let zero = dag.get_constant(0, vt);
     lower_br_cc(dag, chain, code, masked, zero, dest)
+}
+
+/// `LowerBR_CC`'s `setcc([su]{add,sub,mul}o ==|!= 1)`: a branch taken where
+/// `bit` is `set` reads the flags of the arithmetic `bit` is the overflow of.
+fn branch_on_overflow(
+    dag: &mut SelectionDAG,
+    chain: SDValue,
+    bit: SDValue,
+    set: bool,
+    dest: SDValue,
+) -> Option<SDValue> {
+    if !is_xalu_overflow(dag, bit) {
+        return None;
+    }
+    let (_, flags, overflowed) = xalu_flags(dag, bit.node)?;
+    let ccode = cond_const(dag, if set { overflowed } else { overflowed ^ 1 });
+    Some(dag.get_node(ISD::Target(a64::BRCOND), EVT::OTHER, &[chain, dest, ccode, flags]))
 }
 
 /// `LowerBR_CC` node form.
@@ -792,6 +803,12 @@ fn lower_br_cc(
         return None;
     }
     let rhsc = signed_constant(dag, rhs);
+    if rhsc == Some(1)
+        && matches!(code, CondCode::SetEq | CondCode::SetNe)
+        && let Some(branch) = branch_on_overflow(dag, chain, lhs, code == CondCode::SetEq, dest)
+    {
+        return Some(branch);
+    }
     let branch =
         |dag: &mut SelectionDAG, opcode: u16, ops: &[SDValue]| Some(dag.get_node(ISD::Target(opcode), EVT::OTHER, ops));
     if rhsc == Some(0) {

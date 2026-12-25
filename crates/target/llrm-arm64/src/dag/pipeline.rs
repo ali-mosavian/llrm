@@ -380,6 +380,12 @@ impl CombineHooks for Aarch64Lowering {
         false
     }
 
+    /// Without it a branch that falls through on `a || b` was turned into
+    /// `!a && !b`, whose bit test is no `ccmp` leaf.
+    fn rebuild_brcond_condition(&self) -> bool {
+        true
+    }
+
     fn push_freeze_through_operands(&self) -> bool {
         true
     }
@@ -564,11 +570,19 @@ impl LegalizeHooks for Aarch64Lowering {
         // branch before the compare (users first), so the compare is softened
         // here and the branch reads the routine's result against zero as flags,
         // as the pin's `BR_CC` of the softened `SETCC` does. The branch may
-        // read the compare through the `xor c, 1` that inverts it. What read
-        // the compare's chain reads the routines' now.
+        // read the compare through the `xor c, 1` or `setne c, 1` that inverts
+        // it. What read the compare's chain reads the routines' now.
         if dag.opcode(node) == ISD::BrCond {
             let cond = dag.operand(node, 1);
-            let inverted = dag.opcode(cond) == ISD::Xor && dag.constant(dag.operand(cond, 1)) == Some(1);
+            let inverts = match dag.opcode(cond) {
+                ISD::Xor => true,
+                ISD::SetCC => {
+                    super::lowering::cond_of(dag, dag.operand(cond, 2))
+                        == llrm_codegen::backend::selectiondag::CondCode::SetNe
+                }
+                _ => false,
+            };
+            let inverted = inverts && dag.constant(dag.operand(cond, 1)) == Some(1);
             let compare = if inverted { dag.operand(cond, 0) } else { cond };
             let sole_reader = |dag: &SelectionDAG, value: SDValue, reader: u32| dag.users(value).all(|u| u == reader);
             if matches!(dag.opcode(compare), ISD::StrictFSetCC | ISD::StrictFSetCCS)
