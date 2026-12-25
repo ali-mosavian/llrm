@@ -3218,17 +3218,21 @@ fn gather_place(
     }
     let block = |place: &Where| function.parent(place.inst()).expect("a placed reader");
     if places.iter().any(|place| block(place) != block(&places[0])) {
-        let home = tree.entries[at]
+        let mut homes = tree
+            .entries[at]
             .lanes
             .iter()
-            .find_map(|lane| match lane {
-                Operand::Value(value) => match function.value(*value).def {
-                    ValueDef::Instruction(inst) => function.parent(inst),
+            .filter_map(
+                |lane| match lane {
+                    Operand::Value(value) => match function.value(*value).def {
+                        ValueDef::Instruction(inst) => function.parent(inst),
+                        _ => None,
+                    },
                     _ => None,
                 },
-                _ => None,
-            })
-            .expect("a trimmed bundle's lanes are instructions");
+            );
+        let home = homes.next().expect("a trimmed bundle's lanes are instructions");
+        assert!(homes.all(|block| block == home), "a bundle's lanes, the copyable ones too, stand in one block");
         places.retain(|place| block(place) == home);
         places.push(Where::End(function.terminator(home).expect("a terminated block")));
     }
