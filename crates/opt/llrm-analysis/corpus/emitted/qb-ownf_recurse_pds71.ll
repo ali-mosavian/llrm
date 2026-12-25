@@ -1,11 +1,11 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$data = internal global [0 x i8] zeroinitializer
 @$qb$statementTable = internal constant [0 x i8] zeroinitializer
-@"T&" = internal global [4 x i8] zeroinitializer
+@"T&" = internal global [1 x i32] zeroinitializer, align 1
 @$arguments$2 = internal global [6 x i8] zeroinitializer
 
-define internal cc 1000 void @__main() addrspace(1) "llrm-fp-eval"="x87-extended" {
+define internal cc 1000 void @__main() addrspace(1) norecurse "llrm-fp-eval"="x87-extended" {
 b1:
   store i16 15, ptr @$arguments$2, !tbaa !2
   %0 = call cc 1000 addrspace(1) i16 @"FIB%"(ptr @$arguments$2)
@@ -26,7 +26,7 @@ b1:
   unreachable
 }
 
-define cc 1000 i16 @"FIB%"(ptr dereferenceable(2) %0) addrspace(1) "llrm-fp-eval"="x87-extended" {
+define cc 1000 i16 @"FIB%"(ptr dereferenceable(2) nonnull noundef %0) addrspace(1) "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = alloca i16
   %2 = alloca i16
@@ -61,7 +61,7 @@ b5:
   ret i16 %14
 }
 
-define cc 1000 i32 @"DEPTH&"(ptr dereferenceable(2) %0) addrspace(1) "llrm-fp-eval"="x87-extended" {
+define cc 1000 i32 @"DEPTH&"(ptr dereferenceable(2) nonnull noundef %0) addrspace(1) "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = alloca i16
   %2 = alloca i32
@@ -95,7 +95,7 @@ b5:
   ret i32 %13
 }
 
-define cc 1000 void @DOWN(ptr dereferenceable(2) %0, ptr dereferenceable(4) %1) addrspace(1) "llrm-fp-eval"="x87-extended" {
+define cc 1000 void @DOWN(ptr dereferenceable(2) nonnull noundef %0, ptr dereferenceable(4) nonnull noundef %1) addrspace(1) "llrm-fp-eval"="x87-extended" {
 b1:
   %2 = alloca i16
   %3 = alloca i16
@@ -131,7 +131,13 @@ declare cc 1000 void @llrm.qb.B$PEI4(i32) addrspace(1)
 declare cc 1000 void @llrm.qb.B$CEND() addrspace(1)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}

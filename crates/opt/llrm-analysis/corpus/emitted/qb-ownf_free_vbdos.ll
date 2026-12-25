@@ -1,10 +1,10 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$data = internal global [8 x i8] zeroinitializer
 @$qb$statementTable = internal constant [0 x i8] zeroinitializer
-@"BEFORE&" = internal global [4 x i8] zeroinitializer
-@"AFTER&" = internal global [4 x i8] zeroinitializer
-@"I%" = internal global [2 x i8] zeroinitializer
+@"BEFORE&" = internal global [1 x i32] zeroinitializer, align 1
+@"AFTER&" = internal global [1 x i32] zeroinitializer, align 1
+@"I%" = internal global [1 x i16] zeroinitializer, align 1
 @$arguments$4 = internal global [4 x i8] zeroinitializer
 @$string4 = internal constant <{ [2 x i8], ptr, [6 x i8] }> <{ [2 x i8] c"\06\00", ptr getelementptr (i8, ptr @$string4, i16 4), [6 x i8] c"arrays" }>
 @$string5 = internal constant <{ [2 x i8], ptr, [8 x i8] }> <{ [2 x i8] c"\07\00", ptr getelementptr (i8, ptr @$string5, i16 4), [8 x i8] c"strings\00" }>
@@ -12,7 +12,7 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @$string7 = internal constant <{ [2 x i8], ptr, [2 x i8] }> <{ [2 x i8] c"\01\00", ptr getelementptr (i8, ptr @$string7, i16 4), [2 x i8] c"x\00" }>
 @$string8 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\03\00", ptr getelementptr (i8, ptr @$string8, i16 4), [4 x i8] c"bad\00" }>
 
-define internal cc 1000 void @__main() addrspace(1) "llrm-fp-eval"="x87-extended" {
+define internal cc 1000 void @__main() addrspace(1) norecurse "llrm-fp-eval"="x87-extended" {
 b1:
   store i16 1, ptr @$arguments$4, !tbaa !2
   call cc 1000 addrspace(1) void @ARRAYS(ptr @$arguments$4)
@@ -84,14 +84,14 @@ b8:
   %29 = getelementptr i8, ptr @$data, i16 4
   %30 = load i16, ptr %29, !tbaa !2
   %31 = icmp sle i16 %28, %30
-  br i1 %31, label %b10, label %b11
+  br i1 %31, label %b10, label %b11, !prof !14
 
 b9:
   %32 = load i16, ptr @"I%", !tbaa !2
   %33 = getelementptr i8, ptr @$data, i16 4
   %34 = load i16, ptr %33, !tbaa !2
   %35 = icmp sge i16 %32, %34
-  br i1 %35, label %b10, label %b11
+  br i1 %35, label %b10, label %b11, !prof !14
 
 b10:
   call cc 1000 addrspace(1) void @STRINGS(ptr @"I%")
@@ -115,7 +115,7 @@ b11:
   unreachable
 }
 
-define cc 1000 void @ARRAYS(ptr dereferenceable(2) %0) addrspace(1) "llrm-fp-eval"="x87-extended" {
+define cc 1000 void @ARRAYS(ptr dereferenceable(2) nonnull noundef %0) addrspace(1) mustprogress "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = alloca [18 x i8]
   %2 = alloca [46 x i8]
@@ -192,19 +192,19 @@ b1:
   %39 = getelementptr i8, ptr %2, i16 10
   %40 = load i16, ptr %39, !tbaa !2
   %41 = add i16 %40, %36
-  %42 = inttoptr i16 %38 to ptr addrspace(2)
+  %42 = inttoptr i16 %38 to ptr addrspace(2), !llrm.descriptor !15
   %43 = addrspacecast ptr addrspace(2) %42 to ptr addrspace(1)
   %44 = getelementptr i8, ptr addrspace(1) %43, i16 %41
   %45 = load i16, ptr %0
-  store i16 %45, ptr addrspace(1) %44, !tbaa !6
+  store i16 %45, ptr addrspace(1) %44, !tbaa !10
   %46 = getelementptr i8, ptr %1, i16 2
   %47 = load i16, ptr %46, !tbaa !2
-  %48 = inttoptr i16 %47 to ptr addrspace(2)
+  %48 = inttoptr i16 %47 to ptr addrspace(2), !llrm.descriptor !15
   %49 = addrspacecast ptr addrspace(2) %48 to ptr addrspace(1)
   %50 = getelementptr i8, ptr addrspace(1) %49, i16 8
   %51 = load i16, ptr %0
   %52 = sext i16 %51 to i32
-  store i32 %52, ptr addrspace(1) %50, !tbaa !8
+  store i32 %52, ptr addrspace(1) %50, !tbaa !12
   %53 = load i16, ptr %0
   %54 = mul i16 %53, 2
   %55 = getelementptr i8, ptr %2, i16 2
@@ -212,16 +212,16 @@ b1:
   %57 = getelementptr i8, ptr %2, i16 10
   %58 = load i16, ptr %57, !tbaa !2
   %59 = add i16 %58, %54
-  %60 = inttoptr i16 %56 to ptr addrspace(2)
+  %60 = inttoptr i16 %56 to ptr addrspace(2), !llrm.descriptor !15
   %61 = addrspacecast ptr addrspace(2) %60 to ptr addrspace(1)
   %62 = getelementptr i8, ptr addrspace(1) %61, i16 %59
-  %63 = load i16, ptr addrspace(1) %62, !tbaa !6
+  %63 = load i16, ptr addrspace(1) %62, !tbaa !10
   %64 = getelementptr i8, ptr %1, i16 2
   %65 = load i16, ptr %64, !tbaa !2
-  %66 = inttoptr i16 %65 to ptr addrspace(2)
+  %66 = inttoptr i16 %65 to ptr addrspace(2), !llrm.descriptor !15
   %67 = addrspacecast ptr addrspace(2) %66 to ptr addrspace(1)
   %68 = getelementptr i8, ptr addrspace(1) %67, i16 8
-  %69 = load i32, ptr addrspace(1) %68, !tbaa !8
+  %69 = load i32, ptr addrspace(1) %68, !tbaa !12
   %70 = sext i16 %63 to i32
   %71 = add i32 %70, %69
   %72 = load i16, ptr %0
@@ -243,7 +243,7 @@ b4:
   ret void
 }
 
-define cc 1000 void @STRINGS(ptr dereferenceable(2) %0) addrspace(1) noinline "llrm-fp-eval"="x87-extended" {
+define cc 1000 void @STRINGS(ptr dereferenceable(2) nonnull noundef %0) addrspace(1) mustprogress noinline runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = alloca [4 x i8]
   call void @llvm.memset.p0.i16(ptr %1, i8 0, i16 4, i1 false)
@@ -301,11 +301,18 @@ declare cc 1000 i16 @llrm.qb.B$FLEN(ptr) addrspace(1)
 declare cc 1000 void @llrm.qb.B$STDL(ptr) addrspace(1)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
-!5 = !{!"allocation.0", !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
 !6 = !{!5, !5, i64 0}
-!7 = !{!"allocation.1", !3, i64 0}
+!7 = !{!"absolute", !0, i64 0}
 !8 = !{!7, !7, i64 0}
+!9 = !{!"allocation.0", !3, i64 0}
+!10 = !{!9, !9, i64 0}
+!11 = !{!"allocation.1", !3, i64 0}
+!12 = !{!11, !11, i64 0}
+!13 = !{!"branch_weights", i32 1, i32 1048575}
+!14 = !{!"branch_weights", i32 1048575, i32 1}
+!15 = !{}

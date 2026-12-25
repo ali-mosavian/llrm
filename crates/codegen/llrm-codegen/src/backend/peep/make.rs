@@ -29,41 +29,44 @@
 use llrm_lir::registers::Regs;
 
 use crate::backend::lanes::Lanes;
-use crate::backend::peephole::{_lanes, _register_operand};
+use crate::backend::peephole::{_register_operand, tracked};
 use crate::model::ir::{Imm, Loc, Mem, Reg};
 use crate::model::lir::Insn;
 use crate::support::hash::{IndexMap, IndexSet};
 
+/// The lanes of a register. `None`, here and below, where the lane model does
+/// not hold it (`tracked`): then no guard over its lanes holds.
 pub fn lanes(
     regs: Regs,
     one: Reg,
-) -> Lanes {
-    _lanes(regs, one.register)
+) -> Option<Lanes> {
+    tracked(regs, one.register)
 }
 
 /// The lanes above a register's low word.
 pub fn upper(
     regs: Regs,
     one: Reg,
-) -> Lanes {
-    _lanes(regs, one.register).into_iter().filter(|lane| lane.1 >= 2).collect()
+) -> Option<Lanes> {
+    Some(tracked(regs, one.register)?.into_iter().filter(|lane| lane.1 >= 2).collect())
 }
 
 /// The lanes of a register's root above its low word.
 pub fn root_upper(
     regs: Regs,
     one: Reg,
-) -> Lanes {
-    _lanes(regs, crate::model::ir::root(one.register)).into_iter().filter(|lane| lane.1 >= 2).collect()
+) -> Option<Lanes> {
+    Some(tracked(regs, crate::model::ir::root(one.register))?.into_iter().filter(|lane| lane.1 >= 2).collect())
 }
 
 /// The lanes of a register's root that the register itself does not cover.
 pub fn rest_of_root(
     regs: Regs,
     one: Reg,
-) -> Lanes {
-    let own = _lanes(regs, one.register);
-    _lanes(regs, crate::model::ir::root(one.register)).into_iter().filter(|lane| !own.contains(lane)).collect()
+) -> Option<Lanes> {
+    let own = tracked(regs, one.register)?;
+    let whole = tracked(regs, crate::model::ir::root(one.register))?;
+    Some(whole.into_iter().filter(|lane| !own.contains(lane)).collect())
 }
 
 /// The dword register a byte or word view belongs to (`eax` for `al` and `ax`).
