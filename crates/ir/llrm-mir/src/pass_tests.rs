@@ -728,6 +728,24 @@ fn module_analyses_of_the_declarations_stand_until_a_declaration_changes() {
     );
 }
 
+/// Every change of a declaration made a new proxy, and each copied every
+/// metadata node of the module.
+#[test]
+fn a_proxy_made_for_a_changed_declaration_shares_the_metadata() {
+    let mut module = module();
+    let node = crate::module::MetadataNode { distinct: false, operands: Vec::new() };
+    module.metadata.push(node);
+    let program = crate::program::ProgramProxy::of(&module, Rc::new(Neutral));
+    let mut analyses = ModuleAnalyses::new(program);
+    let first = analyses.outer(&module);
+    let (_, function) = module.function_mut("f").unwrap();
+    function.attrs.push(Attribute::Flag("readnone".into()));
+    analyses.invalidate(&PreservedAnalyses::none());
+    let second = analyses.outer(&module);
+    assert!(!Rc::ptr_eq(&first, &second), "the proxy did not follow the attribute");
+    assert!(std::ptr::eq(&first.metadata[0], &second.metadata[0]), "the metadata was copied for a declaration");
+}
+
 /// `LLRM_CHECK_MODULES` ran every compile into a panic, "declarations: brought
 /// up to date, it is not what working it out afresh gives", then the same for
 /// callee-effects: the afresh run took the patch path on the result the first
