@@ -1162,6 +1162,8 @@ fn trial_unrolled(
                 next = candidates.narrower(&taken, without, saved);
             }
         } else if debug {
+            // not tried again: fcmp_all's second trial did not pay and took its
+            // compile from 1.0 to 4.2 times the work at -O2
             eprintln!("trial unroll {without:?}: {growth} instructions more: put back unpriced");
         }
     }
