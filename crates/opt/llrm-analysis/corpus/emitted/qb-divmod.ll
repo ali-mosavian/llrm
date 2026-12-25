@@ -1,13 +1,13 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$data = internal global [40 x i8] zeroinitializer
 @$qb$statementTable = internal constant [560 x i8] c"\01\00\00\00\01\00\00\00\01\00\00\00\00\00\01\00\00\00\03\00\00\00\02\00\00\00\00\00\01\00\00\00\04\00\00\00\03\00\00\00\00\00\01\00\00\00\05\00\00\00\04\00\00\00\00\00\01\00\00\00\0B\00\00\00\11\00\00\00\00\00\01\00\00\00\11\00\00\00\1D\00\00\00\00\00\01\00\00\00\12\00\00\00 \00\00\00\00\00\01\00\00\00\18\00\00\00-\00\00\00\00\00\01\00\00\00\1E\00\00\009\00\00\00\00\00\01\00\00\00\1F\00\00\00<\00\00\00\00\00\01\00\00\00%\00\00\00I\00\00\00\00\00\01\00\00\00+\00\00\00U\00\00\00\00\00\01\00\00\00,\00\00\00V\00\00\00\00\00\01\00\00\002\00\00\00c\00\00\00\00\00\01\00\00\008\00\00\00o\00\00\00\00\00\01\00\00\009\00\00\00p\00\00\00\00\00\01\00\00\00:\00\00\00q\00\00\00\00\00\01\00\00\00@\00\00\00~\00\00\00\00\00\01\00\00\00F\00\00\00\8A\00\00\00\00\00\01\00\00\00G\00\00\00\8F\00\00\00\00\00\01\00\00\00H\00\00\00\92\00\00\00\00\00\01\00\00\00I\00\00\00\97\00\00\00\00\00\01\00\00\00J\00\00\00\9C\00\00\00\00\00\01\00\00\00K\00\00\00\A1\00\00\00\00\00\01\00\00\00L\00\00\00\A6\00\00\00\00\00\01\00\00\00M\00\00\00\A8\00\00\00\00\00\01\00\00\00N\00\00\00\AD\00\00\00\00\00\01\00\00\00O\00\00\00\B2\00\00\00\00\00\01\00\00\00P\00\00\00\B3\00\00\00\00\00\01\00\00\00Q\00\00\00\B8\00\00\00\00\00\01\00\00\00R\00\00\00\BD\00\00\00\00\00\01\00\00\00S\00\00\00\BE\00\00\00\00\00\01\00\00\00T\00\00\00\BF\00\00\00\00\00\01\00\00\00U\00\00\00\C0\00\00\00\00\00\01\00\00\00V\00\00\00\C4\00\00\00\00\00\01\00\00\00W\00\00\00\C8\00\00\00\00\00\01\00\00\00X\00\00\00\CA\00\00\00\00\00\01\00\00\00\02\00\00\00\CB\00\00\00\00\00\01\00\00\00Z\00\00\00\CD\00\00\00\00\00\01\00\00\00[\00\00\00\CE\00\00\00\00\00"
-@"A&" = internal global [4 x i8] zeroinitializer
-@"B&" = internal global [4 x i8] zeroinitializer
-@"R&" = internal global [4 x i8] zeroinitializer
-@"ZERO&" = internal global [4 x i8] zeroinitializer
-@"LOW&" = internal global [4 x i8] zeroinitializer
-@"CAUGHT%" = internal global [2 x i8] zeroinitializer
+@"A&" = internal global [1 x i32] zeroinitializer, align 1
+@"B&" = internal global [1 x i32] zeroinitializer, align 1
+@"R&" = internal global [1 x i32] zeroinitializer, align 1
+@"ZERO&" = internal global [1 x i32] zeroinitializer, align 1
+@"LOW&" = internal global [1 x i32] zeroinitializer, align 1
+@"CAUGHT%" = internal global [1 x i16] zeroinitializer, align 1
 @$string3 = internal constant <{ [2 x i8], ptr, [6 x i8] }> <{ [2 x i8] c"\05\00", ptr getelementptr (i8, ptr @$string3, i16 4), [6 x i8] c"DIV1=\00" }>
 @$string4 = internal constant <{ [2 x i8], ptr, [6 x i8] }> <{ [2 x i8] c"\05\00", ptr getelementptr (i8, ptr @$string4, i16 4), [6 x i8] c"MOD1=\00" }>
 @$string5 = internal constant <{ [2 x i8], ptr, [6 x i8] }> <{ [2 x i8] c"\05\00", ptr getelementptr (i8, ptr @$string5, i16 4), [6 x i8] c"DIV2=\00" }>
@@ -32,7 +32,7 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @$QB$ACTIVE = internal global i16 0
 @$QB$ERL = internal global i16 0
 
-define internal cc 1000 void @__main() addrspace(1) noinline "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
+define internal cc 1000 void @__main() addrspace(1) norecurse noinline runtimeframe "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
 frame:
   %site = alloca i16
   call addrspace(1) void @llrm.qb.frame(ptr %site)
@@ -559,7 +559,7 @@ next:
   %64 = load i32, ptr @"A&", !tbaa !2
   %65 = load i32, ptr @"B&", !tbaa !2
   %66 = icmp eq i32 %65, 0
-  br i1 %66, label %b6, label %b7
+  br i1 %66, label %b6, label %b7, !prof !9
 
 trap:
   store i16 0, ptr %site
@@ -584,7 +584,7 @@ trap:
   %73 = load i32, ptr @"A&", !tbaa !2
   %74 = load i32, ptr @"B&", !tbaa !2
   %75 = icmp eq i32 %74, 0
-  br i1 %75, label %b12, label %b13
+  br i1 %75, label %b12, label %b13, !prof !9
 
 trap1:
   store i16 1, ptr %site
@@ -610,7 +610,7 @@ trap1:
   %83 = load i32, ptr @"A&", !tbaa !2
   %84 = load i32, ptr @"B&", !tbaa !2
   %85 = icmp eq i32 %84, 0
-  br i1 %85, label %b19, label %b20
+  br i1 %85, label %b19, label %b20, !prof !9
 
 trap2:
   store i16 2, ptr %site
@@ -636,7 +636,7 @@ trap2:
   %93 = load i32, ptr @"A&", !tbaa !2
   %94 = load i32, ptr @"B&", !tbaa !2
   %95 = icmp eq i32 %94, 0
-  br i1 %95, label %b25, label %b26
+  br i1 %95, label %b25, label %b26, !prof !9
 
 trap3:
   store i16 3, ptr %site
@@ -662,7 +662,7 @@ trap3:
   %103 = load i32, ptr @"A&", !tbaa !2
   %104 = load i32, ptr @"B&", !tbaa !2
   %105 = icmp eq i32 %104, 0
-  br i1 %105, label %b32, label %b33
+  br i1 %105, label %b32, label %b33, !prof !9
 
 trap4:
   store i16 4, ptr %site
@@ -688,7 +688,7 @@ trap4:
   %113 = load i32, ptr @"A&", !tbaa !2
   %114 = load i32, ptr @"B&", !tbaa !2
   %115 = icmp eq i32 %114, 0
-  br i1 %115, label %b38, label %b39
+  br i1 %115, label %b38, label %b39, !prof !9
 
 trap5:
   store i16 5, ptr %site
@@ -714,7 +714,7 @@ trap5:
   %123 = load i32, ptr @"A&", !tbaa !2
   %124 = load i32, ptr @"B&", !tbaa !2
   %125 = icmp eq i32 %124, 0
-  br i1 %125, label %b45, label %b46
+  br i1 %125, label %b45, label %b46, !prof !9
 
 trap6:
   store i16 6, ptr %site
@@ -740,7 +740,7 @@ trap6:
   %133 = load i32, ptr @"A&", !tbaa !2
   %134 = load i32, ptr @"B&", !tbaa !2
   %135 = icmp eq i32 %134, 0
-  br i1 %135, label %b51, label %b52
+  br i1 %135, label %b51, label %b52, !prof !9
 
 trap7:
   store i16 7, ptr %site
@@ -766,7 +766,7 @@ trap7:
   %143 = load i32, ptr @"B&", !tbaa !2
   %144 = load i32, ptr @"A&", !tbaa !2
   %145 = icmp eq i32 %144, 0
-  br i1 %145, label %b59, label %b60
+  br i1 %145, label %b59, label %b60, !prof !9
 
 trap8:
   store i16 8, ptr %site
@@ -792,7 +792,7 @@ trap8:
   %153 = load i32, ptr @"B&", !tbaa !2
   %154 = load i32, ptr @"A&", !tbaa !2
   %155 = icmp eq i32 %154, 0
-  br i1 %155, label %b65, label %b66
+  br i1 %155, label %b65, label %b66, !prof !9
 
 trap9:
   store i16 9, ptr %site
@@ -973,7 +973,13 @@ declare cc 1000 void @llrm.qb.onerror(i1) addrspace(1) nounwind frame_bound
 declare cc 1000 void @llrm.qb.frame(ptr) addrspace(1) nounwind
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}
