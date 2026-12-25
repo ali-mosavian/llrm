@@ -321,7 +321,7 @@ fn lsr_choice(
 
 /// `request`, or its twin under the `unroll_variant` that makes the module
 /// smaller in bytes, then in clocks. DEVIATE Z80-UNROLL-SPEED-TRIAL
-/// (`Request::unroll_variant`; owner z80, exit 2027-01-14): neither the pin's
+/// (`Request::unroll_variant`; owner z80, exit 2027-03-25): neither the pin's
 /// threshold nor the unroll's price sees what a full unroll frees or copies on:
 /// loop_fusion -O2 (831 B smaller with the loops unrolled), memmove_overlap -O3
 /// (`fill` unrolled and then inlined, 740 B larger). Variants: no unroll that
