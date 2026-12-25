@@ -4357,7 +4357,7 @@ fn combine_mul(
 /// constant, O(1) here), built from shifts, adds, subtracts and
 /// the `lea` forms. An `i16` has no `lea`: the narrow chain.
 ///
-/// DEVIATE SD446-MUL-M16 (owner x86-m16, exit 2026-12-31; row SD446-MUL-M16):
+/// DEVIATE SD446-MUL-M16 (owner x86-m16, exit 2027-03-31; row SD446-MUL-M16):
 /// the pin's `combineMul` leaves an `imul` for a constant none of its cases
 /// covers (75, 251, 10000); on the 8086-486 that is 13-42 clocks against 2-4
 /// for a chain. At m16 where the target trades bytes for clocks at speed
