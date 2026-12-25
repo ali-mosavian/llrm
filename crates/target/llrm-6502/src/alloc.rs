@@ -1893,10 +1893,14 @@ impl Builder {
             .count()
     }
 
-    /// `d := a - 1` or `a + 1` on a word: the low byte steps, the high only
-    /// when the low wrapped (`lda lo; bne; dec hi; dec lo`, 11 clocks against
-    /// 22 for the carry chain; `inc lo; bne; inc hi`; a byte in x or y steps
-    /// by inx/iny/dex/dey). Not for a pointer, which has its own pair bump.
+    /// `d := a op b` on a word where `b` is a constant that steps it in fewer
+    /// clocks than the carry chain; false where it is not. A step leaves no
+    /// carry: it is for a word no higher one is chained to.
+    ///
+    /// By one, the low byte steps, the high only when the low wrapped (`lda lo;
+    /// bne; dec hi; dec lo`, 11 clocks against 22 for the carry chain; `inc lo;
+    /// bne; inc hi`; a byte in x or y steps by inx/iny/dex/dey). By a page, the
+    /// high byte steps alone. A pointer stays a pair, stepped in place.
     fn word_step(
         &mut self,
         mnemonic: &str,
@@ -1904,18 +1908,47 @@ impl Builder {
         a: &str,
         b: &str,
     ) -> Result<bool, Unsupported> {
-        let up = match (mnemonic, self.word_constant(b)) {
-            ("ADC", Some([1, 0])) => true,
-            ("ADC", Some([255, 255])) | ("SBC", Some([1, 0])) => false,
+        let Some([low, high]) = self.word_constant(b) else { return Ok(false) };
+        let constant = (low & 0xFF | (high & 0xFF) << 8) as u16;
+        let by = match mnemonic {
+            "ADC" => constant,
+            "SBC" => constant.wrapping_neg(),
             _ => return Ok(false),
-        };
-        if self.in_pair(d) || self.in_pair(a) {
+        } as i16;
+        let up = by > 0;
+        let pairs = (self.in_pair(d), self.in_pair(a));
+        if pairs == (true, true) {
+            let imm = Operand::Imm(i64::from(by.unsigned_abs()));
+            let acc = Operand::Def(Reg::Phys(reg::A));
+            let (kind, more) = match by {
+                1 => ("PADD", vec![imm]),
+                2..=255 => ("PADD", vec![imm, acc]),
+                -255..=-1 => ("PSUB", vec![imm, acc]),
+                256 => ("PINCH", vec![]),
+                -256 => ("PDECH", vec![]),
+                _ => return Ok(false),
+            };
+            let source = self.pointer(a)?;
+            self.define(d);
+            let dest = self.pointer(d)?;
+            let mut bump = Inst::new(Kind::Op(kind), [vec![Operand::Def(dest), Operand::Use(source)], more].concat());
+            bump.ties = vec![(0, 1)];
+            self.push(bump);
+            return Ok(true);
+        }
+        let byte = by.unsigned_abs() == 1 && pairs == (false, false);
+        let page = by.unsigned_abs() == 256;
+        if !byte && !page {
             return Ok(false);
         }
         let (al, ah) = self.read_word(a)?;
         let (dl, dh) = self.write_word(d)?;
         self.copy(dl, al);
         self.copy(dh, ah);
+        if page {
+            self.push(Inst::new(Kind::Op(if up { "INC" } else { "DEC" }), vec![Operand::Def(dh), Operand::Use(dh)]));
+            return Ok(true);
+        }
         // `inc` has no accumulator form on the 6502 (`dec` loads through it)
         if up {
             for r in [dl, dh] {
@@ -1991,7 +2024,8 @@ impl Builder {
         Ok(())
     }
 
-    /// The same on a pair, the carry running from the low byte to the high.
+    /// The same on a pair, the carry running from the low byte to the high and
+    /// out of it.
     fn alu16(
         &mut self,
         mnemonic: &'static str,
@@ -2000,59 +2034,6 @@ impl Builder {
         a: &str,
         b: &str,
     ) -> Result<(), Unsupported> {
-        // a pointer plus a small constant stays a pair, bumped in place
-        if mnemonic == "ADC"
-            && self.in_pair(d)
-            && self.in_pair(a)
-            && let Some([k, 0]) = self.word_constant(b)
-            && k > 0
-        {
-            let source = self.pointer(a)?;
-            self.define(d);
-            let dest = self.pointer(d)?;
-            let mut operands = vec![Operand::Def(dest), Operand::Use(source), Operand::Imm(k)];
-            if k != 1 {
-                operands.push(Operand::Def(Reg::Phys(reg::A)));
-            }
-            let mut bump = Inst::new(Kind::Op("PADD"), operands);
-            bump.ties = vec![(0, 1)];
-            self.push(bump);
-            return Ok(());
-        }
-        // a pointer minus a small constant: the low byte steps down, the high
-        // on borrow
-        if self.in_pair(d)
-            && self.in_pair(a)
-            && let Some(n) = match (mnemonic, self.word_constant(b)) {
-                ("ADC", Some([lo, 255])) if lo > 0 => Some(256 - lo),
-                ("SBC", Some([n, 0])) if n > 0 => Some(n),
-                _ => None,
-            }
-        {
-            let source = self.pointer(a)?;
-            self.define(d);
-            let dest = self.pointer(d)?;
-            let operands =
-                vec![Operand::Def(dest), Operand::Use(source), Operand::Imm(n), Operand::Def(Reg::Phys(reg::A))];
-            let mut bump = Inst::new(Kind::Op("PSUB"), operands);
-            bump.ties = vec![(0, 1)];
-            self.push(bump);
-            return Ok(());
-        }
-        // a pointer plus a page: the high byte steps, in place
-        if mnemonic == "ADC"
-            && self.in_pair(d)
-            && self.in_pair(a)
-            && let Some([0, 1]) = self.word_constant(b)
-        {
-            let source = self.pointer(a)?;
-            self.define(d);
-            let dest = self.pointer(d)?;
-            let mut bump = Inst::new(Kind::Op("PINCH"), vec![Operand::Def(dest), Operand::Use(source)]);
-            bump.ties = vec![(0, 1)];
-            self.push(bump);
-            return Ok(());
-        }
         // a commutative op reads the operand with the known identity half as
         // its second
         let (a, b) = if matches!(mnemonic, "EOR" | "ORA" | "AND")
@@ -2103,14 +2084,6 @@ impl Builder {
             }
             if is_zeroing(mnemonic, &b) {
                 self.push(Inst::new(Kind::Op("LDI"), vec![Operand::Def(d), Operand::Imm(0)]));
-                continue;
-            }
-            if half == 1 && low_kept && b == Operand::Imm(1) {
-                self.copy(d, a);
-                self.push(Inst::new(
-                    Kind::Op(if mnemonic == "ADC" { "INC" } else { "DEC" }),
-                    vec![Operand::Def(d), Operand::Use(d)],
-                ));
                 continue;
             }
             if let Some(carry) = carry.filter(|_| !carried) {
@@ -5008,10 +4981,11 @@ fn emit_with<const STACK: bool>(
                         .unwrap();
                     }
                 }
-                (Kind::Op("PINCH"), _) => {
+                (Kind::Op(step @ ("PINCH" | "PDECH")), _) => {
                     let (d, s) = (regs[0], regs[1]);
                     parallel_move(&mut out, &[(lane(d, 0), lane(s, 0)), (lane(d, 1), lane(s, 1))], a_live);
-                    writeln!(out, "  inc {}", register_name(lane(d, 1))).unwrap();
+                    let step = if step == "PINCH" { "inc" } else { "dec" };
+                    writeln!(out, "  {step} {}", register_name(lane(d, 1))).unwrap();
                 }
                 (
                     Kind::Op(step @ ("ADCPY" | "SBCPY" | "ANDPY" | "ORAPY" | "EORPY")),
