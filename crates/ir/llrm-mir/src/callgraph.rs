@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::context::{ConstantExpr, ConstantKind, GlobalId};
 use crate::memory;
-use crate::module::{Function, GlobalKind, InstId, Linkage, MetadataOperand, Module, Operand};
+use crate::module::{Function, GlobalKind, InstId, Linkage, Mark, MetadataOperand, Module, Operand};
 use crate::opcode::Opcode;
 use crate::passes::{ModuleAnalyses, ModuleAnalysis};
 use crate::program::{Program, ProgramAnalyses, ProgramAnalysis};
@@ -561,14 +561,59 @@ pub fn direct_calls(module: &Module) -> DirectCalls {
     found
 }
 
-/// Every direct call of each function, plain or not, with its caller: a
-/// caller's calls together and in its body's order.
-pub fn callers(module: &Module) -> BTreeMap<GlobalId, Vec<(GlobalId, InstId)>> {
-    let mut found: BTreeMap<GlobalId, Vec<(GlobalId, InstId)>> = BTreeMap::new();
-    for (caller, body) in bodies(module) {
-        for call in body.calls {
-            found.entry(call.callee).or_default().push((caller, call.inst));
+/// The calls of each function, by the caller that holds them, in its body's
+/// order.
+pub type CallersOf = BTreeMap<GlobalId, BTreeMap<GlobalId, Vec<InstId>>>;
+
+/// Every direct call of each function, plain or not, with its caller, kept
+/// across edits: a body is read again only where it changed. For a stretch in
+/// which no global is renumbered.
+#[derive(Debug, Default)]
+pub struct Callers {
+    /// Each defined function as it was read, and the functions it calls.
+    read: BTreeMap<GlobalId, (Mark, BTreeSet<GlobalId>)>,
+    found: CallersOf,
+}
+
+impl Callers {
+    /// The callers in `module` as it is now.
+    pub fn of(
+        &mut self,
+        module: &Module,
+    ) -> &CallersOf {
+        let defined =
+            |id: GlobalId| module.globals.get(id.0 as usize)?.function().filter(|function| !function.is_declaration());
+        let gone: Vec<GlobalId> = self.read.keys().copied().filter(|&id| defined(id).is_none()).collect();
+        for id in gone {
+            self.forget(id);
+        }
+        for (id, _, function) in module.functions().filter(|(_, _, function)| !function.is_declaration()) {
+            let mark = function.mark();
+            if self.read.get(&id).is_some_and(|one| one.0 == mark) {
+                continue;
+            }
+            self.forget(id);
+            let calls = body_calls(module, function).calls;
+            self.read.insert(id, (mark, calls.iter().map(|call| call.callee).collect()));
+            for call in calls {
+                self.found.entry(call.callee).or_default().entry(id).or_default().push(call.inst);
+            }
+        }
+        &self.found
+    }
+
+    /// Drops what the body of `caller` said.
+    fn forget(
+        &mut self,
+        caller: GlobalId,
+    ) {
+        for callee in self.read.remove(&caller).map(|one| one.1).unwrap_or_default() {
+            if let Some(callers) = self.found.get_mut(&callee) {
+                callers.remove(&caller);
+                if callers.is_empty() {
+                    self.found.remove(&callee);
+                }
+            }
         }
     }
-    found
 }
