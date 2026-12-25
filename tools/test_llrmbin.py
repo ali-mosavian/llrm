@@ -9,15 +9,6 @@ import llrmbin  # noqa: E402
 import pytest  # noqa: E402
 
 
-@pytest.fixture(autouse=True)
-def _no_pipeline_switch_in_the_environment(monkeypatch):
-    """The runner's tool-tests stage exports LLRM_VERIFY=1: llrmbin refuses any pipeline switch in its environment, so seven tests read "changes the pipeline" instead of what they check."""
-    import envguard
-
-    for stray in envguard.stray():
-        monkeypatch.delenv(stray.split("=", 1)[0])
-
-
 class ResolverTests(unittest.TestCase):
     def test_a_tree_built_elsewhere_is_found_without_a_target_directory(self):
         """Tools and tests hard-coded <repo>/target/release: in the gate's tree (CARGO_TARGET_DIR set, no ./target) ten

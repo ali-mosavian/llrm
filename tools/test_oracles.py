@@ -34,7 +34,10 @@ def compiled(source: Path) -> str | None:
     env = oracle_env(dict(os.environ))
     with tempfile.TemporaryDirectory() as work:  # an object, not /dev/null: llrm-cc encodes only for `.obj`, so the null device never reached the encoder
         out = str(Path(work) / "out.obj")
-        done = subprocess.run([str(llrmbin.bin_dir() / "llrm-cc"), "-O2", "-c", "-o", out, str(source)], capture_output=True, text=True, env={**env, "LLRM_CC_TARGET": "x86_32-dos"})
+        legacy = llrmbin.bin_dir() / "llrm-cc"  # opt-in (feature c-legacy): absent in a default build
+        done = subprocess.run([str(legacy), "-m32", "-march=i486", "-O2", "-o", out, str(source)], capture_output=True, text=True, env=env) if legacy.exists() else None
+        if done is None or (done.returncode and ("wccq failed" in done.stderr or "unsupported builtin" in done.stderr)):  # llrm-cc's Watcom front end has no <stdint.h> and no overflow builtins; llrm-cc over clang is the C front end
+            done = subprocess.run([str(llrmbin.bin_dir() / "llrm-cc"), "-O2", "-c", "-o", out, str(source)], capture_output=True, text=True, env={**env, "LLRM_CC_TARGET": "x86_32-dos"})
     return None if done.returncode == 0 else f"{source.name}: {done.stderr.strip().splitlines()[0][:200] if done.stderr.strip() else done.returncode}"
 
 
