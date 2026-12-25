@@ -537,7 +537,7 @@ fn trial_inlined(
     let other_unroll = trial::take();
     // The loops the inlined copies hold that the threshold refused: the unroll
     // trial may take them with the pin's inlines made (`trial_unrolled`).
-    let joint = request.level == Level::Os && !other_unroll.0.is_empty();
+    let joint = request.level == Level::Os && !other_unroll.is_empty();
     let cut = trial::differing(&built.modules[0], &other.modules[0]);
     // The kept side is priced from its own assembly, which the result carries
     // to the unroll trial and the output; only the second compile's chain
@@ -624,7 +624,7 @@ fn judged_inlines(
     let all_unroll = trial::take();
     // The loops the copies hold that the threshold refused: the unroll trial
     // may take them with the pin's inlines made.
-    let joint = !all_unroll.0.is_empty();
+    let joint = !all_unroll.is_empty();
     // The inline+unroll pair makes every inline of the pin's, so it is the
     // kept side's alone: a candidate would build the same program again.
     let finished = |built: Program, noted, inlined: &[trial::Site], joint: bool| {
@@ -1115,14 +1115,15 @@ fn trial_unrolled(
     let Some(limit) = tti.as_ref().and_then(|tti| tti.unroll_trial_threshold()) else {
         return kept_text(built, assembled);
     };
-    let (eligible, units) = trial::take();
+    let candidates = trial::take();
+    let eligible = &candidates.functions;
     let level_tried = matches!(request.level, Level::O1 | Level::O2 | Level::O3 | Level::Os);
     if !level_tried || (eligible.is_empty() && !joint) {
         return kept_text(built, assembled);
     }
     let debug = llrm_support::env_set("LLRM_DEBUG_TRIAL");
     if debug {
-        eprintln!("trial candidates: {} functions, {units} units", eligible.len());
+        eprintln!("trial candidates: {} functions, {} units", eligible.len(), candidates.units());
     }
     // The program the trials are priced against, as the kept side is written.
     let size = instructions(&built);
@@ -1132,14 +1133,14 @@ fn trial_unrolled(
     let own = |program: &mut Option<Program>| if joint { program.clone() } else { program.take() };
     let mut best: Option<Assembled> = None;
     let mut kept = assembled;
-    if !eligible.is_empty() {
-        let other = trial::with(limit, || program(text, request))?;
+    let mut next = (!eligible.is_empty()).then_some((limit, false));
+    let mut smaller = 0;
+    while let Some((bar, nests_refused)) = next.take() {
+        let build = || trial::with(bar, || program(text, request));
+        let other = if nests_refused { trial::with_nests_refused(build)? } else { build()? };
         let growth = instructions(&other).saturating_sub(size);
-        if !trial_fits(growth) {
-            if debug {
-                eprintln!("trial unroll: {growth} instructions more: put back unpriced");
-            }
-        } else {
+        let without = if nests_refused { " without nests" } else { "" };
+        if trial_fits(growth) {
             let priced = match kept.take() {
                 Some(done) => done,
                 None => tail(own(&mut built).expect("the program"), request, true, false)?,
@@ -1149,17 +1150,29 @@ fn trial_unrolled(
             let pays = trial_pays(request.level, saved, added, eligible.len());
             if debug {
                 eprintln!(
-                    "trial unroll: {added:+} bytes, {saved:+} clocks saved: {}",
+                    "trial unroll under {bar}{without}: {added:+} bytes, {saved:+} clocks saved: {}",
                     if pays { "kept" } else { "put back" }
                 );
             }
+            kept = Some(priced);
             if pays {
                 best = Some(tried);
-                kept = Some(priced);
-            } else {
-                best = Some(priced);
+                break;
             }
+        } else if debug {
+            eprintln!("trial unroll under {bar}{without}: {growth} instructions more: put back unpriced");
         }
+        next = if candidates.nests && !nests_refused {
+            Some((bar, true))
+        } else if smaller < SMALLER_TRIALS {
+            smaller += 1;
+            candidates.without_largest(bar).map(|bar| (bar, nests_refused))
+        } else {
+            None
+        };
+    }
+    if best.is_none() {
+        best = kept.take();
     }
     // An unroll the trial kept is the baseline the pair is priced against: at
     // -O2 and -O3 it may have grown the code (loop_fusion: +1,701 B kept, the
@@ -1222,6 +1235,12 @@ fn trial_unrolled(
     }
     Ok(if pays { tried } else { priced })
 }
+
+/// A refused unroll trial is run again without the loops that still hold a
+/// loop, then this many times without its largest loop: one loop that grows
+/// the code took the unrolls beside it along (spill_store_order -O1: 410 B and
+/// 354,159 clk, 444 B and 826,719 with a fourth loop in the trial).
+const SMALLER_TRIALS: usize = 2;
 
 /// The instructions a trial may add before it is priced: the byte limit below
 /// at about eight bytes an instruction (the programs' trials cost 5 to 60).

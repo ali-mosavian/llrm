@@ -1169,7 +1169,11 @@ fn should_full_unroll(
         // UNROLL-NEST-TRIAL takes the loops with a subloop by the pin's
         // threshold; an innermost loop is held to the analyzed cost by the
         // target's size bar
-        let bar = if speed_innermost(run, lp) { run.tti.unroll_trial_at_size() } else { Some(limit) };
+        let bar = if speed_innermost(run, lp) {
+            run.tti.unroll_trial_at_size()
+        } else {
+            (!refuses_nest(run, lp)).then_some(limit)
+        };
         let held = trial_size(run, se, analyzed, lp, eph, full_unroll_trip_count, unrolled_size, up);
         if bar.is_some_and(|bar| held < u64::from(bar)) {
             why(run, lp, "trial unroll");
@@ -1329,6 +1333,15 @@ fn speed_innermost(
     nest_trial(run) && lp.is_innermost() && run.tti.unroll_trial_by_analyzed_cost()
 }
 
+/// Whether the trial running leaves `lp` out because it still holds a loop. A
+/// target of UNROLL-NEST-O1 states a second bar for those instead.
+fn refuses_nest(
+    run: &Run,
+    lp: Loop,
+) -> bool {
+    !lp.is_innermost() && !run.tti.unroll_trial_nests_at_o1() && trial::nests_refused()
+}
+
 /// Whether `lp` is a loop with a subloop at -O1 of a target that runs
 /// UNROLL-NEST-O1.
 fn nest_at_o1(
@@ -1465,7 +1478,7 @@ fn note_for_trial(
         && unrolled_size < u64::from(limit)
         && let Some(name) = run.globals[this.0 as usize].name.as_deref()
     {
-        trial::note(name, unrolled_size);
+        trial::note(name, unrolled_size, !lp.is_innermost());
         if !lp.is_innermost() {
             trial::note_nested(name);
         }

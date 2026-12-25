@@ -138,7 +138,7 @@ impl Settings {
 /// noted again where its result is taken.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Notes {
-    eligible: (Vec<String>, u64),
+    eligible: Candidates,
     left: (Vec<String>, usize),
     /// In the order of `NAMED`.
     named: [Vec<String>; 7],
@@ -185,8 +185,9 @@ impl Notes {
         }
         ELIGIBLE.with(|list| {
             let mut list = list.borrow_mut();
-            join(&mut list.0, &self.eligible.0);
-            list.1 += self.eligible.1;
+            join(&mut list.functions, &self.eligible.functions);
+            list.sizes.extend_from_slice(&self.eligible.sizes);
+            list.nests |= self.eligible.nests;
         });
         LEFT.with(|list| {
             let mut list = list.borrow_mut();
@@ -230,9 +231,7 @@ thread_local! {
     /// The unrolled size under which every loop is unrolled, set while the
     /// trial compile runs.
     static TRIAL: Cell<Option<u32>> = const { Cell::new(None) };
-    /// The functions with a loop the threshold refused that a trial may take,
-    /// and the unrolled size of those loops together.
-    static ELIGIBLE: RefCell<(Vec<String>, u64)> = const { RefCell::new((Vec::new(), 0)) };
+    static ELIGIBLE: RefCell<Candidates> = const { RefCell::new(Candidates { functions: Vec::new(), sizes: Vec::new(), nests: false }) };
     /// The functions whose noted loop has a subloop (UNROLL-NEST-O1), kept
     /// until [`clear_nested`].
     static NESTED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -564,23 +563,57 @@ pub fn with<T>(
 }
 
 /// Notes that `function` has a loop of `size` unrolled that the threshold
-/// refused and a trial may take.
+/// refused and a trial may take; `nest`, that the loop holds another.
 pub(crate) fn note(
     function: &str,
     size: u64,
+    nest: bool,
 ) {
     ELIGIBLE.with(|list| {
         let mut list = list.borrow_mut();
-        if !list.0.iter().any(|one| one == function) {
-            list.0.push(function.to_owned());
+        if !list.functions.iter().any(|one| one == function) {
+            list.functions.push(function.to_owned());
         }
-        list.1 += size;
+        list.sizes.push(size);
+        list.nests |= nest;
     });
 }
 
-/// The functions noted since the last call, and the unrolled size of their
-/// loops together.
-pub fn take() -> (Vec<String>, u64) {
+/// The loops the threshold refused that a trial may take.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Candidates {
+    /// The functions that hold one, each once.
+    pub functions: Vec<String>,
+    /// The unrolled size of each loop.
+    pub sizes: Vec<u64>,
+    /// Whether one of them holds a loop.
+    pub nests: bool,
+}
+
+impl Candidates {
+    pub fn is_empty(&self) -> bool {
+        self.functions.is_empty()
+    }
+
+    /// The unrolled size of the loops together.
+    pub fn units(&self) -> u64 {
+        self.sizes.iter().sum()
+    }
+
+    /// The trial threshold that leaves out the largest of the loops under
+    /// `limit`: `None` where that leaves none.
+    pub fn without_largest(
+        &self,
+        limit: u32,
+    ) -> Option<u32> {
+        let under = |bar: u64| self.sizes.iter().copied().filter(|&size| size < bar).max();
+        let largest = under(u64::from(limit))?;
+        under(largest).and(u32::try_from(largest).ok())
+    }
+}
+
+/// The loops noted since the last call.
+pub fn take() -> Candidates {
     ELIGIBLE.with(|list| std::mem::take(&mut *list.borrow_mut()))
 }
 
@@ -626,7 +659,7 @@ pub fn clear_nested() {
 
 /// Puts back what [`take`] returned, for the compile whose candidates they
 /// were.
-pub fn restore(noted: (Vec<String>, u64)) {
+pub fn restore(noted: Candidates) {
     ELIGIBLE.with(|list| *list.borrow_mut() = noted);
 }
 
