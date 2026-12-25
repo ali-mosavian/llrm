@@ -863,7 +863,8 @@ fn allocated_with(
     request: &Request,
     duplicate: bool,
 ) -> Result<Allocated, String> {
-    let done = allocated_choosing(selected, name, request, duplicate);
+    let done =
+        allocated_choosing(selected, name, request, duplicate).map(|kept| in_the_cheaper_order(kept, request.level));
     HOT_LOOP_FOLD.with(|one| one.set(true));
     // what the later prices of this function weigh by: the blocks as the kept
     // allocation has them
@@ -871,6 +872,29 @@ fn allocated_with(
         expand::replace_frequencies(own.clone());
     }
     done
+}
+
+/// `kept`, or the same allocation with its blocks placed.
+///
+/// DEVIATE Z80-PLACE-OS (owner z80, exit 2027-03-25): the pin places the blocks
+/// of every function (`MachineBlockPlacement`). A rotated loop can push a `jr`
+/// out of range and it becomes a `jp`, which the pass does not see, so the
+/// order selection left stays where it is cheaper (row Z80-PLACE-OS,
+/// z80-deviation-rows.md).
+fn in_the_cheaper_order(
+    kept: Allocated,
+    level: Level,
+) -> Allocated {
+    let mut placed = kept.clone();
+    let odds = llrm_spike_mf::placement::loop_odds(&placed.0);
+    llrm_spike_mf::placement::place_blocks_priced::<_, Z80Registers>(&mut placed.0, &odds, false, false, true);
+    if !expand::needs_frame(&placed.0, &placed.2) {
+        return_conditionally(&mut placed.0);
+    }
+    match (priced_in_loops(&kept, level), priced_in_loops(&placed, level)) {
+        (Some(was), Some(now)) if cheaper(level, was, now) => kept,
+        _ => placed,
+    }
 }
 
 fn allocated_choosing(
@@ -2155,15 +2179,6 @@ fn settle(
     };
     if changed {
         frequencies = Some(moved);
-    }
-    // `MachineBlockPlacement` after the last branch fold, as the pin orders
-    // them. DEVIATE Z80-PLACE-OS (owner z80, exit 2027-03-25): not at -Os/-Oz,
-    // where the whole-corpus A/B grew bytes (+124 B over 138 programs: a
-    // rotated loop pushes a `jr` out of range and it becomes a `jp`).
-    // Renewed 2026-12-25 on row Z80-PLACE-OS (z80-deviation-rows.md).
-    if !bytes_first {
-        let odds = llrm_spike_mf::placement::loop_odds(&function);
-        llrm_spike_mf::placement::place_blocks_priced::<_, Z80Registers>(&mut function, &odds, false, false, true);
     }
     place_copies_where_needed(&mut function, &assignment);
     read_copies_at_their_source(&mut function, &assignment);
