@@ -37,12 +37,27 @@ fn a_size_build_places_the_blocks_that_get_smaller() {
 }
 
 /// -O1 to -O3 placed every function: a rotated loop put a `jr` out of range and
-/// queens was 3 B larger than in selection order.
+/// lz4 was 2 B larger than in selection order.
 #[test]
 fn a_placed_order_that_is_larger_is_not_kept() {
-    let ir = include_str!("data/queens_o3.ll");
-    for level in [Level::O1, Level::O2] {
-        let bytes = bytes(ir, level);
-        assert!(bytes <= 335, "{level:?}: {bytes} B, 338 placed");
+    let bytes = bytes(include_str!("kernels/ir/lz4.ll"), Level::O1);
+    assert!(bytes <= 251, "{bytes} B, 253 placed");
+}
+
+/// The allocations competed in selection order and the winner was placed: one
+/// that places worse won, and dot was 1 B larger than with every one placed.
+#[test]
+fn the_allocations_compete_in_the_order_the_level_keeps() {
+    let bytes = bytes(include_str!("data/dot_signed_product_o1.ll"), Level::O1);
+    assert!(bytes <= 358, "{bytes} B");
+}
+
+/// A copied or a kept return block was chosen with every jump priced at three
+/// bytes: `place` of queens took 291 B over 290.
+#[test]
+fn a_return_block_is_copied_by_the_price_of_the_jumps_emitted() {
+    for level in [Level::O1, Level::O2, Level::O3] {
+        let bytes = bytes(include_str!("data/queens_o3.ll"), level);
+        assert!(bytes <= 338, "{level:?}: {bytes} B");
     }
 }
