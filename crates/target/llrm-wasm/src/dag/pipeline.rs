@@ -155,6 +155,16 @@ impl CombineHooks for WasmCombines {
         false
     }
 
+    /// DEVIATE SXS1 (owner translate, exit 2027-03-24, checked 2026-12-24): the
+    /// pin makes `sext (setcc)` `select (setcc), -1, 0` here too. Its form is
+    /// 83 B larger over the 10 C programs of 250 it changes (-O2 and -Os
+    /// alike, worst select_of_constants.c +56 B; one shrinks, 5 B): the
+    /// select's two constants cost more bytes than the subtraction from
+    /// zero.
+    fn sext_setcc_as_select(&self) -> bool {
+        false
+    }
+
     /// `convertSetCCLogicToBitwiseLogic`: WebAssembly keeps the pin's default
     /// (false), so `(a != 7) | (b != 9)` stays two compares and an `or`.
     fn convert_setcc_logic_to_bitwise_logic(&self) -> bool {
