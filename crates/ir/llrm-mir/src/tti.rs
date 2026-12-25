@@ -748,8 +748,10 @@ pub enum InvariantSink {
     /// Every value the loop never reads, as the pin.
     Always,
     /// Those chains that keep no operand live across the loop, or leave
-    /// fewer values live.
-    Guarded,
+    /// fewer values live; with `ties`, as many too.
+    Guarded {
+        ties: bool,
+    },
     Never,
 }
 
@@ -3864,7 +3866,7 @@ pub trait Tti {
     /// How `IndVarSimplify` runs `sinkUnusedInvariants`. The pin runs it
     /// whole on every target and for either goal; z80 opts out (DEVIATE
     /// SINKINV-Z80), x86-m16 guards it where bytes rank first (DEVIATE
-    /// SINKINV-M16).
+    /// SINKINV-M16), and the 6502 too (DEVIATE SINKINV-6502).
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/Scalar/IndVarSimplify.cpp)
     fn invariant_sink(
         &self,

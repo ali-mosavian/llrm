@@ -331,6 +331,16 @@ impl Tti for Mos6502 {
         true
     }
 
+    /// DEVIATE SINKINV-6502 (owner 6502, exit 2027-03-13, row SINKINV-6502): at
+    /// size a chain stays where its operands are more values live across the
+    /// loop than its results, each one or more zero-page bytes.
+    fn invariant_sink(
+        &self,
+        for_size: bool,
+    ) -> InvariantSink {
+        if for_size { InvariantSink::Guarded { ties: true } } else { InvariantSink::Always }
+    }
+
     /// DEVIATE UNROLL-TRIAL (owner llrm-target-6502, exit 2027-03-13; measured
     /// 2026-12-06, the trial off (an env switch on one binary), 81 programs at
     /// pad 0: +19,146 B at -Os (19 programs move), +16,020 B at -O1, +12,760 B
