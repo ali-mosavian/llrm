@@ -521,7 +521,6 @@ Z80S1
 Z80T1
 ZEROINIT-PREFERRED-ALIGN
 ZL1
-SLP6 @2026-12-31
 5  # was read as part of another id before the reader fix
 6502-9  # was read as part of another id before the reader fix
 6502-CGP  # was read as part of another id before the reader fix
