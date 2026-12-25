@@ -71,7 +71,7 @@ pub fn is_trivially_re_materializable(
             into.width == cell.width && into.width >= 4 && def.spread.is_empty() && !def.volatile
         }
         // `LEA32r` and `LEA64r` of a frame index or a global, no register in
-        // it. DEVIATE RM16-FRAME-LEA (owner x86-m16, exit 2026-12-31): the
+        // it. DEVIATE RM16-FRAME-LEA (owner x86-m16, exit 2027-03-31): the
         // 16-bit one too, which the pin does not flag (`LEA16r`); real mode
         // spills the address otherwise.
         (Operation::Address, Some("lea"), [source]) => {

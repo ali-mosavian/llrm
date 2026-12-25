@@ -6,6 +6,9 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+#[path = "support/cross_tools.rs"]
+mod cross_tools;
+
 fn llc(
     level: &str,
     extra: &[&str],
@@ -45,12 +48,7 @@ fn runs_clean(
     ir_text: &str,
     what: &str,
 ) {
-    for tool in ["aarch64-linux-gnu-gcc", "qemu-aarch64"] {
-        assert!(
-            Command::new(tool).arg("--version").output().is_ok_and(|said| said.status.success()),
-            "environment fault: {tool} is missing"
-        );
-    }
+    cross_tools::require();
     for level in ["-O0", "-O1", "-O2", "-O3", "-Os"] {
         let directory = tempfile::tempdir().unwrap();
         let ir = directory.path().join("t.ll");

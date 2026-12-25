@@ -19,10 +19,12 @@ NAMED = re.compile(r"(?<![A-Za-z0-9_./-])(tools/[A-Za-z0-9_./-]*[A-Za-z0-9_])")
 NOT_PATHS = {
     "tools/NAME": "placeholder in docs/reference/tools.md",
     "tools/NAME.py": "placeholder in docs/reference/tools.md",
+    "tools/bench/waivers": "directory of waiver files, created by the first one (WAIVERS in tools/bench/basecounts.py); none is held",
     "tools/clib": "prose abbreviation in docs/architecture/register-lists.md",
     "tools/llvmpin.py": "on a branch, not yet on main (scev-port.md, loop-passes-port.md)",
     "tools/mkinputs.sh": "historical row tool named in loopidiom-port.md",
     "tools/precision.py": "future tool named in lir-cleanup-plan.md",
+    "tools/qb_m32_clocks": "the harness row QB-M32-CLOCKS says does not exist yet",
     "tools/rows/run8.sh": "historical row script named in recursion-rows.md",
     "tools/scev_oracle.py": "historical tool named in scev-port.md",
 }

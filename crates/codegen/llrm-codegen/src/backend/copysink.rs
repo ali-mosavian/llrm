@@ -60,7 +60,7 @@ use llrm_lir::registers::Regs;
 use crate::analysis::dataflow::{self, Direction};
 use crate::analysis::loops as loopy;
 use crate::backend::liveness::{_backwards, _declared, _terminator, _universe, with_effect};
-use crate::backend::peephole::{_lanes, _register_effects, Lanes, id};
+use crate::backend::peephole::{_register_effects, Lanes, id, tracked};
 use crate::model::ir::{Loc, Operation, Reg};
 use crate::model::lir::{self, Block, Insn, LirBody};
 use crate::support::hash::IndexMap;
@@ -328,8 +328,11 @@ pub fn sunk(body: &LirBody) -> LirBody {
                 if removed.contains(&id(one)) {
                     continue;
                 }
-                let (written, read) = (_lanes(regs, dest.register), _lanes(regs, register.register));
-                if written.is_empty() || read.is_empty() || !written.is_disjoint(&read) {
+                let (Some(written), Some(read)) = (tracked(regs, dest.register), tracked(regs, register.register))
+                else {
+                    continue;
+                };
+                if !written.is_disjoint(&read) {
                     continue;
                 }
                 // Between the copy and the exit nothing writes either side or
