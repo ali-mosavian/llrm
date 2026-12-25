@@ -12,7 +12,8 @@
 //! used only as the address of a byte load or store (or of a constant offset
 //! from it). Pointers it cannot rewrite keep their own steps. A loop rotated to
 //! load the next byte before it tests steps in the latch at that load, and the
-//! load reads the next page's base through a join block after it.
+//! load reads the next page's base through a join block after it. A pointer
+//! less its start, after the loop, is the pages walked and the index.
 //!
 //! DEVIATE (6502-6): it is not LLVM's. `MOSIndexIV` (llvm-mos) rewrites a
 //! pointer to a base and an 8-bit index only where `ScalarEvolution` proves the
@@ -54,7 +55,7 @@ use llrm_mir::module::{
     ValueId,
 };
 use llrm_mir::opcode::{BinaryOp, CastOp, Flags, IntPredicate, Opcode};
-use llrm_mir::types::TypeId;
+use llrm_mir::types::{Type, TypeId};
 
 /// A pointer of the loop that steps by a constant: its phi in the header, its
 /// start, the step instruction, the step in bytes.
@@ -326,6 +327,55 @@ fn walkers(
     found
 }
 
+/// The `p - start` of `walker`'s pointer `p` after the loop: the
+/// subtractions, which the pages and the index state without `p`.
+fn distances(
+    function: &Function,
+    walker: &Walker,
+) -> Vec<InstId> {
+    let pointer = |ptrtoint: InstId| {
+        let made = function.instruction(ptrtoint);
+        (made.opcode == Opcode::Cast(CastOp::PtrToInt) && made.ty == walker.offset).then(|| made.operands[0])
+    };
+    let exits = walker.exits.iter().filter_map(|&phi| function.instruction(phi).result);
+    let read = walker
+        .after
+        .iter()
+        .map(|&(user, _)| user)
+        .chain(exits.flat_map(|value| function.users(value).iter().map(|one| one.user).collect::<Vec<_>>()));
+    let mut found = Vec::new();
+    for from in read.filter(|&one| pointer(one).is_some()) {
+        let Some(address) = function.instruction(from).result else { continue };
+        for one in function.users(address) {
+            let user = function.instruction(one.user);
+            let start = match (&user.opcode, one.index, user.operands.get(1)) {
+                (Opcode::Binary(BinaryOp::Sub), 0, Some(&Operand::Value(start))) => start,
+                _ => continue,
+            };
+            if let ValueDef::Instruction(start) = function.value(start).def {
+                if pointer(start) == Some(walker.start) {
+                    found.push(one.user);
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Erases `inst` where nothing reads it.
+fn erase_unread(
+    function: &mut Function,
+    operand: Operand,
+) -> Result<bool, String> {
+    let Operand::Value(value) = operand else { return Ok(false) };
+    let ValueDef::Instruction(inst) = function.value(value).def else { return Ok(false) };
+    if !function.users(value).is_empty() {
+        return Ok(false);
+    }
+    function.erase(inst).map_err(|why| why.to_string())?;
+    Ok(true)
+}
+
 fn rewrite(
     context: &mut Context,
     metadata: &mut Vec<MetadataNode>,
@@ -539,6 +589,80 @@ fn rewrite(
             set_arms(function, *onward, &[(own, stepper), (value_of(function, *moved), bump)]);
         }
     }
+    // A distance from a walker's start is its pages and its index: the pointer
+    // is not made again to subtract, and the start need not be kept.
+    let spans: Vec<Vec<InstId>> = found.iter().map(|walker| distances(function, walker)).collect();
+    let pages = match found.iter().zip(&spans).find(|(_, spans)| !spans.is_empty()) {
+        Some((walker, _)) => {
+            let width = match context.types.get(walker.offset) {
+                Type::Int(width) => *width,
+                _ => return Err("an offset is an integer".to_owned()),
+            };
+            let pages_ty = context.types.int(width - index_bits);
+            let (none, one) = (int(context, pages_ty, 0), int(context, pages_ty, 1));
+            let count = new(function, first, Opcode::Phi, pages_ty, Vec::new(), Flags::default())?;
+            let before = Position::Before(function.terminator(bump).ok_or("a terminated bump")?);
+            let turned = new(
+                function,
+                before,
+                Opcode::Binary(BinaryOp::Add),
+                pages_ty,
+                vec![value_of(function, count), one],
+                Flags::default(),
+            )?;
+            let (own, turned) = (value_of(function, count), value_of(function, turned));
+            if join == header {
+                set_arms(function, count, &[(none, preheader), (own, stepper), (turned, bump)]);
+            } else {
+                let top = function.iter_block(join).next().ok_or("a terminated join")?;
+                let joined = new(function, Position::Before(top), Opcode::Phi, pages_ty, Vec::new(), Flags::default())?;
+                set_arms(function, joined, &[(own, stepper), (turned, bump)]);
+                let joined = value_of(function, joined);
+                set_arms(function, count, &[(none, preheader), (joined, join)]);
+            }
+            Some(count)
+        }
+        None => None,
+    };
+    for (walker, spans) in found.iter_mut().zip(&spans) {
+        for &span in spans {
+            let count = pages.expect("a page count where a distance is");
+            let at = Position::Before(span);
+            let ty = walker.offset;
+            let low =
+                new(function, at, Opcode::Cast(CastOp::ZExt), ty, vec![value_of(function, index)], Flags::default())?;
+            let high =
+                new(function, at, Opcode::Cast(CastOp::ZExt), ty, vec![value_of(function, count)], Flags::default())?;
+            let by = int(context, ty, u128::from(index_bits));
+            let high = new(
+                function,
+                at,
+                Opcode::Binary(BinaryOp::Shl),
+                ty,
+                vec![value_of(function, high), by],
+                Flags::default(),
+            )?;
+            let whole = new(
+                function,
+                at,
+                Opcode::Binary(BinaryOp::Or),
+                ty,
+                vec![value_of(function, high), value_of(function, low)],
+                Flags::default(),
+            )?;
+            let [from, start] = function.instruction(span).operands[..] else { return Err("a difference".to_owned()) };
+            let result = function.instruction(span).result.ok_or("a difference's result")?;
+            let whole = value_of(function, whole);
+            function.replace_all_uses_with(result, whole);
+            function.erase(span).map_err(|why| why.to_string())?;
+            erase_unread(function, start)?;
+            let Operand::Value(address) = from else { continue };
+            let ValueDef::Instruction(address) = function.value(address).def else { continue };
+            if erase_unread(function, from)? {
+                walker.after.retain(|&(user, _)| user != address);
+            }
+        }
+    }
     if let Some(counter) = counter {
         let walk = crate::pagecount::Walk { preheader, header, join, stepper, bump, index, index_bits };
         crate::pagecount::apply(context, metadata, function, counter, &walk)?;
@@ -576,13 +700,17 @@ fn rewrite(
             function.set_operand(user, at_operand, made);
         }
         for &phi in &walker.exits {
+            let result = function.instruction(phi).result.ok_or("a phi result")?;
+            if function.users(result).is_empty() {
+                function.erase(phi).map_err(|why| why.to_string())?;
+                continue;
+            }
             let block = function.parent(phi).ok_or("a placed phi")?;
             let top = function
                 .iter_block(block)
                 .find(|&one| function.instruction(one).opcode != Opcode::Phi)
                 .ok_or("a terminated block")?;
             let made = sum(function, Position::Before(top), *base, index)?;
-            let result = function.instruction(phi).result.ok_or("a phi result")?;
             function.replace_all_uses_with(result, made);
             function.erase(phi).map_err(|why| why.to_string())?;
         }
