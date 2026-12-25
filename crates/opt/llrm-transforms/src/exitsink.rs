@@ -75,17 +75,19 @@ use crate::edges;
 use crate::lcssa::{arms, exit_phi, from_arms, place_phi};
 
 /// Every add and subtract only an exit reads, moved there; whether any was.
-/// `loops` are the body's: a sink moves an instruction between blocks and
+/// `loops` are the body's, those in the loop pass manager's scope visited
+/// ([`crate::loopfilter`]): a sink moves an instruction between blocks and
 /// leaves the blocks and edges as they are, so each loop's exit blocks are
 /// found once.
 pub fn sunk(
     function: &mut Function,
     loops: &[Loop],
 ) -> bool {
+    let loops = crate::loopfilter::visited(loops);
     let exits: Vec<_> = loops.iter().map(|loop_| exit_blocks(function, loop_)).collect();
     let mut changed = false;
-    while let Some((at, phi, op)) = _sinkable(function, loops, &exits) {
-        _sink(function, &loops[at], phi, op);
+    while let Some((at, phi, op)) = _sinkable(function, &loops, &exits) {
+        _sink(function, loops[at], phi, op);
         changed = true;
     }
     changed
@@ -113,7 +115,7 @@ fn exit_blocks(
 /// are the loops' exit blocks, a candidate phi being in one.
 fn _sinkable(
     function: &Function,
-    loops: &[Loop],
+    loops: &[&Loop],
     exits: &[Vec<llrm_mir::module::BlockId>],
 ) -> Option<(usize, InstId, InstId)> {
     for (at, loop_) in loops.iter().enumerate() {
