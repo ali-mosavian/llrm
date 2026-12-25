@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/loopvectorizeplan.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/loopvectorizeplan.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/loopvectorizeplan.rs sha256:d6ac150aeabc82fa46169982f9d170603891856cfd296c5ee2aca46a999a5909 -->
+<!-- src: crates/opt/llrm-transforms/src/loopvectorizeplan.rs sha256:557f65d9950b6bd3518730a7bbd90c278449048dda27cf6c161066c7d0418000 -->
 
 # loopvectorizeplan
 
@@ -51,7 +51,7 @@ trip count allows 120 trips of 16).
   divisibility test against the largest VF before any smaller one are not
   translated: the divisibility is tested on the chosen VF x IC. Exit: VEC3
   (LV-X3, 2026-11-20).
-- DEVIATE VP9 (owner arm64-vec, exit 2026-12-31, or earlier when the pin's
+- DEVIATE VP9 (owner arm64-vec, exit 2027-03-31, or earlier when the pin's
   -O2 cost model gains it): a target's driver row may turn on gcc's
   `vect-cost-model=very-cheap` at -O2 (`-fllrm-vect-very-cheap`): a loop of
   an unknown trip count is planned only if VF x IC divides it, which nothing

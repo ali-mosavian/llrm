@@ -457,7 +457,7 @@ impl llrm_target::Target for M64 {
                             // DEVIATE LFTR-SIZE (owner x86-m64): see Tuning.
                             lftr_size_budget: 1,
                             // DEVIATE IPRA-OS-TRIAL (owner x87, exit
-                            // 2026-12-31): see Tuning.
+                            // 2027-03-24): see Tuning.
                             ipra_trial_at_size: true,
                             // DEVIATE PHIOPT-ARM (owner x87, exit
                             // 2027-01-31, or when the pin's is within 0.2%
@@ -597,7 +597,7 @@ impl llrm_target::Target for M64 {
                             // rate.
                             unroll_milliclocks_per_byte: 0,
                             // DEVIATE LASTCALL-COLD (owner x87, exit
-                            // 2026-12-31): see `Tuning`.
+                            // 2027-03-24): see `Tuning`.
                             inline_last_call_in_cold_site: true,
                             unroll_prices_nest: true,
                             rotation_guard_must_fold_at_size: true,
@@ -682,7 +682,7 @@ impl llrm_target::Target for M64 {
                             // DEVIATE ZIMM-M64 (owner x86-m64, exit
                             // 2026-12-31): see Tuning.
                             zext_imm_is_basic: true,
-                            // DEVIATE MEM-OS (owner anyisa, exit 2026-12-31):
+                            // DEVIATE MEM-OS (owner anyisa, exit 2027-03-24):
                             // see Tuning. A piece is a load and a store
                             // at `[reg+disp8]` (`movups` and a qword 4 + 4, a
                             // dword and a byte 3 + 3, a word 4 + 4); the call

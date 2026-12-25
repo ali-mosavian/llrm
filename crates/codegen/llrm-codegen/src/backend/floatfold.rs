@@ -1,13 +1,12 @@
 //! A float load that only one arithmetic instruction reads becomes that
 //! instruction's memory operand: `fld [m]; faddp` is `fadd [m]`.
 //!
-//! DEVIATE FLOATFOLD-VOLATILE (owner m16, exit 2026-12-31): a volatile cell
+//! DEVIATE FLOATFOLD-VOLATILE (owner m16, exit 2027-03-31): a volatile cell
 //! folds too; the fused instruction stays volatile and ordered against every
 //! other volatile access. The pin keeps `fld [m]` for it. Cost rule: the fold
 //! drops an `fld` and a stack slot and keeps the one memory read, so it never
 //! costs a byte or a clock; the exit is the pin's own fold, or this stays with
-//! the exit moved. Measured 2026-12-02 against the pin's keep: m16 -Os +4 B in
-//! 1 of 230 programs (int_compared_with_float), no bench cell at -O1 to -O3.
+//! the exit moved. Numbers: row FLOATFOLD-VOLATILE.
 //!
 //! # How it works
 //! x87 arithmetic has a memory form for a float or a double (`fadd qword ptr

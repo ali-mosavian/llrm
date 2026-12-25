@@ -58,7 +58,7 @@ pub struct CpuTable {
     pub loop_top_prices_jumps: bool,
     /// Two-address commuting ties the operand the result goes back into (a
     /// loop's back-edge copy) even where the operand was read earlier in the
-    /// block (DEVIATE TA-LC, owner wasm, exit 2026-12-31): the pin's
+    /// block (DEVIATE TA-LC, owner wasm, exit 2027-03-31): the pin's
     /// `isProfitableToCommute` bails on that read before its
     /// reversed-copy-chain test, and keeps a copy per iteration. Off: the
     /// pin's order.
@@ -92,8 +92,10 @@ pub struct CpuTable {
     pub unordered_branch_odds: bool,
     /// The pin's stand-alone `TailDuplicator` runs after allocation, once this
     /// target's A/B has been made (`TailDuplicate` slot). DEVIATE TD-M64 (owner
-    /// greedy-subreg, exit 2026-12-31): on in every x86 table (m16, m32, m64,
-    /// as the pin); the other targets keep it off, no A/B made there.
+    /// greedy-subreg, exit 2027-03-24, checked 2026-12-24): on in every x86
+    /// table (m16, m32, m64, as the pin). No other port runs this phase, so
+    /// the flag does nothing there: arm64 and the 6502 have their own,
+    /// m68k, z80 and wasm none.
     pub post_ra_tail_duplicate: bool,
     /// DEVIATE TL4 at m32 and TL4-M16 at m16, each stated in its table: the
     /// stand-alone tail duplication leaves a computed goto's dispatch

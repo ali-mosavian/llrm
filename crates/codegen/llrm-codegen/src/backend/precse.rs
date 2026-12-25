@@ -463,10 +463,11 @@ impl Walk<'_> {
         }
         // Heuristic 1: a cheap computation is shared only when the definition
         // is local or in an immediate predecessor (`CSBB->isSuccessor(BB)`).
-        // DEVIATE CSE7 (owner anyisa, exit 2026-12-31): a `lea` counts as cheap
-        // here. The pin's `LEA32r` is not `isAsCheapAsAMove`, so it shares one
-        // at any distance and its allocator splits the long range; ours spilled
-        // (x_life -O3 +2.6% clk: `lea eax, _g[ecx]` shared across a loop held a
+        // DEVIATE CSE7 (owner anyisa, exit 2027-03-24, checked 2026-12-24): a
+        // `lea` counts as cheap here. The pin's `LEA32r` is not
+        // `isAsCheapAsAMove`, so it shares one at any distance and its
+        // allocator splits the long range; ours spilled (x_ld_horner
+        // -O3 +2.0% clk; x_life: `lea eax, _g[ecx]` shared across a loop held a
         // register and reloaded the bound each trip; x_transpose +14 B).
         if (crate::backend::machinesink::as_cheap_as_a_move_named(one, self.cheap_immediate, self.cheap_row)
             || !self.lea_follows_pin && one.what.as_ref().is_some_and(|what| what.op == Operation::Address))
@@ -1028,12 +1029,11 @@ pub fn shared_constrained(
             let mut key = keyed(&walk);
             let mut found = walk.table.get(&key).copied();
             // Copy propagation finds more of them (`ProcessBlockCSE`).
-            // DEVIATE CSE6 (owner anyisa, exit 2026-12-31): not into a `lea`.
-            // Its base and index then read the copy's source while the copy
-            // lives on for its other readers, two values where there was one
-            // (m32 quicksort -O3: 201611 -> 221218 clk, 1261 -> 1359 B, 45
-            // more frame references in `sort`). The pin's loop does it for
-            // every candidate.
+            // DEVIATE CSE6 (owner anyisa, exit 2027-03-24, checked 2026-12-24):
+            // not into a `lea`. Its base and index then read the copy's source
+            // while the copy lives on for its other readers, two values where
+            // there was one (m64 jpeg_single -Os +2 B). The pin's loop does it
+            // for every candidate.
             if found.is_none()
                 && !one.what.as_ref().is_some_and(|what| what.op == Operation::Address)
                 && walk.propagate_copies(one)

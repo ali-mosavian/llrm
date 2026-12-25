@@ -1359,7 +1359,7 @@ fn old_stack_pointer(
 /// the tails they share with other routines (`__mulsi3` jumps to `out32_st`,
 /// `__mulsi3_fast` returns itself).
 ///
-/// DEVIATE 6502-RT-VARIANT-OS (owner x87, exit 2026-12-31): the
+/// DEVIATE 6502-RT-VARIANT-OS (owner x87, exit 2027-03-24): the
 /// pin's runtime has one entry a routine.
 fn variant_chosen_at_size(
     module: &Module,

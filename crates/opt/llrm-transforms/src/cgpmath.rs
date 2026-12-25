@@ -439,7 +439,7 @@ fn replace_math_cmp_with_intrinsic(
         tail: Default::default(),
     };
     let call = function.create_instruction(
-        Opcode::Call(Box::new(info)),
+        Opcode::Call(llrm_mir::opcode::Shared::new(info)),
         pair,
         vec![arg0, arg1, callee],
         Flags::default(),

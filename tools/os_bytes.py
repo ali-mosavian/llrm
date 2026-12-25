@@ -172,13 +172,15 @@ def excused(key: str, programs: set[str]) -> bool:
 
 
 def judge(base: dict[str, int | str], head: dict[str, int | str], programs: set[str], apart: set[str] = frozenset()) -> tuple[list[str], str]:
-    """(refusals, summary): net -Os bytes over the programs both sides built must not grow, a grown program needs a waived row, and a program the
+    """(refusals, summary): at least one program built on both sides (a gate that measured nothing passed everything), net -Os bytes over the programs both sides built must not grow, a grown program needs a waived row, and a program the
     base built must build on the head. A program an `unjudged` row names (`apart`) is out of the net and the grown list, its bytes printed in the summary."""
     both_built = [key for key in base if key in head and isinstance(base[key], int) and isinstance(head[key], int)]
     left_out = [key for key in both_built if excused(key, apart)]
     common = [key for key in both_built if key not in left_out]
     net = sum(head[key] - base[key] for key in common)
     refusals = []
+    if not both_built:
+        refusals.append(f"no program was built on both sides ({len(base)} on the base, {len(head)} on the head): nothing was measured, so nothing is judged")
     if net > 0:
         refusals.append(f"net -Os bytes grow by {net} B over {len(common)} programs")
     grown = [key for key in common if head[key] > base[key]]

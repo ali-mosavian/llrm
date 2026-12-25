@@ -2282,7 +2282,7 @@ fn llc_side(
     if applied.options.wanted("cgpaddr") {
         list.add(cgpaddr::CgpAddr);
     }
-    // DEVIATE CB1 (owner x87, exit 2026-12-31): clock-priced, so not -Os.
+    // DEVIATE CB1 (owner x87, exit 2027-03-24): clock-priced, so not -Os.
     if !applied.options.prefers_size() && applied.options.wanted("cgpcondsplit") {
         list.add(crate::cgpcondsplit::CondSplit);
     }

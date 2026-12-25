@@ -922,7 +922,7 @@ fn a_callees_parameter_attributes_say_an_argument_is_only_read_without_site_list
         let (_, function) = module.function_mut("f").expect("@f");
         let call = function.iter_block(function.layout()[0]).next().expect("the call");
         let crate::opcode::Opcode::Call(info) = function.instruction(call).opcode.clone() else { panic!("a call") };
-        function.set_call_attributes(call, info.attrs, info.return_attrs, Vec::new());
+        function.set_call_attributes(call, info.attrs.clone(), info.return_attrs.clone(), Vec::new());
         let (_, _, function) =
             module.functions().find(|(_, global, _)| global.name.as_deref() == Some("f")).expect("@f");
         crate::memory::only_reads_argument(&module.context, &module.globals, function, call, 0)
@@ -1799,6 +1799,44 @@ fn printing_an_instruction_allocates_no_string() {
     // The text and its tables of names grow by doubling.
     let (short, long) = (printed(8), printed(512));
     assert!(long < short + 60, "{short} allocations for 40 instructions, {long} for 2560");
+}
+
+/// A copy of a function made each call's attribute lists again: 1.2% of an m32
+/// -Os compile, whose trials and memos copy every function. A copy now shares
+/// them, and an edit of one of the two is that one's alone.
+#[test]
+fn a_copy_of_a_function_shares_its_calls_attributes_until_one_is_edited() {
+    let module = |calls: usize| {
+        let body = "  call void @g(ptr noundef nonnull align 4 %p, i32 noundef signext 1) nounwind willreturn\n";
+        let text = format!(
+            "declare void @g(ptr, i32)\n\ndefine void @f(ptr %p) {{\nb0:\n{}  ret void\n}}\n",
+            body.repeat(calls)
+        );
+        parse::module(&text).expect("parses")
+    };
+    let copied = |calls: usize| {
+        let mut module = module(calls);
+        let (_, function) = module.function_mut("f").expect("@f");
+        let before = counted::made();
+        let copy = function.clone();
+        let made = counted::made() - before;
+        assert!(copy == *function);
+        made
+    };
+    // Its operands are each instruction's own.
+    let (few, many) = (copied(8), copied(512));
+    assert!(many - few < 504 * 3 / 2, "{} allocations for 504 more calls", many - few);
+
+    let mut module = module(1);
+    let (_, function) = module.function_mut("f").expect("@f");
+    let call = function.iter_block(function.layout()[0]).next().expect("the call");
+    let mut copy = function.clone();
+    copy.set_call_attributes(call, Vec::new(), Vec::new(), Vec::new());
+    let attributes = |function: &crate::module::Function| match &function.instruction(call).opcode {
+        crate::opcode::Opcode::Call(info) => info.attrs.len(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!((attributes(function), attributes(&copy)), (2, 0));
 }
 
 /// `undef` was a word MIR did not read: a function returning it was refused.

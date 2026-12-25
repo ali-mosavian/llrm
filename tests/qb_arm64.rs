@@ -111,6 +111,14 @@ fn the_presenter_never_sees_a_torn_line_on_arm64() {
     assert_eq!(build_and_run("dirty_stress", &sources, &[]).trim(), "ok");
 }
 
+/// The key queue under a typist thread and the program (tests/qb_dirty.rs).
+#[test]
+fn a_program_reads_every_key_typed_on_another_thread_on_arm64() {
+    let mut sources = vec!["tests/qbhost/keys_stress.c", "runtime/shared/posix/os.c"];
+    sources.extend(DEVICE);
+    assert_eq!(build_and_run("keys_stress", &sources, &[]).trim(), "ok");
+}
+
 #[test]
 fn the_headless_graphics_pass_the_oracle_on_arm64() {
     let mut sources = vec!["tests/qbgfx/fill_ops.c", "tests/qbhost/report.c"];
@@ -181,6 +189,7 @@ fn run_basic_with(
             "runtime/qb/dev/host/video.c",
             "runtime/qb/dev/host/vgadata.c",
             "runtime/qb/dev/host/tick.c",
+            "runtime/qb/dev/host/keys.c",
             "runtime/shared/posix/os.c",
         ]
         .map(str::to_owned),

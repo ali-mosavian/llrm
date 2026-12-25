@@ -558,7 +558,7 @@ fn registered(
             tail: Default::default(),
         };
         let made = function.create_instruction(
-            Opcode::Call(Box::new(info)),
+            Opcode::Call(llrm_mir::opcode::Shared::new(info)),
             void,
             vec![target, Operand::Constant(routine)],
             Flags::default(),
@@ -597,7 +597,7 @@ fn selected(
                 tail: Default::default(),
             };
             let call = function.create_instruction(
-                Opcode::Call(Box::new(info)),
+                Opcode::Call(llrm_mir::opcode::Shared::new(info)),
                 i16,
                 vec![Operand::Constant(err)],
                 Flags::default(),

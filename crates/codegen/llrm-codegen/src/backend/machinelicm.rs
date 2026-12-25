@@ -51,21 +51,21 @@
 //! outside a block that runs every trip, where the `constant` path above
 //! already hoists what the allocator can make again.
 //!
-//! DEVIATE ML2 (owner x87, exit 2026-12-31), 11-08 re-check: the pin keeps
-//! `fld1; fchs` inside the loops of x_ld_abs -O2 (`-march=i486`, the pinned
-//! clang's listing) and gcc carries the constant on the stack (`fsub st,
-//! st(1)`), so neither exit holds. The pin's `FLD1` and `FLDZ` read `$fpcw`,
-//! which the function's `FLDCW` (for an `fptosi`) writes, so nothing moves and
-//! `fld1; fchs; faddp` (18 clk) is made on every trip of a loop that adds
-//! `-1.0`. Both and `fchs` are exact under any rounding control. A constant
-//! that an `fchs` flips moves, with the flip, when the loop is innermost,
-//! stores no x87 value, every reader is an arithmetic instruction beside a
-//! register (a compare wants the constant on top, a memory operand makes the
-//! held value be copied: `fxch`es and `fld st(i)` cost what the hoist saves)
-//! and the stack has room (`CARRY_RESERVE`); not at -Os, where the `fstp` that
-//! ends the carried value costs 2 B (as X1). A plain `fld1`/`fldz` stays: it
-//! saves 4 clk and the loop's back edge pays `fxch`es (recfloat, +8%).
-//! x_ld_abs -O2 13,320 -> 12,693 clk (gcc 13,113) at 80 bits, 12,684 ->
+//! DEVIATE ML2 (owner x87, exit 2027-03-24, checked 2026-12-24), 11-08
+//! re-check: the pin keeps `fld1; fchs` inside the loops of x_ld_abs -O2
+//! (`-march=i486`, the pinned clang's listing) and gcc carries the constant on
+//! the stack (`fsub st, st(1)`), so neither exit holds. The pin's `FLD1` and
+//! `FLDZ` read `$fpcw`, which the function's `FLDCW` (for an `fptosi`) writes,
+//! so nothing moves and `fld1; fchs; faddp` (18 clk) is made on every trip of a
+//! loop that adds `-1.0`. Both and `fchs` are exact under any rounding control.
+//! A constant that an `fchs` flips moves, with the flip, when the loop is
+//! innermost, stores no x87 value, every reader is an arithmetic instruction
+//! beside a register (a compare wants the constant on top, a memory operand
+//! makes the held value be copied: `fxch`es and `fld st(i)` cost what the hoist
+//! saves) and the stack has room (`CARRY_RESERVE`); not at -Os, where the
+//! `fstp` that ends the carried value costs 2 B (as X1). A plain `fld1`/`fldz`
+//! stays: it saves 4 clk and the loop's back edge pays `fxch`es (recfloat,
+//! +8%). x_ld_abs -O2 13,320 -> 12,693 clk (gcc 13,113) at 80 bits, 12,684 ->
 //! 12,057 at 64; double x_horner -O2 92,084 -> 83,304. The exit: does the
 //! pin's `isConstantPhysReg` stop counting `FLD1`/`FLDZ`, or gcc's reg-stack
 //! keep the same cells.
@@ -188,16 +188,16 @@ fn constant_load(one: &Insn) -> bool {
 
 /// `fld m80` of a constant-pool entry (`Insn::invariant`): the value is made
 /// again on every trip, where gcc's reg-stack leaves it on the x87 stack.
-/// DEVIATE X1 (owner x87, exit 2026-12-31), 11-08 re-check: for `s += a[i] *
-/// 0.1L + 0.3L` the pinned clang loads both m80 constants every trip, gcc
-/// carries one and ours both. The load reads `$fpcw`, which the pin's
-/// `IsLoopInvariantInst` accepts only where nothing in the function writes it
-/// (`fisttp` here does); `fld` of an extended constant does not depend on the
-/// rounding control, so it moves regardless and the stack carries it as it
-/// carries `fldz`. Only the 10-byte entries: a dword or qword one folds into
-/// its reader (`fmul m64`, `fcomp m32`), and carried it costs an `fxch` each
-/// trip to put the other operand where the compare wants it (x_ld_clamp +1,304
-/// clk).
+/// DEVIATE X1 (owner x87, exit 2027-03-24, checked 2026-12-24), 11-08 re-check:
+/// for `s += a[i] * 0.1L + 0.3L` the pinned clang loads both m80 constants
+/// every trip, gcc carries one and ours both. The load reads `$fpcw`, which the
+/// pin's `IsLoopInvariantInst` accepts only where nothing in the function
+/// writes it (`fisttp` here does); `fld` of an extended constant does not
+/// depend on the rounding control, so it moves regardless and the stack carries
+/// it as it carries `fldz`. Only the 10-byte entries: a dword or qword one
+/// folds into its reader (`fmul m64`, `fcomp m32`), and carried it costs an
+/// `fxch` each trip to put the other operand where the compare wants it
+/// (x_ld_clamp +1,304 clk).
 fn pool_load(one: &Insn) -> bool {
     one.what.as_ref().is_some_and(|what| {
         what.op == Operation::FloatLoad

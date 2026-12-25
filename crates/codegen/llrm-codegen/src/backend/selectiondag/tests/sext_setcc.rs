@@ -5,10 +5,6 @@ use super::*;
 struct KeepsConstantSelects;
 
 impl CombineHooks for KeepsConstantSelects {
-    fn sext_setcc_as_select(&self) -> bool {
-        true
-    }
-
     fn convert_select_of_constants_to_math(
         &self,
         _vt: EVT,

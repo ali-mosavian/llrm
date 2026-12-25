@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/narrowrange.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/narrowrange.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/narrowrange.rs sha256:38be6e94697256bd467fb8767ed6d4082b4e08af402e996be9c8b1c74d8c9bc2 -->
+<!-- src: crates/opt/llrm-transforms/src/narrowrange.rs sha256:fb0c2e8d34709b579b93f1283bddb5d41e604ff4782e0a34fb54812329cf767e -->
 
 # narrowrange
 
@@ -16,7 +16,7 @@ ScalarEvolution: `udiv`/`urem` with both operands in the width become `zext
 that holds them: the instruction selector then sees a narrow   divide, whose
 result and remainder are known narrow in turn;
 
-DEVIATE NRW-1 (owner m68k, exit 2026-12-31: LVI reads loop bounds, or this
+DEVIATE NRW-1 (owner m68k, exit 2027-03-31: LVI reads loop bounds, or this
 is deleted): the pin narrows a divide by LazyValueInfo ranges only
 (`CorrelatedValuePropagation::narrowUDivOrURem`), which carry no loop bound,
 so its `div8_os`-like loops call `__udivsi3` and `__mulsi3` as ours did. The

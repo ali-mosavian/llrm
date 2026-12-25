@@ -865,13 +865,14 @@ pub fn remove_dead_slot_stores<T: Target>(
 /// A spill-slot store of a register that still holds the slot's value, and a
 /// reload into a register that already does, are dropped.
 ///
-/// DEVIATE R-SSC1 (owner greedy-subreg, exit 2026-12-31): the pin's
-/// `StackSlotColoring::RemoveDeadStores` ([StackSlotColoring.cpp#L460]) takes
-/// only a store that follows its load at once; here the pair may be apart.
-/// A sibling copy of a reload (`COPY dst <- reload`) folds to a store of it
-/// ([InlineSpiller.cpp#L1058]), and a use sits between the two when the pair
-/// is not adjacent. The pin's rule is +5116 B on z80 -O2 (50 cells, worst
-/// `memory_expansion` +1582 B) and +5132 B at -Os. Exit: the split that leaves
+/// DEVIATE R-SSC1 (owner greedy-subreg, exit 2027-03-24, checked 2026-12-24):
+/// the pin's `StackSlotColoring::RemoveDeadStores`
+/// ([StackSlotColoring.cpp#L460]) takes only a store that follows its load at
+/// once; here the pair may be apart. A sibling copy of a reload (`COPY dst <-
+/// reload`) folds to a store of it ([InlineSpiller.cpp#L1058]), and a use sits
+/// between the two when the pair is not adjacent. The pin's rule is +813 B on
+/// z80 -O2 (44 programs of 252, worst `memory_expansion` +314 B) and +711 B at
+/// -Os; the 6502 has no change. Exit: the split that leaves
 /// no such copy, or a pass of the pin that removes them.
 ///
 /// The scan is per block: a register holds a slot's value from a reload or a

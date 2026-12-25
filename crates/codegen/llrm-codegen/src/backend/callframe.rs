@@ -940,8 +940,8 @@ impl CallFrameOpt {
     /// pops, a one-slot pad as a push, and the reserved area's own
     /// prologue `sub` and epilogue `add`s. Still one verdict per function.
     ///
-    /// DEVIATE CFO-BYTES (owner x87, exit 2026-12-31): the pin
-    /// prices ~3 bytes a form and realigns by `isAligned(StackAlign,
+    /// DEVIATE CFO-BYTES (owner x87, exit 2027-03-24, checked 2026-12-24): the
+    /// pin prices ~3 bytes a form and realigns by `isAligned(StackAlign,
     /// ExpectedDist)` from phase 0; ours realigns at the frame's chosen phase
     /// ([`Self::call_phase`]), where the estimates chose pushes the encoder
     /// makes longer. Rows M32-CFO-BYTES-OS / -O2.

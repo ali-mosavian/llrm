@@ -6,6 +6,7 @@ For contributors: running tests, finding a miscompile, measuring, and what has b
 |---|---|
 | [deviation-card-m16-unmeasured-2026-12-24](deviation-card-m16-unmeasured-2026-12-24.md) | Nine deviation markers with no recorded cost, read against the pin: all stay, exit 2027-03-31 |
 | [cross-build](cross-build.md) | Building the llrm binaries for Linux, macOS and Windows on a Linux host: `tools/xbuild.sh`, the tool per target, the fast check, known limits |
+| [deviation-card-w9-rowless-2026-12-24](deviation-card-w9-rowless-2026-12-24.md) | 25 arm64 and m68k markers without a row: pin lines read, all stay, exit 2027-03-31 |
 | [m68k-sink-live-through-card](m68k-sink-live-through-card.md) | the pin's invariant sink: m68k +9.3% clocks in one Os program, arm64 +2.1% instructions in one Os cell; owner m64, decide by 2027-01-14 |
 | [intrinsics-gen-card-2026-12-21](intrinsics-gen-card-2026-12-21.md) | `tools/intrinsics/gen.py` fails at base; `intrinsic_attrs.rs` holds 3 hand-edited rows; owner x87 |
 | [m16-builder-libm-card-2026-12-21](m16-builder-libm-card-2026-12-21.md) | The DAG builder misses `_sqrt` at m16: it builds a generic library table, not the target's; decide by 2027-01-14 |
@@ -335,7 +336,8 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [m68k-known-loads-card](m68k-known-loads-card.md) | KNOWN-LOADS-WALKS: name the allocation cause of the extra moves in `known_loads_walks`; first cause by 2027-01-14 |
 | [m68k-shift-two-counts-card](m68k-shift-two-counts-card.md) | SHIFT-TWO-COUNTS: `shift_two_counts` 68020 -O2/-O3 1.11x gcc; pin-equal, gcc keeps 0xFF in a register; price by 2027-01-14 |
 | [m68k-word-sign-zero-guard-card](m68k-word-sign-zero-guard-card.md) | SIGN-ZERO-GUARD: `word_sign_zero_guard` 68020 -O2/-O3 +13 clk at 18% fewer bytes; three shapes to price by 2027-01-14 |
-| [deviation-card-x87-structural-2026-12-24](deviation-card-x87-structural-2026-12-24.md) | Ten structural deviations re-read against the pin on 2026-12-24: nine stay to 2027-03-24, VPEE6 retired |
+| [deviation-card-x87-measured-2026-12-24](deviation-card-x87-measured-2026-12-24.md) | 44 deviations measured or re-checked on 2026-12-24: SXS1 converted but for wasm and z80, 43 stay to 2027-03-24 |
+| [deviation-card-x87-structural-2026-12-24](deviation-card-x87-structural-2026-12-24.md) | Eleven structural deviations re-read against the pin on 2026-12-24: ten stay to 2027-03-24, VPEE6 retired |
 | [open-cells-os-x86](open-cells-os-x86.md) | x86 Os cells over the best bar, QB hostperf |
 | [m1-divide-probe-2026-12-02](m1-divide-probe-2026-12-02.md) | M1-MUL multiply chains on a divide-by-constant probe: instructions, clocks, bytes on and off |
 | [qb-clock-table-2026-12-02](qb-clock-table-2026-12-02.md) | QB m32 486-model clocks, SD446-MUL on/off and ours against gcc/clang, O1-O3, 14 programs and divide-path probes |

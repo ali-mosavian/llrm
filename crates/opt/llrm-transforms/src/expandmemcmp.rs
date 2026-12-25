@@ -403,7 +403,7 @@ impl Emitter<'_, '_> {
         };
         let mut operands = args.to_vec();
         operands.push(callee);
-        self.put(Opcode::Call(Box::new(info)), returns, operands)
+        self.put(Opcode::Call(llrm_mir::opcode::Shared::new(info)), returns, operands)
     }
 
     /// `getLoadPair`: both sides' `load_bits`-wide loads at `offset`, byte

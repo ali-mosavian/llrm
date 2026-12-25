@@ -34,6 +34,19 @@ pub fn require_var(
     std::env::var_os(name).ok_or_else(|| message(&format!("{name} is not set"), build_with))
 }
 
+/// Stop the test unless each of `tools` answers `--version`.
+#[allow(dead_code, reason = "each test file includes this module; not all of them need a prerequisite")]
+pub fn require_commands(
+    tools: &[&str],
+    build_with: &str,
+) {
+    for tool in tools {
+        if !std::process::Command::new(tool).arg("--version").output().is_ok_and(|said| said.status.success()) {
+            fail(message(&format!("{tool} is missing"), build_with));
+        }
+    }
+}
+
 /// Stop the test with the report.
 #[allow(dead_code, reason = "each test file includes this module; not all of them need a prerequisite")]
 pub fn fail(report: String) -> ! {

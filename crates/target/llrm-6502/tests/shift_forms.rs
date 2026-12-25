@@ -113,6 +113,43 @@ fn the_byte_the_exit_does_not_read_rides_in_a() {
     assert!(read.contains("asl a") && !read.contains("rol a"), "both cells are read:\n{read}");
 }
 
+/// `x * 9` shifted its copy of `x` in two cells by a loop and added the low
+/// byte `a` still held: 23 B, 84 clocks. A sum takes its operands in either
+/// order, so the low byte is shifted in `a` and the cell keeps the other one:
+/// 23 B, 59 clocks. Not where the order counts, the cell is read again or
+/// `a` is not the cell's byte.
+#[test]
+fn a_shift_run_whose_sum_takes_either_order_is_the_run_in_a() {
+    let text = |copy: &str, sum: &str, cells: &[&str]| {
+        let before = format!(
+            "  sta rc2\n  stx rc3\n{copy}  ldy #3\n_sh1:\n  asl rc2\n  rol rc3\n  dey\n  bne _sh1\n{sum}  tay\n  txa\n  adc rc3\n  tax\n  tya\n  rts\n"
+        );
+        let mut asm = Asm::parse(&before);
+        let start = 2 + copy.lines().count();
+        let mut run = site(3, false);
+        (run.start, run.end, run.one, run.two) = (start, start + 6, "rc2".into(), "rc3".into());
+        run.counter = Some(Counter { load: Op::Ldy, step: Op::Dey, label: 1 });
+        let exits = [exit(&asm, cells)];
+        choose(&mut asm, &[run], &exits);
+        asm.text()
+    };
+    for sum in ["  clc\n  adc rc2\n", "  eor rc2\n", "  and rc2\n", "  ora rc2\n"] {
+        let swapped = text("", sum, &[]);
+        assert!(swapped.contains("asl a") && !swapped.contains("_sh1"), "{swapped}");
+        assert!(swapped.contains("sta rc2"), "the cell keeps the other operand:\n{swapped}");
+    }
+    let kept = [
+        ("a difference", text("", "  sec\n  sbc rc2\n", &[])),
+        ("another byte in a", text("  lda rc7\n", "  clc\n  adc rc2\n", &[])),
+        ("a read after the run", text("", "  sta rc6\n  clc\n  adc rc2\n", &[])),
+        ("the cell read again", text("", "  clc\n  adc rc2\n  ldx rc2\n  stx rc6\n", &[])),
+        ("the cell read past the block", text("", "  clc\n  adc rc2\n", &["rc2"])),
+    ];
+    for (why, text) in kept {
+        assert!(text.contains("_sh1"), "{why}:\n{text}");
+    }
+}
+
 /// Each candidate was built from the whole function and cleaned with whole-
 /// function passes, so the choice cost grew with the square of the loops:
 /// `select_of_constants` -Os (24k lines, ~400 loops) went from 8 s to over

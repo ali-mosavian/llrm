@@ -147,7 +147,7 @@ impl Combiner<'_> {
         new_info.function_type = callee.ty;
         new_info.argument_attrs = argument_attrs;
         self.function.set_operands(call, new_operands);
-        self.function.set_opcode(call, Opcode::Call(Box::new(new_info)));
+        self.function.set_opcode(call, Opcode::Call(llrm_mir::opcode::Shared::new(new_info)));
         for operand in operands {
             if let Operand::Value(value) = operand
                 && let llrm_mir::module::ValueDef::Instruction(inst) = self.function.value(value).def
