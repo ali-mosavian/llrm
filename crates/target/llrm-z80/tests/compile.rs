@@ -1832,13 +1832,12 @@ fn a_four_trip_loop_stays_a_loop_where_copying_it_out_is_larger() {
 /// lz4's match copy kept the source as `dst + offset` (a base add, `pop bc;
 /// push bc; add hl,bc`) and its pointers in ix slots: 102905 clocks at -O2,
 /// gcc's end-pointer loop 35781. Both copies, the literals and the match, are
-/// byte loops of registers. They were an `ldir` each (DEVIATE Z80-LDIR-LOOP,
-/// retired 2026-12-15): 6 B larger than the loops, z80 is bytes-first at every
-/// level, so they stay loops (18786 T as `ldir`, 37979 T as loops).
+/// an `ldir` each at -O1, 1 B less than the byte loops and 18578 T for 37645
+/// (DEVIATE Z80-LDIR-LOOP).
 #[test]
-fn the_literal_and_match_copies_stay_byte_loops() {
-    let out = text(include_str!("kernels/ir/lz4.ll"), "lz4", 0, &Request::new(Level::O2)).expect("compiles");
-    assert_eq!(out.matches("\tldir").count(), 0, "{out}");
+fn the_literal_and_match_copies_are_an_ldir_each() {
+    let out = text(include_str!("kernels/ir/lz4.ll"), "lz4", 0, &Request::new(Level::O1)).expect("compiles");
+    assert_eq!(out.matches("\tldir").count(), 2, "{out}");
 }
 
 /// reverse -Oz kept `p + i` and `p + j` as base adds to spare a register, and
