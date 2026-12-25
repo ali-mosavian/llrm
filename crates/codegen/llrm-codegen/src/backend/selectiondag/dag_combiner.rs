@@ -71,8 +71,6 @@ pub enum MulPlan {
 /// itself ([`CombineHooks::simplify_boolean_compare`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BooleanCompare {
-    /// None: the compare stays.
-    Never,
     /// Only another compare.
     OfACompare,
     /// Any value known to be 0 or 1.
@@ -1541,7 +1539,6 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         // [pin]:
         // https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L5185
         let takes = match self.hooks.simplify_boolean_compare() {
-            BooleanCompare::Never => false,
             BooleanCompare::OfACompare => self.dag.opcode(n0) == ISD::SetCC,
             BooleanCompare::OfAnyBoolean => self.dag.opcode(n0) == ISD::SetCC || vt != EVT::I1,
         };
