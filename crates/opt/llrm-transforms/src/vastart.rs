@@ -111,7 +111,7 @@ impl FunctionPass for VaStart {
                     let first = unit
                         .function
                         .create_instruction(
-                            Opcode::Call(Box::new(info)),
+                            Opcode::Call(llrm_mir::opcode::Shared::new(info)),
                             pointer,
                             vec![callee],
                             Flags::default(),

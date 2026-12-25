@@ -786,7 +786,7 @@ impl<'a> State<'a> {
             attrs: Vec::new(),
             tail: Default::default(),
         };
-        self.emit(Opcode::Call(Box::new(info)), ty, vec![lhs, rhs, callee], Flags::default(), at)
+        self.emit(Opcode::Call(llrm_mir::opcode::Shared::new(info)), ty, vec![lhs, rhs, callee], Flags::default(), at)
     }
 }
 

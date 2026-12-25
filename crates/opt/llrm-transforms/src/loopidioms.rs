@@ -894,7 +894,7 @@ fn _hoist(
         let length = counting::constant(context, &fill.length, width);
         let off = counting::constant(context, &BigInt::from(0), 1);
         let call = function.create_instruction(
-            Opcode::Call(Box::new(info)),
+            Opcode::Call(llrm_mir::opcode::Shared::new(info)),
             void,
             vec![destination, byte, length, off, callee],
             Flags::default(),
@@ -1538,7 +1538,13 @@ fn _filled(
         tail: Default::default(),
     };
     let info_again = info.clone();
-    let call = function.create_instruction(Opcode::Call(Box::new(info)), void, operands, Flags::default(), None);
+    let call = function.create_instruction(
+        Opcode::Call(llrm_mir::opcode::Shared::new(info)),
+        void,
+        operands,
+        Flags::default(),
+        None,
+    );
     function.insert(call, Position::Before(found.anchor)).expect("a placed effect");
     if let Some(kind) = direction {
         let node = declared.node(MetadataNode { distinct: false, operands: Vec::new() });
@@ -1562,7 +1568,7 @@ fn _filled(
         let off = counting::constant(context, &BigInt::from(0), 1);
         let info = CallInfo { function_type, ..info_again.clone() };
         let call = function.create_instruction(
-            Opcode::Call(Box::new(info)),
+            Opcode::Call(llrm_mir::opcode::Shared::new(info)),
             void,
             vec![extra.pointer, byte, count, off, callee],
             Flags::default(),

@@ -50,6 +50,8 @@
 
 use std::sync::Arc;
 
+use llrm_mir::shared::Shared;
+
 use crate::backend::phielim::{_constant_made_in, _nothing};
 use crate::model::ir::{Loc, Operation, Semantics};
 use crate::model::lir::{Block, Insn, LirBlock, LirBody, Phi};
@@ -277,7 +279,7 @@ pub fn folded(body: &LirBody) -> LirBody {
 fn retargeted(
     block: &LirBlock,
     chosen: &IndexMap<i64, (i64, i64, u32, Semantics)>,
-) -> crate::model::lir::Shared<Phi> {
+) -> Shared<Vec<Phi>> {
     block
         .phis
         .iter()

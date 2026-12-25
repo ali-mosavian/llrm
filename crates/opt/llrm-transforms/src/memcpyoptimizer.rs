@@ -333,7 +333,7 @@ fn create_memset(
         tail: Default::default(),
     };
     let call = function.create_instruction(
-        Opcode::Call(Box::new(info)),
+        Opcode::Call(llrm_mir::opcode::Shared::new(info)),
         void,
         vec![pointer, byte, count, off, callee],
         Flags::default(),

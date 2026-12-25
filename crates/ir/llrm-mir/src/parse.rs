@@ -2665,7 +2665,7 @@ impl Parser {
                         }),
                     };
                     let (returns, _, _) = self.module.signature(function_type);
-                    let info = Box::new(CallInfo {
+                    let info = crate::opcode::Shared::new(CallInfo {
                         function_type,
                         calling_convention,
                         return_attrs,
