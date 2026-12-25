@@ -32,15 +32,15 @@ double_across_a_call_result	6941	7186	7186	6991
 double_across_a_call_result_f32	2330	2330	2330	2346
 double_against_int	59	59	59	51
 double_to_int64	56	56	56	56
-double_to_uint64	881	944	944	872
+double_to_uint64	881	923	923	872
 dse_merge_byte_order	17	17	17	17
 early_exit_index	626	626	626	626
 early_exit_widths	1049	1049	1049	1033
 extension_chain_fused	47	47	47	47
 f64_divide_mantissa_ge	6500	6679	6679	6441
 fcmp_all	18719	14337	14337	10360
-fcmp_pair_shared	7302	7593	7593	7263
-fill_nest	393	1065	1065	387
+fcmp_pair_shared	7302	7981	7981	7263
+fill_nest	220	1065	1065	219
 fix_unsigned64	729	789	789	729
 fixed_point	8201	7812	7812	6988
 fixed_point_lanes	2623	2488	2488	2391
@@ -79,7 +79,7 @@ long_shift_by_bits	4621	4846	4846	2519
 long_step_boundaries	430	499	499	407
 long_step_by_one	194	404	404	182
 loop_fusion	744	131	131	119
-loop_interchange	1073	3161	3161	908
+loop_interchange	1073	1091	1091	908
 loop_versioning	568	578	578	560
 memcpy_libcall	417	417	417	417
 memmove_overlap	537	684	684	519
@@ -102,7 +102,7 @@ recmany_o1	736	641	641	637
 recursive_stack_args	533	684	684	534
 register_args_truncate	17	17	17	17
 register_upper_half	492	492	492	490
-rep_count	257	257	257	207
+rep_count	257	843	843	207
 rint_libcall	7938	8422	8422	7898
 rmw_store_is_the_root	46	46	46	46
 rotate_small	80	80	80	72
