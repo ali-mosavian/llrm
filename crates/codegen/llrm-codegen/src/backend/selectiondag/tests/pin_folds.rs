@@ -967,6 +967,21 @@ fn a_compare_of_a_compare_with_one_is_the_inverse_compare() {
     assert!(matches!(dag.node(dag.operand(cond, 2)).data, NodeData::CondCode(CondCode::SetUGe)));
 }
 
+/// Nothing was known of an overflow bit, so its `and` with 1 stayed and a
+/// branch on it tested a register, not the flags of the add.
+#[test]
+fn an_overflow_bit_is_known_to_be_0_or_1() {
+    for opcode in [ISD::UAddO, ISD::SAddO, ISD::USubO, ISD::SSubO, ISD::UMulO, ISD::SMulO] {
+        let mut dag = dag();
+        let (x, y) = (dag.get_register(EVT::I32, 5), dag.get_register(EVT::I32, 6));
+        let sum = dag.get_node_multi(opcode, &[EVT::I32, EVT::I32], &[x, y]);
+        let upper = |res| {
+            super::super::known_bits::masked_value_is_zero(&dag, SDValue { node: sum.node, res }, !1 & 0xffff_ffff)
+        };
+        assert_eq!((upper(0), upper(1)), (false, true), "{opcode:?}");
+    }
+}
+
 struct OnlyOfCompares;
 
 impl CombineHooks for OnlyOfCompares {
