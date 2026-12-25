@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/combine_shifts.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/combine_shifts.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/combine_shifts.rs sha256:66d07449d61d65ba60bf773b3ec9b5ecd2954ae71d11ecf0cded9bfa04c47f86 -->
+<!-- src: crates/opt/llrm-transforms/src/combine_shifts.rs sha256:53e1241cf225cbd80c7f0d1cdbf16cf25e80951e5eb23de831eb1540512ec143 -->
 
 # combine_shifts
 
@@ -28,12 +28,14 @@ constant amount is no constant sum, where LLVM replaces the undefs.
 DEVIATE 5: the folds that match `scmp` and `ucmp` are translated, but MIR
 has neither intrinsic yet, so no test reaches them.
 
-DEVIATE 6 (gcc `match.pd`, owner anyisa, exit 2026-12-31): `lshr (X nuw+ C),
+DEVIATE 6 (gcc `match.pd`, owner anyisa, exit 2027-03-31): `lshr (X nuw+ C),
 s` is `(X >>u s) nuw+ (C >> s)` and `ashr (X nsw+ C), s` is `(X >>s s) nsw+
 (C >> s)` where `C` is a multiple of `2^s` (`fold_shift_of_add_constant`).
 The pin has neither; gcc's VRP-fed folds give nbody_fixed -Os `asr`, `add`
-where the pin has `add`, `lsr`, `add`. Without it +290 B over 31 moved
-cells, one smaller (eight targets, -O2 and -Os).
+where the pin has `add`, `lsr`, `add`. Measured 2026-12-24 without it
+(`tests/run/c` and `bench`): -Os +4 to +14 B on each of eight targets, none
+smaller; -O2 0 to +94 B, but m68k-68020 -502 B (one object); m16
+nbody_fixed C +5 B and +1.0% clocks at -O1 to -O3.
 
 ## Used by
 `combine::visit`, once the shift family's slot is flipped.

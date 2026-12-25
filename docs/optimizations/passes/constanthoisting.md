@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/constanthoisting.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/constanthoisting.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/constanthoisting.rs sha256:aa159ea0cd987e5d13ed4644e6c8ee3d5b616ef942e325d4b65aef6833e6ecfa -->
+<!-- src: crates/opt/llrm-transforms/src/constanthoisting.rs sha256:a8720f9dc30223be4badae88839a5351f2d1aa68653943f0c80d9adbe240c837 -->
 
 # constanthoisting
 
@@ -29,7 +29,7 @@ dominate the uses, and each use is rebased: it reads the base, or
                                  b1: store i64 %const, ptr %q
 ```
 
-DEVIATE 1 (exit 2026-12-31,
+DEVIATE 1 (exit 2027-03-31,
 [`consthoist-gep`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/ConstantHoisting.cpp#L84)):
 constant `gep` expressions are not hoisted. The pin's option is off by
 default and a MIR operand is never a constant expression.

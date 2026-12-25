@@ -24,13 +24,22 @@ def vouched(tmp_path, monkeypatch):
     return path
 
 
+@pytest.fixture(autouse=True)
+def landed_log(tmp_path, monkeypatch):
+    """squash() logs the merge it made: into the test's own file, not the coordinator's landed.log."""
+    path = tmp_path / "landed.log"
+    monkeypatch.setattr(ps, "LANDED_LOG", path)
+    return path
+
+
 def stub(view: dict):
-    """A `run` for squash(): `gh pr view` answers `view`, every other call succeeds; the calls are kept."""
+    """A `run` for squash(): `gh pr view` answers `view` plus the merge commit GitHub names once a PR is merged, every other call succeeds; the calls are kept.
+    Without the merge commit record_merge waited out its five tries and refused: four tests failed on #11020 and took 41 s."""
     calls = []
 
     def run(cmd, **kwargs):
         calls.append(cmd)
-        out = json.dumps(view) if cmd[:3] == ["gh", "pr", "view"] else ""
+        out = json.dumps({"mergeCommit": {"oid": "c" * 40}, **view}) if cmd[:3] == ["gh", "pr", "view"] else ""
         return subprocess.CompletedProcess(cmd, 0, out, "")
 
     return run, calls
@@ -44,9 +53,10 @@ def info(title="fix(x): one thing"):
     return {"headRefOid": HEAD, "headRefName": "w/x", "title": title, "mergeable": "MERGEABLE"}
 
 
-def test_a_member_lands_as_one_squash_titled_with_its_number_and_no_body():
+def test_a_member_lands_as_one_squash_titled_with_its_number_and_no_body(landed_log):
     run, calls = stub({"isDraft": False, "headRefOid": HEAD, "state": "OPEN"})
     assert ps.squash("7", info(), "", run=run)
+    assert landed_log.read_text().startswith("c" * 40 + " #7 gate-ok ")
     [cmd] = merges(calls)
     assert "--squash" in cmd
     assert cmd[cmd.index("--subject") + 1] == "fix(x): one thing (#7)"

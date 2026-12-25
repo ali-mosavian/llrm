@@ -792,6 +792,16 @@ pub fn _lanes(
     Lanes::span(full, start, bytes)
 }
 
+/// [`_lanes`] of `register`, or `None` where the lane model does not hold it (a
+/// vector or x87 register, the stack pointer): no lane set says who reads or
+/// writes such a register, and no lanes would read as nobody.
+pub(crate) fn tracked(
+    regs: Regs,
+    register: RegId,
+) -> Option<Lanes> {
+    Some(_lanes(regs, register)).filter(|lanes| !lanes.is_empty())
+}
+
 /// Write only the live low word of a register-only dword move
 /// (`peephole.peep`).
 pub fn narrowed_moves(

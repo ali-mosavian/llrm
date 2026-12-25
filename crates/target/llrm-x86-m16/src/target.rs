@@ -323,14 +323,12 @@ impl Machine for Dos {
                 speed_milliclocks_per_byte: crate::timings::speed_milliclocks_per_byte(),
                 price_fills: true,
                 multiply_chains_at_speed: true,
-                // DEVIATE LSR-SIZE-M16 (owner m16, exit 2026-12-31): at -Os LSR
+                // DEVIATE LSR-SIZE-M16 (owner m16, exit 2027-03-31): at -Os LSR
                 // orders formulae by x86 bytes, as m32 does
                 // (`Tuning::lsr_size_order`). A global's base with the field
                 // offset in the displacement (`[bx+4]`) over a biased base
                 // (`_V+4`) saved 3 to 6 B in 11 -Os objects, none larger.
-                // Measured 2026-12-02 against the pin's order: -Os +466 B over
-                // 31 of 230 programs (worst jpeg_fixed +48 B); bench -O1 +68
-                // B over 5 of 110 cells, -O2 and -O3 no cell.
+                // Numbers: row LSR-SIZE-M16.
                 lsr_size_order: true,
                 // DEVIATE SD446 (owner m16, exit 2026-12-31): in size-optimized
                 // code a divide by a constant weighs its bytes at the size rate
@@ -340,14 +338,13 @@ impl Machine for Dos {
                 // At speed it cost parity qlight (Nib) -O2/-O3 2% clocks for
                 // 25 B, and applies there no longer (12-04).
                 divide_by_bytes: true,
-                // DEVIATE DIV-LIVE-M16 (owner m16, exit 2026-12-31; no pin
+                // DEVIATE DIV-LIVE-M16 (owner m16, exit 2027-03-31; no pin
                 // hook, as DIV-LIVE): at
                 // -O1 and -Os a divide by a constant keeps its `div` only while
                 // at most three 16-bit words are live across it (six registers
                 // less the three it pins); `div` pins eax, edx and a divisor
-                // register, the reciprocal's `mul` only eax and edx. huge `%
-                // 251` at -O1: +9 B and +21% clk with the divide kept
-                // (2026-11-11).
+                // register, the reciprocal's `mul` only eax and edx. Numbers:
+                // row DIV-LIVE-M16.
                 narrow_divide_live_limit: 3,
                 narrow_divide_live_max_bits: 32,
                 // -Os keeps every divide by measurement (2026-11-11, limits
@@ -375,7 +372,7 @@ impl Machine for Dos {
                 // cost priced clocks (misaligned operands, 3 clk each) in 4 of
                 // 6 -O2 bench cells (12-04).
                 slots_loop_width_rule: true,
-                // DEVIATE CARRY-SI-M16 (owner x86-m16, exit 2026-12-31): see
+                // DEVIATE CARRY-SI-M16 (owner x86-m16, exit 2027-03-31): see
                 // Tuning.
                 carry_slot_indexes: false,
                 // DEVIATE RA-CLK (owner x86-m16, exit 2027-03-31): see Tuning.
@@ -416,14 +413,13 @@ impl Machine for Dos {
                 // bytes those rows hold above main recovered by the register
                 // allocator, then re-price the chain.
                 // DEVIATE M16-JT-DENSITY (owner llrm-target-x86-m16, exit
-                // 2026-12-31): a jump table pays from 40% of its range filled
+                // 2027-03-31): a jump table pays from 40% of its range filled
                 // at every level, as the pin asks only tuned for size (10%
                 // otherwise): an entry is 2 B and a compare-and-branch about as
                 // many, so a table 14% full is bytes lost for no clock won.
                 // jpeg_fixed and jpeg_single -O1: four cases over 28 values, a
                 // 56 B table, data +58 B and +60 B over bcc.
-                // Measured 2026-12-03 against 10%: -O1 to -O3 +219 to +326 B
-                // of code in 8 bench cells, clocks unchanged; -Os unchanged.
+                // Numbers: row M16-JT-DENSITY.
                 min_jump_table_density: Some(40),
                 // M16-KEEPDISP-1 (closed: the blanket refusal is gone): a
                 // constant offset is a displacement of the access at m16;
@@ -453,7 +449,7 @@ impl Machine for Dos {
                 lftr_any_stride: true,
                 // D13: the units undercount a 16-bit copy (inlinecost.rs).
                 inline_dying_credit_at_os: false,
-                // DEVIATE BFS-1 (owner x86-m16, exit 2026-12-31):
+                // DEVIATE BFS-1 (owner x86-m16, exit 2027-03-31):
                 // see `Tuning::cold_site_ignores_sinks`.
                 cold_site_ignores_sinks: true,
                 read_only_in_code: true,
