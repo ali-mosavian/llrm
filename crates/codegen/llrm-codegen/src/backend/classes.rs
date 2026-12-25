@@ -420,8 +420,9 @@ mod tests {
         assert!(llrm_target::instr::parsed() - before <= 1, "the forms were read twice");
     }
 
-    /// m16's file stated the order of its cdecl, which destroys BX: a Watcom
-    /// function, which keeps BX too, was given BX before SI and DI.
+    /// The order was the file's whatever the convention kept. A Watcom
+    /// function, which keeps BX, SI and DI, is given BX first (DEVIATE
+    /// M16-BX-FIRST).
     #[test]
     fn the_registers_a_convention_keeps_are_given_out_last() {
         use llrm_target::Target;
@@ -437,7 +438,11 @@ mod tests {
         };
         use RegId as R;
         assert_eq!(order("cdecl16"), [R::EAX, R::ECX, R::EDX, R::EBX, R::ESI, R::EDI]);
-        assert_eq!(order("watcall16"), [R::EAX, R::ECX, R::EDX, R::ESI, R::EDI, R::EBX]);
+        assert_eq!(order("watcall16"), order("cdecl16"));
+        assert_eq!(
+            classes.with_saved_last(&[R::EAX, R::EBX]).available,
+            [R::ECX, R::EDX, R::ESI, R::EDI, R::EAX, R::EBX]
+        );
     }
 
     /// Every function compiled copied the classes, forms and all, to put in

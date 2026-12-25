@@ -3,8 +3,10 @@
 # sit in it), byte (has 8-bit views), base and index (what a word
 # address `[bx+si]` is made of), frame (the frame pointer: no value is held in it), positional (a position in a
 # stack, st(i): an exchange of it is an effect and it is no register a pass renames or removes).
-# Allocation order is file order, GR32's of X86RegisterInfo.td; in a function, the registers its convention keeps come last
-# (`put_saved_last`, the pin's RegisterClassInfo::compute).
+# Allocation order is file order; in a function, the registers its convention keeps come last (`put_saved_last`, the pin's
+# RegisterClassInfo::compute).
+# DEVIATE M16-BX-FIRST (owner x86-m16, exit 2027-03-31): ebx stands before esi and edi, GR32 of X86RegisterInfo.td has it after
+# them. A word address needs one of the three, and only ebx has byte views. The pin's order is @COST@
 # The segment registers carry the class of the address space they mean (data_segment, stack_segment, code_segment, far_segment).
 #
 # dwarf and codeview: the register's number in each debug format, `-` for none. CodeView's are
@@ -28,9 +30,9 @@
 eax     32   eax  0    gpr,byte,int  0  17
 ecx     32   ecx  0    gpr,byte,int  1  18
 edx     32   edx  0    gpr,byte,int  2  19
+ebx     32   ebx  0    gpr,byte,base,int,frame_follows  3  20
 esi     32   esi  0    gpr,index,int  6  23
 edi     32   edi  0    gpr,index,int  7  24
-ebx     32   ebx  0    gpr,byte,base,int,frame_follows  3  20
 ebp     32   ebp  0    reserved,frame,base,int  5  22
 esp     32   esp  0    reserved,stack,int  4  21
 ax      16   eax  0    int  27  9

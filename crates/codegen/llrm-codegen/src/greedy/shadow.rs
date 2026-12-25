@@ -3059,7 +3059,7 @@ mod tests {
         assert_eq!(tables.orders.borrow()[&word], sets.available, "the stored word may take any register");
         assert_eq!(
             tables.orders.borrow()[&base],
-            vec![RegId::ESI, RegId::EDI, RegId::EBX],
+            vec![RegId::EBX, RegId::ESI, RegId::EDI],
             "an address base stays among the address registers"
         );
     }
