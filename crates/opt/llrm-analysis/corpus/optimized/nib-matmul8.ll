@@ -1,217 +1,178 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$str1 = internal constant [15 x i8] c"\08\00\08\00\08\00matmul: \00"
 
-define cc 1005 i16 @main() addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define cc 1005 i16 @main() addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" llrm-end-biased {
 b1:
   %0 = alloca [256 x i8]
   %1 = alloca [256 x i8]
   %2 = alloca [256 x i8]
-  call void @llvm.memset.p0.i16(ptr align 2 %2, i8 0, i16 256, i1 false)
-  call void @llvm.memset.p0.i16(ptr align 2 %1, i8 0, i16 256, i1 false)
-  call void @llvm.memset.p0.i16(ptr align 2 %0, i8 0, i16 256, i1 false)
-  br label %b27
+  br label %3
 
-b27:
-  %3 = phi i32 [ %101, %b33 ], [ 128, %b1 ]
-  %4 = phi ptr [ %100, %b33 ], [ %2, %b1 ]
-  %5 = phi ptr [ %99, %b33 ], [ %1, %b1 ]
-  %6 = phi i16 [ %98, %b33 ], [ 0, %b1 ]
-  %7 = phi i16 [ %97, %b33 ], [ 0, %b1 ]
-  %8 = phi i16 [ 0, %b1 ], [ %96, %b33 ]
-  br label %b36
+3:
+  %4 = phi i16 [ %7, %3 ], [ -256, %b1 ]
+  %5 = getelementptr i8, ptr %2, i16 %4
+  %6 = getelementptr i8, ptr %5, i16 256
+  call void @llvm.memset.p0.i16(ptr nonnull align 2 %6, i8 0, i16 32, i1 false)
+  %7 = add nsw i16 %4, 32
+  %exitcond3 = icmp eq i16 %7, 0
+  br i1 %exitcond3, label %8, label %3
+
+8:
+  br label %9
 
 9:
-  %10 = addrspacecast ptr %2 to ptr addrspace(5)
-  %11 = addrspacecast ptr %1 to ptr addrspace(5)
-  %12 = addrspacecast ptr %0 to ptr addrspace(5)
-  br label %13
+  %10 = phi i16 [ -256, %8 ], [ %13, %9 ]
+  %11 = getelementptr i8, ptr %1, i16 %10
+  %12 = getelementptr i8, ptr %11, i16 256
+  call void @llvm.memset.p0.i16(ptr nonnull align 2 %12, i8 0, i16 32, i1 false)
+  %13 = add nsw i16 %10, 32
+  %exitcond4 = icmp eq i16 %13, 0
+  br i1 %exitcond4, label %14, label %9
 
-13:
-  %14 = phi ptr addrspace(5) [ %93, %91 ], [ %12, %9 ]
-  %15 = phi i16 [ 0, %9 ], [ %92, %91 ]
-  %16 = shl nuw nsw i16 %15, 5
-  %17 = getelementptr inbounds nuw i8, ptr addrspace(5) %10, i16 %16
-  %18 = load i32, ptr addrspace(5) %17
-  %19 = shl i16 %15, 5
-  %20 = getelementptr i8, ptr addrspace(5) %10, i16 %19
-  %21 = getelementptr i8, ptr addrspace(5) %20, i16 4
-  %22 = load i32, ptr addrspace(5) %21
-  %23 = shl i16 %15, 5
-  %24 = getelementptr i8, ptr addrspace(5) %10, i16 %23
-  %25 = getelementptr i8, ptr addrspace(5) %24, i16 8
-  %26 = load i32, ptr addrspace(5) %25
-  %27 = shl i16 %15, 5
-  %28 = getelementptr i8, ptr addrspace(5) %10, i16 %27
-  %29 = getelementptr i8, ptr addrspace(5) %28, i16 12
-  %30 = load i32, ptr addrspace(5) %29
-  %31 = shl i16 %15, 5
-  %32 = getelementptr i8, ptr addrspace(5) %10, i16 %31
-  %33 = getelementptr i8, ptr addrspace(5) %32, i16 16
-  %34 = load i32, ptr addrspace(5) %33
-  %35 = shl i16 %15, 5
-  %36 = getelementptr i8, ptr addrspace(5) %10, i16 %35
-  %37 = getelementptr i8, ptr addrspace(5) %36, i16 20
-  %38 = load i32, ptr addrspace(5) %37
-  %39 = shl i16 %15, 5
-  %40 = getelementptr i8, ptr addrspace(5) %10, i16 %39
-  %41 = getelementptr i8, ptr addrspace(5) %40, i16 24
-  %42 = load i32, ptr addrspace(5) %41
-  %43 = shl i16 %15, 5
-  %44 = getelementptr i8, ptr addrspace(5) %10, i16 %43
-  %45 = getelementptr i8, ptr addrspace(5) %44, i16 28
-  %46 = load i32, ptr addrspace(5) %45
-  br label %47
+14:
+  br label %15
 
-47:
-  %48 = phi i16 [ -32, %13 ], [ %90, %47 ]
-  %49 = getelementptr i8, ptr addrspace(5) %11, i16 %48
-  %50 = getelementptr i8, ptr addrspace(5) %49, i16 32
-  %51 = load i32, ptr addrspace(5) %50
-  %52 = tail call i32 @llvm.smul.fix.i32(i32 %18, i32 %51, i32 8)
-  %53 = getelementptr i8, ptr addrspace(5) %11, i16 %48
-  %54 = getelementptr i8, ptr addrspace(5) %53, i16 64
-  %55 = load i32, ptr addrspace(5) %54
-  %56 = tail call i32 @llvm.smul.fix.i32(i32 %22, i32 %55, i32 8)
-  %57 = add i32 %56, %52
-  %58 = getelementptr i8, ptr addrspace(5) %11, i16 %48
-  %59 = getelementptr i8, ptr addrspace(5) %58, i16 96
-  %60 = load i32, ptr addrspace(5) %59
-  %61 = tail call i32 @llvm.smul.fix.i32(i32 %26, i32 %60, i32 8)
-  %62 = add i32 %61, %57
-  %63 = getelementptr i8, ptr addrspace(5) %11, i16 %48
-  %64 = getelementptr i8, ptr addrspace(5) %63, i16 128
-  %65 = load i32, ptr addrspace(5) %64
-  %66 = tail call i32 @llvm.smul.fix.i32(i32 %30, i32 %65, i32 8)
-  %67 = add i32 %66, %62
-  %68 = getelementptr i8, ptr addrspace(5) %11, i16 %48
-  %69 = getelementptr i8, ptr addrspace(5) %68, i16 160
-  %70 = load i32, ptr addrspace(5) %69
-  %71 = tail call i32 @llvm.smul.fix.i32(i32 %34, i32 %70, i32 8)
-  %72 = add i32 %71, %67
-  %73 = getelementptr i8, ptr addrspace(5) %11, i16 %48
-  %74 = getelementptr i8, ptr addrspace(5) %73, i16 192
-  %75 = load i32, ptr addrspace(5) %74
-  %76 = tail call i32 @llvm.smul.fix.i32(i32 %38, i32 %75, i32 8)
-  %77 = add i32 %76, %72
-  %78 = getelementptr i8, ptr addrspace(5) %11, i16 %48
-  %79 = getelementptr i8, ptr addrspace(5) %78, i16 224
-  %80 = load i32, ptr addrspace(5) %79
-  %81 = tail call i32 @llvm.smul.fix.i32(i32 %42, i32 %80, i32 8)
-  %82 = add i32 %81, %77
-  %83 = getelementptr i8, ptr addrspace(5) %11, i16 %48
-  %84 = getelementptr i8, ptr addrspace(5) %83, i16 256
-  %85 = load i32, ptr addrspace(5) %84
-  %86 = tail call i32 @llvm.smul.fix.i32(i32 %46, i32 %85, i32 8)
-  %87 = add i32 %86, %82
-  %88 = getelementptr i8, ptr addrspace(5) %14, i16 %48
-  %89 = getelementptr i8, ptr addrspace(5) %88, i16 32
-  store i32 %87, ptr addrspace(5) %89
-  %90 = add nsw i16 %48, 4
-  %exitcond2 = icmp eq i16 %90, 0
-  br i1 %exitcond2, label %91, label %47
+15:
+  %16 = phi i16 [ -256, %14 ], [ %19, %15 ]
+  %17 = getelementptr i8, ptr %0, i16 %16
+  %18 = getelementptr i8, ptr %17, i16 256
+  call void @llvm.memset.p0.i16(ptr nonnull align 2 %18, i8 0, i16 32, i1 false)
+  %19 = add nsw i16 %16, 32
+  %exitcond5 = icmp eq i16 %19, 0
+  br i1 %exitcond5, label %20, label %15
 
-91:
-  %92 = add nuw nsw i16 %15, 1
-  %exitcond3 = icmp eq i16 %92, 8
-  %93 = getelementptr i8, ptr addrspace(5) %14, i16 32
-  br i1 %exitcond3, label %94, label %13
+20:
+  br label %21
 
-94:
-  %95 = getelementptr i8, ptr %0, i16 28
-  br label %b50
+21:
+  %22 = phi i32 [ 128, %20 ], [ %59, %b33 ]
+  %23 = phi i16 [ 0, %20 ], [ %58, %b33 ]
+  %24 = phi i16 [ %57, %b33 ], [ 0, %20 ]
+  br label %b36
+
+b29:
+  %25 = addrspacecast ptr %2 to ptr addrspace(5)
+  %26 = addrspacecast ptr %1 to ptr addrspace(5)
+  %27 = addrspacecast ptr %0 to ptr addrspace(5)
+  tail call void @llvm.experimental.noalias.scope.decl(metadata !27)
+  tail call void @llvm.experimental.noalias.scope.decl(metadata !29)
+  tail call void @llvm.experimental.noalias.scope.decl(metadata !31)
+  br label %28
+
+28:
+  %29 = phi ptr addrspace(5) [ %39, %37 ], [ %25, %b29 ]
+  %30 = phi i16 [ 0, %b29 ], [ %38, %37 ]
+  %31 = shl nuw nsw i16 %30, 5
+  %32 = getelementptr inbounds nuw i8, ptr addrspace(5) %27, i16 %31
+  br label %33
+
+33:
+  %34 = phi ptr addrspace(5) [ %56, %53 ], [ %26, %28 ]
+  %35 = phi i16 [ 0, %28 ], [ %55, %53 ]
+  %36 = shl nuw nsw i16 %35, 2
+  br label %41
+
+37:
+  %38 = add nuw nsw i16 %30, 1
+  %39 = getelementptr i8, ptr addrspace(5) %29, i16 32
+  %exitcond2 = icmp eq i16 %38, 8
+  br i1 %exitcond2, label %40, label %28
+
+40:
+  br label %75
+
+41:
+  %42 = phi ptr addrspace(5) [ %52, %41 ], [ %29, %33 ]
+  %43 = phi i16 [ %51, %41 ], [ -256, %33 ]
+  %44 = phi i32 [ 0, %33 ], [ %50, %41 ]
+  %45 = load i32, ptr addrspace(5) %42, !noalias !32, !alias.scope !33
+  %46 = getelementptr i8, ptr addrspace(5) %34, i16 %43
+  %47 = getelementptr i8, ptr addrspace(5) %46, i16 256
+  %48 = load i32, ptr addrspace(5) %47, !noalias !34, !alias.scope !35
+  %49 = tail call i32 @llvm.smul.fix.i32(i32 %45, i32 %48, i32 8)
+  %50 = add i32 %49, %44
+  %51 = add nsw i16 %43, 32
+  %52 = getelementptr i8, ptr addrspace(5) %42, i16 4
+  %exitcond = icmp eq i16 %51, 0
+  br i1 %exitcond, label %53, label %41
+
+53:
+  %54 = getelementptr inbounds nuw i8, ptr addrspace(5) %32, i16 %36
+  store i32 %50, ptr addrspace(5) %54, !noalias !36, !alias.scope !37
+  %55 = add nuw nsw i16 %35, 1
+  %56 = getelementptr i8, ptr addrspace(5) %34, i16 4
+  %exitcond1 = icmp eq i16 %55, 8
+  br i1 %exitcond1, label %37, label %33
 
 b33:
-  %96 = add nuw nsw i16 %8, 1
-  %exitcond7 = icmp eq i16 %96, 8
-  %97 = add nuw nsw i16 %7, 128
-  %98 = add nuw nsw i16 %6, 4
-  %99 = getelementptr i8, ptr %5, i16 32
-  %100 = getelementptr i8, ptr %4, i16 32
-  %101 = add nuw nsw i32 %3, 192
-  br i1 %exitcond7, label %9, label %b27
+  %57 = add nuw nsw i16 %24, 1
+  %58 = add nuw nsw i16 %23, 32
+  %59 = add nuw nsw i32 %22, 192
+  %exitcond7 = icmp eq i16 %57, 8
+  br i1 %exitcond7, label %b29, label %21
 
 b36:
-  %102 = phi i32 [ %115, %b40 ], [ %3, %b27 ]
-  %103 = phi i16 [ %114, %b40 ], [ 0, %b27 ]
-  %104 = phi i16 [ %113, %b40 ], [ %8, %b27 ]
-  %105 = phi i16 [ %112, %b40 ], [ %7, %b27 ]
-  %106 = udiv i16 %104, 3
-  %107 = mul nuw nsw i16 %106, 384
-  %108 = sub i16 %105, %107
-  %109 = getelementptr i8, ptr %4, i16 %103
-  store i32 %102, ptr %109, !tbaa !2
-  %110 = icmp eq i16 %6, %103
-  br i1 %110, label %b40, label %b47
+  %60 = phi i32 [ %71, %b39 ], [ %22, %21 ]
+  %61 = phi i16 [ %70, %b39 ], [ %23, %21 ]
+  %62 = phi i16 [ %69, %b39 ], [ 8, %21 ]
+  %63 = phi i16 [ %68, %b39 ], [ %24, %21 ]
+  %64 = add i16 %24, %62
+  %65 = getelementptr i8, ptr %2, i16 %61
+  store i32 %60, ptr %65, !tbaa !2
+  %66 = icmp eq i16 %64, 8
+  br i1 %66, label %b39, label %b43
 
-b40:
-  %sink = phi i32 [ %116, %b47 ], [ 512, %b36 ]
-  %111 = getelementptr i8, ptr %5, i16 %103
-  store i32 %sink, ptr %111, !tbaa !2
-  %112 = add nuw nsw i16 %105, 128
-  %113 = add nuw nsw i16 %104, 1
-  %114 = add nuw nsw i16 %103, 4
-  %115 = add nuw nsw i32 %102, 64
-  %exitcond6 = icmp eq i16 %114, 32
+b39:
+  %sink = phi i32 [ %74, %b43 ], [ 512, %b36 ]
+  %67 = getelementptr i8, ptr %1, i16 %61
+  store i32 %sink, ptr %67, !tbaa !2
+  %68 = add nuw nsw i16 %63, 1
+  %69 = add nsw i16 %62, -1
+  %70 = add nuw nsw i16 %61, 4
+  %71 = add nuw nsw i32 %60, 64
+  %exitcond6 = icmp eq i16 %69, 0
   br i1 %exitcond6, label %b33, label %b36
 
+b43:
+  %72 = urem i16 %63, 3
+  %73 = shl nuw nsw i16 %72, 7
+  %74 = zext nneg i16 %73 to i32
+  br label %b39
+
+75:
+  %76 = phi ptr [ %0, %40 ], [ %82, %b51 ]
+  %77 = phi i32 [ 256, %40 ], [ %81, %b51 ]
+  %78 = phi i16 [ %80, %b51 ], [ 0, %40 ]
+  %79 = phi i32 [ %90, %b51 ], [ 0, %40 ]
+  br label %b53
+
 b47:
-  %116 = zext nneg i16 %108 to i32
-  br label %b40
-
-b50:
-  %117 = phi ptr [ %95, %94 ], [ %159, %b50 ]
-  %118 = phi i32 [ 2048, %94 ], [ %158, %b50 ]
-  %119 = phi i32 [ %157, %b50 ], [ 0, %94 ]
-  %120 = getelementptr i8, ptr %117, i16 -28
-  %121 = load i32, ptr %120, !tbaa !2
-  %122 = add i32 %118, -1792
-  %123 = tail call i32 @llvm.smul.fix.i32(i32 %121, i32 %122, i32 8)
-  %124 = add i32 %123, %119
-  %125 = getelementptr i8, ptr %117, i16 -24
-  %126 = load i32, ptr %125, !tbaa !2
-  %127 = add i32 %118, -1536
-  %128 = tail call i32 @llvm.smul.fix.i32(i32 %126, i32 %127, i32 8)
-  %129 = add i32 %128, %124
-  %130 = getelementptr i8, ptr %117, i16 -20
-  %131 = load i32, ptr %130, !tbaa !2
-  %132 = add i32 %118, -1280
-  %133 = tail call i32 @llvm.smul.fix.i32(i32 %131, i32 %132, i32 8)
-  %134 = add i32 %133, %129
-  %135 = getelementptr i8, ptr %117, i16 -16
-  %136 = load i32, ptr %135, !tbaa !2
-  %137 = add i32 %118, -1024
-  %138 = tail call i32 @llvm.smul.fix.i32(i32 %136, i32 %137, i32 8)
-  %139 = add i32 %138, %134
-  %140 = getelementptr i8, ptr %117, i16 -12
-  %141 = load i32, ptr %140, !tbaa !2
-  %142 = add i32 %118, -768
-  %143 = tail call i32 @llvm.smul.fix.i32(i32 %141, i32 %142, i32 8)
-  %144 = add i32 %143, %139
-  %145 = getelementptr i8, ptr %117, i16 -8
-  %146 = load i32, ptr %145, !tbaa !2
-  %147 = add i32 %118, -512
-  %148 = tail call i32 @llvm.smul.fix.i32(i32 %146, i32 %147, i32 8)
-  %149 = add i32 %148, %144
-  %150 = getelementptr i8, ptr %117, i16 -4
-  %151 = load i32, ptr %150, !tbaa !2
-  %152 = add i32 %118, -256
-  %153 = tail call i32 @llvm.smul.fix.i32(i32 %151, i32 %152, i32 8)
-  %154 = add i32 %153, %149
-  %155 = load i32, ptr %117, !tbaa !2
-  %156 = tail call i32 @llvm.smul.fix.i32(i32 %155, i32 %118, i32 8)
-  %157 = add i32 %156, %154
-  %158 = add nuw nsw i32 %118, 2048
-  %tmp = trunc i32 %158 to i16
-  %159 = getelementptr i8, ptr %117, i16 32
-  %exitcond5 = icmp eq i16 %tmp, 18432
-  br i1 %exitcond5, label %b52, label %b50
-
-b52:
   tail call cc 1005 addrspace(1) void @N$PS(ptr getelementptr inbounds nuw (i8, ptr @$str1, i16 6))
-  tail call cc 1005 addrspace(1) void @N$PQ4(i32 %157, i8 zeroext 8)
+  tail call cc 1005 addrspace(1) void @N$PQ4(i32 %90, i8 zeroext 8)
   tail call cc 1005 addrspace(1) void @N$PN()
   ret i16 0
+
+b51:
+  %80 = add nuw nsw i16 %78, 1
+  %81 = add nuw nsw i32 %77, 2048
+  %82 = getelementptr i8, ptr %76, i16 32
+  %exitcond9 = icmp eq i16 %80, 8
+  br i1 %exitcond9, label %b47, label %75
+
+b53:
+  %83 = phi i32 [ %92, %b53 ], [ %77, %75 ]
+  %84 = phi i16 [ %91, %b53 ], [ -32, %75 ]
+  %85 = phi i32 [ %79, %75 ], [ %90, %b53 ]
+  %86 = getelementptr i8, ptr %76, i16 %84
+  %87 = getelementptr i8, ptr %86, i16 32
+  %88 = load i32, ptr %87, !tbaa !2
+  %89 = tail call i32 @llvm.smul.fix.i32(i32 %88, i32 %83, i32 8)
+  %90 = add i32 %89, %85
+  %91 = add nsw i16 %84, 4
+  %92 = add nuw nsw i32 %83, 256
+  %exitcond8 = icmp eq i16 %91, 0
+  br i1 %exitcond8, label %b51, label %b53
 }
 
 declare cc 1005 void @N$EBND() addrspace(1) noreturn memory(inaccessiblemem: readwrite)
@@ -226,18 +187,45 @@ declare cc 1005 void @N$PQ4(i32, i8) addrspace(1) memory(inaccessiblemem: readwr
 
 declare cc 1005 void @N$PN() addrspace(1) memory(inaccessiblemem: readwrite)
 
-declare i16 @llvm.umin.i16(i16, i16) nocallback nofree nosync nounwind speculatable willreturn memory(none)
+declare void @llvm.experimental.noalias.scope.decl(metadata) nocallback nofree nosync nounwind willreturn memory(inaccessiblemem: readwrite)
 
 declare void @llvm.memset.p0.i16(ptr nocapture writeonly, i8, i16, i1 immarg) nocallback nofree nosync nounwind willreturn memory(argmem: write)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
-!5 = !{i16 0, i16 16384}
-!6 = !{i16 0, i16 16384}
-!7 = !{i16 0, i16 16384}
-!8 = !{i16 0, i16 16384}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
 !9 = !{i16 0, i16 16384}
 !10 = !{i16 0, i16 16384}
+!11 = !{i16 0, i16 16384}
+!12 = !{i16 0, i16 16384}
+!13 = !{i16 0, i16 16384}
+!14 = !{i16 0, i16 16384}
+!15 = !{!"branch_weights", i32 1, i32 1048575}
+!16 = !{!"branch_weights", i32 1048575, i32 1}
+!17 = !{!"branch_weights", i32 -8192, i32 8191}
+!18 = !{!"branch_weights", i32 -8192, i32 8191}
+!19 = !{!"branch_weights", i32 -8192, i32 8191}
+!20 = !{!"branch_weights", i32 -8192, i32 8191}
+!21 = !{!"branch_weights", i32 -8192, i32 8191}
+!22 = !{!"branch_weights", i32 -8192, i32 8191}
+!23 = !{!"branch_weights", i32 -8192, i32 8191}
+!24 = !{!"branch_weights", i32 -8192, i32 8191}
+!25 = distinct !{!25, !"inlined"}
+!26 = distinct !{!26, !25, !"inlined: argument 0"}
+!27 = !{!26}
+!28 = distinct !{!28, !25, !"inlined: argument 1"}
+!29 = !{!28}
+!30 = distinct !{!30, !25, !"inlined: argument 2"}
+!31 = !{!30}
+!32 = !{!28, !30}
+!33 = !{!26}
+!34 = !{!26, !30}
+!35 = !{!28}
+!36 = !{!26, !28}
+!37 = !{!30}

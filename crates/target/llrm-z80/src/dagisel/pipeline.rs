@@ -103,8 +103,8 @@ thread_local! {
     pub static CALL_SHIFTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Set while a function with a long divide is
     /// selected the second time, a function tuned for size calling the speed
-    /// routines (`target_lowering(true)`); priced against the size routines by
-    /// the smaller relative regret (`compile::decomposed_functions`).
+    /// routines (`target_lowering(true)`); priced against the size routines
+    /// (`compile::decomposed_functions`).
     pub static SPEED_ROUTINES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Set while a function is selected with the words of its long adds and
     /// subtracts left to the generic expansion (an add and a compare of the

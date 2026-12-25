@@ -1,12 +1,12 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$data = internal global [0 x i8] zeroinitializer
 @$qb$statementTable = internal constant [546 x i8] c"\01\00\00\00\01\00\00\00\01\00\00\00\00\00\01\00\00\00\03\00\00\00\02\00\00\00\00\00\01\00\00\00\04\00\00\00\05\00\00\00\00\00\01\00\00\00\05\00\00\00\06\00\00\00\00\00\01\00\00\00\06\00\00\00\07\00\00\00\00\00\01\00\00\00\07\00\00\00\0A\00\00\00\00\00\01\00\00\00\08\00\00\00\10\00\00\00\00\00\01\00\00\00\09\00\00\00\11\00\00\00\00\00\01\00\00\00\0A\00\00\00\12\00\00\00\00\00\01\00\00\00\0B\00\00\00\17\00\00\00\00\00\01\00\00\00\0C\00\00\00\1D\00\00\00\00\00\01\00\00\00\0D\00\00\00\1E\00\00\00\00\00\01\00\00\00\0E\00\00\00\1F\00\00\00\00\00\01\00\00\00\0F\00\00\00$\00\00\00\00\00\01\00\00\00\10\00\00\00*\00\00\00\00\00\01\00\00\00\11\00\00\00+\00\00\00\00\00\01\00\00\00\12\00\00\00,\00\00\00\00\00\01\00\00\00\13\00\00\001\00\00\00\00\00\01\00\00\00\14\00\00\007\00\00\00\00\00\01\00\00\00\15\00\00\008\00\00\00\00\00\01\00\00\00\16\00\00\009\00\00\00\00\00\01\00\00\00\17\00\00\00>\00\00\00\00\00\01\00\00\00\18\00\00\00D\00\00\00\00\00\01\00\00\00\19\00\00\00E\00\00\00\00\00\01\00\00\00\1A\00\00\00F\00\00\00\00\00\01\00\00\00\1B\00\00\00G\00\00\00\00\00\01\00\00\00\1C\00\00\00K\00\00\00\00\00\01\00\00\00\1D\00\00\00Q\00\00\00\00\00\01\00\00\00\1E\00\00\00R\00\00\00\00\00\01\00\00\00\1F\00\00\00S\00\00\00\00\00\01\00\00\00 \00\00\00U\00\00\00\00\00\01\00\00\00!\00\00\00Y\00\00\00\00\00\01\00\00\00\22\00\00\00_\00\00\00\00\00\01\00\00\00#\00\00\00a\00\00\00\00\00\01\00\00\00\02\00\00\00b\00\00\00\00\00\01\00\00\00%\00\00\00d\00\00\00\00\00\01\00\00\00&\00\00\00e\00\00\00\00\00\02\00\00\00\01\00\00\00\01\00\00\00\00\00\02\00\00\00\02\00\00\00\06\00\00\00\00\00"
-@"CAUGHT%" = internal global [2 x i8] zeroinitializer
+@"CAUGHT%" = internal global [1 x i16] zeroinitializer, align 1
 @P$ = internal global [4 x i8] zeroinitializer
 @E$ = internal global [4 x i8] zeroinitializer
-@"V%" = internal global [2 x i8] zeroinitializer
-@"N%" = internal global [2 x i8] zeroinitializer
+@"V%" = internal global [1 x i16] zeroinitializer, align 1
+@"N%" = internal global [1 x i16] zeroinitializer, align 1
 @$string3 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\03\00", ptr getelementptr (i8, ptr @$string3, i16 4), [4 x i8] c"abc\00" }>
 @$string4 = internal constant <{ [2 x i8], ptr, [6 x i8] }> <{ [2 x i8] c"\06\00", ptr getelementptr (i8, ptr @$string4, i16 4), [6 x i8] c"EMPTY=" }>
 @$arguments$10 = internal global [6 x i8] zeroinitializer
@@ -20,7 +20,7 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @$QB$ACTIVE = internal global i16 0
 @$QB$ERL = internal global i16 0
 
-define internal cc 1000 void @__main() addrspace(1) noinline "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
+define internal cc 1000 void @__main() addrspace(1) norecurse noinline runtimeframe "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
 frame:
   %site = alloca i16
   call addrspace(1) void @llrm.qb.frame(ptr %site)
@@ -436,7 +436,7 @@ next:
   unreachable
 }
 
-define cc 1000 i16 @"PROBE%"(ptr dereferenceable(4) %0, ptr dereferenceable(2) %1) addrspace(1) noinline "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
+define cc 1000 i16 @"PROBE%"(ptr dereferenceable(4) nonnull noundef %0, ptr dereferenceable(2) nonnull noundef %1) addrspace(1) mustprogress noinline runtimeframe "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
 frame:
   %2 = alloca i16
   %site = alloca i16
@@ -553,7 +553,13 @@ declare cc 1000 void @llrm.qb.onerror(i1) addrspace(1) nounwind frame_bound
 declare cc 1000 void @llrm.qb.frame(ptr) addrspace(1) nounwind
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}

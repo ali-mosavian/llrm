@@ -1,8 +1,8 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$data = internal global [18 x i8] zeroinitializer
 @$qb$statementTable = internal constant [854 x i8] c"\01\00\00\00\01\00\00\00\01\00\00\00\00\00\01\00\00\00\03\00\00\00\03\00\00\00\00\00\01\00\00\00\04\00\00\00\04\00\00\00\00\00\01\00\00\00\05\00\00\00\09\00\00\00\00\00\01\00\00\00\06\00\00\00\0A\00\00\00\00\00\01\00\00\00\07\00\00\00\0C\00\00\00\00\00\01\00\00\00\08\00\00\00\0D\00\00\00\00\00\01\00\00\00\0C\00\00\00\1B\00\00\00\00\00\01\00\00\00\0D\00\00\00\1C\00\00\00\00\00\01\00\00\00\0E\00\00\00\1E\00\00\00\00\00\01\00\00\00\0F\00\00\00 \00\00\00\00\00\01\00\00\00\10\00\00\00\22\00\00\00\00\00\01\00\00\00\17\00\00\009\00\00\00\00\00\01\00\00\00\02\00\00\00:\00\00\00\00\00\01\00\00\00\19\00\00\00>\00\00\00\00\00\01\00\00\00\1A\00\00\00@\00\00\00\00\00\01\00\00\00\1C\00\00\00B\00\00\00\00\00\01\00\00\00\1D\00\00\00D\00\00\00\00\00\01\00\00\00\1F\00\00\00F\00\00\00\00\00\01\00\00\00 \00\00\00G\00\00\00\00\00\02\00\00\00\01\00\00\00\01\00\00\00\00\00\02\00\00\00\02\00\00\00\03\00\00\00\00\00\02\00\00\00\03\00\00\00\05\00\00\00\00\00\02\00\00\00\04\00\00\00\07\00\00\00\00\00\02\00\00\00\11\00\00\003\00\00\00\00\00\02\00\00\00\12\00\00\005\00\00\00\00\00\02\00\00\00\13\00\00\006\00\00\00\00\00\02\00\00\00\17\00\00\00D\00\00\00\00\00\03\00\00\00\01\00\00\00\01\00\00\00\00\00\03\00\00\00\02\00\00\00\02\00\00\00\00\00\04\00\00\00\01\00\00\00\01\00\00\00\00\00\04\00\00\00\02\00\00\00\03\00\00\00\00\00\04\00\00\00\03\00\00\00\07\00\00\00\00\00\04\00\00\00\04\00\00\00\08\00\00\00\00\00\04\00\00\00\0E\00\00\00&\00\00\00\00\00\04\00\00\00\10\00\00\00+\00\00\00\00\00\04\00\00\00\0F\00\00\00/\00\00\00\00\00\04\00\00\00\1D\00\00\00]\00\00\00\00\00\04\00\00\00$\00\00\00w\00\00\00\00\00\04\00\00\00(\00\00\00\82\00\00\00\00\00\04\00\00\00*\00\00\00\88\00\00\00\00\00\04\00\00\004\00\00\00\AB\00\00\00\00\00\04\00\00\005\00\00\00\AD\00\00\00\00\00\04\00\00\007\00\00\00\B2\00\00\00\00\00\04\00\00\00D\00\00\00\DE\00\00\00\00\00\04\00\00\00)\00\00\00\E2\00\00\00\00\00\04\00\00\00H\00\00\00\ED\00\00\00\00\00\04\00\00\00L\00\00\00\06\01\00\00\00\00\04\00\00\00I\00\00\00\0A\01\00\00\00\00\05\00\00\00\01\00\00\00\01\00\00\00\00\00\05\00\00\00\0E\00\00\00=\00\00\00\00\00\05\00\00\00\12\00\00\00H\00\00\00\00\00\05\00\00\00\16\00\00\00a\00\00\00\00\00\05\00\00\00\13\00\00\00e\00\00\00\00\00\06\00\00\00\01\00\00\00\01\00\00\00\00\00\06\00\00\00\05\00\00\00\0F\00\00\00\00\00\06\00\00\00\06\00\00\00\10\00\00\00\00\00\06\00\00\00\0D\00\00\00'\00\00\00\00\00\07\00\00\00\01\00\00\00\01\00\00\00\00\00\07\00\00\00\0E\00\00\00-\00\00\00\00\00\07\00\00\00\0F\00\00\00/\00\00\00\00\00"
-@"S%" = internal global [44 x i8] zeroinitializer, align 2
+@"S%" = internal global [22 x i16] zeroinitializer, align 2
 @"S%$descriptor" = internal constant <{ ptr addrspace(1), [6 x i8], ptr, [10 x i8] }> <{ ptr addrspace(1) addrspacecast (ptr @"S%" to ptr addrspace(1)), [6 x i8] c"\00\00\00\00\02@", ptr getelementptr (i8, ptr @"S%", i16 2), [10 x i8] c"\02\00\0B\00\FE\FF\02\00\03\00" }>
 @"G%" = internal global [46 x i8] zeroinitializer
 @"E%" = internal global [46 x i8] zeroinitializer
@@ -25,7 +25,7 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @$QB$ACTIVE = internal global i16 0
 @$QB$ERL = internal global i16 0
 
-define internal cc 1000 void @__main() addrspace(1) noinline "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
+define internal cc 1000 void @__main() addrspace(1) norecurse noinline runtimeframe "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
 frame:
   %0 = alloca i16
   %1 = alloca i16
@@ -419,7 +419,7 @@ next:
   unreachable
 }
 
-define cc 1000 void @HANDED() addrspace(1) noinline "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
+define cc 1000 void @HANDED() addrspace(1) noinline runtimeframe "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
 frame:
   %0 = alloca i16
   %1 = alloca i16
@@ -764,7 +764,7 @@ next:
   unreachable
 }
 
-define cc 1000 void @GROW(ptr dereferenceable(18) %0) addrspace(1) noinline "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
+define cc 1000 void @GROW(ptr dereferenceable(18) nonnull noundef %0) addrspace(1) mustprogress noinline runtimeframe "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
 frame:
   %1 = alloca i16
   %2 = alloca i16
@@ -827,7 +827,7 @@ next:
   unreachable
 }
 
-define cc 1000 void @LOCALS(ptr dereferenceable(2) %0, ptr dereferenceable(2) %1) addrspace(1) noinline "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
+define cc 1000 void @LOCALS(ptr dereferenceable(2) nonnull noundef %0, ptr dereferenceable(2) nonnull noundef %1) addrspace(1) noinline runtimeframe "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
 frame:
   %2 = alloca i16
   %3 = alloca i16
@@ -1728,7 +1728,7 @@ next:
   unreachable
 }
 
-define cc 1000 void @PARAM(ptr dereferenceable(18) %0) addrspace(1) noinline "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
+define cc 1000 void @PARAM(ptr dereferenceable(18) nonnull noundef %0) addrspace(1) noinline runtimeframe "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
 frame:
   %1 = alloca i16
   %2 = alloca i16
@@ -1795,13 +1795,13 @@ b3:
 
 b4:
   %17 = getelementptr i8, ptr %0, i16 8
-  %18 = load i8, ptr %17
+  %18 = load i8, ptr %17, !tbaa !2
   %19 = zext i8 %18 to i16
   %20 = sub i16 %19, 1
   %21 = mul i16 %20, 4
   %22 = getelementptr i8, ptr %0, i16 %21
   %23 = getelementptr i8, ptr %22, i16 16
-  %24 = load i16, ptr %23
+  %24 = load i16, ptr %23, !tbaa !2
   store i16 %24, ptr %14, !tbaa !2
   br label %b2
 
@@ -1818,15 +1818,15 @@ b6:
 
 b7:
   %27 = getelementptr i8, ptr %0, i16 8
-  %28 = load i8, ptr %27
+  %28 = load i8, ptr %27, !tbaa !2
   %29 = zext i8 %28 to i16
   %30 = sub i16 %29, 1
   %31 = mul i16 %30, 4
   %32 = getelementptr i8, ptr %0, i16 %31
   %33 = getelementptr i8, ptr %32, i16 16
-  %34 = load i16, ptr %33
+  %34 = load i16, ptr %33, !tbaa !2
   %35 = getelementptr i8, ptr %32, i16 14
-  %36 = load i16, ptr %35
+  %36 = load i16, ptr %35, !tbaa !2
   %37 = add i16 %34, %36
   %38 = sub i16 %37, 1
   store i16 %38, ptr %10, !tbaa !2
@@ -1845,13 +1845,13 @@ b9:
 
 b10:
   %41 = getelementptr i8, ptr %0, i16 8
-  %42 = load i8, ptr %41
+  %42 = load i8, ptr %41, !tbaa !2
   %43 = zext i8 %42 to i16
   %44 = sub i16 %43, 2
   %45 = mul i16 %44, 4
   %46 = getelementptr i8, ptr %0, i16 %45
   %47 = getelementptr i8, ptr %46, i16 16
-  %48 = load i16, ptr %47
+  %48 = load i16, ptr %47, !tbaa !2
   store i16 %48, ptr %9, !tbaa !2
   br label %b8
 
@@ -1868,15 +1868,15 @@ b12:
 
 b13:
   %51 = getelementptr i8, ptr %0, i16 8
-  %52 = load i8, ptr %51
+  %52 = load i8, ptr %51, !tbaa !2
   %53 = zext i8 %52 to i16
   %54 = sub i16 %53, 2
   %55 = mul i16 %54, 4
   %56 = getelementptr i8, ptr %0, i16 %55
   %57 = getelementptr i8, ptr %56, i16 16
-  %58 = load i16, ptr %57
+  %58 = load i16, ptr %57, !tbaa !2
   %59 = getelementptr i8, ptr %56, i16 14
-  %60 = load i16, ptr %59
+  %60 = load i16, ptr %59, !tbaa !2
   %61 = add i16 %58, %60
   %62 = sub i16 %61, 1
   store i16 %62, ptr %6, !tbaa !2
@@ -1987,7 +1987,7 @@ next:
 94:
   %95 = load i16, ptr %5, !tbaa !2
   %96 = getelementptr i8, ptr %0, i16 8
-  %97 = load i8, ptr %96
+  %97 = load i8, ptr %96, !tbaa !2
   %98 = zext i8 %97 to i16
   %99 = sub i16 %98, %95
   %100 = mul i16 %99, 4
@@ -2000,7 +2000,7 @@ next:
 104:
   %105 = load i16, ptr %5, !tbaa !2
   %106 = getelementptr i8, ptr %0, i16 8
-  %107 = load i8, ptr %106
+  %107 = load i8, ptr %106, !tbaa !2
   %108 = zext i8 %107 to i16
   %109 = sub i16 %108, %105
   %110 = mul i16 %109, 4
@@ -2024,7 +2024,7 @@ next:
   unreachable
 }
 
-define cc 1000 void @RAISES() addrspace(1) noinline "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
+define cc 1000 void @RAISES() addrspace(1) mustprogress noinline runtimeframe "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
 frame:
   %0 = alloca i16
   %1 = alloca i16
@@ -2191,7 +2191,7 @@ next:
   unreachable
 }
 
-define cc 1000 void @SHARED2() addrspace(1) noinline "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
+define cc 1000 void @SHARED2() addrspace(1) mustprogress noinline runtimeframe "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
 frame:
   %0 = alloca i16
   %1 = alloca [2 x i8]
@@ -2449,7 +2449,13 @@ declare cc 1000 void @llrm.qb.onerror(i1) addrspace(1) nounwind frame_bound
 declare cc 1000 void @llrm.qb.frame(ptr) addrspace(1) nounwind
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}
