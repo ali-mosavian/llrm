@@ -9,11 +9,13 @@
 //! a = load (s);  store a -> (d);  s' = s + 1;  d' = d + 1;  n' = n - 1;  again unless n' == 0
 //! ```
 //!
-//! It copies `n` bytes forward one at a time, an overlap repeating what was
-//! just written; `ldir` does the same in 21 T a byte with no register for the
-//! byte or the test. The loop becomes its three values copied into `ldir`'s
-//! registers, the instruction, and the ends of the source and the destination
-//! copied out of what it leaves (`hl` and `de`).
+//! where a pointer may also be a stepped value plus an offset the loop leaves
+//! alone (`load (d + k)`, as LSR writes a match copy). It copies `n` bytes
+//! forward one at a time, an overlap repeating what was just written; `ldir`
+//! does the same in 21 T a byte with no register for the byte or the test. The
+//! loop becomes its three values copied into `ldir`'s registers, the
+//! instruction, and the ends of the source and the destination copied out of
+//! what it leaves (`hl` and `de`).
 //!
 //! A count of zero takes the loop once round its whole range: 65536 trips of a
 //! word, as `ldir`'s own zero, and 256 of a byte. No test of the count is
@@ -67,21 +69,22 @@ struct Step {
     from: Reg,
 }
 
-/// What a register of the loop holds: a value under its first name, or the byte
-/// being copied.
+/// What a register of the loop holds, each value under its first name: a value,
+/// the sum of two, or the byte being copied.
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Held {
     Value(Reg),
+    Sum(Reg, Reg),
     Byte,
 }
 
 /// The instructions of a loop that copies a byte a trip, without its jumps.
 struct Body {
     /// The pointer of the one load, and of the one store of what it loaded.
-    from: Reg,
-    to: Reg,
-    /// The two pointers' steps, and the count's.
-    ups: [Step; 2],
+    from: Held,
+    to: Held,
+    /// The pointers' steps, and the count's.
+    ups: Vec<Step>,
     down: Step,
     width: Width,
     held: HashMap<Reg, Held>,
@@ -94,29 +97,33 @@ impl Body {
         let mut held: HashMap<Reg, Held> = HashMap::default();
         let (mut from, mut to, mut ups, mut downs, mut tested) = (None, None, Vec::new(), Vec::new(), None);
         for (at, inst) in insts.iter().enumerate() {
-            let value = |reg: Reg| match held.get(&reg) {
-                None => Some(reg),
-                Some(Held::Value(first)) => Some(*first),
-                Some(Held::Byte) => None,
+            let what = |reg: Reg| held.get(&reg).copied().unwrap_or(Held::Value(reg));
+            let value = |reg: Reg| match what(reg) {
+                Held::Value(first) => Some(first),
+                Held::Sum(..) | Held::Byte => None,
             };
             if inst.sets_flags() {
                 tested = None;
             }
             match (inst.kind, &inst.operands[..]) {
                 (Kind::Copy, &[Operand::Def(name), Operand::Use(of)]) => {
-                    let what = held.get(&of).copied().unwrap_or(Held::Value(of));
-                    held.insert(name, what);
+                    let copied = what(of);
+                    held.insert(name, copied);
                 }
                 (Kind::Op("LD8Arp" | "LD8rm"), &[Operand::Def(byte), Operand::Use(pointer)])
                     if from.is_none() && !inst.side_effects =>
                 {
-                    from = Some(value(pointer)?);
+                    from = Some(what(pointer));
                     held.insert(byte, Held::Byte);
                 }
                 (Kind::Op("LD8prA" | "LD8mr"), &[Operand::Use(byte), Operand::Use(pointer)])
                     if to.is_none() && !inst.side_effects && held.get(&byte) == Some(&Held::Byte) =>
                 {
-                    to = Some(value(pointer)?);
+                    to = Some(what(pointer));
+                }
+                (Kind::Op("ADD16"), &[Operand::Def(out), Operand::Use(one), Operand::Use(other)]) => {
+                    let sum = Held::Sum(value(one)?, value(other)?);
+                    held.insert(out, sum);
                 }
                 (Kind::Op("INC16"), &[Operand::Def(out), Operand::Use(of)]) => {
                     ups.push(Step { at, out, from: value(of)? });
@@ -136,7 +143,7 @@ impl Body {
                 _ => return None,
             }
         }
-        let (Ok(ups), &[(down, op)]) = (<[Step; 2]>::try_from(ups), &downs[..]) else { return None };
+        let &[(down, op)] = &downs[..] else { return None };
         let width = if op == "DEC8" { Width::Byte } else { Width::Word };
         (tested == Some(down.out)).then_some(Body { from: from?, to: to?, ups, down, width, held })
     }
@@ -159,8 +166,6 @@ struct Carried {
     entry: Reg,
     entered: usize,
     step: Step,
-    /// The names its last value is read by after the loop.
-    ends: Vec<Reg>,
 }
 
 impl Carried {
@@ -177,23 +182,40 @@ impl Carried {
         let step = *steps.iter().find(|step| step.from == value)?;
         let [one, other] = phi.incoming[..] else { return None };
         let (entered, looped) = if one.0 == back { (other, one) } else { (one, other) };
-        (looped.0 == back && entered.0 != back && body.first_name(looped.1) == step.out).then(|| Carried {
+        (looped.0 == back && entered.0 != back && body.first_name(looped.1) == step.out).then_some(Carried {
             entry: entered.1,
             entered: entered.0,
             step,
-            ends: Vec::new(),
         })
     }
+}
+
+/// The address of one side of the copy: a carried value, plus an offset the
+/// loop leaves alone where it has one.
+struct Pointer {
+    carried: Carried,
+    offset: Option<Reg>,
+}
+
+/// The register `ldir` leaves what is read after the loop in.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum End {
+    Source,
+    Destination,
+    /// The count, zero.
+    Count,
 }
 
 /// A loop that copies bytes.
 struct CopyLoop {
     /// Where the loop is left, a block id.
     exit: u32,
-    source: Carried,
-    destination: Carried,
+    source: Pointer,
+    destination: Pointer,
     count: Carried,
     width: Width,
+    /// The names read after the loop, and what each is the last value of.
+    ends: Vec<(Reg, End)>,
 }
 
 /// Where `block` goes, as block ids, when the flags say zero and when they do
@@ -312,6 +334,49 @@ fn known_nonzero(
     false
 }
 
+/// A new virtual register.
+fn fresh(
+    function: &mut MFunction,
+    class: Class,
+) -> Reg {
+    function.classes.push(class);
+    Reg::Virt(function.classes.len() as u32 - 1)
+}
+
+/// The virtual registers `block` defines.
+fn defined_in(block: &Block) -> HashSet<Reg> {
+    let written = block
+        .insts
+        .iter()
+        .flat_map(|inst| &inst.operands)
+        .filter_map(
+            |operand| match operand {
+                Operand::Def(reg @ Reg::Virt(_)) => Some(*reg),
+                _ => None,
+            },
+        );
+    block.phis.iter().map(|phi| phi.result).chain(written).collect()
+}
+
+impl Pointer {
+    /// The pointer as it enters the loop at `at`; an offset is added by the
+    /// loop's own instruction.
+    fn start(
+        &self,
+        function: &mut MFunction,
+        at: usize,
+        into: &mut Vec<Inst>,
+    ) -> Reg {
+        let Some(offset) = self.offset else { return self.carried.entry };
+        let add = function.blocks[at].insts.iter().find(|inst| inst.kind == Kind::Op("ADD16"));
+        let mut add = add.expect("an offset is added in the loop").clone();
+        let (hl, sum) = (Reg::Phys(reg::HL), fresh(function, Class::Gr16));
+        add.operands = vec![Operand::Def(hl), Operand::Use(hl), Operand::Use(offset)];
+        into.extend([Inst::copy(hl, self.carried.entry), add, Inst::copy(sum, hl)]);
+        sum
+    }
+}
+
 impl CopyLoop {
     /// The copy loop the block at `at` is.
     fn of(
@@ -319,36 +384,52 @@ impl CopyLoop {
         at: usize,
     ) -> Option<CopyLoop> {
         let block = &function.blocks[at];
-        if block.phis.len() != 3 {
-            return None;
-        }
         let (exit, back) = repeats_until_zero(function, at)?;
         let body = Body::of(&block.insts[..block.insts.len() - 2])?;
-        let carried = |value: Reg, steps: &[Step]| Carried::of(block, &body, value, steps, back);
-        let mut copy = CopyLoop {
-            exit,
-            source: carried(body.from, &body.ups)?,
-            destination: carried(body.to, &body.ups)?,
-            count: carried(body.down.from, &[body.down])?,
-            width: body.width,
+        let defined = defined_in(block);
+        let pointer = |held: Held| {
+            let carried = |value: Reg| Carried::of(block, &body, value, &body.ups, back);
+            let plus = |value: Reg, offset: Reg| {
+                let stays = matches!(offset, Reg::Virt(_)) && !defined.contains(&offset);
+                Some(Pointer { carried: carried(value).filter(|_| stays)?, offset: Some(offset) })
+            };
+            match held {
+                Held::Value(value) => Some(Pointer { carried: carried(value)?, offset: None }),
+                Held::Sum(one, other) => plus(one, other).or_else(|| plus(other, one)),
+                Held::Byte => None,
+            }
         };
-        (body.from != body.to && copy.names_ends(function, at, &body)).then_some(copy)
+        let (source, destination) = (pointer(body.from)?, pointer(body.to)?);
+        let count = Carried::of(block, &body, body.down.from, &[body.down], back)?;
+        // every value the loop carries is one of these
+        let steps = [source.carried.step.at, destination.carried.step.at];
+        if body.from == body.to
+            || block.phis.len() != body.ups.len() + 1
+            || body.ups.iter().any(|step| !steps.contains(&step.at))
+        {
+            return None;
+        }
+        let mut copy = CopyLoop { exit, source, destination, count, width: body.width, ends: Vec::new() };
+        copy.ends = copy.read_after(function, at, &body, &defined)?;
+        Some(copy)
     }
 
-    /// Notes what is read after the loop. Whether all of it is the last value
-    /// of the source, the destination or the count: `ldir` leaves no other.
-    fn names_ends(
-        &mut self,
+    /// The names of the loop, those `defined` in it, that are read after it.
+    /// None where one is not the last value of a pointer or of the count:
+    /// `ldir` leaves no other.
+    fn read_after(
+        &self,
         function: &MFunction,
         at: usize,
         body: &Body,
-    ) -> bool {
-        let block = &function.blocks[at];
-        let mut defined: HashSet<Reg> = block.phis.iter().map(|phi| phi.result).collect();
-        defined.extend(block.insts.iter().flat_map(|inst| &inst.operands).filter_map(|operand| match operand {
-            Operand::Def(reg @ Reg::Virt(_)) => Some(*reg),
-            _ => None,
-        }));
+        defined: &HashSet<Reg>,
+    ) -> Option<Vec<(Reg, End)>> {
+        let last = |pointer: &Pointer| pointer.offset.is_none().then_some(pointer.carried.step.out);
+        let lasts = [
+            (last(&self.source), End::Source),
+            (last(&self.destination), End::Destination),
+            (Some(self.count.step.out), End::Count),
+        ];
         let others = || function.blocks.iter().enumerate().filter(|(index, _)| *index != at).map(|(_, block)| block);
         let read =
             others().flat_map(|block| &block.insts).flat_map(|inst| &inst.operands).filter_map(
@@ -358,19 +439,14 @@ impl CopyLoop {
                 },
             );
         let incoming = others().flat_map(|block| &block.phis).flat_map(|phi| phi.incoming.iter().map(|(_, reg)| *reg));
+        let mut ends: Vec<(Reg, End)> = Vec::new();
         for reg in read.chain(incoming).filter(|reg| defined.contains(reg)) {
-            let last = body.first_name(reg);
-            let Some(carried) = [&mut self.source, &mut self.destination, &mut self.count]
-                .into_iter()
-                .find(|carried| carried.step.out == last)
-            else {
-                return false;
-            };
-            if !carried.ends.contains(&reg) {
-                carried.ends.push(reg);
+            let (_, end) = lasts.iter().find(|(last, _)| *last == Some(body.first_name(reg)))?;
+            if !ends.iter().any(|(named, _)| *named == reg) {
+                ends.push((reg, *end));
             }
         }
-        true
+        Some(ends)
     }
 
     /// Puts the `ldir` in the loop's block, `at`. The block takes a new id: it
@@ -382,24 +458,23 @@ impl CopyLoop {
     ) {
         let (hl, de, bc) = (Reg::Phys(reg::HL), Reg::Phys(reg::DE), Reg::Phys(reg::BC));
         let mut insts = Vec::new();
+        let source = self.source.start(function, at, &mut insts);
+        let destination = self.destination.start(function, at, &mut insts);
         let count = match self.width {
             Width::Word => self.count.entry,
             Width::Byte => self.trips_of_a_byte(function, at, &mut insts),
         };
-        insts.extend([
-            Inst::copy(hl, self.destination.entry),
-            Inst::copy(de, self.source.entry),
-            Inst::copy(bc, count),
-            ldir(),
-        ]);
-        for (ends, left) in [(&self.source.ends, hl), (&self.destination.ends, de)] {
-            insts.extend(ends.iter().map(|&end| Inst::copy(end, left)));
-        }
+        // of the six orders, the one the allocator makes the smallest code of
+        insts.extend([Inst::copy(de, source), Inst::copy(bc, count), Inst::copy(hl, destination), ldir()]);
         let zero = match self.width {
             Width::Byte => "LD8ri",
             Width::Word => "LD16ri",
         };
-        insts.extend(self.count.ends.iter().map(|&end| constant(zero, end, 0)));
+        insts.extend(self.ends.iter().map(|&(name, end)| match end {
+            End::Source => Inst::copy(name, hl),
+            End::Destination => Inst::copy(name, de),
+            End::Count => constant(zero, name, 0),
+        }));
         let (loop_id, id) = (function.blocks[at].id, function.fresh_block_id());
         for operand in function.blocks.iter_mut().flat_map(|block| &mut block.insts).flat_map(|inst| &mut inst.operands)
         {
@@ -428,11 +503,7 @@ impl CopyLoop {
     ) -> Reg {
         let known = constant_byte(function, self.count.entry);
         let nonzero = known_nonzero(function, self.count.entry, self.count.entered, at);
-        let mut fresh = |class: Class| {
-            function.classes.push(class);
-            Reg::Virt(function.classes.len() as u32 - 1)
-        };
-        let (less, wide, trips) = (fresh(Class::Gr8), fresh(Class::Gr16), fresh(Class::Gr16));
+        let [less, wide, trips] = [Class::Gr8, Class::Gr16, Class::Gr16].map(|class| fresh(function, class));
         let widen = |byte: Reg| Inst::new(Kind::Op("ZEXT8"), vec![Operand::Def(wide), Operand::Use(byte)]);
         if let Some(count) = known {
             into.push(constant("LD16ri", trips, i64::from(count.wrapping_sub(1)) + 1));
@@ -450,7 +521,7 @@ impl CopyLoop {
         into.extend([
             stepped(self.count.step, less, self.count.entry),
             widen(less),
-            stepped(self.source.step, trips, wide),
+            stepped(self.source.carried.step, trips, wide),
         ]);
         trips
     }

@@ -17,4 +17,4 @@ Method for all five: the z80 sweep matrix of `z80-deviation-rows.md` (bytes firs
 
 ## Results (2026-12-15, sweep: 149 programs per level, A/A 0 cells; rows in `z80-deviation-rows.md`)
 - LU33, Z80-ARGPUSH (upper bound), Z80-IMM-USES (merge and threshold), z80-oz-best-of: renewed to 2027-03-13 with their numbers, re-measure by 2027-01-14.
-- Z80-LDIR-LOOP: retired 2026-12-15 (marker, pass and row removed; z80 is bytes-first: off is -6 B on lz4 and -8 B on lz4c at -O2, for +19,193 and +19,185 T). Back 2026-12-25 as a priced form, kept only where it is no larger (row in `z80-deviation-rows.md`).
+- Z80-LDIR-LOOP: retired 2026-12-15 (marker, pass and row removed; z80 is bytes-first: off is -6 B on lz4 and -8 B on lz4c at -O2, for +19,193 and +19,185 T). Back 2026-12-25 as a priced form, kept only where it is cheaper, with lz4 -O2 at 272 B for the loops' 283 (row in `z80-deviation-rows.md`).

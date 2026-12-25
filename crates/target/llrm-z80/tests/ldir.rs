@@ -1,6 +1,6 @@
 //! A byte-copy loop is an `ldir` where that is cheaper (DEVIATE
-//! Z80-LDIR-LOOP). Forced on every loop it made `lz4` 6 B larger at -O2; never
-//! taken, `lz4` -O1 was 1 B larger and ran 37,645 T for 18,578.
+//! Z80-LDIR-LOOP). Without it `lz4` -O2 was 283 B and 37,979 T for 272 and
+//! 18,361.
 
 use std::process::Command;
 
@@ -40,6 +40,20 @@ fn byte_count_then_word_count() -> String {
          %j = phi i16 [ %n, %one ], [ %j1, %two ]\n  %c = load i8, ptr %r\n  store i8 %c, ptr %t\n  \
          %r1 = getelementptr i8, ptr %r, i16 1\n  %t1 = getelementptr i8, ptr %t, i16 1\n  \
          %j1 = add i16 %j, -1\n  %end = icmp eq i16 %j1, 0\n  br i1 %end, label %out, label %two\nout:\n  ret ptr %t1\n}}\n"
+    )
+}
+
+/// [`copy_loop`] reading at a fixed offset from where it writes, as LSR has an
+/// LZ77 match copy.
+fn copy_loop_at_offset() -> String {
+    format!(
+        "target datalayout = \"{DATALAYOUT}\"\n\
+         define ptr @cp(ptr %d, ptr %s, i16 %n) {{\nentry:\n  %si = ptrtoint ptr %s to i16\n  \
+         %di = ptrtoint ptr %d to i16\n  %off = sub i16 %si, %di\n  br label %loop\nloop:\n  \
+         %q = phi ptr [ %d, %entry ], [ %q1, %loop ]\n  %k = phi i16 [ %n, %entry ], [ %k1, %loop ]\n  \
+         %p = getelementptr i8, ptr %q, i16 %off\n  %b = load i8, ptr %p\n  store i8 %b, ptr %q\n  \
+         %q1 = getelementptr i8, ptr %q, i16 1\n  %k1 = add i16 %k, -1\n  \
+         %done = icmp eq i16 %k1, 0\n  br i1 %done, label %out, label %loop\nout:\n  ret ptr %q1\n}}\n"
     )
 }
 
@@ -99,11 +113,15 @@ fn can_run() -> bool {
 }
 
 /// The loop was kept at every level: 11 B and 42 T a byte for 4 B and 21 T.
+/// With the source an offset from the destination, as in lz4's match copy, it
+/// was 49 B for 21.
 #[test]
 fn a_byte_copy_loop_is_an_ldir() {
-    for level in [Level::O1, Level::O2, Level::O3, Level::Os, Level::Oz] {
-        let body = text(&copy_loop("load", "store"), "cp", 0, &Request::new(level)).expect("compiles");
-        assert!(body.contains("ldir") && !body.contains("jr nz"), "{level:?}:\n{body}");
+    for ir in [copy_loop("load", "store"), copy_loop_at_offset()] {
+        for level in [Level::O1, Level::O2, Level::O3, Level::Os, Level::Oz] {
+            let body = text(&ir, "cp", 0, &Request::new(level)).expect("compiles");
+            assert!(body.contains("ldir") && !body.contains("jr nz"), "{level:?}:\n{body}");
+        }
     }
 }
 
@@ -142,9 +160,10 @@ fn an_overlapping_copy_repeats_and_the_end_pointer_is_the_destinations() {
     if !can_run() {
         return;
     }
-    let ir = copy_loop("load", "store");
-    assert_eq!(run(&ir, 0x9001, 4), (vec![1, 1, 1, 1, 1], 0x9005));
-    assert_eq!(run(&ir, 0x9000, 1), (vec![1, 2, 3, 4, 5], 0x9001));
+    for ir in [copy_loop("load", "store"), copy_loop_at_offset()] {
+        assert_eq!(run(&ir, 0x9001, 4), (vec![1, 1, 1, 1, 1], 0x9005));
+        assert_eq!(run(&ir, 0x9000, 1), (vec![1, 2, 3, 4, 5], 0x9001));
+    }
 }
 
 /// A byte count of zero is 256 trips, not `ldir`'s 65536.
