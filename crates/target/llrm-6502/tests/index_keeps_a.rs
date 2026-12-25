@@ -87,6 +87,10 @@ fn a_constant_stays_where_the_loop_can_see_the_old_value() {
         "  beq m\n  sta rc17\nl:\n  dec rc6\n  ldy #0\nm:\n  lda (rc4),y\n  bne l\n  rts\n",
         // its flags are read
         "  sta rc17\nl:\n  dec rc6\n  ldy #0\n  beq l\n  rts\n",
+        // read once, by a transfer: `lda #18` where it stands (idioms -O1)
+        "  sta rc17\nl:\n  dec rc6\n  ldx #18\n  lda (rc4),y\n  txa\n  sta (rc4),y\n  bne l\n  rts\n",
+        // tested at once (known_loads_walks -O2: `ldy #0; cpy #0; bne`)
+        "  sta rc17\nl:\n  ldy #0\n  cpy #0\n  bne l\n  tya\n  rts\n",
         // another write
         "  sta rc17\nl:\n  dec rc6\n  ldy #0\n  lda (rc4),y\n  iny\n  cmp (rc4),y\n  bne l\n  rts\n",
     ] {

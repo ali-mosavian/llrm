@@ -750,9 +750,19 @@ fn hoistable_constant(
             && (!(inst.op.is_branch() || inst.op == Op::Jmp)
                 || inst.target().is_some_and(|to| body[..load].iter().any(|line| matches!(line, Line::Label(l) if l == to))))
     });
-    // the flags the loop is entered with and those of the load are unread
-    let unread = flags_unread_after(lines, head + load + 1) && (load == 1 || flags_unread_after(lines, head + 1));
-    (alone && first && unread).then_some((head + load, before))
+    // `ldx #k; ...; txa` alone is `lda #k` (`load_straight_into_a`), a byte
+    // less than the pair apart
+    let mut readers = body.iter().filter_map(Line::inst).filter(|inst| touches(inst));
+    let read = match (readers.next(), readers.next()) {
+        (Some(only), None) => !matches!(only.op, Op::Txa | Op::Tya),
+        _ => true,
+    };
+    // the flags the loop is entered with and those of the load are unread; a
+    // `cpx #0` or `cpy #0` after the load goes with it there (`drop_zero_compares`)
+    let next = body[load + 1..].iter().filter_map(Line::inst).find(|inst| !matches!(inst.flags(), Flags::Keeps));
+    let unread = next.is_some_and(|inst| matches!(inst.flags(), Flags::Of(_)))
+        && (load == 1 || flags_unread_after(lines, head + 1));
+    (alone && first && read && unread).then_some((head + load, before))
 }
 
 /// What a register-only instruction writes: a register, and which of the carry
