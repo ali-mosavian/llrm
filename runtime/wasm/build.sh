@@ -15,7 +15,7 @@ sources="$sources runtime/qb/posix/startup.c runtime/qb/posix/block.c runtime/qb
   runtime/qb/posix/paintq.c runtime/qb/posix/module_exports.c runtime/qb/posix/blockentries.c
   runtime/qb/posix/onerror_host.c runtime/qb/posix/program.c runtime/qb/posix/real.c
   runtime/qb/dev/headless/headless.c runtime/qb/dev/host/video.c runtime/qb/dev/host/vgadata.c
-  runtime/qb/dev/host/tick.c runtime/wasm/libc.c runtime/wasm/os.c runtime/wasm/main.c"
+  runtime/qb/dev/host/tick.c runtime/qb/dev/host/keys.c runtime/wasm/libc.c runtime/wasm/os.c runtime/wasm/main.c"
 failed=0
 for s in $sources; do
   n=$(echo "$s" | tr / _)

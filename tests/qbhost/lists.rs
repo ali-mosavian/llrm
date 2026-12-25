@@ -1,12 +1,13 @@
 //! The source lists the host tests share (tests/qb_headless.rs,
 //! tests/qb_arm64.rs).
 
-/// The headless device and the host video it draws on.
-pub const DEVICE: [&str; 4] = [
+/// The headless device and the host video, tick and keys under it.
+pub const DEVICE: [&str; 5] = [
     "runtime/qb/dev/headless/headless.c",
     "runtime/qb/dev/host/video.c",
     "runtime/qb/dev/host/vgadata.c",
     "runtime/qb/dev/host/tick.c",
+    "runtime/qb/dev/host/keys.c",
 ];
 
 /// The portable runtime, the host glue and the OS layer: what a program that

@@ -198,11 +198,12 @@ pub struct Tuning {
     /// +542 B, no executed-instruction gain; row IPRA-DSO-LOCAL). The
     /// environment variable `LLRM_IPRA_BINDS_LOCAL` turns it on for a run.
     pub ipra_binds_local: bool,
-    /// DEVIATE IPRA-OS-TRIAL (beyond the pin; owner x87, exit
-    /// 2026-12-31): at -Os a module where a function calls a locally binding
-    /// one is assembled again with `ipra_binds_local` and the smaller object
-    /// kept. QB m64 Os -396 B over 126 objects (15 better, 0 worse;
-    /// 2026-12-02), tests/c Os -190 B, none worse. false: the pin's.
+    /// DEVIATE IPRA-OS-TRIAL (beyond the pin; owner x87, exit 2027-03-24,
+    /// checked 2026-12-24): at -Os a module where a function calls a locally
+    /// binding one is assembled again with `ipra_binds_local` and the
+    /// smaller object kept. m64 -Os: -454 B over 16 of the 126 host BASIC
+    /// modules and -2,730 B over 31 C programs, none worse. false: the
+    /// pin's.
     pub ipra_trial_at_size: bool,
     /// Whether the -Os inliner counts the saving of a callee that goes with its
     /// last call in instruction units, as the pin does. False (D13): the
@@ -709,12 +710,12 @@ pub struct Tuning {
     /// cell and -Os (244 programs) are the same.
     /// false: the pin's.
     pub cold_site_ignores_sinks: bool,
-    /// DEVIATE LASTCALL-COLD (owner x87, exit 2026-12-31): a local
-    /// function with one call keeps the `LastCallToStatic` bonus where the
-    /// call site is cold. GCC's `-finline-functions-called-once` inlines it
-    /// whatever the site's frequency (inlining it removes the body and the
-    /// call: bytes). false: the pin's, which drops the bonus and uses the cold
-    /// threshold.
+    /// DEVIATE LASTCALL-COLD (owner x87, exit 2027-03-24, checked 2026-12-24):
+    /// a local function with one call keeps the `LastCallToStatic` bonus
+    /// where the call site is cold. GCC's `-finline-functions-called-once`
+    /// inlines it whatever the site's frequency (inlining it removes the
+    /// body and the call: bytes). false: the pin's, which drops the bonus
+    /// and uses the cold threshold.
     pub inline_last_call_in_cold_site: bool,
     /// Read-only data (a private constant, a jump table) that one procedure
     /// only loads from follows that procedure in its code segment and is read
@@ -1060,12 +1061,13 @@ pub struct Tuning {
     /// DEVIATE IND-PREFIX (`Tti::narrow_counter_is_taxed`): 16-bit counters
     /// are widened like illegal ones, for the operand-size prefix.
     pub prefixed_16_bit_counters: bool,
-    /// DEVIATE MEM-OS (owner anyisa, exit 2026-12-31), the neighbour of SD541:
-    /// tuned for size, a constant `memcpy`/`memmove` whose load and store
-    /// pieces take more bytes than the call of the library routine (`mov
-    /// edx, n` and the call) is the call, at the target's `CopyPrice`. The pin
-    /// counts pieces (`MaxStoresPerMemcpyOptSize`). gcc -Os calls from 32 B
-    /// (mv64 10 B against the pin's 31). None: the pin's pieces.
+    /// DEVIATE MEM-OS (owner anyisa, exit 2027-03-24, checked 2026-12-24), the
+    /// neighbour of SD541: tuned for size, a constant `memcpy`/`memmove`
+    /// whose load and store pieces take more bytes than the call of the
+    /// library routine (`mov edx, n` and the call) is the call, at the
+    /// target's `CopyPrice`. The pin counts pieces
+    /// (`MaxStoresPerMemcpyOptSize`). gcc -Os calls from 32 B (mv64 10 B
+    /// against the pin's 31). None: the pin's pieces.
     pub size_copy_price: Option<CopyPrice>,
     /// DEVIATE REC5-1 (owner x86, exit 2026-12-31): IPSCCP widens a range that
     /// keeps growing to its half-line, keeping the sign, not to overdefined
