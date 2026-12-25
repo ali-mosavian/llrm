@@ -1,9 +1,10 @@
 //! A `jmp` taken where a flag is known: a two-byte branch.
 //!
 //! # How it works
-//! The flags a `jmp` is reached with are known in two cases: the branch before
-//! it fell through (`bne x; jmp t`: the zero flag is set), or a load of a
-//! constant set them (`ldy #0; jmp t`: zero). The opposite branch to `t` is
+//! The flags a `jmp` is reached with are known in three cases: the branch before
+//! it fell through (`bne x; jmp t`: the zero flag is set), a load of a constant
+//! set them (`ldy #0; jmp t`: zero), or a transfer of a register a branch above
+//! tested did (`cpx #0; beq x; ...; txa; jmp t`: not zero). The opposite branch to `t` is
 //! then always taken, one byte shorter and as fast. A constant load of an index
 //! register moves down to the `jmp` past straight instructions that leave that
 //! register alone, when the flags are written again at `t` before they are
@@ -37,7 +38,8 @@
 
 use llrm_support::hash::HashMap;
 
-use crate::asm::{Asm, Index, Inst, Line, Op, Operand, Registers};
+use crate::asm::{Asm, Flags, Index, Inst, Line, Op, Operand, Registers};
+use crate::peephole::references;
 
 /// The most bytes between a branch and its target for it to be chosen.
 const REACH: usize = 100;
@@ -110,8 +112,8 @@ fn plain(op: Op) -> bool {
 }
 
 /// The branch that jumps where the flags say, if they are known at `lines[at]`
-/// (a `jmp`): the opposite of the fall-through branch before it, or the zero
-/// test of the constant load just before.
+/// (a `jmp`): the opposite of the fall-through branch before it, the zero test
+/// of the constant load just before, or that of a tested register's transfer.
 fn known_branch(
     lines: &[Line],
     at: usize,
@@ -128,11 +130,65 @@ fn known_branch(
             Op::Lda | Op::Ldx | Op::Ldy => {
                 return literal(&inst.operand).map(|value| if value == 0 { Op::Beq } else { Op::Bne });
             }
+            Op::Txa => return tested_zero(lines, back, Registers::X),
+            Op::Tya => return tested_zero(lines, back, Registers::Y),
+            Op::Tax | Op::Tay => return tested_zero(lines, back, Registers::A),
             Op::Sta | Op::Stx | Op::Sty | Op::Stz | Op::Clc | Op::Sec | Op::Nop => {}
             _ => return None,
         }
     }
     None
+}
+
+/// The branch taken on `register` at `lines[at]`, where the only way there fell
+/// through a `beq` or `bne` on what it holds.
+fn tested_zero(
+    lines: &[Line],
+    at: usize,
+    register: Registers,
+) -> Option<Op> {
+    let own: &[Op] = match register {
+        Registers::X => &[Op::Ldx, Op::Tax, Op::Inx, Op::Dex, Op::Plx],
+        Registers::Y => &[Op::Ldy, Op::Tay, Op::Iny, Op::Dey, Op::Ply],
+        _ => &[],
+    };
+    let writes = |inst: &Inst| match register {
+        // what `a` keeps, by name: an unlisted instruction may write it
+        Registers::A => {
+            use Op::*;
+            !matches!(inst.op, Sta | Stx | Sty | Stz | Ldx | Ldy | Tax | Tay | Inx | Iny | Dex | Dey | Cmp | Cpx | Cpy)
+                && !matches!(inst.op, Clc | Sec | Nop | Pha)
+                && !inst.op.is_branch()
+        }
+        _ => own.contains(&inst.op) || !(plain(inst.op) || inst.op.is_branch() || inst.op == Op::Pha),
+    };
+    for back in (0..at).rev() {
+        match &lines[back] {
+            Line::Label(name) if references(lines, name) == 0 => {}
+            Line::Inst(inst) if matches!(inst.op, Op::Beq | Op::Bne) && tests_zero_of(&lines[..back], register) => {
+                return inst.op.opposite();
+            }
+            Line::Inst(inst) if !writes(inst) && inst.op != Op::Bra => {}
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// Whether the zero flag at the end of `lines` says if `register` holds zero.
+fn tests_zero_of(
+    lines: &[Line],
+    register: Registers,
+) -> bool {
+    let compare = match register {
+        Registers::X => Op::Cpx,
+        Registers::Y => Op::Cpy,
+        _ => Op::Cmp,
+    };
+    lines.last().and_then(Line::inst).is_some_and(|inst| {
+        (inst.op == compare && literal(&inst.operand) == Some(0))
+            || matches!(inst.flags(), Flags::Of(set) if set.contains(register))
+    })
 }
 
 /// The bytes between the line `from` and `to`, taken as 3 for what is not an
