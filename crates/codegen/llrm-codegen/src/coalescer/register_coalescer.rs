@@ -171,7 +171,7 @@ pub fn join_copy(
     }
     let block = lis.indexes.get_mbb_from_index(&lis.indexes.get_instruction_index(copy));
     // DEVIATE SPLIT-PARAMS: see `CoalescerEnv::keeps_split_params`.
-    if env.keeps_split_params() && block != lis.cfg.entry && is_parameter(&lis.blocks()[lis.cfg.entry], cp.src_reg()) {
+    if env.keeps_split_params() && block != lis.cfg.entry && is_parameter(lis, cp.src_reg()) {
         return JoinResult::Rejected;
     }
     // Dead code elimination. This really should be handled by MachineDCE, but
@@ -1257,10 +1257,36 @@ mod tests {
 /// delivers: a fixed delivery is split as instruction selection's live-in
 /// `COPY` (`FixedCopies`), and the copy is the parameter the body reads.
 fn is_parameter(
-    entry: &[std::sync::Arc<crate::model::lir::Insn>],
+    lis: &LiveIntervals,
     value: u32,
 ) -> bool {
-    let delivered = |value: u32| entry.iter().any(|one| one.delivers.iter().any(|(held, _)| held.value == value));
+    let delivered =
+        |value: u32| entry_defs(lis, value).any(|one| one.delivers.iter().any(|(held, _)| held.value == value));
     delivered(value)
-        || entry.iter().any(|one| one.copy_of().is_some_and(|(into, out_of)| into == value && delivered(out_of)))
+        || entry_defs(lis, value)
+            .any(|one| one.copy_of().is_some_and(|(into, out_of)| into == value && delivered(out_of)))
+}
+
+/// The instructions of the entry block that define `value`.
+fn entry_defs(
+    lis: &LiveIntervals,
+    value: u32,
+) -> impl Iterator<Item = &Arc<crate::model::lir::Insn>> {
+    lis.operands(value)
+        .iter()
+        .filter(|operand| operand.is_def)
+        .inspect(|_| {
+            #[cfg(test)]
+            DEFS_LOOKED_AT.with(|looked| looked.set(looked.get() + 1));
+        })
+        .filter(|operand| {
+            lis.indexes.get_mbb_from_index(&lis.indexes.get_instruction_index(operand.instr)) == lis.cfg.entry
+        })
+        .map(|operand| lis.instr(operand.instr))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The instructions `is_parameter` looked at.
+    pub(super) static DEFS_LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

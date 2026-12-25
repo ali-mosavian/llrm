@@ -1,6 +1,6 @@
 //! `unroll_function` on loops the interpreter runs, before and after.
 
-use llrm_mir::module::Module;
+use llrm_mir::module::{BlockId, Module};
 use llrm_mir::target::OperationCosts;
 use llrm_x86::tti::X86;
 
@@ -2361,4 +2361,21 @@ declare void @llvm.memset.p0.i16(ptr, i8, i16, i1)
 ";
     assert!(solves(forwards) > 0, "premise: an array the trips forward is priced");
     assert_eq!(solves(&counted(12)), 0);
+}
+
+/// spill_store_order -O1: a loop the trial left out (`%0`) was unrolled by the
+/// next pass, which saw it under another header (`%for.end`): +417 B where
+/// leaving it out saves 34.
+#[test]
+fn test_a_loop_a_trial_leaves_out_stays_out_under_another_header() {
+    let unrolled = |module: &mut Module, out: &[crate::trial::LoopAt]| {
+        crate::trial::attempt(1100, out, || unrolled_at(module, 2, None)).0
+    };
+    let mut module = parsed(&counted(100));
+    assert!(unrolled(&mut parsed(&counted(100)), &[]), "premise: the trial takes the loop");
+    let header = crate::trial::LoopAt { function: "f".to_owned(), header: BlockId(1) };
+    assert!(!unrolled(&mut module, &[header]));
+    assert!(!unrolled(&mut module, &[]), "not found by its header, it was unrolled:\n{}", printed(&module));
+    let inlined = printed(&module).replace("trial.out.f", "trial.out.g");
+    assert!(unrolled(&mut parsed(&inlined), &[]), "a copy of @g's loop is another loop:\n{inlined}");
 }

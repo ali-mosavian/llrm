@@ -1,4 +1,4 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$data = internal global [0 x i8] zeroinitializer
 @$qb$statementTable = internal constant [364 x i8] c"\02\00\00\00\01\00\00\00\01\00\00\00\00\00\02\00\00\00\03\00\00\00\02\00\00\00\00\00\02\00\00\00\04\00\00\00\03\00\00\00\00\00\02\00\00\00\05\00\00\00\04\00\00\00\00\00\02\00\00\00\06\00\00\00\08\00\00\00\00\00\02\00\00\00\02\00\00\00\08\00\00\00\00\00\02\00\00\00\08\00\00\00\0C\00\00\00\00\00\02\00\00\00\09\00\00\00\0D\00\00\00\00\00\03\00\00\00\01\00\00\00\01\00\00\00\00\00\03\00\00\00\03\00\00\00\02\00\00\00\00\00\03\00\00\00\04\00\00\00\03\00\00\00\00\00\03\00\00\00\07\00\00\00\0A\00\00\00\00\00\03\00\00\00\08\00\00\00\10\00\00\00\00\00\03\00\00\00\02\00\00\00\10\00\00\00\00\00\03\00\00\00\0A\00\00\00\14\00\00\00\00\00\03\00\00\00\0B\00\00\00\15\00\00\00\00\00\03\00\00\00\0C\00\00\00\16\00\00\00\00\00\04\00\00\00\01\00\00\00\01\00\00\00\00\00\04\00\00\00\04\00\00\00\02\00\00\00\00\00\04\00\00\00\05\00\00\00\11\00\00\00\00\00\04\00\00\00\06\00\00\00\12\00\00\00\00\00\04\00\00\00\02\00\00\00\12\00\00\00\00\00\04\00\00\00\08\00\00\00\16\00\00\00\00\00\04\00\00\00\03\00\00\00\16\00\00\00\00\00\04\00\00\00\0A\00\00\00\1A\00\00\00\00\00\04\00\00\00\0B\00\00\00\1B\00\00\00\00\00"
@@ -9,7 +9,7 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @$string7 = internal constant <{ [2 x i8], ptr, [6 x i8] }> <{ [2 x i8] c"\05\00", ptr getelementptr (i8, ptr @$string7, i16 4), [6 x i8] c"label\00" }>
 @$string8 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\03\00", ptr getelementptr (i8, ptr @$string8, i16 4), [4 x i8] c"err\00" }>
 
-define internal cc 1000 void @__main() addrspace(1) "llrm-fp-eval"="x87-extended" {
+define internal cc 1000 void @__main() addrspace(1) norecurse "llrm-fp-eval"="x87-extended" {
 b1:
   call cc 1000 addrspace(1) void @NXT()
   call cc 1000 addrspace(1) void @AGN()
@@ -18,7 +18,7 @@ b1:
   unreachable
 }
 
-define cc 1000 void @NXT() addrspace(1) noinline "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
+define cc 1000 void @NXT() addrspace(1) mustprogress noinline runtimeframe "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
 frame:
   %0 = alloca i16
   %site = alloca i16
@@ -91,7 +91,7 @@ landing:
   unreachable
 }
 
-define cc 1000 void @AGN() addrspace(1) noinline "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
+define cc 1000 void @AGN() addrspace(1) mustprogress noinline runtimeframe "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
 frame:
   %0 = alloca i16
   %1 = alloca i16
@@ -128,7 +128,7 @@ b4:
   %5 = load i16, ptr %0, !tbaa !2
   %6 = sext i16 %5 to i32
   %7 = icmp eq i32 %6, 0
-  br i1 %7, label %b5, label %b6
+  br i1 %7, label %b5, label %b6, !prof !9
 
 b5:
   store i16 0, ptr %site
@@ -204,7 +204,7 @@ trap:
   unreachable
 }
 
-define cc 1000 void @LAB() addrspace(1) noinline "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
+define cc 1000 void @LAB() addrspace(1) mustprogress noinline runtimeframe "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
 frame:
   %0 = alloca i16
   %1 = alloca i16
@@ -326,7 +326,13 @@ declare cc 1000 void @llrm.qb.onlocalerror(i1) addrspace(1) nounwind frame_bound
 declare cc 1000 void @llrm.qb.frame(ptr) addrspace(1) nounwind
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}

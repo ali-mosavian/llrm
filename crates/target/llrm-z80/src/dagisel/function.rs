@@ -148,14 +148,9 @@ pub struct Selection {
     /// The function carries `optsize` or `minsize`: tuned for size at any
     /// level.
     pub sized: bool,
-    /// Selected the second time for the module price with the speed routines or
-    /// the shift loops (`pipeline::SPEED_ROUTINES`, `INLINE_SHIFTS`): a
-    /// function tuned for size chooses between its two by the
-    /// smaller relative regret, not by bytes first.
-    pub wide_alternative: bool,
     /// Selected the second time with the routine's call for the one long
-    /// multiply of its module (`prepare::LONE_MULTIPLY`): taken only where
-    /// it is no bigger and no slower.
+    /// multiply of its module (`prepare::LONE_MULTIPLY`): at the speed levels
+    /// taken only where it is no bigger and no slower.
     pub lone_alternative: bool,
     /// The same function selected with its long adds as the generic expansion,
     /// not carry ops (`pipeline::GENERIC_CARRY`); none where it has no
@@ -315,8 +310,6 @@ pub fn select_function_with(
         returns_twice,
         local,
         sized: tuned_for_size,
-        wide_alternative: super::pipeline::SPEED_ROUTINES.with(std::cell::Cell::get)
-            || super::pipeline::INLINE_SHIFTS.with(std::cell::Cell::get),
         lone_alternative: long_multiply_lone_call,
         generic: None,
         unreachable,

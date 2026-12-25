@@ -105,6 +105,8 @@ fn loop_header(
 #[cfg(test)]
 thread_local! {
     static CARRIED_LOOKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The list slots looked through for an erased copy.
+    pub(super) static SLOTS_LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// How many instructions [`is_carried`] looked at on this thread since the
@@ -299,8 +301,16 @@ impl Coalescer<'_> {
             }
         }
         // Clear instructions not recorded in `erased` but erased.
+        // Only the list just tried and the work list are looked through, as in
+        // the pin: each block's copies are tried on their own.
         if !current_erased.is_empty() {
-            for slot in self.work.iter_mut().chain(self.local.iter_mut()) {
+            let tried = match which {
+                List::Work => &mut [][..],
+                List::Local => &mut self.local[..],
+            };
+            for slot in self.work.iter_mut().chain(tried) {
+                #[cfg(test)]
+                SLOTS_LOOKED_AT.with(|looked| looked.set(looked.get() + 1));
                 if slot.is_some_and(|copy| current_erased.contains(&self.state.current(copy))) {
                     *slot = None;
                 }

@@ -133,9 +133,8 @@ m:
 /// call's ModRef relies on). The other direction differs only where the pin's
 /// capture tracking counts a store of the pointer into a local slot as a
 /// capture and the check reads it back through the slot: `@floats.digits` of
-/// the nib runtime, whose parameter is spilled to a local in the emitted
-/// stage, before mem2reg, and `@$state3.next` of the pipeline example in the
-/// optimized stage (an irreducible body, `corpus_tests`). Missing a
+/// the nib runtime and `@first_name` of the borrows example, whose parameters
+/// are spilled to a local in the emitted stage, before mem2reg. Missing a
 /// `nocapture` is the safe side. A `nocapture` the frontend states (Nib's
 /// by-reference parameters) is its promise, not inferred, and is not asked of
 /// the check.
@@ -159,7 +158,7 @@ fn every_inferred_nocapture_in_the_corpus_is_shown_by_the_capture_check() {
     assert!(unsound.is_empty(), "inferred nocapture the body keeps: {unsound:#?}");
     assert_eq!(
         unstated,
-        ["emitted/nib-runtime/@floats.digits/0", "optimized/nib-examples-pipeline/@$state3.next/0"],
+        ["emitted/nib-examples-borrows/@first_name/3", "emitted/nib-runtime/@floats.digits/0"],
         "shown uncaptured, not stated"
     );
 }

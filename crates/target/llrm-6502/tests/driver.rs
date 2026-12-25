@@ -797,22 +797,24 @@ done:
 /// A call of `memcpy` in a loop with six words live across it left the values
 /// that do not fit the preserved pairs in slots for the whole loop: 454 bytes
 /// against 294 as a loop, and on lz4 1128 B and 85347 clocks against 580 B and
-/// 64957 (sim65). The copy is a loop here.
+/// 64957 (sim65). The copy is a loop where bytes decide; at -O2 the call, 2,515
+/// clocks against 3,154 for records of the ten bytes a copy is priced at.
 #[test]
-fn a_copy_in_a_loop_with_six_words_live_is_a_loop() {
+fn a_copy_in_a_loop_with_six_words_live_is_a_loop_where_bytes_decide() {
     let ir = module(COPY_LOOP);
     assert!(ir.contains("@llvm.memcpy"), "the premise: the copy reaches the backend as a call");
-    let text = assembly(&ir, &Request::new(Level::O2)).unwrap();
+    let text = assembly(&ir, &Request::new(Level::Os)).unwrap();
     assert!(!text.contains("jsr memcpy"), "{text}");
-    let bytes = llrm_6502::timing::estimate(Request::new(Level::O2).cpu, &text).unwrap().bytes;
+    let bytes = llrm_6502::timing::estimate(Request::new(Level::Os).cpu, &text).unwrap().bytes;
     assert!(bytes < 350, "{bytes} B\n{text}");
+    assert!(assembly(&ir, &Request::new(Level::O2)).unwrap().contains("jsr memcpy"), "-O2 keeps the slower loop");
 }
 
 /// The loop made from a copy runs: the records' payloads land in `dst`, the
 /// last of them (15) is added to the sums of the four words (7).
 #[test]
 fn the_copy_loop_made_from_a_call_runs() {
-    let text = assembly(&module(COPY_LOOP), &Request::new(Level::O2)).unwrap();
+    let text = assembly(&module(COPY_LOOP), &Request::new(Level::Os)).unwrap();
     assert!(!text.contains("jsr memcpy"), "the premise: the loop ran, not the routine\n{text}");
     assert_eq!(exit_code_of(&text, "records"), 22, "{text}");
 }
@@ -973,10 +975,11 @@ fn a_store_between_a_load_and_its_add_does_not_change_what_the_add_reads() {
 /// A copy up to the terminator ran its pointer bumps and then `jmp` back to
 /// the test at its top: the jump is 3 clocks and 3 bytes a trip. The test
 /// sits at the bottom and the loop closes with its branch; one `jmp` at the
-/// entry is all that is left (`strcpy`, 40 clocks a byte).
+/// entry is all that is left (`strcpy`, 40 clocks a byte). At -Os: -O2 walks it
+/// by page.
 #[test]
 fn a_loop_with_its_test_at_the_top_is_laid_out_with_it_at_the_bottom() {
-    let text = assembly(&module(COPY_UNTIL_ZERO), &Request::new(Level::O2)).unwrap();
+    let text = assembly(&module(COPY_UNTIL_ZERO), &Request::new(Level::Os)).unwrap();
     assert!(text.contains("  jmp cp_b1\ncp_b3:"), "entered by falling into the test:\n{text}");
     assert!(text.contains("  bne cp_b3\n"), "the loop is not closed by its branch:\n{text}");
 }

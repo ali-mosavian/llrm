@@ -8,6 +8,8 @@
 //! dominating condition, one without assumptions no `llvm.assume`: LLVM does
 //! the same when `SQ.DT` or `SQ.AC` is null.
 
+use std::rc::Rc;
+
 use crate::context::{ConstantKind, Context};
 use crate::datalayout::DataLayout;
 use crate::domtree::DomTree;
@@ -534,7 +536,7 @@ impl DomConditionCache {
 /// AC}`.
 pub struct FunctionAnalyses {
     layout: DataLayout,
-    dt: DomTree,
+    dt: Rc<DomTree>,
     assumptions: AssumptionCache,
     dom_conditions: Option<DomConditionCache>,
 }
@@ -547,7 +549,7 @@ impl FunctionAnalyses {
         let layout = module.datalayout.as_deref().and_then(|text| DataLayout::parse(text).ok()).unwrap_or_default();
         Self {
             layout,
-            dt: DomTree::of(function),
+            dt: Rc::new(DomTree::of(function)),
             assumptions: AssumptionCache::new(module, function),
             dom_conditions: None,
         }
@@ -561,21 +563,24 @@ impl FunctionAnalyses {
         layout: &DataLayout,
         function: &Function,
     ) -> Self {
-        Self::of_declared(context, globals, metadata, layout, function, assume_declared(globals))
+        let tree = Rc::new(DomTree::of(function));
+        Self::of_held(context, globals, metadata, layout, function, assume_declared(globals), tree)
     }
 
-    /// `of`, told whether the module declares `llvm.assume`.
-    pub fn of_declared(
+    /// `of` over the dominator tree the caller holds for `function`, told
+    /// whether the module declares `llvm.assume`.
+    pub fn of_held(
         context: &Context,
         globals: &[GlobalValue],
         metadata: &[MetadataNode],
         layout: &DataLayout,
         function: &Function,
         assume_declared: bool,
+        tree: Rc<DomTree>,
     ) -> Self {
         Self {
             layout: layout.clone(),
-            dt: DomTree::of(function),
+            dt: tree,
             assumptions: AssumptionCache::of_declared(context, globals, metadata, function, assume_declared),
             dom_conditions: None,
         }

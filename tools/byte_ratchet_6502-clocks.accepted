@@ -81,3 +81,26 @@ word_sign_zero_guard	Os	29097	32688	bytes first at -Os (ruling 2026-11-27) and t
 x87_arguments	O1	450297	453468	bytes first at -Os (ruling 2026-11-27) and the -O1..-O3 clock moves of the restored MEMLIB-RETURNED and the zext(trunc) fold; each cell's bytes are in the bytes ratchet
 x87_arguments	Os	449174	453891	bytes first at -Os (ruling 2026-11-27) and the -O1..-O3 clock moves of the restored MEMLIB-RETURNED and the zext(trunc) fold; each cell's bytes are in the bytes ratchet
 x87rotate	Os	27995	28011	bytes first at -Os (ruling 2026-11-27) and the -O1..-O3 clock moves of the restored MEMLIB-RETURNED and the zext(trunc) fold; each cell's bytes are in the bytes ratchet
+call_keeps	Os	24206	24860	#11728 (no long-shift chain at Os): 15 programs smaller, 2 larger, net -219 B
+early_exit_widths	O1	6786962	6793050	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+early_exit_widths	O2	6786962	6793050	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+early_exit_widths	O3	6786962	6793050	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+fcmp_all	O1	505378	505522	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+fcmp_all	O2	495832	497360	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+fcmp_all	O3	495832	497360	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+frameless	Os	51949	55135	#11728 (no long-shift chain at Os): 15 programs smaller, 2 larger, net -219 B
+int_compared_with_float	O1	9076	9217	#11728 (6502 long shifts): -12 B each
+int_compared_with_float	Os	9146	9287	#11728 (no long-shift chain at Os): 15 programs smaller, 2 larger, net -219 B
+long_compare_chain	O1	857077	859237	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+long_compare_chain	O2	857077	859237	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+long_compare_chain	O3	857077	859237	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+long_compare_chain	Os	1421002	1444776	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+long_shift_by_bits	Os	104456	105074	#11728 (no long-shift chain at Os): 15 programs smaller, 2 larger, net -219 B
+object_extent_loop	Os	6533511	6534688	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+object_extent_loop_f32	O1	806618	806805	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+object_extent_loop_f32	O2	806618	806805	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+object_extent_loop_f32	O3	806618	806805	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+object_extent_loop_f32	Os	815228	818640	#11937 (the pin's sinkUnusedInvariants): corpus net -119 B at Os, -468K clk at O1, -462K at O2
+rint_libcall	O1	73092	73494	#11728 (6502 long shifts): -12 B each
+rint_libcall	Os	73758	74175	#11728 (no long-shift chain at Os): 15 programs smaller, 2 larger, net -219 B
+signbit_idioms	Os	176219	216469	#11728 (no long-shift chain at Os): 15 programs smaller, 2 larger, net -219 B

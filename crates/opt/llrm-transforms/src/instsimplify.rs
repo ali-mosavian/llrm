@@ -32,10 +32,13 @@
 //! %b = mul i32 %a, 2   ; reads %x after the pass
 //! ```
 
+use std::rc::Rc;
+
 use llrm_analysis::effects::Declarations;
 use llrm_mir::context::Context;
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::dense::IdSet;
+use llrm_mir::domtree::DomTree;
 use llrm_mir::memory::Callees;
 use llrm_mir::module::{Function, GlobalValue, InstId, MetadataNode, Operand, ValueDef};
 use llrm_mir::passes::{Analyses, Dominators, FunctionPass, Loops, PreservedAnalyses, Unit};
@@ -81,7 +84,7 @@ pub fn instsimplify(
     callees: &Callees,
     function: &mut Function,
 ) -> bool {
-    instsimplify_declared(
+    instsimplify_held(
         context,
         globals,
         metadata,
@@ -89,11 +92,13 @@ pub fn instsimplify(
         callees,
         function,
         llrm_mir::valuetracking::assume_declared(globals),
+        Rc::new(DomTree::of(function)),
     )
 }
 
-/// `instsimplify`, told whether the module declares `llvm.assume`.
-pub fn instsimplify_declared(
+/// `instsimplify` over the dominator tree the caller holds for `function`, told
+/// whether the module declares `llvm.assume`.
+pub fn instsimplify_held(
     context: &mut Context,
     globals: &[GlobalValue],
     metadata: &[MetadataNode],
@@ -101,8 +106,9 @@ pub fn instsimplify_declared(
     callees: &Callees,
     function: &mut Function,
     assume_declared: bool,
+    tree: Rc<DomTree>,
 ) -> bool {
-    let analyses = FunctionAnalyses::of_declared(context, globals, metadata, layout, function, assume_declared);
+    let analyses = FunctionAnalyses::of_held(context, globals, metadata, layout, function, assume_declared, tree);
     let mut changed = false;
     let (mut to_simplify, mut next) = (IdSet::<InstId>::default(), IdSet::<InstId>::default());
     loop {
@@ -176,7 +182,8 @@ impl FunctionPass for InstSimplify {
         analyses: &mut Analyses,
     ) -> PreservedAnalyses {
         let outer = analyses.outer().clone();
-        if instsimplify_declared(
+        let tree = analyses.get::<Dominators>(&*unit.context, unit.layout, unit.function);
+        if instsimplify_held(
             unit.context,
             &outer.globals,
             unit.metadata,
@@ -184,6 +191,7 @@ impl FunctionPass for InstSimplify {
             outer.callees(),
             unit.function,
             outer.assume_declared(),
+            tree,
         ) {
             PreservedAnalyses::none().preserve::<Dominators>().preserve::<Loops>()
         } else {

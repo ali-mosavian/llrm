@@ -88,7 +88,7 @@ enum Dimension {
 
 /// What the base compile noted for each dimension.
 struct Noted {
-    unroll: (Vec<String>, u64),
+    unroll: trial::Candidates,
     rotated: Vec<String>,
     left: (Vec<String>, usize),
     latched: Vec<String>,
@@ -138,7 +138,7 @@ impl Noted {
         match dimension {
             Dimension::Unrotate => !self.rotated.is_empty(),
             Dimension::RotateMore => !self.left.0.is_empty(),
-            Dimension::Unroll { .. } => !self.unroll.0.is_empty(),
+            Dimension::Unroll { .. } => !self.unroll.is_empty(),
             Dimension::KeepLatch => !self.latched.is_empty(),
             Dimension::KeepSwitch => self.lookups > 0,
             Dimension::SkipLsr => self.lsr_rewrote > 0,
@@ -678,7 +678,7 @@ fn compiled_module_at_o1(
 ) -> Result<masm::Module, String> {
     let _ = trial::take();
     let kept = optimized_program(module.clone(), options)?;
-    if trial::take().0.is_empty() {
+    if trial::take().is_empty() {
         return assembled(&kept, name, options);
     }
     let mut again = options.clone();

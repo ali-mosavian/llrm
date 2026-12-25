@@ -263,7 +263,7 @@ fn lowered_trying(
     let read = program_for(text, cpu)?;
     let mut base = lowered_once(&read, cpu, level, dump, policy)?;
     let backend = Options { code_model: model_of(&base, backend.code_model)?, ..backend };
-    let (mut noted, mut units) = trial::take();
+    let mut noted = trial::take();
     let mut refused_sites = trial::take_refused();
     let mut accepted_sites = trial::take_accepted();
     let small = matches!(level, Level::Os | Level::Oz);
@@ -344,7 +344,7 @@ fn lowered_trying(
                         base = other;
                         hint_kept |= !looped;
                         base_kept = Some(calls);
-                        ((noted, units), refused_sites, accepted_sites) = other_state;
+                        (noted, refused_sites, accepted_sites) = other_state;
                     } else {
                         base_kept = Some(yields);
                     }
@@ -440,7 +440,7 @@ fn lowered_trying(
                 };
                 if kept_groups == groups.len() {
                     (base, base_kept, inlined, kept_outlined) = (other, Some(with), sites, outlined);
-                    (noted, units) = other_notes;
+                    noted = other_notes;
                 } else if kept_groups == 0 {
                     base_kept = Some(without);
                 } else {
@@ -451,7 +451,7 @@ fn lowered_trying(
                         if !cut.is_empty() {
                             let kept = lower(&third, &cut)?;
                             (base, base_kept, inlined, kept_outlined) = (third, Some(kept), chosen, chosen_outlined);
-                            (noted, units) = third_notes;
+                            noted = third_notes;
                         }
                     }
                 }
@@ -487,7 +487,7 @@ fn lowered_trying(
     let limit = limit.filter(|_| !llrm_support::env_flag!("LLRM_NO_UNROLL_TRIAL"));
     // the bar of the same trial without the nests' threshold
     let limit_without_nests = M68kMachine { cpu }.tti().and_then(|tti| tti.unroll_trial_at_size()).or(limit);
-    let Some(limit) = limit.filter(|_| !noted.is_empty() && units <= TRIAL_MAX_UNITS) else {
+    let Some(limit) = limit.filter(|_| !noted.is_empty() && noted.units() <= TRIAL_MAX_UNITS) else {
         return Ok(plain(base, base_kept));
     };
     // At -O1 an unrolled nest is kept only where the module does not grow: the

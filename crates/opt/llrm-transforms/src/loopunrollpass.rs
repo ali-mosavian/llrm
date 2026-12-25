@@ -1169,10 +1169,16 @@ fn should_full_unroll(
         // UNROLL-NEST-TRIAL takes the loops with a subloop by the pin's
         // threshold; an innermost loop is held to the analyzed cost by the
         // target's size bar
-        let bar = if speed_innermost(run, lp) { run.tti.unroll_trial_at_size() } else { Some(limit) };
+        let bar = if speed_innermost(run, lp) {
+            run.tti.unroll_trial_at_size()
+        } else {
+            (!refuses_nest(run, lp)).then_some(limit)
+        };
         let held = trial_size(run, se, analyzed, lp, eph, full_unroll_trip_count, unrolled_size, up);
-        if bar.is_some_and(|bar| held < u64::from(bar)) {
+        let name = function_name(run).unwrap_or_default();
+        if bar.is_some_and(|bar| held < u64::from(bar)) && !left_out(run, lp) {
             why(run, lp, "trial unroll");
+            trial::note_taken(name, lp.get_header(), held, !lp.is_innermost());
             return Some(full_unroll_trip_count);
         }
     }
@@ -1243,9 +1249,44 @@ fn should_full_unroll(
             return (pays && !held).then_some(full_unroll_trip_count);
         }
     }
+    if trial::active().is_some() && left_out(run, lp) {
+        mark_left_out(run, lp);
+        return None;
+    }
     let held = trial_size(run, se, analyzed, lp, eph, full_unroll_trip_count, unrolled_size, up);
     note_for_trial(run, lp, held);
     None
+}
+
+/// The option of a loop that a trial leaves out in `function`.
+fn left_out_option(function: &str) -> String {
+    format!("llrm.loop.unroll.trial.out.{function}")
+}
+
+/// Whether the trial running leaves `lp` out: it is listed, or an earlier pass
+/// marked it in this function.
+fn left_out(
+    run: &Run,
+    lp: Loop,
+) -> bool {
+    let name = function_name(run).unwrap_or_default();
+    trial::left_out(name, lp.get_header()) || LoopOptions::of(run, lp).find(&left_out_option(name)).is_some()
+}
+
+/// Marks a loop the trial leaves out by its ID, which stays with it where a
+/// pass gives it another header (spill_store_order: `%0`, then `%for.end`). The
+/// mark names the function: a copy inlined elsewhere is another loop, which
+/// may fold there (stack_arrays_copy).
+fn mark_left_out(
+    run: &mut Run,
+    lp: Loop,
+) {
+    let mark = left_out_option(function_name(run).unwrap_or_default());
+    let latch = lp.get_loop_latch(run.function).and_then(|latch| run.function.terminator(latch));
+    if let Some(branch) = latch {
+        let mark = [(mark.as_str(), Vec::new())];
+        crate::loopvectorizeskeleton::add_loop_options(run.declared, run.metadata, run.function, branch, mark);
+    }
 }
 
 /// Whether the copies of `lp` cost no more than the rolled loop: by size, or
@@ -1327,6 +1368,15 @@ fn speed_innermost(
     lp: Loop,
 ) -> bool {
     nest_trial(run) && lp.is_innermost() && run.tti.unroll_trial_by_analyzed_cost()
+}
+
+/// Whether the trial running leaves `lp` out because it still holds a loop. A
+/// target of UNROLL-NEST-O1 states a second bar for those instead.
+fn refuses_nest(
+    run: &Run,
+    lp: Loop,
+) -> bool {
+    !lp.is_innermost() && !run.tti.unroll_trial_nests_at_o1() && trial::nests_refused()
 }
 
 /// Whether `lp` is a loop with a subloop at -O1 of a target that runs
@@ -1436,6 +1486,11 @@ fn analyzed_trial_size(
     }
 }
 
+/// The name of the function the pass runs on.
+fn function_name<'r>(run: &'r Run<'_>) -> Option<&'r str> {
+    run.this.and_then(|this| run.globals[this.0 as usize].name.as_deref())
+}
+
 /// DEVIATE UNROLL-TRIAL: a loop the walk refused is noted for the trial that
 /// follows it.
 fn note_for_trial(
@@ -1461,11 +1516,11 @@ fn note_for_trial(
         run.tti.unroll_trial_threshold()
     };
     if trial::active().is_none()
-        && let (Some(limit), Some(this)) = (threshold, run.this)
+        && let Some(limit) = threshold
         && unrolled_size < u64::from(limit)
-        && let Some(name) = run.globals[this.0 as usize].name.as_deref()
+        && let Some(name) = function_name(run)
     {
-        trial::note(name, unrolled_size);
+        trial::note(name, lp.get_header(), unrolled_size, !lp.is_innermost());
         if !lp.is_innermost() {
             trial::note_nested(name);
         }

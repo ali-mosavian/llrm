@@ -1367,13 +1367,14 @@ impl FunctionPass for EarlyCse {
         let before: &Function = unit.function;
         let shape = analyses.get::<llrm_analysis::cfg::Shape>(unit.context, unit.layout, unit.function);
         let view = View::within(unit.context, unit.layout, before, &outer).with_shape(&shape);
-        let simplifier = FunctionAnalyses::of_declared(
+        let simplifier = FunctionAnalyses::of_held(
             unit.context,
             view.globals,
             view.metadata,
             view.layout,
             before,
             outer.assume_declared(),
+            tree.clone(),
         );
         let shape = view.shape();
         // The manager's graph of this body, cloned: the removals below update

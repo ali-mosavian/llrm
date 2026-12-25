@@ -2011,3 +2011,70 @@ fn test_a_copy_into_a_kept_pinned_value_is_neither_local_nor_terminal() {
     assert!(!super::driver::is_local_copy(&mut lis, &env(true), into.id()), "a copy into a fixed register was local");
     assert!(!super::driver::apply_terminal_rule(&mut lis, &env(true), into.id(), 0));
 }
+
+/// [`AnyClass`] for a target that keeps a parameter's split copies and tries
+/// the copies between blocks first.
+struct SplitParams;
+
+impl CoalescerEnv for SplitParams {
+    fn can_share(
+        &self,
+        _a: u32,
+        _b: u32,
+    ) -> bool {
+        true
+    }
+
+    fn joins_global_copies(&self) -> bool {
+        true
+    }
+
+    fn keeps_split_params(&self) -> bool {
+        true
+    }
+}
+
+/// `n` blocks after an entry that loads a value for each. A block copies its
+/// value into one the last block reads, and has a copy of its own besides.
+/// How far `counter` went up over the run that joins them all.
+fn looked_at(
+    n: u32,
+    counter: &'static std::thread::LocalKey<std::cell::Cell<usize>>,
+) -> usize {
+    let entry: Vec<_> = (0..n).map(|k| load(1000 + k)).collect();
+    let middle: Vec<_> =
+        (0..n).map(|k| [copy(2000 + k, 1000 + k), load(3000 + k), copy(4000 + k, 3000 + k), read(4000 + k)]).collect();
+    let last: Vec<_> = (0..n).map(|k| read(2000 + k)).collect();
+    let next: Vec<[i64; 1]> = (0..=n).map(|k| [i64::from(k) + 1]).collect();
+    let mut blocks: Vec<(&[Arc<Insn>], &[i64])> = vec![(&entry, &next[0])];
+    blocks.extend(middle.iter().zip(&next[1..]).map(|(insns, next)| (&insns[..], &next[..])));
+    blocks.push((&last, &[]));
+    let was = body(&blocks);
+    let mut lis = LiveIntervals::new(&was);
+    let before = counter.get();
+    let stats = super::driver::run(&mut lis, &SplitParams, &vec![0; blocks.len()]);
+    assert_eq!(stats.joined, 2 * n as usize, "premise: every copy is joined");
+    counter.get() - before
+}
+
+/// Whether a copy's source is a parameter was asked of every instruction of the
+/// entry block, for each copy below it: a third of the coalescer's work over
+/// 2,048 joins. Only the source's own definitions can say so.
+#[test]
+fn test_the_definitions_looked_at_for_a_parameter_grow_with_the_copies() {
+    let counter = &super::register_coalescer::DEFS_LOOKED_AT;
+    let (small, large) = (looked_at(16, counter), looked_at(32, counter));
+    assert!(small > 0, "premise: a parameter is asked for");
+    assert!(large <= 2 * small, "{small} instructions looked at for 16 copies, {large} for 32");
+}
+
+/// After each block's copies the local list was looked through too, which holds
+/// the local copies of every block before it. The pin looks through the list it
+/// tried and the work list (`copyCoalesceWorkList`).
+#[test]
+fn test_the_local_copies_are_not_looked_through_for_each_block() {
+    let counter = &super::driver::SLOTS_LOOKED_AT;
+    let (small, large) = (looked_at(16, counter), looked_at(32, counter));
+    assert!(small > 0, "premise: a list is looked through");
+    assert!(large <= 2 * small, "{small} slots looked at for 16 blocks, {large} for 32");
+}

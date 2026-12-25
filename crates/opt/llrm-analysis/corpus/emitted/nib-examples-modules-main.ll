@@ -1,10 +1,10 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$str1 = internal constant [8 x i8] c"\08\00\01\00\01\00,\00"
 @$str2 = internal constant [12 x i8] c"\08\00\05\00\05\00 left\00"
 @$str3 = internal constant [13 x i8] c"\08\00\06\00\06\00 right\00"
 
-define internal cc 1005 i32 @shapes.geometry.Point.shifted(ptr addrspace(1) nonnull dereferenceable(4) readonly noalias nocapture %0, i16 %1) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i32 @shapes.geometry.Point.shifted(ptr addrspace(1) nonnull dereferenceable(4) readonly noalias nocapture %0, i16 %1) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %2 = alloca [4 x i8]
   %3 = load i16, ptr addrspace(1) %0
@@ -19,7 +19,7 @@ b1:
   ret i32 %9
 }
 
-define internal cc 1005 i8 @shapes.geometry.side(ptr addrspace(1) nonnull dereferenceable(4) readonly noalias nocapture %0) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i8 @shapes.geometry.side(ptr addrspace(1) nonnull dereferenceable(4) readonly noalias nocapture %0) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = alloca i8
   %2 = load i16, ptr addrspace(1) %0
@@ -39,12 +39,12 @@ b4:
   ret i8 %4
 }
 
-define internal cc 1005 i16 @shapes.geometry.secret() addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i16 @shapes.geometry.secret() addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   ret i16 7
 }
 
-define internal cc 1005 ptr @report.describe(ptr addrspace(1) nonnull dereferenceable(4) readonly noalias nocapture %0) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 ptr @report.describe(ptr addrspace(1) nonnull dereferenceable(4) readonly noalias nocapture %0) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = call cc 1005 addrspace(1) i8 @shapes.geometry.side(ptr addrspace(1) %0)
   %2 = icmp eq i8 %1, 0
@@ -79,7 +79,7 @@ b4:
   ret ptr %14
 }
 
-define internal cc 1005 i16 @main() addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i16 @main() addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %0 = alloca ptr
   %1 = alloca [4 x i8]
@@ -99,22 +99,17 @@ b1:
   %10 = call cc 1005 addrspace(1) i32 @shapes.geometry.Point.shifted(ptr addrspace(1) %9, i16 5)
   %11 = addrspacecast ptr %1 to ptr addrspace(1)
   store i32 %10, ptr addrspace(1) %11, !tbaa !2
-  %12 = load i16, ptr %1, !tbaa !2
-  %13 = getelementptr inbounds i8, ptr %1, i16 2
-  %14 = load i16, ptr %13, !tbaa !2
-  store i16 %12, ptr %2, !tbaa !2
-  %15 = getelementptr inbounds i8, ptr %2, i16 2
-  store i16 %14, ptr %15, !tbaa !2
-  %16 = addrspacecast ptr %2 to ptr addrspace(1)
-  %17 = call cc 1005 addrspace(1) ptr @report.describe(ptr addrspace(1) %16)
-  store ptr %17, ptr %0, !tbaa !2
-  %18 = load ptr, ptr %0, !tbaa !2
-  call cc 1005 addrspace(1) void @N$PS(ptr %18)
+  call void @llvm.memcpy.p0.p0.i16(ptr %2, ptr %1, i16 4, i1 false)
+  %12 = addrspacecast ptr %2 to ptr addrspace(1)
+  %13 = call cc 1005 addrspace(1) ptr @report.describe(ptr addrspace(1) %12)
+  store ptr %13, ptr %0, !tbaa !2
+  %14 = load ptr, ptr %0, !tbaa !2
+  call cc 1005 addrspace(1) void @N$PS(ptr %14)
   call cc 1005 addrspace(1) void @N$PN()
-  %19 = load ptr, ptr %0, !tbaa !2
-  call cc 1005 addrspace(1) void @N$BDRP(ptr %19)
-  %20 = load ptr, ptr %3, !tbaa !2
-  call cc 1005 addrspace(1) void @N$BDRP(ptr %20)
+  %15 = load ptr, ptr %0, !tbaa !2
+  call cc 1005 addrspace(1) void @N$BDRP(ptr %15)
+  %16 = load ptr, ptr %3, !tbaa !2
+  call cc 1005 addrspace(1) void @N$BDRP(ptr %16)
   ret i16 0
 }
 
@@ -126,12 +121,20 @@ declare cc 1005 void @N$PS(ptr) addrspace(1)
 
 declare cc 1005 ptr @N$PEND() addrspace(1)
 
+declare void @llvm.memcpy.p0.p0.i16(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i16, i1 immarg) nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
+
 declare cc 1005 void @N$PN() addrspace(1) memory(inaccessiblemem: readwrite)
 
 declare cc 1005 void @N$BDRP(ptr) addrspace(1)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}

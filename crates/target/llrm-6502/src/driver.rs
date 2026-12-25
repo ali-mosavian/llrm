@@ -537,7 +537,7 @@ fn trial_inlined(
     let other_unroll = trial::take();
     // The loops the inlined copies hold that the threshold refused: the unroll
     // trial may take them with the pin's inlines made (`trial_unrolled`).
-    let joint = request.level == Level::Os && !other_unroll.0.is_empty();
+    let joint = request.level == Level::Os && !other_unroll.is_empty();
     let cut = trial::differing(&built.modules[0], &other.modules[0]);
     // The kept side is priced from its own assembly, which the result carries
     // to the unroll trial and the output; only the second compile's chain
@@ -624,7 +624,7 @@ fn judged_inlines(
     let all_unroll = trial::take();
     // The loops the copies hold that the threshold refused: the unroll trial
     // may take them with the pin's inlines made.
-    let joint = !all_unroll.0.is_empty();
+    let joint = !all_unroll.is_empty();
     // The inline+unroll pair makes every inline of the pin's, so it is the
     // kept side's alone: a candidate would build the same program again.
     let finished = |built: Program, noted, inlined: &[trial::Site], joint: bool| {
@@ -1115,14 +1115,15 @@ fn trial_unrolled(
     let Some(limit) = tti.as_ref().and_then(|tti| tti.unroll_trial_threshold()) else {
         return kept_text(built, assembled);
     };
-    let (eligible, units) = trial::take();
+    let candidates = trial::take();
+    let eligible = &candidates.functions;
     let level_tried = matches!(request.level, Level::O1 | Level::O2 | Level::O3 | Level::Os);
     if !level_tried || (eligible.is_empty() && !joint) {
         return kept_text(built, assembled);
     }
     let debug = llrm_support::env_set("LLRM_DEBUG_TRIAL");
     if debug {
-        eprintln!("trial candidates: {} functions, {units} units", eligible.len());
+        eprintln!("trial candidates: {} functions, {} units", eligible.len(), candidates.units());
     }
     // The program the trials are priced against, as the kept side is written.
     let size = instructions(&built);
@@ -1132,14 +1133,13 @@ fn trial_unrolled(
     let own = |program: &mut Option<Program>| if joint { program.clone() } else { program.take() };
     let mut best: Option<Assembled> = None;
     let mut kept = assembled;
-    if !eligible.is_empty() {
-        let other = trial::with(limit, || program(text, request))?;
+    let mut next = (!eligible.is_empty()).then(Vec::new);
+    let mut retries = 0;
+    while let Some(out) = next.take() {
+        let (other, taken) = trial::attempt(limit, &out, || program(text, request));
+        let other = other?;
         let growth = instructions(&other).saturating_sub(size);
-        if !trial_fits(growth) {
-            if debug {
-                eprintln!("trial unroll: {growth} instructions more: put back unpriced");
-            }
-        } else {
+        if trial_fits(growth) {
             let priced = match kept.take() {
                 Some(done) => done,
                 None => tail(own(&mut built).expect("the program"), request, true, false)?,
@@ -1149,17 +1149,30 @@ fn trial_unrolled(
             let pays = trial_pays(request.level, saved, added, eligible.len());
             if debug {
                 eprintln!(
-                    "trial unroll: {added:+} bytes, {saved:+} clocks saved: {}",
+                    "trial unroll without {out:?}: {added:+} bytes, {saved:+} clocks saved: {}",
                     if pays { "kept" } else { "put back" }
                 );
             }
+            kept = Some(priced);
             if pays {
                 best = Some(tried);
-                kept = Some(priced);
             } else {
-                best = Some(priced);
+                // One loop that grows the code took the unrolls beside it along
+                // (spill_store_order -O1: 410 B and 354,159 clk, 444 B and
+                // 826,719 with a fourth loop in the trial).
+                if retries < NARROWER_TRIALS {
+                    next = candidates.narrower(&taken, &out, saved);
+                    retries += 1;
+                }
             }
+        } else if debug {
+            // not tried again: fcmp_all's second trial did not pay and took its
+            // compile from 1.0 to 4.2 times the work at -O2
+            eprintln!("trial unroll without {out:?}: {growth} instructions more: put back unpriced");
         }
+    }
+    if best.is_none() {
+        best = kept.take();
     }
     // An unroll the trial kept is the baseline the pair is priced against: at
     // -O2 and -O3 it may have grown the code (loop_fusion: +1,701 B kept, the
@@ -1222,6 +1235,12 @@ fn trial_unrolled(
     }
     Ok(if pays { tried } else { priced })
 }
+
+/// How many times a refused unroll trial runs again without some of the loops
+/// it took. Each compiles the program: over tests/run/c the second adds 3% to
+/// the compile's instructions at -O2 and 1% at -Os, for fill_nest -O1 393 ->
+/// 220 B and 285,319 -> 54,304 clk.
+const NARROWER_TRIALS: usize = 2;
 
 /// The instructions a trial may add before it is priced: the byte limit below
 /// at about eight bytes an instruction (the programs' trials cost 5 to 60).
@@ -1317,9 +1336,9 @@ pub fn trial_pays(
     }
 }
 
-/// Whether `name` as the loops in `alt` costs less than the calls in
-/// `selected`: fewer bytes, the clocks (a trip through a loop weighs ten) only
-/// breaking a tie. A function either can't be priced for keeps its calls.
+/// Whether `name` as `alt` costs less than as `selected`, by
+/// [`alternative_pays`]; a trip through a loop weighs ten. A function either
+/// can't be priced for keeps `selected`.
 fn cheaper(
     module: &llrm_mir::module::Module,
     name: &str,
@@ -1366,15 +1385,28 @@ fn cheaper(
         eprintln!("cheaper {name}: alternative (clocks, bytes) {alt_cost:?} against kept {kept_cost:?}");
     }
     Ok(match (alt_cost, kept_cost) {
-        // -O1 keeps no more bytes and no more clocks (6502-UNROLL-O1)
-        (Some(alt), Some(kept)) if strict_at_o1 && request.level == Level::O1 => {
-            alt.0 <= kept.0 && alt.1 <= kept.1 && alt != kept
-        }
-        // bytes first at every level, clocks break a tie (user ruling
-        // 2026-11-14)
-        (Some(alt), Some(kept)) => (alt.1, alt.0) < (kept.1, kept.0),
+        (Some(alt), Some(kept)) => alternative_pays(request.level, alt, kept, strict_at_o1),
         _ => false,
     })
+}
+
+/// Whether a function's other form, `alt` (clocks, bytes), replaces `kept`.
+/// -O2 and -O3: fewer clocks, a byte worth the judge's rate (`routines.toml`
+/// `[judge]`, user ruling 2026-11-25). Else bytes first, clocks break a tie;
+/// with `strict_at_o1`, -O1 takes no more of either (6502-UNROLL-O1).
+pub fn alternative_pays(
+    level: Level,
+    alt: (u64, u64),
+    kept: (u64, u64),
+    strict_at_o1: bool,
+) -> bool {
+    let judged =
+        |(clocks, bytes): (u64, u64)| (clocks + u64::from(crate::routines::judge_clocks_per_byte()) * bytes, clocks);
+    match level {
+        Level::O2 | Level::O3 => judged(alt) < judged(kept),
+        Level::O1 if strict_at_o1 => alt.0 <= kept.0 && alt.1 <= kept.1 && alt != kept,
+        _ => (alt.1, alt.0) < (kept.1, kept.0),
+    }
 }
 
 /// The modules `tail` selects a function from beside the program's own: each

@@ -1,16 +1,16 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$data = internal global [8 x i8] zeroinitializer
 @$qb$statementTable = internal constant [0 x i8] zeroinitializer
-@"X&" = internal global [20 x i8] zeroinitializer, align 2
+@"X&" = internal global [5 x i32] zeroinitializer, align 2
 @X$descriptor = internal constant <{ ptr addrspace(1), [6 x i8], ptr, [6 x i8] }> <{ ptr addrspace(1) addrspacecast (ptr @"X&" to ptr addrspace(1)), [6 x i8] c"\00\00\00\00\01@", ptr @"X&", [6 x i8] c"\04\00\05\00\00\00" }>
-@"Y&" = internal global [20 x i8] zeroinitializer, align 2
+@"Y&" = internal global [5 x i32] zeroinitializer, align 2
 @Y$descriptor = internal constant <{ ptr addrspace(1), [6 x i8], ptr, [6 x i8] }> <{ ptr addrspace(1) addrspacecast (ptr @"Y&" to ptr addrspace(1)), [6 x i8] c"\00\00\00\00\01@", ptr @"Y&", [6 x i8] c"\04\00\05\00\00\00" }>
-@"P&" = internal global [4 x i8] zeroinitializer
-@"S&" = internal global [4 x i8] zeroinitializer
-@"F&" = internal global [4 x i8] zeroinitializer
-@"R&" = internal global [4 x i8] zeroinitializer
-@"I%" = internal global [2 x i8] zeroinitializer
+@"P&" = internal global [1 x i32] zeroinitializer, align 1
+@"S&" = internal global [1 x i32] zeroinitializer, align 1
+@"F&" = internal global [1 x i32] zeroinitializer, align 1
+@"R&" = internal global [1 x i32] zeroinitializer, align 1
+@"I%" = internal global [1 x i16] zeroinitializer, align 1
 @TAG$ = internal global [4 x i8] zeroinitializer
 @$string5 = internal constant <{ [2 x i8], ptr, [2 x i8] }> <{ [2 x i8] c"\01\00", ptr getelementptr (i8, ptr @$string5, i16 4), [2 x i8] c"P\00" }>
 @$string6 = internal constant <{ [2 x i8], ptr, [2 x i8] }> <{ [2 x i8] c"\01\00", ptr getelementptr (i8, ptr @$string6, i16 4), [2 x i8] c"=\00" }>
@@ -22,7 +22,7 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @$string12 = internal constant <{ [2 x i8], ptr, [2 x i8] }> <{ [2 x i8] c"\01\00", ptr getelementptr (i8, ptr @$string12, i16 4), [2 x i8] c"=\00" }>
 @$string13 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\04\00", ptr getelementptr (i8, ptr @$string13, i16 4), [4 x i8] c"DONE" }>
 
-define internal cc 1000 void @__main() addrspace(1) "llrm-fp-eval"="x87-extended" {
+define internal cc 1000 void @__main() addrspace(1) norecurse "llrm-fp-eval"="x87-extended" {
 b1:
   store i16 0, ptr @"I%", !tbaa !2
   store i16 3, ptr @$data, !tbaa !2
@@ -56,7 +56,7 @@ b5:
   %14 = mul i32 %13, 100000
   %15 = sub i16 %10, 0
   %16 = getelementptr inbounds i32, ptr @"X&", i16 %15
-  store i32 %14, ptr %16, !tbaa !2
+  store i32 %14, ptr %16, !tbaa !4
   %17 = load i16, ptr @"I%", !tbaa !2
   %18 = load i16, ptr @"I%", !tbaa !2
   %19 = add i16 %18, 2
@@ -64,7 +64,7 @@ b5:
   %21 = mul i32 %20, 100000
   %22 = sub i16 %17, 0
   %23 = getelementptr inbounds i32, ptr @"Y&", i16 %22
-  store i32 %21, ptr %23, !tbaa !2
+  store i32 %21, ptr %23, !tbaa !4
   %24 = load i16, ptr @"I%", !tbaa !2
   %25 = getelementptr i8, ptr @$data, i16 2
   %26 = load i16, ptr %25, !tbaa !2
@@ -91,24 +91,24 @@ b8:
   %34 = getelementptr i8, ptr @$data, i16 4
   %35 = load i16, ptr %34, !tbaa !2
   %36 = icmp sle i16 %33, %35
-  br i1 %36, label %b10, label %b11
+  br i1 %36, label %b10, label %b11, !prof !10
 
 b9:
   %37 = load i16, ptr @"I%", !tbaa !2
   %38 = getelementptr i8, ptr @$data, i16 4
   %39 = load i16, ptr %38, !tbaa !2
   %40 = icmp sge i16 %37, %39
-  br i1 %40, label %b10, label %b11
+  br i1 %40, label %b10, label %b11, !prof !10
 
 b10:
   %41 = load i16, ptr @"I%", !tbaa !2
   %42 = sub i16 %41, 0
   %43 = getelementptr inbounds i32, ptr @"X&", i16 %42
-  %44 = load i32, ptr %43, !tbaa !2
+  %44 = load i32, ptr %43, !tbaa !4
   %45 = load i16, ptr @"I%", !tbaa !2
   %46 = sub i16 %45, 0
   %47 = getelementptr inbounds i32, ptr @"Y&", i16 %46
-  %48 = load i32, ptr %47, !tbaa !2
+  %48 = load i32, ptr %47, !tbaa !4
   %49 = mul i32 %44, %48
   store i32 %49, ptr @"P&", !tbaa !2
   %50 = load i32, ptr @"P&", !tbaa !2
@@ -119,7 +119,7 @@ b10:
   %54 = sdiv i32 %53, 1000
   %55 = add i32 %54, 1
   %56 = icmp eq i32 %55, 0
-  br i1 %56, label %b12, label %b13
+  br i1 %56, label %b12, label %b13, !prof !9
 
 b11:
   call cc 1000 addrspace(1) void @llrm.qb.B$PESD(ptr @$string13)
@@ -136,7 +136,7 @@ b13:
   %58 = load i16, ptr @"I%", !tbaa !2
   %59 = sub i16 %58, 0
   %60 = getelementptr inbounds i32, ptr @"X&", i16 %59
-  %61 = load i32, ptr %60, !tbaa !2
+  %61 = load i32, ptr %60, !tbaa !4
   %62 = load i32, ptr @"F&", !tbaa !2
   %63 = mul i32 %61, %62
   %64 = sdiv i32 %63, 512
@@ -192,7 +192,13 @@ declare cc 1000 void @llrm.qb.B$PSSD(ptr) addrspace(1)
 declare cc 1000 void @llrm.qb.B$PEI4(i32) addrspace(1)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}

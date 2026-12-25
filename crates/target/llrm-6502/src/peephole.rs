@@ -10,6 +10,8 @@
 //! - [`drop_reloads`]: `sta m; lda m` (likewise `x`, `y`) of a zero-page or
 //!   spill cell, when the load's flags are unread. A carry flag op or a store
 //!   to another cell in between leaves the register and the cell as they were.
+//! - [`restore_from_index`]: `txa; pha; ...; pla` is `txa; ...; txa` where
+//!   nothing between writes `x` (`y` the same).
 //! - [`fold_known_cells`]: `lda rc8` (likewise the other loads and `cmp`,
 //!   `adc`, `sbc`, `and`, `ora`, `eor`) of a cell the function stored an
 //!   immediate into becomes `lda #n`: the value is known, and the passes after
@@ -325,6 +327,7 @@ fn run_rest(asm: &mut Asm) {
     store_before_transfer(asm);
     drop_cancelling_transfers(asm);
     drop_empty_save(asm);
+    restore_from_index(asm);
     crate::peephole_cells::carry_stays_in_the_flag(asm);
     crate::peephole_cells::fold_temp_operand(asm);
     crate::peephole_cells::fold_spill_copy(asm);
@@ -386,6 +389,42 @@ pub(crate) fn references(
             Line::Label(_) => false,
         })
         .count()
+}
+
+/// The lines that name each label, made in one walk: [`references`] over every
+/// label of a program is quadratic (a tenth of div_constants_long's compile).
+struct LabelUses<'a> {
+    /// The first and the last instruction.
+    span: HashMap<&'a str, (usize, usize)>,
+    raw: Vec<&'a str>,
+}
+
+impl<'a> LabelUses<'a> {
+    fn of(lines: &'a [Line]) -> Self {
+        let mut uses = LabelUses { span: HashMap::default(), raw: Vec::new() };
+        for (at, line) in lines.iter().enumerate() {
+            match line {
+                Line::Inst(inst) => {
+                    if let Some(name) = inst.operand.name() {
+                        uses.span.entry(name).or_insert((at, at)).1 = at;
+                    }
+                }
+                Line::Raw(text) => uses.raw.push(text),
+                Line::Label(_) => {}
+            }
+        }
+        uses
+    }
+
+    /// Whether every use of `label` is an instruction of the lines `within`.
+    fn only_in(
+        &self,
+        label: &str,
+        within: std::ops::Range<usize>,
+    ) -> bool {
+        self.span.get(label).is_none_or(|(first, last)| within.contains(first) && within.contains(last))
+            && !self.raw.iter().any(|text| text.contains(label))
+    }
 }
 
 /// The flag a conditional branch tests: `c`, `z`, `n` or `v`.
@@ -671,74 +710,117 @@ pub fn drop_dead_repeat_load(asm: &mut Asm) {
     retain(asm, &keep);
 }
 
-/// `l: ldy #k` at the top of a loop that nothing else enters and that does not
-/// write `y` again (no call, no other write): the load runs once, before the
-/// loop (`x` the same). The pin's MachineLICM hoists the constant; here the
-/// register keeps it.
+/// `ldy #k` in a loop that nothing else enters and that does not write `y`
+/// again (no call, no other write), reached on every trip before `y` is read:
+/// the load runs once, before the loop (`x` the same). The pin's MachineLICM
+/// hoists the constant; here the register keeps it.
 pub fn hoist_loop_constant(asm: &mut Asm) {
-    let mut at = 0;
-    while at < asm.lines.len() {
-        at += 1;
-        let Line::Label(label) = &asm.lines[at - 1] else { continue };
-        let (Some(Line::Inst(load)), Some(Line::Inst(next))) = (asm.lines.get(at), asm.lines.get(at + 1)) else {
-            continue;
-        };
-        let writes = match load.op {
-            Op::Ldy => [Op::Ldy, Op::Tay, Op::Iny, Op::Dey],
-            Op::Ldx => [Op::Ldx, Op::Tax, Op::Inx, Op::Dex],
-            _ => continue,
-        };
-        if !matches!(load.operand, Operand::Imm(_)) || !matches!(next.op.flags(&next.operand), Flags::Of(_)) {
-            continue;
-        }
-        // the entry falls into the label, and every other reference is a branch
-        // back from the loop
-        let mut before = at - 1;
-        while before > 0
-            && matches!(
-                &asm.lines[before - 1],
-                Line::Label(name) if references(&asm.lines, name) == 0
-            )
-        {
-            before -= 1;
-        }
-        let Some(Line::Inst(entry)) = before.checked_sub(1).map(|index| &asm.lines[index]) else { continue };
-        if matches!(entry.op, Op::Jmp | Op::Bra | Op::Rts) {
-            continue;
-        }
-        let mut last = at;
-        let mut closed = true;
-        for (index, line) in asm.lines.iter().enumerate() {
-            match line {
-                Line::Inst(Inst { operand, .. }) if operand.name() == Some(label.as_str()) => {
-                    if index < at {
-                        closed = false;
-                    }
-                    last = last.max(index);
-                }
-                Line::Raw(text) if text.contains(label.as_str()) => closed = false,
-                _ => {}
-            }
-        }
-        if !closed || last == at {
-            continue;
-        }
-        let quiet = asm
-            .lines[at + 1..=last]
-            .iter()
-            .all(
-                |line| match line {
-                    Line::Inst(inst) => !writes.contains(&inst.op) && inst.op != Op::Jsr,
-                    Line::Label(_) => true,
-                    Line::Raw(_) => false,
-                },
-            );
-        if !quiet {
-            continue;
-        }
-        let moved = asm.lines.remove(at);
+    let mut from = 0;
+    loop {
+        let uses = LabelUses::of(&asm.lines);
+        let found = (from..asm.lines.len()).find_map(|head| Some((head, hoistable_constant(&asm.lines, &uses, head)?)));
+        let Some((head, (load, before))) = found else { return };
+        let moved = asm.lines.remove(load);
         asm.lines.insert(before, moved);
+        from = head + 1;
     }
+}
+
+/// The constant load of the loop headed at `head` that may leave it, and the
+/// place it goes to.
+fn hoistable_constant(
+    lines: &[Line],
+    uses: &LabelUses,
+    head: usize,
+) -> Option<(usize, usize)> {
+    let Line::Label(label) = &lines[head] else { return None };
+    let &(_, last) = uses.span.get(label.as_str())?;
+    if last <= head {
+        return None;
+    }
+    // the entry falls into the label
+    let mut before = head;
+    while before > 0
+        && matches!(
+            &lines[before - 1],
+            Line::Label(name) if uses.only_in(name, 0..0)
+        )
+    {
+        before -= 1;
+    }
+    let entry = lines[..before].last()?.inst()?;
+    if matches!(entry.op, Op::Jmp | Op::Bra | Op::Rts) {
+        return None;
+    }
+    let body = &lines[head..=last];
+    let quiet = body
+        .iter()
+        .all(
+            |line| match line {
+                // every other reference is a branch from inside the loop
+                Line::Label(name) => uses.only_in(name, head..last + 1),
+                Line::Inst(inst) => inst.op != Op::Jsr,
+                Line::Raw(_) => false,
+            },
+        );
+    if !quiet {
+        return None;
+    }
+    let (load, index) = body
+        .iter()
+        .enumerate()
+        .find_map(
+            |(at, line)| match line.inst()? {
+                Inst { op: Op::Ldy, operand: Operand::Imm(_), .. } => Some((at, Index::Y)),
+                Inst { op: Op::Ldx, operand: Operand::Imm(_), .. } => Some((at, Index::X)),
+                _ => None,
+            },
+        )?;
+    let touches = |inst: &Inst| {
+        let named = match index {
+            Index::X => matches!(inst.op, Op::Txa | Op::Stx | Op::Cpx | Op::Phx),
+            Index::Y => matches!(inst.op, Op::Tya | Op::Sty | Op::Cpy | Op::Phy),
+        };
+        named
+            || match &inst.operand {
+                Operand::Indexed(_, by) => *by == index,
+                Operand::IndirectX(_) => index == Index::X,
+                Operand::IndirectY(_) => index == Index::Y,
+                _ => false,
+            }
+    };
+    let writes = |inst: &Inst| match index {
+        Index::X => matches!(inst.op, Op::Ldx | Op::Tax | Op::Inx | Op::Dex | Op::Plx),
+        Index::Y => matches!(inst.op, Op::Ldy | Op::Tay | Op::Iny | Op::Dey | Op::Ply),
+    };
+    let alone = body.iter().enumerate().all(|(at, line)| at == load || !line.inst().is_some_and(writes));
+    // on every trip, before the register is read: no branch above the load
+    // goes past it
+    let first = body[..load]
+        .iter()
+        .filter_map(Line::inst)
+        .all(
+            |inst| !touches(inst)
+                && inst.op != Op::Rts
+                && (!(inst.op.is_branch() || inst.op == Op::Jmp)
+                    || inst
+                        .target()
+                        .is_some_and(|to| body[..load].iter().any(|line| matches!(line, Line::Label(l) if l == to)))),
+        );
+    // `ldx #k; ...; txa` alone is `lda #k` (`load_straight_into_a`), a byte
+    // less than the pair apart
+    let mut readers = body.iter().filter_map(Line::inst).filter(|inst| touches(inst));
+    let read = match (readers.next(), readers.next()) {
+        (Some(only), None) => !matches!(only.op, Op::Txa | Op::Tya),
+        _ => true,
+    };
+    // the flags the loop is entered with and those of the load are unread; a
+    // `cpx #0` or `cpy #0` after the load goes with it there
+    // (`drop_zero_compares`)
+    let next = body[load + 1..].iter().filter_map(Line::inst).find(|inst| !matches!(inst.flags(), Flags::Keeps));
+    let unread = next.is_some_and(|inst| matches!(inst.flags(), Flags::Of(_)))
+        && (load == 1 || flags_unread_after(lines, head + 1));
+    (alone && first && read && unread).then_some((head + load, before))
 }
 
 /// What a register-only instruction writes: a register, and which of the carry
@@ -1557,20 +1639,34 @@ fn leaves_cell_and_registers(
     }
 }
 
+/// Whether the zero and sign flags at the end of `lines` describe what
+/// `register` holds there.
+fn flags_are_of(
+    lines: &[Line],
+    register: Registers,
+) -> bool {
+    lines
+        .iter()
+        .rev()
+        .find(|line| !line.inst().is_some_and(|inst| matches!(inst.flags(), Flags::Keeps)))
+        .and_then(Line::inst)
+        .is_some_and(|inst| sets_nz_of(inst, register))
+}
+
 /// `sta m` or `lda m` then `lda m` (likewise `x` and `y`) of a zero-page or
 /// spill cell: the register still holds it, so the load goes. It also set the
 /// zero and sign flags, so it stays when a branch reads them before anything
-/// sets them again. A carry flag op or a store to anything but `m` between the
-/// two changes neither.
+/// sets them again, unless they are the register's already. A carry flag op or
+/// a store to anything but `m` between the two changes neither.
 pub fn drop_reloads(asm: &mut Asm) {
     let lines = &asm.lines;
     let keep: Vec<bool> = (0..lines.len())
         .map(|at| {
             let Line::Inst(Inst { op: load, operand, .. }) = &lines[at] else { return true };
-            let store = match load {
-                Op::Lda => Op::Sta,
-                Op::Ldx => Op::Stx,
-                Op::Ldy => Op::Sty,
+            let (store, register) = match load {
+                Op::Lda => (Op::Sta, Registers::A),
+                Op::Ldx => (Op::Stx, Registers::X),
+                Op::Ldy => (Op::Sty, Registers::Y),
                 _ => return true,
             };
             let reload = operand.is_cell()
@@ -1580,7 +1676,7 @@ pub fn drop_reloads(asm: &mut Asm) {
                     .find(|before| !leaves_cell_and_registers(before, operand))
                     .and_then(Line::inst)
                     .is_some_and(|before| (before.op == store || before.op == *load) && before.operand == *operand)
-                && flags_unread_after(lines, at + 1);
+                && (flags_unread_after(lines, at + 1) || flags_are_of(&lines[..at], register));
             !reload
         })
         .collect();
@@ -2053,6 +2149,52 @@ pub fn drop_empty_save(asm: &mut Asm) {
             at += 1;
         }
     }
+}
+
+/// `txa; pha; ...; pla` where nothing between writes `x`: `txa; ...; txa`
+/// (`tya`, `tax` and `tay` the same). The save was the allocator's, for code
+/// that needs `a` while the index still holds its value. A first `txa` nothing
+/// reads any more goes with `drop_dead_writes`.
+pub fn restore_from_index(asm: &mut Asm) {
+    for at in (0..asm.lines.len()).rev() {
+        if let Some((pla, back)) = index_restore(&asm.lines, at) {
+            asm.lines[pla] = Line::Inst(Inst::new(back, Operand::None));
+            asm.lines.remove(at);
+        }
+    }
+}
+
+/// The `pla` of the `pha` at `at` and the transfer that takes its place.
+fn index_restore(
+    lines: &[Line],
+    at: usize,
+) -> Option<(usize, Op)> {
+    if lines[at].inst()?.op != Op::Pha {
+        return None;
+    }
+    let keeps =
+        |line: &&Line| !line.inst().is_some_and(|inst| matches!(inst.op, Op::Sta | Op::Clc | Op::Sec | Op::Nop));
+    let (index, back) = match lines[..at].iter().rev().find(keeps)?.inst()?.op {
+        Op::Tax | Op::Txa => (Registers::X, Op::Txa),
+        Op::Tay | Op::Tya => (Registers::Y, Op::Tya),
+        _ => return None,
+    };
+    for (next, line) in lines.iter().enumerate().skip(at + 1) {
+        let inst = line.inst()?;
+        let other = match inst.op {
+            Op::Pla => return Some((next, back)),
+            Op::Lda | Op::Sta | Op::Stx | Op::Sty | Op::Clc | Op::Sec | Op::Nop | Op::Txa | Op::Tya => true,
+            Op::Adc | Op::Sbc | Op::And | Op::Ora | Op::Eor | Op::Cmp | Op::Cpx | Op::Cpy => true,
+            Op::Asl | Op::Lsr | Op::Rol | Op::Ror | Op::Inc | Op::Dec => true,
+            Op::Ldx | Op::Tax | Op::Inx | Op::Dex => index == Registers::Y,
+            Op::Ldy | Op::Tay | Op::Iny | Op::Dey => index == Registers::X,
+            _ => false,
+        };
+        if !other {
+            return None;
+        }
+    }
+    None
 }
 
 /// `pha; X; pla; pha; Y; pla` where `Y` is straight-line code that starts

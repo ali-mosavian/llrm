@@ -35,6 +35,8 @@
 
 use std::cell::{Cell, RefCell};
 
+use llrm_mir::module::BlockId;
+
 /// A build stage's results by the settings of that stage and of every stage
 /// before it. A trial declares the first stage it changes by the settings it
 /// changes: a stage whose key is as before is taken, not built again.
@@ -77,7 +79,8 @@ mod switch {
     pub const PIN_INLINES: u32 = 1 << 11;
     pub const SPEED_UNROLL: u32 = 1 << 12;
     pub const LSR_ORDER: u32 = 1 << 13;
-    /// The sites a trial inlines or keeps as calls: lists, not kept.
+    /// The sites a trial inlines or keeps as calls, the loops it leaves out:
+    /// lists, not kept.
     pub const SITES: u32 = 1 << 14;
 }
 
@@ -138,7 +141,8 @@ impl Settings {
 /// noted again where its result is taken.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Notes {
-    eligible: (Vec<String>, u64),
+    eligible: Candidates,
+    taken: Candidates,
     left: (Vec<String>, usize),
     /// In the order of `NAMED`.
     named: [Vec<String>; 7],
@@ -162,6 +166,7 @@ impl Notes {
         let mut sites = with.sites.into_iter();
         Notes {
             eligible: ELIGIBLE.with(|list| list.replace(with.eligible)),
+            taken: TAKEN.with(|list| list.replace(with.taken)),
             left: LEFT.with(|list| list.replace(with.left)),
             named: NAMED.map(|list| list.with(|list| list.replace(named.next().unwrap_or_default()))),
             lookups: LOOKUPS_BUILT.with(|count| count.replace(with.lookups)),
@@ -183,11 +188,13 @@ impl Notes {
                 }
             }
         }
-        ELIGIBLE.with(|list| {
-            let mut list = list.borrow_mut();
-            join(&mut list.0, &self.eligible.0);
-            list.1 += self.eligible.1;
-        });
+        for (list, more) in [(&ELIGIBLE, &self.eligible), (&TAKEN, &self.taken)] {
+            list.with(|list| {
+                let mut list = list.borrow_mut();
+                join(&mut list.functions, &more.functions);
+                list.loops.extend_from_slice(&more.loops);
+            });
+        }
         LEFT.with(|list| {
             let mut list = list.borrow_mut();
             join(&mut list.0, &self.left.0);
@@ -230,9 +237,9 @@ thread_local! {
     /// The unrolled size under which every loop is unrolled, set while the
     /// trial compile runs.
     static TRIAL: Cell<Option<u32>> = const { Cell::new(None) };
-    /// The functions with a loop the threshold refused that a trial may take,
-    /// and the unrolled size of those loops together.
-    static ELIGIBLE: RefCell<(Vec<String>, u64)> = const { RefCell::new((Vec::new(), 0)) };
+    static ELIGIBLE: RefCell<Candidates> = const { RefCell::new(Candidates { functions: Vec::new(), loops: Vec::new() }) };
+    /// The loops the trial compile unrolled ([`attempt`]).
+    static TAKEN: RefCell<Candidates> = const { RefCell::new(Candidates { functions: Vec::new(), loops: Vec::new() }) };
     /// The functions whose noted loop has a subloop (UNROLL-NEST-O1), kept
     /// until [`clear_nested`].
     static NESTED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -563,24 +570,129 @@ pub fn with<T>(
     value
 }
 
-/// Notes that `function` has a loop of `size` unrolled that the threshold
-/// refused and a trial may take.
+/// Notes the loop headed at `header` of `function`, `size` once unrolled, that
+/// the threshold refused and a trial may take; `nest`, that it holds another.
 pub(crate) fn note(
     function: &str,
+    header: BlockId,
     size: u64,
+    nest: bool,
 ) {
-    ELIGIBLE.with(|list| {
-        let mut list = list.borrow_mut();
-        if !list.0.iter().any(|one| one == function) {
-            list.0.push(function.to_owned());
-        }
-        list.1 += size;
-    });
+    ELIGIBLE.with(|list| list.borrow_mut().add(function, header, size, nest));
 }
 
-/// The functions noted since the last call, and the unrolled size of their
-/// loops together.
-pub fn take() -> (Vec<String>, u64) {
+/// Notes that the trial compile running unrolled that loop.
+pub(crate) fn note_taken(
+    function: &str,
+    header: BlockId,
+    size: u64,
+    nest: bool,
+) {
+    TAKEN.with(|list| list.borrow_mut().add(function, header, size, nest));
+}
+
+/// A loop by its function and the header it has where a trial first unrolls it:
+/// the compile is deterministic up to there, so the next trial finds it again.
+/// The pass then marks it, as a later pass may give it another header
+/// (`mark_left_out`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoopAt {
+    pub function: String,
+    pub header: BlockId,
+}
+
+/// A loop the threshold refused.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Noted {
+    pub at: LoopAt,
+    /// Its unrolled size.
+    pub size: u64,
+    /// Whether it holds a loop.
+    pub nest: bool,
+}
+
+/// The loops the threshold refused that a trial may take, or that one took.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Candidates {
+    /// The functions that hold one, each once.
+    pub functions: Vec<String>,
+    pub loops: Vec<Noted>,
+}
+
+impl Candidates {
+    pub fn is_empty(&self) -> bool {
+        self.functions.is_empty()
+    }
+
+    fn add(
+        &mut self,
+        function: &str,
+        header: BlockId,
+        size: u64,
+        nest: bool,
+    ) {
+        if !self.functions.iter().any(|name| name == function) {
+            self.functions.push(function.to_owned());
+        }
+        self.loops.push(Noted { at: LoopAt { function: function.to_owned(), header }, size, nest });
+    }
+
+    /// The unrolled size of the loops together.
+    pub fn units(&self) -> u64 {
+        self.loops.iter().map(|one| one.size).sum()
+    }
+
+    /// The loops the next trial for these leaves out, where the one without
+    /// `out` unrolled `taken`, saved `saved` clocks and did not pay: also the
+    /// loops it took that hold a loop, or else the largest it took, where that
+    /// leaves a loop. `None` where the unrolls saved nothing to keep, unless
+    /// the first trial left a function's loops untried (an unrolled callee
+    /// stays a call, and its caller keeps its loops).
+    pub fn narrower(
+        &self,
+        taken: &Candidates,
+        out: &[LoopAt],
+        saved: i64,
+    ) -> Option<Vec<LoopAt>> {
+        let untried = out.is_empty() && self.functions.iter().any(|name| !taken.functions.contains(name));
+        if saved <= 0 && !untried {
+            return None;
+        }
+        let leaves = |next: &Vec<LoopAt>| self.loops.iter().chain(&taken.loops).any(|one| !next.contains(&one.at));
+        let with = |more: Vec<&Noted>| {
+            let next: Vec<LoopAt> = out.iter().chain(more.iter().map(|one| &one.at)).cloned().collect();
+            (!more.is_empty()).then_some(next).filter(leaves)
+        };
+        with(taken.loops.iter().filter(|one| one.nest).collect())
+            .or_else(|| with(taken.loops.iter().max_by_key(|one| one.size).into_iter().collect()))
+    }
+}
+
+/// `body` compiled as the trial under `limit` without the loops `out`, and the
+/// loops it unrolled.
+pub fn attempt<T>(
+    limit: u32,
+    out: &[LoopAt],
+    body: impl FnOnce() -> T,
+) -> (T, Candidates) {
+    let taken = TAKEN.with(|list| std::mem::take(&mut *list.borrow_mut()));
+    let before = LEFT_OUT.with(|list| list.replace(out.to_vec()));
+    let made = with(limit, body);
+    LEFT_OUT.with(|list| list.replace(before));
+    (made, TAKEN.with(|list| list.replace(taken)))
+}
+
+/// Whether the trial compile running leaves out the loop headed at `header`.
+pub(crate) fn left_out(
+    function: &str,
+    header: BlockId,
+) -> bool {
+    read(switch::SITES);
+    LEFT_OUT.with(|list| list.borrow().iter().any(|one| one.header == header && one.function == function))
+}
+
+/// The loops noted since the last call.
+pub fn take() -> Candidates {
     ELIGIBLE.with(|list| std::mem::take(&mut *list.borrow_mut()))
 }
 
@@ -588,6 +700,8 @@ thread_local! {
     /// Set while a trial compile runs that leaves the loops with a subloop
     /// to the threshold the target states.
     static NESTS_REFUSED: Cell<bool> = const { Cell::new(false) };
+    /// The loops the trial compile running leaves out ([`attempt`]).
+    static LEFT_OUT: RefCell<Vec<LoopAt>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Runs `body` with the nest trial's loops refused ([`nests_refused`]).
@@ -626,7 +740,7 @@ pub fn clear_nested() {
 
 /// Puts back what [`take`] returned, for the compile whose candidates they
 /// were.
-pub fn restore(noted: (Vec<String>, u64)) {
+pub fn restore(noted: Candidates) {
     ELIGIBLE.with(|list| *list.borrow_mut() = noted);
 }
 
@@ -652,6 +766,72 @@ pub fn keeps_at_o1(
 
 #[cfg(test)]
 mod tests {
+    use llrm_mir::module::BlockId;
+
+    use super::{Candidates, LoopAt};
+
+    /// `function` with loops of these header, size and whether they hold a
+    /// loop.
+    fn loops(
+        function: &str,
+        loops: &[(u32, u64, bool)],
+    ) -> Candidates {
+        let mut made = Candidates::default();
+        for &(header, size, nest) in loops {
+            made.add(function, BlockId(header), size, nest);
+        }
+        made
+    }
+
+    fn at(headers: &[u32]) -> Option<Vec<LoopAt>> {
+        Some(headers.iter().map(|&one| LoopAt { function: "f".to_owned(), header: BlockId(one) }).collect())
+    }
+
+    /// long_equality -O2: its loop of 362 units measures 326 in the next unroll
+    /// pass; left out by size it came back, +501 B, and without it -15 B.
+    #[test]
+    fn the_next_trial_leaves_out_the_largest_loop_whatever_it_measures_later() {
+        let taken = loops("f", &[(4, 362, false), (9, 120, false)]);
+        let out = taken.narrower(&taken, &[], 1);
+        assert_eq!(out, at(&[4]));
+        super::attempt(1100, &out.unwrap(), || {
+            assert!(super::left_out("f", BlockId(4)));
+            assert!(!super::left_out("f", BlockId(9)) && !super::left_out("g", BlockId(4)));
+        });
+        assert!(!super::left_out("f", BlockId(4)));
+    }
+
+    #[test]
+    fn the_next_trial_leaves_out_the_nests_first_where_another_loop_stays() {
+        let mixed = loops("f", &[(1, 100, false), (2, 900, true), (3, 50, false)]);
+        assert_eq!(mixed.narrower(&mixed, &[], 1), at(&[2]));
+        let single = loops("f", &[(1, 100, false), (3, 50, false)]);
+        assert_eq!(mixed.narrower(&single, &at(&[2]).unwrap(), 1), at(&[2, 1]));
+        let nests = loops("f", &[(2, 900, true), (5, 100, true)]);
+        assert_eq!(nests.narrower(&nests, &[], 1), at(&[2]));
+    }
+
+    /// Each trial compiles the program again: retrying them all took 46% more
+    /// instructions over tests/run/c at -O2, 20 points of it on
+    /// div_constants_short, whose unrolls cost clocks.
+    #[test]
+    fn there_is_no_next_trial_with_nothing_to_gain() {
+        let two = loops("f", &[(1, 400, false), (2, 100, false)]);
+        assert_eq!(two.narrower(&two, &[], 0), None);
+        let one = loops("f", &[(1, 400, false)]);
+        assert_eq!(one.narrower(&one, &[], 1), None);
+    }
+
+    /// stack_arrays_copy: the callee's loop unrolled kept the call, so the
+    /// trial never reached the caller's loops, which fold (174 B, 17
+    /// without it).
+    #[test]
+    fn the_next_trial_reaches_the_loops_the_first_hid() {
+        let mut noted = loops("main", &[(0, 422, false), (7, 422, false)]);
+        noted.add("f", BlockId(2), 562, false);
+        assert_eq!(noted.narrower(&loops("f", &[(2, 562, false)]), &[], -2565), at(&[2]));
+    }
+
     #[test]
     fn the_work_is_priced_only_on_a_tie_in_bytes() {
         let unpriced = || -> Result<f64, ()> { panic!("priced though the bytes decide") };

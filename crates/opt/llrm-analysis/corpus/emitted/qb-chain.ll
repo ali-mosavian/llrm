@@ -1,12 +1,12 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$data = internal global [48 x i8] zeroinitializer
 @$qb$statementTable = internal constant [0 x i8] zeroinitializer
-@"A&" = internal global [4 x i8] zeroinitializer
-@"B&" = internal global [4 x i8] zeroinitializer
-@"C&" = internal global [4 x i8] zeroinitializer
-@"D&" = internal global [4 x i8] zeroinitializer
-@"R&" = internal global [4 x i8] zeroinitializer
+@"A&" = internal global [1 x i32] zeroinitializer, align 1
+@"B&" = internal global [1 x i32] zeroinitializer, align 1
+@"C&" = internal global [1 x i32] zeroinitializer, align 1
+@"D&" = internal global [1 x i32] zeroinitializer, align 1
+@"R&" = internal global [1 x i32] zeroinitializer, align 1
 @$string3 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\04\00", ptr getelementptr (i8, ptr @$string3, i16 4), [4 x i8] c"ONE=" }>
 @$string4 = internal constant <{ [2 x i8], ptr, [6 x i8] }> <{ [2 x i8] c"\06\00", ptr getelementptr (i8, ptr @$string4, i16 4), [6 x i8] c"CONST=" }>
 @$string5 = internal constant <{ [2 x i8], ptr, [8 x i8] }> <{ [2 x i8] c"\07\00", ptr getelementptr (i8, ptr @$string5, i16 4), [8 x i8] c"CONST2=\00" }>
@@ -16,7 +16,7 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @$string9 = internal constant <{ [2 x i8], ptr, [8 x i8] }> <{ [2 x i8] c"\07\00", ptr getelementptr (i8, ptr @$string9, i16 4), [8 x i8] c"NEGDIV=\00" }>
 @$string10 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\04\00", ptr getelementptr (i8, ptr @$string10, i16 4), [4 x i8] c"DONE" }>
 
-define internal cc 1000 void @__main() addrspace(1) "llrm-fp-eval"="x87-extended" {
+define internal cc 1000 void @__main() addrspace(1) norecurse "llrm-fp-eval"="x87-extended" {
 b1:
   store i32 1073741831, ptr @"A&", !tbaa !2
   store i32 39678839, ptr @"B&", !tbaa !2
@@ -25,7 +25,7 @@ b1:
   %0 = load i32, ptr @"A&", !tbaa !2
   %1 = load i32, ptr @"B&", !tbaa !2
   %2 = icmp eq i32 %1, 0
-  br i1 %2, label %b2, label %b3
+  br i1 %2, label %b2, label %b3, !prof !9
 
 b2:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 11) cold
@@ -52,7 +52,7 @@ b6:
   %9 = and i32 %8, 2147483647
   %10 = or i32 %9, 1
   %11 = icmp eq i32 %10, 0
-  br i1 %11, label %b7, label %b8
+  br i1 %11, label %b7, label %b8, !prof !9
 
 b7:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 11) cold
@@ -88,7 +88,7 @@ b11:
   %24 = and i32 %23, 2147483647
   %25 = or i32 %24, 1
   %26 = icmp eq i32 %25, 0
-  br i1 %26, label %b12, label %b13
+  br i1 %26, label %b12, label %b13, !prof !9
 
 b12:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 11) cold
@@ -122,7 +122,7 @@ b16:
   %37 = and i32 %36, 2147483647
   %38 = or i32 %37, 1
   %39 = icmp eq i32 %38, 0
-  br i1 %39, label %b17, label %b18
+  br i1 %39, label %b17, label %b18, !prof !9
 
 b17:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 11) cold
@@ -153,7 +153,7 @@ b21:
   %47 = load i32, ptr @"A&", !tbaa !2
   %48 = load i32, ptr @"B&", !tbaa !2
   %49 = icmp eq i32 %48, 0
-  br i1 %49, label %b22, label %b23
+  br i1 %49, label %b22, label %b23, !prof !9
 
 b22:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 11) cold
@@ -181,7 +181,7 @@ b26:
   %57 = and i32 %56, 2147483647
   %58 = or i32 %57, 1
   %59 = icmp eq i32 %58, 0
-  br i1 %59, label %b27, label %b28
+  br i1 %59, label %b27, label %b28, !prof !9
 
 b27:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 11) cold
@@ -212,7 +212,7 @@ b31:
   %67 = load i32, ptr @"A&", !tbaa !2
   %68 = load i32, ptr @"B&", !tbaa !2
   %69 = icmp eq i32 %68, 0
-  br i1 %69, label %b32, label %b33
+  br i1 %69, label %b32, label %b33, !prof !9
 
 b32:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 11) cold
@@ -243,7 +243,7 @@ b36:
   %80 = and i32 %79, 32767
   %81 = or i32 %80, 3
   %82 = icmp eq i32 %81, 0
-  br i1 %82, label %b37, label %b38
+  br i1 %82, label %b37, label %b38, !prof !9
 
 b37:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 11) cold
@@ -276,7 +276,7 @@ b41:
   %91 = load i32, ptr @"A&", !tbaa !2
   %92 = load i32, ptr @"B&", !tbaa !2
   %93 = icmp eq i32 %92, 0
-  br i1 %93, label %b42, label %b43
+  br i1 %93, label %b42, label %b43, !prof !9
 
 b42:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 11) cold
@@ -304,7 +304,7 @@ b46:
   %101 = and i32 %100, 2147483647
   %102 = or i32 %101, 1
   %103 = icmp eq i32 %102, 0
-  br i1 %103, label %b47, label %b48
+  br i1 %103, label %b47, label %b48, !prof !9
 
 b47:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 11) cold
@@ -335,7 +335,7 @@ b51:
   %111 = load i32, ptr @"A&", !tbaa !2
   %112 = load i32, ptr @"B&", !tbaa !2
   %113 = icmp eq i32 %112, 0
-  br i1 %113, label %b52, label %b53
+  br i1 %113, label %b52, label %b53, !prof !9
 
 b52:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 11) cold
@@ -366,7 +366,7 @@ b56:
   %124 = and i32 %123, 32767
   %125 = or i32 %124, 3
   %126 = icmp eq i32 %125, 0
-  br i1 %126, label %b57, label %b58
+  br i1 %126, label %b57, label %b58, !prof !9
 
 b57:
   call cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 11) cold
@@ -411,7 +411,13 @@ declare cc 1000 void @llrm.qb.B$PESD(ptr) addrspace(1)
 declare cc 1000 void @llrm.qb.B$CEND() addrspace(1)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}

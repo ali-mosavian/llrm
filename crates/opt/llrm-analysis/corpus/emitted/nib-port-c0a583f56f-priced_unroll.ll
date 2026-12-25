@@ -1,6 +1,6 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
-define internal cc 1005 i32 @value(i16 %0) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i32 @value(i16 %0) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = alloca i16
   %2 = alloca i16
@@ -153,7 +153,7 @@ b20:
 
 b21:
   %64 = icmp ult i16 %0, 8
-  br i1 %64, label %b41, label %b42
+  br i1 %64, label %b36, label %b26, !prof !10
 
 b22:
   %65 = load i16, ptr %2, !tbaa !2
@@ -165,7 +165,7 @@ b23:
   %68 = load i16, ptr %4, !tbaa !2
   %69 = load i16, ptr %2, !tbaa !2
   %70 = icmp ult i16 %68, 8
-  br i1 %70, label %b26, label %b27
+  br i1 %70, label %b27, label %b26, !prof !10
 
 b24:
   %71 = load i16, ptr %2, !tbaa !2
@@ -177,12 +177,12 @@ b25:
   br label %b20
 
 b26:
-  %73 = icmp ult i16 %69, 8
-  br i1 %73, label %b28, label %b29
-
-b27:
   call cc 1005 addrspace(1) void @N$EBND()
   unreachable
+
+b27:
+  %73 = icmp ult i16 %69, 8
+  br i1 %73, label %b28, label %b26, !prof !10
 
 b28:
   %74 = load i16, ptr %4, !tbaa !2
@@ -205,57 +205,41 @@ b28:
   %90 = load i16, ptr %4, !tbaa !2
   %91 = load i16, ptr %2, !tbaa !2
   %92 = icmp eq i16 %90, %91
-  br i1 %92, label %b30, label %b31
+  br i1 %92, label %b29, label %b30
 
 b29:
-  call cc 1005 addrspace(1) void @N$EBND()
-  unreachable
-
-b30:
   %93 = load i16, ptr %4, !tbaa !2
   %94 = load i16, ptr %2, !tbaa !2
   %95 = icmp ult i16 %93, 8
-  br i1 %95, label %b33, label %b34
+  br i1 %95, label %b32, label %b26, !prof !10
 
-b31:
+b30:
   %96 = load i16, ptr %4, !tbaa !2
   %97 = load i16, ptr %2, !tbaa !2
   %98 = icmp ult i16 %96, 8
-  br i1 %98, label %b37, label %b38
+  br i1 %98, label %b34, label %b26, !prof !10
 
-b32:
+b31:
   br label %b24
 
-b33:
+b32:
   %99 = icmp ult i16 %94, 8
-  br i1 %99, label %b35, label %b36
+  br i1 %99, label %b33, label %b26, !prof !10
 
-b34:
-  call cc 1005 addrspace(1) void @N$EBND()
-  unreachable
-
-b35:
+b33:
   %100 = sub i16 %93, 0
   %101 = sub i16 %94, 0
   %102 = mul i16 %100, 8
   %103 = add i16 %102, %101
   %104 = getelementptr inbounds i32, ptr %12, i16 %103
   store i32 512, ptr %104, !tbaa !2
-  br label %b32
+  br label %b31
 
-b36:
-  call cc 1005 addrspace(1) void @N$EBND()
-  unreachable
-
-b37:
+b34:
   %105 = icmp ult i16 %97, 8
-  br i1 %105, label %b39, label %b40
+  br i1 %105, label %b35, label %b26, !prof !10
 
-b38:
-  call cc 1005 addrspace(1) void @N$EBND()
-  unreachable
-
-b39:
+b35:
   %106 = load i16, ptr %4, !tbaa !2
   %107 = load i16, ptr %2, !tbaa !2
   %108 = add i16 %106, %107
@@ -272,26 +256,18 @@ b39:
   %119 = add i16 %118, %117
   %120 = getelementptr inbounds i32, ptr %12, i16 %119
   store i32 %115, ptr %120, !tbaa !2
-  br label %b32
+  br label %b31
 
-b40:
-  call cc 1005 addrspace(1) void @N$EBND()
-  unreachable
-
-b41:
+b36:
   %121 = sub i16 %0, 0
   %122 = mul i16 %121, 8
   %123 = add i16 %122, 1
   %124 = getelementptr inbounds i32, ptr %21, i16 %123
   %125 = load i32, ptr %124, !tbaa !2
   %126 = icmp ult i16 %0, 8
-  br i1 %126, label %b43, label %b44
+  br i1 %126, label %b37, label %b26, !prof !10
 
-b42:
-  call cc 1005 addrspace(1) void @N$EBND()
-  unreachable
-
-b43:
+b37:
   %127 = sub i16 %0, 0
   %128 = mul i16 %127, 8
   %129 = add i16 %128, 2
@@ -299,13 +275,9 @@ b43:
   %131 = load i32, ptr %130, !tbaa !2
   %132 = add i32 %125, %131
   ret i32 %132
-
-b44:
-  call cc 1005 addrspace(1) void @N$EBND()
-  unreachable
 }
 
-define internal cc 1005 i16 @main() addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i16 @main() addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %0 = call cc 1005 addrspace(1) i32 @value(i16 3)
   ret i16 0
@@ -316,7 +288,13 @@ declare cc 1005 void @N$EBND() addrspace(1) noreturn memory(inaccessiblemem: rea
 declare i32 @llvm.sdiv.fix.i32(i32, i32, i32 immarg) nocallback nofree nosync nounwind willreturn memory(none)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}

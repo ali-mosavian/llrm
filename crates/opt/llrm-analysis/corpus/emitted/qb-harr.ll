@@ -1,15 +1,15 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$data = internal global [8 x i8] zeroinitializer
 @$qb$statementTable = internal constant [0 x i8] zeroinitializer
 @"M%" = internal global [22 x i8] zeroinitializer
-@"R%" = internal global [2 x i8] zeroinitializer
-@"C%" = internal global [2 x i8] zeroinitializer
-@"T%" = internal global [2 x i8] zeroinitializer
+@"R%" = internal global [1 x i16] zeroinitializer, align 1
+@"C%" = internal global [1 x i16] zeroinitializer, align 1
+@"T%" = internal global [1 x i16] zeroinitializer, align 1
 @$string3 = internal constant <{ [2 x i8], ptr, [2 x i8] }> <{ [2 x i8] c"\02\00", ptr getelementptr (i8, ptr @$string3, i16 4), [2 x i8] c"T=" }>
 @$string4 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\04\00", ptr getelementptr (i8, ptr @$string4, i16 4), [4 x i8] c"DONE" }>
 
-define internal cc 1000 void @__main() addrspace(1) "llrm-fp-eval"="x87-extended" {
+define internal cc 1000 void @__main() addrspace(1) norecurse "llrm-fp-eval"="x87-extended" {
 b1:
   call cc 1000 addrspace(1) void @llrm.qb.B$DDIM(i16 0, i16 20, i16 0, i16 20, i16 2, i16 258, ptr @"M%")
   store i16 0, ptr @"T%", !tbaa !2
@@ -81,13 +81,13 @@ b10:
   %29 = getelementptr i8, ptr @"M%", i16 2
   %30 = load i16, ptr %29, !tbaa !2
   %31 = add i16 0, %28
-  %32 = inttoptr i16 %30 to ptr addrspace(2)
+  %32 = inttoptr i16 %30 to ptr addrspace(2), !llrm.descriptor !13
   %33 = addrspacecast ptr addrspace(2) %32 to ptr addrspace(1)
   %34 = getelementptr i8, ptr addrspace(1) %33, i16 %31
   %35 = load i16, ptr @"R%", !tbaa !2
   %36 = load i16, ptr @"C%", !tbaa !2
   %37 = add i16 %35, %36
-  store i16 %37, ptr addrspace(1) %34, !tbaa !6
+  store i16 %37, ptr addrspace(1) %34, !tbaa !10
   %38 = load i16, ptr @"T%", !tbaa !2
   %39 = load i16, ptr @"R%", !tbaa !2
   %40 = load i16, ptr @"C%", !tbaa !2
@@ -97,10 +97,10 @@ b10:
   %44 = getelementptr i8, ptr @"M%", i16 2
   %45 = load i16, ptr %44, !tbaa !2
   %46 = add i16 0, %43
-  %47 = inttoptr i16 %45 to ptr addrspace(2)
+  %47 = inttoptr i16 %45 to ptr addrspace(2), !llrm.descriptor !13
   %48 = addrspacecast ptr addrspace(2) %47 to ptr addrspace(1)
   %49 = getelementptr i8, ptr addrspace(1) %48, i16 %46
-  %50 = load i16, ptr addrspace(1) %49, !tbaa !6
+  %50 = load i16, ptr addrspace(1) %49, !tbaa !10
   %51 = add i16 %38, %50
   store i16 %51, ptr @"T%", !tbaa !2
   %52 = load i16, ptr @"C%", !tbaa !2
@@ -128,9 +128,16 @@ declare cc 1000 void @llrm.qb.B$PEI2(i16) addrspace(1)
 declare cc 1000 void @llrm.qb.B$PESD(ptr) addrspace(1)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
-!5 = !{!"allocation.0", !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
 !6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"allocation.0", !3, i64 0}
+!10 = !{!9, !9, i64 0}
+!11 = !{!"branch_weights", i32 1, i32 1048575}
+!12 = !{!"branch_weights", i32 1048575, i32 1}
+!13 = !{}

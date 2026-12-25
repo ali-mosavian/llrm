@@ -72,16 +72,62 @@ fn a_fill_and_a_sum_that_fold_are_unrolled_to_a_constant() {
     assert!(loops == 0 && text.contains("#104"), "the loops stay (sum is 360 = $168):\n{text}");
 }
 
-/// 16 trips that fold nothing: 306 B more for 1,858 clocks (6 clk/B). Bytes
-/// first (ruling 2026-11-14) put it back at every level; at -O2 and -O3 the
-/// judge's 3 clk/B keeps it (DEVIATE 6502-UNROLL-RATE), -Os still puts it back.
+/// `FOLDING` beside a loop of 5 trips that holds one of 300: under one bar the
+/// trial copies the outer loop too and grows the code. spill_store_order -O1
+/// and -Os went from 410 B and 354,159 clk to 444 B and 826,719 when a fourth
+/// loop became a candidate: the trial took all of them or none.
 #[test]
-fn an_unroll_that_folds_nothing_is_kept_where_the_clocks_repay_the_bytes() {
+fn an_outer_loop_that_grows_does_not_put_the_folding_loops_back() {
+    const NEST: &str = "@port = external global i8
+define void @nest() {
+entry:
+  br label %outer
+outer:
+  %k = phi i16 [ 0, %entry ], [ %kn, %latch ]
+  %kb = trunc i16 %k to i8
+  store volatile i8 %kb, ptr @port
+  br label %inner
+inner:
+  %i = phi i16 [ 0, %outer ], [ %in, %inner ]
+  %b = trunc i16 %i to i8
+  store volatile i8 %b, ptr @port
+  %in = add i16 %i, 1
+  %c = icmp ult i16 %in, 300
+  br i1 %c, label %inner, label %latch
+latch:
+  %kn = add i16 %k, 1
+  %d = icmp ult i16 %kn, 5
+  br i1 %d, label %outer, label %done
+done:
+  ret void
+}";
+    let text = assembly(&module(&format!("{FOLDING}\n{NEST}")), &Request::new(Level::Os)).unwrap();
+    assert!(text.contains("lda #104"), "sum is 360 = $168, its loops stay:\n{text}");
+    assert_eq!(text.matches("sta port").count(), 2, "the nest is one copy:\n{text}");
+}
+
+/// `FOLDING` beside a larger loop that folds nothing: the trial that takes
+/// both grows the code, the one without the largest pays
+/// (over_aligned_local_after_even_pushes -O1 2,052 -> 1,700 B,
+/// stack_arrays_copy 174 -> 17 B).
+#[test]
+fn the_largest_loop_does_not_put_the_smaller_ones_back() {
+    let text = assembly(&module(&format!("{FOLDING}\n{NOT_FOLDING}")), &Request::new(Level::Os)).unwrap();
+    assert!(text.contains("lda #104"), "sum is 360 = $168, its loops stay:\n{text}");
+    assert!(text.matches("eor ").count() < 8, "the hash is one copy:\n{text}");
+}
+
+/// 16 trips that fold nothing: 306 B more for 339 clocks (sim65), short of the
+/// judge's 3 a byte (DEVIATE 6502-UNROLL-RATE). A loop entered at a step's
+/// label was priced without its head, the trial read 1,858 clocks and kept it
+/// at -O2.
+#[test]
+fn an_unroll_whose_clocks_do_not_repay_the_bytes_is_put_back() {
     let xors = |level| {
         let text = assembly(&module(NOT_FOLDING), &Request::new(level)).unwrap();
         text.lines().filter(|line| line.trim_start().starts_with("eor")).count()
     };
-    assert!(xors(Level::O2) >= 8, "-O2 kept the loop: the unroll repays 6 clk a byte");
+    assert!(xors(Level::O2) < 8, "-O2 copied the 16 trips out for a clock a byte");
     assert!(xors(Level::Os) < 8, "-Os copied the 16 trips out");
 }
 

@@ -1,34 +1,32 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$f64_3ff0000000000000 = internal constant [8 x i8] c"\00\00\00\00\00\00\F0?"
 @$f64_4000000000000000 = internal constant [8 x i8] c"\00\00\00\00\00\00\00@"
 @$f64_408f400000000000 = internal constant [8 x i8] c"\00\00\00\00\00@\8F@"
 @$f64_3fe0000000000000 = internal constant [8 x i8] c"\00\00\00\00\00\00\E0?"
-@$f64_c1e0000000200000 = internal constant [8 x i8] c"\00\00 \00\00\00\E0\C1"
-@$f64_41e0000000000000 = internal constant [8 x i8] c"\00\00\00\00\00\00\E0A"
 @$f64_3dd25868f4deae16 = internal constant [8 x i8] c"\16\AE\DE\F4hX\D2="
 @$f64_46391ace3d05aef4 = internal constant [8 x i8] c"\F4\AE\05=\CE\1A9F"
 @$f64_400921fb54442d18 = internal constant [8 x i8] c"\18-DT\FB!\09@"
 @$f64_40f5180000000000 = internal constant [8 x i8] c"\00\00\00\00\00\18\F5@"
-@$str11 = internal constant [11 x i8] c"\08\00\04\00\04\00: g \00"
-@$str12 = internal constant [20 x i8] c"\08\00\0D\00\0D\00 m/s2, orbit \00"
-@$str13 = internal constant [18 x i8] c"\08\00\0B\00\0B\00 m/s, year \00"
-@$str14 = internal constant [12 x i8] c"\08\00\05\00\05\00 days\00"
-@$str15 = internal constant [14 x i8] c"\08\00\07\00\07\00Mercury\00"
+@$str9 = internal constant [11 x i8] c"\08\00\04\00\04\00: g \00"
+@$str10 = internal constant [20 x i8] c"\08\00\0D\00\0D\00 m/s2, orbit \00"
+@$str11 = internal constant [18 x i8] c"\08\00\0B\00\0B\00 m/s, year \00"
+@$str12 = internal constant [12 x i8] c"\08\00\05\00\05\00 days\00"
+@$str13 = internal constant [14 x i8] c"\08\00\07\00\07\00Mercury\00"
 @$f64_44d179b07057cf97 = internal constant [8 x i8] c"\97\CFWp\B0y\D1D"
 @$f64_41429d0a00000000 = internal constant [8 x i8] c"\00\00\00\00\0A\9DBA"
 @$f64_422af768f3000000 = internal constant [8 x i8] c"\00\00\00\F3h\F7*B"
-@$str19 = internal constant [12 x i8] c"\08\00\05\00\05\00Earth\00"
+@$str17 = internal constant [12 x i8] c"\08\00\05\00\05\00Earth\00"
 @$f64_4513c27b13272fb6 = internal constant [8 x i8] c"\B6/'\13{\C2\13E"
 @$f64_41584dae00000000 = internal constant [8 x i8] c"\00\00\00\00\AEMXA"
 @$f64_42416a6d6c000000 = internal constant [8 x i8] c"\00\00\00lmjAB"
-@$str23 = internal constant [14 x i8] c"\08\00\07\00\07\00Jupiter\00"
+@$str21 = internal constant [14 x i8] c"\08\00\07\00\07\00Jupiter\00"
 @$f64_459887f488aced67 = internal constant [8 x i8] c"g\ED\AC\88\F4\87\98E"
 @$f64_4190ab0760000000 = internal constant [8 x i8] c"\00\00\00`\07\AB\90A"
 @$f64_4266a846e9200000 = internal constant [8 x i8] c"\00\00 \E9F\A8fB"
-@$str27 = internal constant [9 x i8] c"\08\00\02\00\02\00G \00"
-@$str28 = internal constant [13 x i8] c"\08\00\06\00\06\00, sun \00"
-@$str29 = internal constant [24 x i8] c"\08\00\11\00\11\00 kg, one part in \00"
+@$str25 = internal constant [9 x i8] c"\08\00\02\00\02\00G \00"
+@$str26 = internal constant [13 x i8] c"\08\00\06\00\06\00, sun \00"
+@$str27 = internal constant [24 x i8] c"\08\00\11\00\11\00 kg, one part in \00"
 @$f32_41ac0000 = internal constant [4 x i8] c"\00\00\ACA"
 @$f32_41ae0000 = internal constant [4 x i8] c"\00\00\AEA"
 @$f32_404ccccd = internal constant [4 x i8] c"\CD\CCL@"
@@ -37,13 +35,11 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @$f32_40800000 = internal constant [4 x i8] c"\00\00\80@"
 @$f32_42c80000 = internal constant [4 x i8] c"\00\00\C8B"
 @$f32_3f000000 = internal constant [4 x i8] c"\00\00\00?"
-@$f32_cf000000 = internal constant [4 x i8] c"\00\00\00\CF"
-@$f32_4f000000 = internal constant [4 x i8] c"\00\00\00O"
-@$str40 = internal constant [24 x i8] c"\08\00\11\00\11\00thermometer mean \00"
-@$str41 = internal constant [17 x i8] c"\08\00\0A\00\0A\00 C, first \00"
-@$str42 = internal constant [14 x i8] c"\08\00\07\00\07\00, zero \00"
+@$str36 = internal constant [24 x i8] c"\08\00\11\00\11\00thermometer mean \00"
+@$str37 = internal constant [17 x i8] c"\08\00\0A\00\0A\00 C, first \00"
+@$str38 = internal constant [14 x i8] c"\08\00\07\00\07\00, zero \00"
 
-define internal cc 1005 double @root(double %0) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 double @root(double %0) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = alloca i16
   %2 = alloca i16
@@ -96,35 +92,30 @@ b8:
   ret double %20
 }
 
-define internal cc 1005 double @tidy(double %0) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 double @tidy(double %0) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = load double, ptr @$f64_408f400000000000, !tbaa !2
   %2 = fmul double %0, %1
   %3 = load double, ptr @$f64_3fe0000000000000, !tbaa !2
   %4 = fadd double %2, %3
-  %5 = load double, ptr @$f64_c1e0000000200000, !tbaa !2
-  %6 = load double, ptr @$f64_41e0000000000000, !tbaa !2
-  %7 = fcmp ogt double %4, %5
-  %8 = zext i1 %7 to i8
-  %9 = fcmp olt double %4, %6
-  %10 = zext i1 %9 to i8
-  %11 = and i8 %8, %10
-  %12 = icmp ne i8 %11, 0
-  br i1 %12, label %b2, label %b3
+  %5 = call { i32, i1 } @llvm.experimental.fptosi.checked.i32.f64(double %4)
+  %6 = extractvalue { i32, i1 } %5, 0
+  %7 = extractvalue { i32, i1 } %5, 1
+  %8 = icmp ne i1 %7, false
+  br i1 %8, label %b3, label %b2, !prof !10
 
 b2:
-  %13 = fptosi double %4 to i32
-  %14 = sitofp i32 %13 to double
-  %15 = load double, ptr @$f64_408f400000000000, !tbaa !2
-  %16 = fdiv double %14, %15
-  ret double %16
-
-b3:
   call cc 1005 addrspace(1) void @N$ECNV()
   unreachable
+
+b3:
+  %9 = sitofp i32 %6 to double
+  %10 = load double, ptr @$f64_408f400000000000, !tbaa !2
+  %11 = fdiv double %9, %10
+  ret double %11
 }
 
-define internal cc 1005 void @report(ptr addrspace(1) nonnull dereferenceable(26) readonly noalias nocapture %0) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 void @report(ptr addrspace(1) nonnull dereferenceable(26) readonly noalias nocapture %0) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = alloca double
   %2 = alloca double
@@ -176,25 +167,25 @@ b1:
   store double %41, ptr %1, !tbaa !2
   %42 = load ptr, ptr addrspace(1) %0
   call cc 1005 addrspace(1) void @N$PS(ptr %42)
-  %43 = getelementptr i8, ptr @$str11, i16 6
+  %43 = getelementptr i8, ptr @$str9, i16 6
   call cc 1005 addrspace(1) void @N$PS(ptr %43)
   %44 = load double, ptr %6, !tbaa !2
   call cc 1005 addrspace(1) void @N$PR8(double %44)
-  %45 = getelementptr i8, ptr @$str12, i16 6
+  %45 = getelementptr i8, ptr @$str10, i16 6
   call cc 1005 addrspace(1) void @N$PS(ptr %45)
   %46 = load double, ptr %3, !tbaa !2
   call cc 1005 addrspace(1) void @N$PR8(double %46)
-  %47 = getelementptr i8, ptr @$str13, i16 6
+  %47 = getelementptr i8, ptr @$str11, i16 6
   call cc 1005 addrspace(1) void @N$PS(ptr %47)
   %48 = load double, ptr %1, !tbaa !2
   call cc 1005 addrspace(1) void @N$PR8(double %48)
-  %49 = getelementptr i8, ptr @$str14, i16 6
+  %49 = getelementptr i8, ptr @$str12, i16 6
   call cc 1005 addrspace(1) void @N$PS(ptr %49)
   call cc 1005 addrspace(1) void @N$PN()
   ret void
 }
 
-define internal cc 1005 i16 @main() addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i16 @main() addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %0 = alloca float
   %1 = alloca i16
@@ -208,7 +199,7 @@ b1:
   %9 = alloca [78 x i8]
   store i16 3, ptr %7, !tbaa !2
   store i16 3, ptr %8, !tbaa !2
-  %10 = getelementptr i8, ptr @$str15, i16 6
+  %10 = getelementptr i8, ptr @$str13, i16 6
   %11 = load double, ptr @$f64_44d179b07057cf97, !tbaa !2
   %12 = load double, ptr @$f64_41429d0a00000000, !tbaa !2
   %13 = load double, ptr @$f64_422af768f3000000, !tbaa !2
@@ -223,7 +214,7 @@ b1:
   %19 = getelementptr inbounds [26 x i8], ptr %9, i16 0
   %20 = getelementptr inbounds i8, ptr %19, i16 18
   store double %13, ptr %20, !tbaa !2
-  %21 = getelementptr i8, ptr @$str19, i16 6
+  %21 = getelementptr i8, ptr @$str17, i16 6
   %22 = load double, ptr @$f64_4513c27b13272fb6, !tbaa !2
   %23 = load double, ptr @$f64_41584dae00000000, !tbaa !2
   %24 = load double, ptr @$f64_42416a6d6c000000, !tbaa !2
@@ -238,7 +229,7 @@ b1:
   %30 = getelementptr inbounds [26 x i8], ptr %9, i16 1
   %31 = getelementptr inbounds i8, ptr %30, i16 18
   store double %24, ptr %31, !tbaa !2
-  %32 = getelementptr i8, ptr @$str23, i16 6
+  %32 = getelementptr i8, ptr @$str21, i16 6
   %33 = load double, ptr @$f64_459887f488aced67, !tbaa !2
   %34 = load double, ptr @$f64_4190ab0760000000, !tbaa !2
   %35 = load double, ptr @$f64_4266a846e9200000, !tbaa !2
@@ -275,15 +266,15 @@ b4:
   br label %b2
 
 b5:
-  %50 = getelementptr i8, ptr @$str27, i16 6
+  %50 = getelementptr i8, ptr @$str25, i16 6
   call cc 1005 addrspace(1) void @N$PS(ptr %50)
   %51 = load double, ptr @$f64_3dd25868f4deae16, !tbaa !2
   call cc 1005 addrspace(1) void @N$PR8(double %51)
-  %52 = getelementptr i8, ptr @$str28, i16 6
+  %52 = getelementptr i8, ptr @$str26, i16 6
   call cc 1005 addrspace(1) void @N$PS(ptr %52)
   %53 = load double, ptr @$f64_46391ace3d05aef4, !tbaa !2
   call cc 1005 addrspace(1) void @N$PR8(double %53)
-  %54 = getelementptr i8, ptr @$str29, i16 6
+  %54 = getelementptr i8, ptr @$str27, i16 6
   call cc 1005 addrspace(1) void @N$PS(ptr %54)
   %55 = load double, ptr @$f64_46391ace3d05aef4, !tbaa !2
   %56 = load double, ptr @$f64_3ff0000000000000, !tbaa !2
@@ -338,53 +329,50 @@ b9:
   %81 = fmul float %79, %80
   %82 = load float, ptr @$f32_3f000000, !tbaa !2
   %83 = fadd float %81, %82
-  %84 = load float, ptr @$f32_cf000000, !tbaa !2
-  %85 = load float, ptr @$f32_4f000000, !tbaa !2
-  %86 = fcmp oge float %83, %84
-  %87 = zext i1 %86 to i8
-  %88 = fcmp olt float %83, %85
-  %89 = zext i1 %88 to i8
-  %90 = and i8 %87, %89
-  %91 = icmp ne i8 %90, 0
-  br i1 %91, label %b10, label %b11
+  %84 = call { i32, i1 } @llvm.experimental.fptosi.checked.i32.f32(float %83)
+  %85 = extractvalue { i32, i1 } %84, 0
+  %86 = extractvalue { i32, i1 } %84, 1
+  %87 = icmp ne i1 %86, false
+  br i1 %87, label %b11, label %b10, !prof !10
 
 b10:
-  %92 = fptosi float %83 to i32
-  %93 = sitofp i32 %92 to float
-  %94 = load float, ptr @$f32_42c80000, !tbaa !2
-  %95 = fdiv float %93, %94
-  store float %95, ptr %0, !tbaa !2
-  %96 = getelementptr i8, ptr @$str40, i16 6
-  call cc 1005 addrspace(1) void @N$PS(ptr %96)
-  %97 = load float, ptr %0, !tbaa !2
-  call cc 1005 addrspace(1) void @N$PR4(float %97)
-  %98 = getelementptr i8, ptr @$str41, i16 6
-  call cc 1005 addrspace(1) void @N$PS(ptr %98)
-  %99 = getelementptr inbounds float, ptr %5, i16 0
-  %100 = load float, ptr %99, !tbaa !2
-  call cc 1005 addrspace(1) void @N$PR4(float %100)
-  %101 = getelementptr i8, ptr @$str42, i16 6
-  call cc 1005 addrspace(1) void @N$PS(ptr %101)
-  %102 = load float, ptr %2, !tbaa !2
-  %103 = load float, ptr @$f32_00000000, !tbaa !2
-  %104 = fmul float %102, %103
-  call cc 1005 addrspace(1) void @N$PR4(float %104)
-  call cc 1005 addrspace(1) void @N$PN()
-  %105 = getelementptr inbounds [26 x i8], ptr %9, i16 0
-  %106 = load ptr, ptr %105, !tbaa !2
-  call cc 1005 addrspace(1) void @N$BDRP(ptr %106)
-  %107 = getelementptr inbounds [26 x i8], ptr %9, i16 1
-  %108 = load ptr, ptr %107, !tbaa !2
-  call cc 1005 addrspace(1) void @N$BDRP(ptr %108)
-  %109 = getelementptr inbounds [26 x i8], ptr %9, i16 2
-  %110 = load ptr, ptr %109, !tbaa !2
-  call cc 1005 addrspace(1) void @N$BDRP(ptr %110)
-  ret i16 0
-
-b11:
   call cc 1005 addrspace(1) void @N$ECNV()
   unreachable
+
+b11:
+  %88 = sitofp i32 %85 to float
+  %89 = load float, ptr @$f32_42c80000, !tbaa !2
+  %90 = fdiv float %88, %89
+  store float %90, ptr %0, !tbaa !2
+  %91 = getelementptr i8, ptr @$str36, i16 6
+  call cc 1005 addrspace(1) void @N$PS(ptr %91)
+  %92 = load float, ptr %0, !tbaa !2
+  call cc 1005 addrspace(1) void @N$PR4(float %92)
+  %93 = getelementptr i8, ptr @$str37, i16 6
+  call cc 1005 addrspace(1) void @N$PS(ptr %93)
+  %94 = getelementptr inbounds float, ptr %5, i16 0
+  %95 = load float, ptr %94, !tbaa !2
+  call cc 1005 addrspace(1) void @N$PR4(float %95)
+  %96 = getelementptr i8, ptr @$str38, i16 6
+  call cc 1005 addrspace(1) void @N$PS(ptr %96)
+  %97 = load float, ptr %2, !tbaa !2
+  %98 = load float, ptr @$f32_00000000, !tbaa !2
+  %99 = fmul float %97, %98
+  call cc 1005 addrspace(1) void @N$PR4(float %99)
+  call cc 1005 addrspace(1) void @N$PN()
+  %100 = getelementptr inbounds [26 x i8], ptr %9, i16 0
+  %101 = load ptr, ptr %100, !tbaa !2
+  call cc 1005 addrspace(1) void @N$BDRP(ptr %101)
+  %102 = getelementptr inbounds [26 x i8], ptr %9, i16 1
+  %103 = load ptr, ptr %102, !tbaa !2
+  call cc 1005 addrspace(1) void @N$BDRP(ptr %103)
+  %104 = getelementptr inbounds [26 x i8], ptr %9, i16 2
+  %105 = load ptr, ptr %104, !tbaa !2
+  call cc 1005 addrspace(1) void @N$BDRP(ptr %105)
+  ret i16 0
 }
+
+declare { i32, i1 } @llvm.experimental.fptosi.checked.i32.f64(double) nocallback nofree nosync nounwind speculatable willreturn memory(none)
 
 declare cc 1005 void @N$ECNV() addrspace(1) noreturn memory(inaccessiblemem: readwrite)
 
@@ -394,12 +382,20 @@ declare cc 1005 void @N$PR8(double) addrspace(1) memory(inaccessiblemem: readwri
 
 declare cc 1005 void @N$PN() addrspace(1) memory(inaccessiblemem: readwrite)
 
+declare { i32, i1 } @llvm.experimental.fptosi.checked.i32.f32(float) nocallback nofree nosync nounwind speculatable willreturn memory(none)
+
 declare cc 1005 void @N$PR4(float) addrspace(1) memory(inaccessiblemem: readwrite)
 
 declare cc 1005 void @N$BDRP(ptr) addrspace(1)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}
