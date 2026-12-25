@@ -1,4 +1,4 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$str1 = internal constant [9 x i8] c"\08\00\02\00\02\00: \00"
 @$str2 = internal constant [12 x i8] c"\08\00\05\00\05\00hello\00"
@@ -12,7 +12,7 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @$str10 = internal constant [22 x i8] c"\08\00\0F\00\0F\00ada sorts first\00"
 @$str11 = internal constant [12 x i8] c"\08\00\05\00\05\00reset\00"
 
-define internal cc 1005 ptr @shout(ptr %0) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 ptr @shout(ptr %0) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = alloca i8
   %2 = alloca i8
@@ -40,7 +40,7 @@ b3:
   %14 = getelementptr i8, ptr %12, i16 -4
   %15 = load i16, ptr %14
   %16 = icmp ult i16 %13, %15
-  br i1 %16, label %b5, label %b6
+  br i1 %16, label %b6, label %b5, !prof !11
 
 b4:
   %17 = load ptr, ptr %4, !tbaa !2
@@ -52,6 +52,10 @@ b4:
   ret ptr %17
 
 b5:
+  call cc 1005 addrspace(1) void @N$EBND()
+  unreachable
+
+b6:
   %20 = getelementptr inbounds i8, ptr %12, i16 %13
   %21 = load i8, ptr %20
   store i8 %21, ptr %2, !tbaa !2
@@ -61,10 +65,6 @@ b5:
   store i8 %24, ptr %1, !tbaa !2
   br i1 %23, label %b11, label %b10
 
-b6:
-  call cc 1005 addrspace(1) void @N$EBND()
-  unreachable
-
 b7:
   %25 = load ptr, ptr %4, !tbaa !2
   %26 = call cc 1005 addrspace(1) ptr @N$BRES(ptr %25, i16 0, i16 1)
@@ -73,7 +73,7 @@ b7:
   %28 = getelementptr i8, ptr %26, i16 -4
   %29 = load i16, ptr %28
   %30 = icmp ult i16 %27, %29
-  br i1 %30, label %b12, label %b13
+  br i1 %30, label %b12, label %b5, !prof !11
 
 b8:
   br label %b9
@@ -85,7 +85,7 @@ b9:
   br label %b2
 
 b10:
-  %33 = load i8, ptr %1, !tbaa !2, !range !5
+  %33 = load i8, ptr %1, !tbaa !2, !range !9
   %34 = icmp ne i8 %33, 0
   br i1 %34, label %b7, label %b8
 
@@ -103,13 +103,9 @@ b12:
   %41 = trunc i16 %40 to i8
   store i8 %41, ptr %37
   br label %b9
-
-b13:
-  call cc 1005 addrspace(1) void @N$EBND()
-  unreachable
 }
 
-define internal cc 1005 ptr @label(ptr %0, i16 %1) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 ptr @label(ptr %0, i16 %1) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %2 = alloca ptr
   store ptr %0, ptr %2, !tbaa !2
@@ -125,7 +121,7 @@ b1:
   ret ptr %5
 }
 
-define internal cc 1005 i16 @main() addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i16 @main() addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %0 = alloca [8 x i8]
   %1 = alloca [8 x i8]
@@ -221,8 +217,6 @@ b4:
   call cc 1005 addrspace(1) void @N$BDRP(ptr %50)
   %51 = load ptr, ptr %4, !tbaa !2
   call cc 1005 addrspace(1) void @N$BDRP(ptr %51)
-  %52 = load ptr, ptr %5, !tbaa !2
-  call cc 1005 addrspace(1) void @N$BDRP(ptr %52)
   ret i16 0
 }
 
@@ -253,8 +247,14 @@ declare cc 1005 void @N$PU2(i16) addrspace(1) memory(inaccessiblemem: readwrite)
 declare cc 1005 i8 @N$VCMP(ptr addrspace(1), ptr addrspace(1)) addrspace(1) memory(read)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
-!5 = !{i8 0, i8 2}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{i8 0, i8 2}
+!10 = !{!"branch_weights", i32 1, i32 1048575}
+!11 = !{!"branch_weights", i32 1048575, i32 1}

@@ -1,17 +1,17 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$data = internal global [8 x i8] zeroinitializer
-@$qb$statementTable = internal constant [224 x i8] c"\01\00\00\00\01\00\00\00\01\00\00\00\00\00\01\00\00\00\03\00\00\00\02\00\00\00\00\00\01\00\00\00\07\00\00\00\0D\00\00\00\00\00\01\00\00\00\0B\00\00\00\18\00\00\00\00\00\01\00\00\00\0C\00\00\00\1C\00\00\00\00\00\01\00\00\00\08\00\00\00 \00\00\00\00\00\01\00\00\00\10\00\00\00+\00\00\00\00\00\01\00\00\00\14\00\00\006\00\00\00\00\00\01\00\00\00\15\00\00\00:\00\00\00\00\00\01\00\00\00\11\00\00\00>\00\00\00\00\00\01\00\00\00\16\00\00\00@\00\00\00\00\00\01\00\00\00\19\00\00\00N\00\00\00\00\00\01\00\00\00\1A\00\00\00P\00\00\00\00\00\01\00\00\00\02\00\00\00Q\00\00\00\00\00\01\00\00\00\1C\00\00\00W\00\00\00\00\00\01\00\00\00\1D\00\00\00X\00\00\00\00\00"
-@"I%" = internal global [2 x i8] zeroinitializer
-@"X#" = internal global [8 x i8] zeroinitializer
+@$qb$statementTable = internal constant [224 x i8] c"\01\00\00\00\01\00\00\00\01\00\00\00\00\00\01\00\00\00\03\00\00\00\02\00\00\00\00\00\01\00\00\00\07\00\00\00\0D\00\00\00\00\00\01\00\00\00\0B\00\00\00\18\00\00\00\00\00\01\00\00\00\0C\00\00\00\1C\00\00\00\00\00\01\00\00\00\08\00\00\00 \00\00\00\00\00\01\00\00\00\10\00\00\00+\00\00\00\00\00\01\00\00\00\14\00\00\006\00\00\00\00\00\01\00\00\00\15\00\00\00:\00\00\00\00\00\01\00\00\00\11\00\00\00>\00\00\00\00\00\01\00\00\00\16\00\00\00A\00\00\00\00\00\01\00\00\00\19\00\00\00O\00\00\00\00\00\01\00\00\00\1A\00\00\00Q\00\00\00\00\00\01\00\00\00\02\00\00\00R\00\00\00\00\00\01\00\00\00\1C\00\00\00X\00\00\00\00\00\01\00\00\00\1D\00\00\00Y\00\00\00\00\00"
+@"I%" = internal global [1 x i16] zeroinitializer, align 1
+@"X#" = internal global [1 x double] zeroinitializer, align 1
 @$float3 = internal constant [8 x i8] c"\00\00\00\00\00L\DD@"
 @$arguments$6 = internal global [10 x i8] zeroinitializer
 @$float5 = internal constant [8 x i8] c"\F5:\B7\D0,.\D6@"
 @$string6 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\03\00", ptr getelementptr (i8, ptr @$string6, i16 4), [4 x i8] c"exp\00" }>
-@"Y#" = internal global [8 x i8] zeroinitializer
+@"Y#" = internal global [1 x double] zeroinitializer, align 1
 @$float7 = internal constant [4 x i8] zeroinitializer
 @$string8 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\03\00", ptr getelementptr (i8, ptr @$string8, i16 4), [4 x i8] c"log\00" }>
-@"S!" = internal global [4 x i8] zeroinitializer
+@"S!" = internal global [1 x float] zeroinitializer, align 1
 @$float9 = internal constant [4 x i8] c"\F9\02\15P"
 @$string10 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\03\00", ptr getelementptr (i8, ptr @$string10, i16 4), [4 x i8] c"sin\00" }>
 @$float11 = internal constant [4 x i8] c"\00\00\00O"
@@ -20,7 +20,7 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @$QB$ACTIVE = internal global i16 0
 @$QB$ERL = internal global i16 0
 
-define internal cc 1000 void @__main() addrspace(1) noinline "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
+define internal cc 1000 void @__main() addrspace(1) norecurse noinline runtimeframe "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
 frame:
   %site = alloca i16
   call addrspace(1) void @llrm.qb.frame(ptr %site)
@@ -34,7 +34,7 @@ b1:
 b2:
   store i16 7, ptr %site
   invoke cc 1000 addrspace(1) void @llrm.qb.B$PSSD(ptr @$string13)
-          to label %62 unwind label %landing
+          to label %63 unwind label %landing
 
 b3:
   store i16 1, ptr @"I%", !tbaa !2
@@ -70,7 +70,7 @@ b7:
   %14 = fmul double %10, %13
   %15 = load double, ptr @$float5, !tbaa !2
   %16 = fcmp oge double %14, %15
-  br i1 %16, label %b9, label %b10
+  br i1 %16, label %b9, label %b10, !prof !9
 
 b8:
   store i16 0, ptr @"I%", !tbaa !2
@@ -83,7 +83,7 @@ b8:
 b9:
   store i16 0, ptr %site
   invoke cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 6)
-          to label %71 unwind label %landing
+          to label %72 unwind label %landing
 
 b10:
   %19 = call double @llvm.exp.f64(double %14)
@@ -94,7 +94,7 @@ b10:
 b11:
   store i16 1, ptr %site
   invoke cc 1000 addrspace(1) void @llrm.qb.B$PSSD(ptr @$string6)
-          to label %68 unwind label %landing
+          to label %69 unwind label %landing
 
 b12:
   %21 = load i16, ptr @"I%", !tbaa !2
@@ -134,73 +134,74 @@ b16:
   %41 = sitofp i16 %40 to float
   %42 = load float, ptr @$float7, !tbaa !2
   %43 = fcmp ole float %41, %42
-  br i1 %43, label %b18, label %b19
+  br i1 %43, label %b18, label %b19, !prof !9
 
 b17:
   %44 = load float, ptr @$float9, !tbaa !2
-  store float %44, ptr @"S!", !tbaa !2
+  %45 = fpround float %44 to float
+  store float %45, ptr @"S!", !tbaa !2
   br label %b22
 
 b18:
   store i16 2, ptr %site
   invoke cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5)
-          to label %75 unwind label %landing
+          to label %76 unwind label %landing
 
 b19:
-  %45 = call float @llvm.log.f32(float %41)
-  %46 = fpext float %45 to double
-  %47 = fpround double %46 to double
-  store double %47, ptr @"Y#", !tbaa !2
+  %46 = call float @llvm.log.f32(float %41)
+  %47 = fpext float %46 to double
+  %48 = fpround double %47 to double
+  store double %48, ptr @"Y#", !tbaa !2
   br label %b20
 
 b20:
   store i16 3, ptr %site
   invoke cc 1000 addrspace(1) void @llrm.qb.B$PSSD(ptr @$string8)
-          to label %72 unwind label %landing
+          to label %73 unwind label %landing
 
 b21:
-  %48 = load i16, ptr @"I%", !tbaa !2
-  %49 = getelementptr i8, ptr @$data, i16 6
-  %50 = load i16, ptr %49, !tbaa !2
-  %51 = add nsw i16 %48, %50
-  store i16 %51, ptr @"I%", !tbaa !2
+  %49 = load i16, ptr @"I%", !tbaa !2
+  %50 = getelementptr i8, ptr @$data, i16 6
+  %51 = load i16, ptr %50, !tbaa !2
+  %52 = add nsw i16 %49, %51
+  store i16 %52, ptr @"I%", !tbaa !2
   br label %b13
 
 b22:
   store i16 4, ptr %site
   invoke cc 1000 addrspace(1) void @llrm.qb.B$PSSD(ptr @$string10)
-          to label %76 unwind label %landing
+          to label %77 unwind label %landing
 
 b23:
   store i16 4, ptr %site
   invoke cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 5)
-          to label %87 unwind label %landing
+          to label %88 unwind label %landing
 
 b24:
-  %52 = call float @llvm.sin.f32(float %82)
-  %53 = fpround float %52 to float
-  %54 = getelementptr i8, ptr @$arguments$6, i16 6
-  store float %53, ptr %54, !tbaa !2
+  %53 = call float @llvm.sin.f32(float %83)
+  %54 = fpround float %53 to float
   %55 = getelementptr i8, ptr @$arguments$6, i16 6
-  %56 = load float, ptr %55, !tbaa !2
+  store float %54, ptr %55, !tbaa !2
+  %56 = getelementptr i8, ptr @$arguments$6, i16 6
+  %57 = load float, ptr %56, !tbaa !2
   store i16 4, ptr %site
-  invoke cc 1000 addrspace(1) void @llrm.qb.B$PER4(float %56)
-          to label %86 unwind label %landing
+  invoke cc 1000 addrspace(1) void @llrm.qb.B$PER4(float %57)
+          to label %87 unwind label %landing
 
 b25:
   store i16 5, ptr %site
   invoke cc 1000 addrspace(1) void @llrm.qb.B$PESD(ptr @$string12)
-          to label %88 unwind label %landing
+          to label %89 unwind label %landing
 
 b26:
   store i16 6, ptr %site
   invoke cc 1000 addrspace(1) void @llrm.qb.B$CEND()
-          to label %89 unwind label %landing
+          to label %90 unwind label %landing
 
 b28:
   store i16 8, ptr %site
   invoke cc 1000 addrspace(1) void @llrm.qb.B$SERR(i16 20)
-          to label %90 unwind label %landing
+          to label %91 unwind label %landing
 
 b29:
   ret void
@@ -209,17 +210,17 @@ landing:
   %landed = landingpad { ptr, i32 }
           catch ptr null
   call cc 1000 addrspace(1) void @llrm.qb.onerror(i1 false)
-  %57 = extractvalue { ptr, i32 } %landed, 1
-  %58 = trunc i32 %57 to i16
-  %resumed = call addrspace(1) i16 @__main$handler(i16 %58, i16 0)
-  switch i16 %resumed, label %61 [
+  %58 = extractvalue { ptr, i32 } %landed, 1
+  %59 = trunc i32 %58 to i16
+  %resumed = call addrspace(1) i16 @__main$handler(i16 %59, i16 0)
+  switch i16 %resumed, label %62 [
     i16 0, label %again
     i16 1, label %next
   ]
 
 again:
-  %59 = load i16, ptr %site
-  switch i16 %59, label %91 [
+  %60 = load i16, ptr %site
+  switch i16 %60, label %92 [
     i16 0, label %b7
     i16 1, label %b11
     i16 2, label %b16
@@ -232,8 +233,8 @@ again:
   ]
 
 next:
-  %60 = load i16, ptr %site
-  switch i16 %60, label %92 [
+  %61 = load i16, ptr %site
+  switch i16 %61, label %93 [
     i16 0, label %b11
     i16 1, label %b12
     i16 2, label %b20
@@ -245,77 +246,74 @@ next:
     i16 8, label %b29
   ]
 
-61:
+62:
   unreachable
 
-62:
+63:
   store i16 7, ptr %site
-  %63 = invoke cc 1000 addrspace(1) i16 @llrm.qb.B$FERR()
-          to label %64 unwind label %landing
-
-64:
-  store i16 7, ptr %site
-  invoke cc 1000 addrspace(1) void @llrm.qb.B$PSI2(i16 %63)
+  %64 = invoke cc 1000 addrspace(1) i16 @llrm.qb.B$FERR()
           to label %65 unwind label %landing
 
 65:
-  %erl = load i16, ptr @$QB$ERL
-  %66 = zext i16 %erl to i32
   store i16 7, ptr %site
-  invoke cc 1000 addrspace(1) void @llrm.qb.B$PEI4(i32 %66)
-          to label %67 unwind label %landing
+  invoke cc 1000 addrspace(1) void @llrm.qb.B$PSI2(i16 %64)
+          to label %66 unwind label %landing
 
-67:
-  br label %b28
+66:
+  %erl = load i16, ptr @$QB$ERL
+  %67 = zext i16 %erl to i32
+  store i16 7, ptr %site
+  invoke cc 1000 addrspace(1) void @llrm.qb.B$PEI4(i32 %67)
+          to label %68 unwind label %landing
 
 68:
-  %69 = load i16, ptr @"I%", !tbaa !2
-  store i16 1, ptr %site
-  invoke cc 1000 addrspace(1) void @llrm.qb.B$PEI2(i16 %69)
-          to label %70 unwind label %landing
+  br label %b28
 
-70:
-  br label %b12
+69:
+  %70 = load i16, ptr @"I%", !tbaa !2
+  store i16 1, ptr %site
+  invoke cc 1000 addrspace(1) void @llrm.qb.B$PEI2(i16 %70)
+          to label %71 unwind label %landing
 
 71:
-  unreachable
+  br label %b12
 
 72:
-  %73 = load i16, ptr @"I%", !tbaa !2
-  store i16 3, ptr %site
-  invoke cc 1000 addrspace(1) void @llrm.qb.B$PEI2(i16 %73)
-          to label %74 unwind label %landing
+  unreachable
 
-74:
-  br label %b21
+73:
+  %74 = load i16, ptr @"I%", !tbaa !2
+  store i16 3, ptr %site
+  invoke cc 1000 addrspace(1) void @llrm.qb.B$PEI2(i16 %74)
+          to label %75 unwind label %landing
 
 75:
-  unreachable
+  br label %b21
 
 76:
-  %77 = load float, ptr @"S!", !tbaa !2
-  %78 = getelementptr i8, ptr @$arguments$6, i16 4
-  store i16 1000, ptr %78, !tbaa !2
-  %79 = getelementptr i8, ptr @$arguments$6, i16 4
-  %80 = load i16, ptr %79, !tbaa !2
-  %81 = sitofp i16 %80 to float
-  %82 = fmul float %77, %81
-  %83 = call float @llvm.fabs.f32(float %82)
-  %84 = load float, ptr @$float11, !tbaa !2
-  %85 = fcmp ogt float %83, %84
-  br i1 %85, label %b23, label %b24
+  unreachable
 
-86:
-  br label %b25
+77:
+  %78 = load float, ptr @"S!", !tbaa !2
+  %79 = getelementptr i8, ptr @$arguments$6, i16 4
+  store i16 1000, ptr %79, !tbaa !2
+  %80 = getelementptr i8, ptr @$arguments$6, i16 4
+  %81 = load i16, ptr %80, !tbaa !2
+  %82 = sitofp i16 %81 to float
+  %83 = fmul float %78, %82
+  %84 = call float @llvm.fabs.f32(float %83)
+  %85 = load float, ptr @$float11, !tbaa !2
+  %86 = fcmp ogt float %84, %85
+  br i1 %86, label %b23, label %b24, !prof !9
 
 87:
-  unreachable
+  br label %b25
 
 88:
-  br label %b26
+  unreachable
 
 89:
-  unreachable
+  br label %b26
 
 90:
   unreachable
@@ -324,6 +322,9 @@ next:
   unreachable
 
 92:
+  unreachable
+
+93:
   unreachable
 }
 
@@ -386,7 +387,13 @@ declare cc 1000 void @llrm.qb.onerror(i1) addrspace(1) nounwind frame_bound
 declare cc 1000 void @llrm.qb.frame(ptr) addrspace(1) nounwind
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}

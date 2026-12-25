@@ -1,4 +1,4 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$str1 = internal constant [10 x i8] c"\08\00\03\00\03\00PX=\00"
 @$str2 = internal constant [10 x i8] c"\08\00\03\00\03\00PY=\00"
@@ -6,7 +6,7 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @$str4 = internal constant [10 x i8] c"\08\00\03\00\03\00VY=\00"
 @$str5 = internal constant [11 x i8] c"\08\00\04\00\04\00DONE\00"
 
-define internal cc 1005 i32 @nbody(i32 %0) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i32 @nbody(i32 %0) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = alloca i16
   %2 = alloca i16
@@ -240,25 +240,23 @@ b14:
   %148 = add i32 %147, 512
   store i32 %148, ptr %4, !tbaa !2
   %149 = load i32, ptr %4, !tbaa !2
-  %150 = sext i32 %149 to i64
-  %151 = sdiv i64 262144, %150
-  %152 = trunc i64 %151 to i32
-  store i32 %152, ptr %3, !tbaa !2
-  %153 = load i32, ptr %7, !tbaa !2
-  %154 = load i32, ptr %5, !tbaa !2
-  %155 = load i32, ptr %3, !tbaa !2
-  %156 = call i32 @llvm.smul.fix.i32(i32 %154, i32 %155, i32 9)
-  %157 = add i32 %153, %156
-  store i32 %157, ptr %7, !tbaa !2
-  %158 = getelementptr inbounds i8, ptr %7, i16 4
+  %150 = sdiv i32 262144, %149
+  store i32 %150, ptr %3, !tbaa !2
+  %151 = load i32, ptr %7, !tbaa !2
+  %152 = load i32, ptr %5, !tbaa !2
+  %153 = load i32, ptr %3, !tbaa !2
+  %154 = call i32 @llvm.smul.fix.i32(i32 %152, i32 %153, i32 9)
+  %155 = add i32 %151, %154
+  store i32 %155, ptr %7, !tbaa !2
+  %156 = getelementptr inbounds i8, ptr %7, i16 4
+  %157 = load i32, ptr %156, !tbaa !2
+  %158 = getelementptr inbounds i8, ptr %5, i16 4
   %159 = load i32, ptr %158, !tbaa !2
-  %160 = getelementptr inbounds i8, ptr %5, i16 4
-  %161 = load i32, ptr %160, !tbaa !2
-  %162 = load i32, ptr %3, !tbaa !2
-  %163 = call i32 @llvm.smul.fix.i32(i32 %161, i32 %162, i32 9)
-  %164 = add i32 %159, %163
-  %165 = getelementptr inbounds i8, ptr %7, i16 4
-  store i32 %164, ptr %165, !tbaa !2
+  %160 = load i32, ptr %3, !tbaa !2
+  %161 = call i32 @llvm.smul.fix.i32(i32 %159, i32 %160, i32 9)
+  %162 = add i32 %157, %161
+  %163 = getelementptr inbounds i8, ptr %7, i16 4
+  store i32 %162, ptr %163, !tbaa !2
   br label %b16
 
 b15:
@@ -268,112 +266,112 @@ b16:
   br label %b12
 
 b17:
-  %166 = load i16, ptr %2, !tbaa !2
-  %167 = icmp ult i16 %166, 6
-  br i1 %167, label %b18, label %b20
+  %164 = load i16, ptr %2, !tbaa !2
+  %165 = icmp ult i16 %164, 6
+  br i1 %165, label %b18, label %b20
 
 b18:
-  %168 = sub i16 %166, 0
-  %169 = getelementptr inbounds [16 x i8], ptr %13, i16 %168
-  %170 = load i32, ptr %169, !tbaa !2
-  %171 = sub i16 %166, 0
-  %172 = getelementptr inbounds [16 x i8], ptr %13, i16 %171
-  %173 = getelementptr inbounds i8, ptr %172, i16 8
-  %174 = load i32, ptr %173, !tbaa !2
-  %175 = add i32 %170, %174
-  %176 = sub i16 %166, 0
+  %166 = sub i16 %164, 0
+  %167 = getelementptr inbounds [16 x i8], ptr %13, i16 %166
+  %168 = load i32, ptr %167, !tbaa !2
+  %169 = sub i16 %164, 0
+  %170 = getelementptr inbounds [16 x i8], ptr %13, i16 %169
+  %171 = getelementptr inbounds i8, ptr %170, i16 8
+  %172 = load i32, ptr %171, !tbaa !2
+  %173 = add i32 %168, %172
+  %174 = sub i16 %164, 0
+  %175 = getelementptr inbounds [16 x i8], ptr %13, i16 %174
+  store i32 %173, ptr %175, !tbaa !2
+  %176 = sub i16 %164, 0
   %177 = getelementptr inbounds [16 x i8], ptr %13, i16 %176
-  store i32 %175, ptr %177, !tbaa !2
-  %178 = sub i16 %166, 0
-  %179 = getelementptr inbounds [16 x i8], ptr %13, i16 %178
-  %180 = getelementptr inbounds i8, ptr %179, i16 4
-  %181 = load i32, ptr %180, !tbaa !2
-  %182 = sub i16 %166, 0
-  %183 = getelementptr inbounds [16 x i8], ptr %13, i16 %182
-  %184 = getelementptr inbounds i8, ptr %183, i16 12
-  %185 = load i32, ptr %184, !tbaa !2
-  %186 = add i32 %181, %185
-  %187 = sub i16 %166, 0
-  %188 = getelementptr inbounds [16 x i8], ptr %13, i16 %187
-  %189 = getelementptr inbounds i8, ptr %188, i16 4
-  store i32 %186, ptr %189, !tbaa !2
+  %178 = getelementptr inbounds i8, ptr %177, i16 4
+  %179 = load i32, ptr %178, !tbaa !2
+  %180 = sub i16 %164, 0
+  %181 = getelementptr inbounds [16 x i8], ptr %13, i16 %180
+  %182 = getelementptr inbounds i8, ptr %181, i16 12
+  %183 = load i32, ptr %182, !tbaa !2
+  %184 = add i32 %179, %183
+  %185 = sub i16 %164, 0
+  %186 = getelementptr inbounds [16 x i8], ptr %13, i16 %185
+  %187 = getelementptr inbounds i8, ptr %186, i16 4
+  store i32 %184, ptr %187, !tbaa !2
   br label %b19
 
 b19:
-  %190 = load i16, ptr %2, !tbaa !2
-  %191 = add i16 %190, 1
-  store i16 %191, ptr %2, !tbaa !2
+  %188 = load i16, ptr %2, !tbaa !2
+  %189 = add i16 %188, 1
+  store i16 %189, ptr %2, !tbaa !2
   br label %b17
 
 b20:
   br label %b4
 
 b21:
-  %192 = load i16, ptr %1, !tbaa !2
-  %193 = icmp ult i16 %192, 6
-  br i1 %193, label %b22, label %b24
+  %190 = load i16, ptr %1, !tbaa !2
+  %191 = icmp ult i16 %190, 6
+  br i1 %191, label %b22, label %b24
 
 b22:
-  %194 = getelementptr i8, ptr @$str1, i16 6
-  call cc 1005 addrspace(1) void @N$PS(ptr %194)
-  %195 = sub i16 %192, 0
-  %196 = getelementptr inbounds [16 x i8], ptr %13, i16 %195
-  %197 = load i32, ptr %196, !tbaa !2
-  call cc 1005 addrspace(1) void @N$PQ4(i32 %197, i8 zeroext 9)
+  %192 = getelementptr i8, ptr @$str1, i16 6
+  call cc 1005 addrspace(1) void @N$PS(ptr %192)
+  %193 = sub i16 %190, 0
+  %194 = getelementptr inbounds [16 x i8], ptr %13, i16 %193
+  %195 = load i32, ptr %194, !tbaa !2
+  call cc 1005 addrspace(1) void @N$PQ4(i32 %195, i8 zeroext 9)
   call cc 1005 addrspace(1) void @N$PN()
-  %198 = getelementptr i8, ptr @$str2, i16 6
-  call cc 1005 addrspace(1) void @N$PS(ptr %198)
-  %199 = sub i16 %192, 0
-  %200 = getelementptr inbounds [16 x i8], ptr %13, i16 %199
-  %201 = getelementptr inbounds i8, ptr %200, i16 4
-  %202 = load i32, ptr %201, !tbaa !2
-  call cc 1005 addrspace(1) void @N$PQ4(i32 %202, i8 zeroext 9)
+  %196 = getelementptr i8, ptr @$str2, i16 6
+  call cc 1005 addrspace(1) void @N$PS(ptr %196)
+  %197 = sub i16 %190, 0
+  %198 = getelementptr inbounds [16 x i8], ptr %13, i16 %197
+  %199 = getelementptr inbounds i8, ptr %198, i16 4
+  %200 = load i32, ptr %199, !tbaa !2
+  call cc 1005 addrspace(1) void @N$PQ4(i32 %200, i8 zeroext 9)
   call cc 1005 addrspace(1) void @N$PN()
-  %203 = getelementptr i8, ptr @$str3, i16 6
-  call cc 1005 addrspace(1) void @N$PS(ptr %203)
-  %204 = sub i16 %192, 0
-  %205 = getelementptr inbounds [16 x i8], ptr %13, i16 %204
-  %206 = getelementptr inbounds i8, ptr %205, i16 8
-  %207 = load i32, ptr %206, !tbaa !2
-  call cc 1005 addrspace(1) void @N$PQ4(i32 %207, i8 zeroext 9)
+  %201 = getelementptr i8, ptr @$str3, i16 6
+  call cc 1005 addrspace(1) void @N$PS(ptr %201)
+  %202 = sub i16 %190, 0
+  %203 = getelementptr inbounds [16 x i8], ptr %13, i16 %202
+  %204 = getelementptr inbounds i8, ptr %203, i16 8
+  %205 = load i32, ptr %204, !tbaa !2
+  call cc 1005 addrspace(1) void @N$PQ4(i32 %205, i8 zeroext 9)
   call cc 1005 addrspace(1) void @N$PN()
-  %208 = getelementptr i8, ptr @$str4, i16 6
-  call cc 1005 addrspace(1) void @N$PS(ptr %208)
-  %209 = sub i16 %192, 0
-  %210 = getelementptr inbounds [16 x i8], ptr %13, i16 %209
-  %211 = getelementptr inbounds i8, ptr %210, i16 12
-  %212 = load i32, ptr %211, !tbaa !2
-  call cc 1005 addrspace(1) void @N$PQ4(i32 %212, i8 zeroext 9)
+  %206 = getelementptr i8, ptr @$str4, i16 6
+  call cc 1005 addrspace(1) void @N$PS(ptr %206)
+  %207 = sub i16 %190, 0
+  %208 = getelementptr inbounds [16 x i8], ptr %13, i16 %207
+  %209 = getelementptr inbounds i8, ptr %208, i16 12
+  %210 = load i32, ptr %209, !tbaa !2
+  call cc 1005 addrspace(1) void @N$PQ4(i32 %210, i8 zeroext 9)
   call cc 1005 addrspace(1) void @N$PN()
   br label %b23
 
 b23:
-  %213 = load i16, ptr %1, !tbaa !2
-  %214 = add i16 %213, 1
-  store i16 %214, ptr %1, !tbaa !2
+  %211 = load i16, ptr %1, !tbaa !2
+  %212 = add i16 %211, 1
+  store i16 %212, ptr %1, !tbaa !2
   br label %b21
 
 b24:
-  %215 = getelementptr i8, ptr @$str5, i16 6
-  call cc 1005 addrspace(1) void @N$PS(ptr %215)
+  %213 = getelementptr i8, ptr @$str5, i16 6
+  call cc 1005 addrspace(1) void @N$PS(ptr %213)
   call cc 1005 addrspace(1) void @N$PN()
-  %216 = getelementptr inbounds [16 x i8], ptr %13, i16 0
-  %217 = load i32, ptr %216, !tbaa !2
-  %218 = getelementptr inbounds [16 x i8], ptr %13, i16 1
-  %219 = getelementptr inbounds i8, ptr %218, i16 4
-  %220 = load i32, ptr %219, !tbaa !2
-  %221 = add i32 %217, %220
-  %222 = getelementptr inbounds [16 x i8], ptr %13, i16 2
-  %223 = load i32, ptr %222, !tbaa !2
-  %224 = add i32 %221, %223
-  %225 = getelementptr inbounds [16 x i8], ptr %13, i16 3
-  %226 = getelementptr inbounds i8, ptr %225, i16 4
-  %227 = load i32, ptr %226, !tbaa !2
-  %228 = add i32 %224, %227
-  ret i32 %228
+  %214 = getelementptr inbounds [16 x i8], ptr %13, i16 0
+  %215 = load i32, ptr %214, !tbaa !2
+  %216 = getelementptr inbounds [16 x i8], ptr %13, i16 1
+  %217 = getelementptr inbounds i8, ptr %216, i16 4
+  %218 = load i32, ptr %217, !tbaa !2
+  %219 = add i32 %215, %218
+  %220 = getelementptr inbounds [16 x i8], ptr %13, i16 2
+  %221 = load i32, ptr %220, !tbaa !2
+  %222 = add i32 %219, %221
+  %223 = getelementptr inbounds [16 x i8], ptr %13, i16 3
+  %224 = getelementptr inbounds i8, ptr %223, i16 4
+  %225 = load i32, ptr %224, !tbaa !2
+  %226 = add i32 %222, %225
+  ret i32 %226
 }
 
-define internal cc 1005 i16 @main() addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i16 @main() addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %0 = call cc 1005 addrspace(1) i32 @nbody(i32 1)
   ret i16 0
@@ -390,7 +388,13 @@ declare cc 1005 void @N$PQ4(i32, i8) addrspace(1) memory(inaccessiblemem: readwr
 declare cc 1005 void @N$PN() addrspace(1) memory(inaccessiblemem: readwrite)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}

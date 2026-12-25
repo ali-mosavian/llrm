@@ -1,30 +1,30 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$data = internal global [0 x i8] zeroinitializer
 @$qb$statementTable = internal constant [0 x i8] zeroinitializer
-@"BENCHHI&" = internal global [4 x i8] zeroinitializer
-@"BENCHLO&" = internal global [4 x i8] zeroinitializer
-@"BENCHFRAME&" = internal global [4 x i8] zeroinitializer
-@"DSPBASE%" = internal global [2 x i8] zeroinitializer
+@"BENCHHI&" = internal global [1 x i32] zeroinitializer, align 1
+@"BENCHLO&" = internal global [1 x i32] zeroinitializer, align 1
+@"BENCHFRAME&" = internal global [1 x i32] zeroinitializer, align 1
+@"DSPBASE%" = internal global [1 x i16] zeroinitializer, align 1
 @BUFFER$ = internal global [32767 x i8] zeroinitializer
 @BUFFER$descriptor = internal constant <{ ptr addrspace(1), [6 x i8], ptr, [6 x i8] }> <{ ptr addrspace(1) addrspacecast (ptr @BUFFER$ to ptr addrspace(1)), [6 x i8] c"\00\00\00\00\01@", ptr getelementptr (i8, ptr @BUFFER$, i16 -32767), [6 x i8] c"\FF\7F\01\00\01\00" }>
-@"BUFOFS&" = internal global [4 x i8] zeroinitializer
-@"SND%" = internal global [2 x i8] zeroinitializer
-@"TEXT%" = internal global [9062 x i8] zeroinitializer, align 2
+@"BUFOFS&" = internal global [1 x i32] zeroinitializer, align 1
+@"SND%" = internal global [1 x i16] zeroinitializer, align 1
+@"TEXT%" = internal global [4531 x i16] zeroinitializer, align 2
 @TEXT$descriptor = internal constant <{ ptr addrspace(1), [6 x i8], ptr, [6 x i8] }> <{ ptr addrspace(1) addrspacecast (ptr @"TEXT%" to ptr addrspace(1)), [6 x i8] c"\00\00\00\00\01@", ptr @"TEXT%", [6 x i8] c"\02\00\B3\11\00\00" }>
-@"MASK%" = internal global [9062 x i8] zeroinitializer, align 2
+@"MASK%" = internal global [4531 x i16] zeroinitializer, align 2
 @MASK$descriptor = internal constant <{ ptr addrspace(1), [6 x i8], ptr, [6 x i8] }> <{ ptr addrspace(1) addrspacecast (ptr @"MASK%" to ptr addrspace(1)), [6 x i8] c"\00\00\00\00\01@", ptr @"MASK%", [6 x i8] c"\02\00\B3\11\00\00" }>
 @b$seg = external global [2 x i8]
 @$string7 = internal constant <{ [2 x i8], ptr, [8 x i8] }> <{ [2 x i8] c"\08\00", ptr getelementptr (i8, ptr @$string7, i16 4), [8 x i8] c"text.bsv" }>
 @$string8 = internal constant <{ [2 x i8], ptr, [8 x i8] }> <{ [2 x i8] c"\08\00", ptr getelementptr (i8, ptr @$string8, i16 4), [8 x i8] c"mask.bsv" }>
 @$string9 = internal constant <{ [2 x i8], ptr, [8 x i8] }> <{ [2 x i8] c"\08\00", ptr getelementptr (i8, ptr @$string9, i16 4), [8 x i8] c"dem1.raw" }>
 @$arguments$20 = internal global [36 x i8] zeroinitializer
-@"OLDTIMER#" = internal global [8 x i8] zeroinitializer
-@"OLDTIMER2#" = internal global [8 x i8] zeroinitializer
-@"ADDX%" = internal global [2 x i8] zeroinitializer
-@"X2%" = internal global [2 x i8] zeroinitializer
-@"X%" = internal global [2 x i8] zeroinitializer
-@"Y%" = internal global [2 x i8] zeroinitializer
+@"OLDTIMER#" = internal global [1 x double] zeroinitializer, align 1
+@"OLDTIMER2#" = internal global [1 x double] zeroinitializer, align 1
+@"ADDX%" = internal global [1 x i16] zeroinitializer, align 1
+@"X2%" = internal global [1 x i16] zeroinitializer, align 1
+@"X%" = internal global [1 x i16] zeroinitializer, align 1
+@"Y%" = internal global [1 x i16] zeroinitializer, align 1
 @$string11 = internal constant <{ [2 x i8], ptr, [20 x i8] }> <{ [2 x i8] c"\14\00", ptr getelementptr (i8, ptr @$string11, i16 4), [20 x i8] c"press Escape to exit" }>
 @$float12 = internal constant [4 x i8] zeroinitializer
 @$string13 = internal constant <{ [2 x i8], ptr, [8 x i8] }> <{ [2 x i8] c"\08\00", ptr getelementptr (i8, ptr @$string13, i16 4), [8 x i8] c"-NOSOUND" }>
@@ -36,8 +36,9 @@ target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:1
 @$string19 = internal constant <{ [2 x i8], ptr, [2 x i8] }> <{ [2 x i8] c"\01\00", ptr getelementptr (i8, ptr @$string19, i16 4), [2 x i8] c"T\00" }>
 @$string20 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\04\00", ptr getelementptr (i8, ptr @$string20, i16 4), [4 x i8] c".BIN" }>
 
-define internal cc 1000 void @__main() addrspace(1) "llrm-fp-eval"="x87-extended" {
+define internal cc 1000 void @__main() addrspace(1) norecurse "llrm-fp-eval"="x87-extended" {
 b1:
+  call cc 1000 addrspace(1) void @llrm.qb.$QB$ZBSS()
   %0 = getelementptr inbounds [32767 x i8], ptr @BUFFER$, i16 0
   %1 = addrspacecast ptr %0 to ptr addrspace(1)
   %2 = addrspacecast ptr addrspace(1) %1 to ptr addrspace(2)
@@ -90,7 +91,7 @@ b1:
 b2:
   %33 = load i32, ptr @"BENCHFRAME&", !tbaa !2
   %34 = icmp sge i32 %33, 3000
-  br i1 %34, label %b4, label %b3
+  br i1 %34, label %b4, label %b3, !prof !13
 
 b3:
   %35 = load i16, ptr @"X2%", !tbaa !2
@@ -357,7 +358,7 @@ b22:
   br label %b2
 }
 
-define cc 1000 i16 @DMADONE(ptr dereferenceable(2) %0) addrspace(1) "llrm-fp-eval"="x87-extended" {
+define cc 1000 i16 @DMADONE(ptr dereferenceable(2) nonnull noundef %0) addrspace(1) "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = alloca i16
   %2 = alloca i32
@@ -734,7 +735,7 @@ b1:
   ret void
 }
 
-define cc 1000 void @SENDDSP(ptr dereferenceable(2) %0) addrspace(1) "llrm-fp-eval"="x87-extended" {
+define cc 1000 void @SENDDSP(ptr dereferenceable(2) nonnull noundef %0) addrspace(1) "llrm-fp-eval"="x87-extended" {
 b1:
   br label %b2
 
@@ -759,7 +760,7 @@ b4:
   ret void
 }
 
-define cc 1000 void @BENCHMARK(ptr dereferenceable(2) %0) addrspace(1) "llrm-fp-eval"="x87-extended" {
+define cc 1000 void @BENCHMARK(ptr dereferenceable(2) nonnull noundef %0) addrspace(1) "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = alloca i16
   %2 = alloca i16
@@ -899,12 +900,12 @@ b10:
   %71 = getelementptr i8, ptr %12, i16 2
   %72 = load i16, ptr %71, !tbaa !2
   %73 = add i16 0, %70
-  %74 = inttoptr i16 %72 to ptr addrspace(2)
+  %74 = inttoptr i16 %72 to ptr addrspace(2), !llrm.descriptor !15
   %75 = addrspacecast ptr addrspace(2) %74 to ptr addrspace(1)
   %76 = getelementptr i8, ptr addrspace(1) %75, i16 %73
   %77 = call i8 @llrm.ia16.in.i8(i16 969)
   %78 = zext i8 %77 to i16
-  store i16 %78, ptr addrspace(1) %76, !tbaa !6
+  store i16 %78, ptr addrspace(1) %76, !tbaa !10
   %79 = load i16, ptr %5, !tbaa !2
   %80 = load i16, ptr %1, !tbaa !2
   %81 = add nsw i16 %79, %80
@@ -914,7 +915,7 @@ b10:
 b11:
   %82 = getelementptr i8, ptr %12, i16 2
   %83 = load i16, ptr %82, !tbaa !2
-  %84 = inttoptr i16 %83 to ptr addrspace(2)
+  %84 = inttoptr i16 %83 to ptr addrspace(2), !llrm.descriptor !15
   %85 = addrspacecast ptr addrspace(2) %84 to ptr addrspace(1)
   %86 = getelementptr i8, ptr addrspace(1) %85, i16 0
   %87 = addrspacecast ptr addrspace(1) %86 to ptr addrspace(2)
@@ -927,56 +928,56 @@ b11:
   %93 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr %92, ptr @$string18)
   %94 = getelementptr i8, ptr %12, i16 2
   %95 = load i16, ptr %94, !tbaa !2
-  %96 = inttoptr i16 %95 to ptr addrspace(2)
+  %96 = inttoptr i16 %95 to ptr addrspace(2), !llrm.descriptor !15
   %97 = addrspacecast ptr addrspace(2) %96 to ptr addrspace(1)
   %98 = getelementptr i8, ptr addrspace(1) %97, i16 0
   %99 = ptrtoint ptr addrspace(1) %98 to i16
   call cc 1000 addrspace(1) void @llrm.qb.B$BSAV(ptr %93, i16 %99, i16 1536)
   %100 = getelementptr i8, ptr %11, i16 2
   %101 = load i16, ptr %100, !tbaa !2
-  %102 = inttoptr i16 %101 to ptr addrspace(2)
+  %102 = inttoptr i16 %101 to ptr addrspace(2), !llrm.descriptor !15
   %103 = addrspacecast ptr addrspace(2) %102 to ptr addrspace(1)
   %104 = getelementptr i8, ptr addrspace(1) %103, i16 0
   %105 = load i32, ptr @"BENCHHI&", !tbaa !2
-  store i32 %105, ptr addrspace(1) %104, !tbaa !8
+  store i32 %105, ptr addrspace(1) %104, !tbaa !12
   %106 = getelementptr i8, ptr %11, i16 2
   %107 = load i16, ptr %106, !tbaa !2
-  %108 = inttoptr i16 %107 to ptr addrspace(2)
+  %108 = inttoptr i16 %107 to ptr addrspace(2), !llrm.descriptor !15
   %109 = addrspacecast ptr addrspace(2) %108 to ptr addrspace(1)
   %110 = getelementptr i8, ptr addrspace(1) %109, i16 4
   %111 = load i32, ptr @"BENCHLO&", !tbaa !2
-  store i32 %111, ptr addrspace(1) %110, !tbaa !8
+  store i32 %111, ptr addrspace(1) %110, !tbaa !12
   %112 = getelementptr i8, ptr %11, i16 2
   %113 = load i16, ptr %112, !tbaa !2
-  %114 = inttoptr i16 %113 to ptr addrspace(2)
+  %114 = inttoptr i16 %113 to ptr addrspace(2), !llrm.descriptor !15
   %115 = addrspacecast ptr addrspace(2) %114 to ptr addrspace(1)
   %116 = getelementptr i8, ptr addrspace(1) %115, i16 8
   %117 = load i32, ptr %10, !tbaa !2
-  store i32 %117, ptr addrspace(1) %116, !tbaa !8
+  store i32 %117, ptr addrspace(1) %116, !tbaa !12
   %118 = getelementptr i8, ptr %11, i16 2
   %119 = load i16, ptr %118, !tbaa !2
-  %120 = inttoptr i16 %119 to ptr addrspace(2)
+  %120 = inttoptr i16 %119 to ptr addrspace(2), !llrm.descriptor !15
   %121 = addrspacecast ptr addrspace(2) %120 to ptr addrspace(1)
   %122 = getelementptr i8, ptr addrspace(1) %121, i16 12
   %123 = load i32, ptr %9, !tbaa !2
-  store i32 %123, ptr addrspace(1) %122, !tbaa !8
+  store i32 %123, ptr addrspace(1) %122, !tbaa !12
   %124 = getelementptr i8, ptr %11, i16 2
   %125 = load i16, ptr %124, !tbaa !2
-  %126 = inttoptr i16 %125 to ptr addrspace(2)
+  %126 = inttoptr i16 %125 to ptr addrspace(2), !llrm.descriptor !15
   %127 = addrspacecast ptr addrspace(2) %126 to ptr addrspace(1)
   %128 = getelementptr i8, ptr addrspace(1) %127, i16 16
   %129 = load i32, ptr %6, !tbaa !2
-  store i32 %129, ptr addrspace(1) %128, !tbaa !8
+  store i32 %129, ptr addrspace(1) %128, !tbaa !12
   %130 = getelementptr i8, ptr %11, i16 2
   %131 = load i16, ptr %130, !tbaa !2
-  %132 = inttoptr i16 %131 to ptr addrspace(2)
+  %132 = inttoptr i16 %131 to ptr addrspace(2), !llrm.descriptor !15
   %133 = addrspacecast ptr addrspace(2) %132 to ptr addrspace(1)
   %134 = getelementptr i8, ptr addrspace(1) %133, i16 20
   %135 = load i32, ptr %7, !tbaa !2
-  store i32 %135, ptr addrspace(1) %134, !tbaa !8
+  store i32 %135, ptr addrspace(1) %134, !tbaa !12
   %136 = getelementptr i8, ptr %11, i16 2
   %137 = load i16, ptr %136, !tbaa !2
-  %138 = inttoptr i16 %137 to ptr addrspace(2)
+  %138 = inttoptr i16 %137 to ptr addrspace(2), !llrm.descriptor !15
   %139 = addrspacecast ptr addrspace(2) %138 to ptr addrspace(1)
   %140 = getelementptr i8, ptr addrspace(1) %139, i16 0
   %141 = addrspacecast ptr addrspace(1) %140 to ptr addrspace(2)
@@ -989,7 +990,7 @@ b11:
   %147 = call cc 1000 addrspace(1) ptr @llrm.qb.B$SCAT(ptr %146, ptr @$string20)
   %148 = getelementptr i8, ptr %11, i16 2
   %149 = load i16, ptr %148, !tbaa !2
-  %150 = inttoptr i16 %149 to ptr addrspace(2)
+  %150 = inttoptr i16 %149 to ptr addrspace(2), !llrm.descriptor !15
   %151 = addrspacecast ptr addrspace(2) %150 to ptr addrspace(1)
   %152 = getelementptr i8, ptr addrspace(1) %151, i16 0
   %153 = ptrtoint ptr addrspace(1) %152 to i16
@@ -1000,6 +1001,8 @@ b11:
   call cc 1000 addrspace(1) void @llrm.qb.B$ERAS(ptr %12)
   ret void
 }
+
+declare cc 1000 void @llrm.qb.$QB$ZBSS() addrspace(1)
 
 declare cc 1000 void @llrm.qb.B$BLOD(ptr, i16, i16) addrspace(1)
 
@@ -1060,11 +1063,18 @@ declare cc 1000 void @llrm.qb.B$BSAV(ptr, i16, i16) addrspace(1)
 declare cc 1000 void @llrm.qb.B$ERAS(ptr) addrspace(1)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
-!5 = !{!"allocation.0", !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
 !6 = !{!5, !5, i64 0}
-!7 = !{!"allocation.1", !3, i64 0}
+!7 = !{!"absolute", !0, i64 0}
 !8 = !{!7, !7, i64 0}
+!9 = !{!"allocation.0", !3, i64 0}
+!10 = !{!9, !9, i64 0}
+!11 = !{!"allocation.1", !3, i64 0}
+!12 = !{!11, !11, i64 0}
+!13 = !{!"branch_weights", i32 1, i32 1048575}
+!14 = !{!"branch_weights", i32 1048575, i32 1}
+!15 = !{}
