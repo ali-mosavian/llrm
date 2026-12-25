@@ -109,7 +109,7 @@ group swapped_registers
 rule swapped_registers
     match   mov t:reg, a:reg ; mov a, b:reg ; mov b, t
     when    for_size(), free(@0, synthetic_tied), free(@1, synthetic_tied), free(@2, synthetic_tied),
-            same_width(t, a), same_width(a, b), width_in(t, [16, 32, 64]),
+            same_width(t, a), same_width(a, b), width_in(t, [16, 32]),
             !same_root(t, a), !same_root(a, b), !same_root(t, b), dead(@2, lanes(t)), encodable($1)
     rewrite anchor @0 ; @1: xchg a, b, b, a {defines: joined_defines(@1, @2), uses: joined_uses(@1, @2)} ;
             anchor @2 {defines: [], uses: []}

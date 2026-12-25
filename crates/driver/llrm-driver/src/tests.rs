@@ -7847,6 +7847,29 @@ fn a_vector_compare_against_a_constant_is_made_once_across_blocks_at_m64() {
     assert_eq!(compares, 1, "one compare per lane block: {listing}");
 }
 
+/// `a = y - y; (a + a) * y + a` read xmm1, which nothing sets, from -O1 to
+/// -Os: the copy of `a` was dropped and its product renamed though `a` is read
+/// again. A vector register has no lanes, and no lanes read as dead ones.
+#[test]
+fn a_float_read_again_keeps_its_register_at_m64() {
+    let text = "target datalayout = \"@m64-datalayout@\"\n\
+                target triple = \"x86_64-unknown-linux-gnu\"\n\
+                define float @f(float %y) {\n  %a = fsub float %y, %y\n  %b = fadd float %a, %a\n\
+                \x20 %c = fmul float %b, %y\n  %d = fadd float %c, %a\n  ret float %d\n}\n";
+    let (built, _) = compiled(&flags(&["-m64", "-O2"]), text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    let mut set = vec!["xmm0"];
+    let mut read = 0;
+    for line in listing.lines() {
+        let Some((to, from)) = line.split_once(',') else { continue };
+        let Some(to) = to.split_whitespace().last().filter(|to| to.starts_with("xmm")) else { continue };
+        assert!(set.contains(&from.trim()), "{from} is read and never set:\n{listing}");
+        read += 1;
+        set.push(to);
+    }
+    assert!(read >= 4, "{listing}");
+}
+
 /// `udiv`/`urem` of an `i32` by 19 (a ring buffer's `(i + 1) % 19`) was the
 /// 33-bit magic with its fix-up: `imul`, `shr 32`, `sub`, `shr 1`, `add`,
 /// `shr 4` (six extra instructions, repeated in a wait loop). The pin widens
