@@ -64,9 +64,9 @@ pub struct Touched {
     /// Instructions added, moved or rewritten since the mark and still there:
     /// where `reach` starts.
     pub insts: IdSet<InstId>,
-    /// The results and operands of the instructions added, erased, moved,
-    /// cloned or rewritten, and the operands an edit replaced: every value
-    /// whose reads or definition an edit touched.
+    /// The results and operands of the instructions added, erased, cloned or
+    /// rewritten, and the operands an edit replaced: every value whose reads or
+    /// definition an edit touched. A move touches neither.
     pub named: IdSet<ValueId>,
     /// A terminator was added, erased or moved.
     pub terminators_made: bool,
@@ -496,10 +496,10 @@ impl Function {
         };
         for change in changes {
             match change {
-                Change::Inserted { inst, .. }
-                | Change::Erased { inst, .. }
-                | Change::Moved { inst, .. }
-                | Change::Cloned { to: inst, .. } => {
+                Change::Moved { inst, .. } => {
+                    out.terminators_made |= self.instruction(*inst).opcode.is_terminator();
+                }
+                Change::Inserted { inst, .. } | Change::Erased { inst, .. } | Change::Cloned { to: inst, .. } => {
                     out.terminators_made |= self.instruction(*inst).opcode.is_terminator();
                     if names {
                         name_inst(&mut out.named, *inst);

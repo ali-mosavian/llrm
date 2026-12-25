@@ -257,6 +257,23 @@ fn a_replaced_operand_names_the_value_it_read_and_the_one_it_reads() {
     assert_eq!(touched.named.iter().collect::<std::collections::BTreeSet<_>>(), [a, c, result].into_iter().collect());
 }
 
+/// A move changes neither who reads a value nor what makes it. Named, each
+/// value a loop sink handed from one exit to the next was asked for being dead,
+/// down its whole chain of readers: 50,026 walks for 128 loops, 787 of the 978
+/// Minstr IndVars took.
+#[test]
+fn a_moved_instruction_names_no_value() {
+    let mut module = module();
+    let f = module.function_mut("f").expect("@f").1;
+    let (x, _) = named(f, "x");
+    let before = store(f);
+    let mark = f.mark();
+    f.move_to(x, Position::Before(before)).expect("moved");
+    let touched = f.touched_since(mark).expect("history");
+    assert!(touched.insts.contains(&x), "premise: the move is in the digest");
+    assert_eq!(touched.named.iter().collect::<Vec<_>>(), []);
+}
+
 /// A switch of many arms retargeted, then its whole list replaced: the digest
 /// names exactly the edges that differ from the mark's, and costs a scan of the
 /// log once, not once for each terminator and each arm (`cases(N)` at -O1:
