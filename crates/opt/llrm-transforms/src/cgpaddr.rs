@@ -691,15 +691,21 @@ fn accesses(
     found
 }
 
+/// `-cgp-max-address-users-to-scan`
+/// ([L273](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/CodeGenPrepare.cpp#L273)).
+const USERS_TO_SCAN: usize = 100;
+
 /// `FindAllMemoryUses`: `value` is read only where its computation folds or
-/// sinks: as an address, or as an argument of a cold call.
+/// sinks: as an address, or as an argument of a cold call. One with more than
+/// [`USERS_TO_SCAN`] uses is taken not to be.
 fn folds_in_every_use(
     function: &Function,
     cold: &CallSites,
     value: ValueId,
     depth: u32,
 ) -> bool {
-    crate::spill::address_only_or(function, value, depth, &|user, index| cold.takes_address(user, index))
+    let mut left = USERS_TO_SCAN;
+    crate::spill::address_only_or(function, value, depth, &mut left, &|user, index| cold.takes_address(user, index))
 }
 
 /// The bytes an access moves: the pin's `AccessTy`, which AArch64's scaled
@@ -894,7 +900,7 @@ fn through_cast(
     }
     let instruction = unit.function.instruction(cast);
     let result = instruction.result?;
-    if unit.function.users(result).iter().count() != 1 && !folds_in_every_use(unit.function, cold, result, DEPTH) {
+    if !unit.function.users(result).has_one_use() && !folds_in_every_use(unit.function, cold, result, DEPTH) {
         return None;
     }
     let mut inner = matched(unit, cold, tti, retry, space, block, bytes, instruction.operands[0], depth);
@@ -1055,7 +1061,7 @@ fn matched_over(
     let registers = !(is_global(unit.context, inner.base) && reg.is_none() && index.is_none());
     if let Some(result) = instruction.result
         && registers
-        && unit.function.users(result).iter().count() > 1
+        && !unit.function.users(result).has_one_use()
         && !folds_in_every_use(unit.function, cold, result, DEPTH)
         && !folding_extends_no_live_range(unit, block, [Some(inner.base), reg, index.map(|(held, _)| held)])
     {

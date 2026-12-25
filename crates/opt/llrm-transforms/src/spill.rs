@@ -638,19 +638,25 @@ pub fn address_only(
     value: ValueId,
     depth: u32,
 ) -> bool {
-    address_only_or(function, value, depth, &|_, _| false)
+    let mut left = usize::MAX;
+    address_only_or(function, value, depth, &mut left, &|_, _| false)
 }
 
-/// [`address_only`], where a use `also` admits counts as one.
+/// [`address_only`], where a use `also` admits counts as one, and a value with
+/// more uses than `left`, those of the addresses made of it among them, is
+/// taken to have another. `left` is less what was looked at.
 pub fn address_only_or(
     function: &Function,
     value: ValueId,
     depth: u32,
+    left: &mut usize,
     also: &dyn Fn(InstId, u32) -> bool,
 ) -> bool {
     let users = function.users(value);
     !users.is_empty()
         && users.iter().all(|one| {
+            let Some(rest) = left.checked_sub(1) else { return false };
+            *left = rest;
             let user = function.instruction(one.user);
             match user.opcode {
                 Opcode::Load { .. } => user.operands.first() == Some(&Operand::Value(value)),
@@ -659,7 +665,8 @@ pub fn address_only_or(
                         && user.operands.first() != Some(&Operand::Value(value))
                 }
                 Opcode::GetElementPtr { .. } => {
-                    depth > 0 && user.result.is_some_and(|result| address_only_or(function, result, depth - 1, also))
+                    depth > 0
+                        && user.result.is_some_and(|result| address_only_or(function, result, depth - 1, left, also))
                 }
                 _ => also(one.user, one.index),
             }
