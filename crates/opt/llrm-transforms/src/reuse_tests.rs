@@ -175,6 +175,53 @@ fn a_switch_no_pass_asked_for_does_not_run_a_body_again() {
     });
 }
 
+/// The unroll trial changes the loops it unrolls. Its loop passes asked for it
+/// at every loop, so a trial ran each body with a loop again.
+#[test]
+fn a_loop_no_trial_can_unroll_is_not_run_again_for_one() {
+    let text = module(PLAIN);
+    assert!(text.contains("@loops("), "a loop of unknown trips");
+    memoized(|| {
+        let (base, first) = built(&text);
+        let (made, again) = trial::with(400, || built(&text));
+        assert_eq!(made, base);
+        assert_eq!(again, Counts { made: 0, taken: first.made + first.taken });
+    });
+}
+
+/// Each unroll trial leaves out other loops than the one before. A run that
+/// asked for one was never kept: every body with a loop the trial unrolls was
+/// run again in each.
+#[test]
+fn a_loop_two_trials_unroll_alike_is_run_once() {
+    let text = "@cell = global i16 0
+
+define void @f(i16 %x) noinline {
+b0:
+  br label %head
+head:
+  %i = phi i16 [ 0, %b0 ], [ %next, %head ]
+  %v = mul i16 %i, %x
+  store volatile i16 %v, ptr @cell
+  %next = add i16 %i, 1
+  %more = icmp ult i16 %next, 60
+  br i1 %more, label %head, label %done
+done:
+  ret void
+}
+";
+    memoized(|| {
+        let tried = |out: &[trial::LoopAt]| trial::attempt(1000, out, || built(text));
+        let ((all, first), unrolled) = tried(&[]);
+        let at = unrolled.loops.first().expect("a trial unrolls the loop").at.clone();
+        let ((same, again), _) = tried(&[trial::LoopAt { function: "g".to_owned(), ..at.clone() }]);
+        assert_eq!(same, all);
+        assert_eq!(again, Counts { made: 0, taken: first.made + first.taken });
+        let ((left, _), out) = tried(&[at]);
+        assert!(left != all && out.loops.is_empty(), "the loop left out stays one:\n{left}");
+    });
+}
+
 /// The passes after the globals nothing names are dropped run on renumbered
 /// constants: 377 of a module's 393 late runs were made again, for no build's
 /// ids were another's past that point.
