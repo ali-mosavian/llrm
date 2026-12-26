@@ -34,6 +34,8 @@
 //! Only alignments, and the operands of the folds above, change: blocks and
 //! edges are unchanged.
 
+use std::rc::Rc;
+
 use llrm_mir::context::ConstantKind;
 use llrm_mir::context::Context;
 use llrm_mir::datalayout::DataLayout;
@@ -417,31 +419,35 @@ fn infer_alignment(
     layout: &DataLayout,
     function: &mut Function,
 ) -> bool {
-    infer_alignment_declared(
+    infer_alignment_held(
         context,
         globals,
         metadata,
         layout,
         function,
         llrm_mir::valuetracking::assume_declared(globals),
+        &Rc::new(DomTree::of(function)),
         None,
         false,
     )
 }
 
-/// `infer_alignment`, told whether the module declares `llvm.assume`.
-fn infer_alignment_declared(
+/// `infer_alignment` over the dominator tree the caller holds for `function`,
+/// told whether the module declares `llvm.assume`.
+fn infer_alignment_held(
     context: &mut Context,
     globals: &[GlobalValue],
     metadata: &[MetadataNode],
     layout: &DataLayout,
     function: &mut Function,
     assume_declared: bool,
+    tree: &Rc<DomTree>,
     raise: Option<&mut Declared>,
     size: bool,
 ) -> bool {
-    let analyses = FunctionAnalyses::of_declared(context, globals, metadata, layout, function, assume_declared)
-        .with_lazy_dom_conditions();
+    let analyses =
+        FunctionAnalyses::of_held(context, globals, metadata, layout, function, assume_declared, tree.clone())
+            .with_lazy_dom_conditions();
     let mut state = State {
         context,
         function,
@@ -464,10 +470,16 @@ fn infer_alignment_declared(
     }
 
     // The alloca the first walk raised changes what `computeKnownBits` says.
-    state.analyses =
-        FunctionAnalyses::of_declared(state.context, globals, metadata, layout, state.function, assume_declared)
-            .with_lazy_dom_conditions();
-    let tree: &DomTree = &state.analyses.dominator_tree().clone();
+    state.analyses = FunctionAnalyses::of_held(
+        state.context,
+        globals,
+        metadata,
+        layout,
+        state.function,
+        assume_declared,
+        tree.clone(),
+    )
+    .with_lazy_dom_conditions();
     enum Step {
         Enter(BlockId),
         Leave(usize),
@@ -523,13 +535,15 @@ impl FunctionPass for InferAlignment {
         analyses: &mut Analyses,
     ) -> PreservedAnalyses {
         let outer = analyses.outer().clone();
-        if infer_alignment_declared(
+        let tree = analyses.get::<Dominators>(&*unit.context, unit.layout, unit.function);
+        if infer_alignment_held(
             unit.context,
             &outer.globals,
             unit.metadata,
             unit.layout,
             unit.function,
             outer.assume_declared(),
+            &tree,
             Some(&mut *unit.declared),
             self.size,
         ) {

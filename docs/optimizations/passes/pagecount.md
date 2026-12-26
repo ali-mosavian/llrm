@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/pagecount.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/pagecount.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/pagecount.rs sha256:dc82b5c40f6b909e6bd8f5e82f09c95bf4bd5a6122822d02a4594a5e18d3aed7 -->
+<!-- src: crates/opt/llrm-transforms/src/pagecount.rs sha256:9f5af905ede0eb44e6ce709c9ee069d2bfa42bc60d8bdd67c52aa678ac17afdd -->
 
 # pagecount
 
@@ -17,6 +17,11 @@ taken)`, the limit. The test becomes `index == lo(limit)`, and only on that
 trip `left == 0`, where `left` starts at `hi(limit)` and drops a page where
 the index wraps: one byte compare a trip, in place of the counter's own
 step and a word test. The limit is made once before the loop.
+
+A walk down starts its index at `lo(limit)` instead, and each base that much
+below its pointer: the index is 0 on that trip, the one whose step wraps it.
+`left == 0` is tested where the index wraps, before the bases move, and no
+other trip tests the count.
 
 DEVIATE (6502-6): the pin's LFTR keeps the counter it chooses at the width
 of the trip count and tests it whole (`FindLoopCounter`: "AR may not be a
