@@ -66,6 +66,7 @@ pub mod lowering;
 pub mod lvidump;
 pub mod memory;
 pub mod module;
+pub mod nodes;
 pub mod opcode;
 pub mod parse;
 pub mod passes;
