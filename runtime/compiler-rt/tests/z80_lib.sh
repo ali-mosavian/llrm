@@ -1,10 +1,10 @@
 #!/bin/bash
 # usage: LLRM_Z80_LLC=<llrm-z80-llc> tests/z80_lib.sh OUTDIR [OPT=Os] -> the soft-float and integer library as Z80 .s/.rel in OUTDIR, for run.py's Z80_LIBC_EXTRA.
-# C (lib/fp, lib/int) -> the pin's clang for msp430 (16-bit int, 32-bit long) -> llrm-z80-llc -> sdasz80, globals named as the backend's libcalls call them (__adddf3).
+# C (lib/fp, lib/int) -> the patched clang for msp430 (16-bit int, 32-bit long) -> llrm-z80-llc -> sdasz80, globals named as the backend's libcalls call them (__adddf3).
 # Exits 1 if a symbol the Z80 program sweep links is not defined by the set. -Os: the -O2 backend inlines the compare core into every entry (f64 cmp 10591 B against 2188 B).
 set -e
 OUT=$(realpath -m "${1:?output directory}"); cd "$(dirname "$0")/.."
-OPT=${2:-Os}; LLC=${LLRM_Z80_LLC:?path of llrm-z80-llc}; CLANG=${LLRM_PIN_CLANG:-/opt/llrm-pin/bin/clang}
+OPT=${2:-Os}; LLC=${LLRM_Z80_LLC:?path of llrm-z80-llc}; CLANG=${LLRM_CLANG_M68K:?bin/clang of toolchain/clangbuild.sh m68k}
 DL="e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"
 MODULES="fp/f64/add_sub fp/f64/mul fp/f64/div fp/f64/float_si fp/f64/float_usi fp/f64/float_di fp/f64/float_udi fp/f64/pack fp/f64/unpack fp/f32/pack fp/f32/extend fp/f32/trunc
  fp/f32/float_di fp/f32/fix_di fp/f32/fix_udi fp/f64/fix_si fp/f64/fix_usi fp/f64/fix_di fp/f64/fix_udi

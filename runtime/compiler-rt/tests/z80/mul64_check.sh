@@ -2,7 +2,7 @@
 # usage: LLRM_Z80_LLC=<llrm-z80-llc> tests/z80/mul64_check.sh -> config/z80/mul64.s on ucsim_z80 against the host's unsigned __int128 over every pair of edge
 # operands (zero, one, all ones, single words, carries that ripple the full 128 bits) and 16 random ones: the rotating xor of the low and of the high halves must match.
 set -e
-cd "$(dirname "$0")/../.."; R=$PWD; LLC=${LLRM_Z80_LLC:?path of llrm-z80-llc}; P=${LLRM_PIN_CLANG:-/opt/llrm-pin/bin/clang}
+cd "$(dirname "$0")/../.."; R=$PWD; LLC=${LLRM_Z80_LLC:?path of llrm-z80-llc}; P=${LLRM_CLANG_M68K:?bin/clang of toolchain/clangbuild.sh m68k}
 T=$(mktemp -d); trap 'rm -r $T' EXIT; cd $T
 DL="e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"
 cat > vec.h <<'H'

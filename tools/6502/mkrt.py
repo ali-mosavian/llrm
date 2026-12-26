@@ -9,6 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 MOS_RT = ROOT / "crates/target/llrm-6502/runtime/mos_rt.s"
+SIM_CFG = ROOT / "crates/target/llrm-6502/src/machines/sim6502.cfg"
 
 def split_rt(text, zp=0x80, cells=26, scratch_at=None):
     """{member name: ca65 source} for mos_rt.s text. scratch_at: the BSS scratch cells (`__sa`, `__st`..) are zero-page equates from this
@@ -120,6 +121,12 @@ def startup(platform="sim65-cc65"):
     return (f".constructor __rt_init, 24\nrc0 = ${p['imag_base']:02X}\nrc1 = ${p['imag_base'] + 1:02X}\n.code\n__rt_init:\n"
             f"  lda #<${p['soft_stack']:04X}\n  sta rc0\n  lda #>${p['soft_stack']:04X}\n  sta rc1\n  rts\n")
 
+def config(texts):
+    """The ld65 config of a program whose ca65 texts are `texts`: cc65's stock one aligns no segment, so the project's, its segments
+    aligned as far as the widest `.align` and no further (the fill is bytes of the image)."""
+    widest = max((int(n) for text in texts for n in re.findall(r"^\.align (\d+)$", text, re.M)), default=1)
+    return SIM_CFG.read_text().replace("align = 256", f"align = {widest}")
+
 def pulled(map_text):
     """{object or archive member: bytes of CODE+RODATA+DATA} the link took, without the driver and cc65's own library."""
     sizes, cur = {}, None
@@ -135,6 +142,9 @@ def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if "--startup" in sys.argv:
         print(startup(), end="")
+        return
+    if "--config" in sys.argv:
+        print(config([Path(one).read_text() for one in args]), end="")
         return
     target = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--target=")), "6502-sim65")
     level = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--level=")), "s")

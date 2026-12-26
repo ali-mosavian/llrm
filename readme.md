@@ -64,8 +64,8 @@ The scripts need a Unix host. Without default features the build bootstraps noth
 estimates under GPL-3.0-or-later and is off by default.
 
 `llrm-cc` needs a clang. `sh toolchain/clangbuild.sh pin` builds the pinned one and prints its directory;
-`LLRM_PIN_CLANG` names its `bin/clang`. The m16 and m68k rows need the patched clangs `clangbuild.sh m16` and `m68k`
-build, named by `LLRM_CLANG_M16` and `LLRM_CLANG_M68K`; the wasm32 row takes a clang with the WebAssembly target in
+`LLRM_PIN_CLANG` names its `bin/clang`. The m16 rows need the patched clang `clangbuild.sh m16` builds, the m68k, 6502
+and Z80 rows the one `clangbuild.sh m68k` builds, named by `LLRM_CLANG_M16` and `LLRM_CLANG_M68K`; the wasm32 row takes a clang with the WebAssembly target in
 `LLRM_CLANG_WASM`.
 
 On Debian or Ubuntu the toolchain needs:

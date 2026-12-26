@@ -2,7 +2,7 @@
 # usage: LLRM_Z80_LLC=<llrm-z80-llc> tests/z80/f64_conv_check.sh -> f64 <-> int32/int64 conversions of lib/fp/f64 on ucsim_z80 against the host FPU (8 f64 and 4 f32 folds over 17 integers, 14 doubles and 16 floats).
 # The f32 folds include (s64)float, which returned 0 in a library compiled before the call-frame fix (z80/call-frame-blocks d49c850a30). A backend miscompile that corrupts library code compiled by it (a hoisted call frame passed stack arguments 6 bytes off in fix_di) changes the fold.
 set -e
-cd "$(dirname "$0")/../.."; R=$PWD; LLC=${LLRM_Z80_LLC:?path of llrm-z80-llc}; P=${LLRM_PIN_CLANG:-/opt/llrm-pin/bin/clang}
+cd "$(dirname "$0")/../.."; R=$PWD; LLC=${LLRM_Z80_LLC:?path of llrm-z80-llc}; P=${LLRM_CLANG_M68K:?bin/clang of toolchain/clangbuild.sh m68k}
 T=$(mktemp -d); trap 'rm -r $T' EXIT; cd $T
 DL="e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"; INC="-include $R/config/z80/config.h"
 cc() { $P --target=msp430 -O2 -Xclang -disable-llvm-passes -ffreestanding -I$R/include $INC -S -emit-llvm $1 -o $2.raw.ll
