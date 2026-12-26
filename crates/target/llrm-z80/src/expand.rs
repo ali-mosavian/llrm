@@ -1077,26 +1077,12 @@ impl Printer<'_> {
                     self.call_bytes = if down { 2 * pushes } else { 0 };
                     return Ok(());
                 }
-                let discard = if down {
-                    Some("bc")
-                } else if let Some(pair) =
-                    [reg::BC, reg::DE, reg::HL].into_iter().find(|&pair| self.pair_unused_after(pair, rest))
-                {
-                    Some(name(pair))
-                } else if self.dead_after(reg::A, rest) && self.flags_dead(rest) {
-                    Some("af")
-                } else {
-                    None
-                };
-                for _ in 0..pushes {
-                    match discard {
-                        Some(pair) => self.push(format!("{} {pair}", if down { "push" } else { "pop" })),
-                        // `inc sp` needs no register and leaves the flags
-                        None => {
-                            self.push("inc sp");
-                            self.push("inc sp");
-                        }
+                if down {
+                    for _ in 0..pushes {
+                        self.push("push bc");
                     }
+                } else {
+                    self.drop_words(pushes, None, rest);
                 }
                 self.call_bytes = if down { 2 * pushes } else { 0 };
             }
@@ -1258,11 +1244,7 @@ impl Printer<'_> {
                 if op == "RELOAD16" && self.pair_unused_after(self.register(inst, register)?, rest) {
                     return Ok(());
                 }
-                if op == "RELOAD16"
-                    && self.call_bytes == 0
-                    && self.spill_bytes == 0
-                    && self.frame.offsets.get(&index) == Some(&-self.frame.below_ix())
-                {
+                if op == "RELOAD16" && self.is_at_sp(index) {
                     // the slot at SP: `pop` then `push` is 2 B where two loads
                     // are 6
                     let pair = name(self.register(inst, register)?);
@@ -1281,6 +1263,18 @@ impl Printer<'_> {
                     let loaded: Vec<(String, String)> =
                         slots.iter().zip([lo, hi]).map(|(slot, byte)| (slot.clone(), name(byte).to_owned())).collect();
                     if just_reloaded(&self.out, &loaded) {
+                        return Ok(());
+                    }
+                    if self.is_at_sp(index) {
+                        // the new word takes the place of the one there: 1 to
+                        // 3 B where two stores are 6
+                        let pair = self.register(inst, register)?;
+                        if pair == reg::HL && self.pair_unused_after(pair, rest) {
+                            self.push("ex (sp), hl");
+                        } else {
+                            self.drop_words(1, Some(pair), rest);
+                            self.push(format!("push {}", name(pair)));
+                        }
                         return Ok(());
                     }
                 }
@@ -1421,6 +1415,39 @@ impl Printer<'_> {
         }
         self.skip = 1;
         true
+    }
+
+    /// Whether the word slot `index` is the one SP points at.
+    fn is_at_sp(
+        &self,
+        index: i32,
+    ) -> bool {
+        self.call_bytes == 0 && self.spill_bytes == 0 && self.frame.offsets.get(&index) == Some(&-self.frame.below_ix())
+    }
+
+    /// Drops `count` words off the stack, into a pair other than `kept` that
+    /// nothing reads after or, without one, by `inc sp`, which needs no
+    /// register and leaves the flags.
+    fn drop_words(
+        &mut self,
+        count: i64,
+        kept: Option<RegId>,
+        rest: &[Inst],
+    ) {
+        let free = [reg::BC, reg::DE, reg::HL]
+            .into_iter()
+            .find(|&pair| Some(pair) != kept && self.pair_unused_after(pair, rest))
+            .map(name);
+        let free = free.or_else(|| (self.dead_after(reg::A, rest) && self.flags_dead(rest)).then_some("af"));
+        for _ in 0..count {
+            match free {
+                Some(pair) => self.push(format!("pop {pair}")),
+                None => {
+                    self.push("inc sp");
+                    self.push("inc sp");
+                }
+            }
+        }
     }
 
     /// [`held_since_stored`] over what is printed so far.
