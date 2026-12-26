@@ -420,7 +420,7 @@ impl ProgramPass for Walk {
             let mut promotion = crate::argpromotion::PromotionIndex::default();
             // What the inliner reads of each body's flow, kept from site to
             // site.
-            let frequencies = llrm_analysis::entryweight::Frequencies::default();
+            let mut frequencies = llrm_analysis::entryweight::Frequencies::default();
             for members in components {
                 // The members of a component spliced and not yet simplified,
                 // with the calls each holds.
@@ -487,7 +487,7 @@ impl ProgramPass for Walk {
                                             || (!self.speed_rate && tti.inline_trials_at_o1())
                                     }))
                                     .then_some(&mut trials),
-                                    &frequencies,
+                                    &frequencies.over(module, &program.layout, &addressed),
                                 )
                             };
                             let mut constant = constant;
@@ -861,7 +861,7 @@ impl ProgramPass for Walk {
                                             Some(tti),
                                             Some(&mut seen),
                                             None,
-                                            &frequencies,
+                                            &frequencies.over(module, &program.layout, &addressed),
                                         );
                                         if remarks {
                                             for (call, callee, cost) in &seen {
@@ -1217,7 +1217,7 @@ impl ProgramPass for Walk {
                                         && size != crate::inlinecost::CallerSize::Speed
                                         && {
                                             let entry = *entry.get_or_init(|| {
-                                                entry_weight(module, &program.layout, id, &addressed, &frequencies)
+                                                entry_weight(&frequencies.over(module, &program.layout, &addressed), id)
                                             });
                                             calls.iter().all(|one| {
                                                 site_frequencies.get(one).copied().unwrap_or(1.0) * entry <= 1.0
@@ -2560,17 +2560,14 @@ fn dying_callees_bytes(
     distinct.into_iter().filter_map(|callee| module.global(callee).function()).map(|body| bytes(body)).sum()
 }
 
-/// [`llrm_analysis::entryweight::entry_weight`].
+/// [`llrm_analysis::entryweight::Flow::entry_weight`].
 fn entry_weight(
-    module: &Module,
-    layout: &llrm_mir::datalayout::DataLayout,
+    flow: &llrm_analysis::entryweight::Flow,
     function: GlobalId,
-    addressed: &BTreeSet<GlobalId>,
-    frequencies: &llrm_analysis::entryweight::Frequencies,
 ) -> f64 {
     #[cfg(test)]
     PRICED.with(|count| count.set((count.get().0 + 1, count.get().1)));
-    llrm_analysis::entryweight::entry_weight(module, layout, function, addressed, frequencies)
+    flow.entry_weight(function)
 }
 
 #[cfg(test)]

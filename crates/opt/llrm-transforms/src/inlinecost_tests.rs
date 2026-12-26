@@ -1059,6 +1059,8 @@ fn test_one_site_is_decided_as_the_site_list_decides_it() {
     );
     let counts = crate::inline::call_counts(&module);
     let none = Default::default();
+    let mut kept = llrm_analysis::entryweight::Frequencies::default();
+    let flow = kept.over(&module, &layout, &none);
     let context = crate::inlinecost::DecideContext {
         counts: &counts,
         addressed: &none,
@@ -1067,7 +1069,7 @@ fn test_one_site_is_decided_as_the_site_list_decides_it() {
         size: CallerSize::Speed,
         always_only: false,
         tti: None,
-        frequencies: &Default::default(),
+        flow: &flow,
     };
     let llrm_mir::module::GlobalKind::Function(caller) = &module.global(main).kind else { panic!("main") };
     let frequencies = crate::inlinecost::caller_frequencies(&module, &layout, caller);
