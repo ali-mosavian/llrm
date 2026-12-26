@@ -162,11 +162,12 @@ impl Machine for Arm64Machine {
     /// Real bytes for the rate-priced decisions (unroll, inline growth, call
     /// overhead): every instruction is 4 bytes in the fixed-width encoding,
     /// and a store of a constant is a `movz` and the store. DEVIATE
-    /// ARM64-BYTE-COSTS (owner arm64, exit 2026-12-31; no cell measured yet:
-    /// measure by 2026-12-27, owner arm64, cells named in
-    /// docs/working/arm64-class-rows.md): `ADRP`+`ADD` global
-    /// addresses and `movz`/`movk` runs of wide constants are not in the
-    /// table; `function_bytes` prices them as one instruction.
+    /// ARM64-BYTE-COSTS (owner arm64, exit 2027-03-31; measured 2026-12-26 in
+    /// docs/working/arm64-class-rows.md: 167 of 927 functions with an `ADRP` or
+    /// `MOVK` priced under their object, 3188 B; no decision tested):
+    /// `ADRP`+`ADD` global addresses and `movz`/`movk` runs of wide
+    /// constants are not in the table; `function_bytes` prices them as one
+    /// instruction.
     fn byte_costs(&self) -> OperationCosts {
         let units = OperationCosts::default();
         let word = |units: i64| units * 4;
