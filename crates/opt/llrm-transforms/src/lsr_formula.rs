@@ -563,6 +563,15 @@ impl Formula {
         usize::from(self.scaled_reg.is_some()) + self.base_regs.len()
     }
 
+    /// Whether the formula is one register and nothing else.
+    pub fn is_a_register_alone(&self) -> bool {
+        self.base_regs.len() == 1
+            && self.scaled_reg.is_none()
+            && self.symbol.is_none()
+            && self.base_offset.is_zero()
+            && self.unfolded_offset.is_zero()
+    }
+
     /// `Formula::getType`: meaningless except for the bit size. llvm-mos keeps
     /// the formula's type through `GenerateZExts`, so with a register narrowed
     /// it is the widest register's: the type the sum is done in must hold
