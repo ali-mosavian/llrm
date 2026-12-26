@@ -25,3 +25,16 @@ fn sum4_at_o2_keeps_the_order_that_leaves_its_djnz() {
     let asm = text(ir, "sum4", 0, &request).expect("compiles");
     assert!(!request.lsr_alternate && asm.contains("djnz"), "{asm}");
 }
+
+/// The trial refused an order that was smaller and any slower: memmove_overlap
+/// -O1 stayed at 386 B against 369 for 54 clocks in 32301.
+#[test]
+fn the_smaller_order_is_taken_where_it_is_slower() {
+    let ir = include_str!("data/memmove_overlap_o2.ll");
+    let held = Request::new(Level::O1);
+    let alternate = Request { lsr_alternate: true, ..held.clone() };
+    let [larger, smaller] = [&held, &alternate].map(|one| module_priced(ir, one).expect("prices"));
+    assert!(smaller.0 < larger.0, "premise: {smaller:?} against {larger:?}");
+    let request = effective(ir, &held).expect("chooses");
+    assert!(request.lsr_alternate, "{larger:?} kept, {smaller:?} refused");
+}

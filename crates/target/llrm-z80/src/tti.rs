@@ -266,11 +266,11 @@ impl Tti for Z80Tti {
         true
     }
 
-    /// The pin's `GenerateICmpZeroScales` (`getExactSDiv`'s no-overflow check
-    /// alone, both halves of LG1/LG2). The scaled compares cost idioms -O2 123
-    /// B and 35,544 T (-O1 107 B, -O3 98 B); the other 147 cells and Os and Oz
-    /// do not change.
-    fn lsr_scales_zero_compare_past_overflow(&self) -> bool {
+    /// The pin's even-factor `GenerateICmpZeroScales`: a scaled limit takes a
+    /// register of its own beside the counter (idioms: +107 B at -O1 and -O2).
+    /// The odd half (LG1) stays: it scales a counter compared with zero alone,
+    /// so one register steps and ends the loop (recsum: -17 B).
+    fn lsr_scales_even_zero_compare(&self) -> bool {
         false
     }
 
@@ -575,7 +575,7 @@ impl Tti for Z80Tti {
         llrm_mir::tti::basic_intrinsic_cost(self, name, ret, args, kind)
     }
 
-    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-01-14):
+    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-03-25):
     /// `compile::effective` compiles the module under the unroll
     /// variants at -O2 and -O3 and keeps the one smaller in bytes, then clocks.
     fn unroll_speed_trial(&self) -> bool {
