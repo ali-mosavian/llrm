@@ -23,6 +23,10 @@
 //!
 //! The test it replaces is left to `dead`.
 //!
+//! DEVIATE LFTR-SPARE (6502): a test already `==` or `!=` whose counter only
+//! the test reads moves to another counter of the loop: `i == 4` becomes
+//! `offset == 16`, and `i` dies.
+//!
 //! DEVIATE LFTR1 (owner anyisa; review 2026-12-20; `Tuning::lftr_any_stride`,
 //! x86 m16/m32/m64 and wasm32; the pin's `isLoopCounter`
 //! (IndVarSimplify.cpp#L913, `m_scev_One`) takes a step of one): a loop that
@@ -83,6 +87,8 @@ struct Lftr<'a> {
     budget: u32,
     /// `Tuning::lftr_any_stride`: DEVIATE LFTR1.
     any_stride: bool,
+    /// `Tti::lftr_spares_a_counter`: DEVIATE LFTR-SPARE.
+    spares_a_counter: bool,
     /// llvm-mos's `allowIllegalIntegerIV`: a counter of an illegal width is
     /// one.
     illegal_iv: bool,
@@ -128,6 +134,7 @@ pub fn replaced_in(
     let tti = MachineCosts { tti: outer.target().tti(), minimum_size };
     let budget = outer.target().tti().map_or(4, |tti| tti.lftr_expansion_budget(optsize));
     let any_stride = outer.target().tti().is_some_and(|tti| tti.lftr_any_stride());
+    let spares_a_counter = outer.target().tti().is_some_and(|tti| tti.lftr_spares_a_counter());
     let illegal_iv = outer.target().tti().is_some_and(|tti| tti.allow_illegal_integer_iv());
     // `Rewriter.disableCanonicalMode()`.
     let mut rewriter = Expander::new("indvars");
@@ -144,6 +151,7 @@ pub fn replaced_in(
         tti: &tti,
         budget,
         any_stride,
+        spares_a_counter,
         illegal_iv,
     };
     let mut changed = false;
@@ -354,7 +362,10 @@ impl Lftr<'_> {
                 let l = cx.loops.get_loop_for(header).expect("a loop");
                 (cx.loops.get_loop_for(exiting).is_some_and(|one| one == l), needs_lftr(cx.function, &l, exiting))
             };
-            if !innermost || !simple_exit {
+            // DEVIATE LFTR-SPARE: the counter the test reads, where nothing
+            // else does.
+            let idle = (!simple_exit && self.spares_a_counter).then(|| self.idle_counter(header, exiting)).flatten();
+            if !innermost || !(simple_exit || idle.is_some()) {
                 continue;
             }
             let exit_count = {
@@ -371,6 +382,9 @@ impl Lftr<'_> {
                 continue;
             }
             let Some(ind_var) = self.find_loop_counter(header, exiting, exit_count) else { continue };
+            if idle.is_some() && self.is_idle(header, exiting, ind_var) {
+                continue;
+            }
             // Avoid high cost expansions. Note: This heuristic is questionable
             // in that our definition of "high cost" is not exactly principled.
             // DEVIATE LFTR1: a stride other than one pays for its limit only if
@@ -510,6 +524,45 @@ impl Lftr<'_> {
         let mut visited = HashSet::default();
         visited.insert(v);
         self.has_concrete_def_impl(v, &mut visited, 0)
+    }
+
+    /// The header phi the exit test compares, itself or its step, if only the
+    /// test and the step read it.
+    fn idle_counter(
+        &self,
+        header: BlockId,
+        exiting: BlockId,
+    ) -> Option<InstId> {
+        let cx = self.env.cx(&*self.context, &*self.function);
+        let l = cx.loops.get_loop_for(header)?;
+        let (_, cond) = branch_of(cx.function, exiting)?;
+        let cmp = def_of(cx.function, cond)?;
+        let phi = cx
+            .function
+            .instruction(cmp)
+            .operands
+            .iter()
+            .find_map(
+                |&side| def_of(cx.function, side)
+                    .filter(|&one| {
+                        cx.function.instruction(one).opcode == Opcode::Phi && cx.function.parent(one) == Some(header)
+                    })
+                    .or_else(|| get_loop_phi_for_counter(cx.function, &l, side)),
+            )?;
+        self.is_idle(header, exiting, phi).then_some(phi)
+    }
+
+    /// Whether only the exit test and its own step read `phi`.
+    fn is_idle(
+        &self,
+        header: BlockId,
+        exiting: BlockId,
+        phi: InstId,
+    ) -> bool {
+        let cx = self.env.cx(&*self.context, &*self.function);
+        let latch = cx.loops.get_loop_for(header).and_then(|l| l.get_loop_latch(cx.function)).expect("a latch");
+        let (_, cond) = branch_of(cx.function, exiting).expect("a conditional branch");
+        is_almost_dead_iv(cx.function, phi, latch, cond)
     }
 
     /// `isAlmostDeadIV` over this run's function.

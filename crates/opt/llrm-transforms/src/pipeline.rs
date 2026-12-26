@@ -2227,6 +2227,8 @@ fn llc_side(
         list.add(loopsimplify::LoopSimplify);
         list.add(lcssa::LoopClosedSSA);
         list.add(mosindexiv::MosIndexIv);
+        // The extensions of the old index: a counter they read is not spare.
+        list.add(dead::Dead);
         list.add(loopsimplify::LoopSimplify);
         list.add(lcssa::LoopClosedSSA);
         if !llrm_support::env_flag!("LLRM_EXP_NO_LATE_INDVARS") {

@@ -443,6 +443,17 @@ impl Tti for Mos6502 {
         key(a) < key(b)
     }
 
+    /// A byte index (`index_iv_width`) steps by its element's size.
+    fn lftr_any_stride(&self) -> bool {
+        true
+    }
+
+    /// A counter kept for its own exit test is a cell saved around the loop's
+    /// calls, a step and a compare each trip.
+    fn lftr_spares_a_counter(&self) -> bool {
+        true
+    }
+
     /// A 16-bit counter step is three instructions: a register stepped each
     /// trip for a use that runs on a few pays that many more.
     fn lsr_conditional_use_step_cost(&self) -> u32 {
