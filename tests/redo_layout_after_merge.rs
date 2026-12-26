@@ -6,13 +6,13 @@ mod common;
 /// bench/queens at -Os m32: the merged `mov ebp, edi` left the loop's latch as
 /// `je Exit / jmp Top`, a branch not taken and a jump every trip. Since #10479
 /// -Os placement is priced by size, so the latch may be `jne Top / jmp Exit`
-/// with the exit block placed early; the property is the size: `place` is no
-/// larger than the pin's llc (d1106deb71cc, `-O2`, `i486-pc-linux-gnu`,
-/// `-mcpu=i486`) makes of the IR (it carries `optsize`): 58 instructions, ours
-/// 52 (object 148 B against 185 B). At -O1 and -O2 ours still has one such pair
-/// where the pin has none.
+/// with the exit block placed early; the property is the size: `place` stays at
+/// 52 instructions (the pin's llc makes 58 of the same IR, which carries
+/// `optsize`: d1106deb71cc, `-O2`, `-mcpu=i486`). At -O1 and -O2 ours has one
+/// `jne / jmp` pair where the pin has none: row M32-LATCH-JMP in
+/// `docs/working/above-main-rows.md`.
 #[test]
-fn test_a_loop_latch_after_a_tail_merge_is_no_larger_than_the_pins() {
+fn test_a_loop_latch_after_a_tail_merge_stays_the_size_it_was() {
     let source = format!("{}/bench/queens/queens.c", env!("CARGO_MANIFEST_DIR"));
     let scratch = tempfile::tempdir().unwrap();
     let output = common::cc::llrm_c()
@@ -25,12 +25,13 @@ fn test_a_loop_latch_after_a_tail_merge_is_no_larger_than_the_pins() {
     let place = text.split("_place proc").nth(1).and_then(|rest| rest.split("_place endp").next()).unwrap();
     let instructions = place
         .lines()
+        .skip(1)
         .filter(|line| {
             line.starts_with(|c: char| c == ' ' || c == '\t')
                 && line.trim_start().starts_with(|c: char| c.is_ascii_lowercase())
         })
         .count();
-    assert!(instructions <= 58, "{instructions} instructions: {text}");
+    assert!(instructions <= 52, "{instructions} instructions: {text}");
 }
 
 /// The runtime of examples/channels.nib at -m32 -O2 with `LLRM_VERIFY=1`: the
