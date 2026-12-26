@@ -212,13 +212,13 @@ fn rewritten(lines: &[Line]) -> Option<Vec<Line>> {
         match text {
             "push af" | "push bc" | "push de" | "push hl" => pushed += 2,
             "pop af" | "pop bc" | "pop de" | "pop hl" => pushed -= 2,
+            "inc sp" => pushed -= 1,
             "ld sp, iy" if at >= 2 && texts[at - 2].is_some_and(|prior| prior.starts_with("ld iy, #-")) => {
                 pushed +=
                     -texts[at - 2].and_then(|prior| prior.split('#').nth(1)).and_then(|n| n.parse::<i64>().ok())?;
             }
             _ if text.starts_with("ex (sp)") => {}
             _ if text.starts_with("ld sp,")
-                || text.starts_with("inc sp")
                 || text.starts_with("dec sp")
                 || text.starts_with("pop ix")
                 || text.starts_with("pop iy")
@@ -345,6 +345,20 @@ mod tests {
                 "ret"
             ])
         );
+    }
+
+    /// The word at SP is dropped by `inc sp` where no pair is free, and the
+    /// new one pushed: that kept the IX frame.
+    #[test]
+    fn a_word_dropped_by_inc_sp_is_counted() {
+        let body = ["push af", "inc sp", "inc sp", "push hl"];
+        let framed: Vec<&str> = ["push ix", "ld ix, #0", "add ix, sp"]
+            .into_iter()
+            .chain(body)
+            .chain(["ld sp, ix", "pop ix", "ret"])
+            .collect();
+        let bare: Vec<&str> = body.into_iter().chain(["pop iy", "ret"]).collect();
+        assert_eq!(rewritten(&texts(&framed)), Some(texts(&bare)));
     }
 
     #[test]
