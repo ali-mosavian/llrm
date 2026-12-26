@@ -8,26 +8,26 @@ const IR: &str = r#"target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-
 declare i32 @step(i16, i32)
 declare void @report(i32)
 define i16 @main() {
-  %i = alloca i32, align 2
-  %s = alloca i32, align 2
-  store i32 5, ptr %s, align 2
-  store i32 -1, ptr %i, align 2
+  %i = alloca i32, align 1
+  %s = alloca i32, align 1
+  store i32 5, ptr %s, align 1
+  store i32 -1, ptr %i, align 1
   br label %h
 h:
-  %a = load i32, ptr %i, align 2
+  %a = load i32, ptr %i, align 1
   %c = icmp slt i32 %a, 100
   br i1 %c, label %b, label %x
 b:
-  %v = load i32, ptr %i, align 2
+  %v = load i32, ptr %i, align 1
   %t = trunc i32 %v to i16
-  %o = load i32, ptr %s, align 2
+  %o = load i32, ptr %s, align 1
   %r = call i32 @step(i16 %t, i32 %o)
-  store i32 %r, ptr %s, align 2
-  %q = load i32, ptr %s, align 2
+  store i32 %r, ptr %s, align 1
+  %q = load i32, ptr %s, align 1
   call void @report(i32 %q)
-  %n = load i32, ptr %i, align 2
+  %n = load i32, ptr %i, align 1
   %n1 = add nsw i32 %n, 1
-  store i32 %n1, ptr %i, align 2
+  store i32 %n1, ptr %i, align 1
   br label %h
 x:
   ret i16 0

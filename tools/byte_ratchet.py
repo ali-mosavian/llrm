@@ -188,7 +188,7 @@ def main():
     args = ap.parse_args()
     config = targets[args.target]
     names = tools(config, llrmbin.bin_dir())
-    names["clang"] = pin_clang.path()
+    names["clang"] = pin_clang.path(config.get("clang", ""))
     ceilings_file = HERE / f"byte_ratchet_{args.target}.tsv"
     levels = list(config["levels"])
     start = time.time()

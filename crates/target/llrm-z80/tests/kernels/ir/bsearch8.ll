@@ -3,13 +3,13 @@ target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"
 target triple = "msp430"
 
 define dso_local zeroext i8 @bsearch8(ptr noundef %0, i8 noundef zeroext %1, i8 noundef zeroext %2) #0 {
-  %4 = alloca ptr, align 2
+  %4 = alloca ptr, align 1
   %5 = alloca i8, align 1
   %6 = alloca i8, align 1
   %7 = alloca i8, align 1
   %8 = alloca i8, align 1
   %9 = alloca i8, align 1
-  store ptr %0, ptr %4, align 2, !tbaa !2
+  store ptr %0, ptr %4, align 1, !tbaa !2
   store i8 %1, ptr %5, align 1, !tbaa !7
   store i8 %2, ptr %6, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(i64 1, ptr %7) #2
@@ -37,7 +37,7 @@ define dso_local zeroext i8 @bsearch8(ptr noundef %0, i8 noundef zeroext %1, i8 
   %23 = ashr i16 %22, 1
   %24 = trunc i16 %23 to i8
   store i8 %24, ptr %9, align 1, !tbaa !7
-  %25 = load ptr, ptr %4, align 2, !tbaa !2
+  %25 = load ptr, ptr %4, align 1, !tbaa !2
   %26 = load i8, ptr %9, align 1, !tbaa !7
   %27 = zext i8 %26 to i16
   %28 = getelementptr inbounds nuw i8, ptr %25, i16 %27
