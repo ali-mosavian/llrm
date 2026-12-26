@@ -287,6 +287,53 @@ fn a_multiply_by_a_negative_constant_is_a_subtract_of_the_positive_one_where_con
     assert_eq!(run(false), (ISD::FAdd, Some((-0.0245f64).to_bits().into())));
 }
 
+/// `(-1.0 / x) * 0.5` did not compile where constants are positive: taking the
+/// sign off one factor was a gain and putting it on the other free, so
+/// `(1.0 / x) * -0.5` was one more rewrite away, for ever.
+#[test]
+fn one_negative_constant_does_not_move_between_the_factors_where_constants_are_positive() {
+    let tli = TargetLowering::x86_16(Features::default(), MVT::I16);
+    // `(over / x) op by`, combined: its opcode, `over` and `by`.
+    let run = |op: ISD, over: f64, by: f64| {
+        let mut dag = dag();
+        let x = load(&mut dag, F64, 1);
+        let (over, by) = (double(&mut dag, over), double(&mut dag, by));
+        let quotient = dag.get_node(ISD::FDiv, F64, &[over, x]);
+        let root = dag.get_node(op, F64, &[quotient, by]);
+        dag.set_root(root);
+        let ended =
+            DagCombiner::new(&mut dag, &mut NoCombines, CombineLevel::BeforeLegalizeTypes).with_tli(&tli).run_bounded();
+        ended.unwrap_or_else(|runaway| panic!("{op:?}: {runaway}"));
+        let root = dag.get_root();
+        let value = |at: SDValue| bits(&dag, at).map(|bits| f64::from_bits(bits as u64));
+        (dag.opcode(root), value(dag.operand(dag.operand(root, 0), 0)), value(dag.operand(root, 1)))
+    };
+    for op in [ISD::FMul, ISD::FDiv] {
+        assert_eq!(run(op, -1.0, 3.0), (op, Some(-1.0), Some(3.0)));
+        assert_eq!(run(op, 1.0, -3.0), (op, Some(1.0), Some(-3.0)));
+        assert_eq!(run(op, -1.0, -3.0), (op, Some(1.0), Some(3.0)));
+    }
+}
+
+/// A negation is worth a negative constant: `-x * 0.5` is `x * -0.5`, with
+/// constants positive or not.
+#[test]
+fn a_negated_factor_takes_its_sign_to_the_constant() {
+    for tli in
+        [TargetLowering::x86_16(Features::default(), MVT::I16), TargetLowering::x86_32(Features::default(), MVT::I32)]
+    {
+        let mut dag = dag();
+        let x = load(&mut dag, F64, 1);
+        let (negated, half) = (dag.get_node(ISD::FNeg, F64, &[x]), double(&mut dag, 0.5));
+        let mul = dag.get_node(ISD::FMul, F64, &[negated, half]);
+        dag.set_root(mul);
+        DagCombiner::new(&mut dag, &mut NoCombines, CombineLevel::BeforeLegalizeTypes).with_tli(&tli).run();
+        let root = dag.get_root();
+        assert_eq!((dag.opcode(root), dag.operand(root, 0)), (ISD::FMul, x));
+        assert_eq!(bits(&dag, dag.operand(root, 1)), Some((-0.5f64).to_bits().into()));
+    }
+}
+
 /// `copysign(x, (double)y)` kept the widening of `y`, a `__extendsfdf2` call
 /// where floats are soft (`visitFCOPYSIGN` drops the cast). A cast from
 /// `f128` stays: x86 keeps no `f128` sign in an SSE register.
