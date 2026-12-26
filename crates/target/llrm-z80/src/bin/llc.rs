@@ -4,9 +4,8 @@
 //! (no `.adb`). A function the backend refuses is named on stderr and the exit
 //! status is 1; the others are still written.
 
-use llrm_z80::compile::{prepare, text_in};
+use llrm_z80::compile::{module_text, prepare};
 use llrm_z80::driver::{Level, Request};
-use llrm_z80::inline_rt::inline_sole_uses;
 
 #[global_allocator]
 static ALLOCATOR: llrm_alloc::Slab = llrm_alloc::Slab;
@@ -78,19 +77,12 @@ fn run() -> i32 {
             return 1;
         }
     };
-    let names: Vec<String> = prepared.names().map(str::to_owned).collect();
-    let mut status = 0;
-    let mut module = String::from("\t.area _CODE\n");
-    for (number, name) in names.iter().enumerate() {
-        match text_in(&prepared, name, number, &request) {
-            Ok(text) => module.push_str(&text),
-            Err(why) => {
-                eprintln!("llrm-z80-llc: REFUSED @{name}: {why}");
-                status = 1;
-            }
-        }
+    let (text, refused) = module_text(&prepared, &request);
+    for (name, why) in &refused {
+        eprintln!("llrm-z80-llc: REFUSED @{name}: {why}");
     }
-    let mut out = inline_sole_uses(&module, llrm_z80::RUNTIME);
+    let mut status = i32::from(!refused.is_empty());
+    let mut out = format!("\t.area _CODE\n{text}");
     match llrm_z80::data::text(&ir, &request) {
         Ok(data) => out.push_str(&data),
         Err(why) => {
