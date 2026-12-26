@@ -14,7 +14,7 @@ fn module(text: &str) -> llrm_mir::Module {
     crate::testing::module(&format!("target datalayout = \"@m16-datalayout@\"\n{text}")).expect("parses")
 }
 
-fn text(module: &llrm_mir::Module) -> String {
+pub(super) fn text(module: &llrm_mir::Module) -> String {
     let abi = HirAbi {
         runtime: crate::hir::model::RuntimeProfile::Freestanding,
         objects: Default::default(),

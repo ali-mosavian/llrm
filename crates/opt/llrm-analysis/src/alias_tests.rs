@@ -793,12 +793,29 @@ fn an_access_in_a_unit_with_no_type_tree_builds_none() {
 fn a_tags_ancestors_are_the_same_with_and_without_the_type_tree() {
     let parsed = Parsed::new(&format!("define void @f() {{\n  ret void\n}}\n{TYPE_TREE}"));
     let metadata = &parsed.module.metadata;
-    let tree = llrm_mir::tbaa::Tbaa::of(metadata);
+    let tree = llrm_mir::tbaa::Tbaa::of(std::rc::Rc::new(metadata.clone()));
     for at in 0..metadata.len() as u32 {
         let tag = llrm_mir::module::MetadataId(at);
-        assert_eq!(llrm_mir::tbaa::Tbaa::chain(metadata, tag), tree.of_tag(metadata, tag), "tag !{at}");
+        assert_eq!(llrm_mir::tbaa::Tbaa::chain(metadata, tag), *tree.lineage_of_tag(metadata, tag), "tag !{at}");
     }
     assert_eq!(llrm_mir::tbaa::Tbaa::chain(metadata, llrm_mir::module::MetadataId(5)), ["int", "scalar", "root"]);
+}
+
+/// Each module's tree read every metadata node it has, and was made again when
+/// a pass added one: 210 trees and 50,904 nodes in the -Os compile of one large
+/// module, 1.4% of it. A tree reads the types it is asked of, once each.
+#[test]
+fn a_type_tree_reads_only_the_types_it_is_asked_of() {
+    let parsed = Parsed::new(&format!("define void @f() {{\n  ret void\n}}\n{TYPE_TREE}"));
+    let metadata = &parsed.module.metadata;
+    let before = llrm_mir::tbaa::read();
+    let tree = llrm_mir::tbaa::Tbaa::of(std::rc::Rc::new(metadata.clone()));
+    for _ in 0..3 {
+        let tag = llrm_mir::module::MetadataId(5);
+        assert_eq!(*tree.lineage_of_tag(metadata, tag), ["int", "scalar", "root"]);
+        assert_eq!(tree.name_of_tag(metadata, tag).as_deref(), Some("long"));
+    }
+    assert_eq!(llrm_mir::tbaa::read() - before, 1);
 }
 
 /// A body with no call was solved for what escapes twice by `summaries`: once
@@ -995,7 +1012,7 @@ fn a_typed_reference_is_copied_without_allocating() {
     ));
     let unit = parsed.unit();
     let store = parsed.all(|op| matches!(op, Opcode::Store { .. }))[0];
-    let tree = llrm_mir::tbaa::Tbaa::of(&parsed.module.metadata);
+    let tree = llrm_mir::tbaa::Tbaa::of(std::rc::Rc::new(parsed.module.metadata.clone()));
     let unit = Unit { tbaa: Some(&tree), ..unit };
     let reference = MemRef::of(&unit, store).expect("a store");
     assert_eq!(reference.lineage.len(), 3);
@@ -1014,7 +1031,7 @@ fn a_held_access_is_not_asked_its_type_again() {
         "define void @f(ptr %p) {{\n  store i16 1, ptr %p, !tbaa !5\n  ret void\n}}\n{TYPE_TREE}"
     ));
     let store = parsed.all(|op| matches!(op, Opcode::Store { .. }))[0];
-    let tree = llrm_mir::tbaa::Tbaa::of(&parsed.module.metadata);
+    let tree = llrm_mir::tbaa::Tbaa::of(std::rc::Rc::new(parsed.module.metadata.clone()));
     for tree in [None, Some(&tree)] {
         let unit = Unit { tbaa: tree, ..parsed.unit() };
         let first = MemRef::of(&unit, store).expect("a store");
