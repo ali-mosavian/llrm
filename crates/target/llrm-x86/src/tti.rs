@@ -971,7 +971,11 @@ impl Tti for X86 {
         &self,
         for_size: bool,
     ) -> InvariantSink {
-        if for_size && self.real_mode.is_some() { InvariantSink::Guarded } else { InvariantSink::Always }
+        if for_size && self.real_mode.is_some() {
+            InvariantSink::Guarded { ties: false }
+        } else {
+            InvariantSink::Always
+        }
     }
 
     fn name(&self) -> &'static str {

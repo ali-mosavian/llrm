@@ -30,7 +30,8 @@
 //! against 3,297) while it ran 14% faster, and ROTATION-HOT never kept it. An
 //! unroll takes the loop away and keeps its proven counts.
 
-use std::collections::BTreeSet;
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
 
 use llrm_mir::program::Program;
 use llrm_transforms::trial::{self, differing};
@@ -269,6 +270,11 @@ impl Dimension {
         )
     }
 
+    /// How `rotation_work` prices its compiles: `proven` and `called`.
+    fn prices(self) -> (bool, bool) {
+        (self.prices_proven_trips(), self.prices_called_work())
+    }
+
     /// Whether this is an outline dimension (OS-OUTLINE-TRIAL, OS-OUTLINE-HOT):
     /// priced last, and again on the finished modules.
     fn is_outline(self) -> bool {
@@ -302,34 +308,6 @@ impl Dimension {
             Dimension::OutlineCalls => "outline-calls",
             Dimension::OutlineHotCalls => "outline-hot-calls",
         }
-    }
-
-    /// Whether the reversed compile is kept over the base, `bytes` and `work`
-    /// being the finished modules': `trial::chooses_at_size`.
-    fn keeps(
-        self,
-        kept: (Sizes, Option<f64>),
-        other: (Sizes, Option<f64>),
-    ) -> bool {
-        let (added, saved) = self.change(kept, other);
-        let pays = trial::chooses_at_size(added, saved);
-        if llrm_support::debug::enabled("trial") {
-            eprintln!(
-                "trial {}: {added:+} bytes, {saved:?} work saved: {}",
-                self.name(),
-                if pays { "kept" } else { "put back" }
-            );
-        }
-        pays
-    }
-
-    /// The bytes `other` adds over `kept` and the work it saves.
-    fn change(
-        self,
-        (kept_sizes, kept_work): (Sizes, Option<f64>),
-        (other_sizes, other_work): (Sizes, Option<f64>),
-    ) -> (i64, Option<f64>) {
-        (other_sizes.total() - kept_sizes.total(), kept_work.zip(other_work).map(|(kept, other)| kept - other))
     }
 }
 
@@ -467,12 +445,85 @@ impl Sizes {
     }
 }
 
+thread_local! {
+    static PRICED: Cell<Priced> = const { Cell::new(Priced { built: 0, sized: 0, clocked: 0 }) };
+}
+
+/// How many modules this thread's trials finished, and how many times one was
+/// sized and its work priced.
+#[derive(Clone, Copy, Debug)]
+pub struct Priced {
+    pub built: usize,
+    pub sized: usize,
+    pub clocked: usize,
+}
+
+/// This thread's counts, for a test that a module is priced once.
+pub fn priced() -> Priced {
+    PRICED.with(Cell::get)
+}
+
+fn count(more: impl FnOnce(&mut Priced)) {
+    PRICED.with(|held| {
+        let mut now = held.get();
+        more(&mut now);
+        held.set(now);
+    });
+}
+
+/// A finished module and what it is worth, each price made when first asked
+/// for.
+#[derive(Clone)]
+struct Finished {
+    module: masm::Module,
+    sizes: OnceCell<Option<Sizes>>,
+    /// `rotation_work`, by its `proven` and `called`.
+    work: RefCell<BTreeMap<(bool, bool), Option<f64>>>,
+}
+
+impl Finished {
+    fn new(module: masm::Module) -> Self {
+        count(|now| now.built += 1);
+        Self { module, sizes: OnceCell::new(), work: RefCell::default() }
+    }
+
+    fn bytes(
+        &self,
+        unpadded: &dyn Fn(&masm::Module) -> Option<Sizes>,
+    ) -> Option<i64> {
+        self.sizes
+            .get_or_init(|| {
+                count(|now| now.sized += 1);
+                unpadded(&self.module)
+            })
+            .map(Sizes::total)
+    }
+
+    fn work(
+        &self,
+        options: &Options,
+        proven: bool,
+        called: bool,
+    ) -> Option<f64> {
+        *self
+            .work
+            .borrow_mut()
+            .entry((proven, called))
+            .or_insert_with(
+                || {
+                    count(|now| now.clocked += 1);
+                    rotation_work(&self.module, options, proven, called)
+                },
+            )
+    }
+}
+
 /// A compiled variant of the module: its code, the program the backend took
 /// (the leaf-fold pair assembles it again) and whether the backend folded a
 /// leaf.
 #[derive(Clone)]
 struct Variant {
-    built: masm::Module,
+    built: Finished,
     program: Program,
     folded: bool,
     /// A function calls a locally binding callee the facts skip.
@@ -492,7 +543,7 @@ fn built(
     let _ = crate::backend::leaffold::take_folded();
     let _ = trial::take_ipra_matters();
     let _ = combiner::left_at_size();
-    let built = assembled(&program, name, options)?;
+    let built = Finished::new(assembled(&program, name, options)?);
     let ipra = trial::take_ipra_matters();
     let chain = combiner::left_at_size();
     Ok(Variant {
@@ -514,12 +565,12 @@ fn with_leaf_trial(
     name: &str,
     options: &Options,
     unpadded: &dyn Fn(&masm::Module) -> Option<Sizes>,
-) -> Result<masm::Module, String> {
+) -> Result<Finished, String> {
     let mut variant = variant;
-    let smaller_than = |first: &masm::Module, second: &masm::Module| {
+    let smaller_than = |first: &Finished, second: &Finished| {
         matches!(
-            (unpadded(first), unpadded(second)),
-            (Some(a), Some(b)) if b.total() < a.total()
+            (first.bytes(unpadded), second.bytes(unpadded)),
+            (Some(a), Some(b)) if b < a
         )
     };
     // The module assembled again under each trial's setting; a trial kept stays
@@ -534,6 +585,7 @@ fn with_leaf_trial(
             }
         };
         combiner::rebuilding(chain_on, || if ipra_on { trial::with_ipra_binds_local(again) } else { again() })
+            .map(Finished::new)
     };
     // DEVIATE IPRA-OS-TRIAL: the module assembled with the locally binding
     // callees' register facts, kept where the object is smaller.
@@ -552,7 +604,7 @@ fn with_leaf_trial(
     // where it is smaller (clocks break a tie).
     if variant.chain && combiner_trial(options) {
         let second = remade(ipra_on, true)?;
-        chain_on = combiner_pays(&variant.built, &second, options, unpadded)?;
+        chain_on = pays(&variant.built, &second, options, (false, false), unpadded);
         if llrm_support::debug::enabled("trial") {
             eprintln!("trial combiner-os: {}", if chain_on { "kept" } else { "put back" });
         }
@@ -562,7 +614,7 @@ fn with_leaf_trial(
     }
     if !variant.folded || !leaf_fold_trial(options) {
         if ipra_on || chain_on {
-            stage_files(options, "", &variant.built)?;
+            stage_files(options, "", &variant.built.module)?;
         }
         return Ok(variant.built);
     }
@@ -572,24 +624,26 @@ fn with_leaf_trial(
         eprintln!("trial leaffold: {}", if smaller { "put back" } else { "kept" });
     }
     let chosen = if smaller { second } else { variant.built };
-    stage_files(options, "", &chosen)?;
+    stage_files(options, "", &chosen.module)?;
     Ok(chosen)
 }
 
 /// Whether `second` replaces `first`: `trial::chooses_at_size_priced` on the
-/// unpadded bytes, the clocks priced only on a tie.
-fn combiner_pays(
-    first: &masm::Module,
-    second: &masm::Module,
+/// unpadded bytes, the clocks (`rotation_work`, by `proven` and `called`)
+/// priced only on a tie.
+fn pays(
+    first: &Finished,
+    second: &Finished,
     options: &Options,
+    (proven, called): (bool, bool),
     unpadded: &dyn Fn(&masm::Module) -> Option<Sizes>,
-) -> Result<bool, String> {
-    let (Some(kept), Some(other)) = (unpadded(first), unpadded(second)) else { return Ok(false) };
-    trial::chooses_at_size_priced(other.total() - kept.total(), || {
-        let priced = |built: &masm::Module| rotation_work(built, options, false, false);
-        priced(first).zip(priced(second)).map(|(was, is)| was - is).ok_or_else(|| String::from("unpriced"))
+) -> bool {
+    let (Some(kept), Some(other)) = (first.bytes(unpadded), second.bytes(unpadded)) else { return false };
+    trial::chooses_at_size_priced(other - kept, || {
+        let priced = |one: &Finished| one.work(options, proven, called);
+        priced(first).zip(priced(second)).map(|(was, is)| was - is).ok_or(())
     })
-    .or_else(|_| Ok(false))
+    .unwrap_or(false)
 }
 
 /// Whether the module is assembled with and without COMBINER-OS-TRIAL: a size
@@ -661,7 +715,7 @@ pub fn compiled_module_trying(
         }
         return crate::backend::assemble::memoized(|| {
             let variant = built(optimized_program(module, options)?, name, options)?;
-            with_leaf_trial(variant, name, options, unpadded)
+            Ok(with_leaf_trial(variant, name, options, unpadded)?.module)
         });
     }
     crate::backend::assemble::memoized(|| compiled_module_at_size(module, name, options, &dimensions, budget, unpadded))
@@ -722,15 +776,16 @@ struct Size<'a> {
 }
 
 impl Size<'_> {
-    fn price(
+    /// The work `one`, a build of `dimension`, saves over the base; 0 where
+    /// either is unpriced.
+    fn saved(
         &self,
         dimension: Dimension,
-        one: &masm::Module,
-    ) -> Option<(Sizes, Option<f64>)> {
-        Some((
-            (self.unpadded)(one)?,
-            rotation_work(one, self.options, dimension.prices_proven_trips(), dimension.prices_called_work()),
-        ))
+        one: &Variant,
+    ) -> f64 {
+        let (proven, called) = dimension.prices();
+        let work = |one: &Variant| one.built.work(self.options, proven, called);
+        work(&self.base).zip(work(one)).map_or(0.0, |(base, now)| base - now)
     }
 
     /// `Trials::extend` for `dimension`, timed by its caller.
@@ -791,10 +846,18 @@ impl Trials for Size<'_> {
         now: &Variant,
         _alone: bool,
     ) -> bool {
-        matches!(
-            (self.price(dimension, &kept.built), self.price(dimension, &now.built)),
-            (Some(a), Some(b)) if dimension.keeps(a, b)
-        )
+        let pays = pays(&kept.built, &now.built, self.options, dimension.prices(), self.unpadded);
+        if llrm_support::debug::enabled("trial") {
+            let bytes = |one: &Variant| one.built.bytes(self.unpadded);
+            eprintln!(
+                "trial {}: {:?} -> {:?} bytes: {}",
+                dimension.name(),
+                bytes(kept),
+                bytes(now),
+                if pays { "kept" } else { "put back" }
+            );
+        }
+        pays
     }
 
     /// The least added over the base, the most work saved breaking a tie.
@@ -803,13 +866,9 @@ impl Trials for Size<'_> {
         (first, one): (Dimension, &Variant),
         (second, other): (Dimension, &Variant),
     ) -> std::cmp::Ordering {
-        let change = |dimension: Dimension, variant: &Variant| {
-            let (base, now) = (self.price(dimension, &self.base.built)?, self.price(dimension, &variant.built)?);
-            Some(dimension.change(base, now))
-        };
-        let (a, b) =
-            (change(first, one).unwrap_or((i64::MAX, None)), change(second, other).unwrap_or((i64::MAX, None)));
-        a.0.cmp(&b.0).then_with(|| b.1.unwrap_or(0.0).total_cmp(&a.1.unwrap_or(0.0)))
+        // Each is priced: it was kept over the base.
+        let bytes = |variant: &Variant| variant.built.bytes(self.unpadded).unwrap_or(i64::MAX);
+        bytes(one).cmp(&bytes(other)).then_with(|| self.saved(second, other).total_cmp(&self.saved(first, one)))
     }
 
     /// The outlines last, the sites in a loop after the cold ones.
@@ -877,7 +936,7 @@ fn compiled_module_at_size(
         })
         .collect();
     if active.is_empty() {
-        return with_leaf_trial(base, name, options, unpadded);
+        return Ok(with_leaf_trial(base, name, options, unpadded)?.module);
     }
     let mut again = options.clone();
     again.dump = None;
@@ -894,25 +953,27 @@ fn compiled_module_at_size(
     let (accepted, chosen) = run(&mut search, &active, Vec::new(), base, budget)?;
     let without_outline = search.without_outline;
     if accepted.is_empty() {
-        return with_leaf_trial(chosen, name, options, unpadded);
+        return Ok(with_leaf_trial(chosen, name, options, unpadded)?.module);
     }
     // The stage files written so far are the base compile's: the module the
     // kept decisions made is dumped again.
     if options.dump.is_some() {
         compiled_with(&accepted, || optimized_program(module.clone(), options))?;
     }
-    stage_files(options, "", &chosen.built)?;
-    let Some(without) = without_outline else { return with_leaf_trial(chosen, name, options, unpadded) };
+    stage_files(options, "", &chosen.built.module)?;
+    let Some(without) = without_outline else {
+        return Ok(with_leaf_trial(chosen, name, options, unpadded)?.module);
+    };
     let (without, with) =
         (with_leaf_trial(without, name, options, unpadded)?, with_leaf_trial(chosen, name, options, unpadded)?);
     let smaller = matches!(
-        (unpadded(&without), unpadded(&with)),
-        (Some(a), Some(b)) if a.total() < b.total()
+        (without.bytes(unpadded), with.bytes(unpadded)),
+        (Some(a), Some(b)) if a < b
     );
     if llrm_support::debug::enabled("trial") {
         eprintln!("trial outline-calls finished: {}", if smaller { "put back" } else { "kept" });
     }
-    let picked = if smaller { without } else { with };
+    let picked = if smaller { without } else { with }.module;
     stage_files(options, "", &picked)?;
     Ok(picked)
 }
@@ -931,31 +992,15 @@ pub fn without_size_unroll<T>(body: impl FnOnce() -> T) -> T {
 
 #[cfg(test)]
 mod tests {
-    use super::{Dimension, Sizes};
+    use llrm_transforms::trial::chooses_at_size_priced;
 
-    const ALL: [Dimension; 12] = [
-        Dimension::Unrotate,
-        Dimension::RotateMore,
-        Dimension::Unroll { limit: 16 },
-        Dimension::KeepLatch,
-        Dimension::KeepSwitch,
-        Dimension::KeepCopyLoop,
-        Dimension::KeepHintedCalls,
-        Dimension::KeepLoopCalls,
-        Dimension::OutlineCalls,
-        Dimension::OutlineHotCalls,
-        Dimension::SkipLsr,
-        Dimension::FreeCsr,
-    ];
-
-    /// Whether `dimension`'s compile of `bytes` and `work` replaces a kept one
-    /// of 100 B and 1000 work.
+    /// Whether a compile `added` bytes larger that saves `saved` work replaces
+    /// the kept one, whatever the dimension.
     fn chosen(
-        dimension: Dimension,
-        bytes: i64,
-        work: Option<f64>,
+        added: i64,
+        saved: Option<f64>,
     ) -> bool {
-        dimension.keeps((Sizes { code: 100, data: 0 }, Some(1000.0)), (Sizes { code: bytes, data: 0 }, work))
+        chooses_at_size_priced(added, || saved.ok_or(())).unwrap_or(false)
     }
 
     /// The -Os trials weighed clocks against bytes, each by its own rule:
@@ -964,20 +1009,16 @@ mod tests {
     /// decide; clocks only break a tie (ruling of 2026-11-28).
     #[test]
     fn at_os_a_byte_fewer_wins_whatever_it_costs_in_clocks() {
-        for dimension in ALL {
-            assert!(chosen(dimension, 99, Some(1e9)), "{dimension:?}: 1 B smaller put back");
-            assert!(chosen(dimension, 99, None), "{dimension:?}: 1 B smaller, unpriced, put back");
-            assert!(!chosen(dimension, 101, Some(1.0)), "{dimension:?}: 1 B larger kept");
-        }
+        assert!(chosen(-1, Some(-1e9)), "1 B smaller put back");
+        assert!(chosen(-1, None), "1 B smaller, unpriced, put back");
+        assert!(!chosen(1, Some(999.0)), "1 B larger kept");
     }
 
     #[test]
     fn at_os_clocks_break_a_tie_in_bytes() {
-        for dimension in ALL {
-            assert!(chosen(dimension, 100, Some(999.0)), "{dimension:?}: as small and faster put back");
-            assert!(!chosen(dimension, 100, Some(1001.0)), "{dimension:?}: as small and slower kept");
-            assert!(!chosen(dimension, 100, Some(1000.0)), "{dimension:?}: a full tie replaced the pass's result");
-            assert!(!chosen(dimension, 100, None), "{dimension:?}: an unpriced tie replaced the pass's result");
-        }
+        assert!(chosen(0, Some(1.0)), "as small and faster put back");
+        assert!(!chosen(0, Some(-1.0)), "as small and slower kept");
+        assert!(!chosen(0, Some(0.0)), "a full tie replaced the pass's result");
+        assert!(!chosen(0, None), "an unpriced tie replaced the pass's result");
     }
 }

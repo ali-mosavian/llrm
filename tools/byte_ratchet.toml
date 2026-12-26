@@ -4,15 +4,15 @@
 
 [z80]
 compiler = "llrm-z80-llc"
-needs = ["sdasz80", "prlimit"]
+needs = ["sdasz80", "sdldz80", "prlimit"]
 corpus = ["tests/run/c/*.c", "bench/*/*.c"]
 corpus_target = "z80-sdcc"
 levels = { O1 = "1", O2 = "2", O3 = "3", Os = "s" }
 cpu_seconds = 120
-# the object's code area: no runtime members, no link
-sized = "{work}/p.rel"
-bytes_pattern = '^A _CODE size ([0-9A-F]+) '
-radix = 16
+# the program's code and the runtime routines it reaches: a call taken inline grows the object and drops the routine
+sized = "{work}/p.size"
+bytes_pattern = '^([0-9]+)$'
+radix = 10
 
 [[z80.step]]
 name = "clang"
@@ -24,7 +24,7 @@ command = ["{compiler}", "-S", "-O{level}", "-o", "{work}/p.s", "{work}/p.ll"]
 
 [[z80.step]]
 name = "asm"
-command = ["sdasz80", "-g", "-o", "{work}/p.rel", "{work}/p.s"]
+command = ["python3", "{root}/crates/target/llrm-z80/tests/programs/program_code.py", "{work}/p.s", "{work}/p.size"]
 
 # One batch command a level: ours_cr over the corpus programs for the 6502 (corpus_targets.programs). The number is the linked image (the program and the runtime
 # members the link pulls, pad 0), which is what the 6502 is judged on; a build that does not pass is `no:ours_cr:VERDICT`.

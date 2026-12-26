@@ -331,6 +331,16 @@ impl Tti for Mos6502 {
         true
     }
 
+    /// DEVIATE SINKINV-6502 (owner 6502, exit 2027-03-13, row SINKINV-6502): at
+    /// size a chain stays where its operands are more values live across the
+    /// loop than its results, each one or more zero-page bytes.
+    fn invariant_sink(
+        &self,
+        for_size: bool,
+    ) -> InvariantSink {
+        if for_size { InvariantSink::Guarded { ties: true } } else { InvariantSink::Always }
+    }
+
     /// DEVIATE UNROLL-TRIAL (owner llrm-target-6502, exit 2027-03-13; measured
     /// 2026-12-06, the trial off (an env switch on one binary), 81 programs at
     /// pad 0: +19,146 B at -Os (19 programs move), +16,020 B at -O1, +12,760 B
@@ -431,6 +441,21 @@ impl Tti for Mos6502 {
             (work, c.num_regs, c.scale_cost, c.setup_cost)
         };
         key(a) < key(b)
+    }
+
+    /// A byte index (`index_iv_width`) steps by its element's size.
+    fn lftr_any_stride(&self) -> bool {
+        true
+    }
+
+    /// A counter kept for its own exit test is a cell saved around the loop's
+    /// calls, a step and a compare each trip. Not at size: the outliner shares
+    /// less of fcmp_all's 48 loops without it (+83 B).
+    fn lftr_spares_a_counter(
+        &self,
+        for_size: bool,
+    ) -> bool {
+        !for_size
     }
 
     /// A 16-bit counter step is three instructions: a register stepped each

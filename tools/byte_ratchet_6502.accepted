@@ -3,9 +3,9 @@ fill_nest	Os	367	387	fill_nest: MEMLIB-RETURNED restored, memory_expansion Os -2
 known_loads_walks	O3	2552	2568	fill_nest: MEMLIB-RETURNED restored, memory_expansion Os -2,127 B (row 6502-MEMLIB-RETURNED); known_loads_walks, long_shift_by_bits: zext(trunc) fold, one-time (oversight 12-0x card)
 long_shift_by_bits	O2	4839	4846	fill_nest: MEMLIB-RETURNED restored, memory_expansion Os -2,127 B (row 6502-MEMLIB-RETURNED); known_loads_walks, long_shift_by_bits: zext(trunc) fold, one-time (oversight 12-0x card)
 long_shift_by_bits	O3	4839	4846	fill_nest: MEMLIB-RETURNED restored, memory_expansion Os -2,127 B (row 6502-MEMLIB-RETURNED); known_loads_walks, long_shift_by_bits: zext(trunc) fold, one-time (oversight 12-0x card)
-fcmp_all	Os	10503	10602	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 25213 B (llvm-mos-lto); cause not traced
-switch_peeled_table	Os	164	196	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 249 B (llvm-mos-lto); cause not traced
-os_locals_between_pushes	Os	753	781	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 1049 B (cc65); cause not traced
+fcmp_all	Os	10503	10602	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 25213 B (llvm-mos-lto); still open, row 6502-LFTR-SPARE
+switch_peeled_table	Os	164	196	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 249 B (llvm-mos-lto); row 6502-LSR-STACK-GROWERS
+os_locals_between_pushes	Os	753	781	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 1049 B (cc65); row 6502-IV-CAST-USERS
 memmove_overlap	Os	499	519	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 590 B (sdcc); cause not traced
 early_exit_widths	Os	1020	1033	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 1253 B (llvm-mos); cause not traced
 div8_os	Os	1095	1107	11-21 (65e51f3e46) to 2026-12-12, one-time: best bar 1173 B (cc65); cause not traced
@@ -55,3 +55,5 @@ shift_until_idioms	O2	1540	1987	row 6502-TRIAL-RETRY
 shift_until_idioms	O3	1540	1987	row 6502-TRIAL-RETRY
 spill_store_order	O2	410	948	#11664 (intrinsics priced as the pin does) unrolls it: 540 B for 56K clk, over 3 clk/B (row 6502-UNROLL-RATE)
 spill_store_order	O3	394	948	#11664 (intrinsics priced as the pin does) unrolls it: 540 B for 56K clk, over 3 clk/B (row 6502-UNROLL-RATE)
+fcmp_all	O2	14337	17821	row 6502-LFTR-SPARE
+fcmp_all	O3	14337	17821	row 6502-LFTR-SPARE

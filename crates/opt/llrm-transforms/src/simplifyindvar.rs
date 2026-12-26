@@ -11,6 +11,10 @@
 //! is walked through in turn. A comparison with an answer has every use
 //! replaced by it; `decide` and `dead` then do the rest.
 //!
+//! A cast ends the walk, as in the pin, where the widening takes its users; if
+//! it widens nothing on a target with counters of illegal widths, the walk goes
+//! on (row 6502-IV-CAST-USERS).
+//!
 //! Not translated, each its own step: `foldIVUser`,
 //! `replaceIVUserWithLoopInvariant`, the `samesign` canonicalisation,
 //! `eliminateSDiv`, `simplifyIVRemainder`, `strengthenBinaryOp`,
@@ -378,7 +382,15 @@ fn simplify_users_of_iv(
             && let Some(info) = info.as_deref_mut()
         {
             visit_iv_cast(e, use_inst, info);
-            continue;
+            // The pin leaves the users of a cast to the widening. A counter of
+            // an illegal width is not widened, and the exit test written on it
+            // next hides its range from `cvp` (DEVIATE 6502-IV-CAST-USERS,
+            // owner 6502, exit 2027-03-13).
+            let unwidened = info.widest_native_type.is_none()
+                && e.outer.target().tti().is_some_and(|tti| tti.allow_illegal_integer_iv());
+            if !unwidened {
+                continue;
+            }
         }
         if is_simple_iv_user_of(e, header, use_inst) {
             push_iv_users_of(e, header, use_inst, &mut simplified, &mut simple_iv_users);
