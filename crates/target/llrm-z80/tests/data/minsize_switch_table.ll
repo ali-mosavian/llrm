@@ -1,12 +1,12 @@
 target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"
 
 define dso_local i32 @pick(i16 noundef %0, i16 noundef %1) #0 {
-  %3 = alloca i32, align 2
-  %4 = alloca i16, align 2
-  %5 = alloca i16, align 2
-  store i16 %0, ptr %4, align 2
-  store i16 %1, ptr %5, align 2
-  %6 = load i16, ptr %4, align 2
+  %3 = alloca i32, align 1
+  %4 = alloca i16, align 1
+  %5 = alloca i16, align 1
+  store i16 %0, ptr %4, align 1
+  store i16 %1, ptr %5, align 1
+  %6 = load i16, ptr %4, align 1
   switch i16 %6, label %14 [
     i16 192, label %7
     i16 194, label %8
@@ -39,33 +39,33 @@ define dso_local i32 @pick(i16 noundef %0, i16 noundef %1) #0 {
   ]
 
 7:                                                ; preds = %2
-  store i32 3, ptr %3, align 2
+  store i32 3, ptr %3, align 1
   br label %15
 
 8:                                                ; preds = %2
-  store i32 4, ptr %3, align 2
+  store i32 4, ptr %3, align 1
   br label %15
 
 9:                                                ; preds = %2
-  store i32 2, ptr %3, align 2
+  store i32 2, ptr %3, align 1
   br label %15
 
 10:                                               ; preds = %2
-  store i32 1, ptr %3, align 2
+  store i32 1, ptr %3, align 1
   br label %15
 
 11:                                               ; preds = %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2, %2
-  %12 = load i16, ptr %5, align 2
+  %12 = load i16, ptr %5, align 1
   %13 = sext i16 %12 to i32
-  store i32 %13, ptr %3, align 2
+  store i32 %13, ptr %3, align 1
   br label %15
 
 14:                                               ; preds = %2
-  store i32 0, ptr %3, align 2
+  store i32 0, ptr %3, align 1
   br label %15
 
 15:                                               ; preds = %14, %11, %10, %9, %8, %7
-  %16 = load i32, ptr %3, align 2
+  %16 = load i32, ptr %3, align 1
   ret i32 %16
 }
 

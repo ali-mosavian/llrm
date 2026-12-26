@@ -1,11 +1,11 @@
 target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"
 %struct.tiny = type { i8, i8, i8 }
 define i16 @three(i16 noundef %0, ptr noundef byval(%struct.tiny) align 1 %1, ptr noundef byval(%struct.tiny) align 1 %2, i32 noundef %3) {
-  %5 = alloca i16, align 2
-  %6 = alloca i32, align 2
-  store i16 %0, ptr %5, align 2
-  store i32 %3, ptr %6, align 2
-  %7 = load i16, ptr %5, align 2
+  %5 = alloca i16, align 1
+  %6 = alloca i32, align 1
+  store i16 %0, ptr %5, align 1
+  store i32 %3, ptr %6, align 1
+  %7 = load i16, ptr %5, align 1
   %8 = getelementptr inbounds nuw %struct.tiny, ptr %1, i32 0, i32 0
   %9 = load i8, ptr %8, align 1
   %10 = sext i8 %9 to i16
@@ -35,7 +35,7 @@ define i16 @three(i16 noundef %0, ptr noundef byval(%struct.tiny) align 1 %1, pt
   %34 = sext i8 %33 to i16
   %35 = mul nsw i16 %34, 7
   %36 = add nsw i16 %31, %35
-  %37 = load i32, ptr %6, align 2
+  %37 = load i32, ptr %6, align 1
   %38 = trunc i32 %37 to i16
   %39 = add nsw i16 %36, %38
   ret i16 %39

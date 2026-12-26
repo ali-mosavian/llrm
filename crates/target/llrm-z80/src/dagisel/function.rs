@@ -51,7 +51,7 @@ pub fn builder_target() -> BuilderTarget {
         preselection_blocks: Some(crate::prepare::PHI_EDGE),
         variable_shift_legal: false,
         string_instructions: false,
-        max_alloca_align: Some(crate::MAX_ALLOCA_ALIGN),
+        max_alloca_align: Some(crate::KEPT_STACK_ALIGN),
         // the runtime's own routines (runtime/z80_rt.s). `memcpy` and `memmove`
         // take the C library's registers. The compiler's `memset` has the byte
         // as `i8` (in A) where C's takes an `int`: its own entry, `__memseta`.
@@ -188,9 +188,8 @@ impl Selection {
 
 /// Function `name` of `module`, block by block in layout order.
 ///
-/// DEVIATE: static allocas share no frame object (no stack coloring) and none
-/// is aligned: the Z80 has no alignment. Reason: nothing here needs the
-/// saving. Exit: with the shared frame code.
+/// DEVIATE: static allocas share no frame object (no stack coloring). Reason:
+/// nothing here needs the saving. Exit: with the shared frame code.
 pub fn select_function(
     module: &Module,
     name: &str,
@@ -228,7 +227,8 @@ pub fn select_function_with(
         || long_multiply_lone_call;
     let frequencies =
         crate::frequency::block_frequencies(module, function, &layout, FLAT_LOOP_TRIPS.with(std::cell::Cell::get));
-    let mut info = FunctionLoweringInfo::new(function);
+    let mut info =
+        FunctionLoweringInfo::without_realignment(function, &module.context.types, &layout, crate::KEPT_STACK_ALIGN);
     let mut locals = alloca_sizes(module, function, &layout, &info)?;
     let mut selected = Vec::new();
     let mut visited = llrm_support::hash::HashSet::default();
