@@ -231,9 +231,7 @@ pub fn loop_instsimplify_held(
 ) -> bool {
     let analyses =
         FunctionAnalyses::of_held(context, globals, metadata, layout, function, assume_declared, tree.clone());
-    let mut headers: Vec<_> =
-        loops.get_loops_in_reverse_sibling_preorder().iter().rev().map(|one| one.get_header()).collect();
-    crate::loopfilter::retain(&mut headers);
+    let headers = crate::loopfilter::headers(loops);
     let mut changed = false;
     for header in headers {
         changed |= simplify_loop_inst(context, globals, layout, callees, function, loops, tree, &analyses, header);

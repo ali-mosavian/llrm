@@ -1131,9 +1131,7 @@ pub fn unswitch_loops(
     non_trivial: bool,
 ) -> bool {
     let mut analyzed = Analyzed::held(run, analyses);
-    let mut headers: Vec<BlockId> =
-        analyzed.loops.get_loops_in_reverse_sibling_preorder().iter().rev().map(|one| one.get_header()).collect();
-    crate::loopfilter::retain(&mut headers);
+    let headers = crate::loopfilter::headers(&analyzed.loops);
     let mut work: std::collections::VecDeque<BlockId> = headers.into();
     // Run for one loop of a loop pass manager (`pipeline::Lpm1`): the manager
     // owns the worklist, so the loops this makes and the revisit are handed to

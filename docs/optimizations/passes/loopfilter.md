@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/loopfilter.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/loopfilter.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/loopfilter.rs sha256:7195b2682eabd34b33089e587e27acdb6b79930e5032b449260c361012a335d3 -->
+<!-- src: crates/opt/llrm-transforms/src/loopfilter.rs sha256:c6bde664ee26af1be6fb60314f59b006dcec73fbca4ecc232febdd749980d86d -->
 
 # loopfilter
 
@@ -12,8 +12,8 @@ pass that makes loops (`LoopFullUnroll`) hands them back
 (`LPMUpdater::addSiblingLoops`) and the passes after it run on those loops
 alone. Ours are whole-function passes, so a slot that wants only some loops
 sets a scope: `only` names the headers, and each pass drops the loops
-outside them from the list it walks with `retain`. Without a scope every
-loop is visited, as before.
+outside them: `headers` lists the rest. Without a scope every loop is
+visited.
 
 ## Example
 After a full unroll made the loops headed by `b7` and `b9`, the slot runs

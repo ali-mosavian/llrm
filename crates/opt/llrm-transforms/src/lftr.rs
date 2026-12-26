@@ -122,12 +122,7 @@ pub fn replaced_in(
     outer: &Outer,
 ) -> bool {
     let (se, env) = session.split(layout, &outer.globals, &outer.metadata);
-    let headers: Vec<BlockId> = {
-        let mut headers: Vec<BlockId> =
-            env.loops.get_loops_in_visit_order().iter().map(|one| one.get_header()).collect();
-        crate::loopfilter::retain(&mut headers);
-        headers
-    };
+    let headers = crate::loopfilter::headers(&env.loops);
     let minimum_size = function.attrs.iter().any(|attr| matches!(attr, Attribute::Flag(flag) if flag == "minsize"));
     let optsize =
         minimum_size || function.attrs.iter().any(|attr| matches!(attr, Attribute::Flag(flag) if flag == "optsize"));
