@@ -71,11 +71,11 @@ long bench_nbody_single(void)
 /// counts `{0,+,4}` up to 24 (`cmp; jne`), where the pin's llc counts
 /// `{-24,+,4}` up to zero (`add; je`): m32 meets IV users in use-list order,
 /// which carries the mid-end's edit history (DEVIATE M32-IU1-USELIST,
-/// `docs/working/above-main-rows.md`: +1 instruction per trip). The function is
-/// no larger than the pin's llc (d1106deb71cc, `-O2 -mcpu=i486`) makes of the
-/// IR before our LSR: 272 instructions, ours 271.
+/// `docs/working/above-main-rows.md`: +1 instruction per trip). The function
+/// stays at 271 instructions (the pin's llc, d1106deb71cc `-O2 -mcpu=i486`,
+/// makes 272 of the IR before our LSR).
 #[test]
-fn the_force_loop_function_is_no_larger_than_the_pins() {
+fn the_force_loop_function_stays_the_size_it_was() {
     let text = listing(NBODY, &["-m32", "-mabi=sysv", "-O2", "-march=i486"]);
     let body = text
         .split("_bench_nbody_single proc")
@@ -84,10 +84,11 @@ fn the_force_loop_function_is_no_larger_than_the_pins() {
         .unwrap();
     let instructions = body
         .lines()
+        .skip(1)
         .filter(|line| {
             line.starts_with(|c: char| c == ' ' || c == '\t')
                 && line.trim_start().starts_with(|c: char| c.is_ascii_lowercase())
         })
         .count();
-    assert!(instructions <= 272, "{instructions} instructions: {text}");
+    assert!(instructions <= 271, "{instructions} instructions: {text}");
 }
