@@ -11,7 +11,7 @@ define i16 @f(i16 %0, i1 %1, i1 %2, i1 %3) {
   br i1 %6, label %10, label %5
 
 8:                                                ; preds = %8, %5
-  %9 = load volatile float, ptr null, align 2
+  %9 = load volatile float, ptr null, align 1
   br i1 %1, label %7, label %8
 
 10:                                               ; preds = %11, %7
@@ -22,7 +22,7 @@ define i16 @f(i16 %0, i1 %1, i1 %2, i1 %3) {
 
 12:                                               ; preds = %12, %10
   %13 = phi i16 [ 0, %10 ], [ %0, %12 ]
-  %14 = load volatile float, ptr null, align 2
+  %14 = load volatile float, ptr null, align 1
   %15 = icmp eq i16 %13, 1
   br i1 %15, label %11, label %12
 
@@ -34,7 +34,7 @@ define i16 @f(i16 %0, i1 %1, i1 %2, i1 %3) {
   br i1 %17, label %._crit_edge, label %16
 
 19:                                               ; preds = %19, %16
-  %20 = load volatile float, ptr null, align 2
+  %20 = load volatile float, ptr null, align 1
   br i1 %3, label %18, label %19
 
 ._crit_edge:                                      ; preds = %._crit_edge, %18

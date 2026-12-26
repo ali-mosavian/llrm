@@ -3,22 +3,22 @@ target triple = "msp430"
 
 ; Function Attrs: noinline nounwind optsize
 define hidden void @lc1(ptr noundef %0, ptr noundef %1) #0 {
-  %3 = alloca ptr, align 2
-  %4 = alloca ptr, align 2
+  %3 = alloca ptr, align 1
+  %4 = alloca ptr, align 1
   %5 = alloca [700 x i8], align 1
   %6 = alloca [700 x i8], align 1
-  %7 = alloca i16, align 2
-  %8 = alloca i16, align 2
-  store ptr %0, ptr %3, align 2, !tbaa !7
-  store ptr %1, ptr %4, align 2, !tbaa !7
+  %7 = alloca i16, align 1
+  %8 = alloca i16, align 1
+  store ptr %0, ptr %3, align 1, !tbaa !7
+  store ptr %1, ptr %4, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(ptr %5) #3
   call void @llvm.lifetime.start.p0(ptr %6) #3
   call void @llvm.lifetime.start.p0(ptr %7) #3
-  store i16 0, ptr %7, align 2, !tbaa !10
+  store i16 0, ptr %7, align 1, !tbaa !10
   br label %9
 
 9:                                                ; preds = %22, %2
-  %10 = load i16, ptr %7, align 2, !tbaa !10
+  %10 = load i16, ptr %7, align 1, !tbaa !10
   %11 = icmp slt i16 %10, 700
   br i1 %11, label %13, label %12
 
@@ -27,22 +27,22 @@ define hidden void @lc1(ptr noundef %0, ptr noundef %1) #0 {
   br label %25
 
 13:                                               ; preds = %9
-  %14 = load ptr, ptr %4, align 2, !tbaa !7
-  %15 = load i16, ptr %7, align 2, !tbaa !10
+  %14 = load ptr, ptr %4, align 1, !tbaa !7
+  %15 = load i16, ptr %7, align 1, !tbaa !10
   %16 = getelementptr inbounds i8, ptr %14, i16 %15
   %17 = load i8, ptr %16, align 1, !tbaa !11
-  %18 = load i16, ptr %7, align 2, !tbaa !10
+  %18 = load i16, ptr %7, align 1, !tbaa !10
   %19 = getelementptr inbounds [700 x i8], ptr %5, i16 0, i16 %18
   store i8 %17, ptr %19, align 1, !tbaa !11
-  %20 = load i16, ptr %7, align 2, !tbaa !10
+  %20 = load i16, ptr %7, align 1, !tbaa !10
   %21 = getelementptr inbounds [700 x i8], ptr %6, i16 0, i16 %20
   store i8 -18, ptr %21, align 1, !tbaa !11
   br label %22
 
 22:                                               ; preds = %13
-  %23 = load i16, ptr %7, align 2, !tbaa !10
+  %23 = load i16, ptr %7, align 1, !tbaa !10
   %24 = add nsw i16 %23, 1
-  store i16 %24, ptr %7, align 2, !tbaa !10
+  store i16 %24, ptr %7, align 1, !tbaa !10
   br label %9, !llvm.loop !12
 
 25:                                               ; preds = %12
@@ -60,11 +60,11 @@ define hidden void @lc1(ptr noundef %0, ptr noundef %1) #0 {
   %35 = getelementptr inbounds i8, ptr %34, i16 650
   call void @llvm.memset.p0.i16(ptr align 1 %35, i8 51, i16 1, i1 false)
   call void @llvm.lifetime.start.p0(ptr %8) #3
-  store i16 0, ptr %8, align 2, !tbaa !10
+  store i16 0, ptr %8, align 1, !tbaa !10
   br label %36
 
 36:                                               ; preds = %54, %25
-  %37 = load i16, ptr %8, align 2, !tbaa !10
+  %37 = load i16, ptr %8, align 1, !tbaa !10
   %38 = icmp slt i16 %37, 700
   br i1 %38, label %40, label %39
 
@@ -73,26 +73,26 @@ define hidden void @lc1(ptr noundef %0, ptr noundef %1) #0 {
   br label %57
 
 40:                                               ; preds = %36
-  %41 = load i16, ptr %8, align 2, !tbaa !10
+  %41 = load i16, ptr %8, align 1, !tbaa !10
   %42 = getelementptr inbounds [700 x i8], ptr %5, i16 0, i16 %41
   %43 = load i8, ptr %42, align 1, !tbaa !11
   %44 = zext i8 %43 to i16
-  %45 = load i16, ptr %8, align 2, !tbaa !10
+  %45 = load i16, ptr %8, align 1, !tbaa !10
   %46 = getelementptr inbounds [700 x i8], ptr %6, i16 0, i16 %45
   %47 = load i8, ptr %46, align 1, !tbaa !11
   %48 = zext i8 %47 to i16
   %49 = xor i16 %44, %48
   %50 = trunc i16 %49 to i8
-  %51 = load ptr, ptr %3, align 2, !tbaa !7
-  %52 = load i16, ptr %8, align 2, !tbaa !10
+  %51 = load ptr, ptr %3, align 1, !tbaa !7
+  %52 = load i16, ptr %8, align 1, !tbaa !10
   %53 = getelementptr inbounds i8, ptr %51, i16 %52
   store i8 %50, ptr %53, align 1, !tbaa !11
   br label %54
 
 54:                                               ; preds = %40
-  %55 = load i16, ptr %8, align 2, !tbaa !10
+  %55 = load i16, ptr %8, align 1, !tbaa !10
   %56 = add nsw i16 %55, 1
-  store i16 %56, ptr %8, align 2, !tbaa !10
+  store i16 %56, ptr %8, align 1, !tbaa !10
   br label %36, !llvm.loop !14
 
 57:                                               ; preds = %39

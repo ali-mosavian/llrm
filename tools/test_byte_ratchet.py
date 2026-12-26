@@ -103,6 +103,13 @@ def test_the_z80_ceilings_are_written_back_byte_for_byte(tmp_path):
     assert again.read_bytes() == path.read_bytes()
 
 
+def test_the_z80s_cells_are_compiled_by_its_own_front_end():
+    """The pin's clang states alignments nobody asked for, which llrm-z80 now keeps: the cells would hold padding no z80 program has."""
+    rows = tomllib.loads((byte_ratchet.ROOT / "crates/driver/llrm-cc/targets.toml").read_text())
+    config = tomllib.loads(byte_ratchet.TABLE.read_text())["z80"]
+    assert rows[config["corpus_target"]]["clang_env"] == f"LLRM_CLANG_{config['clang'].upper()}"
+
+
 def test_the_6502_target_is_a_batch_of_the_four_levels():
     config = tomllib.loads(byte_ratchet.TABLE.read_text())["6502"]
     assert list(config["levels"]) == ["O1", "O2", "O3", "Os"] and "batch" in config

@@ -3,13 +3,13 @@ target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"
 target triple = "msp430"
 
 define dso_local zeroext i8 @dotx(ptr noundef %0, ptr noundef %1, i8 noundef zeroext %2) #0 {
-  %4 = alloca ptr, align 2
-  %5 = alloca ptr, align 2
+  %4 = alloca ptr, align 1
+  %5 = alloca ptr, align 1
   %6 = alloca i8, align 1
   %7 = alloca i8, align 1
   %8 = alloca i8, align 1
-  store ptr %0, ptr %4, align 2, !tbaa !2
-  store ptr %1, ptr %5, align 2, !tbaa !2
+  store ptr %0, ptr %4, align 1, !tbaa !2
+  store ptr %1, ptr %5, align 1, !tbaa !2
   store i8 %2, ptr %6, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(i64 1, ptr %7) #2
   store i8 0, ptr %7, align 1, !tbaa !7
@@ -26,13 +26,13 @@ define dso_local zeroext i8 @dotx(ptr noundef %0, ptr noundef %1, i8 noundef zer
   br i1 %14, label %15, label %36
 
 15:                                               ; preds = %9
-  %16 = load ptr, ptr %4, align 2, !tbaa !2
+  %16 = load ptr, ptr %4, align 1, !tbaa !2
   %17 = load i8, ptr %8, align 1, !tbaa !7
   %18 = zext i8 %17 to i16
   %19 = getelementptr inbounds nuw i8, ptr %16, i16 %18
   %20 = load i8, ptr %19, align 1, !tbaa !7
   %21 = zext i8 %20 to i16
-  %22 = load ptr, ptr %5, align 2, !tbaa !2
+  %22 = load ptr, ptr %5, align 1, !tbaa !2
   %23 = load i8, ptr %8, align 1, !tbaa !7
   %24 = zext i8 %23 to i16
   %25 = getelementptr inbounds nuw i8, ptr %22, i16 %24

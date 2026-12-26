@@ -5,36 +5,36 @@ target triple = "msp430"
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @sum(i16 noundef %0, ...) #0 {
-  %2 = alloca i16, align 2
-  %3 = alloca ptr, align 2
-  %4 = alloca i16, align 2
-  %5 = alloca i16, align 2
-  store i16 %0, ptr %2, align 2, !tbaa !7
+  %2 = alloca i16, align 1
+  %3 = alloca ptr, align 1
+  %4 = alloca i16, align 1
+  %5 = alloca i16, align 1
+  store i16 %0, ptr %2, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(ptr %3) #3
   call void @llvm.lifetime.start.p0(ptr %4) #3
-  store i16 0, ptr %4, align 2, !tbaa !7
+  store i16 0, ptr %4, align 1, !tbaa !7
   call void @llvm.va_start.p0(ptr %3)
   br label %6
 
 6:                                                ; preds = %10, %1
-  %7 = load i16, ptr %2, align 2, !tbaa !7
+  %7 = load i16, ptr %2, align 1, !tbaa !7
   %8 = add nsw i16 %7, -1
-  store i16 %8, ptr %2, align 2, !tbaa !7
+  store i16 %8, ptr %2, align 1, !tbaa !7
   %9 = icmp sgt i16 %7, 0
   br i1 %9, label %10, label %15
 
 10:                                               ; preds = %6
   %11 = va_arg ptr %3, i16
-  store i16 %11, ptr %5, align 2
-  %12 = load i16, ptr %5, align 2, !tbaa !7
-  %13 = load i16, ptr %4, align 2, !tbaa !7
+  store i16 %11, ptr %5, align 1
+  %12 = load i16, ptr %5, align 1, !tbaa !7
+  %13 = load i16, ptr %4, align 1, !tbaa !7
   %14 = add nsw i16 %13, %12
-  store i16 %14, ptr %4, align 2, !tbaa !7
+  store i16 %14, ptr %4, align 1, !tbaa !7
   br label %6, !llvm.loop !8
 
 15:                                               ; preds = %6
   call void @llvm.va_end.p0(ptr %3)
-  %16 = load i16, ptr %4, align 2, !tbaa !7
+  %16 = load i16, ptr %4, align 1, !tbaa !7
   call void @llvm.lifetime.end.p0(ptr %4) #3
   call void @llvm.lifetime.end.p0(ptr %3) #3
   ret i16 %16
