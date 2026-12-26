@@ -2543,7 +2543,7 @@ pub fn lineage(
         return no_lineage();
     };
     if let Some(tree) = unit.tbaa {
-        return tree.shared_of_tag(unit.metadata, *tag);
+        return tree.lineage_of_tag(unit.metadata, *tag);
     }
     let key = (unit.metadata.as_ptr() as usize, unit.metadata.len(), tag.0);
     let held = unit.context.extension::<TypeNames>();

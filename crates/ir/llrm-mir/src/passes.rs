@@ -1350,10 +1350,6 @@ impl ModuleAnalysis for Metadata {
     }
 }
 
-/// The metadata the type tree was last made from.
-#[derive(Default)]
-struct TbaaSeen(Option<Rc<Vec<MetadataNode>>>);
-
 /// The module's `!tbaa` type tree.
 pub struct TypeAncestry;
 
@@ -1364,19 +1360,15 @@ impl ModuleAnalysis for TypeAncestry {
         module: &Module,
         analyses: &mut ModuleAnalyses,
     ) -> Self::Result {
-        let nodes = analyses.get::<Metadata>(module);
-        let tree = crate::tbaa::Tbaa::of(&nodes);
-        analyses.memo::<TbaaSeen>().0 = Some(nodes);
-        tree
+        crate::tbaa::Tbaa::of(analyses.get::<Metadata>(module))
     }
 
     fn unchanged(
         module: &Module,
         analyses: &mut ModuleAnalyses,
-        _: &Self::Result,
+        held: &Self::Result,
     ) -> bool {
-        let nodes = analyses.get::<Metadata>(module);
-        analyses.memo::<TbaaSeen>().0.as_ref().is_some_and(|then| Rc::ptr_eq(then, &nodes))
+        held.is_of(&analyses.get::<Metadata>(module))
     }
 }
 

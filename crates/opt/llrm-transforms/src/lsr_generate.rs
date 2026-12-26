@@ -168,20 +168,6 @@ fn collect_subexprs(
     }
 }
 
-/// `factor` as a constant of the width `reg` is summed in (its effective
-/// type): a formula's registers differ in width where `GenerateZExts` narrowed
-/// one, and a product or a quotient takes operands of one type.
-fn factor_in_width_of(
-    se: &mut ScalarEvolution,
-    cx: &llrm_analysis::scev::Cx,
-    reg: Scev,
-    factor: i64,
-) -> Scev {
-    let ty = se.type_of(reg);
-    let ty = se.get_effective_scev_type(cx, ty);
-    se.get_constant_of_type(cx, ty, i128::from(factor))
-}
-
 impl Collection<'_, '_> {
     /// The formula `f` of use `lu_idx` is legal as it is: used before
     /// inserting a variant.
@@ -639,6 +625,7 @@ impl Collection<'_, '_> {
             // The use has its minimum offset built in.
             f.base_offset = f.base_offset.add_unsigned(offset).sub_unsigned(min_offset);
 
+            let factor_s = se.get_constant_of_type(cx, int_ty, i128::from(factor));
             // DEVIATE LG1: `x == 0` and `x * c == 0` are the same compare for
             // an odd `c` (multiplying by it is a bijection of the
             // integers mod 2^bits), so the product may wrap where
@@ -654,10 +641,7 @@ impl Collection<'_, '_> {
                     && !self.size
                     && self.factor_keeps_zero(se, cx, &base, factor, bits));
             // No base register may overflow when multiplied.
-            // (each in its own width: a register `GenerateZExts` narrowed is
-            // not a word)
             for i in 0..f.base_regs.len() {
-                let factor_s = factor_in_width_of(se, cx, f.base_regs[i], factor);
                 f.base_regs[i] = se
                     .get_mul_expr(cx, vec![ScevUse::of(f.base_regs[i]), ScevUse::of(factor_s)], Flags::default(), 0)
                     .scev;
@@ -667,7 +651,6 @@ impl Collection<'_, '_> {
             }
             // Nor the scaled register.
             if let Some(scaled) = f.scaled_reg {
-                let factor_s = factor_in_width_of(se, cx, scaled, factor);
                 let product =
                     se.get_mul_expr(cx, vec![ScevUse::of(scaled), ScevUse::of(factor_s)], Flags::default(), 0).scev;
                 f.scaled_reg = Some(product);
@@ -735,9 +718,7 @@ impl Collection<'_, '_> {
         mut base: Formula,
     ) {
         let cx = self.cx;
-        if base.ty(se, cx).is_none() {
-            return;
-        }
+        let Some(int_ty) = base.ty(se, cx) else { return };
         // A formula with a scaled register cannot take another: unscale it to
         // find a better scale.
         if base.scale != 0 && !base.unscale() {
@@ -789,7 +770,7 @@ impl Collection<'_, '_> {
                 if header != self.l && !outside {
                     continue;
                 }
-                let factor_s = factor_in_width_of(se, cx, reg, factor);
+                let factor_s = se.get_constant_of_type(cx, int_ty, i128::from(factor));
                 if se.match_zero(factor_s) {
                     continue;
                 }
@@ -1157,10 +1138,6 @@ impl Collection<'_, '_> {
                 let f = self.uses[lu_idx].formulae[i].clone();
                 self.generate_combinations(se, lu_idx, f);
             }
-            for i in 0..self.uses[lu_idx].formulae.len() {
-                let f = self.uses[lu_idx].formulae[i].clone();
-                self.generate_zexts(se, lu_idx, f);
-            }
         }
         for lu_idx in 0..self.uses.len() {
             for i in 0..self.uses[lu_idx].formulae.len() {
@@ -1187,6 +1164,31 @@ impl Collection<'_, '_> {
             }
         }
         self.generate_cross_use_constant_offsets(se);
+    }
+
+    /// [`Self::generate_zexts`] over every use: the last formulae of the space.
+    /// A narrowed register stands for the wide one only as it is: one derived
+    /// from it (`{0,+,1}` scaled by -1) need not be non-negative, and its zero
+    /// extension is another value. The exception is a register compared alone
+    /// with zero, which has the same answer in its own width: its scales come
+    /// from the narrowed one too.
+    pub fn generate_narrowed_registers(
+        &mut self,
+        se: &mut ScalarEvolution,
+    ) {
+        for lu_idx in 0..self.uses.len() {
+            let wide = self.uses[lu_idx].formulae.len();
+            for i in 0..wide {
+                let f = self.uses[lu_idx].formulae[i].clone();
+                self.generate_zexts(se, lu_idx, f);
+            }
+            for i in wide..self.uses[lu_idx].formulae.len() {
+                let f = self.uses[lu_idx].formulae[i].clone();
+                if f.is_a_register_alone() && self.uses[lu_idx].min_offset.is_zero() {
+                    self.generate_icmp_zero_scales(se, lu_idx, f);
+                }
+            }
+        }
     }
 
     /// `GenerateEndBiased` (DEVIATE LG3, gcc's `ubase - ratio * cbase`,

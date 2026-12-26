@@ -19,6 +19,7 @@ fn an_allocation_the_variants_repeat_runs_once() {
     }
     let runs = take_allocations();
     // 604 without the memo; the variants that take no growth keep the calls of
-    // `clear` and `same` and allocate those too
-    assert!(runs <= 238, "{runs} allocations for {} functions", names.len());
+    // `clear` and `same` and allocate those too, and LSR's other order is tried
+    // on the best two
+    assert!(runs <= 256, "{runs} allocations for {} functions", names.len());
 }
