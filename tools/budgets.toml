@@ -207,48 +207,12 @@ why = "measured 7.6 -> 22.9 Minstr (x3.02)"
 
 [[debt]]
 kind = "steps"
-axis = "functions"
-name = "lir pushfold"
-ratio = 3.9
-issue = "https://github.com/ali-mosavian/llrm/issues/2369"
-owner = "w10 compile-profile"
-why = "measured 6.0 -> 21.8 Minstr (x3.63)"
-
-[[debt]]
-kind = "steps"
-axis = "functions"
-name = "lir loadfold"
-ratio = 3.9
-issue = "https://github.com/ali-mosavian/llrm/issues/2369"
-owner = "w10 compile-profile"
-why = "measured 6.0 -> 21.8 Minstr (x3.64)"
-
-[[debt]]
-kind = "steps"
 axis = "straight"
 name = "lir combiner"
 ratio = 3.6
 issue = "https://github.com/ali-mosavian/llrm/issues/2369"
 owner = "w10 compile-profile"
 why = "measured 37.0 -> 124.4 Minstr (x3.36)"
-
-[[debt]]
-kind = "steps"
-axis = "straight"
-name = "lir loadfold"
-ratio = 3.9
-issue = "https://github.com/ali-mosavian/llrm/issues/2369"
-owner = "w10 compile-profile"
-why = "measured 14.4 -> 52.9 Minstr (x3.68)"
-
-[[debt]]
-kind = "steps"
-axis = "straight"
-name = "lir pushfold"
-ratio = 3.9
-issue = "https://github.com/ali-mosavian/llrm/issues/2369"
-owner = "w10 compile-profile"
-why = "measured 14.4 -> 52.9 Minstr (x3.68)"
 
 [[debt]]
 kind = "steps"
@@ -429,24 +393,6 @@ ratio = 3.7
 issue = "https://github.com/ali-mosavian/llrm/issues/2369"
 owner = "w10 compile-profile"
 why = "measured 14.9 -> 51.8 Minstr (x3.47)"
-
-[[debt]]
-kind = "steps"
-axis = "mulconst"
-name = "lir loadfold"
-ratio = 4.1
-issue = "https://github.com/ali-mosavian/llrm/issues/2369"
-owner = "w10 compile-profile"
-why = "measured 6.0 -> 23.0 Minstr (x3.83)"
-
-[[debt]]
-kind = "steps"
-axis = "mulconst"
-name = "lir pushfold"
-ratio = 4.1
-issue = "https://github.com/ali-mosavian/llrm/issues/2369"
-owner = "w10 compile-profile"
-why = "measured 6.0 -> 23.0 Minstr (x3.83)"
 
 [[debt]]
 kind = "steps"
