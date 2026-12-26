@@ -5,6 +5,7 @@
 //! s pointer width. Needs the patched clang (`LLRM_CLANG_M68K`) and cc65.
 
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use llrm_6502::LAYOUT;
 
@@ -37,8 +38,11 @@ unsigned s_char_unsigned = !(((char)-1) < 0);
 /// has no `long long`. Kernels using them are not comparable.
 pub const NOT_COMPARABLE: [&str; 3] = ["double", "bit-fields wider than a byte", "long long"];
 
+/// A directory of its own for each probe: the tests run at once.
 fn dir() -> std::path::PathBuf {
-    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("c-sizes");
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let own = format!("c-sizes-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(own);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -166,4 +170,16 @@ fn dropping_the_patch_or_the_flag_breaks_the_match() {
     let cc65 = cc65();
     assert_ne!(sizes("clang".as_ref(), &CLANG_FLAGS), cc65, "the patch changes nothing");
     assert_ne!(clang(&["--target=msp430", "-fsigned-char"]), cc65, "-funsigned-char changes nothing");
+}
+
+/// The tests shared one `probe-cc65.s`: read while another wrote it, the table
+/// lacked names ("no ptr" in 34 of 60 runs).
+#[test]
+#[ignore = "needs cc65"]
+fn probes_at_once_do_not_share_a_file() {
+    let tables = std::thread::scope(|scope| {
+        let probes: Vec<_> = (0..16).map(|_| scope.spawn(cc65)).collect();
+        probes.into_iter().map(|probe| probe.join().unwrap()).collect::<Vec<_>>()
+    });
+    assert!(tables.iter().all(|table| *table == cc65()));
 }
