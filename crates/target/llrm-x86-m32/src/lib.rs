@@ -254,7 +254,10 @@ fn tuning(costs: &llrm_mir::target::OperationCosts) -> llrm_mir::target::Tuning 
         x87_share_negated_products: true,
         unroll_promotion_fits_x87_stack: true,
         lsr_size_order: true,
-        // LLVM's order: `IVUsers` walks use lists.
+        // LLVM's order: `IVUsers` walks use lists. DEVIATE M32-IU1-USELIST
+        // (owner x86-m32, exit 2027-03-13; row in
+        // docs/working/above-main-rows.md): our lists carry our mid-end's
+        // edit history, not the pin's, so a counter can step the other way.
         lsr_users_in_use_list_order: true,
         // DEVIATE LSR-PHI (owner x86-m32, exit 2027-03-13, re-measure by
         // 2027-01-14): see `Tuning::lsr_phi_operand_uses`.
