@@ -1135,18 +1135,30 @@ fn trial_unrolled(
     let mut kept = assembled;
     let mut next = (!eligible.is_empty()).then(Vec::new);
     let mut retries = 0;
+    let mut grown = 0;
     while let Some(out) = next.take() {
         let (other, taken) = trial::attempt(limit, &out, || program(text, request));
         let other = other?;
-        let growth = instructions(&other).saturating_sub(size);
-        if trial_fits(growth) {
+        grown += instructions(&other).saturating_sub(size);
+        if trial_fits(grown) {
             let priced = match kept.take() {
                 Some(done) => done,
                 None => tail(own(&mut built).expect("the program"), request, true, false)?,
             };
-            let tried = tail(other, request, true, false)?;
-            let (saved, added) = (priced.clocks - tried.clocks, tried.bytes - priced.bytes);
-            let pays = trial_pays(request.level, saved, added, eligible.len());
+            let price = |tried: &Assembled| {
+                let (saved, added) = (priced.clocks - tried.clocks, tried.bytes - priced.bytes);
+                (saved, added, trial_pays(request.level, saved, added, eligible.len()))
+            };
+            // A retry is written with one layout first: a function's variants
+            // only make it cheaper, and most retries are put back.
+            let once = (!out.is_empty())
+                .then(|| crate::alloc::with_variant((true, true, true), || tail(other.clone(), request, true, false)))
+                .transpose()?;
+            let tried = match once {
+                Some(once) if !price(&once).2 => once,
+                _ => tail(other, request, true, false)?,
+            };
+            let (saved, added, pays) = price(&tried);
             if debug {
                 eprintln!(
                     "trial unroll without {out:?}: {added:+} bytes, {saved:+} clocks saved: {}",
@@ -1168,7 +1180,7 @@ fn trial_unrolled(
         } else if debug {
             // not tried again: fcmp_all's second trial did not pay and took its
             // compile from 1.0 to 4.2 times the work at -O2
-            eprintln!("trial unroll without {out:?}: {growth} instructions more: put back unpriced");
+            eprintln!("trial unroll without {out:?}: {grown} instructions more in all: put back unpriced");
         }
     }
     if best.is_none() {
@@ -1237,19 +1249,21 @@ fn trial_unrolled(
 }
 
 /// How many times a refused unroll trial runs again without some of the loops
-/// it took. Each compiles the program: over tests/run/c the second adds 3% to
-/// the compile's instructions at -O2 and 1% at -Os, for fill_nest -O1 393 ->
-/// 220 B and 285,319 -> 54,304 clk.
+/// it took. Together they add 10.5% to the compile's instructions over
+/// tests/run/c at -O2 and 3.3% at -Os; the second takes fill_nest -O1 from 393
+/// to 220 B and 285,319 to 54,304 clk.
 const NARROWER_TRIALS: usize = 2;
 
-/// The instructions a trial may add before it is priced: the byte limit below
+/// The instructions the unroll trials of a compile may add together before one
+/// is not priced (each had the whole of it: loop_interchange -Os spent 131%
+/// more on two retries than without them): the byte limit below
 /// at about eight bytes an instruction (the programs' trials cost 5 to 60).
 /// Pricing selects every function, which is where the time goes: `fcmp_all`'s
 /// trial grew 1,423 instructions to 4,231 and took 14 s to price, 85,508 bytes
 /// more.
 const TRIAL_GROWTH_INSTRUCTIONS: usize = 2048;
 
-/// Whether a trial that adds `growth` instructions is priced at all.
+/// Whether a trial is priced at all, `growth` instructions added so far.
 pub fn trial_fits(growth: usize) -> bool {
     growth <= TRIAL_GROWTH_INSTRUCTIONS
 }
@@ -1524,9 +1538,10 @@ impl Keys {
         Self {
             texts: std::iter::once(Some(module)).chain(alternatives.each()).map(|one| one.map(printed)).collect(),
             settings: format!(
-                "{:?} {:?} {} {} {}\n{}",
+                "{:?} {:?} {:?} {} {} {}\n{}",
                 request.cpu,
                 request.level,
+                crate::alloc::fixed_variant(),
                 request.platform.zero_page,
                 request.platform.c_symbol_prefix,
                 crate::dagisel::function::switches(),
