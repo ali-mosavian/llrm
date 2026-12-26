@@ -54,6 +54,7 @@ use llrm_analysis::manager::GlobalsModRefAnalysis;
 use llrm_mir::context::{ConstantId, Context, GlobalId};
 use llrm_mir::dense::IdSet;
 use llrm_mir::module::{Function, GlobalKind, MetadataId, MetadataNode, MetadataOperand};
+use llrm_mir::nodes::Nodes;
 use llrm_mir::passes::{Analyses, Left, Opening, Outer, PreservedAnalyses, Stage, Unit};
 use llrm_mir::program::{Program, ProgramAnalyses};
 use llrm_support::hash::HashMap;
@@ -113,7 +114,7 @@ struct Numbering {
 #[derive(Default)]
 pub(crate) struct Runs {
     numberings: RefCell<BTreeMap<usize, Numbering>>,
-    nodes: RefCell<Nodes>,
+    nodes: RefCell<Numbered>,
     opened: RefCell<Vec<Rc<Opened>>>,
 }
 
@@ -249,63 +250,35 @@ fn through_initializers(
     }
 }
 
-/// The metadata nodes last asked of, numbered from the first: a node made in a
-/// run is numbered after those there, so a body names none past its last.
+/// The metadata nodes last asked of: a node made in a run is numbered after
+/// those there, so a body names none past its last.
 #[derive(Default)]
-struct Nodes {
+struct Numbered {
     /// The proxy's metadata they begin with, held to be told from another's.
     /// Nodes are only added to it, so as many as these are these.
     proxys: Rc<Vec<MetadataNode>>,
-    /// The last node one up to this names, or this.
-    last: Vec<usize>,
-    /// A number for the nodes up to this.
-    number: Vec<u64>,
+    nodes: Nodes,
 }
 
 #[cfg(test)]
 thread_local! {
-    /// How many nodes [`Nodes::of`] read.
+    /// How many nodes [`Numbered::of`] read.
     static NUMBERED: Cell<usize> = const { Cell::new(0) };
 }
 
-impl Nodes {
+impl Numbered {
     fn of(
         proxys: &Rc<Vec<MetadataNode>>,
         metadata: &[MetadataNode],
     ) -> Self {
         #[cfg(test)]
         NUMBERED.with(|count| count.set(count.get() + metadata.len()));
-        let mut nodes = Self { proxys: Rc::clone(proxys), last: Vec::new(), number: Vec::new() };
-        let (mut hasher, mut last) = (llrm_mir::hash::Fx::default(), 0);
-        for (at, one) in metadata.iter().enumerate() {
-            (one.distinct, &one.operands).hash(&mut hasher);
-            let named = one
-                .operands
-                .iter()
-                .filter_map(
-                    |one| match one {
-                        MetadataOperand::Node(id) => Some(id.0 as usize),
-                        _ => None,
-                    },
-                );
-            last = named.chain([at, last]).max().unwrap_or(at);
-            nodes.last.push(last);
-            nodes.number.push(hasher.finish());
-        }
-        nodes
-    }
-
-    /// A number for the nodes up to `id` and all they name; none for a node
-    /// that is not there.
-    fn to(
-        &self,
-        id: MetadataId,
-    ) -> Option<u64> {
-        let mut at = id.0 as usize;
-        while *self.last.get(at)? > at {
-            at = self.last[at];
-        }
-        Some(self.number[at])
+        let named = |one: &MetadataOperand| match one {
+            MetadataOperand::Node(id) => Some(id.0 as usize),
+            _ => None,
+        };
+        let nodes = metadata.iter().map(|one| ((one.distinct, &one.operands), one.operands.iter().filter_map(named)));
+        Self { proxys: Rc::clone(proxys), nodes: Nodes::of(nodes) }
     }
 }
 
@@ -318,11 +291,11 @@ impl Runs {
         metadata: &[MetadataNode],
         id: MetadataId,
     ) -> Option<u64> {
-        let mut nodes = self.nodes.borrow_mut();
-        if !Rc::ptr_eq(&nodes.proxys, &outer.metadata) || nodes.number.len() != metadata.len() {
-            *nodes = Nodes::of(&outer.metadata, metadata);
+        let mut held = self.nodes.borrow_mut();
+        if !Rc::ptr_eq(&held.proxys, &outer.metadata) || held.nodes.len() != metadata.len() {
+            *held = Numbered::of(&outer.metadata, metadata);
         }
-        nodes.to(id)
+        held.nodes.to(id.0 as usize)
     }
 
     /// The numbering `context` is joined to.

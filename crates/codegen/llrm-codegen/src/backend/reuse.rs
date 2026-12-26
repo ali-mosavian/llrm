@@ -9,8 +9,10 @@
 //! - the headers of the defined functions it names, the variables and the
 //!   declarations (`Texts::text`), and no other global of the module: a trial
 //!   that adds a table or drops a declaration leaves the rest as they were;
-//! - the module around them (`llrm_mir::print::around`): the data layout,
-//!   types, metadata;
+//! - the metadata nodes up to the last those texts name (`llrm_mir::nodes`): a
+//!   trial that marks a loop adds a node after them;
+//! - the module around them (`llrm_mir::print::Parts`): the data layout, types,
+//!   and the nodes listed by name;
 //! - the target's settings for the build (`Key::settings`): the level and each
 //!   trial switch the backend reads;
 //! - each fact of another function its lowering read (a callee's written
@@ -35,6 +37,7 @@ use std::rc::Rc;
 
 use llrm_mir::context::GlobalId;
 use llrm_mir::module::{Function, Module};
+use llrm_mir::nodes::Nodes;
 
 use crate::support::hash::HashMap;
 pub use crate::support::memo::{Inputs, Key, Keyed, Lowered, Memo, without};
@@ -42,13 +45,14 @@ pub use crate::support::memo::{Inputs, Key, Keyed, Lowered, Memo, without};
 /// What the functions of one build are keyed by: each global's text by its
 /// printed name, and the module around them.
 pub struct Texts {
-    /// A function defined here: its whole text.
-    defined: HashMap<String, String>,
+    /// A function defined here: its whole text, and the last node it names.
+    defined: HashMap<String, (String, Option<usize>)>,
     /// A variable or a declaration.
     others: HashMap<String, String>,
     /// The id of each global the code may name by it: a variable, a function
     /// whose address is taken. A call names its callee. Empty elsewhere.
     ids: HashMap<String, usize>,
+    nodes: Nodes,
     pub around: Rc<str>,
 }
 
@@ -69,15 +73,25 @@ impl Texts {
     ) -> Self {
         let (mut defined, mut others, mut ids) = (HashMap::default(), HashMap::default(), HashMap::default());
         let addressed = if numbered { llrm_mir::callgraph::addressed(module) } else { Default::default() };
-        for (at, (global, (name, text))) in module.globals.iter().zip(llrm_mir::print::globals(module)).enumerate() {
+        let printed = llrm_mir::print::parts(module);
+        for (at, (global, (name, text))) in module.globals.iter().zip(printed.globals).enumerate() {
             let function = global.function();
             if numbered && (function.is_none() || addressed.contains(&GlobalId(at as u32))) {
                 ids.insert(name.clone(), at);
             }
-            let is_defined = function.is_some_and(|one| !one.is_declaration());
-            (if is_defined { &mut defined } else { &mut others }).insert(name, text);
+            match function.filter(|one| !one.is_declaration()) {
+                Some(one) => {
+                    defined.insert(name, (text, one.named_nodes().map(|node| node.0 as usize).max()));
+                }
+                None => {
+                    others.insert(name, text);
+                }
+            }
         }
-        Self { defined, others, ids, around: llrm_mir::print::around(module).into() }
+        let nodes = Nodes::of(printed.nodes.iter().map(|text| (text, nodes_in(text))));
+        let mut around = printed.around;
+        around.push_str(&numbered_to(&nodes, nodes_in(&around).max()));
+        Self { defined, others, ids, nodes, around: around.into() }
     }
 
     /// `more` after the text of each function defined.
@@ -89,7 +103,7 @@ impl Texts {
     ) -> Self {
         for (_, global, function) in module.functions() {
             let name = llrm_mir::print::symbol(global.name.as_deref().unwrap_or_default());
-            if let Some(text) = self.defined.get_mut(&name) {
+            if let Some((text, _)) = self.defined.get_mut(&name) {
                 text.push_str(&more(function));
             }
         }
@@ -105,7 +119,7 @@ impl Texts {
         name: &str,
     ) -> Option<String> {
         let symbol = llrm_mir::print::symbol(name);
-        let own = self.defined.get(&symbol)?;
+        let (own, own_last) = self.defined.get(&symbol)?;
         let mut seen = std::collections::BTreeSet::from([symbol.as_str()]);
         let mut open: Vec<&str> = vec![own];
         let mut parts: Vec<(&str, &str)> = Vec::new();
@@ -117,13 +131,14 @@ impl Texts {
                 if let Some(other) = self.others.get(named) {
                     open.push(other);
                     parts.push((named, other));
-                } else if let Some(callee) = self.defined.get(named) {
+                } else if let Some((callee, _)) = self.defined.get(named) {
                     let header = callee.split_once('{').map_or(callee.as_str(), |(header, _)| header);
                     parts.push((named, header));
                 }
             }
         }
         parts.sort_unstable();
+        let last = parts.iter().flat_map(|(_, text)| nodes_in(text)).chain(*own_last).max();
         let mut out = own.clone();
         for (named, text) in parts {
             out.push('\n');
@@ -132,8 +147,25 @@ impl Texts {
             }
             out.push_str(text);
         }
+        out.push_str(&numbered_to(&self.nodes, last));
         Some(out)
     }
+}
+
+/// What a text that names no node past `last` says of the nodes.
+fn numbered_to(
+    nodes: &Nodes,
+    last: Option<usize>,
+) -> String {
+    last.map(|last| format!("\nnodes {:?}", nodes.to(last))).unwrap_or_default()
+}
+
+/// The metadata nodes `text` refers to: `!7`.
+fn nodes_in(text: &str) -> impl Iterator<Item = usize> {
+    text.match_indices('!').filter_map(|(at, _)| {
+        let rest = &text[at + 1..];
+        rest[..rest.find(|one: char| !one.is_ascii_digit()).unwrap_or(rest.len())].parse().ok()
+    })
 }
 
 /// The global names `text` refers to: `@name` and `@"name"`.
