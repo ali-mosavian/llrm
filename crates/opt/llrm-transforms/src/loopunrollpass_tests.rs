@@ -2406,7 +2406,7 @@ impl llrm_mir::passes::FunctionPass for Asks {
         assert_eq!(shape.loops.len(), loops.get_loops_in_preorder().len(), "a shape made from other loops");
         let fresh = llrm_mir::domtree::DomTree::of(unit.function);
         assert!(*tree == fresh, "another tree");
-        assert!(loops.equivalent(&super::LoopInfo::analyze(unit.function, || &fresh), unit.function), "another nest");
+        assert!(*loops == super::LoopInfo::analyze(unit.function, || &fresh), "another nest");
         llrm_mir::passes::PreservedAnalyses::all()
     }
 }

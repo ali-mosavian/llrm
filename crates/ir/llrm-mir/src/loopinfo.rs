@@ -94,12 +94,12 @@ impl<B: BlockNumber> PartialEq for LoopInfo<B> {
 
 impl<B: BlockNumber> LoopInfo<B> {
     /// Each loop named by its header: its parent's header, its sub-loops'
-    /// headers and its other blocks, sorted; each block's innermost loop's
-    /// header; the top-level loops' headers.
+    /// headers and its other blocks, sorted; each block of a loop with its
+    /// innermost one's header; the top-level loops' headers.
     #[allow(clippy::type_complexity)]
     fn by_header(
         &self
-    ) -> (std::collections::BTreeMap<usize, (Option<usize>, Vec<usize>, Vec<usize>)>, Vec<Option<usize>>, Vec<usize>)
+    ) -> (std::collections::BTreeMap<usize, (Option<usize>, Vec<usize>, Vec<usize>)>, Vec<(usize, usize)>, Vec<usize>)
     {
         let header = |id: LoopId| {
             let one = &self.loops[id.0 as usize];
@@ -120,7 +120,15 @@ impl<B: BlockNumber> LoopInfo<B> {
                 (header(LoopId(at as u32)), (one.parent.map(header), subs, rest))
             })
             .collect();
-        let innermost = self.bb_map.iter().map(|&at| (at != u32::MAX).then(|| header(LoopId(at)))).collect();
+        // Blocks past the map's end are in no loop, as those it has no loop
+        // for.
+        let innermost = self
+            .bb_map
+            .iter()
+            .enumerate()
+            .filter(|&(_, &at)| at != NONE)
+            .map(|(block, &at)| (block, header(LoopId(at))))
+            .collect();
         let mut top: Vec<usize> = self.top_level.iter().map(|&one| header(one)).collect();
         top.sort_unstable();
         (loops, innermost, top)
