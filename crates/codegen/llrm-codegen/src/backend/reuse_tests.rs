@@ -149,6 +149,27 @@ fn a_callee_whose_id_moved_does_not_select_its_caller_again() {
     assert_eq!(selected_again(&source, &format!("declare void @other(i16)\n{source}")), 0);
 }
 
+/// A trial that marked a loop of one function added a node to the module's
+/// metadata, and every function was selected again: 84 of the 172 selections
+/// of an x86-32 -Os compile of one C module.
+#[test]
+fn a_node_another_function_names_selects_none_again() {
+    let cell = "@cell = global i16 0\n";
+    let marked = LEAVES.replace("ptr @cell\n", "ptr @cell, !note !0\n") + "!0 = !{!\"marked\"}\n";
+    assert_eq!(selected_again(&format!("{cell}{LEAVES}"), &format!("{cell}{marked}")), 1, "@q alone");
+}
+
+/// What `@q` loads is told by the node its load names, not by its text.
+#[test]
+fn a_function_is_selected_again_where_a_node_it_names_changed() {
+    let ranged = |high: u32| {
+        let leaves =
+            LEAVES.replace("ptr @cell\n  ret i16 %r", "ptr @cell, !range !0\n  %s = and i16 %r, 255\n  ret i16 %s");
+        format!("@cell = global i16 0\n{leaves}!0 = !{{i16 0, i16 {high}}}\n")
+    };
+    assert_eq!(selected_again(&ranged(1000), &ranged(256)), 1, "@q alone");
+}
+
 /// The address of a function is named by its id.
 #[test]
 fn an_address_whose_id_moved_selects_the_function_that_takes_it_again() {
