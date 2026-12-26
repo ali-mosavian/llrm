@@ -29,7 +29,7 @@ use llrm_analysis::scev::ScalarEvolution;
 use llrm_analysis::scev::analysis::{ScevSession, Scevs};
 use llrm_analysis::scev::expand_cost::MachineCosts;
 use llrm_analysis::scev::expander::{Env as ExpandEnv, Expander};
-use llrm_analysis::scev::expr::{Scev, Type};
+use llrm_analysis::scev::expr::{Scev, Type, Use as ScevUse};
 use llrm_mir::context::{ConstantKind, Context};
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::module::{BlockId, Function, InstId, Operand, ValueDef};
@@ -514,7 +514,8 @@ fn plan_loop(
         // reads outnumber the instructions the end-biased one saves over the
         // loop's trips (one where they are not exact); a loop that runs often
         // pays for them, and so does one that saves immediates (jpeg_single
-        // -O1: +44,575 Ir if kept).
+        // -O1: +44,575 Ir if kept). A base a constant away from the pin's is
+        // the pin's cost and is not counted (huffman_decode z80: +2 B).
         let reads_with_new_base: usize = lsr
             .uses
             .iter()
@@ -522,10 +523,10 @@ fn plan_loop(
             .zip(pin.uses.iter().zip(&pin_solution))
             .filter(|((lu, chosen), (pin_lu, pin_chosen))| {
                 lu.kind == crate::lsr_use::Kind::Address
-                    && lu.formulae[**chosen]
-                        .base_regs
-                        .iter()
-                        .any(|base| !pin_lu.formulae[**pin_chosen].base_regs.contains(base))
+                    && lu.formulae[**chosen].base_regs.iter().any(|&base| {
+                        let known = &pin_lu.formulae[**pin_chosen].base_regs;
+                        !known.iter().any(|&one| differ_by_a_constant(se, &cx, base, one))
+                    })
             })
             .map(|((lu, _), _)| lu.fixups.iter().filter(|fixup| fixup.is_use_fully_outside_loop(&cx, header)).count())
             .sum();
@@ -593,6 +594,21 @@ fn plan_loop(
     plan.end_biased_differs = differs;
     plan.chains = chains.chains;
     planned(Some(plan))
+}
+
+/// Whether `one` is `other` and a constant: computing one costs what the other
+/// does.
+fn differ_by_a_constant(
+    se: &mut ScalarEvolution,
+    cx: &llrm_analysis::scev::Cx,
+    one: Scev,
+    other: Scev,
+) -> bool {
+    one == other
+        || se.type_of(one) == se.type_of(other) && {
+            let difference = se.get_minus_scev(cx, ScevUse::of(one), ScevUse::of(other), 0, 0);
+            se.as_constant(difference).is_some()
+        }
 }
 
 /// The distinct base registers of `solution`'s formulae that name a global's

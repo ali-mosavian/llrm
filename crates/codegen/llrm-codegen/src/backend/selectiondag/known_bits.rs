@@ -66,6 +66,22 @@ impl KnownBits {
         binary(self, other, |a, b| Bits::mul(a, b, false))
     }
 
+    /// `KnownBits::eq`: the answer where these bits decide it.
+    pub fn eq(
+        self,
+        other: KnownBits,
+    ) -> Option<bool> {
+        llrm_mir::knownbits::KnownBits::eq(&self.to_mir(), &other.to_mir())
+    }
+
+    /// `KnownBits::sgt`.
+    pub fn sgt(
+        self,
+        other: KnownBits,
+    ) -> Option<bool> {
+        llrm_mir::knownbits::KnownBits::sgt(&self.to_mir(), &other.to_mir())
+    }
+
     /// `KnownBits::isConstant`.
     pub fn is_constant(&self) -> bool {
         (self.zero | self.one) == mask(self.width)

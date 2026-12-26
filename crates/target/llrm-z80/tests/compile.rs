@@ -1,6 +1,6 @@
 //! IR to sdasz80 text through allocation and expansion.
 
-use llrm_z80::compile::{allocated, lines, machine_function, text};
+use llrm_z80::compile::{allocated, effective, lines, machine_function, module_priced, text};
 use llrm_z80::driver::{Level, Request};
 
 const DATALAYOUT: &str = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8";
@@ -442,38 +442,20 @@ fn a_pair_copy_moves_only_the_halves_that_are_read() {
     assert!(!out.contains("ld l, e") && !out.contains("bit 7, h"), "{out}");
 }
 
-/// crc16: the pointer and the length fit in `hl` and `a` through the loops,
-/// but the allocator gave a short-lived byte to `h`, evicted the pointer and
-/// spilled both to the frame: 77 B against SDCC's 59. Spill-free needs no
-/// frame access. Waits for greedy's eviction order (greedy-anyisa, 11-08).
+/// crc16 was 77 B against SDCC's 59 (the allocator evicted the loop pointer
+/// for a short-lived byte) and bsearch8 68 B against 56 (a base pointer
+/// reloaded each trip).
 #[test]
-#[ignore = "Z80-SLOT-READ-PEEK until 2026-11-30: the loop pointer is a push/pop slot read by peek each trip"]
-fn a_function_whose_values_fit_in_registers_makes_no_frame_access() {
-    let out = text(include_str!("kernels/ir/crc16.ll"), "crc16", 0, &Request::new(Level::Oz))
-        .unwrap_or_else(|why| panic!("{why}"));
-    assert!(!out.contains("(ix)"), "{out}");
-}
-
-/// The same function once the inner loop is unrolled: LSR sees the outer loop
-/// as innermost, reduces `data[i]` to a pointer and the code has no frame
-/// access. Bytes come first (ruling 11-14), so -O2 no longer unrolls it (+67 B)
-/// and the loop pointer is a frame slot again (row Z80-SLOT-READ-PEEK).
-#[test]
-#[ignore = "Z80-SLOT-READ-PEEK until 2026-11-30: -O2 keeps the inner loop (bytes first), the pointer is a push/pop slot"]
-fn crc16_with_its_inner_loop_unrolled_makes_no_frame_access() {
-    let out = text(include_str!("kernels/ir/crc16.ll"), "crc16", 0, &Request::new(Level::O2))
-        .unwrap_or_else(|why| panic!("{why}"));
-    assert!(!out.contains("(ix)"), "{out}");
-}
-
-/// bsearch8: the base pointer and a bound spill (`ld l, -2(ix)`, `ld -3(ix),
-/// d`) in a loop with registers to spare: 68 B / 790 T against SDCC's 56 / 702.
-#[test]
-#[ignore = "Z80-SLOT-READ-PEEK until 2026-11-30: the base pointer is a push/pop slot read by peek each trip"]
-fn a_search_loop_keeps_its_base_pointer_in_a_register() {
-    let out = text(include_str!("kernels/ir/bsearch8.ll"), "bsearch8", 0, &Request::new(Level::O2))
-        .unwrap_or_else(|why| panic!("{why}"));
-    assert!(!out.contains("(ix)"), "{out}");
+fn the_search_and_crc_kernels_are_no_larger_than_sdccs() {
+    let kernels =
+        [(include_str!("kernels/ir/crc16.ll"), "crc16", 59), (include_str!("kernels/ir/bsearch8.ll"), "bsearch8", 56)];
+    for level in [Level::O1, Level::O2, Level::O3, Level::Os, Level::Oz] {
+        for (ir, name, sdcc) in kernels {
+            let request = effective(ir, &Request::new(level)).expect("chooses");
+            let (bytes, _) = module_priced(ir, &request).expect("prices");
+            assert!(bytes <= sdcc, "{name} {level:?}: {bytes} B against {sdcc} B");
+        }
+    }
 }
 
 /// scmp: two pointers read through `(hl)` are copied into `hl` on every trip
@@ -1396,9 +1378,9 @@ fn a_compare_is_made_again_when_a_flag_writer_sits_between_it_and_its_branch() {
 #[test]
 fn a_function_is_scheduled_by_whichever_of_source_and_ilp_makes_it_cheaper() {
     use llrm_z80::compile::lines;
-    use llrm_z80::expand::price;
+    use llrm_z80::expand::price_emitted;
     let cost = |ir: &str, name: &str, level| {
-        price(&lines(ir, name, 0, &Request::new(level)).unwrap_or_else(|why| panic!("{why}")))
+        price_emitted(&lines(ir, name, 0, &Request::new(level)).unwrap_or_else(|why| panic!("{why}")))
     };
     let xs8 = cost(include_str!("kernels/ir/xs8.ll"), "xs8", Level::O2);
     let minmax = cost(include_str!("kernels/ir/minmax.ll"), "minmax", Level::Oz);
@@ -1794,26 +1776,17 @@ fn two_modules_compiled_in_turn_do_not_share_the_cache() {
     assert_eq!(first, again);
 }
 
-/// gcd -O2 ended its subtract arm with `jr` (12 T taken, always taken): 275
-/// clocks against gcc's `jp` at 274. Where speed comes first an always-taken
-/// jump stays a `jp`; at -Oz it is a `jr`, a byte less.
+/// `jr` is a byte less than `jp` and 2 T slower where it is taken: bytes come
+/// first at every level. gcd -O2 kept a `jp` in its loop, scmp -O2 one outside
+/// every loop.
 #[test]
-fn an_always_taken_jump_is_jp_when_speed_comes_first_and_jr_when_size_does() {
-    let ir = include_str!("kernels/ir/gcd.ll");
-    let fast = text(ir, "gcd", 0, &Request::new(Level::O2)).expect("compiles");
-    let small = text(ir, "gcd", 0, &Request::new(Level::Oz)).expect("compiles");
-    let unconditional = |asm: &str, op: &str| asm.lines().any(|line| line.trim_start().starts_with(&format!("{op} L")));
-    assert!(unconditional(&fast, "jp") && !unconditional(&fast, "jr"), "{fast}");
-    assert!(unconditional(&small, "jr") && !unconditional(&small, "jp"), "{small}");
-}
-
-/// An always-taken jump outside every loop ran once: scmp -O2's empty-string
-/// exit was a `jp` for 1 B and no clocks saved on any input. Only a jump inside
-/// a loop stays a `jp` where speed comes first.
-#[test]
-fn a_jump_outside_every_loop_is_jr_even_when_speed_comes_first() {
-    let out = text(include_str!("kernels/ir/scmp.ll"), "scmp", 0, &Request::new(Level::O2)).expect("compiles");
-    assert!(!out.lines().any(|line| line.trim_start().starts_with("jp ")), "{out}");
+fn an_always_taken_jump_is_jr_at_every_level() {
+    for (name, ir) in [("gcd", include_str!("kernels/ir/gcd.ll")), ("scmp", include_str!("kernels/ir/scmp.ll"))] {
+        for level in [Level::O1, Level::O2, Level::O3, Level::Os, Level::Oz] {
+            let out = text(ir, name, 0, &Request::new(level)).expect("compiles");
+            assert!(!out.lines().any(|line| line.trim_start().starts_with("jp ")), "{name} {level:?}:\n{out}");
+        }
+    }
 }
 
 /// Bytes come first on the z80 (ruling 11-14): a loop is copied out only where

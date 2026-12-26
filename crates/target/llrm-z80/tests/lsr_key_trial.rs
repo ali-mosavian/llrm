@@ -25,3 +25,26 @@ fn sum4_at_o2_keeps_the_order_that_leaves_its_djnz() {
     let asm = text(ir, "sum4", 0, &request).expect("compiles");
     assert!(!request.lsr_alternate && asm.contains("djnz"), "{asm}");
 }
+
+/// The trial refused an order that was smaller and any slower: memmove_overlap
+/// -O1 stayed at 386 B against 369 for 54 clocks in 32301.
+#[test]
+fn the_smaller_order_is_taken_where_it_is_slower() {
+    let ir = include_str!("data/memmove_overlap_o2.ll");
+    let held = Request::new(Level::O1);
+    let alternate = Request { lsr_alternate: true, ..held.clone() };
+    let [larger, smaller] = [&held, &alternate].map(|one| module_priced(ir, one).expect("prices"));
+    assert!(smaller.0 < larger.0, "premise: {smaller:?} against {larger:?}");
+    let request = effective(ir, &held).expect("chooses");
+    assert!(request.lsr_alternate, "{larger:?} kept, {smaller:?} refused");
+}
+
+/// The unroll variant 16 B smaller than the next was the only one LSR's other
+/// order was tried on, and came out 32 B larger with it.
+#[test]
+fn a_close_second_variant_is_tried_with_the_other_lsr_order() {
+    let ir = include_str!("data/idioms_o2.ll");
+    let chosen = effective(ir, &Request::new(Level::O3)).expect("chooses");
+    let (bytes, _) = module_priced(ir, &chosen).expect("prices");
+    assert!(bytes <= 1817, "{bytes} B priced");
+}
