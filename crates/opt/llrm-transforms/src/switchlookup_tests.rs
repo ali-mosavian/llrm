@@ -697,7 +697,7 @@ fn a_switch_that_stays_one_asks_for_no_trial() {
         let (_, read, _) = crate::trial::observed(|| simplified_with(options, context, &spec, &mut declared, function));
         declared.place(&mut module).expect("the declarations are placed");
         let built = printed(&module).contains("switch.table");
-        (built, read != 0, crate::trial::take_lookup_tables())
+        (built, read != crate::trial::Read::default(), crate::trial::take_lookup_tables())
     };
     assert_eq!(asked(&Options::L1438), (true, true, 1), "premise: the late slot builds the table");
     assert_eq!(asked(&Options::L1682), (false, false, 0));
