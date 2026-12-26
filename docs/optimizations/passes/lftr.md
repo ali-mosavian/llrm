@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/lftr.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/lftr.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/lftr.rs sha256:5dd93160982b3cb1c0f3b6c1c5f791d74ff1e747abfa1e85cddacef9e13d95af -->
+<!-- src: crates/opt/llrm-transforms/src/lftr.rs sha256:b567372475d146c94c663253336e985445b1b6c6373b27c98f0bfee459cfbf83 -->
 
 # lftr
 
@@ -27,6 +27,10 @@ conditional branch and belongs to the loop itself:
   (`wide.trip.count`) where that equals it.
 
 The test it replaces is left to `dead`.
+
+DEVIATE LFTR-SPARE (6502): a test already `==` or `!=` whose counter only
+the test reads moves to another counter of the loop: `i == 4` becomes
+`offset == 16`, and `i` dies.
 
 DEVIATE LFTR1 (owner anyisa; review 2026-12-20; `Tuning::lftr_any_stride`,
 x86 m16/m32/m64 and wasm32; the pin's `isLoopCounter`

@@ -2611,6 +2611,16 @@ pub trait Tti {
         false
     }
 
+    /// DEVIATE LFTR-SPARE (owner 6502, exit 2027-03-13): an exit test already
+    /// `==` or `!=` moves off a counter nothing else reads to another counter
+    /// of the loop, and the first dies. The pin leaves such a test.
+    fn lftr_spares_a_counter(
+        &self,
+        _for_size: bool,
+    ) -> bool {
+        false
+    }
+
     /// DEVIATE LSR-COND-STEP: extra `add_rec_cost` of an addrec register rated
     /// for an address use that does not run every trip. The pin charges a
     /// register one step however often its uses run; here the step is paid
