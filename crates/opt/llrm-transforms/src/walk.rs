@@ -398,7 +398,8 @@ impl ProgramPass for Walk {
             let wanted: BTreeSet<GlobalId> = procedures(program, at).into_iter().collect();
             let private = private(program, at);
             let module = &mut program.modules[at];
-            let mut recursive = crate::inline::recursive(module);
+            let mut cycles = llrm_mir::callgraph::Recursive::default();
+            let mut recursive = recursive_now(&mut cycles, module);
             let addressed = llrm_mir::callgraph::addressed_by_uses(module);
             // The calls to each function as the splices leave them, as LLVM's
             // use lists do (`isSoleCallToLocalFunction`), and a callee with
@@ -665,7 +666,7 @@ impl ProgramPass for Walk {
                             if worklisted {
                                 live.spliced(module, &mut modules[at], was, mid);
                                 if recursive.contains(&id) {
-                                    recursive = crate::inline::recursive(module);
+                                    recursive = recursive_now(&mut cycles, module);
                                 }
                                 repeats += 1;
                                 if members.len() > 1 {
@@ -688,7 +689,7 @@ impl ProgramPass for Walk {
                                 let now = calls_of(&module.context, module.global(id).function().expect("a procedure"));
                                 live.spliced(module, &mut modules[at], was, now.clone());
                                 if recursive.contains(&id) {
-                                    recursive = crate::inline::recursive(module);
+                                    recursive = recursive_now(&mut cycles, module);
                                 }
                                 simplified_after.push((id, now));
                                 break;
@@ -1350,7 +1351,7 @@ impl ProgramPass for Walk {
                             });
                             live.spliced(module, &mut modules[at], was, now.clone());
                             if recursive.contains(&id) {
-                                recursive = crate::inline::recursive(module);
+                                recursive = recursive_now(&mut cycles, module);
                             }
                             repeats += 1;
                             if repeats >= DEVIRT_REPEATS || !exposed {
@@ -1365,7 +1366,7 @@ impl ProgramPass for Walk {
                     let now = calls_of(&module.context, module.global(id).function().expect("a procedure"));
                     live.spliced(module, &mut modules[at], spliced_calls, now);
                     if recursive.contains(&id) {
-                        recursive = crate::inline::recursive(module);
+                        recursive = recursive_now(&mut cycles, module);
                     }
                 }
                 // `ArgumentPromotionPass` follows the inliner in the CGSCC
@@ -2576,6 +2577,21 @@ fn entry_weight(
 thread_local! {
     /// How many entry weights and bodies' clocks the walk worked out.
     static PRICED: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// `crate::inline::recursive`, by what `cycles` kept.
+fn recursive_now(
+    cycles: &mut llrm_mir::callgraph::Recursive,
+    module: &Module,
+) -> BTreeSet<GlobalId> {
+    let found = cycles.of(module);
+    if llrm_support::env_flag!("LLRM_MEMO_VERIFY") {
+        assert!(
+            *found == crate::inline::recursive(module),
+            "LLRM_MEMO_VERIFY: the recursive functions kept are not the module's"
+        );
+    }
+    found.clone()
 }
 
 /// SZ2: the clocks of `function` run once, by the target's latency model.

@@ -63,20 +63,31 @@ fn calls(
     )
 }
 
+/// The functions the calls of `function` name or list, and whether one may
+/// reach any.
+fn reached_by(
+    module: &Module,
+    function: &Function,
+) -> (BTreeSet<GlobalId>, bool) {
+    let (mut called, mut any) = (BTreeSet::new(), false);
+    for (_, inst) in function.walk().filter(|&(_, inst)| calls(function, inst)) {
+        match reached(module, function, inst) {
+            Some(found) => called.extend(found),
+            None => any = true,
+        }
+    }
+    (called, any)
+}
+
 impl CallGraph {
     pub fn new(module: &Module) -> Self {
         crate::counts::bump(crate::counts::Event::CallGraphs);
         let mut callees = BTreeMap::new();
         let mut unknown = BTreeSet::new();
         for (id, _, function) in module.functions().filter(|(_, _, function)| !function.is_declaration()) {
-            let mut called = BTreeSet::new();
-            for (_, inst) in function.walk().filter(|&(_, inst)| calls(function, inst)) {
-                match reached(module, function, inst) {
-                    Some(found) => called.extend(found),
-                    None => {
-                        unknown.insert(id);
-                    }
-                }
+            let (called, any) = reached_by(module, function);
+            if any {
+                unknown.insert(id);
             }
             callees.insert(id, called);
         }
@@ -559,6 +570,50 @@ pub fn direct_calls(module: &Module) -> DirectCalls {
         found.add(caller, &body);
     }
     found
+}
+
+/// The functions that call themselves, directly or not, kept across edits: a
+/// body is read again only where it changed, and the graph searched again only
+/// where its calls did. For a stretch in which no global is renumbered.
+#[derive(Debug, Default)]
+pub struct Recursive {
+    read: BTreeMap<GlobalId, Mark>,
+    callees: BTreeMap<GlobalId, BTreeSet<GlobalId>>,
+    found: BTreeSet<GlobalId>,
+}
+
+impl Recursive {
+    /// Those of `module` as it is now.
+    pub fn of(
+        &mut self,
+        module: &Module,
+    ) -> &BTreeSet<GlobalId> {
+        let defined = || module.functions().filter(|(_, _, function)| !function.is_declaration());
+        let here = |id: GlobalId| module.globals.get(id.0 as usize)?.function().filter(|one| !one.is_declaration());
+        let gone: Vec<GlobalId> = self.read.keys().copied().filter(|&id| here(id).is_none()).collect();
+        let mut moved = !gone.is_empty();
+        for id in gone {
+            self.read.remove(&id);
+            self.callees.remove(&id);
+        }
+        for (id, _, function) in defined() {
+            let mark = function.mark();
+            if self.read.insert(id, mark) == Some(mark) {
+                continue;
+            }
+            let called = reached_by(module, function).0;
+            if self.callees.get(&id) != Some(&called) {
+                self.callees.insert(id, called);
+                moved = true;
+            }
+        }
+        if moved {
+            let graph = CallGraph::from_edges(std::mem::take(&mut self.callees));
+            self.found = graph.callees.keys().copied().filter(|&id| graph.recursive(id)).collect();
+            self.callees = graph.callees;
+        }
+        &self.found
+    }
 }
 
 /// The calls of each function, by the caller that holds them, in its body's
