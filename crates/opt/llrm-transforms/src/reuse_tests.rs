@@ -175,6 +175,20 @@ fn a_switch_no_pass_asked_for_does_not_run_a_body_again() {
     });
 }
 
+/// The unroll trial changes the loops it unrolls. Its loop passes asked for it
+/// at every loop, so a trial ran each body with a loop again.
+#[test]
+fn a_loop_no_trial_can_unroll_is_not_run_again_for_one() {
+    let text = module(PLAIN);
+    assert!(text.contains("@loops("), "a loop of unknown trips");
+    memoized(|| {
+        let (base, first) = built(&text);
+        let (made, again) = trial::with(400, || built(&text));
+        assert_eq!(made, base);
+        assert_eq!(again, Counts { made: 0, taken: first.made + first.taken });
+    });
+}
+
 /// The passes after the globals nothing names are dropped run on renumbered
 /// constants: 377 of a module's 393 late runs were made again, for no build's
 /// ids were another's past that point.
