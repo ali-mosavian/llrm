@@ -2,16 +2,16 @@ target triple = "msp430"
 
 ; Function Attrs: noinline nounwind optsize
 define dso_local i16 @run() #0 {
-  %1 = alloca [2 x i16], align 2
+  %1 = alloca [2 x i16], align 1
   call void @llvm.lifetime.start.p0(ptr %1) #4
   %2 = getelementptr inbounds [2 x i16], ptr %1, i16 0, i16 0
-  store i16 1, ptr %2, align 2, !tbaa !7
+  store i16 1, ptr %2, align 1, !tbaa !7
   %3 = getelementptr inbounds [2 x i16], ptr %1, i16 0, i16 1
-  store i16 2, ptr %3, align 2, !tbaa !7
+  store i16 2, ptr %3, align 1, !tbaa !7
   %4 = getelementptr inbounds [2 x i16], ptr %1, i16 0, i16 0
   call void @via(ptr noundef %4) #5
   %5 = getelementptr inbounds [2 x i16], ptr %1, i16 0, i16 0
-  %6 = load i16, ptr %5, align 2, !tbaa !7
+  %6 = load i16, ptr %5, align 1, !tbaa !7
   call void @llvm.lifetime.end.p0(ptr %1) #4
   ret i16 %6
 }
@@ -21,9 +21,9 @@ declare void @llvm.lifetime.start.p0(ptr captures(none)) #1
 
 ; Function Attrs: nounwind optsize
 define internal void @via(ptr noundef %0) #2 {
-  %2 = alloca ptr, align 2
-  store ptr %0, ptr %2, align 2, !tbaa !8
-  %3 = load ptr, ptr %2, align 2, !tbaa !8
+  %2 = alloca ptr, align 1
+  store ptr %0, ptr %2, align 1, !tbaa !8
+  %3 = load ptr, ptr %2, align 1, !tbaa !8
   call void @set(ptr noundef %3) #5
   ret void
 }
@@ -33,8 +33,8 @@ declare void @llvm.lifetime.end.p0(ptr captures(none)) #1
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #2 {
-  %1 = alloca i16, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  store i16 0, ptr %1, align 1
   %2 = call i16 @run() #5
   %3 = sext i16 %2 to i32
   call void @report(i32 noundef %3) #5
@@ -46,11 +46,11 @@ declare dso_local void @report(i32 noundef) #3
 
 ; Function Attrs: noinline nounwind optsize
 define internal void @set(ptr noundef %0) #0 {
-  %2 = alloca ptr, align 2
-  store ptr %0, ptr %2, align 2, !tbaa !8
-  %3 = load ptr, ptr %2, align 2, !tbaa !8
+  %2 = alloca ptr, align 1
+  store ptr %0, ptr %2, align 1, !tbaa !8
+  %3 = load ptr, ptr %2, align 1, !tbaa !8
   %4 = getelementptr inbounds i16, ptr %3, i16 0
-  store i16 5, ptr %4, align 2, !tbaa !7
+  store i16 5, ptr %4, align 1, !tbaa !7
   ret void
 }
 

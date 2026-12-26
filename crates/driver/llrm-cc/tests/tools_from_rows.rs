@@ -10,9 +10,12 @@ mod tools;
 
 #[test]
 fn each_row_names_the_clang_llrm_cc_runs_for_it() {
-    for (row, clang) in
-        [("x86_32-wat", "LLRM_CLANG_M16"), ("m68k-68000", "LLRM_CLANG_M68K"), ("x86_64-linux", "LLRM_PIN_CLANG")]
-    {
+    for (row, clang) in [
+        ("x86_32-wat", "LLRM_CLANG_M16"),
+        ("m68k-68000", "LLRM_CLANG_M68K"),
+        ("6502-sim65", "LLRM_CLANG_M68K"),
+        ("x86_64-linux", "LLRM_PIN_CLANG"),
+    ] {
         assert_eq!(tools::row_tools(row).0.first().map(String::as_str), Some(clang), "{row}");
     }
 }

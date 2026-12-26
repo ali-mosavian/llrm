@@ -1,10 +1,10 @@
 target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8-S8"
 
-@sum = internal unnamed_addr global i32 0, align 2
-@state = internal unnamed_addr global i32 5, align 2
+@sum = internal unnamed_addr global i32 0, align 1
+@state = internal unnamed_addr global i32 5, align 1
 
 define internal void @run() noinline nounwind "no-trapping-math"="true" "stack-protector-buffer-size"="8" memory(readwrite, inaccessiblemem: none) willreturn nofree nosync norecurse {
-  %promoted = load i32, ptr @sum, align 2, !tbaa !7
+  %promoted = load i32, ptr @sum, align 1, !tbaa !7
   br label %1
 
 1:
@@ -17,17 +17,17 @@ define internal void @run() noinline nounwind "no-trapping-math"="true" "stack-p
   br i1 %exitcond, label %7, label %1, !llvm.loop !9
 
 7:
-  store i32 %5, ptr @sum, align 2, !tbaa !7
+  store i32 %5, ptr @sum, align 1, !tbaa !7
   ret void
 }
 
 declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture) nocallback nofree nosync nounwind willreturn memory(argmem: write)
 
 define internal i32 @next() noinline nounwind "no-trapping-math"="true" "stack-protector-buffer-size"="8" memory(readwrite, argmem: none, inaccessiblemem: none) willreturn nofree nosync norecurse {
-  %1 = load i32, ptr @state, align 2, !tbaa !7
+  %1 = load i32, ptr @state, align 1, !tbaa !7
   %2 = mul i32 %1, 3
   %3 = add i32 %2, 1
-  store i32 %3, ptr @state, align 2, !tbaa !7
+  store i32 %3, ptr @state, align 1, !tbaa !7
   ret i32 %3
 }
 
@@ -35,7 +35,7 @@ declare void @llvm.lifetime.end.p0(i64 immarg, ptr nocapture) nocallback nofree 
 
 define i16 @main() noinline nounwind "no-trapping-math"="true" "stack-protector-buffer-size"="8" {
   tail call void @run()
-  %1 = load i32, ptr @sum, align 2, !tbaa !7
+  %1 = load i32, ptr @sum, align 1, !tbaa !7
   %2 = and i32 %1, 2147483647
   tail call void @report(i32 noundef %2)
   ret i16 0

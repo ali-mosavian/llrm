@@ -2,46 +2,46 @@ target triple = "msp430"
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  %2 = alloca i16, align 2
-  %3 = alloca double, align 2
-  %4 = alloca double, align 2
-  %5 = alloca double, align 2
-  %6 = alloca double, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  %2 = alloca i16, align 1
+  %3 = alloca double, align 1
+  %4 = alloca double, align 1
+  %5 = alloca double, align 1
+  %6 = alloca double, align 1
+  store i16 0, ptr %1, align 1
   call void @llvm.lifetime.start.p0(ptr %2) #3
   call void @llvm.lifetime.start.p0(ptr %3) #3
   call void @llvm.lifetime.start.p0(ptr %4) #3
-  store double 0.000000e+00, ptr %4, align 2, !tbaa !7
+  store double 0.000000e+00, ptr %4, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(ptr %5) #3
-  store double 1.000000e+00, ptr %5, align 2, !tbaa !7
-  store i16 1, ptr %2, align 2, !tbaa !9
+  store double 1.000000e+00, ptr %5, align 1, !tbaa !7
+  store i16 1, ptr %2, align 1, !tbaa !9
   br label %7
 
 7:                                                ; preds = %28, %0
-  %8 = load i16, ptr %2, align 2, !tbaa !9
+  %8 = load i16, ptr %2, align 1, !tbaa !9
   %9 = icmp sle i16 %8, 2
   br i1 %9, label %10, label %31
 
 10:                                               ; preds = %7
   call void @llvm.lifetime.start.p0(ptr %6) #3
-  %11 = load double, ptr %5, align 2, !tbaa !7
-  %12 = load double, ptr %5, align 2, !tbaa !7
+  %11 = load double, ptr %5, align 1, !tbaa !7
+  %12 = load double, ptr %5, align 1, !tbaa !7
   %13 = fmul double %11, %12
-  store double %13, ptr %6, align 2, !tbaa !7
-  %14 = load i16, ptr %2, align 2, !tbaa !9
+  store double %13, ptr %6, align 1, !tbaa !7
+  %14 = load i16, ptr %2, align 1, !tbaa !9
   %15 = icmp ne i16 %14, 1
   br i1 %15, label %16, label %20
 
 16:                                               ; preds = %10
-  %17 = load double, ptr %6, align 2, !tbaa !7
-  %18 = load double, ptr %3, align 2, !tbaa !7
+  %17 = load double, ptr %6, align 1, !tbaa !7
+  %18 = load double, ptr %3, align 1, !tbaa !7
   %19 = fdiv double %17, %18
-  store double %19, ptr %4, align 2, !tbaa !7
+  store double %19, ptr %4, align 1, !tbaa !7
   br label %20
 
 20:                                               ; preds = %16, %10
-  %21 = load double, ptr %4, align 2, !tbaa !7
+  %21 = load double, ptr %4, align 1, !tbaa !7
   %22 = fcmp oeq double %21, 1.000000e+00
   br i1 %22, label %23, label %24
 
@@ -50,18 +50,18 @@ define dso_local i16 @main() #0 {
   br label %24
 
 24:                                               ; preds = %23, %20
-  %25 = load double, ptr %5, align 2, !tbaa !7
+  %25 = load double, ptr %5, align 1, !tbaa !7
   %26 = fdiv double %25, 2.000000e+00
-  store double %26, ptr %5, align 2, !tbaa !7
-  %27 = load double, ptr %6, align 2, !tbaa !7
-  store double %27, ptr %3, align 2, !tbaa !7
+  store double %26, ptr %5, align 1, !tbaa !7
+  %27 = load double, ptr %6, align 1, !tbaa !7
+  store double %27, ptr %3, align 1, !tbaa !7
   call void @llvm.lifetime.end.p0(ptr %6) #3
   br label %28
 
 28:                                               ; preds = %24
-  %29 = load i16, ptr %2, align 2, !tbaa !9
+  %29 = load i16, ptr %2, align 1, !tbaa !9
   %30 = add nsw i16 %29, 1
-  store i16 %30, ptr %2, align 2, !tbaa !9
+  store i16 %30, ptr %2, align 1, !tbaa !9
   br label %7, !llvm.loop !10
 
 31:                                               ; preds = %7

@@ -5,60 +5,60 @@ target triple = "msp430"
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
+  %1 = alloca i16, align 1
   %2 = alloca %struct.big, align 1
   %3 = alloca %struct.odd, align 1
-  %4 = alloca i16, align 2
-  store i16 0, ptr %1, align 2
+  %4 = alloca i16, align 1
+  store i16 0, ptr %1, align 1
   call void @llvm.lifetime.start.p0(ptr %2) #3
   call void @llvm.lifetime.start.p0(ptr %3) #3
   call void @llvm.lifetime.start.p0(ptr %4) #3
-  store i16 0, ptr %4, align 2, !tbaa !7
+  store i16 0, ptr %4, align 1, !tbaa !7
   br label %5
 
 5:                                                ; preds = %15, %0
-  %6 = load i16, ptr %4, align 2, !tbaa !7
+  %6 = load i16, ptr %4, align 1, !tbaa !7
   %7 = icmp slt i16 %6, 10
   br i1 %7, label %8, label %18
 
 8:                                                ; preds = %5
-  %9 = load i16, ptr %4, align 2, !tbaa !7
+  %9 = load i16, ptr %4, align 1, !tbaa !7
   %10 = add nsw i16 %9, 1
   %11 = sext i16 %10 to i32
   %12 = getelementptr inbounds nuw %struct.big, ptr %2, i32 0, i32 0
-  %13 = load i16, ptr %4, align 2, !tbaa !7
+  %13 = load i16, ptr %4, align 1, !tbaa !7
   %14 = getelementptr inbounds [10 x i32], ptr %12, i16 0, i16 %13
   store i32 %11, ptr %14, align 1, !tbaa !8
   br label %15
 
 15:                                               ; preds = %8
-  %16 = load i16, ptr %4, align 2, !tbaa !7
+  %16 = load i16, ptr %4, align 1, !tbaa !7
   %17 = add nsw i16 %16, 1
-  store i16 %17, ptr %4, align 2, !tbaa !7
+  store i16 %17, ptr %4, align 1, !tbaa !7
   br label %5, !llvm.loop !10
 
 18:                                               ; preds = %5
-  store i16 0, ptr %4, align 2, !tbaa !7
+  store i16 0, ptr %4, align 1, !tbaa !7
   br label %19
 
 19:                                               ; preds = %28, %18
-  %20 = load i16, ptr %4, align 2, !tbaa !7
+  %20 = load i16, ptr %4, align 1, !tbaa !7
   %21 = icmp slt i16 %20, 41
   br i1 %21, label %22, label %31
 
 22:                                               ; preds = %19
-  %23 = load i16, ptr %4, align 2, !tbaa !7
+  %23 = load i16, ptr %4, align 1, !tbaa !7
   %24 = trunc i16 %23 to i8
   %25 = getelementptr inbounds nuw %struct.odd, ptr %3, i32 0, i32 0
-  %26 = load i16, ptr %4, align 2, !tbaa !7
+  %26 = load i16, ptr %4, align 1, !tbaa !7
   %27 = getelementptr inbounds [41 x i8], ptr %25, i16 0, i16 %26
   store i8 %24, ptr %27, align 1, !tbaa !12
   br label %28
 
 28:                                               ; preds = %22
-  %29 = load i16, ptr %4, align 2, !tbaa !7
+  %29 = load i16, ptr %4, align 1, !tbaa !7
   %30 = add nsw i16 %29, 1
-  store i16 %30, ptr %4, align 2, !tbaa !7
+  store i16 %30, ptr %4, align 1, !tbaa !7
   br label %19, !llvm.loop !13
 
 31:                                               ; preds = %19
@@ -84,43 +84,43 @@ declare dso_local void @report(i32 noundef) #2
 
 ; Function Attrs: nounwind optsize
 define internal i32 @sum(ptr noundef byval(%struct.big) align 1 %0, i32 noundef %1) #0 {
-  %3 = alloca i32, align 2
-  %4 = alloca i32, align 2
-  %5 = alloca i16, align 2
-  store i32 %1, ptr %3, align 2, !tbaa !8
+  %3 = alloca i32, align 1
+  %4 = alloca i32, align 1
+  %5 = alloca i16, align 1
+  store i32 %1, ptr %3, align 1, !tbaa !8
   call void @llvm.lifetime.start.p0(ptr %4) #3
-  %6 = load i32, ptr %3, align 2, !tbaa !8
-  store i32 %6, ptr %4, align 2, !tbaa !8
+  %6 = load i32, ptr %3, align 1, !tbaa !8
+  store i32 %6, ptr %4, align 1, !tbaa !8
   call void @llvm.lifetime.start.p0(ptr %5) #3
-  store i16 0, ptr %5, align 2, !tbaa !7
+  store i16 0, ptr %5, align 1, !tbaa !7
   br label %7
 
 7:                                                ; preds = %17, %2
-  %8 = load i16, ptr %5, align 2, !tbaa !7
+  %8 = load i16, ptr %5, align 1, !tbaa !7
   %9 = icmp slt i16 %8, 10
   br i1 %9, label %10, label %20
 
 10:                                               ; preds = %7
   %11 = getelementptr inbounds nuw %struct.big, ptr %0, i32 0, i32 0
-  %12 = load i16, ptr %5, align 2, !tbaa !7
+  %12 = load i16, ptr %5, align 1, !tbaa !7
   %13 = getelementptr inbounds [10 x i32], ptr %11, i16 0, i16 %12
   %14 = load i32, ptr %13, align 1, !tbaa !8
-  %15 = load i32, ptr %4, align 2, !tbaa !8
+  %15 = load i32, ptr %4, align 1, !tbaa !8
   %16 = add nsw i32 %15, %14
-  store i32 %16, ptr %4, align 2, !tbaa !8
+  store i32 %16, ptr %4, align 1, !tbaa !8
   br label %17
 
 17:                                               ; preds = %10
-  %18 = load i16, ptr %5, align 2, !tbaa !7
+  %18 = load i16, ptr %5, align 1, !tbaa !7
   %19 = add nsw i16 %18, 1
-  store i16 %19, ptr %5, align 2, !tbaa !7
+  store i16 %19, ptr %5, align 1, !tbaa !7
   br label %7, !llvm.loop !14
 
 20:                                               ; preds = %7
   %21 = getelementptr inbounds nuw %struct.big, ptr %0, i32 0, i32 0
   %22 = getelementptr inbounds [10 x i32], ptr %21, i16 0, i16 0
   store i32 99, ptr %22, align 1, !tbaa !8
-  %23 = load i32, ptr %4, align 2, !tbaa !8
+  %23 = load i32, ptr %4, align 1, !tbaa !8
   %24 = getelementptr inbounds nuw %struct.big, ptr %0, i32 0, i32 0
   %25 = getelementptr inbounds [10 x i32], ptr %24, i16 0, i16 0
   %26 = load i32, ptr %25, align 1, !tbaa !8
@@ -132,18 +132,18 @@ define internal i32 @sum(ptr noundef byval(%struct.big) align 1 %0, i32 noundef 
 
 ; Function Attrs: nounwind optsize
 define internal i32 @again(i32 noundef %0, ptr noundef byval(%struct.big) align 1 %1, ptr noundef byval(%struct.odd) align 1 %2, i32 noundef %3) #0 {
-  %5 = alloca i32, align 2
-  %6 = alloca i32, align 2
-  store i32 %0, ptr %5, align 2, !tbaa !8
-  store i32 %3, ptr %6, align 2, !tbaa !8
-  %7 = load i32, ptr %5, align 2, !tbaa !8
+  %5 = alloca i32, align 1
+  %6 = alloca i32, align 1
+  store i32 %0, ptr %5, align 1, !tbaa !8
+  store i32 %3, ptr %6, align 1, !tbaa !8
+  %7 = load i32, ptr %5, align 1, !tbaa !8
   %8 = call i32 @sum(ptr noundef byval(%struct.big) align 1 %1, i32 noundef %7) #4
   %9 = getelementptr inbounds nuw %struct.odd, ptr %2, i32 0, i32 0
   %10 = getelementptr inbounds [41 x i8], ptr %9, i16 0, i16 40
   %11 = load i8, ptr %10, align 1, !tbaa !12
   %12 = zext i8 %11 to i32
   %13 = add nsw i32 %8, %12
-  %14 = load i32, ptr %6, align 2, !tbaa !8
+  %14 = load i32, ptr %6, align 1, !tbaa !8
   %15 = add nsw i32 %13, %14
   ret i32 %15
 }

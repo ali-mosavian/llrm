@@ -6,37 +6,37 @@ target triple = "msp430"
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
+  %1 = alloca i16, align 1
   %2 = alloca %struct.big, align 1
-  %3 = alloca i16, align 2
-  store i16 0, ptr %1, align 2
+  %3 = alloca i16, align 1
+  store i16 0, ptr %1, align 1
   call void @llvm.lifetime.start.p0(ptr %2) #3
   call void @llvm.lifetime.start.p0(ptr %3) #3
-  store i16 0, ptr %3, align 2, !tbaa !7
+  store i16 0, ptr %3, align 1, !tbaa !7
   br label %4
 
 4:                                                ; preds = %16, %0
-  %5 = load i16, ptr %3, align 2, !tbaa !7
+  %5 = load i16, ptr %3, align 1, !tbaa !7
   %6 = icmp slt i16 %5, 10
   br i1 %6, label %7, label %19
 
 7:                                                ; preds = %4
-  %8 = load i16, ptr %3, align 2, !tbaa !7
+  %8 = load i16, ptr %3, align 1, !tbaa !7
   %9 = add nsw i16 %8, 1
   %10 = sext i16 %9 to i32
-  %11 = load i16, ptr %3, align 2, !tbaa !7
+  %11 = load i16, ptr %3, align 1, !tbaa !7
   %12 = getelementptr inbounds [10 x i32], ptr @shared, i16 0, i16 %11
   store i32 %10, ptr %12, align 1, !tbaa !8
   %13 = getelementptr inbounds nuw %struct.big, ptr %2, i32 0, i32 0
-  %14 = load i16, ptr %3, align 2, !tbaa !7
+  %14 = load i16, ptr %3, align 1, !tbaa !7
   %15 = getelementptr inbounds [10 x i32], ptr %13, i16 0, i16 %14
   store i32 %10, ptr %15, align 1, !tbaa !8
   br label %16
 
 16:                                               ; preds = %7
-  %17 = load i16, ptr %3, align 2, !tbaa !7
+  %17 = load i16, ptr %3, align 1, !tbaa !7
   %18 = add nsw i16 %17, 1
-  store i16 %18, ptr %3, align 2, !tbaa !7
+  store i16 %18, ptr %3, align 1, !tbaa !7
   br label %4, !llvm.loop !10
 
 19:                                               ; preds = %4

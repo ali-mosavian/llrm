@@ -18,11 +18,11 @@ declare void @llvm.memcpy.p0.p0.i16(ptr noalias writeonly captures(none), ptr no
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
+  %1 = alloca i16, align 1
   %2 = alloca %struct.s, align 1
   %3 = alloca %struct.t, align 1
   %4 = alloca %struct.s, align 1
-  store i16 0, ptr %1, align 2
+  store i16 0, ptr %1, align 1
   call void @llvm.lifetime.start.p0(ptr %2) #3
   call void @llvm.lifetime.start.p0(ptr %3) #3
   store i8 12, ptr @main.i, align 1
