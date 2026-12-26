@@ -399,13 +399,12 @@ pub fn module_priced(
     request: &Request,
 ) -> Result<(u32, u64), String> {
     let (selected, alternatives) = cached_both(ir, request)?;
-    let speed = !matches!(request.level, Level::Os | Level::Oz);
     let (mut bytes, mut reached) = (0, llrm_support::hash::HashSet::default());
     let at = std::rc::Rc::as_ptr(&selected) as usize;
     let mut forms = Vec::with_capacity(selected.len());
     for (number, (name, ..)) in selected.iter().enumerate() {
         let lines = lines_in(&selected, &alternatives, name, number, request)?;
-        let ((one_bytes, one_clocks), called) = expand::price_emitted_calls(&lines, speed);
+        let ((one_bytes, one_clocks), called) = expand::price_emitted_calls(&lines);
         bytes += one_bytes;
         forms.push((name.as_str(), one_clocks, called));
         reached.extend(crate::runtime_size::referenced(&lines));
@@ -485,7 +484,7 @@ fn module_bytes(
     let at = std::rc::Rc::as_ptr(&selected) as usize;
     for (number, (name, ..)) in selected.iter().enumerate() {
         let lines = lines_in(&selected, &alternatives, name, number, request)?;
-        bytes += expand::price_emitted(&lines, false).0;
+        bytes += expand::price_emitted(&lines).0;
         reached.extend(crate::runtime_size::referenced(&lines));
         KEPT_LINES.with(|kept| kept.borrow_mut().insert((at, name.clone(), number), lines));
     }
@@ -504,7 +503,7 @@ pub fn function_sizes(
         .enumerate()
         .map(|(number, (name, ..))| {
             let lines = lines_in(&selected, &alternatives, name, number, request)?;
-            Ok((name.clone(), expand::price_emitted(&lines, false).0))
+            Ok((name.clone(), expand::price_emitted(&lines).0))
         })
         .collect()
 }
@@ -901,7 +900,7 @@ fn in_the_cheaper_order(
 ) -> Allocated {
     let Some(other) = kept.5.take() else { return kept };
     let other = with_its_slots(Merged::clone(&other), name, level);
-    match (priced_in_loops(&other, level), priced_in_loops(&kept, level)) {
+    match (priced_in_loops(&other), priced_in_loops(&kept)) {
         (Some(one), Some(now)) if cheaper(level, one, now) => other,
         _ => kept,
     }
@@ -943,12 +942,10 @@ fn allocated_choosing(
             allocate_from(function.clone(), name, request.level, plain_first),
             allocate(hoisted, name, request.level),
         ) {
-            (Ok(plain), Ok(with)) => {
-                match (priced_in_loops(&plain, request.level), priced_in_loops(&with, request.level)) {
-                    (Some(one), Some(other)) if cheaper(request.level, one, other) => Ok(plain),
-                    _ => Ok(with),
-                }
-            }
+            (Ok(plain), Ok(with)) => match (priced_in_loops(&plain), priced_in_loops(&with)) {
+                (Some(one), Some(other)) if cheaper(request.level, one, other) => Ok(plain),
+                _ => Ok(with),
+            },
             (_, Ok(with)) => Ok(with),
             (plain, Err(_)) => plain,
         }
@@ -960,12 +957,10 @@ fn allocated_choosing(
     }
     // stays only where it is cheaper than the best of the two
     match (base, allocate(split, name, request.level)) {
-        (Ok(base), Ok(split)) => {
-            match (priced_in_loops(&base, request.level), priced_in_loops(&split, request.level)) {
-                (Some(one), Some(other)) if cheaper(request.level, other, one) => Ok(split),
-                _ => Ok(base),
-            }
-        }
+        (Ok(base), Ok(split)) => match (priced_in_loops(&base), priced_in_loops(&split)) {
+            (Some(one), Some(other)) if cheaper(request.level, other, one) => Ok(split),
+            _ => Ok(base),
+        },
         (_, Ok(split)) => Ok(split),
         (base, Err(_)) => base,
     }
@@ -975,22 +970,19 @@ fn allocated_choosing(
 /// same allocation is priced again wherever a candidate comes out as another (a
 /// stack of the same slots, a variant that allocates alike): what was priced
 /// once is known by its content.
-fn priced_in_loops(
-    one: &Allocated,
-    level: Level,
-) -> Option<(u32, u64)> {
-    let key = price_key(one, level);
+fn priced_in_loops(one: &Allocated) -> Option<(u32, u64)> {
+    let key = price_key(one);
     PRICINGS.with(|counts| counts.set((counts.get().0 + 1, counts.get().1)));
     if let Some(known) = PRICES.with(|prices| prices.borrow().get(&key).copied()) {
         // Z80_VERIFY_PRICES: every hit is priced again and must agree (a key
         // that misses an input fails here)
         if std::env::var_os("Z80_VERIFY_PRICES").is_some() {
-            assert_eq!(known, price_now(one, level), "a priced allocation's key misses an input");
+            assert_eq!(known, price_now(one), "a priced allocation's key misses an input");
         }
         return known;
     }
     PRICINGS.with(|counts| counts.set((counts.get().0, counts.get().1 + 1)));
-    let price = price_now(one, level);
+    let price = price_now(one);
     PRICES.with(|prices| {
         let mut prices = prices.borrow_mut();
         if prices.len() >= PRICES_KEPT {
@@ -1001,14 +993,11 @@ fn priced_in_loops(
     price
 }
 
-fn price_now(
-    one: &Allocated,
-    level: Level,
-) -> Option<(u32, u64)> {
+fn price_now(one: &Allocated) -> Option<(u32, u64)> {
     let (function, assignment, slots, reads, frequencies, _) = one;
     let lines = finish(function, assignment, 0, slots, reads.clone());
     let kept = frequencies.as_ref().map(|own| expand::replace_frequencies(own.clone()));
-    let price = lines.ok().map(|lines| expand::price_finished(lines, !matches!(level, Level::Os | Level::Oz)));
+    let price = lines.ok().map(expand::price_finished);
     if let Some(kept) = kept {
         expand::replace_frequencies(kept);
     }
@@ -1032,14 +1021,10 @@ pub fn take_pricings() -> (usize, usize) {
 }
 
 /// Everything `priced_in_loops` reads of an allocation, as two hashes.
-fn price_key(
-    one: &Allocated,
-    level: Level,
-) -> (u64, u64) {
+fn price_key(one: &Allocated) -> (u64, u64) {
     use std::hash::Hash;
     let (function, assignment, slots, reads, frequencies, _) = one;
     let mut both = Both::new();
-    let _ = std::fmt::Write::write_fmt(&mut both, format_args!("{level:?}|"));
     write_ambient_state(&mut both);
     hash_function(function, &mut both);
     assignment.0.hash(&mut both);
@@ -1084,26 +1069,25 @@ mod tests {
         let function = machine_function_with(&selected, "lz4", true).expect("builds");
         let assignment = Assignment(vec![RegId::default(); function.classes.len()]);
         let one: Allocated = (function, assignment, Vec::new(), Default::default(), None, None);
-        let key = |level| price_key(&one, level);
-        let base = key(Level::O2);
-        assert_eq!(base, key(Level::O2), "the same state has the same key");
-        assert_ne!(base, key(Level::Os), "the level");
+        let key = || price_key(&one);
+        let base = key();
+        assert_eq!(base, key(), "the same state has the same key");
         for (what, flip) in [
             ("BYTES_FIRST", Box::new(|| expand::BYTES_FIRST.with(|one| one.set(!one.get()))) as Box<dyn Fn()>),
             ("PRICING", Box::new(|| expand::PRICING.with(|one| one.set(!one.get())))),
             ("SLOT_BY_CONFLICTS", Box::new(|| SLOT_BY_CONFLICTS.with(|one| one.set(!one.get())))),
         ] {
             flip();
-            let changed = key(Level::O2);
+            let changed = key();
             flip();
             assert_ne!(changed, base, "the key does not see {what}");
         }
         let kept = expand::frequencies();
         expand::set_frequencies(&[(7, 3.5)]);
-        let changed = key(Level::O2);
+        let changed = key();
         expand::set_frequencies(&kept.into_iter().collect::<Vec<_>>());
         assert_ne!(changed, base, "the key does not see the block frequencies");
-        assert_eq!(key(Level::O2), base, "the state is restored");
+        assert_eq!(key(), base, "the state is restored");
     }
 
     /// Comparing the two forms of a function as `Debug` text of both was 3% of
@@ -1459,7 +1443,7 @@ fn allocate_from(
     let other = allocate_first(function.clone(), name, level).map(|first| improved(first, function, name, level).0);
     crate::regalloc::NO_FOLD.with(|one| one.set(false));
     Ok(match other {
-        Ok(other) => match (priced_in_loops(&best, level), priced_in_loops(&other, level)) {
+        Ok(other) => match (priced_in_loops(&best), priced_in_loops(&other)) {
             (Some(now), Some(then)) if cheaper(level, then, now) => other,
             _ => best,
         },
@@ -1486,7 +1470,7 @@ fn repeating_loop_fold_wins(
     // first of the function in the chosen mode
     let Some(apart) = apart.filter(|_| LOOPS_FOLDED.with(|one| one.get())) else { return (true, Some(joined)) };
     if matches!(
-        (priced_in_loops(&joined.0, level), priced_in_loops(&apart, level)),
+        (priced_in_loops(&joined.0), priced_in_loops(&apart)),
         (Some(now), Some(then)) if cheaper(level, then, now)
     ) {
         (false, Some((apart, joined.1, joined.2, joined.3)))
@@ -1581,7 +1565,7 @@ fn improved(
     }
     for (pinned, strict) in others {
         let Ok((other, _)) = allocate_with(pinned, strict, function.clone(), name, level) else { continue };
-        if let (Some(now), Some(then)) = (priced_in_loops(&best, level), priced_in_loops(&other, level)) {
+        if let (Some(now), Some(then)) = (priced_in_loops(&best), priced_in_loops(&other)) {
             if cheaper(level, then, now) {
                 best = other;
             }
@@ -2235,7 +2219,7 @@ fn with_its_slots(
     // with the slots read again peeked too, by the rule that picks the other
     // variants. More slots on the stack is not always cheaper
     // (logical_value -Os: +12 B).
-    let mut best_price = priced_in_loops(&framed, level);
+    let mut best_price = priced_in_loops(&framed);
     let mut best = framed;
     // the base's whole-function pass (a frame of spills only is a stack, and
     // no frame) is the start to beat
@@ -2243,7 +2227,7 @@ fn with_its_slots(
         let mut frameless = function.clone();
         spills_to_pushes(&mut frameless);
         best = (frameless, assignment.clone(), Vec::new(), reads.clone(), frequencies.clone(), None);
-        best_price = priced_in_loops(&best, level);
+        best_price = priced_in_loops(&best);
     }
     // Z80-SLOT-CONFLICT is one more candidate, kept only where it prices
     // lower than the others
@@ -2292,7 +2276,7 @@ fn with_its_slots(
             drop_repeated_slot_accesses(&mut candidate, &assignment, &slots);
         }
         let stacked = (candidate, assignment.clone(), slots, reads.clone(), frequencies.clone(), None);
-        let now = priced_in_loops(&stacked, level);
+        let now = priced_in_loops(&stacked);
         if llrm_support::env_set("LLRM_Z80_STACK_PRICE") {
             eprintln!(
                 "stack-price {name} {level:?} peek {peek} conflicts {by_conflicts} nest {nest} best {best_price:?} stacked {now:?}"
@@ -4123,7 +4107,7 @@ fn dump(function: &MFunction) {
     }
 }
 
-/// The function `name` of `ir` as assembly lines.
+/// The function `name` of `ir` as assembly lines, its jumps not relaxed yet.
 pub fn lines(
     ir: &str,
     name: &str,
@@ -4231,11 +4215,10 @@ fn variants(
     alternatives: &Selections,
     request: &Request,
 ) -> Variants {
-    let speed = !matches!(request.level, Level::Os | Level::Oz);
     // the printed form of every function, and for those with an alternative
     // the form with the shifts
     let priced = |name: &str, lines: Vec<Line>| {
-        let ((bytes, clocks), calls) = expand::price_emitted_calls(&lines, speed);
+        let ((bytes, clocks), calls) = expand::price_emitted_calls(&lines);
         Priced { name: name.to_owned(), bytes, clocks, reached: crate::runtime_size::referenced(&lines), calls }
     };
     let mut fixed: Vec<Priced> = Vec::new();
@@ -4549,9 +4532,8 @@ fn cheaper_form(
     switch.with(|one| one.set(true));
     let on = make();
     switch.with(|one| one.set(false));
-    let speed = !matches!(level, Level::Os | Level::Oz);
     match (off, on) {
-        (Ok(off), Ok(on)) => Ok(if cheaper(level, on.price(speed), off.price(speed)) { on } else { off }),
+        (Ok(off), Ok(on)) => Ok(if cheaper(level, on.price(), off.price()) { on } else { off }),
         (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one),
         (Err(why), Err(_)) => Err(why),
     }
@@ -4572,12 +4554,9 @@ impl Form {
         Form { lines, frequencies: expand::frequencies() }
     }
 
-    fn price(
-        &self,
-        speed: bool,
-    ) -> (u32, u64) {
+    fn price(&self) -> (u32, u64) {
         let held = expand::replace_frequencies(self.frequencies.clone());
-        let price = expand::price_emitted(&self.lines, speed);
+        let price = expand::price_emitted(&self.lines);
         expand::replace_frequencies(held);
         price
     }
@@ -4600,7 +4579,6 @@ fn lines_of_form(
         let (function, assignment, slots, reads, ..) = allocated_with(selected, name, request, duplicate)?;
         finish(&function, &assignment, number, &slots, reads).map(Form::made)
     };
-    let speed = !matches!(request.level, Level::Os | Level::Oz);
     // Copying a return block into its predecessors saves a `jp` and often a
     // move, or costs a copy of the block: the smaller result, then the faster,
     // is kept.
@@ -4618,7 +4596,7 @@ fn lines_of_form(
         };
         let kept = if copied.is_ok() && alike() { copied.clone() } else { compile(false) };
         match (copied, kept) {
-            (Ok(one), Ok(two)) => Ok(if one.price(speed) <= two.price(speed) { one } else { two }),
+            (Ok(one), Ok(two)) => Ok(if one.price() <= two.price() { one } else { two }),
             (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one),
             (Err(why), Err(_)) => Err(why),
         }
@@ -4626,8 +4604,8 @@ fn lines_of_form(
     // The function is scheduled by `Source` and by `ILP` (DEVIATE Z80S1, in
     // `dagisel/pipeline.rs`); `ILP` replaces `Source` only where it is cheaper.
     cheaper_form(&ILP, request.level, scheduled).map(|form| {
-        let lines = if request.sp_frame { crate::sp_frame::without_ix(form.lines, speed) } else { form.lines };
-        Form { lines: expand::relax(lines, speed), ..form }
+        let lines = if request.sp_frame { crate::sp_frame::without_ix(form.lines) } else { form.lines };
+        Form { lines, ..form }
     })
 }
 
@@ -4641,7 +4619,7 @@ pub fn text(
     let request = &effective(ir, request)?;
     let source = request.debug.then(|| crate::driver::source_of(ir, name)).flatten();
     let (selected, alternatives) = cached_both(ir, request)?;
-    text_of(source, &selected, &alternatives, name, number, request)
+    Emitted::made(source, &selected, &alternatives, name, number, request).map(Emitted::text)
 }
 
 /// [`text`] of a function of a [`Prepared`] module.
@@ -4651,59 +4629,105 @@ pub fn text_in(
     number: usize,
     request: &Request,
 ) -> Result<String, String> {
-    let source = prepared.sources.get(name).cloned();
-    let request = &Request { level: prepared.level, ..request.clone() };
-    text_of(source, &prepared.selections, &prepared.alternatives, name, number, request)
+    emitted_in(prepared, name, number, request).map(Emitted::text)
 }
 
-fn text_of(
-    source: Option<(String, Option<u32>)>,
-    selected: &Selections,
-    alternatives: &Selections,
+/// The functions of a [`Prepared`] module as text, a runtime routine used once
+/// placed at its call (`inline_rt`), and the name of each function refused with
+/// why.
+pub fn module_text(
+    prepared: &Prepared,
+    request: &Request,
+) -> (String, Vec<(String, String)>) {
+    let (mut functions, mut refused) = (Vec::new(), Vec::new());
+    for (number, name) in prepared.names().enumerate() {
+        match emitted_in(prepared, name, number, request) {
+            Ok(function) => functions.push(function),
+            Err(why) => refused.push((name.to_owned(), why)),
+        }
+    }
+    let defined: Vec<String> = prepared.names().map(crate::data::symbol).collect();
+    let mut lines: Vec<&mut Vec<Line>> = functions.iter_mut().map(|function| &mut function.lines).collect();
+    crate::inline_rt::place_sole_uses(&mut lines, &defined, crate::RUNTIME);
+    (functions.into_iter().map(Emitted::text).collect(), refused)
+}
+
+fn emitted_in(
+    prepared: &Prepared,
     name: &str,
     number: usize,
     request: &Request,
-) -> Result<String, String> {
-    let file = source.as_ref().map(|(file, _)| file.clone());
-    let mut out = String::new();
-    let mut rows = 0;
-    let symbol = |out: &mut String, text: String| out.push_str(&format!("\t{text}\t= .\n\t.globl\t{text}\n"));
-    // The function, and the line it starts at, stand ahead of its label.
-    if let Some((file, line)) = &source {
-        symbol(&mut out, format!("G${name}$0$0"));
-        if let Some(line) = line {
-            symbol(&mut out, format!("C${file}${line}$0_0${number}_0"));
-        }
+) -> Result<Emitted, String> {
+    let source = prepared.sources.get(name).cloned();
+    let request = &Request { level: prepared.level, ..request.clone() };
+    Emitted::made(source, &prepared.selections, &prepared.alternatives, name, number, request)
+}
+
+/// A function chosen and not printed yet: every jump is long.
+struct Emitted {
+    /// With `-g`: the source file, and the line the function starts at.
+    source: Option<(String, Option<u32>)>,
+    name: String,
+    number: usize,
+    /// An `internal` function is the module's own: `name:` is local to it, so
+    /// two modules may each define a helper of that name (`static inline`
+    /// `sf_clz64` in the f64 mul and div clashed at link).
+    local: bool,
+    lines: Vec<Line>,
+}
+
+impl Emitted {
+    fn made(
+        source: Option<(String, Option<u32>)>,
+        selected: &Selections,
+        alternatives: &Selections,
+        name: &str,
+        number: usize,
+        request: &Request,
+    ) -> Result<Self, String> {
+        let local = selected
+            .iter()
+            .find(|(one, ..)| one == name)
+            .is_some_and(|(_, source, _)| source.as_ref().is_ok_and(|s| s.local));
+        let at = std::rc::Rc::as_ptr(selected) as usize;
+        let kept = KEPT_LINES.with(|kept| kept.borrow_mut().remove(&(at, name.to_owned(), number)));
+        let lines = match kept {
+            Some(lines) => lines,
+            None => lines_in(selected, alternatives, name, number, request)?,
+        };
+        Ok(Emitted { source, name: name.to_owned(), number, local, lines })
     }
-    // an `internal` function is the module's own: `name:` is local to it, so
-    // two modules may each define a helper of that name (`static inline`
-    // `sf_clz64` in the f64 mul and div clashed at link)
-    let local = selected
-        .iter()
-        .find(|(one, ..)| one == name)
-        .is_some_and(|(_, source, _)| source.as_ref().is_ok_and(|s| s.local));
-    out.push_str(&format!("{}{}\n", crate::data::symbol(name), if local { ":" } else { "::" }));
-    let at = std::rc::Rc::as_ptr(selected) as usize;
-    let kept = KEPT_LINES.with(|kept| kept.borrow_mut().remove(&(at, name.to_owned(), number)));
-    let lines = match kept {
-        Some(lines) => lines,
-        None => lines_in(selected, alternatives, name, number, request)?,
-    };
-    for line in lines {
-        match line {
-            Line::Label(label) => out.push_str(&format!("{label}:\n")),
-            Line::Inst(text) => out.push_str(&format!("\t{text}\n")),
-            // SDCC's names for a line (`C$file$line$block_level$n`): a symbol
-            // at the address, which sdld puts in the `.cdb`.
-            Line::Loc(line) => {
-                if let Some(file) = &file {
-                    rows += 1;
-                    symbol(&mut out, format!("C${file}${line}$0_0${number}_{rows}"));
+
+    /// The function's label and its lines, the jumps relaxed.
+    fn text(self) -> String {
+        let Emitted { source, name, number, local, lines } = self;
+        let mut out = String::new();
+        let mut rows = 0;
+        let symbol = |out: &mut String, text: String| out.push_str(&format!("\t{text}\t= .\n\t.globl\t{text}\n"));
+        // The function, and the line it starts at, stand ahead of its label.
+        if let Some((file, line)) = &source {
+            symbol(&mut out, format!("G${name}$0$0"));
+            if let Some(line) = line {
+                symbol(&mut out, format!("C${file}${line}$0_0${number}_0"));
+            }
+        }
+        out.push_str(&format!("{}{}\n", crate::data::symbol(&name), if local { ":" } else { "::" }));
+        for line in expand::relax(lines) {
+            match line {
+                Line::Label(label) => out.push_str(&format!("{label}:\n")),
+                Line::Inst(text) => out.push_str(&format!("\t{text}\n")),
+                // SDCC's names for a line (`C$file$line$block_level$n`): a
+                // symbol at the address, which sdld puts in the `.cdb`.
+                Line::Loc(line) => {
+                    if let Some((file, _)) = &source {
+                        rows += 1;
+                        symbol(&mut out, format!("C${file}${line}$0_0${number}_{rows}"));
+                    }
                 }
             }
         }
+        out
     }
-    Ok(out)
 }
 
 /// The conditional jump for a `Z80::CondCode` (`NZ` 0, `Z` 1, `NC` 2, `C` 3).

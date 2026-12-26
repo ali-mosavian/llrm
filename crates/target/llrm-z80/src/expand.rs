@@ -3325,11 +3325,7 @@ fn form(text: &str) -> String {
                     "n".to_owned()
                 }
             }
-            other if mnemonic == "jr" && other.starts_with('L') => "e".to_owned(),
-            other if mnemonic == "djnz" => {
-                let _ = other;
-                "e".to_owned()
-            }
+            _ if matches!(mnemonic, "jr" | "djnz") => "e".to_owned(),
             other => {
                 if matches!(mnemonic, "jp" | "call") || other.starts_with('L') {
                     "nn".to_owned()
@@ -3661,19 +3657,13 @@ fn local_loop_trips(lines: &[Line]) -> Vec<f64> {
 /// counter in `b`. Priced before it, a counter in `c` cost the same as one in
 /// `b`, and the pick took the allocation 3 T a trip slower (byval_struct -O1:
 /// +83 T for -1 B).
-pub fn price_emitted(
-    lines: &[Line],
-    speed: bool,
-) -> (u32, u64) {
-    price_finished(lines.to_vec(), speed)
+pub fn price_emitted(lines: &[Line]) -> (u32, u64) {
+    price_finished(lines.to_vec())
 }
 
 /// [`price_emitted`] of lines nothing else needs.
-pub fn price_finished(
-    lines: Vec<Line>,
-    speed: bool,
-) -> (u32, u64) {
-    price_in_loops(&relax(lines, speed))
+pub fn price_finished(lines: Vec<Line>) -> (u32, u64) {
+    price_in_loops(&relax(lines))
 }
 
 /// [`price_emitted`] with the functions its lines call: each by name with how
@@ -3681,11 +3671,8 @@ pub fn price_finished(
 /// call is in, and the trips of a loop of an expansion). A call to a runtime
 /// routine (`__mulsi3`) is priced by [`price_in_loops`] already; the callees
 /// named here are the module's own, whose clocks the caller does not hold.
-pub fn price_emitted_calls(
-    lines: &[Line],
-    speed: bool,
-) -> ((u32, u64), Vec<(String, f64)>) {
-    let lines = relax(lines.to_vec(), speed);
+pub fn price_emitted_calls(lines: &[Line]) -> ((u32, u64), Vec<(String, f64)>) {
+    let lines = relax(lines.to_vec());
     let price = price_in_loops(&lines);
     let weights = FREQUENCIES.with(|one| block_weights(&lines, &one.borrow()));
     let trips = local_loop_trips(&lines);
@@ -3758,63 +3745,57 @@ fn jump_of(text: &str) -> Option<(Option<&str>, &str)> {
     }
 }
 
-/// Branch relaxation: a `jp` whose target is within reach of `jr` (two bytes)
-/// becomes one, and `dec b; jr nz` becomes `djnz`. Reach is judged with every
-/// jump at its long size, so it only shrinks; a margin covers a form the table
-/// does not price.
+/// Branch relaxation: a `jp` whose target `jr` reaches (two bytes) becomes one,
+/// and `dec b; jr nz` becomes `djnz`. Every jump starts long; one made short
+/// brings others within reach, so the layout is judged again until none is.
+/// A size is never under the assembler's, so what is short here is short there,
+/// and the lines relaxed again stay as they are: the price of the emitted lines
+/// is the price they were chosen by.
 ///
-/// DEVIATE: `jr` is slower taken (12 T against 10) and faster not taken (7
-/// against 10). At the size levels every jump within reach is a `jr`, SDCC's
-/// choice. Where speed comes first, an always-taken jump inside a loop stays a
-/// `jp`: a byte longer, 2 T faster each trip. A conditional jump is a `jr`
-/// (a back edge not taken once per loop costs 3 T there, which a short loop
-/// does not win back), and so is a jump outside every loop. Exit: block
-/// frequencies at this stage.
-pub fn relax(
-    lines: Vec<Line>,
-    speed: bool,
-) -> Vec<Line> {
-    const REACH: i64 = 100;
-    let mut at = 0;
-    let mut starts = Vec::with_capacity(lines.len());
-    let mut labels = llrm_support::hash::HashMap::default();
-    for line in &lines {
-        starts.push(at);
-        if let Line::Label(name) = line {
-            labels.insert(name.as_str(), at);
-        }
-        at += i64::from(bytes_of(line));
-    }
-    // the loops, as the spans of the back edges
-    let back_edges: Vec<(i64, i64)> = lines
+/// `jr` is slower taken (12 T against 10) and faster not taken (7 against 10):
+/// bytes come first at every level.
+pub fn relax(lines: Vec<Line>) -> Vec<Line> {
+    /// The bytes of a `jr` or `djnz`, and how far from its end it reaches.
+    const SHORT: i64 = 2;
+    const REACH: std::ops::RangeInclusive<i64> = -128..=127;
+    let jumps: Vec<Option<(Option<&str>, &str)>> = lines
         .iter()
-        .enumerate()
-        .filter_map(|(index, line)| match line {
+        .map(|line| match line {
             Line::Inst(text) => {
-                let target = *labels.get(jump_of(text)?.1)?;
-                (target <= starts[index]).then_some((target, starts[index]))
+                jump_of(text).filter(|(cc, _)| cc.is_none_or(|cc| matches!(cc, "nz" | "z" | "nc" | "c")))
             }
             _ => None,
         })
         .collect();
-    let in_loop = |at: i64| back_edges.iter().any(|&(head, edge)| head <= at && at <= edge);
-    let relaxed: Vec<Option<(Option<String>, String)>> = lines
-        .iter()
-        .zip(&starts)
-        .map(|(line, &start)| {
-            let Line::Inst(text) = line else { return None };
-            let (cc, label) = jump_of(text)?;
-            let reach = |name: &str| matches!(name, "nz" | "z" | "nc" | "c");
-            if cc.is_some_and(|cc| !reach(cc)) {
-                return None;
+    let mut short = vec![false; lines.len()];
+    let sizes: Vec<i64> = lines.iter().map(|line| i64::from(bytes_of(line))).collect();
+    loop {
+        let mut at = 0;
+        let mut starts = Vec::with_capacity(lines.len());
+        let mut labels = llrm_support::hash::HashMap::default();
+        for ((line, &size), &short) in lines.iter().zip(&sizes).zip(&short) {
+            starts.push(at);
+            if let Line::Label(name) = line {
+                labels.insert(name.as_str(), at);
             }
-            let target = *labels.get(label)?;
-            if speed && cc.is_none() && in_loop(start) {
-                return None;
-            }
-            let distance = target - (start + 2);
-            (distance.abs() <= REACH).then(|| (cc.map(str::to_owned), label.to_owned()))
-        })
+            at += if short { SHORT } else { size };
+        }
+        let mut moved = false;
+        for ((jump, short), start) in jumps.iter().zip(&mut short).zip(starts) {
+            let Some(&target) = jump.filter(|_| !*short).and_then(|(_, label)| labels.get(label)) else { continue };
+            // a target ahead is a byte nearer once the jump is short
+            let target = target - i64::from(target > start);
+            *short = REACH.contains(&(target - (start + SHORT)));
+            moved |= *short;
+        }
+        if !moved {
+            break;
+        }
+    }
+    let relaxed: Vec<Option<(Option<String>, String)>> = jumps
+        .into_iter()
+        .zip(short)
+        .map(|(jump, short)| jump.filter(|_| short).map(|(cc, label)| (cc.map(str::to_owned), label.to_owned())))
         .collect();
     let mut out: Vec<Line> = Vec::with_capacity(lines.len());
     for (line, relaxed) in lines.into_iter().zip(relaxed) {
@@ -4322,6 +4303,52 @@ mod tests {
 
     /// A price prints the function and throws the lines away. Each line was
     /// copied by `drop_unreachable` and again by `relax`.
+    /// `jump`, `bytes` of `nop` and the label it names, or the label first.
+    fn jump_over(
+        jump: &str,
+        bytes: usize,
+        ahead: bool,
+    ) -> Vec<Line> {
+        let nops = std::iter::repeat_n(Line::Inst("nop".to_owned()), bytes);
+        let (jump, label) = (Line::Inst(jump.to_owned()), Line::Label("L0_1".to_owned()));
+        if ahead {
+            std::iter::once(jump).chain(nops).chain([label]).collect()
+        } else {
+            std::iter::once(label).chain(nops).chain([jump]).collect()
+        }
+    }
+
+    /// The reach was taken as 100 bytes, and an unconditional `jp` in a loop
+    /// stayed at the speed levels: 493 jumps of the corpus at -O2 were a byte
+    /// longer than they had to be (div_constants_long 95).
+    #[test]
+    fn a_jump_is_short_as_far_as_jr_reaches() {
+        let short = |jump, bytes, ahead| {
+            relax(jump_over(jump, bytes, ahead))
+                .iter()
+                .any(|line| matches!(line, Line::Inst(text) if text.starts_with("jr ")))
+        };
+        for jump in ["jp L0_1", "jp nz, L0_1"] {
+            assert!(short(jump, 127, true) && !short(jump, 128, true), "{jump} ahead");
+            assert!(short(jump, 126, false) && !short(jump, 127, false), "{jump} back");
+        }
+        assert!(!short("jp po, L0_1", 1, true), "jr has no parity condition");
+    }
+
+    /// Reach was judged once with every jump long, and the price relaxed the
+    /// lines a second time: sum_nonzero -Oz was priced 159 B and emitted 160.
+    #[test]
+    fn the_lines_relaxed_again_are_the_same() {
+        // the inner jump, made short, brings the outer one's target within
+        // reach
+        let mut lines = jump_over("jp z, L0_1", 125, true);
+        lines.insert(1, Line::Inst("jp nz, L0_2".to_owned()));
+        lines.insert(4, Line::Label("L0_2".to_owned()));
+        let once = relax(lines);
+        assert!(once.iter().all(|line| !matches!(line, Line::Inst(text) if text.starts_with("jp"))), "{once:?}");
+        assert_eq!(relax(once.clone()), once);
+    }
+
     #[test]
     fn a_line_no_pass_changes_is_not_copied() {
         let lines = || {
@@ -4335,11 +4362,7 @@ mod tests {
             Line::Inst(text) => (text.clone(), text.as_ptr()),
             other => panic!("{other:?}"),
         };
-        for (what, pass) in [
-            ("drop_unreachable", drop_unreachable as fn(_) -> _),
-            ("relax", |lines| relax(lines, false)),
-            ("tidy", tidy),
-        ] {
+        for (what, pass) in [("drop_unreachable", drop_unreachable as fn(_) -> _), ("relax", relax), ("tidy", tidy)] {
             let before = lines();
             let first = text(&before);
             assert_eq!(text(&pass(before)), first, "{what}");
