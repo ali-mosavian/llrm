@@ -1,12 +1,15 @@
 //! `X86TargetLowering::computeKnownBitsForTargetNode` for the nodes whose
 //! rule is a few lines (the shuffles and the bitcast are in the shared walk).
 //!
-//! DEVIATE X86-KNOWN-BITS-REST (owner x86-m64, exit 2026-12-31): the rest of
-//! the pin's function is not ported: PEXTRB, PEXTRW, PSADBW, PCMPEQ,
-//! PCMPGT, PACKUS, PSHUFB, VBROADCAST, VPMADDWD, VPMADDUBSW, BEXTR, BEXTRI,
-//! BZHI, the VTRUNC and CVT families, and the target shuffles other than
-//! UNPCKL/UNPCKH. Each is unknown here; the cost is only the fold it lets
-//! through.
+//! A hook sees every lane of an operand, not the pin's demanded ones: a shuffle
+//! or `PEXTRW` has what all source lanes share.
+//!
+//! DEVIATE X86-KNOWN-BITS-REST (owner x86-m64, exit 2027-03-31): the rest of
+//! the pin's function is not ported: PEXTRB, PSADBW, PACKUS, PSHUFB,
+//! VBROADCAST, VPMADDWD, VPMADDUBSW, BEXTR, BEXTRI, BZHI, the VTRUNC and CVT
+//! families, and the target shuffles other than UNPCKL, UNPCKH, PSHUFD and
+//! VZEXT_MOVL. No compile of the QB or C corpus asks about any of them
+//! (2026-12-26: m64 and m32 -Os, -O2, -O3, m16 -O2, every query logged).
 
 use llrm_codegen::backend::selectiondag::SDValue;
 use llrm_codegen::backend::selectiondag::dag::SelectionDAG;
@@ -42,6 +45,24 @@ pub fn known_bits_for_target_node(
         pin::ANDNP => {
             let (y, x) = (operand(1), operand(0));
             Some(KnownBits { zero: (y.zero | x.one) & all, one: y.one & x.zero, width })
+        }
+        // The word at the index, zero extended.
+        pin::PEXTRW => {
+            let word = mask(dag.value_type(dag.operand(value, 0)).element().size_in_bits());
+            let source = operand(0);
+            Some(KnownBits { zero: (source.zero & word) | (all & !word), one: source.one & word, width })
+        }
+        // Each lane is a lane of the source.
+        pin::PSHUFD => Some(operand(0)),
+        // Each lane is the source's first or zero.
+        pin::VZEXT_MOVL => Some(KnownBits { one: 0, ..operand(0) }),
+        // All ones or all zeros, where the operands decide it.
+        pin::PCMPEQ | pin::PCMPGT => {
+            let (rhs, lhs) = (operand(1), operand(0));
+            let holds = if opcode == pin::PCMPEQ { lhs.eq(rhs) } else { lhs.sgt(rhs) };
+            holds.map(
+                |holds| if holds { KnownBits::constant(all, lane_width) } else { KnownBits::constant(0, lane_width) },
+            )
         }
         pin::MUL_IMM => Some(operand(1).mul(operand(0))),
         // The product of the low halves of each lane.

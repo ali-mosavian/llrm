@@ -266,11 +266,11 @@ impl Tti for Z80Tti {
         true
     }
 
-    /// The pin's `GenerateICmpZeroScales` (`getExactSDiv`'s no-overflow check
-    /// alone, both halves of LG1/LG2). The scaled compares cost idioms -O2 123
-    /// B and 35,544 T (-O1 107 B, -O3 98 B); the other 147 cells and Os and Oz
-    /// do not change.
-    fn lsr_scales_zero_compare_past_overflow(&self) -> bool {
+    /// The pin's even-factor `GenerateICmpZeroScales`: a scaled limit takes a
+    /// register of its own beside the counter (idioms: +107 B at -O1 and -O2).
+    /// The odd half (LG1) stays: it scales a counter compared with zero alone,
+    /// so one register steps and ends the loop (recsum: -17 B).
+    fn lsr_scales_even_zero_compare(&self) -> bool {
         false
     }
 
@@ -575,7 +575,7 @@ impl Tti for Z80Tti {
         llrm_mir::tti::basic_intrinsic_cost(self, name, ret, args, kind)
     }
 
-    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-01-14):
+    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-03-25):
     /// `compile::effective` compiles the module under the unroll
     /// variants at -O2 and -O3 and keeps the one smaller in bytes, then clocks.
     fn unroll_speed_trial(&self) -> bool {
@@ -624,21 +624,6 @@ impl Tti for Z80Tti {
 
     /// `Tti::inline_hot_trial_at_size`.
     fn inline_hot_trial_at_size(&self) -> bool {
-        true
-    }
-
-    /// A loop whose bound the call's constants fix unrolls and folds in the
-    /// copy, which the call's latency does not show (loop_fusion -O3 39,020
-    /// T became 299,430 T without it). DEVIATE Z80-RATE (owner z80, exit
-    /// 2027-01-14): the rate sees the call's latency and no other gain of a
-    /// copy. Two cells stay net worse at 1 B = 3 T: loop_fusion -O2
-    /// (`clear` kept as 11 calls, +40,010 T for -869 B; the copies would
-    /// meet the overwriting loops) and memmove_overlap -O3 (`fill` kept, +718 T
-    /// for -100 B; the estimate saves 57 clocks, the copies fold more).
-    /// Renewed 2026-12-15 on loop_fusion -O3 39,020 T against 299,430 T without
-    /// it (first recorded in #8119, 2026-11-08); re-measure by 2027-01-07,
-    /// owner z80.
-    fn inline_hints_known_loop_bound(&self) -> bool {
         true
     }
 
