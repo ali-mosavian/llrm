@@ -156,6 +156,8 @@ pub struct Tables {
     pub global_names: std::rc::Rc<Vec<String>>,
     pub local_symbols: std::rc::Rc<Vec<bool>>,
     pub block_names: std::rc::Rc<Vec<String>>,
+    /// The module's datalayout.
+    pub abi_layout: Option<std::rc::Rc<llrm_mir::datalayout::DataLayout>>,
 }
 
 impl FunctionLoweringInfo {

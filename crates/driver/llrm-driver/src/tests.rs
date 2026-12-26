@@ -6775,6 +6775,23 @@ fn the_os_trials_compile_each_dimension_against_the_base_once() {
     assert!(selections <= 10, "{selections} selections of two functions: more than five compiles");
 }
 
+/// The code kept so far was sized and its work priced again for every trial it
+/// was compared with, and each trial's work was priced where its bytes had
+/// decided: 30 sizings and 34 pricings for the 16 builds of one large module,
+/// 4.2% of its -Os compile.
+#[test]
+fn an_os_trial_build_is_sized_once_and_its_work_priced_on_a_tie() {
+    let text = include_str!("tests_data/recchop_trials.ll");
+    let before = llrm_codegen::driver::trial::priced();
+    compiled(&flags(&["-m32", "-Os", "-march=i486"]), text, "bench_recchop").unwrap();
+    let after = llrm_codegen::driver::trial::priced();
+    let (built, sized) = (after.built - before.built, after.sized - before.sized);
+    assert!(built > 2, "premise: trials ran: {built} builds");
+    assert!(sized <= built, "{sized} sizings of {built} builds");
+    let clocked = after.clocked - before.clocked;
+    assert!(clocked < built, "{clocked} pricings of {built} builds");
+}
+
 /// A build that frees the callee-saved registers, leaves the leaf fold off or
 /// lifts the combiner's rule selected each function it made again, though
 /// selection reads none of the three: a third of the functions made for a C

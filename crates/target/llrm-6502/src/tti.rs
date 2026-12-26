@@ -443,6 +443,21 @@ impl Tti for Mos6502 {
         key(a) < key(b)
     }
 
+    /// A byte index (`index_iv_width`) steps by its element's size.
+    fn lftr_any_stride(&self) -> bool {
+        true
+    }
+
+    /// A counter kept for its own exit test is a cell saved around the loop's
+    /// calls, a step and a compare each trip. Not at size: the outliner shares
+    /// less of fcmp_all's 48 loops without it (+83 B).
+    fn lftr_spares_a_counter(
+        &self,
+        for_size: bool,
+    ) -> bool {
+        !for_size
+    }
+
     /// A 16-bit counter step is three instructions: a register stepped each
     /// trip for a use that runs on a few pays that many more.
     fn lsr_conditional_use_step_cost(&self) -> u32 {
@@ -522,14 +537,6 @@ impl Tti for Mos6502 {
         multiplier: Option<u128>,
     ) -> bool {
         multiplier.is_none_or(|m| !crate::dagisel::combine::mul_by_constant_stays_in_line(16, m as i128, false))
-    }
-
-    /// DEVIATE LSR-OUTER-SIZE: at -Os the `__mulhi3` call of `i * 54` is a
-    /// dozen bytes of setup and the routine's own bytes per use, against one
-    /// 16-bit add of a counter (rep_count: a call in its third loop nest).
-    /// Owner: llrm-target-6502. Exit: 2026-11-24.
-    fn reduces_outer_multiply_at_size(&self) -> bool {
-        true
     }
 
     /// DEVIATE LU24: a pointer that steps is weighed against `p + n`.

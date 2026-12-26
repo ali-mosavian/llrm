@@ -147,3 +147,61 @@ exit:
         assert!(text.contains("loop:"), "{level:?}:\n{text}");
     }
 }
+
+/// `s = s * 3 op 2 * i` for `i` 1 to 6 from `@seen`, then `end`.
+fn accumulated(
+    op: &str,
+    end: &str,
+) -> String {
+    format!(
+        "target datalayout = \"{}\"
+@seen = global i16 0
+define i16 @run() {{
+entry:
+  %from = load i16, ptr @seen
+  br label %loop
+loop:
+  %i = phi i16 [ 0, %entry ], [ %i.next, %loop ]
+  %s = phi i16 [ %from, %entry ], [ %a, %loop ]
+  %i.next = add nuw nsw i16 %i, 1
+  %m = mul i16 %s, 3
+  %t = mul nuw nsw i16 %i.next, 2
+  %a = {op} i16 %m, %t
+  %c = icmp eq i16 %i.next, 6
+  br i1 %c, label %exit, label %loop, !llvm.loop !0
+exit:
+{end}
+}}
+!0 = distinct !{{!0, !1, !2}}
+!1 = !{{!\"llvm.loop.unroll.disable\"}}
+!2 = !{{!\"llvm.loop.peeled.count\", i32 9}}
+",
+        datalayout()
+    )
+}
+
+/// The counter `2 * i` fits a byte and was narrowed to one, then scaled by -1:
+/// at the exit it was -12 in a byte widened with a zero, so the last sum added
+/// -244 where it wanted 12 (168 of 576 such loops answered wrong).
+#[test]
+fn a_narrowed_counter_is_not_turned_round() {
+    let wanted = (1..=6).fold(0u16, |s, i| s * 3 + 2 * i);
+    for level in [Level::O1, Level::O2, Level::Os] {
+        let text = assembly(&accumulated("add", "  ret i16 %a"), &Request::new(level)).unwrap();
+        let text: String = text.lines().filter(|l| !l.contains(" = $")).map(|l| format!("{l}\n")).collect();
+        let [low, high] = wanted.to_le_bytes();
+        let main = format!("  jsr run\n  eor #{low}\n  bne @bad\n  txa\n  eor #{high}\n@bad:\n");
+        assert_eq!(common::run_with(&format!("lsr-turned-{level:?}"), &main, &text), 0, "{level:?}: not {wanted}");
+    }
+}
+
+/// A compared sum put the narrowed counter and a word in one add:
+/// "ConstantRange types don't agree!" from C (`seen = seen * 3 - 2 * i`) at -O1
+/// and -O2.
+#[test]
+fn a_narrowed_counter_is_not_summed_with_a_word() {
+    let end = "  %q = icmp eq i16 %a, 5\n  %z = zext i1 %q to i16\n  ret i16 %z";
+    for level in [Level::O1, Level::O2, Level::Os] {
+        assembly(&accumulated("sub", end), &Request::new(level)).unwrap_or_else(|e| panic!("{level:?}: {e}"));
+    }
+}

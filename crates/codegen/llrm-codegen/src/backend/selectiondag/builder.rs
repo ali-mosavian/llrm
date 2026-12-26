@@ -809,6 +809,11 @@ pub fn fresh_dag(
                         .map(|at| function.block(BlockId(at as u32)).name.clone().unwrap_or_else(|| format!("bb{at}")))
                         .collect(),
                 ),
+                abi_layout: module
+                    .datalayout
+                    .as_deref()
+                    .and_then(|text| DataLayout::parse(text).ok())
+                    .map(std::rc::Rc::new),
             }
         })
         .clone();
@@ -816,7 +821,7 @@ pub fn fresh_dag(
     dag.local_symbols = tables.local_symbols;
     dag.block_names = tables.block_names;
     dag.synthetic_fill = synthetic_name.unwrap_or_else(|| dag_name(&dag, block));
-    dag.abi_layout = module.datalayout.as_deref().and_then(|text| DataLayout::parse(text).ok()).map(std::rc::Rc::new);
+    dag.abi_layout = tables.abi_layout;
     dag
 }
 
@@ -5682,6 +5687,34 @@ mod pointer_width_tests {
         assert_eq!(widths(16), [8, 16, 32]);
         assert_eq!(widths(32), [8, 16, 32]);
         assert_eq!(widths(64), [8, 16, 32, 64]);
+    }
+}
+
+#[cfg(test)]
+mod fresh_dag_tests {
+    use super::super::function_lowering::FunctionLoweringInfo;
+    use super::{BuilderTarget, fresh_dag};
+
+    /// Each block's DAG parsed the module's datalayout again: 842 parses for
+    /// the 181 functions one large module's -Os compile selects.
+    #[test]
+    fn the_blocks_of_a_function_share_one_parse_of_the_datalayout() {
+        let text = "target datalayout = \"e-p:32:32-i64:32-n8:16:32\"\ndefine void @f() {\nb0:\n  br label %b1\nb1:\n  ret void\n}\n";
+        let module = llrm_mir::parse::module(text).expect("parses");
+        let (_, _, function) = module.functions().next().expect("f");
+        let mut info = FunctionLoweringInfo::new(function);
+        let before = llrm_mir::datalayout::parses();
+        let layouts: Vec<_> = function
+            .layout()
+            .iter()
+            .map(|&block| {
+                fresh_dag(&module, function, &BuilderTarget::for_pointer_bits(32), &mut info, block, None)
+                    .abi_layout
+                    .expect("a datalayout")
+            })
+            .collect();
+        assert_eq!(layouts.len(), 2);
+        assert_eq!(llrm_mir::datalayout::parses() - before, 1);
     }
 }
 

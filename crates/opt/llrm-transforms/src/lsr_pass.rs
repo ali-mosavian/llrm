@@ -332,15 +332,17 @@ fn plan_loop(
     // pin's constructor does before it looks at the nesting.
     // DEVIATE LSR-OUTER (owner arm64; the pin skips every loop that has a
     // subloop): where the target prices it (`Tti::reduces_outer_multiply`)
-    // and not at -Os unless the target says so
-    // (`reduces_outer_multiply_at_size`), an outer loop that computes an
-    // affine value with a multiply is reduced as an inner loop is, so
-    // `i * 300` feeding the inner loop becomes a counter stepped by 300. gcc's
-    // ivopts does this on every loop (named behaviour only, its code is not
-    // translated). The x86 targets keep the pin (row LSR-OUTER-M32).
+    // and not at -Os, an outer loop that computes an affine value with a
+    // multiply is reduced as an inner loop is, so `i * 300` feeding the inner
+    // loop becomes a counter stepped by 300. gcc's ivopts does this on every
+    // loop (named behaviour only, its code is not translated). The x86 targets
+    // keep the pin (row LSR-OUTER-M32).
     if !lp.is_innermost()
-        && !((!size || tti.reduces_outer_multiply_at_size())
-            && users.uses.iter().any(|one| computed_by_priced_multiply(tti, context, layout, function, one.operand, 3)))
+        && (size
+            || !users
+                .uses
+                .iter()
+                .any(|one| computed_by_priced_multiply(tti, context, layout, function, one.operand, 3)))
     {
         return planned(None);
     }
@@ -424,6 +426,7 @@ fn plan_loop(
     let counts =
         |lsr: &Collection| lsr.uses.iter().map(|one| one.formulae.len().to_string()).collect::<Vec<_>>().join(" ");
     let narrowed = |se: &mut ScalarEvolution, lsr: &mut Collection| {
+        lsr.generate_narrowed_registers(se);
         llrm_support::debug!("lsr", "  formulae per use: {}", counts(lsr));
         lsr.filter_out_undesirable_dedicated_registers(se);
         llrm_support::debug!("lsr", "  after filtering: {}", counts(lsr));
