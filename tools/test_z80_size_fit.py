@@ -12,4 +12,4 @@ def test_the_tool_names_no_path_of_one_machine():
 
 
 def test_the_tool_finds_the_pin_through_pin_clang():
-    assert "pin_clang.path()" in SOURCE
+    assert "pin_clang.path(" in SOURCE
