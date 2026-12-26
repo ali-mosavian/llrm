@@ -52,6 +52,12 @@ def assembler(target: str) -> str:
     return ASSEMBLER[recipe(target)["default"]]
 
 
+def default_abi(target: str) -> str:
+    """The ABI family `target` has without `-mabi=` (`calling.toml`'s `default`), as the flag spells it."""
+    with open(ROOT / "crates" / "target" / f"llrm-{target}" / "src" / "machines" / "calling.toml", "rb") as text:
+        return tomllib.load(text)["default"]
+
+
 def symbol(target: str, name: str, form: str | None = None) -> str:
     """`name` as the target's object spells a function of the default ABI's convention: `calling.toml`'s symbol pattern, `*` the name.
     A convention states what it differs in from the one it is `like`; `form` is the object format, the target's own by default."""

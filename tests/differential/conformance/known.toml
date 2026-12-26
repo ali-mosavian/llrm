@@ -1,6 +1,5 @@
 # A case that fails today -> the issue that tracks it. Here, not in a header: the sources
 # are CRLF and ERL-sensitive, and the parser goldens read them byte for byte.
-"qb45/binary-file-io" = "#338"
 "pds71/pds-timer-event" = "#347"
 "vbdos/string_far_address" = "#349"
 "vbdos/date_serial_surface" = "#351"
