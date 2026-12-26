@@ -2633,7 +2633,8 @@ pub trait Tti {
     /// llvm-mos's `TargetTransformInfo::allowIllegalIntegerIV` (not in the
     /// pin): a loop counter of a width the datalayout does not hold is
     /// still a counter `IndVarSimplify` may rewrite the exit test on
-    /// (`findLoopCounter`'s `isLegalInteger` check is skipped).
+    /// (`findLoopCounter`'s `isLegalInteger` check is skipped). The users of
+    /// its extensions are simplified first, while the test bounds it.
     /// [llvm-mos](https://github.com/llvm-mos/llvm-mos/blob/a40207a371b6/llvm/lib/Target/MOS/MOSTargetTransformInfo.h#L47)
     fn allow_illegal_integer_iv(&self) -> bool {
         false

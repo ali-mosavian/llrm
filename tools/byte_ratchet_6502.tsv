@@ -89,7 +89,7 @@ mul_words_to_long	258	502	502	258
 object_extent_loop	8391	8782	8782	8228
 object_extent_loop_f32	2513	2513	2513	2473
 old_style_extra_args	324	333	333	324
-os_locals_between_pushes	841	1250	1250	781
+os_locals_between_pushes	720	1250	1250	720
 over_aligned_local_after_even_pushes	1700	1748	1748	1584
 overflow_builtins	6052	5922	5922	5320
 pair_return	24	24	24	24
