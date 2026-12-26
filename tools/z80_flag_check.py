@@ -15,7 +15,6 @@ PLUMBING = {"-S", "-c", "-emit-llvm", "-w"}
 PAIRS = {"-o", "-I", "-target", "-Xclang"}
 # Ours-only, SDCC has no counterpart or the same behaviour by construction.
 OURS_ONLY_SDCC = {
-    "-fpack-struct=1": "SDCC lays structs out unpadded",
     "-fno-vectorize": "SDCC has no vectorizer", "-fno-slp-vectorize": "SDCC has no vectorizer",
     "-fno-inline-functions": "SDCC has no inliner", "-fno-inline-functions-called-once": "SDCC has no inliner",
     "-fwrapv": "SDCC wraps signed overflow", "-fexcess-precision=standard": "SDCC float has no excess precision",
@@ -115,7 +114,7 @@ def gcc_mismatch(ours, gcc):
     _, gf, gl = clang_flags(gcc)
     if ol != gl:
         return f"level differs: ours -O{ol}, gcc -O{gl}"
-    shared = {"-fsigned-char", "-fpack-struct=1"}
+    shared = {"-fsigned-char"}
     program = lambda s: {f for f in s if f not in OURS_ONLY_SDCC or f in ("-fno-inline-functions", "-fno-inline-functions-called-once", "-fwrapv", "-fexcess-precision=standard")} - shared
     only_gcc = {f for f in gf - of if f not in GCC_ONLY and not f.startswith("-D")}
     if (shared - of) or (shared - gf):
