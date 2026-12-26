@@ -1005,11 +1005,10 @@ fn tail(
     // (`outline_rate`) and not at -Os, where bytes come first: the pass is
     // the pin's, bytes alone.
     let rate = outline_rate(request.level);
-    // at -O1 to -O3 a place is given up by the share of the module's clocks its
-    // calls add against the share of its bytes they save (`[share.speed]
-    // outline`)
-    let share = matches!(request.level, Level::O1 | Level::O2 | Level::O3)
-        .then(|| crate::routines::speed_share_percent("outline"));
+    // at -O2 and -O3 a place is given up by the share of the module's clocks
+    // its calls add against the share of its bytes they save
+    // (`[share.speed] outline`); -O1 is bytes first
+    let share = matches!(request.level, Level::O2 | Level::O3).then(|| crate::routines::speed_share_percent("outline"));
     // The outliner is also tried on the module as the allocator wrote it
     // before the transfer of known constants, which that pass makes differ
     // between copies of one run; it then runs on the outlined text, and the
