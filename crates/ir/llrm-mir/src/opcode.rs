@@ -614,15 +614,16 @@ pub enum Attribute {
 
 /// An attribute's name. The fact a flag name states is resolved once, when the
 /// name is made, so asking whether attributes state a fact compares ids, not
-/// text (the pin's `Attribute::AttrKind`).
+/// text (the pin's `Attribute::AttrKind`). A copy of a name shares its text, as
+/// the pin's attributes are one object in their context.
 #[derive(Clone, Debug, Eq)]
 pub struct AttrName {
-    text: String,
+    text: std::sync::Arc<str>,
     fact: Option<crate::facts::Fact>,
 }
 
 impl AttrName {
-    pub fn new(text: impl Into<String>) -> Self {
+    pub fn new(text: impl Into<std::sync::Arc<str>>) -> Self {
         let text = text.into();
         let fact = crate::facts::Fact::flag(&text);
         Self { text, fact }
@@ -669,7 +670,7 @@ impl PartialEq<str> for AttrName {
         &self,
         other: &str,
     ) -> bool {
-        self.text == other
+        *self.text == *other
     }
 }
 
@@ -678,7 +679,7 @@ impl PartialEq<&str> for AttrName {
         &self,
         other: &&str,
     ) -> bool {
-        self.text == *other
+        *self.text == **other
     }
 }
 
@@ -687,7 +688,7 @@ impl PartialEq<String> for AttrName {
         &self,
         other: &String,
     ) -> bool {
-        &self.text == other
+        *self.text == **other
     }
 }
 
@@ -696,7 +697,7 @@ impl PartialEq<AttrName> for str {
         &self,
         other: &AttrName,
     ) -> bool {
-        self == other.text
+        *self == *other.text
     }
 }
 
@@ -705,7 +706,7 @@ impl PartialEq<AttrName> for &str {
         &self,
         other: &AttrName,
     ) -> bool {
-        *self == other.text
+        **self == *other.text
     }
 }
 
@@ -1198,6 +1199,14 @@ pub const FAST: u32 = 8;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each copy of a function's declaration, body or call copied the text of
+    /// its attributes' names: 780 thousand strings in one module's -Os compile.
+    #[test]
+    fn a_copied_attribute_shares_its_names_text() {
+        let name = AttrName::new("nounwind");
+        assert!(std::ptr::eq(name.as_str(), name.clone().as_str()));
+    }
 
     /// `Opcode::eq` is hand-written (inlined) and must stay the derived one:
     /// equal only to itself, payload included.
