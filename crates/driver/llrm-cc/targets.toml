@@ -380,7 +380,7 @@ description = "z80"
 triple = "msp430"
 datalayout = "{datalayout:z80}"
 clang_env = "LLRM_CLANG_M68K"
-clang = ["-target", "msp430", "-funsigned-char", "-fpack-struct=1"]
+clang = ["-target", "msp430", "-funsigned-char"]
 llc = []
 llc_program = "llrm-z80-llc"
 llc_passes = false
