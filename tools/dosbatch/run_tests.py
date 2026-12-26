@@ -233,7 +233,9 @@ def build_foreign(program: Program, target: str, work: Path, stem: str) -> tuple
     level = program.flags[0] if program.flags else "-O2"
     include = work / f"{stem}_inc"
     include.mkdir(exist_ok=True)
-    abi = [one for one in program.flags if one.startswith("-mabi=")]
+    # Nib's `"c"` is the target's default ABI, which the Watcom rows of llrm-cc do not share (cdecl): say it, or the C objects define
+    # `_checksum` where Nib imports `checksum_`.
+    abi = [one for one in program.flags if one.startswith("-mabi=")] or [f"-mabi={dosbatch.linkrecipe.default_abi(target)}"]
     declared = subprocess.run([str(BIN / "llrm-nib"), str(program.source), "--declare", "h", dosbatch.m_flag(target), *abi], capture_output=True, text=True)
     if declared.returncode != 0:
         raise dosbatch.BuildError("declare: " + declared.stderr.strip())

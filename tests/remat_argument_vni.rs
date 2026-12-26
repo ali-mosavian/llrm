@@ -28,5 +28,7 @@ fn an_argument_read_after_a_call_is_reloaded_from_its_slot_not_spilled() {
         .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let text = std::fs::read_to_string(directory.join("a.s")).unwrap();
-    assert!(!text.contains("sub esp"), "a frame for a spill slot: {text}");
+    // The call pad (`sub esp, 12` before the pushes) is not a slot: the spill
+    // was a store into the frame.
+    assert!(!text.contains("mov dword ptr [esp"), "a spill store: {text}");
 }
