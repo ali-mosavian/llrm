@@ -378,6 +378,30 @@ fn piece_constant(
     Constant { ty, kind }
 }
 
+/// Which of `spans`, the (start, end) of pieces in order and apart, share a
+/// byte with `low..high`.
+fn overlapping(
+    spans: &[(i64, i64)],
+    low: i64,
+    high: i64,
+) -> std::ops::Range<usize> {
+    let looked = |hit: bool| {
+        #[cfg(test)]
+        LOOKED_AT.with(|looked| looked.set(looked.get() + 1));
+        hit
+    };
+    let end = spans.partition_point(|&(start, _)| looked(start < high));
+    let start = spans[..end].partition_point(|&(_, stop)| looked(stop <= low));
+    start..end
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Pieces `overlapping` has looked at, for the test that an access does not
+    /// look at them all.
+    static LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The pieces to split into, sorted by offset: (offset, type, initializer).
 fn sliced(
     module: &Module,
@@ -412,45 +436,33 @@ fn sliced(
     {
         return None;
     }
-    let mut end = 0;
-    for (&offset, &ty) in &pieces {
-        if offset < end {
-            return None;
-        }
-        end = offset + layout.store_size(&context.types, ty) as i64;
-    }
-    if end > whole {
+    let pieces: Vec<(i64, TypeId)> = pieces.into_iter().collect();
+    let spans: Vec<(i64, i64)> =
+        pieces.iter().map(|&(at, ty)| (at, at + layout.store_size(&context.types, ty) as i64)).collect();
+    if spans.windows(2).any(|two| two[1].0 < two[0].1) || spans[0].0 < 0 || spans[spans.len() - 1].1 > whole {
         return None;
     }
-    let size = |offset: i64| layout.store_size(&context.types, pieces[&offset]) as i64;
-    let mut stored: BTreeSet<i64> = BTreeSet::new();
+    let mut stored = vec![false; pieces.len()];
     for access in accesses.iter().filter(|one| one.store) {
         let (low, high) = (access.offset, access.offset + access.size as i64);
-        let inside: Vec<i64> = pieces.keys().copied().filter(|&at| at < high && at + size(at) > low).collect();
-        match inside.as_slice() {
-            [] => {}
-            [only] if *only == low && size(*only) == access.size as i64 && pieces[only] == access.ty => {
-                stored.insert(*only);
-            }
-            several => {
-                // A constant store over whole pieces.
-                access.constant?;
-                let (first, last) = (*several.first()?, *several.last()?);
-                if first < low || last + size(last) > high {
-                    return None;
-                }
-                stored.extend(several.iter().copied());
+        let inside = overlapping(&spans, low, high);
+        let exact = spans[inside.clone()] == [(low, high)] && pieces[inside.start].1 == access.ty;
+        if !exact && !inside.is_empty() {
+            // A constant store over whole pieces.
+            access.constant?;
+            if spans[inside.start].0 < low || spans[inside.end - 1].1 > high {
+                return None;
             }
         }
+        stored[inside].fill(true);
     }
-    let both = pieces.keys().filter(|at| stored.contains(at)).count();
-    if both > MAX_PIECES {
+    if stored.iter().filter(|&&one| one).count() > MAX_PIECES {
         return None;
     }
     let bytes = constant_bytes(context, layout, variable.initializer?)?;
     let mut out = Vec::new();
-    for (&offset, &ty) in &pieces {
-        let width = size(offset) as usize;
+    for (&(offset, ty), &(_, end)) in pieces.iter().zip(&spans) {
+        let width = (end - offset) as usize;
         let read = bytes.get(usize::try_from(offset).ok()?..usize::try_from(offset).ok()? + width)?;
         if width > 16 {
             return None;
@@ -469,8 +481,8 @@ fn rewrite(
     pieces: &[(i64, TypeId, Constant)],
     moved: &BTreeMap<GlobalId, Vec<InstId>>,
 ) -> BTreeSet<GlobalId> {
-    let layout_sizes: Vec<i64> =
-        pieces.iter().map(|(_, ty, _)| piece_bytes(&module.context, *ty).unwrap_or(1) as i64).collect();
+    let spans: Vec<(i64, i64)> =
+        pieces.iter().map(|&(at, ty, _)| (at, at + piece_bytes(&module.context, ty).unwrap_or(1) as i64)).collect();
     let name = module.globals[id.0 as usize].name.as_deref().unwrap_or("").to_owned();
     let (align, space) = match &module.globals[id.0 as usize].kind {
         GlobalKind::Variable(variable) => (variable.align, module.globals[id.0 as usize].address_space),
@@ -509,7 +521,7 @@ fn rewrite(
         let address = module.context.constant(Constant { ty: pointer, kind: ConstantKind::Global(piece) });
         made.push((piece, address));
     }
-    let at = |offset: i64| pieces.iter().position(|(one, _, _)| *one == offset);
+    let at = |offset: i64| spans.binary_search_by_key(&offset, |&(start, _)| start).ok();
     let mut changed = BTreeSet::new();
     let Module { context, globals, .. } = module;
     let reached: BTreeMap<GlobalId, Vec<InstId>> = accesses
@@ -533,18 +545,11 @@ fn rewrite(
         }
         // A store over whole pieces, or over none.
         let (low, high) = (access.offset, access.offset + access.size as i64);
-        let inside: Vec<usize> = pieces
-            .iter()
-            .enumerate()
-            .filter(|(n, (offset, _, _))| *offset < high && *offset + layout_sizes[*n] > low)
-            .map(|(n, _)| n)
-            .collect();
         let image = layout.int_image(access.constant.unwrap_or(0), access.size as usize);
-        for n in inside {
-            let (offset, ty, _) = &pieces[n];
-            let from = (*offset - low) as usize;
-            let part = &image[from..from + layout_sizes[n] as usize];
-            let value = piece_constant(context, layout, *ty, part);
+        for n in overlapping(&spans, low, high) {
+            let (start, end) = spans[n];
+            let part = &image[(start - low) as usize..(end - low) as usize];
+            let value = piece_constant(context, layout, pieces[n].1, part);
             let value = context.constant(value);
             let store = function.create_instruction(
                 Opcode::Store { align: None, volatile: false },
@@ -569,7 +574,7 @@ fn rewrite(
             if dead.is_empty() || body.erase_all(&dead).is_err() {
                 break;
             }
-            left.retain(|one| !dead.contains(one));
+            left.retain(|&one| !body.is_erased(one));
         }
     }
     changed

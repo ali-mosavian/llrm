@@ -109,14 +109,14 @@ impl llrm_mir::passes::FunctionPass for AsksTrees {
 /// (loop forests built, dominator trees asked for) by `passes` over `text`.
 fn tree_work(
     text: &str,
-    with_pass: bool,
+    pass: Option<Box<dyn llrm_mir::passes::FunctionPass>>,
 ) -> (u64, u64, String) {
     use llrm_mir::counts::{Event, get};
     let mut module = parsed(text);
     let mut manager = llrm_mir::passes::PassManager::default();
     manager.add(AsksTrees);
-    if with_pass {
-        manager.add(super::LoopInstSimplify);
+    if let Some(pass) = pass {
+        manager.add_boxed(pass);
     }
     let (forests, built, reused) = (get(Event::Forests), get(Event::Dominators), get(Event::DominatorsReused));
     manager.run_module(&mut module, std::rc::Rc::new(crate::testing::Tuned::default())).unwrap();
@@ -146,10 +146,42 @@ b2:
   ret void
 }
 ";
-    let (forests, trees, _) = tree_work(text, false);
-    let (forests_with, trees_with, out) = tree_work(text, true);
+    let (forests, trees, _) = tree_work(text, None);
+    let (forests_with, trees_with, out) = tree_work(text, Some(Box::new(super::LoopInstSimplify)));
     assert!(out.contains("call void @use(i16 %x)"), "the pass ran: {out}");
     assert!(forests >= 1 && trees >= 1, "the manager builds them once: {forests} {trees}");
-    // One ask of `of` stays: `FunctionAnalyses` keeps its own copy of the tree.
-    assert_eq!((forests_with, trees_with), (forests, trees + 1), "no forest and no tree of the pass's own");
+    // Not its value queries' either: they asked for a copy, 38 of the 73 Minstr
+    // the pass took over 512 loops.
+    assert_eq!((forests_with, trees_with), (forests, trees), "no forest and no tree of the pass's own");
+}
+
+/// Each of these asked for a tree of its own, or a loop forest, for a body the
+/// manager held both of: a loop pass once a loop, so LoopSimplifyCFG took x3.9
+/// for twice the loops.
+#[test]
+fn a_pass_that_changes_no_block_asks_for_no_tree_beside_the_managers() {
+    let text = "define i16 @f(ptr %p, i16 %n) {
+b0:
+  br label %b1
+b1:
+  %i = phi i16 [ 0, %b0 ], [ %i1, %b1 ]
+  %v = load i16, ptr %p, align 2
+  %i1 = add i16 %i, %v
+  %c = icmp slt i16 %i1, %n
+  br i1 %c, label %b1, label %b2
+b2:
+  ret i16 %i1
+}
+";
+    let (forests, trees, _) = tree_work(text, None);
+    let passes: [Box<dyn llrm_mir::passes::FunctionPass>; 3] = [
+        Box::new(crate::loopsimplifycfg::LoopSimplifyCfg),
+        Box::new(crate::instsimplify::InstSimplify),
+        Box::new(crate::inferalignment::InferAlignment::default()),
+    ];
+    for pass in passes {
+        let name = pass.name();
+        let (forests_with, trees_with, _) = tree_work(text, Some(pass));
+        assert_eq!((forests_with, trees_with), (forests, trees), "{name}: a forest or tree of its own");
+    }
 }

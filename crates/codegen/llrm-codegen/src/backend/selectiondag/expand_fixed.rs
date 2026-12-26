@@ -73,8 +73,15 @@ pub fn expand_fixed_point_mul<H: Hooks>(
         (both, SDValue { node: both.node, res: 1 })
     } else if tli.is_operation_legal_or_custom(high_only, vt) {
         (dag.get_node(ISD::Mul, vt, &[lhs, rhs]), dag.get_node(high_only, vt, &[lhs, rhs]))
-    } else if tli.is_operation_legal_or_custom(ISD::Mul, wide) {
+    } else if tli.is_operation_legal_or_custom(ISD::Mul, wide)
+        || (tli.types.is_type_legal(wide) && tli.libcall_name(ISD::Mul, wide).is_some())
+    {
         // A multiplication in a wider type.
+        //
+        // DEVIATE SIGNED-WIDE-PRODUCT: also where that type is legal and
+        // multiplies by a routine. The pin leaves it to `forceExpandWideMUL`,
+        // which passes the routine sign words a call of the type's own never
+        // takes.
         let extend = if signed { ISD::SignExtend } else { ISD::ZeroExtend };
         let (l, r) = (dag.get_node(extend, wide, &[lhs]), dag.get_node(extend, wide, &[rhs]));
         let product = dag.get_node(ISD::Mul, wide, &[l, r]);
@@ -211,6 +218,21 @@ pub fn force_expand_wide_mul<H: Hooks>(
 ) -> (SDValue, SDValue) {
     let vt = dag.value_type(lhs);
     let bits = vt.size_in_bits();
+    let in_order = |hooks: &H, parts: Vec<SDValue>| match parts[..] {
+        [first, second] if hooks.little_endian() => Some((first, second)),
+        [first, second] => Some((second, first)),
+        _ => None,
+    };
+    // DEVIATE SIGNED-WIDE-PRODUCT (owner z80, exit 2027-03-25): the target's
+    // routine for the wide product of two such values (`__mulhisi3`), which the
+    // pin has no name for.
+    let widening = if signed { ISD::SMulLoHi } else { ISD::UMulLoHi };
+    if let Some(name) = tli.libcall_name(widening, vt)
+        && let Some(parts) = hooks.make_lib_call_parts(dag, name, &[lhs, rhs], &[vt, vt], signed)
+        && let Some(product) = in_order(hooks, parts)
+    {
+        return product;
+    }
     if let Some(name) = tli.libcall_name(ISD::Mul, EVT::integer(2 * bits)) {
         let (hi_lhs, hi_rhs) = if signed {
             let shift = dag.get_constant(u128::from(bits - 1), EVT::I8);
@@ -221,9 +243,9 @@ pub fn force_expand_wide_mul<H: Hooks>(
         let little = hooks.little_endian();
         let args = if little { [lhs, hi_lhs, rhs, hi_rhs] } else { [hi_lhs, lhs, hi_rhs, rhs] };
         if let Some(parts) = hooks.make_lib_call_parts(dag, name, &args, &[vt, vt], signed)
-            && let [first, second] = parts[..]
+            && let Some(product) = in_order(hooks, parts)
         {
-            return if little { (first, second) } else { (second, first) };
+            return product;
         }
     }
     force_expand_multiply(dag, signed, lhs, rhs)
