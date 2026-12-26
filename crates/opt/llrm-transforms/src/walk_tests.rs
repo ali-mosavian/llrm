@@ -417,6 +417,46 @@ b0:
     );
 }
 
+/// A body that writes only through its parameter spills the pointer until it is
+/// simplified: inferred before that it is `memory(write)`, and the step after
+/// the walk inferred every body again to state `argmem: write`.
+#[test]
+fn the_walk_states_what_a_simplified_body_does() {
+    use llrm_mir::program::ProgramPass;
+    let mut module = parsed(
+        "define void @put(ptr %p) {
+b0:
+  %slot = alloca ptr
+  store ptr %p, ptr %slot
+  %q = load ptr, ptr %slot
+  store i16 1, ptr %q
+  ret void
+}
+",
+    );
+    llrm_mir::program::Program::lend(
+        &mut module,
+        std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()),
+        |program: &mut llrm_mir::program::Program| {
+            let mut walk = crate::walk::Walk {
+                promote_rate: None,
+                rerun_unchanged: true,
+                speed_rate: true,
+                inline: crate::inline::Threshold::default(),
+                simplify: Box::new(|module, analyses, id, _| {
+                    crate::testing::managed(module, crate::promote::Promote);
+                    analyses.changed(id);
+                }),
+            };
+            walk.run(program, &mut Default::default())
+        },
+    )
+    .and_then(|done| done)
+    .expect("the walk runs");
+    let text = llrm_mir::print::module(&module);
+    assert!(text.contains("memory(argmem: write)"), "{text}");
+}
+
 /// The Simplify list runs GVN before its jump threading, and the copies of a
 /// recursion in itself join their paths only in the threading: run once, each
 /// copy repeated the calls of the ones that dominate it (fib -O2, i486 rows:

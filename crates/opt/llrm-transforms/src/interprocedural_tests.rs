@@ -186,6 +186,30 @@ b:
     assert!(staged(&stages, "f", "ipa-noreturn."), "{stages:?}");
 }
 
+/// Every body's attributes were inferred once more after the walk, which states
+/// them of each component as it leaves it: 0.7% of a -Os compile. Only a
+/// copy-out the step removed leaves something new to state.
+#[test]
+fn the_step_infers_no_attribute_the_walk_has_stated() {
+    let mut module = parsed(
+        "define internal void @put(ptr %p) {
+b0:
+  store i16 1, ptr %p
+  ret void
+}
+
+define void @f(ptr %p) {
+b0:
+  call void @put(ptr %p)
+  ret void
+}
+",
+    );
+    let before = MODULES_STAMPED.with(std::cell::Cell::get);
+    step(&mut module, &["f"], 40);
+    assert_eq!(MODULES_STAMPED.with(std::cell::Cell::get) - before, 0);
+}
+
 /// Per module, a declaration of another module's body kept no attributes,
 /// so every call to it read and wrote all memory.
 #[test]

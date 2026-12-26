@@ -89,7 +89,7 @@ use crate::backend::isel::{self, Selected, Unselected};
 use crate::backend::reads;
 use crate::backend::shadow::{self, Selector};
 use crate::backend::target::Segments;
-use crate::backend::{addressvalues, combiner, constrain, executed, frame, globals, jumps, masm, returnsplit, select};
+use crate::backend::{combiner, constrain, executed, frame, framed, globals, masm, select};
 use crate::flow;
 use crate::model::ir::{Addr, AddressRef, Loc, Semantics, Space};
 use crate::model::lir::LirBody;
@@ -223,13 +223,15 @@ struct Left {
 type Memo<T, K = crate::backend::reuse::Key> = crate::backend::reuse::Memo<(T, Left), reads::Read, K>;
 
 /// What a compile's builds take from each other: a function machined, its
-/// selection, which most trials of the machine phases leave as it was, and what
-/// the phases made of a selection, which most trials of the IR make again.
+/// selection, which most trials of the machine phases leave as it was, what the
+/// phases made of a selection, which most trials of the IR make again, and what
+/// follows from a function machined: its frame and its bytes.
 #[derive(Default)]
 struct Memos {
     machined: Memo<Machined>,
     staged: Memo<Staged>,
     routed: Memo<Routed, Route>,
+    framed: framed::Frames,
     encodings: crate::backend::objbuild::Encodings,
 }
 
@@ -458,8 +460,9 @@ pub fn assembled_by(
     }
     let (facts, order) = calleefacts::CalleeFacts::of_binding(module, binds_local);
     let facts = facts.aligning_every_call(cpu.aligned_calls);
-    let keys = MEMO
-        .with(|memo| memo.borrow().is_some())
+    let memos = MEMO.with(|memo| memo.borrow().clone());
+    let keys = memos
+        .is_some()
         .then(
             || Keys {
                 texts: crate::backend::reuse::Texts::numbered(module),
@@ -627,13 +630,6 @@ pub fn assembled_by(
                     registers,
                     ..
                 } = done.swap_remove(&id).expect("every function with a body was machined");
-                let body = timed("masm cleaned returns", || {
-                    masm::cleaned_returns(
-                        &addressvalues::converted(&body),
-                        popped,
-                        arch.return_address_bytes(isel::far(global).map_err(unselected)?),
-                    )
-                })?;
                 let mut callees = IndexMap::default();
                 shared_registers.get_or_insert(registers.clone());
                 for (at, callee) in &calls {
@@ -764,55 +760,17 @@ pub fn assembled_by(
                         || function.personality.is_some(),
                     registers,
                 };
-                // Copies of returns and split tails only make code better: -O0
-                // has neither.
-                let procedure = if !cpu.optimized {
-                    let procedure =
-                        masm::Procedure { body: LirBody { unwrapped: true, ..procedure.body }, ..procedure };
-                    if let Some(why) = masm::realign_refusal(&procedure) {
-                        return Err(why);
-                    }
-                    masm::realigned(procedure)
-                } else {
-                    let procedure = timed("lir split returns", || returnsplit::split(procedure));
-                    // Asked only by a tail a copy could save a jump for.
-                    let (overhead, unprintable) = (std::cell::OnceCell::new(), std::cell::RefCell::new(None));
-                    let overhead = || {
-                        *overhead.get_or_init(|| {
-                            timed("masm return overhead", || masm::return_overhead_bytes(&procedure)).map_or_else(
-                                |error| {
-                                    *unprintable.borrow_mut() = Some(error.to_string());
-                                    0
-                                },
-                                |bytes| bytes as i64,
-                            )
-                        })
-                    };
-                    let body = timed("lir duplicated returns", || {
-                        jumps::duplicated_returns(jumps::threaded_late(&procedure.body), &overhead)
-                    });
-                    if let Some(error) = unprintable.take() {
-                        return Err(error);
-                    }
-                    let procedure = masm::Procedure { body, ..procedure };
-                    if let Some(why) = masm::realign_refusal(&procedure) {
-                        return Err(why);
-                    }
-                    let procedure = masm::exits_inserted(masm::saved_first(procedure));
-                    let procedure = if procedure.body.frame_exit.is_some() {
-                        let body = jumps::tails_merged_after_exits(
-                            procedure.body.clone(),
-                            cpu.size,
-                            Some(&calls),
-                            cpu.tail_merge_pin_faithful,
-                        )
-                        .map_err(|error| error.to_string())?;
-                        masm::Procedure { body, ..procedure }
-                    } else {
-                        procedure
-                    };
-                    masm::tail_calls_folded(procedure)
-                };
+                let procedure = framed::framed(
+                    framed::Unframed {
+                        procedure,
+                        popped,
+                        return_address: arch.return_address_bytes(isel::far(global).map_err(unselected)?),
+                        calls,
+                        settings: keys.as_ref().map(|keys| keys.settings.clone()).unwrap_or_default(),
+                    },
+                    cpu,
+                    memos.as_deref().map(|memos| &memos.framed),
+                )?;
                 procedures.push(procedure);
             }
             _ => {}

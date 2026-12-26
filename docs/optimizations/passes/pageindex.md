@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/pageindex.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/pageindex.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/pageindex.rs sha256:0c46bc6bf0d8a36770874991c001a85d99f96ae03a4bf69963573920273730f8 -->
+<!-- src: crates/opt/llrm-transforms/src/pageindex.rs sha256:acedab56eae09bf3e2c486fd55d7f6957023bf240f764263c7d5f8d1a49a7700 -->
 
 # pageindex
 
@@ -11,14 +11,19 @@ A loop with a pointer `p` that starts at `s` and steps by `c` bytes is
 `p = s + c * trips`. On a target whose indexed load adds an index of `n`
 bits to a base (`Machine::index_register_bits`), the sum is cheaper kept in
 two parts: an index `i` that steps by `c`, and a base that moves by `2^n`
-where the index wraps. The loop's pointers share the one index.
+where the index wraps. The loop's pointers share the one index. `c` is
+positive or negative: a pointer that walks down moves its base down a page
+where the index borrows.
 
 The pass rewrites the loops of one latch and one way in whose pointers are
 used only as the address of a byte load or store (or of a constant offset
 from it). Pointers it cannot rewrite keep their own steps. A loop rotated to
 load the next byte before it tests steps in the latch at that load, and the
 load reads the next page's base through a join block after it. A pointer
-less its start, after the loop, is the pages walked and the index.
+less its start, after the loop, is the pages walked up and the index.
+
+A pointer that walks down is most often read one step on (`*--p`): it is
+the walk that starts a step down, read before its step, and needs no join.
 
 DEVIATE (6502-6): it is not LLVM's. `MOSIndexIV` (llvm-mos) rewrites a
 pointer to a base and an 8-bit index only where `ScalarEvolution` proves the
