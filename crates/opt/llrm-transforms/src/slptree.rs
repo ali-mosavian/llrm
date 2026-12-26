@@ -1955,7 +1955,7 @@ impl ListRoot {
     /// DEVIATE SLP-TRIM-SEEDS (owner x86-m16, exit 2027-03-31): the pin trims
     /// every list. Measured 2026-12-25, trimming the seeds too: x86-64 -Os
     /// +54 B (fpbench and nbody_single, 27 B each); no other object of the C
-    /// corpus on eight targets differs.
+    /// corpus on eight targets changes size.
     fn trims(self) -> bool {
         self != Self::Seeds
     }
