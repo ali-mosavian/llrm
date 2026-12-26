@@ -3768,6 +3768,10 @@ pub struct Stage {
     pub changes: Vec<Change>,
 }
 
+/// The first passes of a [`PassManager`], to be run over a program
+/// ([`PassManager::run_after`]).
+pub type Opening<'m> = &'m mut dyn FnMut(&mut Program, &mut ProgramAnalyses) -> Result<Vec<Stage>, String>;
+
 #[derive(Default)]
 pub struct PassManager {
     pub(crate) passes: Vec<Pass>,
@@ -3893,7 +3897,37 @@ impl PassManager {
         &mut self,
         program: &mut Program,
     ) -> Result<Vec<Stage>, String> {
-        self.managed(program, &mut ProgramAnalyses::default())
+        self.run_after(program, &mut ProgramAnalyses::default(), 0, |program, analyses, run| run(program, analyses))
+    }
+
+    /// How many passes there are so far.
+    pub fn count(&self) -> usize {
+        self.passes.len()
+    }
+
+    /// `run`, with the first `opening` passes left to `open`, which is given
+    /// them to run: it may instead put in `program` what they made of the same
+    /// one before.
+    pub fn run_after(
+        &mut self,
+        program: &mut Program,
+        analyses: &mut ProgramAnalyses,
+        opening: usize,
+        open: impl FnOnce(&mut Program, &mut ProgramAnalyses, Opening) -> Result<Vec<Stage>, String>,
+    ) -> Result<Vec<Stage>, String> {
+        self.runs = 0;
+        // A module a frontend made wrong is its maker's, not the first pass's.
+        for module in &program.modules {
+            if self.verify_each {
+                let problems = spanned("verify", || crate::verify::verify(module));
+                if !problems.is_empty() {
+                    return Err(format!("before the first pass: {}", problems.join("; ")));
+                }
+            }
+        }
+        let mut stages = open(program, analyses, &mut |program, analyses| self.managed(program, analyses, 0..opening))?;
+        stages.extend(self.managed(program, analyses, opening..self.passes.len())?);
+        Ok(stages)
     }
 
     /// `run` over `module` as a program of its own, for `target`.
@@ -3913,26 +3947,17 @@ impl PassManager {
         &mut self,
         program: &mut Program,
         analyses: &mut ProgramAnalyses,
+        passes: std::ops::Range<usize>,
     ) -> Result<Vec<Stage>, String> {
         let mut stages = Vec::new();
-        self.runs = 0;
         let count = program.modules.len();
         let dumps: Vec<_> = (0..count)
             .map(|at| {
                 self.dump.as_ref().map(|one| if count > 1 { one.join(format!("module{at}")) } else { one.clone() })
             })
             .collect();
-        // A module a frontend made wrong is its maker's, not the first pass's.
-        for module in &program.modules {
-            if self.verify_each {
-                let problems = spanned("verify", || crate::verify::verify(module));
-                if !problems.is_empty() {
-                    return Err(format!("before the first pass: {}", problems.join("; ")));
-                }
-            }
-        }
-        let mut start = 0;
-        while start < self.passes.len() {
+        let mut start = passes.start;
+        while start < passes.end {
             if let Pass::Program(pass) = &mut self.passes[start] {
                 let name = pass.name();
                 if self.bisect.is_none_or(|limit| {
@@ -3968,9 +3993,8 @@ impl PassManager {
                 start += 1;
                 continue;
             }
-            let end = (start..self.passes.len())
-                .find(|&one| matches!(self.passes[one], Pass::Program(_)))
-                .unwrap_or(self.passes.len());
+            let end =
+                (start..passes.end).find(|&one| matches!(self.passes[one], Pass::Program(_))).unwrap_or(passes.end);
             for at in 0..program.modules.len() {
                 for require in &self.program_required {
                     require(program, analyses);
@@ -4267,7 +4291,7 @@ impl ProgramPass for PassManager {
         program: &mut Program,
         analyses: &mut ProgramAnalyses,
     ) -> Result<(), String> {
-        self.managed(program, analyses).map(|_| ())
+        self.run_after(program, analyses, 0, |program, analyses, run| run(program, analyses)).map(|_| ())
     }
 }
 

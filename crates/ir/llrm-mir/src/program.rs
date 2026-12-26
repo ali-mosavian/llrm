@@ -177,6 +177,21 @@ impl Program {
         Ok(result)
     }
 
+    /// Whether every pass for one target finds in `other` what it finds here
+    /// (`Module::is_the_same_as`).
+    pub fn is_the_same_as(
+        &self,
+        other: &Program,
+    ) -> bool {
+        let Program { modules, layout, target: _, segments, exports, runtime } = self;
+        layout == &other.layout
+            && segments == &other.segments
+            && exports == &other.exports
+            && runtime.is_the_same_as(&other.runtime)
+            && modules.len() == other.modules.len()
+            && modules.iter().zip(&other.modules).all(|(one, two)| one.is_the_same_as(two))
+    }
+
     /// The global `name` resolves to: the module defining it, else the
     /// first declaring it.
     pub fn resolve(

@@ -162,7 +162,7 @@ const UNIT_GROWTH: i64 = 10;
 const LARGE_UNIT: i64 = 16000;
 
 /// What the clones made so far come to.
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Cloning {
     /// The function each clone is of.
     origin: BTreeMap<GlobalId, GlobalId>,
@@ -171,6 +171,18 @@ pub struct Cloning {
     /// gets one.
     contexts: BTreeMap<Key, GlobalId>,
     grown: i64,
+}
+
+impl Cloning {
+    /// Notes `id`, a clone of `origin`.
+    pub(crate) fn note(
+        &mut self,
+        id: GlobalId,
+        origin: GlobalId,
+    ) {
+        self.origin.insert(id, origin);
+        *self.made.entry(origin).or_default() += 1;
+    }
 }
 
 /// The clones made so far, shared by the cloning before the walk and the one
@@ -426,8 +438,7 @@ pub fn cloned(
                     kind: GlobalKind::Function(Box::new(copy)),
                 },
             );
-        state.origin.insert(id, origin);
-        *state.made.entry(origin).or_default() += 1;
+        state.note(id, origin);
         state.grown += cost;
         changed.added.push(id);
         state.contexts.insert((origin, known.clone()), id);
