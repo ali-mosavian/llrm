@@ -17,9 +17,10 @@ if [ ! -s "$lib" ] || [ "$lib" -ot "$cc" ] || [ "$lib" -ot "$root/crates/target/
 fi
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 python3 -I "$root/tools/6502/mkrt.py" --startup > "$work/start.s"
+python3 -I "$root/tools/6502/mkrt.py" --config "$@" > "$work/link.cfg"
 map=()
 [ -z "${LLRM_6502_MAP:-}" ] || map=(-m "$LLRM_6502_MAP")
 # llrm-cc hands over the ca65 text as the "objects"
 objs=("$work/start.s"); n=0
 for text in "$@"; do n=$((n + 1)); { echo ".autoimport +"; cat "$text"; } > "$work/p$n.s"; objs+=("$work/p$n.s"); done
-cl65 -t sim6502 "${map[@]}" -o "$out" "${objs[@]}" "$lib"
+cl65 -t sim6502 -C "$work/link.cfg" "${map[@]}" -o "$out" "${objs[@]}" "$lib"

@@ -2,8 +2,8 @@ target triple = "msp430"
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  store i16 0, ptr %1, align 1
   %2 = call i32 @mix(i32 noundef 1, i32 noundef 2, i32 noundef 3, i32 noundef 4, i32 noundef 5, i16 noundef 1500) #2
   call void @report(i32 noundef %2) #2
   ret i16 0
@@ -14,62 +14,62 @@ declare dso_local void @report(i32 noundef) #1
 
 ; Function Attrs: nounwind optsize
 define internal i32 @mix(i32 noundef %0, i32 noundef %1, i32 noundef %2, i32 noundef %3, i32 noundef %4, i16 noundef %5) #0 {
-  %7 = alloca i32, align 2
-  %8 = alloca i32, align 2
-  %9 = alloca i32, align 2
-  %10 = alloca i32, align 2
-  %11 = alloca i32, align 2
-  %12 = alloca i32, align 2
-  %13 = alloca i16, align 2
-  store i32 %0, ptr %8, align 2, !tbaa !7
-  store i32 %1, ptr %9, align 2, !tbaa !7
-  store i32 %2, ptr %10, align 2, !tbaa !7
-  store i32 %3, ptr %11, align 2, !tbaa !7
-  store i32 %4, ptr %12, align 2, !tbaa !7
-  store i16 %5, ptr %13, align 2, !tbaa !9
-  %14 = load i16, ptr %13, align 2, !tbaa !9
+  %7 = alloca i32, align 1
+  %8 = alloca i32, align 1
+  %9 = alloca i32, align 1
+  %10 = alloca i32, align 1
+  %11 = alloca i32, align 1
+  %12 = alloca i32, align 1
+  %13 = alloca i16, align 1
+  store i32 %0, ptr %8, align 1, !tbaa !7
+  store i32 %1, ptr %9, align 1, !tbaa !7
+  store i32 %2, ptr %10, align 1, !tbaa !7
+  store i32 %3, ptr %11, align 1, !tbaa !7
+  store i32 %4, ptr %12, align 1, !tbaa !7
+  store i16 %5, ptr %13, align 1, !tbaa !9
+  %14 = load i16, ptr %13, align 1, !tbaa !9
   %15 = icmp eq i16 %14, 0
   br i1 %15, label %16, label %26
 
 16:                                               ; preds = %6
-  %17 = load i32, ptr %8, align 2, !tbaa !7
-  %18 = load i32, ptr %9, align 2, !tbaa !7
+  %17 = load i32, ptr %8, align 1, !tbaa !7
+  %18 = load i32, ptr %9, align 1, !tbaa !7
   %19 = add nsw i32 %17, %18
-  %20 = load i32, ptr %10, align 2, !tbaa !7
+  %20 = load i32, ptr %10, align 1, !tbaa !7
   %21 = add nsw i32 %19, %20
-  %22 = load i32, ptr %11, align 2, !tbaa !7
+  %22 = load i32, ptr %11, align 1, !tbaa !7
   %23 = add nsw i32 %21, %22
-  %24 = load i32, ptr %12, align 2, !tbaa !7
+  %24 = load i32, ptr %12, align 1, !tbaa !7
   %25 = add nsw i32 %23, %24
-  store i32 %25, ptr %7, align 2
+  store i32 %25, ptr %7, align 1
   br label %47
 
 26:                                               ; preds = %6
-  %27 = load i32, ptr %9, align 2, !tbaa !7
+  %27 = load i32, ptr %9, align 1, !tbaa !7
   %28 = add nsw i32 %27, 1
-  %29 = load i32, ptr %10, align 2, !tbaa !7
-  %30 = load i32, ptr %8, align 2, !tbaa !7
+  %29 = load i32, ptr %10, align 1, !tbaa !7
+  %30 = load i32, ptr %8, align 1, !tbaa !7
   %31 = srem i32 %30, 5
   %32 = add nsw i32 %29, %31
-  %33 = load i32, ptr %11, align 2, !tbaa !7
-  %34 = load i32, ptr %9, align 2, !tbaa !7
+  %33 = load i32, ptr %11, align 1, !tbaa !7
+  %34 = load i32, ptr %9, align 1, !tbaa !7
   %35 = xor i32 %33, %34
-  %36 = load i32, ptr %12, align 2, !tbaa !7
-  %37 = load i32, ptr %10, align 2, !tbaa !7
+  %36 = load i32, ptr %12, align 1, !tbaa !7
+  %37 = load i32, ptr %10, align 1, !tbaa !7
   %38 = srem i32 %37, 3
   %39 = add nsw i32 %36, %38
-  %40 = load i32, ptr %8, align 2, !tbaa !7
-  %41 = load i32, ptr %11, align 2, !tbaa !7
+  %40 = load i32, ptr %8, align 1, !tbaa !7
+  %41 = load i32, ptr %11, align 1, !tbaa !7
   %42 = srem i32 %41, 7
   %43 = add nsw i32 %40, %42
-  %44 = load i16, ptr %13, align 2, !tbaa !9
+  %44 = load i16, ptr %13, align 1, !tbaa !9
   %45 = sub nsw i16 %44, 1
   %46 = call i32 @mix(i32 noundef %28, i32 noundef %32, i32 noundef %35, i32 noundef %39, i32 noundef %43, i16 noundef %45) #2
-  store i32 %46, ptr %7, align 2
+  store i32 %46, ptr %7, align 1
   br label %47
 
 47:                                               ; preds = %26, %16
-  %48 = load i32, ptr %7, align 2
+  %48 = load i32, ptr %7, align 1
   ret i32 %48
 }
 

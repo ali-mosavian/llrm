@@ -2,14 +2,14 @@ target triple = "msp430"
 
 ; Function Attrs: nounwind optsize
 define dso_local i64 @pair(i32 noundef %0, i32 noundef %1) #0 {
-  %3 = alloca i32, align 2
-  %4 = alloca i32, align 2
-  store i32 %0, ptr %3, align 2, !tbaa !7
-  store i32 %1, ptr %4, align 2, !tbaa !7
-  %5 = load i32, ptr %3, align 2, !tbaa !7
+  %3 = alloca i32, align 1
+  %4 = alloca i32, align 1
+  store i32 %0, ptr %3, align 1, !tbaa !7
+  store i32 %1, ptr %4, align 1, !tbaa !7
+  %5 = load i32, ptr %3, align 1, !tbaa !7
   %6 = zext i32 %5 to i64
   %7 = shl i64 %6, 32
-  %8 = load i32, ptr %4, align 2, !tbaa !7
+  %8 = load i32, ptr %4, align 1, !tbaa !7
   %9 = zext i32 %8 to i64
   %10 = or i64 %7, %9
   ret i64 %10
@@ -17,17 +17,17 @@ define dso_local i64 @pair(i32 noundef %0, i32 noundef %1) #0 {
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  %2 = alloca i64, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  %2 = alloca i64, align 1
+  store i16 0, ptr %1, align 1
   call void @llvm.lifetime.start.p0(ptr %2) #3
   %3 = call i64 @pair(i32 noundef 286331153, i32 noundef 572662306) #4
-  store i64 %3, ptr %2, align 2, !tbaa !9
-  %4 = load i64, ptr %2, align 2, !tbaa !9
+  store i64 %3, ptr %2, align 1, !tbaa !9
+  %4 = load i64, ptr %2, align 1, !tbaa !9
   %5 = lshr i64 %4, 32
   %6 = trunc i64 %5 to i32
   call void @report(i32 noundef %6) #4
-  %7 = load i64, ptr %2, align 2, !tbaa !9
+  %7 = load i64, ptr %2, align 1, !tbaa !9
   %8 = trunc i64 %7 to i32
   call void @report(i32 noundef %8) #4
   call void @llvm.lifetime.end.p0(ptr %2) #3

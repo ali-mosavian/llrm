@@ -5,12 +5,12 @@ target triple = "msp430"
 
 @u = dso_local global %union.U zeroinitializer, align 1
 @v = dso_local global %struct.S zeroinitializer, align 1
-@d = dso_local global i16 0, align 2
+@d = dso_local global i16 0, align 1
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  store i16 0, ptr %1, align 1
   store volatile i32 67305985, ptr @u, align 1, !tbaa !7
   %2 = load volatile i32, ptr @v, align 1
   %3 = and i32 %2, -8
@@ -28,8 +28,8 @@ define dso_local i16 @main() #0 {
   %12 = lshr i32 %11, 3
   %13 = and i32 %12, 32767
   %14 = trunc i32 %13 to i16
-  store i16 %14, ptr @d, align 2, !tbaa !8
-  %15 = load i16, ptr @d, align 2, !tbaa !8
+  store i16 %14, ptr @d, align 1, !tbaa !8
+  %15 = load i16, ptr @d, align 1, !tbaa !8
   %16 = load volatile i32, ptr @u, align 1
   %17 = lshr i32 %16, 3
   %18 = and i32 %17, 32767
@@ -38,7 +38,7 @@ define dso_local i16 @main() #0 {
   %21 = zext i1 %20 to i16
   %22 = sext i16 %21 to i32
   call void @report(i32 noundef %22) #2
-  %23 = load i16, ptr @d, align 2, !tbaa !8
+  %23 = load i16, ptr @d, align 1, !tbaa !8
   %24 = load volatile i32, ptr @u, align 1
   %25 = lshr i32 %24, 3
   %26 = and i32 %25, 32767

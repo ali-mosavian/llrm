@@ -5,12 +5,12 @@ target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8-S8"
 ; Function Attrs: nounwind
 define dso_local i16 @fletcher(ptr noundef %p, i8 noundef zeroext %n) #0 {
 entry:
-  %p.addr = alloca ptr, align 2
+  %p.addr = alloca ptr, align 1
   %n.addr = alloca i8, align 1
   %a = alloca i8, align 1
   %b = alloca i8, align 1
   %i = alloca i8, align 1
-  store ptr %p, ptr %p.addr, align 2, !tbaa !7
+  store ptr %p, ptr %p.addr, align 1, !tbaa !7
   store i8 %n, ptr %n.addr, align 1, !tbaa !10
   call void @llvm.lifetime.start.p0(ptr %a) #2
   store i8 0, ptr %a, align 1, !tbaa !10
@@ -29,7 +29,7 @@ for.cond:                                         ; preds = %for.inc, %entry
   br i1 %cmp, label %for.body, label %for.end
 
 for.body:                                         ; preds = %for.cond
-  %2 = load ptr, ptr %p.addr, align 2, !tbaa !7
+  %2 = load ptr, ptr %p.addr, align 1, !tbaa !7
   %3 = load i8, ptr %i, align 1, !tbaa !10
   %idxprom = zext i8 %3 to i16
   %arrayidx = getelementptr inbounds nuw i8, ptr %2, i16 %idxprom

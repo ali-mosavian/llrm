@@ -88,11 +88,8 @@ fn a_local_aligned_to_16_is_16_aligned_on_a_frame_of_any_size() {
 fn the_prologue_rounds_rs0_down_and_a_frame_that_keeps_its_alignment_does_not() {
     let text = assembly(&ir(PROBE), &Request::new(Level::O2)).unwrap();
     assert!(text.contains("and #240"), "no rounding of rs0 to 16:\n{text}");
-    for align in [2, 8] {
-        let kept = PROBE.replace("[16 x i8], align 16", &format!("[16 x i8], align {align}"));
-        let text = assembly(&ir(&kept), &Request::new(Level::O2)).unwrap();
-        assert!(!text.contains("and #"), "an align-{align} local realigned:\n{text}");
-    }
+    let kept = assembly(&ir(&PROBE.replace("align 16", "align 1")), &Request::new(Level::O2)).unwrap();
+    assert!(!kept.contains("and #"), "an align-1 local realigned:\n{kept}");
 }
 
 /// Values live across calls in a loop go in rs4..rs7, which the function saves.
