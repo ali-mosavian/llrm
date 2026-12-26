@@ -14,6 +14,7 @@
 //!   among them, each by its id and name; the metadata nodes;
 //! - each trial switch the run read (`trial::Settings`): a run that never asked
 //!   for a switch is the same under either setting;
+//! - each loop it asked the trial about, and the answer (`trial::left_out`);
 //! - each name it asked the module for, and the answer (`Declared::answers`).
 //!
 //! What a run left besides the body is left again: the globals and nodes it
@@ -51,7 +52,7 @@ use llrm_mir::passes::{Analyses, Left, Outer, PreservedAnalyses, Unit};
 use llrm_support::hash::HashMap;
 
 use crate::settled::{self, Slice};
-use crate::trial::{self, Notes, Settings};
+use crate::trial::{self, Notes, Read, Settings};
 
 /// What a run reads outside the body and the switches.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -67,7 +68,7 @@ struct Key {
 struct Kept {
     before: Function,
     settings: Settings,
-    read: u32,
+    read: Read,
     /// None: the body as it was.
     after: Option<Function>,
     left: Left,
@@ -266,7 +267,7 @@ impl Runs {
             ("slice", same(&|one| one == key)),
         ];
         let kept = held[&at].runs.get(key).map_or(&[][..], Vec::as_slice);
-        let switched = kept.iter().any(|one| one.settings.agrees(settings, one.read) && one.before == *function);
+        let switched = kept.iter().any(|one| one.settings.agrees(settings, &one.read) && one.before == *function);
         parts.into_iter().chain([("switch", switched)]).find(|(_, same)| !same).map_or("names", |(part, _)| part)
     }
 
@@ -296,7 +297,7 @@ impl Runs {
                 .and_then(
                     |all| all.iter()
                         .find(|one| {
-                            one.settings.agrees(&settings, one.read)
+                            one.settings.agrees(&settings, &one.read)
                                 && one.before.is_the_same_as(unit.function)
                                 && one.after.iter().flat_map(Function::named_constants).all(whole)
                                 && one.left.named_constants().all(whole)

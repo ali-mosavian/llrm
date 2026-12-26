@@ -79,19 +79,37 @@ mod switch {
     pub const PIN_INLINES: u32 = 1 << 11;
     pub const SPEED_UNROLL: u32 = 1 << 12;
     pub const LSR_ORDER: u32 = 1 << 13;
-    /// The sites a trial inlines or keeps as calls, the loops it leaves out:
-    /// lists, not kept.
+    /// The sites a trial inlines or keeps as calls: lists, not kept.
     pub const SITES: u32 = 1 << 14;
 }
 
 thread_local! {
-    /// The switches read since [`observed`] began.
-    static READ: Cell<u32> = const { Cell::new(0) };
+    /// What was read since [`observed`] began.
+    static READ: RefCell<Read> = const { RefCell::new(Read { switches: 0, left_out: Vec::new() }) };
+}
+
+/// What a run read of the trial it is in.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Read {
+    /// By the bits of [`switch`].
+    switches: u32,
+    /// The loops it asked [`left_out`] for, and the answers.
+    left_out: Vec<(LoopAt, bool)>,
+}
+
+impl Read {
+    fn add(
+        &mut self,
+        more: &Read,
+    ) {
+        self.switches |= more.switches;
+        self.left_out.extend_from_slice(&more.left_out);
+    }
 }
 
 /// Notes that the code being made depends on the switch `one`.
 fn read(one: u32) {
-    READ.with(|cell| cell.set(cell.get() | one));
+    READ.with(|read| read.borrow_mut().switches |= one);
 }
 
 /// Every switch as it stands, for a run's result to be kept under those it
@@ -124,16 +142,19 @@ impl Settings {
         Self { unroll: TRIAL.with(Cell::get), speed: SPEED_UNROLL.with(Cell::get), on }
     }
 
-    /// Whether a run that read the switches `read` reads the same in `other`.
+    /// Whether a run made under these that read `read` reads the same in the
+    /// trial running, whose switches are `now`.
     pub(crate) fn agrees(
         &self,
-        other: &Self,
-        read: u32,
+        now: &Self,
+        read: &Read,
     ) -> bool {
-        read & switch::SITES == 0
-            && (self.on ^ other.on) & read == 0
-            && (read & switch::UNROLL == 0 || self.unroll == other.unroll)
-            && (read & switch::SPEED_UNROLL == 0 || self.speed == other.speed)
+        let switches = read.switches;
+        switches & switch::SITES == 0
+            && (self.on ^ now.on) & switches == 0
+            && (switches & switch::UNROLL == 0 || self.unroll == now.unroll)
+            && (switches & switch::SPEED_UNROLL == 0 || self.speed == now.speed)
+            && read.left_out.iter().all(|(one, out)| is_left_out(one) == *out)
     }
 }
 
@@ -221,15 +242,16 @@ impl Notes {
     }
 }
 
-/// `run`, the switches it read and what it noted, which is noted.
-pub(crate) fn observed<T>(run: impl FnOnce() -> T) -> (T, u32, Notes) {
-    let outer = READ.with(|cell| cell.replace(0));
+/// `run`, what it read of the trial and what it noted, which is noted.
+pub(crate) fn observed<T>(run: impl FnOnce() -> T) -> (T, Read, Notes) {
+    let mut outer = READ.with(RefCell::take);
     let before = Notes::swap(Notes::default());
     let made = run();
     let noted = Notes::swap(before);
     noted.note();
-    let own = READ.with(|cell| cell.replace(0));
-    READ.with(|cell| cell.set(outer | own));
+    let own = READ.with(RefCell::take);
+    outer.add(&own);
+    READ.with(|read| read.replace(outer));
     (made, own, noted)
 }
 
@@ -687,8 +709,14 @@ pub(crate) fn left_out(
     function: &str,
     header: BlockId,
 ) -> bool {
-    read(switch::SITES);
-    LEFT_OUT.with(|list| list.borrow().iter().any(|one| one.header == header && one.function == function))
+    let at = LoopAt { function: function.to_owned(), header };
+    let out = is_left_out(&at);
+    READ.with(|read| read.borrow_mut().left_out.push((at, out)));
+    out
+}
+
+fn is_left_out(at: &LoopAt) -> bool {
+    LEFT_OUT.with(|list| list.borrow().contains(at))
 }
 
 /// The loops noted since the last call.
