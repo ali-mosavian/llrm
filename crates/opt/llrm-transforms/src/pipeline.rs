@@ -1736,7 +1736,10 @@ pub fn applied(
 ) -> Result<(), String> {
     // A trial's build of the module starts with the ids the builds before it
     // made, so that a body it does not change stays one of theirs.
-    let runs = program.modules.iter_mut().map(|module| crate::reuse::joined(&mut module.context)).last().flatten();
+    let mut runs = None;
+    for module in &mut program.modules {
+        runs = crate::reuse::joined(&mut module.context);
+    }
     staged(program, applied, llrm_support::debug::verifying(), runs).map(|_| ())
 }
 
