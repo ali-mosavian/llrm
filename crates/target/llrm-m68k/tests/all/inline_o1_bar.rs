@@ -46,3 +46,13 @@ fn a_callee_between_the_o1_and_o2_bars_is_inlined_at_o2_only() {
     assert!(!calls_leaf(ops, Level::O2), "premise: -O2 inlines it");
     assert!(calls_leaf(ops, Level::O1), "-O1 inlined a callee over its bar");
 }
+
+/// The -Os size rule (SZ1) must not reach -O1, judged by clocks. An override
+/// that nothing read claimed it did; read, it slowed 61 of the 78 corpus
+/// programs it changed that have a clock count.
+#[test]
+fn a_callee_under_the_o1_bar_is_inlined_at_o1_where_os_keeps_the_call() {
+    let ops = 12;
+    assert!(calls_leaf(ops, Level::Os), "premise: the size rule keeps the call at -Os");
+    assert!(!calls_leaf(ops, Level::O1), "-O1 kept a call the size rule alone refuses");
+}
