@@ -223,12 +223,13 @@ speed_rate_at_o1 = true
 no_recursion_at_o1 = true
 
 # 6502 on sim65: clang's msp430 is only the C front end (16-bit int and pointers, as cc65; unsigned char, packed structs),
-# its datalayout replaced by the 6502's. Stops at -S: ca65 text, which the tests assemble and link with cl65.
+# its datalayout replaced by the 6502's. The patched clang's (toolchain/clang/msp430-bytes.patch, in the m68k tree): the pin's takes
+# every int and pointer for 2-aligned and folds `&x & 1` to 0. Stops at -S: ca65 text, which the tests assemble and link with cl65.
 [6502-sim65]
 description = "6502"
 triple = "msp430"
 datalayout = "{datalayout:6502}"
-clang_datalayout = "e-m:e-p:16:16-i32:16-i64:16-f32:16-f64:16-a:8-n8:16-S16"
+clang_env = "LLRM_CLANG_M68K"
 clang = ["-target", "msp430", "-funsigned-char", "-fpack-struct=1"]
 llc = ["--platform=sim65", "--cpu=6502"]
 llc_program = "llrm-6502-llc"
@@ -242,7 +243,7 @@ thread_jumps_at_o1 = true
 description = "6502"
 triple = "msp430"
 datalayout = "{datalayout:6502}"
-clang_datalayout = "e-m:e-p:16:16-i32:16-i64:16-f32:16-f64:16-a:8-n8:16-S16"
+clang_env = "LLRM_CLANG_M68K"
 clang = ["-target", "msp430", "-funsigned-char", "-fpack-struct=1"]
 llc = ["--platform=sim65", "--cpu=65c02"]
 llc_program = "llrm-6502-llc"
@@ -257,7 +258,7 @@ thread_jumps_at_o1 = true
 description = "6502"
 triple = "msp430"
 datalayout = "{datalayout:6502}"
-clang_datalayout = "e-m:e-p:16:16-i32:16-i64:16-f32:16-f64:16-a:8-n8:16-S16"
+clang_env = "LLRM_CLANG_M68K"
 clang = ["-target", "msp430", "-funsigned-char", "-fpack-struct=1"]
 llc = ["--platform=sim65-cc65", "--cpu=6502"]
 llc_program = "llrm-6502-llc"
@@ -271,7 +272,7 @@ whole_program = true
 description = "6502"
 triple = "msp430"
 datalayout = "{datalayout:6502}"
-clang_datalayout = "e-m:e-p:16:16-i32:16-i64:16-f32:16-f64:16-a:8-n8:16-S16"
+clang_env = "LLRM_CLANG_M68K"
 clang = ["-target", "msp430", "-funsigned-char", "-fpack-struct=1"]
 llc = ["--platform=sim65-cc65", "--cpu=65c02"]
 llc_program = "llrm-6502-llc"
@@ -371,12 +372,12 @@ object = "elf"
 link = []
 
 # Z80, as far as sdasz80 text: clang's msp430 is only the C front end (16-bit int and pointers, as SDCC; unsigned char), its
-# datalayout replaced by the Z80's. A row stops at -S, which the tests assemble and link with sdasz80 and sdldz80.
+# datalayout replaced by the Z80's. The patched clang's, as the 6502 rows'. A row stops at -S, which the tests assemble and link with sdasz80 and sdldz80.
 [z80-sdcc]
 description = "z80"
 triple = "msp430"
 datalayout = "{datalayout:z80}"
-clang_datalayout = "e-m:e-p:16:16-i32:16-i64:16-f32:16-f64:16-a:8-n8:16-S16"
+clang_env = "LLRM_CLANG_M68K"
 clang = ["-target", "msp430", "-funsigned-char", "-fpack-struct=1"]
 llc = []
 llc_program = "llrm-z80-llc"

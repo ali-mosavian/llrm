@@ -5,16 +5,16 @@ target triple = "msp430"
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  %2 = alloca double, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  %2 = alloca double, align 1
+  store i16 0, ptr %1, align 1
   call void @llvm.lifetime.start.p0(ptr %2) #3
-  store double 1.500000e+00, ptr %2, align 2, !tbaa !7
-  %3 = load double, ptr %2, align 2, !tbaa !7
+  store double 1.500000e+00, ptr %2, align 1, !tbaa !7
+  %3 = load double, ptr %2, align 1, !tbaa !7
   %4 = call i32 @hi(double noundef %3) #4
   %5 = lshr i32 %4, 12
   call void @report(i32 noundef %5) #4
-  %6 = load double, ptr %2, align 2, !tbaa !7
+  %6 = load double, ptr %2, align 1, !tbaa !7
   %7 = call i32 @lo(double noundef %6) #4
   call void @report(i32 noundef %7) #4
   %8 = call i32 @hi(double noundef -2.000000e+00) #4
@@ -48,11 +48,11 @@ declare dso_local void @report(i32 noundef) #2
 
 ; Function Attrs: nounwind optsize
 define internal i32 @hi(double noundef %0) #0 {
-  %2 = alloca double, align 2
+  %2 = alloca double, align 1
   %3 = alloca %union.D, align 1
-  store double %0, ptr %2, align 2, !tbaa !7
+  store double %0, ptr %2, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(ptr %3) #3
-  %4 = load double, ptr %2, align 2, !tbaa !7
+  %4 = load double, ptr %2, align 1, !tbaa !7
   store double %4, ptr %3, align 1, !tbaa !9
   %5 = getelementptr inbounds [2 x i32], ptr %3, i16 0, i16 1
   %6 = load i32, ptr %5, align 1, !tbaa !9
@@ -62,11 +62,11 @@ define internal i32 @hi(double noundef %0) #0 {
 
 ; Function Attrs: nounwind optsize
 define internal i32 @lo(double noundef %0) #0 {
-  %2 = alloca double, align 2
+  %2 = alloca double, align 1
   %3 = alloca %union.D, align 1
-  store double %0, ptr %2, align 2, !tbaa !7
+  store double %0, ptr %2, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(ptr %3) #3
-  %4 = load double, ptr %2, align 2, !tbaa !7
+  %4 = load double, ptr %2, align 1, !tbaa !7
   store double %4, ptr %3, align 1, !tbaa !9
   %5 = getelementptr inbounds [2 x i32], ptr %3, i16 0, i16 0
   %6 = load i32, ptr %5, align 1, !tbaa !9
@@ -76,16 +76,16 @@ define internal i32 @lo(double noundef %0) #0 {
 
 ; Function Attrs: nounwind optsize
 define internal double @join(i32 noundef %0, i32 noundef %1) #0 {
-  %3 = alloca i32, align 2
-  %4 = alloca i32, align 2
+  %3 = alloca i32, align 1
+  %4 = alloca i32, align 1
   %5 = alloca %union.D, align 1
-  store i32 %0, ptr %3, align 2, !tbaa !10
-  store i32 %1, ptr %4, align 2, !tbaa !10
+  store i32 %0, ptr %3, align 1, !tbaa !10
+  store i32 %1, ptr %4, align 1, !tbaa !10
   call void @llvm.lifetime.start.p0(ptr %5) #3
-  %6 = load i32, ptr %3, align 2, !tbaa !10
+  %6 = load i32, ptr %3, align 1, !tbaa !10
   %7 = getelementptr inbounds [2 x i32], ptr %5, i16 0, i16 1
   store i32 %6, ptr %7, align 1, !tbaa !9
-  %8 = load i32, ptr %4, align 2, !tbaa !10
+  %8 = load i32, ptr %4, align 1, !tbaa !10
   %9 = getelementptr inbounds [2 x i32], ptr %5, i16 0, i16 0
   store i32 %8, ptr %9, align 1, !tbaa !9
   %10 = load double, ptr %5, align 1, !tbaa !9
@@ -95,11 +95,11 @@ define internal double @join(i32 noundef %0, i32 noundef %1) #0 {
 
 ; Function Attrs: nounwind optsize
 define internal i32 @fbits(float noundef %0) #0 {
-  %2 = alloca float, align 2
+  %2 = alloca float, align 1
   %3 = alloca %union.F, align 1
-  store float %0, ptr %2, align 2, !tbaa !12
+  store float %0, ptr %2, align 1, !tbaa !12
   call void @llvm.lifetime.start.p0(ptr %3) #3
-  %4 = load float, ptr %2, align 2, !tbaa !12
+  %4 = load float, ptr %2, align 1, !tbaa !12
   store float %4, ptr %3, align 1, !tbaa !9
   %5 = load i32, ptr %3, align 1, !tbaa !9
   call void @llvm.lifetime.end.p0(ptr %3) #3
@@ -108,11 +108,11 @@ define internal i32 @fbits(float noundef %0) #0 {
 
 ; Function Attrs: nounwind optsize
 define internal float @ffrom(i32 noundef %0) #0 {
-  %2 = alloca i32, align 2
+  %2 = alloca i32, align 1
   %3 = alloca %union.F, align 1
-  store i32 %0, ptr %2, align 2, !tbaa !10
+  store i32 %0, ptr %2, align 1, !tbaa !10
   call void @llvm.lifetime.start.p0(ptr %3) #3
-  %4 = load i32, ptr %2, align 2, !tbaa !10
+  %4 = load i32, ptr %2, align 1, !tbaa !10
   store i32 %4, ptr %3, align 1, !tbaa !9
   %5 = load float, ptr %3, align 1, !tbaa !9
   call void @llvm.lifetime.end.p0(ptr %3) #3

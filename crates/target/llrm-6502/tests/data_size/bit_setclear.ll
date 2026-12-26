@@ -2,8 +2,8 @@ target triple = "msp430"
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  store i16 0, ptr %1, align 1
   %2 = call zeroext i16 @set_bit(i16 noundef zeroext 1056, i16 noundef 6) #3
   %3 = zext i16 %2 to i32
   call void @report(i32 noundef %3) #3
@@ -28,12 +28,12 @@ declare dso_local void @report(i32 noundef) #1
 
 ; Function Attrs: noinline nounwind optsize
 define internal zeroext i16 @set_bit(i16 noundef zeroext %0, i16 noundef %1) #2 {
-  %3 = alloca i16, align 2
-  %4 = alloca i16, align 2
-  store i16 %0, ptr %3, align 2, !tbaa !7
-  store i16 %1, ptr %4, align 2, !tbaa !9
-  %5 = load i16, ptr %3, align 2, !tbaa !7
-  %6 = load i16, ptr %4, align 2, !tbaa !9
+  %3 = alloca i16, align 1
+  %4 = alloca i16, align 1
+  store i16 %0, ptr %3, align 1, !tbaa !7
+  store i16 %1, ptr %4, align 1, !tbaa !9
+  %5 = load i16, ptr %3, align 1, !tbaa !7
+  %6 = load i16, ptr %4, align 1, !tbaa !9
   %7 = shl i16 1, %6
   %8 = or i16 %5, %7
   ret i16 %8
@@ -41,12 +41,12 @@ define internal zeroext i16 @set_bit(i16 noundef zeroext %0, i16 noundef %1) #2 
 
 ; Function Attrs: noinline nounwind optsize
 define internal zeroext i16 @clear_bit(i16 noundef zeroext %0, i16 noundef %1) #2 {
-  %3 = alloca i16, align 2
-  %4 = alloca i16, align 2
-  store i16 %0, ptr %3, align 2, !tbaa !7
-  store i16 %1, ptr %4, align 2, !tbaa !9
-  %5 = load i16, ptr %3, align 2, !tbaa !7
-  %6 = load i16, ptr %4, align 2, !tbaa !9
+  %3 = alloca i16, align 1
+  %4 = alloca i16, align 1
+  store i16 %0, ptr %3, align 1, !tbaa !7
+  store i16 %1, ptr %4, align 1, !tbaa !9
+  %5 = load i16, ptr %3, align 1, !tbaa !7
+  %6 = load i16, ptr %4, align 1, !tbaa !9
   %7 = shl i16 1, %6
   %8 = xor i16 %7, -1
   %9 = and i16 %5, %8
@@ -55,12 +55,12 @@ define internal zeroext i16 @clear_bit(i16 noundef zeroext %0, i16 noundef %1) #
 
 ; Function Attrs: noinline nounwind optsize
 define internal i32 @set_long(i32 noundef %0, i16 noundef %1) #2 {
-  %3 = alloca i32, align 2
-  %4 = alloca i16, align 2
-  store i32 %0, ptr %3, align 2, !tbaa !10
-  store i16 %1, ptr %4, align 2, !tbaa !9
-  %5 = load i32, ptr %3, align 2, !tbaa !10
-  %6 = load i16, ptr %4, align 2, !tbaa !9
+  %3 = alloca i32, align 1
+  %4 = alloca i16, align 1
+  store i32 %0, ptr %3, align 1, !tbaa !10
+  store i16 %1, ptr %4, align 1, !tbaa !9
+  %5 = load i32, ptr %3, align 1, !tbaa !10
+  %6 = load i16, ptr %4, align 1, !tbaa !9
   %7 = zext i16 %6 to i32
   %8 = shl i32 1, %7
   %9 = or i32 %5, %8
@@ -69,12 +69,12 @@ define internal i32 @set_long(i32 noundef %0, i16 noundef %1) #2 {
 
 ; Function Attrs: noinline nounwind optsize
 define internal i32 @clear_long(i32 noundef %0, i16 noundef %1) #2 {
-  %3 = alloca i32, align 2
-  %4 = alloca i16, align 2
-  store i32 %0, ptr %3, align 2, !tbaa !10
-  store i16 %1, ptr %4, align 2, !tbaa !9
-  %5 = load i32, ptr %3, align 2, !tbaa !10
-  %6 = load i16, ptr %4, align 2, !tbaa !9
+  %3 = alloca i32, align 1
+  %4 = alloca i16, align 1
+  store i32 %0, ptr %3, align 1, !tbaa !10
+  store i16 %1, ptr %4, align 1, !tbaa !9
+  %5 = load i32, ptr %3, align 1, !tbaa !10
+  %6 = load i16, ptr %4, align 1, !tbaa !9
   %7 = zext i16 %6 to i32
   %8 = shl i32 1, %7
   %9 = xor i32 %8, -1
