@@ -748,8 +748,10 @@ pub enum InvariantSink {
     /// Every value the loop never reads, as the pin.
     Always,
     /// Those chains that keep no operand live across the loop, or leave
-    /// fewer values live.
-    Guarded,
+    /// fewer values live; with `ties`, as many too.
+    Guarded {
+        ties: bool,
+    },
     Never,
 }
 
@@ -2847,7 +2849,8 @@ pub trait Tti {
     /// (`lsr_generate`). False: `getExactSDiv`'s no-overflow check alone,
     /// as the pin has it. Shared, decided by oversight: arm64, 6502, z80
     /// and the x86 family (pending w9's A/B: its override to the pin hangs
-    /// on it) inherit true; wasm and m68k (odd half only) opt out. Exit:
+    /// on it) inherit true; wasm, m68k (odd half only) and z80 (even half
+    /// only) opt out. Exit:
     /// this default flips to the pin's (false) unless an inheriting target
     /// carries its own row. Measured 2026-12-24, each half off against on
     /// (`tests/run/c` and `bench`). LG1: 6502 -Os +42 B, -O2 +38 B; arm64 +8,
@@ -3864,7 +3867,7 @@ pub trait Tti {
     /// How `IndVarSimplify` runs `sinkUnusedInvariants`. The pin runs it
     /// whole on every target and for either goal; z80 opts out (DEVIATE
     /// SINKINV-Z80), x86-m16 guards it where bytes rank first (DEVIATE
-    /// SINKINV-M16).
+    /// SINKINV-M16), and the 6502 too (DEVIATE SINKINV-6502).
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/Scalar/IndVarSimplify.cpp)
     fn invariant_sink(
         &self,

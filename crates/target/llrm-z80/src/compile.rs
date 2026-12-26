@@ -286,9 +286,8 @@ fn refined(
 }
 
 /// `request`, or its twin that rates LSR's solutions by the target's alternate
-/// order (`Request::lsr_alternate`) where the module comes out no bigger and no
-/// slower after allocation (z80 counts both axes: lz4 -O2 is 1 B smaller and
-/// 23% slower, its second `ldir` lost): the pin's order took histo -O1 from 348
+/// order (`Request::lsr_alternate`) where the module prices lower after
+/// allocation, bytes first: the pin's order took histo -O1 from 348
 /// B to 291 B and cost sum4 its `djnz`, and the cost vectors of the two loops
 /// are the same. The second compile is made only where a loop's solution
 /// differs under the other order (`UnrollDecisions::lsr_orders`). DEVIATE
@@ -310,7 +309,7 @@ fn lsr_choice(
         eprintln!("lsr key: {} loops differ, held {:?}, alternate {:?}", decisions.lsr_orders, prices.0, prices.1);
     }
     let chosen = match prices {
-        (Ok(held), Ok(alternate)) if dominates(alternate, held) => other,
+        (Ok(held), Ok(alternate)) if prefers(request.level, alternate, held) => other,
         _ => request,
     };
     // keep only the lines of the module that stays
@@ -327,9 +326,8 @@ fn lsr_choice(
 /// (`fill` unrolled and then inlined, 740 B larger). Variants: no unroll that
 /// adds bytes, at -O2 the -O3 threshold, no inline that adds bytes, and both
 /// (switch_table_in_code -O2: `step` inlined into a loop of 9 trips, 138 B
-/// larger), and no non-trivial unswitch, taken only where the module is smaller
-/// and no slower (queens -O3: `place` copied for one branch a trip, 93 B and
-/// 108745 T over -O2). A tie keeps the request.
+/// larger), and no non-trivial unswitch (queens -O3: `place` copied for one
+/// branch a trip, 93 B and 108745 T over -O2). A tie keeps the request.
 fn unroll_choice(
     ir: &str,
     request: Request,
@@ -381,12 +379,7 @@ fn unroll_choice(
         if llrm_support::env_set("LLRM_DEBUG_UNROLL") {
             eprintln!("unroll {variant:?}: {price:?}, held {:?}", best.0);
         }
-        // an unswitch that buys clocks is kept even where the module is
-        // bigger: -O3 is judged on clocks as well (loop_versioning: 308 B
-        // smaller without it, 69% slower)
-        let better =
-            if variant == SpeedUnroll::NoUnswitch { price.0 < best.0.0 && price.1 <= best.0.1 } else { price < best.0 };
-        if better {
+        if prefers(best.1.level, price, best.0) {
             best = (price, other);
         }
     }
@@ -850,19 +843,32 @@ pub fn allocated(
     request: &Request,
 ) -> Result<(MFunction, Assignment, Vec<(i32, usize)>), String> {
     allocated_with(&cached_selections(ir, request)?, name, request, true)
-        .map(|(function, assignment, slots, _, _)| (function, assignment, slots))
+        .map(|(function, assignment, slots, ..)| (function, assignment, slots))
 }
 
 /// What an allocation leaves: the function, the registers, the slots, the slots
-/// read again, and the block frequencies where tail merging moved them
-/// (`BranchFolder`'s `MBBFreqInfo`).
+/// read again, the block frequencies where tail merging moved them
+/// (`BranchFolder`'s `MBBFreqInfo`), and the function in the other block order
+/// where the two differ.
 type Allocated = (
     MFunction,
     Assignment,
     Vec<(i32, usize)>,
     llrm_support::hash::HashMap<u32, usize>,
     Option<llrm_support::hash::HashMap<u32, f64>>,
+    Option<std::rc::Rc<Merged>>,
 );
+
+/// An allocated function after the tail merge, its spill slots not yet a frame
+/// or a stack.
+#[derive(Clone)]
+struct Merged {
+    function: MFunction,
+    assignment: Assignment,
+    slots: Vec<(i32, usize)>,
+    reads: llrm_support::hash::HashMap<u32, usize>,
+    frequencies: Option<llrm_support::hash::HashMap<u32, f64>>,
+}
 
 fn allocated_with(
     selected: &Selections,
@@ -870,14 +876,35 @@ fn allocated_with(
     request: &Request,
     duplicate: bool,
 ) -> Result<Allocated, String> {
-    let done = allocated_choosing(selected, name, request, duplicate);
+    let done = allocated_choosing(selected, name, request, duplicate)
+        .map(|kept| in_the_cheaper_order(kept, name, request.level));
     HOT_LOOP_FOLD.with(|one| one.set(true));
     // what the later prices of this function weigh by: the blocks as the kept
     // allocation has them
-    if let Ok((.., Some(own))) = &done {
+    if let Ok((.., Some(own), _)) = &done {
         expand::replace_frequencies(own.clone());
     }
     done
+}
+
+/// `kept`, or the same allocation in the other of the two block orders.
+///
+/// DEVIATE Z80-PLACE-OS (owner z80, exit 2027-03-25): the pin keeps the placed
+/// order of every function (`MachineBlockPlacement`). A rotated loop can push a
+/// `jr` out of range and it becomes a `jp`, which the pass does not see, so the
+/// cheaper of the placed order and the one selection left is taken (row
+/// Z80-PLACE-OS, z80-deviation-rows.md).
+fn in_the_cheaper_order(
+    mut kept: Allocated,
+    name: &str,
+    level: Level,
+) -> Allocated {
+    let Some(other) = kept.5.take() else { return kept };
+    let other = with_its_slots(Merged::clone(&other), name, level);
+    match (priced_in_loops(&other, level), priced_in_loops(&kept, level)) {
+        (Some(one), Some(now)) if cheaper(level, one, now) => other,
+        _ => kept,
+    }
 }
 
 fn allocated_choosing(
@@ -978,7 +1005,7 @@ fn price_now(
     one: &Allocated,
     level: Level,
 ) -> Option<(u32, u64)> {
-    let (function, assignment, slots, reads, frequencies) = one;
+    let (function, assignment, slots, reads, frequencies, _) = one;
     let lines = finish(function, assignment, 0, slots, reads.clone());
     let kept = frequencies.as_ref().map(|own| expand::replace_frequencies(own.clone()));
     let price = lines.ok().map(|lines| expand::price_finished(lines, !matches!(level, Level::Os | Level::Oz)));
@@ -1010,7 +1037,7 @@ fn price_key(
     level: Level,
 ) -> (u64, u64) {
     use std::hash::Hash;
-    let (function, assignment, slots, reads, frequencies) = one;
+    let (function, assignment, slots, reads, frequencies, _) = one;
     let mut both = Both::new();
     let _ = std::fmt::Write::write_fmt(&mut both, format_args!("{level:?}|"));
     write_ambient_state(&mut both);
@@ -1056,7 +1083,7 @@ mod tests {
         let selected = cached_selections(include_str!("../tests/kernels/ir/lz4.ll"), &request).expect("selects");
         let function = machine_function_with(&selected, "lz4", true).expect("builds");
         let assignment = Assignment(vec![RegId::default(); function.classes.len()]);
-        let one: Allocated = (function, assignment, Vec::new(), Default::default(), None);
+        let one: Allocated = (function, assignment, Vec::new(), Default::default(), None, None);
         let key = |level| price_key(&one, level);
         let base = key(Level::O2);
         assert_eq!(base, key(Level::O2), "the same state has the same key");
@@ -2116,8 +2143,8 @@ fn allocate_once_computed(
     Ok((best, held, apart))
 }
 
-/// What follows a coloring: the copies it leaves, the tail merge, the slots
-/// as a frame or a stack, the conditional return.
+/// What follows a coloring: the copies it leaves, the tail merge, and
+/// [`with_its_slots`].
 fn settle(
     mut function: MFunction,
     assignment: &Assignment,
@@ -2163,29 +2190,44 @@ fn settle(
     if changed {
         frequencies = Some(moved);
     }
+    let size = |class| if Z80Registers::bytes_of(class) == 1 { 1 } else { 2 };
+    let slots: Vec<(i32, usize)> = slots.into_iter().map(|(slot, class)| (slot, size(class))).collect();
+    let merged = Merged { function, assignment, slots, reads, frequencies };
     // `MachineBlockPlacement` after the last branch fold, as the pin orders
-    // them. DEVIATE Z80-PLACE-OS (owner z80, exit 2027-03-25): not at -Os/-Oz,
-    // where the whole-corpus A/B grew bytes (+124 B over 138 programs: a
-    // rotated loop pushes a `jr` out of range and it becomes a `jp`).
-    // Renewed 2026-12-25 on row Z80-PLACE-OS (z80-deviation-rows.md).
-    if !bytes_first {
-        let odds = llrm_spike_mf::placement::loop_odds(&function);
-        llrm_spike_mf::placement::place_blocks_priced::<_, Z80Registers>(&mut function, &odds, false, false, true);
-    }
+    // them. The allocations of a function compete in one order, the winner is
+    // tried in the other: placed at the speed levels (in selection order
+    // object_extent_loop took an allocation 4 B larger), as selected at the
+    // size levels (placed, div_constants_short took one 18 B larger).
+    let mut placed = merged.clone();
+    let odds = llrm_spike_mf::placement::loop_odds(&placed.function);
+    llrm_spike_mf::placement::place_blocks_priced::<_, Z80Registers>(&mut placed.function, &odds, false, false, true);
+    let differ = !same_function(&placed.function, &merged.function);
+    let (first, other) = if bytes_first { (merged, placed) } else { (placed, merged) };
+    let mut settled = with_its_slots(first, name, level);
+    settled.5 = differ.then(|| std::rc::Rc::new(other));
+    settled
+}
+
+/// `merged` with its slots as a frame or a stack, the cheapest, and what
+/// follows: the copies' places, the post-index updates, the conditional return.
+fn with_its_slots(
+    merged: Merged,
+    name: &str,
+    level: Level,
+) -> Allocated {
+    let Merged { mut function, assignment, slots, reads, frequencies } = merged;
     place_copies_where_needed(&mut function, &assignment);
     read_copies_at_their_source(&mut function, &assignment);
     if std::env::var("LLRM_NO_Z80_UPDATE").is_err() {
         crate::post_update::fold(&mut function, &assignment);
     }
-    let size = |class| if Z80Registers::bytes_of(class) == 1 { 1 } else { 2 };
-    let slots: Vec<(i32, usize)> = slots.into_iter().map(|(slot, class)| (slot, size(class))).collect();
     // the function with every slot in the frame, to keep if the push and pop
     // form is not cheaper
     let mut framed = function.clone();
     spills_first(&mut framed, &assignment);
     narrow_reload_for_byte_shift(&mut framed, &assignment);
     drop_repeated_slot_accesses(&mut framed, &assignment, &slots);
-    let framed = (framed, assignment.clone(), slots.clone(), reads.clone(), frequencies.clone());
+    let framed = (framed, assignment.clone(), slots.clone(), reads.clone(), frequencies.clone(), None);
     // Pushes and pops are 1 B and 10-11 T where a slot through IX is 3 B and
     // 19 T a byte, but they change what the printer and the later choices
     // keep in a pair (fill_nest -Os: the constant 4660 left bc, +65% T): the
@@ -2200,7 +2242,7 @@ fn settle(
     if is_a_frameless_stack(&function, &assignment) {
         let mut frameless = function.clone();
         spills_to_pushes(&mut frameless);
-        best = (frameless, assignment.clone(), Vec::new(), reads.clone(), frequencies.clone());
+        best = (frameless, assignment.clone(), Vec::new(), reads.clone(), frequencies.clone(), None);
         best_price = priced_in_loops(&best, level);
     }
     // Z80-SLOT-CONFLICT is one more candidate, kept only where it prices
@@ -2249,7 +2291,7 @@ fn settle(
             narrow_reload_for_byte_shift(&mut candidate, &assignment);
             drop_repeated_slot_accesses(&mut candidate, &assignment, &slots);
         }
-        let stacked = (candidate, assignment.clone(), slots, reads.clone(), frequencies.clone());
+        let stacked = (candidate, assignment.clone(), slots, reads.clone(), frequencies.clone(), None);
         let now = priced_in_loops(&stacked, level);
         if llrm_support::env_set("LLRM_Z80_STACK_PRICE") {
             eprintln!(
@@ -4315,9 +4357,8 @@ fn decomposed_functions(
         })
         .collect();
     // a function whose alternative is the call for its module's one long
-    // multiply: at the speed levels taken only where it gives up neither axis
-    // (loop_versioning: 323 B / 1.04M T against 447 B / 1.75M T;
-    // word_compares -12 B for 35% more clocks stays as it was)
+    // multiply: priced by the module at the speed levels, since the routine is
+    // its alone (loop_versioning: 323 B / 1.04M T against 447 B / 1.75M T)
     let lone: Vec<bool> = either
         .iter()
         .zip(&size_first)
@@ -4346,7 +4387,7 @@ fn decomposed_functions(
                 }
                 let price = total(&other);
                 let better = if lone[at] {
-                    dominates(price, best)
+                    prefers(level, price, best)
                 } else if size_first[at] {
                     prefers(Level::Os, price, best)
                 } else if level != Level::O0 {
@@ -4372,9 +4413,7 @@ fn decomposed_functions(
     } else {
         (descend(HashSet::default()), descend(every))
     };
-    let every_lone = with_alternative().all(|at| lone[at]);
-    let second_wins = if every_lone { dominates(second.0, first.0) } else { prefers(module_level, second.0, first.0) };
-    let chosen = if second_wins { second.1 } else { first.1 };
+    let chosen = if prefers(module_level, second.0, first.0) { second.1 } else { first.1 };
     either
         .iter()
         .enumerate()
@@ -4397,15 +4436,6 @@ fn prefers(
     old: (u32, u64),
 ) -> bool {
     cheaper(level, new, old)
-}
-
-/// Whether the price `new` (bytes, clocks) is no bigger and no slower than
-/// `old`, and not the same.
-fn dominates(
-    new: (u32, u64),
-    old: (u32, u64),
-) -> bool {
-    new != old && new.0 <= old.0 && new.1 <= old.1
 }
 
 /// The function `name` allocated, in the cheapest of its forms
@@ -4567,9 +4597,10 @@ fn lines_of_form(
 ) -> Result<Form, String> {
     let compile = |duplicate: bool| -> Result<Form, String> {
         FORMS_BUILT.with(|one| one.set(one.get() + 1));
-        let (function, assignment, slots, reads, _) = allocated_with(selected, name, request, duplicate)?;
+        let (function, assignment, slots, reads, ..) = allocated_with(selected, name, request, duplicate)?;
         finish(&function, &assignment, number, &slots, reads).map(Form::made)
     };
+    let speed = !matches!(request.level, Level::Os | Level::Oz);
     // Copying a return block into its predecessors saves a `jp` and often a
     // move, or costs a copy of the block: the smaller result, then the faster,
     // is kept.
@@ -4587,7 +4618,7 @@ fn lines_of_form(
         };
         let kept = if copied.is_ok() && alike() { copied.clone() } else { compile(false) };
         match (copied, kept) {
-            (Ok(one), Ok(two)) => Ok(if expand::price(&one.lines) <= expand::price(&two.lines) { one } else { two }),
+            (Ok(one), Ok(two)) => Ok(if one.price(speed) <= two.price(speed) { one } else { two }),
             (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one),
             (Err(why), Err(_)) => Err(why),
         }
@@ -4595,7 +4626,6 @@ fn lines_of_form(
     // The function is scheduled by `Source` and by `ILP` (DEVIATE Z80S1, in
     // `dagisel/pipeline.rs`); `ILP` replaces `Source` only where it is cheaper.
     cheaper_form(&ILP, request.level, scheduled).map(|form| {
-        let speed = !matches!(request.level, Level::Os | Level::Oz);
         let lines = if request.sp_frame { crate::sp_frame::without_ix(form.lines, speed) } else { form.lines };
         Form { lines: expand::relax(lines, speed), ..form }
     })

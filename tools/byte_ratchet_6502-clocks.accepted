@@ -104,3 +104,5 @@ object_extent_loop_f32	Os	815228	818640	#11937 (the pin's sinkUnusedInvariants):
 rint_libcall	O1	73092	73494	#11728 (6502 long shifts): -12 B each
 rint_libcall	Os	73758	74175	#11728 (no long-shift chain at Os): 15 programs smaller, 2 larger, net -219 B
 signbit_idioms	Os	176219	216469	#11728 (no long-shift chain at Os): 15 programs smaller, 2 larger, net -219 B
+early_exit_index	Os	1558090	2003998	row SINKINV-6502
+early_exit_widths	Os	8587641	8928197	row SINKINV-6502

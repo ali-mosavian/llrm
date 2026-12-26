@@ -34,16 +34,16 @@ double_against_int	59	59	59	51
 double_to_int64	56	56	56	56
 double_to_uint64	881	923	923	872
 dse_merge_byte_order	17	17	17	17
-early_exit_index	626	626	626	626
-early_exit_widths	1049	1049	1049	1033
+early_exit_index	626	626	626	602
+early_exit_widths	1049	1049	1049	995
 extension_chain_fused	47	47	47	47
 f64_divide_mantissa_ge	6500	6679	6679	6441
 fcmp_all	18719	14337	14337	10360
 fcmp_pair_shared	7302	7981	7981	7263
 fill_nest	220	1065	1065	219
 fix_unsigned64	729	789	789	729
-fixed_point	8201	7812	7812	6988
-fixed_point_lanes	2623	2488	2488	2391
+fixed_point	8102	7726	7726	6916
+fixed_point_lanes	2525	2398	2398	2299
 float_bits	88	88	88	88
 float_conversions_loop	3238	3383	3383	3237
 float_in_memory_loop	17	17	17	17
@@ -91,7 +91,7 @@ object_extent_loop_f32	2513	2513	2513	2473
 old_style_extra_args	333	333	333	324
 os_locals_between_pushes	841	1250	1250	781
 over_aligned_local_after_even_pushes	1700	1748	1748	1584
-overflow_builtins	6159	6017	6017	5412
+overflow_builtins	6052	5922	5922	5320
 pair_return	24	24	24	24
 partial_constant_reads	65	65	65	63
 pattern_fill	503	503	503	490
@@ -157,6 +157,7 @@ value_of_valueless	17	17	17	17
 variadic	792	793	793	772
 volatile_bitfield	652	652	652	648
 volatile_bitfield_aligned	312	312	312	308
+wide_products_edges	4628	4220	4220	3679
 wide_shift_by_one	916	916	916	842
 word_array_abs_x	328	328	328	328
 word_compare_branches	801	827	827	788
