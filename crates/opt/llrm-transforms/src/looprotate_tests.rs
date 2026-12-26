@@ -1120,3 +1120,21 @@ fn a_rotated_loop_a_switch_leaves_by_several_cases_keeps_its_exits_dedicated() {
         crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     assert!(!reformed, "a loop was left out of simplified form");
 }
+
+/// A rotation run for one loop of the loop pass manager put the whole function
+/// in simplified and closed form first: of the compile of 128 loops in one
+/// function, 68 M instructions, 17 M of 64.
+#[test]
+fn a_rotation_for_one_loop_does_not_re_form_the_function() {
+    let mut module = parsed(COUNTED);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
+    crate::testing::closed(&mut module).expect("closes");
+    let _scope = crate::loopfilter::only(&headers_of(&mut module));
+    crate::lcssa::LOOPS_FORMED.with(|count| count.set(0));
+    crate::testing::managed(
+        &mut module,
+        super::LoopRotate { duplicate_headers: true, size: false, check_exit_count: false },
+    );
+    assert_eq!(crate::lcssa::LOOPS_FORMED.with(std::cell::Cell::get), 0, "the function was closed again");
+}

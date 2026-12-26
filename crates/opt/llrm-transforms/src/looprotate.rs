@@ -1314,37 +1314,14 @@ impl FunctionPass for LoopRotate {
     ) -> PreservedAnalyses {
         // `FunctionToLoopPassAdaptor`'s `LoopCanonicalizationFPM`: the loops
         // reach the pass in simplified, LCSSA form; the rotation takes the
-        // new header to have the old one as its only predecessor.
-        // The manager's dominator tree and loops stand for the function as it
-        // is (`LoopSimplifyPass::run`, LoopSimplify.cpp:817, reads them cached
-        // too): the first look asks them, and a function they say is
-        // canonical is not scanned again for what they already hold.
-        let cached = (
-            analyses.get::<llrm_mir::passes::Dominators>(unit.context, unit.layout, unit.function),
-            analyses.get::<llrm_mir::passes::Loops>(unit.context, unit.layout, unit.function),
-        );
-        // The manager's `Shape` (its dominators and loops as the graph walks
-        // read them), not a second one built here: 96 builds of 4.2 M
-        // instructions each on synth.c, 118 more of the manager's own.
-        let held = (*analyses.get::<llrm_analysis::cfg::Shape>(unit.context, unit.layout, unit.function)).clone();
+        // new header to have the old one as its only predecessor. The passes
+        // of a loop pass manager keep them so: a run for one of its loops
+        // (`loopfilter`) finds them as the manager was given them.
         let outer = std::rc::Rc::clone(analyses.outer());
-        let canonical = crate::loopsimplify::simplified_given(
-            crate::loopsimplify::Env {
-                context: &*unit.context,
-                globals: &outer.globals,
-                metadata: &outer.metadata,
-                layout: unit.layout,
-            },
-            unit.function,
-            Some(held),
-        );
-        let closed = if canonical {
-            crate::lcssa::closed(unit.context, unit.layout, unit.function)
-        } else {
-            crate::lcssa::form_on_all_loops(unit.context, unit.layout, unit.function, &cached.0, &cached.1)
-        }
-        .unwrap_or(false);
-        let cached = (!canonical && !closed).then_some(cached.1);
+        let (canonical, closed) =
+            if crate::loopfilter::scoped() { (false, false) } else { canonicalized(unit, analyses) };
+        let loops = (!canonical && !closed)
+            .then(|| analyses.get::<llrm_mir::passes::Loops>(unit.context, unit.layout, unit.function));
         let tti = target_tti(outer.target());
         let options = Options {
             max_header_size: header_limit(self.duplicate_headers, self.size, outer.target(), &*tti),
@@ -1372,12 +1349,48 @@ impl FunctionPass for LoopRotate {
             scev: Default::default(),
             dom: Default::default(),
         };
-        if rotate_loops_cached(&mut run, cached) || canonical || closed {
+        if rotate_loops_cached(&mut run, loops) || canonical || closed {
             PreservedAnalyses::none()
         } else {
             PreservedAnalyses::all()
         }
     }
+}
+
+/// Every loop of the function put in simplified form, then in LCSSA form:
+/// whether each changed it.
+fn canonicalized(
+    unit: &mut Unit,
+    analyses: &mut Analyses,
+) -> (bool, bool) {
+    // The manager's dominator tree and loops stand for the function as it is
+    // (`LoopSimplifyPass::run`, LoopSimplify.cpp:817, reads them cached too):
+    // the first look asks them, and a function they say is canonical is not
+    // scanned again for what they already hold.
+    let tree = analyses.get::<llrm_mir::passes::Dominators>(unit.context, unit.layout, unit.function);
+    let loops = analyses.get::<llrm_mir::passes::Loops>(unit.context, unit.layout, unit.function);
+    // The manager's `Shape` (its dominators and loops as the graph walks read
+    // them), not a second one built here: 96 builds of 4.2 M instructions each
+    // on synth.c, 118 more of the manager's own.
+    let held = (*analyses.get::<llrm_analysis::cfg::Shape>(unit.context, unit.layout, unit.function)).clone();
+    let outer = std::rc::Rc::clone(analyses.outer());
+    let canonical = crate::loopsimplify::simplified_given(
+        crate::loopsimplify::Env {
+            context: &*unit.context,
+            globals: &outer.globals,
+            metadata: &outer.metadata,
+            layout: unit.layout,
+        },
+        unit.function,
+        Some(held),
+    );
+    let closed = if canonical {
+        crate::lcssa::closed(unit.context, unit.layout, unit.function)
+    } else {
+        crate::lcssa::form_on_all_loops(unit.context, unit.layout, unit.function, &tree, &loops)
+    }
+    .unwrap_or(false);
+    (canonical, closed)
 }
 
 /// The cost model the pass prices headers with: the target's, or the generic
