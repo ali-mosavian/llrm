@@ -13,6 +13,11 @@
 //! the index wraps: one byte compare a trip, in place of the counter's own
 //! step and a word test. The limit is made once before the loop.
 //!
+//! A walk down starts its index at `lo(limit)` instead, and each base that much
+//! below its pointer: the index is 0 on that trip, the one whose step wraps it.
+//! `left == 0` is tested where the index wraps, before the bases move, and no
+//! other trip tests the count.
+//!
 //! DEVIATE (6502-6): the pin's LFTR keeps the counter it chooses at the width
 //! of the trip count and tests it whole (`FindLoopCounter`: "AR may not be a
 //! narrower type"). The walk's index is one byte; the trip count's other byte
@@ -72,6 +77,36 @@ impl Counter {
     pub(crate) fn phi(&self) -> InstId {
         self.phi
     }
+
+    /// Whether its test is the last thing the loop's one `latch` does.
+    pub(crate) fn ends_latch(
+        &self,
+        function: &Function,
+        latch: BlockId,
+        header: BlockId,
+    ) -> bool {
+        function.terminator(latch) == Some(self.branch) && self.ways(function).is_some_and(|(_, stay)| stay == header)
+    }
+
+    /// Where its branch leaves the loop to, and where it stays.
+    fn ways(
+        &self,
+        function: &Function,
+    ) -> Option<(BlockId, BlockId)> {
+        let [_, Operand::Block(taken), Operand::Block(other)] = function.instruction(self.branch).operands[..] else {
+            return None;
+        };
+        Some(if self.equal_exits { (taken, other) } else { (other, taken) })
+    }
+}
+
+/// The trip a counter ends its loop on.
+pub(crate) struct Limit {
+    pub whole: Operand,
+    /// Its place in its page, as wide as the walk's index.
+    pub low: Operand,
+    /// The pages before it.
+    pub high: Operand,
 }
 
 /// What the page walk made, for the exit test.
@@ -265,7 +300,7 @@ fn make(
 }
 
 /// Like [`make`], for an instruction with a result: that value.
-fn put(
+pub(crate) fn put(
     function: &mut Function,
     at: Position,
     opcode: Opcode,
@@ -295,49 +330,48 @@ fn redirect(
     }
 }
 
-/// Ends `counter`'s loop on the walk's index and a page count, and drops the
-/// counter.
-pub(crate) fn apply(
+/// The trip `counter`'s test ends its loop on, made at `at` before the loop:
+/// `d * (end - start)` less the step a stepped test has already taken.
+pub(crate) fn limit(
     context: &mut Context,
-    metadata: &mut Vec<MetadataNode>,
     function: &mut Function,
-    counter: Counter,
-    walk: &Walk,
-) -> Result<(), String> {
+    counter: &Counter,
+    at: Position,
+    index_bits: u32,
+) -> Result<Limit, String> {
     let width = context.types.int_bits(counter.ty).ok_or("an integer counter")?;
-    let index_ty = context.types.int(walk.index_bits);
-    let flag = context.types.int(1);
-    let zero = int(context, index_ty, 0);
-    let back = int(context, index_ty, (1 << walk.index_bits) - 1);
-    let index = Operand::Value(function.instruction(walk.index).result.ok_or("an index")?);
-
-    // the trip the test ends the loop on, before the loop: `d * (end - start)`
-    // less the step a stepped test has already taken
-    let before = Position::Before(function.terminator(walk.preheader).ok_or("a terminated preheader")?);
-    let span = if counter.down {
-        difference(context, function, before, counter.ty, width, counter.start, counter.end)?
-    } else {
-        difference(context, function, before, counter.ty, width, counter.end, counter.start)?
-    };
+    let index_ty = context.types.int(index_bits);
+    let (from, to) = if counter.down { (counter.end, counter.start) } else { (counter.start, counter.end) };
+    let span = difference(context, function, at, counter.ty, width, to, from)?;
     let taken = int(context, counter.ty, u128::from(counter.stepped));
-    let limit = difference(context, function, before, counter.ty, width, span, taken)?;
+    let whole = difference(context, function, at, counter.ty, width, span, taken)?;
     let byte = |context: &mut Context, function: &mut Function, shift: u128| -> Result<Operand, String> {
-        if let Some(value) = constant(context, limit) {
-            return Ok(int(context, index_ty, (value >> shift) & ((1 << walk.index_bits) - 1)));
+        if let Some(value) = constant(context, whole) {
+            return Ok(int(context, index_ty, (value >> shift) & ((1 << index_bits) - 1)));
         }
         let moved = if shift == 0 {
-            limit
+            whole
         } else {
             let by = int(context, counter.ty, shift);
-            put(function, before, Opcode::Binary(BinaryOp::LShr), counter.ty, vec![limit, by])?
+            put(function, at, Opcode::Binary(BinaryOp::LShr), counter.ty, vec![whole, by])?
         };
-        put(function, before, Opcode::Cast(CastOp::Trunc), index_ty, vec![moved])
+        put(function, at, Opcode::Cast(CastOp::Trunc), index_ty, vec![moved])
     };
     let low = byte(context, function, 0)?;
-    let high = byte(context, function, u128::from(walk.index_bits))?;
+    let high = byte(context, function, u128::from(index_bits))?;
+    Ok(Limit { whole, low, high })
+}
 
-    // the pages left: `hi(limit)` less one a page, stepped in the bump and read
-    // through the join as the bases are
+/// The pages left on each trip: `high` less one a page, stepped in the bump and
+/// read through the join as the bases are.
+fn pages_left(
+    context: &mut Context,
+    function: &mut Function,
+    high: Operand,
+    walk: &Walk,
+) -> Result<Operand, String> {
+    let index_ty = context.types.int(walk.index_bits);
+    let back = int(context, index_ty, (1 << walk.index_bits) - 1);
     let first = function
         .iter_block(walk.header)
         .find(|&inst| function.instruction(inst).opcode != Opcode::Phi)
@@ -361,29 +395,79 @@ pub(crate) fn apply(
         crate::pageindex::set_arms(function, joined, &[(page, walk.stepper), (page_on, walk.bump)]);
         crate::pageindex::set_arms(function, page_phi, &[(high, walk.preheader), (ahead, walk.join)]);
     }
+    Ok(page)
+}
 
-    // the test: the index against the limit's low byte, the page against its
-    // high byte only on that trip
+/// A block after `after` that leaves for `exit` where no page is `left`, and
+/// for `stay` where one is.
+fn page_end(
+    context: &mut Context,
+    function: &mut Function,
+    after: BlockId,
+    left: Operand,
+    void: TypeId,
+    [exit, stay]: [BlockId; 2],
+) -> Result<BlockId, String> {
+    let flag = context.types.int(1);
+    let ty = function.operand_type(context, left).ok_or("a typed page")?;
+    let zero = int(context, ty, 0);
+    let block = place(function, "page-end", after)?;
+    let hit = put(function, Position::End(block), Opcode::ICmp(IntPredicate::Eq), flag, vec![left, zero])?;
+    make(function, Position::End(block), Opcode::Br, void, vec![hit, Operand::Block(exit), Operand::Block(stay)])?;
+    Ok(block)
+}
+
+fn place(
+    function: &mut Function,
+    name: &str,
+    after: BlockId,
+) -> Result<BlockId, String> {
+    let block = function.create_block(Some(name));
+    function.insert_block(block, Some(after)).map(|()| block).map_err(|why| why.to_string())
+}
+
+/// Erases `counter`, whose branch is gone, and its test.
+fn drop_counter(
+    function: &mut Function,
+    counter: &Counter,
+) -> Result<(), String> {
+    if let Some(joined) = counter.joined {
+        function.erase(joined).map_err(|why| why.to_string())?;
+    }
+    function.erase(counter.test).map_err(|why| why.to_string())?;
+    function.set_operands(counter.phi, Vec::new());
+    function.erase(counter.next).map_err(|why| why.to_string())?;
+    function.erase(counter.phi).map_err(|why| why.to_string())
+}
+
+/// Ends `counter`'s loop, a walk up, on the walk's index and a page count, and
+/// drops the counter.
+pub(crate) fn end_on_the_index(
+    context: &mut Context,
+    metadata: &mut Vec<MetadataNode>,
+    function: &mut Function,
+    counter: Counter,
+    limit: &Limit,
+    walk: &Walk,
+) -> Result<(), String> {
+    let flag = context.types.int(1);
+    let index = Operand::Value(function.instruction(walk.index).result.ok_or("an index")?);
+    let left = pages_left(context, function, limit.high, walk)?;
+
+    // the index against the limit's low byte, the page against its high byte
+    // only on that trip
     // where the branch is now: pageindex may have split its block
     let block = function.parent(counter.branch).ok_or("a placed branch")?;
-    let [_, Operand::Block(taken), Operand::Block(left)] = function.instruction(counter.branch).operands[..] else {
-        return Err("a conditional exit".to_owned());
-    };
-    let (exit, stay) = if counter.equal_exits { (taken, left) } else { (left, taken) };
+    let (exit, stay) = counter.ways(function).ok_or("a conditional exit")?;
     let void = function.instruction(counter.branch).ty;
-    let place = |function: &mut Function, name: &str, after: BlockId| {
-        let block = function.create_block(Some(name));
-        function.insert_block(block, Some(after)).map(|()| block).map_err(|why| why.to_string())
-    };
-    let high_block = place(function, "page-end", block)?;
+    let high_block = page_end(context, function, block, left, void, [exit, stay])?;
     let low_block = match counter.reach {
         Reach::Alone => block,
         Reach::After(_) => place(function, "page-low", block)?,
     };
-    let hit = put(function, Position::End(high_block), Opcode::ICmp(IntPredicate::Eq), flag, vec![page, zero])?;
-    make(function, Position::End(high_block), Opcode::Br, void, vec![hit, Operand::Block(exit), Operand::Block(stay)])?;
     function.erase(counter.branch).map_err(|why| why.to_string())?;
-    let low_hit = put(function, Position::End(low_block), Opcode::ICmp(IntPredicate::Eq), flag, vec![index, low])?;
+    let low_hit =
+        put(function, Position::End(low_block), Opcode::ICmp(IntPredicate::Eq), flag, vec![index, limit.low])?;
     let low_branch = make(
         function,
         Position::End(low_block),
@@ -410,13 +494,39 @@ pub(crate) fn apply(
             redirect(function, stay, block, &[low_block, high_block]);
         }
     }
-    // the old test and the counter, which nothing reads now
-    if let Some(joined) = counter.joined {
-        function.erase(joined).map_err(|why| why.to_string())?;
-    }
-    function.erase(counter.test).map_err(|why| why.to_string())?;
-    function.set_operands(counter.phi, Vec::new());
-    function.erase(counter.next).map_err(|why| why.to_string())?;
-    function.erase(counter.phi).map_err(|why| why.to_string())?;
-    Ok(())
+    drop_counter(function, &counter)
+}
+
+/// Ends `counter`'s loop, a walk down that starts at the limit's low byte, on a
+/// page count where the index wraps, and drops the counter. The counter ends
+/// the latch ([`Counter::ends_latch`]) and the stepper follows it.
+pub(crate) fn end_where_it_wraps(
+    context: &mut Context,
+    function: &mut Function,
+    counter: Counter,
+    limit: &Limit,
+    walk: &Walk,
+) -> Result<(), String> {
+    let left = pages_left(context, function, limit.high, walk)?;
+    let block = function.parent(counter.branch).ok_or("a placed branch")?;
+    let (exit, _) = counter.ways(function).ok_or("a conditional exit")?;
+    let void = function.instruction(counter.branch).ty;
+    let last = page_end(context, function, walk.stepper, left, void, [exit, walk.bump])?;
+    let wrap = function.terminator(walk.stepper).ok_or("a terminated stepper")?;
+    let at = function
+        .instruction(wrap)
+        .operands
+        .iter()
+        .position(|one| *one == Operand::Block(walk.bump))
+        .ok_or("a wrap to the bump")?;
+    function.set_operand(wrap, at, Operand::Block(last));
+
+    function.erase(counter.branch).map_err(|why| why.to_string())?;
+    let (onward, leaves): (_, &[BlockId]) = match counter.reach {
+        Reach::Alone => (vec![Operand::Block(walk.stepper)], &[last]),
+        Reach::After(other) => (vec![other, Operand::Block(exit), Operand::Block(walk.stepper)], &[block, last]),
+    };
+    make(function, Position::End(block), Opcode::Br, void, onward)?;
+    redirect(function, exit, block, leaves);
+    drop_counter(function, &counter)
 }
