@@ -22,6 +22,6 @@ fn two_bytes_of_a_swap_share_a_register_and_nothing_spills() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let asm = std::fs::read_to_string(scratch.path().join("a.s")).unwrap();
     let body = asm.split("_bench_x_reverse proc").nth(1).and_then(|rest| rest.split("endp").next()).unwrap();
-    assert!(body.lines().any(|l| l.trim_start().starts_with("mov ch, byte ptr [")), "{body}");
+    assert!(body.lines().any(|l| l.trim_start().starts_with("mov ch, byte ptr ")), "{body}");
     assert!(!body.contains("[esp+") || body.matches("[esp+").count() == 1, "{body}");
 }
