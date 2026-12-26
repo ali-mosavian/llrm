@@ -3352,11 +3352,7 @@ fn form(text: &str) -> String {
                     "n".to_owned()
                 }
             }
-            other if mnemonic == "jr" && other.starts_with('L') => "e".to_owned(),
-            other if mnemonic == "djnz" => {
-                let _ = other;
-                "e".to_owned()
-            }
+            _ if matches!(mnemonic, "jr" | "djnz") => "e".to_owned(),
             other => {
                 if matches!(mnemonic, "jp" | "call") || other.starts_with('L') {
                     "nn".to_owned()
@@ -3723,13 +3719,9 @@ pub fn price_emitted_calls(lines: &[Line]) -> ((u32, u64), Vec<(String, f64)>) {
 /// The bytes of one printed line, jumps being the three-byte form.
 fn bytes_of(line: &Line) -> u32 {
     let Line::Inst(text) = line else { return 0 };
-    text_bytes(text)
-}
-
-/// The bytes of the instruction `text`, never fewer than the assembler's.
-pub(crate) fn text_bytes(text: &str) -> u32 {
-    // a form the table lacks: longer than any estimate
-    text_cost(text).map_or(4, |cost| cost.bytes)
+    text_cost(text)
+        // a form the table lacks: longer than any estimate
+        .map_or(4, |cost| cost.bytes)
 }
 
 /// One logical shift step of byte register `to`.
@@ -3780,10 +3772,6 @@ fn jump_of(text: &str) -> Option<(Option<&str>, &str)> {
     }
 }
 
-/// The bytes of a `jr` or `djnz`, and how far from its end it reaches.
-pub(crate) const SHORT: i64 = 2;
-pub(crate) const REACH: std::ops::RangeInclusive<i64> = -128..=127;
-
 /// Branch relaxation: a `jp` whose target `jr` reaches (two bytes) becomes one,
 /// and `dec b; jr nz` becomes `djnz`. Every jump starts long; one made short
 /// brings others within reach, so the layout is judged again until none is.
@@ -3794,6 +3782,9 @@ pub(crate) const REACH: std::ops::RangeInclusive<i64> = -128..=127;
 /// `jr` is slower taken (12 T against 10) and faster not taken (7 against 10):
 /// bytes come first at every level.
 pub fn relax(lines: Vec<Line>) -> Vec<Line> {
+    /// The bytes of a `jr` or `djnz`, and how far from its end it reaches.
+    const SHORT: i64 = 2;
+    const REACH: std::ops::RangeInclusive<i64> = -128..=127;
     let jumps: Vec<Option<(Option<&str>, &str)>> = lines
         .iter()
         .map(|line| match line {

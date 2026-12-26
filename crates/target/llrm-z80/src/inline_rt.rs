@@ -2,132 +2,48 @@
 //! `call` and the routine's `ret` (or the tail `jp`) go, as the inliner drops
 //! the call to the last user of a static function. Only leaf routines qualify:
 //! no stack, no calls, jumps to their own local labels, one `ret` at the end.
-//! The functions' jumps are relaxed by then, so one a routine pushed out of
-//! reach is made long again.
+//! It is placed before the jumps are relaxed (`compile::module_text`), so the
+//! one relaxation sees its bytes.
 
-use std::collections::HashMap;
+use crate::expand::Line;
 
-use crate::expand::{REACH, SHORT, text_bytes};
-
-/// The module's assembly with each sole-use leaf routine of `runtime` expanded
-/// where it is called.
-pub fn inline_sole_uses(
-    module: &str,
+/// Expands each leaf routine of `runtime` that one line of `functions` alone
+/// names where that line calls it. A routine the module defines itself is not
+/// the runtime's.
+pub fn place_sole_uses(
+    functions: &mut [&mut Vec<Line>],
+    defined: &[String],
     runtime: &str,
-) -> String {
-    let mut text = module.to_owned();
+) {
     for (name, body) in leaf_routines(runtime) {
-        let mentions = mentions(&text, &name);
-        let [site] = mentions.as_slice() else { continue };
-        let line = text.lines().nth(*site).expect("a mention is a line");
-        let tail = match line.trim() {
-            call if call == format!("call {name}") => false,
-            jump if jump == format!("jp {name}") => true,
-            _ => continue,
-        };
-        let expanded = expand(&name, &body, tail);
-        text = text
-            .lines()
-            .enumerate()
-            .fold(
-                String::new(),
-                |mut out, (number, line)| {
-                    if number == *site {
-                        out.push_str(&expanded)
-                    } else {
-                        out.push_str(line);
-                        out.push('\n')
-                    }
-                    out
-                },
-            );
-    }
-    if text == module { text } else { lengthened(text) }
-}
-
-/// The target of the relative jump `inst`, and the absolute form of it: `djnz`
-/// is the `dec b` and `jp nz` it was made of.
-fn absolute(inst: &str) -> Option<(&str, String)> {
-    let (op, args) = inst.split_once(char::is_whitespace)?;
-    let target = args.rsplit(',').next()?.trim();
-    match op {
-        "jr" => Some((target, format!("\tjp {}\n", args.trim()))),
-        "djnz" => Some((target, format!("\tdec b\n\tjp nz, {target}\n"))),
-        _ => None,
-    }
-}
-
-/// `text` with each relative jump that does not reach its target in the
-/// absolute form. A longer jump may push another out of reach: the layout is
-/// judged until none is.
-fn lengthened(mut text: String) -> String {
-    while let Some(longer) = lengthened_once(&text) {
-        text = longer;
-    }
-    text
-}
-
-fn lengthened_once(text: &str) -> Option<String> {
-    // a local label (`5$`) is known between two others only
-    let (mut at, mut scope) = (0, 0);
-    let mut labels: HashMap<(usize, &str), i64> = HashMap::new();
-    let mut jumps = Vec::new();
-    for (number, line) in text.lines().enumerate() {
-        if let Some(label) = line.strip_suffix(':').filter(|_| !line.starts_with(char::is_whitespace)) {
-            let label = label.trim_end_matches(':');
-            if !label.ends_with('$') {
-                scope += 1;
-            }
-            labels.insert((if label.ends_with('$') { scope } else { 0 }, label), at);
+        if defined.contains(&name) {
             continue;
         }
-        let inst = line.trim();
-        if let Some((target, long)) = absolute(inst) {
-            at += SHORT;
-            jumps.push((number, at, if target.ends_with('$') { scope } else { 0 }, target, long));
-        } else {
-            at += code_bytes(inst);
-        }
-    }
-    let far: HashMap<usize, String> = jumps
-        .into_iter()
-        .filter(|(_, end, scope, target, _)| {
-            labels.get(&(*scope, *target)).is_some_and(|to| !REACH.contains(&(to - end)))
-        })
-        .map(|(number, .., long)| (number, long))
-        .collect();
-    if far.is_empty() {
-        return None;
-    }
-    let lines = text.lines().enumerate();
-    Some(lines.map(|(number, line)| far.get(&number).cloned().unwrap_or_else(|| format!("{line}\n"))).collect())
-}
-
-/// The bytes of a line of the module that is no label: a directive or an
-/// assignment (`-g`) has none but a table's word.
-fn code_bytes(inst: &str) -> i64 {
-    match inst.strip_prefix('.') {
-        Some(directive) => i64::from(directive.starts_with("dw")) * 2,
-        None if inst.is_empty() || inst.contains('=') => 0,
-        None => i64::from(text_bytes(&inst.replace('\t', " "))),
+        let mut mentions = functions.iter().enumerate().flat_map(|(function, lines)| {
+            lines.iter().enumerate().filter(|(_, line)| mentions(line, &name)).map(move |(at, _)| (function, at))
+        });
+        let (Some((function, at)), None) = (mentions.next(), mentions.next()) else { continue };
+        drop(mentions);
+        let Line::Inst(site) = &functions[function][at] else { continue };
+        let tail = match site.split_once(' ') {
+            Some(("call", target)) if target == name => false,
+            Some(("jp", target)) if target == name => true,
+            _ => continue,
+        };
+        functions[function].splice(at..=at, expand(&name, &body, tail));
     }
 }
 
-/// The numbers of the lines that name `symbol`, as a whole word.
+/// Whether `line` names `symbol`, as a whole word.
 fn mentions(
-    text: &str,
+    line: &Line,
     symbol: &str,
-) -> Vec<usize> {
+) -> bool {
+    let Line::Inst(text) = line else { return false };
     let word = |c: char| c.is_alphanumeric() || c == '_';
-    text.lines()
-        .enumerate()
-        .filter(|(_, line)| {
-            let code = line.split(';').next().unwrap_or("");
-            code.match_indices(symbol)
-                .any(|(at, _)| !code[..at].ends_with(word) && !code[at + symbol.len()..].starts_with(word))
-        })
-        .map(|(number, _)| number)
-        .collect()
+    let code = text.split(';').next().unwrap_or("");
+    code.match_indices(symbol)
+        .any(|(at, _)| !code[..at].ends_with(word) && !code[at + symbol.len()..].starts_with(word))
 }
 
 /// `(label, lines)` of the runtime's routines that can be placed inline.
@@ -189,7 +105,7 @@ fn expand(
     name: &str,
     body: &[String],
     tail: bool,
-) -> String {
+) -> Vec<Line> {
     let rename = |line: &str| {
         let mut out = String::new();
         let mut rest = line;
@@ -203,19 +119,27 @@ fn expand(
         out
     };
     let last = body.iter().rposition(|line| instruction(line) == "ret").expect("a leaf routine ends in ret");
-    let mut out = String::new();
+    let mut out = Vec::new();
     for (number, line) in body.iter().enumerate() {
         let line = rename(line);
         let (label, inst) = match line.split_once(':') {
             Some((label, rest)) if !label.contains(char::is_whitespace) => (Some(label), rest.trim()),
             _ => (None, line.trim()),
         };
-        if let Some(label) = label {
-            out.push_str(&format!("{label}:\n"));
-        }
-        if !inst.is_empty() && !(number == last && !tail) {
-            out.push_str(&format!("\t{inst}\n"));
+        out.extend(label.map(|label| Line::Label(label.to_owned())));
+        if !inst.is_empty() && (tail || number != last) {
+            out.push(Line::Inst(as_printed(inst)));
         }
     }
     out
+}
+
+/// `ld\tb,h` as the printer writes it, `ld b, h`: the byte table reads that.
+fn as_printed(inst: &str) -> String {
+    match inst.split_once(char::is_whitespace) {
+        Some((op, operands)) => {
+            format!("{op} {}", operands.split(',').map(str::trim).collect::<Vec<_>>().join(", "))
+        }
+        None => inst.to_owned(),
+    }
 }

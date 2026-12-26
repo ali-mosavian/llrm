@@ -4169,7 +4169,7 @@ fn dump(function: &MFunction) {
     }
 }
 
-/// The function `name` of `ir` as assembly lines.
+/// The function `name` of `ir` as assembly lines, its jumps not relaxed yet.
 pub fn lines(
     ir: &str,
     name: &str,
@@ -4667,7 +4667,7 @@ fn lines_of_form(
     // `dagisel/pipeline.rs`); `ILP` replaces `Source` only where it is cheaper.
     cheaper_form(&ILP, request.level, scheduled).map(|form| {
         let lines = if request.sp_frame { crate::sp_frame::without_ix(form.lines) } else { form.lines };
-        Form { lines: expand::relax(lines), ..form }
+        Form { lines, ..form }
     })
 }
 
@@ -4681,7 +4681,7 @@ pub fn text(
     let request = &effective(ir, request)?;
     let source = request.debug.then(|| crate::driver::source_of(ir, name)).flatten();
     let (selected, alternatives) = cached_both(ir, request)?;
-    text_of(source, &selected, &alternatives, name, number, request)
+    Emitted::made(source, &selected, &alternatives, name, number, request).map(Emitted::text)
 }
 
 /// [`text`] of a function of a [`Prepared`] module.
@@ -4691,59 +4691,105 @@ pub fn text_in(
     number: usize,
     request: &Request,
 ) -> Result<String, String> {
-    let source = prepared.sources.get(name).cloned();
-    let request = &Request { level: prepared.level, ..request.clone() };
-    text_of(source, &prepared.selections, &prepared.alternatives, name, number, request)
+    emitted_in(prepared, name, number, request).map(Emitted::text)
 }
 
-fn text_of(
-    source: Option<(String, Option<u32>)>,
-    selected: &Selections,
-    alternatives: &Selections,
+/// The functions of a [`Prepared`] module as text, a runtime routine used once
+/// placed at its call (`inline_rt`), and the name of each function refused with
+/// why.
+pub fn module_text(
+    prepared: &Prepared,
+    request: &Request,
+) -> (String, Vec<(String, String)>) {
+    let (mut functions, mut refused) = (Vec::new(), Vec::new());
+    for (number, name) in prepared.names().enumerate() {
+        match emitted_in(prepared, name, number, request) {
+            Ok(function) => functions.push(function),
+            Err(why) => refused.push((name.to_owned(), why)),
+        }
+    }
+    let defined: Vec<String> = prepared.names().map(crate::data::symbol).collect();
+    let mut lines: Vec<&mut Vec<Line>> = functions.iter_mut().map(|function| &mut function.lines).collect();
+    crate::inline_rt::place_sole_uses(&mut lines, &defined, crate::RUNTIME);
+    (functions.into_iter().map(Emitted::text).collect(), refused)
+}
+
+fn emitted_in(
+    prepared: &Prepared,
     name: &str,
     number: usize,
     request: &Request,
-) -> Result<String, String> {
-    let file = source.as_ref().map(|(file, _)| file.clone());
-    let mut out = String::new();
-    let mut rows = 0;
-    let symbol = |out: &mut String, text: String| out.push_str(&format!("\t{text}\t= .\n\t.globl\t{text}\n"));
-    // The function, and the line it starts at, stand ahead of its label.
-    if let Some((file, line)) = &source {
-        symbol(&mut out, format!("G${name}$0$0"));
-        if let Some(line) = line {
-            symbol(&mut out, format!("C${file}${line}$0_0${number}_0"));
-        }
+) -> Result<Emitted, String> {
+    let source = prepared.sources.get(name).cloned();
+    let request = &Request { level: prepared.level, ..request.clone() };
+    Emitted::made(source, &prepared.selections, &prepared.alternatives, name, number, request)
+}
+
+/// A function chosen and not printed yet: every jump is long.
+struct Emitted {
+    /// With `-g`: the source file, and the line the function starts at.
+    source: Option<(String, Option<u32>)>,
+    name: String,
+    number: usize,
+    /// An `internal` function is the module's own: `name:` is local to it, so
+    /// two modules may each define a helper of that name (`static inline`
+    /// `sf_clz64` in the f64 mul and div clashed at link).
+    local: bool,
+    lines: Vec<Line>,
+}
+
+impl Emitted {
+    fn made(
+        source: Option<(String, Option<u32>)>,
+        selected: &Selections,
+        alternatives: &Selections,
+        name: &str,
+        number: usize,
+        request: &Request,
+    ) -> Result<Self, String> {
+        let local = selected
+            .iter()
+            .find(|(one, ..)| one == name)
+            .is_some_and(|(_, source, _)| source.as_ref().is_ok_and(|s| s.local));
+        let at = Held(selected.clone());
+        let kept = KEPT_LINES.with(|kept| kept.borrow_mut().remove(&(at, name.to_owned(), number)));
+        let lines = match kept {
+            Some(lines) => lines,
+            None => lines_in(selected, alternatives, name, number, request)?,
+        };
+        Ok(Emitted { source, name: name.to_owned(), number, local, lines })
     }
-    // an `internal` function is the module's own: `name:` is local to it, so
-    // two modules may each define a helper of that name (`static inline`
-    // `sf_clz64` in the f64 mul and div clashed at link)
-    let local = selected
-        .iter()
-        .find(|(one, ..)| one == name)
-        .is_some_and(|(_, source, _)| source.as_ref().is_ok_and(|s| s.local));
-    out.push_str(&format!("{}{}\n", crate::data::symbol(name), if local { ":" } else { "::" }));
-    let at = Held(selected.clone());
-    let kept = KEPT_LINES.with(|kept| kept.borrow_mut().remove(&(at, name.to_owned(), number)));
-    let lines = match kept {
-        Some(lines) => lines,
-        None => lines_in(selected, alternatives, name, number, request)?,
-    };
-    for line in lines {
-        match line {
-            Line::Label(label) => out.push_str(&format!("{label}:\n")),
-            Line::Inst(text) => out.push_str(&format!("\t{text}\n")),
-            // SDCC's names for a line (`C$file$line$block_level$n`): a symbol
-            // at the address, which sdld puts in the `.cdb`.
-            Line::Loc(line) => {
-                if let Some(file) = &file {
-                    rows += 1;
-                    symbol(&mut out, format!("C${file}${line}$0_0${number}_{rows}"));
+
+    /// The function's label and its lines, the jumps relaxed.
+    fn text(self) -> String {
+        let Emitted { source, name, number, local, lines } = self;
+        let mut out = String::new();
+        let mut rows = 0;
+        let symbol = |out: &mut String, text: String| out.push_str(&format!("\t{text}\t= .\n\t.globl\t{text}\n"));
+        // The function, and the line it starts at, stand ahead of its label.
+        if let Some((file, line)) = &source {
+            symbol(&mut out, format!("G${name}$0$0"));
+            if let Some(line) = line {
+                symbol(&mut out, format!("C${file}${line}$0_0${number}_0"));
+            }
+        }
+        out.push_str(&format!("{}{}\n", crate::data::symbol(&name), if local { ":" } else { "::" }));
+        for line in expand::relax(lines) {
+            match line {
+                Line::Label(label) => out.push_str(&format!("{label}:\n")),
+                Line::Inst(text) => out.push_str(&format!("\t{text}\n")),
+                // SDCC's names for a line (`C$file$line$block_level$n`): a
+                // symbol at the address, which sdld puts in the `.cdb`.
+                Line::Loc(line) => {
+                    if let Some((file, _)) = &source {
+                        rows += 1;
+                        symbol(&mut out, format!("C${file}${line}$0_0${number}_{rows}"));
+                    }
                 }
             }
         }
+        out
     }
-    Ok(out)
 }
 
 /// The conditional jump for a `Z80::CondCode` (`NZ` 0, `Z` 1, `NC` 2, `C` 3).

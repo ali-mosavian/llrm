@@ -181,7 +181,7 @@ fn the_join_of_a_select_weighs_the_block_it_was_cut_from() {
     let heaviest = insts.iter().map(|(_, weight)| *weight).fold(0.0, f64::max);
     let counter = insts
         .windows(2)
-        .find(|pair| pair[0].0.starts_with("dec ") && pair[1].0.starts_with("jr "))
+        .find(|pair| pair[0].0.starts_with("dec ") && pair[1].0.starts_with("jp "))
         .map(|pair| pair[0].1)
         .expect("the loop ends in a decrement and a jump");
     assert!((counter - heaviest).abs() < 0.5, "counter {counter}, loop {heaviest}");
