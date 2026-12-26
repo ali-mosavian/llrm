@@ -1689,23 +1689,6 @@ pub struct Special {
     pub fields: Vec<String>,
 }
 
-/// The nodes of `metadata` that `from` name, themselves or through others.
-pub fn nodes_reached(
-    metadata: &[MetadataNode],
-    from: impl IntoIterator<Item = MetadataId>,
-) -> std::collections::BTreeSet<MetadataId> {
-    let mut found = std::collections::BTreeSet::new();
-    let mut open: Vec<MetadataId> = from.into_iter().collect();
-    while let Some(id) = open.pop() {
-        let Some(node) = metadata.get(id.0 as usize).filter(|_| found.insert(id)) else { continue };
-        open.extend(node.operands.iter().filter_map(|one| match one {
-            MetadataOperand::Node(id) => Some(*id),
-            _ => None,
-        }));
-    }
-    found
-}
-
 /// The metadata of a [`Module`] borrowed apart from its functions, so a pass
 /// can read it while it edits one.
 #[derive(Clone, Copy)]

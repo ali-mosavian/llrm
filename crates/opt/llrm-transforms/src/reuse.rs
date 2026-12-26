@@ -11,7 +11,8 @@
 //! - the module around it as `settled::slice` numbers it (each global the body
 //!   names: its declaration, what a callee does to memory, its summary, what
 //!   the globals' analyses hold), those named through a constant's initializer
-//!   among them, each by its id and name; the metadata nodes the body reaches;
+//!   among them, each by its id and name; the metadata nodes up to the last the
+//!   body names;
 //! - each trial switch the run read (`trial::Settings`): a run that never asked
 //!   for a switch is the same under either setting;
 //! - each loop it asked the trial about, and the answer (`trial::left_out`);
@@ -47,7 +48,7 @@ use std::rc::Rc;
 use llrm_analysis::manager::GlobalsModRefAnalysis;
 use llrm_mir::context::{ConstantId, Context, GlobalId};
 use llrm_mir::dense::IdSet;
-use llrm_mir::module::{Function, GlobalKind, nodes_reached};
+use llrm_mir::module::{Function, GlobalKind, MetadataId, MetadataNode, MetadataOperand};
 use llrm_mir::passes::{Analyses, Left, Outer, PreservedAnalyses, Unit};
 use llrm_support::hash::HashMap;
 
@@ -190,10 +191,7 @@ fn key(
     }
     outer.cached_ref::<GlobalsModRefAnalysis>().map(|one| one.read_by(&named)).hash(&mut around);
     (outer.assume_declared(), outer.guard_declared()).hash(&mut around);
-    for id in nodes_reached(unit.metadata, unit.function.named_nodes()) {
-        let node = &unit.metadata[id.0 as usize];
-        (id, node.distinct, &node.operands).hash(&mut around);
-    }
+    unit.function.named_nodes().max().map(|last| nodes_to(outer, unit.metadata, last)).hash(&mut around);
     Some(Key {
         passes: passes.clone(),
         name: llrm_mir::passes::running_function(),
@@ -221,6 +219,62 @@ fn through_initializers(
         llrm_analysis::globalsaa::embedded_once(context, initializer, &mut seen, &mut more);
         open.extend(more.into_iter().filter(|one| named.insert(*one)));
     }
+}
+
+/// The module's metadata nodes from the first: a node made in a run is numbered
+/// after those there, so a body names none past its last.
+#[derive(Default)]
+struct Nodes {
+    /// The last node one up to this names, or this.
+    last: Vec<usize>,
+    /// A number for the nodes up to this.
+    number: Vec<u64>,
+}
+
+impl Nodes {
+    fn of(metadata: &[MetadataNode]) -> Self {
+        let mut nodes = Self::default();
+        let (mut hasher, mut last) = (llrm_mir::hash::Fx::default(), 0);
+        for (at, one) in metadata.iter().enumerate() {
+            (one.distinct, &one.operands).hash(&mut hasher);
+            let named = one
+                .operands
+                .iter()
+                .filter_map(
+                    |one| match one {
+                        MetadataOperand::Node(id) => Some(id.0 as usize),
+                        _ => None,
+                    },
+                );
+            last = named.chain([at, last]).max().unwrap_or(at);
+            nodes.last.push(last);
+            nodes.number.push(hasher.finish());
+        }
+        nodes
+    }
+
+    /// A number for the nodes up to `id` and all they name; none for a node
+    /// that is not there.
+    fn to(
+        &self,
+        id: MetadataId,
+    ) -> Option<u64> {
+        let mut at = id.0 as usize;
+        while *self.last.get(at)? > at {
+            at = self.last[at];
+        }
+        Some(self.number[at])
+    }
+}
+
+/// [`Nodes::to`] of `metadata`, whose numbers are made once per proxy.
+fn nodes_to(
+    outer: &Outer,
+    metadata: &[MetadataNode],
+    id: MetadataId,
+) -> Option<u64> {
+    let held = outer.memo(0, || Nodes::of(metadata));
+    if held.number.len() == metadata.len() { held.to(id) } else { Nodes::of(metadata).to(id) }
 }
 
 impl Runs {
