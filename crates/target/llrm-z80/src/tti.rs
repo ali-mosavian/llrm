@@ -627,21 +627,6 @@ impl Tti for Z80Tti {
         true
     }
 
-    /// A loop whose bound the call's constants fix unrolls and folds in the
-    /// copy, which the call's latency does not show (loop_fusion -O3 39,020
-    /// T became 299,430 T without it). DEVIATE Z80-RATE (owner z80, exit
-    /// 2027-01-14): the rate sees the call's latency and no other gain of a
-    /// copy. Two cells stay net worse at 1 B = 3 T: loop_fusion -O2
-    /// (`clear` kept as 11 calls, +40,010 T for -869 B; the copies would
-    /// meet the overwriting loops) and memmove_overlap -O3 (`fill` kept, +718 T
-    /// for -100 B; the estimate saves 57 clocks, the copies fold more).
-    /// Renewed 2026-12-15 on loop_fusion -O3 39,020 T against 299,430 T without
-    /// it (first recorded in #8119, 2026-11-08); re-measure by 2027-01-07,
-    /// owner z80.
-    fn inline_hints_known_loop_bound(&self) -> bool {
-        true
-    }
-
     fn inline_trial_keeps_shrinking_copy(&self) -> bool {
         true
     }

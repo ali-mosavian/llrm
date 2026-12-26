@@ -1,15 +1,12 @@
 //! The -O1 choice between allocations is priced on what is emitted.
 
-use llrm_z80::compile::text;
+use llrm_z80::compile::{effective, module_priced};
 use llrm_z80::driver::{Level, Request};
-use llrm_z80::expand::{Line, price};
 
-fn priced(level: Level) -> (u32, u32) {
+fn priced(level: Level) -> (u32, u64) {
     let ir = include_str!("data/o1_two_stores_loop.ll");
-    let out = text(ir, "clear", 0, &Request::new(level)).unwrap_or_else(|why| panic!("{why}"));
-    let lines: Vec<Line> =
-        out.lines().filter(|one| one.starts_with('\t')).map(|one| Line::Inst(one.trim().to_owned())).collect();
-    price(&lines)
+    let chosen = effective(ir, &Request::new(level)).expect("chooses");
+    module_priced(ir, &chosen).expect("prices")
 }
 
 /// Priced before the printer's peepholes, `clear` -O1 (two stores of a counter

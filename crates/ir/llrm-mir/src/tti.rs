@@ -1542,14 +1542,6 @@ pub trait Tti {
         0
     }
 
-    /// Whether a speed caller's inline that gives a loop of the callee a
-    /// constant trip count is exempt from the byte rate: the copy unrolls
-    /// and folds, which the call's latency does not show. No pin
-    /// counterpart (the pin's InlineCost only adds `LoopPenalty` per loop).
-    fn inline_hints_known_loop_bound(&self) -> bool {
-        false
-    }
-
     /// DEVIATE OB1 (`unrollbound.rs`): the most trips the unroller takes from
     /// the size of the object a loop's accesses run through, as a bound it
     /// unrolls completely by; none: the pin's bound alone.
@@ -2619,6 +2611,16 @@ pub trait Tti {
         false
     }
 
+    /// DEVIATE LFTR-SPARE (owner 6502, exit 2027-03-13): an exit test already
+    /// `==` or `!=` moves off a counter nothing else reads to another counter
+    /// of the loop, and the first dies. The pin leaves such a test.
+    fn lftr_spares_a_counter(
+        &self,
+        _for_size: bool,
+    ) -> bool {
+        false
+    }
+
     /// DEVIATE LSR-COND-STEP: extra `add_rec_cost` of an addrec register rated
     /// for an address use that does not run every trip. The pin charges a
     /// register one step however often its uses run; here the step is paid
@@ -2641,7 +2643,8 @@ pub trait Tti {
     /// llvm-mos's `TargetTransformInfo::allowIllegalIntegerIV` (not in the
     /// pin): a loop counter of a width the datalayout does not hold is
     /// still a counter `IndVarSimplify` may rewrite the exit test on
-    /// (`findLoopCounter`'s `isLegalInteger` check is skipped).
+    /// (`findLoopCounter`'s `isLegalInteger` check is skipped). The users of
+    /// its extensions are simplified first, while the test bounds it.
     /// [llvm-mos](https://github.com/llvm-mos/llvm-mos/blob/a40207a371b6/llvm/lib/Target/MOS/MOSTargetTransformInfo.h#L47)
     fn allow_illegal_integer_iv(&self) -> bool {
         false
