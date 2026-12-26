@@ -4,33 +4,33 @@ target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"
 
 ; Function Attrs: noinline nounwind
 define dso_local i32 @until_bit(i32 noundef %0, i32 noundef %1) #0 {
-  %3 = alloca i32, align 2
-  %4 = alloca i32, align 2
-  %5 = alloca i32, align 2
-  store i32 %0, ptr %3, align 2, !tbaa !7
-  store i32 %1, ptr %4, align 2, !tbaa !7
+  %3 = alloca i32, align 1
+  %4 = alloca i32, align 1
+  %5 = alloca i32, align 1
+  store i32 %0, ptr %3, align 1, !tbaa !7
+  store i32 %1, ptr %4, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(ptr %5) #2
-  %6 = load i32, ptr %4, align 2, !tbaa !7
+  %6 = load i32, ptr %4, align 1, !tbaa !7
   %7 = shl i32 1, %6
-  store i32 %7, ptr %5, align 2, !tbaa !7
+  store i32 %7, ptr %5, align 1, !tbaa !7
   br label %8
 
 8:                                                ; preds = %14, %2
-  %9 = load i32, ptr %3, align 2, !tbaa !7
-  %10 = load i32, ptr %5, align 2, !tbaa !7
+  %9 = load i32, ptr %3, align 1, !tbaa !7
+  %10 = load i32, ptr %5, align 1, !tbaa !7
   %11 = and i32 %9, %10
   %12 = icmp ne i32 %11, 0
   %13 = xor i1 %12, true
   br i1 %13, label %14, label %17
 
 14:                                               ; preds = %8
-  %15 = load i32, ptr %3, align 2, !tbaa !7
+  %15 = load i32, ptr %3, align 1, !tbaa !7
   %16 = shl i32 %15, 1
-  store i32 %16, ptr %3, align 2, !tbaa !7
+  store i32 %16, ptr %3, align 1, !tbaa !7
   br label %8, !llvm.loop !9
 
 17:                                               ; preds = %8
-  %18 = load i32, ptr %3, align 2, !tbaa !7
+  %18 = load i32, ptr %3, align 1, !tbaa !7
   call void @llvm.lifetime.end.p0(ptr %5) #2
   ret i32 %18
 }

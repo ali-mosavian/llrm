@@ -3,25 +3,25 @@ target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"
 target triple = "msp430"
 
 define dso_local zeroext i8 @schr(ptr noundef %0, i8 noundef zeroext %1) #0 {
-  %3 = alloca ptr, align 2
+  %3 = alloca ptr, align 1
   %4 = alloca i8, align 1
-  %5 = alloca ptr, align 2
-  store ptr %0, ptr %3, align 2, !tbaa !2
+  %5 = alloca ptr, align 1
+  store ptr %0, ptr %3, align 1, !tbaa !2
   store i8 %1, ptr %4, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(i64 2, ptr %5) #2
-  %6 = load ptr, ptr %3, align 2, !tbaa !2
-  store ptr %6, ptr %5, align 2, !tbaa !2
+  %6 = load ptr, ptr %3, align 1, !tbaa !2
+  store ptr %6, ptr %5, align 1, !tbaa !2
   br label %7
 
 7:                                                ; preds = %21, %2
-  %8 = load ptr, ptr %5, align 2, !tbaa !2
+  %8 = load ptr, ptr %5, align 1, !tbaa !2
   %9 = load i8, ptr %8, align 1, !tbaa !7
   %10 = zext i8 %9 to i16
   %11 = icmp ne i16 %10, 0
   br i1 %11, label %12, label %19
 
 12:                                               ; preds = %7
-  %13 = load ptr, ptr %5, align 2, !tbaa !2
+  %13 = load ptr, ptr %5, align 1, !tbaa !2
   %14 = load i8, ptr %13, align 1, !tbaa !7
   %15 = zext i8 %14 to i16
   %16 = load i8, ptr %4, align 1, !tbaa !7
@@ -34,21 +34,21 @@ define dso_local zeroext i8 @schr(ptr noundef %0, i8 noundef zeroext %1) #0 {
   br i1 %20, label %21, label %24
 
 21:                                               ; preds = %19
-  %22 = load ptr, ptr %5, align 2, !tbaa !2
+  %22 = load ptr, ptr %5, align 1, !tbaa !2
   %23 = getelementptr inbounds nuw i8, ptr %22, i32 1
-  store ptr %23, ptr %5, align 2, !tbaa !2
+  store ptr %23, ptr %5, align 1, !tbaa !2
   br label %7, !llvm.loop !8
 
 24:                                               ; preds = %19
-  %25 = load ptr, ptr %5, align 2, !tbaa !2
+  %25 = load ptr, ptr %5, align 1, !tbaa !2
   %26 = load i8, ptr %25, align 1, !tbaa !7
   %27 = zext i8 %26 to i16
   %28 = icmp ne i16 %27, 0
   br i1 %28, label %29, label %35
 
 29:                                               ; preds = %24
-  %30 = load ptr, ptr %5, align 2, !tbaa !2
-  %31 = load ptr, ptr %3, align 2, !tbaa !2
+  %30 = load ptr, ptr %5, align 1, !tbaa !2
+  %31 = load ptr, ptr %3, align 1, !tbaa !2
   %32 = ptrtoint ptr %30 to i16
   %33 = ptrtoint ptr %31 to i16
   %34 = sub i16 %32, %33

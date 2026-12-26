@@ -5,9 +5,9 @@ target triple = "msp430"
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @f() local_unnamed_addr #0 {
-  %1 = alloca i16, align 2
+  %1 = alloca i16, align 1
   call void @llvm.lifetime.start.p0(ptr nonnull %1)
-  store volatile i16 7, ptr %1, align 2, !tbaa !7
+  store volatile i16 7, ptr %1, align 1, !tbaa !7
   br label %3
 
 2:                                                ; preds = %15
@@ -38,7 +38,7 @@ define dso_local i16 @f() local_unnamed_addr #0 {
 15:                                               ; preds = %3, %9, %11
   %16 = phi i16 [ %14, %11 ], [ %10, %9 ], [ %6, %3 ]
   %17 = udiv i16 %16, 7
-  %18 = load volatile i16, ptr %1, align 2, !tbaa !7
+  %18 = load volatile i16, ptr %1, align 1, !tbaa !7
   %19 = urem i16 %16, %18
   %20 = add i16 %17, %5
   %21 = add i16 %20, %19

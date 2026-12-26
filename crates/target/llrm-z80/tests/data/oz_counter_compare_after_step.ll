@@ -5,8 +5,8 @@ target triple = "msp430"
 
 ; Function Attrs: minsize noinline nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  store i16 0, ptr %1, align 1
   %2 = call i32 @c() #3
   call void @report(i32 noundef %2) #3
   ret i16 0
@@ -17,96 +17,96 @@ declare dso_local void @report(i32 noundef) #1
 
 ; Function Attrs: minsize noinline nounwind optsize
 define internal i32 @c() #0 {
-  %1 = alloca i16, align 2
-  %2 = alloca i16, align 2
-  %3 = alloca i16, align 2
-  %4 = alloca i16, align 2
-  %5 = alloca i32, align 2
-  %6 = alloca i32, align 2
-  %7 = alloca i16, align 2
+  %1 = alloca i16, align 1
+  %2 = alloca i16, align 1
+  %3 = alloca i16, align 1
+  %4 = alloca i16, align 1
+  %5 = alloca i32, align 1
+  %6 = alloca i32, align 1
+  %7 = alloca i16, align 1
   call void @llvm.lifetime.start.p0(ptr %1) #4
-  store volatile i16 3, ptr %1, align 2, !tbaa !7
+  store volatile i16 3, ptr %1, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(ptr %2) #4
   call void @llvm.lifetime.start.p0(ptr %3) #4
   call void @llvm.lifetime.start.p0(ptr %4) #4
   call void @llvm.lifetime.start.p0(ptr %5) #4
-  store i32 0, ptr %5, align 2, !tbaa !9
+  store i32 0, ptr %5, align 1, !tbaa !9
   call void @llvm.lifetime.start.p0(ptr %6) #4
-  store i32 0, ptr %6, align 2, !tbaa !9
+  store i32 0, ptr %6, align 1, !tbaa !9
   br label %8
 
 8:                                                ; preds = %90, %0
-  %9 = load i32, ptr %6, align 2, !tbaa !9
+  %9 = load i32, ptr %6, align 1, !tbaa !9
   %10 = icmp slt i32 %9, 12
   br i1 %10, label %11, label %93
 
 11:                                               ; preds = %8
   call void @llvm.lifetime.start.p0(ptr %7) #4
-  store i16 16383, ptr %7, align 2, !tbaa !7
-  %12 = load i32, ptr %6, align 2, !tbaa !9
+  store i16 16383, ptr %7, align 1, !tbaa !7
+  %12 = load i32, ptr %6, align 1, !tbaa !9
   %13 = icmp slt i32 %12, 2
   br i1 %13, label %14, label %16
 
 14:                                               ; preds = %11
-  %15 = load i32, ptr %6, align 2, !tbaa !9
+  %15 = load i32, ptr %6, align 1, !tbaa !9
   br label %68
 
 16:                                               ; preds = %11
-  %17 = load i32, ptr %6, align 2, !tbaa !9
+  %17 = load i32, ptr %6, align 1, !tbaa !9
   %18 = icmp slt i32 %17, 4
   br i1 %18, label %19, label %25
 
 19:                                               ; preds = %16
-  %20 = load i16, ptr %7, align 2, !tbaa !7
+  %20 = load i16, ptr %7, align 1, !tbaa !7
   %21 = sext i16 %20 to i32
-  %22 = load i32, ptr %6, align 2, !tbaa !9
+  %22 = load i32, ptr %6, align 1, !tbaa !9
   %23 = sub nsw i32 %22, 2
   %24 = sub nsw i32 %21, %23
   br label %66
 
 25:                                               ; preds = %16
-  %26 = load i32, ptr %6, align 2, !tbaa !9
+  %26 = load i32, ptr %6, align 1, !tbaa !9
   %27 = icmp slt i32 %26, 6
   br i1 %27, label %28, label %32
 
 28:                                               ; preds = %25
-  %29 = load i32, ptr %6, align 2, !tbaa !9
+  %29 = load i32, ptr %6, align 1, !tbaa !9
   %30 = sub nsw i32 %29, 5
   %31 = add nsw i32 3, %30
   br label %64
 
 32:                                               ; preds = %25
-  %33 = load i32, ptr %6, align 2, !tbaa !9
+  %33 = load i32, ptr %6, align 1, !tbaa !9
   %34 = icmp slt i32 %33, 8
   br i1 %34, label %35, label %43
 
 35:                                               ; preds = %32
-  %36 = load i16, ptr %7, align 2, !tbaa !7
+  %36 = load i16, ptr %7, align 1, !tbaa !7
   %37 = sdiv i16 %36, 3
   %38 = mul nsw i16 %37, 3
   %39 = sext i16 %38 to i32
-  %40 = load i32, ptr %6, align 2, !tbaa !9
+  %40 = load i32, ptr %6, align 1, !tbaa !9
   %41 = sub nsw i32 %40, 6
   %42 = sub nsw i32 %39, %41
   br label %62
 
 43:                                               ; preds = %32
-  %44 = load i32, ptr %6, align 2, !tbaa !9
+  %44 = load i32, ptr %6, align 1, !tbaa !9
   %45 = icmp slt i32 %44, 10
   br i1 %45, label %46, label %54
 
 46:                                               ; preds = %43
-  %47 = load i16, ptr %7, align 2, !tbaa !7
+  %47 = load i16, ptr %7, align 1, !tbaa !7
   %48 = sub nsw i16 %47, 3
   %49 = sext i16 %48 to i32
-  %50 = load i32, ptr %6, align 2, !tbaa !9
+  %50 = load i32, ptr %6, align 1, !tbaa !9
   %51 = sub nsw i32 %50, 8
   %52 = add nsw i32 %49, %51
   %53 = trunc i32 %52 to i16
   br label %59
 
 54:                                               ; preds = %43
-  %55 = load i32, ptr %6, align 2, !tbaa !9
+  %55 = load i32, ptr %6, align 1, !tbaa !9
   %56 = sub nsw i32 %55, 10
   %57 = sub nsw i32 6, %56
   %58 = trunc i32 %57 to i16
@@ -132,32 +132,32 @@ define internal i32 @c() #0 {
 68:                                               ; preds = %66, %14
   %69 = phi i32 [ %15, %14 ], [ %67, %66 ]
   %70 = trunc i32 %69 to i16
-  store i16 %70, ptr %2, align 2, !tbaa !7
-  %71 = load i16, ptr %2, align 2, !tbaa !7
+  store i16 %70, ptr %2, align 1, !tbaa !7
+  %71 = load i16, ptr %2, align 1, !tbaa !7
   %72 = sdiv i16 %71, 3
-  store i16 %72, ptr %3, align 2, !tbaa !7
-  %73 = load i16, ptr %2, align 2, !tbaa !7
+  store i16 %72, ptr %3, align 1, !tbaa !7
+  %73 = load i16, ptr %2, align 1, !tbaa !7
   %74 = srem i16 %73, 3
-  store i16 %74, ptr %4, align 2, !tbaa !7
-  %75 = load i16, ptr %3, align 2, !tbaa !7
-  %76 = load i16, ptr %2, align 2, !tbaa !7
-  %77 = load volatile i16, ptr %1, align 2, !tbaa !7
+  store i16 %74, ptr %4, align 1, !tbaa !7
+  %75 = load i16, ptr %3, align 1, !tbaa !7
+  %76 = load i16, ptr %2, align 1, !tbaa !7
+  %77 = load volatile i16, ptr %1, align 1, !tbaa !7
   %78 = sdiv i16 %76, %77
   %79 = icmp ne i16 %75, %78
   br i1 %79, label %86, label %80
 
 80:                                               ; preds = %68
-  %81 = load i16, ptr %4, align 2, !tbaa !7
-  %82 = load i16, ptr %2, align 2, !tbaa !7
-  %83 = load volatile i16, ptr %1, align 2, !tbaa !7
+  %81 = load i16, ptr %4, align 1, !tbaa !7
+  %82 = load i16, ptr %2, align 1, !tbaa !7
+  %83 = load volatile i16, ptr %1, align 1, !tbaa !7
   %84 = srem i16 %82, %83
   %85 = icmp ne i16 %81, %84
   br i1 %85, label %86, label %89
 
 86:                                               ; preds = %80, %68
-  %87 = load i32, ptr %5, align 2, !tbaa !9
+  %87 = load i32, ptr %5, align 1, !tbaa !9
   %88 = add nsw i32 %87, 1
-  store i32 %88, ptr %5, align 2, !tbaa !9
+  store i32 %88, ptr %5, align 1, !tbaa !9
   br label %89
 
 89:                                               ; preds = %86, %80
@@ -165,13 +165,13 @@ define internal i32 @c() #0 {
   br label %90
 
 90:                                               ; preds = %89
-  %91 = load i32, ptr %6, align 2, !tbaa !9
+  %91 = load i32, ptr %6, align 1, !tbaa !9
   %92 = add nsw i32 %91, 1
-  store i32 %92, ptr %6, align 2, !tbaa !9
+  store i32 %92, ptr %6, align 1, !tbaa !9
   br label %8, !llvm.loop !11
 
 93:                                               ; preds = %8
-  %94 = load i32, ptr %5, align 2, !tbaa !9
+  %94 = load i32, ptr %5, align 1, !tbaa !9
   call void @llvm.lifetime.end.p0(ptr %6) #4
   call void @llvm.lifetime.end.p0(ptr %5) #4
   call void @llvm.lifetime.end.p0(ptr %4) #4

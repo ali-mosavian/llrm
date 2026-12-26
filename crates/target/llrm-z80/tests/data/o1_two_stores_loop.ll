@@ -3,38 +3,38 @@ target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"
 source_filename = "u_clear.c"
 target triple = "msp430"
 
-@a = dso_local global [64 x i16] zeroinitializer, align 2
-@b = dso_local global [64 x i16] zeroinitializer, align 2
+@a = dso_local global [64 x i16] zeroinitializer, align 1
+@b = dso_local global [64 x i16] zeroinitializer, align 1
 
 ; Function Attrs: nounwind
 define dso_local void @clear() #0 {
-  %1 = alloca i16, align 2
+  %1 = alloca i16, align 1
   call void @llvm.lifetime.start.p0(ptr %1) #2
-  store i16 0, ptr %1, align 2, !tbaa !7
+  store i16 0, ptr %1, align 1, !tbaa !7
   br label %2
 
 2:                                                ; preds = %14, %0
-  %3 = load i16, ptr %1, align 2, !tbaa !7
+  %3 = load i16, ptr %1, align 1, !tbaa !7
   %4 = icmp slt i16 %3, 64
   br i1 %4, label %5, label %17
 
 5:                                                ; preds = %2
-  %6 = load i16, ptr %1, align 2, !tbaa !7
+  %6 = load i16, ptr %1, align 1, !tbaa !7
   %7 = add nsw i16 100, %6
-  %8 = load i16, ptr %1, align 2, !tbaa !7
+  %8 = load i16, ptr %1, align 1, !tbaa !7
   %9 = getelementptr inbounds [64 x i16], ptr @a, i16 0, i16 %8
-  store i16 %7, ptr %9, align 2, !tbaa !7
-  %10 = load i16, ptr %1, align 2, !tbaa !7
+  store i16 %7, ptr %9, align 1, !tbaa !7
+  %10 = load i16, ptr %1, align 1, !tbaa !7
   %11 = add nsw i16 200, %10
-  %12 = load i16, ptr %1, align 2, !tbaa !7
+  %12 = load i16, ptr %1, align 1, !tbaa !7
   %13 = getelementptr inbounds [64 x i16], ptr @b, i16 0, i16 %12
-  store i16 %11, ptr %13, align 2, !tbaa !7
+  store i16 %11, ptr %13, align 1, !tbaa !7
   br label %14
 
 14:                                               ; preds = %5
-  %15 = load i16, ptr %1, align 2, !tbaa !7
+  %15 = load i16, ptr %1, align 1, !tbaa !7
   %16 = add nsw i16 %15, 1
-  store i16 %16, ptr %1, align 2, !tbaa !7
+  store i16 %16, ptr %1, align 1, !tbaa !7
   br label %2, !llvm.loop !9
 
 17:                                               ; preds = %2

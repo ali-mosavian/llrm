@@ -1,10 +1,11 @@
 # The targets of tools/byte_ratchet.py: a target joins with a table here and a first `--update`.
-# Placeholders: {root} {clang} (the pin's) {compiler} (from LLRM_BIN) {level} {source} (relative to the root) {work}.
+# Placeholders: {root} {clang} (the pin's, or the patched build of it the table's `clang` names) {compiler} (from LLRM_BIN) {level} {source} (relative to the root) {work}.
 # `bytes_pattern`: every match in the `sized` file is a number of code bytes in base `radix`; they are summed.
 
 [z80]
 compiler = "llrm-z80-llc"
 needs = ["sdasz80", "sdldz80", "prlimit"]
+clang = "m68k"
 corpus = ["tests/run/c/*.c", "bench/*/*.c"]
 corpus_target = "z80-sdcc"
 levels = { O1 = "1", O2 = "2", O3 = "3", Os = "s" }
