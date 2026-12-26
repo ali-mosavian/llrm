@@ -723,6 +723,33 @@ impl LoopInfo<BlockId> {
         }
     }
 
+    /// `LoopInfo::erase`
+    /// ([LoopInfo.cpp:950](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Analysis/LoopInfo.cpp#L950)),
+    /// of a top-level loop that holds none: its blocks are in no loop. The
+    /// loops after it are numbered down, their order kept.
+    pub fn erase(
+        &mut self,
+        loop_id: LoopId,
+    ) {
+        let data = &self.loops[loop_id.0 as usize];
+        assert!(data.parent.is_none() && data.sub_loops.is_empty(), "a loop in a nest");
+        let blocks = self.layout[data.start as usize..(data.start + data.len) as usize].to_vec();
+        self.remove_blocks_from_loop(loop_id, &blocks);
+        self.loops.remove(loop_id.0 as usize);
+        self.top_level.retain(|&one| one != loop_id);
+        let down = |one: &mut LoopId| one.0 -= u32::from(one.0 > loop_id.0);
+        self.top_level.iter_mut().for_each(down);
+        for one in &mut self.loops {
+            one.parent.iter_mut().for_each(down);
+            one.sub_loops.iter_mut().for_each(down);
+            // Asked of the graph with the loop in it.
+            one.simple.set(None);
+        }
+        for one in self.bb_map.iter_mut().filter(|one| **one != NONE) {
+            *one -= u32::from(*one > loop_id.0);
+        }
+    }
+
     /// `Loop::addBasicBlockToLoop` for one block.
     pub fn add_basic_block_to_loop(
         &mut self,
