@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/reuse.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/reuse.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/reuse.rs sha256:78433733525c8fffd850c4e190c823766a75d62f1f7b7213d77c923f6ba73db7 -->
+<!-- src: crates/opt/llrm-transforms/src/reuse.rs sha256:99b7498b4e0c7c20e36e597047eabbd80bcb4833717636d52c34444d8a19620b -->
 
 # reuse
 
@@ -19,6 +19,7 @@ earlier build, not made again, where all it reads is the same:
   among them, each by its id and name; the metadata nodes;
 - each trial switch the run read (`trial::Settings`): a run that never asked
   for a switch is the same under either setting;
+- each loop it asked the trial about, and the answer (`trial::left_out`);
 - each name it asked the module for, and the answer (`Declared::answers`).
 
 What a run left besides the body is left again: the globals and nodes it

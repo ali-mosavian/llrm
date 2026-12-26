@@ -1282,15 +1282,6 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-OUTER-SIZE: whether `reduces_outer_multiply` also holds at
-    /// -Os. A multiply that is a runtime call costs its setup and the routine's
-    /// bytes at each use; the counter stepped by the multiplier costs one add
-    /// and a cell pair. false: the pin's, which leaves a loop with a subloop
-    /// alone.
-    fn reduces_outer_multiply_at_size(&self) -> bool {
-        false
-    }
-
     /// `getJumpConditionMergingParams`: the budget for keeping the compares
     /// of a branch on `a && b` or `a || b` one condition. Split always, where
     /// the target says nothing.
@@ -3917,13 +3908,10 @@ pub trait Tti {
     /// on every target (`foldICmpDivConstant`). DEVIATE ICMPDIV-1 (owner 6502,
     /// exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24):
     /// where a divide is a library call, the fold keeps the dividend live
-    /// across it beside the quotient the loop carries. Measured 2026-12-01
-    /// against the pin's value by a switch (81 programs, 6502 product link,
-    /// llc 0d2de4a353): only idioms differs; the pin is 7 B smaller at
-    /// -O1/-Os (bytes decide, so the pin wins there) and slower by
-    /// 24, 2,533 and 102,733 clk at -O1, -O2, -Os: at -O2 the deviation wins
-    /// on clocks + 3 B by about 2,500. Exit: the fold is level-gated to the
-    /// pin's at -O1/-Os, or the pin ties idioms at -O1.
+    /// across it beside the quotient the loop carries. Measured 2026-12-26
+    /// against the pin's value, 6502, 169 programs and 81 kernels: k_itoa is
+    /// 13 to 17 B larger with the pin's, idioms 4 to 7 B smaller, no other
+    /// changes. Exit: the pin's value no larger on k_itoa.
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp#L2857)
     fn keeps_icmp_of_shared_division(&self) -> bool {
         false
