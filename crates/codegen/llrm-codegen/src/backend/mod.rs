@@ -180,6 +180,7 @@ pub mod fpcopyprop;
 pub mod fpregs;
 pub mod fpstack;
 pub mod frame;
+pub mod framed;
 pub mod framefree;
 pub mod framelowering;
 pub mod frameobjects;
