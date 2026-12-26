@@ -107,7 +107,6 @@
 //! # See also
 //! LLVM `IndVarSimplify.cpp`. Tests: `indvars_tests.rs`.
 
-use llrm_analysis::cfg;
 use llrm_analysis::scev::analysis::{ScevSession, Scevs};
 use llrm_mir::passes::{self, Analyses, FunctionPass, PreservedAnalyses};
 use llrm_mir::tti::InvariantSink;
@@ -326,17 +325,18 @@ impl FunctionPass for IndVars {
         // width, which TruncInstCombine does not reach.
         let cycled = crate::narrowcycle::enabled()
             && crate::narrowcycle::narrowed(unit.context, unit.layout, unit.function, &outer);
-        // The body's loops, the manager's: this pass keeps the tree and loops,
-        // so the shape stands from one run to the next of the loop passes.
-        let shape = analyses.get::<cfg::Shape>(unit.context, unit.layout, unit.function);
-        let loops = &shape.loops;
-        let sunk = crate::exitsink::sunk(unit.function, loops);
+        let sunk = crate::exitsink::sunk(unit.function, session.loops());
         // `sinkUnusedInvariants`, the last step of the pin's run; a target may
         // guard it or opt out (`Tti::invariant_sink`).
         let policy = outer.target().tti().map_or(InvariantSink::Never, |tti| tti.invariant_sink(self.size));
-        let sunk =
-            crate::invariantsink::sunk(unit.context, outer.callees(), &outer.globals, unit.function, loops, policy)
-                || sunk;
+        let sunk = crate::invariantsink::sunk(
+            unit.context,
+            outer.callees(),
+            &outer.globals,
+            unit.function,
+            session.loops(),
+            policy,
+        ) || sunk;
         // The pin deletes what an edit stopped reading as it goes; a sweep of
         // the function (0.8 M Ir on d_faces' largest body) found the same.
         let dead = (floats

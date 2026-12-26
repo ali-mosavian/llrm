@@ -54,7 +54,7 @@ fn sunk_under(
     let context = module.context.clone();
     let globals = module.globals.clone();
     let function: &mut Function = f(module);
-    let loops = llrm_analysis::cfg::loops_of(function);
+    let loops = llrm_mir::loopinfo::LoopInfo::analyze(function, || llrm_mir::domtree::DomTree::of(function));
     sunk_with(&context, &Callees::default(), &globals, function, &loops, policy)
 }
 

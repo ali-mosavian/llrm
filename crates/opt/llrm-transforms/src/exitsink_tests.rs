@@ -33,7 +33,7 @@ b2:
 
 /// `function` sunk, its loops found for it.
 fn sunk(function: &mut Function) -> bool {
-    let loops = llrm_analysis::cfg::loops_of(function);
+    let loops = llrm_mir::loopinfo::LoopInfo::analyze(function, || llrm_mir::domtree::DomTree::of(function));
     sunk_with(function, &loops)
 }
 

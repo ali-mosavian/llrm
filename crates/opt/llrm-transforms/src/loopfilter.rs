@@ -108,6 +108,11 @@ pub fn headers_in_preorder(loops: &LoopInfo) -> Vec<BlockId> {
     in_scope(loops, LoopInfo::get_loops_in_preorder)
 }
 
+/// The loops of [`headers`].
+pub fn in_visit_order(loops: &LoopInfo) -> Vec<llrm_mir::loopinfo::Loop<'_>> {
+    headers(loops).into_iter().map(|header| loops.get_loop_for(header).expect("a loop's header")).collect()
+}
+
 /// The headers `every` lists that are in the scope. A scope of one loop, a run
 /// of the loop pass manager, lists no other: it runs once for each loop of the
 /// function.
