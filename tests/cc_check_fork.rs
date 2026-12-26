@@ -7,7 +7,13 @@ use std::process::Command;
 fn run(fork: Option<&str>) -> (i32, String) {
     let root = env!("CARGO_MANIFEST_DIR");
     let mut command = Command::new("sh");
-    command.arg(format!("{root}/tools/cc_check.sh")).env("LLRM_CC_TARGET", "x86_32-wat").env_remove("LLRM_CLANG_M16");
+    // cc_check.sh refuses any `LLRM_*` switch it is not told of (`ab_env.sh`),
+    // before it looks at the fork: `.cargo/config.toml`'s `LLRM_VERIFY=1` hid
+    // the line under test.
+    for (key, _) in std::env::vars_os().filter(|(key, _)| key.to_string_lossy().starts_with("LLRM_")) {
+        command.env_remove(key);
+    }
+    command.arg(format!("{root}/tools/cc_check.sh")).env("LLRM_CC_TARGET", "x86_32-wat");
     if let Some(fork) = fork {
         command.env("LLRM_CLANG_M16", fork);
     }
@@ -19,7 +25,9 @@ fn run(fork: Option<&str>) -> (i32, String) {
 fn an_unset_fork_clang_is_one_clear_line_not_link_errors() {
     let (code, error) = run(None);
     assert_eq!(code, 2, "{error}");
-    assert!(error.contains("needs LLRM_CLANG_M16") && error.lines().count() == 1, "{error}");
+    // `ab_env.sh` first echoes each tool variable it was given, one line each.
+    let said: Vec<_> = error.lines().filter(|line| !line.starts_with("ab_env: env: ")).collect();
+    assert!(error.contains("needs LLRM_CLANG_M16") && said.len() == 1, "{error}");
 }
 
 #[test]
