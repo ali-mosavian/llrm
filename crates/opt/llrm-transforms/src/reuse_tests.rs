@@ -111,6 +111,27 @@ fn a_function_that_changed_is_run_again_and_no_other() {
     assert_only_the_leaf_ran(base, again);
 }
 
+/// A trial that marked a loop of one function added a node to the module's
+/// metadata, and every function was run again: 124 of the 848 runs made in an
+/// x86-32 -Os compile of one C module gave what an earlier one had.
+#[test]
+fn a_node_another_function_names_does_not_run_a_body_again() {
+    let marked = module("  %r = add i16 %x, 1, !note !0\n  ret i16 %r\n") + "\n!0 = !{!\"marked\"}\n";
+    let (base, again) = after(&module(PLAIN), &marked);
+    assert_only_the_leaf_ran(base, again);
+}
+
+/// The branch weights a body names are read through its node.
+#[test]
+fn a_body_is_run_again_where_a_node_it_names_changed() {
+    let weighed = |weight: u32| {
+        module(PLAIN).replace("label %b2, label %b3", "label %b2, label %b3, !prof !0")
+            + &format!("\n!0 = !{{!\"branch_weights\", i32 {weight}, i32 1}}\n")
+    };
+    let (base, again) = after(&weighed(1), &weighed(2000));
+    assert_only_the_leaf_ran(base, again);
+}
+
 /// `@caller`'s text is the same, and the leaf it calls now writes the cell it
 /// loads after the call: taken from the first build, the load was 5.
 #[test]

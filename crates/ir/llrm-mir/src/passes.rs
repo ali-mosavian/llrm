@@ -264,6 +264,8 @@ pub struct Left {
     /// The global the next declaration was to be.
     next: u32,
     pending: Vec<Pending>,
+    /// The node the next one made was to be.
+    first_node: u32,
     nodes: Vec<crate::module::MetadataNode>,
     special: std::collections::BTreeMap<crate::module::MetadataId, crate::module::Special>,
     raised: Vec<(GlobalId, u64, bool)>,
@@ -445,14 +447,13 @@ impl Declared {
         self.pending.is_empty() && self.nodes.is_empty() && self.raised.is_empty()
     }
 
-    /// What the run since [`Declared::begin`] asked and left, before `place`:
-    /// the module's metadata nodes, which number the ones made, are the
-    /// caller's to compare.
+    /// What the run since [`Declared::begin`] asked and left, before `place`.
     pub fn left(&self) -> Left {
         Left {
             asked: self.asked.clone(),
             next: self.next - self.pending.len() as u32,
             pending: self.pending.clone(),
+            first_node: self.first_node,
             nodes: self.nodes.clone(),
             special: self.special.clone(),
             raised: self.raised.clone(),
@@ -466,6 +467,7 @@ impl Declared {
         left: &Left,
     ) -> bool {
         (left.pending.is_empty() || left.next == self.next)
+            && (left.nodes.is_empty() || left.first_node == self.first_node)
             && left.asked.iter().all(|one| match one {
                 Asked::Name(name, was) => self.names().get(name).copied() == *was,
                 Asked::Prefix(prefix, was) => self.names().keys().any(|name| name.starts_with(prefix)) == *was,

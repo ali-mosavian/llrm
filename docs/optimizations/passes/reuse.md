@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/reuse.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/reuse.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/reuse.rs sha256:99b7498b4e0c7c20e36e597047eabbd80bcb4833717636d52c34444d8a19620b -->
+<!-- src: crates/opt/llrm-transforms/src/reuse.rs sha256:ee2593de499af5b4aade0a63941f61e3ec843d64a4126fd84d7dc0fd55de7fe7 -->
 
 # reuse
 
@@ -16,7 +16,7 @@ earlier build, not made again, where all it reads is the same:
 - the module around it as `settled::slice` numbers it (each global the body
   names: its declaration, what a callee does to memory, its summary, what
   the globals' analyses hold), those named through a constant's initializer
-  among them, each by its id and name; the metadata nodes;
+  among them, each by its id and name; the metadata nodes the body reaches;
 - each trial switch the run read (`trial::Settings`): a run that never asked
   for a switch is the same under either setting;
 - each loop it asked the trial about, and the answer (`trial::left_out`);

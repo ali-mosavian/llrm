@@ -11,7 +11,7 @@
 //! - the module around it as `settled::slice` numbers it (each global the body
 //!   names: its declaration, what a callee does to memory, its summary, what
 //!   the globals' analyses hold), those named through a constant's initializer
-//!   among them, each by its id and name; the metadata nodes;
+//!   among them, each by its id and name; the metadata nodes the body reaches;
 //! - each trial switch the run read (`trial::Settings`): a run that never asked
 //!   for a switch is the same under either setting;
 //! - each loop it asked the trial about, and the answer (`trial::left_out`);
@@ -47,7 +47,7 @@ use std::rc::Rc;
 use llrm_analysis::manager::GlobalsModRefAnalysis;
 use llrm_mir::context::{ConstantId, Context, GlobalId};
 use llrm_mir::dense::IdSet;
-use llrm_mir::module::{Function, GlobalKind, MetadataNode};
+use llrm_mir::module::{Function, GlobalKind, nodes_reached};
 use llrm_mir::passes::{Analyses, Left, Outer, PreservedAnalyses, Unit};
 use llrm_support::hash::HashMap;
 
@@ -190,7 +190,10 @@ fn key(
     }
     outer.cached_ref::<GlobalsModRefAnalysis>().map(|one| one.read_by(&named)).hash(&mut around);
     (outer.assume_declared(), outer.guard_declared()).hash(&mut around);
-    nodes(outer, unit.metadata).hash(&mut around);
+    for id in nodes_reached(unit.metadata, unit.function.named_nodes()) {
+        let node = &unit.metadata[id.0 as usize];
+        (id, node.distinct, &node.operands).hash(&mut around);
+    }
     Some(Key {
         passes: passes.clone(),
         name: llrm_mir::passes::running_function(),
@@ -218,23 +221,6 @@ fn through_initializers(
         llrm_analysis::globalsaa::embedded_once(context, initializer, &mut seen, &mut more);
         open.extend(more.into_iter().filter(|one| named.insert(*one)));
     }
-}
-
-/// A number for the module's metadata, made once per proxy.
-fn nodes(
-    outer: &Outer,
-    metadata: &[MetadataNode],
-) -> u64 {
-    struct Nodes(usize, u64);
-    let number = || {
-        let mut hasher = llrm_mir::hash::Fx::default();
-        for one in metadata {
-            (one.distinct, &one.operands).hash(&mut hasher);
-        }
-        hasher.finish()
-    };
-    let held = outer.memo(0, || Nodes(metadata.len(), number()));
-    if held.0 == metadata.len() { held.1 } else { number() }
 }
 
 impl Runs {
