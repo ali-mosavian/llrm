@@ -1542,14 +1542,6 @@ pub trait Tti {
         0
     }
 
-    /// Whether a speed caller's inline that gives a loop of the callee a
-    /// constant trip count is exempt from the byte rate: the copy unrolls
-    /// and folds, which the call's latency does not show. No pin
-    /// counterpart (the pin's InlineCost only adds `LoopPenalty` per loop).
-    fn inline_hints_known_loop_bound(&self) -> bool {
-        false
-    }
-
     /// DEVIATE OB1 (`unrollbound.rs`): the most trips the unroller takes from
     /// the size of the object a loop's accesses run through, as a bound it
     /// unrolls completely by; none: the pin's bound alone.
@@ -2288,7 +2280,7 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-01-14): whether the
+    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-03-25): whether the
     /// driver compiles the module again under unroll variants at -O2 and
     /// -O3 (`llrm_transforms::trial::SpeedUnroll`), so the pass notes which of
     /// its decisions a variant would change.
@@ -2849,7 +2841,8 @@ pub trait Tti {
     /// (`lsr_generate`). False: `getExactSDiv`'s no-overflow check alone,
     /// as the pin has it. Shared, decided by oversight: arm64, 6502, z80
     /// and the x86 family (pending w9's A/B: its override to the pin hangs
-    /// on it) inherit true; wasm and m68k (odd half only) opt out. Exit:
+    /// on it) inherit true; wasm, m68k (odd half only) and z80 (even half
+    /// only) opt out. Exit:
     /// this default flips to the pin's (false) unless an inheriting target
     /// carries its own row. Measured 2026-12-24, each half off against on
     /// (`tests/run/c` and `bench`). LG1: 6502 -Os +42 B, -O2 +38 B; arm64 +8,
@@ -3984,14 +3977,13 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LU15 (owner z80, exit 2027-01-14: a baseline that prices the
+    /// DEVIATE LU15 (owner z80, exit 2027-03-25: a baseline that prices the
     /// loop as written): with `should_drop_lsr_solution_if_less_profitable`,
     /// a loop that has an address use keeps LSR's solution. The baseline
     /// rates every address as one pointer register, so a solution that adds
     /// the pointer beside a count always looks worse, and dropping it keeps
     /// `base + i` (strlen: +17 B, a frame). The pin has no drop here.
-    /// Renewed 2026-12-15 on strlen +17 B and a frame without the drop (figure
-    /// undated in the marker); re-measure by 2027-01-07, owner z80.
+    /// Renewed 2026-12-25 on row Z80-LSR-1 (above-main-rows.md).
     fn lsr_dropped_solution_spares_addresses(&self) -> bool {
         false
     }

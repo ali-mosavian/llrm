@@ -98,11 +98,10 @@ pub struct Request {
     /// cells; worst memory_expansion +3,449 B); -Os and -O2 unchanged.
     /// Re-measure by 2027-01-14, owner z80.
     pub oz_best_of: bool,
-    /// DEVIATE Z80-SP-FRAME (owner z80, exit 2027-01-14): a function whose
+    /// DEVIATE Z80-SP-FRAME (owner z80, exit 2027-03-25): a function whose
     /// frame is addressed from SP is no larger and no slower than with IX
     /// (`sp_frame.rs`). Off, every framed function keeps IX.
-    /// Renewed 2026-12-15 on row Z80-SP-FRAME
-    /// (docs/working/above-main-rows.md); re-measure by 2027-01-07, owner z80.
+    /// Renewed 2026-12-25 on row Z80-SP-FRAME-OFF (z80-deviation-rows.md).
     pub sp_frame: bool,
     /// The functions' `minsize` is dropped before the mid-end: the -Os compile
     /// `oz_best_of` weighs -Oz against. The attribute names a per-function
@@ -110,7 +109,7 @@ pub struct Request {
     /// compile of a module clang built at -Oz was not -Os, and the best of
     /// the two never saw what -Os makes.
     pub optsize_only: bool,
-    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-01-14): the full
+    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-03-25): the full
     /// unroll the mid-end makes at -O2 and -O3 under this variant
     /// (`llrm_transforms::trial::SpeedUnroll`); `None`: the pin's decisions.
     /// `compile::effective` keeps the variant whose module is smaller in

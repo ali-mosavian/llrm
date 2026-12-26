@@ -425,8 +425,14 @@ impl<'a> VirtRegAuxInfo<'a> {
         // Pass all the sorted copy hints to mri.
         if !hint.is_empty() {
             let mut reg_hints: Vec<(Hint, f32)> = hint_order.iter().map(|h| (*h, hint[h])).collect();
-            // CopyHint::operator<: any physreg first, then the heavier, then by
-            // register.
+            // CopyHint::operator<: any physreg first, then the heavier.
+            // DEVIATE COPY-HINT-TIES (owner x87, exit 2027-03-26, checked
+            // 2026-12-26): of two equal physregs the pin then takes the one
+            // the callee does not save, then the lower number in its own
+            // register enum; here the lower `RegId`. The pin's order is
+            // larger: m64 Os +19 B over 7 objects larger and 3 smaller, m16
+            // Os +6 B over 2 runtime objects, m32 none. Exit: re-measure when
+            // the allocator's order changes.
             reg_hints.sort_by(|a, b| {
                 let (pa, pb) = (matches!(a.0, Hint::Phys(_)), matches!(b.0, Hint::Phys(_)));
                 pb.cmp(&pa)
