@@ -13,8 +13,7 @@
 //! expand to nothing; a frame with variable-sized objects adjusts `rs0` around
 //! each call instead.
 //!
-//! An object stating an alignment above [`STACK_ALIGN`] (the pipeline leaves
-//! one only past [`REALIGN_ABOVE`]) realigns the soft stack
+//! An object stating an alignment above [`STACK_ALIGN`] realigns the soft stack
 //! (`needsStackRealignment`): the prologue is one `ALIGNSP`, `rs0 = (rs0 -
 //! size) & -align`, which also stores the old `rs0` in a frame slot; the
 //! epilogue reloads `rs0` from it (`RESTORESP`), and a stack argument is read
@@ -109,12 +108,6 @@ pub fn layout(function: &Function) -> Layout {
         realign,
     }
 }
-
-/// The widest scalar (clang gives a fixed-point `long _Accum` `align 8`). An
-/// `alloca` aligned to no more is clamped to what the frame keeps
-/// ([`STACK_ALIGN`]); a larger one realigns the stack
-/// (`Machine::realigned_above`).
-pub const REALIGN_ABOVE: u64 = 8;
 
 fn adjust(bytes: i64) -> MInst {
     MInst::new(op::ADJSP, vec![Operand::Imm(bytes)])

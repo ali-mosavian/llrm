@@ -256,7 +256,7 @@ def main():
     ap.add_argument("names", nargs="*")
     ap.add_argument("--level", default="2")
     ap.add_argument("--src", default=str(run.ROOT / "tests/run/c"))
-    ap.add_argument("--clang", default=os.environ.get("LLRM_PIN_CLANG", os.path.expanduser("~/scratch/llvm-build/bin/clang")))
+    ap.add_argument("--clang", default=os.environ.get("LLRM_CLANG_M68K", "clang"))
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--timeout", type=int, default=60, help="seconds a program may run on ucsim")
     ap.add_argument("--compile-timeout", type=int, default=120)

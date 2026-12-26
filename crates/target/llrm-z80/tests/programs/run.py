@@ -231,7 +231,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("names", nargs="*")
     ap.add_argument("--llc", default=os.path.expanduser("~/scratch/z80-sweep/tgt/debug/llrm-z80-llc"))
-    ap.add_argument("--clang", default=os.environ.get("LLRM_PIN_CLANG", os.path.expanduser("~/scratch/llvm-build/bin/clang")))
+    ap.add_argument("--clang", default=os.environ.get("LLRM_CLANG_M68K", "clang"))
     ap.add_argument("--level", default="2")
     ap.add_argument("--llc-level", help="the backend's level when it differs from clang's")
     ap.add_argument("--jobs", type=int, default=4)

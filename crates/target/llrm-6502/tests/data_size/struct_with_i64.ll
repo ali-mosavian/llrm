@@ -49,13 +49,13 @@ define dso_local i64 @sum(ptr noundef byval(%struct.S) align 1 %0, ptr noundef b
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
+  %1 = alloca i16, align 1
   %2 = alloca %struct.S, align 1
   %3 = alloca %struct.S, align 1
   %4 = alloca %struct.S, align 1
   %5 = alloca %struct.S, align 1
   %6 = alloca %struct.S, align 1
-  store i16 0, ptr %1, align 2
+  store i16 0, ptr %1, align 1
   call void @llvm.lifetime.start.p0(ptr %2) #3
   call void @llvm.lifetime.start.p0(ptr %3) #3
   call void @llvm.lifetime.start.p0(ptr %4) #3

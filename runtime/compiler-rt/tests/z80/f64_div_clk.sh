@@ -3,7 +3,7 @@
 # quotients) and 8 random ones; the xor of the quotients must match the host FPU and the mean clocks per call stay under LIMIT. CFG=0 (no config/z80/config.h)
 # runs the compiled 57-step loop, ~3.0k clk per step, and fails.
 set -e
-cd "$(dirname "$0")/../.."; R=$PWD; LLC=${LLRM_Z80_LLC:?path of llrm-z80-llc}; P=${LLRM_PIN_CLANG:-/opt/llrm-pin/bin/clang}; LIMIT=${LIMIT:-60000}
+cd "$(dirname "$0")/../.."; R=$PWD; LLC=${LLRM_Z80_LLC:?path of llrm-z80-llc}; P=${LLRM_CLANG_M68K:?bin/clang of toolchain/clangbuild.sh m68k}; LIMIT=${LIMIT:-60000}
 T=$(mktemp -d); trap 'rm -r $T' EXIT; cd $T
 DL="e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"; INC="-include $R/config/z80/config.h"; [ "${CFG-1}" = 0 ] && INC=
 cc() { # src name

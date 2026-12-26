@@ -110,7 +110,7 @@ class Preinclude(unittest.TestCase):
         """`typedef __INT32_TYPE__ s32;` made 5 programs read as "SDCC cannot compile this" (no bar) when SDCC has no
         such predefined macro; the sweep now hands SDCC clang's type, size and byte-order macros."""
         import os, shutil, tempfile
-        clang = os.environ.get("LLRM_PIN_CLANG", os.path.expanduser("~/scratch/llvm-build/bin/clang"))
+        clang = os.environ.get("LLRM_CLANG_M68K", "clang")
         if not os.path.exists(clang):
             self.skipTest("no pin clang")
         sweep_spec = importlib.util.spec_from_file_location("sweep_pre", Path(__file__).resolve().parent / "sweep.py")
@@ -271,7 +271,7 @@ class SweepInstrument(unittest.TestCase):
             done = subprocess.run(
                 ["bash", os.path.relpath(script, os.path.realpath(tmp)), "lib"],
                 cwd=tmp,
-                env={"PATH": f"{tmp}:{os.environ['PATH']}", "LLRM_Z80_LLC": str(stub), "LLRM_PIN_CLANG": str(stub)},
+                env={"PATH": f"{tmp}:{os.environ['PATH']}", "LLRM_Z80_LLC": str(stub), "LLRM_CLANG_M68K": str(stub)},
                 capture_output=True,
                 text=True,
             )
