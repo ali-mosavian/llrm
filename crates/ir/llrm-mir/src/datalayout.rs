@@ -132,6 +132,13 @@ impl std::fmt::Debug for StructLayouts {
 thread_local! {
     static COMPUTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static ALIGNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static PARSED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many datalayout strings this thread has parsed, for a test that a
+/// module's is not parsed again for each function or block.
+pub fn parses() -> usize {
+    PARSED.with(std::cell::Cell::get)
 }
 
 /// How many struct alignments this thread has worked out, for a test that
@@ -175,6 +182,7 @@ fn bytes(bits: u64) -> u64 {
 
 impl DataLayout {
     pub fn parse(text: &str) -> Result<Self, String> {
+        PARSED.with(|parsed| parsed.set(parsed.get() + 1));
         let mut layout = Self::default();
         for spec in text.split('-').filter(|one| !one.is_empty()) {
             let (head, rest) = spec.split_at(spec.find(|c: char| c.is_ascii_digit() || c == ':').unwrap_or(spec.len()));
