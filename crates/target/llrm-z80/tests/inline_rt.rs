@@ -2,6 +2,7 @@
 //! as `jp __mulqi3` it cost the `mul8` row 17 B against SDCC's 15; expanded it
 //! is 14.
 
+use llrm_support::hash::HashMap;
 use llrm_z80::RUNTIME;
 use llrm_z80::compile::{module_text, prepare};
 use llrm_z80::driver::{Level, Request};
@@ -116,7 +117,7 @@ fn a_modules_short_jumps_reach_past_the_routine_placed_in_it() {
         let (text, refused) = module_text(&prepared, &request);
         assert_eq!(refused, []);
         assert!(text.contains("__mulhi3_1:"), "premise: the multiply is placed:\n{text}");
-        let (mut at, mut labels, mut jumps) = (0i64, std::collections::HashMap::new(), Vec::new());
+        let (mut at, mut labels, mut jumps) = (0i64, HashMap::default(), Vec::new());
         for line in text.lines() {
             if let Some(label) = line.strip_suffix(':') {
                 labels.insert(label.trim_end_matches(':'), at);

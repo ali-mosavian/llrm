@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/invariantsink.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/invariantsink.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/invariantsink.rs sha256:fcf10801f8be8e378b640ca73b0db016ec7146e821e24fa87d242776e85444e3 -->
+<!-- src: crates/opt/llrm-transforms/src/invariantsink.rs sha256:349274628e4352485c21da3485928b85db65d3ac5113ed030e53255887042377 -->
 
 # invariantsink
 
@@ -19,7 +19,8 @@ the inner loop.
 
 Sinking trades the result's life across the loop for its operands' lives.
 Under `InvariantSink::Guarded` a chain stays where its operands would
-start to cross the loop, unless they are fewer than the results that stop.
+start to cross the loop, unless they are fewer than the results that stop;
+as many move too where the target takes `ties`.
 
 ```text
  outer:  %i.next = add %i, 1           outer:  br label %inner

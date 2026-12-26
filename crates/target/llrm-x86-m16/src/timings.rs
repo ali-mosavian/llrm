@@ -113,7 +113,7 @@ mod tests {
             )
         );
         for (k, row) in [
-            ("pop_m", [5, 1, 4, 3, 3, 4, 4]),
+            ("pop_m", [5, 3, 4, 3, 3, 4, 4]),
             ("mul_r16", [13, 11, 4, 4, 3, 5, 3]),
             ("lea", [1, 1, 1, 1, 1, 1, 1]),
             ("x87_div_m", [73, 39, 38, 62, 58, 24, 30]),
@@ -124,6 +124,31 @@ mod tests {
         }
         assert_eq!(LATENCY["alu_rm"], [2, 2, 4, 3, 3, 3, 4]);
         assert_eq!(COST["alu_rm"], [2, 2, 1, 1, 1, 1, 1]);
+    }
+
+    /// Seven P5 rows were recalled or another table's: `pop [m]` was 1 clock, a
+    /// third of Intel's figure.
+    #[test]
+    fn the_p5_rows_are_the_pentium_manuals() {
+        // Intel 241430-004, Tables F-2 (integer) and F-5 (floating point).
+        for (row, clocks) in [
+            ("pop_r", 1),
+            ("pop_m", 3),
+            ("push_m", 2),
+            ("imul_r32", 10),
+            ("imul_m32", 10),
+            ("idiv_r32", 46),
+            ("idiv_m32", 46),
+            ("lea", 1),
+            ("lea_index", 1),
+            ("leave", 3),
+            ("x87_convert_store", 6),
+            ("x87_control_load", 7),
+            ("x87_control_store", 2),
+            ("x87_div_i", 42),
+        ] {
+            assert_eq!((COST[row][1], LATENCY[row][1]), (clocks, clocks), "{row}");
+        }
     }
 
     /// The forms and the order they are listed in: the cycles report prints

@@ -4,9 +4,8 @@
 # x86-m32 prices, clocks, per CPU. Keys are the cost keys of the forms; a
 # key absent here is the target having no such form (no far call, no segment
 # load). Values are x86-m16's `timings.times` 486 and P5 columns for the forms
-# both have. call_near and ret_near are NOT from there: 3/5 (486) and 1/2 (P5)
-# and ret_pop 5/3 and leave 5/3 are recalled (a reviewer's figures), to be checked against the i486 data sheet and Agner Fog's
-# tables before any measurement uses them. `prefix` is paid by 16-bit forms
+# both have. call_near, ret_near and ret_pop are not from there: Intel 240440-002, Table 10.1 (486), and
+# 241430-004, Table F-2 (P5). `prefix` is paid by 16-bit forms
 # here, by 32-bit forms in m16.
 #
 # x87_release (`fstp st(i)`): 486 Intel's i486 data sheet 240440-002, Table 10.3, 3 clocks; P5 Intel 241430-004,
@@ -105,7 +104,7 @@ push_m       =   =
 push_i       =   =
 pop_r        =   =
 pop_m        =   =
-leave        =   3
+leave        =   =
 jmp_short    =   =
 jmp_indirect  =   =
 jcc          =   =
@@ -192,7 +191,7 @@ push_m       =   =
 push_i       =   =
 pop_r        =   =
 pop_m        =   =
-leave        =   3
+leave        =   =
 jmp_short    =   =
 jmp_indirect  =   =
 jcc          =   =
