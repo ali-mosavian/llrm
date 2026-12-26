@@ -366,7 +366,7 @@ pub fn select_function_with(
         selected_block?;
     }
     // The stack objects the builder made follow the static allocas.
-    locals.extend(info.objects.iter().map(|(size, _)| Local { size: i64::from(*size), align: 1 }));
+    locals.extend(info.objects.iter().map(|&(size, align)| Local { size: size.into(), align: align.into() }));
     let mut widths: HashMap<u32, u32> = info
         .value_regs
         .iter()
@@ -431,8 +431,6 @@ fn alloca_sizes(
             },
             Some(_) => return Err("an alloca with a count that is not a constant".into()),
         };
-        // as stated: `constrain_allocas` has clamped what the frame does not
-        // keep
         let wanted = align.unwrap_or_else(|| layout.align(&module.context.types, allocated));
         sizes[*index as usize] =
             Local { size: layout.alloc_size(&module.context.types, allocated) as i64 * count, align: wanted as i64 };
