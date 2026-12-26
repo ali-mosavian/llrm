@@ -30,6 +30,8 @@
 //! An `add %x, 0` in a loop body is replaced by `%x`; a phi that merges the
 //! same value from both sides is replaced by it.
 
+use std::rc::Rc;
+
 use llrm_analysis::effects::Declarations;
 use llrm_mir::context::Context;
 use llrm_mir::datalayout::DataLayout;
@@ -208,8 +210,8 @@ pub fn loop_instsimplify_declared(
     function: &mut Function,
     assume_declared: bool,
 ) -> bool {
-    let tree = DomTree::of(function);
-    let loops = LoopInfo::analyze(function, || &tree);
+    let tree = Rc::new(DomTree::of(function));
+    let loops = LoopInfo::analyze(function, || &*tree);
     loop_instsimplify_held(context, globals, metadata, layout, callees, function, assume_declared, &loops, &tree)
 }
 
@@ -225,9 +227,10 @@ pub fn loop_instsimplify_held(
     function: &mut Function,
     assume_declared: bool,
     loops: &LoopInfo,
-    tree: &DomTree,
+    tree: &Rc<DomTree>,
 ) -> bool {
-    let analyses = FunctionAnalyses::of_declared(context, globals, metadata, layout, function, assume_declared);
+    let analyses =
+        FunctionAnalyses::of_held(context, globals, metadata, layout, function, assume_declared, tree.clone());
     let mut headers: Vec<_> =
         loops.get_loops_in_reverse_sibling_preorder().iter().rev().map(|one| one.get_header()).collect();
     crate::loopfilter::retain(&mut headers);

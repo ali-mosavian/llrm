@@ -548,64 +548,10 @@ impl Z80Lowering<'_> {
         let remainder = load(dag, 8);
         Some(dag.get_node_multi(ISD::MergeValues, &[EVT::I64, EVT::I64], &[quotient, remainder]))
     }
-}
 
-impl Hooks for Z80Lowering<'_> {
-    fn lower_operation(
-        &mut self,
-        dag: &mut SelectionDAG,
-        node: SDValue,
-    ) -> Option<SDValue> {
-        match dag.opcode(node) {
-            ISD::Shl | ISD::Srl | ISD::Sra => self.lower_shift(dag, node),
-            ISD::FShr => (dag.constant(dag.operand(node, 2)) == Some(1)).then_some(node),
-            ISD::FShl if dag.constant(dag.operand(node, 2)) == Some(15) => {
-                let (high, low) = (dag.operand(node, 0), dag.operand(node, 1));
-                let one = dag.get_constant(1, dag.value_type(dag.operand(node, 2)));
-                Some(dag.get_node(ISD::FShr, EVT::I16, &[high, low, one]))
-            }
-            ISD::Sub => Some(lower_sub(dag, node)),
-            ISD::UAddO | ISD::USubO | ISD::UAddOCarry | ISD::USubOCarry if dag.value_type(node) == EVT::I16 => {
-                Some(lower_carry_op(dag, node))
-            }
-            ISD::SDivRem | ISD::UDivRem if dag.value_type(node) == EVT::I32 => self.lower_divrem(dag, node),
-            ISD::SDivRem | ISD::UDivRem if dag.value_type(node) == EVT::I64 => self.lower_divrem_wide(dag, node),
-            ISD::SDivRem | ISD::UDivRem if dag.value_type(node) == EVT::I16 => lower_divrem_word(dag, node),
-            ISD::SetCC => lower_setcc(dag, node),
-            ISD::SetCCCarry => lower_setcc_carry(dag, node),
-            ISD::Select => Some(lower_select(dag, node)),
-            ISD::BrCond => Some(lower_brcond(dag, node)),
-            ISD::ZeroExtend | ISD::AnyExtend | ISD::SignExtend => Some(lower_extend(dag, node)),
-            ISD::SignExtendInReg => lower_sign_extend_inreg(dag, node),
-            ISD::GlobalAddress => lower_global_address(dag, node),
-            ISD::JumpTable => lower_jump_table(dag, node),
-            ISD::VAStart => {
-                llrm_codegen::backend::selectiondag::target_calling::lower_vastart_frame_index(dag, node, EVT::I16, 1)
-            }
-            ISD::Load if dag.value_type(node) == EVT::I1 => lower_bit_load(dag, node),
-            ISD::Store if dag.value_type(dag.operand(node, 1)) == EVT::I1 => lower_bit_store(dag, node),
-            _ => None,
-        }
-    }
-
-    /// `makeLibCall` through `LowerCall`: the routine's address is a target
-    /// external symbol, the chain is the entry node (the result is the
-    /// value, nothing orders the call after a store).
-    fn make_lib_call(
-        &mut self,
-        dag: &mut SelectionDAG,
-        name: &'static str,
-        args: &[SDValue],
-        ret: EVT,
-        signed: bool,
-    ) -> Option<SDValue> {
-        let root = dag.entry_node();
-        self.make_lib_call_chained(dag, name, args, ret, signed, root).map(|(value, _)| value)
-    }
-
-    /// `makeLibCall` on `root`: the call is ordered after it, and its out
-    /// chain comes back with the result.
-    fn make_lib_call_chained(
+    /// `makeLibCall` through `LowerCall` on `root`: the values the routine
+    /// returns (a long as its two words, low first) and the out chain.
+    fn lib_call(
         &mut self,
         dag: &mut SelectionDAG,
         name: &'static str,
@@ -613,7 +559,7 @@ impl Hooks for Z80Lowering<'_> {
         ret: EVT,
         signed: bool,
         root: SDValue,
-    ) -> Option<(SDValue, SDValue)> {
+    ) -> Option<(Vec<SDValue>, SDValue)> {
         use super::call::{Ext, In, Out, lower_call};
         let ext = if signed { Ext::Sign } else { Ext::Zero };
         // `LowerCallTo` splits a type the target holds in no register: a long
@@ -702,8 +648,92 @@ impl Hooks for Z80Lowering<'_> {
                 space: 0,
                 ordering: None,
             };
-            return Some((dag.get_load(EVT::I64, chain, address, info), chain));
+            return Some((vec![dag.get_load(EVT::I64, chain, address, info)], chain));
         }
+        Some((values, chain))
+    }
+}
+
+impl Hooks for Z80Lowering<'_> {
+    fn lower_operation(
+        &mut self,
+        dag: &mut SelectionDAG,
+        node: SDValue,
+    ) -> Option<SDValue> {
+        match dag.opcode(node) {
+            ISD::Shl | ISD::Srl | ISD::Sra => self.lower_shift(dag, node),
+            ISD::FShr => (dag.constant(dag.operand(node, 2)) == Some(1)).then_some(node),
+            ISD::FShl if dag.constant(dag.operand(node, 2)) == Some(15) => {
+                let (high, low) = (dag.operand(node, 0), dag.operand(node, 1));
+                let one = dag.get_constant(1, dag.value_type(dag.operand(node, 2)));
+                Some(dag.get_node(ISD::FShr, EVT::I16, &[high, low, one]))
+            }
+            ISD::Sub => Some(lower_sub(dag, node)),
+            ISD::UAddO | ISD::USubO | ISD::UAddOCarry | ISD::USubOCarry if dag.value_type(node) == EVT::I16 => {
+                Some(lower_carry_op(dag, node))
+            }
+            ISD::SDivRem | ISD::UDivRem if dag.value_type(node) == EVT::I32 => self.lower_divrem(dag, node),
+            ISD::SDivRem | ISD::UDivRem if dag.value_type(node) == EVT::I64 => self.lower_divrem_wide(dag, node),
+            ISD::SDivRem | ISD::UDivRem if dag.value_type(node) == EVT::I16 => lower_divrem_word(dag, node),
+            ISD::SetCC => lower_setcc(dag, node),
+            ISD::SetCCCarry => lower_setcc_carry(dag, node),
+            ISD::Select => Some(lower_select(dag, node)),
+            ISD::BrCond => Some(lower_brcond(dag, node)),
+            ISD::ZeroExtend | ISD::AnyExtend | ISD::SignExtend => Some(lower_extend(dag, node)),
+            ISD::SignExtendInReg => lower_sign_extend_inreg(dag, node),
+            ISD::GlobalAddress => lower_global_address(dag, node),
+            ISD::JumpTable => lower_jump_table(dag, node),
+            ISD::VAStart => {
+                llrm_codegen::backend::selectiondag::target_calling::lower_vastart_frame_index(dag, node, EVT::I16, 1)
+            }
+            ISD::Load if dag.value_type(node) == EVT::I1 => lower_bit_load(dag, node),
+            ISD::Store if dag.value_type(dag.operand(node, 1)) == EVT::I1 => lower_bit_store(dag, node),
+            _ => None,
+        }
+    }
+
+    /// `makeLibCall` on the entry node: the result is the value, nothing orders
+    /// the call after a store.
+    fn make_lib_call(
+        &mut self,
+        dag: &mut SelectionDAG,
+        name: &'static str,
+        args: &[SDValue],
+        ret: EVT,
+        signed: bool,
+    ) -> Option<SDValue> {
+        let root = dag.entry_node();
+        self.make_lib_call_chained(dag, name, args, ret, signed, root).map(|(value, _)| value)
+    }
+
+    /// A long result as its two words, low first.
+    fn make_lib_call_parts(
+        &mut self,
+        dag: &mut SelectionDAG,
+        name: &'static str,
+        args: &[SDValue],
+        rets: &[EVT],
+        signed: bool,
+    ) -> Option<Vec<SDValue>> {
+        if rets != [EVT::I16, EVT::I16] {
+            return None;
+        }
+        let root = dag.entry_node();
+        Some(self.lib_call(dag, name, args, EVT::I32, signed, root)?.0)
+    }
+
+    /// `makeLibCall` on `root`: the call is ordered after it, and its out
+    /// chain comes back with the result.
+    fn make_lib_call_chained(
+        &mut self,
+        dag: &mut SelectionDAG,
+        name: &'static str,
+        args: &[SDValue],
+        ret: EVT,
+        signed: bool,
+        root: SDValue,
+    ) -> Option<(SDValue, SDValue)> {
+        let (values, chain) = self.lib_call(dag, name, args, ret, signed, root)?;
         match values[..] {
             [one] => Some((one, chain)),
             [lo, hi] => Some((dag.get_node(ISD::BuildPair, ret, &[lo, hi]), chain)),

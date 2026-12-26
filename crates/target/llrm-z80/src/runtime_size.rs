@@ -43,7 +43,8 @@ pub fn split_note(text: &str) -> (&str, Option<(i64, i64)>) {
         let (low, high) = note.trim().split_once("..")?;
         Some((low.parse().ok()?, high.parse().ok()?))
     };
-    match text.split_once(" ; ") {
+    // no note, no substring search: the lines that are not such a call
+    match text.as_bytes().contains(&b';').then(|| text.split_once(" ; ")).flatten() {
         Some((call, note)) => (call, range(note)),
         None => (text, None),
     }

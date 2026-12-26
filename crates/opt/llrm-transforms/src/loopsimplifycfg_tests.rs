@@ -1,11 +1,13 @@
-use super::loop_simplify_cfg;
+use std::rc::Rc;
+
+use super::{loop_simplify_cfg, loops_of};
 use crate::testing::{parsed, printed};
 
 /// @f of `text` after LoopSimplifyCFG; whether anything changed.
 fn simplified(text: &str) -> (String, bool) {
     let mut module = parsed(text);
     let (context, function) = module.function_mut("f").expect("@f");
-    let changed = loop_simplify_cfg(context, &crate::testing::layout(), function);
+    let changed = loop_simplify_cfg(context, &crate::testing::layout(), function, Rc::new(loops_of(function)));
     (printed(&module), changed)
 }
 
@@ -143,7 +145,7 @@ fn the_analyses_are_made_once_where_no_loop_changes() {
     let mut module = parsed(&text);
     let (context, function) = module.function_mut("f").expect("@f");
     let before = llrm_mir::counts::get(llrm_mir::counts::Event::Dominators);
-    let changed = loop_simplify_cfg(context, &crate::testing::layout(), function);
+    let changed = loop_simplify_cfg(context, &crate::testing::layout(), function, Rc::new(loops_of(function)));
     let built = llrm_mir::counts::get(llrm_mir::counts::Event::Dominators) - before;
     assert!(!changed);
     assert_eq!(built, 1, "one tree for three loops that do not change");
