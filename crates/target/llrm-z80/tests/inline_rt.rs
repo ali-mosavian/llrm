@@ -90,28 +90,50 @@ fn a_jump_over_a_placed_routine_is_relaxed_with_its_bytes() {
     assert!(back(120).contains(&"jp nz, L0_1".to_owned()), "{:?}", back(120));
 }
 
-/// The same module as the driver prints it: every `jr` and `djnz` reaches.
+/// A loop of `stores` byte stores and one multiply, the module's only one.
+fn loop_around_a_multiply(stores: usize) -> String {
+    let stores: String = (0..stores).map(|at| format!("  store volatile i8 {at}, ptr @cell\n")).collect();
+    format!(
+        "target datalayout = \"e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8\"\n\
+         @cell = external global i8\n@word = external global i16\n\
+         define void @f(i16 %n) {{\nentry:\n  br label %loop\n\
+         loop:\n  %i = phi i16 [ %n, %entry ], [ %next, %loop ]\n\
+         \x20 %a = load volatile i16, ptr @word\n  %b = load volatile i16, ptr @word\n\
+         \x20 %m = mul i16 %a, %b\n  store volatile i16 %m, ptr @word\n{stores}\
+         \x20 %next = add i16 %i, -1\n  %more = icmp ne i16 %next, 0\n\
+         \x20 br i1 %more, label %loop, label %done\ndone:\n  ret void\n}}\n"
+    )
+}
+
+/// The same through the module as the driver prints it: every `jr` and `djnz`
+/// reaches, whatever the size of the loop.
 #[test]
 fn a_modules_short_jumps_reach_past_the_routine_placed_in_it() {
     let request = Request::new(Level::O2);
-    let prepared = prepare(include_str!("data/loop_interchange_o2.ll"), &request).expect("prepares");
-    let (text, refused) = module_text(&prepared, &request);
-    assert_eq!(refused, []);
-    assert!(text.contains("__mulhi3_1:"), "premise: the multiply is placed:\n{text}");
-    let (mut at, mut labels, mut jumps) = (0i64, std::collections::HashMap::new(), Vec::new());
-    for line in text.lines() {
-        if let Some(label) = line.strip_suffix(':') {
-            labels.insert(label.trim_end_matches(':'), at);
-            continue;
+    let (mut short, mut long) = (false, false);
+    for stores in 4..32 {
+        let prepared = prepare(&loop_around_a_multiply(stores), &request).expect("prepares");
+        let (text, refused) = module_text(&prepared, &request);
+        assert_eq!(refused, []);
+        assert!(text.contains("__mulhi3_1:"), "premise: the multiply is placed:\n{text}");
+        let (mut at, mut labels, mut jumps) = (0i64, std::collections::HashMap::new(), Vec::new());
+        for line in text.lines() {
+            if let Some(label) = line.strip_suffix(':') {
+                labels.insert(label.trim_end_matches(':'), at);
+                continue;
+            }
+            let inst = line.trim();
+            at += i64::from(price(&[Line::Inst(inst.to_owned())]).0);
+            if inst.starts_with("jr ") || inst.starts_with("djnz ") {
+                jumps.push((inst, at, inst.rsplit(' ').next().expect("a target")));
+            }
+            short |= inst.starts_with("jr L");
+            long |= inst.starts_with("jp L");
         }
-        let inst = line.trim();
-        at += i64::from(price(&[Line::Inst(inst.to_owned())]).0);
-        if inst.starts_with("jr ") || inst.starts_with("djnz ") {
-            jumps.push((inst, at, inst.rsplit(' ').next().expect("a target")));
+        for (inst, end, target) in jumps.into_iter().filter(|(.., target)| !target.ends_with('$')) {
+            let distance = labels[target] - end;
+            assert!((-128..=127).contains(&distance), "{stores} stores: `{inst}` jumps {distance}");
         }
     }
-    for (inst, end, target) in jumps.into_iter().filter(|(.., target)| !target.ends_with('$')) {
-        let distance = labels[target] - end;
-        assert!((-128..=127).contains(&distance), "`{inst}` jumps {distance}");
-    }
+    assert!(short && long, "premise: the loop's jump is short in one size and long in another");
 }
