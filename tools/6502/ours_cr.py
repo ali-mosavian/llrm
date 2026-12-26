@@ -189,7 +189,7 @@ def split_output(stdout):
     return (stdout[:m.start()], int(m.group(1))) if m else (None, None)
 
 sys.path.insert(0, str(HERE))
-import crlib
+import crlib, mkrt
 sys.path.insert(0, str(HERE.parent))
 import corpus_targets
 from flagset import CORPUS_COMMON, program_flags
@@ -199,7 +199,7 @@ def resolve(w, asm_text, cc, flags):  # asm_text(mods) = the program, plus the r
     objs = []; have = set(); mods = ""; index = crlib.index(RTDIR)
     for _ in range(12):
         (w / "f.s").write_text(".autoimport +\n" + asm_text(mods))
-        k = sh(["cl65", "-t", SIM, "-m", "x.map", "-o", "x.bin", "d.s", "f.s", *objs], w)
+        k = sh(["cl65", "-t", SIM, "-m", "x.map", "-o", "x.bin", "-C", "f.cfg", "d.s", "f.s", *objs], w)
         if k.returncode == 0: return objs, None
         und = sorted(set(re.findall(r"Unresolved external '(\w+)'", k.stderr)))
         new = {index[u] for u in und if u in index} - have
@@ -232,6 +232,7 @@ def one(job):
         why = [l for l in c.stderr.splitlines() if "rror" in l or "panick" in l]
         return name, "REFUSED", (why or [c.stderr[-100:]])[0][:140]
     asm = (w / "o.s").read_text()
+    (w / "f.cfg").write_text(mkrt.config([asm]))
     modtext = ""
     if RTLIB:
         objs, why = [RTLIB], None
@@ -245,7 +246,7 @@ def one(job):
         (w / "f.s").write_text(".autoimport +\n" + (f'.segment "CODE"\n.res {PAD}\n' if PAD else "") + asm)
     out = []
     for dump in (True, False):
-        k = sh(["cl65", "-t", SIM, *(["--asm-define", "DUMP"] if dump else []), "-m", "x.map", "-o", "x.bin", "d.s", "f.s", *objs], w)
+        k = sh(["cl65", "-t", SIM, *(["--asm-define", "DUMP"] if dump else []), "-m", "x.map", "-o", "x.bin", "-C", "f.cfg", "d.s", "f.s", *objs], w)
         if k.returncode:
             und = sorted(set(re.findall(r"Unresolved external '(\w+)'", k.stderr)))
             return name, "LINK", (" ".join(und) or k.stderr[-100:])[:140]
@@ -268,14 +269,14 @@ def one(job):
     # is not the program's clocks. Mean over the other paddings of code.
     for pad in PADS[1:]:
         (w / "f.s").write_text(".autoimport +\n" + f'.segment "CODE"\n.res {pad}\n' + asm + runtime(asm + modtext))
-        k = sh(["cl65", "-t", SIM, "-m", "x.map", "-o", "x.bin", "d.s", "f.s", *objs], w)
+        k = sh(["cl65", "-t", SIM, "-m", "x.map", "-o", "x.bin", "-C", "f.cfg", "d.s", "f.s", *objs], w)
         if k.returncode:
             return name, "LINK", k.stderr[-100:]
         r = sh(["sim65", "-c", "-x", "4000000000", "x.bin"], w, timeout=120, text=False)
         cycles.append(int(re.search(rb"(\d+) cycles", r.stdout).group(1)))
     # executed instructions and bytes of the first layout (the padding is not the program's bytes)
     (w / "f.s").write_text(".autoimport +\n" + (f'.segment "CODE"\n.res {PADS[0]}\n' if PADS[0] else "") + asm + runtime(asm + modtext))
-    sh(["cl65", "-t", SIM, "-m", "x.map", "-o", "x.bin", "d.s", "f.s", *objs], w)
+    sh(["cl65", "-t", SIM, "-m", "x.map", "-o", "x.bin", "-C", "f.cfg", "d.s", "f.s", *objs], w)
     nb = bytes_of(w / "x.map", objs)
     zero = zero_clocks(bss_bytes(w / "x.map"), WORK)
     cycles = [c - zero for c in cycles]

@@ -1,52 +1,52 @@
 target triple = "msp430"
 
-@la = dso_local global [3 x i32] [i32 2000000000, i32 -2000000000, i32 70000], align 2
-@ula = dso_local global [3 x i32] [i32 -294967296, i32 5, i32 70000], align 2
-@qa = dso_local global [3 x i64] [i64 8070450532247928832, i64 -8070450532247928832, i64 3000000000], align 2
-@uqa = dso_local global [3 x i64] [i64 -1152921504606846976, i64 5, i64 4000000000], align 2
+@la = dso_local global [3 x i32] [i32 2000000000, i32 -2000000000, i32 70000], align 1
+@ula = dso_local global [3 x i32] [i32 -294967296, i32 5, i32 70000], align 1
+@qa = dso_local global [3 x i64] [i64 8070450532247928832, i64 -8070450532247928832, i64 3000000000], align 1
+@uqa = dso_local global [3 x i64] [i64 -1152921504606846976, i64 5, i64 4000000000], align 1
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  %2 = alloca ptr, align 2
-  %3 = alloca ptr, align 2
-  %4 = alloca ptr, align 2
-  %5 = alloca ptr, align 2
-  %6 = alloca i16, align 2
-  %7 = alloca i16, align 2
-  %8 = alloca i32, align 2
-  %9 = alloca i32, align 2
-  %10 = alloca i32, align 2
-  %11 = alloca i32, align 2
-  %12 = alloca i64, align 2
-  %13 = alloca i64, align 2
-  %14 = alloca i64, align 2
-  %15 = alloca i64, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  %2 = alloca ptr, align 1
+  %3 = alloca ptr, align 1
+  %4 = alloca ptr, align 1
+  %5 = alloca ptr, align 1
+  %6 = alloca i16, align 1
+  %7 = alloca i16, align 1
+  %8 = alloca i32, align 1
+  %9 = alloca i32, align 1
+  %10 = alloca i32, align 1
+  %11 = alloca i32, align 1
+  %12 = alloca i64, align 1
+  %13 = alloca i64, align 1
+  %14 = alloca i64, align 1
+  %15 = alloca i64, align 1
+  store i16 0, ptr %1, align 1
   call void @llvm.lifetime.start.p0(ptr %2) #4
-  store ptr @la, ptr %2, align 2, !tbaa !7
+  store ptr @la, ptr %2, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(ptr %3) #4
-  store ptr @ula, ptr %3, align 2, !tbaa !7
+  store ptr @ula, ptr %3, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(ptr %4) #4
-  store ptr @qa, ptr %4, align 2, !tbaa !10
+  store ptr @qa, ptr %4, align 1, !tbaa !10
   call void @llvm.lifetime.start.p0(ptr %5) #4
-  store ptr @uqa, ptr %5, align 2, !tbaa !10
+  store ptr @uqa, ptr %5, align 1, !tbaa !10
   call void @llvm.lifetime.start.p0(ptr %6) #4
   call void @llvm.lifetime.start.p0(ptr %7) #4
-  store i16 0, ptr %6, align 2, !tbaa !12
+  store i16 0, ptr %6, align 1, !tbaa !12
   br label %16
 
 16:                                               ; preds = %156, %0
-  %17 = load i16, ptr %6, align 2, !tbaa !12
+  %17 = load i16, ptr %6, align 1, !tbaa !12
   %18 = icmp slt i16 %17, 3
   br i1 %18, label %19, label %159
 
 19:                                               ; preds = %16
-  store i16 0, ptr %7, align 2, !tbaa !12
+  store i16 0, ptr %7, align 1, !tbaa !12
   br label %20
 
 20:                                               ; preds = %152, %19
-  %21 = load i16, ptr %7, align 2, !tbaa !12
+  %21 = load i16, ptr %7, align 1, !tbaa !12
   %22 = icmp slt i16 %21, 3
   br i1 %22, label %23, label %155
 
@@ -55,19 +55,19 @@ define dso_local i16 @main() #0 {
 
 24:                                               ; preds = %23
   call void @llvm.lifetime.start.p0(ptr %8) #4
-  %25 = load ptr, ptr %2, align 2, !tbaa !7
-  %26 = load i16, ptr %6, align 2, !tbaa !12
+  %25 = load ptr, ptr %2, align 1, !tbaa !7
+  %26 = load i16, ptr %6, align 1, !tbaa !12
   %27 = getelementptr inbounds i32, ptr %25, i16 %26
-  %28 = load volatile i32, ptr %27, align 2, !tbaa !13
-  %29 = load ptr, ptr %2, align 2, !tbaa !7
-  %30 = load i16, ptr %7, align 2, !tbaa !12
+  %28 = load volatile i32, ptr %27, align 1, !tbaa !13
+  %29 = load ptr, ptr %2, align 1, !tbaa !7
+  %30 = load i16, ptr %7, align 1, !tbaa !12
   %31 = getelementptr inbounds i32, ptr %29, i16 %30
-  %32 = load volatile i32, ptr %31, align 2, !tbaa !13
+  %32 = load volatile i32, ptr %31, align 1, !tbaa !13
   %33 = call i32 @llvm.sadd.sat.i32(i32 %28, i32 %32)
-  store i32 %33, ptr %8, align 2, !tbaa !13
-  %34 = load i32, ptr %8, align 2, !tbaa !13
+  store i32 %33, ptr %8, align 1, !tbaa !13
+  %34 = load i32, ptr %8, align 1, !tbaa !13
   call void @report(i32 noundef %34) #5
-  %35 = load i32, ptr %8, align 2, !tbaa !13
+  %35 = load i32, ptr %8, align 1, !tbaa !13
   %36 = sdiv i32 %35, 256
   call void @report(i32 noundef %36) #5
   call void @llvm.lifetime.end.p0(ptr %8) #4
@@ -81,19 +81,19 @@ define dso_local i16 @main() #0 {
 
 39:                                               ; preds = %38
   call void @llvm.lifetime.start.p0(ptr %9) #4
-  %40 = load ptr, ptr %2, align 2, !tbaa !7
-  %41 = load i16, ptr %6, align 2, !tbaa !12
+  %40 = load ptr, ptr %2, align 1, !tbaa !7
+  %41 = load i16, ptr %6, align 1, !tbaa !12
   %42 = getelementptr inbounds i32, ptr %40, i16 %41
-  %43 = load volatile i32, ptr %42, align 2, !tbaa !13
-  %44 = load ptr, ptr %2, align 2, !tbaa !7
-  %45 = load i16, ptr %7, align 2, !tbaa !12
+  %43 = load volatile i32, ptr %42, align 1, !tbaa !13
+  %44 = load ptr, ptr %2, align 1, !tbaa !7
+  %45 = load i16, ptr %7, align 1, !tbaa !12
   %46 = getelementptr inbounds i32, ptr %44, i16 %45
-  %47 = load volatile i32, ptr %46, align 2, !tbaa !13
+  %47 = load volatile i32, ptr %46, align 1, !tbaa !13
   %48 = call i32 @llvm.ssub.sat.i32(i32 %43, i32 %47)
-  store i32 %48, ptr %9, align 2, !tbaa !13
-  %49 = load i32, ptr %9, align 2, !tbaa !13
+  store i32 %48, ptr %9, align 1, !tbaa !13
+  %49 = load i32, ptr %9, align 1, !tbaa !13
   call void @report(i32 noundef %49) #5
-  %50 = load i32, ptr %9, align 2, !tbaa !13
+  %50 = load i32, ptr %9, align 1, !tbaa !13
   %51 = sdiv i32 %50, 256
   call void @report(i32 noundef %51) #5
   call void @llvm.lifetime.end.p0(ptr %9) #4
@@ -107,19 +107,19 @@ define dso_local i16 @main() #0 {
 
 54:                                               ; preds = %53
   call void @llvm.lifetime.start.p0(ptr %10) #4
-  %55 = load ptr, ptr %3, align 2, !tbaa !7
-  %56 = load i16, ptr %6, align 2, !tbaa !12
+  %55 = load ptr, ptr %3, align 1, !tbaa !7
+  %56 = load i16, ptr %6, align 1, !tbaa !12
   %57 = getelementptr inbounds i32, ptr %55, i16 %56
-  %58 = load volatile i32, ptr %57, align 2, !tbaa !13
-  %59 = load ptr, ptr %3, align 2, !tbaa !7
-  %60 = load i16, ptr %7, align 2, !tbaa !12
+  %58 = load volatile i32, ptr %57, align 1, !tbaa !13
+  %59 = load ptr, ptr %3, align 1, !tbaa !7
+  %60 = load i16, ptr %7, align 1, !tbaa !12
   %61 = getelementptr inbounds i32, ptr %59, i16 %60
-  %62 = load volatile i32, ptr %61, align 2, !tbaa !13
+  %62 = load volatile i32, ptr %61, align 1, !tbaa !13
   %63 = call i32 @llvm.uadd.sat.i32(i32 %58, i32 %62)
-  store i32 %63, ptr %10, align 2, !tbaa !13
-  %64 = load i32, ptr %10, align 2, !tbaa !13
+  store i32 %63, ptr %10, align 1, !tbaa !13
+  %64 = load i32, ptr %10, align 1, !tbaa !13
   call void @report(i32 noundef %64) #5
-  %65 = load i32, ptr %10, align 2, !tbaa !13
+  %65 = load i32, ptr %10, align 1, !tbaa !13
   %66 = udiv i32 %65, 256
   call void @report(i32 noundef %66) #5
   call void @llvm.lifetime.end.p0(ptr %10) #4
@@ -133,19 +133,19 @@ define dso_local i16 @main() #0 {
 
 69:                                               ; preds = %68
   call void @llvm.lifetime.start.p0(ptr %11) #4
-  %70 = load ptr, ptr %3, align 2, !tbaa !7
-  %71 = load i16, ptr %6, align 2, !tbaa !12
+  %70 = load ptr, ptr %3, align 1, !tbaa !7
+  %71 = load i16, ptr %6, align 1, !tbaa !12
   %72 = getelementptr inbounds i32, ptr %70, i16 %71
-  %73 = load volatile i32, ptr %72, align 2, !tbaa !13
-  %74 = load ptr, ptr %3, align 2, !tbaa !7
-  %75 = load i16, ptr %7, align 2, !tbaa !12
+  %73 = load volatile i32, ptr %72, align 1, !tbaa !13
+  %74 = load ptr, ptr %3, align 1, !tbaa !7
+  %75 = load i16, ptr %7, align 1, !tbaa !12
   %76 = getelementptr inbounds i32, ptr %74, i16 %75
-  %77 = load volatile i32, ptr %76, align 2, !tbaa !13
+  %77 = load volatile i32, ptr %76, align 1, !tbaa !13
   %78 = call i32 @llvm.usub.sat.i32(i32 %73, i32 %77)
-  store i32 %78, ptr %11, align 2, !tbaa !13
-  %79 = load i32, ptr %11, align 2, !tbaa !13
+  store i32 %78, ptr %11, align 1, !tbaa !13
+  %79 = load i32, ptr %11, align 1, !tbaa !13
   call void @report(i32 noundef %79) #5
-  %80 = load i32, ptr %11, align 2, !tbaa !13
+  %80 = load i32, ptr %11, align 1, !tbaa !13
   %81 = udiv i32 %80, 256
   call void @report(i32 noundef %81) #5
   call void @llvm.lifetime.end.p0(ptr %11) #4
@@ -159,20 +159,20 @@ define dso_local i16 @main() #0 {
 
 84:                                               ; preds = %83
   call void @llvm.lifetime.start.p0(ptr %12) #4
-  %85 = load ptr, ptr %4, align 2, !tbaa !10
-  %86 = load i16, ptr %6, align 2, !tbaa !12
+  %85 = load ptr, ptr %4, align 1, !tbaa !10
+  %86 = load i16, ptr %6, align 1, !tbaa !12
   %87 = getelementptr inbounds i64, ptr %85, i16 %86
-  %88 = load volatile i64, ptr %87, align 2, !tbaa !15
-  %89 = load ptr, ptr %4, align 2, !tbaa !10
-  %90 = load i16, ptr %7, align 2, !tbaa !12
+  %88 = load volatile i64, ptr %87, align 1, !tbaa !15
+  %89 = load ptr, ptr %4, align 1, !tbaa !10
+  %90 = load i16, ptr %7, align 1, !tbaa !12
   %91 = getelementptr inbounds i64, ptr %89, i16 %90
-  %92 = load volatile i64, ptr %91, align 2, !tbaa !15
+  %92 = load volatile i64, ptr %91, align 1, !tbaa !15
   %93 = call i64 @llvm.sadd.sat.i64(i64 %88, i64 %92)
-  store i64 %93, ptr %12, align 2, !tbaa !15
-  %94 = load i64, ptr %12, align 2, !tbaa !15
+  store i64 %93, ptr %12, align 1, !tbaa !15
+  %94 = load i64, ptr %12, align 1, !tbaa !15
   %95 = trunc i64 %94 to i32
   call void @report(i32 noundef %95) #5
-  %96 = load i64, ptr %12, align 2, !tbaa !15
+  %96 = load i64, ptr %12, align 1, !tbaa !15
   %97 = sdiv i64 %96, 256
   %98 = trunc i64 %97 to i32
   call void @report(i32 noundef %98) #5
@@ -187,20 +187,20 @@ define dso_local i16 @main() #0 {
 
 101:                                              ; preds = %100
   call void @llvm.lifetime.start.p0(ptr %13) #4
-  %102 = load ptr, ptr %4, align 2, !tbaa !10
-  %103 = load i16, ptr %6, align 2, !tbaa !12
+  %102 = load ptr, ptr %4, align 1, !tbaa !10
+  %103 = load i16, ptr %6, align 1, !tbaa !12
   %104 = getelementptr inbounds i64, ptr %102, i16 %103
-  %105 = load volatile i64, ptr %104, align 2, !tbaa !15
-  %106 = load ptr, ptr %4, align 2, !tbaa !10
-  %107 = load i16, ptr %7, align 2, !tbaa !12
+  %105 = load volatile i64, ptr %104, align 1, !tbaa !15
+  %106 = load ptr, ptr %4, align 1, !tbaa !10
+  %107 = load i16, ptr %7, align 1, !tbaa !12
   %108 = getelementptr inbounds i64, ptr %106, i16 %107
-  %109 = load volatile i64, ptr %108, align 2, !tbaa !15
+  %109 = load volatile i64, ptr %108, align 1, !tbaa !15
   %110 = call i64 @llvm.ssub.sat.i64(i64 %105, i64 %109)
-  store i64 %110, ptr %13, align 2, !tbaa !15
-  %111 = load i64, ptr %13, align 2, !tbaa !15
+  store i64 %110, ptr %13, align 1, !tbaa !15
+  %111 = load i64, ptr %13, align 1, !tbaa !15
   %112 = trunc i64 %111 to i32
   call void @report(i32 noundef %112) #5
-  %113 = load i64, ptr %13, align 2, !tbaa !15
+  %113 = load i64, ptr %13, align 1, !tbaa !15
   %114 = sdiv i64 %113, 256
   %115 = trunc i64 %114 to i32
   call void @report(i32 noundef %115) #5
@@ -215,20 +215,20 @@ define dso_local i16 @main() #0 {
 
 118:                                              ; preds = %117
   call void @llvm.lifetime.start.p0(ptr %14) #4
-  %119 = load ptr, ptr %5, align 2, !tbaa !10
-  %120 = load i16, ptr %6, align 2, !tbaa !12
+  %119 = load ptr, ptr %5, align 1, !tbaa !10
+  %120 = load i16, ptr %6, align 1, !tbaa !12
   %121 = getelementptr inbounds i64, ptr %119, i16 %120
-  %122 = load volatile i64, ptr %121, align 2, !tbaa !15
-  %123 = load ptr, ptr %5, align 2, !tbaa !10
-  %124 = load i16, ptr %7, align 2, !tbaa !12
+  %122 = load volatile i64, ptr %121, align 1, !tbaa !15
+  %123 = load ptr, ptr %5, align 1, !tbaa !10
+  %124 = load i16, ptr %7, align 1, !tbaa !12
   %125 = getelementptr inbounds i64, ptr %123, i16 %124
-  %126 = load volatile i64, ptr %125, align 2, !tbaa !15
+  %126 = load volatile i64, ptr %125, align 1, !tbaa !15
   %127 = call i64 @llvm.uadd.sat.i64(i64 %122, i64 %126)
-  store i64 %127, ptr %14, align 2, !tbaa !15
-  %128 = load i64, ptr %14, align 2, !tbaa !15
+  store i64 %127, ptr %14, align 1, !tbaa !15
+  %128 = load i64, ptr %14, align 1, !tbaa !15
   %129 = trunc i64 %128 to i32
   call void @report(i32 noundef %129) #5
-  %130 = load i64, ptr %14, align 2, !tbaa !15
+  %130 = load i64, ptr %14, align 1, !tbaa !15
   %131 = udiv i64 %130, 256
   %132 = trunc i64 %131 to i32
   call void @report(i32 noundef %132) #5
@@ -243,20 +243,20 @@ define dso_local i16 @main() #0 {
 
 135:                                              ; preds = %134
   call void @llvm.lifetime.start.p0(ptr %15) #4
-  %136 = load ptr, ptr %5, align 2, !tbaa !10
-  %137 = load i16, ptr %6, align 2, !tbaa !12
+  %136 = load ptr, ptr %5, align 1, !tbaa !10
+  %137 = load i16, ptr %6, align 1, !tbaa !12
   %138 = getelementptr inbounds i64, ptr %136, i16 %137
-  %139 = load volatile i64, ptr %138, align 2, !tbaa !15
-  %140 = load ptr, ptr %5, align 2, !tbaa !10
-  %141 = load i16, ptr %7, align 2, !tbaa !12
+  %139 = load volatile i64, ptr %138, align 1, !tbaa !15
+  %140 = load ptr, ptr %5, align 1, !tbaa !10
+  %141 = load i16, ptr %7, align 1, !tbaa !12
   %142 = getelementptr inbounds i64, ptr %140, i16 %141
-  %143 = load volatile i64, ptr %142, align 2, !tbaa !15
+  %143 = load volatile i64, ptr %142, align 1, !tbaa !15
   %144 = call i64 @llvm.usub.sat.i64(i64 %139, i64 %143)
-  store i64 %144, ptr %15, align 2, !tbaa !15
-  %145 = load i64, ptr %15, align 2, !tbaa !15
+  store i64 %144, ptr %15, align 1, !tbaa !15
+  %145 = load i64, ptr %15, align 1, !tbaa !15
   %146 = trunc i64 %145 to i32
   call void @report(i32 noundef %146) #5
-  %147 = load i64, ptr %15, align 2, !tbaa !15
+  %147 = load i64, ptr %15, align 1, !tbaa !15
   %148 = udiv i64 %147, 256
   %149 = trunc i64 %148 to i32
   call void @report(i32 noundef %149) #5
@@ -270,18 +270,18 @@ define dso_local i16 @main() #0 {
   br label %152
 
 152:                                              ; preds = %151
-  %153 = load i16, ptr %7, align 2, !tbaa !12
+  %153 = load i16, ptr %7, align 1, !tbaa !12
   %154 = add nsw i16 %153, 1
-  store i16 %154, ptr %7, align 2, !tbaa !12
+  store i16 %154, ptr %7, align 1, !tbaa !12
   br label %20, !llvm.loop !17
 
 155:                                              ; preds = %20
   br label %156
 
 156:                                              ; preds = %155
-  %157 = load i16, ptr %6, align 2, !tbaa !12
+  %157 = load i16, ptr %6, align 1, !tbaa !12
   %158 = add nsw i16 %157, 1
-  store i16 %158, ptr %6, align 2, !tbaa !12
+  store i16 %158, ptr %6, align 1, !tbaa !12
   br label %16, !llvm.loop !19
 
 159:                                              ; preds = %16

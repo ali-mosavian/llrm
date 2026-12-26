@@ -4,10 +4,15 @@
 mod common;
 
 /// bench/queens at -Os m32: the merged `mov ebp, edi` left the loop's latch as
-/// `je Exit / jmp Top`, a branch not taken and a jump every trip; laid out
-/// again it is `jne Top` and the exit falls through.
+/// `je Exit / jmp Top`, a branch not taken and a jump every trip. Since #10479
+/// -Os placement is priced by size, so the latch may be `jne Top / jmp Exit`
+/// with the exit block placed early; the property is the size: `place` stays at
+/// 52 instructions (the pin's llc makes 58 of the same IR, which carries
+/// `optsize`: d1106deb71cc, `-O2`, `-mcpu=i486`). At -O1 and -O2 ours has one
+/// `jne / jmp` pair where the pin has none: row M32-LATCH-JMP in
+/// `docs/working/above-main-rows.md`.
 #[test]
-fn test_a_loop_latch_after_a_tail_merge_is_one_branch_back() {
+fn test_a_loop_latch_after_a_tail_merge_stays_the_size_it_was() {
     let source = format!("{}/bench/queens/queens.c", env!("CARGO_MANIFEST_DIR"));
     let scratch = tempfile::tempdir().unwrap();
     let output = common::cc::llrm_c()
@@ -17,13 +22,16 @@ fn test_a_loop_latch_after_a_tail_merge_is_one_branch_back() {
         .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let text = std::fs::read_to_string(scratch.path().join("a.s")).unwrap();
-    let lines: Vec<&str> = text.lines().map(str::trim).collect();
-    let defined = |label: &str, before: usize| lines[..before].iter().any(|line| *line == format!("{label}:"));
-    for (at, window) in lines.windows(2).enumerate() {
-        let (branch, jump) = (window[0], window[1]);
-        let back = jump.strip_prefix("jmp ").is_some_and(|target| defined(target, at));
-        assert!(!(branch.starts_with('j') && !branch.starts_with("jmp") && back), "{branch} / {jump}");
-    }
+    let place = text.split("_place proc").nth(1).and_then(|rest| rest.split("_place endp").next()).unwrap();
+    let instructions = place
+        .lines()
+        .skip(1)
+        .filter(|line| {
+            line.starts_with(|c: char| c == ' ' || c == '\t')
+                && line.trim_start().starts_with(|c: char| c.is_ascii_lowercase())
+        })
+        .count();
+    assert!(instructions <= 52, "{instructions} instructions: {text}");
 }
 
 /// The runtime of examples/channels.nib at -m32 -O2 with `LLRM_VERIFY=1`: the

@@ -6,11 +6,11 @@ target triple = "msp430"
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @three(i16 noundef %0, ptr noundef byval(%struct.tiny) align 1 %1, ptr noundef byval(%struct.tiny) align 1 %2, i32 noundef %3) #0 {
-  %5 = alloca i16, align 2
-  %6 = alloca i32, align 2
-  store i16 %0, ptr %5, align 2, !tbaa !7
-  store i32 %3, ptr %6, align 2, !tbaa !8
-  %7 = load i16, ptr %5, align 2, !tbaa !7
+  %5 = alloca i16, align 1
+  %6 = alloca i32, align 1
+  store i16 %0, ptr %5, align 1, !tbaa !7
+  store i32 %3, ptr %6, align 1, !tbaa !8
+  %7 = load i16, ptr %5, align 1, !tbaa !7
   %8 = getelementptr inbounds nuw %struct.tiny, ptr %1, i32 0, i32 0
   %9 = load i8, ptr %8, align 1, !tbaa !10
   %10 = zext i8 %9 to i16
@@ -40,7 +40,7 @@ define dso_local i16 @three(i16 noundef %0, ptr noundef byval(%struct.tiny) alig
   %34 = zext i8 %33 to i16
   %35 = mul nsw i16 %34, 7
   %36 = add nsw i16 %31, %35
-  %37 = load i32, ptr %6, align 2, !tbaa !8
+  %37 = load i32, ptr %6, align 1, !tbaa !8
   %38 = trunc i32 %37 to i16
   %39 = add nsw i16 %36, %38
   ret i16 %39
@@ -75,12 +75,12 @@ define dso_local i16 @fives(ptr noundef byval(%struct.five) align 1 %0, ptr noun
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
+  %1 = alloca i16, align 1
   %2 = alloca %struct.tiny, align 1
   %3 = alloca %struct.tiny, align 1
   %4 = alloca %struct.five, align 1
   %5 = alloca %struct.seven, align 1
-  store i16 0, ptr %1, align 2
+  store i16 0, ptr %1, align 1
   call void @llvm.lifetime.start.p0(ptr %2) #3
   call void @llvm.lifetime.start.p0(ptr %3) #3
   call void @llvm.lifetime.start.p0(ptr %4) #3
