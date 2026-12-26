@@ -87,3 +87,45 @@ fn without_the_hook_these_nodes_are_unknown() {
     let node = dag.get_node(pin::AND, EVT::I32, &[x, ff]);
     assert_eq!(bits(&dag, node), (0, 0));
 }
+
+#[test]
+fn a_pextrw_is_its_word_zero_extended() {
+    let mut dag = dag();
+    let word = dag.get_constant(0x12, EVT::I16);
+    let lanes = dag.get_node(ISD::BuildVector, EVT::vector(MVT::I16, 8), &[word; 8]);
+    let at = dag.get_constant(3, EVT::I8);
+    let node = dag.get_node(pin::PEXTRW, EVT::I32, &[lanes, at]);
+    assert_eq!(bits(&dag, node), (!0x12u128 & 0xffff_ffff, 0x12));
+}
+
+#[test]
+fn a_pshufd_has_the_bits_its_source_lanes_share() {
+    let mut dag = dag();
+    let lane = dag.get_constant(0x40, EVT::I32);
+    let v = dag.get_node(ISD::BuildVector, EVT::vector(MVT::I32, 4), &[lane; 4]);
+    let by = dag.get_constant(0x1b, EVT::I8);
+    let node = dag.get_node(pin::PSHUFD, EVT::vector(MVT::I32, 4), &[v, by]);
+    assert_eq!(bits(&dag, node), (!0x40u128 & 0xffff_ffff, 0x40));
+}
+
+#[test]
+fn a_vzext_movl_keeps_the_zero_bits_of_its_source() {
+    let mut dag = dag();
+    let lane = dag.get_constant(0x40, EVT::I32);
+    let v = dag.get_node(ISD::BuildVector, EVT::vector(MVT::I32, 4), &[lane; 4]);
+    let node = dag.get_node(pin::VZEXT_MOVL, EVT::vector(MVT::I32, 4), &[v]);
+    assert_eq!(bits(&dag, node), (!0x40u128 & 0xffff_ffff, 0));
+}
+
+#[test]
+fn a_decided_vector_compare_is_all_ones_or_all_zeros() {
+    let mut dag = dag();
+    let v4 = EVT::vector(MVT::I32, 4);
+    let (one, two) = (dag.get_constant(1, EVT::I32), dag.get_constant(2, EVT::I32));
+    let ones = dag.get_node(ISD::BuildVector, v4, &[one; 4]);
+    let twos = dag.get_node(ISD::BuildVector, v4, &[two; 4]);
+    let greater = dag.get_node(pin::PCMPGT, v4, &[twos, ones]);
+    assert_eq!(bits(&dag, greater), (0, 0xffff_ffff));
+    let equal = dag.get_node(pin::PCMPEQ, v4, &[ones, twos]);
+    assert_eq!(bits(&dag, equal), (0xffff_ffff, 0));
+}

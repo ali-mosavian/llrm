@@ -261,6 +261,11 @@ pub fn kept_variant() -> (bool, bool, bool) {
     KEPT_VARIANT.with(std::cell::Cell::get)
 }
 
+/// The variant [`with_variant`] holds every function to.
+pub fn fixed_variant() -> Option<(bool, bool, bool)> {
+    FIXED_VARIANT.with(std::cell::Cell::get)
+}
+
 /// `f` with every function emitted once, with `variant` (sink, share, place),
 /// not tried against the others: a choice priced against another one, whose
 /// layout, sink and shared compares were already chosen for the function.
