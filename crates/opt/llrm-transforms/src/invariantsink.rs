@@ -14,7 +14,8 @@
 //!
 //! Sinking trades the result's life across the loop for its operands' lives.
 //! Under [`InvariantSink::Guarded`] a chain stays where its operands would
-//! start to cross the loop, unless they are fewer than the results that stop.
+//! start to cross the loop, unless they are fewer than the results that stop;
+//! as many move too where the target takes `ties`.
 //!
 //! ```text
 //!  outer:  %i.next = add %i, 1           outer:  br label %inner
@@ -106,8 +107,8 @@ fn sunk_from(
             moved.insert(inst);
         }
     }
-    if policy == InvariantSink::Guarded {
-        moving = spared(function, loop_, exit, moving);
+    if let InvariantSink::Guarded { ties } = policy {
+        moving = spared(function, loop_, exit, moving, ties);
     }
     let mut changed = false;
     for inst in moving {
@@ -150,12 +151,14 @@ fn reached(
 }
 
 /// `moving` without the chains whose move raises the values live across the
-/// loop: a chain is the candidates joined by a def and its use.
+/// loop, or without `ties` leaves it: a chain is the candidates joined by a def
+/// and its use.
 fn spared(
     function: &Function,
     loop_: &Loop,
     exit: BlockId,
     moving: Vec<InstId>,
+    ties: bool,
 ) -> Vec<InstId> {
     let mut places: IdMap<InstId, usize> = IdMap::new();
     for (at, &inst) in moving.iter().enumerate() {
@@ -233,7 +236,7 @@ fn spared(
     let stays: Vec<bool> = (0..moving.len())
         .map(|at| {
             let of = root(&mut chain, at);
-            added[of] > 0 && added[of] >= saved[of]
+            added[of] > saved[of] || (!ties && added[of] > 0 && added[of] == saved[of])
         })
         .collect();
     moving.into_iter().zip(stays).filter(|&(_, stays)| !stays).map(|(inst, _)| inst).collect()
