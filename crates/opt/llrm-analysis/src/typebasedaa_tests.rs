@@ -126,7 +126,7 @@ fn the_aggregate_with_tbaa_separates_pointers_basicaa_cannot() {
 fn every_corpus_tag_pair_agrees_with_the_name_rule() {
     let (mut pairs, mut apart) = (0usize, 0usize);
     for (name, module) in crate::testing::corpus() {
-        let tree = llrm_mir::tbaa::Tbaa::of(&module.metadata);
+        let tree = llrm_mir::tbaa::Tbaa::of(std::rc::Rc::new(module.metadata.clone()));
         let mut used: Vec<MetadataId> = Vec::new();
         for (_, _, f) in module.functions().filter(|(_, _, f)| !f.is_declaration()) {
             for (_, inst) in f.walk() {
@@ -140,7 +140,7 @@ fn every_corpus_tag_pair_agrees_with_the_name_rule() {
         for &one in &used {
             for &other in &used {
                 let by_name =
-                    |tag| (tree.name_of_tag(&module.metadata, tag), tree.shared_of_tag(&module.metadata, tag));
+                    |tag| (tree.name_of_tag(&module.metadata, tag), tree.lineage_of_tag(&module.metadata, tag));
                 let ((one_type, one_line), (other_type, other_line)) = (by_name(one), by_name(other));
                 let (Some(one_type), Some(other_type)) = (one_type, other_type) else { continue };
                 let old_apart = match (one_line.last(), other_line.last()) {

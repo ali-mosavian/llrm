@@ -103,9 +103,35 @@ type Selections = std::rc::Rc<
     )>,
 >;
 
+/// Selections as the key of what was made of them, equal to themselves alone.
+/// It holds them: the address of dropped ones is given to the next, and recpow
+/// -Oz printed the lines of the -Os module it had refused (671 B for 656).
+#[derive(Clone)]
+struct Held(Selections);
+
+impl PartialEq for Held {
+    fn eq(
+        &self,
+        other: &Self,
+    ) -> bool {
+        std::rc::Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Held {}
+
+impl std::hash::Hash for Held {
+    fn hash<H: std::hash::Hasher>(
+        &self,
+        state: &mut H,
+    ) {
+        std::rc::Rc::as_ptr(&self.0).hash(state);
+    }
+}
+
 thread_local! {
-    /// The six modules most recently run through the mid-end and selection (-Oz
-    /// compiles a module three ways, as -Oz and as -Os twice), most recent
+    /// The eight modules most recently run through the mid-end and selection
+    /// (-Oz compiles a module three ways, as -Oz and as -Os twice), most recent
     /// first, with what each was run for.
     static SELECTED: std::cell::RefCell<Vec<(String, SelectionKey, Selections, Selections, (UnrollDecisions, Option<crate::driver::Fingerprint>), crate::driver::Digests)>> =
         const { std::cell::RefCell::new(Vec::new()) };
@@ -113,7 +139,7 @@ thread_local! {
     /// (selection, function, number) -> lines. The choice allocates every
     /// function at both levels; the one kept is not allocated a third time for
     /// its text.
-    static KEPT_LINES: std::cell::RefCell<llrm_support::hash::HashMap<(usize, String, usize), Vec<Line>>> =
+    static KEPT_LINES: std::cell::RefCell<llrm_support::hash::HashMap<(Held, String, usize), Vec<Line>>> =
         std::cell::RefCell::new(llrm_support::hash::HashMap::default());
     /// The request `effective` chose for the module most recently asked about.
     static CHOSEN: std::cell::RefCell<Option<(String, SelectionKey, Request)>> = const { std::cell::RefCell::new(None) };
@@ -161,7 +187,7 @@ fn keep_data_text(
         let mut held = held.borrow_mut();
         held.retain(|(text, was, _)| !(text == ir && *was == key));
         held.insert(0, (ir.to_owned(), key, data));
-        held.truncate(6);
+        held.truncate(8);
     });
 }
 
@@ -232,10 +258,7 @@ fn best_of_level(
                 }
             }
             let chosen = candidates[best].clone()?;
-            // keep only the lines of the module that stays
-            let kept = cached_both(ir, &chosen).map(|(selected, _)| std::rc::Rc::as_ptr(&selected) as usize);
-            KEPT_LINES
-                .with(|lines| lines.borrow_mut().retain(|(at, ..), _| kept.as_ref().is_ok_and(|kept| kept == at)));
+            keep_lines_of(ir, std::slice::from_ref(&chosen));
             CHOSEN.with(|held| *held.borrow_mut() = Some((ir.to_owned(), key, chosen.clone())));
             chosen
         }
@@ -272,21 +295,20 @@ fn refined(
         return Ok(chosen);
     }
     let (_, _, (decisions, fingerprint)) = cached_with_decisions(ir, &base)?;
-    let chosen = base;
-    let chosen = if (decisions.made > 0 || decisions.refused > 0 || decisions.inlined > 0 || decisions.unswitched > 0)
-        && matches!(chosen.level, Level::O2 | Level::O3)
+    let leaders = if (decisions.made > 0 || decisions.refused > 0 || decisions.inlined > 0 || decisions.unswitched > 0)
+        && matches!(base.level, Level::O2 | Level::O3)
     {
-        unroll_choice(ir, chosen, decisions, fingerprint)?
+        unroll_choice(ir, base, decisions, fingerprint)?
     } else {
-        chosen
+        vec![base]
     };
-    let chosen = lsr_choice(ir, chosen)?;
+    let chosen = lsr_choice(ir, leaders)?;
     COPY_CHOICE.with(|held| *held.borrow_mut() = Some((ir.to_owned(), key, chosen.clone())));
     Ok(chosen)
 }
 
-/// `request`, or its twin that rates LSR's solutions by the target's alternate
-/// order (`Request::lsr_alternate`) where the module prices lower after
+/// The cheapest of `leaders` and their twins that rate LSR's solutions by the
+/// target's alternate order (`Request::lsr_alternate`), priced after
 /// allocation, bytes first: the pin's order took histo -O1 from 348
 /// B to 291 B and cost sum4 its `djnz`, and the cost vectors of the two loops
 /// are the same. The second compile is made only where a loop's solution
@@ -294,32 +316,57 @@ fn refined(
 /// LSR-KEY-TRIAL (owner z80, exit 2027-01-14).
 fn lsr_choice(
     ir: &str,
-    request: Request,
+    leaders: Vec<Request>,
 ) -> Result<Request, String> {
-    if request.lsr_alternate {
-        return Ok(request);
+    let mut candidates = leaders.clone();
+    for one in leaders.iter().filter(|one| !one.lsr_alternate) {
+        let (_, _, (decisions, _)) = cached_with_decisions(ir, one)?;
+        if decisions.lsr_orders > 0 {
+            candidates.push(Request { lsr_alternate: true, ..one.clone() });
+        }
     }
-    let (_, _, (decisions, _)) = cached_with_decisions(ir, &request)?;
-    if decisions.lsr_orders == 0 {
-        return Ok(request);
+    if candidates.len() == leaders.len() {
+        return Ok(candidates.swap_remove(0));
     }
-    let other = Request { lsr_alternate: true, ..request.clone() };
-    let prices = (module_priced(ir, &request), module_priced(ir, &other));
-    if llrm_support::env_set("LLRM_DEBUG_LSR_KEY") {
-        eprintln!("lsr key: {} loops differ, held {:?}, alternate {:?}", decisions.lsr_orders, prices.0, prices.1);
+    let mut priced = Vec::new();
+    for one in candidates {
+        let price = module_priced(ir, &one);
+        if llrm_support::env_set("LLRM_DEBUG_LSR_KEY") {
+            eprintln!("lsr key: {:?} alternate {}: {price:?}", one.unroll_variant, one.lsr_alternate);
+        }
+        priced.extend(price.map(|price| (price, one)));
     }
-    let chosen = match prices {
-        (Ok(held), Ok(alternate)) if prefers(request.level, alternate, held) => other,
-        _ => request,
-    };
-    // keep only the lines of the module that stays
-    let kept = cached_both(ir, &chosen).map(|(selected, _)| std::rc::Rc::as_ptr(&selected) as usize);
-    KEPT_LINES.with(|lines| lines.borrow_mut().retain(|(at, ..), _| kept.as_ref().is_ok_and(|kept| kept == at)));
+    let chosen = cheapest_first(priced).into_iter().next().unwrap_or_else(|| leaders[0].clone());
+    keep_lines_of(ir, std::slice::from_ref(&chosen));
     Ok(chosen)
 }
 
-/// `request`, or its twin under the `unroll_variant` that makes the module
-/// smaller in bytes, then in clocks. DEVIATE Z80-UNROLL-SPEED-TRIAL
+/// The requests by the price of their modules, bytes first; a tie keeps the
+/// earlier ahead.
+fn cheapest_first(mut priced: Vec<((u32, u64), Request)>) -> Vec<Request> {
+    priced.sort_by_key(|&(price, _)| price);
+    priced.into_iter().map(|(_, one)| one).collect()
+}
+
+/// Forgets the lines allocated for any module but those of `chosen`.
+fn keep_lines_of(
+    ir: &str,
+    chosen: &[Request],
+) {
+    let kept: Vec<Held> =
+        chosen.iter().filter_map(|one| cached_both(ir, one).ok()).map(|(selected, _)| Held(selected)).collect();
+    KEPT_LINES.with(|lines| lines.borrow_mut().retain(|(at, ..), _| kept.contains(at)));
+}
+
+/// How much larger, as a fraction of the best module's bytes, the second leader
+/// of [`unroll_choice`] may be: a hundredth. With no bound its LSR trial cost a
+/// quarter more compile instructions at -O3 and saved no byte more.
+const LEADERS_WITHIN: u32 = 100;
+
+/// The best of `request` and its twins under an `unroll_variant`, the module
+/// smaller in bytes, then in clocks, and the second where it is close: it can
+/// be the smaller one once LSR's order is chosen (idioms -O3: 1922 B against
+/// 1938 B, then 1849 B against 1817 B). DEVIATE Z80-UNROLL-SPEED-TRIAL
 /// (`Request::unroll_variant`; owner z80, exit 2027-03-25): neither the pin's
 /// threshold nor the unroll's price sees what a full unroll frees or copies on:
 /// loop_fusion -O2 (831 B smaller with the loops unrolled), memmove_overlap -O3
@@ -333,7 +380,7 @@ fn unroll_choice(
     request: Request,
     decisions: UnrollDecisions,
     fingerprint: Option<crate::driver::Fingerprint>,
-) -> Result<Request, String> {
+) -> Result<Vec<Request>, String> {
     use llrm_transforms::trial::SpeedUnroll;
     let mut variants: Vec<SpeedUnroll> = Vec::new();
     if decisions.made > 0 {
@@ -352,6 +399,7 @@ fn unroll_choice(
         variants.push(SpeedUnroll::NoUnswitch);
     }
     let mut best = (module_priced(ir, &request)?, request);
+    let mut priced = vec![best.clone()];
     let mut next = 0;
     while let Some(&variant) = variants.get(next) {
         next += 1;
@@ -380,14 +428,16 @@ fn unroll_choice(
             eprintln!("unroll {variant:?}: {price:?}, held {:?}", best.0);
         }
         if prefers(best.1.level, price, best.0) {
-            best = (price, other);
+            best = (price, other.clone());
         }
+        priced.push((price, other));
     }
-    let chosen = best.1;
-    // keep only the lines of the module that stays
-    let kept = cached_both(ir, &chosen).map(|(selected, _)| std::rc::Rc::as_ptr(&selected) as usize);
-    KEPT_LINES.with(|lines| lines.borrow_mut().retain(|(at, ..), _| kept.as_ref().is_ok_and(|kept| kept == at)));
-    Ok(chosen)
+    let close = best.0.0 + best.0.0 / LEADERS_WITHIN;
+    priced.retain(|((bytes, _), _)| *bytes <= close);
+    let mut leaders = cheapest_first(priced);
+    leaders.truncate(2);
+    keep_lines_of(ir, &leaders);
+    Ok(leaders)
 }
 
 /// The module's bytes and clocks at `request.level`: its functions as emitted,
@@ -400,7 +450,7 @@ pub fn module_priced(
 ) -> Result<(u32, u64), String> {
     let (selected, alternatives) = cached_both(ir, request)?;
     let (mut bytes, mut reached) = (0, llrm_support::hash::HashSet::default());
-    let at = std::rc::Rc::as_ptr(&selected) as usize;
+    let at = Held(selected.clone());
     let mut forms = Vec::with_capacity(selected.len());
     for (number, (name, ..)) in selected.iter().enumerate() {
         let lines = lines_in(&selected, &alternatives, name, number, request)?;
@@ -408,7 +458,7 @@ pub fn module_priced(
         bytes += one_bytes;
         forms.push((name.as_str(), one_clocks, called));
         reached.extend(crate::runtime_size::referenced(&lines));
-        KEPT_LINES.with(|kept| kept.borrow_mut().insert((at, name.clone(), number), lines));
+        KEPT_LINES.with(|kept| kept.borrow_mut().insert((at.clone(), name.clone(), number), lines));
     }
     let clocks = run_clocks(&forms.iter().map(|(name, own, calls)| (*name, *own, &calls[..])).collect::<Vec<_>>());
     let image = crate::data::image_bytes(&crate::data::text_at(ir, request)?);
@@ -481,12 +531,12 @@ fn module_bytes(
 ) -> Result<u32, String> {
     let (selected, alternatives) = cached_both(ir, request)?;
     let (mut bytes, mut reached) = (0, llrm_support::hash::HashSet::default());
-    let at = std::rc::Rc::as_ptr(&selected) as usize;
+    let at = Held(selected.clone());
     for (number, (name, ..)) in selected.iter().enumerate() {
         let lines = lines_in(&selected, &alternatives, name, number, request)?;
         bytes += expand::price_emitted(&lines).0;
         reached.extend(crate::runtime_size::referenced(&lines));
-        KEPT_LINES.with(|kept| kept.borrow_mut().insert((at, name.clone(), number), lines));
+        KEPT_LINES.with(|kept| kept.borrow_mut().insert((at.clone(), name.clone(), number), lines));
     }
     Ok(bytes + crate::runtime_size::reached(&reached) + crate::data::image_bytes(&crate::data::text_at(ir, request)?))
 }
@@ -656,7 +706,7 @@ fn cached_with_decisions(
     SELECTED.with(|held| {
         let mut held = held.borrow_mut();
         held.insert(0, (ir.to_owned(), key, one.clone(), other.clone(), made, digests));
-        held.truncate(6);
+        held.truncate(8);
     });
     let (one, other) = settled(one, other, request);
     Ok((one, other, made))
@@ -1057,6 +1107,18 @@ fn cheaper(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The lines kept for a module were found by its address, which the next
+    /// module had once the first was dropped.
+    #[test]
+    fn a_dropped_modules_lines_are_not_the_next_ones() {
+        for number in 0..64 {
+            let dropped = Held(Selections::new(Vec::new()));
+            KEPT_LINES.with(|kept| kept.borrow_mut().insert((dropped, "f".to_owned(), number), Vec::new()));
+            let next = Held(Selections::new(Vec::new()));
+            assert!(KEPT_LINES.with(|kept| !kept.borrow().contains_key(&(next, "f".to_owned(), number))));
+        }
+    }
 
     /// A price is known by its content: the same allocation priced under
     /// another ambient state (the bytes-first switch, the pricing mode, a
@@ -4162,8 +4224,8 @@ fn lines_in(
 
 thread_local! {
     /// The functions of the module whose alternatives are `__mulsi3`'s
-    /// (by the address of that list) that keep the shifts and adds.
-    static DECOMPOSED: std::cell::RefCell<Option<(usize, std::rc::Rc<llrm_support::hash::HashSet<String>>)>> =
+    /// that keep the shifts and adds.
+    static DECOMPOSED: std::cell::RefCell<Option<(Held, std::rc::Rc<llrm_support::hash::HashSet<String>>)>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -4186,7 +4248,7 @@ fn decomposes(
     name: &str,
     request: &Request,
 ) -> bool {
-    let key = std::rc::Rc::as_ptr(alternatives) as usize;
+    let key = Held(alternatives.clone());
     let held =
         DECOMPOSED.with(|held| held.borrow().as_ref().filter(|(was, _)| *was == key).map(|(_, set)| set.clone()));
     let set = held.unwrap_or_else(|| {
@@ -4689,7 +4751,7 @@ impl Emitted {
             .iter()
             .find(|(one, ..)| one == name)
             .is_some_and(|(_, source, _)| source.as_ref().is_ok_and(|s| s.local));
-        let at = std::rc::Rc::as_ptr(selected) as usize;
+        let at = Held(selected.clone());
         let kept = KEPT_LINES.with(|kept| kept.borrow_mut().remove(&(at, name.to_owned(), number)));
         let lines = match kept {
             Some(lines) => lines,
