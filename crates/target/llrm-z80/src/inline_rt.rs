@@ -2,6 +2,12 @@
 //! `call` and the routine's `ret` (or the tail `jp`) go, as the inliner drops
 //! the call to the last user of a static function. Only leaf routines qualify:
 //! no stack, no calls, jumps to their own local labels, one `ret` at the end.
+//! The functions' jumps are relaxed by then, so one a routine pushed out of
+//! reach is made long again.
+
+use std::collections::HashMap;
+
+use crate::expand::{REACH, SHORT, text_bytes};
 
 /// The module's assembly with each sole-use leaf routine of `runtime` expanded
 /// where it is called.
@@ -36,7 +42,75 @@ pub fn inline_sole_uses(
                 },
             );
     }
+    if text == module { text } else { lengthened(text) }
+}
+
+/// The target of the relative jump `inst`, and the absolute form of it: `djnz`
+/// is the `dec b` and `jp nz` it was made of.
+fn absolute(inst: &str) -> Option<(&str, String)> {
+    let (op, args) = inst.split_once(char::is_whitespace)?;
+    let target = args.rsplit(',').next()?.trim();
+    match op {
+        "jr" => Some((target, format!("\tjp {}\n", args.trim()))),
+        "djnz" => Some((target, format!("\tdec b\n\tjp nz, {target}\n"))),
+        _ => None,
+    }
+}
+
+/// `text` with each relative jump that does not reach its target in the
+/// absolute form. A longer jump may push another out of reach: the layout is
+/// judged until none is.
+fn lengthened(mut text: String) -> String {
+    while let Some(longer) = lengthened_once(&text) {
+        text = longer;
+    }
     text
+}
+
+fn lengthened_once(text: &str) -> Option<String> {
+    // a local label (`5$`) is known between two others only
+    let (mut at, mut scope) = (0, 0);
+    let mut labels: HashMap<(usize, &str), i64> = HashMap::new();
+    let mut jumps = Vec::new();
+    for (number, line) in text.lines().enumerate() {
+        if let Some(label) = line.strip_suffix(':').filter(|_| !line.starts_with(char::is_whitespace)) {
+            let label = label.trim_end_matches(':');
+            if !label.ends_with('$') {
+                scope += 1;
+            }
+            labels.insert((if label.ends_with('$') { scope } else { 0 }, label), at);
+            continue;
+        }
+        let inst = line.trim();
+        if let Some((target, long)) = absolute(inst) {
+            at += SHORT;
+            jumps.push((number, at, if target.ends_with('$') { scope } else { 0 }, target, long));
+        } else {
+            at += code_bytes(inst);
+        }
+    }
+    let far: HashMap<usize, String> = jumps
+        .into_iter()
+        .filter(|(_, end, scope, target, _)| {
+            labels.get(&(*scope, *target)).is_some_and(|to| !REACH.contains(&(to - end)))
+        })
+        .map(|(number, .., long)| (number, long))
+        .collect();
+    if far.is_empty() {
+        return None;
+    }
+    let lines = text.lines().enumerate();
+    Some(lines.map(|(number, line)| far.get(&number).cloned().unwrap_or_else(|| format!("{line}\n"))).collect())
+}
+
+/// The bytes of a line of the module that is no label: a directive or an
+/// assignment (`-g`) has none but a table's word.
+fn code_bytes(inst: &str) -> i64 {
+    match inst.strip_prefix('.') {
+        Some(directive) => i64::from(directive.starts_with("dw")) * 2,
+        None if inst.is_empty() || inst.contains('=') => 0,
+        None => i64::from(text_bytes(&inst.replace('\t', " "))),
+    }
 }
 
 /// The numbers of the lines that name `symbol`, as a whole word.

@@ -32,3 +32,18 @@ fn a_routine_that_calls_another_stays_a_call() {
     let module = "_f::\n\tjp __udivqi3\n";
     assert_eq!(inline_sole_uses(module, RUNTIME), module);
 }
+
+/// The routine is placed after the jumps were relaxed: loop_interchange's `jr
+/// nz` back over the multiply was 140 bytes from its target and did not
+/// assemble.
+#[test]
+fn a_jump_the_routine_pushed_out_of_reach_is_made_long() {
+    let module = |nops: usize| {
+        let nops = "\tnop\n".repeat(nops);
+        format!("_f::\nL0_1:\n{nops}\tcall __mulhi3\n\tjr nz, L0_1\n\tdjnz L0_1\n\tjr L0_2\nL0_2:\n\tret\n")
+    };
+    let near = inline_sole_uses(&module(20), RUNTIME);
+    assert!(near.contains("\tjr nz, L0_1\n\tdjnz L0_1\n\tjr L0_2\n"), "{near}");
+    let far = inline_sole_uses(&module(120), RUNTIME);
+    assert!(far.contains("\tjp nz, L0_1\n\tdec b\n\tjp nz, L0_1\n\tjr L0_2\n"), "{far}");
+}

@@ -1776,26 +1776,17 @@ fn two_modules_compiled_in_turn_do_not_share_the_cache() {
     assert_eq!(first, again);
 }
 
-/// gcd -O2 ended its subtract arm with `jr` (12 T taken, always taken): 275
-/// clocks against gcc's `jp` at 274. Where speed comes first an always-taken
-/// jump stays a `jp`; at -Oz it is a `jr`, a byte less.
+/// `jr` is a byte less than `jp` and 2 T slower where it is taken: bytes come
+/// first at every level. gcd -O2 kept a `jp` in its loop, scmp -O2 one outside
+/// every loop.
 #[test]
-fn an_always_taken_jump_is_jp_when_speed_comes_first_and_jr_when_size_does() {
-    let ir = include_str!("kernels/ir/gcd.ll");
-    let fast = text(ir, "gcd", 0, &Request::new(Level::O2)).expect("compiles");
-    let small = text(ir, "gcd", 0, &Request::new(Level::Oz)).expect("compiles");
-    let unconditional = |asm: &str, op: &str| asm.lines().any(|line| line.trim_start().starts_with(&format!("{op} L")));
-    assert!(unconditional(&fast, "jp") && !unconditional(&fast, "jr"), "{fast}");
-    assert!(unconditional(&small, "jr") && !unconditional(&small, "jp"), "{small}");
-}
-
-/// An always-taken jump outside every loop ran once: scmp -O2's empty-string
-/// exit was a `jp` for 1 B and no clocks saved on any input. Only a jump inside
-/// a loop stays a `jp` where speed comes first.
-#[test]
-fn a_jump_outside_every_loop_is_jr_even_when_speed_comes_first() {
-    let out = text(include_str!("kernels/ir/scmp.ll"), "scmp", 0, &Request::new(Level::O2)).expect("compiles");
-    assert!(!out.lines().any(|line| line.trim_start().starts_with("jp ")), "{out}");
+fn an_always_taken_jump_is_jr_at_every_level() {
+    for (name, ir) in [("gcd", include_str!("kernels/ir/gcd.ll")), ("scmp", include_str!("kernels/ir/scmp.ll"))] {
+        for level in [Level::O1, Level::O2, Level::O3, Level::Os, Level::Oz] {
+            let out = text(ir, name, 0, &Request::new(level)).expect("compiles");
+            assert!(!out.lines().any(|line| line.trim_start().starts_with("jp ")), "{name} {level:?}:\n{out}");
+        }
+    }
 }
 
 /// Bytes come first on the z80 (ruling 11-14): a loop is copied out only where

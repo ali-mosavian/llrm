@@ -293,13 +293,10 @@ fn rewritten(lines: &[Line]) -> Option<Vec<Line>> {
 
 /// The function with its frame on SP where that is no larger and no faster to
 /// run than IX's.
-pub fn without_ix(
-    lines: Vec<Line>,
-    speed: bool,
-) -> Vec<Line> {
+pub fn without_ix(lines: Vec<Line>) -> Vec<Line> {
     let Some(candidate) = rewritten(&lines) else { return lines };
-    let (bytes, clocks) = price_emitted(&lines, speed);
-    let (new_bytes, new_clocks) = price_emitted(&candidate, speed);
+    let (bytes, clocks) = price_emitted(&lines);
+    let (new_bytes, new_clocks) = price_emitted(&candidate);
     if new_bytes <= bytes && new_clocks <= clocks { candidate } else { lines }
 }
 
