@@ -21,6 +21,11 @@
 //! What a run left besides the body is left again: the globals and nodes it
 //! declared, the notes the driver's trials are chosen by.
 //!
+//! The passes ahead of the inliner, over whole modules, are taken as one
+//! ([`Runs::opened`]): a trial's build begins with the module the others do,
+//! and few trials ask for a switch that early. What they are given is compared
+//! whole; no analysis of theirs is kept.
+//!
 //! Ids are compared, not text, so the builds share one numbering of types and
 //! constants (`Context::join`): a build gets what the earlier ones interned. A
 //! pass that drops globals renumbers the constants that name them, so there is
@@ -32,8 +37,8 @@
 //! equal; a difference panics. `LLRM_NO_REUSE=1`: nothing is taken.
 //!
 //! # Used by
-//! `pipeline::Fixed`, inside [`memoized`]: the -Os trials of
-//! `llrm_codegen::driver::trial` and `llrm_arm64::driver`.
+//! `pipeline::Fixed` and `pipeline::applied`, inside [`memoized`]: the -Os
+//! trials of `llrm_codegen::driver::trial` and `llrm_arm64::driver`.
 //!
 //! # Example
 //! A trial that keeps the calls of an `inlinehint` callee changes the callers
@@ -49,9 +54,11 @@ use llrm_analysis::manager::GlobalsModRefAnalysis;
 use llrm_mir::context::{ConstantId, Context, GlobalId};
 use llrm_mir::dense::IdSet;
 use llrm_mir::module::{Function, GlobalKind, MetadataId, MetadataNode, MetadataOperand};
-use llrm_mir::passes::{Analyses, Left, Outer, PreservedAnalyses, Unit};
+use llrm_mir::passes::{Analyses, Left, Opening, Outer, PreservedAnalyses, Stage, Unit};
+use llrm_mir::program::Program;
 use llrm_support::hash::HashMap;
 
+use crate::ipacp::{self, Cloning};
 use crate::settled::{self, Slice};
 use crate::trial::{self, Notes, Read, Settings};
 
@@ -76,6 +83,20 @@ struct Kept {
     notes: Notes,
 }
 
+/// The passes ahead of the inliner over one program: what they began with, what
+/// they read and what they left.
+struct Opened {
+    passes: String,
+    before: Program,
+    settings: Settings,
+    read: Read,
+    after: Program,
+    cloning: Cloning,
+    notes: Notes,
+    /// The function pipelines among them, for [`Counts`].
+    pipelines: usize,
+}
+
 /// The runs over bodies as numbered between two passes that renumber. Every
 /// numbering of a compile has as many ids: one interned in any is reserved in
 /// the others, so that no two builds give one id to two new constants.
@@ -93,20 +114,23 @@ struct Numbering {
 pub(crate) struct Runs {
     numberings: RefCell<BTreeMap<usize, Numbering>>,
     nodes: RefCell<Nodes>,
+    opened: RefCell<Vec<Rc<Opened>>>,
 }
 
 thread_local! {
     static RUNS: RefCell<Option<Rc<Runs>>> = const { RefCell::new(None) };
     static NEXT: Cell<u64> = const { Cell::new(1) };
-    static COUNTS: Cell<Counts> = const { Cell::new(Counts { made: 0, taken: 0 }) };
+    static COUNTS: Cell<Counts> = const { Cell::new(Counts { made: 0, taken: 0, opened: 0 }) };
 }
 
 /// How many function pipelines were run and how many taken inside
-/// [`memoized`], on this thread.
+/// [`memoized`], and how often the passes ahead of the inliner were run there,
+/// on this thread.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
     pub made: usize,
     pub taken: usize,
+    pub opened: usize,
 }
 
 pub fn counts() -> Counts {
@@ -310,6 +334,64 @@ impl Runs {
         *held.iter().find(|(_, one)| one.id == context.numbering()).expect("joined before a run").0
     }
 
+    /// `run`, the passes ahead of the inliner, over `program`, which `cloning`
+    /// goes with, or what they left of the same one in an earlier build; the
+    /// changes made, none where taken.
+    pub(crate) fn opened(
+        &self,
+        passes: &str,
+        program: &mut Program,
+        cloning: &ipacp::Shared,
+        run: Opening,
+    ) -> Result<Vec<Stage>, String> {
+        // An id that names two things makes two programs look the same.
+        let whole = program.modules.iter().all(|one| self.numberings.borrow()[&self.at(&one.context)].split.is_empty());
+        if !whole {
+            return run(program);
+        }
+        let settings = Settings::now();
+        let found = self
+            .opened
+            .borrow()
+            .iter()
+            .find(|one| {
+                one.passes == passes && one.settings.agrees(&settings, &one.read) && one.before.is_the_same_as(program)
+            })
+            .cloned();
+        let verified = found.is_some() && llrm_support::env_flag!("LLRM_MEMO_VERIFY");
+        if let Some(kept) = found.as_ref().filter(|_| !verified) {
+            kept.notes.note();
+            program.modules.clone_from(&kept.after.modules);
+            cloning.replace(kept.cloning.clone());
+            tally(|now| now.taken += kept.pipelines);
+            return Ok(Vec::new());
+        }
+        tally(|now| now.opened += 1);
+        let earlier = counts();
+        let before = program.clone();
+        let (stages, read, notes) = trial::observed(|| run(program));
+        let stages = stages?;
+        if let Some(kept) = found {
+            let text = |of: &Program| of.modules.iter().map(llrm_mir::print::module).collect::<String>();
+            assert!(
+                text(&kept.after) == text(program) && kept.cloning == *cloning.borrow() && kept.notes == notes,
+                "LLRM_MEMO_VERIFY: the passes ahead of the inliner leave other than they did in an earlier build:\n{}\n\
+                 against\n{}",
+                text(&kept.after),
+                text(program),
+            );
+            return Ok(stages);
+        }
+        let mut after = program.clone();
+        after.modules.iter_mut().for_each(|one| one.context.drop_extensions());
+        let cloning = cloning.borrow().clone();
+        let passes = passes.to_owned();
+        let pipelines = counts().made + counts().taken - earlier.made - earlier.taken;
+        let opened = Opened { passes, before, settings, read, after, cloning, notes, pipelines };
+        self.opened.borrow_mut().push(Rc::new(opened));
+        Ok(stages)
+    }
+
     /// The first part of what a run reads that no run kept of the same body's
     /// name has, for `LLRM_DEBUG=reuse`.
     fn differs(
@@ -429,12 +511,16 @@ fn count(
     name: &str,
     taken: bool,
 ) {
+    tally(|now| *(if taken { &mut now.taken } else { &mut now.made }) += 1);
+    llrm_support::debug!("reuse", "passes {name} {}", if taken { "taken" } else { "made" });
+}
+
+fn tally(add: impl FnOnce(&mut Counts)) {
     COUNTS.with(|counts| {
         let mut now = counts.get();
-        *(if taken { &mut now.taken } else { &mut now.made }) += 1;
+        add(&mut now);
         counts.set(now);
     });
-    llrm_support::debug!("reuse", "passes {name} {}", if taken { "taken" } else { "made" });
 }
 
 #[cfg(test)]

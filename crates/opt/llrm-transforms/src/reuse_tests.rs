@@ -1,6 +1,8 @@
 //! A build of a compile takes the function pipelines an earlier build ran over
 //! the same, and gives what it gives alone.
 
+use llrm_mir::context::GlobalId;
+use llrm_mir::module::Linkage;
 use llrm_mir::passes::{Analyses, FunctionPass, PassManager, PreservedAnalyses, Unit};
 use llrm_mir::program::Program;
 
@@ -18,7 +20,8 @@ fn built(text: &str) -> (String, Counts) {
     .and_then(|done| done)
     .expect("optimizes");
     let now = counts();
-    (llrm_mir::print::module(&module), Counts { made: now.made - before.made, taken: now.taken - before.taken })
+    let (made, taken) = (now.made - before.made, now.taken - before.taken);
+    (llrm_mir::print::module(&module), Counts { made, taken, opened: now.opened - before.opened })
 }
 
 /// `second` built after `first` in one compile, checked against `second` built
@@ -100,7 +103,7 @@ fn a_module_built_again_runs_no_function_pipeline() {
     let text = module(PLAIN);
     let (base, again) = after(&text, &text);
     assert!(base.made >= 4, "{base:?}: a pipeline a function");
-    assert_eq!(again, Counts { made: 0, taken: base.made + base.taken });
+    assert_eq!(again, Counts { made: 0, taken: base.made + base.taken, opened: 0 });
 }
 
 /// `@leaf` alone differs, in what its callers cannot see.
@@ -119,6 +122,53 @@ fn a_node_another_function_names_does_not_run_a_body_again() {
     let marked = module("  %r = add i16 %x, 1, !note !0\n  ret i16 %r\n") + "\n!0 = !{!\"marked\"}\n";
     let (base, again) = after(&module(PLAIN), &marked);
     assert_only_the_leaf_ran(base, again);
+}
+
+/// The passes ahead of the inliner ran over the whole module in every build of
+/// a trial: 3% to 10% of the x86-32 -Os compiles of ten C modules, for one
+/// result in each.
+#[test]
+fn the_passes_ahead_of_the_inliner_are_run_once_for_the_builds_of_a_module() {
+    memoized(|| {
+        let builds = [
+            built(&module(PLAIN)),
+            trial::with_refused_lookup_tables(|| built(&module(PLAIN))),
+            trial::with(400, || built(&module(PLAIN))),
+            built(&module("  %r = sub i16 %x, 1\n  ret i16 %r\n")),
+        ];
+        let opened = builds.map(|(_, counts)| counts.opened);
+        assert_eq!(opened, [1, 0, 0, 1], "for the first build and for the module that is another");
+    });
+}
+
+/// What those passes left beside the module goes to the next build too, and one
+/// that asked for a switch is run again where the switch is other.
+#[test]
+fn an_opening_leaves_its_clones_and_is_run_again_under_another_switch() {
+    let opened = || {
+        let mut module = llrm_analysis::testing::parsed(&module(PLAIN));
+        let runs = joined(&mut module.context).expect("inside a compile");
+        let mut program =
+            Program::new(vec![module], std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned())).expect("lays out");
+        let cloning = crate::ipacp::Shared::default();
+        let mut ran = false;
+        let mut run = |program: &mut Program| {
+            ran = true;
+            program.modules[0].globals[0].linkage =
+                if trial::refusing_lookup_tables() { Linkage::Private } else { Linkage::Internal };
+            cloning.borrow_mut().note(GlobalId(1), GlobalId(2));
+            Ok(Vec::new())
+        };
+        runs.opened("passes", &mut program, &cloning, &mut run).expect("runs");
+        (ran, program.modules[0].globals[0].linkage, cloning.take())
+    };
+    memoized(|| {
+        let (first, linkage, clones) = opened();
+        assert!(first && linkage == Linkage::Internal && clones != Default::default());
+        assert_eq!(opened(), (false, linkage, clones));
+        let (ran, linkage, _) = trial::with_refused_lookup_tables(opened);
+        assert!(ran && linkage == Linkage::Private, "asked under another switch");
+    });
 }
 
 /// The nodes were read again for each proxy the functions were run under,
@@ -212,7 +262,7 @@ fn a_switch_no_pass_asked_for_does_not_run_a_body_again() {
         let (made, again) = trial::with_refused_lookup_tables(|| built(&text));
         assert_eq!(made, base);
         assert!(first.made >= 4, "{first:?}: a pipeline a function");
-        assert_eq!(again, Counts { made: 0, taken: first.made + first.taken });
+        assert_eq!(again, Counts { made: 0, taken: first.made + first.taken, opened: 0 });
     });
 }
 
@@ -226,7 +276,7 @@ fn a_loop_no_trial_can_unroll_is_not_run_again_for_one() {
         let (base, first) = built(&text);
         let (made, again) = trial::with(400, || built(&text));
         assert_eq!(made, base);
-        assert_eq!(again, Counts { made: 0, taken: first.made + first.taken });
+        assert_eq!(again, Counts { made: 0, taken: first.made + first.taken, opened: 0 });
     });
 }
 
@@ -257,7 +307,7 @@ done:
         let at = unrolled.loops.first().expect("a trial unrolls the loop").at.clone();
         let ((same, again), _) = tried(&[trial::LoopAt { function: "g".to_owned(), ..at.clone() }]);
         assert_eq!(same, all);
-        assert_eq!(again, Counts { made: 0, taken: first.made + first.taken });
+        assert_eq!(again, Counts { made: 0, taken: first.made + first.taken, opened: 0 });
         let ((left, _), out) = tried(&[at]);
         assert!(left != all && out.loops.is_empty(), "the loop left out stays one:\n{left}");
     });
