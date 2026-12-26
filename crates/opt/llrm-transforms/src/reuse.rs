@@ -11,7 +11,8 @@
 //! - the module around it as `settled::slice` numbers it (each global the body
 //!   names: its declaration, what a callee does to memory, its summary, what
 //!   the globals' analyses hold), those named through a constant's initializer
-//!   among them, each by its id and name; the metadata nodes;
+//!   among them, each by its id and name; the metadata nodes up to the last the
+//!   body names;
 //! - each trial switch the run read (`trial::Settings`): a run that never asked
 //!   for a switch is the same under either setting;
 //! - each loop it asked the trial about, and the answer (`trial::left_out`);
@@ -47,7 +48,7 @@ use std::rc::Rc;
 use llrm_analysis::manager::GlobalsModRefAnalysis;
 use llrm_mir::context::{ConstantId, Context, GlobalId};
 use llrm_mir::dense::IdSet;
-use llrm_mir::module::{Function, GlobalKind, MetadataNode};
+use llrm_mir::module::{Function, GlobalKind, MetadataId, MetadataNode, MetadataOperand};
 use llrm_mir::passes::{Analyses, Left, Outer, PreservedAnalyses, Unit};
 use llrm_support::hash::HashMap;
 
@@ -89,7 +90,10 @@ struct Numbering {
 /// The runs of one compile's builds, by how often the constants had been
 /// renumbered.
 #[derive(Default)]
-pub(crate) struct Runs(RefCell<BTreeMap<usize, Numbering>>);
+pub(crate) struct Runs {
+    numberings: RefCell<BTreeMap<usize, Numbering>>,
+    nodes: RefCell<Nodes>,
+}
 
 thread_local! {
     static RUNS: RefCell<Option<Rc<Runs>>> = const { RefCell::new(None) };
@@ -124,7 +128,7 @@ pub(crate) fn joined(context: &mut Context) -> Option<Rc<Runs>> {
         return None;
     }
     let runs = RUNS.with(|runs| runs.borrow().clone())?;
-    let mut held = runs.0.borrow_mut();
+    let mut held = runs.numberings.borrow_mut();
     if context.numbering() == 0 || held.values().all(|one| one.id != context.numbering()) {
         // A new number at each join: what the build before still adds under
         // its own is no longer this one's.
@@ -165,6 +169,7 @@ fn levelled(
 /// What a run over `unit` would read, but for the switches and the names it
 /// asks for. None where a constant it holds is one of `split`.
 fn key(
+    runs: &Runs,
     passes: &Rc<str>,
     unit: &Unit,
     outer: &Rc<Outer>,
@@ -190,7 +195,7 @@ fn key(
     }
     outer.cached_ref::<GlobalsModRefAnalysis>().map(|one| one.read_by(&named)).hash(&mut around);
     (outer.assume_declared(), outer.guard_declared()).hash(&mut around);
-    nodes(outer, unit.metadata).hash(&mut around);
+    unit.function.named_nodes().max().map(|last| runs.nodes_to(outer, unit.metadata, last)).hash(&mut around);
     Some(Key {
         passes: passes.clone(),
         name: llrm_mir::passes::running_function(),
@@ -220,30 +225,88 @@ fn through_initializers(
     }
 }
 
-/// A number for the module's metadata, made once per proxy.
-fn nodes(
-    outer: &Outer,
-    metadata: &[MetadataNode],
-) -> u64 {
-    struct Nodes(usize, u64);
-    let number = || {
-        let mut hasher = llrm_mir::hash::Fx::default();
-        for one in metadata {
+/// The metadata nodes last asked of, numbered from the first: a node made in a
+/// run is numbered after those there, so a body names none past its last.
+#[derive(Default)]
+struct Nodes {
+    /// The proxy's metadata they begin with, held to be told from another's.
+    /// Nodes are only added to it, so as many as these are these.
+    proxys: Rc<Vec<MetadataNode>>,
+    /// The last node one up to this names, or this.
+    last: Vec<usize>,
+    /// A number for the nodes up to this.
+    number: Vec<u64>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many nodes [`Nodes::of`] read.
+    static NUMBERED: Cell<usize> = const { Cell::new(0) };
+}
+
+impl Nodes {
+    fn of(
+        proxys: &Rc<Vec<MetadataNode>>,
+        metadata: &[MetadataNode],
+    ) -> Self {
+        #[cfg(test)]
+        NUMBERED.with(|count| count.set(count.get() + metadata.len()));
+        let mut nodes = Self { proxys: Rc::clone(proxys), last: Vec::new(), number: Vec::new() };
+        let (mut hasher, mut last) = (llrm_mir::hash::Fx::default(), 0);
+        for (at, one) in metadata.iter().enumerate() {
             (one.distinct, &one.operands).hash(&mut hasher);
+            let named = one
+                .operands
+                .iter()
+                .filter_map(
+                    |one| match one {
+                        MetadataOperand::Node(id) => Some(id.0 as usize),
+                        _ => None,
+                    },
+                );
+            last = named.chain([at, last]).max().unwrap_or(at);
+            nodes.last.push(last);
+            nodes.number.push(hasher.finish());
         }
-        hasher.finish()
-    };
-    let held = outer.memo(0, || Nodes(metadata.len(), number()));
-    if held.0 == metadata.len() { held.1 } else { number() }
+        nodes
+    }
+
+    /// A number for the nodes up to `id` and all they name; none for a node
+    /// that is not there.
+    fn to(
+        &self,
+        id: MetadataId,
+    ) -> Option<u64> {
+        let mut at = id.0 as usize;
+        while *self.last.get(at)? > at {
+            at = self.last[at];
+        }
+        Some(self.number[at])
+    }
 }
 
 impl Runs {
+    /// [`Nodes::to`] of `metadata`, numbered again only where it is other
+    /// than the last asked of.
+    fn nodes_to(
+        &self,
+        outer: &Outer,
+        metadata: &[MetadataNode],
+        id: MetadataId,
+    ) -> Option<u64> {
+        let mut nodes = self.nodes.borrow_mut();
+        if !Rc::ptr_eq(&nodes.proxys, &outer.metadata) || nodes.number.len() != metadata.len() {
+            *nodes = Nodes::of(&outer.metadata, metadata);
+        }
+        nodes.to(id)
+    }
+
     /// The numbering `context` is joined to.
     fn at(
         &self,
         context: &Context,
     ) -> usize {
-        let held = self.0.borrow();
+        let held = self.numberings.borrow();
         *held.iter().find(|(_, one)| one.id == context.numbering()).expect("joined before a run").0
     }
 
@@ -256,7 +319,7 @@ impl Runs {
         settings: &Settings,
         function: &Function,
     ) -> &'static str {
-        let held = self.0.borrow();
+        let held = self.numberings.borrow();
         let same = |part: &dyn Fn(&Key) -> bool| {
             held[&at].runs.keys().any(|one| one.passes == key.passes && one.name == key.name && part(one))
         };
@@ -282,14 +345,15 @@ impl Runs {
     ) -> PreservedAnalyses {
         let at = self.at(unit.context);
         let alone = unit.declared.begin();
-        let key = key(passes, unit, analyses.outer_unread(), &self.0.borrow()[&at].split).filter(|_| alone);
+        let key =
+            key(self, passes, unit, analyses.outer_unread(), &self.numberings.borrow()[&at].split).filter(|_| alone);
         let Some(key) = key else {
             count(&llrm_mir::passes::running_function(), false);
             return run(unit, analyses);
         };
         let settings = Settings::now();
         let found = {
-            let held = self.0.borrow();
+            let held = self.numberings.borrow();
             let held = &held[&at];
             let whole = |id: ConstantId| !held.split.contains(&id);
             held.runs
@@ -347,7 +411,7 @@ impl Runs {
             );
             return preserved;
         }
-        let mut held = self.0.borrow_mut();
+        let mut held = self.numberings.borrow_mut();
         let named = || unit.function.named_constants().chain(left.named_constants());
         if let Some(one) = held
             .get_mut(&at)
