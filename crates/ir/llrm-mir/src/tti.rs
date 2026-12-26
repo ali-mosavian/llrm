@@ -1540,14 +1540,6 @@ pub trait Tti {
         0
     }
 
-    /// Whether a speed caller's inline that gives a loop of the callee a
-    /// constant trip count is exempt from the byte rate: the copy unrolls
-    /// and folds, which the call's latency does not show. No pin
-    /// counterpart (the pin's InlineCost only adds `LoopPenalty` per loop).
-    fn inline_hints_known_loop_bound(&self) -> bool {
-        false
-    }
-
     /// DEVIATE OB1 (`unrollbound.rs`): the most trips the unroller takes from
     /// the size of the object a loop's accesses run through, as a bound it
     /// unrolls completely by; none: the pin's bound alone.
