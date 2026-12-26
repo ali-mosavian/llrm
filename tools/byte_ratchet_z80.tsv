@@ -65,7 +65,7 @@ tests/run/c/computed_goto	754	715	715	715
 tests/run/c/constant_int_float_compare	55	55	55	55
 tests/run/c/copy_runs	1289	1289	1289	741
 tests/run/c/copysign_soft_float	135	135	135	135
-tests/run/c/counter_compare_after_step	336	336	386	336
+tests/run/c/counter_compare_after_step	336	336	385	336
 tests/run/c/data_int64	753	753	753	489
 tests/run/c/div_constants_long	13829	13829	13829	13401
 tests/run/c/div_constants_short	7763	7763	8329	7745
@@ -76,7 +76,7 @@ tests/run/c/double_against_int	49	49	49	49
 tests/run/c/double_to_int64	313	40	40	40
 tests/run/c/dse_merge_byte_order	27	27	27	27
 tests/run/c/early_exit_index	366	366	366	366
-tests/run/c/early_exit_widths	648	610	610	610
+tests/run/c/early_exit_widths	647	610	610	610
 tests/run/c/extension_chain_fused	34	34	34	34
 tests/run/c/f64_divide_mantissa_ge	712	712	712	712
 tests/run/c/fcmp_all	15915	15915	15915	15915
@@ -88,7 +88,7 @@ tests/run/c/fixed_point_lanes	2530	2530	2530	2530
 tests/run/c/float_bits	66	66	66	66
 tests/run/c/float_conversions_loop	335	211	211	211
 tests/run/c/float_in_memory_loop	274	135	135	274
-tests/run/c/float_in_memory_loop_f32	182	135	135	182
+tests/run/c/float_in_memory_loop_f32	181	135	135	181
 tests/run/c/float_in_place_update	472	13	13	472
 tests/run/c/float_return	244	244	244	244
 tests/run/c/frame_address_stack_args	449	449	449	449
