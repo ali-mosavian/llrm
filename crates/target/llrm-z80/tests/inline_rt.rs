@@ -3,7 +3,9 @@
 //! is 14.
 
 use llrm_z80::RUNTIME;
-use llrm_z80::expand::{Line, relax};
+use llrm_z80::compile::{module_text, prepare};
+use llrm_z80::driver::{Level, Request};
+use llrm_z80::expand::{Line, price, relax};
 use llrm_z80::inline_rt::place_sole_uses;
 
 fn parsed(function: &[&str]) -> Vec<Line> {
@@ -86,4 +88,30 @@ fn a_jump_over_a_placed_routine_is_relaxed_with_its_bytes() {
     };
     assert!(back(90).contains(&"jr nz, L0_1".to_owned()), "{:?}", back(90));
     assert!(back(120).contains(&"jp nz, L0_1".to_owned()), "{:?}", back(120));
+}
+
+/// The same module as the driver prints it: every `jr` and `djnz` reaches.
+#[test]
+fn a_modules_short_jumps_reach_past_the_routine_placed_in_it() {
+    let request = Request::new(Level::O2);
+    let prepared = prepare(include_str!("data/loop_interchange_o2.ll"), &request).expect("prepares");
+    let (text, refused) = module_text(&prepared, &request);
+    assert_eq!(refused, []);
+    assert!(text.contains("__mulhi3_1:"), "premise: the multiply is placed:\n{text}");
+    let (mut at, mut labels, mut jumps) = (0i64, std::collections::HashMap::new(), Vec::new());
+    for line in text.lines() {
+        if let Some(label) = line.strip_suffix(':') {
+            labels.insert(label.trim_end_matches(':'), at);
+            continue;
+        }
+        let inst = line.trim();
+        at += i64::from(price(&[Line::Inst(inst.to_owned())]).0);
+        if inst.starts_with("jr ") || inst.starts_with("djnz ") {
+            jumps.push((inst, at, inst.rsplit(' ').next().expect("a target")));
+        }
+    }
+    for (inst, end, target) in jumps.into_iter().filter(|(.., target)| !target.ends_with('$')) {
+        let distance = labels[target] - end;
+        assert!((-128..=127).contains(&distance), "`{inst}` jumps {distance}");
+    }
 }
