@@ -55,5 +55,26 @@ class WidthClass(unittest.TestCase):
         self.assertEqual(unmarked, [], "add a `// x86-widths: WHY` line (or an x86 flags token) to " + ", ".join(unmarked))
 
 
+class AlignedLink(unittest.TestCase):
+    MODULE = "\t.module {name}\n\t.area _CODE\n\t.ds {code}\n\t.area _DATA4\n_{name}::\n\t.db 1,2,3\n\t.ds 1\n\t.area _BSS128\n_{name}z::\n\t.ds 128\n\t.area _INITIALIZER\n\t.db 1\n"
+
+    def test_the_aligned_objects_of_every_module_are_placed(self):
+        """sdldz80 lays an area at the end of the one before: with 3 bytes of code the aligned areas began at an odd address.
+        The map cuts names at 9 characters: `_CONST256` read as `_CONST2`, and without `l__INITIALIZER` the sweep never took the copy
+        of SDCC's initialised data off its clocks."""
+        with tempfile.TemporaryDirectory() as work:
+            for name, code in (("a", 3), ("b", 2)):
+                (Path(work) / f"{name}.s").write_text(self.MODULE.format(name=name, code=code))
+                self.assertEqual(run.sh(["sdasz80", "-g", "-o", f"{name}.rel", f"{name}.s"], work).returncode, 0)
+            done = run.link(["a.rel", "b.rel"], work)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            link_map = (Path(work) / "x.map").read_text()
+        at = {name: int(value, 16) for value, name in re.findall(r"([0-9A-F]{8})\s+_([ab]z?)\b", link_map)}
+        self.assertEqual([at["a"] % 4, at["b"] % 4, at["az"] % 128, at["bz"] % 128], [0, 0, 0, 0], at)
+        self.assertGreaterEqual(at["az"], at["b"] + 4)
+        self.assertIn(f"fill rom {at['az']:#x} {at['bz'] + 127:#x} 0", run.zero_areas(link_map))
+        self.assertEqual(run.areas_of(link_map)["_INITIALIZER"][1], 2)
+
+
 if __name__ == "__main__":
     unittest.main()

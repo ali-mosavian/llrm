@@ -5,51 +5,51 @@ target triple = "msp430"
 
 %struct.L = type { ptr, i16, i16, i16, i16, [2 x i16], i16, i16, i16, i16, ptr, i16 }
 
-@seen = internal global i32 0, align 2
+@seen = internal global i32 0, align 1
 @cells = internal global [64 x i8] zeroinitializer, align 1
-@pitch = internal global i16 320, align 2
+@pitch = internal global i16 320, align 1
 
 ; Function Attrs: nounwind
 define dso_local void @terms(ptr noundef %0, i16 noundef %1, i16 noundef %2) #0 {
-  %4 = alloca ptr, align 2
-  %5 = alloca i16, align 2
-  %6 = alloca i16, align 2
-  store ptr %0, ptr %4, align 2, !tbaa !7
-  store i16 %1, ptr %5, align 2, !tbaa !10
-  store i16 %2, ptr %6, align 2, !tbaa !10
-  %7 = load i16, ptr %5, align 2, !tbaa !10
-  %8 = load i16, ptr %6, align 2, !tbaa !10
+  %4 = alloca ptr, align 1
+  %5 = alloca i16, align 1
+  %6 = alloca i16, align 1
+  store ptr %0, ptr %4, align 1, !tbaa !7
+  store i16 %1, ptr %5, align 1, !tbaa !10
+  store i16 %2, ptr %6, align 1, !tbaa !10
+  %7 = load i16, ptr %5, align 1, !tbaa !10
+  %8 = load i16, ptr %6, align 1, !tbaa !10
   %9 = add i16 %7, %8
-  %10 = load ptr, ptr %4, align 2, !tbaa !7
+  %10 = load ptr, ptr %4, align 1, !tbaa !7
   %11 = getelementptr inbounds nuw %struct.L, ptr %10, i32 0, i32 1
   store i16 %9, ptr %11, align 1, !tbaa !11
-  %12 = load i16, ptr %5, align 2, !tbaa !10
-  %13 = load i16, ptr %6, align 2, !tbaa !10
+  %12 = load i16, ptr %5, align 1, !tbaa !10
+  %13 = load i16, ptr %6, align 1, !tbaa !10
   %14 = sub nsw i16 %12, %13
-  %15 = load ptr, ptr %4, align 2, !tbaa !7
+  %15 = load ptr, ptr %4, align 1, !tbaa !7
   %16 = getelementptr inbounds nuw %struct.L, ptr %15, i32 0, i32 2
   store i16 %14, ptr %16, align 1, !tbaa !14
-  %17 = load ptr, ptr %4, align 2, !tbaa !7
+  %17 = load ptr, ptr %4, align 1, !tbaa !7
   %18 = getelementptr inbounds nuw %struct.L, ptr %17, i32 0, i32 3
   store i16 4, ptr %18, align 1, !tbaa !15
-  %19 = load i16, ptr %5, align 2, !tbaa !10
+  %19 = load i16, ptr %5, align 1, !tbaa !10
   %20 = zext i16 %19 to i32
   %21 = mul nsw i32 %20, 100
-  %22 = load i16, ptr %6, align 2, !tbaa !10
+  %22 = load i16, ptr %6, align 1, !tbaa !10
   %23 = zext i16 %22 to i32
   %24 = add nsw i32 %21, %23
-  store i32 %24, ptr @seen, align 2, !tbaa !16
+  store i32 %24, ptr @seen, align 1, !tbaa !16
   ret void
 }
 
 ; Function Attrs: nounwind
 define dso_local ptr @at(i16 noundef %0, i16 noundef %1) #0 {
-  %3 = alloca i16, align 2
-  %4 = alloca i16, align 2
-  store i16 %0, ptr %3, align 2, !tbaa !10
-  store i16 %1, ptr %4, align 2, !tbaa !10
-  %5 = load i16, ptr %3, align 2, !tbaa !10
-  %6 = load i16, ptr %4, align 2, !tbaa !10
+  %3 = alloca i16, align 1
+  %4 = alloca i16, align 1
+  store i16 %0, ptr %3, align 1, !tbaa !10
+  store i16 %1, ptr %4, align 1, !tbaa !10
+  %5 = load i16, ptr %3, align 1, !tbaa !10
+  %6 = load i16, ptr %4, align 1, !tbaa !10
   %7 = add i16 %5, %6
   %8 = urem i16 %7, 64
   %9 = getelementptr inbounds nuw i8, ptr @cells, i16 %8
@@ -58,31 +58,31 @@ define dso_local ptr @at(i16 noundef %0, i16 noundef %1) #0 {
 
 ; Function Attrs: nounwind
 define dso_local void @kernel(ptr noundef %0) #0 {
-  %2 = alloca ptr, align 2
-  store ptr %0, ptr %2, align 2, !tbaa !7
-  %3 = load ptr, ptr %2, align 2, !tbaa !7
+  %2 = alloca ptr, align 1
+  store ptr %0, ptr %2, align 1, !tbaa !7
+  %3 = load ptr, ptr %2, align 1, !tbaa !7
   %4 = getelementptr inbounds nuw %struct.L, ptr %3, i32 0, i32 1
   %5 = load i16, ptr %4, align 1, !tbaa !11
   %6 = zext i16 %5 to i32
   %7 = mul nsw i32 %6, 1000
-  %8 = load ptr, ptr %2, align 2, !tbaa !7
+  %8 = load ptr, ptr %2, align 1, !tbaa !7
   %9 = getelementptr inbounds nuw %struct.L, ptr %8, i32 0, i32 5
   %10 = getelementptr inbounds [2 x i16], ptr %9, i16 0, i16 0
   %11 = load i16, ptr %10, align 1, !tbaa !10
   %12 = sext i16 %11 to i32
   %13 = add nsw i32 %7, %12
-  %14 = load ptr, ptr %2, align 2, !tbaa !7
+  %14 = load ptr, ptr %2, align 1, !tbaa !7
   %15 = getelementptr inbounds nuw %struct.L, ptr %14, i32 0, i32 5
   %16 = getelementptr inbounds [2 x i16], ptr %15, i16 0, i16 1
   %17 = load i16, ptr %16, align 1, !tbaa !10
   %18 = sext i16 %17 to i32
   %19 = add nsw i32 %13, %18
-  %20 = load ptr, ptr %2, align 2, !tbaa !7
+  %20 = load ptr, ptr %2, align 1, !tbaa !7
   %21 = getelementptr inbounds nuw %struct.L, ptr %20, i32 0, i32 6
   %22 = load i16, ptr %21, align 1, !tbaa !18
   %23 = zext i16 %22 to i32
   %24 = add nsw i32 %19, %23
-  %25 = load ptr, ptr %2, align 2, !tbaa !7
+  %25 = load ptr, ptr %2, align 1, !tbaa !7
   %26 = getelementptr inbounds nuw %struct.L, ptr %25, i32 0, i32 0
   %27 = load ptr, ptr %26, align 1, !tbaa !19
   %28 = call ptr @at(i16 noundef 1, i16 noundef 2)
@@ -90,7 +90,7 @@ define dso_local void @kernel(ptr noundef %0) #0 {
   %30 = zext i1 %29 to i16
   %31 = sext i16 %30 to i32
   %32 = add nsw i32 %24, %31
-  %33 = load i32, ptr @seen, align 2, !tbaa !16
+  %33 = load i32, ptr @seen, align 1, !tbaa !16
   %34 = add nsw i32 %32, %33
   call void @report(i32 noundef %34)
   ret void
@@ -100,39 +100,39 @@ declare dso_local void @report(i32 noundef) #1
 
 ; Function Attrs: nounwind
 define dso_local void @line(ptr noundef %0, i16 noundef %1, i16 noundef %2, i16 noundef %3, i16 noundef %4, i16 noundef %5) #0 {
-  %7 = alloca ptr, align 2
-  %8 = alloca i16, align 2
-  %9 = alloca i16, align 2
-  %10 = alloca i16, align 2
-  %11 = alloca i16, align 2
-  %12 = alloca i16, align 2
+  %7 = alloca ptr, align 1
+  %8 = alloca i16, align 1
+  %9 = alloca i16, align 1
+  %10 = alloca i16, align 1
+  %11 = alloca i16, align 1
+  %12 = alloca i16, align 1
   %13 = alloca %struct.L, align 1
-  store ptr %0, ptr %7, align 2, !tbaa !20
-  store i16 %1, ptr %8, align 2, !tbaa !10
-  store i16 %2, ptr %9, align 2, !tbaa !10
-  store i16 %3, ptr %10, align 2, !tbaa !10
-  store i16 %4, ptr %11, align 2, !tbaa !10
-  store i16 %5, ptr %12, align 2, !tbaa !10
+  store ptr %0, ptr %7, align 1, !tbaa !20
+  store i16 %1, ptr %8, align 1, !tbaa !10
+  store i16 %2, ptr %9, align 1, !tbaa !10
+  store i16 %3, ptr %10, align 1, !tbaa !10
+  store i16 %4, ptr %11, align 1, !tbaa !10
+  store i16 %5, ptr %12, align 1, !tbaa !10
   call void @llvm.lifetime.start.p0(ptr %13) #3
-  %14 = load ptr, ptr %7, align 2, !tbaa !20
-  %15 = load i16, ptr %10, align 2, !tbaa !10
-  %16 = load i16, ptr %11, align 2, !tbaa !10
+  %14 = load ptr, ptr %7, align 1, !tbaa !20
+  %15 = load i16, ptr %10, align 1, !tbaa !10
+  %16 = load i16, ptr %11, align 1, !tbaa !10
   call void @terms(ptr noundef %13, i16 noundef %15, i16 noundef %16)
-  %17 = load i16, ptr %8, align 2, !tbaa !10
-  %18 = load i16, ptr %9, align 2, !tbaa !10
+  %17 = load i16, ptr %8, align 1, !tbaa !10
+  %18 = load i16, ptr %9, align 1, !tbaa !10
   %19 = call ptr @at(i16 noundef %17, i16 noundef %18)
   %20 = getelementptr inbounds nuw %struct.L, ptr %13, i32 0, i32 0
   store ptr %19, ptr %20, align 1, !tbaa !19
-  %21 = load i16, ptr %12, align 2, !tbaa !10
+  %21 = load i16, ptr %12, align 1, !tbaa !10
   %22 = icmp sgt i16 %21, 0
   br i1 %22, label %23, label %25
 
 23:                                               ; preds = %6
-  %24 = load i16, ptr @pitch, align 2, !tbaa !10
+  %24 = load i16, ptr @pitch, align 1, !tbaa !10
   br label %28
 
 25:                                               ; preds = %6
-  %26 = load i16, ptr @pitch, align 2, !tbaa !10
+  %26 = load i16, ptr @pitch, align 1, !tbaa !10
   %27 = sub nsw i16 0, %26
   br label %28
 
@@ -159,8 +159,8 @@ declare void @llvm.lifetime.end.p0(ptr captures(none)) #2
 
 ; Function Attrs: nounwind
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  store i16 0, ptr %1, align 1
   call void @line(ptr noundef null, i16 noundef 1, i16 noundef 2, i16 noundef 7, i16 noundef 5, i16 noundef 1)
   call void @line(ptr noundef null, i16 noundef 3, i16 noundef 4, i16 noundef 9, i16 noundef 2, i16 noundef -1)
   ret i16 0

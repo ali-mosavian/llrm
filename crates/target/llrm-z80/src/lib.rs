@@ -41,10 +41,9 @@ pub const LAYOUT: &str = include_str!("machines/datalayout.toml");
 /// byte. Nothing realigns SP.
 pub const KEPT_STACK_ALIGN: u64 = 1;
 
-/// The largest alignment an `alloca` may ask (the widest scalar, 8 bytes): the
-/// Z80 has no alignment requirement, so one asking up to this is clamped to
-/// `KEPT_STACK_ALIGN`; more is refused by name.
-pub const MAX_ALLOCA_ALIGN: u64 = 8;
+/// The largest alignment an object may ask: half the address space, the last
+/// one some address past 0 has. More is refused by name.
+pub const MAX_ALIGN: u64 = 1 << 15;
 /// `machines/calling.toml`: SDCC's register convention.
 pub const CALLING: &str = include_str!("machines/calling.toml");
 
