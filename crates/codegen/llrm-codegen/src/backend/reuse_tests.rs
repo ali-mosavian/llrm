@@ -125,6 +125,37 @@ fn a_global_whose_id_moved_lowers_the_functions_that_name_it() {
     assert!(count > 0 && count < lowered_again("", &format!("{moved}{LEAVES}"), |build| build()), "{count}");
 }
 
+/// How many functions are selected for a build of `second` after `first`.
+fn selected_again(
+    first: &str,
+    second: &str,
+) -> usize {
+    use llrm_mir::counts::{Event, get};
+    let (after, count) = assemble::memoized(|| {
+        text(&module(first));
+        let before = get(Event::Selections);
+        (text(&module(second)), get(Event::Selections) - before)
+    });
+    assert_eq!(after, text(&module(second)), "built after another, it came out other than alone");
+    count as usize
+}
+
+/// A trial that added or dropped a function moved the ids of those after it,
+/// and each caller of one was selected again: 413 of the 744 lookups that
+/// found nothing in an x86-32 -Os compile of one C module.
+#[test]
+fn a_callee_whose_id_moved_does_not_select_its_caller_again() {
+    let source = format!("declare i16 @g(i16)\n{CALLER}");
+    assert_eq!(selected_again(&source, &format!("declare void @other(i16)\n{source}")), 0);
+}
+
+/// The address of a function is named by its id.
+#[test]
+fn an_address_whose_id_moved_selects_the_function_that_takes_it_again() {
+    let source = "declare i16 @g(i16)\ndefine ptr @f() {\nb0:\n  ret ptr @g\n}\n";
+    assert_eq!(selected_again(source, &format!("declare void @other(i16)\n{source}")), 1);
+}
+
 /// CSR-OS-TRIAL's build lowered every function of the module again: a leaf that
 /// uses no callee-saved register is the same with their first use free.
 #[test]
