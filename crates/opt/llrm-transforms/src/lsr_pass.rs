@@ -424,6 +424,7 @@ fn plan_loop(
     let counts =
         |lsr: &Collection| lsr.uses.iter().map(|one| one.formulae.len().to_string()).collect::<Vec<_>>().join(" ");
     let narrowed = |se: &mut ScalarEvolution, lsr: &mut Collection| {
+        lsr.generate_narrowed_registers(se);
         llrm_support::debug!("lsr", "  formulae per use: {}", counts(lsr));
         lsr.filter_out_undesirable_dedicated_registers(se);
         llrm_support::debug!("lsr", "  after filtering: {}", counts(lsr));
