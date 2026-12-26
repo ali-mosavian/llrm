@@ -42,10 +42,11 @@ fn run(
 }
 
 /// An `aligned` global had no `.align` and no linker segment to align it: its
-/// address was not aligned. The exit code has a bit for each such object.
+/// address was not aligned; nor was the copy of an `aligned` struct passed by
+/// value. The exit code has a bit for each such object.
 #[test]
 fn an_object_is_at_the_alignment_it_was_asked_for() {
-    for program in ["aligned_globals", "asked_alignment"] {
+    for program in ["aligned_globals", "asked_alignment", "byval_alignment"] {
         for level in ["-O0", "-O2", "-Os"] {
             assert_eq!(run(program, level), Some(0), "{program} {level}: misaligned");
         }
