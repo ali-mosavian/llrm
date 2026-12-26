@@ -4,7 +4,7 @@
 use llrm_mir::context::GlobalId;
 use llrm_mir::module::Linkage;
 use llrm_mir::passes::{Analyses, FunctionPass, PassManager, PreservedAnalyses, Unit};
-use llrm_mir::program::Program;
+use llrm_mir::program::{Program, ProgramAnalyses};
 
 use crate::pipeline::{self, Applied};
 use crate::reuse::{Counts, counts, joined, memoized};
@@ -141,6 +141,34 @@ fn the_passes_ahead_of_the_inliner_are_run_once_for_the_builds_of_a_module() {
     });
 }
 
+/// The objects a module's memory facts are about are numbered as they are met,
+/// and the runs past the inliner are kept by facts that hold those numbers. The
+/// first build had met what the passes ahead of it remove, here `@gone`, and
+/// one that took what they left had not: 342 of the 848 runs of an x86-32 -Os
+/// compile were made again.
+#[test]
+fn a_build_that_took_the_opening_runs_no_function_pipeline() {
+    let text = "@gone = global i16 0
+@cell = global i16 0
+
+define void @leaf(i16 %x) noinline {
+b0:
+  %dead = load i16, ptr @gone
+  store i16 %x, ptr @cell
+  ret void
+}
+
+define i16 @caller(i16 %x) noinline {
+b0:
+  call void @leaf(i16 %x)
+  %r = load i16, ptr @cell
+  ret i16 %r
+}
+";
+    let (base, again) = after(text, text);
+    assert_eq!(again, Counts { made: 0, taken: base.made + base.taken, opened: 0 });
+}
+
 /// Each module of a program joins the ids of the compile in turn, so that only
 /// the last one's are still those of the compile when the passes begin.
 #[test]
@@ -166,14 +194,14 @@ fn an_opening_leaves_its_clones_and_is_run_again_under_another_switch() {
             Program::new(vec![module], std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned())).expect("lays out");
         let cloning = crate::ipacp::Shared::default();
         let mut ran = false;
-        let mut run = |program: &mut Program| {
+        let mut run = |program: &mut Program, _: &mut ProgramAnalyses| {
             ran = true;
             program.modules[0].globals[0].linkage =
                 if trial::refusing_lookup_tables() { Linkage::Private } else { Linkage::Internal };
             cloning.borrow_mut().note(GlobalId(1), GlobalId(2));
             Ok(Vec::new())
         };
-        runs.opened("passes", &mut program, &cloning, &mut run).expect("runs");
+        runs.opened("passes", &mut program, &mut ProgramAnalyses::default(), &cloning, &mut run).expect("runs");
         (ran, program.modules[0].globals[0].linkage, cloning.take())
     };
     memoized(|| {

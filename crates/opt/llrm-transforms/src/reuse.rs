@@ -55,7 +55,7 @@ use llrm_mir::context::{ConstantId, Context, GlobalId};
 use llrm_mir::dense::IdSet;
 use llrm_mir::module::{Function, GlobalKind, MetadataId, MetadataNode, MetadataOperand};
 use llrm_mir::passes::{Analyses, Left, Opening, Outer, PreservedAnalyses, Stage, Unit};
-use llrm_mir::program::Program;
+use llrm_mir::program::{Program, ProgramAnalyses};
 use llrm_support::hash::HashMap;
 
 use crate::ipacp::{self, Cloning};
@@ -336,11 +336,14 @@ impl Runs {
 
     /// `run`, the passes ahead of the inliner, over `program`, which `cloning`
     /// goes with, or what they left of the same one in an earlier build; the
-    /// changes made, none where taken.
+    /// changes made, none where taken. Each build goes on from the same: with
+    /// no analysis held and no table of the context's, whose numbers the later
+    /// runs are kept by.
     pub(crate) fn opened(
         &self,
         passes: &str,
         program: &mut Program,
+        analyses: &mut ProgramAnalyses,
         cloning: &ipacp::Shared,
         run: Opening,
     ) -> Result<Vec<Stage>, String> {
@@ -351,7 +354,7 @@ impl Runs {
             held.values().any(|one| one.id == context.numbering() && one.split.is_empty())
         };
         if !program.modules.iter().all(|one| whole(&one.context)) {
-            return run(program);
+            return run(program, analyses);
         }
         let settings = Settings::now();
         let found = self
@@ -373,8 +376,10 @@ impl Runs {
         tally(|now| now.opened += 1);
         let earlier = counts();
         let before = program.clone();
-        let (stages, read, notes) = trial::observed(|| run(program));
+        let (stages, read, notes) = trial::observed(|| run(program, analyses));
         let stages = stages?;
+        *analyses = ProgramAnalyses::default();
+        program.modules.iter_mut().for_each(|one| one.context.drop_extensions());
         if let Some(kept) = found {
             let text = |of: &Program| of.modules.iter().map(llrm_mir::print::module).collect::<String>();
             assert!(
@@ -386,8 +391,7 @@ impl Runs {
             );
             return Ok(stages);
         }
-        let mut after = program.clone();
-        after.modules.iter_mut().for_each(|one| one.context.drop_extensions());
+        let after = program.clone();
         let cloning = cloning.borrow().clone();
         let passes = passes.to_owned();
         let pipelines = counts().made + counts().taken - earlier.made - earlier.taken;

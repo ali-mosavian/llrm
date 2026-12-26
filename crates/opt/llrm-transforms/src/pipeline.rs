@@ -2163,10 +2163,11 @@ fn staged(
     llc_side(&mut manager, program, applied);
     let runs = runs.filter(|_| !manager.observes_each_pass());
     let passes = format!("{:?} {:?}", applied.only, applied.options);
-    let done = manager.run_after(program, &mut ProgramAnalyses::default(), opening, |program, run| match &runs {
-        Some(runs) => runs.opened(&passes, program, &cloning, run),
-        None => run(program),
-    });
+    let done =
+        manager.run_after(program, &mut ProgramAnalyses::default(), opening, |program, analyses, run| match &runs {
+            Some(runs) => runs.opened(&passes, program, analyses, &cloning, run),
+            None => run(program, analyses),
+        });
     if llrm_support::env_flag!("LLRM_CHECK_CAPTURES_MODULE") {
         for module in &program.modules {
             llrm_analysis::capturecheck::check_module(module, &program.layout);

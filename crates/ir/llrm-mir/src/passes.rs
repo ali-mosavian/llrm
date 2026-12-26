@@ -3770,7 +3770,7 @@ pub struct Stage {
 
 /// The first passes of a [`PassManager`], to be run over a program
 /// ([`PassManager::run_after`]).
-pub type Opening<'m> = &'m mut dyn FnMut(&mut Program) -> Result<Vec<Stage>, String>;
+pub type Opening<'m> = &'m mut dyn FnMut(&mut Program, &mut ProgramAnalyses) -> Result<Vec<Stage>, String>;
 
 #[derive(Default)]
 pub struct PassManager {
@@ -3897,7 +3897,7 @@ impl PassManager {
         &mut self,
         program: &mut Program,
     ) -> Result<Vec<Stage>, String> {
-        self.run_after(program, &mut ProgramAnalyses::default(), 0, |program, run| run(program))
+        self.run_after(program, &mut ProgramAnalyses::default(), 0, |program, analyses, run| run(program, analyses))
     }
 
     /// How many passes there are so far.
@@ -3913,7 +3913,7 @@ impl PassManager {
         program: &mut Program,
         analyses: &mut ProgramAnalyses,
         opening: usize,
-        open: impl FnOnce(&mut Program, Opening) -> Result<Vec<Stage>, String>,
+        open: impl FnOnce(&mut Program, &mut ProgramAnalyses, Opening) -> Result<Vec<Stage>, String>,
     ) -> Result<Vec<Stage>, String> {
         self.runs = 0;
         // A module a frontend made wrong is its maker's, not the first pass's.
@@ -3925,7 +3925,7 @@ impl PassManager {
                 }
             }
         }
-        let mut stages = open(program, &mut |program| self.managed(program, analyses, 0..opening))?;
+        let mut stages = open(program, analyses, &mut |program, analyses| self.managed(program, analyses, 0..opening))?;
         stages.extend(self.managed(program, analyses, opening..self.passes.len())?);
         Ok(stages)
     }
@@ -4291,7 +4291,7 @@ impl ProgramPass for PassManager {
         program: &mut Program,
         analyses: &mut ProgramAnalyses,
     ) -> Result<(), String> {
-        self.run_after(program, analyses, 0, |program, run| run(program)).map(|_| ())
+        self.run_after(program, analyses, 0, |program, analyses, run| run(program, analyses)).map(|_| ())
     }
 }
 
