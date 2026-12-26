@@ -1,4 +1,4 @@
-From d5f34618cd78a7c0499bf28d63c14620ce922c11 Mon Sep 17 00:00:00 2001
+From 7fc578e1e7168c90ae63e7c7fff9381e7316973c Mon Sep 17 00:00:00 2001
 From: llrm <llrm@localhost>
 Date: Sat, 26 Dec 2026 15:00:00 +0100
 Subject: [PATCH] MSP430 aligns every type to 1 byte, as the 6502 and the Z80
@@ -6,24 +6,27 @@ Subject: [PATCH] MSP430 aligns every type to 1 byte, as the 6502 and the Z80
 
 llrm reads this target as its C front end for the two.
 ---
- clang/lib/Basic/Targets/MSP430.h           | 18 ++++++++++++------
- clang/test/CodeGen/msp430-align.c          | 18 +++++++++---------
+ clang/lib/Basic/Targets/MSP430.h           | 21 +++++++++----
+ clang/test/CodeGen/msp430-align.c          | 18 +++++------
  clang/test/CodeGen/target-data.c           |  2 +-
- clang/test/Sema/msp430-byte-alignment.c    | 20 ++++++++++++++++++++
+ clang/test/Sema/msp430-byte-alignment.c    | 35 ++++++++++++++++++++++
  llvm/lib/TargetParser/TargetDataLayout.cpp |  2 +-
- 5 files changed, 43 insertions(+), 17 deletions(-)
+ 5 files changed, 61 insertions(+), 17 deletions(-)
  create mode 100644 clang/test/Sema/msp430-byte-alignment.c
 
 diff --git a/clang/lib/Basic/Targets/MSP430.h b/clang/lib/Basic/Targets/MSP430.h
-index 96a243ef..411d4978 100644
+index 96a243ef..cb54e904 100644
 --- a/clang/lib/Basic/Targets/MSP430.h
 +++ b/clang/lib/Basic/Targets/MSP430.h
-@@ -27,19 +27,25 @@ class LLVM_LIBRARY_VISIBILITY MSP430TargetInfo : public TargetInfo {
+@@ -27,19 +27,28 @@ class LLVM_LIBRARY_VISIBILITY MSP430TargetInfo : public TargetInfo {
  public:
    MSP430TargetInfo(const llvm::Triple &Triple, const TargetOptions &)
        : TargetInfo(Triple) {
 +    // llrm's C front end for the 6502 and the Z80, which align nothing: every
 +    // type is byte aligned, as AVR's are. MSP430 itself aligns at 2.
++    // -fno-bitfield-type-align packs bit-fields across bytes; a zero-width one
++    // still ends the byte.
++    UseZeroLengthBitfieldAlignment = true;
      TLSSupported = false;
 +    ShortAlign = HalfAlign = BFloat16Align = 8;
 +    ShortAccumAlign = AccumAlign = LongAccumAlign = 8;
@@ -95,11 +98,12 @@ index d738d5fa..255c489c 100644
  // RUN: FileCheck %s -check-prefix=TCE
 diff --git a/clang/test/Sema/msp430-byte-alignment.c b/clang/test/Sema/msp430-byte-alignment.c
 new file mode 100644
-index 00000000..39786352
+index 00000000..b128794b
 --- /dev/null
 +++ b/clang/test/Sema/msp430-byte-alignment.c
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,35 @@
 +// RUN: %clang_cc1 -triple msp430 -ffixed-point -fsyntax-only -verify %s
++// RUN: %clang_cc1 -triple msp430 -ffixed-point -fno-bitfield-type-align -DPACKED -fsyntax-only -verify %s
 +// expected-no-diagnostics
 +
 +#include <stddef.h>
@@ -119,6 +123,20 @@ index 00000000..39786352
 +typedef int v8 __attribute__((vector_size(16)));
 +_Static_assert(sizeof(v8) == 16 && _Alignof(v8) == 1, "");
 +_Static_assert(__BIGGEST_ALIGNMENT__ == 1 && _Alignof(max_align_t) == 1, "");
++
++// Bit-fields pack across bytes on request; a zero-width one ends the byte; an alignment asked for on a member holds.
++#ifdef PACKED
++#define SIZE(packed, own) packed
++#else
++#define SIZE(packed, own) own
++#endif
++struct across { unsigned a:5, b:14, c:4; };
++struct bytes { unsigned char a:5, b:5, c:5; };
++struct ended { unsigned a:3, :0, b:3; };
++struct member { unsigned a:3; char __attribute__((aligned(4))) v[3]; unsigned b:3; };
++_Static_assert(sizeof(struct across) == SIZE(3, 4) && sizeof(struct bytes) == SIZE(2, 3), "");
++_Static_assert(sizeof(struct ended) == 2, "");
++_Static_assert(offsetof(struct member, v) == 4 && sizeof(struct member) == 8 && _Alignof(struct member) == 4, "");
 diff --git a/llvm/lib/TargetParser/TargetDataLayout.cpp b/llvm/lib/TargetParser/TargetDataLayout.cpp
 index 06d45841..c3344f02 100644
 --- a/llvm/lib/TargetParser/TargetDataLayout.cpp
