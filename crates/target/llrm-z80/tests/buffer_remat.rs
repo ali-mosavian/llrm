@@ -16,7 +16,8 @@ fn a_remainder_read_after_a_call_is_loaded_again_not_spilled() {
         "premise: one divide with a remainder\n{out}"
     );
     let stores = lines.iter().filter(|line| line.starts_with("ld -") && line.contains("(ix),")).count();
-    assert_eq!(stores, 4, "only the quotient (4 bytes) is stored\n{out}");
+    let at_sp = lines.windows(2).filter(|two| two[0].starts_with("pop ") && two[1] == "push de").count();
+    assert_eq!((stores, at_sp), (2, 1), "only the dividend is stored, its high word at SP\n{out}");
 }
 
 /// Every `LD16rf` was a remake candidate once the target named the row, a
