@@ -523,7 +523,7 @@ mod tests {
     fn a_function_calling_a_short_routine_is_priced_with_its_clocks() {
         let line = |text: &str| Line::Inst(text.to_owned());
         let with = |routine: &str| {
-            crate::expand::price_emitted(&[line("ld de, #100"), line(&format!("call {routine}")), line("ret")], true).1
+            crate::expand::price_emitted(&[line("ld de, #100"), line(&format!("call {routine}")), line("ret")]).1
         };
         let (multiply, unknown) = (with("__mulhi3"), with("_unknown"));
         assert_eq!(
