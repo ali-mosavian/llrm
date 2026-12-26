@@ -2380,8 +2380,8 @@ fn test_a_loop_a_trial_leaves_out_stays_out_under_another_header() {
     assert!(unrolled(&mut parsed(&inlined), &[]), "a copy of @g's loop is another loop:\n{inlined}");
 }
 
-/// A pass that asks the manager for the tree and the loops, and compares them
-/// with new ones.
+/// A pass that reads the tree and the loops the manager holds, and compares
+/// them with new ones.
 struct Asks;
 
 impl llrm_mir::passes::FunctionPass for Asks {
@@ -2394,12 +2394,8 @@ impl llrm_mir::passes::FunctionPass for Asks {
         unit: &mut llrm_mir::passes::Unit,
         analyses: &mut llrm_mir::passes::Analyses,
     ) -> llrm_mir::passes::PreservedAnalyses {
-        use llrm_mir::counts::{Event, get};
-        let made = || (get(Event::Dominators), get(Event::LoopAnalyses));
-        let before = made();
-        let tree = analyses.get::<llrm_mir::passes::Dominators>(unit.context, unit.layout, unit.function);
-        let loops = analyses.get::<llrm_mir::passes::Loops>(unit.context, unit.layout, unit.function);
-        assert_eq!(made(), before, "the manager made them again");
+        let tree = analyses.cached::<llrm_mir::passes::Dominators>().expect("the tree was dropped");
+        let loops = analyses.cached::<llrm_mir::passes::Loops>().expect("the loops were dropped");
         let fresh = llrm_mir::domtree::DomTree::of(unit.function);
         assert!(*tree == fresh, "another tree");
         assert!(loops.equivalent(&super::LoopInfo::analyze(unit.function, || &fresh), unit.function), "another nest");
