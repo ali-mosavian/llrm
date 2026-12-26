@@ -1312,6 +1312,29 @@ impl Function {
             .chain(self.personality)
     }
 
+    /// The metadata nodes it names: attached to it or an instruction, in a
+    /// debug record.
+    pub fn named_nodes(&self) -> impl Iterator<Item = MetadataId> + '_ {
+        let records = self
+            .debug_records
+            .iter()
+            .flat_map(
+                |one| {
+                    let assigned = match one.what {
+                        DebugWhat::Assign { id, address_expression, .. } => [Some(id), Some(address_expression)],
+                        _ => [None, None],
+                    };
+                    [Some(one.variable), one.expression, one.location].into_iter().chain(assigned).flatten()
+                },
+            );
+        self.metadata
+            .iter()
+            .chain(self.instructions.iter().flat_map(|one| &one.metadata))
+            .map(|(_, node)| *node)
+            .chain(records)
+            .chain(self.debug_dropped.iter().copied())
+    }
+
     /// A number equal for functions that are [`Function::is_the_same_as`] each
     /// other.
     pub fn digest(&self) -> u64 {
