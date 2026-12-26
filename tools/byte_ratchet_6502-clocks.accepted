@@ -150,12 +150,8 @@ write_through_parameter	O1	532	580	row 6502-OUTLINE-SHARE
 zz_f	O1	532	568	row 6502-OUTLINE-SHARE
 div8_os	Os	13368580	13471839	row 6502-LFTR-SPARE
 fix_unsigned64	O1	30851	30914	row 6502-LFTR-SPARE
-fix_unsigned64	Os	30851	30914	row 6502-LFTR-SPARE
 int64_divmod_edges	O1	15049747	15054674	row 6502-LFTR-SPARE
 mul_words_to_long	O1	106611	108185	row 6502-LFTR-SPARE
-mul_words_to_long	Os	106611	108185	row 6502-LFTR-SPARE
 over_aligned_local_after_even_pushes	O2	168971	169808	row 6502-LFTR-SPARE
 over_aligned_local_after_even_pushes	O3	168971	169808	row 6502-LFTR-SPARE
-signbit_idioms	Os	216469	217507	row 6502-LFTR-SPARE
 word_compare_branches	O1	399654	402672	row 6502-LFTR-SPARE
-word_compare_branches	Os	415810	417743	row 6502-LFTR-SPARE

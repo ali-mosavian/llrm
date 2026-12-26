@@ -449,9 +449,13 @@ impl Tti for Mos6502 {
     }
 
     /// A counter kept for its own exit test is a cell saved around the loop's
-    /// calls, a step and a compare each trip.
-    fn lftr_spares_a_counter(&self) -> bool {
-        true
+    /// calls, a step and a compare each trip. Not at size: the outliner shares
+    /// less of fcmp_all's 48 loops without it (+83 B).
+    fn lftr_spares_a_counter(
+        &self,
+        for_size: bool,
+    ) -> bool {
+        !for_size
     }
 
     /// A 16-bit counter step is three instructions: a register stepped each

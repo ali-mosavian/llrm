@@ -8,13 +8,14 @@ mod common;
 use common::pipeline::datalayout;
 use llrm_6502::driver::{Level, Request, assembly};
 
-/// `for (i = 0; i < 4; i++) for (j = 0; j < 4; j++) use(v[i], v[j])`.
-fn grid() -> String {
+/// `for (i = 0; i < 4; i++) for (j = 0; j < 4; j++) use(v[i], v[j])`, in a
+/// function of `attributes`.
+fn grid(attributes: &str) -> String {
     format!(
         "target datalayout = \"{}\"
 @v = global [4 x i32] zeroinitializer
 declare void @use(i32, i32)
-define void @f() nounwind optsize {{
+define void @f() nounwind {attributes} {{
 entry:
   br label %outer
 outer:
@@ -46,13 +47,13 @@ done:
 }
 
 #[test]
-fn an_outer_loop_ends_on_the_offset_it_keeps_anyway() {
-    for level in [Level::O1, Level::Os] {
-        let text = assembly(&grid(), &Request::new(level)).unwrap_or_else(|e| panic!("{e}"));
+fn an_outer_loop_ends_on_the_offset_it_keeps_anyway_but_not_at_size() {
+    for (level, attributes, ends) in [(Level::O1, "", (2, 0)), (Level::Os, "optsize", (1, 1))] {
+        let text = assembly(&grid(attributes), &Request::new(level)).unwrap_or_else(|e| panic!("{e}"));
         let ends_at = |limit: &str| {
             let compares = ["cmp", "cpx", "cpy"].map(|op| format!("{op} {limit}"));
             text.lines().filter(|line| compares.iter().any(|compare| line.trim() == compare)).count()
         };
-        assert_eq!((ends_at("#16"), ends_at("#4")), (2, 0), "{level:?}\n{text}");
+        assert_eq!((ends_at("#16"), ends_at("#4")), ends, "{level:?}\n{text}");
     }
 }

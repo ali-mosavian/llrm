@@ -134,7 +134,7 @@ pub fn replaced_in(
     let tti = MachineCosts { tti: outer.target().tti(), minimum_size };
     let budget = outer.target().tti().map_or(4, |tti| tti.lftr_expansion_budget(optsize));
     let any_stride = outer.target().tti().is_some_and(|tti| tti.lftr_any_stride());
-    let spares_a_counter = outer.target().tti().is_some_and(|tti| tti.lftr_spares_a_counter());
+    let spares_a_counter = outer.target().tti().is_some_and(|tti| tti.lftr_spares_a_counter(optsize));
     let illegal_iv = outer.target().tti().is_some_and(|tti| tti.allow_illegal_integer_iv());
     // `Rewriter.disableCanonicalMode()`.
     let mut rewriter = Expander::new("indvars");

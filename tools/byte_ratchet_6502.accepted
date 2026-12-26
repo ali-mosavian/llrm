@@ -57,5 +57,3 @@ spill_store_order	O2	410	948	#11664 (intrinsics priced as the pin does) unrolls 
 spill_store_order	O3	394	948	#11664 (intrinsics priced as the pin does) unrolls it: 540 B for 56K clk, over 3 clk/B (row 6502-UNROLL-RATE)
 fcmp_all	O2	14337	17821	row 6502-LFTR-SPARE
 fcmp_all	O3	14337	17821	row 6502-LFTR-SPARE
-fcmp_all	Os	10360	10443	row 6502-LFTR-SPARE
-over_aligned_local_after_even_pushes	Os	1584	1611	row 6502-LFTR-SPARE
