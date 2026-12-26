@@ -47,7 +47,7 @@ fn a_function_with_a_multiply_alternative_resolves_its_carry_ops_per_form() {
     let size = |name: &str| {
         let lines =
             llrm_z80::compile::lines(ir, name, 0, &Request::new(Level::O1)).unwrap_or_else(|why| panic!("{why}"));
-        price_emitted(&lines, true)
+        price_emitted(&lines)
     };
     let (churn, hold) = (size("churn"), size("hold"));
     // `hold` is 453 B since a doubled long is one `SHL32`: its inline form (`x
@@ -63,6 +63,6 @@ fn the_smaller_carry_form_is_kept_though_it_is_slower() {
     let ir = include_str!("data/carry_form_framed_os.ll");
     let lines =
         llrm_z80::compile::lines(ir, "framed", 0, &Request::new(Level::Os)).unwrap_or_else(|why| panic!("{why}"));
-    let (bytes, _) = price_emitted(&lines, false);
+    let (bytes, _) = price_emitted(&lines);
     assert!(bytes <= 208, "framed is {bytes} B, the generic form is 208 B");
 }
