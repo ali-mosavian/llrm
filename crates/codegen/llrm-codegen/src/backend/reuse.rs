@@ -33,6 +33,7 @@
 
 use std::rc::Rc;
 
+use llrm_mir::context::GlobalId;
 use llrm_mir::module::{Function, Module};
 
 use crate::support::hash::HashMap;
@@ -45,7 +46,8 @@ pub struct Texts {
     defined: HashMap<String, String>,
     /// A variable or a declaration.
     others: HashMap<String, String>,
-    /// Each global's id, where the code names data by it; empty elsewhere.
+    /// The id of each global the code may name by it: a variable, a function
+    /// whose address is taken. A call names its callee. Empty elsewhere.
     ids: HashMap<String, usize>,
     pub around: Rc<str>,
 }
@@ -66,11 +68,13 @@ impl Texts {
         numbered: bool,
     ) -> Self {
         let (mut defined, mut others, mut ids) = (HashMap::default(), HashMap::default(), HashMap::default());
+        let addressed = if numbered { llrm_mir::callgraph::addressed(module) } else { Default::default() };
         for (at, (global, (name, text))) in module.globals.iter().zip(llrm_mir::print::globals(module)).enumerate() {
-            if numbered {
+            let function = global.function();
+            if numbered && (function.is_none() || addressed.contains(&GlobalId(at as u32))) {
                 ids.insert(name.clone(), at);
             }
-            let is_defined = global.function().is_some_and(|one| !one.is_declaration());
+            let is_defined = function.is_some_and(|one| !one.is_declaration());
             (if is_defined { &mut defined } else { &mut others }).insert(name, text);
         }
         Self { defined, others, ids, around: llrm_mir::print::around(module).into() }
