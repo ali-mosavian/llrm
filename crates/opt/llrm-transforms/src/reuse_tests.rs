@@ -141,6 +141,20 @@ fn the_passes_ahead_of_the_inliner_are_run_once_for_the_builds_of_a_module() {
     });
 }
 
+/// Each module of a program joins the ids of the compile in turn, so that only
+/// the last one's are still those of the compile when the passes begin.
+#[test]
+fn a_program_of_two_modules_is_built_in_a_compile_as_alone() {
+    let both = || {
+        let modules = [PLAIN, "  %r = sub i16 %x, 1\n  ret i16 %r\n"].map(module);
+        let modules = modules.iter().map(|text| llrm_analysis::testing::parsed(text)).collect();
+        let mut program = Program::new(modules, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned())).expect("lays out");
+        pipeline::applied(&mut program, &Applied::default()).expect("optimizes");
+        program.modules.iter().map(llrm_mir::print::module).collect::<String>()
+    };
+    assert_eq!(memoized(|| [both(), both()]), [both(), both()]);
+}
+
 /// What those passes left beside the module goes to the next build too, and one
 /// that asked for a switch is run again where the switch is other.
 #[test]

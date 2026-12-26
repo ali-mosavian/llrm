@@ -344,9 +344,13 @@ impl Runs {
         cloning: &ipacp::Shared,
         run: Opening,
     ) -> Result<Vec<Stage>, String> {
-        // An id that names two things makes two programs look the same.
-        let whole = program.modules.iter().all(|one| self.numberings.borrow()[&self.at(&one.context)].split.is_empty());
-        if !whole {
+        // Two programs are told apart by ids: those of each module are to be
+        // the compile's still, and none is to name two things.
+        let whole = |context: &Context| {
+            let held = self.numberings.borrow();
+            held.values().any(|one| one.id == context.numbering() && one.split.is_empty())
+        };
+        if !program.modules.iter().all(|one| whole(&one.context)) {
             return run(program);
         }
         let settings = Settings::now();
