@@ -117,7 +117,7 @@ tests/run/c/long_shift_by_a_call_result	413	415	415	415
 tests/run/c/long_shift_by_bits	4210	4210	4210	4210
 tests/run/c/long_step_boundaries	219	219	219	219
 tests/run/c/long_step_by_one	121	121	121	121
-tests/run/c/loop_fusion	752	792	792	799
+tests/run/c/loop_fusion	752	655	655	799
 tests/run/c/loop_interchange	1058	1058	1058	874
 tests/run/c/loop_versioning	299	322	322	299
 tests/run/c/memmove_overlap	369	369	369	306
@@ -163,7 +163,7 @@ tests/run/c/split_global_halves	106	106	106	106
 tests/run/c/split_loops	386	214	214	334
 tests/run/c/ssub_sat_i64_loop	386	386	386	386
 tests/run/c/stack_arrays_copy	89	89	89	89
-tests/run/c/stack_fill_whole_words	784	624	624	743
+tests/run/c/stack_fill_whole_words	784	576	576	743
 tests/run/c/static_inline	31	31	31	31
 tests/run/c/static_pointers	337	305	305	313
 tests/run/c/strict_fptrunc_call_argument	108	108	108	108
