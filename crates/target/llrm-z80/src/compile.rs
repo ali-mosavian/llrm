@@ -103,6 +103,32 @@ type Selections = std::rc::Rc<
     )>,
 >;
 
+/// Selections as the key of what was made of them, equal to themselves alone.
+/// It holds them: the address of dropped ones is given to the next, and recpow
+/// -Oz printed the lines of the -Os module it had refused (671 B for 656).
+#[derive(Clone)]
+struct Held(Selections);
+
+impl PartialEq for Held {
+    fn eq(
+        &self,
+        other: &Self,
+    ) -> bool {
+        std::rc::Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Held {}
+
+impl std::hash::Hash for Held {
+    fn hash<H: std::hash::Hasher>(
+        &self,
+        state: &mut H,
+    ) {
+        std::rc::Rc::as_ptr(&self.0).hash(state);
+    }
+}
+
 thread_local! {
     /// The six modules most recently run through the mid-end and selection (-Oz
     /// compiles a module three ways, as -Oz and as -Os twice), most recent
@@ -113,7 +139,7 @@ thread_local! {
     /// (selection, function, number) -> lines. The choice allocates every
     /// function at both levels; the one kept is not allocated a third time for
     /// its text.
-    static KEPT_LINES: std::cell::RefCell<llrm_support::hash::HashMap<(usize, String, usize), Vec<Line>>> =
+    static KEPT_LINES: std::cell::RefCell<llrm_support::hash::HashMap<(Held, String, usize), Vec<Line>>> =
         std::cell::RefCell::new(llrm_support::hash::HashMap::default());
     /// The request `effective` chose for the module most recently asked about.
     static CHOSEN: std::cell::RefCell<Option<(String, SelectionKey, Request)>> = const { std::cell::RefCell::new(None) };
@@ -233,7 +259,7 @@ fn best_of_level(
             }
             let chosen = candidates[best].clone()?;
             // keep only the lines of the module that stays
-            let kept = cached_both(ir, &chosen).map(|(selected, _)| std::rc::Rc::as_ptr(&selected) as usize);
+            let kept = cached_both(ir, &chosen).map(|(selected, _)| Held(selected));
             KEPT_LINES
                 .with(|lines| lines.borrow_mut().retain(|(at, ..), _| kept.as_ref().is_ok_and(|kept| kept == at)));
             CHOSEN.with(|held| *held.borrow_mut() = Some((ir.to_owned(), key, chosen.clone())));
@@ -313,7 +339,7 @@ fn lsr_choice(
         _ => request,
     };
     // keep only the lines of the module that stays
-    let kept = cached_both(ir, &chosen).map(|(selected, _)| std::rc::Rc::as_ptr(&selected) as usize);
+    let kept = cached_both(ir, &chosen).map(|(selected, _)| Held(selected));
     KEPT_LINES.with(|lines| lines.borrow_mut().retain(|(at, ..), _| kept.as_ref().is_ok_and(|kept| kept == at)));
     Ok(chosen)
 }
@@ -385,7 +411,7 @@ fn unroll_choice(
     }
     let chosen = best.1;
     // keep only the lines of the module that stays
-    let kept = cached_both(ir, &chosen).map(|(selected, _)| std::rc::Rc::as_ptr(&selected) as usize);
+    let kept = cached_both(ir, &chosen).map(|(selected, _)| Held(selected));
     KEPT_LINES.with(|lines| lines.borrow_mut().retain(|(at, ..), _| kept.as_ref().is_ok_and(|kept| kept == at)));
     Ok(chosen)
 }
@@ -400,7 +426,7 @@ pub fn module_priced(
 ) -> Result<(u32, u64), String> {
     let (selected, alternatives) = cached_both(ir, request)?;
     let (mut bytes, mut reached) = (0, llrm_support::hash::HashSet::default());
-    let at = std::rc::Rc::as_ptr(&selected) as usize;
+    let at = Held(selected.clone());
     let mut forms = Vec::with_capacity(selected.len());
     for (number, (name, ..)) in selected.iter().enumerate() {
         let lines = lines_in(&selected, &alternatives, name, number, request)?;
@@ -408,7 +434,7 @@ pub fn module_priced(
         bytes += one_bytes;
         forms.push((name.as_str(), one_clocks, called));
         reached.extend(crate::runtime_size::referenced(&lines));
-        KEPT_LINES.with(|kept| kept.borrow_mut().insert((at, name.clone(), number), lines));
+        KEPT_LINES.with(|kept| kept.borrow_mut().insert((at.clone(), name.clone(), number), lines));
     }
     let clocks = run_clocks(&forms.iter().map(|(name, own, calls)| (*name, *own, &calls[..])).collect::<Vec<_>>());
     let image = crate::data::image_bytes(&crate::data::text_at(ir, request)?);
@@ -481,12 +507,12 @@ fn module_bytes(
 ) -> Result<u32, String> {
     let (selected, alternatives) = cached_both(ir, request)?;
     let (mut bytes, mut reached) = (0, llrm_support::hash::HashSet::default());
-    let at = std::rc::Rc::as_ptr(&selected) as usize;
+    let at = Held(selected.clone());
     for (number, (name, ..)) in selected.iter().enumerate() {
         let lines = lines_in(&selected, &alternatives, name, number, request)?;
         bytes += expand::price_emitted(&lines).0;
         reached.extend(crate::runtime_size::referenced(&lines));
-        KEPT_LINES.with(|kept| kept.borrow_mut().insert((at, name.clone(), number), lines));
+        KEPT_LINES.with(|kept| kept.borrow_mut().insert((at.clone(), name.clone(), number), lines));
     }
     Ok(bytes + crate::runtime_size::reached(&reached) + crate::data::image_bytes(&crate::data::text_at(ir, request)?))
 }
@@ -1057,6 +1083,18 @@ fn cheaper(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The lines kept for a module were found by its address, which the next
+    /// module had once the first was dropped.
+    #[test]
+    fn a_dropped_modules_lines_are_not_the_next_ones() {
+        for number in 0..64 {
+            let dropped = Held(Selections::new(Vec::new()));
+            KEPT_LINES.with(|kept| kept.borrow_mut().insert((dropped, "f".to_owned(), number), Vec::new()));
+            let next = Held(Selections::new(Vec::new()));
+            assert!(KEPT_LINES.with(|kept| !kept.borrow().contains_key(&(next, "f".to_owned(), number))));
+        }
+    }
 
     /// A price is known by its content: the same allocation priced under
     /// another ambient state (the bytes-first switch, the pricing mode, a
@@ -4162,8 +4200,8 @@ fn lines_in(
 
 thread_local! {
     /// The functions of the module whose alternatives are `__mulsi3`'s
-    /// (by the address of that list) that keep the shifts and adds.
-    static DECOMPOSED: std::cell::RefCell<Option<(usize, std::rc::Rc<llrm_support::hash::HashSet<String>>)>> =
+    /// that keep the shifts and adds.
+    static DECOMPOSED: std::cell::RefCell<Option<(Held, std::rc::Rc<llrm_support::hash::HashSet<String>>)>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -4186,7 +4224,7 @@ fn decomposes(
     name: &str,
     request: &Request,
 ) -> bool {
-    let key = std::rc::Rc::as_ptr(alternatives) as usize;
+    let key = Held(alternatives.clone());
     let held =
         DECOMPOSED.with(|held| held.borrow().as_ref().filter(|(was, _)| *was == key).map(|(_, set)| set.clone()));
     let set = held.unwrap_or_else(|| {
@@ -4661,7 +4699,7 @@ fn text_of(
         .find(|(one, ..)| one == name)
         .is_some_and(|(_, source, _)| source.as_ref().is_ok_and(|s| s.local));
     out.push_str(&format!("{}{}\n", crate::data::symbol(name), if local { ":" } else { "::" }));
-    let at = std::rc::Rc::as_ptr(selected) as usize;
+    let at = Held(selected.clone());
     let kept = KEPT_LINES.with(|kept| kept.borrow_mut().remove(&(at, name.to_owned(), number)));
     let lines = match kept {
         Some(lines) => lines,
