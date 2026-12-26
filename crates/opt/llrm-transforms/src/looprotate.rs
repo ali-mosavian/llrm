@@ -1112,7 +1112,8 @@ fn rotate_loop(
         // only one predecessor. The exit could be an exit block for multiple
         // nested loops, causing both of the edges to be critical and to need
         // splitting.
-        let exit_preds = run.function.predecessors(exit);
+        // A switch has an edge for each of its cases.
+        let exit_preds = run.function.predecessor_edges(exit);
         for exit_pred in exit_preds {
             // Only loop exit edges need splitting.
             let Some(pred_loop) = info.get_loop_for(exit_pred) else { continue };
