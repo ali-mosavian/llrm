@@ -2,19 +2,19 @@ target triple = "msp430"
 
 ; Function Attrs: nounwind optsize willreturn memory(none)
 define dso_local i16 @abs(i16 noundef %0) #0 {
-  %2 = alloca i16, align 2
-  store i16 %0, ptr %2, align 2, !tbaa !7
-  %3 = load i16, ptr %2, align 2, !tbaa !7
+  %2 = alloca i16, align 1
+  store i16 %0, ptr %2, align 1, !tbaa !7
+  %3 = load i16, ptr %2, align 1, !tbaa !7
   %4 = icmp slt i16 %3, 0
   br i1 %4, label %5, label %8
 
 5:                                                ; preds = %1
-  %6 = load i16, ptr %2, align 2, !tbaa !7
+  %6 = load i16, ptr %2, align 1, !tbaa !7
   %7 = sub nsw i16 0, %6
   br label %10
 
 8:                                                ; preds = %1
-  %9 = load i16, ptr %2, align 2, !tbaa !7
+  %9 = load i16, ptr %2, align 1, !tbaa !7
   br label %10
 
 10:                                               ; preds = %8, %5
@@ -24,29 +24,29 @@ define dso_local i16 @abs(i16 noundef %0) #0 {
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @strlen(ptr noundef %0) #1 {
-  %2 = alloca ptr, align 2
-  %3 = alloca i16, align 2
-  store ptr %0, ptr %2, align 2, !tbaa !8
+  %2 = alloca ptr, align 1
+  %3 = alloca i16, align 1
+  store ptr %0, ptr %2, align 1, !tbaa !8
   call void @llvm.lifetime.start.p0(ptr %3) #6
-  store i16 0, ptr %3, align 2, !tbaa !7
+  store i16 0, ptr %3, align 1, !tbaa !7
   br label %4
 
 4:                                                ; preds = %10, %1
-  %5 = load ptr, ptr %2, align 2, !tbaa !8
-  %6 = load i16, ptr %3, align 2, !tbaa !7
+  %5 = load ptr, ptr %2, align 1, !tbaa !8
+  %6 = load i16, ptr %3, align 1, !tbaa !7
   %7 = getelementptr inbounds nuw i8, ptr %5, i16 %6
   %8 = load i8, ptr %7, align 1, !tbaa !11
   %9 = icmp ne i8 %8, 0
   br i1 %9, label %10, label %13
 
 10:                                               ; preds = %4
-  %11 = load i16, ptr %3, align 2, !tbaa !7
+  %11 = load i16, ptr %3, align 1, !tbaa !7
   %12 = add i16 %11, 1
-  store i16 %12, ptr %3, align 2, !tbaa !7
+  store i16 %12, ptr %3, align 1, !tbaa !7
   br label %4, !llvm.loop !12
 
 13:                                               ; preds = %4
-  %14 = load i16, ptr %3, align 2, !tbaa !7
+  %14 = load i16, ptr %3, align 1, !tbaa !7
   call void @llvm.lifetime.end.p0(ptr %3) #6
   ret i16 %14
 }
@@ -59,8 +59,8 @@ declare void @llvm.lifetime.end.p0(ptr captures(none)) #2
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #1 {
-  %1 = alloca i16, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  store i16 0, ptr %1, align 1
   call void @report(i32 noundef 7) #7
   call void @report(i32 noundef 5) #7
   %2 = call i16 @classify(i16 noundef 5) #7
@@ -77,9 +77,9 @@ declare dso_local void @report(i32 noundef) #3
 
 ; Function Attrs: nounwind optsize
 define internal i16 @classify(i16 noundef %0) #1 {
-  %2 = alloca i16, align 2
-  store i16 %0, ptr %2, align 2, !tbaa !7
-  %3 = load i16, ptr %2, align 2, !tbaa !7
+  %2 = alloca i16, align 1
+  store i16 %0, ptr %2, align 1, !tbaa !7
+  %3 = load i16, ptr %2, align 1, !tbaa !7
   %4 = icmp sgt i16 %3, 100
   br i1 %4, label %5, label %6
 
@@ -88,14 +88,14 @@ define internal i16 @classify(i16 noundef %0) #1 {
 
 6:                                                ; preds = %1
   call void @llvm.prefetch.p0(ptr %2, i32 0, i32 3, i32 1)
-  %7 = load i16, ptr %2, align 2, !tbaa !7
+  %7 = load i16, ptr %2, align 1, !tbaa !7
   %8 = call i1 @llvm.is.constant.i16(i16 %7)
   %9 = zext i1 %8 to i16
   %10 = icmp eq i16 %9, 0
   br i1 %10, label %16, label %11
 
 11:                                               ; preds = %6
-  %12 = load i16, ptr %2, align 2, !tbaa !7
+  %12 = load i16, ptr %2, align 1, !tbaa !7
   %13 = call i1 @llvm.is.constant.i16(i16 %12)
   %14 = zext i1 %13 to i16
   %15 = icmp eq i16 %14, 1
@@ -104,7 +104,7 @@ define internal i16 @classify(i16 noundef %0) #1 {
 16:                                               ; preds = %11, %6
   %17 = phi i1 [ true, %6 ], [ %15, %11 ]
   %18 = zext i1 %17 to i16
-  %19 = load i16, ptr %2, align 2, !tbaa !7
+  %19 = load i16, ptr %2, align 1, !tbaa !7
   %20 = add nsw i16 %18, %19
   %21 = sub nsw i16 %20, 1
   ret i16 %21
