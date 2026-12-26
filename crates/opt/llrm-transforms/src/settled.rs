@@ -14,13 +14,13 @@
 //! logged since reach nothing it reads. A pass that does change the body drops
 //! its record.
 //!
-//! The body's own are its attributes and the module's metadata length. The
-//! parts are, for each global the body names (a callee, a variable it takes the
-//! address of, one a call's `!callees` lists): its declaration; what the callee
-//! does to memory and the registers its call keeps; its summary; and, of the
-//! module, what the globals analysis holds of those globals and what calling
-//! back into the module does. A callee is taken by what is known of it, not by
-//! its id: a call sent to a copy that is known to do the same is the same fact.
+//! The body's own are its attributes. The parts are, for each global the body
+//! names (a callee, a variable it takes the address of, one a call's `!callees`
+//! lists): its declaration; what the callee does to memory and the registers
+//! its call keeps; its summary; and, of the module, what the globals analysis
+//! holds of those globals and what calling back into the module does. A callee
+//! is taken by what is known of it, not by its id: a call sent to a copy that
+//! is known to do the same is the same fact.
 //!
 //! An edit that a stage vouches for (`Settled::vouch`) is left out of what the
 //! edits reach: a call sent to a copy of its callee whose attributes are the
@@ -276,7 +276,6 @@ pub(crate) fn slice_naming(
         numbered(&|hasher| function.attrs.hash(hasher)),
         numbered(&|hasher| parameters.hash(hasher)),
         numbered(&|hasher| (&function.return_attrs, function.calling_convention, function.ty).hash(hasher)),
-        numbered(&|hasher| unit.metadata.len().hash(hasher)),
     ];
     own_parts.hash(&mut own);
     let mut cache = FACTS.with(|cache| cache.take());
@@ -546,8 +545,6 @@ mod tests {
         let outer = std::rc::Rc::new(llrm_mir::passes::Outer::of(&module, None));
         let before = slice_of(&mut module, &outer);
         module.metadata.push(added);
-        // `own` has the count of nodes in it; the globals read are the part to
-        // look at.
         assert_ne!(slice_of(&mut module, &outer).parts[4], before.parts[4], "the node naming @b was not seen");
     }
 

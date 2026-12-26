@@ -1348,11 +1348,17 @@ pub fn laid_out(
         let first = starts.iter().find(|&&(at, _)| at == section).map_or(0, |&(_, one)| one);
         info.code.push(model::Range { section, offset: first, length: segments[section].image.len() - first });
     }
+    let dwarf = !matches!(
+        debug.format,
+        model::Format::CodeView | model::Format::TurboDebugger
+    );
     // The function's first byte is a row of the line its body starts at, as the
     // pin's `DwarfDebug::beginFunctionImpl` records it before any instruction.
+    // CodeView and Turbo Debugger keep the line of the function's declarator.
     let first_rows: Vec<(usize, usize, usize, u32)> = info
         .functions
         .iter()
+        .filter(|_| dwarf)
         .filter_map(|function| {
             let range = function.ranges.first()?;
             let name = ids.iter().find(|(_, id)| **id == function.symbol).map(|(name, _)| name)?;
@@ -1367,10 +1373,6 @@ pub fn laid_out(
         let mut rows = Vec::new();
         // Line 0 says "no place" in DWARF; CodeView and Turbo Debugger have no
         // such row.
-        let dwarf = !matches!(
-            debug.format,
-            model::Format::CodeView | model::Format::TurboDebugger
-        );
         for &(line, offset) in segment.lines.iter().filter(|(line, _)| dwarf || line.line != 0) {
             if before.replace(line.row()) != Some(line.row()) {
                 rows.push(model::Line { section, offset, file: 0, line: line.line, column: line.column });
