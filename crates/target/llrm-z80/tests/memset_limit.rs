@@ -21,6 +21,6 @@ fn fill(bytes: u32) -> String {
 fn a_34_byte_zero_fill_is_an_ldir_at_o1() {
     let ir = fill(34);
     let (bytes, _) =
-        price_emitted(&lines(&ir, "fill", 0, &Request::new(Level::O1)).unwrap_or_else(|why| panic!("{why}")), true);
+        price_emitted(&lines(&ir, "fill", 0, &Request::new(Level::O1)).unwrap_or_else(|why| panic!("{why}")));
     assert!(bytes <= 20, "the fill is {bytes} B at -O1, nine 4-byte stores are over 40 B");
 }

@@ -3083,7 +3083,8 @@ pub fn unroll_loops(run: &mut Run) -> bool {
         let mut fresh: Vec<BlockId> =
             siblings_of(&analyzed.loops).into_iter().filter(|one| !old.contains(one)).collect();
         fresh.reverse();
-        if !run.options.target_unrolling && run.revisit {
+        // DEVIATE UNROLL-TRIAL: a trial unrolls a whole nest in one run.
+        if !fresh.is_empty() && !run.options.target_unrolling && (run.revisit || trial::active().is_some()) {
             for &one in &fresh {
                 work.push_front(one);
             }
@@ -3190,8 +3191,7 @@ impl FunctionPass for LoopFullUnroll {
             peeled: Default::default(),
             finished: IdSet::new(),
             created: Vec::new(),
-            // DEVIATE UNROLL-TRIAL: a trial unrolls a whole nest in one run.
-            revisit: self.revisit || crate::trial::active().is_some(),
+            revisit: self.revisit,
             decided: self.decided.borrow().iter().copied().collect(),
             first: Default::default(),
             scev: held.take(),

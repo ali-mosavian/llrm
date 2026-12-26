@@ -2,58 +2,48 @@
 //! `call` and the routine's `ret` (or the tail `jp`) go, as the inliner drops
 //! the call to the last user of a static function. Only leaf routines qualify:
 //! no stack, no calls, jumps to their own local labels, one `ret` at the end.
+//! It is placed before the jumps are relaxed (`compile::module_text`), so the
+//! one relaxation sees its bytes.
 
-/// The module's assembly with each sole-use leaf routine of `runtime` expanded
-/// where it is called.
-pub fn inline_sole_uses(
-    module: &str,
+use crate::expand::Line;
+
+/// Expands each leaf routine of `runtime` that one line of `functions` alone
+/// names where that line calls it. A routine the module defines itself is not
+/// the runtime's.
+pub fn place_sole_uses(
+    functions: &mut [&mut Vec<Line>],
+    defined: &[String],
     runtime: &str,
-) -> String {
-    let mut text = module.to_owned();
+) {
     for (name, body) in leaf_routines(runtime) {
-        let mentions = mentions(&text, &name);
-        let [site] = mentions.as_slice() else { continue };
-        let line = text.lines().nth(*site).expect("a mention is a line");
-        let tail = match line.trim() {
-            call if call == format!("call {name}") => false,
-            jump if jump == format!("jp {name}") => true,
+        if defined.contains(&name) {
+            continue;
+        }
+        let mut mentions = functions.iter().enumerate().flat_map(|(function, lines)| {
+            lines.iter().enumerate().filter(|(_, line)| mentions(line, &name)).map(move |(at, _)| (function, at))
+        });
+        let (Some((function, at)), None) = (mentions.next(), mentions.next()) else { continue };
+        drop(mentions);
+        let Line::Inst(site) = &functions[function][at] else { continue };
+        let tail = match site.split_once(' ') {
+            Some(("call", target)) if target == name => false,
+            Some(("jp", target)) if target == name => true,
             _ => continue,
         };
-        let expanded = expand(&name, &body, tail);
-        text = text
-            .lines()
-            .enumerate()
-            .fold(
-                String::new(),
-                |mut out, (number, line)| {
-                    if number == *site {
-                        out.push_str(&expanded)
-                    } else {
-                        out.push_str(line);
-                        out.push('\n')
-                    }
-                    out
-                },
-            );
+        functions[function].splice(at..=at, expand(&name, &body, tail));
     }
-    text
 }
 
-/// The numbers of the lines that name `symbol`, as a whole word.
+/// Whether `line` names `symbol`, as a whole word.
 fn mentions(
-    text: &str,
+    line: &Line,
     symbol: &str,
-) -> Vec<usize> {
+) -> bool {
+    let Line::Inst(text) = line else { return false };
     let word = |c: char| c.is_alphanumeric() || c == '_';
-    text.lines()
-        .enumerate()
-        .filter(|(_, line)| {
-            let code = line.split(';').next().unwrap_or("");
-            code.match_indices(symbol)
-                .any(|(at, _)| !code[..at].ends_with(word) && !code[at + symbol.len()..].starts_with(word))
-        })
-        .map(|(number, _)| number)
-        .collect()
+    let code = text.split(';').next().unwrap_or("");
+    code.match_indices(symbol)
+        .any(|(at, _)| !code[..at].ends_with(word) && !code[at + symbol.len()..].starts_with(word))
 }
 
 /// `(label, lines)` of the runtime's routines that can be placed inline.
@@ -115,7 +105,7 @@ fn expand(
     name: &str,
     body: &[String],
     tail: bool,
-) -> String {
+) -> Vec<Line> {
     let rename = |line: &str| {
         let mut out = String::new();
         let mut rest = line;
@@ -129,19 +119,27 @@ fn expand(
         out
     };
     let last = body.iter().rposition(|line| instruction(line) == "ret").expect("a leaf routine ends in ret");
-    let mut out = String::new();
+    let mut out = Vec::new();
     for (number, line) in body.iter().enumerate() {
         let line = rename(line);
         let (label, inst) = match line.split_once(':') {
             Some((label, rest)) if !label.contains(char::is_whitespace) => (Some(label), rest.trim()),
             _ => (None, line.trim()),
         };
-        if let Some(label) = label {
-            out.push_str(&format!("{label}:\n"));
-        }
-        if !inst.is_empty() && !(number == last && !tail) {
-            out.push_str(&format!("\t{inst}\n"));
+        out.extend(label.map(|label| Line::Label(label.to_owned())));
+        if !inst.is_empty() && (tail || number != last) {
+            out.push(Line::Inst(as_printed(inst)));
         }
     }
     out
+}
+
+/// `ld\tb,h` as the printer writes it, `ld b, h`: the byte table reads that.
+fn as_printed(inst: &str) -> String {
+    match inst.split_once(char::is_whitespace) {
+        Some((op, operands)) => {
+            format!("{op} {}", operands.split(',').map(str::trim).collect::<Vec<_>>().join(", "))
+        }
+        None => inst.to_owned(),
+    }
 }

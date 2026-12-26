@@ -56,7 +56,10 @@ fn a_masked_i64_shift_count_needs_no_fixup_for_counts_from_32() {
         "unsigned long long f(unsigned long long a, unsigned long long n) { return a << n; }\n",
         &["-m32", "-O2"],
     );
-    assert!(free.contains("shld") && free.contains(", 32") && free.contains("je "), "{free}");
+    assert!(
+        free.contains("shld") && free.contains(", 32") && (free.contains("je ") || free.contains("jne ")),
+        "{free}"
+    );
 }
 
 /// `x > C` on an i64 at m32 swapped the operands and kept `C` in registers

@@ -182,7 +182,7 @@ fn memory_of(
 ) -> Vec<(String, ModRefInfo, ModRefInfo)> {
     let module = parsed(text);
     let members: Vec<GlobalId> = names.iter().map(|one| module.named(one).expect("a global")).collect();
-    infer_memory(&module, &members)
+    infer_memory(&module, &DataLayout::default(), &members)
         .into_iter()
         .map(|(id, me)| {
             (
@@ -296,8 +296,8 @@ b0:
 ",
     );
     let (inner, outer) = (module.named("inner").unwrap(), module.named("outer").unwrap());
-    assert_eq!(stamp_memory(&mut module, &[inner]), [inner]);
-    assert_eq!(stamp_memory(&mut module, &[outer]), [outer]);
+    assert_eq!(stamp_memory(&mut module, &DataLayout::default(), &[inner]), [inner]);
+    assert_eq!(stamp_memory(&mut module, &DataLayout::default(), &[outer]), [outer]);
     for id in [inner, outer] {
         let attrs = &module.global(id).function().unwrap().attrs;
         assert!(MemoryEffects::of_attrs(attrs).does_not_access_memory());
@@ -459,4 +459,24 @@ b0:
     let no_recurse = |name: &str| inferred(text, &[name])[0].no_recurse;
     assert!(!no_recurse("traps") && !no_recurse("breaks"));
     assert!(no_recurse("absolute"));
+}
+
+/// The memory effects parsed the module's datalayout again for each component,
+/// though `post_order` is given it: 4,326 parses in the -Os compile of one
+/// large module, 0.8% of it.
+#[test]
+fn stating_a_component_parses_no_datalayout() {
+    let mut module = parsed(
+        "target datalayout = \"e-p:32:32-i64:32-n8:16:32\"
+define i32 @f(ptr %p) {
+b0:
+  %v = load i32, ptr %p
+  ret i32 %v
+}
+",
+    );
+    let id = module.named("f").unwrap();
+    let before = llrm_mir::datalayout::parses();
+    assert_eq!(post_order(&mut module, &DataLayout::default(), &[id]), [id]);
+    assert_eq!(llrm_mir::datalayout::parses() - before, 0);
 }

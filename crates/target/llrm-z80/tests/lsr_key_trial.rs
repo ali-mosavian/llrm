@@ -38,3 +38,13 @@ fn the_smaller_order_is_taken_where_it_is_slower() {
     let request = effective(ir, &held).expect("chooses");
     assert!(request.lsr_alternate, "{larger:?} kept, {smaller:?} refused");
 }
+
+/// The unroll variant 16 B smaller than the next was the only one LSR's other
+/// order was tried on, and came out 32 B larger with it.
+#[test]
+fn a_close_second_variant_is_tried_with_the_other_lsr_order() {
+    let ir = include_str!("data/idioms_o2.ll");
+    let chosen = effective(ir, &Request::new(Level::O3)).expect("chooses");
+    let (bytes, _) = module_priced(ir, &chosen).expect("prices");
+    assert!(bytes <= 1817, "{bytes} B priced");
+}

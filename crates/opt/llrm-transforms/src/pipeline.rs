@@ -898,11 +898,7 @@ impl FunctionPass for PerLoop {
             }
             let _scope = crate::loopfilter::only(&[header]);
             self.created.borrow_mut().clear();
-            let trial = crate::trial::active().is_some();
-            for part in std::iter::once(&mut self.head)
-                .chain(self.parts.iter_mut())
-                .chain(trial.then_some(&mut self.trial_follow))
-            {
+            let mut step = |part: &mut Box<dyn FunctionPass>| {
                 // Each part is its own step: charged to the head's slot, the
                 // unroll's cost read as the indvars' (`LLRM_DEBUG=time`).
                 let name = part.name();
@@ -912,11 +908,17 @@ impl FunctionPass for PerLoop {
                     changed = true;
                     analyses.invalidate(unit.function, &preserved);
                 }
+            };
+            std::iter::once(&mut self.head).chain(self.parts.iter_mut()).for_each(&mut step);
+            if self.created.borrow().is_empty() {
+                continue;
             }
-            // The loops the unroll made are next, innermost first, in program
-            // order, before the loops still waiting.
-            let made = std::mem::take(&mut *self.created.borrow_mut());
-            if !trial && !made.is_empty() {
+            if crate::trial::active().is_some() {
+                step(&mut self.trial_follow);
+            } else {
+                // The loops the unroll made are next, innermost first, in
+                // program order, before the loops still waiting.
+                let made = std::mem::take(&mut *self.created.borrow_mut());
                 let loops = analyses.get::<llrm_mir::passes::Loops>(unit.context, unit.layout, unit.function);
                 let next: Vec<llrm_mir::module::BlockId> = loops
                     .get_loops_in_reverse_sibling_preorder()

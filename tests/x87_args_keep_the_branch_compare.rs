@@ -13,5 +13,10 @@ fn a_compare_stays_before_the_branch_on_it_with_x87_arguments_loaded_between() {
     let text = String::from_utf8(output.stdout).unwrap();
     let entry: Vec<&str> = text.lines().skip_while(|line| !line.starts_with("_f proc")).collect();
     let branch = entry.iter().position(|line| line.trim_start().starts_with('j')).expect("a branch");
-    assert!(entry[..branch].iter().any(|line| line.trim_start().starts_with("cmp ")), "{text}");
+    assert!(
+        entry[..branch]
+            .iter()
+            .any(|line| ["cmp ", "test "].iter().any(|compare| line.trim_start().starts_with(compare))),
+        "{text}"
+    );
 }

@@ -881,13 +881,14 @@ pub fn assembled_by(
     }
     // A routine whose address code takes is as much an external as one it
     // calls.
+    let addressed = addressed_in_code(module);
     for (at, global) in module.globals.iter().enumerate() {
         let (GlobalKind::Function(function), Some(name)) =
             (&global.kind, names.get(&(globals::space(module, GlobalId(at as u32)), at as i64)))
         else {
             continue;
         };
-        if function.is_declaration() && addressed_in_code(module, GlobalId(at as u32)) {
+        if function.is_declaration() && addressed.contains(&GlobalId(at as u32)) {
             referenced.entry(name.clone()).or_insert(isel::far(global).unwrap_or(true));
         }
     }
@@ -973,56 +974,41 @@ pub fn assembled_by(
     })
 }
 
-/// Whether a function body of `module` takes `global`'s address: names it as an
-/// operand other than a call's callee.
-fn addressed_in_code(
-    module: &Module,
-    global: GlobalId,
-) -> bool {
+#[cfg(test)]
+thread_local! {
+    /// The bodies [`addressed_in_code`] read.
+    pub(crate) static BODIES_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The globals whose address a function body of `module` takes: those an
+/// operand other than a call's callee names.
+fn addressed_in_code(module: &Module) -> BTreeSet<GlobalId> {
     use llrm_mir::module::Operand;
     use llrm_mir::{ConstantKind, Opcode};
-    module
-        .globals
-        .iter()
-        .filter_map(|one| one.function())
-        .filter(|one| !one.is_declaration())
-        .any(
-            |function| {
-                function
-                    .layout()
-                    .iter()
-                    .any(
-                        |&block| {
-                            function
-                                .iter_block(block)
-                                .any(
-                                    |inst| {
-                                        let instruction = function.instruction(inst);
-                                        // A call's callee is its last operand
-                                        // (an invoke's, before its two
-                                        // targets).
-                                        let callee_at = match instruction.opcode {
-                                            Opcode::Call(_) => instruction.operands.len().checked_sub(1),
-                                            Opcode::Invoke(_) => instruction.operands.len().checked_sub(3),
-                                            _ => None,
-                                        };
-                                        instruction
-                                            .operands
-                                            .iter()
-                                            .enumerate()
-                                            .any(
-                                                |(at, operand)| Some(at) != callee_at
-                                                    && matches!(
-                                                        operand,
-                                                        Operand::Constant(id) if matches!(module.context.get(*id).kind, ConstantKind::Global(g) if g == global)
-                                                    ),
-                                            )
-                                    },
-                                )
-                        },
-                    )
-            },
-        )
+    let mut found = BTreeSet::new();
+    for (_, _, function) in module.functions().filter(|(_, _, one)| !one.is_declaration()) {
+        #[cfg(test)]
+        BODIES_READ.with(|read| read.set(read.get() + 1));
+        for (_, inst) in function.walk() {
+            let instruction = function.instruction(inst);
+            // A call's callee is its last operand (an invoke's, before its two
+            // targets).
+            let callee_at = match instruction.opcode {
+                Opcode::Call(_) => instruction.operands.len().checked_sub(1),
+                Opcode::Invoke(_) => instruction.operands.len().checked_sub(3),
+                _ => None,
+            };
+            for (at, operand) in instruction.operands.iter().enumerate() {
+                if Some(at) != callee_at
+                    && let Operand::Constant(id) = operand
+                    && let ConstantKind::Global(global) = module.context.get(*id).kind
+                {
+                    found.insert(global);
+                }
+            }
+        }
+    }
+    found
 }
 
 /// What the machine a frontend compiles for is: its processor, its segment
@@ -1939,6 +1925,29 @@ fn landed_last(
     let at = pad.at;
     blocks.push(pad);
     Ok((body.with_blocks(blocks), at))
+}
+
+#[cfg(test)]
+mod addressed_tests {
+    use super::BODIES_READ;
+    use crate::backend::reuse_tests::text;
+
+    /// Each function a module declares walked every body again for its address:
+    /// 1.8% of a large module's -Os compile.
+    #[test]
+    fn a_body_is_read_once_however_many_functions_are_declared() {
+        let read = |declared: usize| {
+            let declarations: String = (0..declared).map(|at| format!("declare void @d{at}()\n")).collect();
+            let bodies = "define void @f() {\n  ret void\n}\ndefine void @g() {\n  ret void\n}\n";
+            let module =
+                crate::testing::module(&format!("target datalayout = \"@m16-datalayout@\"\n{declarations}{bodies}"))
+                    .expect("parses");
+            let before = BODIES_READ.with(std::cell::Cell::get);
+            text(&module);
+            BODIES_READ.with(std::cell::Cell::get) - before
+        };
+        assert_eq!([read(1), read(40)], [2, 2]);
+    }
 }
 
 #[cfg(test)]
