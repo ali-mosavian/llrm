@@ -2286,7 +2286,7 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-01-14): whether the
+    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-03-25): whether the
     /// driver compiles the module again under unroll variants at -O2 and
     /// -O3 (`llrm_transforms::trial::SpeedUnroll`), so the pass notes which of
     /// its decisions a variant would change.
@@ -3982,14 +3982,13 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LU15 (owner z80, exit 2027-01-14: a baseline that prices the
+    /// DEVIATE LU15 (owner z80, exit 2027-03-25: a baseline that prices the
     /// loop as written): with `should_drop_lsr_solution_if_less_profitable`,
     /// a loop that has an address use keeps LSR's solution. The baseline
     /// rates every address as one pointer register, so a solution that adds
     /// the pointer beside a count always looks worse, and dropping it keeps
     /// `base + i` (strlen: +17 B, a frame). The pin has no drop here.
-    /// Renewed 2026-12-15 on strlen +17 B and a frame without the drop (figure
-    /// undated in the marker); re-measure by 2027-01-07, owner z80.
+    /// Renewed 2026-12-25 on row Z80-LSR-1 (above-main-rows.md).
     fn lsr_dropped_solution_spares_addresses(&self) -> bool {
         false
     }

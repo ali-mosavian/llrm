@@ -238,14 +238,13 @@ fn word_chain_price(chain: &[(&'static str, i64)]) -> (i64, i64) {
 /// the constant. Taken by the rate 1 B = 3 T, and 1 B = 40 T at -O1, -Os and
 /// -Oz (word_sign_zero_guard's `* 1000` is 12 B for 43% of the clocks).
 ///
-/// DEVIATE Z80-MUL-CHAIN (owner z80, exit 2027-01-14): the pin has no such
+/// DEVIATE Z80-MUL-CHAIN (owner z80, exit 2027-03-25): the pin has no such
 /// search; AArch64's `performMulCombine` and X86's `combineMul` are the
 /// table-driven analogues. The chain of shifts and adds for a word times `c`,
 /// with its bytes and T-states, and the `ld de, #c; call` it replaces; `None`
 /// where the call is no dearer. `forced` takes the chain whatever its bytes
 /// (the routine is paid for).
-/// Renewed 2026-12-15 on row Z80-MUL-CHAIN (docs/working/above-main-rows.md);
-/// re-measure by 2027-01-07, owner z80.
+/// Renewed 2026-12-25 on row Z80-MUL-CHAIN-OFF (z80-deviation-rows.md).
 pub(crate) fn word_chain(
     c: i64,
     strict: bool,

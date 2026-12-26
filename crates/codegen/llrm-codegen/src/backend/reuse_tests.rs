@@ -5,6 +5,7 @@ use crate::abi::qb::HirAbi;
 use crate::abi::runtime::Reg;
 use crate::backend::assemble;
 use crate::backend::cpu::{self, Profile, ProfileOrName};
+use crate::backend::framed;
 use crate::backend::masm;
 use crate::backend::reads::{self, Read};
 use crate::greedy::greedy::with_free_csr;
@@ -159,4 +160,22 @@ fn a_function_selected_as_before_is_not_put_through_the_machine_phases_again() {
     let wraps = LEAVES.replace("add i16", "add nsw i16");
     let cell = "@cell = global i16 0\n";
     assert_eq!(lowered_again(&format!("{cell}{LEAVES}"), &format!("{cell}{wraps}"), |build| build()), 0);
+}
+
+/// Each assembly of a trial laid the frame of every function again, though it
+/// took the function itself from an earlier build: 457 frames for the 35
+/// functions of a QB module, a twentieth of its -Os compile.
+#[test]
+fn a_function_taken_from_an_earlier_build_is_not_given_its_frame_again() {
+    let cell = "@cell = global i16 0\n";
+    let changed = LEAVES.replace("add i16 %x, 7", "add i16 %x, 9");
+    let laid = assemble::memoized(|| {
+        let laid = |source: &str| {
+            let before = framed::laid();
+            text(&module(&format!("{cell}{source}")));
+            framed::laid() - before
+        };
+        [laid(LEAVES), laid(LEAVES), laid(&changed)]
+    });
+    assert_eq!(laid, [2, 0, 1]);
 }

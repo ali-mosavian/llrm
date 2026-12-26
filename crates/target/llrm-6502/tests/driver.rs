@@ -997,6 +997,42 @@ fn a_pointer_walk_is_a_byte_index_and_a_page_bump() {
     assert!(!text.contains("_pa1"), "a pointer still steps by its low byte:\n{text}");
 }
 
+/// `memmove`'s copy from the last byte stepped two pointers and a word counter
+/// down on every byte (`k_memmove`, 543 clocks for 8 bytes, hand-written 199).
+/// It is the walk of a copy up, the other way: `dey`, and the pointers' high
+/// bytes stepped where it wraps.
+#[test]
+fn a_pointer_walk_down_is_a_byte_index_and_a_page_bump() {
+    let ir = module(
+        "define void @copy_down(ptr %d, ptr %s, i16 %n) {
+entry:
+  %se = getelementptr inbounds nuw i8, ptr %s, i16 %n
+  %de = getelementptr inbounds nuw i8, ptr %d, i16 %n
+  br label %loop
+loop:
+  %sp = phi ptr [ %sq, %loop ], [ %se, %entry ]
+  %dp = phi ptr [ %dq, %loop ], [ %de, %entry ]
+  %k = phi i16 [ %k2, %loop ], [ %n, %entry ]
+  %k2 = add i16 %k, -1
+  %sq = getelementptr inbounds i8, ptr %sp, i16 -1
+  %x = load i8, ptr %sq
+  %dq = getelementptr inbounds i8, ptr %dp, i16 -1
+  store i8 %x, ptr %dq
+  %e = icmp eq i16 %k2, 0
+  br i1 %e, label %done, label %loop
+done:
+  ret void
+}",
+    );
+    for level in [Level::O2, Level::Os] {
+        let text = assembly(&ir, &Request::new(level)).unwrap();
+        assert!(text.contains("  dey\n"), "no byte index at {level:?}:\n{text}");
+        // from the load on: `n - 1` borrows once, before the loop
+        let (_, copy) = text.split_once("  lda (").expect("a load through a pointer");
+        assert!(!copy.contains("_pa"), "a pointer still steps by its low byte at {level:?}:\n{text}");
+    }
+}
+
 /// `x >> 7` of a word was seven `lsr; ror` pairs on two cells for its low byte
 /// (112 clocks); the byte is the high one of `x << 1`, one `asl; rol` (the
 /// hand-written `shrax7` is 28).

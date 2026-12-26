@@ -1520,7 +1520,7 @@ fn the_size_rule_holds_a_growing_inline_in_a_speed_caller_at_o1() {
         by_rate: 0,
         rate_cuts_under_bar: true,
     };
-    // A target that opts in (SZ1-O1: m68k, 6502, z80).
+    // A target that opts in (SZ1-O1: 6502, z80).
     let tti = PolicyOnly(policy, Some(false), false, true);
     let params = InlineParams { compute_full_inline_cost: true, o1_bound: true, ..InlineParams::from_level(2) };
     let (cost, threshold) = priced_params(COMPARE_LOOP, 0, false, CallerSize::Speed, Some(&tti), params, (2, false));

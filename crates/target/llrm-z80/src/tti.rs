@@ -575,7 +575,7 @@ impl Tti for Z80Tti {
         llrm_mir::tti::basic_intrinsic_cost(self, name, ret, args, kind)
     }
 
-    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-01-14):
+    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-03-25):
     /// `compile::effective` compiles the module under the unroll
     /// variants at -O2 and -O3 and keeps the one smaller in bytes, then clocks.
     fn unroll_speed_trial(&self) -> bool {

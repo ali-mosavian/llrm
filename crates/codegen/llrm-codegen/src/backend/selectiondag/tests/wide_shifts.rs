@@ -150,7 +150,7 @@ fn shl_parts_is_a_funnel_shift_a_shift_and_a_cmov_on_bit_five() {
     assert_eq!(dag.opcode(dag.operand(high, 1)), ISD::Shl, "the true value is the shift by amount & 31");
 }
 
-fn reachable_opcodes(
+pub(super) fn reachable_opcodes(
     dag: &SelectionDAG,
     root: SDValue,
 ) -> Vec<ISD> {
