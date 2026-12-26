@@ -1,10 +1,13 @@
 """`uv run --project tools python -m unittest discover -s tools/dosbatch`"""
 
+import dataclasses
 import sys
 import tempfile
 import unittest
 from unittest import mock
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -205,3 +208,13 @@ def test_a_run_test_compiles_far_zero_data_for_the_start_up_it_links(tmp_path):
     obj = tmp_path / "x.obj"
     assert run_tests.compile_one(program, obj) is None
     assert "XI" not in [one.name for one in sizes.segments(obj)]
+
+
+@pytest.mark.parametrize("target", ["x86-m16", "x86-m32"])
+def test_the_c_objects_of_a_nib_program_define_the_names_it_imports(tmp_path, target):
+    """interop/main.nib at -m32 linked with `checksum_` undefined: Nib's `"c"` is the target's default ABI (watcall32), llrm-cc's Watcom
+    row builds cdecl, so geometry.c defined `_checksum`."""
+    program = next(one for one in run_tests.discover(["interop"]) if one.source.name == "main.nib")
+    program = dataclasses.replace(program, flags=["-O2", f"-m{dosbatch.target_modes()[target]}"])
+    (obj,) = run_tests.build_foreign(program, target, tmp_path, "T")
+    assert dosbatch.linkrecipe.symbol(target, "checksum", "omf").encode() in obj.read_bytes()
