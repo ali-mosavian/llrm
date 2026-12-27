@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/slptree.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/slptree.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/slptree.rs sha256:152b82cc590d4bae8ecd15dcf5c5eb367a660423b160e4e6eb3df8f4a046e81b -->
+<!-- src: crates/opt/llrm-transforms/src/slptree.rs sha256:0fbcdfc17748ef96a7a433afd54467111fc488946acc16673bae5bc68bbc5d80 -->
 
 # slptree
 
@@ -13,8 +13,9 @@ cheaper.
 and goes up the operands, one entry for each bundle of one lane per store:
 the bundle of loads of consecutive cells, of one binary operation, one cast,
 one compare, one select, one `fneg`, one `llvm.fmuladd`, or of extracts of
-the lanes of one vector (that vector is the bundle); a bundle that is none
-of these (constants, one value in every lane, anything else) is a gather,
+the lanes of one vector (that vector is the bundle), each lane written as
+the bundle's operation where it is another (`slpcompatibility`); a bundle
+that is none of these (constants, one value in every lane, anything else) is a gather,
 the vector built from its scalars. A bundle that repeats a lane is made once
 over the distinct lanes and read through a shuffle (`slpgather`). The
 operands of a commutative operation are put in the order that makes the
