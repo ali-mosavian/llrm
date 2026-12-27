@@ -3281,3 +3281,51 @@ b2:
     let body = loop_lines(&after);
     assert_eq!(body.iter().filter(|line| line.contains("= add i32")).count(), 3, "{after}");
 }
+
+/// A promotion made the outer loop read a value its inner loop defines, with
+/// no phi at the inner loop's exit: `runOnLoop` closes the loop and those in
+/// it again (LICM.cpp:526), the translation did not, and the loop passes after
+/// it found loops out of LCSSA form (24 times in an x86-32 -Os compile of 126
+/// modules).
+#[test]
+fn a_promotion_leaves_the_loops_in_closed_form() {
+    let text = "@g = global i16 0
+
+define void @f(i16 %n) {
+b0:
+  br label %b1
+
+b1:
+  %i = phi i16 [ 0, %b0 ], [ %j, %b3 ]
+  %before = load i16, ptr @g
+  br label %b2
+
+b2:
+  %x = phi i16 [ %before, %b1 ], [ %y, %b2 ]
+  %y = add i16 %x, 7
+  store i16 %y, ptr @g
+  %c = icmp slt i16 %y, %n
+  br i1 %c, label %b2, label %b3
+
+b3:
+  %j = add i16 %i, 1
+  %d = icmp slt i16 %j, %n
+  br i1 %d, label %b1, label %b4
+
+b4:
+  ret void
+}
+";
+    let mut module = parsed(text);
+    let after = {
+        let _scope = crate::loopfilter::only(&[llrm_mir::module::BlockId(1)]);
+        crate::testing::managed(&mut module, Licm { apply: true, speculate: true })
+    };
+    assert!(
+        !["b1", "b2"].iter().any(|block| block_of(&after, block).iter().any(|line| line.contains("@g"))),
+        "the store was not promoted: {after}"
+    );
+    let layout = llrm_mir::datalayout::DataLayout::default();
+    let (context, function) = module.function_mut("f").expect("@f");
+    assert_eq!(crate::lcssa::closed(context, &layout, function), Ok(false), "a value was read past its loop: {after}");
+}
