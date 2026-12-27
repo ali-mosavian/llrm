@@ -1094,6 +1094,9 @@ pub struct Unit<'a> {
     pub outer: Option<&'a llrm_mir::passes::Outer>,
     /// Dominance and loops, the manager's; without them each ask finds them.
     pub shape: Option<&'a Shape>,
+    /// Dominance, the manager's: the shape's, or alone for a pass that needs no
+    /// list of the loops.
+    pub dominance: Option<&'a crate::cfg::Dominance>,
     /// What consts knows without memory, the manager's `Registers`.
     pub registers: Option<&'a IndexMap<ValueId, Known>>,
     /// Every pointer's objects, the manager's `Pointers`.
@@ -1187,6 +1190,7 @@ impl<'a> Unit<'a> {
             outer: None,
             references: None,
             shape: None,
+            dominance: None,
             registers: None,
             pointers: None,
             annotated: None,
@@ -1255,7 +1259,14 @@ impl<'a> Unit<'a> {
         self,
         shape: &'a Shape,
     ) -> Self {
-        Self { shape: Some(shape), ..self }
+        Self { shape: Some(shape), dominance: Some(&shape.dominance), ..self }
+    }
+
+    pub fn with_dominance(
+        self,
+        dominance: &'a crate::cfg::Dominance,
+    ) -> Self {
+        Self { dominance: Some(dominance), ..self }
     }
 
     pub fn with_assumptions(

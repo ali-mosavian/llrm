@@ -193,6 +193,7 @@ impl<'a> Unit<'a> {
             outer: Some(outer),
             references: None,
             shape: None,
+            dominance: None,
             registers: None,
             pointers: None,
             annotated: None,
@@ -1566,7 +1567,8 @@ impl Analysis for MemorySsa {
         analyses: &mut Analyses,
     ) -> Self::Result {
         let exposed = analyses.get::<ExposedFrames>(context, layout, function);
-        let shape = analyses.get::<Shape>(context, layout, function);
+        let dominance =
+            crate::cfg::Dominance::new(analyses.get::<llrm_mir::passes::Dominators>(context, layout, function));
         let unit = Unit::within(context, layout, function, analyses.outer()).with_exposed(&exposed);
         // `AAResults::getModRefInfo(Call, nullptr)` over the pin's stack.
         let mut stack = crate::aggregate::AggregateAA::new().with_unit(&unit);
@@ -1574,8 +1576,7 @@ impl Analysis for MemorySsa {
         if let Some(info) = unit.globals_mr {
             stack.add_aa_result(crate::globalsmodref::GlobalsAAResult::new(&unit, info));
         }
-        let mssa =
-            crate::mssa::Mssa::build(function, &shape.dominance, &crate::mssa::shadow::effect_from_aa(&unit, stack));
+        let mssa = crate::mssa::Mssa::build(function, &dominance, &crate::mssa::shadow::effect_from_aa(&unit, stack));
         Ok(std::rc::Rc::new(MssaGraph::new(mssa, None)))
     }
 }
