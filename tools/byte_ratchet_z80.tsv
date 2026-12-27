@@ -105,6 +105,7 @@ tests/run/c/int_compared_with_float	482	482	482	482
 tests/run/c/known_loads_walks	1923	1795	1795	1769
 tests/run/c/licm_duplicate_phi_input	229	229	229	229
 tests/run/c/licm_graph_callee_footprint	134	134	134	134
+tests/run/c/load_before_store	324	335	335	324
 tests/run/c/local_initializers	210	49	49	208
 tests/run/c/logical_value	280	22	22	22
 tests/run/c/long_compare_chain	2067	1754	1754	2009
