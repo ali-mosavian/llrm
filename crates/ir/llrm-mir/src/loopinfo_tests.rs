@@ -481,3 +481,56 @@ fn test_edges_into_a_finished_block_follow_its_header_chain_once() {
     let (few, many) = (steps(10), steps(100));
     assert!(many <= few + 100, "10 edges followed the chain {few} times, 100 edges {many}");
 }
+
+/// A loop taken out of the nest leaves the others as an analysis of the
+/// function without it finds them, in the same order.
+#[test]
+fn a_loop_erased_leaves_the_others_as_they_were() {
+    let text = |middle: &str| {
+        format!(
+            "define void @f(i1 %c) {{
+entry:
+  br label %a
+
+a:
+  br i1 %c, label %a, label %m
+
+m:
+  br label %n
+
+n:
+  br i1 %c, label %{middle}, label %b
+
+b:
+  br label %d
+
+d:
+  br i1 %c, label %d, label %e
+
+e:
+  br i1 %c, label %b, label %x
+
+x:
+  ret void
+}}
+"
+        )
+    };
+    let (with, without) = (parse::module(&text("m")).expect("parses"), parse::module(&text("b")).expect("parses"));
+    let of = |module: &Module| {
+        let function = module.functions().next().expect("@f").2;
+        LoopInfo::analyze(function, || DomTree::of(function))
+    };
+    let function = without.functions().next().expect("@f").2;
+    let (mut kept, fresh) = (of(&with), of(&without));
+    kept.erase(kept.get_loop_for(block(function, "n")).expect("a loop").id());
+    assert!(kept.equivalent(&fresh, function));
+    let headers = |info: &LoopInfo| {
+        info.get_loops_in_visit_order()
+            .iter()
+            .map(|one| function.block(one.get_header()).name.clone().expect("named").to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(headers(&kept), headers(&fresh));
+    assert_eq!(headers(&kept), ["a", "d", "b"]);
+}

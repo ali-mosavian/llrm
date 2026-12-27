@@ -135,7 +135,7 @@ use llrm_mir::context::GlobalId;
 use llrm_mir::module::{GlobalKind, GlobalValue, Linkage, Module, UnnamedAddr};
 use llrm_mir::opcode::Attribute;
 use llrm_mir::passes::{Analyses, Declared, FunctionPass, ModuleAnalyses, PassManager, PreservedAnalyses, Stage, Unit};
-use llrm_mir::program::Program;
+use llrm_mir::program::{Program, ProgramAnalyses};
 
 use crate::interprocedural::Interprocedural;
 use crate::parity::Phase;
@@ -898,11 +898,7 @@ impl FunctionPass for PerLoop {
             }
             let _scope = crate::loopfilter::only(&[header]);
             self.created.borrow_mut().clear();
-            let trial = crate::trial::active().is_some();
-            for part in std::iter::once(&mut self.head)
-                .chain(self.parts.iter_mut())
-                .chain(trial.then_some(&mut self.trial_follow))
-            {
+            let mut step = |part: &mut Box<dyn FunctionPass>| {
                 // Each part is its own step: charged to the head's slot, the
                 // unroll's cost read as the indvars' (`LLRM_DEBUG=time`).
                 let name = part.name();
@@ -912,11 +908,17 @@ impl FunctionPass for PerLoop {
                     changed = true;
                     analyses.invalidate(unit.function, &preserved);
                 }
+            };
+            std::iter::once(&mut self.head).chain(self.parts.iter_mut()).for_each(&mut step);
+            if self.created.borrow().is_empty() {
+                continue;
             }
-            // The loops the unroll made are next, innermost first, in program
-            // order, before the loops still waiting.
-            let made = std::mem::take(&mut *self.created.borrow_mut());
-            if !trial && !made.is_empty() {
+            if crate::trial::active().is_some() {
+                step(&mut self.trial_follow);
+            } else {
+                // The loops the unroll made are next, innermost first, in
+                // program order, before the loops still waiting.
+                let made = std::mem::take(&mut *self.created.borrow_mut());
                 let loops = analyses.get::<llrm_mir::passes::Loops>(unit.context, unit.layout, unit.function);
                 let next: Vec<llrm_mir::module::BlockId> = loops
                     .get_loops_in_reverse_sibling_preorder()
@@ -1724,7 +1726,7 @@ impl LevelName {
 /// The verifier stays off: the -O0 drivers never verified their input, and
 /// the pin's `llc` verifies only when asked.
 pub fn unoptimized(program: &mut Program) -> Result<(), String> {
-    staged(program, &Applied { options: Options::none(), ..Applied::default() }, false).map(|_| ())
+    staged(program, &Applied { options: Options::none(), ..Applied::default() }, false, None).map(|_| ())
 }
 
 /// `program` through the pipeline.
@@ -1734,10 +1736,11 @@ pub fn applied(
 ) -> Result<(), String> {
     // A trial's build of the module starts with the ids the builds before it
     // made, so that a body it does not change stays one of theirs.
+    let mut runs = None;
     for module in &mut program.modules {
-        crate::reuse::joined(&mut module.context);
+        runs = crate::reuse::joined(&mut module.context);
     }
-    recorded(program, applied).map(|_| ())
+    staged(program, applied, llrm_support::debug::verifying(), runs).map(|_| ())
 }
 
 /// What runs on each body before the interprocedural step: the rounds, or
@@ -1885,14 +1888,17 @@ pub fn recorded(
     program: &mut Program,
     applied: &Applied,
 ) -> Result<Vec<Stage>, String> {
-    staged(program, applied, llrm_support::debug::verifying())
+    staged(program, applied, llrm_support::debug::verifying(), None)
 }
 
 /// [`recorded`], with `verify` saying whether the manager verifies each step.
+/// `runs`: those of the compile this is a build of; what the passes taken from
+/// them changed is not in the result.
 fn staged(
     program: &mut Program,
     applied: &Applied,
     verify: bool,
+    runs: Option<std::rc::Rc<crate::reuse::Runs>>,
 ) -> Result<Vec<Stage>, String> {
     refuse_vectors(program)?;
     constrain_allocas(program)?;
@@ -1968,6 +1974,7 @@ fn staged(
     }
     let walked = |dump: &str| Applied { dump: applied.dump.as_ref().map(|one| one.join(dump)), ..applied.clone() };
     let mut late_stage = None;
+    let mut opening = 0;
     for (at, stage) in function_stages(applied).into_iter().enumerate() {
         // The walk simplifies each body: not a module-wide stage. The late
         // list follows the interprocedural passes.
@@ -1989,6 +1996,9 @@ fn staged(
             // InstCombine could not sink a call of a `memory(none)` helper into
             // one arm of an `&&`.
             manager.add_program(crate::interprocedural::Stamp);
+            // The trials decide from the inliner on, and no analysis is held
+            // here past its pass: what a build begins with is its modules.
+            opening = manager.count();
             // `buildInlinerPipeline` (PassBuilderPipelines.cpp:997,
             // d1106deb71cc).
             manager.compute::<GlobalsAA>();
@@ -2059,7 +2069,7 @@ fn staged(
     });
     manager.add_program(Interprocedural {
         late,
-        cloning,
+        cloning: cloning.clone(),
         pipeline: Box::new(move |module, analyses, id, stage| {
             // The pin runs nothing over a body `DeadArgumentEliminationPass`
             // changed: the late function pipeline, which every body goes
@@ -2154,7 +2164,13 @@ fn staged(
         }
     }
     llc_side(&mut manager, program, applied);
-    let done = manager.run(program);
+    let runs = runs.filter(|_| !manager.observes_each_pass());
+    let passes = format!("{:?} {:?}", applied.only, applied.options);
+    let done =
+        manager.run_after(program, &mut ProgramAnalyses::default(), opening, |program, analyses, run| match &runs {
+            Some(runs) => runs.opened(&passes, program, analyses, &cloning, run),
+            None => run(program, analyses),
+        });
     if llrm_support::env_flag!("LLRM_CHECK_CAPTURES_MODULE") {
         for module in &program.modules {
             llrm_analysis::capturecheck::check_module(module, &program.layout);

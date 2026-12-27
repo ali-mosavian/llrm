@@ -1077,3 +1077,64 @@ x:
     let made = llrm_analysis::cfg::naturals_made() - before;
     assert_eq!(made, 1, "the manager's shape, and none of the pass's own");
 }
+
+/// A loop left by three edges to one block: from its header, and for two cases
+/// of the switch after it.
+const LEFT_BY_A_SWITCH: &str = "define i16 @f(i16 %x, i16 %n) {
+b0:
+  br label %b1
+
+b1:
+  %i = phi i16 [ %x, %b0 ], [ %j, %b3 ]
+  %c = icmp slt i16 %i, %n
+  br i1 %c, label %b2, label %b4
+
+b2:
+  %t = and i16 %i, 7
+  switch i16 %t, label %b3 [
+    i16 5, label %b4
+    i16 6, label %b4
+  ]
+
+b3:
+  %j = add i16 %i, 1
+  br label %b1
+
+b4:
+  %r = phi i16 [ 1, %b1 ], [ 2, %b2 ], [ 2, %b2 ]
+  ret i16 %r
+}
+";
+
+/// Each block that leaves a loop had one of its edges to the exit split, a
+/// switch with several cases to it too: the exit kept predecessors in the loop
+/// and out of it (LoopRotationUtils.cpp:776 splits every edge).
+#[test]
+fn a_rotated_loop_a_switch_leaves_by_several_cases_keeps_its_exits_dedicated() {
+    let mut module = parsed(LEFT_BY_A_SWITCH);
+    let before = results(&module, &[&[1, 2], &[0, 9], &[3, 2], &[7, 9]]);
+    assert!(rotated(&mut module));
+    assert_eq!(results(&module, &[&[1, 2], &[0, 9], &[3, 2], &[7, 9]]), before, "{}", printed(&module));
+    let (context, function) = module.function_mut("f").expect("@f");
+    let reformed =
+        crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
+    assert!(!reformed, "a loop was left out of simplified form");
+}
+
+/// A rotation run for one loop of the loop pass manager put the whole function
+/// in simplified and closed form first: of the compile of 128 loops in one
+/// function, 68 M instructions, 17 M of 64.
+#[test]
+fn a_rotation_for_one_loop_does_not_re_form_the_function() {
+    let mut module = parsed(COUNTED);
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
+    crate::testing::closed(&mut module).expect("closes");
+    let _scope = crate::loopfilter::only(&headers_of(&mut module));
+    crate::lcssa::LOOPS_FORMED.with(|count| count.set(0));
+    crate::testing::managed(
+        &mut module,
+        super::LoopRotate { duplicate_headers: true, size: false, check_exit_count: false },
+    );
+    assert_eq!(crate::lcssa::LOOPS_FORMED.with(std::cell::Cell::get), 0, "the function was closed again");
+}

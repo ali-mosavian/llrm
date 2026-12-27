@@ -1291,7 +1291,15 @@ impl Function {
         &self,
         other: &Function,
     ) -> bool {
-        self == other && self.instructions.iter().zip(&other.instructions).all(|(a, b)| a.link == b.link)
+        self == other && self.links_as(other)
+    }
+
+    /// Whether each instruction stands where `other`'s does.
+    fn links_as(
+        &self,
+        other: &Function,
+    ) -> bool {
+        self.instructions.iter().zip(&other.instructions).all(|(a, b)| a.link == b.link)
     }
 
     /// The constants its code, personality and debug records name.
@@ -1310,6 +1318,29 @@ impl Function {
                 _ => None,
             })
             .chain(self.personality)
+    }
+
+    /// The metadata nodes it names: attached to it or an instruction, in a
+    /// debug record.
+    pub fn named_nodes(&self) -> impl Iterator<Item = MetadataId> + '_ {
+        let records = self
+            .debug_records
+            .iter()
+            .flat_map(
+                |one| {
+                    let assigned = match one.what {
+                        DebugWhat::Assign { id, address_expression, .. } => [Some(id), Some(address_expression)],
+                        _ => [None, None],
+                    };
+                    [Some(one.variable), one.expression, one.location].into_iter().chain(assigned).flatten()
+                },
+            );
+        self.metadata
+            .iter()
+            .chain(self.instructions.iter().flat_map(|one| &one.metadata))
+            .map(|(_, node)| *node)
+            .chain(records)
+            .chain(self.debug_dropped.iter().copied())
     }
 
     /// A number equal for functions that are [`Function::is_the_same_as`] each
@@ -1733,6 +1764,42 @@ pub struct Module {
     pub comdat_of: std::collections::BTreeMap<String, String>,
     #[doc(hidden)]
     pub symbols: SymbolIndex,
+}
+
+impl Module {
+    /// Whether every pass finds in `other` what it finds here: each part the
+    /// same, but for what their contexts hold, whose ids name the same. Every
+    /// field is named, so that a new one does not compile until it is placed.
+    pub fn is_the_same_as(
+        &self,
+        other: &Module,
+    ) -> bool {
+        let Module {
+            context: _,
+            relocation_pic,
+            datalayout,
+            globals,
+            aliases,
+            metadata,
+            named_metadata,
+            special,
+            global_metadata,
+            sections,
+            comdats,
+            comdat_of,
+            symbols: _,
+        } = self;
+        let same = |(a, b): (&GlobalValue, &GlobalValue)| match (&a.kind, &b.kind) {
+            (GlobalKind::Function(one), GlobalKind::Function(two)) => a == b && one.links_as(two),
+            _ => a == b,
+        };
+        (relocation_pic, datalayout, aliases) == (&other.relocation_pic, &other.datalayout, &other.aliases)
+            && (metadata, named_metadata, special) == (&other.metadata, &other.named_metadata, &other.special)
+            && (global_metadata, sections) == (&other.global_metadata, &other.sections)
+            && (comdats, comdat_of) == (&other.comdats, &other.comdat_of)
+            && globals.len() == other.globals.len()
+            && globals.iter().zip(&other.globals).all(same)
+    }
 }
 
 /// One operation of a `!DIExpression`.

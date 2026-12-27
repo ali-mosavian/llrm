@@ -147,7 +147,7 @@
 
 use std::collections::BTreeSet;
 
-use llrm_analysis::entryweight::Frequencies;
+use llrm_analysis::entryweight::{Flow, Frequencies};
 use llrm_mir::context::{ConstantId, ConstantKind, Context, GlobalId};
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::dense::{IdMap, IdSet};
@@ -3590,17 +3590,6 @@ fn relative_to_entry(
     llrm_analysis::entryweight::relative_to_entry(frequencies, block)
 }
 
-/// [`llrm_analysis::entryweight::entry_weight`].
-fn caller_entry_weight(
-    module: &Module,
-    layout: &DataLayout,
-    function: GlobalId,
-    addressed: &BTreeSet<GlobalId>,
-    frequencies: &Frequencies,
-) -> f64 {
-    llrm_analysis::entryweight::entry_weight(module, layout, function, addressed, frequencies)
-}
-
 fn caller_global_name(
     module: &Module,
     id: GlobalId,
@@ -3773,7 +3762,7 @@ pub fn sites(
         tti,
         decided,
         None,
-        &Frequencies::default(),
+        &Frequencies::default().over(module, layout, addressed),
     )
 }
 
@@ -3795,12 +3784,12 @@ pub fn sites_with_trials(
     tti: Option<&dyn llrm_mir::tti::Tti>,
     mut decided: Option<&mut Vec<(InstId, GlobalId, InlineCost)>>,
     mut trials: Option<&mut llrm_support::hash::SparseIdMap<InstId, crate::inline::Candidate>>,
-    held: &Frequencies,
+    flow: &Flow,
 ) -> llrm_support::hash::SparseIdMap<InstId, crate::inline::Candidate> {
     let mut out = llrm_support::hash::SparseIdMap::default();
     let GlobalKind::Function(caller) = &module.global(caller_id).kind else { return out };
-    let context = DecideContext { counts, addressed, recursive, params, size, always_only, tti, frequencies: held };
-    let frequencies = held.of(module, layout, caller_id, caller);
+    let context = DecideContext { counts, addressed, recursive, params, size, always_only, tti, flow };
+    let frequencies = flow.of(caller_id);
     // The calls to each callee here: a private callee all of whose calls are
     // here goes with the last one inlined.
     let mut here: llrm_support::hash::IndexMap<GlobalId, i64> = Default::default();
@@ -3881,7 +3870,7 @@ pub fn sites_with_trials(
 }
 
 /// What `decide` reads of the module besides the site.
-pub struct DecideContext<'a> {
+pub struct DecideContext<'a, 'm> {
     /// Direct calls by callee (`inline::call_counts`).
     pub counts: &'a crate::inline::Counter,
     /// The functions whose address is taken.
@@ -3892,8 +3881,8 @@ pub struct DecideContext<'a> {
     /// `-fno-inline-functions`: only `alwaysinline` is inlined.
     pub always_only: bool,
     pub tti: Option<&'a dyn llrm_mir::tti::Tti>,
-    /// The frequencies of the module's functions, kept from site to site.
-    pub frequencies: &'a Frequencies,
+    /// How often the module's functions and their blocks run.
+    pub flow: &'a Flow<'m>,
 }
 
 thread_local! {
@@ -3921,23 +3910,9 @@ fn other_sites_inline(
 ) -> bool {
     let before = PROBING_SITES.with(|flag| flag.replace(true));
     let mut all = true;
-    'callers: for (at, global) in module.globals.iter().enumerate() {
-        let GlobalKind::Function(other) = &global.kind else { continue };
-        if other.layout().is_empty() {
-            continue;
-        }
-        let other_id = GlobalId(at as u32);
-        let calls: Vec<InstId> = other
-            .walk()
-            .map(|(_, one)| one)
-            .filter(|&one| llrm_mir::memory::callee(&module.context, other, one) == Some(callee_id))
-            .filter(|&one| (other_id, one) != except)
-            .collect();
-        if calls.is_empty() {
-            continue;
-        }
-        let frequencies = context.frequencies.of(module, layout, other_id, other);
-        for one in calls {
+    'callers: for (&other_id, calls) in context.flow.callers().get(&callee_id).into_iter().flatten() {
+        let frequencies = context.flow.of(other_id);
+        for &one in calls.iter().filter(|&&one| (other_id, one) != except) {
             let inlined = decide(module, layout, other_id, one, context, &frequencies, None, &Default::default())
                 .is_some_and(|decision| {
                     decision.inline && !matches!(decision.cost, InlineCost::Cost { blocked: true, .. })
@@ -3983,7 +3958,7 @@ pub fn decide(
     if callee.layout().is_empty() || callee_id == caller_id || !crate::inline::copyable(module, callee) {
         return None;
     }
-    let entry_weight = || caller_entry_weight(module, layout, caller_id, context.addressed, context.frequencies);
+    let entry_weight = || context.flow.entry_weight(caller_id);
     let calls_left = context.counts.get(&callee_id).map(|count| count - taken.get(&callee_id).copied().unwrap_or(0));
     let mut site = Site {
         module,

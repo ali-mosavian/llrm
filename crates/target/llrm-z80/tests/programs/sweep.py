@@ -121,7 +121,7 @@ def link_and_run(w, objs, extra, ours_text, ctx):
     """(bytes, clocks, values) of the linked objects on ucsim; `Void` names why there is none."""
     ours = ours_text is not None
     area = ["-b", "_DATA=0x9000"] if not ours else []
-    k = run.sh(["sdldz80", "-i", "-m", "-b", "_CODE=0x100", *area, "x.ihx", "crt0.rel", *objs, "report.rel", *extra], w)
+    k = run.link(["crt0.rel", *objs, "report.rel", *extra], w, area)
     if k.returncode or "?ASlink-W-Undefined" in k.stdout + k.stderr:
         undefined = sorted(set(re.findall(r"Undefined Global (\S+)", k.stdout + k.stderr)))
         raise Void("LINK " + " ".join(undefined)[:100])
@@ -141,8 +141,7 @@ def link_and_run(w, objs, extra, ours_text, ctx):
         wanted = measure.runtime_bytes(w, graph, ours_text, set(graph))
         size += wanted - measure.code_size(str(w / "rt.rel")) - ctx.harness_ours
     else:
-        m = re.search(r"([0-9A-F]{8})\s+l__INITIALIZER\b", (w / "x.map").read_text())
-        n = int(m.group(1), 16) if m else 0
+        _, n = run.areas_of((w / "x.map").read_text()).get("_INITIALIZER", (0, 0))
         if n:
             clocks -= 21 * n + 10
         size -= ctx.harness_sdcc
@@ -256,7 +255,7 @@ def main():
     ap.add_argument("names", nargs="*")
     ap.add_argument("--level", default="2")
     ap.add_argument("--src", default=str(run.ROOT / "tests/run/c"))
-    ap.add_argument("--clang", default=os.environ.get("LLRM_PIN_CLANG", os.path.expanduser("~/scratch/llvm-build/bin/clang")))
+    ap.add_argument("--clang", default=os.environ.get("LLRM_CLANG_M68K", "clang"))
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--timeout", type=int, default=60, help="seconds a program may run on ucsim")
     ap.add_argument("--compile-timeout", type=int, default=120)

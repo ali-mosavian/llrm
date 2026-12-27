@@ -231,3 +231,42 @@ define void @two() {
     module.function_mut("two").expect("@two").1.delete_body();
     assert_eq!(agrees(&module), 0, "a declaration has no body");
 }
+
+/// Kept recursion is that of the module as it is after a cycle is broken, one
+/// is made and a function of one goes.
+#[test]
+fn kept_recursion_follows_the_edits() {
+    use crate::callgraph::{CallGraph, Recursive};
+    let text = |calls: [&str; 5]| {
+        let define = |(name, call): (&str, &str)| {
+            let call = if call.is_empty() { String::new() } else { format!("  call void @{call}()\n") };
+            format!("define void @{name}() {{\n{call}  ret void\n}}\n")
+        };
+        ["a", "b", "c", "d", "e"].into_iter().zip(calls).map(define).collect::<String>()
+    };
+    let mut module = parse::module(&text(["b", "a", "c", "a", "d"])).expect("parses");
+    let mut kept = Recursive::default();
+    let mut found = |module: &crate::Module| {
+        let graph = CallGraph::new(module);
+        let whole = module.functions().map(|(id, _, _)| id).filter(|&id| graph.recursive(id)).collect();
+        assert_eq!(kept.of(module), &whole);
+        let name = |id: &crate::context::GlobalId| module.global(*id).name.as_deref().unwrap_or_default().to_owned();
+        whole.iter().map(name).collect::<String>()
+    };
+    assert_eq!(found(&module), "abc");
+    let (_, b) = module.function_mut("b").expect("@b");
+    let call = b.walk().next().expect("a call").1;
+    b.erase(call).expect("nothing reads it");
+    assert_eq!(found(&module), "c", "@b calls @a no more");
+    let callee_of = |module: &mut crate::Module, name: &str| {
+        let function = module.function_mut(name).expect("defined").1;
+        let call = function.walk().next().expect("a call").1;
+        (call, *function.instruction(call).operands.last().expect("a callee"))
+    };
+    let (_, d) = callee_of(&mut module, "e");
+    let (call, _) = callee_of(&mut module, "a");
+    module.function_mut("a").expect("@a").1.set_operand(call, 0, d);
+    assert_eq!(found(&module), "acd", "@a calls @d, which calls @a");
+    module.function_mut("d").expect("@d").1.delete_body();
+    assert_eq!(found(&module), "c", "@d has no body");
+}

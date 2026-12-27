@@ -1,8 +1,10 @@
 //! A build of a compile takes the function pipelines an earlier build ran over
 //! the same, and gives what it gives alone.
 
+use llrm_mir::context::GlobalId;
+use llrm_mir::module::Linkage;
 use llrm_mir::passes::{Analyses, FunctionPass, PassManager, PreservedAnalyses, Unit};
-use llrm_mir::program::Program;
+use llrm_mir::program::{Program, ProgramAnalyses};
 
 use crate::pipeline::{self, Applied};
 use crate::reuse::{Counts, counts, joined, memoized};
@@ -18,7 +20,8 @@ fn built(text: &str) -> (String, Counts) {
     .and_then(|done| done)
     .expect("optimizes");
     let now = counts();
-    (llrm_mir::print::module(&module), Counts { made: now.made - before.made, taken: now.taken - before.taken })
+    let (made, taken) = (now.made - before.made, now.taken - before.taken);
+    (llrm_mir::print::module(&module), Counts { made, taken, opened: now.opened - before.opened })
 }
 
 /// `second` built after `first` in one compile, checked against `second` built
@@ -100,7 +103,7 @@ fn a_module_built_again_runs_no_function_pipeline() {
     let text = module(PLAIN);
     let (base, again) = after(&text, &text);
     assert!(base.made >= 4, "{base:?}: a pipeline a function");
-    assert_eq!(again, Counts { made: 0, taken: base.made + base.taken });
+    assert_eq!(again, Counts { made: 0, taken: base.made + base.taken, opened: 0 });
 }
 
 /// `@leaf` alone differs, in what its callers cannot see.
@@ -108,6 +111,136 @@ fn a_module_built_again_runs_no_function_pipeline() {
 fn a_function_that_changed_is_run_again_and_no_other() {
     let changed = module("  %r = sub i16 %x, 1\n  ret i16 %r\n");
     let (base, again) = after(&module(PLAIN), &changed);
+    assert_only_the_leaf_ran(base, again);
+}
+
+/// A trial that marked a loop of one function added a node to the module's
+/// metadata, and every function was run again: 124 of the 848 runs made in an
+/// x86-32 -Os compile of one C module gave what an earlier one had.
+#[test]
+fn a_node_another_function_names_does_not_run_a_body_again() {
+    let marked = module("  %r = add i16 %x, 1, !note !0\n  ret i16 %r\n") + "\n!0 = !{!\"marked\"}\n";
+    let (base, again) = after(&module(PLAIN), &marked);
+    assert_only_the_leaf_ran(base, again);
+}
+
+/// The passes ahead of the inliner ran over the whole module in every build of
+/// a trial: 3% to 10% of the x86-32 -Os compiles of ten C modules, for one
+/// result in each.
+#[test]
+fn the_passes_ahead_of_the_inliner_are_run_once_for_the_builds_of_a_module() {
+    memoized(|| {
+        let builds = [
+            built(&module(PLAIN)),
+            trial::with_refused_lookup_tables(|| built(&module(PLAIN))),
+            trial::with(400, || built(&module(PLAIN))),
+            built(&module("  %r = sub i16 %x, 1\n  ret i16 %r\n")),
+        ];
+        let opened = builds.map(|(_, counts)| counts.opened);
+        assert_eq!(opened, [1, 0, 0, 1], "for the first build and for the module that is another");
+    });
+}
+
+/// The objects a module's memory facts are about are numbered as they are met,
+/// and the runs past the inliner are kept by facts that hold those numbers. The
+/// first build had met what the passes ahead of it remove, here `@gone`, and
+/// one that took what they left had not: 342 of the 848 runs of an x86-32 -Os
+/// compile were made again.
+#[test]
+fn a_build_that_took_the_opening_runs_no_function_pipeline() {
+    let text = "@gone = global i16 0
+@cell = global i16 0
+
+define void @leaf(i16 %x) noinline {
+b0:
+  %dead = load i16, ptr @gone
+  store i16 %x, ptr @cell
+  ret void
+}
+
+define i16 @caller(i16 %x) noinline {
+b0:
+  call void @leaf(i16 %x)
+  %r = load i16, ptr @cell
+  ret i16 %r
+}
+";
+    let (base, again) = after(text, text);
+    assert_eq!(again, Counts { made: 0, taken: base.made + base.taken, opened: 0 });
+}
+
+/// Each module of a program joins the ids of the compile in turn, so that only
+/// the last one's are still those of the compile when the passes begin.
+#[test]
+fn a_program_of_two_modules_is_built_in_a_compile_as_alone() {
+    let both = || {
+        let modules = [PLAIN, "  %r = sub i16 %x, 1\n  ret i16 %r\n"].map(module);
+        let modules = modules.iter().map(|text| llrm_analysis::testing::parsed(text)).collect();
+        let mut program = Program::new(modules, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned())).expect("lays out");
+        pipeline::applied(&mut program, &Applied::default()).expect("optimizes");
+        program.modules.iter().map(llrm_mir::print::module).collect::<String>()
+    };
+    assert_eq!(memoized(|| [both(), both()]), [both(), both()]);
+}
+
+/// What those passes left beside the module goes to the next build too, and one
+/// that asked for a switch is run again where the switch is other.
+#[test]
+fn an_opening_leaves_its_clones_and_is_run_again_under_another_switch() {
+    let opened = || {
+        let mut module = llrm_analysis::testing::parsed(&module(PLAIN));
+        let runs = joined(&mut module.context).expect("inside a compile");
+        let mut program =
+            Program::new(vec![module], std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned())).expect("lays out");
+        let cloning = crate::ipacp::Shared::default();
+        let mut ran = false;
+        let mut run = |program: &mut Program, _: &mut ProgramAnalyses| {
+            ran = true;
+            program.modules[0].globals[0].linkage =
+                if trial::refusing_lookup_tables() { Linkage::Private } else { Linkage::Internal };
+            cloning.borrow_mut().note(GlobalId(1), GlobalId(2));
+            Ok(Vec::new())
+        };
+        runs.opened("passes", &mut program, &mut ProgramAnalyses::default(), &cloning, &mut run).expect("runs");
+        (ran, program.modules[0].globals[0].linkage, cloning.take())
+    };
+    memoized(|| {
+        let (first, linkage, clones) = opened();
+        assert!(first && linkage == Linkage::Internal && clones != Default::default());
+        assert_eq!(opened(), (false, linkage, clones));
+        let (ran, linkage, _) = trial::with_refused_lookup_tables(opened);
+        assert!(ran && linkage == Linkage::Private, "asked under another switch");
+    });
+}
+
+/// The nodes were read again for each proxy the functions were run under,
+/// though none had been added: 1.1% of an x86-32 -Os compile of one C module.
+#[test]
+fn the_metadata_is_not_read_again_for_each_function() {
+    let read = |functions: usize| {
+        let more: String = (0..functions)
+            .map(|at| {
+                format!(
+                    "define i16 @f{at}(i16 %x) noinline {{\nb0:\n  %r = add i16 %x, 1, !note !0\n  ret i16 %r\n}}\n"
+                )
+            })
+            .collect();
+        let before = super::NUMBERED.with(std::cell::Cell::get);
+        memoized(|| built(&format!("{more}!0 = !{{!\"marked\"}}\n")));
+        super::NUMBERED.with(std::cell::Cell::get) - before
+    };
+    let (few, many) = (read(3), read(30));
+    assert!(few > 0 && few == many, "{few} nodes for 3 functions, {many} for 30");
+}
+
+/// The branch weights a body names are read through its node.
+#[test]
+fn a_body_is_run_again_where_a_node_it_names_changed() {
+    let weighed = |weight: u32| {
+        module(PLAIN).replace("label %b2, label %b3", "label %b2, label %b3, !prof !0")
+            + &format!("\n!0 = !{{!\"branch_weights\", i32 {weight}, i32 1}}\n")
+    };
+    let (base, again) = after(&weighed(1), &weighed(2000));
     assert_only_the_leaf_ran(base, again);
 }
 
@@ -171,7 +304,54 @@ fn a_switch_no_pass_asked_for_does_not_run_a_body_again() {
         let (made, again) = trial::with_refused_lookup_tables(|| built(&text));
         assert_eq!(made, base);
         assert!(first.made >= 4, "{first:?}: a pipeline a function");
-        assert_eq!(again, Counts { made: 0, taken: first.made + first.taken });
+        assert_eq!(again, Counts { made: 0, taken: first.made + first.taken, opened: 0 });
+    });
+}
+
+/// The unroll trial changes the loops it unrolls. Its loop passes asked for it
+/// at every loop, so a trial ran each body with a loop again.
+#[test]
+fn a_loop_no_trial_can_unroll_is_not_run_again_for_one() {
+    let text = module(PLAIN);
+    assert!(text.contains("@loops("), "a loop of unknown trips");
+    memoized(|| {
+        let (base, first) = built(&text);
+        let (made, again) = trial::with(400, || built(&text));
+        assert_eq!(made, base);
+        assert_eq!(again, Counts { made: 0, taken: first.made + first.taken, opened: 0 });
+    });
+}
+
+/// Each unroll trial leaves out other loops than the one before. A run that
+/// asked for one was never kept: every body with a loop the trial unrolls was
+/// run again in each.
+#[test]
+fn a_loop_two_trials_unroll_alike_is_run_once() {
+    let text = "@cell = global i16 0
+
+define void @f(i16 %x) noinline {
+b0:
+  br label %head
+head:
+  %i = phi i16 [ 0, %b0 ], [ %next, %head ]
+  %v = mul i16 %i, %x
+  store volatile i16 %v, ptr @cell
+  %next = add i16 %i, 1
+  %more = icmp ult i16 %next, 60
+  br i1 %more, label %head, label %done
+done:
+  ret void
+}
+";
+    memoized(|| {
+        let tried = |out: &[trial::LoopAt]| trial::attempt(1000, out, || built(text));
+        let ((all, first), unrolled) = tried(&[]);
+        let at = unrolled.loops.first().expect("a trial unrolls the loop").at.clone();
+        let ((same, again), _) = tried(&[trial::LoopAt { function: "g".to_owned(), ..at.clone() }]);
+        assert_eq!(same, all);
+        assert_eq!(again, Counts { made: 0, taken: first.made + first.taken, opened: 0 });
+        let ((left, _), out) = tried(&[at]);
+        assert!(left != all && out.loops.is_empty(), "the loop left out stays one:\n{left}");
     });
 }
 

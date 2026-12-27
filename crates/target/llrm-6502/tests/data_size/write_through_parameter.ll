@@ -2,26 +2,26 @@ target triple = "msp430"
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  %2 = alloca i16, align 2
-  %3 = alloca i16, align 2
-  %4 = alloca [5 x i16], align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  %2 = alloca i16, align 1
+  %3 = alloca i16, align 1
+  %4 = alloca [5 x i16], align 1
+  store i16 0, ptr %1, align 1
   call void @llvm.lifetime.start.p0(ptr %2) #3
-  store i16 1, ptr %2, align 2, !tbaa !7
+  store i16 1, ptr %2, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(ptr %3) #3
-  store i16 2, ptr %3, align 2, !tbaa !7
+  store i16 2, ptr %3, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(ptr %4) #3
   call void @set(ptr noundef %2, i16 noundef 7) #4
-  %5 = load i16, ptr %2, align 2, !tbaa !7
+  %5 = load i16, ptr %2, align 1, !tbaa !7
   %6 = sext i16 %5 to i32
   call void @report(i32 noundef %6) #4
   call void @add_to(ptr noundef %2, i16 noundef 5) #4
   call void @swap(ptr noundef %2, ptr noundef %3) #4
-  %7 = load i16, ptr %2, align 2, !tbaa !7
+  %7 = load i16, ptr %2, align 1, !tbaa !7
   %8 = sext i16 %7 to i32
   %9 = mul nsw i32 %8, 100
-  %10 = load i16, ptr %3, align 2, !tbaa !7
+  %10 = load i16, ptr %3, align 1, !tbaa !7
   %11 = sext i16 %10 to i32
   %12 = add nsw i32 %9, %11
   call void @report(i32 noundef %12) #4
@@ -48,13 +48,13 @@ declare void @llvm.lifetime.start.p0(ptr captures(none)) #1
 
 ; Function Attrs: nounwind optsize
 define internal void @set(ptr noundef %0, i16 noundef %1) #0 {
-  %3 = alloca ptr, align 2
-  %4 = alloca i16, align 2
-  store ptr %0, ptr %3, align 2, !tbaa !8
-  store i16 %1, ptr %4, align 2, !tbaa !7
-  %5 = load i16, ptr %4, align 2, !tbaa !7
-  %6 = load ptr, ptr %3, align 2, !tbaa !8
-  store i16 %5, ptr %6, align 2, !tbaa !7
+  %3 = alloca ptr, align 1
+  %4 = alloca i16, align 1
+  store ptr %0, ptr %3, align 1, !tbaa !8
+  store i16 %1, ptr %4, align 1, !tbaa !7
+  %5 = load i16, ptr %4, align 1, !tbaa !7
+  %6 = load ptr, ptr %3, align 1, !tbaa !8
+  store i16 %5, ptr %6, align 1, !tbaa !7
   ret void
 }
 
@@ -63,71 +63,71 @@ declare dso_local void @report(i32 noundef) #2
 
 ; Function Attrs: nounwind optsize
 define internal void @add_to(ptr noundef %0, i16 noundef %1) #0 {
-  %3 = alloca ptr, align 2
-  %4 = alloca i16, align 2
-  store ptr %0, ptr %3, align 2, !tbaa !8
-  store i16 %1, ptr %4, align 2, !tbaa !7
-  %5 = load i16, ptr %4, align 2, !tbaa !7
-  %6 = load ptr, ptr %3, align 2, !tbaa !8
-  %7 = load i16, ptr %6, align 2, !tbaa !7
+  %3 = alloca ptr, align 1
+  %4 = alloca i16, align 1
+  store ptr %0, ptr %3, align 1, !tbaa !8
+  store i16 %1, ptr %4, align 1, !tbaa !7
+  %5 = load i16, ptr %4, align 1, !tbaa !7
+  %6 = load ptr, ptr %3, align 1, !tbaa !8
+  %7 = load i16, ptr %6, align 1, !tbaa !7
   %8 = add nsw i16 %7, %5
-  store i16 %8, ptr %6, align 2, !tbaa !7
+  store i16 %8, ptr %6, align 1, !tbaa !7
   ret void
 }
 
 ; Function Attrs: nounwind optsize
 define internal void @swap(ptr noundef %0, ptr noundef %1) #0 {
-  %3 = alloca ptr, align 2
-  %4 = alloca ptr, align 2
-  %5 = alloca i16, align 2
-  store ptr %0, ptr %3, align 2, !tbaa !8
-  store ptr %1, ptr %4, align 2, !tbaa !8
+  %3 = alloca ptr, align 1
+  %4 = alloca ptr, align 1
+  %5 = alloca i16, align 1
+  store ptr %0, ptr %3, align 1, !tbaa !8
+  store ptr %1, ptr %4, align 1, !tbaa !8
   call void @llvm.lifetime.start.p0(ptr %5) #3
-  %6 = load ptr, ptr %3, align 2, !tbaa !8
-  %7 = load i16, ptr %6, align 2, !tbaa !7
-  store i16 %7, ptr %5, align 2, !tbaa !7
-  %8 = load ptr, ptr %4, align 2, !tbaa !8
-  %9 = load i16, ptr %8, align 2, !tbaa !7
-  %10 = load ptr, ptr %3, align 2, !tbaa !8
-  store i16 %9, ptr %10, align 2, !tbaa !7
-  %11 = load i16, ptr %5, align 2, !tbaa !7
-  %12 = load ptr, ptr %4, align 2, !tbaa !8
-  store i16 %11, ptr %12, align 2, !tbaa !7
+  %6 = load ptr, ptr %3, align 1, !tbaa !8
+  %7 = load i16, ptr %6, align 1, !tbaa !7
+  store i16 %7, ptr %5, align 1, !tbaa !7
+  %8 = load ptr, ptr %4, align 1, !tbaa !8
+  %9 = load i16, ptr %8, align 1, !tbaa !7
+  %10 = load ptr, ptr %3, align 1, !tbaa !8
+  store i16 %9, ptr %10, align 1, !tbaa !7
+  %11 = load i16, ptr %5, align 1, !tbaa !7
+  %12 = load ptr, ptr %4, align 1, !tbaa !8
+  store i16 %11, ptr %12, align 1, !tbaa !7
   call void @llvm.lifetime.end.p0(ptr %5) #3
   ret void
 }
 
 ; Function Attrs: nounwind optsize
 define internal void @fill(ptr noundef %0, i16 noundef %1) #0 {
-  %3 = alloca ptr, align 2
-  %4 = alloca i16, align 2
-  %5 = alloca i16, align 2
-  store ptr %0, ptr %3, align 2, !tbaa !8
-  store i16 %1, ptr %4, align 2, !tbaa !7
+  %3 = alloca ptr, align 1
+  %4 = alloca i16, align 1
+  %5 = alloca i16, align 1
+  store ptr %0, ptr %3, align 1, !tbaa !8
+  store i16 %1, ptr %4, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(ptr %5) #3
-  store i16 0, ptr %5, align 2, !tbaa !7
+  store i16 0, ptr %5, align 1, !tbaa !7
   br label %6
 
 6:                                                ; preds = %17, %2
-  %7 = load i16, ptr %5, align 2, !tbaa !7
-  %8 = load i16, ptr %4, align 2, !tbaa !7
+  %7 = load i16, ptr %5, align 1, !tbaa !7
+  %8 = load i16, ptr %4, align 1, !tbaa !7
   %9 = icmp slt i16 %7, %8
   br i1 %9, label %10, label %20
 
 10:                                               ; preds = %6
-  %11 = load i16, ptr %5, align 2, !tbaa !7
+  %11 = load i16, ptr %5, align 1, !tbaa !7
   %12 = mul nsw i16 %11, 3
   %13 = add nsw i16 %12, 1
-  %14 = load ptr, ptr %3, align 2, !tbaa !8
-  %15 = load i16, ptr %5, align 2, !tbaa !7
+  %14 = load ptr, ptr %3, align 1, !tbaa !8
+  %15 = load i16, ptr %5, align 1, !tbaa !7
   %16 = getelementptr inbounds i16, ptr %14, i16 %15
-  store i16 %13, ptr %16, align 2, !tbaa !7
+  store i16 %13, ptr %16, align 1, !tbaa !7
   br label %17
 
 17:                                               ; preds = %10
-  %18 = load i16, ptr %5, align 2, !tbaa !7
+  %18 = load i16, ptr %5, align 1, !tbaa !7
   %19 = add nsw i16 %18, 1
-  store i16 %19, ptr %5, align 2, !tbaa !7
+  store i16 %19, ptr %5, align 1, !tbaa !7
   br label %6, !llvm.loop !11
 
 20:                                               ; preds = %6
@@ -137,42 +137,42 @@ define internal void @fill(ptr noundef %0, i16 noundef %1) #0 {
 
 ; Function Attrs: nounwind optsize
 define internal i16 @total(ptr noundef %0, i16 noundef %1) #0 {
-  %3 = alloca ptr, align 2
-  %4 = alloca i16, align 2
-  %5 = alloca i16, align 2
-  %6 = alloca i16, align 2
-  store ptr %0, ptr %3, align 2, !tbaa !8
-  store i16 %1, ptr %4, align 2, !tbaa !7
+  %3 = alloca ptr, align 1
+  %4 = alloca i16, align 1
+  %5 = alloca i16, align 1
+  %6 = alloca i16, align 1
+  store ptr %0, ptr %3, align 1, !tbaa !8
+  store i16 %1, ptr %4, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(ptr %5) #3
-  store i16 0, ptr %5, align 2, !tbaa !7
+  store i16 0, ptr %5, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(ptr %6) #3
-  store i16 0, ptr %6, align 2, !tbaa !7
+  store i16 0, ptr %6, align 1, !tbaa !7
   br label %7
 
 7:                                                ; preds = %18, %2
-  %8 = load i16, ptr %6, align 2, !tbaa !7
-  %9 = load i16, ptr %4, align 2, !tbaa !7
+  %8 = load i16, ptr %6, align 1, !tbaa !7
+  %9 = load i16, ptr %4, align 1, !tbaa !7
   %10 = icmp slt i16 %8, %9
   br i1 %10, label %11, label %21
 
 11:                                               ; preds = %7
-  %12 = load ptr, ptr %3, align 2, !tbaa !8
-  %13 = load i16, ptr %6, align 2, !tbaa !7
+  %12 = load ptr, ptr %3, align 1, !tbaa !8
+  %13 = load i16, ptr %6, align 1, !tbaa !7
   %14 = getelementptr inbounds i16, ptr %12, i16 %13
-  %15 = load i16, ptr %14, align 2, !tbaa !7
-  %16 = load i16, ptr %5, align 2, !tbaa !7
+  %15 = load i16, ptr %14, align 1, !tbaa !7
+  %16 = load i16, ptr %5, align 1, !tbaa !7
   %17 = add nsw i16 %16, %15
-  store i16 %17, ptr %5, align 2, !tbaa !7
+  store i16 %17, ptr %5, align 1, !tbaa !7
   br label %18
 
 18:                                               ; preds = %11
-  %19 = load i16, ptr %6, align 2, !tbaa !7
+  %19 = load i16, ptr %6, align 1, !tbaa !7
   %20 = add nsw i16 %19, 1
-  store i16 %20, ptr %6, align 2, !tbaa !7
+  store i16 %20, ptr %6, align 1, !tbaa !7
   br label %7, !llvm.loop !13
 
 21:                                               ; preds = %7
-  %22 = load i16, ptr %5, align 2, !tbaa !7
+  %22 = load i16, ptr %5, align 1, !tbaa !7
   call void @llvm.lifetime.end.p0(ptr %6) #3
   call void @llvm.lifetime.end.p0(ptr %5) #3
   ret i16 %22

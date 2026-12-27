@@ -13,7 +13,7 @@
 //! entry_weight(@f) = 4 * 1 = 4.0   ; an outside caller gives at least 1
 //! ```
 
-use std::cell::RefCell;
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::BTreeSet;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -52,30 +52,49 @@ pub fn caller_frequencies(
     BlockFrequencies::of_bpi(caller, &bpi)
 }
 
-/// What [`entry_weight`] reads of a module's bodies: the [`caller_frequencies`]
-/// of its functions, each kept while its body and what they read of the module
-/// stay as they were (the pin's `GetBFI` reads an analysis its manager keeps),
-/// and who calls whom. For one stretch of passes in which no global is
-/// renumbered. `LLRM_MEMO_VERIFY=1`: what is taken is made again and must be
-/// equal.
+/// What a [`Flow`] reads of a module's bodies, kept from one to the next: the
+/// [`caller_frequencies`] of its functions, each while its body and what they
+/// read of the module stay as they were (the pin's `GetBFI` reads an analysis
+/// its manager keeps), and who calls whom. For one stretch of passes in which
+/// no global is renumbered. `LLRM_MEMO_VERIFY=1`: what is taken is made again
+/// and must be equal.
 #[derive(Default)]
 pub struct Frequencies {
-    tables: RefCell<HashMap<GlobalId, (Mark, u64, Rc<BlockFrequencies>)>>,
-    callers: RefCell<Callers>,
+    tables: HashMap<GlobalId, (Mark, u64, Rc<BlockFrequencies>)>,
+    callers: Callers,
 }
 
 impl Frequencies {
-    pub fn of(
-        &self,
+    /// How often what `module` holds runs, while it stands as it is;
+    /// `addressed`: the functions whose address is taken.
+    pub fn over<'a>(
+        &'a mut self,
+        module: &'a Module,
+        layout: &'a DataLayout,
+        addressed: &'a BTreeSet<GlobalId>,
+    ) -> Flow<'a> {
+        Flow {
+            module,
+            layout,
+            addressed,
+            tables: RefCell::new(&mut self.tables),
+            current: RefCell::default(),
+            unread: Cell::new(Some(&mut self.callers)),
+            callers: OnceCell::new(),
+            weights: RefCell::default(),
+        }
+    }
+
+    /// The frequencies of `function`, the body of `id`.
+    fn of(
+        tables: &mut HashMap<GlobalId, (Mark, u64, Rc<BlockFrequencies>)>,
         module: &Module,
         layout: &DataLayout,
         id: GlobalId,
         function: &Function,
     ) -> Rc<BlockFrequencies> {
         let (mark, outside) = (function.mark(), read_outside(module, function));
-        let held =
-            self.tables.borrow().get(&id).filter(|one| one.0 == mark && one.1 == outside).map(|one| one.2.clone());
-        if let Some(held) = held {
+        if let Some(held) = tables.get(&id).filter(|one| one.0 == mark && one.1 == outside).map(|one| one.2.clone()) {
             if llrm_support::env_flag!("LLRM_MEMO_VERIFY") {
                 assert!(
                     *held == caller_frequencies(module, layout, function),
@@ -86,8 +105,102 @@ impl Frequencies {
             return held;
         }
         let made = Rc::new(caller_frequencies(module, layout, function));
-        self.tables.borrow_mut().insert(id, (mark, outside, made.clone()));
+        tables.insert(id, (mark, outside, made.clone()));
         made
+    }
+}
+
+/// How often the functions of a module and their blocks run. It borrows the
+/// module, so nothing it has read can change: each body's facts are looked at
+/// once however often it is asked.
+pub struct Flow<'a> {
+    module: &'a Module,
+    layout: &'a DataLayout,
+    addressed: &'a BTreeSet<GlobalId>,
+    tables: RefCell<&'a mut HashMap<GlobalId, (Mark, u64, Rc<BlockFrequencies>)>>,
+    /// The tables found true of the module as it stands.
+    current: RefCell<HashMap<GlobalId, Rc<BlockFrequencies>>>,
+    /// The callers kept, until `callers` brings them up to date.
+    unread: Cell<Option<&'a mut Callers>>,
+    callers: OnceCell<&'a CallersOf>,
+    weights: RefCell<HashMap<GlobalId, f64>>,
+}
+
+impl<'a> Flow<'a> {
+    /// The frequencies of the body of `id`; `id` is a defined function.
+    pub fn of(
+        &self,
+        id: GlobalId,
+    ) -> Rc<BlockFrequencies> {
+        if let Some(found) = self.current.borrow().get(&id) {
+            return found.clone();
+        }
+        let function = self.module.global(id).function().expect("a function");
+        let found = Frequencies::of(&mut self.tables.borrow_mut(), self.module, self.layout, id, function);
+        self.current.borrow_mut().insert(id, found.clone());
+        found
+    }
+
+    /// The direct calls of each function, by the caller that holds them.
+    pub fn callers(&self) -> &'a CallersOf {
+        self.callers.get_or_init(|| {
+            let callers = self.unread.take().expect("read once").of(self.module);
+            if llrm_support::env_flag!("LLRM_MEMO_VERIFY") {
+                assert!(
+                    callers == Callers::default().of(self.module),
+                    "LLRM_MEMO_VERIFY: the callers kept are not the module's"
+                );
+            }
+            callers
+        })
+    }
+
+    /// How many times `function` runs per run of the program, estimated from
+    /// the calls to it: the sum over its direct call sites of the site's
+    /// frequency over its function's entry, times that function's own count,
+    /// up to `ENTRY_DEPTH` calls. A function with an outside caller (not
+    /// local, or its address taken) or none runs at least once. Capped at
+    /// `ENTRY_CAP`.
+    pub fn entry_weight(
+        &self,
+        function: GlobalId,
+    ) -> f64 {
+        const ENTRY_DEPTH: usize = 8;
+        const ENTRY_CAP: f64 = 256.0;
+        if let Some(&found) = self.weights.borrow().get(&function) {
+            return found;
+        }
+        let found = self.weight(function, ENTRY_DEPTH, &mut Vec::new()).min(ENTRY_CAP);
+        self.weights.borrow_mut().insert(function, found);
+        found
+    }
+
+    fn weight(
+        &self,
+        function: GlobalId,
+        depth: usize,
+        visiting: &mut Vec<GlobalId>,
+    ) -> f64 {
+        let outside = !local(self.module.global(function).linkage) || self.addressed.contains(&function);
+        if depth == 0 {
+            return 1.0;
+        }
+        visiting.push(function);
+        let mut total = 0.0;
+        for (&caller_id, sites) in self.callers().get(&function).into_iter().flatten() {
+            if visiting.contains(&caller_id) {
+                continue;
+            }
+            let GlobalKind::Function(caller) = &self.module.global(caller_id).kind else { continue };
+            let inner = self.weight(caller_id, depth - 1, visiting);
+            let table = self.of(caller_id);
+            for &call in sites {
+                let local = caller.parent(call).and_then(|block| relative_to_entry(&table, block)).unwrap_or(1.0);
+                total += local * inner;
+            }
+        }
+        visiting.pop();
+        if outside || total == 0.0 { total.max(1.0) } else { total }
     }
 }
 
@@ -121,59 +234,6 @@ pub fn relative_to_entry(
     (frequencies.get_entry_freq().get_frequency() > 0).then(|| frequencies.relative_to_entry(block))
 }
 
-/// How many times `function` runs per run of the program, estimated from the
-/// calls to it: the sum over its direct call sites of the site's frequency
-/// over its function's entry, times that function's own count, up to
-/// `ENTRY_DEPTH` calls. A function with an outside caller (not local, or its
-/// address taken) or none runs at least once. Capped at `ENTRY_CAP`.
-pub fn entry_weight(
-    module: &Module,
-    layout: &DataLayout,
-    function: GlobalId,
-    addressed: &BTreeSet<GlobalId>,
-    frequencies: &Frequencies,
-) -> f64 {
-    const ENTRY_DEPTH: usize = 8;
-    const ENTRY_CAP: f64 = 256.0;
-    fn weight(
-        module: &Module,
-        layout: &DataLayout,
-        callers: &CallersOf,
-        function: GlobalId,
-        addressed: &BTreeSet<GlobalId>,
-        depth: usize,
-        visiting: &mut Vec<GlobalId>,
-        frequencies: &Frequencies,
-    ) -> f64 {
-        let outside = !local(module.global(function).linkage) || addressed.contains(&function);
-        if depth == 0 {
-            return 1.0;
-        }
-        visiting.push(function);
-        let mut total = 0.0;
-        for (&caller_id, sites) in callers.get(&function).into_iter().flatten() {
-            if visiting.contains(&caller_id) {
-                continue;
-            }
-            let GlobalKind::Function(caller) = &module.global(caller_id).kind else { continue };
-            let inner = weight(module, layout, callers, caller_id, addressed, depth - 1, visiting, frequencies);
-            let table = frequencies.of(module, layout, caller_id, caller);
-            for &call in sites {
-                let local = caller.parent(call).and_then(|block| relative_to_entry(&table, block)).unwrap_or(1.0);
-                total += local * inner;
-            }
-        }
-        visiting.pop();
-        if outside || total == 0.0 { total.max(1.0) } else { total }
-    }
-    let mut callers = frequencies.callers.borrow_mut();
-    let callers = callers.of(module);
-    if llrm_support::env_flag!("LLRM_MEMO_VERIFY") {
-        assert!(callers == Callers::default().of(module), "LLRM_MEMO_VERIFY: the callers kept are not the module's");
-    }
-    weight(module, layout, callers, function, addressed, ENTRY_DEPTH, &mut Vec::new(), frequencies).min(ENTRY_CAP)
-}
-
 #[cfg(test)]
 mod tests {
     use llrm_mir::callgraph;
@@ -204,7 +264,7 @@ mod tests {
         let before = callgraph::body_reads();
         // Both of the level above call it, and so on up: 2^7 paths of one
         // call each.
-        assert_eq!(entry_weight(&module, &layout, id("a0"), &BTreeSet::new(), &Frequencies::default()), 128.0);
+        assert_eq!(Frequencies::default().over(&module, &layout, &BTreeSet::new()).entry_weight(id("a0")), 128.0);
         let read = callgraph::body_reads() - before;
         assert_eq!(read, module.globals.len(), "bodies read");
     }
@@ -229,8 +289,8 @@ define void @top() {
 }
 ";
         let module = llrm_mir::parse::module(text).expect("the text parses");
-        let (layout, held) = (DataLayout::default(), Frequencies::default());
-        let weight = |id| entry_weight(&module, &layout, GlobalId(id), &BTreeSet::new(), &held);
+        let (layout, mut held) = (DataLayout::default(), Frequencies::default());
+        let mut weight = |id| held.over(&module, &layout, &BTreeSet::new()).entry_weight(GlobalId(id));
         let before = callgraph::body_reads();
         assert_eq!([weight(0), weight(1), weight(2)], [2.0, 2.0, 1.0]);
         assert_eq!(callgraph::body_reads() - before, module.globals.len(), "bodies read for three weights");
@@ -257,11 +317,11 @@ b2:
 }
 ";
         let mut module = llrm_mir::parse::module(text).expect("the text parses");
-        let (layout, held) = (DataLayout::default(), Frequencies::default());
-        let asked = |module: &Module| {
+        let (layout, mut held) = (DataLayout::default(), Frequencies::default());
+        let mut asked = |module: &Module| {
             let made = llrm_mir::counts::get(llrm_mir::counts::Event::BranchProbabilities);
             let function = module.global(GlobalId(1)).function().expect("@f");
-            let found = held.of(module, &layout, GlobalId(1), function);
+            let found = held.over(module, &layout, &BTreeSet::new()).of(GlobalId(1));
             let made = llrm_mir::counts::get(llrm_mir::counts::Event::BranchProbabilities) - made;
             assert_eq!(*found, caller_frequencies(module, &layout, function), "not the body's own");
             (made, found)
@@ -275,5 +335,39 @@ b2:
         let (made, after) = asked(&module);
         assert_eq!(made, 1, "a callee turned cold");
         assert!(before != after, "premise: the call's block runs less where its callee is cold");
+    }
+
+    /// Every site priced looked at the facts of every call of each body above
+    /// it again, to say that the frequencies kept still stood: 1% of an x86-32
+    /// -Os compile of a C module. Nothing changes while the module is borrowed,
+    /// so a body is looked at once.
+    #[test]
+    fn a_flow_looks_at_each_body_once() {
+        let calls = "  call void @leaf()\n".repeat(50);
+        let text = format!(
+            "define internal void @leaf() {{
+  ret void
+}}
+define internal void @mid() {{
+{calls}  ret void
+}}
+define void @top() {{
+  call void @mid()
+  ret void
+}}
+"
+        );
+        let module = llrm_mir::parse::module(&text).expect("the text parses");
+        let (layout, addressed, mut held) = (DataLayout::default(), BTreeSet::new(), Frequencies::default());
+        let flow = held.over(&module, &layout, &addressed);
+        let scans = || llrm_mir::counts::get(llrm_mir::counts::Event::AttributeScans);
+        assert_eq!(flow.entry_weight(GlobalId(0)), 50.0);
+        let before = scans();
+        for _ in 0..10 {
+            assert_eq!(flow.entry_weight(GlobalId(0)), 50.0);
+            assert_eq!(flow.entry_weight(GlobalId(1)), 1.0);
+            flow.of(GlobalId(1));
+        }
+        assert_eq!(scans() - before, 0, "facts of calls looked at again");
     }
 }

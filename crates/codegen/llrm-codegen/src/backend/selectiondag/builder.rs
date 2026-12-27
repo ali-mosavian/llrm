@@ -136,8 +136,9 @@ pub struct BuilderTarget {
     /// The stack alignment `alloca` rounds to, when not the target's own: the
     /// pin's i486-linux goldens say 16.
     pub stack_align: Option<u64>,
-    /// The largest `alloca` alignment the target keeps; none: it realigns
-    /// the stack. A larger one is a named refusal, never a misaligned object.
+    /// The largest alignment the target's frames keep; none: it realigns the
+    /// stack. An object asking more is rounded up in a larger one
+    /// (`aligned_stack_object`).
     pub max_alloca_align: Option<u64>,
     /// The largest alignment the platform ABI gives a variadic argument's
     /// stack slot; `VAARG` rounds its list pointer to the type's ABI alignment
@@ -2645,7 +2646,11 @@ impl Builder<'_> {
                             _ => None,
                         },
                     );
-                Some((self.layout.alloc_size(&self.module.context.types, ty), align.unwrap_or(4)))
+                let types = &self.module.context.types;
+                // `getByValTypeAlignment`: the type's own, 4 at least on x86
+                let by_reference = self.calling().is_some_and(|calling| calling.byval_by_reference());
+                let unstated = if by_reference { self.layout.align(types, ty) } else { 4 };
+                Some((self.layout.alloc_size(types, ty), align.unwrap_or(unstated)))
             })
             .collect();
         if flags_answer {
@@ -3142,8 +3147,7 @@ impl Builder<'_> {
             }
             let opt_size = self.has_opt_size();
             let destination_align = self.copy_destination_alignment(size, align, opt_size);
-            let index = self.info.new_stack_object(size as u32, destination_align as u32);
-            let copy_to = self.dag.get_frame_index(self.target.dag.pointer, index);
+            let copy_to = self.aligned_stack_object(size, align, destination_align);
             let size_node = self.dag.get_constant(u128::from(size), self.target.dag.pointer);
             self.lower_hooked_mem_intrinsic(
                 calling,
@@ -4474,9 +4478,14 @@ impl Builder<'_> {
             Opcode::Br => self.visit_br(&instruction)?,
             Opcode::Alloca { allocated, align, .. } => {
                 // a dynamic one is masked into place by `DYNAMIC_STACKALLOC`,
-                // whatever it asks
+                // whatever it asks; a static one no frame aligns, in its slot
                 if instruction.result.is_some_and(|result| self.info.static_allocas.contains_key(&result)) {
                     self.refuse_unkeepable_alignment(*allocated, *align)?;
+                } else if self.target.max_alloca_align.is_some()
+                    && llrm_mir::instructioncost::is_static_alloca(self.function, inst)
+                {
+                    let stated = self.layout.pref_align(&self.module.context.types, *allocated);
+                    self.visit_overaligned_alloca(inst, *allocated, stated.max(align.unwrap_or(1)))?;
                 } else {
                     self.visit_alloca(&instruction, *allocated, *align)?
                 }
@@ -4924,6 +4933,59 @@ impl Builder<'_> {
             ))),
             _ => Ok(()),
         }
+    }
+
+    /// The address of a new stack object aligned to `align`, of which `raised`
+    /// is what a copy into it would like. Past what the frames keep
+    /// (`max_alloca_align`) the object has room for the padding and the
+    /// address is rounded up in it.
+    ///
+    /// DEVIATE ALIGNED-IN-SLOT (owner z80, exit 2027-03-26): the pin makes an
+    /// `alloca` like that variable-sized (`FunctionLoweringInfo::set`), and
+    /// `DYNAMIC_STACKALLOC` masks the stack pointer. The Z80 selects no such
+    /// node, and moving SP keeps the IX frame. Exit: compare bytes once it
+    /// does (docs/working/z80-alloca.md).
+    fn aligned_stack_object(
+        &mut self,
+        size: u64,
+        align: u64,
+        raised: u64,
+    ) -> SDValue {
+        let pointer = self.target.dag.pointer;
+        let Some(kept) = self.target.max_alloca_align.filter(|kept| align > *kept) else {
+            let index = self.info.new_stack_object(size as u32, raised as u32);
+            return self.dag.get_frame_index(pointer, index);
+        };
+        let index = self.info.new_stack_object((size + align - kept) as u32, kept as u32);
+        let object = self.dag.get_frame_index(pointer, index);
+        let padding = self.dag.get_constant(u128::from(align - 1), pointer);
+        let past = self.dag.get_node(ISD::Add, pointer, &[object, padding]);
+        let mask = u128::from(align.wrapping_neg()) & self::mask(pointer.size_in_bits());
+        let mask = self.dag.get_constant(mask, pointer);
+        self.dag.get_node(ISD::And, pointer, &[past, mask])
+    }
+
+    /// An entry `alloca` of `size` bytes no frame gives its alignment.
+    fn visit_overaligned_alloca(
+        &mut self,
+        inst: InstId,
+        allocated: TypeId,
+        align: u64,
+    ) -> Result<(), Refused> {
+        let instruction = self.function.instruction(inst);
+        let count = match instruction.operands.first() {
+            None => 1,
+            Some(Operand::Constant(id)) => match self.module.context.get(*id).kind {
+                ConstantKind::Int(count) => count as u64,
+                _ => return Err(Refused("an alloca whose count is not a number")),
+            },
+            Some(_) => return Err(Refused("a static alloca of a variable size")),
+        };
+        let result = instruction.result.ok_or(Refused("an alloca without a result"))?;
+        let size = self.layout.alloc_size(&self.module.context.types, allocated) * count;
+        let address = self.aligned_stack_object(size, align, align);
+        self.set_value(result, address);
+        Ok(())
     }
 
     fn visit_alloca(

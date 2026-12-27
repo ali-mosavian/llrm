@@ -175,6 +175,12 @@ impl Context {
         Self::default()
     }
 
+    /// Leaves the tables kept here to the contexts this one was cloned from:
+    /// clones share them, though an id may come to name another thing in each.
+    pub fn drop_extensions(&mut self) {
+        self.extensions = Extensions::default();
+    }
+
     /// This context's `T`, made by `Default` on the first ask. A clone of the
     /// context shares it.
     pub fn extension<T: std::any::Any + Default>(&self) -> std::rc::Rc<T> {

@@ -1155,10 +1155,10 @@ fn layout_mismatch(
 }
 
 /// A row with a `clang_env` needs that clang: its ABI is not the pin's (m16's
-/// 16-bit layout, m68k's 2-byte alignment), so the pin's would compile it to
-/// another layout, silently where the datalayout strings agree (m68k). The
-/// variable, or the fork's own `llrm-clang-*` beside this driver (`beside`),
-/// supplies it.
+/// 16-bit layout, m68k's 2-byte alignment, the 6502's and the Z80's 1-byte
+/// one), so the pin's would compile it to another layout, silently where the
+/// datalayout strings agree (m68k). The variable, or the fork's own
+/// `llrm-clang-*` beside this driver (`beside`), supplies it.
 fn missing_clang(
     target: &Target,
     var: impl Fn(&str) -> Option<std::ffi::OsString>,

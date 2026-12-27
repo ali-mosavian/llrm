@@ -7,9 +7,9 @@ target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8-S8"
 @faclo = global i8 0, align 1
 @facsgn = global i8 0, align 1
 @tempf2 = global [5 x i8] zeroinitializer, align 1
-@tp = internal unnamed_addr global i16 0, align 2
+@tp = internal unnamed_addr global i16 0, align 1
 @degree = global i8 0, align 1
-@tend = internal unnamed_addr global i16 -1, align 2
+@tend = internal unnamed_addr global i16 -1, align 1
 
 declare void @fp_round() nounwind "no-trapping-math"="true" "stack-protector-buffer-size"="8" 
 
@@ -81,7 +81,7 @@ declare void @fp_bfdivt() nounwind "no-trapping-math"="true" "stack-protector-bu
 
 
 define i16 @fp_fin(i16 noundef %0) nounwind "no-trapping-math"="true" "stack-protector-buffer-size"="8" {
-  %2 = load i16, ptr @tend, align 2
+  %2 = load i16, ptr @tend, align 1
   %3 = icmp eq i16 %0, %2
   br label %12
 
@@ -354,7 +354,7 @@ define i16 @fp_fin(i16 noundef %0) nounwind "no-trapping-math"="true" "stack-pro
   br label %161
 
 161:
-  %162 = load i16, ptr @tp, align 2
+  %162 = load i16, ptr @tp, align 1
   ret i16 %162
 
 163:
@@ -403,8 +403,8 @@ define i16 @fp_fin(i16 noundef %0) nounwind "no-trapping-math"="true" "stack-pro
   %sink = phi i8 [ %189, %187 ]
   store i8 %sink, ptr @facexp, align 1
   tail call void @fp_bfaddt()
-  %191 = load i16, ptr @tend, align 2
-  %promoted2.pre = load i16, ptr @tp, align 2
+  %191 = load i16, ptr @tend, align 1
+  %promoted2.pre = load i16, ptr @tp, align 1
   br label %37
 
 }

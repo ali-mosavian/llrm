@@ -255,9 +255,6 @@ fn program(
     } else {
         llrm_transforms::pipeline::unoptimized(&mut program)?;
     }
-    // the frame takes each `alloca`'s stated alignment: clamped here at every
-    // level, `-O0` included, and for any a pass added
-    llrm_transforms::pipeline::constrain_allocas(&mut program)?;
     if request.level != Level::O0 {
         let static_locals = !request.passes.iter().any(|flag| flag == "-fno-static-locals")
             && !llrm_support::env_set("LLRM_6502_NO_STATIC_LOCALS");
@@ -1636,25 +1633,6 @@ pub(crate) fn bytes_first_tuning() -> llrm_mir::target::Tuning {
 struct Mos6502Machine;
 
 impl llrm_mir::target::Machine for Mos6502Machine {
-    /// DEVIATE 6502-ALLOCA-ALIGN (owner 6502, exit 2027-03-13): the
-    /// frame keeps `STACK_ALIGN` (1); an `align 2` local from the front end is
-    /// clamped to it at pipeline entry, so `ptr & 1` is no longer folded to 0
-    /// for an object on an odd frame. The pin states what a frame keeps the
-    /// same way (`TargetFrameLowering::getStackAlignment`). Exit: even frames
-    /// and argument areas, then 2.
-    /// Off minus on, 6502 sim65, tests/run/c, 162 programs: Os +2,835 B / -49 K
-    /// clk (39 cells), O1 +1,296 B / -622 K clk, O2 +803 B / +1.45 M clk.
-    /// Renewed 2026-12-15, exit 2027-03-13, re-measure by 2027-01-14, owner
-    /// 6502.
-    fn kept_stack_align(&self) -> Option<u64> {
-        Some(crate::frame::STACK_ALIGN as u64)
-    }
-
-    /// An `alloca` aligned past this realigns the stack.
-    fn realigned_above(&self) -> Option<u64> {
-        Some(crate::frame::REALIGN_ABOVE)
-    }
-
     /// `lda (zp),y`: the index is `y`.
     fn index_register_bits(&self) -> Option<u32> {
         Some(8)
@@ -1756,15 +1734,14 @@ fn data_text(
         if crate::select::exported(global.linkage) && label == name {
             out.push_str(&format!(".export {label}\n"));
         }
-        // up to the widest scalar the front end states a type's own alignment,
-        // asked for or not, and nothing is placed for it (row 6502-DATA-ALIGN).
-        // `.align` counts from the segment's start, which the linker's cfg
-        // must align as far: `machines/*.cfg` align to `MAX_DATA_ALIGN`
+        // no type is aligned here, so the source asked for this one. `.align`
+        // counts from the segment's start, which the linker's cfg must align
+        // as far: `machines/*.cfg` align to `MAX_DATA_ALIGN`
         let (align, aligned) = match variable.align {
             Some(align) if align > MAX_DATA_ALIGN => {
                 return Err(format!("{name} is aligned to {align}: past {MAX_DATA_ALIGN}"));
             }
-            Some(align) if align > crate::frame::REALIGN_ABOVE => (format!(".align {align}\n"), true),
+            Some(align) if align > 1 => (format!(".align {align}\n"), true),
             _ => (String::new(), false),
         };
         // a variable of zeros is BSS, which the platform's startup clears: it

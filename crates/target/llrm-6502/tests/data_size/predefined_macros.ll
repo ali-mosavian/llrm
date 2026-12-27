@@ -4,9 +4,9 @@ target triple = "msp430"
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
+  %1 = alloca i16, align 1
   %2 = alloca %union.order, align 1
-  store i16 0, ptr %1, align 2
+  store i16 0, ptr %1, align 1
   call void @llvm.lifetime.start.p0(ptr %2) #3
   store i16 258, ptr %2, align 1, !tbaa !7
   call void @report(i32 noundef 1) #4

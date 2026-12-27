@@ -1060,6 +1060,32 @@ mod tests {
         assert!(folded.undefs.is_empty(), "the folded add still names v1: {folded:?}");
     }
 
+    /// jpeg_fixed's `convert` at m16 -O2 panicked at run time: a value read
+    /// only as a word has a word cell, and the 4-byte move folded into it
+    /// stored a dword, over the next cell.
+    #[test]
+    fn test_a_move_wider_than_the_cell_writes_no_more_than_the_cell() {
+        let folded = |source: Loc, uses: Vec<u32>| {
+            let what = Semantics {
+                name: Some("mov".into()),
+                dests: vec![Loc::Held(Held { value: 1, width: 4, offset: 0 })],
+                sources: vec![source],
+                ..Semantics::new(Operation::Move)
+            };
+            let one = Arc::new(Insn::new(0, None, Some(what), vec![1], uses));
+            let cell = Mem::new(Some(Addr::new(Space::Frame, -2)), 2);
+            fold_memory_operand(&one, 1, &cell, 16, &RegisterClasses::m16())
+        };
+        let constant = folded(Loc::Imm(Imm { value: 7, width: 4, address: None }), vec![]).expect("folds");
+        let what = constant.what.as_ref().unwrap();
+        assert!(
+            matches!((&what.dests[..], &what.sources[..]), ([Loc::Mem(cell)], [Loc::Imm(imm)]) if (cell.width, imm.width) == (2, 2)),
+            "{what:?}"
+        );
+        let register = folded(Loc::Held(Held { value: 2, width: 4, offset: 0 }), vec![2]);
+        assert!(register.is_none(), "{register:?}");
+    }
+
     /// The pin folds a read of part of a spilled register and not a def of
     /// part of it, whose narrow store a load of the slot cannot forward from.
     /// DEVIATE SUBREG-SPILL folds both.

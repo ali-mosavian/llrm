@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/reuse.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/reuse.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/reuse.rs sha256:fb7da06581bb8f13a088f47001b0f392b16f53da3c1697357ff6180106cf13b8 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/reuse.rs sha256:04c24fd995e6b03bad91dd61dd9a2a00ac246afba3f1270389a52421a8a1c248 -->
 
 # reuse
 
@@ -14,8 +14,10 @@ where every input its lowering reads is the same:
 - the headers of the defined functions it names, the variables and the
   declarations (`Texts::text`), and no other global of the module: a trial
   that adds a table or drops a declaration leaves the rest as they were;
-- the module around them (`llrm_mir::print::around`): the data layout,
-  types, metadata;
+- the metadata nodes up to the last those texts name (`llrm_mir::nodes`): a
+  trial that marks a loop adds a node after them;
+- the module around them (`llrm_mir::print::Parts`): the data layout, types,
+  and the nodes listed by name;
 - the target's settings for the build (`Key::settings`): the level and each
   trial switch the backend reads;
 - each fact of another function its lowering read (a callee's written

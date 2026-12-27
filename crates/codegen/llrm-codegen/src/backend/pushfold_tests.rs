@@ -216,3 +216,33 @@ fn test_a_load_is_not_an_operand_where_the_other_operand_is_not_made_here() {
     let kept = folded(&body(vec![load(1, 2, 1, 8), add(2, 3, 9, 2, "add")]));
     assert_eq!(names(&kept), ["mov", "add"]);
 }
+
+/// Each two-operand operation searched its block from the start for the
+/// definitions of its operands: the fold took 13 M instructions on 64 loops in
+/// one function and 49 M on 128.
+#[test]
+fn a_block_is_read_once_however_many_operations_it_has() {
+    let looked = |adds: u32| {
+        let of = |at: u32| {
+            let (one, other, sum) = (3 * at + 10, 3 * at + 11, 3 * at + 12);
+            [
+                load(3 * at as i64, one, 1, 8),
+                load(3 * at as i64 + 1, other, 1, 12),
+                add(3 * at as i64 + 2, sum, one, other, "add"),
+            ]
+        };
+        let before = super::LOOKED.with(std::cell::Cell::get);
+        let fused = folded(&body((0..adds).flat_map(of).collect()));
+        assert_eq!(names(&fused).len(), 2 * adds as usize, "a load of each add is its operand");
+        super::LOOKED.with(std::cell::Cell::get) - before
+    };
+    assert!(looked(64) <= 2 * looked(32), "{} looked at for 32 adds, {} for 64", looked(32), looked(64));
+}
+
+/// The value an operation reads is the last its block defines: with a load
+/// redefined by an addition, the cell is not what is read.
+#[test]
+fn a_load_defined_over_before_its_reader_keeps_its_register() {
+    let kept = folded(&body(vec![load(1, 2, 1, 8), add(2, 2, 9, 9, "or"), push(3, 2)]));
+    assert_eq!(names(&kept), ["mov", "or", "push"]);
+}

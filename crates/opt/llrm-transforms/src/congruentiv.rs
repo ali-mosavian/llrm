@@ -25,7 +25,7 @@
 use llrm_analysis::scev::analysis::ScevSession;
 use llrm_mir::context::Context;
 use llrm_mir::datalayout::DataLayout;
-use llrm_mir::module::{BlockId, Function};
+use llrm_mir::module::Function;
 use llrm_mir::passes::Outer;
 
 /// `LLRM_NO_SCEV_CONGRUENT`, read once; set, `indvars` keeps its own
@@ -56,12 +56,7 @@ pub fn replaced_in(
     outer: &Outer,
 ) -> bool {
     let (se, env) = session.split(layout, &outer.globals, &outer.metadata);
-    let headers: Vec<BlockId> = {
-        let mut headers: Vec<BlockId> =
-            env.loops.get_loops_in_visit_order().iter().map(|one| one.get_header()).collect();
-        crate::loopfilter::retain(&mut headers);
-        headers
-    };
+    let headers = crate::loopfilter::headers(&env.loops);
     // `Rewriter.disableCanonicalMode()`.
     let mut rewriter = llrm_analysis::scev::expander::Expander::new("indvars");
     rewriter.set_canonical_mode(false);
