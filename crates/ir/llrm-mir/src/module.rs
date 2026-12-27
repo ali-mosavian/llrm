@@ -3,6 +3,7 @@
 //! ids are never reused; `layout` and each block's list give the order.
 
 use crate::context::{ConstantId, Context, GlobalId};
+use crate::metadatakind::MetadataKind;
 use crate::opcode::{Attribute, Flags, Opcode};
 use crate::shared::Shared;
 use crate::types::{Type, TypeId};
@@ -81,7 +82,7 @@ pub struct Instruction {
     pub operands: Vec<Operand>,
     pub flags: Flags,
     pub result: Option<ValueId>,
-    pub metadata: Vec<(String, MetadataId)>,
+    pub metadata: Vec<(MetadataKind, MetadataId)>,
     /// The previous and next instruction in its block, as an id + 1 (0: none):
     /// the block list's links, beside the payload they lead to so that a walk
     /// reads one record per instruction. Not part of what the instruction is.
@@ -521,7 +522,7 @@ pub struct Function {
     pub return_attrs: Vec<Attribute>,
     pub attrs: Vec<Attribute>,
     /// `define ... !dbg !10 {`: the function's metadata attachments.
-    pub metadata: Vec<(String, MetadataId)>,
+    pub metadata: Vec<(MetadataKind, MetadataId)>,
     pub personality: Option<ConstantId>,
     /// LLVM's calling convention number; 0 is C's.
     pub calling_convention: u32,
@@ -1775,7 +1776,7 @@ pub struct Module {
     pub special: std::collections::BTreeMap<MetadataId, Special>,
     /// The attachments of a variable (`@g = global i32 3, !dbg !0`), by the
     /// global's index in `globals`.
-    pub global_metadata: std::collections::BTreeMap<u32, Vec<(String, MetadataId)>>,
+    pub global_metadata: std::collections::BTreeMap<u32, Vec<(MetadataKind, MetadataId)>>,
     /// The `section "NAME"` of a global, by its name (`#pragma data_seg`,
     /// `#pragma code_seg`). Printing does not carry it.
     pub sections: std::collections::BTreeMap<String, String>,

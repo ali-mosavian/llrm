@@ -229,7 +229,7 @@ impl Comparator<'_> {
         if x.opcode != y.opcode || x.ty != y.ty || x.flags != y.flags || x.operands.len() != y.operands.len() {
             return false;
         }
-        let kept = |meta: &[(String, llrm_mir::module::MetadataId)]| {
+        let kept = |meta: &[(llrm_mir::metadatakind::MetadataKind, llrm_mir::module::MetadataId)]| {
             meta.iter().filter(|(kind, _)| kind != "dbg").cloned().collect::<Vec<_>>()
         };
         if kept(&x.metadata) != kept(&y.metadata) {

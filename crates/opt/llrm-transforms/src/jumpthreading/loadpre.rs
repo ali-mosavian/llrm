@@ -353,7 +353,7 @@ impl State<'_, '_> {
             );
         let term = self.function().terminator(pred).expect("a terminated predecessor");
         self.unit.function.insert(new, Position::Before(term)).expect("a placed terminator");
-        let tags: Vec<(String, MetadataId)> = self
+        let tags: Vec<(llrm_mir::metadatakind::MetadataKind, MetadataId)> = self
             .function()
             .instruction(load)
             .metadata

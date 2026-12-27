@@ -551,7 +551,7 @@ fn applied(
     let (ty, first) = {
         let Module { context, globals, .. } = &mut *module;
         let GlobalKind::Function(function) = &mut globals[id.0 as usize].kind else { unreachable!("a function") };
-        let first: Vec<Vec<(String, MetadataId)>> =
+        let first: Vec<Vec<(llrm_mir::metadatakind::MetadataKind, MetadataId)>> =
             plan.fields.iter().map(|one| function.instruction(one.loads[0]).metadata.clone()).collect();
         let made = function.insert_parameters(context, plan.parameter, &types);
         for (field, &held) in plan.fields.iter().zip(&made) {

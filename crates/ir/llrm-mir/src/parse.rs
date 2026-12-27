@@ -9,6 +9,7 @@ use crate::context::{Constant, ConstantExpr, ConstantId, ConstantKind, GlobalId,
 use crate::hash::{HashMap, HashSet};
 use crate::intrinsics;
 use crate::lexer::{Name, ParseError, Token, lex};
+use crate::metadatakind::MetadataKind;
 use crate::module::{
     Alias, Block, BlockId, DebugRecord, DebugWhat, Function, GlobalKind, GlobalValue, GlobalVariable, InstId,
     Instruction, LINKAGE, Linkage, MetadataId, MetadataNode, MetadataOperand, Module, Operand, Special, UnnamedAddr,
@@ -703,7 +704,7 @@ impl Parser {
                 self.next();
                 self.next();
                 let node = self.metadata_id(number);
-                self.module.global_metadata.entry(id.0).or_default().push((kind, node));
+                self.module.global_metadata.entry(id.0).or_default().push((kind.as_str().into(), node));
             } else if self.eat_word("align") {
                 align = Some(self.unsigned()?);
             } else if self.eat_word("section") {
@@ -771,7 +772,7 @@ impl Parser {
             let Token::MetadataId(number) = self.peek_at(1).clone() else { break };
             self.next();
             self.next();
-            early.push((kind, self.metadata_id(number)));
+            early.push((kind.as_str().into(), self.metadata_id(number)));
         }
         let linkage = self.linkage();
         let visibility = self.visibility();
@@ -859,7 +860,7 @@ impl Parser {
             self.next();
             self.next();
             let node = self.metadata_id(number);
-            local.function.metadata.push((kind, node));
+            local.function.metadata.push((kind.as_str().into(), node));
         }
         local.function.metadata.splice(0..0, early);
         local.function.ty = self.module.context.types.intern(Type::Function { returns, parameters, variadic });
@@ -1655,7 +1656,7 @@ impl Parser {
     }
 
     /// `, !kind !N` attachments, after an instruction.
-    fn attachments(&mut self) -> Parsed<Vec<(String, MetadataId)>> {
+    fn attachments(&mut self) -> Parsed<Vec<(MetadataKind, MetadataId)>> {
         let mut out = Vec::new();
         while self.is_punct(',') && matches!(self.peek_at(1), Token::MetadataName(_)) {
             self.next();
@@ -1664,7 +1665,7 @@ impl Parser {
                 self.at -= 1;
                 return self.fail("an attachment names a node, `!N`");
             };
-            out.push((kind, self.metadata_id(number)));
+            out.push((kind.as_str().into(), self.metadata_id(number)));
         }
         Ok(out)
     }
@@ -2713,7 +2714,7 @@ impl Parser {
         };
         let mut metadata = self.attachments()?;
         if let Some(node) = scope_decl {
-            metadata.insert(0, (SCOPE_DECL_KIND.to_owned(), node));
+            metadata.insert(0, (SCOPE_DECL_KIND.into(), node));
         }
         let id = InstId(local.function.instructions.len() as u32);
         let result = if self.module.context.types.is_void(ty) {
