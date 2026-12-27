@@ -105,3 +105,13 @@ fn a_pair_of_halfword_copies_becomes_one_vector_copy() {
     let text = run(&copy_pair("i16", 2));
     assert!(text.contains("store <2 x i16>"), "{text}");
 }
+
+/// Two sums inserted in a vector of eight: the shuffle that widens their pair
+/// numbered the six lanes the pair lacks 2 to 7, where the pin's has poison;
+/// four of them are lanes of neither input, and instruction selection failed.
+#[test]
+fn a_pair_inserted_in_a_wider_vector_leaves_the_other_lanes_poison() {
+    let text = run(include_str!("../tests/slp/insert_in_wider_vector.ll"));
+    let poison = ", i32 poison".repeat(6);
+    assert!(text.contains(&format!("<8 x i32> <i32 0, i32 1{poison}>")), "{text}");
+}
