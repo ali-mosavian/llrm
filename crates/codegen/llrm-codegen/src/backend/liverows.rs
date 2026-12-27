@@ -16,7 +16,6 @@
 //! `v1 := mov 1; v2 := add v1, 2; ret v2`: `v1` is live from row 0 to row 1,
 //! `v2` from row 1 to the `ret`; [`live_out`] of the only block is empty.
 
-#[cfg(test)]
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -66,6 +65,25 @@ pub fn live_among(
 ) -> (Live, Live) {
     let rows = live_rows_by(body, keep);
     (rows.sets(true), rows.sets(false))
+}
+
+/// The few values live at a point of each block, in order. A [`Live`] set is as
+/// long as the body has values, however few are in it.
+pub type FewLive = IndexMap<i64, BTreeSet<u32>>;
+
+/// [`live_among`] for a few values of many, each block's walked more than once.
+pub fn few_live_among(
+    body: &LirBody,
+    keep: impl Fn(u32) -> bool,
+) -> (FewLive, FewLive) {
+    #[cfg(test)]
+    SETS_BUILT.with(|one| one.set(one.get() + 2));
+    let rows = live_rows_by(body, keep);
+    let blocks = || body.blocks.iter().map(|block| block.at);
+    (
+        blocks().map(|at| (at, rows.entering(at).collect())).collect(),
+        blocks().map(|at| (at, rows.leaving(at).collect())).collect(),
+    )
 }
 
 /// What is live at each block's entry and exit as the fixed point leaves it:
