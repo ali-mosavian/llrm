@@ -73,11 +73,12 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 
 use llrm_analysis::manager::{GlobalsAA, Summaries};
-use llrm_mir::context::{Context, GlobalId};
+use llrm_mir::context::{ConstantId, Context, GlobalId};
 use llrm_mir::footprint::{self, Footprint};
-use llrm_mir::module::{Change, Function, GlobalKind, Mark, MetadataOperand, Operand};
+use llrm_mir::module::{Change, Function, GlobalKind, Mark, MetadataNode, MetadataOperand, Operand};
 use llrm_mir::passes::{Outer, Unit, read};
 use llrm_support::hash::HashMap;
 
@@ -408,12 +409,17 @@ pub(crate) fn named(
     outer: &Outer,
 ) -> BTreeSet<GlobalId> {
     let mut out = named_by_body(context, function);
-    // Metadata is only added to in a run, so a module of the proxy's metadata's
-    // length names what the proxy saw: found once per proxy, not per body.
-    if metadata.len() == outer.metadata.len() {
-        out.extend(outer.memo(0, || MetadataNamed(metadata_named(context, metadata))).0.iter().copied());
-    } else {
-        out.extend(metadata_named(context, metadata));
+    // Metadata is only added to in a run: what the proxy saw is read once, and
+    // what was added since by each body.
+    match metadata.get(outer.metadata.len()..) {
+        Some(added) => {
+            let seen = outer.memo(0, || {
+                METADATA.with_borrow_mut(|held| MetadataNamed(globals_of(context, held.of(&outer.metadata))))
+            });
+            out.extend(seen.0.iter().copied());
+            out.extend(globals_of(context, &constants_of(added)));
+        }
+        None => out.extend(globals_of(context, &constants_of(metadata))),
     }
     out
 }
@@ -439,33 +445,60 @@ pub(crate) fn named_by_body(
     out
 }
 
-/// The globals the module's metadata names.
+/// The globals the metadata of one proxy names.
 struct MetadataNamed(BTreeSet<GlobalId>);
 
-thread_local! {
-    static METADATA_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// How many times this thread has read every metadata node for the globals they
-/// name.
-pub fn metadata_scans() -> usize {
-    METADATA_SCANS.with(std::cell::Cell::get)
-}
-
-fn metadata_named(
+fn globals_of(
     context: &Context,
-    metadata: &[llrm_mir::module::MetadataNode],
+    constants: &[ConstantId],
 ) -> BTreeSet<GlobalId> {
-    METADATA_SCANS.with(|scans| scans.set(scans.get() + 1));
     let mut out = BTreeSet::new();
-    for node in metadata {
-        for operand in &node.operands {
-            if let MetadataOperand::Constant(id) = operand {
-                llrm_analysis::globalsaa::embedded(context, *id, &mut out);
-            }
-        }
-    }
+    constants.iter().for_each(|&one| llrm_analysis::globalsaa::embedded(context, one, &mut out));
     out
+}
+
+/// The constants the metadata last asked of names. Not the globals: one that
+/// goes renumbers those after it and leaves the metadata as it was.
+#[derive(Default)]
+struct MetadataConstants {
+    /// Held to be told from another module's.
+    nodes: Rc<Vec<MetadataNode>>,
+    constants: Vec<ConstantId>,
+}
+
+impl MetadataConstants {
+    fn of(
+        &mut self,
+        nodes: &Rc<Vec<MetadataNode>>,
+    ) -> &[ConstantId] {
+        if !Rc::ptr_eq(&self.nodes, nodes) {
+            *self = Self { nodes: Rc::clone(nodes), constants: constants_of(nodes) };
+        }
+        &self.constants
+    }
+}
+
+thread_local! {
+    static METADATA: RefCell<MetadataConstants> = RefCell::default();
+    static METADATA_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many metadata nodes this thread has read for the globals they name.
+pub fn metadata_read() -> usize {
+    METADATA_READ.with(std::cell::Cell::get)
+}
+
+/// The constants `nodes` name, each once.
+fn constants_of(nodes: &[MetadataNode]) -> Vec<ConstantId> {
+    METADATA_READ.with(|read| read.set(read.get() + nodes.len()));
+    let operands = nodes.iter().flat_map(|node| &node.operands);
+    let constants: BTreeSet<ConstantId> = operands
+        .filter_map(|operand| match operand {
+            MetadataOperand::Constant(id) => Some(*id),
+            _ => None,
+        })
+        .collect();
+    constants.into_iter().collect()
 }
 
 #[cfg(test)]
@@ -548,15 +581,68 @@ mod tests {
         assert_ne!(slice_of(&mut module, &outer).parts[4], before.parts[4], "the node naming @b was not seen");
     }
 
-    /// The nodes are read once for a proxy, not for each body that asks.
+    /// Kept as constants alone, each body looked at all of them again: 1% of an
+    /// -O3 compile where one proxy serves many bodies.
     #[test]
-    fn the_metadata_is_read_once_for_a_proxy() {
+    fn the_constants_the_metadata_names_are_looked_at_once_for_a_proxy() {
         let mut module = crate::testing::parsed(IR);
         let outer = std::rc::Rc::new(llrm_mir::passes::Outer::of(&module, None));
-        let before = super::metadata_scans();
-        for _ in 0..5 {
-            slice_of(&mut module, &outer);
-        }
-        assert_eq!(super::metadata_scans() - before, 1);
+        let looked = || llrm_mir::counts::get(llrm_mir::counts::Event::ConstantsEmbedded);
+        let before = looked();
+        slice_of(&mut module, &outer);
+        let first = looked() - before;
+        slice_of(&mut module, &outer);
+        assert_eq!(looked() - before - first, first - 2, "@a and @b were looked at again");
+    }
+
+    /// Every node was read again for each proxy, and a change of any
+    /// declaration makes one: 2.4 M visits in one module's -Os compile.
+    #[test]
+    fn the_metadata_is_read_once_while_it_stands() {
+        let mut module = crate::testing::parsed(IR);
+        let program = llrm_mir::program::ProgramProxy::of(&module, std::rc::Rc::new(llrm_mir::target::Neutral));
+        let mut analyses = llrm_mir::passes::ModuleAnalyses::new(program);
+        let first = analyses.outer(&module);
+        let before = super::metadata_read();
+        slice_of(&mut module, &first);
+        slice_of(&mut module, &first);
+        module.function_mut("f").expect("@f").1.attrs.push(llrm_mir::opcode::Attribute::Flag("cold".into()));
+        analyses.invalidate(&llrm_mir::passes::PreservedAnalyses::none());
+        let second = analyses.outer(&module);
+        assert!(!std::rc::Rc::ptr_eq(&first, &second), "the premise: another proxy");
+        slice_of(&mut module, &second);
+        assert_eq!(super::metadata_read() - before, module.metadata.len());
+    }
+
+    /// Once a pass had added a node, each body read all of the module's again.
+    #[test]
+    fn a_node_added_is_read_without_the_ones_before_it() {
+        let mut module = crate::testing::parsed(IR);
+        let added = module.metadata.pop().expect("two nodes");
+        let outer = std::rc::Rc::new(llrm_mir::passes::Outer::of(&module, None));
+        slice_of(&mut module, &outer);
+        module.metadata.push(added);
+        let before = super::metadata_read();
+        slice_of(&mut module, &outer);
+        assert_eq!(super::metadata_read() - before, 1);
+    }
+
+    /// A global that goes renumbers those after it, and the metadata still
+    /// names what it did.
+    #[test]
+    fn a_global_renumbered_is_followed_through_the_metadata() {
+        let mut module = crate::testing::parsed(IR);
+        let first = llrm_mir::passes::Outer::of(&module, None);
+        let named = |module: &llrm_mir::module::Module| {
+            let f = module.globals.iter().find_map(|one| one.function()).expect("a function");
+            // Another proxy of the same metadata.
+            super::named(&module.context, f, &module.metadata, &first.clone())
+                .into_iter()
+                .map(|one| one.0)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(named(&module), [0, 1]);
+        module.context.renumber_globals(&|one| one.0.checked_sub(1).map(llrm_mir::context::GlobalId));
+        assert_eq!(named(&module), [0]);
     }
 }
