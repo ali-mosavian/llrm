@@ -252,7 +252,7 @@ impl Sides {
             }
             // An operation nothing is exchanged with stands for itself.
             None => {
-                let mut itself = |side: &mut Side| side.op == op && side.take(MAIN, MAIN);
+                let itself = |side: &mut Side| side.op == op && side.take(MAIN, MAIN);
                 itself(&mut self.main)
                     || (self.alternate.is_some() || may_alternate)
                         && itself(self.alternate.get_or_insert_with(|| Side::new(op)))
