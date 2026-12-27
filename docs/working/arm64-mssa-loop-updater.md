@@ -27,6 +27,21 @@ Compile instructions of the arm64 -O2 llc over the unoptimized IR of each unit, 
 
 `LLRM_CHECK_ROTATE_GRAPH`, `LLRM_ROTATE_GRAPH_FORGET`, `LLRM_ROTATE_GRAPH_WITHOUT=<call>`, `LLRM_ROTATE_GRAPH_LIMIT=<n>`, and `LLRM_DEBUG=rotate-graph` (per rotation: kept, dropped or none, the calls told, answers nearer than fresh).
 
+## What is left to gain (2026-12-27, m32, eight host BASIC modules)
+
+The manager now keeps the graph past edits that touch no memory operation, edge, block or call (`MemorySsa::update_owned`), and leaves it as a build does. No output changed; synth builds 127 graphs at -O2, was 155.
+
+The most that keeping it across more passes can save, if the updates were free: MemorySSA's share of the compile (`LLRM_DEBUG=time`) times the share of rebuilds the pass causes (`LLRM_WHY`).
+
+| | rotation, -O2 | rotation, -Os | all loop passes, -O2 | all loop passes, -Os |
+|---|---|---|---|---|
+| synth | 0.47% | 0.25% | 0.55% | 0.31% |
+| seven others, largest | 0.16% | 0.10% | 0.25% | 0.22% |
+
+Not pursued: the trial's patch is about 470 lines and its updates cost up to 0.23%.
+
+The trial's change of synth's code has a lead, not tested: it kept each use where the walker had moved it, which changed arm64 -Os objects when the manager's kept graph did the same.
+
 ## What would change the answer
 
 All the passes of the group keeping the graph, not the rotation alone, and a cost for the edits that the small units do not feel. Not started.
