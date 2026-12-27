@@ -534,3 +534,65 @@ x:
     assert_eq!(headers(&kept), headers(&fresh));
     assert_eq!(headers(&kept), ["a", "d", "b"]);
 }
+
+/// The updates a rotation makes leave what an analysis of the edited function
+/// finds: the inner loop's header moves from `h` to `b`, and `pre` is split off
+/// the edge that enters it. What was known of the loops' forms is asked again.
+#[test]
+fn a_moved_header_and_split_edges_leave_the_loops_an_analysis_finds() {
+    let mut module = parse::module(
+        "define void @f(i1 %c) {
+entry:
+  br label %o
+
+o:
+  br i1 %c, label %h, label %x
+
+h:
+  br i1 %c, label %b, label %ol
+
+b:
+  br label %h
+
+ol:
+  br label %o
+
+x:
+  ret void
+
+pre:
+  br label %b
+}
+",
+    )
+    .expect("parses");
+    let of = |module: &Module| {
+        let function = module.functions().next().expect("@f").2;
+        LoopInfo::analyze(function, || DomTree::of(function))
+    };
+    let mut kept = of(&module);
+    let before = module.functions().next().expect("@f").2.clone();
+    let at = |name: &str| block(&before, name);
+    for one in kept.get_loops_in_preorder() {
+        one.is_loop_simplify_form(&before);
+    }
+    let inner = kept.get_loop_for(at("h")).expect("a loop").id();
+    kept.move_to_header(inner, at("b"));
+    kept.add_split_block(at("pre"), at("o"), at("b"));
+    let (_, edited) = module.function_mut("f").expect("@f");
+    let term = edited.terminator(at("o")).expect("terminated");
+    edited.set_operand(term, 1, crate::module::Operand::Block(at("pre")));
+    let fresh = of(&module);
+    let function = module.functions().next().expect("@f").2;
+    assert!(kept.equivalent(&fresh, function));
+    let forms = |info: &LoopInfo| -> Vec<_> {
+        info.get_loops_in_preorder().iter().map(|one| one.is_loop_simplify_form(function)).collect()
+    };
+    assert_eq!(forms(&kept), forms(&fresh));
+    // An edge out of the outer loop: its block is in none.
+    kept.add_split_block(BlockId(90), at("o"), at("x"));
+    assert!(kept.get_loop_for(BlockId(90)).is_none());
+    kept.remove_block(at("h"));
+    assert!(kept.get_loop_for(at("h")).is_none());
+    assert_eq!(kept.get_loop(inner).get_blocks(), [at("b")]);
+}

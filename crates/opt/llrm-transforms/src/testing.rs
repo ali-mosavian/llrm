@@ -830,3 +830,34 @@ impl tti::Tti for NoTarget {
         if tti::is_free_intrinsic(name) { tti::Cost::FREE } else { tti::Cost::BASIC }
     }
 }
+
+/// A pass that compares the manager's tree, loops and shape with new ones;
+/// `held`: the manager has the first two when it is asked.
+pub(crate) struct Asks {
+    pub(crate) held: bool,
+}
+
+impl llrm_mir::passes::FunctionPass for Asks {
+    fn name(&self) -> &'static str {
+        "asks"
+    }
+
+    fn run(
+        &mut self,
+        unit: &mut llrm_mir::passes::Unit,
+        analyses: &mut llrm_mir::passes::Analyses,
+    ) -> llrm_mir::passes::PreservedAnalyses {
+        if self.held {
+            assert!(analyses.cached::<llrm_mir::passes::Dominators>().is_some(), "the tree was dropped");
+            assert!(analyses.cached::<llrm_mir::passes::Loops>().is_some(), "the loops were dropped");
+        }
+        let tree = analyses.get::<llrm_mir::passes::Dominators>(unit.context, unit.layout, unit.function);
+        let loops = analyses.get::<llrm_mir::passes::Loops>(unit.context, unit.layout, unit.function);
+        let shape = analyses.get::<llrm_analysis::cfg::Shape>(unit.context, unit.layout, unit.function);
+        assert_eq!(shape.loops.len(), loops.get_loops_in_preorder().len(), "a shape made from other loops");
+        let fresh = llrm_mir::domtree::DomTree::of(unit.function);
+        assert!(*tree == fresh, "another tree");
+        assert!(*loops == llrm_mir::loopinfo::LoopInfo::analyze(unit.function, || &fresh), "another nest");
+        llrm_mir::passes::PreservedAnalyses::all()
+    }
+}

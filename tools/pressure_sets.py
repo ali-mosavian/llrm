@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """The pin's x86 register pressure sets for a target's integer registers, as `pressure.sets`.
 
-usage: pressure_sets.py <X86GenRegisterInfoTargetDesc.inc> <x86.json> <registers.regs> [overlay]
-
-The optional overlay is a file of `set`/`class` lines appended after the pin's (m16's ADDR16).
+usage: pressure_sets.py <X86GenRegisterInfoTargetDesc.inc> <x86.json> <registers.regs>
 
 The .inc (from the pin's build) gives the pressure sets, their raw limits, the largest class
 of each set, each class's weight and its sets; the JSON (`llvm-tblgen --dump-json X86.td`)
@@ -63,7 +61,7 @@ def members_of(classes, dag):
     raise SystemExit(f"unhandled MemberList operator {op}")
 
 
-def main(inc_path, json_path, regs_path, overlay=None):
+def main(inc_path, json_path, regs_path):
     inc = open(inc_path).read()
     classes = json.load(open(json_path))
     frame_registers = frame_views(open(regs_path).readlines(), classes)
@@ -110,8 +108,6 @@ def main(inc_path, json_path, regs_path, overlay=None):
             f"class {name} {weight} {len(members)} {','.join(map(str, ids)) or '-'} {','.join(shown)}"
             + (f" frame={frame}" if frame else "")
         )
-    if overlay:
-        out += ["", *[line.rstrip() for line in open(overlay) if line.strip()]]
     print("\n".join(out))
 
 
