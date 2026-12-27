@@ -1564,10 +1564,10 @@ impl Analysis for MemorySsa {
     const INCREMENTAL: bool = true;
 
     /// The graph past edits that leave its accesses and their order alone, as
-    /// `MemorySSAUpdater` has nothing to do for them. What the walker found
-    /// (`isOptimized`) is of the addresses it read: it stands only where every
-    /// value kept its meaning. A call rewritten may have another callee, and
-    /// so other effects.
+    /// `MemorySSAUpdater` has nothing to do for them. DEVIATE from the pin,
+    /// which keeps the walker's answers too: they are of the addresses as they
+    /// were, so they go, and the graph is what a build gives. A call rewritten
+    /// may have another callee, and so other effects.
     fn update_owned(
         previous: Rc<Self::Result>,
         changes: &[Change],
@@ -1590,18 +1590,16 @@ impl Analysis for MemorySsa {
                     _ => true,
                 },
             );
-        let held = previous.as_ref().as_ref().ok()?;
-        let kept = calls_stand
-            && memoryssa::structure_kept(changes, function)
-            && (llrm_mir::passes::sound_edits(function, changes) || !held.mssa.has_optimized());
+        let kept = calls_stand && memoryssa::structure_kept(changes, function);
         if !kept {
             return None;
         }
         let held = Rc::try_unwrap(previous).unwrap_or_else(|shared| (*shared).clone()).ok()?;
-        let mssa = match Rc::try_unwrap(held) {
+        let mut mssa = match Rc::try_unwrap(held) {
             Ok(held) => held.into_parts().0,
             Err(shared) => shared.mssa.clone(),
         };
+        mssa.unoptimize(function);
         // The references kept with it are of the body before the edits.
         Some(Ok(Rc::new(MssaGraph::new(mssa, None))))
     }

@@ -285,12 +285,6 @@ impl Mssa {
         self.get_optimized(access).is_some_and(|target| one.optimized_id == Some(self.access(target).id))
     }
 
-    /// Whether the graph holds an answer of the walker's.
-    pub fn has_optimized(&self) -> bool {
-        (0..self.accesses.len() as AccessId)
-            .any(|at| self.access(at).inst.is_some() && !self.access(at).dead && self.is_optimized(at))
-    }
-
     /// `MemoryUseOrDef::resetOptimized`.
     pub(crate) fn reset_optimized(
         &mut self,

@@ -1404,13 +1404,10 @@ fn test_the_memory_graph_is_made_once_per_body_state() {
     assert!(!Rc::ptr_eq(graph(1), graph(2)), "an edit left the old graph");
 }
 
-/// How the graph of a body came back after `edit`: "replayed" (kept) or not.
-/// `walked` asks the walker about the load first.
-fn graph_after(
-    walked: bool,
-    edit: impl FnOnce(&mut llrm_mir::module::Function),
-) -> &'static str {
-    let mut module = parsed(&format!(
+/// Two stores and a load of the first one's cell, its address worked out from
+/// arithmetic that folds; `@h` touches no memory and `@g` may.
+fn walkable() -> (Module, Rc<Outer>) {
+    let module = parsed(&format!(
         "{DOS}declare void @g(i16)\ndeclare void @h(i16) memory(none)\n\ndefine i16 @f(ptr noalias %p, ptr noalias %q, i16 %i) {{
 entry:
   %j = add i16 %i, 1
@@ -1425,24 +1422,57 @@ entry:
 }}
 "
     ));
-    let layout = layout(&module);
     let outer = Rc::new(Outer::of(&module, None));
+    (module, outer)
+}
+
+/// `%k`, the same value as `%j`, replaced by it.
+fn fold(f: &mut llrm_mir::module::Function) {
+    let (j, k) = (value(f, "j"), value(f, "k"));
+    f.replace_value(k, Operand::Value(j));
+}
+
+fn ops(
+    f: &llrm_mir::module::Function,
+    wanted: fn(&Opcode) -> bool,
+) -> Vec<llrm_mir::module::InstId> {
+    f.walk().map(|(_, inst)| inst).filter(|&inst| wanted(&f.instruction(inst).opcode)).collect()
+}
+
+/// The instruction the walker says clobbers the function's load, the answer
+/// left in the manager's graph.
+fn ask_walker(
+    analyses: &mut Analyses,
+    context: &llrm_mir::context::Context,
+    layout: &llrm_mir::datalayout::DataLayout,
+    f: &llrm_mir::module::Function,
+    outer: &Rc<Outer>,
+) -> Option<llrm_mir::module::InstId> {
+    let graph = analyses.take_unique::<MemorySsa>(context, layout, f).expect("the only holder").expect("a graph");
+    let mut graph = Rc::try_unwrap(graph).unwrap_or_else(|_| panic!("the only holder"));
+    let accesses = graph.accesses(context, layout, f, analyses).expect("accesses");
+    let unit = Unit::within(context, layout, f, outer);
+    let load = ops(f, |opcode| matches!(opcode, Opcode::Load { .. }))[0];
+    let access = graph.mssa.get_memory_access(load).expect("the load's access");
+    let found = graph.mssa.get_clobbering_memory_access(&crate::mssa::alias::AliasQuery::new(&unit, &accesses), access);
+    let clobber = graph.mssa.access(found).inst;
+    analyses.replace::<MemorySsa>(f, Ok(Rc::new(graph)));
+    clobber
+}
+
+/// How the graph of `walkable` came back after `edit`: "replayed" (kept) or
+/// not. `walked` asks the walker first.
+fn graph_after(
+    walked: bool,
+    edit: fn(&mut llrm_mir::module::Function),
+) -> &'static str {
+    let (mut module, outer) = walkable();
+    let layout = layout(&module);
     let (context, f) = module.function_mut("f").expect("@f");
     let mut analyses = Analyses::new(Rc::clone(&outer));
     llrm_mir::passes::trace_recomputes(true);
     if walked {
-        let mut graph = Rc::try_unwrap(
-            analyses.take_unique::<MemorySsa>(context, &layout, f).expect("the only holder").expect("a graph"),
-        )
-        .unwrap_or_else(|_| panic!("the only holder"));
-        let accesses = graph.accesses(context, &layout, f, &mut analyses).expect("accesses");
-        let load =
-            f.walk().map(|(_, inst)| inst).find(|&inst| matches!(f.instruction(inst).opcode, Opcode::Load { .. }));
-        let unit = Unit::within(context, &layout, f, &outer);
-        let access = graph.mssa.get_memory_access(load.expect("the load")).expect("its access");
-        graph.mssa.get_clobbering_memory_access(&crate::mssa::alias::AliasQuery::new(&unit, &accesses), access);
-        assert!(graph.mssa.has_optimized(), "premise: the walker's answer is in the graph");
-        analyses.replace::<MemorySsa>(f, Ok(Rc::new(graph)));
+        ask_walker(&mut analyses, context, &layout, f, &outer);
     } else {
         analyses.get::<MemorySsa>(context, &layout, f);
     }
@@ -1455,9 +1485,9 @@ entry:
     assert!(*kept == *fresh, "the graph is not what the body has");
     counts
         .iter()
-        .filter(|(name, ..)| *name == "mssa")
+        .filter(|(name, _, how, _)| *name == "mssa" && *how != "first")
         .map(|&(_, _, how, _)| how)
-        .find(|how| *how != "first")
+        .next()
         .expect("a second ask")
 }
 
@@ -1466,28 +1496,64 @@ entry:
 /// graphs at -O2 came out as the one just dropped.
 #[test]
 fn test_an_edit_of_plain_arithmetic_keeps_the_memory_graph() {
-    let folded = |f: &mut llrm_mir::module::Function| {
-        let (j, k) = (value(f, "j"), value(f, "k"));
-        f.replace_value(k, Operand::Value(j));
-    };
-    assert_eq!(graph_after(false, folded), "replayed");
-    assert_eq!(graph_after(true, folded), "replayed", "the address is the same value: the walker's answer stands");
+    assert_eq!(graph_after(false, fold), "replayed");
+    assert_eq!(graph_after(true, fold), "replayed", "the address is the same value: the walker's answer stands");
 }
 
-/// An address rewritten to another one leaves the graph's shape, not what the
-/// walker found for it.
+/// Which of two stores, the first to `%a` and the second to `second`, the
+/// walker says a load of `%a` reads: before `edit`, then after it in the graph
+/// the manager kept. `%either` is `%a` or `%b`.
+fn read_store(
+    second: &str,
+    edit: fn(&mut llrm_mir::module::Function),
+) -> [Option<usize>; 2] {
+    let mut module = parsed(&format!(
+        "{DOS}define i16 @f(i1 %c) {{
+entry:
+  %a = alloca i16
+  %b = alloca i16
+  %either = select i1 %c, ptr %a, ptr %b
+  store i16 1, ptr %a
+  store i16 2, ptr {second}
+  %v = load i16, ptr %a
+  ret i16 %v
+}}
+"
+    ));
+    let layout = layout(&module);
+    let outer = Rc::new(Outer::of(&module, None));
+    let (context, f) = module.function_mut("f").expect("@f");
+    let mut analyses = Analyses::new(Rc::clone(&outer));
+    let stores = ops(f, |opcode| matches!(opcode, Opcode::Store { .. }));
+    let place = |at| stores.iter().position(|&store| Some(store) == at);
+    let before = place(ask_walker(&mut analyses, context, &layout, f, &outer));
+    edit(f);
+    analyses.invalidate(f, &PreservedAnalyses::none());
+    [before, place(ask_walker(&mut analyses, context, &layout, f, &outer))]
+}
+
+/// The kept graph kept the walker's answers too: a store that may have been to
+/// the load's address stood as its clobber after a fold showed it is not, and
+/// LICM left in the loop a load it had hoisted (fold.c, arm64 -Os, +8 B).
 #[test]
-fn test_an_address_changed_drops_a_graph_the_walker_answered_in() {
-    let moved = |f: &mut llrm_mir::module::Function| {
-        let i = value(f, "i");
-        let at = f
-            .walk()
-            .map(|(_, inst)| inst)
-            .find(|&inst| matches!(f.instruction(inst).opcode, Opcode::GetElementPtr { .. }));
-        f.set_operand(at.expect("the address"), 1, Operand::Value(i));
+fn test_a_kept_memory_graph_is_walked_again_once_an_address_is_better_known() {
+    let folded = |f: &mut llrm_mir::module::Function| {
+        let (either, b) = (value(f, "either"), value(f, "b"));
+        f.replace_value(either, Operand::Value(b));
     };
-    assert_eq!(graph_after(false, moved), "replayed", "no answer to go stale");
-    assert_ne!(graph_after(true, moved), "replayed");
+    assert_eq!(read_store("%either", folded), [Some(1), Some(0)]);
+}
+
+/// A walk past a store is of the addresses then: with the load moved to that
+/// store's cell, a kept answer would read the value before it.
+#[test]
+fn test_a_kept_memory_graph_is_walked_again_once_an_address_changes() {
+    let load_moved = |f: &mut llrm_mir::module::Function| {
+        let b = value(f, "b");
+        let load = ops(f, |opcode| matches!(opcode, Opcode::Load { .. }))[0];
+        f.set_operand(load, 0, Operand::Value(b));
+    };
+    assert_eq!(read_store("%b", load_moved), [Some(0), Some(1)]);
 }
 
 /// A call given another callee may write where it did not: its access is made
@@ -1495,11 +1561,7 @@ fn test_an_address_changed_drops_a_graph_the_walker_answered_in() {
 #[test]
 fn test_a_call_of_another_callee_drops_the_memory_graph() {
     let retargeted = |f: &mut llrm_mir::module::Function| {
-        let calls: Vec<_> = f
-            .walk()
-            .map(|(_, inst)| inst)
-            .filter(|&inst| matches!(f.instruction(inst).opcode, Opcode::Call(_)))
-            .collect();
+        let calls = ops(f, |opcode| matches!(opcode, Opcode::Call(_)));
         let writes = f.instruction(calls[1]).operands.to_vec();
         f.set_operands(calls[0], writes);
     };
