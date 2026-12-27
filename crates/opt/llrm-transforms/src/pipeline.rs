@@ -137,13 +137,14 @@ use llrm_mir::opcode::Attribute;
 use llrm_mir::passes::{Analyses, Declared, FunctionPass, ModuleAnalyses, PassManager, PreservedAnalyses, Stage, Unit};
 use llrm_mir::program::{Program, ProgramAnalyses};
 
+use crate::globaldce::GlobalDce;
 use crate::interprocedural::Interprocedural;
 use crate::parity::Phase;
 use crate::settled::{self, Settled};
 use crate::{
     adce, algebraic, availableexternally, bdce, calleepop, cgpaddr, constmerge, dead, deadstore, decide, extload,
-    fixednarrow, floatloop, fold, gepbyteindex, gepoffset, globaldce, globalopt, gvn, indvars, inferfunctionattrs,
-    inferspace, inline, lcssa, loopdeletion, loopidioms, loopinterchange, looprotate, loopsimplify, loopunrollandjam,
+    fixednarrow, floatloop, fold, gepbyteindex, gepoffset, globalopt, gvn, indvars, inferfunctionattrs, inferspace,
+    inline, lcssa, loopdeletion, loopidioms, loopinterchange, looprotate, loopsimplify, loopunrollandjam,
     loopunrollpass, mem2reg, memcpyopt, mldstmotion, mosindexiv, partialinline, ports, promote, ree, sccp,
     simpleloopunswitch, simplifycfg, splitpaths, switchlower, tailcallelim, trivialunswitch, typepromotion_pass,
     window,
@@ -2119,7 +2120,7 @@ fn staged(
     manager.add(loopdeletion::LoopDeletion);
     // What no live code names any more goes before selection, as LLVM runs
     // GlobalDCE after inlining.
-    manager.add_program(globaldce::GlobalDce);
+    manager.add_program(if applied.options.optimize { GlobalDce::Empty } else { GlobalDce::Remove });
     manager.add_program(availableexternally::EliminateAvailableExternally);
     // The level, not the byte price: a target may price bytes at -O1 too.
     let target_wants_round =
@@ -2380,7 +2381,7 @@ fn llc_side(
     if applied.options.optimize {
         // `GlobalDCEPass` then `ConstantMergePass` after the function passes:
         // what a late unroll or fold left unnamed goes before merging.
-        manager.add_program(globaldce::GlobalDce);
+        manager.add_program(GlobalDce::Remove);
         manager.add_program(constmerge::ConstantMerge);
     }
 }

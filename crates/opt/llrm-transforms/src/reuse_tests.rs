@@ -367,6 +367,31 @@ fn a_body_is_taken_after_the_dead_globals_are_dropped() {
     assert_eq!(base.made + base.taken, none_dead.made + none_dead.taken, "each run after the drop is kept too");
 }
 
+/// `@leaf` keeps a global in one build that is dead in the other. The sweep
+/// gave the globals after it other ids, and no late run of a body that names
+/// one was taken: 1,400 pipelines of an x86-32 -Os compile of one C module.
+#[test]
+fn a_body_is_taken_where_another_global_was_dead() {
+    // The address of `@table` escapes in both builds until the sweep, so that
+    // the module's memory facts are the same.
+    let text = |leaf: &str| {
+        format!(
+            "@table = internal global i16 9
+{}
+define internal ptr @gone() noinline {{
+b0:
+  ret ptr @table
+}}
+",
+            module(leaf)
+        )
+    };
+    let uses = "  %t = ptrtoint ptr @table to i16\n  %r = add i16 %x, %t\n  ret i16 %r\n";
+    let (base, again) = after(&text(PLAIN), &text(uses));
+    assert_eq!(again.made + again.taken, base.made + base.taken, "a run went uncounted");
+    assert!(again.taken > again.made, "{again:?} of {base:?}: the late runs of the three others are taken");
+}
+
 /// Declares `@helper` for a body of two instructions.
 struct Helped;
 

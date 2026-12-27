@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/globaldce.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/globaldce.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/globaldce.rs sha256:9663c5bc5c2e7a1d4b4b5ca72fea3ff7f3696ff38eb0523916898e1003bcf36a -->
+<!-- src: crates/opt/llrm-transforms/src/globaldce.rs sha256:dac1c18d203a29c6a262adca74f2963244a46779000bcd3982fec5e4f32ee1fe -->
 
 # globaldce
 
@@ -35,8 +35,10 @@ flowchart LR
 *Liveness from the roots*
 
 A declaration is never deleted: naming one asks the linker for it.
-Deleting renumbers the module's globals, so the program analyses are
-invalidated.
+
+`Remove` renumbers the module's globals. `Empty` does not: it leaves a dead
+one as a declaration with no name, which a later `Remove` deletes. The
+program analyses are invalidated by both.
 
 ## Example
 Before, with `@entered` an entry point and `@kept` in `exports.kept`:
@@ -87,8 +89,9 @@ From unit test `test_what_nothing_live_names_is_deleted` in
 `globaldce_tests.rs`.
 
 ## Runs
-Once, as a program pass after the interprocedural step, so the bodies that
-inlining made unreachable go before selection. Not run at -O0.
+Twice, as a program pass: `Empty` after the interprocedural step, so the
+bodies that inlining made unreachable are not worked on, and `Remove` before
+selection. Not run at -O0.
 
 ## See also
 LLVM's GlobalDCE.

@@ -30,8 +30,10 @@
 //! *Liveness from the roots*
 //!
 //! A declaration is never deleted: naming one asks the linker for it.
-//! Deleting renumbers the module's globals, so the program analyses are
-//! invalidated.
+//!
+//! `Remove` renumbers the module's globals. `Empty` does not: it leaves a dead
+//! one as a declaration with no name, which a later `Remove` deletes. The
+//! program analyses are invalidated by both.
 //!
 //! # Example
 //! Before, with `@entered` an entry point and `@kept` in `exports.kept`:
@@ -82,8 +84,9 @@
 //! `globaldce_tests.rs`.
 //!
 //! # Runs
-//! Once, as a program pass after the interprocedural step, so the bodies that
-//! inlining made unreachable go before selection. Not run at -O0.
+//! Twice, as a program pass: `Empty` after the interprocedural step, so the
+//! bodies that inlining made unreachable are not worked on, and `Remove` before
+//! selection. Not run at -O0.
 //!
 //! # See also
 //! LLVM's GlobalDCE.
@@ -94,10 +97,19 @@ use llrm_analysis::globalsaa::embedded;
 use llrm_analysis::manager::{GlobalsAA, GlobalsModRefAnalysis};
 use llrm_mir::callgraph::Defined;
 use llrm_mir::context::GlobalId;
-use llrm_mir::module::{GlobalKind, GlobalValue, Linkage, Operand};
+use llrm_mir::module::{GlobalKind, GlobalName, GlobalValue, Linkage, Operand};
 use llrm_mir::program::{Program, ProgramAnalyses, ProgramPass};
 
-pub struct GlobalDce;
+/// What is done with a global nothing live names.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GlobalDce {
+    /// It is left a declaration, and every global keeps its id, as LLVM's keep
+    /// their address: the function passes after it read the ids an earlier
+    /// build of the module did (`crate::reuse`). A later `Remove` takes it.
+    Empty,
+    /// It is gone, and those after it are renumbered.
+    Remove,
+}
 
 impl ProgramPass for GlobalDce {
     fn name(&self) -> &'static str {
@@ -112,17 +124,28 @@ impl ProgramPass for GlobalDce {
         let live = live(program);
         let mut changed = false;
         for (at, module) in program.modules.iter_mut().enumerate() {
-            let dead = |id: GlobalId| defines(module.global(id)) && !live.contains(&(at, id));
-            if (0..module.globals.len() as u32).map(GlobalId).any(dead) {
-                let keep: Vec<bool> = (0..module.globals.len() as u32).map(|id| !dead(GlobalId(id))).collect();
-                module.retain_globals(&|id| keep[id.0 as usize]);
-                changed = true;
+            let dead: Vec<bool> = (0..)
+                .zip(&module.globals)
+                .map(|(id, one)| {
+                    let taken = if *self == Self::Empty { local(one) && defined(one) } else { local(one) };
+                    taken && !live.contains(&(at, GlobalId(id)))
+                })
+                .collect();
+            if !dead.contains(&true) {
+                continue;
+            }
+            changed = true;
+            match self {
+                Self::Remove => module.retain_globals(&|id| !dead[id.0 as usize]),
+                Self::Empty => {
+                    module.globals.iter_mut().zip(&dead).filter(|(_, dead)| **dead).for_each(|(one, _)| empty(one));
+                }
             }
         }
         if changed {
             analyses.invalidate();
-            // Their ids are renumbered: LLVM's value handles drop what was
-            // deleted, these cannot be brought along.
+            // They hold what was deleted, and by `Remove` old ids: LLVM's
+            // value handles drop it, these cannot be brought along.
             analyses.abandon::<GlobalsAA>();
             analyses.abandon::<GlobalsModRefAnalysis>();
         }
@@ -130,14 +153,33 @@ impl ProgramPass for GlobalDce {
     }
 }
 
-/// Whether `global` is a definition this pass may delete: a body or an
-/// initialized variable no other module can name.
-fn defines(global: &GlobalValue) -> bool {
-    let defined = match &global.kind {
+/// Whether `global` has a body or an initializer.
+fn defined(global: &GlobalValue) -> bool {
+    match &global.kind {
         GlobalKind::Function(function) => !function.is_declaration(),
         GlobalKind::Variable(variable) => variable.initializer.is_some(),
-    };
-    defined && matches!(global.linkage, Linkage::Internal | Linkage::Private)
+    }
+}
+
+/// Whether [`empty`] left `global`.
+fn emptied(global: &GlobalValue) -> bool {
+    global.name.is_none() && !defined(global)
+}
+
+/// Whether no other module can name `global`: this pass may delete it.
+fn local(global: &GlobalValue) -> bool {
+    matches!(global.linkage, Linkage::Internal | Linkage::Private) || emptied(global)
+}
+
+/// `Function::deleteBody`, and as much of a variable: an external declaration,
+/// here without the name, which another module may define.
+fn empty(global: &mut GlobalValue) {
+    global.name = GlobalName::default();
+    global.linkage = Linkage::External;
+    match &mut global.kind {
+        GlobalKind::Function(function) => **function = function.declaration(),
+        GlobalKind::Variable(variable) => variable.initializer = None,
+    }
 }
 
 /// The definitions outside code may reach, those the program keeps, and
@@ -147,7 +189,7 @@ pub fn live(program: &Program) -> BTreeSet<Defined> {
     for (at, module) in program.modules.iter().enumerate() {
         for (index, global) in module.globals.iter().enumerate() {
             let kept = global.name.as_ref().is_some_and(|name| program.exports.kept.contains(name));
-            if !defines(global) || program.exports.exported(global) || kept {
+            if !local(global) || kept || !emptied(global) && program.exports.exported(global) {
                 pending.push((at, GlobalId(index as u32)));
             }
         }
