@@ -4367,8 +4367,7 @@ fn combine_mul(
 /// (`speed_milliclocks_per_byte`: one clock is two bytes); never at -Os, and
 /// not at m32 or m64 (the pin's `imul`: DEVIATE SD446-MUL, dropped 2026-12-02,
 /// no clock gain beyond the model's own bias). The block's frequency is the
-/// IR `BlockFrequencies` (the machine one does not exist at DAG time). The
-/// divide side is DEVIATE SD446 (`div_combine.rs`), its own marker. Exit:
+/// IR `BlockFrequencies` (the machine one does not exist at DAG time). Exit:
 /// closes when the pin's `combineMul` with the target's cost table gives the
 /// same clocks, or this is no longer ahead.
 fn priced_chain(

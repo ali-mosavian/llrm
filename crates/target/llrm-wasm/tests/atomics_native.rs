@@ -11,3 +11,13 @@ fn atomics_with_the_feature_are_the_pins_instructions() {
     let (made, expected) = common::made_and_expected("atomics_native");
     assert_eq!(made, expected);
 }
+
+/// With `relaxed-atomics` every order was `seq_cst` and none was written: an
+/// `acquire` load and an `acq_rel` add asked the engine for more than the
+/// source did. A compare-exchange takes the merged order of its success and
+/// failure.
+#[test]
+fn a_relaxed_atomic_keeps_the_order_it_was_written_with() {
+    let (made, expected) = common::made_and_expected("atomics_relaxed");
+    assert_eq!(made, expected);
+}

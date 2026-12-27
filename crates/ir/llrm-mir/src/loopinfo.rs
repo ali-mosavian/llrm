@@ -622,6 +622,14 @@ impl<B: BlockNumber> LoopInfo<B> {
         self.bb_map.get(block.number()).copied().filter(|&one| one != NONE).map(LoopId)
     }
 
+    /// The loop `id`.
+    pub fn get_loop(
+        &self,
+        id: LoopId,
+    ) -> Loop<'_, B> {
+        Loop { info: self, id }
+    }
+
     /// `getLoopFor`.
     pub fn get_loop_for(
         &self,
@@ -750,12 +758,62 @@ impl LoopInfo<BlockId> {
         for one in &mut self.loops {
             one.parent.iter_mut().for_each(down);
             one.sub_loops.iter_mut().for_each(down);
-            // Asked of the graph with the loop in it.
-            one.simple.set(None);
         }
+        self.forget_forms();
         for one in self.bb_map.iter_mut().filter(|one| **one != NONE) {
             *one -= u32::from(*one > loop_id.0);
         }
+    }
+
+    /// The answers to `isLoopSimplifyForm`, asked of the graph as it was.
+    fn forget_forms(&self) {
+        for one in &self.loops {
+            one.simple.set(None);
+        }
+    }
+
+    /// `Loop::moveToHeader`
+    /// ([L426](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/include/llvm/Support/GenericLoopInfo.h#L426)):
+    /// `block`, innermost in `loop_id`, trades places with its header.
+    pub fn move_to_header(
+        &mut self,
+        loop_id: LoopId,
+        block: BlockId,
+    ) {
+        assert_eq!(self.bb_map[block.0 as usize], loop_id.0, "a block not innermost in this loop");
+        let data = &self.loops[loop_id.0 as usize];
+        let blocks = &mut self.layout[data.start as usize..(data.start + data.len) as usize];
+        let at = blocks.iter().position(|&one| one == block).expect("a block of the loop");
+        blocks.swap(0, at);
+        self.forget_forms();
+    }
+
+    /// `SplitKnownCriticalEdge`'s update
+    /// ([L236](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/BreakCriticalEdges.cpp#L265)):
+    /// `split`, made on the edge `from` -> `to`, is in the innermost loop that
+    /// holds both ends.
+    pub fn add_split_block(
+        &mut self,
+        split: BlockId,
+        from: BlockId,
+        to: BlockId,
+    ) {
+        let common = self.get_smallest_common_loop(self.get_loop_for(from), self.get_loop_for(to)).map(|one| one.id());
+        if let Some(common) = common {
+            self.add_basic_block_to_loop(common, split);
+        }
+        self.forget_forms();
+    }
+
+    /// `LoopInfoBase::removeBlock`: `block` is in no loop afterwards.
+    pub fn remove_block(
+        &mut self,
+        block: BlockId,
+    ) {
+        if let Some(loop_id) = self.get_loop_for(block).map(|one| one.id()) {
+            self.remove_blocks_from_loop(loop_id, &[block]);
+        }
+        self.forget_forms();
     }
 
     /// `Loop::addBasicBlockToLoop` for one block.

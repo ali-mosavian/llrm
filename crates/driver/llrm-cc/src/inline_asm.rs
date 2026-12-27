@@ -34,24 +34,18 @@ pub fn translate(
     let lines: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
     let mut declares: Vec<String> = Vec::new();
+    let mut blocks = 0;
     let mut at = 0;
     while at < lines.len() {
         if is_empty_asm(lines[at]) {
             let (call, declare) = empty_block(lines[at])?;
-            out.push(call);
-            if !declares.contains(&declare) {
-                declares.push(declare);
-            }
+            out.push(apart(call, declare, &mut declares));
             at += 1;
             continue;
         }
         if is_register_asm(lines[at]) {
             let (call, declare) = register_block(lines[at], facts, &asm, assemble)?;
-            out.push(call);
-            // Equal blocks share a name, which is declared once.
-            if !declares.contains(&declare) {
-                declares.push(declare);
-            }
+            out.push(apart(call, declare, &mut declares));
             at += 1;
             continue;
         }
@@ -69,9 +63,9 @@ pub fn translate(
         if result.is_some() {
             at += 1;
         }
-        let (call, declare) = block(&run, result.as_ref(), declares.len(), facts, assemble)?;
-        out.extend(call);
-        declares.push(declare);
+        let (call, declare) = block(&run, result.as_ref(), blocks, facts, assemble)?;
+        blocks += 1;
+        out.push(apart(call.join("\n"), declare, &mut declares));
     }
     let mut joined = out.join("\n");
     joined.push('\n');
@@ -1272,6 +1266,21 @@ mod tests {
                 && !out.contains("load"),
             "{out}"
         );
+    }
+
+    /// `cli` in two functions was "defined twice" at m16 and compiled at no
+    /// level: each block was declared, whether or not an equal one was. Their
+    /// unread results still have names of their own.
+    #[test]
+    fn a_block_two_functions_share_is_declared_once() {
+        let f = |name: &str| {
+            format!(
+                "define void @{name}() {{\n  call void asm sideeffect inteldialect \"cli\", \"~{{memory}}\"()\n  ret void\n}}\n"
+            )
+        };
+        let out = translate(&(f("a") + &f("b")), &m16(), &mut |_| Ok(vec![0xfa])).unwrap();
+        assert_eq!(out.matches("declare i32 @\"llrm.ia16.code.fa\"()").count(), 1, "{out}");
+        assert!(out.contains("%asm.0 = call") && out.contains("%asm.1 = call"), "{out}");
     }
 
     /// `return x;` after a block was taken for Borland's register return: the

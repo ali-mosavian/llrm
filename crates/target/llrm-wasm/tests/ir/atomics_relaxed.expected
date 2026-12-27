@@ -1,0 +1,32 @@
+== load_monotonic
+local.get	0
+i32.atomic.load	acqrel 0
+== load_seq_cst
+local.get	0
+i32.atomic.load	seqcst 0
+== store_release
+local.get	0
+local.get	1
+i32.atomic.store	acqrel 0
+== store8_release
+local.get	0
+local.get	1
+i32.atomic.store8	acqrel 0
+== add_acq_rel
+local.get	0
+local.get	1
+i32.atomic.rmw.add	acqrel 0
+== cas_acquire
+local.get	0
+local.get	1
+local.get	2
+i32.atomic.rmw.cmpxchg	acqrel 0
+== cas_failure_seq_cst
+local.get	0
+local.get	1
+local.get	2
+i32.atomic.rmw.cmpxchg	seqcst 0
+== fence_acquire
+atomic.fence	acqrel
+== fence_seq_cst
+atomic.fence	seqcst

@@ -102,6 +102,14 @@ impl Forest {
     }
 }
 
+thread_local! { static LISTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
+/// How many loops had their blocks listed on this thread, for a test that a
+/// pass run for one loop lists no other's.
+pub fn bodies_listed() -> usize {
+    LISTED.get()
+}
+
 /// The blocks of one loop, those of the loops inside it too, as the forest
 /// holds them: whether a block is in it is a lookup, and they are named, in
 /// ascending order, the first time they are walked.
@@ -232,6 +240,7 @@ impl Body {
     pub fn iter(&self) -> std::slice::Iter<'_, i64> {
         self.named
             .get_or_init(|| {
+                LISTED.set(LISTED.get() + 1);
                 let mut found: Vec<i64> = self.forest.blocks(self.index).chain(self.added.iter().copied()).collect();
                 found.sort_unstable();
                 found
