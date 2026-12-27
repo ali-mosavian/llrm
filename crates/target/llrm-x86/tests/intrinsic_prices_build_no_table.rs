@@ -50,7 +50,8 @@ fn test_the_first_intrinsic_price_builds_no_table() {
 /// The words of the key are strings; the 7,384 rows are not.
 #[test]
 fn test_the_first_vector_price_builds_no_table() {
-    let x86 = X86::of_cpu("x86-64").unwrap();
+    let mut x86 = X86::of_cpu("x86-64").unwrap();
+    x86.tuning.vector_float_costs = true;
     let (floats, shorts) = (VectorTy { lane: Ty::Float, count: 2 }, VectorTy { lane: Ty::Int(16), count: 2 });
     let before = ALLOCATED.with(Cell::get);
     let cost = x86.vector_cast_cost(CastKind::SIToFP, floats, shorts, CostKind::CodeSize);
