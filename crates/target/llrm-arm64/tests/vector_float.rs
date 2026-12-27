@@ -91,14 +91,14 @@ fn a_vector_fmuladd_is_one_fmla() {
     }
 }
 
-/// A float vector constant (the splat of 2.5) had no lowering ("a vector
+/// A float vector constant (the splat of 0.1) had no lowering ("a vector
 /// constant lane that is not an integer"), and the splat of a lane no `dup`.
 #[test]
 fn a_float_vector_constant_splat_is_a_dup() {
     let text = assembly(
         "define void @f(ptr %d, ptr %a) {\n\
          \x20 %x = load <4 x float>, ptr %a, align 16\n\
-         \x20 %z = fadd <4 x float> %x, <float 2.5, float 2.5, float 2.5, float 2.5>\n\
+         \x20 %z = fadd <4 x float> %x, <float 0x3FB99999A0000000, float 0x3FB99999A0000000, float 0x3FB99999A0000000, float 0x3FB99999A0000000>\n\
          \x20 store <4 x float> %z, ptr %d, align 16\n\
          \x20 ret void\n}\n",
     );
@@ -184,6 +184,6 @@ fn a_splat_of_a_float_immediate_is_one_fmov() {
         let (moves, copies, text) = made(ty, value);
         assert_eq!((moves, copies), (1, 0), "{ty}:\n{text}");
     }
-    let (moves, _, text) = made("<2 x double>", "<double 1024.0, double 1024.0>");
-    assert_eq!(moves, 0, "{text}");
+    let (_, copies, text) = made("<2 x double>", "<double 1024.0, double 1024.0>");
+    assert_eq!(copies, 1, "{text}");
 }
