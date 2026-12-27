@@ -103,6 +103,7 @@ use llrm_mir::module::{
 use llrm_mir::opcode::{BinaryOp, CastOp, Flags, Opcode};
 use llrm_mir::passes::{Analyses, Declared, FunctionPass, PreservedAnalyses, Unit};
 use llrm_mir::tti::Tti;
+use llrm_mir::valuetracking::FunctionAnalyses;
 
 use crate::lcssa::{arms, from_arms};
 use crate::{cfg, edges, local, trial};
@@ -172,8 +173,6 @@ pub struct Run<'a> {
     /// The expressions `profitable_to_rotate_loop_exiting_latch` asks about,
     /// kept while no loop has changed (R7); a rotation drops them.
     scev: std::cell::RefCell<Option<llrm_analysis::scev::analysis::ScevSession>>,
-    /// `SQ`'s dominator tree and assumptions (R5) for the loop being rotated.
-    simplify: Option<llrm_mir::valuetracking::FunctionAnalyses>,
     /// The dominator tree, and the point of the function it was last true at:
     /// brought up to date where a rotation reads it (`DT`, which the pin's
     /// updates as it goes).
@@ -181,16 +180,16 @@ pub struct Run<'a> {
 }
 
 impl Run<'_> {
-    /// Readies what [`simplified_copy`] asks: the tree of the function as it
-    /// stands, before a copy of a terminator is in it.
-    fn ready_to_simplify(&mut self) {
+    /// `SQ`'s dominator tree and assumptions (R5), of the function as it
+    /// stands: asked for before a copy of a terminator is in it.
+    fn simplify_query(&mut self) -> FunctionAnalyses {
         let tree = match self.tree.take() {
             Some((tree, mark)) => Dominance::pending(tree, mark),
             None => Dominance::of(self.function),
         }
         .shared_tree(self.function);
         self.tree = Some((std::rc::Rc::clone(&tree), self.function.mark()));
-        self.simplify = Some(llrm_mir::valuetracking::FunctionAnalyses::of_held(
+        FunctionAnalyses::of_held(
             self.context,
             self.globals,
             self.metadata,
@@ -198,7 +197,7 @@ impl Run<'_> {
             self.function,
             self.assume_declared,
             tree,
-        ));
+        )
     }
 
     /// Erases the blocks the rotations emptied.
@@ -595,13 +594,14 @@ fn profitable_to_rotate_loop_exiting_latch(
 /// guard a dominating test implies (R5).
 fn simplified_copy(
     run: &mut Run,
+    analyses: &FunctionAnalyses,
     copy: InstId,
 ) -> Option<Operand> {
     llrm_mir::simplify::simplify_instruction_in(
         run.context,
         run.globals,
         run.layout,
-        run.simplify.as_ref(),
+        Some(analyses),
         run.function,
         copy,
     )
@@ -715,6 +715,7 @@ fn guard_folds(
     header_end: InstId,
 ) -> Guard {
     let entry = run.function.terminator(orig_preheader).expect("a terminated preheader");
+    let analyses = run.simplify_query();
     let mut map = IdMap::<ValueId, Operand>::new();
     let mut copies: Vec<InstId> = Vec::new();
     let mut remains = false;
@@ -740,7 +741,7 @@ fn guard_folds(
                 run.function.set_operand(copy, index, mapped);
             }
         }
-        match simplified_copy(run, copy) {
+        match simplified_copy(run, &analyses, copy) {
             Some(value) => {
                 map.insert(result, value);
             }
@@ -981,7 +982,7 @@ fn rotate_loop(
         .filter(|&inst| crate::noaliasscopes::declares(run.function, inst))
         .collect();
     let mut cloned_declarations: Vec<(InstId, InstId)> = Vec::new();
-    run.ready_to_simplify();
+    let mut analyses = run.simplify_query();
     for &inst in &header_instructions[rest..] {
         let operation = run.function.instruction(inst);
         // If the instruction's operands are invariant and it doesn't read or
@@ -1020,7 +1021,7 @@ fn rotate_loop(
         // With the operands remapped, see if the instruction constant folds or
         // is otherwise simplifiable. This commonly occurs because the entry
         // from phis allows compares and other instructions to fold.
-        let simplified = simplified_copy(run, copy);
+        let simplified = simplified_copy(run, &analyses, copy);
         let original = run.function.instruction(inst).result;
         match simplified {
             Some(value) if replacement_preserves_lcssa_form(info, run.function, copy, value) => {
@@ -1046,9 +1047,7 @@ fn rotate_loop(
                 if declarations.contains(&inst) {
                     cloned_declarations.push((inst, copy));
                 }
-                if let Some(analyses) = &mut run.simplify
-                    && is_assume(run.context, run.globals, run.function, copy)
-                {
+                if is_assume(run.context, run.globals, run.function, copy) {
                     analyses.register_assumption(run.context, run.globals, run.metadata, run.function, copy);
                 }
             }
@@ -1248,7 +1247,6 @@ pub fn process_loop(
     let changed = rotated_latch.is_some() || simplified_latch.is_some();
     if changed {
         run.scev.take();
-        run.simplify = None;
     }
     changed
 }
@@ -1389,7 +1387,6 @@ impl FunctionPass for LoopRotate {
             has_one_live_use: &|_| false,
             dead: IdSet::new(),
             scev: Default::default(),
-            simplify: None,
             tree,
         };
         if rotate_loops_cached(&mut run, loops) || canonical || closed {
@@ -1494,7 +1491,6 @@ pub fn rotate_function_knowing(
             has_one_live_use: &|_| false,
             dead: IdSet::new(),
             scev: Default::default(),
-            simplify: None,
             tree: None,
         };
         rotate_loops(&mut run)

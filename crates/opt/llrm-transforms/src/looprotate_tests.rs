@@ -1208,3 +1208,47 @@ b3:
     assert!(entry.contains("@llvm.assume"), "premise: the assume was copied: {text}");
     assert!(!entry.contains("icmp eq") && !entry.contains("br i1"), "{text}");
 }
+
+/// At -Os a loop is rotated where its guard folds, which a test on the way to
+/// it can say: asked without the dominator tree, a loop over a value known not
+/// to be 0 kept its test at the top (15 bytes in one function).
+#[test]
+fn a_guard_that_a_dominating_test_decides_folds_at_size() {
+    let loop_after = |known: &str| {
+        format!(
+            "define i16 @f(i16 %x, i1 %c, ptr %p) {{
+b0:
+  %none = icmp eq i16 %x, {known}
+  br i1 %none, label %out, label %mid
+
+mid:
+  br i1 %c, label %out, label %pre
+
+pre:
+  br label %b1
+
+b1:
+  %q = phi i16 [ %x, %pre ], [ %next, %b2 ]
+  %n = phi i16 [ 0, %pre ], [ %more, %b2 ]
+  %done = icmp eq i16 %q, 0
+  br i1 %done, label %b3, label %b2
+
+b2:
+  %next = load i16, ptr %p
+  %more = add i16 %n, 1
+  store i16 %more, ptr %p
+  br label %b1
+
+b3:
+  %r = phi i16 [ %n, %b1 ]
+  ret i16 %r
+
+out:
+  ret i16 -1
+}}
+"
+        )
+    };
+    assert!(rotated_guard_must_fold_trying(&loop_after("0"), false));
+    assert!(!rotated_guard_must_fold_trying(&loop_after("1"), false), "premise: the dominating test decides");
+}
