@@ -409,17 +409,17 @@ pub(crate) fn named(
     outer: &Outer,
 ) -> BTreeSet<GlobalId> {
     let mut out = named_by_body(context, function);
-    let mut named = |constants: &[ConstantId]| {
-        constants.iter().for_each(|&one| llrm_analysis::globalsaa::embedded(context, one, &mut out));
-    };
     // Metadata is only added to in a run: what the proxy saw is read once, and
     // what was added since by each body.
     match metadata.get(outer.metadata.len()..) {
         Some(added) => {
-            METADATA.with_borrow_mut(|held| named(held.of(&outer.metadata)));
-            named(&constants_of(added));
+            let seen = outer.memo(0, || {
+                METADATA.with_borrow_mut(|held| MetadataNamed(globals_of(context, held.of(&outer.metadata))))
+            });
+            out.extend(seen.0.iter().copied());
+            out.extend(globals_of(context, &constants_of(added)));
         }
-        None => named(&constants_of(metadata)),
+        None => out.extend(globals_of(context, &constants_of(metadata))),
     }
     out
 }
@@ -442,6 +442,18 @@ pub(crate) fn named_by_body(
             }
         }
     }
+    out
+}
+
+/// The globals the metadata of one proxy names.
+struct MetadataNamed(BTreeSet<GlobalId>);
+
+fn globals_of(
+    context: &Context,
+    constants: &[ConstantId],
+) -> BTreeSet<GlobalId> {
+    let mut out = BTreeSet::new();
+    constants.iter().for_each(|&one| llrm_analysis::globalsaa::embedded(context, one, &mut out));
     out
 }
 
@@ -569,6 +581,20 @@ mod tests {
         assert_ne!(slice_of(&mut module, &outer).parts[4], before.parts[4], "the node naming @b was not seen");
     }
 
+    /// Kept as constants alone, each body looked at all of them again: 1% of an
+    /// -O3 compile where one proxy serves many bodies.
+    #[test]
+    fn the_constants_the_metadata_names_are_looked_at_once_for_a_proxy() {
+        let mut module = crate::testing::parsed(IR);
+        let outer = std::rc::Rc::new(llrm_mir::passes::Outer::of(&module, None));
+        let looked = || llrm_mir::counts::get(llrm_mir::counts::Event::ConstantsEmbedded);
+        let before = looked();
+        slice_of(&mut module, &outer);
+        let first = looked() - before;
+        slice_of(&mut module, &outer);
+        assert_eq!(looked() - before - first, first - 2, "@a and @b were looked at again");
+    }
+
     /// Every node was read again for each proxy, and a change of any
     /// declaration makes one: 2.4 M visits in one module's -Os compile.
     #[test]
@@ -606,10 +632,14 @@ mod tests {
     #[test]
     fn a_global_renumbered_is_followed_through_the_metadata() {
         let mut module = crate::testing::parsed(IR);
-        let outer = std::rc::Rc::new(llrm_mir::passes::Outer::of(&module, None));
+        let first = llrm_mir::passes::Outer::of(&module, None);
         let named = |module: &llrm_mir::module::Module| {
             let f = module.globals.iter().find_map(|one| one.function()).expect("a function");
-            super::named(&module.context, f, &module.metadata, &outer).into_iter().map(|one| one.0).collect::<Vec<_>>()
+            // Another proxy of the same metadata.
+            super::named(&module.context, f, &module.metadata, &first.clone())
+                .into_iter()
+                .map(|one| one.0)
+                .collect::<Vec<_>>()
         };
         assert_eq!(named(&module), [0, 1]);
         module.context.renumber_globals(&|one| one.0.checked_sub(1).map(llrm_mir::context::GlobalId));
