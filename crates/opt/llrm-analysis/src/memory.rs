@@ -1094,6 +1094,9 @@ pub struct Unit<'a> {
     pub outer: Option<&'a llrm_mir::passes::Outer>,
     /// Dominance and loops, the manager's; without them each ask finds them.
     pub shape: Option<&'a Shape>,
+    /// Dominance, the manager's: the shape's, or alone for a pass that needs no
+    /// list of the loops.
+    pub dominance: Option<&'a crate::cfg::Dominance>,
     /// What consts knows without memory, the manager's `Registers`.
     pub registers: Option<&'a IndexMap<ValueId, Known>>,
     /// Every pointer's objects, the manager's `Pointers`.
@@ -1115,7 +1118,7 @@ pub struct Unit<'a> {
     pub edges: Option<&'a crate::ranger::EdgeFacts>,
     /// The allocas whose address is exposed, the manager's `ExposedFrames`;
     /// without it each ask scans the alloca's uses.
-    pub exposed: Option<&'a BTreeSet<ValueId>>,
+    pub exposed: Option<&'a llrm_mir::dense::IdSet<ValueId>>,
     /// The accesses of the body as `Accesses::plain` makes them under the
     /// calls' footprints, the manager's `PlainAccesses`: every client of one
     /// body state shares them, and the graph they make.
@@ -1187,6 +1190,7 @@ impl<'a> Unit<'a> {
             outer: None,
             references: None,
             shape: None,
+            dominance: None,
             registers: None,
             pointers: None,
             annotated: None,
@@ -1225,7 +1229,7 @@ impl<'a> Unit<'a> {
 
     pub fn with_exposed(
         self,
-        exposed: &'a BTreeSet<ValueId>,
+        exposed: &'a llrm_mir::dense::IdSet<ValueId>,
     ) -> Self {
         Self { exposed: Some(exposed), ..self }
     }
@@ -1255,7 +1259,14 @@ impl<'a> Unit<'a> {
         self,
         shape: &'a Shape,
     ) -> Self {
-        Self { shape: Some(shape), ..self }
+        Self { shape: Some(shape), dominance: Some(&shape.dominance), ..self }
+    }
+
+    pub fn with_dominance(
+        self,
+        dominance: &'a crate::cfg::Dominance,
+    ) -> Self {
+        Self { dominance: Some(dominance), ..self }
     }
 
     pub fn with_assumptions(
@@ -1685,7 +1696,7 @@ pub fn kept_by(
     is_lifetime_marker(unit, inst) || crate::alias::no_capture_argument(unit, inst, at)
 }
 
-pub fn exposed_frames(unit: &Unit) -> BTreeSet<ValueId> {
+pub fn exposed_frames(unit: &Unit) -> llrm_mir::dense::IdSet<ValueId> {
     llrm_mir::counts::bump(llrm_mir::counts::Event::ExposedFrames);
     crate::frameescape::exposed_allocas(unit.function, |inst, at| kept_by(unit, inst, at))
 }

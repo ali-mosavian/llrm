@@ -1357,7 +1357,7 @@ fn is_load_invariant_in_loop(
         let Some(block) = function.parent(user) else { continue };
         if bits <= size * 8
             && cfg::id(block) != ctx.loop_.header
-            && ctx.shape.dominance.dominates(function, cfg::id(block), ctx.loop_.header)
+            && ctx.dominance.dominates(function, cfg::id(block), ctx.loop_.header)
         {
             return true;
         }

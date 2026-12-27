@@ -19,7 +19,7 @@ mod sink;
 mod tests;
 
 pub use hoist::{can_hoist_load, can_sink_or_hoist_inst};
-use llrm_analysis::cfg::{self, Shape};
+use llrm_analysis::cfg::{self, Dominance, Shape};
 use llrm_analysis::graph::loops::Loop;
 use llrm_analysis::memoryssa::Accesses;
 use llrm_analysis::mssa::Mssa;
@@ -133,9 +133,9 @@ pub struct State {
 /// the instructions the pass has moved stand.
 pub struct LoopCtx<'a> {
     pub function: &'a Function,
-    pub shape: &'a Shape,
+    pub dominance: &'a Dominance,
     pub loop_: &'a Loop,
-    /// The loops `shape` was made from.
+    /// The loops of the function, `loop_` among them.
     pub loops: &'a LoopInfo,
     pub state: &'a State,
     /// Only sink through exit phis that read nothing else
@@ -311,7 +311,7 @@ pub fn decide(
         memo.clear();
         let ctx = LoopCtx {
             function: unit.function,
-            shape: &shape,
+            dominance: &shape.dominance,
             loop_: one,
             loops: &loops,
             state: &state,
@@ -414,31 +414,31 @@ fn run_loops(
     decisions: &mut Decisions,
     done: &mut llrm_mir::dense::IdSet<BlockId>,
 ) -> bool {
-    let shape = analyses.get::<Shape>(unit.context, unit.layout, unit.function);
-    if shape.loops.is_empty() {
+    let loops = analyses.get::<passes::Loops>(unit.context, unit.layout, unit.function);
+    if loops.is_empty() {
         return false;
     }
+    let dominance = Dominance::new(analyses.get::<passes::Dominators>(unit.context, unit.layout, unit.function));
     let outer = std::rc::Rc::clone(analyses.outer());
     let registers = analyses.get::<llrm_analysis::manager::Registers>(unit.context, unit.layout, unit.function);
     // The manager's, taken at entry: asking each alloca's uses at every alias
     // query was 11 of the pass's 36 M Ir on jpeg_fixed. Nothing here makes an
     // alloca or a new use of one's address.
     let frames = analyses.get::<llrm_analysis::manager::ExposedFrames>(unit.context, unit.layout, unit.function);
-    let loops = analyses.get::<passes::Loops>(unit.context, unit.layout, unit.function);
     let exposed = promote::Exposed::of(&frames);
     // `LLRM_CHECK_LICM_GRAPH`: the graph the updater kept says what a graph
     // made afresh of the body says. (Phis left non-minimal in cycles of
     // irreducible control flow, as LLVM's updater leaves them, are not
     // compared.)
     let check_graph = |unit: &passes::Unit, built: &Built, what: &dyn Fn() -> String| {
-        if !llrm_support::env_flag!("LLRM_CHECK_LICM_GRAPH") || !shape.dominance.irreducible(unit.function).is_empty() {
+        if !llrm_support::env_flag!("LLRM_CHECK_LICM_GRAPH") || !dominance.irreducible(unit.function).is_empty() {
             return;
         }
         let what = what();
         let memory = llrm_analysis::memory::Unit::within(unit.context, unit.layout, unit.function, &outer)
             .with_registers(&registers)
             .with_exposed(&frames)
-            .with_shape(&shape);
+            .with_dominance(&dominance);
         // The accesses the manager would make of the body now, as the kept
         // graph's were: a call's footprint from its callee's summary.
         let mut clean = Analyses::new(std::rc::Rc::clone(&outer));
@@ -447,7 +447,7 @@ fn run_loops(
                 .unwrap_or_else(|error| panic!("LLRM_CHECK_LICM_GRAPH after {what}: {error}"));
         let mut fresh = llrm_analysis::mssa::Mssa::build(
             unit.function,
-            &shape.dominance,
+            &dominance,
             &llrm_analysis::mssa::shadow::effect_of(&fresh_accesses, unit.function),
         );
         // What the walker answers is what is compared: the kept graph's uses
@@ -479,7 +479,7 @@ fn run_loops(
             let memory = llrm_analysis::memory::Unit::within($view.context, $view.layout, $view.function, &outer)
                 .with_registers(&registers)
                 .with_exposed(&frames)
-                .with_shape(&shape);
+                .with_dominance(&dominance);
             if graph.is_none() {
                 // The manager's graph of this body, as the pin has it: taken
                 // out where nothing else holds it and edited in place, put
@@ -529,7 +529,9 @@ fn run_loops(
                 let (mssa, accesses, from_manager) = match made {
                     Some((mssa, accesses)) => (mssa, accesses, from_manager),
                     None => {
-                        let (mssa, accesses) = llrm_analysis::mssa::shadow::translated(&memory);
+                        let shape = analyses.get::<Shape>($view.context, $view.layout, $view.function);
+                        let shaped = memory.with_shape(&shape);
+                        let (mssa, accesses) = llrm_analysis::mssa::shadow::translated(&shaped);
                         decisions.rebuilds += 1;
                         decisions.rebuilt_instructions += $view.function.walk().count();
                         (mssa, std::rc::Rc::new(accesses), false)
@@ -545,7 +547,7 @@ fn run_loops(
             let state = State::default();
             let $ctx = LoopCtx {
                 function: $view.function,
-                shape: &shape,
+                dominance: &dominance,
                 loop_: $one,
                 loops: &loops,
                 state: &state,
@@ -556,18 +558,16 @@ fn run_loops(
         }};
     }
     let memo = safety::SafetyMemo::default();
-    for one in shape.loops.iter() {
-        let header = cfg::block(one.header);
+    // A loop pass manager run for one loop (LPM1's, per loop) looks at no
+    // other.
+    for one in crate::loopfilter::in_visit_order(&loops) {
+        let header = one.get_header();
         if done.contains(&header) {
             continue;
         }
-        // A loop pass manager run for one loop (LPM1's, per loop): the others
-        // are not looked at yet.
-        if !crate::loopfilter::allows(header) {
-            continue;
-        }
+        let one = &cfg::natural_loop(unit.function, one);
         // No instruction to start from: nothing is asked of the graph.
-        if !seeded(unit.function, &shape, &loops, one) {
+        if !seeded(unit.function, &dominance, &loops, one) {
             continue;
         }
         let preheader = {
@@ -646,7 +646,7 @@ fn run_loops(
             let view: &passes::Unit = &*unit;
             let ctx = LoopCtx {
                 function: view.function,
-                shape: &shape,
+                dominance: &dominance,
                 loop_: one,
                 loops: &loops,
                 state: &State::default(),
@@ -744,12 +744,12 @@ fn run_loops(
 /// the instructions they walk, ahead of the graph they would ask.
 fn seeded(
     function: &Function,
-    shape: &Shape,
+    dominance: &Dominance,
     loops: &LoopInfo,
     loop_: &Loop,
 ) -> bool {
     let state = State::default();
-    let ctx = LoopCtx { function, shape, loop_, loops, state: &state, strict_sink: true, allow_speculation: true };
+    let ctx = LoopCtx { function, dominance, loop_, loops, state: &state, strict_sink: true, allow_speculation: true };
     ctx.loop_.body.iter().any(|&at| {
         let block = cfg::block(at);
         !ctx.in_sub_loop(block)
@@ -807,8 +807,9 @@ fn sink_and_hoist(
         ctx.loop_.body.iter().map(|&at| cfg::block(at)),
         mssa,
     );
-    let safety = LoopSafety::new(unit.context, unit.layout, unit.function, accesses, outer, ctx.loop_, ctx.shape, memo)
-        .allowing_speculation(ctx.allow_speculation);
+    let safety =
+        LoopSafety::new(unit.context, unit.layout, unit.function, accesses, outer, ctx.loop_, ctx.dominance, memo)
+            .allowing_speculation(ctx.allow_speculation);
     let sunk = if has_dedicated_exits(ctx) {
         sink::sink_region(unit, outer, ctx, mssa, aa, accesses, &mut flags, &safety)
     } else {
@@ -850,8 +851,9 @@ fn promotion_round(
     if !has_dedicated_exits(ctx) || flags.too_many_memory_accesses() {
         return (0, Vec::new());
     }
-    let safety = LoopSafety::new(unit.context, unit.layout, unit.function, accesses, outer, ctx.loop_, ctx.shape, memo)
-        .allowing_speculation(ctx.allow_speculation);
+    let safety =
+        LoopSafety::new(unit.context, unit.layout, unit.function, accesses, outer, ctx.loop_, ctx.dominance, memo)
+            .allowing_speculation(ctx.allow_speculation);
     let exits = promote::unique_exit_blocks(ctx);
     let mut candidates = 0;
     let mut promoted = Vec::new();
