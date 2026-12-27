@@ -176,7 +176,11 @@ pub fn hoisted(
     let mut index = places(&body.blocks);
     let predecessors = loops::predecessors(&graph);
     let (mut live_into, _, _) = liveness::live_into(body);
-    // The pin visits a loop before the loops inside it.
+    // DEVIATE POSTRALICM-INNER (owner arm64, exit 2027-03-27): the pin has the
+    // outermost loops alone on its worklist (MachineLICM.cpp#L420). A constant
+    // or reload that an outer loop cannot give up then runs on every trip of
+    // the inner one: m16 quicksort -O2 +6.2% instructions, no cell better.
+    // Outer loops first: what leaves one is not looked at again inside it.
     found.sort_by_key(|one| std::cmp::Reverse(one.body.len()));
     let mut out = body.clone();
     for one in &found {
@@ -451,6 +455,34 @@ mod tests {
         let out = run(&looping(vec![set(0x11, RegId::BX, 7)]));
         assert_eq!(sets(&out, 0x10), Vec::<RegId>::new(), "the loop no longer makes it");
         assert_eq!(sets(&out, 0), [RegId::BX], "the entry block does");
+    }
+
+    /// What only the inner loop leaves alone goes ahead of it
+    /// (POSTRALICM-INNER). The pin leaves it, looking at the outermost loops
+    /// alone: quicksort -O2 on m16 reloaded a slot on every inner trip, 10,614
+    /// instructions more.
+    #[test]
+    fn test_a_constant_the_outer_loop_overwrites_leaves_the_inner_one() {
+        let branch = |at: i64, to: i64| {
+            let what = Semantics { name: Some("jne".into()), target: Some(to), ..Semantics::new(Operation::Branch) };
+            Arc::new(Insn::new(at, Some((at, at + 1)), Some(what), vec![], vec![]))
+        };
+        let block =
+            |at: i64, insns: Vec<Arc<Insn>>, succ: Vec<i64>| LirBlock { succ: succ.into(), ..LirBlock::new(at, insns) };
+        let mut body = looping(vec![]);
+        let (entry, leave) = (body.blocks[0].clone(), body.blocks[2].clone());
+        body.blocks = vec![
+            entry,
+            block(0x10, vec![set(0x10, RegId::CX, 1)], vec![0x14]).into(),
+            block(0x14, vec![set(0x14, RegId::BX, 7), branch(0x15, 0x14)], vec![0x14, 0x18]).into(),
+            block(0x18, vec![set(0x18, RegId::BX, 9), branch(0x19, 0x10)], vec![0x10, 0x20]).into(),
+            leave,
+        ]
+        .into();
+        let out = run(&body);
+        assert_eq!(sets(&out, 0x14), Vec::<RegId>::new(), "the inner loop no longer makes it");
+        assert_eq!(sets(&out, 0x10), [RegId::BX], "the block before it does");
+        assert_eq!((sets(&out, 0), sets(&out, 0x18)), (vec![RegId::CX], vec![RegId::BX]));
     }
 
     /// A register the loop makes twice is not invariant (`RUClobbers`): the
