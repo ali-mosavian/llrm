@@ -251,6 +251,19 @@ impl Context {
         }
     }
 
+    /// Leaves no id of `other` to be given to something else here: its types
+    /// are the same ones here, where the ids both have agree, and the ids of
+    /// its constants are reserved.
+    pub fn level_with(
+        &self,
+        other: &Context,
+    ) {
+        if self.types.version().0 < other.types.version().0 && self.types.agrees(&other.types) {
+            self.types.append_from(&other.types);
+        }
+        self.reserve(other.constant_count());
+    }
+
     pub fn constant_count(&self) -> usize {
         self.constants.len()
     }

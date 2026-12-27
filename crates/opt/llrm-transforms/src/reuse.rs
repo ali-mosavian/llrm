@@ -99,8 +99,8 @@ struct Opened {
 }
 
 /// The runs over bodies as numbered between two passes that renumber. Every
-/// numbering of a compile has as many ids: one interned in any is reserved in
-/// the others, so that no two builds give one id to two new constants.
+/// numbering of a compile has as many ids: one interned in any is taken in the
+/// others, so that no two builds give one id to two new types or constants.
 struct Numbering {
     /// The last build joined, and the ids that name another constant in it.
     id: u64,
@@ -180,14 +180,14 @@ pub(crate) fn joined(context: &mut Context) -> Option<Rc<Runs>> {
     Some(runs)
 }
 
-/// Reserves in every other numbering the ids the one at `at` has.
+/// Takes up in every other numbering the ids the one at `at` has.
 fn levelled(
     held: &BTreeMap<usize, Numbering>,
     at: usize,
 ) {
-    let count = held[&at].context.constant_count();
+    let ahead = &held[&at].context;
     for (_, other) in held.iter().filter(|(one, _)| **one != at) {
-        other.context.reserve(count);
+        other.context.level_with(ahead);
     }
 }
 
