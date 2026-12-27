@@ -310,7 +310,7 @@ pub(super) fn instructions() -> Vec<Inst> {
     for (high, wide) in [(false, Arrangement::H8), (true, Arrangement::S4), (false, Arrangement::D2)] {
         out.push(Inst::VectorNarrow { high, by: Narrowing::Truncate, wide, rd: v(0), rn: v(1) });
     }
-    for (high, wide) in [(false, Arrangement::D2), (true, Arrangement::D2), (false, Arrangement::S4)] {
+    for (high, wide) in [(false, Arrangement::D2), (true, Arrangement::D2)] {
         out.push(Inst::VectorNarrow { high, by: Narrowing::Float, wide, rd: v(0), rn: v(1) });
         out.push(Inst::VectorFpWiden { high, wide, rd: v(0), rn: v(1) });
     }

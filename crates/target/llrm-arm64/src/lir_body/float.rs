@@ -834,7 +834,7 @@ fn forms() -> &'static HashMap<String, Form> {
             let narrow = narrow_name(wide, high);
             add(format!("XTN{narrow}"), Form::Narrow(Narrowing::Truncate, wide, high));
             add(format!("SHRN{narrow}_shift"), Form::Shrn(wide, high));
-            if wide != Arrangement::H8 {
+            if wide == Arrangement::D2 {
                 add(format!("FCVTN{narrow}"), Form::Narrow(Narrowing::Float, wide, high));
                 add(format!("FCVTL{narrow}"), Form::FpWiden(wide, high));
             }
