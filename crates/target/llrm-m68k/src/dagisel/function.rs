@@ -324,7 +324,7 @@ pub fn select_function_with(
         let mut built = build_block(module, function, &layout, &target, &arch, &convention, &mut info, block)
             .map_err(|why| why.0.to_owned())?;
         if let Some(frequencies) = &frequencies {
-            built.dag.set_divide_frequency(frequencies.relative_to_entry(block));
+            built.dag.set_block_frequency(frequencies.relative_to_entry(block));
         }
         // the blocks a `switch` lowering made (`CreateMachineBasicBlock`)
         // follow the block that made them, as x86's driver lays them

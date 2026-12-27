@@ -1446,10 +1446,6 @@ impl Tti for X86 {
         self.tuning.sink_spares_ranges
     }
 
-    fn divide_by_bytes(&self) -> bool {
-        self.tuning.divide_by_bytes
-    }
-
     fn stores_merge_in_backend(&self) -> bool {
         self.tuning.stores_merge_in_backend
     }
@@ -3242,10 +3238,14 @@ impl Tti for X86 {
         self.real_mode.is_some()
     }
 
-    /// DEVIATE LS1-LSR (owner x86-m16, exit 2026-12-31): real mode keeps every
-    /// formula of the first use in play. The pin's rule costs -Os bytes there.
-    fn lsr_visited_registers_lose(&self) -> bool {
-        self.real_mode.is_none()
+    /// DEVIATE LS1-LSR (owner x86-m16, exit 2027-03-31): real mode keeps every
+    /// formula of the first use in play in size-optimized code, where the pin's
+    /// rule costs bytes.
+    fn lsr_visited_registers_lose(
+        &self,
+        size: bool,
+    ) -> bool {
+        !size || self.real_mode.is_none()
     }
 
     /// Real mode forms a scaled index with an address-size prefix.

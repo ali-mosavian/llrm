@@ -945,6 +945,25 @@ fn a_cmpxchg_selects_the_cas_of_its_ordering_and_a_flag_from_the_compare() {
     }
 }
 
+/// A `cmpxchg` whose failure ordering is the stronger took the CAS of the
+/// success ordering alone: `monotonic acquire` was `CASW`, with
+/// no acquire on the failed load. The pin merges the two
+/// (`getMergedOrdering`).
+#[test]
+fn a_cmpxchg_takes_the_merged_ordering_of_success_and_failure() {
+    for (success, failure, cas) in [
+        ("monotonic", "acquire", "CASAW"),
+        ("release", "acquire", "CASALW"),
+        ("acquire", "seq_cst", "CASALW"),
+        ("release", "monotonic", "CASLW"),
+    ] {
+        let ir = format!(
+            "define i32 @f(ptr %p, i32 %a, i32 %b) {{\n  %r = cmpxchg ptr %p, i32 %a, i32 %b {success} {failure}\n  %o = extractvalue {{ i32, i1 }} %r, 0\n  ret i32 %o\n}}"
+        );
+        assert_eq!(selected(&ir).unwrap(), [[cas, "RET_ReallyLR"]], "{success} {failure}");
+    }
+}
+
 /// A `fence` was refused (no `ATOMIC_FENCE` node). The pin selects `DMB ishld`
 /// for an acquire fence, `DMB ish` for the others, and `MEMBARRIER` for a
 /// single-thread one.
