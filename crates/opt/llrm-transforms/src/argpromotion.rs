@@ -260,7 +260,7 @@ impl PromotionIndex {
         for (caller, _, _) in module.functions() {
             let Some(body) = self.bodies.get(&caller) else { continue };
             named.extend(body.named.iter().copied());
-            found.add(caller, body);
+            found.add(caller, &body.calls);
         }
         (direct_only_naming(module, &named), found)
     }
