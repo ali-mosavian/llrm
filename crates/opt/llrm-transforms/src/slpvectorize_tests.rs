@@ -1324,3 +1324,17 @@ fn a_bundle_stands_after_its_copyable_lanes() {
     assert!(place("and <4 x i32>") < place("store <4 x i32>"), "{text}");
     assert!(waits.contains("and <2 x i32>") && waits.contains("%m2 = and i32"), "{text}");
 }
+
+/// `m = s[0] - k; s[0] = k;` beside `s[1] - k`: the vector load stood at the
+/// last load, past the store, so `m` was `k - k`. Only the loads after the
+/// store were asked whether they touch it.
+#[test]
+fn no_load_moves_past_a_store_to_its_place() {
+    let text = run(include_str!("../tests/slp/load_before_store.ll"));
+    for name in ["same_place", "unknown_place"] {
+        let body = text.split(&format!("@{name}(")).nth(1).expect(name).split("\n}").next().expect("a body");
+        let load = body.find("= load").expect("a load");
+        let store = body.find("store double %k").expect("the store");
+        assert!(load < store, "{text}");
+    }
+}
