@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import external_flags  # noqa: E402
 
 PLUMBING = {"-S", "-c", "-emit-llvm", "-w"}
-PAIRS = {"-o", "-I", "-target", "-Xclang"}
+PAIRS = {"-o", "-I", "-idirafter", "-target", "-Xclang"}
 # Ours-only, SDCC has no counterpart or the same behaviour by construction.
 OURS_ONLY_SDCC = {
     "-fno-vectorize": "SDCC has no vectorizer", "-fno-slp-vectorize": "SDCC has no vectorizer",
