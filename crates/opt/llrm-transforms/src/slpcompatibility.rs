@@ -622,6 +622,11 @@ impl Scalars<'_, '_> {
             return None;
         }
         match opcode(main) {
+            // One operation in every lane is that operation: no constant is
+            // read.
+            Opcode::Binary(first) if insts.iter().all(|inst| binary_of(function, *inst) == Some(*first)) => {
+                Some(State { main, alternate: main })
+            }
             Opcode::Binary(first) => {
                 let mut sides = Sides { main: Side::new(*first), alternate: None };
                 for &inst in &insts {
