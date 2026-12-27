@@ -77,10 +77,10 @@ define void @double(ptr noalias %d, ptr noalias %a, ptr noalias %b) {
   %xb1 = load i32, ptr %b1, align 4
   %xb2 = load i32, ptr %b2, align 4
   %xb3 = load i32, ptr %b3, align 4
-  %r0 = add nsw i32 %xa0, %xb0
+  %r0 = add nsw i32 %xa0, %xa0
   %r1 = shl nsw i32 %xa1, 1
-  %r2 = add nsw i32 %xa2, %xb2
-  %r3 = add nsw i32 %xa3, %xb3
+  %r2 = add nsw i32 %xa2, %xa2
+  %r3 = add nsw i32 %xa3, %xa3
   store i32 %r0, ptr %d0, align 4
   store i32 %r1, ptr %d1, align 4
   store i32 %r2, ptr %d2, align 4

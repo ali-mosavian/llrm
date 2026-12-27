@@ -79,6 +79,7 @@ fn form_of(op: BinaryOp) -> Option<Forms> {
     EXCHANGED.iter().find(|(one, _)| *one == op).map(|(_, form)| *form)
 }
 
+/// `Instruction::isCommutative`.
 pub(crate) fn commutative(op: BinaryOp) -> bool {
     matches!(
         op,

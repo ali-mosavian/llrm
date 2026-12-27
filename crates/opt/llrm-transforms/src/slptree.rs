@@ -281,7 +281,6 @@ fn cast_kind_of(op: CastOp) -> Option<CastKind> {
     })
 }
 
-/// `Instruction::isCommutative`.
 impl Builder<'_, '_, '_> {
     fn context(&self) -> &Context {
         self.unit.context
