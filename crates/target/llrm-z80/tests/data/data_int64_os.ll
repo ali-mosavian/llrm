@@ -3,31 +3,31 @@ source_filename = "data_int64.c"
 target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"
 target triple = "msp430"
 
-@big = dso_local constant i64 17179869184, align 2
-@most = dso_local global i64 -1, align 2
-@neg = dso_local global i64 -5000000000, align 2
-@table = dso_local global [3 x i64] [i64 1099511627776, i64 -2, i64 77], align 2
+@big = dso_local constant i64 17179869184, align 1
+@most = dso_local global i64 -1, align 1
+@neg = dso_local global i64 -5000000000, align 1
+@table = dso_local global [3 x i64] [i64 1099511627776, i64 -2, i64 77], align 1
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  store i16 0, ptr %1, align 1
   call void @report(i32 noundef 16) #2
-  %2 = load i64, ptr @most, align 2, !tbaa !7
+  %2 = load i64, ptr @most, align 1, !tbaa !7
   %3 = lshr i64 %2, 60
   %4 = trunc i64 %3 to i32
   call void @report(i32 noundef %4) #2
-  %5 = load i64, ptr @neg, align 2, !tbaa !7
+  %5 = load i64, ptr @neg, align 1, !tbaa !7
   %6 = sdiv i64 %5, 1000000
   %7 = trunc i64 %6 to i32
   call void @report(i32 noundef %7) #2
-  %8 = load i64, ptr @table, align 2, !tbaa !7
+  %8 = load i64, ptr @table, align 1, !tbaa !7
   %9 = ashr i64 %8, 38
   %10 = trunc i64 %9 to i32
-  %11 = load i64, ptr getelementptr inbounds nuw (i8, ptr @table, i16 8), align 2, !tbaa !7
+  %11 = load i64, ptr getelementptr inbounds nuw (i8, ptr @table, i16 8), align 1, !tbaa !7
   %12 = trunc i64 %11 to i32
   %13 = add nsw i32 %10, %12
-  %14 = load i64, ptr getelementptr inbounds nuw (i8, ptr @table, i16 16), align 2, !tbaa !7
+  %14 = load i64, ptr getelementptr inbounds nuw (i8, ptr @table, i16 16), align 1, !tbaa !7
   %15 = trunc i64 %14 to i32
   %16 = add nsw i32 %13, %15
   call void @report(i32 noundef %16) #2

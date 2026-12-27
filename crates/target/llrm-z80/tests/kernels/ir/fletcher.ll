@@ -3,12 +3,12 @@ target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"
 target triple = "msp430"
 
 define dso_local i16 @fletcher(ptr noundef %0, i8 noundef zeroext %1) #0 {
-  %3 = alloca ptr, align 2
+  %3 = alloca ptr, align 1
   %4 = alloca i8, align 1
   %5 = alloca i8, align 1
   %6 = alloca i8, align 1
   %7 = alloca i8, align 1
-  store ptr %0, ptr %3, align 2, !tbaa !2
+  store ptr %0, ptr %3, align 1, !tbaa !2
   store i8 %1, ptr %4, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(i64 1, ptr %5) #2
   store i8 0, ptr %5, align 1, !tbaa !7
@@ -27,7 +27,7 @@ define dso_local i16 @fletcher(ptr noundef %0, i8 noundef zeroext %1) #0 {
   br i1 %13, label %14, label %52
 
 14:                                               ; preds = %8
-  %15 = load ptr, ptr %3, align 2, !tbaa !2
+  %15 = load ptr, ptr %3, align 1, !tbaa !2
   %16 = load i8, ptr %7, align 1, !tbaa !7
   %17 = zext i8 %16 to i16
   %18 = getelementptr inbounds nuw i8, ptr %15, i16 %17

@@ -373,12 +373,14 @@ link = []
 
 # Z80, as far as sdasz80 text: clang's msp430 is only the C front end (16-bit int and pointers, as SDCC; unsigned char), its
 # datalayout replaced by the Z80's. The patched clang's, as the 6502 rows'. A row stops at -S, which the tests assemble and link with sdasz80 and sdldz80.
+# An object asked to be aligned to N is in an area of its own (`_DATA4`), which the link must place: `-b _DATA4=ADDRESS`, a multiple of N,
+# as a comment in the text says; a `_BSS4` is cleared at start as `_BSS` is.
 [z80-sdcc]
 description = "z80"
 triple = "msp430"
 datalayout = "{datalayout:z80}"
 clang_env = "LLRM_CLANG_M68K"
-clang = ["-target", "msp430", "-funsigned-char", "-fpack-struct=1"]
+clang = ["-target", "msp430", "-funsigned-char"]
 llc = []
 llc_program = "llrm-z80-llc"
 llc_passes = false

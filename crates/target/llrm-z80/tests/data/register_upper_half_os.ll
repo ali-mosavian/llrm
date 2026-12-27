@@ -5,18 +5,18 @@ target triple = "msp430"
 
 ; Function Attrs: noinline nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  %2 = alloca i32, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  %2 = alloca i32, align 1
+  store i16 0, ptr %1, align 1
   call void @llvm.lifetime.start.p0(ptr %2) #3
-  store i32 0, ptr %2, align 2, !tbaa !7
+  store i32 0, ptr %2, align 1, !tbaa !7
   %3 = call i32 @descend(i32 noundef 2, ptr noundef %2) #4
   call void @report(i32 noundef %3) #4
-  %4 = load i32, ptr %2, align 2, !tbaa !7
+  %4 = load i32, ptr %2, align 1, !tbaa !7
   call void @report(i32 noundef %4) #4
   %5 = call i32 @descend(i32 noundef 10, ptr noundef %2) #4
   call void @report(i32 noundef %5) #4
-  %6 = load i32, ptr %2, align 2, !tbaa !7
+  %6 = load i32, ptr %2, align 1, !tbaa !7
   call void @report(i32 noundef %6) #4
   call void @llvm.lifetime.end.p0(ptr %2) #3
   ret i16 0
@@ -30,49 +30,49 @@ declare dso_local void @report(i32 noundef) #2
 
 ; Function Attrs: noinline nounwind optsize
 define internal i32 @descend(i32 noundef %0, ptr noundef %1) #0 {
-  %3 = alloca i32, align 2
-  %4 = alloca i32, align 2
-  %5 = alloca ptr, align 2
-  %6 = alloca i32, align 2
-  %7 = alloca i32, align 2
-  store i32 %0, ptr %4, align 2, !tbaa !7
-  store ptr %1, ptr %5, align 2, !tbaa !9
+  %3 = alloca i32, align 1
+  %4 = alloca i32, align 1
+  %5 = alloca ptr, align 1
+  %6 = alloca i32, align 1
+  %7 = alloca i32, align 1
+  store i32 %0, ptr %4, align 1, !tbaa !7
+  store ptr %1, ptr %5, align 1, !tbaa !9
   call void @llvm.lifetime.start.p0(ptr %6) #3
-  %8 = load i32, ptr %4, align 2, !tbaa !7
+  %8 = load i32, ptr %4, align 1, !tbaa !7
   %9 = mul nsw i32 %8, 2
-  store i32 %9, ptr %6, align 2, !tbaa !7
-  %10 = load i32, ptr %4, align 2, !tbaa !7
+  store i32 %9, ptr %6, align 1, !tbaa !7
+  %10 = load i32, ptr %4, align 1, !tbaa !7
   %11 = icmp eq i32 %10, 0
   br i1 %11, label %12, label %15
 
 12:                                               ; preds = %2
-  %13 = load ptr, ptr %5, align 2, !tbaa !9
-  %14 = load i32, ptr %13, align 2, !tbaa !7
-  store i32 %14, ptr %3, align 2
-  store i32 1, ptr %7, align 2
+  %13 = load ptr, ptr %5, align 1, !tbaa !9
+  %14 = load i32, ptr %13, align 1, !tbaa !7
+  store i32 %14, ptr %3, align 1
+  store i32 1, ptr %7, align 1
   br label %28
 
 15:                                               ; preds = %2
-  %16 = load i32, ptr %6, align 2, !tbaa !7
-  %17 = load ptr, ptr %5, align 2, !tbaa !9
-  %18 = load i32, ptr %17, align 2, !tbaa !7
+  %16 = load i32, ptr %6, align 1, !tbaa !7
+  %17 = load ptr, ptr %5, align 1, !tbaa !9
+  %18 = load i32, ptr %17, align 1, !tbaa !7
   %19 = add nsw i32 %18, %16
-  store i32 %19, ptr %17, align 2, !tbaa !7
-  %20 = load i32, ptr %4, align 2, !tbaa !7
-  %21 = load i32, ptr %4, align 2, !tbaa !7
+  store i32 %19, ptr %17, align 1, !tbaa !7
+  %20 = load i32, ptr %4, align 1, !tbaa !7
+  %21 = load i32, ptr %4, align 1, !tbaa !7
   %22 = sub nsw i32 %21, 1
-  %23 = load ptr, ptr %5, align 2, !tbaa !9
+  %23 = load ptr, ptr %5, align 1, !tbaa !9
   %24 = call i32 @descend(i32 noundef %22, ptr noundef %23) #4
   %25 = sub nsw i32 %20, %24
-  %26 = load i32, ptr %6, align 2, !tbaa !7
+  %26 = load i32, ptr %6, align 1, !tbaa !7
   %27 = add nsw i32 %25, %26
-  store i32 %27, ptr %3, align 2
-  store i32 1, ptr %7, align 2
+  store i32 %27, ptr %3, align 1
+  store i32 1, ptr %7, align 1
   br label %28
 
 28:                                               ; preds = %15, %12
   call void @llvm.lifetime.end.p0(ptr %6) #3
-  %29 = load i32, ptr %3, align 2
+  %29 = load i32, ptr %3, align 1
   ret i32 %29
 }
 

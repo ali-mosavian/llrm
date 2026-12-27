@@ -7,27 +7,27 @@ target triple = "msp430"
 
 ; Function Attrs: minsize nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  %2 = alloca i16, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  %2 = alloca i16, align 1
+  store i16 0, ptr %1, align 1
   call void @llvm.lifetime.start.p0(ptr %2) #3
-  store i16 0, ptr %2, align 2, !tbaa !7
+  store i16 0, ptr %2, align 1, !tbaa !7
   br label %3
 
 3:                                                ; preds = %8, %0
-  %4 = load i16, ptr %2, align 2, !tbaa !7
+  %4 = load i16, ptr %2, align 1, !tbaa !7
   %5 = icmp slt i16 %4, 4
   br i1 %5, label %6, label %11
 
 6:                                                ; preds = %3
-  %7 = load i16, ptr %2, align 2, !tbaa !7
+  %7 = load i16, ptr %2, align 1, !tbaa !7
   call void @release(i16 noundef signext %7) #4
   br label %8
 
 8:                                                ; preds = %6
-  %9 = load i16, ptr %2, align 2, !tbaa !7
+  %9 = load i16, ptr %2, align 1, !tbaa !7
   %10 = add nsw i16 %9, 1
-  store i16 %10, ptr %2, align 2, !tbaa !7
+  store i16 %10, ptr %2, align 1, !tbaa !7
   br label %3, !llvm.loop !9
 
 11:                                               ; preds = %3
@@ -40,17 +40,17 @@ declare void @llvm.lifetime.start.p0(ptr captures(none)) #1
 
 ; Function Attrs: minsize nounwind optsize
 define internal void @release(i16 noundef signext %0) #0 {
-  %2 = alloca i16, align 2
-  %3 = alloca i16, align 2
-  store i16 %0, ptr %2, align 2, !tbaa !7
+  %2 = alloca i16, align 1
+  %3 = alloca i16, align 1
+  store i16 %0, ptr %2, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(ptr %3) #3
-  %4 = load i16, ptr %2, align 2, !tbaa !7
+  %4 = load i16, ptr %2, align 1, !tbaa !7
   %5 = getelementptr inbounds [4 x i8], ptr @owner, i16 0, i16 %4
   %6 = load i8, ptr %5, align 1, !tbaa !11
   %7 = sext i8 %6 to i16
   %8 = sub nsw i16 %7, 1
-  store i16 %8, ptr %3, align 2, !tbaa !7
-  %9 = load i16, ptr %3, align 2, !tbaa !7
+  store i16 %8, ptr %3, align 1, !tbaa !7
+  %9 = load i16, ptr %3, align 1, !tbaa !7
   %10 = sext i16 %9 to i32
   call void @report(i32 noundef %10) #4
   call void @llvm.lifetime.end.p0(ptr %3) #3
