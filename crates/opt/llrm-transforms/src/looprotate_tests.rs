@@ -1170,3 +1170,41 @@ fn a_rotation_builds_no_dominator_tree() {
     assert_eq!(printed(&module).matches("label %b").count(), 16, "premise: 8 loops rotated: {}", printed(&module));
     assert!(built <= 2, "{built} trees built for 8 rotations");
 }
+
+/// What the header's own assume says of the first trip folds the copies after
+/// it (`AC->registerAssumption`, LoopRotationUtils.cpp:617): unregistered, the
+/// loop was entered behind a test that is never false, 15 bytes of a function
+/// at -Os.
+#[test]
+fn a_copied_assume_folds_the_test_copied_after_it() {
+    let mut module = parsed(
+        "declare void @llvm.assume(i1)
+
+define i16 @f(i16 %x, i16 %n) {
+b0:
+  br label %b1
+
+b1:
+  %i = phi i16 [ %x, %b0 ], [ %next, %b2 ]
+  %some = icmp ne i16 %i, 9
+  call void @llvm.assume(i1 %some)
+  %done = icmp eq i16 %i, 9
+  br i1 %done, label %b3, label %b2
+
+b2:
+  %m = mul i16 %i, 3
+  %next = add i16 %m, %n
+  br label %b1
+
+b3:
+  %r = phi i16 [ %i, %b1 ]
+  ret i16 %r
+}
+",
+    );
+    assert!(rotated(&mut module), "premise: rotated");
+    let text = printed(&module);
+    let entry = text.split_once("b0:").expect("b0").1.split_once("\n\n").expect("a block after").0;
+    assert!(entry.contains("@llvm.assume"), "premise: the assume was copied: {text}");
+    assert!(!entry.contains("icmp eq") && !entry.contains("br i1"), "{text}");
+}

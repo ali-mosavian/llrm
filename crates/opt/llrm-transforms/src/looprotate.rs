@@ -1046,6 +1046,11 @@ fn rotate_loop(
                 if declarations.contains(&inst) {
                     cloned_declarations.push((inst, copy));
                 }
+                if let Some(analyses) = &mut run.simplify
+                    && is_assume(run.context, run.globals, run.function, copy)
+                {
+                    analyses.register_assumption(run.context, run.globals, run.metadata, run.function, copy);
+                }
             }
         }
     }
@@ -1185,14 +1190,22 @@ fn assume_calls(
     lp.get_blocks()
         .iter()
         .flat_map(|&block| function.iter_block(block))
-        .filter(|&inst| {
-            llrm_mir::memory::callee(run.context, function, inst)
-                // A callee made after the pass manager's snapshot of the
-                // globals is not the `llvm.assume` declared with the module.
-                .and_then(|callee| run.globals.get(callee.0 as usize))
-                .is_some_and(|callee| callee.name.as_deref() == Some("llvm.assume"))
-        })
+        .filter(|&inst| is_assume(run.context, run.globals, function, inst))
         .collect()
+}
+
+/// Whether `inst` calls `llvm.assume`.
+fn is_assume(
+    context: &Context,
+    globals: &[GlobalValue],
+    function: &Function,
+    inst: InstId,
+) -> bool {
+    llrm_mir::memory::callee(context, function, inst)
+        // A callee made after the pass manager's snapshot of the globals is
+        // not the `llvm.assume` declared with the module.
+        .and_then(|callee| globals.get(callee.0 as usize))
+        .is_some_and(|callee| callee.name.as_deref() == Some("llvm.assume"))
 }
 
 /// `LoopRotate::processLoop`: whether the loop changed.
