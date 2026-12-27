@@ -10,8 +10,8 @@ bench/frames/frames	497	497	497	371
 bench/grep/grep	952	897	897	897
 bench/hanoi/hanoi	44	44	44	44
 bench/histo/histo	283	290	290	283
-bench/jpeg_fixed/jpeg_fixed	no:clang	no:clang	no:clang	no:clang
-bench/jpeg_single/jpeg_single	no:clang	no:clang	no:clang	no:clang
+bench/jpeg_fixed/jpeg_fixed	5716	5778	5778	5696
+bench/jpeg_single/jpeg_single	5360	5301	5369	5278
 bench/mandel/mandel	663	586	586	586
 bench/matmul/matmul	893	893	893	893
 bench/nbody/nbody	3400	3369	3369	3369
@@ -40,8 +40,8 @@ bench/sfm16_float_mul/sfm16_float_mul	5213	5256	5256	4958
 bench/sfm16_float_sub/sfm16_float_sub	5214	5257	5257	4959
 bench/shellsort/shellsort	392	392	392	392
 bench/sieve/sieve	252	252	252	252
-bench/stft_fixed/stft_fixed	no:clang	no:clang	no:clang	no:clang
-bench/stft_single/stft_single	no:clang	no:clang	no:clang	no:clang
+bench/stft_fixed/stft_fixed	3078	3076	3076	3078
+bench/stft_single/stft_single	2560	2559	2559	2560
 bench/switch/switch	873	873	873	687
 bench/tile/tile	197	197	197	197
 tests/run/c/arg_registers_abi	1862	1862	1862	1876
@@ -100,7 +100,7 @@ tests/run/c/idioms	1673	1662	1805	1653
 tests/run/c/initialized_then_escapes	147	147	147	147
 tests/run/c/inlined_tail_call_keeps_frame_stores	53	53	53	53
 tests/run/c/int64_division	1694	40	40	127
-tests/run/c/int64_divmod_edges	2953	3055	3055	2733
+tests/run/c/int64_divmod_edges	2953	2953	2953	2733
 tests/run/c/int_compared_with_float	482	482	482	482
 tests/run/c/known_loads_walks	1923	1969	1973	1769
 tests/run/c/licm_duplicate_phi_input	229	229	229	229
@@ -123,7 +123,7 @@ tests/run/c/loop_versioning	299	322	322	299
 tests/run/c/memmove_overlap	366	366	366	303
 tests/run/c/memory_expansion	22817	22787	22787	20012
 tests/run/c/mul_constants	5736	5736	5736	5736
-tests/run/c/mul_words_to_long	117	117	118	117
+tests/run/c/mul_words_to_long	117	117	117	117
 tests/run/c/object_extent_loop	1108	1108	1108	1113
 tests/run/c/object_extent_loop_f32	556	556	556	556
 tests/run/c/old_style_extra_args	266	266	266	266
