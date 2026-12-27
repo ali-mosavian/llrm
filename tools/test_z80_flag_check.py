@@ -1,7 +1,7 @@
 import z80_flag_check as z
 
 # The command line of a z80 corpus cell: CLANG_FLAGS (run.py) plus the program's -f flags; and the four SDCC variants (z80-abf-lci.py).
-OURS = ["-O2", "-target", "msp430", "-fsigned-char", "-fpack-struct=1", "-fno-vectorize", "-fno-slp-vectorize", "-Xclang", "-disable-llvm-passes",
+OURS = ["-O2", "-target", "msp430", "-fsigned-char", "-fno-vectorize", "-fno-slp-vectorize", "-Xclang", "-disable-llvm-passes",
         "-Xclang", "-disable-O0-optnone", "-fomit-frame-pointer", "-fno-stack-protector", "-fno-asynchronous-unwind-tables", "-S", "-emit-llvm"]
 VARIANTS = [["--fsigned-char", "--opt-code-size"], ["--fsigned-char", "--opt-code-size", "--max-allocs-per-node", "200000"],
             ["--fsigned-char", "--opt-code-speed"], ["--fsigned-char", "--opt-code-speed", "--max-allocs-per-node", "200000"]]
@@ -32,7 +32,7 @@ def test_a_variant_needs_exactly_one_goal():
     assert z.sdcc_mismatch(OURS, ["--fsigned-char", "--opt-code-size", "--opt-code-speed"])
 
 
-GCC = ["-O2", "-fsigned-char", "-fpack-struct=1", "-fno-tree-loop-distribute-patterns", "-w", "-std=gnu17"]
+GCC = ["-O2", "-fsigned-char", "-fno-tree-loop-distribute-patterns", "-w", "-std=gnu17"]
 
 
 def test_gcc_gets_the_programs_f_flags_too():
@@ -41,7 +41,7 @@ def test_gcc_gets_the_programs_f_flags_too():
     assert "program flags" in z.gcc_mismatch(ours, GCC)
     assert "level" in z.gcc_mismatch(OURS, ["-Os"] + GCC[1:])
 
-    assert "program flags" in z.gcc_mismatch(OURS, ["-O2", "-fno-ipa-cp", "-fsigned-char", "-fpack-struct=1"])
+    assert "program flags" in z.gcc_mismatch(OURS, ["-O2", "-fno-ipa-cp", "-fsigned-char"])
 
 
 FIVE = ["sfm16_float", "sfm16_float_add", "sfm16_float_sub", "sfm16_float_mul", "sfm16_float_div"]

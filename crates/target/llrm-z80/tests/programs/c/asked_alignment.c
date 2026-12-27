@@ -11,6 +11,12 @@ __attribute__((aligned(2))) char bss2[3];
 const char odd3[3] = {1};
 __attribute__((aligned(256))) const char page[5] = {1};
 
+// asked for on a member, which `-fpack-struct=1` ignored
+struct {
+    char before;
+    __attribute__((aligned(4))) char inside[5];
+} member[2];
+
 // volatile: the address as it is, not what the compiler knows of it
 static volatile unsigned seen;
 __attribute__((noinline)) static unsigned low(const volatile void *p, unsigned mask)
@@ -64,6 +70,7 @@ int main(void)
     report(low(bss8, 7));
     report(low(bss2, 1));
     report(low(page, 255));
+    report(low(member[0].inside, 3) | low(member[1].inside, 3));
     report(locals(3, 1));
     report(by_value(1, one, 2, two));
     // the bytes are where the addresses are, and zeros are cleared
