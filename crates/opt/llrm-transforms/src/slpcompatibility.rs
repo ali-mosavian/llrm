@@ -687,15 +687,14 @@ impl Scalars<'_, '_> {
                 self.same_compare(&insts, lanes, of, |_| false)
             }
             Opcode::Call(_) if !self.intrinsic(main).is_some_and(is_trivially_vectorizable) => None,
-            _ => {
-                if !insts.iter().all(|inst| self.same_other(main, *inst)) {
-                    return None;
-                }
+            _ if !insts.iter().all(|inst| self.same_other(main, *inst)) => None,
+            Opcode::Call(_) => {
                 // `fma` and `fmuladd` make one vector `fma`.
                 let fused = insts.iter().copied().find(|inst| self.intrinsic(*inst) == Some(Intrinsic::Fma));
                 let main = fused.unwrap_or(main);
                 Some(State { main, alternate: main })
             }
+            _ => Some(State { main, alternate: main }),
         }
     }
 }

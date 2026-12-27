@@ -121,6 +121,14 @@ impl Scalars<'_, '_> {
         operands.iter().copied().filter(|operand| !matches!(operand, Operand::Block(_))).collect()
     }
 
+    fn arity(
+        &self,
+        inst: InstId,
+    ) -> usize {
+        let operands = &self.function.instruction(inst).operands;
+        operands.iter().filter(|operand| !matches!(operand, Operand::Block(_))).count()
+    }
+
     /// `isCommutative`.
     fn commutative(
         &self,
@@ -234,10 +242,9 @@ impl Scalars<'_, '_> {
             if selects(x, y) || selects(y, x) {
                 return SAME_OPCODE;
             }
-            let mut ops = main_alt.to_vec();
-            ops.extend([a, b]);
+            let ops = [main_alt, &[a, b]].concat();
             if let Some(alternate) = self.same_opcode(&ops).map(|state| state.alternates()) {
-                let arity = |value| self.inst_of(value).map(|inst| self.operands(inst).len());
+                let arity = |value| self.inst_of(value).map(|inst| self.arity(inst));
                 let main = ops.iter().find_map(|value| arity(*value)).expect("an instruction");
                 if (main <= 2 || !main_alt.is_empty() || !alternate)
                     && ops.iter().all(|value| self.poison(*value) || arity(*value) == Some(main))

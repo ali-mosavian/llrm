@@ -790,25 +790,19 @@ impl Builder<'_, '_, '_, '_> {
         let mut columns: Vec<Vec<Operand>> = vec![Vec::new(); arity];
         // `getOperands`: a copyable lane is the value and the operation's
         // identity; another has the operands of the bundle's operation.
-        let operands_of = |lane: usize, inst: InstId| -> Vec<Operand> {
-            match copyable.identity.filter(|_| copyable.lanes.contains(&lane)) {
+        let lanes = insts.iter().enumerate();
+        let operands: Vec<Vec<Operand>> = lanes
+            .map(|(lane, &inst)| match copyable.identity.filter(|_| copyable.lanes.contains(&lane)) {
                 Some(identity) => vec![result_of(self.function, inst), Operand::Constant(identity)],
                 None => operands_as(self.context(), self.function, inst, kind),
-            }
-        };
+            })
+            .collect();
         let pairs: Option<Vec<[Operand; 2]>> = swappable.then(|| {
-            let pairs: Vec<[Operand; 2]> = insts
-                .iter()
-                .enumerate()
-                .map(|(lane, inst)| {
-                    let operands = operands_of(lane, *inst);
-                    [operands[skip], operands[skip + 1]]
-                })
-                .collect();
+            let pairs: Vec<[Operand; 2]> =
+                operands.iter().map(|operands| [operands[skip], operands[skip + 1]]).collect();
             self.reorder(&pairs)
         });
-        for (lane, inst) in insts.iter().enumerate() {
-            let operands = &operands_of(lane, *inst);
+        for (lane, operands) in operands.iter().enumerate() {
             for at in 0..arity {
                 let operand = match (&pairs, at.checked_sub(skip)) {
                     (Some(pairs), Some(slot @ (0 | 1))) => pairs[lane][slot],
@@ -1432,15 +1426,12 @@ pub(crate) fn try_window(
     }
     let mut entries = builder.entries;
     share_gathers(&mut entries);
-    let mut tree = Tree { entries, block, waits: Vec::new(), reduction: None, kept: Default::default() };
-    if !tree.order(&dependences) {
-        llrm_support::debug!("slp", "tree: not schedulable");
-        return None;
-    }
+    let tree = Tree { entries, block, waits: Vec::new(), reduction: None, kept: Default::default() };
     let (tree, cost) = trim_non_profitable(unit, function, tree, align, tti, scaler)?;
     llrm_support::debug!("slp", "tree of {} entries x{}: cost {cost}", tree.entries.len(), stores.len());
     let made = made_of(&tree);
-    (cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost)).then_some(tree)
+    let pays = cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost);
+    if pays { scheduled(tree, &dependences) } else { None }
 }
 
 /// `tryToVectorizeList` for phis: the tree whose root is the vector phi of
@@ -1837,14 +1828,18 @@ pub(crate) fn try_reduction(
         return None;
     }
     let tree = Tree { entries, block, waits: Vec::new(), reduction: Some(info.clone()), kept: Default::default() };
-    let (mut tree, total) = trim_non_profitable(unit, function, tree, 0, tti, scaler)?;
-    // Scheduling is of the tree that stays: the trimmed subtrees are scalars.
-    if !tree.order(&dependences) {
-        llrm_support::debug!("slp", "reduction tree x{}: not schedulable", values.len());
-        return None;
-    }
+    let (tree, total) = trim_non_profitable(unit, function, tree, 0, tti, scaler)?;
     llrm_support::debug!("slp", "reduction tree of {} entries x{}: cost {total}", tree.entries.len() - 1, values.len());
-    (total < -COST_THRESHOLD).then_some(tree)
+    if total < -COST_THRESHOLD { scheduled(tree, &dependences) } else { None }
+}
+
+/// `tree`, which pays, where it can be scheduled. Asked last, of the tree that
+/// stays: the trimmed subtrees are scalars, and most trees do not pay.
+fn scheduled(
+    mut tree: Tree,
+    dependences: &Dependences,
+) -> Option<Tree> {
+    tree.order(dependences).then_some(tree)
 }
 
 /// `tree` with the chain's leftovers set (the window is known only once the
@@ -1898,7 +1893,7 @@ impl ListRoot {
 fn profitable(
     unit: &MemUnit,
     dependences: &Dependences,
-    mut tree: Tree,
+    tree: Tree,
     root: ListRoot,
     tti: &dyn Tti,
     scaler: &Scaler,
@@ -1907,10 +1902,6 @@ fn profitable(
     let lanes = tree.entries[0].lanes.len();
     if tiny_and_not_fully_vectorizable(&tree) {
         llrm_support::debug!("slp", "{root:?} tree x{lanes}: tiny");
-        return None;
-    }
-    if !tree.order(dependences) {
-        llrm_support::debug!("slp", "{root:?} tree x{lanes}: not schedulable");
         return None;
     }
     let (tree, made, cost) = if root.trims() {
@@ -1923,7 +1914,8 @@ fn profitable(
         (tree, made, cost)
     };
     llrm_support::debug!("slp", "{root:?} tree of {} entries x{lanes}: cost {cost}", tree.entries.len());
-    (cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost)).then_some(tree)
+    let pays = cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost);
+    if pays { scheduled(tree, dependences) } else { None }
 }
 
 /// The entries made under each entry, itself not counted.
