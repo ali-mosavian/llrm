@@ -51,8 +51,6 @@ post_ra_tail_duplicate  1    1
 # DEVIATE TL4 (owner x87, exit 2027-03-24, checked 2026-12-24; row M32-OS-DISPATCH-FACTORED): see
 # TimingTable::skip_computed_goto_copies_at_size. At -Os bytes decide.
 skip_computed_goto_copies_at_size 1    1
-# As the pin: see TimingTable::register_inline_frees_frame_at_size.
-register_inline_frees_frame_at_size 1 1
 # DEVIATE TAILDUP-HOT (owner x86-m32): gcc copies up to 8 instructions where it optimises for speed. Stated cost:
 # x_jpeg_fixed/x_jpeg_single -O2 +32 B at 0 clk (a cold error tail in a loop; static frequency cannot tell); a QB module -O2 .text +224 B (voice +96 B, +10 movs). Exit: see
 # HotTailDup (llrm-codegen jumps/placement.rs).

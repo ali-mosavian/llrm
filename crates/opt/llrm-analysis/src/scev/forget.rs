@@ -8,10 +8,13 @@
 
 use llrm_mir::dense::IdSet;
 use llrm_mir::hash::HashSet;
-use llrm_mir::module::{BlockId, InstId, Operand};
+use llrm_mir::module::{BlockId, InstId, Operand, ValueDef};
 
 use super::expr::Scev;
 use super::{Cx, ScalarEvolution};
+
+#[cfg(test)]
+thread_local! { static VISITED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
 impl ScalarEvolution {
     // https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Analysis/ScalarEvolution.cpp#L15605
@@ -144,10 +147,9 @@ impl ScalarEvolution {
             self.kept_past_operand
                 .extend(touched.operands_changed.iter().filter(|v| !touched.values_removed.contains(v)));
         }
-        for v in touched.operands_changed.iter().filter(|_| !keep_counts) {
-            if !touched.values_removed.contains(&v) {
-                self.forget_value(cx, Operand::Value(v));
-            }
+        if !keep_counts {
+            let changed = touched.operands_changed.iter().filter(|v| !touched.values_removed.contains(v));
+            self.forget_values(cx, changed.map(Operand::Value));
         }
         // The count of a loop reads its blocks, and its parents' count its
         // subloops.
@@ -190,6 +192,8 @@ impl ScalarEvolution {
         to_forget: &mut Vec<Scev>,
     ) {
         while let Some(i) = worklist.pop() {
+            #[cfg(test)]
+            VISITED.set(VISITED.get() + 1);
             let Some(result) = cx.function.instruction(i).result else { continue };
             if !self.is_value_scevable(cx, Operand::Value(result)) {
                 continue;
@@ -244,13 +248,28 @@ impl ScalarEvolution {
         cx: &Cx,
         v: Operand,
     ) {
-        let Operand::Value(value) = v else { return };
-        let llrm_mir::module::ValueDef::Instruction(i) = cx.function.value(value).def else { return };
-        // Drop information about expressions based on loop-header PHIs.
+        self.forget_values(cx, [v]);
+    }
+
+    // https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Analysis/ScalarEvolution.cpp#L8729
+    /// `forgetValues`: [`Self::forget_value`] of each, in one walk.
+    pub fn forget_values(
+        &mut self,
+        cx: &Cx,
+        values: impl IntoIterator<Item = Operand>,
+    ) {
         let mut visited: IdSet<InstId> = IdSet::new();
-        visited.insert(i);
+        let mut worklist = Vec::new();
+        for v in values {
+            if let Operand::Value(value) = v
+                && let ValueDef::Instruction(i) = cx.function.value(value).def
+                && visited.insert(i)
+            {
+                worklist.push(i);
+            }
+        }
         let mut to_forget = Vec::new();
-        self.visit_and_clear_users(cx, vec![i], &mut visited, &mut to_forget);
+        self.visit_and_clear_users(cx, worklist, &mut visited, &mut to_forget);
         self.forget_memoized_results(&to_forget);
     }
 
@@ -329,5 +348,54 @@ impl ScalarEvolution {
             .get(&s)
             .map(|values| values.iter().map(|id| Operand::Value(*id)).collect())
             .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use llrm_mir::datalayout::DataLayout;
+    use llrm_mir::domtree::DomTree;
+    use llrm_mir::loopinfo::LoopInfo;
+    use llrm_mir::touched::Touched;
+    use llrm_mir::valuetracking::AssumptionCache;
+
+    use super::*;
+
+    /// The values an edit changed were forgotten one by one, each with all
+    /// computed from it: 1,450 walks of 827 instructions each after a nest was
+    /// unrolled, 133 M of a compile's 1,523 M instructions, where the pin's
+    /// `forgetValues` makes one walk.
+    #[test]
+    fn values_changed_together_are_forgotten_in_one_walk() {
+        let mut text = String::from("define i16 @f(i16 %v0) {\nentry:\n");
+        for at in 1..=16 {
+            text += &format!("  %v{at} = add i16 %v{}, {at}\n", at - 1);
+        }
+        let module = llrm_mir::parse::module(&(text + "  ret i16 %v16\n}\n")).expect("a module");
+        let (_, _, function) = module.functions().next().expect("a function");
+        let (layout, tree) = (DataLayout::default(), DomTree::of(function));
+        let loops = LoopInfo::analyze(function, || &tree);
+        let cx = Cx {
+            context: &module.context,
+            globals: &module.globals,
+            metadata: &module.metadata,
+            function,
+            layout: &layout,
+            loops: &loops,
+            tree: &tree,
+            assumptions: &AssumptionCache::new(&module, function),
+        };
+        let mut se = ScalarEvolution::new();
+        let mut touched = Touched::default();
+        for value in function.walk().filter_map(|(_, inst)| function.instruction(inst).result) {
+            se.get_scev(&cx, Operand::Value(value));
+            touched.operands_changed.insert(value);
+        }
+        assert_eq!(touched.operands_changed.iter().count(), 16, "premise: a chain of 16");
+        VISITED.set(0);
+        se.forget_touched(&cx, &touched);
+        assert!(touched.operands_changed.iter().all(|value| !se.value_expr_map.contains_key(&value)));
+        // Each, and the `ret` that reads the last.
+        assert_eq!(VISITED.get(), 17);
     }
 }
