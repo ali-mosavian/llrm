@@ -824,7 +824,7 @@ pub fn flags_dead_after(
     dead_out: impl FnOnce() -> bool,
 ) -> bool {
     use crate::backend::precse::{Flags, flags_after};
-    match flags_after(regs, bits, insns, index, false) {
+    match flags_after(regs, bits, &insns[index], &insns[index + 1..], false) {
         Flags::Read => false,
         Flags::Dead => true,
         Flags::Out => dead_out(),
