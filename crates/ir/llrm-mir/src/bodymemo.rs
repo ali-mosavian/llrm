@@ -3,12 +3,27 @@
 
 use std::cell::RefCell;
 
-use crate::context::ConstantId;
-use crate::module::Mark;
+use crate::context::{ConstantId, Context};
+use crate::module::{Function, Mark};
 
-/// The state of a body an answer is of: its log, and the personality, which is
-/// written past the log.
-pub(crate) type BodyState = (Mark, Option<ConstantId>);
+/// The state of a body an answer is of: its log, and what changes what the body
+/// reads as without an entry in it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct BodyState {
+    mark: Mark,
+    personality: Option<ConstantId>,
+    /// The constants keep their ids when the globals they name are renumbered.
+    renumbered: usize,
+}
+
+impl BodyState {
+    pub(crate) fn of(
+        context: &Context,
+        function: &Function,
+    ) -> Self {
+        Self { mark: function.mark(), personality: function.personality, renumbered: context.renumbered() }
+    }
+}
 
 /// An answer and the state it is of. Not part of what a function is: a copy
 /// starts with none and two functions compare equal whatever they hold.

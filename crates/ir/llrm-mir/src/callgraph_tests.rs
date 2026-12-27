@@ -270,6 +270,9 @@ define void @two(ptr %p) {
     assert_eq!(asked(&module), (names(&["other"]), 1), "one body was edited");
     module.function_mut("two").expect("@two").1.personality = Some(leaf);
     assert_eq!(asked(&module), (names(&["leaf", "other"]), 1), "a personality is written past the log");
+    let leaf = module.named("leaf").expect("@leaf");
+    module.context.renumber_globals(&|_| Some(leaf));
+    assert_eq!(asked(&module), (names(&["leaf"]), 4), "no body logs that the globals were renumbered");
 }
 
 /// Kept recursion is that of the module as it is after a cycle is broken, one

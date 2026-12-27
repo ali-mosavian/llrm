@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use crate::bodymemo::BodyState;
 use crate::context::{ConstantExpr, ConstantKind, Context, GlobalId};
 use crate::memory;
 use crate::module::{Function, GlobalKind, InstId, Linkage, Mark, MetadataOperand, Module, Operand};
@@ -526,7 +527,7 @@ pub fn named_by(
     let named = function
         .named
         .get(
-            (function.mark(), function.personality),
+            BodyState::of(context, function),
             || {
                 NAME_READS.with(|reads| reads.set(reads.get() + 1));
                 Arc::new(read())
