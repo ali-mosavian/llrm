@@ -52,6 +52,7 @@ PER_FUNCTION = ("function_clones", "function_forks", "machinings", "selections",
 # The gate's N per axis, but nest 32 and unrolled 16 (their steps change regime between N=16 and 32, N=8 and 16: the readings below read 8x jumps, not
 # slopes, #2260), and `branches` larger: its steps are small at the gate's 32 (analysis bounded is 1 Minstr there), and #1771 made
 # `analysis bounded` quadratic in it (108 -> 982 Minstr from N=256 to 512) unseen by a size where the step is under the floor.
+# joins, fjoins, live and equal start past a switch: fjoins `dag legalize` reads x8.3 from N=64 to 128 and `lir floatalloc`'s x2.5 per doubling shows only from 256.
 SIZES = {**scaling_gate.SIZES, "branches": 256, "nest": 32, "unrolled": 16, "joins": 256, "fjoins": 256, "live": 128, "equal": 4096}
 AXES = tuple(SIZES)
 
