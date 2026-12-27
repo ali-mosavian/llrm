@@ -520,7 +520,6 @@ impl llrm_mir::passes::FunctionPass for AsksWhatIndVarsDoes {
         analyses: &mut Analyses,
     ) -> llrm_mir::passes::PreservedAnalyses {
         analyses.get::<llrm_analysis::manager::Registers>(unit.context, unit.layout, unit.function);
-        analyses.get::<cfg::Shape>(unit.context, unit.layout, unit.function);
         llrm_mir::passes::PreservedAnalyses::all()
     }
 }
@@ -1165,10 +1164,10 @@ fn sunk_nested(sinks: bool) -> (String, String) {
 
 /// Compile time: every run built the body's whole loop list again
 /// (`cfg::natural`, 308 M Ir over 534 runs on memexp -O2, one run for each of
-/// a function's 403 loops) though it keeps the tree and loops. Two runs over
-/// a function derive its shape once.
+/// a function's 403 loops) to sink from the one loop it ran for. The manager's
+/// `LoopInfo` says what the sinks ask: no run derives a shape.
 #[test]
-fn test_two_runs_over_a_function_derive_its_shape_once() {
+fn test_a_run_derives_no_shape() {
     let mut module = parsed(
         "define i16 @f(i16 %n) {
 b0:
@@ -1190,7 +1189,7 @@ out:
     manager.add(IndVars { lftr: true, size: false });
     manager.add(IndVars { lftr: true, size: false });
     manager.run_module(&mut module, std::rc::Rc::new(llrm_mir::target::Neutral)).unwrap();
-    assert_eq!(llrm_analysis::cfg::shapes_derived() - before, 1, "the shape was derived again");
+    assert_eq!(llrm_analysis::cfg::shapes_derived() - before, 0, "a shape was derived");
 }
 
 /// A run built a tree, loops and assumption cache of its own though the

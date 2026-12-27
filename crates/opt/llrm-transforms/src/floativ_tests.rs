@@ -57,3 +57,29 @@ fn a_float_bound_past_its_mantissa_stays_a_float() {
     let (changed, after) = converted(&text);
     assert!(!changed, "{after}");
 }
+
+/// A run for one loop of a loop pass manager converts that loop's counter, as
+/// the pin's `rewriteNonIntegerIVs(L)`: it read every loop of the function on
+/// each run.
+#[test]
+fn a_run_for_one_loop_leaves_the_others() {
+    let second = "exit:
+  br label %again
+again:
+  %y = phi double [ 0.0, %exit ], [ %m, %again ]
+  %b = phi double [ %a, %exit ], [ %d, %again ]
+  %d = fadd double %b, %y
+  %m = fadd double %y, 1.0
+  %e = fcmp olt double %m, 50.0
+  br i1 %e, label %again, label %out
+out:
+  ret double %d
+}
+";
+    let text = COUNTED.replace("exit:\n  ret double %a\n}\n", second);
+    assert_eq!(converted(&text).1.matches("icmp slt i32").count(), 2, "premise: both convert");
+    let _scope = crate::loopfilter::only(&[llrm_mir::module::BlockId(1)]);
+    let (changed, after) = converted(&text);
+    assert!(changed, "{after}");
+    assert_eq!((after.matches("icmp slt i32").count(), after.matches("fcmp").count()), (1, 1), "{after}");
+}
