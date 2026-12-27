@@ -494,7 +494,7 @@ fn variant(inst: &Inst) -> &'static str {
 /// The variants after frame lowering, which the body is never made from.
 const AFTER_FRAME: [&str; 3] = ["Mark", "Label", "Cfi"];
 
-const ALL: [&str; 83] = [
+const ALL: [&str; 84] = [
     "Mark",
     "Label",
     "Cfi",
