@@ -1147,6 +1147,13 @@ pub trait Tti {
         false
     }
 
+    /// How many instructions a vector instruction counts for more than one, in
+    /// a price of code size: `CostKind::CodeSize` counts instructions, and a
+    /// target may encode a vector one in more bytes than a scalar one.
+    fn vector_size_excess(&self) -> i64 {
+        0
+    }
+
     /// Whether `ISD::FMA` is legal, so `getIntrinsicInstrCost` of `fmuladd`
     /// is one fused operation; else it is the `fmul` plus the `fadd`
     /// (BasicTTIImpl.h L2835). The x86 baseline has no FMA.

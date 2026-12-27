@@ -1992,6 +1992,13 @@ impl Tti for X86 {
         self.vector_values()
     }
 
+    /// DEVIATE SLP-X86-BYTES (owner x86-m16, exit 2027-03-31; the pin counts
+    /// instructions): an SSE2 instruction is 4 or 5 bytes and often needs a
+    /// copy of its first operand, 3 more; a scalar one is 2 or 3 bytes.
+    fn vector_size_excess(&self) -> i64 {
+        i64::from(self.vector_values())
+    }
+
     /// `getRegisterBitWidth(RGK_FixedWidthVector)` of an SSE2 target: one XMM
     /// register. Only where the 128-bit integer vectors are taken
     /// (`vector_values`): the others stay scalar and read 0.

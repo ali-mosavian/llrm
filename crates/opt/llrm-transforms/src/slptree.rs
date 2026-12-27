@@ -2521,7 +2521,9 @@ fn entry_costs(
             entry.operands
         );
         let at_entry = at;
-        let mut here = (priced * scale, 0i64);
+        let excess =
+            if kind == CostKind::CodeSize && entry.kind != Kind::Gather { tti.vector_size_excess() } else { 0 };
+        let mut here = ((priced + excess) * scale, 0i64);
         // The lanes some user outside the tree reads are extracted.
         if !matches!(
             entry.kind,

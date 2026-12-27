@@ -1338,3 +1338,43 @@ fn no_load_moves_past_a_store_to_its_place() {
         assert!(load < store, "{text}");
     }
 }
+
+/// Two loaded, added and stored `i32` were one vector at x86-64 -Os: three
+/// instructions for six, as `CostKind::CodeSize` counts, but 16 bytes for 16
+/// and 16 more of constant. The BASIC runtime was 14 B larger. Four `i32`
+/// moved are still one vector, and so is the pair at -O2.
+#[test]
+fn an_x86_64_vector_that_saves_no_byte_is_not_made_at_os() {
+    let made = |lanes: usize, add: bool, attribute: &str| {
+        let mut body = String::new();
+        for at in 0..lanes {
+            let offset = 4 * at;
+            body.push_str(&format!(
+                "  %s{at} = getelementptr inbounds i8, ptr %s, i64 {offset}\n  %a{at} = load i32, ptr %s{at}, align 4\n"
+            ));
+        }
+        for at in 0..lanes {
+            let value = if add { format!("%x{at}") } else { format!("%a{at}") };
+            if add {
+                body.push_str(&format!("  {value} = add i32 %a{at}, 7\n"));
+            }
+            let offset = 4 * at;
+            body.push_str(&format!(
+                "  %d{at} = getelementptr inbounds i8, ptr %d, i64 {offset}\n  store i32 {value}, ptr %d{at}, align 4\n"
+            ));
+        }
+        let mut module =
+            parsed(&format!("define void @f(ptr noalias %d, ptr noalias %s) {attribute} {{\n{body}  ret void\n}}\n"));
+        let mut manager = llrm_mir::passes::PassManager::default();
+        manager.add(SlpVectorize);
+        let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap();
+        manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
+        crate::testing::printed(&module)
+    };
+    let pair = made(2, true, "optsize");
+    assert!(!pair.contains("<2 x i32>"), "{pair}");
+    let speed = made(2, true, "");
+    assert!(speed.contains("store <2 x i32>"), "{speed}");
+    let four = made(4, false, "optsize");
+    assert!(four.contains("store <4 x i32>"), "{four}");
+}
