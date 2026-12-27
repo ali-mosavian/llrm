@@ -533,18 +533,13 @@ impl llrm_target::Target for M16 {
 
 #[cfg(test)]
 mod tests {
-    /// A value confined to bx, si, di (a word address) was counted against
-    /// all of GR32's registers (limit 12), so the MachineLICM gate kept a
-    /// loop-invariant `lea` in bintree -O1's loop (+6,579 clk). Its class holds
-    /// the three allocatable address registers: limit 8 - bp's 2 = 6. The
-    /// class named ebx, esi, edi, while the pressure model asks with a word
-    /// value's names, so such a value fell to GR16 (limit 16).
+    /// A value confined to bx, si, di is counted in the pin's own class and
+    /// sets: a set of m16's own for the address registers (ADDR16) grew O1-O3
+    /// code and saved no clocks.
     #[test]
-    fn test_address_registers_are_their_own_pressure_class() {
-        let class = PRESSURE.class_holding(&["bx", "si", "di"]).unwrap();
-        assert_eq!(class.name, "ADDR16");
-        let set = PRESSURE.sets.iter().position(|one| one.largest == "ADDR16").unwrap();
-        assert_eq!(M16::pressure_limit(set), 6);
+    fn test_address_registers_count_in_the_pins_pressure_sets() {
+        assert_eq!(PRESSURE.sets.len(), 36, "the sets of the pin's PressureNameTable");
+        assert_eq!(PRESSURE.class_holding(&["bx", "si", "di"]).unwrap().name, "GR16");
     }
 
     /// `object()` and the runtime tables are parsed once and kept; each must
@@ -745,7 +740,6 @@ mod tuning_tests {
             "the compiler reads the judge's row"
         );
         assert_eq!(table.speed_milliclocks_per_byte, 500, "policy: user 2026-10-31, 1 clk = 2 B");
-        assert!(table.divide_by_bytes, "DEVIATE SD446: m16 weighs the bytes of a divide by a constant");
         assert_eq!((table.unroll_threshold, table.unroll_max_percent_threshold_boost), (Some(0), Some(100)));
         assert_eq!(table.unroll_partial_threshold, Some(0));
         assert_eq!(table.x87_stack_slots, Some(8));
@@ -806,7 +800,6 @@ mod tuning_tests {
                 max_stores_per_memmove_opt_size: 4,
                 size_milliclocks_per_byte: 0,
                 fills_pattern_at_speed: false,
-                divide_by_bytes: false,
                 // The pin's value: m16 sets it (DEVIATE LFTR1, `target.rs`).
                 lftr_any_stride: false,
                 imul_at_size: false,

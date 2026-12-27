@@ -3258,6 +3258,19 @@ fn tail_call_listing(
     llrm_codegen::backend::masm::text(&built).unwrap()
 }
 
+/// The allocation order was the file's whatever the convention kept: a Win64
+/// function pushed and popped RSI and RDI, which Win64 keeps, with R10 and R11
+/// free (the pin's `RegisterClassInfo::compute` gives out the kept ones last).
+#[test]
+fn a_win64_function_takes_its_free_registers_before_the_kept_ones() {
+    let loads: String = "abcd".chars().map(|one| format!("  %{one} = load volatile i64, ptr %p\n")).collect();
+    let stores: String = "abcabcd".chars().map(|one| format!("  store volatile i64 %{one}, ptr %q\n")).collect();
+    let text = format!("{SYSV}define i64 @f(ptr %p, ptr %q, i64 %r) {{\n{loads}{stores}  ret i64 %r\n}}\n");
+    let (built, _) = compiled(&flags(&["-m64", "-O2", "--isel=dag", "-mabi=win64"]), &text, "f").unwrap();
+    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+    assert!(!listing.contains("push"), "{listing}");
+}
+
 /// A variadic tail call under Win64 became `jmp g`; the pin keeps `call g`
 /// then `ret` (`isEligibleForSiblingCallOpt`: no variadic sibling call when
 /// either side is Win64). SysV, and a Win64 call of a fixed signature, still

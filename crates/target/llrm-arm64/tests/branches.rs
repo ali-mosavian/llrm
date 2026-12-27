@@ -26,6 +26,21 @@ fn an_or_of_zero_tests_is_two_compare_branches() {
     assert_eq!(either.matches("cbz").count() + either.matches("cbnz").count(), 2, "{either}");
 }
 
+/// A loop that ends where a stored bit is set asked `subs wzr, w8, #1; b.ne`:
+/// the pin tests a value of 0 or 1 against zero (jpeg_fixed +4 B a loop).
+#[test]
+fn a_branch_on_a_bit_that_is_not_one_is_a_branch_on_zero() {
+    let ir = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32\"\n\
+              @done = internal global i1 false\n\
+              declare i32 @next()\n\
+              define void @f() {\nentry:\n  br label %loop\n\
+              loop:\n  %n = call i32 @next()\n  %e = icmp eq i32 %n, 255\n  br i1 %e, label %out, label %again\n\
+              again:\n  %b = load i1, ptr @done\n  br i1 %b, label %out, label %loop\n\
+              out:\n  store i1 true, ptr @done\n  ret void\n}\n";
+    let asm = driver::assembly(ir, Platform::Linux, true).unwrap_or_else(|why| panic!("{why}"));
+    assert!(asm.contains("cbz w") && !asm.contains("#1\n\tb.ne"), "{asm}");
+}
+
 /// `br (select i1 a, b, false)` and `(select i1 a, true, b)` are LLVM's logical
 /// `and` and `or` (`m_LogicalAnd`/`m_LogicalOr`), what clang emits for
 /// `&&`/`||`; they made a bit (`cset`, `csel`, `tst`) where clang branches on
