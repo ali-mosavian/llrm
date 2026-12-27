@@ -4933,6 +4933,17 @@ fn lower_shuffle_reduction(
     Some(dag.get_any_ext_or_trunc(lane, dag.value_type(node)))
 }
 
+/// Whether a store writes `value`.
+fn stored(
+    dag: &SelectionDAG,
+    value: SDValue,
+) -> bool {
+    dag.users(value).any(|user| {
+        let user = SDValue { node: user, res: 0 };
+        dag.opcode(user) == ISD::Store && dag.operand(user, 1) == value
+    })
+}
+
 /// `LowerEXTRACT_VECTOR_ELT`, a constant lane of a 128-bit integer vector
 /// without SSE4.1: a word is `pextrw` (lane 0, `movd`, unless a zero extension
 /// reads it); another lane's dword is shuffled to lane 0 (`pshufd`) and moved
@@ -4950,11 +4961,18 @@ fn lower_extract_vector_elt(
     let vt = dag.value_type(vector);
     // `LowerEXTRACT_VECTOR_ELT` of float lanes: lane 0 is the register's low
     // part (selected as it is); another lane is brought down by `pshufd`
-    // (the pin's `shufps`/`unpckhpd`/`movshdup` pick the same lane).
+    // (the pin's `shufps`/`unpckhpd`/`movshdup` pick the same lane). A high
+    // double only a store reads is the pin's `unpckhpd`, which `movhpd` stores
+    // from where it is.
     if matches!(vt, EVT::Simple(MVT::V4F32 | MVT::V2F64)) {
         let lane = u32::try_from(dag.constant(index)?).ok().filter(|&lane| lane < vt.lanes())?;
         if lane == 0 {
             return Some(node);
+        }
+        let zero = dag.get_constant(0, EVT::I64);
+        if vt.lanes() == 2 && dag.has_one_use_of_value(node) && stored(dag, node) {
+            let high = dag.get_node(x86isd::UNPCKH, vt, &[vector, vector]);
+            return Some(dag.get_node(ISD::ExtractElement, dag.value_type(node), &[high, zero]));
         }
         let four = EVT::Simple(MVT::V4I32);
         let by =
@@ -4962,7 +4980,6 @@ fn lower_extract_vector_elt(
         let whole = dag.get_node(ISD::BitCast, four, &[vector]);
         let shuffled = dag.get_node(x86isd::PSHUFD, four, &[whole, by]);
         let moved = dag.get_node(ISD::BitCast, vt, &[shuffled]);
-        let zero = dag.get_constant(0, EVT::I64);
         return Some(dag.get_node(ISD::ExtractElement, dag.value_type(node), &[moved, zero]));
     }
     let lane_vt = integer_lane_of_v128(vt)?;
