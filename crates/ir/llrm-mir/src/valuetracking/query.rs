@@ -427,6 +427,23 @@ impl AssumptionCache {
         cache
     }
 
+    /// `registerAssumption`: `assume`, put in `function` since the cache was
+    /// made, tells of its values too.
+    ///
+    /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Analysis/AssumptionCache.cpp#L246>
+    fn register_assumption(
+        &mut self,
+        context: &Context,
+        globals: &[GlobalValue],
+        metadata: &[MetadataNode],
+        function: &Function,
+        assume: InstId,
+    ) {
+        let layout = DataLayout::default();
+        self.assumes.push(assume);
+        self.update_affected_values(&Query { globals, metadata, ..Query::bare(context, function, &layout) }, assume);
+    }
+
     /// `assumptionsFor(V)`: the assumes that tell of `value`, in the order they
     /// were found. MIR has no operand bundles, so each is a plain condition.
     pub fn assumptions_for(
@@ -584,6 +601,19 @@ impl FunctionAnalyses {
             assumptions: AssumptionCache::of_declared(context, globals, metadata, function, assume_declared),
             dom_conditions: None,
         }
+    }
+
+    /// `AC->registerAssumption(assume)`, an `llvm.assume` a pass has put in
+    /// `function` since these were made.
+    pub fn register_assumption(
+        &mut self,
+        context: &Context,
+        globals: &[GlobalValue],
+        metadata: &[MetadataNode],
+        function: &Function,
+        assume: InstId,
+    ) {
+        self.assumptions.register_assumption(context, globals, metadata, function, assume);
     }
 
     /// The same with the branch conditions that tell of a value (`SQ.DC`, the

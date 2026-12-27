@@ -64,11 +64,9 @@
 //! # See also
 //! [`crate::lcssa`]; LLVM LICM `sinkRegion`.
 
-use llrm_analysis::cfg;
-use llrm_analysis::cfg::Around;
-use llrm_analysis::graph::loops::Loop;
 use llrm_mir::edit::Position;
-use llrm_mir::module::{Function, InstId, Operand, ValueDef};
+use llrm_mir::loopinfo::{Loop, LoopInfo};
+use llrm_mir::module::{BlockId, Function, InstId, Operand, ValueDef};
 use llrm_mir::opcode::{BinaryOp, CastOp, Opcode};
 
 use crate::edges;
@@ -81,13 +79,13 @@ use crate::lcssa::{arms, exit_phi, from_arms, place_phi};
 /// found once.
 pub fn sunk(
     function: &mut Function,
-    loops: &[Loop],
+    loops: &LoopInfo,
 ) -> bool {
-    let loops = crate::loopfilter::visited(loops);
+    let loops = crate::loopfilter::in_visit_order(loops);
     let exits: Vec<_> = loops.iter().map(|loop_| exit_blocks(function, loop_)).collect();
     let mut changed = false;
     while let Some((at, phi, op)) = _sinkable(function, &loops, &exits) {
-        _sink(function, loops[at], phi, op);
+        _sink(function, &loops[at], phi, op);
         changed = true;
     }
     changed
@@ -99,12 +97,12 @@ pub fn sunk(
 fn exit_blocks(
     function: &Function,
     loop_: &Loop,
-) -> Vec<llrm_mir::module::BlockId> {
-    let to = loop_.exits(function).into_iter().map(|(_, to)| to).collect::<std::collections::BTreeSet<_>>();
-    let mut placed: Vec<(usize, llrm_mir::module::BlockId)> = to
-        .iter()
-        .filter(|&&to| !loop_.body.contains(&to))
-        .filter_map(|&to| function.layout_index(cfg::block(to)).map(|at| (at, cfg::block(to))))
+) -> Vec<BlockId> {
+    llrm_mir::counts::bump(llrm_mir::counts::Event::LoopExitScans);
+    let mut placed: Vec<(usize, BlockId)> = loop_
+        .get_unique_exit_blocks(function)
+        .into_iter()
+        .filter_map(|to| function.layout_index(to).map(|at| (at, to)))
         .collect();
     placed.sort_unstable_by_key(|&(at, _)| at);
     placed.into_iter().map(|(_, block)| block).collect()
@@ -115,8 +113,8 @@ fn exit_blocks(
 /// are the loops' exit blocks, a candidate phi being in one.
 fn _sinkable(
     function: &Function,
-    loops: &[&Loop],
-    exits: &[Vec<llrm_mir::module::BlockId>],
+    loops: &[Loop],
+    exits: &[Vec<BlockId>],
 ) -> Option<(usize, InstId, InstId)> {
     for (at, loop_) in loops.iter().enumerate() {
         for &block in &exits[at] {
@@ -124,8 +122,8 @@ fn _sinkable(
                 llrm_mir::counts::bump(llrm_mir::counts::Event::ExitSinkPhis);
                 let [(Operand::Value(value), from)] = arms(function, phi)[..] else { continue };
                 let ValueDef::Instruction(op) = function.value(value).def else { continue };
-                let inside = |inst: InstId| function.parent(inst).is_some_and(|at| loop_.body.contains(&cfg::id(at)));
-                if loop_.body.contains(&cfg::id(from))
+                let inside = |inst: InstId| function.parent(inst).is_some_and(|at| loop_.contains(at));
+                if loop_.contains(from)
                     && inside(op)
                     && matches!(
                         function.instruction(op).opcode,
@@ -134,7 +132,7 @@ fn _sinkable(
                     )
                     && function.users(value).iter().all(|one| {
                         function.instruction(one.user).opcode == Opcode::Phi
-                            && function.parent(one.user).is_some_and(|at| !loop_.body.contains(&cfg::id(at)))
+                            && function.parent(one.user).is_some_and(|at| !loop_.contains(at))
                     })
                 {
                     return Some((at, phi, op));
@@ -159,9 +157,7 @@ fn _sink(
     for operand in function.instruction(op).operands.clone() {
         let defined = match operand {
             Operand::Value(value) => match function.value(value).def {
-                ValueDef::Instruction(inst) => {
-                    function.parent(inst).filter(|at| loop_.body.contains(&cfg::id(*at))).map(|_| value)
-                }
+                ValueDef::Instruction(inst) => function.parent(inst).filter(|&at| loop_.contains(at)).map(|_| value),
                 ValueDef::Argument(_) => None,
             },
             _ => None,
