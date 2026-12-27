@@ -298,24 +298,21 @@ pub(crate) fn ordered(
     let function = dependences.unit.function;
     // `BlockScheduling` only schedules the region the bundles span
     // (`ScheduleStart`..`ScheduleEnd`): every edge runs forward in the block,
-    // so a cycle of bundles lies between the first and the last lane, and
-    // what is outside cannot be on one. A gathered value is read by a lane,
-    // so it stands before the last lane.
-    let lanes: IdSet<InstId> = bundles
-        .iter()
-        .flat_map(|(lanes, _)| lanes.iter().copied())
-        .filter(|lane| function.parent(*lane) == Some(block))
-        .collect();
+    // so a cycle of bundles lies between the first lane and the last thing a
+    // bundle has or reads (a copyable lane can stand after every scalar), and
+    // what is outside cannot be on one.
+    let here = |inst: &InstId| function.parent(*inst) == Some(block);
+    let lanes: IdSet<InstId> = bundles.iter().flat_map(|(lanes, _)| lanes.iter().copied()).filter(here).collect();
+    let mut ahead = lanes.clone();
+    ahead.extend(bundles.iter().flat_map(|(_, read)| read.iter().copied()).filter(here));
     let mut insts: Vec<InstId> = Vec::new();
-    let mut seen = 0;
+    let mut in_region = false;
     for inst in function.iter_block(block) {
-        if seen == lanes.len() {
+        if ahead.is_empty() {
             break;
         }
-        let in_region = seen > 0 || lanes.contains(&inst);
-        if lanes.contains(&inst) {
-            seen += 1;
-        }
+        ahead.remove(&inst);
+        in_region |= lanes.contains(&inst);
         let opcode = &function.instruction(inst).opcode;
         if in_region && *opcode != Opcode::Phi && !opcode.is_terminator() {
             insts.push(inst);
@@ -468,5 +465,37 @@ mod topological_tests {
     fn an_edge_to_an_unlisted_node_has_no_order() {
         assert_eq!(topological(&[0, 1], &[(0, 9)], &by_number), None);
         assert_eq!(topological(&[0, 1], &[(9, 0)], &by_number), None);
+    }
+}
+
+#[cfg(test)]
+mod ordered_tests {
+    use super::{Dependences, MemUnit, ordered};
+
+    /// A bundle can read a value made after its last scalar (a copyable lane).
+    /// The check stopped at that scalar, so a value the bundle itself makes
+    /// room for (`%z` reads `%b`) was no cycle.
+    #[test]
+    fn a_value_read_after_the_last_scalar_is_in_the_region() {
+        let module = crate::testing::parsed(
+            "define i32 @f(i32 %x, i32 %y, i32 %k) {\n\
+  %a = and i32 %x, 3\n\
+  %b = and i32 %y, 5\n\
+  %z = mul i32 %b, %k\n\
+  %free = mul i32 %k, %k\n\
+  %s = add i32 %a, %z\n\
+  %t = add i32 %s, %free\n\
+  ret i32 %t\n\
+}\n",
+        );
+        let function = module.functions().next().expect("a function").2;
+        let layout = crate::testing::layout();
+        let unit = MemUnit::of(&module, &layout, function);
+        let dependences = Dependences::new(&unit, Default::default());
+        let block = function.entry().expect("a body");
+        let insts: Vec<_> = function.iter_block(block).collect();
+        let kept = |read| ordered(&dependences, block, &[(vec![insts[0], insts[1]], vec![read])]);
+        assert!(kept(insts[3]).is_some(), "`%free` reads neither lane");
+        assert!(kept(insts[2]).is_none(), "`%z` waits for `%b`");
     }
 }
