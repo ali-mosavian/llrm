@@ -2233,7 +2233,10 @@ impl Builder<'_> {
         };
         let ptr = self.get_value(pointer)?;
         let mut mem = self.mem_info(ty, info.align, true, pointer)?;
-        mem.ordering = Some(info.ordering);
+        mem.ordering = Some(match info.kind {
+            AtomicKind::CmpXchg { failure, .. } => info.ordering.merged(failure),
+            _ => info.ordering,
+        });
         let root = self.root();
         match (info.kind, value) {
             (AtomicKind::Load, _) => {
