@@ -1653,10 +1653,6 @@ impl Tti for X86 {
         })
     }
 
-    fn size_fill(&self) -> Option<llrm_mir::target::SizeFill> {
-        self.tuning.size_fill
-    }
-
     fn unroll_partial_threshold_override(&self) -> Option<u32> {
         self.tuning.unroll_partial_threshold
     }
