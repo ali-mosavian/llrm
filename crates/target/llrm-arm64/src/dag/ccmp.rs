@@ -247,6 +247,14 @@ fn emit_conjunction_rec(
     left_flags
 }
 
+/// Whether [`emit_conjunction`] has the flags of `val`.
+pub fn is_conjunction(
+    dag: &SelectionDAG,
+    val: SDValue,
+) -> bool {
+    can_emit_conjunction(dag, val, false, 0).is_some()
+}
+
 /// `emitConjunction`: the flags for `val`, and the condition to test in
 /// `out_cc`, or `None` where the tree has not the shape.
 pub fn emit_conjunction(
@@ -254,8 +262,7 @@ pub fn emit_conjunction(
     val: SDValue,
     out_cc: &mut u128,
 ) -> Option<SDValue> {
-    can_emit_conjunction(dag, val, false, 0)?;
-    Some(emit_conjunction_rec(dag, val, out_cc, false, None, cc::AL))
+    is_conjunction(dag, val).then(|| emit_conjunction_rec(dag, val, out_cc, false, None, cc::AL))
 }
 
 /// `performANDORCSELCombine`: `and`/`or` of two `cset`s, the flags of a `SUBS`

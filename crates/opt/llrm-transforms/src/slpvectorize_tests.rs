@@ -222,9 +222,8 @@ fn loop_carried_doubles_become_vector_phis_when_the_loop_is_two_blocks() {
     let text = run(&nbody_phis_two_blocks());
     // The pin makes six (`llvm-build-assert-a64/bin/opt
     // -mtriple=aarch64-linux-gnu -passes=slp-vectorizer -S`, source
-    // d1106deb71cc); this pass makes three: the inst-count veto declines
-    // the fourth tree. Not yet the pin's count.
-    assert_eq!(text.matches("phi <2 x double>").count(), 3, "{text}");
+    // d1106deb71cc); this pass makes four. Not yet the pin's count.
+    assert_eq!(text.matches("phi <2 x double>").count(), 4, "{text}");
 }
 
 /// fcmp_all -O2 (x86_64): every phi tree was checked for a cycle of bundles
@@ -563,6 +562,25 @@ fn a_store_tree_with_an_unprofitable_subtree_is_trimmed_not_dropped() {
     let text = run(TRIM_STORE_TREE);
     assert!(text.contains("fmul <2 x double>"), "{text}");
     assert!(text.contains("store <2 x double>"), "{text}");
+}
+
+/// Only the trees of stores, inserts and reductions were trimmed: the products
+/// and quotients under two phis cost more as vectors than the gather of the
+/// quotients, and the phis stayed scalar. The pin's opt makes this one vector
+/// phi; arm64 nbody_fixed -O2 ran 9.3% fewer instructions.
+#[test]
+fn a_phi_tree_with_an_unprofitable_subtree_is_trimmed_not_dropped() {
+    let text = run(include_str!("../tests/slp/trim_phi_tree.ll"));
+    assert_eq!(text.matches("phi <2 x i64>").count(), 1, "{text}");
+}
+
+/// Two stored products of quotients: the tree under the stores costs more than
+/// it saves, and trimmed to the quotients it would pay. Trimming such trees
+/// made x86-64 -Os 54 B larger (DEVIATE SLP-TRIM-SEEDS).
+#[test]
+fn a_store_tree_with_an_unprofitable_part_is_judged_whole() {
+    let text = run(include_str!("../tests/slp/seed_tree_whole.ll"));
+    assert!(!text.contains("<2 x i64>"), "{text}");
 }
 
 /// `((s * y ^ t) + s) & u ...`: the product is trimmed to a gather, and the
@@ -1242,4 +1260,18 @@ const CALLS_OF_TWO_OPERANDS: &str = include_str!("../tests/slp/calls_of_two_oper
 fn a_bundle_of_one_argument_calls_is_read_with_its_own_operand_count() {
     let text = run(CALLS_OF_TWO_OPERANDS);
     assert_eq!(text.matches("call i32 @fib").count(), 4, "{text}");
+}
+
+const SPLAT_LOAD_OPERAND: &str = include_str!("../tests/slp/splat_load_operand.ll");
+
+/// One load read by three lanes of four scored as any repeated value; arm64
+/// broadcasts it in one `ld1r`, so the pin scores it as high as reversed loads
+/// (`ScoreSplatLoads`) and puts it in one column beside the vector load. Four
+/// scalar stores stayed; the text is the pin's.
+#[test]
+fn a_load_the_target_can_broadcast_is_kept_in_one_operand() {
+    let text = run(SPLAT_LOAD_OPERAND);
+    assert!(text.contains("load <2 x float>"), "{text}");
+    assert!(text.contains("<i32 0, i32 1, i32 1, i32 1>"), "the repeated load is one column: {text}");
+    assert_eq!(text.matches("store <4 x float>").count(), 1, "{text}");
 }

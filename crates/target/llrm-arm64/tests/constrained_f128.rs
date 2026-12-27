@@ -111,6 +111,24 @@ fn a_constrained_fp128_compare_is_called_between_the_rounding_mode_calls() {
     );
 }
 
+/// A branch that falls through where a strict compare holds read the flags of
+/// the routine's result only through `xor c, 1`; as `setne c, 1` it was a
+/// `csinc` and a second compare.
+#[test]
+fn a_branch_past_a_strict_fp128_compare_reads_the_flags_of_its_result() {
+    let ir = format!(
+        "{LAYOUT}declare void @g()\n\
+         declare i1 @llvm.experimental.constrained.fcmp.f128(fp128, fp128, metadata, metadata)\n\
+         define void @f(fp128 %x, fp128 %y) strictfp {{\n\
+           %c = call i1 @llvm.experimental.constrained.fcmp.f128(fp128 %x, fp128 %y, metadata !\"olt\", metadata !\"fpexcept.strict\") strictfp\n\
+           br i1 %c, label %t, label %e\n\
+         t:\n  call void @g() strictfp\n  br label %e\n\
+         e:\n  call void @g() strictfp\n  ret void\n}}\n"
+    );
+    let asm = driver::assembly(&ir, Platform::Linux, true).unwrap_or_else(|why| panic!("{why}"));
+    assert!(asm.contains("b.pl") && !asm.contains("csinc"), "{asm}");
+}
+
 /// `FRINT` of `fp128` was `CannotSelect`; the pin expands it to `rintl`.
 #[test]
 fn an_fp128_rint_calls_rintl() {
