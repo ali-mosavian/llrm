@@ -135,7 +135,7 @@ thread_local! {
     /// first, with what each was run for.
     static SELECTED: std::cell::RefCell<Vec<(String, SelectionKey, Selections, Selections, (UnrollDecisions, Option<crate::driver::Fingerprint>), crate::driver::Digests)>> =
         const { std::cell::RefCell::new(Vec::new()) };
-    /// The lines `module_bytes` allocated, kept for the module it chose:
+    /// The lines `module_priced` allocated, kept for the module it chose:
     /// (selection, function, number) -> lines. The choice allocates every
     /// function at both levels; the one kept is not allocated a third time for
     /// its text.
@@ -245,7 +245,7 @@ fn best_of_level(
             .map(|one| refined(ir, one))
             .collect();
             let sizes: Vec<Result<u32, String>> =
-                candidates.iter().map(|one| one.clone().and_then(|one| module_bytes(ir, &one))).collect();
+                candidates.iter().map(|one| one.clone().and_then(|one| Ok(module_priced(ir, &one)?.0))).collect();
             if llrm_support::env_set("LLRM_DEBUG_BESTOF") {
                 eprintln!("best-of oz, os, os without minsize: {sizes:?}");
             }
@@ -468,20 +468,36 @@ pub fn module_priced(
     request: &Request,
 ) -> Result<(u32, u64), String> {
     let (selected, alternatives) = cached_both(ir, request)?;
-    let (mut bytes, mut reached) = (0, llrm_support::hash::HashSet::default());
-    let at = Held(selected.clone());
-    let mut forms = Vec::with_capacity(selected.len());
+    let (mut functions, mut forms) = (Vec::with_capacity(selected.len()), Vec::with_capacity(selected.len()));
     for (number, (name, ..)) in selected.iter().enumerate() {
         let lines = lines_in(&selected, &alternatives, name, number, request)?;
-        let ((one_bytes, one_clocks), called) = expand::price_emitted_calls(&lines);
-        bytes += one_bytes;
-        forms.push((name.as_str(), one_clocks, called));
-        reached.extend(crate::runtime_size::referenced(&lines));
-        KEPT_LINES.with(|kept| kept.borrow_mut().insert((at.clone(), name.clone(), number), lines));
+        // priced now: the clocks weigh by the frequencies the lines just made
+        // left in force
+        let ((_, clocks), called) = expand::price_emitted_calls(&lines);
+        forms.push((name.as_str(), clocks, called));
+        functions.push(lines);
     }
     let clocks = run_clocks(&forms.iter().map(|(name, own, calls)| (*name, *own, &calls[..])).collect::<Vec<_>>());
+    let bytes = bytes_of(ir, request, &functions)?;
+    let at = Held(selected.clone());
+    KEPT_LINES.with(|kept| {
+        let names = selected.iter().enumerate().map(|(number, (name, ..))| (at.clone(), name.clone(), number));
+        kept.borrow_mut().extend(names.zip(functions));
+    });
+    Ok((bytes, clocks))
+}
+
+/// A module's bytes from its functions' lines: theirs, the runtime routines
+/// they reach, each once, and the initialised data.
+fn bytes_of(
+    ir: &str,
+    request: &Request,
+    functions: &[Vec<Line>],
+) -> Result<u32, String> {
+    let code: u32 = functions.iter().map(|lines| expand::price_emitted(lines).0).sum();
+    let reached = functions.iter().flat_map(|lines| crate::runtime_size::referenced(lines)).collect();
     let image = crate::data::image_bytes(&crate::data::text_at(ir, request)?);
-    Ok((bytes + crate::runtime_size::reached(&reached) + image, clocks))
+    Ok(code + crate::runtime_size::reached(&reached) + image)
 }
 
 /// The module's bytes with each function in its first form, allocated once:
@@ -491,7 +507,7 @@ fn module_estimate(
     request: &Request,
 ) -> Result<u32, String> {
     let (selected, _) = cached_both(ir, request)?;
-    let forms = selected
+    let functions = selected
         .iter()
         .map(|(name, ..)| {
             let first = first_allocated(&selected, name, request, true).and_then(|(function, first)| match first {
@@ -503,10 +519,7 @@ fn module_estimate(
             finish(&function, &assignment, 0, &slots, reads)
         })
         .collect::<Result<Vec<_>, String>>()?;
-    let reached = forms.iter().flat_map(|lines| crate::runtime_size::referenced(lines)).collect();
-    Ok(forms.iter().map(|lines| expand::price_emitted(lines).0).sum::<u32>()
-        + crate::runtime_size::reached(&reached)
-        + crate::data::image_bytes(&crate::data::text_at(ir, request)?))
+    bytes_of(ir, request, &functions)
 }
 
 /// The module's clocks from each function's own: by name, its clocks for one
@@ -565,24 +578,6 @@ fn run_clocks(functions: &[(&str, u64, &[(String, f64)])]) -> u64 {
         }
     }
     functions.iter().zip(&runs).map(|((_, own, _), runs)| *own as f64 * runs.max(1.0)).sum::<f64>().round() as u64
-}
-
-/// The module's code bytes at `request.level`: its functions as emitted and the
-/// runtime routines they reach, each once.
-fn module_bytes(
-    ir: &str,
-    request: &Request,
-) -> Result<u32, String> {
-    let (selected, alternatives) = cached_both(ir, request)?;
-    let (mut bytes, mut reached) = (0, llrm_support::hash::HashSet::default());
-    let at = Held(selected.clone());
-    for (number, (name, ..)) in selected.iter().enumerate() {
-        let lines = lines_in(&selected, &alternatives, name, number, request)?;
-        bytes += expand::price_emitted(&lines).0;
-        reached.extend(crate::runtime_size::referenced(&lines));
-        KEPT_LINES.with(|kept| kept.borrow_mut().insert((at.clone(), name.clone(), number), lines));
-    }
-    Ok(bytes + crate::runtime_size::reached(&reached) + crate::data::image_bytes(&crate::data::text_at(ir, request)?))
 }
 
 /// Each function's emitted bytes at `request.level`, runtime routines left out:
