@@ -1028,6 +1028,27 @@ impl Function {
         self.blocks[block.0 as usize].last().filter(|&last| self.instruction(last).opcode.is_terminator())
     }
 
+    /// `succ_size`: how many blocks `block`'s terminator names, repeats
+    /// counted, by its kind and not by a walk of its operands.
+    pub fn num_successors(
+        &self,
+        block: BlockId,
+    ) -> usize {
+        let Some(last) = self.terminator(block) else { return 0 };
+        let instruction = self.instruction(last);
+        let operands = instruction.operands.len();
+        match instruction.opcode {
+            // `[to]` or `[condition, taken, other]`.
+            Opcode::Br => operands.div_ceil(2),
+            // `[value, default, (case, to)...]`.
+            Opcode::Switch => operands / 2,
+            // `[address, to...]`.
+            Opcode::IndirectBr => operands - 1,
+            Opcode::Invoke(_) => 2,
+            _ => 0,
+        }
+    }
+
     /// The blocks `block`'s terminator names, in operand order, once each.
     pub fn successors(
         &self,
