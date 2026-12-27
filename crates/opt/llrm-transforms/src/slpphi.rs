@@ -458,8 +458,8 @@ impl<'a> Session<'a> {
         };
         let tree = {
             let unit = MemUnit::within(self.context, self.layout, function, self.outer);
-            let facts_now = &*facts
-                .get_or_insert_with(|| crate::slptree::BlockFacts::of(&unit, self.declared, function, self.block));
+            let facts_now =
+                &*facts.get_or_insert_with(|| crate::slptree::BlockFacts::of(&unit, self.declared, function));
             session.ask_within(
                 self.context,
                 self.layout,

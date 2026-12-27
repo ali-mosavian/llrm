@@ -39,6 +39,7 @@
 //! store <8 x i16> <i16 1824 x 8>, ptr %p0 ... ptr %p72 (ten stores)
 //! ```
 
+use llrm_analysis::aggregate::{AggregateAA, DefaultAA};
 use llrm_analysis::memory::{MemRef, Unit as MemUnit};
 use llrm_mir::context::{Constant, ConstantKind, Context};
 use llrm_mir::datalayout::DataLayout;
@@ -172,9 +173,48 @@ fn is_scalar_constant(
     )
 }
 
+/// The memory dependence `BlockScheduling` finds between a window's stores and
+/// an instruction standing among them (`calculateDependencies`, `BatchAA`):
+/// the vector store stands at the last of the stores, so a load or store that
+/// cannot alias any of them may stay where it is.
+struct StoreSeparation<'a> {
+    unit: &'a MemUnit<'a>,
+    stores: Vec<llrm_analysis::aa::MemoryLocation>,
+    aa: AggregateAA<'a, DefaultAA<'a>>,
+}
+
+impl<'a> StoreSeparation<'a> {
+    fn new(
+        unit: &'a MemUnit<'a>,
+        stores: impl Iterator<Item = InstId>,
+    ) -> Self {
+        let stores = stores.filter_map(|store| llrm_analysis::aa::MemoryLocation::get(unit, store)).collect();
+        Self { unit, stores, aa: AggregateAA::default_pipeline(unit) }
+    }
+
+    /// Whether `inst` is a plain load or store that touches none of the stores'
+    /// bytes. A call, a volatile or atomic access, and a store whose place is
+    /// unknown are dependences.
+    fn clear(
+        &mut self,
+        function: &Function,
+        inst: InstId,
+    ) -> bool {
+        let plain = match function.instruction(inst).opcode {
+            Opcode::Load { volatile, .. } | Opcode::Store { volatile, .. } => !volatile,
+            _ => false,
+        };
+        let Some(here) = llrm_analysis::aa::MemoryLocation::get(self.unit, inst).filter(|_| plain) else {
+            return false;
+        };
+        let mut batch = llrm_analysis::aa::BatchAAResults::new(&mut self.aa);
+        self.stores.iter().all(|store| batch.is_no_alias(&here, store))
+    }
+}
+
 /// Nothing between the window's first and last store reads or writes the bytes
-/// the window's own stores write (`BlockScheduling`, as `slptree`'s
-/// `StoreSeparation`): the vector store may stand at the last.
+/// the window's own stores write (`BlockScheduling`, [`StoreSeparation`]): the
+/// vector store may stand at the last.
 fn movable(
     unit: &MemUnit,
     function: &Function,
@@ -183,7 +223,7 @@ fn movable(
 ) -> bool {
     let first = window.iter().map(|seed| seed.order).min().expect("a window");
     let last = window.iter().map(|seed| seed.order).max().expect("a window");
-    let mut separation = crate::slptree::StoreSeparation::new(unit, window.iter().map(|seed| seed.store));
+    let mut separation = StoreSeparation::new(unit, window.iter().map(|seed| seed.store));
     function
         .iter_block(block)
         .enumerate()
@@ -336,7 +376,7 @@ fn run_function(
     // from the first window decides whether the emitted trees made any pay.
     let mut resume: Option<Cursor> = None;
     loop {
-        match next_tree(context, layout, function, outer, tti, resume) {
+        match next_tree(context, layout, declared, function, outer, tti, resume) {
             Some((tree, align, at)) => {
                 crate::slptree::emit(context, layout, declared, function, &tree, align);
                 changed = true;
@@ -380,6 +420,7 @@ pub(crate) fn tries() -> usize {
 fn next_tree(
     context: &Context,
     layout: &DataLayout,
+    declared: &Declared,
     function: &Function,
     outer: &Outer,
     tti: &dyn Tti,
@@ -387,7 +428,7 @@ fn next_tree(
 ) -> Option<(crate::slptree::Tree, Option<u64>, Cursor)> {
     let unit = MemUnit::within(context, layout, function, outer);
     let mut session = llrm_analysis::scev::analysis::ScevSession::of(context, function, outer);
-    let position = crate::slptree::standing(function, 0, || crate::slptree::positions(function));
+    let facts = crate::slptree::BlockFacts::of(&unit, declared, function);
     session.ask_within(context, layout, &outer.globals, &outer.metadata, function, |se, cx| {
         let scaler = crate::slptree::Scaler::new(se, cx);
         for (block_at, block) in llrm_mir::blockorder::post_order_traversal(function).into_iter().enumerate() {
@@ -421,7 +462,7 @@ fn next_tree(
                             &stores,
                             ty,
                             align.unwrap_or(bytes),
-                            &position,
+                            &facts,
                             tti,
                             &scaler,
                         ) {

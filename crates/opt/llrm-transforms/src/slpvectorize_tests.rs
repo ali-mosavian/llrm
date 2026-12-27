@@ -1275,3 +1275,38 @@ fn a_load_the_target_can_broadcast_is_kept_in_one_operand() {
     assert!(text.contains("<i32 0, i32 1, i32 1, i32 1>"), "the repeated load is one column: {text}");
     assert_eq!(text.matches("store <4 x float>").count(), 1, "{text}");
 }
+
+/// The accesses of each function of `memory_order.ll` as the pin leaves them.
+/// Any store between two loads kept them scalar, in all but `late`, and a load
+/// among the stores did in `late`.
+#[test]
+fn accesses_keep_the_order_alias_analysis_asks_for() {
+    let mut module = parsed(include_str!("../tests/slp/memory_order.ll"));
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(SlpVectorize);
+    let machine = llrm_arm64::machine::Arm64Machine { platform: llrm_arm64::machine::Platform::Linux };
+    manager.run_module(&mut module, std::rc::Rc::new(machine)).unwrap();
+    let text = crate::testing::printed(&module);
+    let accesses = |name: &str| -> Vec<String> {
+        let body = text.split(&format!("@{name}(")).nth(1).unwrap_or_else(|| panic!("no {name}"));
+        body.split("\n}")
+            .next()
+            .expect("a body")
+            .lines()
+            .map(|line| line.split_once(" = ").map_or(line, |(_, operation)| operation).trim())
+            .filter(|line| line.starts_with("load") || line.starts_with("store") || line.starts_with("call"))
+            .map(|line| line.split([',', '%', '@']).next().expect("an operation").trim().to_string())
+            .collect()
+    };
+    let (load, store) = ("load <2 x double>", "store <2 x double>");
+    assert_eq!(accesses("apart"), ["store double", load], "{text}");
+    assert_eq!(accesses("before"), [load, "store double", store], "{text}");
+    assert_eq!(accesses("after"), ["store double", load, store], "{text}");
+    assert_eq!(accesses("late"), [load, store, "load double", "store double"], "{text}");
+    assert_eq!(
+        accesses("across"),
+        ["load double", "store i64", "load double", "store double", "store double"],
+        "{text}"
+    );
+    assert_eq!(accesses("call"), ["call void", load, store], "{text}");
+}
