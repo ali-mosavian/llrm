@@ -222,7 +222,7 @@ thread_jumps_at_o1 = true
 speed_rate_at_o1 = true
 no_recursion_at_o1 = true
 
-# 6502 on sim65: clang's msp430 is only the C front end (16-bit int and pointers, as cc65; unsigned char, packed structs),
+# 6502 on sim65: clang's msp430 is only the C front end (16-bit int and pointers, as cc65; unsigned char, bit-fields packed across bytes),
 # its datalayout replaced by the 6502's. The patched clang's (toolchain/clang/msp430-bytes.patch, in the m68k tree): the pin's takes
 # every int and pointer for 2-aligned and folds `&x & 1` to 0. Stops at -S: ca65 text, which the tests assemble and link with cl65.
 [6502-sim65]
@@ -230,7 +230,7 @@ description = "6502"
 triple = "msp430"
 datalayout = "{datalayout:6502}"
 clang_env = "LLRM_CLANG_M68K"
-clang = ["-target", "msp430", "-funsigned-char", "-fpack-struct=1"]
+clang = ["-target", "msp430", "-funsigned-char", "-Xclang", "-fno-bitfield-type-align"]
 llc = ["--platform=sim65", "--cpu=6502"]
 llc_program = "llrm-6502-llc"
 object = "ca65"
@@ -244,7 +244,7 @@ description = "6502"
 triple = "msp430"
 datalayout = "{datalayout:6502}"
 clang_env = "LLRM_CLANG_M68K"
-clang = ["-target", "msp430", "-funsigned-char", "-fpack-struct=1"]
+clang = ["-target", "msp430", "-funsigned-char", "-Xclang", "-fno-bitfield-type-align"]
 llc = ["--platform=sim65", "--cpu=65c02"]
 llc_program = "llrm-6502-llc"
 object = "ca65"
@@ -259,7 +259,7 @@ description = "6502"
 triple = "msp430"
 datalayout = "{datalayout:6502}"
 clang_env = "LLRM_CLANG_M68K"
-clang = ["-target", "msp430", "-funsigned-char", "-fpack-struct=1"]
+clang = ["-target", "msp430", "-funsigned-char", "-Xclang", "-fno-bitfield-type-align"]
 llc = ["--platform=sim65-cc65", "--cpu=6502"]
 llc_program = "llrm-6502-llc"
 object = "ca65"
@@ -273,7 +273,7 @@ description = "6502"
 triple = "msp430"
 datalayout = "{datalayout:6502}"
 clang_env = "LLRM_CLANG_M68K"
-clang = ["-target", "msp430", "-funsigned-char", "-fpack-struct=1"]
+clang = ["-target", "msp430", "-funsigned-char", "-Xclang", "-fno-bitfield-type-align"]
 llc = ["--platform=sim65-cc65", "--cpu=65c02"]
 llc_program = "llrm-6502-llc"
 object = "ca65"

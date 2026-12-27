@@ -2,16 +2,17 @@
 //! cc65 and, for our backend, with clang's msp430 front end: this measures cc65
 //! and checks that clang with the flags the bench uses gives the same sizes,
 //! signedness and struct layout, and that both agree with the 6502 description'
-//! s pointer width. Needs clang and cc65.
+//! s pointer width. Needs the patched clang (`LLRM_CLANG_M68K`) and cc65.
 
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use llrm_6502::LAYOUT;
 
 mod common;
 
 /// The flags that make clang's msp430 front end match cc65.
-pub const CLANG_FLAGS: [&str; 3] = ["--target=msp430", "-funsigned-char", "-fpack-struct=1"];
+pub const CLANG_FLAGS: [&str; 4] = ["--target=msp430", "-funsigned-char", "-Xclang", "-fno-bitfield-type-align"];
 
 /// One probe for both compilers. Each value is an `unsigned` global.
 const PROBE: &str = "\
@@ -33,12 +34,15 @@ unsigned s_char_unsigned = !(((char)-1) < 0);
 
 /// Measured on cc65 and not reproducible with clang's msp430: `double` is 32
 /// bits in cc65 and 64 in clang; a bit-field that crosses a byte is laid out
-/// differently (cc65: `{unsigned a:9, b:9}` is 4 bytes, clang packed: 3); cc65
+/// differently (cc65: `{unsigned a:9, b:9}` is 4 bytes, clang: 3); cc65
 /// has no `long long`. Kernels using them are not comparable.
 pub const NOT_COMPARABLE: [&str; 3] = ["double", "bit-fields wider than a byte", "long long"];
 
+/// A directory of its own for each probe: the tests run at once.
 fn dir() -> std::path::PathBuf {
-    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("c-sizes");
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let own = format!("c-sizes-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(own);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -66,9 +70,10 @@ fn cc65() -> Vec<(String, u64)> {
     out
 }
 
-/// The same from clang with `flags`.
+/// The same from the patched clang with `flags`.
 fn clang(flags: &[&str]) -> Vec<(String, u64)> {
-    sizes("clang".as_ref(), flags)
+    let patched = std::env::var_os("LLRM_CLANG_M68K").expect("LLRM_CLANG_M68K");
+    sizes(patched.as_ref(), flags)
 }
 
 /// The same from the front end as llrm-cc runs it for the 6502 row.
@@ -157,16 +162,24 @@ fn clang_with_the_row_flags_matches_cc65() {
     assert_eq!(clang(&CLANG_FLAGS), cc65());
 }
 
-/// The probe sees each flag: without it clang differs from cc65 (a dropped flag
-/// must fail the match).
+/// The probe sees the patch and the flag: without either clang differs from
+/// cc65.
 #[test]
 #[ignore = "needs clang and cc65"]
-fn dropping_a_flag_breaks_the_match() {
+fn dropping_the_patch_or_the_flag_breaks_the_match() {
     let cc65 = cc65();
-    assert_ne!(clang(&["--target=msp430", "-funsigned-char"]), cc65, "-fpack-struct=1 changes nothing");
-    assert_ne!(
-        clang(&["--target=msp430", "-fsigned-char", "-fpack-struct=1"]),
-        cc65,
-        "-funsigned-char changes nothing"
-    );
+    assert_ne!(sizes("clang".as_ref(), &CLANG_FLAGS), cc65, "the patch changes nothing");
+    assert_ne!(clang(&["--target=msp430", "-fsigned-char"]), cc65, "-funsigned-char changes nothing");
+}
+
+/// The tests shared one `probe-cc65.s`: read while another wrote it, the table
+/// lacked names ("no ptr" in 34 of 60 runs).
+#[test]
+#[ignore = "needs cc65"]
+fn probes_at_once_do_not_share_a_file() {
+    let tables = std::thread::scope(|scope| {
+        let probes: Vec<_> = (0..16).map(|_| scope.spawn(cc65)).collect();
+        probes.into_iter().map(|probe| probe.join().unwrap()).collect::<Vec<_>>()
+    });
+    assert!(tables.iter().all(|table| *table == cc65()));
 }
