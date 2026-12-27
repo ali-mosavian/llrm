@@ -4567,3 +4567,23 @@ define void @top(i32 %n) {{\nb0:\n{calls}  ret void\n}}\n"
     // The caller's to change, and the callee's the cost is read of.
     assert_eq!(many.2 - few.2, 2 * 9, "copies a trial: {few:?} for 3, {many:?} for 12");
 }
+
+/// The call graph of the module was made again from every body after each visit
+/// of a function that calls itself: 301 times in an x86-32 -Os compile of one C
+/// module.
+#[test]
+fn a_recursive_function_visited_makes_no_call_graph_of_the_module() {
+    use llrm_mir::counts::{Event, get};
+    let graphs = |functions: usize| {
+        let define =
+            |at| LINEAR.split("define i32 @top").next().expect("@down").replace("@down", &format!("@down{at}"));
+        let calls = |at| format!("  %r{at} = call i32 @down{at}(i32 %n)\n");
+        let text: String = (0..functions).map(define).collect();
+        let calls: String = (0..functions).map(calls).collect();
+        let before = get(Event::CallGraphs);
+        walked_top_with(&format!("{text}define i32 @top(i32 %n) {{\nb0:\n{calls}  ret i32 %r0\n}}\n"), false);
+        get(Event::CallGraphs) - before
+    };
+    let (few, many) = (graphs(2), graphs(12));
+    assert!(few > 0 && few == many, "{few} graphs for 2 functions, {many} for 12");
+}
