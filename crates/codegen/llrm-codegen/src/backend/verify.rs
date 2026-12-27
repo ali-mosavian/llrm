@@ -169,7 +169,7 @@ pub fn physical(
             entering = entering.or(&_lanes(regs, regs.named(*register, i64::from(held.width))));
         }
     }
-    for register in liveness::_held(regs) {
+    for register in regs.whole_registers().iter().copied() {
         if preserved.contains(&regs.root(register)) || machine_state(register) {
             entering = entering.or(&_lanes(regs, register));
         }
