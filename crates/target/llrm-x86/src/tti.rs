@@ -2070,7 +2070,8 @@ impl Tti for X86 {
     /// `X86TTIImpl::getMemoryOpCost` of a contiguous vector access of whole XMM
     /// registers (`movups`): one per register; a type under a register is one
     /// `movq` or `movd` (widened). A count that is no power of two (an
-    /// interleave group's, an epilogue's) is walked by the pin in pieces of
+    /// interleave group's, an epilogue's), or two bytes, is walked by the pin
+    /// in pieces of
     /// 16, 8, 4, 2 and 1 bytes with the inserts and extracts between them, and
     /// what it takes depends on the alignment: its rows are read off the pin
     /// (`tti_vector_oracle.py`, up to 1024 bits). A lane that is not an integer
@@ -2090,9 +2091,10 @@ impl Tti for X86 {
             return crate::tti_vector::float_memory_op_cost(op, ty, kind);
         }
         let Ty::Int(8 | 16 | 32 | 64) = ty.lane else { return None };
+        let two_bytes = ty == VectorTy { lane: Ty::Int(8), count: 2 };
         let throughput = || match xmm_pieces(ty) {
-            Some(pieces) if ty.count.is_power_of_two() => Some(Cost::of(pieces)),
-            _ => crate::tti_vector::odd_count_memory_op_cost(op, ty, align),
+            Some(pieces) if ty.count.is_power_of_two() && !two_bytes => Some(Cost::of(pieces)),
+            _ => crate::tti_vector::walked_memory_op_cost(op, ty, align),
         };
         // Every other kind is `TCC_Basic` ("TODO: Handle other cost kinds"), a
         // load's latency the base's 4.

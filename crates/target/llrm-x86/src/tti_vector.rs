@@ -367,11 +367,12 @@ pub(crate) fn lanes_overhead(
 }
 
 /// `getMemoryOpCost` at throughput of a contiguous vector of 8- to 64-bit
-/// integer lanes whose count is no power of two: the pin walks it in
+/// integer lanes that is no one move, its count no power of two or its two
+/// lanes bytes: the pin walks it in
 /// pieces by the alignment (`align` bytes, taken as the largest power of two
 /// at or under 16 and at least the lane's), so the rows hold one per such
 /// alignment. A shape past 1024 bits has no row.
-pub(crate) fn odd_count_memory_op_cost(
+pub(crate) fn walked_memory_op_cost(
     op: MemoryOp,
     ty: VectorTy,
     align: u64,
