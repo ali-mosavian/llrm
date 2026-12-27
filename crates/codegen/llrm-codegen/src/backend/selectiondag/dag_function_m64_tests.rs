@@ -2856,6 +2856,10 @@ fn an_m64_high_double_only_stored_is_movhps() {
     assert_eq!(made(""), ["movlps", "movhps"]);
     let again = "  %s = fmul double %h, %h\n  store double %s, ptr %q, align 8\n";
     assert!(!made(again).contains(&"movhps".to_owned()), "{:?}", made(again));
+    // No store takes a high float from where it is: `pshufd` still.
+    let float = "  %w = bitcast <2 x double> %a to <4 x float>\n  %t = extractelement <4 x float> %w, i64 3\n  \
+                 store float %t, ptr %q, align 4\n";
+    assert!(made(float).contains(&"pshufd".to_owned()), "{:?}", made(float));
 }
 
 /// Sixteen bytes converted to floats were taken apart lane by lane, 97

@@ -4933,15 +4933,20 @@ fn lower_shuffle_reduction(
     Some(dag.get_any_ext_or_trunc(lane, dag.value_type(node)))
 }
 
-/// Whether a store writes `value`.
-fn stored(
+/// Whether one store is all that reads `value`, or a lane of it.
+pub(super) fn only_stored(
     dag: &SelectionDAG,
     value: SDValue,
 ) -> bool {
-    dag.users(value).any(|user| {
-        let user = SDValue { node: user, res: 0 };
-        dag.opcode(user) == ISD::Store && dag.operand(user, 1) == value
-    })
+    dag.has_one_use_of_value(value)
+        && dag.users(value).any(|user| {
+            let user = SDValue { node: user, res: 0 };
+            match dag.opcode(user) {
+                ISD::Store => dag.operand(user, 1) == value,
+                ISD::ExtractElement => only_stored(dag, user),
+                _ => false,
+            }
+        })
 }
 
 /// `LowerEXTRACT_VECTOR_ELT`, a constant lane of a 128-bit integer vector
@@ -4970,7 +4975,7 @@ fn lower_extract_vector_elt(
             return Some(node);
         }
         let zero = dag.get_constant(0, EVT::I64);
-        if vt.lanes() == 2 && dag.has_one_use_of_value(node) && stored(dag, node) {
+        if vt.lanes() == 2 && only_stored(dag, node) {
             let high = dag.get_node(x86isd::UNPCKH, vt, &[vector, vector]);
             return Some(dag.get_node(ISD::ExtractElement, dag.value_type(node), &[high, zero]));
         }
