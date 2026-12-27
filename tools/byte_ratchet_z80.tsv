@@ -11,7 +11,7 @@ bench/grep/grep	952	897	897	897
 bench/hanoi/hanoi	44	44	44	44
 bench/histo/histo	283	290	290	283
 bench/jpeg_fixed/jpeg_fixed	5716	5778	5778	5696
-bench/jpeg_single/jpeg_single	5360	5301	5369	5278
+bench/jpeg_single/jpeg_single	5360	5301	5301	5278
 bench/mandel/mandel	663	586	586	586
 bench/matmul/matmul	893	893	893	893
 bench/nbody/nbody	3400	3369	3369	3369
@@ -65,10 +65,10 @@ tests/run/c/computed_goto	754	715	715	715
 tests/run/c/constant_int_float_compare	55	55	55	55
 tests/run/c/copy_runs	1289	1289	1289	741
 tests/run/c/copysign_soft_float	135	135	135	135
-tests/run/c/counter_compare_after_step	336	336	385	336
+tests/run/c/counter_compare_after_step	336	336	336	336
 tests/run/c/data_int64	753	753	753	489
 tests/run/c/div_constants_long	13829	13829	13829	13401
-tests/run/c/div_constants_short	7763	7763	8329	7745
+tests/run/c/div_constants_short	7763	7763	7763	7745
 tests/run/c/div_constants_ulong	9326	9326	9326	8744
 tests/run/c/double_across_a_call_result	653	653	653	653
 tests/run/c/double_across_a_call_result_f32	294	294	294	294
@@ -96,13 +96,13 @@ tests/run/c/frameless	1394	1394	1394	1394
 tests/run/c/function_table	43	38	38	44
 tests/run/c/gapped_insertion_sort_words	401	401	401	401
 tests/run/c/huffman_decode	666	666	666	668
-tests/run/c/idioms	1673	1662	1805	1653
+tests/run/c/idioms	1673	1662	1662	1653
 tests/run/c/initialized_then_escapes	147	147	147	147
 tests/run/c/inlined_tail_call_keeps_frame_stores	53	53	53	53
 tests/run/c/int64_division	1694	40	40	127
 tests/run/c/int64_divmod_edges	2953	2953	2953	2733
 tests/run/c/int_compared_with_float	482	482	482	482
-tests/run/c/known_loads_walks	1923	1969	1973	1769
+tests/run/c/known_loads_walks	1923	1795	1795	1769
 tests/run/c/licm_duplicate_phi_input	229	229	229	229
 tests/run/c/licm_graph_callee_footprint	134	134	134	134
 tests/run/c/local_initializers	210	49	49	208
