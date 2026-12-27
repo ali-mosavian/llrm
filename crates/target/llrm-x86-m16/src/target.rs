@@ -330,14 +330,6 @@ impl Machine for Dos {
                 // (`_V+4`) saved 3 to 6 B in 11 -Os objects, none larger.
                 // Numbers: row LSR-SIZE-M16.
                 lsr_size_order: true,
-                // DEVIATE SD446 (owner m16, exit 2026-12-31): in size-optimized
-                // code a divide by a constant weighs its bytes at the size rate
-                // against the multiply-high sequence; the pin's
-                // `isIntDivCheap` is `minsize` alone
-                // (https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/include/llvm/CodeGen/TargetLowering.h#L593).
-                // At speed it cost parity qlight (Nib) -O2/-O3 2% clocks for
-                // 25 B, and applies there no longer (12-04).
-                divide_by_bytes: true,
                 // DEVIATE DIV-LIVE-M16 (owner m16, exit 2027-03-31; no pin
                 // hook, as DIV-LIVE): at
                 // -O1 and -Os a divide by a constant keeps its `div` only while

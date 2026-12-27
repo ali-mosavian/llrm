@@ -122,6 +122,11 @@ impl Operand {
     }
 }
 
+/// `WASM_MEM_ORDER_SEQ_CST`.
+pub const MEM_ORDER_SEQ_CST: i64 = 0;
+/// `WASM_MEM_ORDER_ACQ_REL`.
+pub const MEM_ORDER_ACQ_REL: i64 = 1;
+
 /// The one `MachineMemOperand` of a load or store: its size and alignment in
 /// bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -265,6 +270,8 @@ pub struct Function {
     pub frame: Vec<(u64, u64)>,
     /// `Function::hasPersonalityFn`.
     pub personality: bool,
+    /// The function has `relaxed-atomics`: the assembly names every order.
+    pub relaxed_atomics: bool,
     /// `MFI.hasVarSizedObjects()`: the function has a non-static alloca.
     pub has_var_sized: bool,
     /// The largest alignment past the stack's a non-static alloca asks.

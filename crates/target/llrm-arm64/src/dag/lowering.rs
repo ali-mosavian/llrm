@@ -24,7 +24,9 @@
 //! [`LowerSELECT_CC`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L13094),
 //! [`LowerSELECT`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/AArch64/AArch64ISelLowering.cpp#L13428).
 
+use llrm_codegen::backend::selectiondag::fold::mask;
 use llrm_codegen::backend::selectiondag::isd::{CondCode, ISD};
+use llrm_codegen::backend::selectiondag::known_bits::masked_value_is_zero;
 use llrm_codegen::backend::selectiondag::mvt::{EVT, MVT};
 use llrm_codegen::backend::selectiondag::{MemBase, MemInfo, NodeData, SDValue, SelectionDAG};
 use llrm_dagisel::generated::aarch64::ids::isd as a64;
@@ -778,15 +780,9 @@ pub fn lower_brcond(
         } else {
             (cond, CondCode::SetNe)
         };
-    // `LowerBR_CC`'s `setcc([su]{add,sub,mul}o ==|!= 0|1)`: the branch reads
-    // the flags of the arithmetic, on the condition that says overflow
-    // (opposite for the inverted bit).
     let overflow = bit(dag, tested).unwrap_or(tested);
-    if is_xalu_overflow(dag, overflow)
-        && let Some((_, flags, overflowed)) = xalu_flags(dag, overflow.node)
-    {
-        let ccode = cond_const(dag, if code == CondCode::SetEq { overflowed ^ 1 } else { overflowed });
-        return Some(dag.get_node(ISD::Target(a64::BRCOND), EVT::OTHER, &[chain, dest, ccode, flags]));
+    if let Some(branch) = branch_on_overflow(dag, chain, overflow, code == CondCode::SetNe, dest) {
+        return Some(branch);
     }
     // `br_cc setne (and|or of compares), 1` (the pin's inversion by `setne
     // -1`): a `CCMP` chain.
@@ -804,6 +800,41 @@ pub fn lower_brcond(
     };
     let zero = dag.get_constant(0, vt);
     lower_br_cc(dag, chain, code, masked, zero, dest)
+}
+
+/// `LowerBR_CC`'s `setcc([su]{add,sub,mul}o ==|!= 1)`: a branch taken where
+/// `bit` is `set` reads the flags of the arithmetic `bit` is the overflow of.
+fn branch_on_overflow(
+    dag: &mut SelectionDAG,
+    chain: SDValue,
+    bit: SDValue,
+    set: bool,
+    dest: SDValue,
+) -> Option<SDValue> {
+    if !is_xalu_overflow(dag, bit) {
+        return None;
+    }
+    let (_, flags, overflowed) = xalu_flags(dag, bit.node)?;
+    let ccode = cond_const(dag, if set { overflowed } else { overflowed ^ 1 });
+    Some(dag.get_node(ISD::Target(a64::BRCOND), EVT::OTHER, &[chain, dest, ccode, flags]))
+}
+
+/// The condition a value of 0 or 1 meets against 0 where it meets `code`
+/// against 1.
+fn against_zero(code: CondCode) -> Option<CondCode> {
+    match code {
+        CondCode::SetNe | CondCode::SetULt | CondCode::SetLt => Some(CondCode::SetEq),
+        CondCode::SetEq | CondCode::SetUGe | CondCode::SetGe => Some(CondCode::SetNe),
+        _ => None,
+    }
+}
+
+/// Whether `value` is known to be 0 or 1.
+fn is_known_bit(
+    dag: &SelectionDAG,
+    value: SDValue,
+) -> bool {
+    masked_value_is_zero(dag, value, mask(dag.value_type(value).size_in_bits()) & !1)
 }
 
 /// `LowerBR_CC` node form.
@@ -832,6 +863,19 @@ fn lower_br_cc(
     if !dag.value_type(lhs).is_integer() {
         return None;
     }
+    let rhsc = signed_constant(dag, rhs);
+    if rhsc == Some(1)
+        && matches!(code, CondCode::SetEq | CondCode::SetNe)
+        && let Some(branch) = branch_on_overflow(dag, chain, lhs, code == CondCode::SetEq, dest)
+    {
+        return Some(branch);
+    }
+    let (code, rhs) = match against_zero(code).filter(|_| rhsc == Some(1) && lhs.res == 0) {
+        Some(flipped) if is_known_bit(dag, lhs) && !super::ccmp::is_conjunction(dag, lhs) => {
+            (flipped, dag.get_constant(0, dag.value_type(lhs)))
+        }
+        _ => (code, rhs),
+    };
     let rhsc = signed_constant(dag, rhs);
     let branch =
         |dag: &mut SelectionDAG, opcode: u16, ops: &[SDValue]| Some(dag.get_node(ISD::Target(opcode), EVT::OTHER, ops));
