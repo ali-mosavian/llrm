@@ -12,6 +12,7 @@ pub mod atomic;
 pub mod blockfrequency;
 pub mod blocklist;
 pub mod blockorder;
+mod bodymemo;
 pub mod build;
 pub mod callgraph;
 pub mod callprice;

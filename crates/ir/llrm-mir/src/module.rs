@@ -2,6 +2,7 @@
 //! them. A function's values, instructions and blocks live in arenas whose
 //! ids are never reused; `layout` and each block's list give the order.
 
+use crate::bodymemo::BodyMemo;
 use crate::context::{ConstantId, Context, GlobalId};
 use crate::metadatakind::MetadataKind;
 use crate::opcode::{Attribute, Flags, Opcode};
@@ -544,6 +545,8 @@ pub struct Function {
     /// Each placed block's index in `layout`, made when asked and dropped by an
     /// edit of the layout.
     pub(crate) places: BlockPlaces,
+    /// The globals the body names but as a callee (`callgraph::named_by`).
+    pub(crate) named: BodyMemo<std::sync::Arc<std::collections::BTreeSet<GlobalId>>>,
     pub(crate) changes: ChangeLog,
     /// How many edits of each kind the function has had: no part of what it is.
     pub(crate) epochs: crate::touched::Epochs,
@@ -639,6 +642,7 @@ impl Function {
             uses: Default::default(),
             order: OrderCache::default(),
             places: BlockPlaces::default(),
+            named: BodyMemo::default(),
             changes: ChangeLog::default(),
             epochs: crate::touched::Epochs::default(),
             taken: 0,
