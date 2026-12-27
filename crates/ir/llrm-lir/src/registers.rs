@@ -299,12 +299,13 @@ pub struct Row {
 pub type Rows = fn(&str, usize, usize) -> &'static [Row];
 
 /// What a query works out once from the file: each width's integer registers,
-/// and all of them.
+/// all of them, and the lists and widths its other queries share.
 pub struct Cache {
     integers: [std::sync::OnceLock<Vec<RegId>>; 4],
     xmm_bytes: std::sync::OnceLock<u32>,
     float: std::sync::OnceLock<u32>,
     rfp: std::sync::OnceLock<Vec<RegId>>,
+    whole: std::sync::OnceLock<Vec<RegId>>,
 }
 
 impl Cache {
@@ -319,6 +320,7 @@ impl Cache {
             xmm_bytes: std::sync::OnceLock::new(),
             float: std::sync::OnceLock::new(),
             rfp: std::sync::OnceLock::new(),
+            whole: std::sync::OnceLock::new(),
         }
     }
 }
@@ -661,6 +663,31 @@ impl Info {
             .get_or_init(|| [4, 2, 1].into_iter().flat_map(|bytes| self.integer_of(bytes).to_vec()).collect())
     }
 
+    /// The integer ([`Self::integer_registers`]), segment and float registers,
+    /// each byte named once: a register inside a wider view of its root is
+    /// left out.
+    pub fn whole_registers(&self) -> &[RegId] {
+        self.cache
+            .whole
+            .get_or_init(
+                || {
+                    let integers = self.integer_registers().iter().filter_map(|register| self.get(*register));
+                    let others = self
+                        .table
+                        .iter()
+                        .flatten()
+                        .filter(|one| one.classes & class::SEGMENT != 0 || self.in_float_class(one.id));
+                    let all: Vec<&Entry> = integers.chain(others).collect();
+                    let inside = |one: &Entry, wide: &Entry| {
+                        one.root == wide.root
+                            && one.bits < wide.bits
+                            && (wide.lane..=wide.lane + wide.bits - one.bits).contains(&one.lane)
+                    };
+                    all.iter().filter(|one| !all.iter().any(|wide| inside(one, wide))).map(|one| one.id).collect()
+                },
+            )
+    }
+
     /// The same register named at the width an operand needs.
     pub fn named(
         &self,
@@ -700,6 +727,7 @@ impl Info {
     }
 
     /// Whether `register` is in the file's float class.
+    #[inline]
     pub fn in_float_class(
         &self,
         register: RegId,

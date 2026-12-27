@@ -56,6 +56,7 @@ pub(super) fn full_unroll_pays(
     // DEVIATE Z80-UNROLL-SPEED-TRIAL: the compile that unrolls only what adds
     // no bytes prices every loop, an inlinable callee's too.
     let no_grow = trial::speed_unroll().is_some_and(trial::SpeedUnroll::refuses_unroll_growth);
+    let prices_every_nest = trial::speed_unroll().is_some_and(trial::SpeedUnroll::refuses_nest_growth);
     let rate = if no_grow { NO_GROW_RATE } else { run.tti.unroll_milliclocks_per_byte() };
     // The early LoopFullUnrollPass unrolls a callee before the inliner sees it
     // (the pin's order): a veto in a function the inliner can take leaves a
@@ -105,9 +106,8 @@ pub(super) fn full_unroll_pays(
     // alone and kept rolled, +38,016).
     // Only where nests are priced: at -O3 the pin prices these copies (matmul
     // -O3 700 B; unpriced 1,208 B).
-    // The no-growth variant of Z80-UNROLL-SPEED-TRIAL prices every nest, at any
-    // level and on any target: it keeps no unroll that adds bytes, where
-    // the pin's threshold decides a nest unpriced.
+    // The no-growth variants of Z80-UNROLL-SPEED-TRIAL price a nest that reads
+    // no outer counter, at any level and on any target; `NoGrowAll` every nest.
     let prices_nest_here =
         no_grow || (run.tti.unroll_prices_nest_loops_without_outer_counter() && run.options.opt_level < 3);
     let carried = run.decided.contains(&lp.get_header()) && prices_nest_here;
@@ -129,10 +129,12 @@ pub(super) fn full_unroll_pays(
     // -17.3%, jpeg_single -1.8%, particle -2.9%).
     let prices_nest = prices_nest_here;
     if !lost
+        && !prices_every_nest
         && pin
         && encloses_known_trips(run, se, analyzed, lp, up.full_unroll_max_count)
         && (!prices_nest || reads_outer_counter(run, se, analyzed, lp, up))
     {
+        trial::note_speed_nest();
         why(run, lp, "unpriced unroll: the nest bypass");
         return true;
     }
@@ -141,7 +143,9 @@ pub(super) fn full_unroll_pays(
     // the arrays they index) is cleaned after it (nbody -O2 triangular nest:
     // +8 B for -23,816 instructions, priced +267 B). The bound is the pin's own
     // for what it analyzes, `-unroll-max-iteration-count-to-analyze`.
-    if !lost && pin && bounds_few_trips(run, se, analyzed, lp, up.max_iterations_count_to_analyze) {
+    if !lost && !prices_every_nest && pin && bounds_few_trips(run, se, analyzed, lp, up.max_iterations_count_to_analyze)
+    {
+        trial::note_speed_nest();
         why(run, lp, "unpriced unroll: inner loops of few trips");
         return true;
     }
