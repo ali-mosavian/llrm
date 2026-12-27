@@ -118,3 +118,20 @@ fn test_the_edges_of_a_block_are_set_swapped_copied_and_erased() {
     bpi.erase_block(entry);
     assert_eq!(bpi.get_edge_probability(function, entry, 0), BranchProbability::new(1, 2));
 }
+
+/// A block with no probabilities stored counted its edges for each of them: 13
+/// of `selectoptimize`'s 24 M instructions on a switch of 512 cases.
+#[test]
+fn a_switchs_even_odds_list_none_of_its_edges() {
+    let cases: String = (0..40).map(|at| format!("i32 {at}, label %c{at} ")).collect();
+    let arms: String = (0..40).map(|at| format!("c{at}:\n  ret void\n")).collect();
+    let text = format!("define void @f(i32 %x) {{\nentry:\n  switch i32 %x, label %c0 [{cases}]\n{arms}}}\n");
+    let module = llrm_mir::parse::module(&text).unwrap_or_else(|error| panic!("{error}"));
+    let (_, _, function) = module.functions().next().expect("a function");
+    let entry = function.entry().expect("a body");
+    let none_stored = BranchProbabilityInfo::default();
+    LISTED.set(0);
+    let odds: Vec<_> = (0..41).map(|at| none_stored.get_edge_probability(function, entry, at)).collect();
+    assert_eq!(odds, vec![BranchProbability::new(1, 41); 41]);
+    assert_eq!(LISTED.get(), 0);
+}
