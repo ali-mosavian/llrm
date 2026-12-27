@@ -52,6 +52,9 @@ struct Body {
     order: Vec<BlockId>,
 }
 
+#[cfg(test)]
+thread_local! { static LISTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
 /// The blocks of `the_loop` in reverse post-order from the header, or `None`
 /// where the loop is not a DAG of blocks that ends at one latch.
 fn body_of(
@@ -60,18 +63,20 @@ fn body_of(
 ) -> Option<Body> {
     let header = the_loop.get_header();
     let latch = the_loop.get_loop_latch(function)?;
-    let inside = |block: BlockId| the_loop.get_blocks().contains(&block);
+    let successors = |block: BlockId| {
+        #[cfg(test)]
+        LISTED.set(LISTED.get() + 1);
+        function.successors(block).into_iter()
+    };
     let mut post: Vec<BlockId> = Vec::new();
     let mut state: IdMap<BlockId, bool> = IdMap::new();
-    // (block, next successor to visit); `false` = on the stack, `true` = done.
-    let mut stack = vec![(header, 0usize)];
+    // (block, successors left to visit); `false` = on the stack, `true` = done.
+    let mut stack = vec![(header, successors(header))];
     state.insert(header, false);
-    while let Some(&(block, at)) = stack.last() {
-        let successors = function.successors(block);
-        match successors.get(at) {
-            Some(&next) => {
-                stack.last_mut().expect("a frame").1 += 1;
-                if next == header || !inside(next) {
+    while let Some((block, left)) = stack.last_mut() {
+        match left.next() {
+            Some(next) => {
+                if next == header || !the_loop.contains(next) {
                     continue;
                 }
                 match state.get(&next) {
@@ -80,13 +85,13 @@ fn body_of(
                     Some(true) => {}
                     None => {
                         state.insert(next, false);
-                        stack.push((next, 0));
+                        stack.push((next, successors(next)));
                     }
                 }
             }
             None => {
-                state.insert(block, true);
-                post.push(block);
+                state.insert(*block, true);
+                post.push(*block);
                 stack.pop();
             }
         }
@@ -433,4 +438,34 @@ pub(crate) fn convert(
     function.replace_block_uses_with(latch, header);
     function.erase_blocks(&gone).expect("blocks nothing names");
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use llrm_mir::domtree::DomTree;
+    use llrm_mir::loopinfo::LoopInfo;
+
+    use super::{LISTED, body_of};
+
+    /// A block's successors were listed again for each of them: 5 of the
+    /// vectorizer's 7 M instructions on a switch of 256 cases, 21 of 25 M on
+    /// one of 512.
+    #[test]
+    fn a_blocks_successors_are_listed_once() {
+        let cases: String = (0..40).map(|at| format!("i32 {at}, label %c{at} ")).collect();
+        let arms: String = (0..40).map(|at| format!("c{at}:\n  br label %latch\n")).collect();
+        let text = format!(
+            "define void @f(i32 %x, i1 %go) {{\nentry:\n  br label %head\nhead:\n  \
+             switch i32 %x, label %latch [{cases}]\n{arms}latch:\n  br i1 %go, label %head, label %out\n\
+             out:\n  ret void\n}}\n"
+        );
+        let module = llrm_mir::parse::module(&text).expect("parses");
+        let (_, _, function) = module.functions().next().expect("a function");
+        let loops = LoopInfo::analyze(function, || DomTree::of(function));
+        let the_loop = loops.top_level_loops().next().expect("a loop");
+        LISTED.set(0);
+        let body = body_of(function, the_loop).expect("a DAG of blocks");
+        assert_eq!(body.order.len(), 42);
+        assert_eq!(LISTED.get(), 42);
+    }
 }
