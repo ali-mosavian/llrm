@@ -408,12 +408,15 @@ pub(crate) fn named(
     outer: &Outer,
 ) -> BTreeSet<GlobalId> {
     let mut out = named_by_body(context, function);
-    // Metadata is only added to in a run, so a module of the proxy's metadata's
-    // length names what the proxy saw: found once per proxy, not per body.
-    if metadata.len() == outer.metadata.len() {
-        out.extend(outer.memo(0, || MetadataNamed(metadata_named(context, metadata))).0.iter().copied());
-    } else {
-        out.extend(metadata_named(context, metadata));
+    // Metadata is only added to in a run: what the proxy saw is read once per
+    // proxy, and what was added since by each body.
+    match metadata.get(outer.metadata.len()..) {
+        Some(added) => {
+            let seen = outer.memo(0, || MetadataNamed(metadata_named(context, &outer.metadata)));
+            out.extend(seen.0.iter().copied());
+            out.extend(metadata_named(context, added));
+        }
+        None => out.extend(metadata_named(context, metadata)),
     }
     out
 }
@@ -446,8 +449,8 @@ thread_local! {
     static METADATA_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// How many times this thread has read every metadata node for the globals they
-/// name.
+/// How many times this thread has read a list of metadata nodes for the globals
+/// they name.
 pub fn metadata_scans() -> usize {
     METADATA_SCANS.with(std::cell::Cell::get)
 }
@@ -456,8 +459,11 @@ fn metadata_named(
     context: &Context,
     metadata: &[llrm_mir::module::MetadataNode],
 ) -> BTreeSet<GlobalId> {
-    METADATA_SCANS.with(|scans| scans.set(scans.get() + 1));
     let mut out = BTreeSet::new();
+    if metadata.is_empty() {
+        return out;
+    }
+    METADATA_SCANS.with(|scans| scans.set(scans.get() + 1));
     for node in metadata {
         for operand in &node.operands {
             if let MetadataOperand::Constant(id) = operand {
@@ -558,5 +564,25 @@ mod tests {
             slice_of(&mut module, &outer);
         }
         assert_eq!(super::metadata_scans() - before, 1);
+    }
+
+    /// Once a pass had added a node, each body's slice read all of the
+    /// module's nodes again: 2% of a module's -Os compile, in 2.5 M visits.
+    #[test]
+    fn a_node_added_is_read_without_the_ones_before_it() {
+        let nodes = |count: usize| (0..count).map(|at| format!("!{at} = !{{ptr @a}}\n")).collect::<String>();
+        let visits = |count: usize| {
+            let text = format!("@a = global i16 0\ndefine i16 @f() {{\nb:\n  ret i16 0\n}}\n{}", nodes(count));
+            let mut module = crate::testing::parsed(&text);
+            let added = module.metadata.pop().expect("a node");
+            let outer = std::rc::Rc::new(llrm_mir::passes::Outer::of(&module, None));
+            module.metadata.push(added);
+            slice_of(&mut module, &outer);
+            let before = llrm_mir::counts::get(llrm_mir::counts::Event::ConstantsEmbedded);
+            slice_of(&mut module, &outer);
+            llrm_mir::counts::get(llrm_mir::counts::Event::ConstantsEmbedded) - before
+        };
+        let (few, many) = (visits(10), visits(200));
+        assert_eq!(few, many, "visits grew with the nodes: {few} for 10, {many} for 200");
     }
 }
