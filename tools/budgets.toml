@@ -1274,7 +1274,7 @@ name = "mir loopfullunroll"
 ratio = 2.6
 issue = "https://github.com/ali-mosavian/llrm/issues/2369"
 owner = "arm64"
-why = "measured 2.4 -> 5.7 Minstr (x2.43). ours, the pin is linear (18 37 75 151 M): each loop unrolled lists the function's loops and layout. 0.12% of the compile; exit: the unroll hands back the blocks it made"
+why = "measured 2.4 -> 5.7 Minstr (x2.43). ours, the pin is linear (18 37 75 151 M): each run is for one loop and gathers the headers of all the function's loops, its sibling loops and, to erase blocks, the layout. 0.12% of the compile; exit: a run for one loop looks at that loop's nest alone"
 
 [[debt]]
 kind = "steps"
