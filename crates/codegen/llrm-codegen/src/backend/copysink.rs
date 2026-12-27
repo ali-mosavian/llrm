@@ -56,6 +56,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use llrm_lir::registers::Regs;
+use llrm_mir::forest::Body;
 
 use crate::analysis::dataflow::{self, Direction};
 use crate::analysis::loops as loopy;
@@ -65,6 +66,9 @@ use crate::model::ir::{Loc, Operation, Reg};
 use crate::model::lir::{self, Block, Insn, LirBody};
 use crate::support::hash::IndexMap;
 use crate::support::hash::{HashMap, HashSet};
+
+#[cfg(test)]
+thread_local! { static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
 fn _plain(one: &Insn) -> bool {
     one.what.is_some()
@@ -81,6 +85,8 @@ fn _plain(one: &Insn) -> bool {
 
 /// The (destination, source) of a plain register-to-register move.
 pub fn copy_of(one: &Insn) -> Option<(Reg, Reg)> {
+    #[cfg(test)]
+    ASKED.set(ASKED.get() + 1);
     if !_plain(one) {
         return None;
     }
@@ -123,7 +129,7 @@ pub fn touches(
 fn _between(
     at_of: &IndexMap<i64, &Block>,
     predecessors: &IndexMap<i64, Vec<i64>>,
-    inside: &BTreeSet<i64>,
+    inside: &Body,
     copy_at: i64,
     exit_from: i64,
 ) -> Option<BTreeSet<i64>> {
@@ -251,7 +257,7 @@ fn _round(
     regs: Regs,
     bits: u32,
     at_of: &IndexMap<i64, &Block>,
-    inside: &BTreeSet<i64>,
+    inside: &Body,
     universe: &Lanes,
 ) -> IndexMap<i64, Lanes> {
     let nodes: Vec<&Block> = inside.iter().map(|at| at_of[at]).collect();
@@ -270,6 +276,20 @@ fn _round(
 /// `body` with each such copy moved from inside its loop to the exit.
 pub fn sunk(body: &LirBody) -> LirBody {
     let regs = body.regs();
+    // Each block with a copy, by address, and where its copies stand.
+    let mut copies: Vec<(&Block, Vec<(usize, Reg, Reg)>)> = body
+        .blocks
+        .iter()
+        .map(|block| {
+            let found = block.insns.iter().enumerate();
+            (block, found.filter_map(|(index, one)| copy_of(one).map(|(to, from)| (index, to, from))).collect())
+        })
+        .filter(|(_, found): &(_, Vec<_>)| !found.is_empty())
+        .collect();
+    if copies.is_empty() {
+        return body.clone();
+    }
+    copies.sort_by_key(|(block, _)| block.at);
     // `loops.loops` reads only `at` and `succ`.
     let graph = &body.blocks;
     let found = loopy::loops(&graph, Some(body.entry));
@@ -294,24 +314,23 @@ pub fn sunk(body: &LirBody) -> LirBody {
     let mut moved: IndexMap<i64, Vec<Arc<Insn>>> = IndexMap::default();
     let mut removed: HashSet<usize> = HashSet::default();
     for found_loop in &found {
-        let inside: BTreeSet<i64> = found_loop.body.iter().copied().filter(|at| at_of.contains_key(at)).collect();
-        let leaving: Vec<(i64, i64)> = inside
-            .iter()
-            .flat_map(|at| at_of[at].succ.iter().filter(|to| !inside.contains(to)).map(|to| (*at, *to)))
-            .collect();
+        let inside = &found_loop.body;
+        let within: Vec<_> = copies.iter().filter(|(block, _)| inside.contains(&block.at)).collect();
+        if within.is_empty() {
+            continue;
+        }
+        let mut leaving =
+            inside.iter().flat_map(|at| at_of[at].succ.iter().filter(|to| !inside.contains(to)).map(|to| (*at, *to)));
         // One way out, reached from one place. Any other shape needs the copy
         // on each edge, and an exit block with another predecessor needs that
         // edge split first -- neither is worth inventing for the case at hand.
-        if leaving.len() != 1 {
-            continue;
-        }
-        let (source_at, exit_at) = leaving[0];
+        let (Some((source_at, exit_at)), None) = (leaving.next(), leaving.next()) else { continue };
         if !at_of.contains_key(&exit_at) || predecessors[&exit_at] != [source_at] {
             continue;
         }
         // Solved when a copy first needs it: most loops have none to move.
         let round_cell = std::cell::OnceCell::new();
-        let round_into = || round_cell.get_or_init(|| _round(regs, body.bits, &at_of, &inside, &universe));
+        let round_into = || round_cell.get_or_init(|| _round(regs, body.bits, &at_of, inside, &universe));
         // What a block's copies read is made once for the block, not for each
         // copy: the rest of the block cloned and walked for each was the square
         // of the block.
@@ -319,12 +338,9 @@ pub fn sunk(body: &LirBody) -> LirBody {
         let mut between: HashMap<i64, Option<Touched>> = HashMap::default();
         // Every way out runs the copy first: a loop left from its header
         // before any trip never ran its latch.
-        for block in inside.iter().map(|at| at_of[at]).filter(|block| dominance.dominates(block.at, source_at)) {
-            for (index, one) in block.insns.iter().enumerate() {
-                let pair = copy_of(one);
-                let Some((dest, register)) = pair else {
-                    continue;
-                };
+        for (block, copies) in within.into_iter().filter(|(block, _)| dominance.dominates(block.at, source_at)) {
+            for &(index, dest, register) in copies {
+                let one = &block.insns[index];
                 if removed.contains(&id(one)) {
                     continue;
                 }
@@ -347,7 +363,7 @@ pub fn sunk(body: &LirBody) -> LirBody {
                 }
                 // What the blocks on the way to the exit touch, together.
                 let Some(rest) = *between.entry(block.at).or_insert_with(|| {
-                    let blocks = _between(&at_of, &predecessors, &inside, block.at, source_at)?;
+                    let blocks = _between(&at_of, &predecessors, inside, block.at, source_at)?;
                     Some(blocks.iter().fold(Touched::default(), |so_far, at| {
                         let one = whole.entry(*at).or_insert_with(|| Touched::of_block(regs, body.bits, at_of[at]));
                         so_far.with(one)
@@ -676,5 +692,33 @@ mod tests {
             IndexMap::default(),
         );
         assert_eq!(_pushed(&sunk(&body), &[0, 0x10, 0x10, 0x10]), vec![0, 1, 2]);
+    }
+
+    /// Every loop looked at the instructions of the loops in it again for a
+    /// copy: 109 of the peephole phase's 144 M instructions on a nest 128 deep.
+    #[test]
+    fn an_instruction_is_looked_at_once_however_deep_it_is() {
+        // Headers 1..=8 fall into each other, latches 18..=11 leave each its
+        // loop, and the innermost latch has the copy the exit alone reads.
+        let depth = 8;
+        let mut blocks = vec![block(0, vec![_jump(0, 1)], vec![1])];
+        for at in 1..=depth {
+            let next = if at == depth { 10 + depth } else { at + 1 };
+            blocks.push(block(at, vec![_jump(at, next)], vec![next]));
+        }
+        for at in (1..=depth).rev() {
+            let mut insns = vec![_compare(100 + at, RegId::AX, RegId::BX), _branch(200 + at, "jl", at)];
+            if at == depth {
+                insns.insert(0, _move(300, RegId::DI, RegId::DX));
+            }
+            blocks.push(block(10 + at, insns, vec![at, 9 + at]));
+        }
+        blocks.push(block(10, vec![_move(400, RegId::AX, RegId::DI), _return(401)], vec![]));
+        let body = LirBody::new("f", 0, blocks.into_iter().collect(), IndexMap::default(), IndexMap::default());
+        let instructions = body.blocks.iter().map(|block| block.insns.len()).sum();
+        super::ASKED.set(0);
+        let after = sunk(&body);
+        assert!(_copies(&after)[&(10 + depth)].is_empty(), "premise: a copy to find");
+        assert_eq!(super::ASKED.get(), instructions);
     }
 }
