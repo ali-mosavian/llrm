@@ -171,20 +171,19 @@ pub fn folded(body: &LirBody) -> LirBody {
     let mut blocks = Vec::new();
     let mut changed = false;
     for block in &body.blocks {
-        let mut insns: Vec<Arc<Insn>> = block.insns.to_vec();
-        let mut at = 0;
-        while at < insns.len() {
-            let Some((home, value)) = candidate(&insns, at, &reads) else {
-                at += 1;
-                continue;
-            };
-            let load = Arc::clone(&insns[home]);
-            let consumer = Arc::clone(&insns[at]);
+        let mut insns: Vec<Option<Arc<Insn>>> = block.insns.iter().cloned().map(Some).collect();
+        let mut made = Made::default();
+        for at in 0..insns.len() {
+            let consumer = insns[at].clone().expect("only a load before it is taken");
+            let found = candidate(&insns, &consumer, at, &made, &reads);
+            // What it defines, the fold leaves as it is.
+            made.note(at, &consumer);
+            let Some((home, value)) = found else { continue };
+            let load = insns[home].clone().expect("a load not taken yet");
             let Some(cell) = load.what.as_ref().and_then(|what| match what.sources.as_slice() {
                 [Loc::Mem(cell)] => Some(cell.clone()),
                 _ => None,
             }) else {
-                at += 1;
                 continue;
             };
             let mut what = consumer.what.clone().expect("a consumer");
@@ -197,10 +196,7 @@ pub fn folded(body: &LirBody) -> LirBody {
                     let other = if matches!(second, Loc::Held(h) if h.value == value) { first } else { second };
                     vec![other.clone(), Loc::Mem(cell)]
                 }
-                _ => {
-                    at += 1;
-                    continue;
-                }
+                _ => continue,
             };
             let mut fused = (*consumer).clone();
             fused.what = Some(what);
@@ -216,24 +212,56 @@ pub fn folded(body: &LirBody) -> LirBody {
                 .collect::<std::collections::BTreeSet<_>>()
                 .into_iter()
                 .collect();
-            insns[at] = Arc::new(fused);
-            insns.remove(home);
+            insns[at] = Some(Arc::new(fused));
+            insns[home] = None;
             changed = true;
-            // `at` now names the instruction after the fused push.
         }
-        blocks.push(block.with_insns(insns));
+        blocks.push(block.with_insns(insns.into_iter().flatten().collect()));
     }
     if changed { body.with_blocks(blocks) } else { body.clone() }
 }
 
-/// The load `insns[at]`, a push of one value, may take its cell from: its
-/// position and the value.
+#[cfg(test)]
+thread_local! {
+    /// How many instructions the fold went back over for a load.
+    static LOOKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Where a block, read up to some instruction, last defines each value.
+#[derive(Default)]
+struct Made(HashMap<u32, usize>);
+
+impl Made {
+    /// `one`, at `at`, is read.
+    fn note(
+        &mut self,
+        at: usize,
+        one: &Insn,
+    ) {
+        for dest in one.what.iter().flat_map(|what| &what.dests) {
+            if let Loc::Held(held) = dest {
+                self.0.insert(held.value, at);
+            }
+        }
+    }
+
+    fn of(
+        &self,
+        held: &Held,
+    ) -> Option<usize> {
+        self.0.get(&held.value).copied()
+    }
+}
+
+/// The load `push`, a push of one value at `at`, may take its cell from: its
+/// position and the value. A load already taken is `None` in `insns`.
 fn candidate(
-    insns: &[Arc<Insn>],
+    insns: &[Option<Arc<Insn>>],
+    push: &Insn,
     at: usize,
+    made: &Made,
     reads: &HashMap<u32, usize>,
 ) -> Option<(usize, u32)> {
-    let push = &insns[at];
     let what = push.what.as_ref()?;
     // The value a push or a two-operand operation reads from a load: the push's
     // only source, the second of `add`/`sub`/`and`/`or`/`xor` or the first of a
@@ -243,9 +271,7 @@ fn candidate(
         (Operation::Binary, [Loc::Held(first), Loc::Held(second)]) if what.dests.len() == 1 => {
             let name = what.name.as_deref().unwrap_or_default();
             let commutative = matches!(name, "add" | "and" | "or" | "xor");
-            let loaded = |held: &Held| {
-                reads.get(&held.value) == Some(&1) && insns[..at].iter().any(|one| defines(one, held.value))
-            };
+            let loaded = |held: &Held| reads.get(&held.value) == Some(&1) && made.of(held).is_some();
             let Loc::Held(dest) = &what.dests[0] else { return None };
             if !matches!(name, "add" | "sub" | "and" | "or" | "xor")
                 || first.value == second.value
@@ -260,10 +286,8 @@ fn candidate(
             // its two-address pass (`mov t,[m]; add t,r` over `mov
             // t,r; add t,[m]`: x_transpose +7.6% clocks).
             let from_memory = |held: &Held| {
-                insns[..at]
-                    .iter()
-                    .rev()
-                    .find(|one| defines(one, held.value))
+                made.of(held)
+                    .and_then(|home| insns[home].as_ref())
                     .is_some_and(
                         |one| one.what
                             .as_ref()
@@ -291,21 +315,12 @@ fn candidate(
     if !plain || !matches!(held.width, 2 | 4) || reads.get(&held.value) != Some(&1) {
         return None;
     }
-    let home = (0..at)
-        .rev()
-        .find(
-            |&back| insns[back]
-                .what
-                .as_ref()
-                .is_some_and(
-                    |made| made.dests.iter().any(|dest| matches!(dest, Loc::Held(other) if other.value == held.value)),
-                ),
-        )?;
-    let load = &insns[home];
-    let made = load.what.as_ref()?;
-    let [Loc::Held(defined)] = made.dests.as_slice() else { return None };
-    let [Loc::Mem(cell)] = made.sources.as_slice() else { return None };
-    if made.op != Operation::Move
+    let home = made.of(&held)?;
+    let load = insns[home].as_ref()?;
+    let read = load.what.as_ref()?;
+    let [Loc::Held(defined)] = read.dests.as_slice() else { return None };
+    let [Loc::Mem(cell)] = read.sources.as_slice() else { return None };
+    if read.op != Operation::Move
         || defined.width != held.width
         || cell.width != held.width
         || cell.through == RegId::SP
@@ -324,26 +339,21 @@ fn candidate(
     }
     let blocked = insns[home + 1..at]
         .iter()
-        .any(
-            |between| between.volatile
+        .flatten()
+        .inspect(|_| {
+            #[cfg(test)]
+            LOOKED.with(|count| count.set(count.get() + 1));
+        })
+        .any(|between| {
+            between.volatile
                 || between.call.is_some()
                 || may_write(between, cell, false)
                 || between
                     .what
                     .as_ref()
-                    .is_none_or(|w| matches!(w.op, Operation::Call | Operation::Barrier | Operation::Escape)),
-        );
+                    .is_none_or(|w| matches!(w.op, Operation::Call | Operation::Barrier | Operation::Escape))
+        });
     (!blocked).then_some((home, held.value))
-}
-
-/// Whether `one` defines the value.
-fn defines(
-    one: &Insn,
-    value: u32,
-) -> bool {
-    one.what
-        .as_ref()
-        .is_some_and(|made| made.dests.iter().any(|dest| matches!(dest, Loc::Held(other) if other.value == value)))
 }
 
 #[cfg(test)]
