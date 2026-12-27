@@ -484,7 +484,7 @@ impl Builder<'_, '_, '_> {
     }
 
     fn scalars(&self) -> Scalars<'_, '_> {
-        Scalars { function: self.function, unit: self.unit, made: &self.made }
+        Scalars { function: self.function, unit: self.unit, made: &self.made, tti: self.tti }
     }
 
     /// `getSameOpcode({a, b})` finds a common or alternate operation.
@@ -1377,7 +1377,7 @@ fn lane_bits(
     }
 }
 
-fn lane_ty_of(
+pub(crate) fn lane_ty_of(
     context: &Context,
     ty: TypeId,
 ) -> Option<Ty> {
@@ -1531,18 +1531,7 @@ pub(crate) fn try_phis(
         reduction: None,
         kept: Default::default(),
     };
-    let made = builder.made;
-    if tiny_and_not_fully_vectorizable(&tree) {
-        llrm_support::debug!("slp", "phi tree x{}: tiny", phis.len());
-        return None;
-    }
-    if !schedulable_phis(function, &tree) {
-        llrm_support::debug!("slp", "phi tree x{}: not schedulable", phis.len());
-        return None;
-    }
-    let cost = cost_of(unit, function, &tree, &made, 0, tti, scaler)?;
-    llrm_support::debug!("slp", "phi tree of {} entries x{}: cost {cost}", tree.entries.len(), phis.len());
-    (cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost)).then_some(tree)
+    profitable(unit, function, tree, ListRoot::Phis, tti, scaler)
 }
 
 /// The instructions of the function that compute from their operands alone and
@@ -1631,18 +1620,7 @@ pub(crate) fn try_seeds(
         reduction: None,
         kept: Default::default(),
     };
-    let made = builder.made;
-    if tiny_and_not_fully_vectorizable(&tree) {
-        llrm_support::debug!("slp", "seed tree x{}: tiny", seeds.len());
-        return None;
-    }
-    if !schedulable_phis(function, &tree) {
-        llrm_support::debug!("slp", "seed tree x{}: not schedulable", seeds.len());
-        return None;
-    }
-    let cost = cost_of(unit, function, &tree, &made, 0, tti, scaler)?;
-    llrm_support::debug!("slp", "seed tree of {} entries x{}: cost {cost}", tree.entries.len(), seeds.len());
-    (cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost)).then_some(tree)
+    profitable(unit, function, tree, ListRoot::Seeds, tti, scaler)
 }
 
 /// `tryToVectorizeList` for the inserts of a buildvector chain: the tree whose
@@ -1723,18 +1701,7 @@ pub(crate) fn try_inserts(
         reduction: None,
         kept: Default::default(),
     };
-    if tiny_and_not_fully_vectorizable(&tree) {
-        llrm_support::debug!("slp", "insert tree x{}: tiny", inserts.len());
-        return None;
-    }
-    if !schedulable_phis(function, &tree) {
-        llrm_support::debug!("slp", "insert tree x{}: not schedulable", inserts.len());
-        return None;
-    }
-    let (tree, cost) = trim_non_profitable(unit, function, tree, 0, tti, scaler)?;
-    llrm_support::debug!("slp", "insert tree of {} entries x{}: cost {cost}", tree.entries.len(), inserts.len());
-    let made = made_of(&tree);
-    (cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost)).then_some(tree)
+    profitable(unit, function, tree, ListRoot::Inserts, tti, scaler)
 }
 
 /// `isGatherShuffledEntry`, the whole-vector case: a gather of the scalars a
@@ -1973,6 +1940,59 @@ fn made_of(tree: &Tree) -> IdMap<InstId, usize> {
     made
 }
 
+/// What the list `tryToVectorizeList` is given is made of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ListRoot {
+    Phis,
+    Inserts,
+    Seeds,
+}
+
+impl ListRoot {
+    /// Whether a subtree that costs more than its gather is dropped, or the
+    /// tree pays as a whole.
+    ///
+    /// DEVIATE SLP-TRIM-SEEDS (owner x86-m16, exit 2027-03-31): the pin trims
+    /// every list. Measured 2026-12-25, trimming the seeds too: x86-64 -Os
+    /// +54 B (fpbench and nbody_single, 27 B each); no other object of the C
+    /// corpus on eight targets changes size.
+    fn trims(self) -> bool {
+        self != Self::Seeds
+    }
+}
+
+/// The end of `tryToVectorizeList`: the tree under `root`, trimmed where such a
+/// tree is, if it can be scheduled and pays.
+fn profitable(
+    unit: &MemUnit,
+    function: &Function,
+    tree: Tree,
+    root: ListRoot,
+    tti: &dyn Tti,
+    scaler: &Scaler,
+) -> Option<Tree> {
+    let lanes = tree.entries[0].lanes.len();
+    if tiny_and_not_fully_vectorizable(&tree) {
+        llrm_support::debug!("slp", "{root:?} tree x{lanes}: tiny");
+        return None;
+    }
+    if !schedulable_phis(function, &tree) {
+        llrm_support::debug!("slp", "{root:?} tree x{lanes}: not schedulable");
+        return None;
+    }
+    let (tree, made, cost) = if root.trims() {
+        let (tree, cost) = trim_non_profitable(unit, function, tree, 0, tti, scaler)?;
+        let made = made_of(&tree);
+        (tree, made, cost)
+    } else {
+        let made = made_of(&tree);
+        let cost = cost_of(unit, function, &tree, &made, 0, tti, scaler)?;
+        (tree, made, cost)
+    };
+    llrm_support::debug!("slp", "{root:?} tree of {} entries x{lanes}: cost {cost}", tree.entries.len());
+    (cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost)).then_some(tree)
+}
+
 /// The entries made under each entry, itself not counted.
 fn subtrees(entries: &[Entry]) -> Vec<Vec<usize>> {
     let mut under = vec![Vec::new(); entries.len()];
@@ -2010,12 +2030,6 @@ fn still_read(
 /// tree is kept when it costs less than the restored one, or the same when a
 /// subtree cost as much as its gather. The tree and its cost, the reduction's
 /// included.
-///
-/// DEVIATE SLP-TRIM-PHI (owner anyisa, exit 2026-12-31): the pin trims every
-/// tree; phi trees are not trimmed here. Ours are 39 entries where the pin's
-/// nbody trees are ~90 (a deeper tree, DEVIATE SLP-RDX2 and the gathers it
-/// leaves), and trimming the smaller tree vectorizes a different first group:
-/// nbody_phis gives 1 vector phi pair, the pin's 4.
 fn trim_non_profitable(
     unit: &MemUnit,
     function: &Function,
@@ -2141,7 +2155,7 @@ fn trim_non_profitable(
     Some((tree, total))
 }
 
-/// DEVIATE SLP6 (owner midend, exit 2026-12-31): the scalars of a tree of phis
+/// DEVIATE SLP6 (owner midend, exit 2027-03-31): the scalars of a tree of phis
 /// stand as vectors where the last of each bundle is (`BlockScheduling` would
 /// move them, and any scalar between): no bundle stores or calls, a bundle of
 /// loads has no write among them (no alias analysis), and no lane depends on

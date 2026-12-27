@@ -1431,6 +1431,7 @@ pub fn decide_with_split(
         }
     }
     let bytes = inputs.registers.byte_order();
+    let saved: Vec<RegId> = inputs.saved.iter().map(|one| inputs.registers.root(*one)).collect();
     for reg in lis.virt_regs() {
         // A caller that orders byte registers itself (a target whose classes
         // name them) keeps its order: the GR8 order below is x86's.
@@ -1456,6 +1457,7 @@ pub fn decide_with_split(
                 order = lanes;
             }
         }
+        crate::backend::classes::put_saved_last(&mut order, |one| saved.contains(&inputs.registers.root(one)));
         tables.orders.borrow_mut().insert(reg, order);
     }
     // DEVIATE C-LANE (the pin's regmask is per whole GR32 register): where a
