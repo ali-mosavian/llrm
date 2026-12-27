@@ -1783,7 +1783,7 @@ fn converted_valued(
         made.insert(at, one.into_inner().into());
     }
     let mut out = body.clone();
-    out.blocks = body.blocks.iter().map(|block| made.shift_remove(&block.at).expect("every block converted")).collect();
+    out.blocks = body.blocks.iter().map(|block| made.swap_remove(&block.at).expect("every block converted")).collect();
     Ok(out)
 }
 
