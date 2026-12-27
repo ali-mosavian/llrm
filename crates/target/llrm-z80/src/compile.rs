@@ -130,9 +130,9 @@ impl std::hash::Hash for Held {
 }
 
 thread_local! {
-    /// The eight modules most recently run through the mid-end and selection
-    /// (-Oz compiles a module three ways, as -Oz and as -Os twice), most recent
-    /// first, with what each was run for.
+    /// The modules most recently run through the mid-end and selection (-O3
+    /// compiles a module under the variants of two levels), most recent first,
+    /// with what each was run for.
     static SELECTED: std::cell::RefCell<Vec<(String, SelectionKey, Selections, Selections, (UnrollDecisions, Option<crate::driver::Fingerprint>), crate::driver::Digests)>> =
         const { std::cell::RefCell::new(Vec::new()) };
     /// The lines `module_priced` allocated, kept for the module it chose:
@@ -294,9 +294,9 @@ fn refined(
     if let Some(chosen) = held {
         return Ok(chosen);
     }
-    let (_, _, (decisions, fingerprint)) = cached_with_decisions(ir, &base)?;
+    let (_, _, (decisions, _)) = cached_with_decisions(ir, &base)?;
     let leaders = if decisions.any() && matches!(base.level, Level::O2 | Level::O3) {
-        unroll_choice(ir, base, decisions, fingerprint)?
+        unroll_choice(ir, base)?
     } else {
         vec![base]
     };
@@ -392,10 +392,49 @@ fn within(
 fn unroll_choice(
     ir: &str,
     request: Request,
-    decisions: UnrollDecisions,
-    fingerprint: Option<crate::driver::Fingerprint>,
 ) -> Result<Vec<Request>, String> {
+    let mut made = Vec::new();
+    let mut estimated = estimated_variants(ir, &request, &mut made)?;
+    if request.level == Level::O3 {
+        // smaller code first at every level: what the thresholds of -O2 make
+        // is weighed too
+        estimated
+            .extend(estimated_variants(ir, &Request { level: Level::O2, ..request }, &mut made).unwrap_or_default());
+    }
+    let worth = within(estimated.iter().map(|(bytes, _)| *bytes), ESTIMATES_WITHIN);
+    let mut priced = Vec::new();
+    for (_, one) in estimated.into_iter().filter(|(bytes, _)| *bytes <= worth) {
+        let price = module_priced(ir, &one)?;
+        if llrm_support::env_set("LLRM_DEBUG_UNROLL") {
+            eprintln!("unroll {:?} {:?}: {price:?}", one.level, one.unroll_variant);
+        }
+        priced.push((price, one));
+    }
+    let close = within(priced.iter().map(|((bytes, _), _)| *bytes), LEADERS_WITHIN);
+    priced.retain(|((bytes, _), _)| *bytes <= close);
+    let mut leaders = cheapest_first(priced);
+    leaders.truncate(2);
+    keep_lines_of(ir, &leaders);
+    Ok(leaders)
+}
+
+/// The estimates ([`module_estimate`]) of `request` and of its twins under the
+/// variants that could change a decision of its mid-end, but for the modules
+/// `made` before, which those add to.
+fn estimated_variants(
+    ir: &str,
+    request: &Request,
+    made: &mut Vec<crate::driver::Fingerprint>,
+) -> Result<Vec<(u32, Request)>, String> {
     use llrm_transforms::trial::SpeedUnroll;
+    let (decisions, fingerprint) = match crate::driver::with_unrolled(made, || cached_with_decisions(ir, request)) {
+        Ok((.., done)) => done,
+        // the level changes nothing here, and its variants refuse more
+        Err(why) if why == crate::driver::UNCHANGED => return Ok(Vec::new()),
+        Err(why) => return Err(why),
+    };
+    made.extend(fingerprint);
+    let mut estimated = vec![(module_estimate(ir, request)?, request.clone())];
     let mut variants: Vec<SpeedUnroll> = Vec::new();
     if decisions.made > 0 {
         variants.push(SpeedUnroll::NoGrow);
@@ -404,18 +443,14 @@ fn unroll_choice(
         variants.push(SpeedUnroll::Wide(llrm_transforms::trial::WIDE_THRESHOLD));
     }
     if decisions.inlined > 0 {
-        variants.push(SpeedUnroll::NoInlineGrowth);
-    }
-    if decisions.inlined > 0 {
-        variants.push(SpeedUnroll::NoGrowBoth);
+        variants.extend([SpeedUnroll::NoInlineGrowth, SpeedUnroll::NoGrowBoth]);
     }
     if decisions.unswitched > 0 {
         variants.push(SpeedUnroll::NoUnswitch);
     }
-    if decisions.nests > 0 || decisions.trial_inlined > 0 {
+    if (UnrollDecisions { refused: 0, ..decisions }).any() {
         variants.push(SpeedUnroll::NoGrowAll);
     }
-    let mut estimated = vec![(module_estimate(ir, &request)?, request.clone())];
     let mut next = 0;
     while let Some(&variant) = variants.get(next) {
         next += 1;
@@ -429,35 +464,22 @@ fn unroll_choice(
             continue;
         }
         let other = Request { unroll_variant: Some(variant), ..request.clone() };
-        // a variant whose mid-end leaves the module as it is gives the same
+        // a compile whose mid-end makes a module made already gives the same
         // object: not selected again
-        let bytes = crate::driver::with_unroll_base(fingerprint, || module_estimate(ir, &other));
+        let bytes = crate::driver::with_unrolled(made, || module_estimate(ir, &other));
+        made.extend(crate::driver::mid_end_fingerprint());
         if llrm_support::env_set("LLRM_DEBUG_UNROLL") {
-            eprintln!("unroll {variant:?}: estimate {bytes:?}, first {}", estimated[0].0);
+            eprintln!("unroll {:?} {variant:?}: estimate {bytes:?}, first {}", request.level, estimated[0].0);
         }
+        estimated.extend(bytes.ok().map(|bytes| (bytes, other)));
         // the policy's refusal alone leaks where the SZ2 trial inlined growth
         // in its place: the variant that binds the trial too is worth a compile
         // only then, which bounds its cost to the modules that need it
         if variant == SpeedUnroll::NoInlineGrowth && crate::driver::speed_unrolls_made().trial_inlined > 0 {
             variants.push(SpeedUnroll::NoInlineGrowthAll);
         }
-        estimated.extend(bytes.ok().map(|bytes| (bytes, other)));
     }
-    let worth = within(estimated.iter().map(|(bytes, _)| *bytes), ESTIMATES_WITHIN);
-    let mut priced = Vec::new();
-    for (_, one) in estimated.into_iter().filter(|(bytes, _)| *bytes <= worth) {
-        let price = module_priced(ir, &one)?;
-        if llrm_support::env_set("LLRM_DEBUG_UNROLL") {
-            eprintln!("unroll {:?}: {price:?}", one.unroll_variant);
-        }
-        priced.push((price, one));
-    }
-    let close = within(priced.iter().map(|((bytes, _), _)| *bytes), LEADERS_WITHIN);
-    priced.retain(|((bytes, _), _)| *bytes <= close);
-    let mut leaders = cheapest_first(priced);
-    leaders.truncate(2);
-    keep_lines_of(ir, &leaders);
-    Ok(leaders)
+    Ok(estimated)
 }
 
 /// The module's bytes and clocks at `request.level`: its functions as emitted,
@@ -746,7 +768,7 @@ fn cached_with_decisions(
     SELECTED.with(|held| {
         let mut held = held.borrow_mut();
         held.insert(0, (ir.to_owned(), key, one.clone(), other.clone(), made, digests));
-        held.truncate(8);
+        held.truncate(16);
     });
     let (one, other) = settled(one, other, request);
     Ok((one, other, made))

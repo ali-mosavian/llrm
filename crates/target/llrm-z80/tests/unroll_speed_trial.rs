@@ -7,7 +7,7 @@ use llrm_transforms::trial::SpeedUnroll;
 use llrm_z80::compile::{effective, module_prices, prepare, take_forms_built, take_lines_made, text_in};
 use llrm_z80::driver::{
     Fingerprint, GROWN, Level, Request, UNCHANGED, mid_end_fingerprint, selections_with_alternatives,
-    speed_unrolls_made, take_mid_end_runs, with_unroll_base,
+    speed_unrolls_made, take_mid_end_runs, with_unrolled,
 };
 
 const LOOP_FUSION: &str = include_str!("data/loop_fusion_o2.ll");
@@ -61,10 +61,9 @@ fn a_variant_is_compiled_only_where_a_decision_could_change() {
 #[test]
 fn a_variant_that_leaves_the_module_as_it_is_is_not_selected() {
     selections_with_alternatives(LOOP_FUSION, &Request::new(Level::O3)).expect("selects");
-    let base = mid_end_fingerprint();
-    assert!(base.is_some(), "no fingerprint of a module with unroll decisions");
+    let base = mid_end_fingerprint().expect("a fingerprint of a module with unroll decisions");
     let same = Request { unroll_variant: Some(SpeedUnroll::Wide(300)), ..Request::new(Level::O3) };
-    let made = with_unroll_base(base, || selections_with_alternatives(LOOP_FUSION, &same));
+    let made = with_unrolled(&[base], || selections_with_alternatives(LOOP_FUSION, &same));
     assert_eq!(made.err().as_deref(), Some(UNCHANGED));
 }
 
@@ -76,7 +75,7 @@ fn a_variant_that_leaves_the_module_as_it_is_is_not_selected() {
 fn a_variant_that_grows_the_module_far_is_not_selected() {
     let small = Fingerprint { hash: 0, instructions: 1 };
     let wide = Request { unroll_variant: Some(SpeedUnroll::Wide(300)), ..Request::new(Level::O2) };
-    let made = with_unroll_base(Some(small), || selections_with_alternatives(LOOP_FUSION, &wide));
+    let made = with_unrolled(&[small], || selections_with_alternatives(LOOP_FUSION, &wide));
     assert_eq!(made.err().as_deref(), Some(GROWN));
 }
 
@@ -204,4 +203,46 @@ fn an_unroll_in_a_nest_that_only_grows_the_module_is_refused() {
 fn a_nest_whose_unroll_folds_away_is_kept() {
     let chosen = effective(include_str!("data/crc_o3.ll"), &Request::new(Level::O3)).expect("chooses");
     assert_eq!(chosen.unroll_variant, Some(SpeedUnroll::NoGrow));
+}
+
+const COUNTER_COMPARE: &str = include_str!("data/counter_compare_after_step_o3.ll");
+const UNSWITCH_AND_UNROLL: &str = include_str!("data/unswitch_and_unroll_o3.ll");
+
+/// The bytes of the module the driver chooses at `level`.
+fn chosen_bytes(
+    ir: &str,
+    level: Level,
+) -> u32 {
+    let chosen = effective(ir, &Request::new(level)).expect("chooses");
+    module_prices(ir, &chosen).expect("prices").0
+}
+
+/// The strictest variant left two growths of -O3 to the pin: two peeled
+/// iterations (div_constants_short, 566 B over -O2) and, where a loop is
+/// unrolled as well, an unswitch (known_loads_walks, 178 B).
+#[test]
+fn the_variant_that_takes_no_growth_refuses_peels_and_unswitches() {
+    for (name, ir) in [("peel", COUNTER_COMPARE), ("unswitch", UNSWITCH_AND_UNROLL)] {
+        let chosen = effective(ir, &Request::new(Level::O2)).expect("chooses");
+        let strict = Request { level: Level::O3, unroll_variant: Some(SpeedUnroll::NoGrowAll), ..chosen.clone() };
+        let (o2, o3) = (module_prices(ir, &chosen).expect("prices").0, module_prices(ir, &strict).expect("prices").0);
+        assert!(o3 <= o2, "{name}: {o3} B at -O3, {o2} B at -O2");
+    }
+}
+
+/// jpeg_single -O3 was 68 B over -O2: `put32`'s four trips are unrolled at
+/// -O2's threshold and their shifts fold, the 12-trip loop beside it only at
+/// -O3's, and a variant refuses both or neither. The module -O2 makes is
+/// weighed at -O3 too.
+#[test]
+fn o3_is_never_larger_than_o2() {
+    for (name, ir) in [
+        ("thresholds", include_str!("data/word_by_bytes_o3.ll")),
+        ("inlines", include_str!("data/idioms_o2.ll")),
+        ("peel", COUNTER_COMPARE),
+        ("unswitch", UNSWITCH_AND_UNROLL),
+    ] {
+        let (o2, o3) = (chosen_bytes(ir, Level::O2), chosen_bytes(ir, Level::O3));
+        assert!(o3 <= o2, "{name}: {o3} B at -O3, {o2} B at -O2");
+    }
 }
