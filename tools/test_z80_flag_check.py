@@ -12,6 +12,11 @@ def test_the_real_cell_flags_agree():
     assert z.sdcc_mismatch(OURS + ["-fno-inline-functions", "-fwrapv"], VARIANTS[0]) == ""
 
 
+def test_the_runners_own_command_line_agrees():
+    """OURS above is a copy: a flag added to run.py alone (the OS header's `-idirafter`) would refuse every SDCC cell of the owner table."""
+    assert z.cell_mismatch("int main(void) { return 0; }\n", "2", "sdcc-size") == ""
+
+
 def test_an_sdcc_only_flag_is_refused_not_measured():
     assert "--stack-auto" in z.sdcc_mismatch(OURS, ["--fsigned-char", "--opt-code-size", "--stack-auto"])
 

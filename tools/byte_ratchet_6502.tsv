@@ -65,6 +65,7 @@ int_compared_with_float	4297	4600	4600	4297
 known_loads_walks	2015	1833	2563	1870
 licm_duplicate_phi_input	277	823	823	277
 licm_graph_callee_footprint	271	271	271	271
+load_before_store	393	419	419	393
 local_initializers	71	71	71	71
 logical_value	28	28	28	28
 long_compare_chain	2256	2256	2256	1791
