@@ -71,7 +71,8 @@ use llrm_mir::module::{BlockId, Function, InstId, Operand, ValueDef, ValueId};
 use llrm_mir::opcode::{BinaryOp, CallInfo, CastOp, Flags, FloatPredicate, IntPredicate, Opcode, Tail};
 use llrm_mir::passes::Declared;
 use llrm_mir::tti::{
-    ArithOp, CastKind, CmpSel, CostKind, LaneOp, MemoryOp, Predicate, Tti, Ty, VectorInstrContext, VectorTy,
+    ArithOp, CastKind, CmpSel, CostKind, LaneOp, MemoryOp, OperandInfo, Predicate, Tti, Ty, VectorInstrContext,
+    VectorTy,
 };
 use llrm_mir::types::{FloatKind, Type, TypeId};
 use llrm_support::hash::HashMap;
@@ -1552,6 +1553,7 @@ pub(crate) fn try_seeds(
     let mut entries = builder.entries;
     share_gathers(&mut entries);
     let tree = Tree { entries, block, waits: Vec::new(), reduction: None, kept: Default::default() };
+    mark_analyzed(&tree);
     profitable(unit, &dependences, tree, tti, scaler)
 }
 
@@ -1944,7 +1946,6 @@ fn trim_non_profitable(
     tti: &dyn Tti,
     scaler: &Scaler,
 ) -> Option<(Tree, i64)> {
-    mark_analyzed(&tree);
     let made = made_of(&tree);
     let costs = entry_costs(unit, function, &tree, &made, store_align, tti, scaler)?;
     let n = tree.entries.len();
@@ -2286,6 +2287,50 @@ fn is_divide_op(op: BinaryOp) -> bool {
     )
 }
 
+/// `isPoorThroughputOp`: a scalar costing `TCC_Expensive` or more whose two
+/// lanes cost less than two scalars (an `fdiv`, and `fmuladd` at 4 and 4).
+/// `ops` are the operations of one lane, `second` what their second operand is.
+fn is_poor_throughput(
+    tti: &dyn Tti,
+    kind: CostKind,
+    lane: Ty,
+    ops: &[ArithOp],
+    second: OperandInfo,
+) -> bool {
+    let (mut one, mut two) = (0i64, 0i64);
+    for op in ops {
+        let scalar = tti.arithmetic_cost(*op, lane, kind, Default::default(), second);
+        match tti.vector_arithmetic_cost_op2(*op, VectorTy { lane, count: 2 }, second, kind) {
+            Some(wide) if wide.valid && scalar.valid => {
+                one += scalar.value;
+                two += wide.value;
+            }
+            _ => return false,
+        }
+    }
+    one >= 4 && two < 2 * one
+}
+
+/// `isPoorThroughputOp` of a binary operation.
+pub(crate) fn is_poor_throughput_binary(
+    context: &Context,
+    function: &Function,
+    inst: InstId,
+    tti: &dyn Tti,
+) -> bool {
+    let instruction = function.instruction(inst);
+    let Opcode::Binary(op) = instruction.opcode else { return false };
+    let Some(lane) = lane_ty_of(context, instruction.ty) else { return false };
+    let second = match instruction.operands[1] {
+        Operand::Constant(constant) => match context.get(constant).kind {
+            ConstantKind::Int(value) => OperandInfo::constant(value as i128, lane_bits(context, instruction.ty)),
+            _ => OperandInfo::ANY,
+        },
+        _ => OperandInfo::ANY,
+    };
+    is_poor_throughput(tti, cost_kind(function), lane, &[arith_of(op)], second)
+}
+
 fn inst_count_vetoes(
     unit: &MemUnit,
     function: &Function,
@@ -2303,30 +2348,15 @@ fn inst_count_vetoes(
         .insts
         .first()
         .is_some_and(|inst| function.parent(*inst).is_some_and(|block| scaler.block_scale(function, block) > 1));
-    // `isPoorThroughputOp`: a scalar costing `TCC_Expensive` or more whose two
-    // lanes cost less than two scalars (an `fdiv`, and `fmuladd` at 4 and 4).
     let poor_throughput = |entry: &Entry| -> bool {
         let ops: Vec<ArithOp> = match entry.kind {
-            Kind::Binary(op) => vec![arith_of(op)],
+            Kind::Binary(_) => return is_poor_throughput_binary(unit.context, function, entry.insts[0], tti),
             Kind::FMulAdd if tti.fused_multiply_add() => vec![ArithOp::FMul],
             Kind::FMulAdd => vec![ArithOp::FMul, ArithOp::FAdd],
             _ => return false,
         };
-        let Some(lane) = lane_ty_of(unit.context, entry.lane_ty) else { return false };
-        let kind = cost_kind(function);
-        let (mut one, mut two) = (0i64, 0i64);
-        for op in ops {
-            let scalar = tti.arithmetic_cost(op, lane, kind, Default::default(), Default::default());
-            let wide = tti.vector_arithmetic_cost(op, VectorTy { lane, count: 2 }, kind);
-            match (scalar.valid, wide) {
-                (true, Some(wide)) if wide.valid => {
-                    one += scalar.value;
-                    two += wide.value;
-                }
-                _ => return false,
-            }
-        }
-        one >= 4 && two < 2 * one
+        lane_ty_of(unit.context, entry.lane_ty)
+            .is_some_and(|lane| is_poor_throughput(tti, cost_kind(function), lane, &ops, OperandInfo::ANY))
     };
     let (mut scalar, mut vector) = (0u64, 0u64);
     let mut sources: Vec<(Operand, u64)> = Vec::new();
@@ -2417,10 +2447,11 @@ pub(crate) fn is_analyzed(inst: InstId) -> bool {
     ANALYZED.with(|set| set.borrow().contains(&inst))
 }
 
-/// `calculateTreeCostAndTrimNonProfitable`: the tree is priced, so its minimal
-/// vector nodes are analyzed, the trimmed ones too and
+/// `getTreeCost`: the tree is priced, so its minimal vector nodes are analyzed,
 /// whatever the verdict (SLPVectorizer.cpp L18885); the once-used seeds do not
-/// retry them. An insert-rooted tree registers none.
+/// retry them. An insert-rooted tree registers none, and here (DEVIATE SLP10)
+/// neither does an untrimmed one of stores, phis or a reduction: the pin finds
+/// what is left of those from roots this port does not have.
 fn mark_analyzed(tree: &Tree) {
     if tree.entries.first().is_some_and(|root| root.kind == Kind::Insert) {
         return;
@@ -2442,6 +2473,7 @@ fn cost_of(
     tti: &dyn Tti,
     scaler: &Scaler,
 ) -> Option<i64> {
+    mark_analyzed(tree);
     let costs = entry_costs(unit, function, tree, made, store_align, tti, scaler)?;
     Some(costs.iter().map(|(priced, extracts)| priced + extracts).sum())
 }
