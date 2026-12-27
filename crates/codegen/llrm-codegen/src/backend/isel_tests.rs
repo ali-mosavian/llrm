@@ -173,6 +173,22 @@ fn test_arithmetic_on_stack_parameters() {
     );
 }
 
+/// The selected blocks were taken from an ordered map one at a time, first to
+/// last, and each taking moved every block after it.
+#[test]
+fn test_the_work_of_a_chain_of_blocks_doubles_with_its_length() {
+    let chain = |blocks: usize| {
+        let mut text = String::from("define void @f(ptr %p) addrspace(1) {\nb0:\n");
+        for k in 1..=blocks {
+            text += &format!("  store volatile i16 {k}, ptr %p\n  br label %b{k}\nb{k}:\n");
+        }
+        text += "  ret void\n}\n";
+        llrm_support::debug::work_of(|| selected(&text, "f").expect("stores and jumps")).1
+    };
+    let (small, big) = (chain(4000), chain(8000));
+    assert!(big as f64 <= 2.3 * small as f64, "{small} for 4000 blocks, {big} for 8000");
+}
+
 #[test]
 fn test_a_counted_loop() {
     let text = "define i16 @sum(i16 %n) addrspace(1) {

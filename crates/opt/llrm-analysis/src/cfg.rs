@@ -602,6 +602,19 @@ pub fn natural(
     found
 }
 
+/// One loop of `LoopInfo` as the graph walks read it: a step in the loop, not
+/// in the function ([`natural`] lists every loop).
+pub fn natural_loop(
+    function: &Function,
+    one: llrm_mir::loopinfo::Loop<'_>,
+) -> Loop {
+    Loop {
+        header: id(one.get_header()),
+        latches: one.get_loop_latches(function).into_iter().map(id).collect(),
+        body: llrm_mir::forest::Body::from_blocks(one.get_blocks().iter().copied().map(id)),
+    }
+}
+
 /// A function's dominance and natural loops, as block ids: what the graph
 /// walks read of `Dominators` and `Loops`.
 #[derive(Clone, Debug, PartialEq)]

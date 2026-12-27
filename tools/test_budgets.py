@@ -52,7 +52,8 @@ PER_FUNCTION = ("function_clones", "function_forks", "machinings", "selections",
 # The gate's N per axis, but nest 32 and unrolled 16 (their steps change regime between N=16 and 32, N=8 and 16: the readings below read 8x jumps, not
 # slopes, #2260), and `branches` larger: its steps are small at the gate's 32 (analysis bounded is 1 Minstr there), and #1771 made
 # `analysis bounded` quadratic in it (108 -> 982 Minstr from N=256 to 512) unseen by a size where the step is under the floor.
-SIZES = {**scaling_gate.SIZES, "branches": 256, "nest": 32, "unrolled": 16}
+# joins, fjoins, live and equal start past a switch: fjoins `dag legalize` reads x8.3 from N=64 to 128 and `lir floatalloc`'s x2.5 per doubling shows only from 256.
+SIZES = {**scaling_gate.SIZES, "branches": 256, "nest": 32, "unrolled": 16, "joins": 256, "fjoins": 256, "live": 128, "equal": 4096}
 AXES = tuple(SIZES)
 
 
@@ -316,13 +317,34 @@ def allowed(kind: str, axis: str, name: str, default: float) -> tuple[float, str
     return default, ""
 
 
+@cache
+def counts_at(axis: str, size: int) -> dict[str, int]:
+    return parsed_counts(run(source_of(axis, size), axis, "counts"))
+
+
+def event_grows(limit: float, small: int, big: int, half, quad) -> bool:
+    """Whether a count over `limit` from N to 2N is growth: `corroborated`, as a step is. `half` and `quad` (N/2, 4N) are read only then."""
+    if big <= limit * small + DEFAULT["slack"]:
+        return False
+    return corroborated(limit, half(), small, big, quad)
+
+
+def test_a_count_over_its_limit_at_one_doubling_only_is_not_growth():
+    """branches `lir_rename_asks` read 20502 -> 49703 (x2.42, limit 2.2) and failed the axis: tail merging renames the whole body once more from
+    N=512 on, x2.00 and x2.01 at the doublings beside it. A count that is over at a neighbour too (chain `combine_visits`) is growth."""
+    assert not event_grows(2.2, 20502, 49703, lambda: 10237, lambda: 99925)
+    assert event_grows(2.2, 4507, 17147, lambda: 1259, lambda: 67003)
+    assert event_grows(2.2, 1048, 2335, lambda: 433, lambda: 4776), "over at N/2 -> N"
+
+
 @pytest.mark.parametrize("axis", AXES)
 def test_no_event_count_grows_faster_than_the_program_does(axis):
     small, big, _, _ = measured(axis)
+    at = lambda name, size: lambda: counts_at(axis, size).get(name, 0)  # noqa: E731
     grown = []
     for name, count in big.items():
         ratio, debt = allowed("events", axis, name, DEFAULT["linear"])
-        if count > ratio * small.get(name, 0) + DEFAULT["slack"]:
+        if event_grows(ratio, small.get(name, 0), count, at(name, SIZES[axis] // 2), at(name, 4 * SIZES[axis])):
             grown.append(f"{name} {small.get(name, 0)} -> {count} (limit {ratio} per doubling{debt})")
     paid = [one["name"] for one in debts("events", axis) if big.get(one["name"], 0) <= DEFAULT["linear"] * small.get(one["name"], 0) + DEFAULT["slack"]]
     assert not grown, f"{axis} at N={SIZES[axis]} -> 2N: " + "; ".join(grown)

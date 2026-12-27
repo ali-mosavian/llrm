@@ -21,3 +21,16 @@ fn a_function_with_no_float_is_scanned_once_however_often_the_passes_run() {
     let scans = llrm_mir::counts::get(llrm_mir::counts::Event::FloatScans) - before;
     assert_eq!(scans, 1, "the function was scanned for floats {scans} times in 5 runs");
 }
+
+/// Each run for one loop listed every loop of the function: 11.7 of the 16.7 M
+/// instructions spent on that list for 80 loops in a row.
+#[test]
+fn a_run_for_one_loop_does_not_list_the_others() {
+    let mut module = parsed(
+        "define double @f(i16 %n, double %a) {\nb0:\n  br label %b1\nb1:\n  %i = phi i16 [ 0, %b0 ], [ %j, %b1 ]\n  %j = add i16 %i, 1\n  %c = icmp slt i16 %j, %n\n  br i1 %c, label %b1, label %b2\nb2:\n  br label %b3\nb3:\n  %x = phi i16 [ 0, %b2 ], [ %y, %b3 ]\n  %y = add i16 %x, 1\n  %d = icmp slt i16 %y, %n\n  br i1 %d, label %b3, label %b4\nb4:\n  %r = fadd double %a, %a\n  ret double %r\n}\n",
+    );
+    let _scope = crate::loopfilter::only(&[llrm_mir::module::BlockId(3)]);
+    let before = llrm_analysis::cfg::naturals_made();
+    crate::testing::managed(&mut module, FloatLoop);
+    assert_eq!(llrm_analysis::cfg::naturals_made() - before, 0, "every loop was listed for one");
+}

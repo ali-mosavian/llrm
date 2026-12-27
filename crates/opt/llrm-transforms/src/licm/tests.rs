@@ -2261,7 +2261,7 @@ fn seeded_loops(text: &str) -> Vec<bool> {
     let mut analyses = Analyses::new(std::rc::Rc::new(outer));
     let shape = analyses.get::<llrm_analysis::cfg::Shape>(context, &layout, function);
     let loops = analyses.get::<llrm_mir::passes::Loops>(context, &layout, function);
-    shape.loops.iter().map(|one| super::seeded(function, &shape, &loops, one)).collect()
+    shape.loops.iter().map(|one| super::seeded(function, &shape.dominance, &loops, one)).collect()
 }
 
 /// #6706 widened the `seeded` look to any `and`, `or` or select of a compare:
@@ -3359,4 +3359,27 @@ fn a_run_for_one_loop_lists_the_blocks_of_no_other() {
     let multiplies = |block: &str| block_of(&after, block).iter().any(|line| line.contains("mul i16 %a"));
     assert!(!multiplies("l7") && multiplies("l6"), "premise: hoisted from the one loop: {after}");
     assert!(listed <= 1, "{listed} loops listed for one");
+}
+
+/// Each run for one loop listed every loop of the function: 62 of the 69 M
+/// instructions spent on that list for 128 nested loops, the loops squared.
+#[test]
+fn a_run_for_one_loop_does_not_list_the_others() {
+    let loops: String = (0..8)
+        .map(|one| {
+            let (from, at, next) = (2 * one, 2 * one + 1, 2 * one + 2);
+            format!(
+                "b{from}:\n  br label %b{at}\n\nb{at}:\n  %x{at} = phi i16 [ 0, %b{from} ], [ %y{at}, %b{at} ]\n  \
+                 %m{at} = mul i16 %a, 3\n  %y{at} = add i16 %x{at}, %m{at}\n  %c{at} = icmp slt i16 %y{at}, %n\n  \
+                 br i1 %c{at}, label %b{at}, label %b{next}\n\n"
+            )
+        })
+        .collect();
+    let text = format!("define void @f(i16 %n, i16 %a) {{\n{loops}b16:\n  ret void\n}}\n");
+    let mut module = parsed(&text);
+    let _scope = crate::loopfilter::only(&[llrm_mir::module::BlockId(5)]);
+    let before = llrm_analysis::cfg::naturals_made();
+    let after = crate::testing::managed(&mut module, Licm { apply: true, speculate: true });
+    assert_eq!(llrm_analysis::cfg::naturals_made() - before, 0, "every loop was listed for one");
+    assert!(block_of(&after, "b4").iter().any(|line| line.contains("mul i16")), "the loop was not visited: {after}");
 }

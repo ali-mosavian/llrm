@@ -1,5 +1,6 @@
 //! The arena: nodes, values, the CSE map and node construction.
 
+use llrm_mir::inline::InlineVec;
 use llrm_support::hash::{HashMap, HashSet};
 
 use super::isd::{CondCode, ISD};
@@ -810,14 +811,39 @@ impl SelectionDAG {
         node: u32,
         cap: usize,
     ) -> usize {
-        let mut seen = 0;
-        for user in self.live_users(node) {
-            seen += self.nodes[user as usize].ops.iter().filter(|op| op.node == node).count();
-            if seen >= cap {
+        self.reads_up_to(node, cap, |op| op.node == node)
+    }
+
+    /// The operands of the live users of `node` that `read` says read it, or
+    /// `cap`, whichever is less. A count needs no order: the use list is read
+    /// as it stands, up to the entry that reaches `cap`.
+    fn reads_up_to(
+        &self,
+        node: u32,
+        cap: usize,
+        read: impl Fn(&SDValue) -> bool,
+    ) -> usize {
+        // The list names a user once for each operand; fewer than `cap` users
+        // are counted before the answer is `cap`.
+        let mut counted = InlineVec::<u32, 4>::new();
+        let mut found = 0;
+        for &user in self.use_candidates(node) {
+            if self.is_deleted(user) || counted.contains(&user) {
+                continue;
+            }
+            let reads = self.nodes[user as usize].ops.iter().filter(|&op| read(op)).count();
+            if reads == 0 {
+                continue;
+            }
+            #[cfg(test)]
+            USERS_READ.with(|n| n.set(n.get() + 1));
+            found += reads;
+            if found >= cap {
                 return cap;
             }
+            counted.push(user);
         }
-        seen
+        found
     }
 
     /// `SDNode::hasOneUse`.
@@ -856,10 +882,7 @@ impl SelectionDAG {
         &self,
         value: SDValue,
     ) -> bool {
-        self.users(value)
-            .map(|user| self.nodes[user as usize].ops.iter().filter(|&&op| op == value).count())
-            .sum::<usize>()
-            == 1
+        self.reads_up_to(value.node, 2, |op| *op == value) == 1
     }
 
     /// The live nodes that read any result of `node`, in creation order, once
@@ -1072,9 +1095,30 @@ impl SelectionDAG {
         &self,
         value: SDValue,
     ) -> Vec<u32> {
+        self.newest_first(value.node, |op| *op == value)
+    }
+
+    /// The live users of `node` with an operand that `read` says reads it,
+    /// newest use first, once each.
+    fn newest_first(
+        &self,
+        node: u32,
+        read: impl Fn(&SDValue) -> bool,
+    ) -> Vec<u32> {
+        // Most nodes have a few users, found again faster by looking than by
+        // hashing.
+        const FEW: usize = 8;
         let mut out: Vec<u32> = Vec::new();
-        for &user in self.uses.get(value.node as usize).into_iter().flatten().rev() {
-            if !self.is_deleted(user) && self.nodes[user as usize].ops.contains(&value) && !out.contains(&user) {
+        let mut listed: HashSet<u32> = HashSet::default();
+        for &user in self.use_candidates(node).iter().rev() {
+            if self.is_deleted(user) || !self.nodes[user as usize].ops.iter().any(&read) {
+                continue;
+            }
+            if out.len() == FEW && listed.is_empty() {
+                listed.extend(&out);
+            }
+            let fresh = if out.len() < FEW { !out.contains(&user) } else { listed.insert(user) };
+            if fresh {
                 out.push(user);
             }
         }
@@ -1087,16 +1131,7 @@ impl SelectionDAG {
         &self,
         node: u32,
     ) -> Vec<u32> {
-        let mut out: Vec<u32> = Vec::new();
-        for &user in self.uses.get(node as usize).into_iter().flatten().rev() {
-            if !self.is_deleted(user)
-                && self.nodes[user as usize].ops.iter().any(|op| op.node == node)
-                && !out.contains(&user)
-            {
-                out.push(user);
-            }
-        }
-        out
+        self.newest_first(node, |op| op.node == node)
     }
 
     /// Whether anything reads `value`: `users(value).next().is_some()`

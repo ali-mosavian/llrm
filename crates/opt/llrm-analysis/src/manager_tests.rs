@@ -450,7 +450,7 @@ fn test_a_functions_exposed_frames_are_found_once_not_per_access() {
     analyses.get::<Annotated>(&module.context, &layout, function).as_ref().as_ref().expect("annotates");
     assert_eq!(crate::frameescape::scans() - before, 0, "an access scanned its alloca's uses");
     let exposed = analyses.get::<super::ExposedFrames>(&module.context, &layout, function);
-    let names: Vec<_> = exposed.iter().map(|one| function.value(*one).name.clone()).collect();
+    let names: Vec<_> = exposed.iter().map(|one| function.value(one).name.clone()).collect();
     assert_eq!(names.len(), 1, "only @hidden's address is handed out: {names:?}");
 }
 
@@ -828,6 +828,50 @@ fn test_exposed_frames_update_reads_no_edit_in_a_function_with_no_alloca() {
     let before = crate::frameescape::reads();
     assert!(analyses.get::<super::ExposedFrames>(context, &layout, f).is_empty());
     assert_eq!(crate::frameescape::reads() - before, 0, "operands of the edits read with no alloca to renew");
+}
+
+/// Each edit of a function with no alloca looked through all of it for one:
+/// `analysis exposed-frames` x3.6 per doubling of `branches`, a look for each
+/// loop LICM visits.
+#[test]
+fn an_edit_that_makes_no_alloca_does_not_look_for_one() {
+    let mut module = parsed(&format!(
+        "{DOS}define ptr @f(i1 %c, ptr %x, ptr %y) {{\nentry:\n  br i1 %c, label %l, label %r\nl:\n  br label %j\nr:\n  br label %j\nj:\n  %p = phi ptr [ %x, %l ], [ %y, %r ]\n  ret ptr %p\n}}\n"
+    ));
+    let layout = layout(&module);
+    let outer = Rc::new(Outer::of(&module, None));
+    let (context, f) = module.function_mut("f").expect("@f");
+    let mut analyses = Analyses::new(outer);
+    analyses.get::<super::ExposedFrames>(context, &layout, f);
+    let phi = f.walk().map(|(_, inst)| inst).find(|&inst| f.instruction(inst).opcode == Opcode::Phi).expect("a phi");
+    f.set_operand(phi, 0, f.instruction(phi).operands[2]);
+    analyses.invalidate(f, &PreservedAnalyses::none());
+    let before = crate::frameescape::alloca_looks();
+    assert!(analyses.get::<super::ExposedFrames>(context, &layout, f).is_empty());
+    assert_eq!(crate::frameescape::alloca_looks() - before, 0, "the function was looked through again");
+}
+
+/// An alloca an edit makes in a function that had none is answered for.
+#[test]
+fn an_alloca_made_by_an_edit_is_found() {
+    let text =
+        |body: &str| format!("{DOS}declare void @g(ptr)\ndefine void @f(ptr %x) {{\nb0:\n{body}  ret void\n}}\n");
+    let mut module = parsed(&text("  call void @g(ptr %x)\n"));
+    let layout = layout(&module);
+    let outer = Rc::new(Outer::of(&module, None));
+    let (context, f) = module.function_mut("f").expect("@f");
+    let mut analyses = Analyses::new(outer);
+    assert!(analyses.get::<super::ExposedFrames>(context, &layout, f).is_empty());
+    let call = f.walk().map(|(_, inst)| inst).next().expect("the call");
+    let (ptr, allocated) = (context.types.ptr(0), context.types.int(16));
+    let opcode = Opcode::Alloca { allocated, align: None, address_space: 0 };
+    let made = f.create_instruction(opcode, ptr, vec![], Default::default(), Some("a"));
+    f.insert(made, llrm_mir::Position::Before(call)).expect("placed");
+    let a = f.instruction(made).result.expect("an address");
+    f.set_operand(call, 0, Operand::Value(a));
+    analyses.invalidate(f, &PreservedAnalyses::none());
+    let kept = analyses.get::<super::ExposedFrames>(context, &layout, f);
+    assert_eq!(kept.iter().collect::<Vec<_>>(), [a], "the alloca passed to a call is exposed");
 }
 
 /// A scalar written in each arm of N joins is reached by up to N stores at
