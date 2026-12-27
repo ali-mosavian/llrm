@@ -207,8 +207,6 @@ struct Builder<'a, 'u, 's, 'd> {
     entries: Vec<Entry>,
     /// The entry that makes each scalar instruction.
     made: IdMap<InstId, usize>,
-    /// Where each instruction of the block stands.
-    position: std::borrow::Cow<'a, IdMap<InstId, usize>>,
     failed: bool,
     /// The caller orders the block by dependence (`slpschedule`), so a gather
     /// of a scalar the tree makes is not a failure.
@@ -1379,7 +1377,6 @@ pub(crate) fn try_window(
         block,
         entries: Vec::new(),
         made: IdMap::new(),
-        position: std::borrow::Cow::Borrowed(&facts.position),
         failed: false,
         ordering: true,
         dependences: &dependences,
@@ -1455,7 +1452,6 @@ pub(crate) fn try_phis(
         block,
         entries: Vec::new(),
         made: IdMap::new(),
-        position: std::borrow::Cow::Borrowed(&facts.position),
         failed: false,
         ordering: false,
         dependences: &dependences,
@@ -1542,7 +1538,6 @@ pub(crate) fn try_seeds(
         block,
         entries: Vec::new(),
         made: IdMap::new(),
-        position: std::borrow::Cow::Borrowed(&facts.position),
         failed: false,
         ordering: false,
         dependences: &dependences,
@@ -1595,7 +1590,6 @@ pub(crate) fn try_inserts(
         block,
         entries: Vec::new(),
         made: IdMap::new(),
-        position: std::borrow::Cow::Borrowed(&facts.position),
         failed: false,
         ordering: false,
         dependences: &dependences,
@@ -1781,7 +1775,6 @@ pub(crate) fn try_reduction(
         block,
         entries: Vec::new(),
         made: IdMap::new(),
-        position: std::borrow::Cow::Borrowed(&facts.position),
         failed: false,
         ordering: false,
         dependences: &dependences,
@@ -3007,12 +3000,11 @@ fn last_phi(
 }
 
 /// What the attempts at one block read of a function that does not change
-/// between them: where each instruction stands, and the instructions that may
-/// stand anywhere their operands do. `BlockScheduling`
-/// keeps a block's data across the bundles it tries; an attempt that made no
-/// tree leaves the function as it was, so these stand until one is emitted.
+/// between them: the instructions that may stand anywhere their operands do.
+/// `BlockScheduling` keeps a block's data across the bundles it tries; an
+/// attempt that made no tree leaves the function as it was, so these stand
+/// until one is emitted.
 pub(crate) struct BlockFacts {
-    pub(crate) position: std::rc::Rc<IdMap<InstId, usize>>,
     pub(crate) pure_calls: std::rc::Rc<IdSet<InstId>>,
 }
 
@@ -3023,7 +3015,6 @@ impl BlockFacts {
         function: &Function,
     ) -> Self {
         Self {
-            position: standing(function, 0, || positions(function)),
             pure_calls: standing(function, declared.declared_count(), || pure_instructions(unit, declared, function)),
         }
     }
