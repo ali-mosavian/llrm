@@ -272,6 +272,21 @@ fn test_a_chain_of_blocks_costs_in_proportion_to_its_length() {
     assert!(big <= 2 * small + 8, "{small} instructions for 200 blocks, {big} for 400");
 }
 
+/// Each block's live values were a set as long as the body has values, walked
+/// four times a block for the few floating ones: `lir floatalloc` x2.53 per
+/// doubling of `fjoins` (85.7 -> 216.6 M).
+#[test]
+fn test_the_live_values_of_a_block_are_not_a_set_as_long_as_the_body() {
+    let cell = frame_cell(-8, 8);
+    let insns = _body(vec![_load(100_000, &cell), _store(&cell, 100_000)]).insns().to_vec();
+    let mut body = _body(vec![]);
+    body.blocks =
+        vec![block(0, vec![insns[0].clone()], vec![16]).into(), block(16, insns[1..].to_vec(), vec![]).into()];
+    let before = llrm_mir::dense::idset_resizes::<u32>();
+    converted(&body, &RegisterClasses::of(&llrm_x86_m16::M16), None).expect("a value live into the next block");
+    assert_eq!(llrm_mir::dense::idset_resizes::<u32>() - before, 0, "sets of every value of the body");
+}
+
 /// DEVIATE 5: `v*v` then `v+v` then a use of both: `handleTwoArgFP` puts the
 /// product on top and the next read of `v` needs an exchange; the product
 /// goes below the copy instead, so none follows. FPDEEP's `p*p` shuffled `p`

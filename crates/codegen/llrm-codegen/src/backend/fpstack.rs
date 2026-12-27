@@ -114,7 +114,7 @@ use crate::backend::floatalloc::{
 };
 use crate::backend::floatassign;
 use crate::backend::floatregions::{Raised, clears_stack};
-use crate::backend::liverows::live_among;
+use crate::backend::liverows::few_live_among;
 use crate::backend::spillplacement;
 use crate::model::ir::{Held, Loc, Mem, Operation, Reg, Semantics, Space};
 use crate::model::lir::{Block, Insn, LirBody};
@@ -1619,7 +1619,7 @@ fn converted_valued(
     if floating.is_empty() {
         return Ok(body.clone());
     }
-    let (live_in, live_out) = live_among(body, |value| floating.contains(&value));
+    let (live_in, live_out) = few_live_among(body, |value| floating.contains(&value));
     let bundles = spillplacement::bundles(body);
     // DEVIATE 7: a block of its own on each critical forward edge into a block
     // that reads fewer floating values than its bundle holds, where the
@@ -1627,7 +1627,7 @@ fn converted_valued(
     // block pops them at its entry, which makes every other way in define them
     // first (`fldz`, then the pop): nbody's inner loop exit ran 4 instructions
     // more a trip (+5.2% instructions at -O2).
-    let split = floatalloc::_split_for_the_stack(body, &floating, (&live_in, &live_out), &bundles);
+    let split = floatalloc::_split_for_the_stack(body, (&live_in, &live_out), &bundles);
     let (body, live_in, live_out, bundles) = match split {
         Some(body) => {
             // A block made on an edge holds no instruction: what is live at its
@@ -1647,14 +1647,11 @@ fn converted_valued(
         None => (std::borrow::Cow::Borrowed(body), live_in, live_out, bundles),
     };
     let body = &*body;
-    let floats = |set: &llrm_mir::dense::IdSet<u32>| -> BTreeSet<u32> {
-        set.iter().filter(|value| floating.contains(value)).collect()
-    };
     let mut live_bundles: IndexMap<usize, LiveBundle> = IndexMap::default();
     for block in &body.blocks {
         let (entry, exit) = bundles.of[&block.at];
-        live_bundles.entry(entry).or_default().mask.extend(floats(&live_in[&block.at]));
-        live_bundles.entry(exit).or_default().mask.extend(floats(&live_out[&block.at]));
+        live_bundles.entry(entry).or_default().mask.extend(&live_in[&block.at]);
+        live_bundles.entry(exit).or_default().mask.extend(&live_out[&block.at]);
     }
     let at_of: IndexMap<i64, &Block> = body.blocks.iter().map(|block| (block.at, block)).collect();
     let status_word = classes.status_word().ok_or_else(|| unlowered("the target has no x87 status word register"))?;
@@ -1725,7 +1722,7 @@ fn converted_valued(
         fps.out = Vec::new();
         fps.one = Some(border(block.insns.first().map_or(block.at, |first| first.at)));
         let mut bundle = std::mem::take(live_bundles.get_mut(&entry).expect("a bundle"));
-        let entered = fps.setup_block_stack(&mut bundle, &floats(&live_in[&at]));
+        let entered = fps.setup_block_stack(&mut bundle, &live_in[&at]);
         if bundle.fixed.is_some() {
             ahead.note_fixed(entry);
         }
@@ -1733,7 +1730,7 @@ fn converted_valued(
         entered?;
         fps.exit_order = live_bundles.get(&exit).and_then(|bundle| bundle.fixed.clone());
         let cut = _terminators(block);
-        let steps = steps(block, cut, &floats(&live_out[&at]));
+        let steps = steps(block, cut, &live_out[&at]);
         for (at_step, step) in steps.iter().enumerate() {
             let one = &block.insns[step.positions[0]];
             if step.absorbed || fps.swallowed.contains(&step.positions[0]) {
