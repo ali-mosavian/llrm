@@ -1439,6 +1439,13 @@ pub enum SpeedUnroll {
     /// Both of the above: switch_table_in_code -O2 is 138 B smaller with both,
     /// 78 B with the inline alone.
     NoGrowBoth,
+    /// `NoGrow`, [`Self::NoInlineGrowthAll`] and `NoUnswitch`, and what those
+    /// leave to the pin's thresholds: no iteration is peeled
+    /// (div_constants_short -O3: two of twelve, 566 B), and the loops of a nest
+    /// of known trips are priced. An unroll of the whole nest can fold to a
+    /// constant (crc -O3) or only copy the inner loop (jpeg_single -O3: eight
+    /// copies of a product and a sum, 622 B).
+    NoGrowAll,
     /// The full unroll's threshold is this one, where the pin's -O2 is 150 and
     /// its -O3 300.
     Wide(u32),
@@ -1451,25 +1458,31 @@ pub enum SpeedUnroll {
 impl SpeedUnroll {
     /// Whether the variant makes no non-trivial unswitch.
     pub fn refuses_unswitch(self) -> bool {
-        matches!(self, Self::NoUnswitch)
+        matches!(self, Self::NoUnswitch | Self::NoGrowAll)
     }
 
     /// Whether the variant makes only the full unrolls that add no bytes.
     pub fn refuses_unroll_growth(self) -> bool {
-        matches!(self, Self::NoGrow | Self::NoGrowBoth)
+        matches!(self, Self::NoGrow | Self::NoGrowBoth | Self::NoGrowAll)
+    }
+
+    /// Whether the variant refuses the growth the others leave to the pin's
+    /// thresholds: a peel, an unroll in a nest.
+    pub fn refuses_every_growth(self) -> bool {
+        self == Self::NoGrowAll
     }
 
     /// Whether the variant makes only the inlines that add no bytes.
     pub fn refuses_inline_growth(self) -> bool {
         matches!(
             self,
-            Self::NoInlineGrowth | Self::NoInlineGrowthAll | Self::NoGrowBoth
+            Self::NoInlineGrowth | Self::NoInlineGrowthAll | Self::NoGrowBoth | Self::NoGrowAll
         )
     }
 
     /// Whether the SZ2 inline trial also refuses a copy that adds bytes.
     pub fn refuses_trial_growth(self) -> bool {
-        self == Self::NoInlineGrowthAll
+        matches!(self, Self::NoInlineGrowthAll | Self::NoGrowAll)
     }
 }
 
@@ -1493,20 +1506,30 @@ pub struct UnrollDecisions {
     /// The non-trivial unswitches that `NoUnswitch` would not make.
     pub unswitched: usize,
     /// The inlines the SZ2 trial took that add bytes, which only
-    /// `NoInlineGrowthAll` refuses: a driver tries that variant after a
-    /// `NoInlineGrowth` compile with a count over 0.
+    /// `NoInlineGrowthAll` and `NoGrowAll` refuse: a driver tries the first
+    /// after a `NoInlineGrowth` compile with a count over 0.
     pub trial_inlined: usize,
+    /// The peels and the unrolls in a nest left to the pin's thresholds, which
+    /// only `NoGrowAll` refuses.
+    pub ungated: usize,
     /// The loops in which the target's alternate LSR order (LSR-KEY-TRIAL)
     /// picks another solution than its own: a driver compiles the module
     /// again under that order only where this is not 0.
     pub lsr_orders: usize,
 }
 
+impl UnrollDecisions {
+    /// Whether any variant could change a decision.
+    pub fn any(&self) -> bool {
+        self.made + self.refused + self.inlined + self.unswitched + self.trial_inlined + self.ungated > 0
+    }
+}
+
 thread_local! {
     /// The variant of Z80-UNROLL-SPEED-TRIAL running, if any.
     static SPEED_UNROLL: Cell<Option<SpeedUnroll>> = const { Cell::new(None) };
     /// The decisions since [`take_speed_unrolls`].
-    static SPEED_UNROLLS: Cell<UnrollDecisions> = const { Cell::new(UnrollDecisions { made: 0, refused: 0, inlined: 0, unswitched: 0, trial_inlined: 0, lsr_orders: 0 }) };
+    static SPEED_UNROLLS: Cell<UnrollDecisions> = const { Cell::new(UnrollDecisions { made: 0, refused: 0, inlined: 0, unswitched: 0, trial_inlined: 0, ungated: 0, lsr_orders: 0 }) };
 }
 
 thread_local! {
@@ -1574,6 +1597,15 @@ pub(crate) fn note_speed_trial_inline() {
     SPEED_UNROLLS.with(|cell| {
         let mut seen = cell.get();
         seen.trial_inlined += 1;
+        cell.set(seen);
+    });
+}
+
+/// Notes a peel, or an unroll in a nest left to the pin's threshold.
+pub(crate) fn note_speed_growth() {
+    SPEED_UNROLLS.with(|cell| {
+        let mut seen = cell.get();
+        seen.ungated += 1;
         cell.set(seen);
     });
 }
