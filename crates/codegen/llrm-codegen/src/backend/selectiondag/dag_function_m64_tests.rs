@@ -2849,7 +2849,7 @@ fn an_m64_high_double_only_stored_is_movhps() {
         let module = llrm_mir::parse::module(&text).expect("parses");
         let cpu = crate::backend::cpu::tuned_for(&llrm_x86_m64::M64, llrm_x86_m64::CPUS[0], false).expect("a cpu");
         let done = selected(&module, "f", &llrm_x86_m64::M64, cpu, &[]).expect("selected");
-        let names = done.body.insns().iter().filter_map(|i| i.what.as_ref()?.name.clone());
+        let names = done.body.insns().iter().filter_map(|i| i.what.as_ref()?.name.as_deref().map(str::to_owned));
         names.filter(|name| ["pshufd", "movlps", "movhps"].contains(&name.as_str())).collect::<Vec<String>>()
     };
     assert_eq!(made(""), ["movlps", "movhps"]);
