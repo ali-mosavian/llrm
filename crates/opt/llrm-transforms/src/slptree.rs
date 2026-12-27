@@ -2650,7 +2650,6 @@ fn source_mask(
     }
 }
 
-/// `getEntryCost`: the vector of `entry` less its scalars.
 /// The scalar cast of one lane, priced with its instruction as the pin does
 /// (`getCastInstrCost(.., VL0)`).
 fn scalar_cast_cost(
@@ -2662,20 +2661,22 @@ fn scalar_cast_cost(
     from: Ty,
     kind: CostKind,
 ) -> Option<i64> {
-    // A `sext` or `zext` of a load is the extending load, free where the
-    // target has it (`BasicTTIImplBase::getCastInstrCost`, L1298).
+    // A cast of a load has its own price: a `sext` or `zext` is the extending
+    // load (`BasicTTIImplBase::getCastInstrCost`, L1298), and an integer to
+    // float one saves its extension (X86, L3805).
     let instruction = function.instruction(inst);
     if let Some(&Operand::Value(source)) = instruction.operands.first()
         && let llrm_mir::module::ValueDef::Instruction(def) = function.value(source).def
         && matches!(function.instruction(def).opcode, Opcode::Load { .. })
-        && tti.ext_load_free(cast, lane, from)
+        && let Some(cost) = tti.cast_of_load_cost(cast, lane, from, kind)
     {
-        return Some(0);
+        return cost.valid.then_some(cost.value);
     }
     let cost = tti.cast_cost(cast, lane, from, kind);
     cost.valid.then_some(cost.value)
 }
 
+/// `getEntryCost`: the vector of `entry` less its scalars.
 fn entry_cost(
     unit: &MemUnit,
     function: &Function,
