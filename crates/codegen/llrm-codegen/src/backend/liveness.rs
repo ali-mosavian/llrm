@@ -2,12 +2,12 @@
 //! block, and what one instruction reads and writes.
 //!
 //! # How it works
-//! A lane is one byte of a general or segment register, or one flag bit
-//! ([`crate::backend::lanes`]). `effect` gives an instruction's reads and
-//! writes: as it decodes (`_register_effects`), else as its contract declares
-//! (`_declared`: a call's `requires`, `clobbers` and `delivers`, a return's
-//! explicit results and the architectural state its epilogue needs). An
-//! instruction with neither is unknown and may read anything. The answer is
+//! A lane is one byte of a general or segment register, a vector register, or
+//! one flag bit ([`crate::backend::lanes`]). `effect` gives an instruction's
+//! reads and writes: as it decodes (`_register_effects`), else as its contract
+//! declares (`_declared`: a call's `requires`, `clobbers` and `delivers`, a
+//! return's explicit results and the architectural state its epilogue needs).
+//! An instruction with neither is unknown and may read anything. The answer is
 //! worked out once per instruction and kept on it.
 //!
 //! A shift's effect also lists the bytes it moves, `(written, source)`: a
@@ -89,7 +89,7 @@ pub fn _return_state(regs: Regs) -> Vec<RegId> {
 /// Every lane a body can name. "Dead" here means every lane but the live ones.
 pub fn _universe(regs: Regs) -> Lanes {
     let mut lanes = _flag_lanes(0xFFFF_FFFF);
-    for register in regs.integer_registers().iter().copied().chain(regs.segments()) {
+    for register in regs.whole_registers().iter().copied() {
         lanes.include(_lanes(regs, register));
     }
     lanes
@@ -607,6 +607,26 @@ mod tests {
 
     const AX: Reg = Reg { register: RegId::AX, width: 2 };
     const DX: Reg = Reg { register: RegId::DX, width: 2 };
+
+    /// Every return asks for the universe, so the registers it is made of name
+    /// each byte once: with every view walked, a small x86-64 compile took 1%
+    /// more instructions.
+    #[test]
+    fn test_the_universe_is_made_of_registers_that_do_not_overlap() {
+        use llrm_lir::registers::{Regs, class};
+        for regs in [Regs(&llrm_x86_m64::REGISTER_INFO), crate::backend::registerinfo::test_regs()] {
+            let universe = super::_universe(regs).minus(&super::_flag_lanes(0xFFFF_FFFF));
+            let whole = regs.whole_registers();
+            let bytes: usize = whole.iter().map(|register| _lanes(regs, *register).iter().count()).sum();
+            assert_eq!(bytes, universe.iter().count(), "{whole:?} name a byte twice");
+            for (register, one) in regs.0.entries() {
+                let held = one.bits <= 32 && regs.in_class(register, class::INT)
+                    || regs.is_segment(register)
+                    || regs.in_float_class(register);
+                assert!(!held || _lanes(regs, register).is_subset(&universe), "{} is left out", one.name);
+            }
+        }
+    }
 
     fn _insn(
         at: i64,
