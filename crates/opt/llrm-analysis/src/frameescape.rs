@@ -64,6 +64,7 @@
 
 use std::collections::BTreeSet;
 
+use llrm_mir::dense::IdSet;
 use llrm_mir::module::{Change, Function, InstId, Operand, ValueId};
 use llrm_mir::opcode::{CastOp, Opcode};
 use llrm_support::hash::IndexMap;
@@ -313,22 +314,22 @@ pub fn count_reads(n: usize) {
 /// alloca: an edit that makes none leaves a function without one as it was.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Exposed {
-    frames: BTreeSet<ValueId>,
+    frames: IdSet<ValueId>,
     pub allocas: bool,
 }
 
 impl Exposed {
     pub fn of(
         function: &Function,
-        frames: BTreeSet<ValueId>,
+        frames: IdSet<ValueId>,
     ) -> Self {
         Self { frames, allocas: has_alloca(function) }
     }
 }
 
 impl std::ops::Deref for Exposed {
-    type Target = BTreeSet<ValueId>;
-    fn deref(&self) -> &BTreeSet<ValueId> {
+    type Target = IdSet<ValueId>;
+    fn deref(&self) -> &IdSet<ValueId> {
         &self.frames
     }
 }
@@ -382,11 +383,11 @@ pub fn scans() -> usize {
 pub fn exposed_allocas(
     function: &Function,
     marker: impl Fn(InstId, usize) -> bool,
-) -> BTreeSet<ValueId> {
+) -> IdSet<ValueId> {
     // Nothing to answer for a function with no alloca; the scan below walks
     // every operand of every instruction.
     if !has_alloca(function) {
-        return BTreeSet::new();
+        return IdSet::new();
     }
     WHOLE.with(|runs| runs.set(runs.get() + 1));
     let mut exposing = vec![false; function.value_count()];
@@ -461,8 +462,8 @@ pub fn exposed_renewed(
     marker: impl Fn(InstId, usize) -> bool,
 ) -> Vec<ValueId> {
     use llrm_mir::module::ValueDef;
-    let mut affected = llrm_mir::dense::IdSet::<ValueId>::new();
-    let mut seen = llrm_mir::dense::IdSet::<ValueId>::new();
+    let mut affected = IdSet::<ValueId>::new();
+    let mut seen = IdSet::<ValueId>::new();
     let mut pending = touched.to_vec();
     while let Some(value) = pending.pop() {
         if !seen.insert(value) {
@@ -821,7 +822,7 @@ out:
         let module = parsed(text);
         let f = function(&module, "f");
         let by_pass = exposed_allocas(f, |_, _| false);
-        assert_eq!(by_pass, BTreeSet::from([value(f, "slot")]));
+        assert_eq!(by_pass.iter().collect::<Vec<_>>(), [value(f, "slot")]);
         assert!(exposes(f, value(f, "slot"), |_, _| false));
         assert!(!exposes(f, value(f, "other"), |_, _| false));
     }

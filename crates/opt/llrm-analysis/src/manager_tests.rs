@@ -450,7 +450,7 @@ fn test_a_functions_exposed_frames_are_found_once_not_per_access() {
     analyses.get::<Annotated>(&module.context, &layout, function).as_ref().as_ref().expect("annotates");
     assert_eq!(crate::frameescape::scans() - before, 0, "an access scanned its alloca's uses");
     let exposed = analyses.get::<super::ExposedFrames>(&module.context, &layout, function);
-    let names: Vec<_> = exposed.iter().map(|one| function.value(*one).name.clone()).collect();
+    let names: Vec<_> = exposed.iter().map(|one| function.value(one).name.clone()).collect();
     assert_eq!(names.len(), 1, "only @hidden's address is handed out: {names:?}");
 }
 
@@ -871,7 +871,7 @@ fn an_alloca_made_by_an_edit_is_found() {
     f.set_operand(call, 0, Operand::Value(a));
     analyses.invalidate(f, &PreservedAnalyses::none());
     let kept = analyses.get::<super::ExposedFrames>(context, &layout, f);
-    assert_eq!(kept.iter().copied().collect::<Vec<_>>(), [a], "the alloca passed to a call is exposed");
+    assert_eq!(kept.iter().collect::<Vec<_>>(), [a], "the alloca passed to a call is exposed");
 }
 
 /// A scalar written in each arm of N joins is reached by up to N stores at

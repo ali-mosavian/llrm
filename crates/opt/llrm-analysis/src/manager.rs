@@ -152,6 +152,7 @@ use std::rc::Rc;
 
 use llrm_mir::context::{Context, GlobalId};
 use llrm_mir::datalayout::DataLayout;
+use llrm_mir::dense::IdSet;
 use llrm_mir::depends::Depends;
 use llrm_mir::module::{Change, Function, InstId, Linkage, Mark, Module, Operand, ValueId};
 use llrm_mir::opcode::{CastOp, Opcode};
@@ -461,7 +462,7 @@ fn bodies(module: &Module) -> impl Iterator<Item = (GlobalId, &Function)> {
 #[derive(Clone)]
 struct BodyFacts {
     mark: Mark,
-    exposed: Rc<BTreeSet<ValueId>>,
+    exposed: Rc<IdSet<ValueId>>,
     shape: Option<Rc<Shape>>,
     calls: Option<Rc<alias::CallFacts>>,
     /// Where each pointer points, found once for the direct summary, each
@@ -507,7 +508,7 @@ fn summarized_in<'a>(
     program: &'a ProgramProxy,
     globals: &'a Globals,
     shape: &'a Shape,
-    exposed: &'a BTreeSet<ValueId>,
+    exposed: &'a IdSet<ValueId>,
     values: Option<&'a alias::PointValues>,
     function: &'a llrm_mir::module::Function,
 ) -> Unit<'a> {
@@ -897,7 +898,7 @@ impl Analysis for ExposedFrames {
         }
         crate::frameescape::count_reads(touched.len());
         let unit = Unit::within(context, layout, function, analyses.outer());
-        let frames = crate::frameescape::exposed_renewed(function, previous.iter().copied(), &touched, |inst, at| {
+        let frames = crate::frameescape::exposed_renewed(function, previous.iter(), &touched, |inst, at| {
             crate::memory::kept_by(&unit, inst, at)
         });
         Some(Exposed::of(function, frames.into_iter().collect()))
