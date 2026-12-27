@@ -1138,3 +1138,35 @@ fn a_rotation_for_one_loop_does_not_re_form_the_function() {
     );
     assert_eq!(crate::lcssa::LOOPS_FORMED.with(std::cell::Cell::get), 0, "the function was closed again");
 }
+
+/// Each rotation built the dominator tree of the function to simplify the
+/// header's copy, 92% of the pass on a function of 64 loops, where the pin
+/// reads the one it holds. The loops of a run read the tree handed in, brought
+/// up to date.
+#[test]
+fn a_rotation_builds_no_dominator_tree() {
+    use llrm_mir::counts::{Event, get};
+    let mut text = String::from("define i16 @f(i16 %x, i16 %n) {\nentry:\n  br label %p0\n");
+    for at in 0..8 {
+        let before = if at == 0 { "%x".to_owned() } else { format!("%r{}", at - 1) };
+        text += &format!(
+            "\np{at}:\n  br label %h{at}\n\nh{at}:\n  %i{at} = phi i16 [ 0, %p{at} ], [ %n{at}, %b{at} ]\n  \
+             %a{at} = phi i16 [ {before}, %p{at} ], [ %s{at}, %b{at} ]\n  %g{at} = icmp slt i16 %i{at}, %n\n  \
+             br i1 %g{at}, label %b{at}, label %e{at}\n\nb{at}:\n  %m{at} = mul i16 %a{at}, 3\n  \
+             %s{at} = add i16 %m{at}, %i{at}\n  %n{at} = add i16 %i{at}, 1\n  br label %h{at}\n\n\
+             e{at}:\n  %r{at} = phi i16 [ %a{at}, %h{at} ]\n  br label %{}\n",
+            if at == 7 { "out".to_owned() } else { format!("p{}", at + 1) }
+        );
+    }
+    text += "\nout:\n  ret i16 %r7\n}\n";
+    let mut module = parsed(&text);
+    let before = results(&module, INPUTS);
+    let built = get(Event::Dominators);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(super::LoopRotate { duplicate_headers: true, size: false, check_exit_count: false });
+    manager.run_module(&mut module, std::rc::Rc::new(llrm_mir::target::Neutral)).unwrap();
+    let built = get(Event::Dominators) - built;
+    assert_eq!(results(&module, INPUTS), before);
+    assert_eq!(printed(&module).matches("label %b").count(), 16, "premise: 8 loops rotated: {}", printed(&module));
+    assert!(built <= 2, "{built} trees built for 8 rotations");
+}

@@ -88,6 +88,7 @@
 //! [`simplifyLoopLatch`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/LoopRotationUtils.cpp#L908),
 //! [`processLoop`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/LoopRotationUtils.cpp#L946).
 
+use llrm_analysis::cfg::Dominance;
 use llrm_analysis::ssaupdater::SsaUpdater;
 use llrm_mir::codemetrics::{CodeMetrics, Convergence, Query, collect_ephemeral_values};
 use llrm_mir::context::{ConstantKind, Context, GlobalId};
@@ -153,6 +154,8 @@ pub struct Run<'a> {
     pub context: &'a mut Context,
     pub layout: &'a DataLayout,
     pub globals: &'a [GlobalValue],
+    /// Whether `globals` declare `llvm.assume`.
+    pub assume_declared: bool,
     pub callees: &'a Callees,
     pub this: Option<GlobalId>,
     pub tti: &'a dyn Tti,
@@ -169,11 +172,35 @@ pub struct Run<'a> {
     /// The expressions `profitable_to_rotate_loop_exiting_latch` asks about,
     /// kept while no loop has changed (R7); a rotation drops them.
     scev: std::cell::RefCell<Option<llrm_analysis::scev::analysis::ScevSession>>,
-    /// `SQ`'s dominator tree and assumptions (R5), kept like `scev`.
-    dom: std::cell::RefCell<Option<llrm_mir::valuetracking::FunctionAnalyses>>,
+    /// `SQ`'s dominator tree and assumptions (R5) for the loop being rotated.
+    simplify: Option<llrm_mir::valuetracking::FunctionAnalyses>,
+    /// The dominator tree, and the point of the function it was last true at:
+    /// brought up to date where a rotation reads it (`DT`, which the pin's
+    /// updates as it goes).
+    tree: Option<(std::rc::Rc<llrm_mir::domtree::DomTree>, llrm_mir::module::Mark)>,
 }
 
 impl Run<'_> {
+    /// Readies what [`simplified_copy`] asks: the tree of the function as it
+    /// stands, before a copy of a terminator is in it.
+    fn ready_to_simplify(&mut self) {
+        let tree = match self.tree.take() {
+            Some((tree, mark)) => Dominance::pending(tree, mark),
+            None => Dominance::of(self.function),
+        }
+        .shared_tree(self.function);
+        self.tree = Some((std::rc::Rc::clone(&tree), self.function.mark()));
+        self.simplify = Some(llrm_mir::valuetracking::FunctionAnalyses::of_held(
+            self.context,
+            self.globals,
+            self.metadata,
+            self.layout,
+            self.function,
+            self.assume_declared,
+            tree,
+        ));
+    }
+
     /// Erases the blocks the rotations emptied.
     pub fn finish(&mut self) {
         let dead = std::mem::take(&mut self.dead).iter().collect::<Vec<_>>();
@@ -570,15 +597,11 @@ fn simplified_copy(
     run: &mut Run,
     copy: InstId,
 ) -> Option<Operand> {
-    let mut held = run.dom.borrow_mut();
-    let analyses = held.get_or_insert_with(|| {
-        llrm_mir::valuetracking::FunctionAnalyses::of(run.context, run.globals, run.metadata, run.layout, run.function)
-    });
     llrm_mir::simplify::simplify_instruction_in(
         run.context,
         run.globals,
         run.layout,
-        Some(&*analyses),
+        run.simplify.as_ref(),
         run.function,
         copy,
     )
@@ -958,6 +981,7 @@ fn rotate_loop(
         .filter(|&inst| crate::noaliasscopes::declares(run.function, inst))
         .collect();
     let mut cloned_declarations: Vec<(InstId, InstId)> = Vec::new();
+    run.ready_to_simplify();
     for &inst in &header_instructions[rest..] {
         let operation = run.function.instruction(inst);
         // If the instruction's operands are invariant and it doesn't read or
@@ -1211,7 +1235,7 @@ pub fn process_loop(
     let changed = rotated_latch.is_some() || simplified_latch.is_some();
     if changed {
         run.scev.take();
-        run.dom.take();
+        run.simplify = None;
     }
     changed
 }
@@ -1318,6 +1342,14 @@ impl FunctionPass for LoopRotate {
             if crate::loopfilter::scoped() { (false, false) } else { canonicalized(unit, analyses) };
         let loops = (!canonical && !closed)
             .then(|| analyses.get::<llrm_mir::passes::Loops>(unit.context, unit.layout, unit.function));
+        let tree = loops
+            .is_some()
+            .then(
+                || {
+                    let tree = analyses.get::<llrm_mir::passes::Dominators>(unit.context, unit.layout, unit.function);
+                    (tree, unit.function.mark())
+                },
+            );
         let tti = target_tti(outer.target());
         let options = Options {
             max_header_size: header_limit(self.duplicate_headers, self.size, outer.target(), &*tti),
@@ -1333,6 +1365,7 @@ impl FunctionPass for LoopRotate {
             context: unit.context,
             layout: unit.layout,
             globals: &outer.globals,
+            assume_declared: outer.assume_declared(),
             callees: outer.callees(),
             this: unit.id,
             tti: &*tti,
@@ -1343,7 +1376,8 @@ impl FunctionPass for LoopRotate {
             has_one_live_use: &|_| false,
             dead: IdSet::new(),
             scev: Default::default(),
-            dom: Default::default(),
+            simplify: None,
+            tree,
         };
         if rotate_loops_cached(&mut run, loops) || canonical || closed {
             PreservedAnalyses::none()
@@ -1436,6 +1470,7 @@ pub fn rotate_function_knowing(
             context,
             layout: &layout,
             globals: &globals,
+            assume_declared: llrm_mir::valuetracking::assume_declared(&globals),
             callees: &callees,
             this: Some(id),
             tti,
@@ -1446,7 +1481,8 @@ pub fn rotate_function_knowing(
             has_one_live_use: &|_| false,
             dead: IdSet::new(),
             scev: Default::default(),
-            dom: Default::default(),
+            simplify: None,
+            tree: None,
         };
         rotate_loops(&mut run)
     };
