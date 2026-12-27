@@ -363,6 +363,20 @@ fn keep_lines_of(
 /// quarter more compile instructions at -O3 and saved no byte more.
 const LEADERS_WITHIN: u32 = 100;
 
+/// How much larger, as a fraction of the smallest estimate, the estimate of a
+/// variant [`unroll_choice`] prices may be: a tenth. Over the 128 cells of the
+/// size corpus with variants (-O2, -O3) the module chosen was at most 0.8% over
+/// the smallest estimate.
+const ESTIMATES_WITHIN: u32 = 10;
+
+/// The smallest of `bytes` and a `fraction`th of it more.
+fn within(
+    bytes: impl Iterator<Item = u32>,
+    fraction: u32,
+) -> u32 {
+    bytes.min().map_or(0, |bytes| bytes + bytes / fraction)
+}
+
 /// The best of `request` and its twins under an `unroll_variant`, the module
 /// smaller in bytes, then in clocks, and the second where it is close: it can
 /// be the smaller one once LSR's order is chosen (idioms -O3: 1922 B against
@@ -374,7 +388,9 @@ const LEADERS_WITHIN: u32 = 100;
 /// adds bytes, at -O2 the -O3 threshold, no inline that adds bytes, and both
 /// (switch_table_in_code -O2: `step` inlined into a loop of 9 trips, 138 B
 /// larger), and no non-trivial unswitch (queens -O3: `place` copied for one
-/// branch a trip, 93 B and 108745 T over -O2). A tie keeps the request.
+/// branch a trip, 93 B and 108745 T over -O2). A tie keeps the request. Each is
+/// estimated first, and the search of its functions' forms, the bulk of a
+/// compile, made only for those that can win (jpeg_fixed -O2: 1 of 5).
 fn unroll_choice(
     ir: &str,
     request: Request,
@@ -398,8 +414,7 @@ fn unroll_choice(
     if decisions.unswitched > 0 {
         variants.push(SpeedUnroll::NoUnswitch);
     }
-    let mut best = (module_priced(ir, &request)?, request);
-    let mut priced = vec![best.clone()];
+    let mut estimated = vec![(module_estimate(ir, &request)?, request.clone())];
     let mut next = 0;
     while let Some(&variant) = variants.get(next) {
         next += 1;
@@ -407,15 +422,17 @@ fn unroll_choice(
         // module smaller: a compile of its own that, in the corpus, no
         // module wanted without one of the two (switch_table_in_code -O2 is the
         // one that does)
-        if variant == SpeedUnroll::NoGrowBoth && best.1.unroll_variant.is_none() {
+        if variant == SpeedUnroll::NoGrowBoth
+            && estimated.iter().min_by_key(|(bytes, _)| *bytes).is_some_and(|(_, one)| one.unroll_variant.is_none())
+        {
             continue;
         }
-        let other = Request { unroll_variant: Some(variant), ..best.1.clone() };
+        let other = Request { unroll_variant: Some(variant), ..request.clone() };
         // a variant whose mid-end leaves the module as it is gives the same
         // object: not selected again
-        let price = crate::driver::with_unroll_base(fingerprint, || module_priced(ir, &other));
-        if llrm_support::env_set("LLRM_DEBUG_UNROLL") && price.is_err() {
-            eprintln!("unroll {variant:?}: {price:?}");
+        let bytes = crate::driver::with_unroll_base(fingerprint, || module_estimate(ir, &other));
+        if llrm_support::env_set("LLRM_DEBUG_UNROLL") {
+            eprintln!("unroll {variant:?}: estimate {bytes:?}, first {}", estimated[0].0);
         }
         // the policy's refusal alone leaks where the SZ2 trial inlined growth
         // in its place: the variant that binds the trial too is worth a compile
@@ -423,16 +440,18 @@ fn unroll_choice(
         if variant == SpeedUnroll::NoInlineGrowth && crate::driver::speed_unrolls_made().trial_inlined > 0 {
             variants.push(SpeedUnroll::NoInlineGrowthAll);
         }
-        let Ok(price) = price else { continue };
-        if llrm_support::env_set("LLRM_DEBUG_UNROLL") {
-            eprintln!("unroll {variant:?}: {price:?}, held {:?}", best.0);
-        }
-        if prefers(best.1.level, price, best.0) {
-            best = (price, other.clone());
-        }
-        priced.push((price, other));
+        estimated.extend(bytes.ok().map(|bytes| (bytes, other)));
     }
-    let close = best.0.0 + best.0.0 / LEADERS_WITHIN;
+    let worth = within(estimated.iter().map(|(bytes, _)| *bytes), ESTIMATES_WITHIN);
+    let mut priced = Vec::new();
+    for (_, one) in estimated.into_iter().filter(|(bytes, _)| *bytes <= worth) {
+        let price = module_priced(ir, &one)?;
+        if llrm_support::env_set("LLRM_DEBUG_UNROLL") {
+            eprintln!("unroll {:?}: {price:?}", one.unroll_variant);
+        }
+        priced.push((price, one));
+    }
+    let close = within(priced.iter().map(|((bytes, _), _)| *bytes), LEADERS_WITHIN);
     priced.retain(|((bytes, _), _)| *bytes <= close);
     let mut leaders = cheapest_first(priced);
     leaders.truncate(2);
@@ -463,6 +482,31 @@ pub fn module_priced(
     let clocks = run_clocks(&forms.iter().map(|(name, own, calls)| (*name, *own, &calls[..])).collect::<Vec<_>>());
     let image = crate::data::image_bytes(&crate::data::text_at(ir, request)?);
     Ok((bytes + crate::runtime_size::reached(&reached) + image, clocks))
+}
+
+/// The module's bytes with each function in its first form, allocated once:
+/// where [`module_priced`] starts its search.
+fn module_estimate(
+    ir: &str,
+    request: &Request,
+) -> Result<u32, String> {
+    let (selected, _) = cached_both(ir, request)?;
+    let forms = selected
+        .iter()
+        .map(|(name, ..)| {
+            let first = first_allocated(&selected, name, request, true).and_then(|(function, first)| match first {
+                Some(first) => Ok(first),
+                None => allocate_first(function, name, request.level),
+            });
+            HOT_LOOP_FOLD.with(|one| one.set(true));
+            let ((function, assignment, slots, reads, ..), ..) = first?;
+            finish(&function, &assignment, 0, &slots, reads)
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let reached = forms.iter().flat_map(|lines| crate::runtime_size::referenced(lines)).collect();
+    Ok(forms.iter().map(|lines| expand::price_emitted(lines).0).sum::<u32>()
+        + crate::runtime_size::reached(&reached)
+        + crate::data::image_bytes(&crate::data::text_at(ir, request)?))
 }
 
 /// The module's clocks from each function's own: by name, its clocks for one
@@ -956,12 +1000,14 @@ fn in_the_cheaper_order(
     }
 }
 
-fn allocated_choosing(
+/// The function as the allocator takes it, with the first allocation of it
+/// where the fold decision made one ([`repeating_loop_fold_wins`]).
+fn first_allocated(
     selected: &Selections,
     name: &str,
     request: &Request,
     duplicate: bool,
-) -> Result<Allocated, String> {
+) -> Result<(MFunction, Option<First>), String> {
     SLOT_BY_CONFLICTS.with(|one| one.set(request.slot_by_conflicts));
     expand::BYTES_FIRST.with(|one| one.set(!matches!(request.level, Level::O2 | Level::O3 | Level::Omax)));
     expand::set_frequencies(&frequencies_of(selected, name));
@@ -974,8 +1020,18 @@ fn allocated_choosing(
     }
     eliminate_phis_with(&mut function, false);
     merge_lone_constant_stores(&mut function);
-    let (joins, plain_first) = repeating_loop_fold_wins(&function, name, request.level);
+    let (joins, first) = repeating_loop_fold_wins(&function, name, request.level);
     HOT_LOOP_FOLD.with(|one| one.set(joins));
+    Ok((function, first))
+}
+
+fn allocated_choosing(
+    selected: &Selections,
+    name: &str,
+    request: &Request,
+    duplicate: bool,
+) -> Result<Allocated, String> {
+    let (function, plain_first) = first_allocated(selected, name, request, duplicate)?;
     let mut hoisted = function.clone();
     // the third choice: also the constant stores in loops from a register
     // (`split_loop_constant_stores`)
@@ -4496,7 +4552,8 @@ fn lines_of(
     // DEVIATE LSR-KEY-TRIAL (owner z80, exit 2027-01-14): a function the
     // mid-end made as an earlier compile of the module did has its lines
     // already: a call clobbers every register, so they depend on its own
-    // selection and on nothing of its callees.
+    // selection and on nothing of its callees. The mid-end alone reads the
+    // two variants, so what it made says all they changed.
     let digest = selected
         .iter()
         .find(|(one, ..)| one == name)
@@ -4510,7 +4567,7 @@ fn lines_of(
             format_args!(
                 "{name}|{digest}|{number}|{}|{:?}",
                 request.sp_frame,
-                selection_key(&Request { lsr_alternate: false, ..request.clone() })
+                selection_key(&Request { lsr_alternate: false, unroll_variant: None, ..request.clone() })
             ),
         );
         both.finish_pair()
