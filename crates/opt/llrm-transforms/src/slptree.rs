@@ -170,6 +170,27 @@ impl Entry {
     ) -> usize {
         (0..self.lanes.len()).filter(|lane| !self.copyable.contains(lane)).nth(index).unwrap_or(index)
     }
+
+    /// The instructions that make the copyable lanes.
+    fn copied<'a>(
+        &'a self,
+        function: &'a Function,
+    ) -> impl Iterator<Item = InstId> + 'a {
+        self.copyable.iter().filter_map(|lane| defined_by(function, &self.lanes[*lane]))
+    }
+}
+
+fn defined_by(
+    function: &Function,
+    lane: &Operand,
+) -> Option<InstId> {
+    match lane {
+        Operand::Value(value) => match function.value(*value).def {
+            ValueDef::Instruction(def) => Some(def),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// A tree that is worth making, ready for [`emit`].
@@ -853,13 +874,11 @@ impl Builder<'_, '_, '_> {
             ))
             .filter_map(|entry| Some((self.function.parent(*entry.insts.first()?)?, entry.insts.clone(), Vec::new())))
             .collect();
-        let lanes = insts
-            .iter()
-            .enumerate()
-            .filter(|(lane, _)| !copyable.lanes.contains(lane))
-            .map(|(_, inst)| *inst)
-            .collect();
-        bundles.push((block, lanes, Vec::new()));
+        let of = |copied: bool| {
+            let lanes = insts.iter().enumerate();
+            lanes.filter(|(lane, _)| copyable.lanes.contains(lane) == copied).map(|(_, inst)| *inst).collect()
+        };
+        bundles.push((block, of(false), of(true)));
         bundles_order(self.function, &bundles, &Default::default(), self.ordering)
     }
 
@@ -2210,13 +2229,8 @@ fn bundles_are_acyclic(
             .iter()
             .filter(|child| tree.entries[**child].kind == Kind::Gather)
             .flat_map(|child| tree.entries[*child].lanes.iter())
-            .filter_map(|lane| match lane {
-                Operand::Value(value) => match function.value(*value).def {
-                    ValueDef::Instruction(def) => Some(def),
-                    _ => None,
-                },
-                _ => None,
-            })
+            .filter_map(|lane| defined_by(function, lane))
+            .chain(entry.copied(function))
             .collect();
         let Some(block) = function.parent(entry.insts[0]) else { return false };
         if entry.insts.iter().any(|inst| function.parent(*inst) != Some(block)) {
@@ -2232,8 +2246,9 @@ fn bundles_are_acyclic(
     true
 }
 
-/// Whether `bundles` (a block, the scalars of the bundle, what it reads
-/// through a gather), each one instruction, can be ordered in their blocks.
+/// Whether `bundles` (a block, the scalars of the bundle, what it reads that is
+/// no operand of theirs: the lanes of its gathers, and its copyable ones), each
+/// one instruction, can be ordered in their blocks.
 fn bundles_order(
     function: &Function,
     bundles: &[(BlockId, Vec<InstId>, Vec<InstId>)],
@@ -2412,7 +2427,27 @@ fn schedulable(
             }
         }
     }
-    !*late_users || bundles_are_acyclic(function, tree)
+    !(*late_users || copies_late(function, tree, position)) || bundles_are_acyclic(function, tree)
+}
+
+/// Whether a copyable lane is made after the last scalar of its bundle, where
+/// the vector that reads it stands until the block is put in order.
+fn copies_late(
+    function: &Function,
+    tree: &Tree,
+    position: &IdMap<InstId, usize>,
+) -> bool {
+    tree.entries
+        .iter()
+        .filter(|entry| entry.kind != Kind::Gather && !entry.copyable.is_empty())
+        .any(
+            |entry| {
+                let last = last_scalar(entry, position);
+                entry
+                    .copied(function)
+                    .any(|def| function.parent(def) == function.parent(last) && position[&def] > position[&last])
+            },
+        )
 }
 
 /// `getScaleToLoopIterations`: how often an entry's cost is paid
@@ -3703,13 +3738,14 @@ pub(crate) fn emit(
             .collect();
         function.set_operands(*inst, arms);
     }
+    let copies_late = copies_late(function, tree, &position);
     // The scalars: each goes where nothing reads it; a user may stand in a
     // block after its operand's, so the rest are taken again.
     erase_unread(function, tree_insts);
     // The vectors stand where the block's order and what they read allow.
     let roots_apart = (1..tree.entries.len())
         .any(|at| tree.entries[at].kind != Kind::Gather && !tree.entries.iter().any(|one| one.operands.contains(&at)));
-    if tree.entries[0].kind == Kind::Insert || tree.reschedule || roots_apart {
+    if tree.entries[0].kind == Kind::Insert || tree.reschedule || roots_apart || copies_late {
         reschedule(function, tree, &blocks, &position);
     }
     let _ = ValueId(0);

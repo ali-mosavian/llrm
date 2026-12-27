@@ -1289,3 +1289,17 @@ fn no_load_moves_past_a_store_to_its_place() {
         assert!(load < store, "{text}");
     }
 }
+
+/// `d[3] = t[3]` beside three `d[i] = t[i] & c`: the fourth lane is a copyable
+/// one, whose load stood after the last `and`. The vector `and` was placed
+/// there and read the vector load before it was made. In `waits` that lane
+/// waits for another, so the pin makes two lanes only.
+#[test]
+fn a_bundle_stands_after_its_copyable_lanes() {
+    let text = run(include_str!("../tests/slp/copyable_lane_stands_last.ll"));
+    let (last, waits) = text.split_once("@waits(").expect("two functions");
+    let place = |what: &str| last.find(what).unwrap_or_else(|| panic!("no {what}\n{text}"));
+    assert!(place("load <4 x i32>") < place("and <4 x i32>"), "{text}");
+    assert!(place("and <4 x i32>") < place("store <4 x i32>"), "{text}");
+    assert!(waits.contains("and <2 x i32>") && waits.contains("%m2 = and i32"), "{text}");
+}

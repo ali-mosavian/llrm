@@ -307,7 +307,9 @@ impl Lanes {
     /// The flag lanes of an rflags mask, `u32::MAX` for every one.
     /// `RegId::None` sorts first, so flag bit `i` is lane bit `i`.
     pub fn flags(mask: u32) -> Self {
-        Self(u128::from(mask & ((1 << FLAGS) - 1)))
+        const HELD: u32 = (1 << FLAGS) - 1;
+        assert!(mask == u32::MAX || mask <= HELD, "flags {mask:#x} have bits with no lane");
+        Self(u128::from(mask & HELD))
     }
 
     /// The flag bit a scheduler stands memory for: a load reads it and a store
@@ -663,6 +665,15 @@ mod tests {
         one.declared = Some((reads, writes));
         let effect = liveness::effect(regs, 32, &Arc::new(one)).expect("declared");
         assert_eq!((effect.reads, effect.writes), (reads, writes));
+    }
+
+    /// A flag bit with no lane was dropped, so its reader and its writer had
+    /// no order between them.
+    #[test]
+    #[should_panic(expected = "flags 0x10001 have bits with no lane")]
+    fn a_flag_bit_with_no_lane_is_refused() {
+        assert_eq!(Lanes::flags(u32::MAX).iter().count(), FLAGS as usize, "every flag");
+        Lanes::flags(1 | 1 << FLAGS);
     }
 
     #[test]
