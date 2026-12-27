@@ -126,6 +126,25 @@ pub mod registers {
     /// The roots long mode adds to `ROOTS`, named by their dword views.
     pub const ROOTS64: [RegId; 8] =
         [RegId::R8D, RegId::R9D, RegId::R10D, RegId::R11D, RegId::R12D, RegId::R13D, RegId::R14D, RegId::R15D];
+    /// The SSE registers.
+    pub const VECTORS: [RegId; 16] = [
+        RegId::XMM0,
+        RegId::XMM1,
+        RegId::XMM2,
+        RegId::XMM3,
+        RegId::XMM4,
+        RegId::XMM5,
+        RegId::XMM6,
+        RegId::XMM7,
+        RegId::XMM8,
+        RegId::XMM9,
+        RegId::XMM10,
+        RegId::XMM11,
+        RegId::XMM12,
+        RegId::XMM13,
+        RegId::XMM14,
+        RegId::XMM15,
+    ];
     /// The word view of a dword register, where it has one.
     pub fn word_of(dword: RegId) -> Option<RegId> {
         DWORDS.iter().position(|one| *one == dword).map(|at| WORDS[at])
