@@ -3,29 +3,29 @@ target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"
 target triple = "msp430"
 
 define dso_local i16 @slen(ptr noundef %0) #0 {
-  %2 = alloca ptr, align 2
-  %3 = alloca ptr, align 2
-  store ptr %0, ptr %2, align 2, !tbaa !2
+  %2 = alloca ptr, align 1
+  %3 = alloca ptr, align 1
+  store ptr %0, ptr %2, align 1, !tbaa !2
   call void @llvm.lifetime.start.p0(i64 2, ptr %3) #2
-  %4 = load ptr, ptr %2, align 2, !tbaa !2
-  store ptr %4, ptr %3, align 2, !tbaa !2
+  %4 = load ptr, ptr %2, align 1, !tbaa !2
+  store ptr %4, ptr %3, align 1, !tbaa !2
   br label %5
 
 5:                                                ; preds = %9, %1
-  %6 = load ptr, ptr %3, align 2, !tbaa !2
+  %6 = load ptr, ptr %3, align 1, !tbaa !2
   %7 = load i8, ptr %6, align 1, !tbaa !7
   %8 = icmp ne i8 %7, 0
   br i1 %8, label %9, label %12
 
 9:                                                ; preds = %5
-  %10 = load ptr, ptr %3, align 2, !tbaa !2
+  %10 = load ptr, ptr %3, align 1, !tbaa !2
   %11 = getelementptr inbounds nuw i8, ptr %10, i32 1
-  store ptr %11, ptr %3, align 2, !tbaa !2
+  store ptr %11, ptr %3, align 1, !tbaa !2
   br label %5, !llvm.loop !8
 
 12:                                               ; preds = %5
-  %13 = load ptr, ptr %3, align 2, !tbaa !2
-  %14 = load ptr, ptr %2, align 2, !tbaa !2
+  %13 = load ptr, ptr %3, align 1, !tbaa !2
+  %14 = load ptr, ptr %2, align 1, !tbaa !2
   %15 = ptrtoint ptr %13 to i16
   %16 = ptrtoint ptr %14 to i16
   %17 = sub i16 %15, %16

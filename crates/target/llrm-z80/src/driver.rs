@@ -828,12 +828,8 @@ impl llrm_mir::target::Machine for Z80Machine {
         Some(Rc::new(crate::tti::Z80Tti::new()))
     }
 
-    fn kept_stack_align(&self) -> Option<u64> {
-        Some(crate::KEPT_STACK_ALIGN)
-    }
-
     fn max_alloca_align(&self) -> Option<u64> {
-        Some(crate::MAX_ALLOCA_ALIGN)
+        Some(crate::MAX_ALIGN)
     }
 
     fn tuning(&self) -> llrm_mir::target::Tuning {

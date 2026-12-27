@@ -5,19 +5,19 @@ target triple = "msp430"
 
 ; Function Attrs: noinline nounwind
 define dso_local void @kernel(i16 noundef %0, i16 noundef %1, i16 noundef %2) #0 {
-  %4 = alloca i16, align 2
-  %5 = alloca i16, align 2
-  %6 = alloca i16, align 2
-  store i16 %0, ptr %4, align 2
-  store i16 %1, ptr %5, align 2
-  store i16 %2, ptr %6, align 2
-  %7 = load i16, ptr %4, align 2
+  %4 = alloca i16, align 1
+  %5 = alloca i16, align 1
+  %6 = alloca i16, align 1
+  store i16 %0, ptr %4, align 1
+  store i16 %1, ptr %5, align 1
+  store i16 %2, ptr %6, align 1
+  %7 = load i16, ptr %4, align 1
   %8 = zext i16 %7 to i32
   %9 = mul nsw i32 %8, 1000
-  %10 = load i16, ptr %5, align 2
+  %10 = load i16, ptr %5, align 1
   %11 = sext i16 %10 to i32
   %12 = add nsw i32 %9, %11
-  %13 = load i16, ptr %6, align 2
+  %13 = load i16, ptr %6, align 1
   %14 = sext i16 %13 to i32
   %15 = add nsw i32 %12, %14
   call void @report(i32 noundef %15) #2
