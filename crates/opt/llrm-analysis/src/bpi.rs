@@ -39,7 +39,7 @@ use llrm_mir::datalayout::DataLayout;
 use llrm_mir::dense::{IdMap, IdSet};
 use llrm_mir::domtree::{DomTree, PostDomTree};
 use llrm_mir::facts::Fact;
-use llrm_mir::loopinfo::{children, inverse_children};
+use llrm_mir::loopinfo::inverse_children;
 use llrm_mir::module::{BlockId, Function, MetadataNode, MetadataOperand, Operand, ValueDef};
 use llrm_mir::opcode::{BinaryOp, CastOp, FloatPredicate, IntPredicate, Opcode};
 use llrm_mir::passes::{Analyses, Analysis};
@@ -173,7 +173,7 @@ impl BranchProbabilityInfo {
     ) -> BranchProbability {
         match self.probs.get(src.0 as usize).and_then(Option::as_ref) {
             Some(probs) => probs[index],
-            None => BranchProbability::new(1, children(function, src).count() as u32),
+            None => BranchProbability::new(1, function.num_successors(src) as u32),
         }
     }
 
@@ -206,7 +206,7 @@ impl BranchProbabilityInfo {
         function: &Function,
         src: BlockId,
     ) -> Option<&mut Vec<BranchProbability>> {
-        let successors = children(function, src).count();
+        let successors = function.num_successors(src);
         if successors == 0 {
             self.erase_block(src);
             return None;
@@ -227,7 +227,7 @@ impl BranchProbabilityInfo {
         src: BlockId,
         probs: &[BranchProbability],
     ) {
-        assert_eq!(children(function, src).count(), probs.len(), "one probability per successor");
+        assert_eq!(function.num_successors(src), probs.len(), "one probability per successor");
         let Some(edges) = self.alloc_edges(function, src) else { return };
         edges.copy_from_slice(probs);
         // Rounding keeps the total within one part in 2^31 per edge of 1.
@@ -245,7 +245,7 @@ impl BranchProbabilityInfo {
         src: BlockId,
         dst: BlockId,
     ) {
-        assert_eq!(children(function, src).count(), children(function, dst).count());
+        assert_eq!(function.num_successors(src), function.num_successors(dst));
         let from = self.probs.get(src.0 as usize).cloned().flatten();
         let Some(from) = from else {
             self.erase_block(dst);
@@ -263,7 +263,7 @@ impl BranchProbabilityInfo {
         function: &Function,
         src: BlockId,
     ) {
-        assert_eq!(children(function, src).count(), 2);
+        assert_eq!(function.num_successors(src), 2);
         if let Some(Some(edges)) = self.probs.get_mut(src.0 as usize) {
             edges.swap(0, 1);
         }
@@ -315,6 +315,20 @@ impl BranchProbabilityInfo {
     ) -> impl EdgeProbabilities + 'a {
         Edges { bpi: self, function }
     }
+}
+
+#[cfg(test)]
+thread_local! { static LISTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
+/// `successors(block)`: repeats kept.
+fn children(
+    function: &Function,
+    block: BlockId,
+) -> impl Iterator<Item = BlockId> + '_ {
+    llrm_mir::loopinfo::children(function, block).inspect(|_| {
+        #[cfg(test)]
+        LISTED.set(LISTED.get() + 1);
+    })
 }
 
 struct Edges<'a> {
