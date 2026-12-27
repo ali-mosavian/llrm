@@ -596,10 +596,6 @@ impl Checker<'_> {
                             self.fail(format!("{at}: cmpxchg cannot be unordered"));
                         } else if matches!(failure, AtomicOrdering::Release | AtomicOrdering::AcqRel) {
                             self.fail(format!("{at}: cmpxchg failure ordering cannot include release semantics"));
-                        } else if failure > order && order != AtomicOrdering::Release {
-                            self.fail(format!(
-                                "{at}: cmpxchg failure ordering cannot be stronger than success ordering"
-                            ));
                         }
                     }
                     _ => {}

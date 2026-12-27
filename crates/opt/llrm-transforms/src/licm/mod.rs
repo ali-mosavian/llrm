@@ -26,6 +26,7 @@ use llrm_analysis::mssa::Mssa;
 use llrm_analysis::mssa::alias::AliasQuery;
 use llrm_analysis::mssa::updater::MemorySsaUpdater;
 use llrm_mir::dense::IdMap;
+use llrm_mir::loopinfo::LoopInfo;
 use llrm_mir::module::{BlockId, Function, InstId, Operand, ValueDef};
 use llrm_mir::passes::{self, Analyses, Dominators, FunctionPass, Loops, PreservedAnalyses};
 pub use safety::LoopSafety;
@@ -134,8 +135,8 @@ pub struct LoopCtx<'a> {
     pub function: &'a Function,
     pub shape: &'a Shape,
     pub loop_: &'a Loop,
-    /// Each block's innermost loop, an index in `shape.loops`.
-    pub innermost: &'a IdMap<BlockId, usize>,
+    /// The loops `shape` was made from.
+    pub loops: &'a LoopInfo,
     pub state: &'a State,
     /// Only sink through exit phis that read nothing else
     /// (`isTriviallyReplaceablePHI`): the edits that move instructions do not
@@ -190,7 +191,7 @@ impl LoopCtx<'_> {
         &self,
         block: BlockId,
     ) -> bool {
-        self.innermost.get(&block).is_some_and(|&at| self.shape.loops[at].header != self.loop_.header)
+        self.loops.get_loop_for(block).is_some_and(|inner| inner.get_header() != cfg::block(self.loop_.header))
     }
 
     /// `Loop::isLoopInvariant(Value)`.
@@ -275,19 +276,6 @@ fn found_changed(found: &Decisions) -> bool {
         || !found.promoted.is_empty()
 }
 
-/// Each block's innermost loop, an index in `shape.loops`.
-fn innermost_loops(shape: &Shape) -> IdMap<BlockId, usize> {
-    let mut innermost: IdMap<BlockId, usize> = IdMap::new();
-    // `shape.loops` is innermost first where loops nest: claim from the
-    // outermost in, so the last to claim a block is its innermost.
-    for (at, one) in shape.loops.iter().enumerate().rev() {
-        for &block in &one.body {
-            innermost.insert(cfg::block(block), at);
-        }
-    }
-    innermost
-}
-
 /// [`LoopInvariantCodeMotion::runOnLoop`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/LICM.cpp#L410)
 /// over every loop, inner loops first, as decisions: the function is not
 /// changed, what a loop decided stands in for the edits to the loops after it.
@@ -312,7 +300,7 @@ pub fn decide(
         .with_shape(&shape);
     let (mut mssa, accesses) = llrm_analysis::mssa::shadow::translated(&memory);
     let aa = AliasQuery::new(&memory, &accesses);
-    let innermost = innermost_loops(&shape);
+    let loops = analyses.get::<passes::Loops>(unit.context, unit.layout, unit.function);
     let state = State::default();
     let exposed = promote::Exposed::of(&frames);
     let memo = safety::SafetyMemo::default();
@@ -325,7 +313,7 @@ pub fn decide(
             function: unit.function,
             shape: &shape,
             loop_: one,
-            innermost: &innermost,
+            loops: &loops,
             state: &state,
             strict_sink: false,
             allow_speculation: true,
@@ -436,7 +424,7 @@ fn run_loops(
     // query was 11 of the pass's 36 M Ir on jpeg_fixed. Nothing here makes an
     // alloca or a new use of one's address.
     let frames = analyses.get::<llrm_analysis::manager::ExposedFrames>(unit.context, unit.layout, unit.function);
-    let innermost = innermost_loops(&shape);
+    let loops = analyses.get::<passes::Loops>(unit.context, unit.layout, unit.function);
     let exposed = promote::Exposed::of(&frames);
     // `LLRM_CHECK_LICM_GRAPH`: the graph the updater kept says what a graph
     // made afresh of the body says. (Phis left non-minimal in cycles of
@@ -559,7 +547,7 @@ fn run_loops(
                 function: $view.function,
                 shape: &shape,
                 loop_: $one,
-                innermost: &innermost,
+                loops: &loops,
                 state: &state,
                 strict_sink: $strict,
                 allow_speculation,
@@ -579,7 +567,7 @@ fn run_loops(
             continue;
         }
         // No instruction to start from: nothing is asked of the graph.
-        if !seeded(unit.function, &shape, &innermost, one) {
+        if !seeded(unit.function, &shape, &loops, one) {
             continue;
         }
         let preheader = {
@@ -660,7 +648,7 @@ fn run_loops(
                 function: view.function,
                 shape: &shape,
                 loop_: one,
-                innermost: &innermost,
+                loops: &loops,
                 state: &State::default(),
                 strict_sink: true,
                 allow_speculation: true,
@@ -690,8 +678,7 @@ fn run_loops(
             if promoted.is_empty() {
                 break;
             }
-            let loop_of = |block: BlockId| innermost.get(&block).map(|&at| &shape.loops[at]);
-            let site = apply::PromotionSite { preheader, exits: &exits, loop_of: &loop_of };
+            let site = apply::PromotionSite { preheader, exits: &exits, loops: &loops };
             for found in &promoted {
                 let built = graph.as_mut().expect("a graph");
                 let mut kept = apply::Graph {
@@ -758,11 +745,11 @@ fn run_loops(
 fn seeded(
     function: &Function,
     shape: &Shape,
-    innermost: &IdMap<BlockId, usize>,
+    loops: &LoopInfo,
     loop_: &Loop,
 ) -> bool {
     let state = State::default();
-    let ctx = LoopCtx { function, shape, loop_, innermost, state: &state, strict_sink: true, allow_speculation: true };
+    let ctx = LoopCtx { function, shape, loop_, loops, state: &state, strict_sink: true, allow_speculation: true };
     ctx.loop_.body.iter().any(|&at| {
         let block = cfg::block(at);
         !ctx.in_sub_loop(block)

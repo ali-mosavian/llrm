@@ -23,11 +23,10 @@
 //! ```
 //!
 //! # Deviations
-//! - R1 No `DominatorTree`, `LoopInfo`, `ScalarEvolution`, `MemorySSA` or
-//!   `AssumptionCache` to update (D8 of the plan page): they are derived from
-//!   the function. `process_loop` reads one `LoopInfo` made before the
-//!   rotation; the blocks the rotation adds belong to the loops outside the
-//!   rotated one, which the driver derives again before it reaches them.
+//! - R1 No `ScalarEvolution`, `MemorySSA` or `AssumptionCache` to update (D8 of
+//!   the plan page): they are derived from the function. The `LoopInfo` is
+//!   updated as the pin's; the dominator tree is brought up to date where it is
+//!   read, and at the end.
 //! - R2 `check-exit-count` is the late slot's option
 //!   (PassBuilderPipelines.cpp#L1621); R7 below prices it.
 //! - R7 `profitableToRotateLoopExitingLatch` under that option makes a
@@ -38,9 +37,8 @@
 //!   `llvm.coro` check: MIR has no local noalias scope declarations, and no
 //!   coroutines. Debug records stand before an instruction and move with it, so
 //!   only the preheader's old terminator needs `flushTerminatorDbgRecords`.
-//! - R5 The dominator tree and assumptions `simplifyInstruction` is given are
-//!   built from the function when first asked and dropped when a loop rotates
-//!   (the pin keeps its own up to date).
+//! - R5 The assumptions `simplifyInstruction` is given are collected from the
+//!   function for each header copied (the pin keeps its cache up to date).
 //! - R6 A target with no cost model (`Machine::tti`) is priced by the generic
 //!   profile, `llrm_mir::tti::Basic`: a pass names no target crate.
 //!
@@ -88,20 +86,23 @@
 //! [`simplifyLoopLatch`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/LoopRotationUtils.cpp#L908),
 //! [`processLoop`](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/LoopRotationUtils.cpp#L946).
 
+use std::rc::Rc;
+
 use llrm_analysis::cfg::Dominance;
 use llrm_analysis::ssaupdater::SsaUpdater;
 use llrm_mir::codemetrics::{CodeMetrics, Convergence, Query, collect_ephemeral_values};
 use llrm_mir::context::{ConstantKind, Context, GlobalId};
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::dense::{IdMap, IdSet};
+use llrm_mir::domtree::DomTree;
 use llrm_mir::edit::Position;
-use llrm_mir::loopinfo::{Loop, LoopInfo};
+use llrm_mir::loopinfo::{Loop, LoopId, LoopInfo};
 use llrm_mir::memory::Callees;
 use llrm_mir::module::{
     BlockId, Function, GlobalValue, InstId, MetadataId, MetadataNode, MetadataOperand, Operand, ValueDef, ValueId,
 };
 use llrm_mir::opcode::{BinaryOp, CastOp, Flags, Opcode};
-use llrm_mir::passes::{Analyses, Declared, FunctionPass, PreservedAnalyses, Unit};
+use llrm_mir::passes::{Analyses, Declared, Dominators, FunctionPass, Loops, PreservedAnalyses, Unit};
 use llrm_mir::tti::Tti;
 use llrm_mir::valuetracking::FunctionAnalyses;
 
@@ -176,19 +177,25 @@ pub struct Run<'a> {
     /// The dominator tree, and the point of the function it was last true at:
     /// brought up to date where a rotation reads it (`DT`, which the pin's
     /// updates as it goes).
-    tree: Option<(std::rc::Rc<llrm_mir::domtree::DomTree>, llrm_mir::module::Mark)>,
+    tree: Option<(Rc<DomTree>, llrm_mir::module::Mark)>,
 }
 
 impl Run<'_> {
-    /// `SQ`'s dominator tree and assumptions (R5), of the function as it
-    /// stands: asked for before a copy of a terminator is in it.
-    fn simplify_query(&mut self) -> FunctionAnalyses {
+    /// `DT`, of the function as it stands.
+    fn dominators(&mut self) -> Rc<DomTree> {
         let tree = match self.tree.take() {
             Some((tree, mark)) => Dominance::pending(tree, mark),
             None => Dominance::of(self.function),
         }
         .shared_tree(self.function);
-        self.tree = Some((std::rc::Rc::clone(&tree), self.function.mark()));
+        self.tree = Some((Rc::clone(&tree), self.function.mark()));
+        tree
+    }
+
+    /// `SQ`'s dominator tree and assumptions (R5), of the function as it
+    /// stands: asked for before a copy of a terminator is in it.
+    fn simplify_query(&mut self) -> FunctionAnalyses {
+        let tree = self.dominators();
         FunctionAnalyses::of_held(
             self.context,
             self.globals,
@@ -448,8 +455,10 @@ fn should_speculate_instrs(
 /// the tail instructions, typically a single post-increment.
 fn simplify_loop_latch(
     run: &mut Run,
-    lp: Loop,
+    info: &mut Rc<LoopInfo>,
+    id: LoopId,
 ) -> Option<BlockId> {
+    let lp = info.get_loop(id);
     let latch = lp.get_loop_latch(run.function)?;
     if run.function.has_address_taken(latch) {
         return None;
@@ -473,6 +482,7 @@ fn simplify_loop_latch(
     }
     if cfg::merge_block_into_predecessor(run.context, run.function, latch, true) {
         run.dead.insert(latch);
+        Rc::make_mut(info).remove_block(latch);
         return Some(last_exit);
     }
     None
@@ -671,11 +681,12 @@ fn create_phis_for_split_loop_exit(
 /// edge `pred` is a block of the loop `lp` (if any) leaves by.
 fn split_critical_edge(
     run: &mut Run,
-    info: &LoopInfo,
+    info: &mut Rc<LoopInfo>,
     pred: BlockId,
     dest: BlockId,
 ) -> Option<BlockId> {
     let split = edges::split_critical_edge(run.function, pred, dest)?;
+    Rc::make_mut(info).add_split_block(split, pred, dest);
     // If `pred` is in a loop and `dest` is outside it, `split` is a new exit
     // block: its LCSSA form is made here.
     if let Some(pred_loop) = info.get_loop_for(pred)
@@ -811,13 +822,14 @@ impl Guard {
 /// branch, and the rotation would have happened had it not been folded.
 fn rotate_loop(
     run: &mut Run,
-    info: &LoopInfo,
-    lp: Loop,
+    info: &mut Rc<LoopInfo>,
+    id: LoopId,
     simplified_latch: bool,
 ) -> Option<BlockId> {
+    let lp = info.get_loop(id);
     // If the loop has only one block there is not much to rotate: a block
     // merged away by `simplify_loop_latch` is no longer one of them.
-    if lp.get_blocks().iter().filter(|&&block| !run.dead.contains(&block)).count() == 1 {
+    if lp.get_num_blocks() == 1 {
         return None;
     }
     let orig_header = lp.get_header();
@@ -1126,6 +1138,8 @@ fn rotate_loop(
         }
     };
 
+    Rc::make_mut(info).move_to_header(id, new_header);
+
     update_branch_weights(run, guard, header_end, has_conditional_pre_header, bi_succs_swapped);
 
     if has_conditional_pre_header {
@@ -1144,8 +1158,7 @@ fn rotate_loop(
         let exit_preds = run.function.predecessor_edges(exit);
         for exit_pred in exit_preds {
             // Only loop exit edges need splitting.
-            let Some(pred_loop) = info.get_loop_for(exit_pred) else { continue };
-            if pred_loop.contains(exit) {
+            if info.get_loop_for(exit_pred).is_none_or(|pred_loop| pred_loop.contains(exit)) {
                 continue;
             }
             if let Some(exit_split) = split_critical_edge(run, info, exit_pred, exit) {
@@ -1171,6 +1184,7 @@ fn rotate_loop(
     // isn't too gross in this common case.
     let latch = if cfg::merge_block_into_predecessor(run.context, run.function, orig_header, false) {
         run.dead.insert(orig_header);
+        Rc::make_mut(info).remove_block(orig_header);
         orig_latch
     } else {
         orig_header
@@ -1210,11 +1224,12 @@ fn is_assume(
 /// `LoopRotate::processLoop`: whether the loop changed.
 pub fn process_loop(
     run: &mut Run,
-    info: &LoopInfo,
-    lp: Loop,
+    info: &mut Rc<LoopInfo>,
+    id: LoopId,
 ) -> bool {
     // Save the loop metadata.
-    let loop_md = lp
+    let loop_md = info
+        .get_loop(id)
         .get_loop_latch(run.function)
         .and_then(|latch| run.function.terminator(latch))
         .and_then(|term| {
@@ -1233,9 +1248,9 @@ pub fn process_loop(
     // Simplify the loop latch before attempting to rotate the header upward:
     // rotation may not be needed if the loop tail can be folded into the loop
     // exit.
-    let simplified_latch = if run.options.rotation_only { None } else { simplify_loop_latch(run, lp) };
+    let simplified_latch = if run.options.rotation_only { None } else { simplify_loop_latch(run, info, id) };
 
-    let rotated_latch = rotate_loop(run, info, lp, simplified_latch.is_some());
+    let rotated_latch = rotate_loop(run, info, id, simplified_latch.is_some());
 
     // Restore the loop metadata onto the new latch's branch.
     if let Some(latch) = rotated_latch.or(simplified_latch)
@@ -1253,45 +1268,26 @@ pub fn process_loop(
 
 /// `LoopRotatePass` over a function: every loop, each after the loops it holds,
 /// as the loop pass manager visits them.
-///
-/// `LoopInfo` is made once. A rotation adds blocks to the loops outside the
-/// rotated one and the driver derives it again before it reaches one of them;
-/// any other loop is read from the first.
 pub fn rotate_loops(run: &mut Run) -> bool {
-    rotate_loops_cached(run, None)
+    let tree = run.dominators();
+    let mut info = Rc::new(LoopInfo::analyze(run.function, || tree));
+    rotate_loops_of(run, &mut info)
 }
 
-/// [`rotate_loops`], the first loops being `held` where the manager's stand
-/// for the function.
-fn rotate_loops_cached(
+/// [`rotate_loops`] of the loops `info`, which are the function's afterwards
+/// too.
+fn rotate_loops_of(
     run: &mut Run,
-    held: Option<std::rc::Rc<LoopInfo>>,
+    info: &mut Rc<LoopInfo>,
 ) -> bool {
-    let analyze =
-        |run: &Run| std::rc::Rc::new(LoopInfo::analyze(run.function, || llrm_mir::domtree::DomTree::of(run.function)));
-    let mut info = held.unwrap_or_else(|| analyze(run));
     // The loop pass manager's worklist is popped from the back: a loop's
     // children before it, siblings in program order.
-    let headers = crate::loopfilter::headers(&info);
-    let mut stale = IdSet::<BlockId>::new();
+    let headers = crate::loopfilter::headers(info);
     let mut changed = false;
     for header in headers {
-        if stale.contains(&header) {
-            run.finish();
-            info = analyze(run);
-            stale.clear();
-        }
-        if !info.is_loop_header(header) {
-            continue;
-        }
-        let lp = info.get_loop_for(header).expect("a loop headed by this block");
-        if process_loop(run, &info, lp) {
-            changed = true;
-            let mut outer = lp.get_parent_loop();
-            while let Some(one) = outer {
-                stale.insert(one.get_header());
-                outer = one.get_parent_loop();
-            }
+        if info.is_loop_header(header) {
+            let id = info.get_loop_for(header).expect("a loop headed by this block").id();
+            changed |= process_loop(run, info, id);
         }
     }
     run.finish();
@@ -1351,16 +1347,11 @@ impl FunctionPass for LoopRotate {
         let outer = std::rc::Rc::clone(analyses.outer());
         let (canonical, closed) =
             if crate::loopfilter::scoped() { (false, false) } else { canonicalized(unit, analyses) };
-        let loops = (!canonical && !closed)
-            .then(|| analyses.get::<llrm_mir::passes::Loops>(unit.context, unit.layout, unit.function));
-        let tree = loops
-            .is_some()
-            .then(
-                || {
-                    let tree = analyses.get::<llrm_mir::passes::Dominators>(unit.context, unit.layout, unit.function);
-                    (tree, unit.function.mark())
-                },
-            );
+        if canonical || closed {
+            analyses.invalidate(unit.function, &PreservedAnalyses::none());
+        }
+        let tree = analyses.get::<Dominators>(unit.context, unit.layout, unit.function);
+        let mut loops = analyses.get::<Loops>(unit.context, unit.layout, unit.function);
         let tti = target_tti(outer.target());
         let options = Options {
             max_header_size: header_limit(self.duplicate_headers, self.size, outer.target(), &*tti),
@@ -1372,6 +1363,7 @@ impl FunctionPass for LoopRotate {
             prepare_for_lto: false,
             check_exit_count: self.check_exit_count,
         };
+        let mark = unit.function.mark();
         let mut run = Run {
             context: unit.context,
             layout: unit.layout,
@@ -1387,13 +1379,16 @@ impl FunctionPass for LoopRotate {
             has_one_live_use: &|_| false,
             dead: IdSet::new(),
             scev: Default::default(),
-            tree,
+            tree: Some((tree, mark)),
         };
-        if rotate_loops_cached(&mut run, loops) || canonical || closed {
-            PreservedAnalyses::none()
-        } else {
-            PreservedAnalyses::all()
+        if !rotate_loops_of(&mut run, &mut loops) {
+            return if canonical || closed { PreservedAnalyses::none() } else { PreservedAnalyses::all() };
         }
+        let tree = run.dominators();
+        drop(run);
+        analyses.replace::<Dominators>(unit.function, Rc::unwrap_or_clone(tree));
+        analyses.replace::<Loops>(unit.function, Rc::unwrap_or_clone(loops));
+        PreservedAnalyses::none().preserve_updated::<Dominators>().preserve_updated::<Loops>()
     }
 }
 

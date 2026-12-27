@@ -1473,6 +1473,44 @@ fn a_counter_serving_two_uses_lets_the_byte_index_end_at_zero() {
     assert!(after.contains(", 0\n") && !after.contains("257"), "{after}");
 }
 
+/// LS1-LSR kept every formula of the first use in play at m16 at every level;
+/// at speed it saved no clocks (bench/histo's fill loop -4% without it), so
+/// only size-optimized code searches past the pin's visited registers.
+#[test]
+fn only_size_optimized_code_searches_past_the_visited_registers() {
+    let reduced = |size| {
+        let mut module = parsed(&format!("{DOS}{FILL_OF_PRODUCTS}"));
+        let mut manager = llrm_mir::passes::PassManager::default();
+        manager.add(crate::lsr_pass::LoopStrengthReduce { size, bytes_strict: false });
+        manager.run_module(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned())).unwrap();
+        printed(&module)
+    };
+    let (speed, size) = (reduced(false), reduced(true));
+    assert!(speed.contains("[ -4096, %entry ]"), "the pin's: the counter ends at zero: {speed}");
+    assert!(!size.contains("[ -4096, %entry ]"), "the counter serves both uses: {size}");
+}
+
+const FILL_OF_PRODUCTS: &str = "
+@dat = internal global [4096 x i16] zeroinitializer
+define void @f() {
+entry:
+  br label %loop
+loop:
+  %i = phi i16 [ 0, %entry ], [ %i1, %loop ]
+  %low = and i16 %i, 127
+  %high = lshr i16 %i, 5
+  %m = mul i16 %high, %low
+  %v = and i16 %m, 255
+  %p = getelementptr i16, ptr @dat, i16 %i
+  store i16 %v, ptr %p
+  %i1 = add nuw nsw i16 %i, 1
+  %c = icmp eq i16 %i1, 4096
+  br i1 %c, label %exit, label %loop
+exit:
+  ret void
+}
+";
+
 const SUM_OF_COUNTS: &str = "
 @counts = internal global [256 x i16] zeroinitializer
 define i32 @f() {
