@@ -10,8 +10,8 @@ bench/frames/frames	497	497	497	371
 bench/grep/grep	952	897	897	897
 bench/hanoi/hanoi	44	44	44	44
 bench/histo/histo	283	290	290	283
-bench/jpeg_fixed/jpeg_fixed	no:clang	no:clang	no:clang	no:clang
-bench/jpeg_single/jpeg_single	no:clang	no:clang	no:clang	no:clang
+bench/jpeg_fixed/jpeg_fixed	5716	5778	5778	5696
+bench/jpeg_single/jpeg_single	5360	5301	6147	5278
 bench/mandel/mandel	663	586	586	586
 bench/matmul/matmul	893	893	893	893
 bench/nbody/nbody	3400	3369	3369	3369
@@ -40,8 +40,8 @@ bench/sfm16_float_mul/sfm16_float_mul	5213	5256	5256	4958
 bench/sfm16_float_sub/sfm16_float_sub	5214	5257	5257	4959
 bench/shellsort/shellsort	392	392	392	392
 bench/sieve/sieve	252	252	252	252
-bench/stft_fixed/stft_fixed	no:clang	no:clang	no:clang	no:clang
-bench/stft_single/stft_single	no:clang	no:clang	no:clang	no:clang
+bench/stft_fixed/stft_fixed	3078	3076	3076	3078
+bench/stft_single/stft_single	2560	2559	2559	2560
 bench/switch/switch	873	873	873	687
 bench/tile/tile	197	197	197	197
 tests/run/c/arg_registers_abi	1862	1862	1862	1876
