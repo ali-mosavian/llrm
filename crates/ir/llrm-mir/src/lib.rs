@@ -65,6 +65,7 @@ pub mod loopinfo;
 pub mod lowering;
 pub mod lvidump;
 pub mod memory;
+pub mod metadatakind;
 pub mod module;
 pub mod nodes;
 pub mod opcode;
