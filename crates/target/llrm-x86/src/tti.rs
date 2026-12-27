@@ -1992,11 +1992,10 @@ impl Tti for X86 {
         self.vector_values()
     }
 
-    /// DEVIATE SLP-X86-BYTES (owner x86-m16, exit 2027-03-31; the pin counts
-    /// instructions): an SSE2 instruction is 4 or 5 bytes and often needs a
-    /// copy of its first operand, 3 more; a scalar one is 2 or 3 bytes.
-    fn vector_size_excess(&self) -> i64 {
-        i64::from(self.vector_values())
+    /// A scalar instruction of an operand in memory at a byte's offset is 3
+    /// bytes, and an SSE2 one, with its prefix and escape, is 5.
+    fn instruction_bytes(&self) -> InstructionBytes {
+        InstructionBytes { scalar: 3, vector: if self.vector_values() { 5 } else { 3 } }
     }
 
     /// `getRegisterBitWidth(RGK_FixedWidthVector)` of an SSE2 target: one XMM

@@ -1427,7 +1427,7 @@ pub(crate) fn try_window(
     let (tree, cost) = trim_non_profitable(unit, function, tree, align, tti, scaler)?;
     llrm_support::debug!("slp", "tree of {} entries x{}: cost {cost}", tree.entries.len(), stores.len());
     let made = made_of(&tree);
-    let pays = cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost);
+    let pays = saves(function, &tree, cost, tti) && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost);
     if pays { scheduled(tree, &dependences) } else { None }
 }
 
@@ -1823,7 +1823,7 @@ pub(crate) fn try_reduction(
     let tree = Tree { entries, block, waits: Vec::new(), reduction: Some(info.clone()), kept: Default::default() };
     let (tree, total) = trim_non_profitable(unit, function, tree, 0, tti, scaler)?;
     llrm_support::debug!("slp", "reduction tree of {} entries x{}: cost {total}", tree.entries.len() - 1, values.len());
-    if total < -COST_THRESHOLD { scheduled(tree, &dependences) } else { None }
+    if saves(function, &tree, total, tti) { scheduled(tree, &dependences) } else { None }
 }
 
 /// `tree`, which pays, where it can be scheduled. Asked last, of the tree that
@@ -1860,6 +1860,23 @@ fn made_of(tree: &Tree) -> IdMap<InstId, usize> {
     made
 }
 
+/// Whether the tree's `cost` is a saving. DEVIATE SLP-OS-BYTES (owner x86-m16,
+/// exit 2027-03-31): the pin's price at -Os is of instructions; here each
+/// vector instruction made is charged the bytes it has over a scalar one.
+fn saves(
+    function: &Function,
+    tree: &Tree,
+    cost: i64,
+    tti: &dyn Tti,
+) -> bool {
+    if cost_kind(function) != CostKind::CodeSize {
+        return cost < -COST_THRESHOLD;
+    }
+    let bytes = tti.instruction_bytes();
+    let made = tree.entries.iter().filter(|entry| entry.kind != Kind::Gather).count() as i64;
+    cost * bytes.scalar + made * (bytes.vector - bytes.scalar) < -COST_THRESHOLD
+}
+
 /// The end of `tryToVectorizeList`: the trimmed tree, if it can be scheduled
 /// and pays.
 fn profitable(
@@ -1878,7 +1895,7 @@ fn profitable(
     let (tree, cost) = trim_non_profitable(unit, function, tree, 0, tti, scaler)?;
     let made = made_of(&tree);
     llrm_support::debug!("slp", "list tree of {} entries x{lanes}: cost {cost}", tree.entries.len());
-    let pays = cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost);
+    let pays = saves(function, &tree, cost, tti) && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost);
     if pays { scheduled(tree, dependences) } else { None }
 }
 
@@ -2493,9 +2510,7 @@ fn entry_costs(
             entry.operands
         );
         let at_entry = at;
-        let excess =
-            if kind == CostKind::CodeSize && entry.kind != Kind::Gather { tti.vector_size_excess() } else { 0 };
-        let mut here = ((priced + excess) * scale, 0i64);
+        let mut here = (priced * scale, 0i64);
         // The lanes some user outside the tree reads are extracted.
         if !matches!(
             entry.kind,
