@@ -56,7 +56,7 @@ pub(super) fn full_unroll_pays(
     // DEVIATE Z80-UNROLL-SPEED-TRIAL: the compile that unrolls only what adds
     // no bytes prices every loop, an inlinable callee's too.
     let no_grow = trial::speed_unroll().is_some_and(trial::SpeedUnroll::refuses_unroll_growth);
-    let prices_every_nest = trial::speed_unroll().is_some_and(trial::SpeedUnroll::refuses_nest_growth);
+    let prices_every_nest = trial::speed_unroll().is_some_and(trial::SpeedUnroll::refuses_every_growth);
     let rate = if no_grow { NO_GROW_RATE } else { run.tti.unroll_milliclocks_per_byte() };
     // The early LoopFullUnrollPass unrolls a callee before the inliner sees it
     // (the pin's order): a veto in a function the inliner can take leaves a
@@ -134,7 +134,7 @@ pub(super) fn full_unroll_pays(
         && encloses_known_trips(run, se, analyzed, lp, up.full_unroll_max_count)
         && (!prices_nest || reads_outer_counter(run, se, analyzed, lp, up))
     {
-        trial::note_speed_nest();
+        trial::note_speed_growth();
         why(run, lp, "unpriced unroll: the nest bypass");
         return true;
     }
@@ -145,7 +145,7 @@ pub(super) fn full_unroll_pays(
     // for what it analyzes, `-unroll-max-iteration-count-to-analyze`.
     if !lost && !prices_every_nest && pin && bounds_few_trips(run, se, analyzed, lp, up.max_iterations_count_to_analyze)
     {
-        trial::note_speed_nest();
+        trial::note_speed_growth();
         why(run, lp, "unpriced unroll: inner loops of few trips");
         return true;
     }

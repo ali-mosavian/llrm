@@ -580,7 +580,8 @@ impl Walk<'_> {
         block: usize,
         index: usize,
     ) -> bool {
-        flags_read_after(self.regs, self.body.bits, &self.body.blocks[block].insns, index)
+        let insns = &self.body.blocks[block].insns;
+        flags_read_after(self.regs, self.body.bits, &insns[index], &insns[index + 1..])
     }
 }
 
@@ -593,7 +594,7 @@ pub(crate) fn flag_lanes(lanes: &crate::backend::lanes::Lanes) -> crate::backend
     crate::backend::lanes::Lanes::flags(lanes.mask() as u32 & Flag::READ.bits())
 }
 
-/// What becomes of the flags `insns[index]` sets, walking `insns` after it.
+/// What becomes of the flags an instruction sets, walking those after it.
 pub(crate) enum Flags {
     /// One of them is read before every one is written again.
     Read,
@@ -603,21 +604,21 @@ pub(crate) enum Flags {
     Out,
 }
 
-/// `Flags` of the instruction at `index`, per lane: `inc` writes every flag but
-/// CF, so a carry read after it is still the one `index` set. An instruction
+/// `Flags` of `one`, which `after` follows, per lane: `inc` writes every flag
+/// but CF, so a carry read after it is still the one `one` set. An instruction
 /// with no effect table reads them, unless it is a move and `moves_pass`.
-pub(crate) fn flags_after(
+pub(crate) fn flags_after<'a>(
     regs: llrm_lir::registers::Regs,
     bits: u32,
-    insns: &[Arc<Insn>],
-    index: usize,
+    one: &Insn,
+    after: impl IntoIterator<Item = &'a Arc<Insn>>,
     moves_pass: bool,
 ) -> Flags {
-    let mut pending = match liveness::effect(regs, bits, &insns[index]) {
+    let mut pending = match liveness::effect(regs, bits, one) {
         Some(effect) => flag_lanes(&effect.writes),
         None => flag_lanes(&crate::backend::lanes::Lanes::flags(u32::MAX)),
     };
-    for later in &insns[index + 1..] {
+    for later in after {
         // A return, or the jump of a tail call, leaves the function: no flag
         // survives it (the pin's `TAILJMP` is a terminator with no flag use).
         if later.what.as_ref().is_some_and(|what| what.op == Operation::Return) {
@@ -640,15 +641,15 @@ pub(crate) fn flags_after(
     Flags::Out
 }
 
-/// Whether the flags the instruction at `index` sets are read before anything
-/// sets them again, in `insns`.
-pub(crate) fn flags_read_after(
+/// Whether the flags `one` sets are read before anything sets them again, in
+/// the instructions `after` it.
+pub(crate) fn flags_read_after<'a>(
     regs: llrm_lir::registers::Regs,
     bits: u32,
-    insns: &[Arc<Insn>],
-    index: usize,
+    one: &Insn,
+    after: impl IntoIterator<Item = &'a Arc<Insn>>,
 ) -> bool {
-    matches!(flags_after(regs, bits, insns, index, true), Flags::Read)
+    matches!(flags_after(regs, bits, one, after, true), Flags::Read)
 }
 
 /// Whether `one` reads the flags: an `addx` of two equal operands is two values
