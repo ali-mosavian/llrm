@@ -1299,3 +1299,23 @@ fn a_uselistorder_directive_reorders_the_uses_of_a_block() {
     assert_eq!(plain.len(), 2);
     assert_eq!(swapped, [plain[1], plain[0]]);
 }
+
+/// A copy of a function made every instruction, value and held name again: 5%
+/// of a module's -Os compile, whose trials put back a kept body 4,242 times
+/// and edit few of them.
+#[test]
+fn a_copy_shares_the_code_until_one_of_the_two_is_edited() {
+    let mut module = module("define i32 @f(i32 %x) {\n  %a = add i32 %x, 1\n  %b = mul i32 %a, 3\n  ret i32 %b\n}\n");
+    let f = function(&mut module);
+    let (add, a) = named(f, "a");
+    let mut copy = f.clone();
+    assert!(std::ptr::eq(f.instruction(add), copy.instruction(add)), "the instructions were made again");
+    assert!(std::ptr::eq(f.value(a), copy.value(a)), "the values were made again");
+    let before = copy.clone();
+    let argument = Operand::Value(copy.parameters()[0]);
+    copy.replace_all_uses_with(a, argument);
+    copy.erase(add).expect("no use is left");
+    assert_eq!(*f, before, "an edit of the copy reached what it was copied from");
+    assert_ne!(*f, copy);
+    assert!(f.check_uses().is_empty() && copy.check_uses().is_empty());
+}
