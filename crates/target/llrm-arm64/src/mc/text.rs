@@ -583,6 +583,9 @@ impl fmt::Display for Inst {
                 Fill::Zero => write!(out, "movi.2d v{}, #0", rd.0),
                 Fill::Byte(byte) => write!(out, "movi.16b v{}, #{byte}", rd.0),
                 Fill::Byte8(byte) => write!(out, "movi.8b v{}, #{byte}", rd.0),
+                Fill::Float(lanes, imm8) => {
+                    write!(out, "fmov.{} v{}, #{}", lanes.suffix(), rd.0, fp_immediate_value(*imm8))
+                }
                 Fill::Dup(arrangement, source) => {
                     let width = if matches!(arrangement, Arrangement::D2) { Width::X } else { Width::W };
                     write!(out, "dup.{} v{}, {}", arrangement.suffix(), rd.0, gpr(*source, width, false))

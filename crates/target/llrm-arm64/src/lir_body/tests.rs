@@ -394,6 +394,9 @@ pub(super) fn instructions() -> Vec<Inst> {
         Fill::Imm { invert: true, shape: ImmShape::S4(16), imm8: 0xa5 },
         Fill::Imm { invert: false, shape: ImmShape::S4Msl(8), imm8: 3 },
         Fill::Mask(0b1010_0101),
+        Fill::Float(Arrangement::S2, 0x70),
+        Fill::Float(Arrangement::S4, 0xa5),
+        Fill::Float(Arrangement::D2, 0xf0),
     ] {
         out.push(Inst::VectorFill { rd: v(0), fill });
     }

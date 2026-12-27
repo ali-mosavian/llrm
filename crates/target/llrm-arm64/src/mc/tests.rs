@@ -681,6 +681,9 @@ fn floating_point() {
             Fill::Imm { invert: false, shape: ImmShape::S4Msl(16), imm8: 0x80 },
             Fill::Mask(0xA5),
             Fill::MaskD(0xA5),
+            Fill::Float(Arrangement::S2, 0x70),
+            Fill::Float(Arrangement::S4, 0xA5),
+            Fill::Float(Arrangement::D2, 0xF0),
         ] {
             all.push(Inst::VectorFill { rd: Vreg(1), fill });
         }

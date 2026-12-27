@@ -160,3 +160,30 @@ fn vector_float_width_conversions_are_fcvtn_and_fcvtl() {
         assert_eq!(made, expected, "{op} {from}:\n{text}");
     }
 }
+
+/// A splat of a float `fmov` can hold was `fmov d` and `dup`; the pin makes it
+/// in one instruction. 1024.0 is no such float.
+#[test]
+fn a_splat_of_a_float_immediate_is_one_fmov() {
+    let made = |ty: &str, value: &str| {
+        let text = assembly(&format!(
+            "define void @f(ptr %d, ptr %a) {{\n\
+             \x20 %x = load {ty}, ptr %a, align 8\n\
+             \x20 %z = fadd {ty} %x, {value}\n\
+             \x20 store {ty} %z, ptr %d, align 8\n\
+             \x20 ret void\n}}\n"
+        ));
+        let count = |what: &str| text.lines().filter(|line| line.trim().starts_with(what)).count();
+        (count("fmov"), count("dup"), text)
+    };
+    for (ty, value) in [
+        ("<2 x double>", "<double -1.0, double -1.0>"),
+        ("<4 x float>", "<float 1.5, float 1.5, float 1.5, float 1.5>"),
+        ("<2 x float>", "<float 31.0, float 31.0>"),
+    ] {
+        let (moves, copies, text) = made(ty, value);
+        assert_eq!((moves, copies), (1, 0), "{ty}:\n{text}");
+    }
+    let (moves, _, text) = made("<2 x double>", "<double 1024.0, double 1024.0>");
+    assert_eq!(moves, 0, "{text}");
+}

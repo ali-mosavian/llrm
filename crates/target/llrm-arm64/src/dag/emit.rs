@@ -643,6 +643,9 @@ fn vector_fill(
         ("MOVID", [Operand::Imm(mask)]) => return Some(Ok(Fill::MaskD(*mask as u8))),
         _ => {}
     }
+    if let (Some(lanes), [Operand::Imm(imm8)]) = (Arrangement::of_float_fill(name), operands) {
+        return Some(Ok(Fill::Float(lanes, *imm8 as u8)));
+    }
     for (stem, invert) in [("MOVI", false), ("MVNI", true)] {
         let Some(lanes) = name.strip_prefix(stem) else { continue };
         let shaped = |make: fn(u8) -> ImmShape, bias: u64| match operands {

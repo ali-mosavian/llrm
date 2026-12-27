@@ -519,12 +519,9 @@ pub(super) fn to(inst: &Inst) -> Option<Semantics> {
                     vec![Loc::Imm(Imm { value: i64::from(*imm8), width: 16, address: None })],
                 ),
                 Fill::MaskD(imm8) => ("MOVID".to_string(), vec![imm(i64::from(*imm8))]),
+                Fill::Float(lanes, imm8) => (lanes.float_fill().to_string(), vec![imm(i64::from(*imm8))]),
             };
-            let narrow = matches!(
-                fill,
-                Fill::MaskD(_) | Fill::Byte8(_) | Fill::Imm { shape: ImmShape::S2(_) | ImmShape::H4(_), .. }
-            );
-            let width = if narrow { 64 } else { 128 };
+            let width = if fill.is_quad() { 128 } else { 64 };
             semantics(Operation::Move, name, vec![vreg_loc(*rd, width)], sources, None)
         }
         _ => return None,
@@ -1066,6 +1063,9 @@ pub(super) fn back(what: &Semantics) -> Option<Inst> {
             rn: vreg_of(&s[0]),
             index: value_of(&s[1]) as u8,
         });
+    }
+    if let Some(lanes) = Arrangement::of_float_fill(name) {
+        return Some(Inst::VectorFill { rd: vreg_of(dest?), fill: Fill::Float(lanes, value_of(&s[0]) as u8) });
     }
     match name {
         "ORRv16b" => return Some(Inst::VectorMov { rd: vreg_of(dest?), rn: vreg_of(&s[0]) }),

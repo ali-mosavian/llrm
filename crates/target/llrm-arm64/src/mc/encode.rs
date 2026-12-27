@@ -730,6 +730,14 @@ pub fn encode(inst: &Inst) -> Result<Encoded, Error> {
                     | vreg(*rd)?
             }
             Fill::Mask(imm8) => 0x6F00_E400 | u32::from(imm8 >> 5) << 16 | u32::from(imm8 & 31) << 5 | vreg(*rd)?,
+            Fill::Float(lanes, imm8) => {
+                0x0F00_F400
+                    | lanes.q() << 30
+                    | u32::from(*lanes == Arrangement::D2) << 29
+                    | u32::from(imm8 >> 5) << 16
+                    | u32::from(imm8 & 31) << 5
+                    | vreg(*rd)?
+            }
             Fill::MaskD(imm8) => 0x2F00_E400 | u32::from(imm8 >> 5) << 16 | u32::from(imm8 & 31) << 5 | vreg(*rd)?,
         },
         Inst::FpMoveImm { size, rd, imm8 } => 0x1E20_1000 | size.field() << 22 | u32::from(*imm8) << 13 | vreg(*rd)?,
