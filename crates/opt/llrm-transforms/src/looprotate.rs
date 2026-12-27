@@ -1232,16 +1232,12 @@ fn rotate_loops_cached(
     run: &mut Run,
     held: Option<std::rc::Rc<LoopInfo>>,
 ) -> bool {
-    let analyze = |run: &Run| LoopInfo::analyze(run.function, || llrm_mir::domtree::DomTree::of(run.function));
-    let mut info = match held {
-        Some(held) => (*held).clone(),
-        None => analyze(run),
-    };
+    let analyze =
+        |run: &Run| std::rc::Rc::new(LoopInfo::analyze(run.function, || llrm_mir::domtree::DomTree::of(run.function)));
+    let mut info = held.unwrap_or_else(|| analyze(run));
     // The loop pass manager's worklist is popped from the back: a loop's
     // children before it, siblings in program order.
-    let mut headers: Vec<BlockId> =
-        info.get_loops_in_reverse_sibling_preorder().iter().rev().map(|one| one.get_header()).collect();
-    crate::loopfilter::retain(&mut headers);
+    let headers = crate::loopfilter::headers(&info);
     let mut stale = IdSet::<BlockId>::new();
     let mut changed = false;
     for header in headers {

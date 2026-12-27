@@ -64,8 +64,7 @@ pub fn strengthened_in(
     outer: &Outer,
 ) -> bool {
     let (se, env) = session.split(layout, &outer.globals, &outer.metadata);
-    let mut headers: Vec<BlockId> = env.loops.get_loops_in_preorder().iter().map(|one| one.get_header()).collect();
-    crate::loopfilter::retain(&mut headers);
+    let headers = crate::loopfilter::headers_in_preorder(&env.loops);
     let mut edits = Vec::new();
     {
         let cx = env.cx(&*context, &*function);
