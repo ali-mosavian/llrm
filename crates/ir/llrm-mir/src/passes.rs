@@ -1694,6 +1694,12 @@ impl PreservedAnalyses {
         self.keeps(TypeId::of::<A>())
     }
 
+    /// Whether `A`'s result is the one it was, so that what was made from it
+    /// stands: not where the pass put an updated one in its place.
+    pub fn unchanged<A: Analysis>(&self) -> bool {
+        A::preserved(self) && !self.updated_by_pass(TypeId::of::<A>())
+    }
+
     fn keeps(
         &self,
         analysis: TypeId,

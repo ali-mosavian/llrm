@@ -195,6 +195,8 @@ pub struct Run<'a> {
     /// loop-simplify and LCSSA change nothing (the pin's pass gets both from
     /// the analysis manager).
     pub cached: Option<(std::rc::Rc<DomTree>, std::rc::Rc<LoopInfo>)>,
+    /// Those of the function the pass leaves, where it kept them right.
+    pub updated: Option<(std::rc::Rc<DomTree>, std::rc::Rc<LoopInfo>)>,
 }
 
 /// `TransformationMode`.
@@ -2884,6 +2886,8 @@ pub fn unroll_loops(run: &mut Run) -> bool {
     let mut revisited: Vec<BlockId> = Vec::new();
     let mut parents: Vec<BlockId> = Vec::new();
     let mut changed = simplified || closed;
+    // Whether the nest is as an analysis finds it, its blocks in that order.
+    let mut as_found = true;
     if changed {
         run.scev = ScalarEvolution::new();
     }
@@ -3020,7 +3024,9 @@ pub fn unroll_loops(run: &mut Run) -> bool {
                 assert!(*analyzed.tree == DomTree::of(run.function), "the unroll's updates left the tree different");
             }
             if is_still_a_loop(run, header, &after) {
-                if !followed_nest(run, &mut analyzed, header, &body, capacity, merged) {
+                if followed_nest(run, &mut analyzed, header, &body, capacity, merged) {
+                    as_found = false;
+                } else {
                     analyzed.loops = LoopInfo::analyze(run.function, || &*analyzed.tree).into();
                     llrm_mir::counts::bump(llrm_mir::counts::Event::LoopAnalyses);
                 }
@@ -3045,6 +3051,8 @@ pub fn unroll_loops(run: &mut Run) -> bool {
                 simplify_ivs_and_load_cse(run, &fresh, header);
                 simplify_loop_after_unroll(run, Some(&fresh.loops), &after);
             } else {
+                let gone = analyzed.loops.get_loop_for(header).expect("the loop unrolled").id();
+                std::rc::Rc::make_mut(&mut analyzed.loops).erase(gone);
                 simplify_loop_after_unroll(run, None, &after);
             }
             continue;
@@ -3093,8 +3101,13 @@ pub fn unroll_loops(run: &mut Run) -> bool {
     }
     let emptied = std::mem::take(&mut run.emptied);
     run.function.erase_blocks(&emptied).expect("blocks merged away are empty and unnamed");
-    if changed {
-        analyzed = Analyzed::of(run);
+    if llrm_support::env_flag!("LLRM_CHECK_DOMTREE_MEMO") {
+        let tree = DomTree::of(run.function);
+        assert!(*analyzed.tree == tree, "the unroll left another tree");
+        assert!(
+            analyzed.loops.equivalent(&LoopInfo::analyze(run.function, || &tree), run.function),
+            "the unroll left another nest"
+        );
     }
     let mut created: Vec<BlockId> = analyzed
         .loops
@@ -3126,6 +3139,7 @@ pub fn unroll_loops(run: &mut Run) -> bool {
         run.decided.insert(*header);
     }
     run.created = created;
+    run.updated = as_found.then_some((analyzed.tree, analyzed.loops));
     changed
 }
 
@@ -3196,6 +3210,7 @@ impl FunctionPass for LoopFullUnroll {
             first: Default::default(),
             scev: held.take(),
             cached: Some(cached),
+            updated: None,
             options: Options {
                 opt_level: self.opt_level,
                 opt_size: self.opt_size,
@@ -3212,7 +3227,15 @@ impl FunctionPass for LoopFullUnroll {
         *self.created.borrow_mut() = std::mem::take(&mut run.created);
         *self.decided.borrow_mut() = run.decided.iter().collect();
         if changed {
-            PreservedAnalyses::none()
+            let mut kept = PreservedAnalyses::none();
+            if let Some((tree, loops)) = run.updated.take() {
+                analyses.replace::<llrm_mir::passes::Dominators>(unit.function, std::rc::Rc::unwrap_or_clone(tree));
+                analyses.replace::<llrm_mir::passes::Loops>(unit.function, std::rc::Rc::unwrap_or_clone(loops));
+                kept = kept
+                    .preserve_updated::<llrm_mir::passes::Dominators>()
+                    .preserve_updated::<llrm_mir::passes::Loops>();
+            }
+            kept
         } else {
             held.put(std::mem::replace(&mut run.scev, ScalarEvolution::placeholder()));
             PreservedAnalyses::all()
@@ -3292,6 +3315,7 @@ pub(crate) fn unroll_function_hiding(
         first: Default::default(),
         scev: ScalarEvolution::new(),
         cached: None,
+        updated: None,
     };
     let unrolled = unroll_loops(&mut run);
     declared.place(module)?;

@@ -678,7 +678,7 @@ impl Analysis for Shape {
     const READS_OUTER: bool = false;
 
     fn preserved(preserved: &PreservedAnalyses) -> bool {
-        preserved.kept::<Shape>() || (Dominators::preserved(preserved) && Loops::preserved(preserved))
+        preserved.kept::<Shape>() || (preserved.unchanged::<Dominators>() && preserved.unchanged::<Loops>())
     }
 }
 

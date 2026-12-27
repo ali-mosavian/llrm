@@ -94,12 +94,12 @@ impl<B: BlockNumber> PartialEq for LoopInfo<B> {
 
 impl<B: BlockNumber> LoopInfo<B> {
     /// Each loop named by its header: its parent's header, its sub-loops'
-    /// headers and its other blocks, sorted; each block's innermost loop's
-    /// header; the top-level loops' headers.
+    /// headers and its other blocks, sorted; each block of a loop with its
+    /// innermost one's header; the top-level loops' headers.
     #[allow(clippy::type_complexity)]
     fn by_header(
         &self
-    ) -> (std::collections::BTreeMap<usize, (Option<usize>, Vec<usize>, Vec<usize>)>, Vec<Option<usize>>, Vec<usize>)
+    ) -> (std::collections::BTreeMap<usize, (Option<usize>, Vec<usize>, Vec<usize>)>, Vec<(usize, usize)>, Vec<usize>)
     {
         let header = |id: LoopId| {
             let one = &self.loops[id.0 as usize];
@@ -120,7 +120,15 @@ impl<B: BlockNumber> LoopInfo<B> {
                 (header(LoopId(at as u32)), (one.parent.map(header), subs, rest))
             })
             .collect();
-        let innermost = self.bb_map.iter().map(|&at| (at != u32::MAX).then(|| header(LoopId(at)))).collect();
+        // Blocks past the map's end are in no loop, as those it has no loop
+        // for.
+        let innermost = self
+            .bb_map
+            .iter()
+            .enumerate()
+            .filter(|&(_, &at)| at != NONE)
+            .map(|(block, &at)| (block, header(LoopId(at))))
+            .collect();
         let mut top: Vec<usize> = self.top_level.iter().map(|&one| header(one)).collect();
         top.sort_unstable();
         (loops, innermost, top)
@@ -720,6 +728,33 @@ impl LoopInfo<BlockId> {
             let inside = removed.partition_point(|&at| at < one.start + one.len) - before;
             one.start -= before as u32;
             one.len -= inside as u32;
+        }
+    }
+
+    /// `LoopInfo::erase`
+    /// ([LoopInfo.cpp:950](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Analysis/LoopInfo.cpp#L950)),
+    /// of a top-level loop that holds none: its blocks are in no loop. The
+    /// loops after it are numbered down, their order kept.
+    pub fn erase(
+        &mut self,
+        loop_id: LoopId,
+    ) {
+        let data = &self.loops[loop_id.0 as usize];
+        assert!(data.parent.is_none() && data.sub_loops.is_empty(), "a loop in a nest");
+        let blocks = self.layout[data.start as usize..(data.start + data.len) as usize].to_vec();
+        self.remove_blocks_from_loop(loop_id, &blocks);
+        self.loops.remove(loop_id.0 as usize);
+        self.top_level.retain(|&one| one != loop_id);
+        let down = |one: &mut LoopId| one.0 -= u32::from(one.0 > loop_id.0);
+        self.top_level.iter_mut().for_each(down);
+        for one in &mut self.loops {
+            one.parent.iter_mut().for_each(down);
+            one.sub_loops.iter_mut().for_each(down);
+            // Asked of the graph with the loop in it.
+            one.simple.set(None);
+        }
+        for one in self.bb_map.iter_mut().filter(|one| **one != NONE) {
+            *one -= u32::from(*one > loop_id.0);
         }
     }
 
