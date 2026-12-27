@@ -398,7 +398,8 @@ impl ProgramPass for Walk {
             let wanted: BTreeSet<GlobalId> = procedures(program, at).into_iter().collect();
             let private = private(program, at);
             let module = &mut program.modules[at];
-            let mut recursive = crate::inline::recursive(module);
+            let mut cycles = llrm_mir::callgraph::Recursive::default();
+            let mut recursive = recursive_now(&mut cycles, module);
             let addressed = llrm_mir::callgraph::addressed_by_uses(module);
             // The calls to each function as the splices leave them, as LLVM's
             // use lists do (`isSoleCallToLocalFunction`), and a callee with
@@ -665,7 +666,7 @@ impl ProgramPass for Walk {
                             if worklisted {
                                 live.spliced(module, &mut modules[at], was, mid);
                                 if recursive.contains(&id) {
-                                    recursive = crate::inline::recursive(module);
+                                    recursive = recursive_now(&mut cycles, module);
                                 }
                                 repeats += 1;
                                 if members.len() > 1 {
@@ -688,7 +689,7 @@ impl ProgramPass for Walk {
                                 let now = calls_of(&module.context, module.global(id).function().expect("a procedure"));
                                 live.spliced(module, &mut modules[at], was, now.clone());
                                 if recursive.contains(&id) {
-                                    recursive = crate::inline::recursive(module);
+                                    recursive = recursive_now(&mut cycles, module);
                                 }
                                 simplified_after.push((id, now));
                                 break;
@@ -779,6 +780,9 @@ impl ProgramPass for Walk {
                                 let mut accepted: Vec<llrm_mir::module::InstId> = Vec::new();
                                 let mut accepted_light = false;
                                 let mut hot_tried = 0;
+                                // How often the caller runs: its own body,
+                                // all a trial changes, is not asked.
+                                let entry = std::cell::OnceCell::new();
                                 for (calls, credit) in units {
                                     // A unit of hot sites a size build's
                                     // threshold
@@ -802,13 +806,14 @@ impl ProgramPass for Walk {
                                     {
                                         continue;
                                     }
-                                    let kept = function_mut(module, id).1.clone();
-                                    let kept_clocks = function_clocks(module, &program.layout, tti, &kept);
                                     let mut chosen = accepted.clone();
                                     chosen.extend(calls.iter().copied());
                                     let available: llrm_support::hash::SparseIdMap<_, _> =
                                         chosen.iter().map(|one| (*one, trials[one].clone())).collect();
-                                    *function_mut(module, id).1 = before.clone();
+                                    let kept = std::mem::replace(function_mut(module, id).1, before.clone());
+                                    // Asked only where the clocks decide.
+                                    let kept_clocks =
+                                        |module: &Module| function_clocks(module, &program.layout, tti, &kept);
                                     let mut declared = crate::interprocedural::declared(&mut modules[at], module);
                                     let (context, function, metadata) =
                                         crate::interprocedural::function_and_metadata_mut(module, id);
@@ -987,6 +992,7 @@ impl ProgramPass for Walk {
                                                 ))
                                             })
                                             .sum();
+                                        let kept_clocks = kept_clocks(module);
                                         let now_clocks = function_clocks(module, &program.layout, tti, now);
                                         let saved_over =
                                             |run: i64| ((kept_clocks + run + saves - now_clocks) as f64 * trips) as i64;
@@ -1088,7 +1094,8 @@ impl ProgramPass for Walk {
                                                 .filter_map(|callee| module.global(callee).function())
                                                 .map(|body| function_clocks(module, &program.layout, tti, body))
                                                 .sum();
-                                            kept_clocks + run - function_clocks(module, &program.layout, tti, now)
+                                            kept_clocks(module) + run
+                                                - function_clocks(module, &program.layout, tti, now)
                                         } else {
                                             0
                                         };
@@ -1119,8 +1126,8 @@ impl ProgramPass for Walk {
                                                 .filter_map(|callee| module.global(callee).function())
                                                 .map(|body| function_clocks(module, &program.layout, tti, body))
                                                 .sum();
-                                            let once =
-                                                kept_clocks + run - function_clocks(module, &program.layout, tti, now);
+                                            let once = kept_clocks(module) + run
+                                                - function_clocks(module, &program.layout, tti, now);
                                             speed_keeps_at_size(least, trips, once, calls.len(), growth)
                                         }
                                         _ => false,
@@ -1209,13 +1216,9 @@ impl ProgramPass for Walk {
                                         && credit == 0
                                         && size != crate::inlinecost::CallerSize::Speed
                                         && {
-                                            let entry = llrm_analysis::entryweight::entry_weight(
-                                                module,
-                                                &program.layout,
-                                                id,
-                                                &addressed,
-                                                &frequencies,
-                                            );
+                                            let entry = *entry.get_or_init(|| {
+                                                entry_weight(module, &program.layout, id, &addressed, &frequencies)
+                                            });
                                             calls.iter().all(|one| {
                                                 site_frequencies.get(one).copied().unwrap_or(1.0) * entry <= 1.0
                                             })
@@ -1348,7 +1351,7 @@ impl ProgramPass for Walk {
                             });
                             live.spliced(module, &mut modules[at], was, now.clone());
                             if recursive.contains(&id) {
-                                recursive = crate::inline::recursive(module);
+                                recursive = recursive_now(&mut cycles, module);
                             }
                             repeats += 1;
                             if repeats >= DEVIRT_REPEATS || !exposed {
@@ -1363,7 +1366,7 @@ impl ProgramPass for Walk {
                     let now = calls_of(&module.context, module.global(id).function().expect("a procedure"));
                     live.spliced(module, &mut modules[at], spliced_calls, now);
                     if recursive.contains(&id) {
-                        recursive = crate::inline::recursive(module);
+                        recursive = recursive_now(&mut cycles, module);
                     }
                 }
                 // `ArgumentPromotionPass` follows the inliner in the CGSCC
@@ -2557,6 +2560,40 @@ fn dying_callees_bytes(
     distinct.into_iter().filter_map(|callee| module.global(callee).function()).map(|body| bytes(body)).sum()
 }
 
+/// [`llrm_analysis::entryweight::entry_weight`].
+fn entry_weight(
+    module: &Module,
+    layout: &llrm_mir::datalayout::DataLayout,
+    function: GlobalId,
+    addressed: &BTreeSet<GlobalId>,
+    frequencies: &llrm_analysis::entryweight::Frequencies,
+) -> f64 {
+    #[cfg(test)]
+    PRICED.with(|count| count.set((count.get().0 + 1, count.get().1)));
+    llrm_analysis::entryweight::entry_weight(module, layout, function, addressed, frequencies)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many entry weights and bodies' clocks the walk worked out.
+    static PRICED: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// `crate::inline::recursive`, by what `cycles` kept.
+fn recursive_now(
+    cycles: &mut llrm_mir::callgraph::Recursive,
+    module: &Module,
+) -> BTreeSet<GlobalId> {
+    let found = cycles.of(module);
+    if llrm_support::env_flag!("LLRM_MEMO_VERIFY") {
+        assert!(
+            *found == crate::inline::recursive(module),
+            "LLRM_MEMO_VERIFY: the recursive functions kept are not the module's"
+        );
+    }
+    found.clone()
+}
+
 /// SZ2: the clocks of `function` run once, by the target's latency model.
 fn function_clocks(
     module: &Module,
@@ -2564,6 +2601,8 @@ fn function_clocks(
     tti: &dyn llrm_mir::tti::Tti,
     function: &llrm_mir::module::Function,
 ) -> i64 {
+    #[cfg(test)]
+    PRICED.with(|count| count.set((count.get().0, count.get().1 + 1)));
     function
         .walk()
         .map(|(_, inst)| {
