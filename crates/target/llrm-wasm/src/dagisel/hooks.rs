@@ -18,6 +18,9 @@ pub enum Cpu {
     Wasm64,
 }
 
+/// `AtomicOrdering::SequentiallyConsistent`.
+const LLVM_SEQ_CST: u8 = 7;
+
 pub struct WasmHooks {
     cpu: Cpu,
     features: Features,
@@ -32,6 +35,19 @@ impl WasmHooks {
         opt_none: bool,
     ) -> WasmHooks {
         WasmHooks { cpu, features, opt_none }
+    }
+
+    /// The order operand of an atomic of LLVM's ordering number `ordering`:
+    /// `getWebAssemblyMemoryOrder` with `relaxed-atomics`, else `seq_cst`.
+    pub fn memory_order(
+        &self,
+        ordering: u8,
+    ) -> i64 {
+        if self.features.has("relaxed-atomics") && ordering != LLVM_SEQ_CST {
+            crate::mir::MEM_ORDER_ACQ_REL
+        } else {
+            crate::mir::MEM_ORDER_SEQ_CST
+        }
     }
 }
 
@@ -100,14 +116,10 @@ impl<D: AddrDag> Hooks<D> for WasmHooks {
     /// 3; each pushes the offset, then the base. 0 and 1 are
     /// `SelectAtomicAddrOperands32` and `64`, which push the memory order
     /// after them.
-    ///
-    /// DEVIATE W25 (owner wasm, exit 2026-12-31): the order is always
-    /// `seq_cst`; with `relaxed-atomics` the pin reads the access's, and ours
-    /// is then stronger than it asks.
     fn check_complex_pattern(
         &mut self,
         dag: &mut D,
-        _root: u32,
+        root: u32,
         _parent: Option<u32>,
         value: SDValue,
         pattern: u8,
@@ -123,8 +135,8 @@ impl<D: AddrDag> Hooks<D> for WasmHooks {
         let (offset, base) = addr::select_addr_operands(dag, width, value);
         results.extend([(offset, None), (base, None)]);
         if atomic {
-            // `WASM_MEM_ORDER_SEQ_CST`.
-            results.push((dag.target_constant(0, mvt::i32), None));
+            let ordering = dag.atomic_ordering(root).expect("an atomic address of a node that is not atomic");
+            results.push((dag.target_constant(self.memory_order(ordering), mvt::i32), None));
         }
         true
     }

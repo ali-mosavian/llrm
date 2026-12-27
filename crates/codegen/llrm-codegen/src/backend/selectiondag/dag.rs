@@ -237,29 +237,6 @@ pub struct DivPrices {
     /// the selector emits for it (`combineMul`'s nodes,
     /// `divide_product_clocks`).
     pub product: Option<ProductPrice>,
-    /// The same parts in code bytes, and what a byte is worth in size-optimized
-    /// code (DEVIATE SD446, `-Os` on m16): the divide is chosen by clocks plus
-    /// bytes at that rate; at speed the clocks decide, as the pin's.
-    pub bytes: Option<DivBytes>,
-}
-
-/// [`DivPrices`]' parts in code bytes, and the rate in thousandths of a clock
-/// per byte.
-#[derive(Clone, Debug)]
-pub struct DivBytes {
-    pub prefix: i64,
-    pub add: i64,
-    pub shift: i64,
-    pub extend: i64,
-    pub multiply: i64,
-    pub multiply_long: i64,
-    pub multiply_high: i64,
-    pub divide: i64,
-    pub divide_long: i64,
-    pub milliclocks_per_byte: i64,
-    /// The block's frequency over the entry's: the clocks recur that often,
-    /// the bytes are paid once.
-    pub frequency: f64,
 }
 
 /// A price by the constant `d`.
@@ -786,16 +763,12 @@ impl SelectionDAG {
         &self.config
     }
 
-    /// The frequency of the block this DAG is of, over the entry's, for the
-    /// divide's byte weighing (DEVIATE SD446).
-    pub fn set_divide_frequency(
+    /// The frequency of the block this DAG is of, over the entry's.
+    pub fn set_block_frequency(
         &mut self,
         frequency: f64,
     ) {
         self.config.block_frequency = frequency;
-        if let Some(bytes) = self.config.div_prices.as_mut().and_then(|prices| prices.bytes.as_mut()) {
-            bytes.frequency = frequency;
-        }
     }
 
     /// DEVIATE DIV-LIVE-M16: the most values live across a narrow divide of
