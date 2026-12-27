@@ -152,6 +152,7 @@ use std::rc::Rc;
 
 use llrm_mir::context::{Context, GlobalId};
 use llrm_mir::datalayout::DataLayout;
+use llrm_mir::dense::IdSet;
 use llrm_mir::depends::Depends;
 use llrm_mir::module::{Change, Function, InstId, Linkage, Mark, Module, Operand, ValueId};
 use llrm_mir::opcode::{CastOp, Opcode};
@@ -163,6 +164,7 @@ use crate::alias::{self, PointsTo, Procedure, Summary};
 use crate::cfg::Shape;
 use crate::consts::{self, Calls, Known};
 use crate::floatfacts;
+use crate::frameescape::Exposed;
 use crate::globalsaa::{self, Globals, ProgramGlobals};
 use crate::induction;
 use crate::memory::{Identity, MemRef, MemoryKind, MemoryObject, ObjectInterner, Slice, Unit};
@@ -460,7 +462,7 @@ fn bodies(module: &Module) -> impl Iterator<Item = (GlobalId, &Function)> {
 #[derive(Clone)]
 struct BodyFacts {
     mark: Mark,
-    exposed: Rc<BTreeSet<ValueId>>,
+    exposed: Rc<IdSet<ValueId>>,
     shape: Option<Rc<Shape>>,
     calls: Option<Rc<alias::CallFacts>>,
     /// Where each pointer points, found once for the direct summary, each
@@ -506,7 +508,7 @@ fn summarized_in<'a>(
     program: &'a ProgramProxy,
     globals: &'a Globals,
     shape: &'a Shape,
-    exposed: &'a BTreeSet<ValueId>,
+    exposed: &'a IdSet<ValueId>,
     values: Option<&'a alias::PointValues>,
     function: &'a llrm_mir::module::Function,
 ) -> Unit<'a> {
@@ -827,7 +829,7 @@ fn allocas_only(
 pub struct ExposedFrames;
 
 impl Analysis for ExposedFrames {
-    type Result = BTreeSet<ValueId>;
+    type Result = Exposed;
     const NAME: &'static str = "exposed-frames";
     const SKIPS: bool = true;
     const INCREMENTAL: bool = true;
@@ -840,7 +842,8 @@ impl Analysis for ExposedFrames {
         function: &Function,
         analyses: &mut Analyses,
     ) -> Self::Result {
-        crate::memory::exposed_frames(&Unit::within(context, layout, function, analyses.outer()))
+        let frames = crate::memory::exposed_frames(&Unit::within(context, layout, function, analyses.outer()));
+        Exposed::of(function, frames)
     }
 
     /// An alloca's answer reads the instructions its address moves through
@@ -857,8 +860,9 @@ impl Analysis for ExposedFrames {
         // No alloca before or after: no edit can change the empty answer, and
         // reading the edits costs their operands (a phi of N arms edited N
         // times is N^2).
-        if previous.is_empty() && !crate::frameescape::has_alloca(function) {
-            return Some(previous.clone());
+        let had = previous.allocas || crate::frameescape::puts_alloca(function, changes);
+        if previous.is_empty() && !(had && crate::frameescape::has_alloca(function)) {
+            return Some(Exposed::default());
         }
         let mut touched = Vec::<ValueId>::new();
         let mut read = |operand: &Operand| {
@@ -894,13 +898,10 @@ impl Analysis for ExposedFrames {
         }
         crate::frameescape::count_reads(touched.len());
         let unit = Unit::within(context, layout, function, analyses.outer());
-        Some(
-            crate::frameescape::exposed_renewed(function, previous.iter().copied(), &touched, |inst, at| {
-                crate::memory::kept_by(&unit, inst, at)
-            })
-            .into_iter()
-            .collect(),
-        )
+        let frames = crate::frameescape::exposed_renewed(function, previous.iter(), &touched, |inst, at| {
+            crate::memory::kept_by(&unit, inst, at)
+        });
+        Some(Exposed::of(function, frames.into_iter().collect()))
     }
 }
 
@@ -1815,7 +1816,7 @@ impl Ranges {
 /// is known without memory and, where asked for, what alias finds.
 pub struct Held {
     shape: Rc<Shape>,
-    exposed: Rc<BTreeSet<ValueId>>,
+    exposed: Rc<Exposed>,
     registers: Rc<IndexMap<ValueId, Known>>,
     assumptions: Rc<crate::assumptions::Assumptions>,
     values: Option<Rc<<PointerValues as Analysis>::Result>>,

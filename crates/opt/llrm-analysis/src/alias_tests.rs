@@ -1194,7 +1194,7 @@ entry:
     llrm_mir::splice::splice(&mut module.context, function, call, &body);
     let function = module.global(f).function().unwrap();
     let known = crate::cfg::Shape::of(function);
-    let exposed = std::collections::BTreeSet::new();
+    let exposed = llrm_mir::dense::IdSet::new();
     let solve = |shape: &crate::cfg::Shape| {
         let unit = crate::memory::Unit::of(&module, &layout, function).with_shape(shape).with_exposed(&exposed);
         let (before, collapsed) = (crate::alias::value_rounds(), crate::alias::limit_collapses());
