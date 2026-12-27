@@ -781,6 +781,49 @@ fn a_use_list_pushed_in_order_is_not_checked_or_sorted_per_query() {
     assert_eq!(USERS_SORTED.with(std::cell::Cell::get), 0, "the list was copied and sorted");
 }
 
+/// `users` nodes that read one value, its use list out of creation order: the
+/// first half read it through a replacement made after the rest.
+fn read_out_of_order(users: u128) -> (SelectionDAG, SDValue) {
+    let mut dag = SelectionDAG::new(DagConfig::default());
+    let (shared, other) = (input(&mut dag, 40), input(&mut dag, 41));
+    for i in 1..=users {
+        let k = dag.get_constant(i, EVT::I32);
+        dag.get_node(ISD::Add, EVT::I32, &[if i <= users / 2 { other } else { shared }, k]);
+    }
+    dag.replace_all_uses_with(other, shared);
+    (dag, shared)
+}
+
+/// A one-use check of a value whose use list is out of order copied and sorted
+/// the list: `dag legalize` x2.46 per doubling of `equal` (633.5 -> 1560.7 M),
+/// 174 of 176 M of `live_users` for a count that needs no order.
+#[test]
+fn a_one_use_check_does_not_sort_a_use_list_out_of_order() {
+    use super::dag::{USERS_READ, USERS_SORTED};
+    let (dag, shared) = read_out_of_order(1000);
+    assert_eq!(dag.users(shared).count(), 1000);
+    assert!(USERS_SORTED.with(std::cell::Cell::get) > 0, "premise: the list is out of order");
+    USERS_SORTED.with(|n| n.set(0));
+    USERS_READ.with(|n| n.set(0));
+    assert!(!dag.has_one_use(shared.node) && !dag.has_one_use_of_value(shared));
+    assert_eq!(USERS_SORTED.with(std::cell::Cell::get), 0, "the list was copied and sorted");
+    assert!(USERS_READ.with(std::cell::Cell::get) <= 4, "two users answer each");
+}
+
+/// The users in the pin's order were each looked for among those listed before
+/// it: x4.2 per doubling of `equal` in type legalization.
+#[test]
+fn the_work_of_listing_users_newest_first_doubles_with_the_users() {
+    let work = |users: u128| {
+        let (dag, shared) = read_out_of_order(users);
+        let (listed, work) = llrm_support::debug::work_of(|| dag.users_of_node_newest_first(shared.node));
+        assert_eq!(listed.len(), users as usize);
+        work as f64
+    };
+    let (small, big) = (work(4000), work(8000));
+    assert!(big <= 2.6 * small, "{small} for 4000 users, {big} for 8000");
+}
+
 /// A node morphed in place keeps its slot but reads new operands, so its id
 /// is reset (`MorphNodeTo`): left small, a search for a later node it now reads
 /// was pruned at it, `IsLegalToFold` found no path, and a fold made a cycle.
