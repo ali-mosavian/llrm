@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/liveness.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/liveness.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/liveness.rs sha256:01944228926f7ec653e9fd88ffce31a336e3a5f4d3cb84f0cf2ecc3293c5aa04 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/liveness.rs sha256:f775c08885589068dd5f768464b1c3bb9f8000154f706ea99357cc3e42f1d615 -->
 
 # liveness
 
@@ -7,12 +7,12 @@ Which physical register and flag lanes are live into and dead out of each
 block, and what one instruction reads and writes.
 
 ## How it works
-A lane is one byte of a general or segment register, or one flag bit
-([`crate::backend::lanes`](lanes.md)). `effect` gives an instruction's reads and
-writes: as it decodes (`_register_effects`), else as its contract declares
-(`_declared`: a call's `requires`, `clobbers` and `delivers`, a return's
-explicit results and the architectural state its epilogue needs). An
-instruction with neither is unknown and may read anything. The answer is
+A lane is one byte of a general or segment register, a vector register, or
+one flag bit ([`crate::backend::lanes`](lanes.md)). `effect` gives an instruction's
+reads and writes: as it decodes (`_register_effects`), else as its contract
+declares (`_declared`: a call's `requires`, `clobbers` and `delivers`, a
+return's explicit results and the architectural state its epilogue needs).
+An instruction with neither is unknown and may read anything. The answer is
 worked out once per instruction and kept on it.
 
 A shift's effect also lists the bytes it moves, `(written, source)`: a

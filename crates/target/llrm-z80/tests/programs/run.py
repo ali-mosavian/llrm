@@ -46,7 +46,9 @@ DATALAYOUT = 'target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8
 sys.path.insert(0, str(ROOT / "tools"))
 import external_flags  # noqa: E402  the one neutral flag set of every external bar (tools/external_flags.py)
 
-CLANG_FLAGS = ["-target", "msp430", "-fsigned-char", "-fno-vectorize", "-fno-slp-vectorize", "-Xclang", "-disable-llvm-passes", "-Xclang", "-disable-O0-optnone", *external_flags.flags("none"), "-S", "-emit-llvm"]
+# The z80 has no OS layer: a program that calls one (bench/jpeg_fixed) compiles and is sized, and does not link.
+OS_HEADER = ["-idirafter", str(ROOT / "toolchain/clang/os/posix")]
+CLANG_FLAGS = ["-target", "msp430", *OS_HEADER, "-fsigned-char", "-fno-vectorize", "-fno-slp-vectorize", "-Xclang", "-disable-llvm-passes", "-Xclang", "-disable-O0-optnone", *external_flags.flags("none"), "-S", "-emit-llvm"]
 LOG = 0xC000  # the log pointer, then the entries; the stack runs down from 0xFFFF
 CRT0 = f"""\t.module crt0
 \t.globl _main

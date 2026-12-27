@@ -1910,6 +1910,25 @@ mod tests {
         assert!(at(3) < at(4) && at(4) < at(5), "the fixed registers lost their order: {defined:?}");
     }
 
+    /// Two values pinned to one vector register keep their order as two pinned
+    /// to one integer register do: the lane model held no vector register, so
+    /// no edge kept the second write after the first value's reader.
+    #[test]
+    fn test_values_pinned_to_one_register_keep_their_order_whatever_its_class() {
+        use llrm_lir::registers::{RegId, Regs};
+        let long = Regs(&llrm_x86_m64::REGISTER_INFO);
+        for register in [RegId::EAX, RegId::XMM0] {
+            let insns = vec![
+                insn(0, semantics(Operation::Move, "mov", vec![held(1)], vec![cell(0)]), vec![1], vec![]),
+                insn(1, semantics(Operation::Move, "mov", vec![held(2)], vec![held(1)]), vec![2], vec![1]),
+                insn(2, semantics(Operation::Move, "mov", vec![held(3)], vec![cell(4)]), vec![3], vec![]),
+            ];
+            let pins = [(1, register), (3, register)].into_iter().collect();
+            let found = super::graph_pinned(&insns, long, 64, &GenericModel, None, &pins);
+            assert_eq!(found.preds[2], [0, 1], "{register:?}");
+        }
+    }
+
     #[test]
     fn test_the_pass_orders_a_long_region_by_pressure() {
         use super::scheduled;
