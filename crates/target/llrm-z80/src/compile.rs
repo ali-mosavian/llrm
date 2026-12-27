@@ -295,9 +295,7 @@ fn refined(
         return Ok(chosen);
     }
     let (_, _, (decisions, fingerprint)) = cached_with_decisions(ir, &base)?;
-    let leaders = if (decisions.made > 0 || decisions.refused > 0 || decisions.inlined > 0 || decisions.unswitched > 0)
-        && matches!(base.level, Level::O2 | Level::O3)
-    {
+    let leaders = if decisions.any() && matches!(base.level, Level::O2 | Level::O3) {
         unroll_choice(ir, base, decisions, fingerprint)?
     } else {
         vec![base]
@@ -413,6 +411,9 @@ fn unroll_choice(
     }
     if decisions.unswitched > 0 {
         variants.push(SpeedUnroll::NoUnswitch);
+    }
+    if decisions.nests > 0 || decisions.trial_inlined > 0 {
+        variants.push(SpeedUnroll::NoGrowAll);
     }
     let mut estimated = vec![(module_estimate(ir, &request)?, request.clone())];
     let mut next = 0;
