@@ -354,6 +354,9 @@ impl Dominance {
             else {
                 return Rc::new(DomTree::of(function));
             };
+            if updates.is_empty() {
+                return tree;
+            }
             let mut updater = DomTreeUpdater::new(Some(Rc::unwrap_or_clone(tree)), None, UpdateStrategy::Lazy);
             updater.apply_updates(function, &updates);
             updater.get_dom_tree(function);
