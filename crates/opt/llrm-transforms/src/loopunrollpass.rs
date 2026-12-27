@@ -1781,6 +1781,11 @@ pub(crate) fn compute_unroll_count(
         };
         let already = run.peeled.get(&lp.get_header()).copied().unwrap_or(0);
         crate::looppeel::compute_peel_count(se, &cx, run.callees, lp, loop_size, pp, up.threshold, already);
+        // DEVIATE Z80-UNROLL-SPEED-TRIAL: the variant that takes no growth
+        // copies no iteration in front of the loop.
+        if trial::speed_unroll().is_some_and(trial::SpeedUnroll::refuses_every_growth) {
+            pp.peel_count = 0;
+        }
         // DEVIATE UNROLL-O1: a target that cannot pay for the copy does not
         // peel at -O1.
         if run.options.opt_level == 1 && !run.options.opt_size && !run.tti.peels_at_o1() {
@@ -2212,6 +2217,7 @@ fn try_to_unroll_loop(
     }
 
     if pp.peel_count != 0 {
+        trial::note_speed_growth();
         why(run, lp, &format!("peeling {} iterations", pp.peel_count));
         let loop_ = peelable(run.function, lp);
         let scopes = crate::noaliasscopes::declared_scopes(

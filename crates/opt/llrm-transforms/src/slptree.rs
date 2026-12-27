@@ -2370,15 +2370,16 @@ fn schedulable(
                     _ => false,
                 };
                 if order > first && order < last && !made.contains_key(&inst) && writes {
-                    // The loads move to the first: a plain store that touches
-                    // none of the loads after it may stay (`BlockScheduling`'s
-                    // memory dependence, `BatchAA`).
+                    // The vector stands at the last load, so the loads before a
+                    // write move past it: only a plain store that touches none
+                    // of them may stay (`BlockScheduling`'s memory dependence,
+                    // `BatchAA`).
                     let apart = matches!(function.instruction(inst).opcode, Opcode::Store { .. }) && {
                         let mut separation = StoreSeparation::new(unit, std::iter::once(inst));
                         entry
                             .insts
                             .iter()
-                            .filter(|load| at(load) > position[&inst])
+                            .filter(|load| at(load) < position[&inst])
                             .all(|load| separation.clear(function, *load))
                     };
                     if !apart {
