@@ -44,7 +44,7 @@ fn counted_loop(counter: &str) -> Vec<Line> {
 /// (3 B, 16 T): the two were priced alike, before the jumps are relaxed.
 #[test]
 fn a_counter_in_b_prices_below_one_in_c() {
-    let (b, c) = (price_emitted(&counted_loop("b"), true), price_emitted(&counted_loop("c"), true));
+    let (b, c) = (price_emitted(&counted_loop("b")), price_emitted(&counted_loop("c")));
     assert!(b.0 < c.0 && b.1 < c.1, "b {b:?} c {c:?}");
 }
 
@@ -181,7 +181,7 @@ fn the_join_of_a_select_weighs_the_block_it_was_cut_from() {
     let heaviest = insts.iter().map(|(_, weight)| *weight).fold(0.0, f64::max);
     let counter = insts
         .windows(2)
-        .find(|pair| pair[0].0.starts_with("dec ") && pair[1].0.starts_with("jr "))
+        .find(|pair| pair[0].0.starts_with("dec ") && pair[1].0.starts_with("jp "))
         .map(|pair| pair[0].1)
         .expect("the loop ends in a decrement and a jump");
     assert!((counter - heaviest).abs() < 0.5, "counter {counter}, loop {heaviest}");

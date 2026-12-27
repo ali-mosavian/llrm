@@ -117,11 +117,22 @@ fn test_guarded_a_chain_that_adds_live_values_stays() {
     sunk(&mut pin);
     assert!(!printed(&pin).split_once("inner:").expect("inner").0.contains("%s = "), "the pin moves it");
     let mut guarded = parsed(&summed());
-    sunk_under(&mut guarded, InvariantSink::Guarded);
+    sunk_under(&mut guarded, InvariantSink::Guarded { ties: false });
     let text = printed(&guarded);
     assert!(text.split_once("inner:").expect("inner").0.contains("%s = "), "{text}");
     // One value for one stays too: it only moves the pressure.
     assert!(text.split_once("inner:").expect("inner").0.contains("%i.next = "), "{text}");
+}
+
+/// With ties the counter's increment moves, one value for one as the pin does,
+/// and the sum of two loads still stays.
+#[test]
+fn test_guarded_with_ties_moves_one_value_for_one() {
+    let mut guarded = parsed(&summed());
+    sunk_under(&mut guarded, InvariantSink::Guarded { ties: true });
+    let text = printed(&guarded);
+    let (outer, _) = text.split_once("inner:").expect("inner");
+    assert!(outer.contains("%s = ") && !outer.contains("%i.next = "), "{text}");
 }
 
 /// Operands whose only other uses ran before the loops are not live across
@@ -132,7 +143,7 @@ fn test_guarded_a_use_before_the_loop_keeps_nothing_alive() {
         "b0:\n  %x = load i32, ptr @g\n  %y = load i32, ptr @h\n  store i32 %x, ptr @h\n  store i32 %y, ptr @g\n";
     let text = summed().replace("  %x = load i32, ptr @g\n  %y = load i32, ptr @h\n", "").replace("b0:\n", before);
     let mut guarded = parsed(&text);
-    sunk_under(&mut guarded, InvariantSink::Guarded);
+    sunk_under(&mut guarded, InvariantSink::Guarded { ties: false });
     let text = printed(&guarded);
     assert!(text.split_once("inner:").expect("inner").0.contains("%s = "), "{text}");
 }

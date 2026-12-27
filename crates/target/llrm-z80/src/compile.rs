@@ -1,6 +1,8 @@
 //! A function from IR to sdasz80 text: the shared DAG stages, then the Z80
 //! machine function, allocation, expansion and printing.
 
+use std::borrow::Cow;
+
 use llrm_codegen::coalescer::PinnedCopies;
 use llrm_lir::registers::{RegId, Regs};
 use llrm_spike_mf::cfg::Cfg;
@@ -8,6 +10,7 @@ use llrm_spike_mf::regalloc::{Assignment, Target, eliminate_phis_with, two_addre
 use llrm_spike_mf::tolir::allocate_greedy;
 use llrm_transforms::trial::UnrollDecisions;
 
+use crate::dagisel::pipeline::{GENERIC_FORM, ILP};
 use crate::driver::Level;
 use crate::driver::{Request, selections_with_alternatives};
 use crate::expand::{self, Line, finish};
@@ -89,7 +92,7 @@ pub fn prepare(
     Ok(Prepared { selections, alternatives, sources, level: request.level })
 }
 
-type SelectionKey = (String, Vec<(String, String)>);
+type SelectionKey = (String, &'static str);
 
 /// Each function selected with the DAG scheduled by `Source` and by `ILP`.
 type Selections = std::rc::Rc<
@@ -100,9 +103,35 @@ type Selections = std::rc::Rc<
     )>,
 >;
 
+/// Selections as the key of what was made of them, equal to themselves alone.
+/// It holds them: the address of dropped ones is given to the next, and recpow
+/// -Oz printed the lines of the -Os module it had refused (671 B for 656).
+#[derive(Clone)]
+struct Held(Selections);
+
+impl PartialEq for Held {
+    fn eq(
+        &self,
+        other: &Self,
+    ) -> bool {
+        std::rc::Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Held {}
+
+impl std::hash::Hash for Held {
+    fn hash<H: std::hash::Hasher>(
+        &self,
+        state: &mut H,
+    ) {
+        std::rc::Rc::as_ptr(&self.0).hash(state);
+    }
+}
+
 thread_local! {
-    /// The six modules most recently run through the mid-end and selection (-Oz
-    /// compiles a module three ways, as -Oz and as -Os twice), most recent
+    /// The eight modules most recently run through the mid-end and selection
+    /// (-Oz compiles a module three ways, as -Oz and as -Os twice), most recent
     /// first, with what each was run for.
     static SELECTED: std::cell::RefCell<Vec<(String, SelectionKey, Selections, Selections, (UnrollDecisions, Option<crate::driver::Fingerprint>), crate::driver::Digests)>> =
         const { std::cell::RefCell::new(Vec::new()) };
@@ -110,7 +139,7 @@ thread_local! {
     /// (selection, function, number) -> lines. The choice allocates every
     /// function at both levels; the one kept is not allocated a third time for
     /// its text.
-    static KEPT_LINES: std::cell::RefCell<llrm_support::hash::HashMap<(usize, String, usize), Vec<Line>>> =
+    static KEPT_LINES: std::cell::RefCell<llrm_support::hash::HashMap<(Held, String, usize), Vec<Line>>> =
         std::cell::RefCell::new(llrm_support::hash::HashMap::default());
     /// The request `effective` chose for the module most recently asked about.
     static CHOSEN: std::cell::RefCell<Option<(String, SelectionKey, Request)>> = const { std::cell::RefCell::new(None) };
@@ -158,16 +187,13 @@ fn keep_data_text(
         let mut held = held.borrow_mut();
         held.retain(|(text, was, _)| !(text == ir && *was == key));
         held.insert(0, (ir.to_owned(), key, data));
-        held.truncate(6);
+        held.truncate(8);
     });
 }
 
 /// What a compile of `ir` reads besides the text: the request and the LLRM_ and
 /// Z80_ switches of the environment.
 fn selection_key(request: &Request) -> SelectionKey {
-    let mut environment: Vec<(String, String)> =
-        std::env::vars().filter(|(name, _)| name.starts_with("LLRM_") || name.starts_with("Z80_")).collect();
-    environment.sort();
     (
         format!(
             "{:?}",
@@ -184,7 +210,7 @@ fn selection_key(request: &Request) -> SelectionKey {
                 request.lsr_alternate
             )
         ),
-        environment,
+        environment(),
     )
 }
 
@@ -232,10 +258,7 @@ fn best_of_level(
                 }
             }
             let chosen = candidates[best].clone()?;
-            // keep only the lines of the module that stays
-            let kept = cached_both(ir, &chosen).map(|(selected, _)| std::rc::Rc::as_ptr(&selected) as usize);
-            KEPT_LINES
-                .with(|lines| lines.borrow_mut().retain(|(at, ..), _| kept.as_ref().is_ok_and(|kept| kept == at)));
+            keep_lines_of(ir, std::slice::from_ref(&chosen));
             CHOSEN.with(|held| *held.borrow_mut() = Some((ir.to_owned(), key, chosen.clone())));
             chosen
         }
@@ -272,70 +295,92 @@ fn refined(
         return Ok(chosen);
     }
     let (_, _, (decisions, fingerprint)) = cached_with_decisions(ir, &base)?;
-    let chosen = base;
-    let chosen = if (decisions.made > 0 || decisions.refused > 0 || decisions.inlined > 0 || decisions.unswitched > 0)
-        && matches!(chosen.level, Level::O2 | Level::O3)
+    let leaders = if (decisions.made > 0 || decisions.refused > 0 || decisions.inlined > 0 || decisions.unswitched > 0)
+        && matches!(base.level, Level::O2 | Level::O3)
     {
-        unroll_choice(ir, chosen, decisions, fingerprint)?
+        unroll_choice(ir, base, decisions, fingerprint)?
     } else {
-        chosen
+        vec![base]
     };
-    let chosen = lsr_choice(ir, chosen)?;
+    let chosen = lsr_choice(ir, leaders)?;
     COPY_CHOICE.with(|held| *held.borrow_mut() = Some((ir.to_owned(), key, chosen.clone())));
     Ok(chosen)
 }
 
-/// `request`, or its twin that rates LSR's solutions by the target's alternate
-/// order (`Request::lsr_alternate`) where the module comes out no bigger and no
-/// slower after allocation (z80 counts both axes: lz4 -O2 is 1 B smaller and
-/// 23% slower, its second `ldir` lost): the pin's order took histo -O1 from 348
+/// The cheapest of `leaders` and their twins that rate LSR's solutions by the
+/// target's alternate order (`Request::lsr_alternate`), priced after
+/// allocation, bytes first: the pin's order took histo -O1 from 348
 /// B to 291 B and cost sum4 its `djnz`, and the cost vectors of the two loops
 /// are the same. The second compile is made only where a loop's solution
 /// differs under the other order (`UnrollDecisions::lsr_orders`). DEVIATE
 /// LSR-KEY-TRIAL (owner z80, exit 2027-01-14).
 fn lsr_choice(
     ir: &str,
-    request: Request,
+    leaders: Vec<Request>,
 ) -> Result<Request, String> {
-    if request.lsr_alternate {
-        return Ok(request);
+    let mut candidates = leaders.clone();
+    for one in leaders.iter().filter(|one| !one.lsr_alternate) {
+        let (_, _, (decisions, _)) = cached_with_decisions(ir, one)?;
+        if decisions.lsr_orders > 0 {
+            candidates.push(Request { lsr_alternate: true, ..one.clone() });
+        }
     }
-    let (_, _, (decisions, _)) = cached_with_decisions(ir, &request)?;
-    if decisions.lsr_orders == 0 {
-        return Ok(request);
+    if candidates.len() == leaders.len() {
+        return Ok(candidates.swap_remove(0));
     }
-    let other = Request { lsr_alternate: true, ..request.clone() };
-    let prices = (module_priced(ir, &request), module_priced(ir, &other));
-    if llrm_support::env_set("LLRM_DEBUG_LSR_KEY") {
-        eprintln!("lsr key: {} loops differ, held {:?}, alternate {:?}", decisions.lsr_orders, prices.0, prices.1);
+    let mut priced = Vec::new();
+    for one in candidates {
+        let price = module_priced(ir, &one);
+        if llrm_support::env_set("LLRM_DEBUG_LSR_KEY") {
+            eprintln!("lsr key: {:?} alternate {}: {price:?}", one.unroll_variant, one.lsr_alternate);
+        }
+        priced.extend(price.map(|price| (price, one)));
     }
-    let chosen = match prices {
-        (Ok(held), Ok(alternate)) if dominates(alternate, held) => other,
-        _ => request,
-    };
-    // keep only the lines of the module that stays
-    let kept = cached_both(ir, &chosen).map(|(selected, _)| std::rc::Rc::as_ptr(&selected) as usize);
-    KEPT_LINES.with(|lines| lines.borrow_mut().retain(|(at, ..), _| kept.as_ref().is_ok_and(|kept| kept == at)));
+    let chosen = cheapest_first(priced).into_iter().next().unwrap_or_else(|| leaders[0].clone());
+    keep_lines_of(ir, std::slice::from_ref(&chosen));
     Ok(chosen)
 }
 
-/// `request`, or its twin under the `unroll_variant` that makes the module
-/// smaller in bytes, then in clocks. DEVIATE Z80-UNROLL-SPEED-TRIAL
-/// (`Request::unroll_variant`; owner z80, exit 2027-01-14): neither the pin's
+/// The requests by the price of their modules, bytes first; a tie keeps the
+/// earlier ahead.
+fn cheapest_first(mut priced: Vec<((u32, u64), Request)>) -> Vec<Request> {
+    priced.sort_by_key(|&(price, _)| price);
+    priced.into_iter().map(|(_, one)| one).collect()
+}
+
+/// Forgets the lines allocated for any module but those of `chosen`.
+fn keep_lines_of(
+    ir: &str,
+    chosen: &[Request],
+) {
+    let kept: Vec<Held> =
+        chosen.iter().filter_map(|one| cached_both(ir, one).ok()).map(|(selected, _)| Held(selected)).collect();
+    KEPT_LINES.with(|lines| lines.borrow_mut().retain(|(at, ..), _| kept.contains(at)));
+}
+
+/// How much larger, as a fraction of the best module's bytes, the second leader
+/// of [`unroll_choice`] may be: a hundredth. With no bound its LSR trial cost a
+/// quarter more compile instructions at -O3 and saved no byte more.
+const LEADERS_WITHIN: u32 = 100;
+
+/// The best of `request` and its twins under an `unroll_variant`, the module
+/// smaller in bytes, then in clocks, and the second where it is close: it can
+/// be the smaller one once LSR's order is chosen (idioms -O3: 1922 B against
+/// 1938 B, then 1849 B against 1817 B). DEVIATE Z80-UNROLL-SPEED-TRIAL
+/// (`Request::unroll_variant`; owner z80, exit 2027-03-25): neither the pin's
 /// threshold nor the unroll's price sees what a full unroll frees or copies on:
 /// loop_fusion -O2 (831 B smaller with the loops unrolled), memmove_overlap -O3
 /// (`fill` unrolled and then inlined, 740 B larger). Variants: no unroll that
 /// adds bytes, at -O2 the -O3 threshold, no inline that adds bytes, and both
 /// (switch_table_in_code -O2: `step` inlined into a loop of 9 trips, 138 B
-/// larger), and no non-trivial unswitch, taken only where the module is smaller
-/// and no slower (queens -O3: `place` copied for one branch a trip, 93 B and
-/// 108745 T over -O2). A tie keeps the request.
+/// larger), and no non-trivial unswitch (queens -O3: `place` copied for one
+/// branch a trip, 93 B and 108745 T over -O2). A tie keeps the request.
 fn unroll_choice(
     ir: &str,
     request: Request,
     decisions: UnrollDecisions,
     fingerprint: Option<crate::driver::Fingerprint>,
-) -> Result<Request, String> {
+) -> Result<Vec<Request>, String> {
     use llrm_transforms::trial::SpeedUnroll;
     let mut variants: Vec<SpeedUnroll> = Vec::new();
     if decisions.made > 0 {
@@ -354,6 +399,7 @@ fn unroll_choice(
         variants.push(SpeedUnroll::NoUnswitch);
     }
     let mut best = (module_priced(ir, &request)?, request);
+    let mut priced = vec![best.clone()];
     let mut next = 0;
     while let Some(&variant) = variants.get(next) {
         next += 1;
@@ -381,20 +427,17 @@ fn unroll_choice(
         if llrm_support::env_set("LLRM_DEBUG_UNROLL") {
             eprintln!("unroll {variant:?}: {price:?}, held {:?}", best.0);
         }
-        // an unswitch that buys clocks is kept even where the module is
-        // bigger: -O3 is judged on clocks as well (loop_versioning: 308 B
-        // smaller without it, 69% slower)
-        let better =
-            if variant == SpeedUnroll::NoUnswitch { price.0 < best.0.0 && price.1 <= best.0.1 } else { price < best.0 };
-        if better {
-            best = (price, other);
+        if prefers(best.1.level, price, best.0) {
+            best = (price, other.clone());
         }
+        priced.push((price, other));
     }
-    let chosen = best.1;
-    // keep only the lines of the module that stays
-    let kept = cached_both(ir, &chosen).map(|(selected, _)| std::rc::Rc::as_ptr(&selected) as usize);
-    KEPT_LINES.with(|lines| lines.borrow_mut().retain(|(at, ..), _| kept.as_ref().is_ok_and(|kept| kept == at)));
-    Ok(chosen)
+    let close = best.0.0 + best.0.0 / LEADERS_WITHIN;
+    priced.retain(|((bytes, _), _)| *bytes <= close);
+    let mut leaders = cheapest_first(priced);
+    leaders.truncate(2);
+    keep_lines_of(ir, &leaders);
+    Ok(leaders)
 }
 
 /// The module's bytes and clocks at `request.level`: its functions as emitted,
@@ -406,17 +449,16 @@ pub fn module_priced(
     request: &Request,
 ) -> Result<(u32, u64), String> {
     let (selected, alternatives) = cached_both(ir, request)?;
-    let speed = !matches!(request.level, Level::Os | Level::Oz);
     let (mut bytes, mut reached) = (0, llrm_support::hash::HashSet::default());
-    let at = std::rc::Rc::as_ptr(&selected) as usize;
+    let at = Held(selected.clone());
     let mut forms = Vec::with_capacity(selected.len());
     for (number, (name, ..)) in selected.iter().enumerate() {
         let lines = lines_in(&selected, &alternatives, name, number, request)?;
-        let ((one_bytes, one_clocks), called) = expand::price_emitted_calls(&lines, speed);
+        let ((one_bytes, one_clocks), called) = expand::price_emitted_calls(&lines);
         bytes += one_bytes;
         forms.push((name.as_str(), one_clocks, called));
         reached.extend(crate::runtime_size::referenced(&lines));
-        KEPT_LINES.with(|kept| kept.borrow_mut().insert((at, name.clone(), number), lines));
+        KEPT_LINES.with(|kept| kept.borrow_mut().insert((at.clone(), name.clone(), number), lines));
     }
     let clocks = run_clocks(&forms.iter().map(|(name, own, calls)| (*name, *own, &calls[..])).collect::<Vec<_>>());
     let image = crate::data::image_bytes(&crate::data::text_at(ir, request)?);
@@ -489,12 +531,12 @@ fn module_bytes(
 ) -> Result<u32, String> {
     let (selected, alternatives) = cached_both(ir, request)?;
     let (mut bytes, mut reached) = (0, llrm_support::hash::HashSet::default());
-    let at = std::rc::Rc::as_ptr(&selected) as usize;
+    let at = Held(selected.clone());
     for (number, (name, ..)) in selected.iter().enumerate() {
         let lines = lines_in(&selected, &alternatives, name, number, request)?;
-        bytes += expand::price_emitted(&lines, false).0;
+        bytes += expand::price_emitted(&lines).0;
         reached.extend(crate::runtime_size::referenced(&lines));
-        KEPT_LINES.with(|kept| kept.borrow_mut().insert((at, name.clone(), number), lines));
+        KEPT_LINES.with(|kept| kept.borrow_mut().insert((at.clone(), name.clone(), number), lines));
     }
     Ok(bytes + crate::runtime_size::reached(&reached) + crate::data::image_bytes(&crate::data::text_at(ir, request)?))
 }
@@ -511,7 +553,7 @@ pub fn function_sizes(
         .enumerate()
         .map(|(number, (name, ..))| {
             let lines = lines_in(&selected, &alternatives, name, number, request)?;
-            Ok((name.clone(), expand::price_emitted(&lines, false).0))
+            Ok((name.clone(), expand::price_emitted(&lines).0))
         })
         .collect()
 }
@@ -574,14 +616,7 @@ fn settled(
             .collect()
     };
     let divides = Selections::new(renamed(DIVIDE));
-    let mut both = renamed(BOTH);
-    // the multiply's choice is its own: the combined form is not priced by the
-    // regret rule
-    for (_, source, scheduled) in &mut both {
-        for form in [source, scheduled].into_iter().filter_map(|form| form.as_mut().ok()) {
-            form.wide_alternative = false;
-        }
-    }
+    let both = renamed(BOTH);
     let taken = decomposed_functions(&main, &divides, request);
     let main_after: Vec<_> = main
         .iter()
@@ -671,7 +706,7 @@ fn cached_with_decisions(
     SELECTED.with(|held| {
         let mut held = held.borrow_mut();
         held.insert(0, (ir.to_owned(), key, one.clone(), other.clone(), made, digests));
-        held.truncate(6);
+        held.truncate(8);
     });
     let (one, other) = settled(one, other, request);
     Ok((one, other, made))
@@ -686,15 +721,18 @@ fn machine_function_with(
 ) -> Result<MFunction, String> {
     let (_, source, scheduled) =
         selected.iter().find(|(one, ..)| one == name).ok_or_else(|| format!("no function @{name}"))?;
-    let selection = if crate::dagisel::pipeline::ILP.with(std::cell::Cell::get) { scheduled } else { source };
+    let selection = if ILP.with(std::cell::Cell::get) { scheduled } else { source };
     let selection = selection.as_ref().map_err(Clone::clone)?;
     let selection = match &selection.generic {
-        Some(generic) if crate::dagisel::pipeline::GENERIC_FORM.with(std::cell::Cell::get) => generic,
+        Some(generic) if GENERIC_FORM.with(std::cell::Cell::get) => generic,
         _ => selection,
     };
     let mut function = emit(name, selection)?;
     function.returns_twice = selection.returns_twice;
     expand_cmov(&mut function)?;
+    if COPY_LOOPS_AS_LDIR.with(std::cell::Cell::get) {
+        crate::ldir::copy_loops_to_ldir(&mut function);
+    }
     crate::ldir::known_counts_to_bare_ldir(&mut function);
     if duplicate {
         tail_duplicate_returns(&mut function);
@@ -854,19 +892,32 @@ pub fn allocated(
     request: &Request,
 ) -> Result<(MFunction, Assignment, Vec<(i32, usize)>), String> {
     allocated_with(&cached_selections(ir, request)?, name, request, true)
-        .map(|(function, assignment, slots, _, _)| (function, assignment, slots))
+        .map(|(function, assignment, slots, ..)| (function, assignment, slots))
 }
 
 /// What an allocation leaves: the function, the registers, the slots, the slots
-/// read again, and the block frequencies where tail merging moved them
-/// (`BranchFolder`'s `MBBFreqInfo`).
+/// read again, the block frequencies where tail merging moved them
+/// (`BranchFolder`'s `MBBFreqInfo`), and the function in the other block order
+/// where the two differ.
 type Allocated = (
     MFunction,
     Assignment,
     Vec<(i32, usize)>,
     llrm_support::hash::HashMap<u32, usize>,
     Option<llrm_support::hash::HashMap<u32, f64>>,
+    Option<std::rc::Rc<Merged>>,
 );
+
+/// An allocated function after the tail merge, its spill slots not yet a frame
+/// or a stack.
+#[derive(Clone)]
+struct Merged {
+    function: MFunction,
+    assignment: Assignment,
+    slots: Vec<(i32, usize)>,
+    reads: llrm_support::hash::HashMap<u32, usize>,
+    frequencies: Option<llrm_support::hash::HashMap<u32, f64>>,
+}
 
 fn allocated_with(
     selected: &Selections,
@@ -874,14 +925,35 @@ fn allocated_with(
     request: &Request,
     duplicate: bool,
 ) -> Result<Allocated, String> {
-    let done = allocated_choosing(selected, name, request, duplicate);
+    let done = allocated_choosing(selected, name, request, duplicate)
+        .map(|kept| in_the_cheaper_order(kept, name, request.level));
     HOT_LOOP_FOLD.with(|one| one.set(true));
     // what the later prices of this function weigh by: the blocks as the kept
     // allocation has them
-    if let Ok((.., Some(own))) = &done {
+    if let Ok((.., Some(own), _)) = &done {
         expand::replace_frequencies(own.clone());
     }
     done
+}
+
+/// `kept`, or the same allocation in the other of the two block orders.
+///
+/// DEVIATE Z80-PLACE-OS (owner z80, exit 2027-03-25): the pin keeps the placed
+/// order of every function (`MachineBlockPlacement`). A rotated loop can push a
+/// `jr` out of range and it becomes a `jp`, which the pass does not see, so the
+/// cheaper of the placed order and the one selection left is taken (row
+/// Z80-PLACE-OS, z80-deviation-rows.md).
+fn in_the_cheaper_order(
+    mut kept: Allocated,
+    name: &str,
+    level: Level,
+) -> Allocated {
+    let Some(other) = kept.5.take() else { return kept };
+    let other = with_its_slots(Merged::clone(&other), name, level);
+    match (priced_in_loops(&other), priced_in_loops(&kept)) {
+        (Some(one), Some(now)) if cheaper(level, one, now) => other,
+        _ => kept,
+    }
 }
 
 fn allocated_choosing(
@@ -920,12 +992,10 @@ fn allocated_choosing(
             allocate_from(function.clone(), name, request.level, plain_first),
             allocate(hoisted, name, request.level),
         ) {
-            (Ok(plain), Ok(with)) => {
-                match (priced_in_loops(&plain, request.level), priced_in_loops(&with, request.level)) {
-                    (Some(one), Some(other)) if cheaper(request.level, one, other) => Ok(plain),
-                    _ => Ok(with),
-                }
-            }
+            (Ok(plain), Ok(with)) => match (priced_in_loops(&plain), priced_in_loops(&with)) {
+                (Some(one), Some(other)) if cheaper(request.level, one, other) => Ok(plain),
+                _ => Ok(with),
+            },
             (_, Ok(with)) => Ok(with),
             (plain, Err(_)) => plain,
         }
@@ -937,12 +1007,10 @@ fn allocated_choosing(
     }
     // stays only where it is cheaper than the best of the two
     match (base, allocate(split, name, request.level)) {
-        (Ok(base), Ok(split)) => {
-            match (priced_in_loops(&base, request.level), priced_in_loops(&split, request.level)) {
-                (Some(one), Some(other)) if cheaper(request.level, other, one) => Ok(split),
-                _ => Ok(base),
-            }
-        }
+        (Ok(base), Ok(split)) => match (priced_in_loops(&base), priced_in_loops(&split)) {
+            (Some(one), Some(other)) if cheaper(request.level, other, one) => Ok(split),
+            _ => Ok(base),
+        },
         (_, Ok(split)) => Ok(split),
         (base, Err(_)) => base,
     }
@@ -952,22 +1020,19 @@ fn allocated_choosing(
 /// same allocation is priced again wherever a candidate comes out as another (a
 /// stack of the same slots, a variant that allocates alike): what was priced
 /// once is known by its content.
-fn priced_in_loops(
-    one: &Allocated,
-    level: Level,
-) -> Option<(u32, u64)> {
-    let key = price_key(one, level);
+fn priced_in_loops(one: &Allocated) -> Option<(u32, u64)> {
+    let key = price_key(one);
     PRICINGS.with(|counts| counts.set((counts.get().0 + 1, counts.get().1)));
     if let Some(known) = PRICES.with(|prices| prices.borrow().get(&key).copied()) {
         // Z80_VERIFY_PRICES: every hit is priced again and must agree (a key
         // that misses an input fails here)
         if std::env::var_os("Z80_VERIFY_PRICES").is_some() {
-            assert_eq!(known, price_now(one, level), "a priced allocation's key misses an input");
+            assert_eq!(known, price_now(one), "a priced allocation's key misses an input");
         }
         return known;
     }
     PRICINGS.with(|counts| counts.set((counts.get().0, counts.get().1 + 1)));
-    let price = price_now(one, level);
+    let price = price_now(one);
     PRICES.with(|prices| {
         let mut prices = prices.borrow_mut();
         if prices.len() >= PRICES_KEPT {
@@ -978,14 +1043,11 @@ fn priced_in_loops(
     price
 }
 
-fn price_now(
-    one: &Allocated,
-    level: Level,
-) -> Option<(u32, u64)> {
-    let (function, assignment, slots, reads, frequencies) = one;
+fn price_now(one: &Allocated) -> Option<(u32, u64)> {
+    let (function, assignment, slots, reads, frequencies, _) = one;
     let lines = finish(function, assignment, 0, slots, reads.clone());
     let kept = frequencies.as_ref().map(|own| expand::replace_frequencies(own.clone()));
-    let price = lines.ok().map(|lines| expand::price_emitted(&lines, !matches!(level, Level::Os | Level::Oz)));
+    let price = lines.ok().map(expand::price_finished);
     if let Some(kept) = kept {
         expand::replace_frequencies(kept);
     }
@@ -1009,14 +1071,10 @@ pub fn take_pricings() -> (usize, usize) {
 }
 
 /// Everything `priced_in_loops` reads of an allocation, as two hashes.
-fn price_key(
-    one: &Allocated,
-    level: Level,
-) -> (u64, u64) {
+fn price_key(one: &Allocated) -> (u64, u64) {
     use std::hash::Hash;
-    let (function, assignment, slots, reads, frequencies) = one;
+    let (function, assignment, slots, reads, frequencies, _) = one;
     let mut both = Both::new();
-    let _ = std::fmt::Write::write_fmt(&mut both, format_args!("{level:?}|"));
     write_ambient_state(&mut both);
     hash_function(function, &mut both);
     assignment.0.hash(&mut both);
@@ -1050,6 +1108,18 @@ fn cheaper(
 mod tests {
     use super::*;
 
+    /// The lines kept for a module were found by its address, which the next
+    /// module had once the first was dropped.
+    #[test]
+    fn a_dropped_modules_lines_are_not_the_next_ones() {
+        for number in 0..64 {
+            let dropped = Held(Selections::new(Vec::new()));
+            KEPT_LINES.with(|kept| kept.borrow_mut().insert((dropped, "f".to_owned(), number), Vec::new()));
+            let next = Held(Selections::new(Vec::new()));
+            assert!(KEPT_LINES.with(|kept| !kept.borrow().contains_key(&(next, "f".to_owned(), number))));
+        }
+    }
+
     /// A price is known by its content: the same allocation priced under
     /// another ambient state (the bytes-first switch, the pricing mode, a
     /// switch of the environment, the block frequencies) is another price, and
@@ -1060,27 +1130,26 @@ mod tests {
         let selected = cached_selections(include_str!("../tests/kernels/ir/lz4.ll"), &request).expect("selects");
         let function = machine_function_with(&selected, "lz4", true).expect("builds");
         let assignment = Assignment(vec![RegId::default(); function.classes.len()]);
-        let one: Allocated = (function, assignment, Vec::new(), Default::default(), None);
-        let key = |level| price_key(&one, level);
-        let base = key(Level::O2);
-        assert_eq!(base, key(Level::O2), "the same state has the same key");
-        assert_ne!(base, key(Level::Os), "the level");
+        let one: Allocated = (function, assignment, Vec::new(), Default::default(), None, None);
+        let key = || price_key(&one);
+        let base = key();
+        assert_eq!(base, key(), "the same state has the same key");
         for (what, flip) in [
             ("BYTES_FIRST", Box::new(|| expand::BYTES_FIRST.with(|one| one.set(!one.get()))) as Box<dyn Fn()>),
             ("PRICING", Box::new(|| expand::PRICING.with(|one| one.set(!one.get())))),
             ("SLOT_BY_CONFLICTS", Box::new(|| SLOT_BY_CONFLICTS.with(|one| one.set(!one.get())))),
         ] {
             flip();
-            let changed = key(Level::O2);
+            let changed = key();
             flip();
             assert_ne!(changed, base, "the key does not see {what}");
         }
         let kept = expand::frequencies();
         expand::set_frequencies(&[(7, 3.5)]);
-        let changed = key(Level::O2);
+        let changed = key();
         expand::set_frequencies(&kept.into_iter().collect::<Vec<_>>());
         assert_ne!(changed, base, "the key does not see the block frequencies");
-        assert_eq!(key(Level::O2), base, "the state is restored");
+        assert_eq!(key(), base, "the state is restored");
     }
 
     /// Comparing the two forms of a function as `Debug` text of both was 3% of
@@ -1233,18 +1302,6 @@ mod tests {
             // equal bytes: the clocks decide
             assert!(prefers(level, (1000, 11000), (1000, 14300)), "{level:?}");
         }
-    }
-
-    /// The functions whose alternative is the speed routines or the shift loops
-    /// keep the relative regret, at the size levels too (loop_interchange,
-    /// copy_runs, data_int64 -Os).
-    #[test]
-    fn the_wide_alternatives_keep_the_relative_regret() {
-        let (inline, calls) = ((1916, 11124), (1473, 12449));
-        assert!(prefers_by_regret(calls, inline) && !prefers_by_regret(inline, calls));
-        // a form 1% smaller for 30% more clocks does not
-        assert!(!prefers_by_regret((990, 14300), (1000, 11000)));
-        assert!(prefers_by_regret((1000, 11000), (990, 14300)));
     }
 
     /// div_constants_long -O1 took `call __ashlsi3` for a xorshift step (-14 B,
@@ -1448,7 +1505,7 @@ fn allocate_from(
     let other = allocate_first(function.clone(), name, level).map(|first| improved(first, function, name, level).0);
     crate::regalloc::NO_FOLD.with(|one| one.set(false));
     Ok(match other {
-        Ok(other) => match (priced_in_loops(&best, level), priced_in_loops(&other, level)) {
+        Ok(other) => match (priced_in_loops(&best), priced_in_loops(&other)) {
             (Some(now), Some(then)) if cheaper(level, then, now) => other,
             _ => best,
         },
@@ -1475,7 +1532,7 @@ fn repeating_loop_fold_wins(
     // first of the function in the chosen mode
     let Some(apart) = apart.filter(|_| LOOPS_FOLDED.with(|one| one.get())) else { return (true, Some(joined)) };
     if matches!(
-        (priced_in_loops(&joined.0, level), priced_in_loops(&apart, level)),
+        (priced_in_loops(&joined.0), priced_in_loops(&apart)),
         (Some(now), Some(then)) if cheaper(level, then, now)
     ) {
         (false, Some((apart, joined.1, joined.2, joined.3)))
@@ -1570,7 +1627,7 @@ fn improved(
     }
     for (pinned, strict) in others {
         let Ok((other, _)) = allocate_with(pinned, strict, function.clone(), name, level) else { continue };
-        if let (Some(now), Some(then)) = (priced_in_loops(&best, level), priced_in_loops(&other, level)) {
+        if let (Some(now), Some(then)) = (priced_in_loops(&best), priced_in_loops(&other)) {
             if cheaper(level, then, now) {
                 best = other;
             }
@@ -1770,26 +1827,37 @@ fn write_ambient_state(both: &mut Both) {
     write_ambient_state_but_pinned(both);
 }
 
+/// The switches of the environment, as text. They are those the process
+/// started with (`llrm_support::env_set`), so they are read once: a key is made
+/// for every price.
+fn environment() -> &'static str {
+    static SWITCHES: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let mut switches: Vec<(String, String)> =
+            std::env::vars().filter(|(name, _)| name.starts_with("LLRM_") || name.starts_with("Z80_")).collect();
+        switches.sort();
+        format!("{switches:?}")
+    });
+    &SWITCHES
+}
+
 /// [`write_ambient_state`] without the pinned copy mode.
 fn write_ambient_state_but_pinned(both: &mut Both) {
     use std::fmt::Write;
-    let mut environment: Vec<(String, String)> =
-        std::env::vars().filter(|(name, _)| name.starts_with("LLRM_") || name.starts_with("Z80_")).collect();
-    environment.sort();
+    let environment = environment();
     let mut frequencies: Vec<(u32, u64)> =
         expand::frequencies().into_iter().map(|(id, one)| (id, one.to_bits())).collect();
     frequencies.sort_unstable();
     let _ = write!(
         both,
-        "{}|{}|{}|{}|{}|{}|{}|{}|{environment:?}|{frequencies:?}|",
+        "{}|{}|{}|{}|{}|{}|{}|{}|{environment}|{frequencies:?}|",
         crate::regalloc::NO_FOLD.with(|one| one.get()),
         LOOPS_FOLDED.with(|one| one.get()),
         HOT_LOOP_FOLD.with(|one| one.get()),
         SLOT_BY_CONFLICTS.with(|one| one.get()),
         expand::BYTES_FIRST.with(|one| one.get()),
         expand::PRICING.with(|one| one.get()),
-        crate::dagisel::pipeline::ILP.with(|one| one.get()),
-        crate::dagisel::pipeline::GENERIC_FORM.with(|one| one.get()),
+        ILP.with(|one| one.get()),
+        GENERIC_FORM.with(|one| one.get()),
     );
 }
 
@@ -2121,8 +2189,8 @@ fn allocate_once_computed(
     Ok((best, held, apart))
 }
 
-/// What follows a coloring: the copies it leaves, the tail merge, the slots
-/// as a frame or a stack, the conditional return.
+/// What follows a coloring: the copies it leaves, the tail merge, and
+/// [`with_its_slots`].
 fn settle(
     mut function: MFunction,
     assignment: &Assignment,
@@ -2168,30 +2236,44 @@ fn settle(
     if changed {
         frequencies = Some(moved);
     }
+    let size = |class| if Z80Registers::bytes_of(class) == 1 { 1 } else { 2 };
+    let slots: Vec<(i32, usize)> = slots.into_iter().map(|(slot, class)| (slot, size(class))).collect();
+    let merged = Merged { function, assignment, slots, reads, frequencies };
     // `MachineBlockPlacement` after the last branch fold, as the pin orders
-    // them. DEVIATE Z80-PLACE-OS (owner z80, exit 2027-01-14): not at -Os/-Oz,
-    // where the whole-corpus A/B grew bytes (+124 B over 138 programs: a
-    // rotated loop pushes a `jr` out of range and it becomes a `jp`).
-    // Renewed 2026-12-15 on whole-corpus A/B +124 B over 138 programs (first
-    // recorded in #10528, 2026-11-21); re-measure by 2027-01-07, owner z80.
-    if !bytes_first {
-        let odds = llrm_spike_mf::placement::loop_odds(&function);
-        llrm_spike_mf::placement::place_blocks_priced::<_, Z80Registers>(&mut function, &odds, false, false, true);
-    }
+    // them. The allocations of a function compete in one order, the winner is
+    // tried in the other: placed at the speed levels (in selection order
+    // object_extent_loop took an allocation 4 B larger), as selected at the
+    // size levels (placed, div_constants_short took one 18 B larger).
+    let mut placed = merged.clone();
+    let odds = llrm_spike_mf::placement::loop_odds(&placed.function);
+    llrm_spike_mf::placement::place_blocks_priced::<_, Z80Registers>(&mut placed.function, &odds, false, false, true);
+    let differ = !same_function(&placed.function, &merged.function);
+    let (first, other) = if bytes_first { (merged, placed) } else { (placed, merged) };
+    let mut settled = with_its_slots(first, name, level);
+    settled.5 = differ.then(|| std::rc::Rc::new(other));
+    settled
+}
+
+/// `merged` with its slots as a frame or a stack, the cheapest, and what
+/// follows: the copies' places, the post-index updates, the conditional return.
+fn with_its_slots(
+    merged: Merged,
+    name: &str,
+    level: Level,
+) -> Allocated {
+    let Merged { mut function, assignment, slots, reads, frequencies } = merged;
     place_copies_where_needed(&mut function, &assignment);
     read_copies_at_their_source(&mut function, &assignment);
     if std::env::var("LLRM_NO_Z80_UPDATE").is_err() {
         crate::post_update::fold(&mut function, &assignment);
     }
-    let size = |class| if Z80Registers::bytes_of(class) == 1 { 1 } else { 2 };
-    let slots: Vec<(i32, usize)> = slots.into_iter().map(|(slot, class)| (slot, size(class))).collect();
     // the function with every slot in the frame, to keep if the push and pop
     // form is not cheaper
     let mut framed = function.clone();
     spills_first(&mut framed, &assignment);
     narrow_reload_for_byte_shift(&mut framed, &assignment);
     drop_repeated_slot_accesses(&mut framed, &assignment, &slots);
-    let framed = (framed, assignment.clone(), slots.clone(), reads.clone(), frequencies.clone());
+    let framed = (framed, assignment.clone(), slots.clone(), reads.clone(), frequencies.clone(), None);
     // Pushes and pops are 1 B and 10-11 T where a slot through IX is 3 B and
     // 19 T a byte, but they change what the printer and the later choices
     // keep in a pair (fill_nest -Os: the constant 4660 left bc, +65% T): the
@@ -2199,14 +2281,15 @@ fn settle(
     // with the slots read again peeked too, by the rule that picks the other
     // variants. More slots on the stack is not always cheaper
     // (logical_value -Os: +12 B).
-    let mut best_price = priced_in_loops(&framed, level);
+    let mut best_price = priced_in_loops(&framed);
     let mut best = framed;
     // the base's whole-function pass (a frame of spills only is a stack, and
     // no frame) is the start to beat
-    let mut frameless = function.clone();
-    if frameless_slots_are_a_stack(&mut frameless, &assignment) {
-        best = (frameless, assignment.clone(), Vec::new(), reads.clone(), frequencies.clone());
-        best_price = priced_in_loops(&best, level);
+    if is_a_frameless_stack(&function, &assignment) {
+        let mut frameless = function.clone();
+        spills_to_pushes(&mut frameless);
+        best = (frameless, assignment.clone(), Vec::new(), reads.clone(), frequencies.clone(), None);
+        best_price = priced_in_loops(&best);
     }
     // Z80-SLOT-CONFLICT is one more candidate, kept only where it prices
     // lower than the others
@@ -2217,7 +2300,7 @@ fn settle(
     // the nested reload order is one more variant, priced like the others: a
     // slot read again later is a `pop` and a `push` where it is on top, and
     // the reorder can take that away (frameless -O1 +4 B)
-    let mut nested = function.clone();
+    let mut nested = Cow::Borrowed(&function);
     let nests = nest_reloads(&mut nested, &assignment) | sink_spills(&mut nested, &assignment);
     let variants: Vec<(bool, bool, bool)> = choices
         .iter()
@@ -2226,8 +2309,9 @@ fn settle(
         })
         .collect();
     for (peek, by_conflicts, nest) in variants {
-        let mut candidate = if nest { nested.clone() } else { function.clone() };
-        let report = stack_slot_report_by(&mut candidate, &assignment, peek, by_conflicts);
+        let source = if nest { &*nested } else { &function };
+        let plan = stack_plan(source, &assignment, peek, by_conflicts);
+        let report = &plan.report;
         if peek && !by_conflicts && !nest {
             if llrm_support::env_set("LLRM_Z80_STACK_WHY") {
                 for (slot, (stores, loads)) in &report.accesses {
@@ -2240,10 +2324,12 @@ fn settle(
             }
             STACK_REFUSALS.with(|one| one.borrow_mut().extend(report.refused.iter().copied()));
         }
-        let pushed = report.pushed;
+        let pushed = &report.pushed;
         if pushed.is_empty() {
             continue;
         }
+        let mut candidate = source.clone();
+        plan.apply(&mut candidate, &assignment);
         let mut slots = slots.clone();
         slots.retain(|(slot, _)| !pushed.contains(slot));
         if !slots.is_empty() {
@@ -2251,8 +2337,8 @@ fn settle(
             narrow_reload_for_byte_shift(&mut candidate, &assignment);
             drop_repeated_slot_accesses(&mut candidate, &assignment, &slots);
         }
-        let stacked = (candidate, assignment.clone(), slots, reads.clone(), frequencies.clone());
-        let now = priced_in_loops(&stacked, level);
+        let stacked = (candidate, assignment.clone(), slots, reads.clone(), frequencies.clone(), None);
+        let now = priced_in_loops(&stacked);
         if llrm_support::env_set("LLRM_Z80_STACK_PRICE") {
             eprintln!(
                 "stack-price {name} {level:?} peek {peek} conflicts {by_conflicts} nest {nest} best {best_price:?} stacked {now:?}"
@@ -2312,9 +2398,8 @@ fn drop_repeated_slot_accesses(
 }
 
 /// Whether the push and pop form of a function stays: where it prices lower
-/// by the rule that picks the other variants (`prefers`: bytes first at the
-/// size levels, the smaller relative regret at -O1, weighted clocks plus 3 a
-/// byte otherwise), or where either price is missing.
+/// by the rule that picks the other variants (`prefers`), or where either price
+/// is missing.
 fn keeps_stacked(
     level: Level,
     framed: Option<(u32, u64)>,
@@ -2551,23 +2636,43 @@ pub fn frameless_slots_are_a_stack(
     function: &mut MFunction,
     assignment: &Assignment,
 ) -> bool {
+    let stack = is_a_frameless_stack(function, assignment);
+    if stack {
+        spills_to_pushes(function);
+    }
+    stack
+}
+
+/// Every spill of `function` as a `push` and every reload as a `pop`.
+fn spills_to_pushes(function: &mut MFunction) {
+    for inst in function.blocks.iter_mut().flat_map(|block| &mut block.insts) {
+        match inst.kind {
+            Kind::Op("SPILL8" | "SPILL16") => {
+                inst.kind = Kind::Op("PUSHP");
+                inst.operands.remove(0);
+                inst.may_store = false;
+            }
+            Kind::Op("RELOAD8" | "RELOAD16") => {
+                inst.kind = Kind::Op("POPP");
+                inst.operands.remove(1);
+                inst.may_load = false;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Whether every slot of `function` is a stack by the rules of
+/// [`frameless_slots_are_a_stack`].
+fn is_a_frameless_stack(
+    function: &MFunction,
+    assignment: &Assignment,
+) -> bool {
     use llrm_spike_mf::livephys::PhysLiveness;
     if !function.locals.is_empty() || !function.fixed.is_empty() {
         return false;
     }
-    let register = |reg: Reg| match reg {
-        Reg::Virt(v) => assignment.0[v as usize],
-        Reg::Phys(id) => id,
-    };
-    let spill = |inst: &Inst| match (inst.kind, &inst.operands[..]) {
-        (Kind::Op("SPILL8" | "SPILL16"), [Operand::Frame(slot), Operand::Use(reg)]) => {
-            Some((true, *slot, register(*reg)))
-        }
-        (Kind::Op("RELOAD8" | "RELOAD16"), [Operand::Def(reg), Operand::Frame(slot)]) => {
-            Some((false, *slot, register(*reg)))
-        }
-        _ => None,
-    };
+    let spill = |inst: &Inst| slot_access(inst, assignment);
     let mut any = false;
     let mut lane_of: std::collections::BTreeMap<i32, u8> = std::collections::BTreeMap::new();
     for inst in function.blocks.iter().flat_map(|block| &block.insts) {
@@ -2640,21 +2745,6 @@ pub fn frameless_slots_are_a_stack(
                     return false;
                 }
             }
-        }
-    }
-    for inst in function.blocks.iter_mut().flat_map(|block| &mut block.insts) {
-        match inst.kind {
-            Kind::Op("SPILL8" | "SPILL16") => {
-                inst.kind = Kind::Op("PUSHP");
-                inst.operands.remove(0);
-                inst.may_store = false;
-            }
-            Kind::Op("RELOAD8" | "RELOAD16") => {
-                inst.kind = Kind::Op("POPP");
-                inst.operands.remove(1);
-                inst.may_load = false;
-            }
-            _ => {}
         }
     }
     true
@@ -2747,12 +2837,76 @@ pub fn stack_slot_report_by(
     peek: bool,
     by_conflicts: bool,
 ) -> StackReport {
-    use llrm_spike_mf::livephys::PhysLiveness;
+    let plan = stack_plan(function, assignment, peek, by_conflicts);
+    plan.apply(function, assignment);
+    plan.report
+}
+
+/// The slots of a function that can be a stack, and what making them one needs:
+/// asking changes nothing, so a caller that only counts them copies no
+/// function.
+struct StackPlan {
+    report: StackReport,
+    /// The reloads, by block and instruction, that leave their slot on top.
+    peeks: std::collections::BTreeSet<(usize, usize)>,
+    /// The half of its pair each byte slot was stored from (`pair_lane`).
+    lane_of: std::collections::BTreeMap<i32, u8>,
+}
+
+impl StackPlan {
+    /// The slots of the plan as pushes and pops in `function`, the one it was
+    /// made for.
+    fn apply(
+        &self,
+        function: &mut MFunction,
+        assignment: &Assignment,
+    ) {
+        let pushed = |slot: i32| self.report.pushed.binary_search(&slot).is_ok();
+        for (b, block) in function.blocks.iter_mut().enumerate() {
+            let mut rewritten = Vec::with_capacity(block.insts.len());
+            for (at, mut inst) in std::mem::take(&mut block.insts).into_iter().enumerate() {
+                let mut after = None;
+                match slot_access(&inst, assignment) {
+                    Some((true, slot, _)) if pushed(slot) => {
+                        inst.kind = Kind::Op("PUSHP");
+                        inst.operands.remove(0);
+                        inst.may_store = false;
+                    }
+                    Some((false, slot, loaded)) if pushed(slot) => {
+                        inst.kind = Kind::Op(if self.peeks.contains(&(b, at)) { "PEEKP" } else { "POPP" });
+                        inst.operands.remove(1);
+                        inst.may_load = false;
+                        // the pop put the byte back in the half it was stored
+                        // from
+                        if let (Some(&stored), Some(pair)) = (self.lane_of.get(&slot), stack_pair(loaded)) {
+                            if stored != pair_lane(loaded) {
+                                let (lo, hi) = expand::lanes(pair).expect("a pair has two halves");
+                                let from = if stored == 1 { lo } else { hi };
+                                after = Some(Inst::copy(Reg::Phys(loaded), Reg::Phys(from)));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                rewritten.push(inst);
+                rewritten.extend(after);
+            }
+            block.insts = rewritten;
+        }
+    }
+}
+
+/// The access of a spill slot `inst` is: whether it stores, the slot, and the
+/// register it saves or restores.
+fn slot_access(
+    inst: &Inst,
+    assignment: &Assignment,
+) -> Option<(bool, i32, RegId)> {
     let register = |reg: Reg| match reg {
         Reg::Virt(v) => assignment.0[v as usize],
         Reg::Phys(id) => id,
     };
-    let spill = |inst: &Inst| match (inst.kind, &inst.operands[..]) {
+    match (inst.kind, &inst.operands[..]) {
         (Kind::Op("SPILL8" | "SPILL16"), [Operand::Frame(slot), Operand::Use(reg)]) => {
             Some((true, *slot, register(*reg)))
         }
@@ -2760,7 +2914,18 @@ pub fn stack_slot_report_by(
             Some((false, *slot, register(*reg)))
         }
         _ => None,
-    };
+    }
+}
+
+/// The plan of [`stack_slot_report_by`].
+fn stack_plan(
+    function: &MFunction,
+    assignment: &Assignment,
+    peek: bool,
+    by_conflicts: bool,
+) -> StackPlan {
+    use llrm_spike_mf::livephys::PhysLiveness;
+    let spill = |inst: &Inst| slot_access(inst, assignment);
     // the slots in play, less those no stack can hold
     let mut chosen: std::collections::BTreeSet<i32> = std::collections::BTreeSet::new();
     let mut barred: std::collections::BTreeMap<i32, StackRefusal> = std::collections::BTreeMap::new();
@@ -2827,7 +2992,8 @@ pub fn stack_slot_report_by(
     chosen.retain(|slot| !crossing.contains(slot));
     let mut refused: Vec<(i32, StackRefusal)> = barred.into_iter().collect();
     if chosen.is_empty() && chosen_crossing.is_empty() {
-        return StackReport { pushed: Vec::new(), refused, accesses };
+        let report = StackReport { pushed: Vec::new(), refused, accesses };
+        return StackPlan { report, peeks: Default::default(), lane_of };
     }
     let succs = llrm_spike_mf::regalloc::successors(function);
     let live = PhysLiveness::of::<Z80Registers>(function, assignment, &REGISTER_INFO);
@@ -3010,38 +3176,8 @@ pub fn stack_slot_report_by(
         let settled = violation(function, &chosen, &mut peeks);
         debug_assert!(settled.is_none(), "{settled:?}");
     }
-    for (b, block) in function.blocks.iter_mut().enumerate() {
-        let mut rewritten = Vec::with_capacity(block.insts.len());
-        for (at, mut inst) in std::mem::take(&mut block.insts).into_iter().enumerate() {
-            let mut after = None;
-            match spill(&inst) {
-                Some((true, slot, _)) if chosen.contains(&slot) => {
-                    inst.kind = Kind::Op("PUSHP");
-                    inst.operands.remove(0);
-                    inst.may_store = false;
-                }
-                Some((false, slot, loaded)) if chosen.contains(&slot) => {
-                    inst.kind = Kind::Op(if peeks.contains(&(b, at)) { "PEEKP" } else { "POPP" });
-                    inst.operands.remove(1);
-                    inst.may_load = false;
-                    // the pop put the byte back in the half it was stored from
-                    if let (Some(&stored), Some(pair)) = (lane_of.get(&slot), stack_pair(loaded)) {
-                        if stored != pair_lane(loaded) {
-                            let (lo, hi) = expand::lanes(pair).expect("a pair has two halves");
-                            let from = if stored == 1 { lo } else { hi };
-                            after = Some(Inst::copy(Reg::Phys(loaded), Reg::Phys(from)));
-                        }
-                    }
-                }
-                _ => {}
-            }
-            rewritten.push(inst);
-            rewritten.extend(after);
-        }
-        block.insts = rewritten;
-    }
     refused.sort_by_key(|(slot, _)| *slot);
-    StackReport { pushed: chosen.into_iter().collect(), refused, accesses }
+    StackPlan { report: StackReport { pushed: chosen.into_iter().collect(), refused, accesses }, peeks, lane_of }
 }
 
 /// Reloads that sit side by side and read different slots come back in the
@@ -3053,13 +3189,12 @@ pub fn stack_slot_report_by(
 /// slots pushes: a slot read again later can lose its `pop` and `push` peek to
 /// a reorder (frameless -O1 +4 B, rep_count -O2 +2 T a trip). Beyond the pin,
 /// which has only frame slots (DEVIATE Z80-SLOT-NEST, owner z80,
-/// exit 2027-01-14: spill placement that knows the stack). All the runs move at
+/// exit 2027-03-25: spill placement that knows the stack). All the runs move at
 /// once and stay where that makes more slots pushes: one report each way, so
 /// the cost is linear in the function. Whether they moved.
-/// Renewed 2026-12-15 on row Z80-SLOT-NEST (docs/working/above-main-rows.md);
-/// re-measure by 2027-01-07, owner z80.
+/// Renewed 2026-12-25 on row Z80-SLOT-NEST-OFF (z80-deviation-rows.md).
 pub fn nest_reloads(
-    function: &mut MFunction,
+    function: &mut Cow<MFunction>,
     assignment: &Assignment,
 ) -> bool {
     let register = |reg: Reg| match reg {
@@ -3070,12 +3205,10 @@ pub fn nest_reloads(
         (Kind::Op("RELOAD8" | "RELOAD16"), [Operand::Def(reg), Operand::Frame(slot)]) => Some((register(*reg), *slot)),
         _ => None,
     };
-    let pushed =
-        |function: &MFunction| stack_slot_report_by(&mut function.clone(), assignment, true, false).pushed.len();
-    let before = function.clone();
+    let pushed = |function: &MFunction| stack_plan(function, assignment, true, false).report.pushed.len();
+    let mut before = None;
     let mut stored_at = std::collections::BTreeMap::new();
     let mut now = 0usize;
-    let mut reordered = false;
     for b in 0..function.blocks.len() {
         let mut at = 0;
         while at < function.blocks[b].insts.len() {
@@ -3105,8 +3238,8 @@ pub fn nest_reloads(
                     std::cmp::Reverse(reload(inst).map_or(0, |(_, slot)| stored_at.get(&slot).copied().unwrap_or(0)))
                 });
                 if sorted != insts[at..end] {
-                    function.blocks[b].insts.splice(at..end, sorted);
-                    reordered = true;
+                    before.get_or_insert_with(|| function.clone());
+                    function.to_mut().blocks[b].insts.splice(at..end, sorted);
                 }
             }
             now += end - at;
@@ -3115,7 +3248,8 @@ pub fn nest_reloads(
     }
     // one report for the function, not one per run: a slot read from many
     // places comes back to the stack only where every one of them is nested
-    if reordered && pushed(function) > pushed(&before) {
+    let Some(before) = before else { return false };
+    if pushed(function) > pushed(&before) {
         return true;
     }
     *function = before;
@@ -3130,19 +3264,19 @@ pub fn nest_reloads(
 /// ld 0(iy), e; ld 1(iy), d`, 10 B against a `push de`). Kept only where it
 /// makes every slot a push (DEVIATE Z80-SLOT-NEST). Whether anything moved.
 pub fn sink_spills(
-    function: &mut MFunction,
+    function: &mut Cow<MFunction>,
     assignment: &Assignment,
 ) -> bool {
     let register = |reg: Reg| match reg {
         Reg::Virt(v) => assignment.0[v as usize],
         Reg::Phys(id) => id,
     };
-    let report = |function: &MFunction| stack_slot_report_by(&mut function.clone(), assignment, true, false);
-    let before = function.clone();
-    let mut moved = false;
-    for block in &mut function.blocks {
+    let report = |function: &MFunction| stack_plan(function, assignment, true, false).report;
+    let mut before = None;
+    for b in 0..function.blocks.len() {
         let mut at = 0;
-        while at < block.insts.len() {
+        while at < function.blocks[b].insts.len() {
+            let block = &function.blocks[b];
             let (Kind::Op("SPILL8" | "SPILL16"), [Operand::Frame(slot), Operand::Use(source)]) =
                 (block.insts[at].kind, &block.insts[at].operands[..])
             else {
@@ -3176,9 +3310,8 @@ pub fn sink_spills(
             }
             match last {
                 Some(last) => {
-                    let spill = block.insts.remove(at);
-                    block.insts.insert(last, spill);
-                    moved = true;
+                    before.get_or_insert_with(|| function.clone());
+                    function.to_mut().blocks[b].insts[at..=last].rotate_left(1);
                 }
                 None => at += 1,
             }
@@ -3187,11 +3320,10 @@ pub fn sink_spills(
     // only where every slot is then a push and a pop: with a frame that stays,
     // the price's loop weights took the sunk variant for the cheaper one where
     // the hot slots had gone to the frame (tile -O1: +55% T for 2 B)
-    if moved {
-        let (now, then) = (report(function), report(&before));
-        if now.refused.is_empty() && now.pushed.len() > then.pushed.len() {
-            return true;
-        }
+    let Some(before) = before else { return false };
+    let now = report(function);
+    if now.refused.is_empty() && now.pushed.len() > report(&before).pushed.len() {
+        return true;
     }
     *function = before;
     false
@@ -3295,9 +3427,7 @@ fn split_loop_constant_stores(function: &mut MFunction) -> bool {
 /// `InlineSpiller::reMaterializeFor`; DEVIATE Z80-IMM-USES (owner
 /// z80, exit 2027-03-13). Whether anything changed. Linear in the
 /// instructions.
-/// Renewed 2026-12-15: off minus on Os +31 B / +4.5 K T, O2 +31 B / +4.6 K T
-/// (5 of 149 cells; worst frameless +11 B). Re-measure by 2027-01-14, owner
-/// z80.
+/// Renewed 2026-12-25 on row Z80-IMM-USES-OFF (z80-deviation-rows.md).
 pub fn merge_lone_constant_stores(function: &mut MFunction) -> bool {
     let mut users: llrm_support::hash::HashMap<u32, usize> = llrm_support::hash::HashMap::default();
     let mut defs: llrm_support::hash::HashMap<u32, usize> = llrm_support::hash::HashMap::default();
@@ -4039,7 +4169,7 @@ fn dump(function: &MFunction) {
     }
 }
 
-/// The function `name` of `ir` as assembly lines.
+/// The function `name` of `ir` as assembly lines, its jumps not relaxed yet.
 pub fn lines(
     ir: &str,
     name: &str,
@@ -4094,8 +4224,8 @@ fn lines_in(
 
 thread_local! {
     /// The functions of the module whose alternatives are `__mulsi3`'s
-    /// (by the address of that list) that keep the shifts and adds.
-    static DECOMPOSED: std::cell::RefCell<Option<(usize, std::rc::Rc<llrm_support::hash::HashSet<String>>)>> =
+    /// that keep the shifts and adds.
+    static DECOMPOSED: std::cell::RefCell<Option<(Held, std::rc::Rc<llrm_support::hash::HashSet<String>>)>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -4108,7 +4238,7 @@ thread_local! {
 /// 57 B for the calls, the shift routines the copies call), so the functions
 /// the call makes smaller keep it only where together they save what the
 /// routines cost (switch_table_holes -Os: 40 B saved, 57 B routine).
-/// DEVIATE z80-callinline-price z80 2026-12-31 (replaces
+/// DEVIATE z80-callinline-price z80 2027-03-25 (replaces
 /// z80-mul-function-price; see `prefers`): the pin's `decomposeMulByConstant`
 /// has no such choice. Every runtime routine a variant reaches is already
 /// priced (`runtime_size`), so no libcall is left out of the total.
@@ -4118,7 +4248,7 @@ fn decomposes(
     name: &str,
     request: &Request,
 ) -> bool {
-    let key = std::rc::Rc::as_ptr(alternatives) as usize;
+    let key = Held(alternatives.clone());
     let held =
         DECOMPOSED.with(|held| held.borrow().as_ref().filter(|(was, _)| *was == key).map(|(_, set)| set.clone()));
     let set = held.unwrap_or_else(|| {
@@ -4147,11 +4277,10 @@ fn variants(
     alternatives: &Selections,
     request: &Request,
 ) -> Variants {
-    let speed = !matches!(request.level, Level::Os | Level::Oz);
     // the printed form of every function, and for those with an alternative
     // the form with the shifts
     let priced = |name: &str, lines: Vec<Line>| {
-        let ((bytes, clocks), calls) = expand::price_emitted_calls(&lines, speed);
+        let ((bytes, clocks), calls) = expand::price_emitted_calls(&lines);
         Priced { name: name.to_owned(), bytes, clocks, reached: crate::runtime_size::referenced(&lines), calls }
     };
     let mut fixed: Vec<Priced> = Vec::new();
@@ -4272,41 +4401,22 @@ fn decomposed_functions(
                 || selected.iter().any(|(one, selection, _)| one == name && selection.as_ref().is_ok_and(|s| s.sized))
         })
         .collect();
-    // a function whose alternative is the speed routines or the shift loops (a
-    // long divide, a variable 64-bit shift) is priced by the smaller
-    // relative regret at the size levels too: the size routines are a bit a
-    // trip (a divide of a long 6.1k T, 4 to 6x the speed routine's), and
-    // bytes first took them where the module stayed far under its bar in
-    // bytes and over it in clocks (loop_interchange, copy_runs, data_int64 -Os)
-    let regret: Vec<bool> = either
-        .iter()
-        .map(|(name, ..)| {
-            alternatives
-                .iter()
-                .any(
-                    |(one, source, scheduled)| one == name
-                        && [source, scheduled].into_iter().any(|form| form.as_ref().is_ok_and(|s| s.wide_alternative)),
-                )
-        })
-        .collect();
     // a function whose alternative is the call for its module's one long
-    // multiply: taken only where it gives up neither axis (loop_versioning:
-    // 323 B / 1.04M T against 447 B / 1.75M T; word_compares -12 B for 35%
-    // more clocks stays as it was)
+    // multiply: priced by the module at the speed levels, since the routine is
+    // its alone (loop_versioning: 323 B / 1.04M T against 447 B / 1.75M T)
     let lone: Vec<bool> = either
         .iter()
-        .map(|(name, ..)| {
-            alternatives
-                .iter()
-                .any(
-                    |(one, source, scheduled)| one == name
-                        && [source, scheduled].into_iter().any(|form| form.as_ref().is_ok_and(|s| s.lone_alternative)),
-                )
+        .zip(&size_first)
+        .map(|((name, ..), size_first)| {
+            !size_first
+                && alternatives.iter().any(|(one, source, scheduled)| {
+                    one == name
+                        && [source, scheduled].into_iter().any(|form| form.as_ref().is_ok_and(|s| s.lone_alternative))
+                })
         })
         .collect();
     let with_alternative = || (0..either.len()).filter(|at| either[*at].2.is_some());
-    let all_sized = with_alternative().all(|at| size_first[at] && !regret[at]);
-    let regretful = with_alternative().all(|at| size_first[at] && regret[at]);
+    let all_sized = with_alternative().all(|at| size_first[at]);
     let descend = |start: HashSet<usize>| {
         let mut chosen = start;
         let mut best = total(&chosen);
@@ -4322,9 +4432,7 @@ fn decomposed_functions(
                 }
                 let price = total(&other);
                 let better = if lone[at] {
-                    dominates(price, best)
-                } else if size_first[at] && regret[at] {
-                    prefers_by_regret(price, best)
+                    prefers(level, price, best)
                 } else if size_first[at] {
                     prefers(Level::Os, price, best)
                 } else if level != Level::O0 {
@@ -4345,20 +4453,12 @@ fn decomposed_functions(
     // a tie keeps the faster form: the alternative at the size levels is the
     // inline form, at the others the all-calls form
     let module_level = if all_sized { Level::Os } else { level };
-    let (first, second) = if all_sized || regretful {
+    let (first, second) = if all_sized {
         (descend(every), descend(HashSet::default()))
     } else {
         (descend(HashSet::default()), descend(every))
     };
-    let every_lone = with_alternative().all(|at| lone[at]);
-    let second_wins = if regretful {
-        prefers_by_regret(second.0, first.0)
-    } else if every_lone {
-        dominates(second.0, first.0)
-    } else {
-        prefers(module_level, second.0, first.0)
-    };
-    let chosen = if second_wins { second.1 } else { first.1 };
+    let chosen = if prefers(module_level, second.0, first.0) { second.1 } else { first.1 };
     either
         .iter()
         .enumerate()
@@ -4370,7 +4470,7 @@ fn decomposed_functions(
 /// Whether the module price `new` (bytes, clocks) is strictly better than
 /// `old`: bytes first at every level (call_keeps: `churn` 920 B / 8709 T with
 /// the routines against 1136 B / 6922 T inline crossed the bytes bar).
-/// DEVIATE z80-callinline-price z80 2026-12-31: the pin keys a call against
+/// DEVIATE z80-callinline-price z80 2027-03-25: the pin keys a call against
 /// inline on `optsize` alone (`ForCodeSize`) and prices neither the routine's
 /// clocks nor the bytes against each other. It prices the multiply calls and
 /// the long shift calls (`size_shift_call`) by the same model
@@ -4383,35 +4483,10 @@ fn prefers(
     cheaper(level, new, old)
 }
 
-/// Whether the price `new` (bytes, clocks) is no bigger and no slower than
-/// `old`, and not the same.
-fn dominates(
-    new: (u32, u64),
-    old: (u32, u64),
-) -> bool {
-    new != old && new.0 <= old.0 && new.1 <= old.1
-}
-
-/// The smaller relative regret (a form's worse axis against the best of the two
-/// on that axis), so a form that gives up a few percent of one axis for a large
-/// part of the other wins, and the reverse does not: for the functions whose
-/// alternative is the speed routines or the shift loops, at the size levels
-/// too.
-fn prefers_by_regret(
-    new: (u32, u64),
-    old: (u32, u64),
-) -> bool {
-    let regret = |one: (u32, u64), other: (u32, u64)| {
-        let (bytes, clocks) =
-            (f64::from(one.0) / f64::from(one.0.min(other.0).max(1)), one.1 as f64 / other.1.min(one.1).max(1) as f64);
-        bytes.max(clocks)
-    };
-    regret(new, old) < regret(old, new)
-}
-
-/// The function `name` allocated, in the cheaper of its two carry forms where
-/// it has both (`Selection::generic`, DEVIATE Z80-CARRY-PRICE): the smaller,
-/// then the faster, at every level.
+/// The function `name` allocated, in the cheapest of its forms
+/// ([`cheaper_form`]): with the carry ops or without them where it has both
+/// (`Selection::generic`, DEVIATE Z80-CARRY-PRICE), and with its byte-copy
+/// loops as loops or as `ldir` (DEVIATE Z80-LDIR-LOOP).
 fn lines_of(
     selected: &Selections,
     name: &str,
@@ -4481,23 +4556,47 @@ fn lines_made(
     number: usize,
     request: &Request,
 ) -> Result<Vec<Line>, String> {
-    let carry = lines_of_form(selected, name, number, request);
+    let level = request.level;
+    let one = || lines_of_form(selected, name, number, request);
     let has_generic = selected.iter().any(|(one, source, scheduled)| {
         one == name && [source, scheduled].into_iter().any(|form| form.as_ref().is_ok_and(|s| s.generic.is_some()))
     });
-    if !has_generic {
-        return carry.map(Form::lines_in_force);
-    }
-    crate::dagisel::pipeline::GENERIC_FORM.with(|one| one.set(true));
-    let generic = lines_of_form(selected, name, number, request);
-    crate::dagisel::pipeline::GENERIC_FORM.with(|one| one.set(false));
-    let speed = !matches!(request.level, Level::Os | Level::Oz);
-    match (carry, generic) {
-        (Ok(carry), Ok(generic)) => {
-            let (with, without) = (carry.price(speed), generic.price(speed));
-            Ok(if cheaper(request.level, without, with) { generic } else { carry }.lines_in_force())
-        }
-        (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one.lines_in_force()),
+    let carries = || if has_generic { cheaper_form(&GENERIC_FORM, level, one) } else { one() };
+    let form =
+        if has_copy_loop(selected, name) { cheaper_form(&COPY_LOOPS_AS_LDIR, level, carries) } else { carries() };
+    form.map(Form::lines_in_force)
+}
+
+thread_local! {
+    /// Set while the form of a function whose byte-copy loops are `ldir` is
+    /// made (`ldir::copy_loops_to_ldir`).
+    static COPY_LOOPS_AS_LDIR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the function `name` has a loop `ldir` can stand for: only then is
+/// that form of it made.
+fn has_copy_loop(
+    selected: &Selections,
+    name: &str,
+) -> bool {
+    machine_function_with(selected, name, false).is_ok_and(|function| crate::ldir::has_copy_loop(&function))
+}
+
+/// The cheaper of the two forms `make` makes of a function, with `switch` off
+/// and on: the smaller, then the faster, the first where they tie. Where one
+/// fails the other stays.
+fn cheaper_form(
+    switch: &'static std::thread::LocalKey<std::cell::Cell<bool>>,
+    level: Level,
+    make: impl Fn() -> Result<Form, String>,
+) -> Result<Form, String> {
+    let off = make();
+    switch.with(|one| one.set(true));
+    let on = make();
+    switch.with(|one| one.set(false));
+    match (off, on) {
+        (Ok(off), Ok(on)) => Ok(if cheaper(level, on.price(), off.price()) { on } else { off }),
+        (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one),
         (Err(why), Err(_)) => Err(why),
     }
 }
@@ -4517,12 +4616,9 @@ impl Form {
         Form { lines, frequencies: expand::frequencies() }
     }
 
-    fn price(
-        &self,
-        speed: bool,
-    ) -> (u32, u64) {
+    fn price(&self) -> (u32, u64) {
         let held = expand::replace_frequencies(self.frequencies.clone());
-        let price = expand::price_emitted(&self.lines, speed);
+        let price = expand::price_emitted(&self.lines);
         expand::replace_frequencies(held);
         price
     }
@@ -4542,7 +4638,7 @@ fn lines_of_form(
 ) -> Result<Form, String> {
     let compile = |duplicate: bool| -> Result<Form, String> {
         FORMS_BUILT.with(|one| one.set(one.get() + 1));
-        let (function, assignment, slots, reads, _) = allocated_with(selected, name, request, duplicate)?;
+        let (function, assignment, slots, reads, ..) = allocated_with(selected, name, request, duplicate)?;
         finish(&function, &assignment, number, &slots, reads).map(Form::made)
     };
     // Copying a return block into its predecessors saves a `jp` and often a
@@ -4562,29 +4658,16 @@ fn lines_of_form(
         };
         let kept = if copied.is_ok() && alike() { copied.clone() } else { compile(false) };
         match (copied, kept) {
-            (Ok(one), Ok(two)) => Ok(if expand::price(&one.lines) <= expand::price(&two.lines) { one } else { two }),
+            (Ok(one), Ok(two)) => Ok(if one.price() <= two.price() { one } else { two }),
             (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one),
             (Err(why), Err(_)) => Err(why),
         }
     };
     // The function is scheduled by `Source` and by `ILP` (DEVIATE Z80S1, in
     // `dagisel/pipeline.rs`); `ILP` replaces `Source` only where it is cheaper.
-    let source = scheduled();
-    crate::dagisel::pipeline::ILP.with(|one| one.set(true));
-    let ilp = scheduled();
-    crate::dagisel::pipeline::ILP.with(|one| one.set(false));
-    match (source, ilp) {
-        (Ok(source), Ok(ilp)) => {
-            let speed = !matches!(request.level, Level::Os | Level::Oz);
-            Ok(if cheaper(request.level, ilp.price(speed), source.price(speed)) { ilp } else { source })
-        }
-        (Ok(one), Err(_)) | (Err(_), Ok(one)) => Ok(one),
-        (Err(why), Err(_)) => Err(why),
-    }
-    .map(|form| {
-        let speed = !matches!(request.level, Level::Os | Level::Oz);
-        let lines = if request.sp_frame { crate::sp_frame::without_ix(form.lines, speed) } else { form.lines };
-        Form { lines: expand::relax(lines, speed), ..form }
+    cheaper_form(&ILP, request.level, scheduled).map(|form| {
+        let lines = if request.sp_frame { crate::sp_frame::without_ix(form.lines) } else { form.lines };
+        Form { lines, ..form }
     })
 }
 
@@ -4598,7 +4681,7 @@ pub fn text(
     let request = &effective(ir, request)?;
     let source = request.debug.then(|| crate::driver::source_of(ir, name)).flatten();
     let (selected, alternatives) = cached_both(ir, request)?;
-    text_of(source, &selected, &alternatives, name, number, request)
+    Emitted::made(source, &selected, &alternatives, name, number, request).map(Emitted::text)
 }
 
 /// [`text`] of a function of a [`Prepared`] module.
@@ -4608,59 +4691,105 @@ pub fn text_in(
     number: usize,
     request: &Request,
 ) -> Result<String, String> {
-    let source = prepared.sources.get(name).cloned();
-    let request = &Request { level: prepared.level, ..request.clone() };
-    text_of(source, &prepared.selections, &prepared.alternatives, name, number, request)
+    emitted_in(prepared, name, number, request).map(Emitted::text)
 }
 
-fn text_of(
-    source: Option<(String, Option<u32>)>,
-    selected: &Selections,
-    alternatives: &Selections,
+/// The functions of a [`Prepared`] module as text, a runtime routine used once
+/// placed at its call (`inline_rt`), and the name of each function refused with
+/// why.
+pub fn module_text(
+    prepared: &Prepared,
+    request: &Request,
+) -> (String, Vec<(String, String)>) {
+    let (mut functions, mut refused) = (Vec::new(), Vec::new());
+    for (number, name) in prepared.names().enumerate() {
+        match emitted_in(prepared, name, number, request) {
+            Ok(function) => functions.push(function),
+            Err(why) => refused.push((name.to_owned(), why)),
+        }
+    }
+    let defined: Vec<String> = prepared.names().map(crate::data::symbol).collect();
+    let mut lines: Vec<&mut Vec<Line>> = functions.iter_mut().map(|function| &mut function.lines).collect();
+    crate::inline_rt::place_sole_uses(&mut lines, &defined, crate::RUNTIME);
+    (functions.into_iter().map(Emitted::text).collect(), refused)
+}
+
+fn emitted_in(
+    prepared: &Prepared,
     name: &str,
     number: usize,
     request: &Request,
-) -> Result<String, String> {
-    let file = source.as_ref().map(|(file, _)| file.clone());
-    let mut out = String::new();
-    let mut rows = 0;
-    let symbol = |out: &mut String, text: String| out.push_str(&format!("\t{text}\t= .\n\t.globl\t{text}\n"));
-    // The function, and the line it starts at, stand ahead of its label.
-    if let Some((file, line)) = &source {
-        symbol(&mut out, format!("G${name}$0$0"));
-        if let Some(line) = line {
-            symbol(&mut out, format!("C${file}${line}$0_0${number}_0"));
-        }
+) -> Result<Emitted, String> {
+    let source = prepared.sources.get(name).cloned();
+    let request = &Request { level: prepared.level, ..request.clone() };
+    Emitted::made(source, &prepared.selections, &prepared.alternatives, name, number, request)
+}
+
+/// A function chosen and not printed yet: every jump is long.
+struct Emitted {
+    /// With `-g`: the source file, and the line the function starts at.
+    source: Option<(String, Option<u32>)>,
+    name: String,
+    number: usize,
+    /// An `internal` function is the module's own: `name:` is local to it, so
+    /// two modules may each define a helper of that name (`static inline`
+    /// `sf_clz64` in the f64 mul and div clashed at link).
+    local: bool,
+    lines: Vec<Line>,
+}
+
+impl Emitted {
+    fn made(
+        source: Option<(String, Option<u32>)>,
+        selected: &Selections,
+        alternatives: &Selections,
+        name: &str,
+        number: usize,
+        request: &Request,
+    ) -> Result<Self, String> {
+        let local = selected
+            .iter()
+            .find(|(one, ..)| one == name)
+            .is_some_and(|(_, source, _)| source.as_ref().is_ok_and(|s| s.local));
+        let at = Held(selected.clone());
+        let kept = KEPT_LINES.with(|kept| kept.borrow_mut().remove(&(at, name.to_owned(), number)));
+        let lines = match kept {
+            Some(lines) => lines,
+            None => lines_in(selected, alternatives, name, number, request)?,
+        };
+        Ok(Emitted { source, name: name.to_owned(), number, local, lines })
     }
-    // an `internal` function is the module's own: `name:` is local to it, so
-    // two modules may each define a helper of that name (`static inline`
-    // `sf_clz64` in the f64 mul and div clashed at link)
-    let local = selected
-        .iter()
-        .find(|(one, ..)| one == name)
-        .is_some_and(|(_, source, _)| source.as_ref().is_ok_and(|s| s.local));
-    out.push_str(&format!("{}{}\n", crate::data::symbol(name), if local { ":" } else { "::" }));
-    let at = std::rc::Rc::as_ptr(selected) as usize;
-    let kept = KEPT_LINES.with(|kept| kept.borrow_mut().remove(&(at, name.to_owned(), number)));
-    let lines = match kept {
-        Some(lines) => lines,
-        None => lines_in(selected, alternatives, name, number, request)?,
-    };
-    for line in lines {
-        match line {
-            Line::Label(label) => out.push_str(&format!("{label}:\n")),
-            Line::Inst(text) => out.push_str(&format!("\t{text}\n")),
-            // SDCC's names for a line (`C$file$line$block_level$n`): a symbol
-            // at the address, which sdld puts in the `.cdb`.
-            Line::Loc(line) => {
-                if let Some(file) = &file {
-                    rows += 1;
-                    symbol(&mut out, format!("C${file}${line}$0_0${number}_{rows}"));
+
+    /// The function's label and its lines, the jumps relaxed.
+    fn text(self) -> String {
+        let Emitted { source, name, number, local, lines } = self;
+        let mut out = String::new();
+        let mut rows = 0;
+        let symbol = |out: &mut String, text: String| out.push_str(&format!("\t{text}\t= .\n\t.globl\t{text}\n"));
+        // The function, and the line it starts at, stand ahead of its label.
+        if let Some((file, line)) = &source {
+            symbol(&mut out, format!("G${name}$0$0"));
+            if let Some(line) = line {
+                symbol(&mut out, format!("C${file}${line}$0_0${number}_0"));
+            }
+        }
+        out.push_str(&format!("{}{}\n", crate::data::symbol(&name), if local { ":" } else { "::" }));
+        for line in expand::relax(lines) {
+            match line {
+                Line::Label(label) => out.push_str(&format!("{label}:\n")),
+                Line::Inst(text) => out.push_str(&format!("\t{text}\n")),
+                // SDCC's names for a line (`C$file$line$block_level$n`): a
+                // symbol at the address, which sdld puts in the `.cdb`.
+                Line::Loc(line) => {
+                    if let Some((file, _)) = &source {
+                        rows += 1;
+                        symbol(&mut out, format!("C${file}${line}$0_0${number}_{rows}"));
+                    }
                 }
             }
         }
+        out
     }
-    Ok(out)
 }
 
 /// The conditional jump for a `Z80::CondCode` (`NZ` 0, `Z` 1, `NC` 2, `C` 3).

@@ -236,3 +236,20 @@ fn a_branch_up_to_an_exit_is_not_a_loop() {
     // jmp 3, rts 6, lda 2, beq 2 (not taken), lda 2, rts 6
     assert_eq!(priced.cycles, 21);
 }
+
+/// A static cell `zerospill` put in zero page was priced absolute: fcmp_all
+/// -O1 on the 65C02 is 12,368 B where the unroll trial read 12,768, against
+/// 12,437 read as 12,569, so the trial kept 69 B more as 199 fewer.
+#[test]
+fn a_cell_equated_to_zero_page_costs_a_zero_page_access() {
+    let price = |text: &str| {
+        let priced = llrm_6502::timing::estimate(llrm_6502::dagisel::hooks::Cpu::Mos6502, text).unwrap();
+        (priced.bytes, priced.cycles)
+    };
+    let body = "f:\n  lda s_f_1\n  sta s_f_1+1\n  rts\n";
+    assert_eq!(price(&format!("s_f_1 = $A9\n{body}")), (5, 12));
+    assert_eq!(price(&format!("s_f_1 = $0200\n{body}")), (7, 14));
+    assert_eq!(price(body), (7, 14));
+    // indexed, it is `lda zp,x`: a byte less and as many clocks
+    assert_eq!(price("s_f_1 = $A9\nf:\n  lda s_f_1+1,x\n  rts\n"), (3, 10));
+}

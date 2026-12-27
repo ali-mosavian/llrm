@@ -2,8 +2,8 @@ target triple = "msp430"
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  store i16 0, ptr %1, align 1
   call void @report(i32 noundef 7) #3
   %2 = call i16 @pick(i16 noundef 0) #3
   %3 = sext i16 %2 to i32
@@ -19,25 +19,25 @@ declare dso_local void @report(i32 noundef) #1
 
 ; Function Attrs: nounwind optsize
 define internal i16 @pick(i16 noundef %0) #0 {
-  %2 = alloca i16, align 2
-  %3 = alloca i16, align 2
-  store i16 %0, ptr %3, align 2, !tbaa !7
-  %4 = load i16, ptr %3, align 2, !tbaa !7
+  %2 = alloca i16, align 1
+  %3 = alloca i16, align 1
+  store i16 %0, ptr %3, align 1, !tbaa !7
+  %4 = load i16, ptr %3, align 1, !tbaa !7
   %5 = sext i16 %4 to i32
   %6 = call i32 @llvm.expect.i32(i32 %5, i32 0)
   %7 = icmp ne i32 %6, 0
   br i1 %7, label %8, label %9
 
 8:                                                ; preds = %1
-  store i16 1, ptr %2, align 2
+  store i16 1, ptr %2, align 1
   br label %10
 
 9:                                                ; preds = %1
-  store i16 2, ptr %2, align 2
+  store i16 2, ptr %2, align 1
   br label %10
 
 10:                                               ; preds = %9, %8
-  %11 = load i16, ptr %2, align 2
+  %11 = load i16, ptr %2, align 1
   ret i16 %11
 }
 

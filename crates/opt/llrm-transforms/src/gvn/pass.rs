@@ -820,13 +820,14 @@ impl GvnPass<'_> {
                 let analyses = self
                     .simplifier
                     .get_or_insert_with(
-                        || llrm_mir::valuetracking::FunctionAnalyses::of_declared(
+                        || llrm_mir::valuetracking::FunctionAnalyses::of_held(
                             self.context,
                             &self.outer.globals,
                             &self.outer.metadata,
                             self.layout,
                             self.function,
                             self.outer.assume_declared(),
+                            std::rc::Rc::new(DomTree::of(self.function)),
                         ),
                     );
                 llrm_mir::simplify::simplify_instruction_in(

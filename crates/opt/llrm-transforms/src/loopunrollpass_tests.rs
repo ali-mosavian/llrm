@@ -1,6 +1,6 @@
 //! `unroll_function` on loops the interpreter runs, before and after.
 
-use llrm_mir::module::Module;
+use llrm_mir::module::{BlockId, Module};
 use llrm_mir::target::OperationCosts;
 use llrm_x86::tti::X86;
 
@@ -2361,4 +2361,85 @@ declare void @llvm.memset.p0.i16(ptr, i8, i16, i1)
 ";
     assert!(solves(forwards) > 0, "premise: an array the trips forward is priced");
     assert_eq!(solves(&counted(12)), 0);
+}
+
+/// spill_store_order -O1: a loop the trial left out (`%0`) was unrolled by the
+/// next pass, which saw it under another header (`%for.end`): +417 B where
+/// leaving it out saves 34.
+#[test]
+fn test_a_loop_a_trial_leaves_out_stays_out_under_another_header() {
+    let unrolled = |module: &mut Module, out: &[crate::trial::LoopAt]| {
+        crate::trial::attempt(1100, out, || unrolled_at(module, 2, None)).0
+    };
+    let mut module = parsed(&counted(100));
+    assert!(unrolled(&mut parsed(&counted(100)), &[]), "premise: the trial takes the loop");
+    let header = crate::trial::LoopAt { function: "f".to_owned(), header: BlockId(1) };
+    assert!(!unrolled(&mut module, &[header]));
+    assert!(!unrolled(&mut module, &[]), "not found by its header, it was unrolled:\n{}", printed(&module));
+    let inlined = printed(&module).replace("trial.out.f", "trial.out.g");
+    assert!(unrolled(&mut parsed(&inlined), &[]), "a copy of @g's loop is another loop:\n{inlined}");
+}
+
+/// A pass that compares the manager's tree, loops and shape with new ones;
+/// `held`: the manager has the first two when it is asked.
+struct Asks {
+    held: bool,
+}
+
+impl llrm_mir::passes::FunctionPass for Asks {
+    fn name(&self) -> &'static str {
+        "asks"
+    }
+
+    fn run(
+        &mut self,
+        unit: &mut llrm_mir::passes::Unit,
+        analyses: &mut llrm_mir::passes::Analyses,
+    ) -> llrm_mir::passes::PreservedAnalyses {
+        if self.held {
+            assert!(analyses.cached::<llrm_mir::passes::Dominators>().is_some(), "the tree was dropped");
+            assert!(analyses.cached::<llrm_mir::passes::Loops>().is_some(), "the loops were dropped");
+        }
+        let tree = analyses.get::<llrm_mir::passes::Dominators>(unit.context, unit.layout, unit.function);
+        let loops = analyses.get::<llrm_mir::passes::Loops>(unit.context, unit.layout, unit.function);
+        let shape = analyses.get::<llrm_analysis::cfg::Shape>(unit.context, unit.layout, unit.function);
+        assert_eq!(shape.loops.len(), loops.get_loops_in_preorder().len(), "a shape made from other loops");
+        let fresh = llrm_mir::domtree::DomTree::of(unit.function);
+        assert!(*tree == fresh, "another tree");
+        assert!(*loops == super::LoopInfo::analyze(unit.function, || &fresh), "another nest");
+        llrm_mir::passes::PreservedAnalyses::all()
+    }
+}
+
+/// A full unroll made the whole function's tree and loops again when it was
+/// done, and the manager made both once more: 384 and as many again in a
+/// function of 128 loops, where the pin keeps one of each (`DTU`, `LI`).
+/// Handed on, they stood for the ones the shape was made from: LICM hoisted
+/// out of a loop that was gone (`arg_registers_abi.c` -O2, x86-64 and arm64).
+#[test]
+fn a_full_unroll_hands_on_the_tree_and_loops_it_kept() {
+    use llrm_mir::counts::{Event, get};
+    let mut module = parsed(&sequential(8));
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
+    crate::testing::closed(&mut module).expect("closes");
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(Asks { held: false });
+    manager.add(super::LoopFullUnroll {
+        revisit: true,
+        opt_level: 2,
+        opt_size: false,
+        only_when_forced: false,
+        target_unrolling: false,
+        unroll_runtime: None,
+        inliner_follows: true,
+        speed_rate: false,
+        created: Default::default(),
+        decided: Default::default(),
+    });
+    manager.add(Asks { held: true });
+    let nests = get(Event::LoopAnalyses);
+    manager.run_module(&mut module, std::rc::Rc::new(crate::testing::Tuned::default())).expect("runs");
+    assert_eq!(printed(&module).matches(" = phi ").count(), 0, "every loop is unrolled: {}", printed(&module));
+    assert_eq!(get(Event::LoopAnalyses) - nests, 0, "the pass made its loops again");
 }

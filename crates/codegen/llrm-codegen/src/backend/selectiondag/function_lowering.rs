@@ -1,9 +1,11 @@
 //! `FunctionLoweringInfo`: which values live in virtual registers across
 //! blocks, and which allocas are frame indices.
 
+use llrm_mir::datalayout::DataLayout;
 use llrm_mir::dense::{IdMap, IdSet};
 use llrm_mir::module::{BlockId, Function, InstId, Operand, ValueDef, ValueId};
 use llrm_mir::opcode::Opcode;
+use llrm_mir::types::Types;
 
 /// Virtual registers number from here: below it the numbers are the pin's
 /// physical registers, which the matcher names as `Register(n)` too (ES is 31,
@@ -156,6 +158,8 @@ pub struct Tables {
     pub global_names: std::rc::Rc<Vec<String>>,
     pub local_symbols: std::rc::Rc<Vec<bool>>,
     pub block_names: std::rc::Rc<Vec<String>>,
+    /// The module's datalayout.
+    pub abi_layout: Option<std::rc::Rc<llrm_mir::datalayout::DataLayout>>,
 }
 
 impl FunctionLoweringInfo {
@@ -183,6 +187,31 @@ impl FunctionLoweringInfo {
     /// `FunctionLoweringInfo::set`: one walk in layout order, numbering
     /// registers and frame indices as the pin does.
     pub fn new(function: &Function) -> FunctionLoweringInfo {
+        Self::with_frame_objects(function, |_| true)
+    }
+
+    /// [`Self::new`] for a target whose frames are not realigned
+    /// (`isStackRealignable`): an entry `alloca` aligned past `kept` is no
+    /// frame object of its own, and the builder makes its address.
+    pub fn without_realignment(
+        function: &Function,
+        types: &Types,
+        layout: &DataLayout,
+        kept: u64,
+    ) -> FunctionLoweringInfo {
+        Self::with_frame_objects(function, |opcode| match opcode {
+            Opcode::Alloca { allocated, align, .. } => {
+                layout.pref_align(types, *allocated).max(align.unwrap_or(1)) <= kept
+            }
+            _ => false,
+        })
+    }
+
+    /// `is_frame_object`: whether a constant-sized entry `alloca` is one.
+    fn with_frame_objects(
+        function: &Function,
+        is_frame_object: impl Fn(&Opcode) -> bool,
+    ) -> FunctionLoweringInfo {
         let mut outside: IdSet<ValueId> = IdSet::new();
         for &block in function.layout() {
             for inst in function.iter_block(block) {
@@ -233,7 +262,9 @@ impl FunctionLoweringInfo {
                 let instruction = function.instruction(inst);
                 let Some(result) = instruction.result else { continue };
                 if let Opcode::Alloca { .. } = instruction.opcode {
-                    if Some(block) == entry && instruction.operands.iter().all(|op| matches!(op, Operand::Constant(_)))
+                    if Some(block) == entry
+                        && instruction.operands.iter().all(|op| matches!(op, Operand::Constant(_)))
+                        && is_frame_object(&instruction.opcode)
                     {
                         info.static_allocas.insert(result, info.next_frame_index);
                         info.next_frame_index += 1;

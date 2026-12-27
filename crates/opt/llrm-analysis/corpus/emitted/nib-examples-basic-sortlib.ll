@@ -1,14 +1,14 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$var_abi.qb45.result = internal global [4 x i8] zeroinitializer
 
-define internal cc 1005 ptr addrspace(1) @abi.basic.array_data(ptr %0) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 ptr addrspace(1) @abi.basic.array_data(ptr %0) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = load ptr addrspace(1), ptr %0
   ret ptr addrspace(1) %1
 }
 
-define internal cc 1005 i16 @abi.basic.array_count(ptr %0, i16 %1) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i16 @abi.basic.array_count(ptr %0, i16 %1) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %2 = getelementptr i8, ptr %0, i16 14
   %3 = mul i16 2, %1
@@ -18,7 +18,7 @@ b1:
   ret i16 %6
 }
 
-define internal cc 1005 ptr addrspace(1) @abi.qb45.string_data(ptr %0) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 ptr addrspace(1) @abi.qb45.string_data(ptr %0) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = alloca ptr
   %2 = getelementptr i8, ptr %0, i16 2
@@ -29,13 +29,13 @@ b1:
   ret ptr addrspace(1) %5
 }
 
-define internal cc 1005 i16 @abi.qb45.string_length(ptr %0) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i16 @abi.qb45.string_length(ptr %0) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = load i16, ptr %0
   ret i16 %1
 }
 
-define internal cc 1005 ptr @abi.qb45.string_result(ptr addrspace(1) %0, i16 %1) addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 ptr @abi.qb45.string_result(ptr addrspace(1) %0, i16 %1) addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %2 = alloca ptr addrspace(1)
   store i16 %1, ptr @$var_abi.qb45.result, !tbaa !2
@@ -47,7 +47,7 @@ b1:
   ret ptr %5
 }
 
-define cc 1000 void @SORTSCORES(ptr %0, ptr %1) addrspace(1) "llrm-fp-eval"="x87-extended" {
+define cc 1000 void @SORTSCORES(ptr %0, ptr %1) addrspace(1) runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %2 = alloca i16
   %3 = alloca i16
@@ -138,7 +138,7 @@ b8:
   br i1 %55, label %b6, label %b7
 }
 
-define cc 1000 void @UPPER(ptr %0) addrspace(1) "llrm-fp-eval"="x87-extended" {
+define cc 1000 void @UPPER(ptr %0) addrspace(1) runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = alloca i8
   %2 = alloca i8
@@ -199,7 +199,7 @@ b7:
   br label %b2
 
 b8:
-  %31 = load i8, ptr %1, !tbaa !2, !range !5
+  %31 = load i8, ptr %1, !tbaa !2, !range !9
   %32 = icmp ne i8 %31, 0
   br i1 %32, label %b5, label %b6
 
@@ -210,7 +210,7 @@ b9:
   br label %b8
 }
 
-define cc 1000 ptr @AVERAGE(ptr %0, ptr %1, ptr %2) addrspace(1) "llrm-fp-eval"="x87-extended" {
+define cc 1000 ptr @AVERAGE(ptr %0, ptr %1, ptr %2) addrspace(1) runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %3 = alloca double
   %4 = alloca i16
@@ -259,7 +259,7 @@ b4:
   ret ptr %2
 }
 
-define cc 1000 i16 @ROWTOTAL(ptr %0, ptr %1) addrspace(1) "llrm-fp-eval"="x87-extended" {
+define cc 1000 i16 @ROWTOTAL(ptr %0, ptr %1) addrspace(1) runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %2 = alloca i16
   %3 = alloca i16
@@ -313,7 +313,7 @@ b4:
   ret i16 %33
 }
 
-define cc 1000 ptr @INITIALS(ptr %0) addrspace(1) "llrm-fp-eval"="x87-extended" {
+define cc 1000 ptr @INITIALS(ptr %0) addrspace(1) runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %1 = alloca [8 x i8]
   %2 = alloca i16
@@ -418,7 +418,7 @@ b10:
   br label %b12
 
 b11:
-  %53 = load i8, ptr %3, !tbaa !2, !range !6
+  %53 = load i8, ptr %3, !tbaa !2, !range !10
   %54 = icmp ne i8 %53, 0
   br i1 %54, label %b16, label %b14
 
@@ -454,9 +454,15 @@ declare cc 1000 ptr @B$SCPY(ptr) addrspace(1)
 declare cc 1000 ptr @MEAN(ptr, ptr, ptr) addrspace(1)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
-!5 = !{i8 0, i8 2}
-!6 = !{i8 0, i8 2}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{i8 0, i8 2}
+!10 = !{i8 0, i8 2}
+!11 = !{!"branch_weights", i32 1, i32 1048575}
+!12 = !{!"branch_weights", i32 1048575, i32 1}

@@ -1,38 +1,38 @@
 target triple = "msp430"
 
-@table = dso_local global [2 x ptr] [ptr @report, ptr @report], align 2
+@table = dso_local global [2 x ptr] [ptr @report, ptr @report], align 1
 
 ; Function Attrs: optsize
 declare dso_local void @report(i32 noundef) #0
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #1 {
-  %1 = alloca i16, align 2
-  %2 = alloca i16, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  %2 = alloca i16, align 1
+  store i16 0, ptr %1, align 1
   call void @llvm.lifetime.start.p0(ptr %2) #3
-  store i16 0, ptr %2, align 2, !tbaa !7
+  store i16 0, ptr %2, align 1, !tbaa !7
   br label %3
 
 3:                                                ; preds = %13, %0
-  %4 = load i16, ptr %2, align 2, !tbaa !7
+  %4 = load i16, ptr %2, align 1, !tbaa !7
   %5 = icmp slt i16 %4, 2
   br i1 %5, label %6, label %16
 
 6:                                                ; preds = %3
-  %7 = load i16, ptr %2, align 2, !tbaa !7
+  %7 = load i16, ptr %2, align 1, !tbaa !7
   %8 = getelementptr inbounds [2 x ptr], ptr @table, i16 0, i16 %7
-  %9 = load ptr, ptr %8, align 2, !tbaa !8
-  %10 = load i16, ptr %2, align 2, !tbaa !7
+  %9 = load ptr, ptr %8, align 1, !tbaa !8
+  %10 = load i16, ptr %2, align 1, !tbaa !7
   %11 = add nsw i16 7, %10
   %12 = sext i16 %11 to i32
   call void %9(i32 noundef %12) #4
   br label %13
 
 13:                                               ; preds = %6
-  %14 = load i16, ptr %2, align 2, !tbaa !7
+  %14 = load i16, ptr %2, align 1, !tbaa !7
   %15 = add nsw i16 %14, 1
-  store i16 %15, ptr %2, align 2, !tbaa !7
+  store i16 %15, ptr %2, align 1, !tbaa !7
   br label %3, !llvm.loop !10
 
 16:                                               ; preds = %3

@@ -1,21 +1,21 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$data = internal global [8 x i8] zeroinitializer
 @$qb$statementTable = internal constant [448 x i8] c"\01\00\00\00\01\00\00\00\01\00\00\00\00\00\01\00\00\00\03\00\00\00\02\00\00\00\00\00\01\00\00\00\07\00\00\00\0D\00\00\00\00\00\01\00\00\00\09\00\00\00\1E\00\00\00\00\00\01\00\00\00\08\00\00\00\22\00\00\00\00\00\01\00\00\00\0A\00\00\00%\00\00\00\00\00\01\00\00\00\0B\00\00\00&\00\00\00\00\00\01\00\00\00\0C\00\00\00'\00\00\00\00\00\01\00\00\00\0D\00\00\00(\00\00\00\00\00\01\00\00\00\0E\00\00\00)\00\00\00\00\00\01\00\00\00\0F\00\00\00,\00\00\00\00\00\01\00\00\00\10\00\00\00-\00\00\00\00\00\01\00\00\00\14\00\00\008\00\00\00\00\00\01\00\00\00\16\00\00\00;\00\00\00\00\00\01\00\00\00\17\00\00\00>\00\00\00\00\00\01\00\00\00\18\00\00\00A\00\00\00\00\00\01\00\00\00\19\00\00\00D\00\00\00\00\00\01\00\00\00\1A\00\00\00L\00\00\00\00\00\01\00\00\00\15\00\00\00P\00\00\00\00\00\01\00\00\00\1B\00\00\00Q\00\00\00\00\00\01\00\00\00\1C\00\00\00T\00\00\00\00\00\01\00\00\00\1D\00\00\00W\00\00\00\00\00\01\00\00\00\1E\00\00\00Z\00\00\00\00\00\01\00\00\00\1F\00\00\00b\00\00\00\00\00\01\00\00\00 \00\00\00e\00\00\00\00\00\01\00\00\00!\00\00\00h\00\00\00\00\00\01\00\00\00\22\00\00\00i\00\00\00\00\00\01\00\00\00#\00\00\00l\00\00\00\00\00\01\00\00\00$\00\00\00m\00\00\00\00\00\01\00\00\00\02\00\00\00n\00\00\00\00\00\01\00\00\00&\00\00\00r\00\00\00\00\00\01\00\00\00'\00\00\00s\00\00\00\00\00"
-@"P&" = internal global [1024 x i8] zeroinitializer, align 2
+@"P&" = internal global [256 x i32] zeroinitializer, align 2
 @P$descriptor = internal constant <{ ptr addrspace(1), [6 x i8], ptr, [6 x i8] }> <{ ptr addrspace(1) addrspacecast (ptr @"P&" to ptr addrspace(1)), [6 x i8] c"\00\00\00\00\01@", ptr @"P&", [6 x i8] c"\04\00\00\01\00\00" }>
-@"Q&" = internal global [16 x i8] zeroinitializer, align 2
+@"Q&" = internal global [4 x i32] zeroinitializer, align 2
 @Q$descriptor = internal constant <{ ptr addrspace(1), [6 x i8], ptr, [6 x i8] }> <{ ptr addrspace(1) addrspacecast (ptr @"Q&" to ptr addrspace(1)), [6 x i8] c"\00\00\00\00\01@", ptr @"Q&", [6 x i8] c"\04\00\04\00\00\00" }>
-@"I%" = internal global [2 x i8] zeroinitializer
-@"A%" = internal global [2 x i8] zeroinitializer
-@"B%" = internal global [2 x i8] zeroinitializer
-@"C%" = internal global [2 x i8] zeroinitializer
+@"I%" = internal global [1 x i16] zeroinitializer, align 1
+@"A%" = internal global [1 x i16] zeroinitializer, align 1
+@"B%" = internal global [1 x i16] zeroinitializer, align 1
+@"C%" = internal global [1 x i16] zeroinitializer, align 1
 @$string5 = internal constant <{ [2 x i8], ptr, [4 x i8] }> <{ [2 x i8] c"\04\00", ptr getelementptr (i8, ptr @$string5, i16 4), [4 x i8] c"kept" }>
 @$string6 = internal constant <{ [2 x i8], ptr, [6 x i8] }> <{ [2 x i8] c"\06\00", ptr getelementptr (i8, ptr @$string6, i16 4), [6 x i8] c"caught" }>
 @$QB$ACTIVE = internal global i16 0
 @$QB$ERL = internal global i16 0
 
-define internal cc 1000 void @__main() addrspace(1) noinline "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
+define internal cc 1000 void @__main() addrspace(1) norecurse noinline runtimeframe "llrm-fp-eval"="x87-extended" personality ptr addrspace(1) @llrm.qb.personality {
 frame:
   %site = alloca i16
   call addrspace(1) void @llrm.qb.frame(ptr %site)
@@ -75,12 +75,12 @@ b7:
   %25 = add i32 %19, %24
   %26 = sub i16 %10, 0
   %27 = getelementptr inbounds i32, ptr @"P&", i16 %26
-  store i32 %25, ptr %27, !tbaa !2
+  store i32 %25, ptr %27, !tbaa !4
   br label %b9
 
 b8:
   %28 = getelementptr inbounds i32, ptr @"P&", i16 7
-  store i32 -1, ptr %28, !tbaa !2
+  store i32 -1, ptr %28, !tbaa !4
   br label %b10
 
 b9:
@@ -228,7 +228,7 @@ b32:
 
 b33:
   %71 = getelementptr inbounds i32, ptr @"P&", i16 9
-  store i32 64, ptr %71, !tbaa !2
+  store i32 64, ptr %71, !tbaa !4
   br label %b34
 
 b34:
@@ -440,7 +440,13 @@ declare cc 1000 void @llrm.qb.onerror(i1) addrspace(1) nounwind frame_bound
 declare cc 1000 void @llrm.qb.frame(ptr) addrspace(1) nounwind
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}

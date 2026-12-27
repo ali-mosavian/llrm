@@ -3,12 +3,12 @@ target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"
 target triple = "msp430"
 
 define dso_local zeroext i8 @mcopy(ptr noundef %0, ptr noundef %1, i8 noundef zeroext %2) #0 {
-  %4 = alloca ptr, align 2
-  %5 = alloca ptr, align 2
+  %4 = alloca ptr, align 1
+  %5 = alloca ptr, align 1
   %6 = alloca i8, align 1
   %7 = alloca i8, align 1
-  store ptr %0, ptr %4, align 2, !tbaa !2
-  store ptr %1, ptr %5, align 2, !tbaa !2
+  store ptr %0, ptr %4, align 1, !tbaa !2
+  store ptr %1, ptr %5, align 1, !tbaa !2
   store i8 %2, ptr %6, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(i64 1, ptr %7) #2
   store i8 0, ptr %7, align 1, !tbaa !7
@@ -23,12 +23,12 @@ define dso_local zeroext i8 @mcopy(ptr noundef %0, ptr noundef %1, i8 noundef ze
   br i1 %13, label %14, label %27
 
 14:                                               ; preds = %8
-  %15 = load ptr, ptr %5, align 2, !tbaa !2
+  %15 = load ptr, ptr %5, align 1, !tbaa !2
   %16 = load i8, ptr %7, align 1, !tbaa !7
   %17 = zext i8 %16 to i16
   %18 = getelementptr inbounds nuw i8, ptr %15, i16 %17
   %19 = load i8, ptr %18, align 1, !tbaa !7
-  %20 = load ptr, ptr %4, align 2, !tbaa !2
+  %20 = load ptr, ptr %4, align 1, !tbaa !2
   %21 = load i8, ptr %7, align 1, !tbaa !7
   %22 = zext i8 %21 to i16
   %23 = getelementptr inbounds nuw i8, ptr %20, i16 %22
@@ -42,7 +42,7 @@ define dso_local zeroext i8 @mcopy(ptr noundef %0, ptr noundef %1, i8 noundef ze
   br label %8, !llvm.loop !8
 
 27:                                               ; preds = %8
-  %28 = load ptr, ptr %4, align 2, !tbaa !2
+  %28 = load ptr, ptr %4, align 1, !tbaa !2
   %29 = load i8, ptr %6, align 1, !tbaa !7
   %30 = zext i8 %29 to i16
   %31 = sub nsw i16 %30, 1

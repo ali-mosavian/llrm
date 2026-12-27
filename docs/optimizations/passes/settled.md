@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/settled.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/settled.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/settled.rs sha256:6637827e724ecf3a306fdc3bff5a7801ac07a402185416cec433ba8a40fe14dc -->
+<!-- src: crates/opt/llrm-transforms/src/settled.rs sha256:8ab065a9d194097c9a838dc597d0d592106ddf31cf6144e91d80823b75cf92c5 -->
 
 # settled
 
@@ -19,13 +19,13 @@ own attributes and every part the pass read are the same, and the edits
 logged since reach nothing it reads. A pass that does change the body drops
 its record.
 
-The body's own are its attributes and the module's metadata length. The
-parts are, for each global the body names (a callee, a variable it takes the
-address of, one a call's `!callees` lists): its declaration; what the callee
-does to memory and the registers its call keeps; its summary; and, of the
-module, what the globals analysis holds of those globals and what calling
-back into the module does. A callee is taken by what is known of it, not by
-its id: a call sent to a copy that is known to do the same is the same fact.
+The body's own are its attributes. The parts are, for each global the body
+names (a callee, a variable it takes the address of, one a call's `!callees`
+lists): its declaration; what the callee does to memory and the registers
+its call keeps; its summary; and, of the module, what the globals analysis
+holds of those globals and what calling back into the module does. A callee
+is taken by what is known of it, not by its id: a call sent to a copy that
+is known to do the same is the same fact.
 
 An edit that a stage vouches for (`Settled::vouch`) is left out of what the
 edits reach: a call sent to a copy of its callee whose attributes are the

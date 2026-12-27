@@ -2,32 +2,32 @@ target triple = "msp430"
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  %2 = alloca double, align 2
-  %3 = alloca i64, align 2
-  %4 = alloca double, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  %2 = alloca double, align 1
+  %3 = alloca i64, align 1
+  %4 = alloca double, align 1
+  store i16 0, ptr %1, align 1
   call void @llvm.lifetime.start.p0(ptr %2) #3
-  store double f0x43F0000000000000, ptr %2, align 2, !tbaa !7
+  store double f0x43F0000000000000, ptr %2, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(ptr %3) #3
-  store i64 -1, ptr %3, align 2, !tbaa !9
+  store i64 -1, ptr %3, align 1, !tbaa !9
   call void @llvm.lifetime.start.p0(ptr %4) #3
-  %5 = load i64, ptr %3, align 2, !tbaa !9
+  %5 = load i64, ptr %3, align 1, !tbaa !9
   %6 = uitofp i64 %5 to double
-  store double %6, ptr %4, align 2, !tbaa !7
-  %7 = load double, ptr %2, align 2, !tbaa !7
+  store double %6, ptr %4, align 1, !tbaa !7
+  %7 = load double, ptr %2, align 1, !tbaa !7
   %8 = fcmp olt double %7, f0x43EFFFFFFFFFFFE7
   %9 = zext i1 %8 to i16
   %10 = sext i16 %9 to i32
   call void @report(i32 noundef %10) #4
-  %11 = load double, ptr %2, align 2, !tbaa !7
+  %11 = load double, ptr %2, align 1, !tbaa !7
   %12 = fcmp ogt double %11, f0x43F000000000000C
   %13 = zext i1 %12 to i16
   %14 = sext i16 %13 to i32
   call void @report(i32 noundef %14) #4
   call void @report(i32 noundef 0) #4
-  %15 = load double, ptr %4, align 2, !tbaa !7
-  %16 = load double, ptr %2, align 2, !tbaa !7
+  %15 = load double, ptr %4, align 1, !tbaa !7
+  %16 = load double, ptr %2, align 1, !tbaa !7
   %17 = fcmp oeq double %15, %16
   %18 = zext i1 %17 to i16
   %19 = sext i16 %18 to i32

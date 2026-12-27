@@ -677,7 +677,7 @@ fn every_toolchain_header_a_recipe_includes_is_embedded() {
 #[test]
 fn a_row_whose_clang_is_unset_is_refused_naming_its_variable() {
     let table = targets(TARGETS).unwrap();
-    for row in ["x86_16-dos", "m68k-68000", "m68k-68020"] {
+    for row in ["x86_16-dos", "m68k-68000", "m68k-68020", "6502-sim65", "6502-cc65", "z80-sdcc"] {
         let target = &table[row];
         let name = target.clang_env.as_deref().unwrap_or_else(|| panic!("{row} names no clang variable"));
         let refused =
@@ -698,6 +698,19 @@ fn the_small_models_layout_is_the_m16_rows_clang_layout() {
     let small = row.clang_datalayout.as_deref().unwrap().replace("e-P1-", "e-");
     assert!(clang_layout_matches(&small, row), "{small}");
     assert!(!clang_layout_matches("e-m:e-p:32:32", row));
+}
+
+/// The pin's msp430 aligns ints and pointers at 2; the 6502 and the Z80 align
+/// nothing, and `&x & 1` folded to 0 for an `x` at an odd address. Their rows
+/// refuse its layout and take the patched clang's.
+#[test]
+fn the_byte_aligned_rows_refuse_the_pins_msp430_layout() {
+    let table = targets(TARGETS).unwrap();
+    for row in ["6502-sim65", "65c02-sim65", "6502-cc65", "65c02-cc65", "z80-sdcc"] {
+        let pins = "e-m:e-p:16:16-i32:16-i64:16-f32:16-f64:16-a:8-n8:16-S16";
+        assert!(!clang_layout_matches(pins, &table[row]), "{row}");
+        assert!(clang_layout_matches("e-m:e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8", &table[row]), "{row}");
+    }
 }
 
 /// Every `-nostdinc` compile spawned `clang -print-resource-dir` (~1 process

@@ -417,6 +417,46 @@ b0:
     );
 }
 
+/// A body that writes only through its parameter spills the pointer until it is
+/// simplified: inferred before that it is `memory(write)`, and the step after
+/// the walk inferred every body again to state `argmem: write`.
+#[test]
+fn the_walk_states_what_a_simplified_body_does() {
+    use llrm_mir::program::ProgramPass;
+    let mut module = parsed(
+        "define void @put(ptr %p) {
+b0:
+  %slot = alloca ptr
+  store ptr %p, ptr %slot
+  %q = load ptr, ptr %slot
+  store i16 1, ptr %q
+  ret void
+}
+",
+    );
+    llrm_mir::program::Program::lend(
+        &mut module,
+        std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()),
+        |program: &mut llrm_mir::program::Program| {
+            let mut walk = crate::walk::Walk {
+                promote_rate: None,
+                rerun_unchanged: true,
+                speed_rate: true,
+                inline: crate::inline::Threshold::default(),
+                simplify: Box::new(|module, analyses, id, _| {
+                    crate::testing::managed(module, crate::promote::Promote);
+                    analyses.changed(id);
+                }),
+            };
+            walk.run(program, &mut Default::default())
+        },
+    )
+    .and_then(|done| done)
+    .expect("the walk runs");
+    let text = llrm_mir::print::module(&module);
+    assert!(text.contains("memory(argmem: write)"), "{text}");
+}
+
 /// The Simplify list runs GVN before its jump threading, and the copies of a
 /// recursion in itself join their paths only in the threading: run once, each
 /// copy repeated the calls of the ones that dominate it (fib -O2, i486 rows:
@@ -4486,4 +4526,64 @@ fn chain_of_calls_opened_by_a_constant(depth: usize) -> String {
 fn test_a_chain_of_calls_each_opened_by_the_last_splice_is_inlined_to_its_end() {
     let top = walked_top(&chain_of_calls_opened_by_a_constant(9));
     assert!(!top.contains("call"), "{top}");
+}
+
+/// Each inline trial of a caller worked out again how often the caller runs,
+/// priced the clocks of the body it starts from whether or not clocks decide,
+/// and copied that body to keep it: 3% of the x86-32 -Os compiles of two C
+/// modules.
+#[test]
+fn a_trial_prices_and_copies_only_what_it_changes() {
+    use llrm_mir::counts::{Event, get};
+    use llrm_mir::program::ProgramPass;
+    let tried = |callees: usize| {
+        let work = "  store volatile i32 %x, ptr @g\n".repeat(12);
+        let define = |at| format!("define void @work{at}(i32 %x) {{\nb0:\n{work}  ret void\n}}\n");
+        let leaves: String = (0..callees).map(define).collect();
+        let calls: String = (0..callees).map(|at| format!("  call void @work{at}(i32 %n)\n")).collect();
+        let mut module = parsed(&format!(
+            "target datalayout = \"e-p:32:32-i64:32-n8:16:32\"\n\n@g = global i32 0\n\n{leaves}
+define void @top(i32 %n) {{\nb0:\n{calls}  ret void\n}}\n"
+        ));
+        let priced = || super::PRICED.with(std::cell::Cell::get);
+        let (before, copies) = (priced(), get(Event::FunctionClones));
+        llrm_mir::program::Program::lend(&mut module, m32_costs(), |program| {
+            let mut walk = crate::walk::Walk {
+                promote_rate: None,
+                rerun_unchanged: true,
+                speed_rate: false,
+                inline: crate::pipeline::Options::size().inline,
+                simplify: Box::new(|_, _, _, _| {}),
+            };
+            walk.run(program, &mut Default::default())
+        })
+        .and_then(|done| done)
+        .expect("the walk runs");
+        (priced().0 - before.0, priced().1 - before.1, get(Event::FunctionClones) - copies)
+    };
+    let (few, many) = (tried(3), tried(12));
+    assert!(few.0 > 0 && many.0 == few.0, "entry weights: {few:?} for 3 trials, {many:?} for 12");
+    assert_eq!((few.1, many.1), (0, 0), "no clocks decide");
+    // The caller's to change, and the callee's the cost is read of.
+    assert_eq!(many.2 - few.2, 2 * 9, "copies a trial: {few:?} for 3, {many:?} for 12");
+}
+
+/// The call graph of the module was made again from every body after each visit
+/// of a function that calls itself: 301 times in an x86-32 -Os compile of one C
+/// module.
+#[test]
+fn a_recursive_function_visited_makes_no_call_graph_of_the_module() {
+    use llrm_mir::counts::{Event, get};
+    let graphs = |functions: usize| {
+        let define =
+            |at| LINEAR.split("define i32 @top").next().expect("@down").replace("@down", &format!("@down{at}"));
+        let calls = |at| format!("  %r{at} = call i32 @down{at}(i32 %n)\n");
+        let text: String = (0..functions).map(define).collect();
+        let calls: String = (0..functions).map(calls).collect();
+        let before = get(Event::CallGraphs);
+        walked_top_with(&format!("{text}define i32 @top(i32 %n) {{\nb0:\n{calls}  ret i32 %r0\n}}\n"), false);
+        get(Event::CallGraphs) - before
+    };
+    let (few, many) = (graphs(2), graphs(12));
+    assert!(few > 0 && few == many, "{few} graphs for 2 functions, {many} for 12");
 }

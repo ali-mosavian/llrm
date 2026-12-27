@@ -3,7 +3,7 @@
 # and the mean clocks per call stay under LIMIT. Without config/z80/config.h (CFG=0) every 32x32 is four __mulsi3 (65237 clk/call) and the test fails; with the compiled
 # 64x64 instead of config/z80/mul64.s it is 36237.
 set -e
-cd "$(dirname "$0")/../.."; R=$PWD; LLC=${LLRM_Z80_LLC:?path of llrm-z80-llc}; P=${LLRM_PIN_CLANG:-/opt/llrm-pin/bin/clang}; LIMIT=${LIMIT:-35500}
+cd "$(dirname "$0")/../.."; R=$PWD; LLC=${LLRM_Z80_LLC:?path of llrm-z80-llc}; P=${LLRM_CLANG_M68K:?bin/clang of toolchain/clangbuild.sh m68k}; LIMIT=${LIMIT:-35500}
 T=$(mktemp -d); trap 'rm -r $T' EXIT; cd $T
 DL="e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"; INC="-include $R/config/z80/config.h"; [ "${CFG-1}" = 0 ] && INC=
 cc() { # src name defs

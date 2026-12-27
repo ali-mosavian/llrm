@@ -3,8 +3,8 @@ target triple = "msp430"
 
 ; Function Attrs: nounwind
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  store i16 0, ptr %1, align 1
   %2 = call zeroext i8 @high(i16 noundef zeroext 4660)
   %3 = zext i8 %2 to i32
   call void @report(i32 noundef %3)
@@ -24,9 +24,9 @@ declare dso_local void @report(i32 noundef) #1
 
 ; Function Attrs: noinline nounwind
 define internal zeroext i8 @high(i16 noundef zeroext %0) #2 {
-  %2 = alloca i16, align 2
-  store i16 %0, ptr %2, align 2, !tbaa !7
-  %3 = load i16, ptr %2, align 2, !tbaa !7
+  %2 = alloca i16, align 1
+  store i16 %0, ptr %2, align 1, !tbaa !7
+  %3 = load i16, ptr %2, align 1, !tbaa !7
   %4 = lshr i16 %3, 8
   %5 = trunc i16 %4 to i8
   ret i8 %5
@@ -34,9 +34,9 @@ define internal zeroext i8 @high(i16 noundef zeroext %0) #2 {
 
 ; Function Attrs: noinline nounwind
 define internal i32 @widen(i16 noundef zeroext %0) #2 {
-  %2 = alloca i16, align 2
-  store i16 %0, ptr %2, align 2, !tbaa !7
-  %3 = load i16, ptr %2, align 2, !tbaa !7
+  %2 = alloca i16, align 1
+  store i16 %0, ptr %2, align 1, !tbaa !7
+  %3 = load i16, ptr %2, align 1, !tbaa !7
   %4 = lshr i16 %3, 8
   %5 = trunc i16 %4 to i8
   %6 = zext i8 %5 to i32
@@ -46,9 +46,9 @@ define internal i32 @widen(i16 noundef zeroext %0) #2 {
 
 ; Function Attrs: noinline nounwind
 define internal i32 @signed_high(i16 noundef signext %0) #2 {
-  %2 = alloca i16, align 2
-  store i16 %0, ptr %2, align 2, !tbaa !7
-  %3 = load i16, ptr %2, align 2, !tbaa !7
+  %2 = alloca i16, align 1
+  store i16 %0, ptr %2, align 1, !tbaa !7
+  %3 = load i16, ptr %2, align 1, !tbaa !7
   %4 = ashr i16 %3, 8
   %5 = trunc i16 %4 to i8
   %6 = sext i8 %5 to i32

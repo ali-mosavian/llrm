@@ -12,9 +12,11 @@ mod common;
 fn at_o0_saved_registers_are_pushed_before_the_call_area_is_reserved() {
     let scratch = tempfile::tempdir().unwrap();
     let directory = scratch.path();
+    // Six products live at once need a register the frame does not hold: `esi`
+    // is saved. (A body of loads and adds fits `eax`, `ecx` and `edx`.)
     let source = "extern int __cdecl rd(int, int, int);\nextern void __cdecl sink(int);\n\
-        int __cdecl f(int *p, int n) {\n    int a = p[0], b = p[1], c = p[2], d = p[3];\n    \
-        int r = rd(a, b, c);\n    sink(r);\n    return a + b + c + d + r + n;\n}\n";
+        int __cdecl f(int *p, int n) {\n    int r = rd(p[0] * p[1], p[2] * p[3], p[4] * p[5]);\n    sink(r);\n    \
+        return (p[6] * p[7]) + (p[8] * p[9]) + (p[10] * p[11]) + (p[12] * p[13]) + r + n;\n}\n";
     std::fs::write(directory.join("a.c"), source).unwrap();
     let output = common::cc::llrm_c()
         .env("LLRM_FAST_ISEL", "0")

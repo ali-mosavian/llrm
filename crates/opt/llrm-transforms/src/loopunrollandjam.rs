@@ -1587,6 +1587,7 @@ impl FunctionPass for LoopUnrollAndJam {
             first: Default::default(),
             scev: llrm_analysis::scev::ScalarEvolution::new(),
             cached: None,
+            updated: None,
             options: UnrollOptions {
                 opt_level: self.opt_level,
                 opt_size: self.opt_size,

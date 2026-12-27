@@ -42,15 +42,22 @@ enum Mode {
     Relative,
 }
 
-/// Whether `name` is a zero-page byte the emitter names (`rc5`, `rc5+1`).
-fn zero_page(name: &str) -> bool {
-    let name = name.split('+').next().unwrap_or(name);
-    name.strip_prefix("rc").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+/// The symbol of an address: `rc5` of `rc5+1`.
+fn symbol(address: &str) -> &str {
+    address.split('+').next().unwrap_or(address)
 }
 
+/// Whether `name` is a zero-page byte the emitter names (`rc5`, `rc5+1`).
+fn zero_page(name: &str) -> bool {
+    symbol(name).strip_prefix("rc").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The addressing mode of `operand`, where `zero_page` says which addresses are
+/// in zero page.
 fn mode(
     mnemonic: &str,
     operand: &str,
+    zero_page: &dyn Fn(&str) -> bool,
 ) -> Option<Mode> {
     let operand = operand.trim();
     if matches!(
@@ -115,7 +122,7 @@ pub fn instruction(
     mnemonic: &str,
     operand: &str,
 ) -> Option<Cost> {
-    cost_in_mode(cpu, mnemonic, mode(mnemonic, operand)?)
+    cost_in_mode(cpu, mnemonic, mode(mnemonic, operand, &zero_page)?)
 }
 
 /// [`instruction`] of an instruction the passes hold, its mode read from the
@@ -422,6 +429,15 @@ pub fn estimate_weighted(
         }
     }
     let label_at = |name: &str| labels.get(name).copied();
+    // the cells the text itself puts in zero page: `s_f_3 = $A9`
+    // (`zerospill::static_cells_to_zero_page`)
+    let equates: llrm_support::hash::HashSet<&str> = lines
+        .iter()
+        .filter_map(|line| line.split_once(" = $"))
+        .filter(|(_, address)| address.trim().len() <= 2)
+        .map(|(name, _)| name.trim())
+        .collect();
+    let in_zero_page = |name: &str| zero_page(name) || equates.contains(symbol(name));
     // what each line does to control flow, read once: the loop test below asks
     // it again for every line a backward branch's walk visits. A branch or
     // jump to a label of the text goes there; `jmp`, `bra`, `rts` and `rti`
@@ -478,11 +494,14 @@ pub fn estimate_weighted(
     // a step ladder (`INC16`, `INC32`, `DEC16`, `DEC32`, a pair `PSUB`) steps
     // the byte above only when the one below wrapped, one run in 256: a branch
     // to its label (`_pa<N>`, `_pa<N>_<k>`) is taken, and the lines it skips
-    // do not run
+    // do not run. A label among them is another way in: the branch enters a
+    // loop whose last step stands at its head, and skips nothing
     let mut skipped = vec![false; lines.len()];
     let mut leaves = vec![false; lines.len()];
     for (at, &(runs_on, target)) in flow.iter().enumerate() {
-        if let Some(to) = target.filter(|&to| runs_on && to > at && is_step_label(lines[to])) {
+        let own =
+            |to: usize| lines[at + 1..to].iter().all(|line| !line.trim_end().ends_with(':') || is_step_label(line));
+        if let Some(to) = target.filter(|&to| runs_on && to > at && is_step_label(lines[to]) && own(to)) {
             leaves[at] = true;
             skipped[at + 1..to].fill(true);
         }
@@ -534,13 +553,18 @@ pub fn estimate_weighted(
             continue;
         }
         let (mnemonic, operand) = trimmed.split_once(char::is_whitespace).unwrap_or((trimmed, ""));
-        let cost = instruction(cpu, mnemonic, operand).ok_or_else(|| format!("cannot price `{trimmed}`"))?;
+        let cost = mode(mnemonic, operand, &in_zero_page)
+            .and_then(|mode| cost_in_mode(cpu, mnemonic, mode))
+            .ok_or_else(|| format!("cannot price `{trimmed}`"))?;
         let taken = u32::from((backward[at] || leaves[at]) && mnemonic != "jmp" && mnemonic != "bra");
         out.bytes += cost.bytes;
         if skipped[at] {
             continue;
         }
-        let called = routines.iter().find(|(name, _)| mnemonic == "jsr" && operand.trim() == *name).map_or(0, |r| r.1);
+        let called = routines
+            .iter()
+            .find(|(name, _)| matches!(mnemonic, "jsr" | "jmp") && operand.trim() == *name)
+            .map_or(0, |r| r.1);
         out.cycles += (u64::from(cost.cycles + taken) + called)
             * block.zip(weight_of).map_or_else(|| 10u64.pow(depth[at].min(3)), |(block, weight_of)| weight_of(block));
     }

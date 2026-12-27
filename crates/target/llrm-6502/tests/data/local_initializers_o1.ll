@@ -5,29 +5,29 @@ target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8-S8"
 
 @__const.main.one = private unnamed_addr constant [1 x %struct.pair] [%struct.pair { i16 0, i16 1 }], align 1
 @__const.main.many = private unnamed_addr constant [3 x %struct.pair] [%struct.pair { i16 3, i16 4 }, %struct.pair { i16 5, i16 6 }, %struct.pair { i16 7, i16 8 }], align 1
-@__const.main.numbers = private unnamed_addr constant [5 x i16] [i16 11, i16 22, i16 33, i16 44, i16 55], align 2
-@__const.main.partial = private unnamed_addr constant [4 x i16] [i16 9, i16 8, i16 0, i16 0], align 2
-@__const.main.wide = private unnamed_addr constant [2 x i32] [i32 100000, i32 -200000], align 2
+@__const.main.numbers = private unnamed_addr constant [5 x i16] [i16 11, i16 22, i16 33, i16 44, i16 55], align 1
+@__const.main.partial = private unnamed_addr constant [4 x i16] [i16 9, i16 8, i16 0, i16 0], align 1
+@__const.main.wide = private unnamed_addr constant [2 x i32] [i32 100000, i32 -200000], align 1
 
 ; Function Attrs: nounwind
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
+  %1 = alloca i16, align 1
   %2 = alloca [1 x %struct.pair], align 1
   %3 = alloca [3 x %struct.pair], align 1
-  %4 = alloca [5 x i16], align 2
-  %5 = alloca [4 x i16], align 2
-  %6 = alloca [2 x i32], align 2
-  store i16 0, ptr %1, align 2
+  %4 = alloca [5 x i16], align 1
+  %5 = alloca [4 x i16], align 1
+  %6 = alloca [2 x i32], align 1
+  store i16 0, ptr %1, align 1
   call void @llvm.lifetime.start.p0(ptr %2) #4
   call void @llvm.memcpy.p0.p0.i16(ptr align 1 %2, ptr align 1 @__const.main.one, i16 4, i1 false)
   call void @llvm.lifetime.start.p0(ptr %3) #4
   call void @llvm.memcpy.p0.p0.i16(ptr align 1 %3, ptr align 1 @__const.main.many, i16 12, i1 false)
   call void @llvm.lifetime.start.p0(ptr %4) #4
-  call void @llvm.memcpy.p0.p0.i16(ptr align 2 %4, ptr align 2 @__const.main.numbers, i16 10, i1 false)
+  call void @llvm.memcpy.p0.p0.i16(ptr align 1 %4, ptr align 1 @__const.main.numbers, i16 10, i1 false)
   call void @llvm.lifetime.start.p0(ptr %5) #4
-  call void @llvm.memcpy.p0.p0.i16(ptr align 2 %5, ptr align 2 @__const.main.partial, i16 8, i1 false)
+  call void @llvm.memcpy.p0.p0.i16(ptr align 1 %5, ptr align 1 @__const.main.partial, i16 8, i1 false)
   call void @llvm.lifetime.start.p0(ptr %6) #4
-  call void @llvm.memcpy.p0.p0.i16(ptr align 2 %6, ptr align 2 @__const.main.wide, i16 8, i1 false)
+  call void @llvm.memcpy.p0.p0.i16(ptr align 1 %6, ptr align 1 @__const.main.wide, i16 8, i1 false)
   %7 = getelementptr inbounds [1 x %struct.pair], ptr %2, i16 0, i16 0
   %8 = getelementptr inbounds nuw %struct.pair, ptr %7, i32 0, i32 0
   %9 = load i16, ptr %8, align 1, !tbaa !7
@@ -62,9 +62,9 @@ define dso_local i16 @main() #0 {
   %35 = call i32 @sum(ptr noundef %34, i16 noundef 4)
   call void @report(i32 noundef %35)
   %36 = getelementptr inbounds [2 x i32], ptr %6, i16 0, i16 0
-  %37 = load i32, ptr %36, align 2, !tbaa !10
+  %37 = load i32, ptr %36, align 1, !tbaa !10
   %38 = getelementptr inbounds [2 x i32], ptr %6, i16 0, i16 1
-  %39 = load i32, ptr %38, align 2, !tbaa !10
+  %39 = load i32, ptr %38, align 1, !tbaa !10
   %40 = add nsw i32 %37, %39
   call void @report(i32 noundef %40)
   call void @llvm.lifetime.end.p0(ptr %6) #4
@@ -85,44 +85,44 @@ declare dso_local void @report(i32 noundef) #3
 
 ; Function Attrs: nounwind
 define internal i32 @sum(ptr noundef %0, i16 noundef %1) #0 {
-  %3 = alloca ptr, align 2
-  %4 = alloca i16, align 2
-  %5 = alloca i32, align 2
-  %6 = alloca i16, align 2
-  store ptr %0, ptr %3, align 2, !tbaa !12
-  store i16 %1, ptr %4, align 2, !tbaa !15
+  %3 = alloca ptr, align 1
+  %4 = alloca i16, align 1
+  %5 = alloca i32, align 1
+  %6 = alloca i16, align 1
+  store ptr %0, ptr %3, align 1, !tbaa !12
+  store i16 %1, ptr %4, align 1, !tbaa !15
   call void @llvm.lifetime.start.p0(ptr %5) #4
-  store i32 0, ptr %5, align 2, !tbaa !10
+  store i32 0, ptr %5, align 1, !tbaa !10
   call void @llvm.lifetime.start.p0(ptr %6) #4
-  store i16 0, ptr %6, align 2, !tbaa !15
+  store i16 0, ptr %6, align 1, !tbaa !15
   br label %7
 
 7:                                                ; preds = %20, %2
-  %8 = load i16, ptr %6, align 2, !tbaa !15
-  %9 = load i16, ptr %4, align 2, !tbaa !15
+  %8 = load i16, ptr %6, align 1, !tbaa !15
+  %9 = load i16, ptr %4, align 1, !tbaa !15
   %10 = icmp slt i16 %8, %9
   br i1 %10, label %11, label %23
 
 11:                                               ; preds = %7
-  %12 = load i32, ptr %5, align 2, !tbaa !10
+  %12 = load i32, ptr %5, align 1, !tbaa !10
   %13 = mul nsw i32 %12, 7
-  %14 = load ptr, ptr %3, align 2, !tbaa !12
-  %15 = load i16, ptr %6, align 2, !tbaa !15
+  %14 = load ptr, ptr %3, align 1, !tbaa !12
+  %15 = load i16, ptr %6, align 1, !tbaa !15
   %16 = getelementptr inbounds i16, ptr %14, i16 %15
-  %17 = load i16, ptr %16, align 2, !tbaa !15
+  %17 = load i16, ptr %16, align 1, !tbaa !15
   %18 = sext i16 %17 to i32
   %19 = add nsw i32 %13, %18
-  store i32 %19, ptr %5, align 2, !tbaa !10
+  store i32 %19, ptr %5, align 1, !tbaa !10
   br label %20
 
 20:                                               ; preds = %11
-  %21 = load i16, ptr %6, align 2, !tbaa !15
+  %21 = load i16, ptr %6, align 1, !tbaa !15
   %22 = add nsw i16 %21, 1
-  store i16 %22, ptr %6, align 2, !tbaa !15
+  store i16 %22, ptr %6, align 1, !tbaa !15
   br label %7, !llvm.loop !16
 
 23:                                               ; preds = %7
-  %24 = load i32, ptr %5, align 2, !tbaa !10
+  %24 = load i32, ptr %5, align 1, !tbaa !10
   call void @llvm.lifetime.end.p0(ptr %6) #4
   call void @llvm.lifetime.end.p0(ptr %5) #4
   ret i32 %24

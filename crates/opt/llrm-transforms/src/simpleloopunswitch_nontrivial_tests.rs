@@ -367,3 +367,46 @@ fn the_targets_unswitch_threshold_is_the_bar_a_candidate_stays_under() {
     assert_eq!(run(None), 2, "the pin's 50 unswitches it");
     assert_eq!(run(Some(0)), 1, "a bar of 0 leaves the loop");
 }
+
+/// Where one way of the condition leaves, its block is in that way's loop no
+/// more but still goes to the loop's exit: the loop was given an exit of its
+/// own with no phi in it, and a value was read past the loop
+/// (`formDedicatedExitBlocks` keeps LCSSA form).
+#[test]
+fn a_loop_an_unswitch_gives_an_exit_of_its_own_is_in_closed_form() {
+    let text = "define i16 @f(i16 %n, i16 %m) {
+b0:
+  %z = icmp eq i16 %n, 0
+  br label %head
+
+head:
+  %i = phi i16 [ 0, %b0 ], [ %next, %latch ]
+  %acc = mul i16 %i, 3
+  %odd = and i16 %i, 1
+  %c = icmp eq i16 %odd, 1
+  br i1 %c, label %asked, label %other
+
+asked:
+  br i1 %z, label %out, label %latch
+
+other:
+  %done = icmp eq i16 %i, %m
+  br i1 %done, label %out, label %latch
+
+latch:
+  %next = add i16 %i, 1
+  %last = icmp ult i16 %next, 40
+  br i1 %last, label %head, label %out
+
+out:
+  %r = phi i16 [ %acc, %asked ], [ %acc, %other ], [ %acc, %latch ]
+  ret i16 %r
+}
+";
+    let after = unswitched(text, &[&[0, 4], &[1, 4], &[3, 0], &[2, 7]], true);
+    assert_eq!(loops(&after), 2, "{after}");
+    let mut module = parsed(&after);
+    let (context, function) = module.function_mut("f").expect("@f");
+    let layout = llrm_mir::datalayout::DataLayout::default();
+    assert_eq!(crate::lcssa::closed(context, &layout, function), Ok(false), "a value was read past its loop: {after}");
+}

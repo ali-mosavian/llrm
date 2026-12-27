@@ -105,6 +105,7 @@ use std::sync::Arc;
 
 use llrm_lir::registers::RegId;
 
+use crate::analysis::loops;
 use crate::backend::classes::RegisterClasses;
 use crate::backend::cpu::Profile;
 use crate::backend::floatalloc;
@@ -1357,6 +1358,9 @@ thread_local! {
     /// The blocks `Ahead::renames` has scanned, counted for the test that fixes
     /// it at one scan a block.
     pub(super) static RENAME_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The blocks `Ahead::order` has looked at, counted for the test that they
+    /// grow with the function.
+    pub(super) static ORDER_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// What `Ahead::renames` found, by block.
@@ -1371,15 +1375,60 @@ type Renamed = RefCell<HashMap<i64, Option<Vec<(u32, u32)>>>>;
 /// there and no later edge of the loop shuffles again. Followed through such
 /// blocks until a fixed bundle, a block that does more, or a block already
 /// seen: each block once a call, so a loop of renames ends.
+///
+/// Only the blocks that lead to a fixed bundle are followed (`leading`). A
+/// bundle stays fixed, so a block that leads to one always does, and each is
+/// found once, back from the bundle as it is fixed.
 struct Ahead<'a> {
-    renamed: &'a Renamed,
+    renamed: Renamed,
     at_of: &'a IndexMap<i64, &'a Block>,
     bundles: &'a spillplacement::Bundles,
-    live_bundles: &'a IndexMap<usize, LiveBundle>,
     floating: &'a HashSet<u32>,
+    predecessors: loops::Predecessors,
+    /// The blocks that leave through each bundle not yet fixed.
+    leaving: HashMap<usize, Vec<i64>>,
+    leading: HashSet<i64>,
 }
 
-impl Ahead<'_> {
+impl<'a> Ahead<'a> {
+    fn new(
+        body: &LirBody,
+        at_of: &'a IndexMap<i64, &'a Block>,
+        bundles: &'a spillplacement::Bundles,
+        floating: &'a HashSet<u32>,
+    ) -> Self {
+        let mut leaving: HashMap<usize, Vec<i64>> = HashMap::default();
+        for block in &body.blocks {
+            leaving.entry(bundles.of[&block.at].1).or_default().push(block.at);
+        }
+        Ahead {
+            renamed: Renamed::default(),
+            at_of,
+            bundles,
+            floating,
+            predecessors: loops::predecessors(&body.blocks),
+            leaving,
+            leading: HashSet::default(),
+        }
+    }
+
+    /// Notes that `bundle` is fixed: the blocks that leave through it lead to a
+    /// fixed bundle, and so do those behind them, through blocks that only pass
+    /// the stack on.
+    fn note_fixed(
+        &mut self,
+        bundle: usize,
+    ) {
+        let mut work = self.leaving.remove(&bundle).unwrap_or_default();
+        while let Some(at) = work.pop() {
+            let Some(block) = self.at_of.get(&at) else { continue };
+            if !self.leading.contains(&at) && self.renames(block).is_some() {
+                self.leading.insert(at);
+                work.extend(self.predecessors.get(&at).into_iter().flatten());
+            }
+        }
+    }
+
     /// `(result, source)` of the copies of a block that does nothing else with
     /// a floating value.
     fn renames(
@@ -1423,17 +1472,19 @@ impl Ahead<'_> {
     fn order(
         &self,
         at: i64,
+        live_bundles: &IndexMap<usize, LiveBundle>,
         seen: &mut HashSet<i64>,
     ) -> Option<Vec<u32>> {
-        if !seen.insert(at) {
+        ORDER_VISITS.with(|visits| visits.set(visits.get() + 1));
+        if !self.leading.contains(&at) || !seen.insert(at) {
             return None;
         }
         let block = self.at_of.get(&at)?;
         let pairs = self.renames(block)?;
-        let exit = &self.live_bundles.get(&self.bundles.of[&at].1)?;
+        let exit = live_bundles.get(&self.bundles.of[&at].1)?;
         let after = match &exit.fixed {
             Some(fixed) => fixed.clone(),
-            None => block.succ.iter().find_map(|next| self.order(*next, seen))?,
+            None => block.succ.iter().find_map(|next| self.order(*next, live_bundles, seen))?,
         };
         // Back through the copies: a value a copy wrote was the copy's source.
         let before: Vec<u32> = after
@@ -1449,6 +1500,7 @@ impl Ahead<'_> {
 
 fn successor_order(
     ahead: &Ahead,
+    live_bundles: &IndexMap<usize, LiveBundle>,
     block: &Block,
     mask: &BTreeSet<u32>,
 ) -> Option<Vec<u32>> {
@@ -1456,7 +1508,7 @@ fn successor_order(
     block
         .succ
         .iter()
-        .find_map(|next| ahead.order(*next, &mut seen))
+        .find_map(|next| ahead.order(*next, live_bundles, &mut seen))
         .filter(|order| order.len() == mask.len() && order.iter().all(|value| mask.contains(value)))
 }
 
@@ -1666,7 +1718,7 @@ fn converted_valued(
     };
     let border = |at: i64| Arc::new(inserted(at, semantics(Operation::Nothing, "", Vec::new(), Vec::new())));
     let mut made: IndexMap<i64, Block> = IndexMap::default();
-    let renamed: Renamed = RefCell::new(HashMap::default());
+    let mut ahead = Ahead::new(body, &at_of, &bundles, &floating);
     for at in depth_first(body) {
         let block = at_of[&at];
         let (entry, exit) = bundles.of[&at];
@@ -1674,6 +1726,9 @@ fn converted_valued(
         fps.one = Some(border(block.insns.first().map_or(block.at, |first| first.at)));
         let mut bundle = std::mem::take(live_bundles.get_mut(&entry).expect("a bundle"));
         let entered = fps.setup_block_stack(&mut bundle, &floats(&live_in[&at]));
+        if bundle.fixed.is_some() {
+            ahead.note_fixed(entry);
+        }
         live_bundles.insert(entry, bundle);
         entered?;
         fps.exit_order = live_bundles.get(&exit).and_then(|bundle| bundle.fixed.clone());
@@ -1711,15 +1766,15 @@ fn converted_valued(
         fps.one = Some(border(block.insns.get(cut).or(block.insns.last()).map_or(block.at, |one| one.at)));
         if block.succ.iter().any(|successor| at_of.contains_key(successor)) {
             let mut bundle = std::mem::take(live_bundles.get_mut(&exit).expect("a bundle"));
-            let ahead = Ahead {
-                renamed: &renamed,
-                at_of: &at_of,
-                bundles: &bundles,
-                live_bundles: &live_bundles,
-                floating: &floating,
+            // Only a bundle still to be fixed takes an order from ahead.
+            let hint = match bundle.fixed {
+                Some(_) => None,
+                None => successor_order(&ahead, &live_bundles, block, &bundle.mask),
             };
-            let hint = successor_order(&ahead, block, &bundle.mask);
             let finished = fps.finish_block_stack(&mut bundle, hint);
+            if bundle.fixed.is_some() {
+                ahead.note_fixed(exit);
+            }
             live_bundles.insert(exit, bundle);
             finished?;
         } else if !fps.values.is_empty() {

@@ -4,7 +4,8 @@
 #   toolchain/clangbuild.sh --print pin|m16|m68k  print the directory it would be, building nothing
 #   toolchain/clangbuild.sh --print lld           print the linker flag this host supports, or nothing
 # The shas are toolchain/clang/pin's lines 1, 2 and 3 (TOOLCHAIN_PIN overrides the file): a pin bump names a new tree, so nothing is stale.
-# m68k is the pin with toolchain/clang/m68k-linux.patch committed by a fixed committer and date, so the commit is line 3's on every machine.
+# m68k is the pin with toolchain/clang/m68k-linux.patch and msp430-bytes.patch (the 6502's and the Z80's C front end) committed by a fixed committer and date, so the commit is
+# line 3's on every machine.
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PIN="${TOOLCHAIN_PIN:-$HERE/clang/pin}"
@@ -54,9 +55,9 @@ build() {
         git -C "$src" fetch -q --depth 1 "$repo" "$base"
         git -C "$src" checkout -q FETCH_HEAD
         GIT_COMMITTER_NAME=llrm GIT_COMMITTER_EMAIL=llrm@localhost \
-            git -C "$src" -c commit.gpgsign=false am -q --committer-date-is-author-date "$HERE/clang/m68k-linux.patch" || return 1
+            git -C "$src" -c commit.gpgsign=false am -q --committer-date-is-author-date "$HERE/clang/m68k-linux.patch" "$HERE/clang/msp430-bytes.patch" || return 1
         made=$(git -C "$src" rev-parse HEAD)
-        [ "$made" = "$sha" ] || { echo "clangbuild.sh: the m68k patch makes $made, line 3 of $PIN names $sha" >&2; return 1; }
+        [ "$made" = "$sha" ] || { echo "clangbuild.sh: the patches make $made, line 3 of $PIN names $sha" >&2; return 1; }
     else
         git -C "$src" fetch -q --depth 1 "$repo" "$sha"
         git -C "$src" checkout -q FETCH_HEAD

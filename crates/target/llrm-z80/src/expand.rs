@@ -240,7 +240,7 @@ impl Printer<'_> {
                 Line::Inst(text) => {
                     let stores = text
                         .strip_prefix("ld ")
-                        .and_then(|rest| rest.split_once(", "))
+                        .and_then(split_operands)
                         .is_some_and(|(to, from)| from == "a" && to != "a" && (to.len() == 1 || to.starts_with('(')));
                     if !stores {
                         return false;
@@ -952,6 +952,17 @@ impl Printer<'_> {
                     self.push(format!("ld {}, a", name(d)));
                 }
             }
+            // a word less a word between any pairs (`ldir::difference`)
+            "SUB16A" => {
+                let (dl, dh) = lanes(self.register(inst, 0)?)?;
+                let (al, ah) = lanes(self.register(inst, 1)?)?;
+                let (bl, bh) = lanes(self.register(inst, 2)?)?;
+                for (mnemonic, to, one, other) in [("sub", dl, al, bl), ("sbc", dh, ah, bh)] {
+                    self.push(format!("ld a, {}", name(one)));
+                    self.push(format!("{mnemonic} a, {}", name(other)));
+                    self.push(format!("ld {}, a", name(to)));
+                }
+            }
             // the block's operands past the table's index are its entries, the
             // successors
             "JPHL" => {
@@ -1066,26 +1077,12 @@ impl Printer<'_> {
                     self.call_bytes = if down { 2 * pushes } else { 0 };
                     return Ok(());
                 }
-                let discard = if down {
-                    Some("bc")
-                } else if let Some(pair) =
-                    [reg::BC, reg::DE, reg::HL].into_iter().find(|&pair| self.pair_unused_after(pair, rest))
-                {
-                    Some(name(pair))
-                } else if self.dead_after(reg::A, rest) && self.flags_dead(rest) {
-                    Some("af")
-                } else {
-                    None
-                };
-                for _ in 0..pushes {
-                    match discard {
-                        Some(pair) => self.push(format!("{} {pair}", if down { "push" } else { "pop" })),
-                        // `inc sp` needs no register and leaves the flags
-                        None => {
-                            self.push("inc sp");
-                            self.push("inc sp");
-                        }
+                if down {
+                    for _ in 0..pushes {
+                        self.push("push bc");
                     }
+                } else {
+                    self.drop_words(pushes, None, rest);
                 }
                 self.call_bytes = if down { 2 * pushes } else { 0 };
             }
@@ -1247,11 +1244,7 @@ impl Printer<'_> {
                 if op == "RELOAD16" && self.pair_unused_after(self.register(inst, register)?, rest) {
                     return Ok(());
                 }
-                if op == "RELOAD16"
-                    && self.call_bytes == 0
-                    && self.spill_bytes == 0
-                    && self.frame.offsets.get(&index) == Some(&-self.frame.below_ix())
-                {
+                if op == "RELOAD16" && self.is_at_sp(index) {
                     // the slot at SP: `pop` then `push` is 2 B where two loads
                     // are 6
                     let pair = name(self.register(inst, register)?);
@@ -1270,6 +1263,18 @@ impl Printer<'_> {
                     let loaded: Vec<(String, String)> =
                         slots.iter().zip([lo, hi]).map(|(slot, byte)| (slot.clone(), name(byte).to_owned())).collect();
                     if just_reloaded(&self.out, &loaded) {
+                        return Ok(());
+                    }
+                    if self.is_at_sp(index) {
+                        // the new word takes the place of the one there: 1 to
+                        // 3 B where two stores are 6
+                        let pair = self.register(inst, register)?;
+                        if pair == reg::HL && self.pair_unused_after(pair, rest) {
+                            self.push("ex (sp), hl");
+                        } else {
+                            self.drop_words(1, Some(pair), rest);
+                            self.push(format!("push {}", name(pair)));
+                        }
                         return Ok(());
                     }
                 }
@@ -1410,6 +1415,39 @@ impl Printer<'_> {
         }
         self.skip = 1;
         true
+    }
+
+    /// Whether the word slot `index` is the one SP points at.
+    fn is_at_sp(
+        &self,
+        index: i32,
+    ) -> bool {
+        self.call_bytes == 0 && self.spill_bytes == 0 && self.frame.offsets.get(&index) == Some(&-self.frame.below_ix())
+    }
+
+    /// Drops `count` words off the stack, into a pair other than `kept` that
+    /// nothing reads after or, without one, by `inc sp`, which needs no
+    /// register and leaves the flags.
+    fn drop_words(
+        &mut self,
+        count: i64,
+        kept: Option<RegId>,
+        rest: &[Inst],
+    ) {
+        let free = [reg::BC, reg::DE, reg::HL]
+            .into_iter()
+            .find(|&pair| Some(pair) != kept && self.pair_unused_after(pair, rest))
+            .map(name);
+        let free = free.or_else(|| (self.dead_after(reg::A, rest) && self.flags_dead(rest)).then_some("af"));
+        for _ in 0..count {
+            match free {
+                Some(pair) => self.push(format!("pop {pair}")),
+                None => {
+                    self.push("inc sp");
+                    self.push("inc sp");
+                }
+            }
+        }
     }
 
     /// [`held_since_stored`] over what is printed so far.
@@ -2693,7 +2731,7 @@ fn drop_dead_byte_loads(lines: Vec<Line>) -> Vec<Line> {
                 bits.chars().zip(live.iter_mut()).for_each(|(bit, now)| *now = bit == '1');
                 continue;
             }
-            if let Some((to, source)) = text.strip_prefix("ld ").and_then(|rest| rest.split_once(", "))
+            if let Some((to, source)) = text.strip_prefix("ld ").and_then(split_operands)
                 && let Some(to) = at(to)
                 && (at(source).is_some() || source == "a" || source.starts_with('#'))
             {
@@ -2765,7 +2803,7 @@ fn drop_reloaded_accumulator(lines: Vec<Line>) -> Vec<Line> {
     // is copied to or from
     let with_a = |line: Option<&Line>, into_a: bool| -> Option<String> {
         let Some(Line::Inst(text)) = line else { return None };
-        let (to, from) = text.strip_prefix("ld ")?.split_once(", ")?;
+        let (to, from) = split_operands(text.strip_prefix("ld ")?)?;
         let (r, a) = if into_a { (from, to) } else { (to, from) };
         (a == "a" && is_byte_register(r)).then(|| r.to_owned())
     };
@@ -2786,6 +2824,37 @@ fn drop_reloaded_accumulator(lines: Vec<Line>) -> Vec<Line> {
     out
 }
 
+/// `text` parted at its first `", "`. `split_once` sets a substring searcher up
+/// for each call, which costs more than reading a line of ten bytes.
+fn split_operands(text: &str) -> Option<(&str, &str)> {
+    let comma = text.as_bytes().windows(2).position(|pair| pair == b", ")?;
+    Some((&text[..comma], &text[comma + 2..]))
+}
+
+/// How often the instructions of `lines` name each of its labels (`ld hl,
+/// #L0_JT0` names one too).
+fn label_uses(lines: &[Line]) -> llrm_support::hash::HashMap<&str, usize> {
+    let mut uses: llrm_support::hash::HashMap<&str, usize> = lines
+        .iter()
+        .filter_map(|line| if let Line::Label(label) = line { Some((label.as_str(), 0)) } else { None })
+        .collect();
+    // a line with no byte that starts a label names none: most lines
+    let mut starts = [false; 256];
+    uses.keys().filter_map(|label| label.bytes().next()).for_each(|first| starts[usize::from(first)] = true);
+    for line in lines {
+        let Line::Inst(text) = line else { continue };
+        if !text.bytes().any(|byte| starts[usize::from(byte)]) {
+            continue;
+        }
+        for word in text.split([' ', ',']) {
+            if let Some(count) = uses.get_mut(word.trim_start_matches('#')) {
+                *count += 1;
+            }
+        }
+    }
+    uses
+}
+
 /// `b`, `c`, `d`, `e`, `h` or `l`: a one-byte test, not a substring search.
 fn is_byte_register(name: &str) -> bool {
     matches!(name, "b" | "c" | "d" | "e" | "h" | "l")
@@ -2804,21 +2873,7 @@ fn tail_symbol(jump: &str) -> Option<&str> {
 /// makes one through `replaceBranchWithTailCall`). Wherever the block lies; the
 /// layout cannot lose it.
 fn conditional_tail_jumps(mut lines: Vec<Line>) -> Vec<Line> {
-    // how often each label is named by an instruction (only labels are
-    // counted: a word that is no label is never asked for)
-    let mut names: llrm_support::hash::HashMap<&str, usize> = lines
-        .iter()
-        .filter_map(|line| if let Line::Label(label) = line { Some((label.as_str(), 0)) } else { None })
-        .collect();
-    for line in &lines {
-        if let Line::Inst(text) = line {
-            for word in text.split([' ', ',']).filter(|word| !word.is_empty()) {
-                if let Some(count) = names.get_mut(word.trim_start_matches('#')) {
-                    *count += 1;
-                }
-            }
-        }
-    }
+    let names = label_uses(&lines);
     // each label whose block is one `jp SYMBOL` that nothing falls into
     let mut jumps: llrm_support::hash::HashMap<String, String> = llrm_support::hash::HashMap::default();
     for (at, line) in lines.iter().enumerate() {
@@ -2843,7 +2898,7 @@ fn conditional_tail_jumps(mut lines: Vec<Line>) -> Vec<Line> {
     }
     for line in &mut lines {
         let Line::Inst(text) = line else { continue };
-        let Some((cc, label)) = text.strip_prefix("jp ").and_then(|rest| rest.split_once(", ")) else { continue };
+        let Some((cc, label)) = text.strip_prefix("jp ").and_then(split_operands) else { continue };
         if let Some(symbol) = jumps.get(label) {
             *text = format!("jp {cc}, {symbol}");
         }
@@ -2878,7 +2933,7 @@ fn branch_over_tail_jump(lines: Vec<Line>) -> Vec<Line> {
     while at < lines.len() {
         let folded = (|| {
             let Line::Inst(branch) = &lines[at] else { return None };
-            let (cc, target) = branch.strip_prefix("jp ")?.split_once(", ")?;
+            let (cc, target) = split_operands(branch.strip_prefix("jp ")?)?;
             let cc = opposite(cc)?;
             let mut next = at + 1;
             let step = |next: &mut usize| {
@@ -3074,7 +3129,7 @@ fn forward_byte_copies(mut lines: Vec<Line>) -> Vec<Line> {
     };
     for at in 0..lines.len() {
         let Line::Inst(copy) = &lines[at] else { continue };
-        let Some((to, from)) = copy.strip_prefix("ld ").and_then(|text| text.split_once(", ")) else { continue };
+        let Some((to, from)) = copy.strip_prefix("ld ").and_then(split_operands) else { continue };
         let (to, from) = (to.to_owned(), from.to_owned());
         if !is_byte_register(&to) || !(is_byte_register(&from) || from == "a") || to == from {
             continue;
@@ -3087,7 +3142,7 @@ fn forward_byte_copies(mut lines: Vec<Line>) -> Vec<Line> {
             };
             let reads_copy = text
                 .strip_prefix("ld ")
-                .and_then(|rest| rest.split_once(", "))
+                .and_then(split_operands)
                 .filter(|(x, y)| *y == to && (is_byte_register(x) || *x == "a") && *x != from);
             if let Some((into, _)) = reads_copy {
                 lines[next] = Line::Inst(format!("ld {into}, {from}"));
@@ -3112,7 +3167,7 @@ fn forward_byte_copies(mut lines: Vec<Line>) -> Vec<Line> {
 fn forward_high_bytes(lines: Vec<Line>) -> Vec<Line> {
     fn load(line: &Line) -> Option<(&str, &str)> {
         let Line::Inst(text) = line else { return None };
-        let (to, from) = text.strip_prefix("ld ")?.split_once(", ")?;
+        let (to, from) = split_operands(text.strip_prefix("ld ")?)?;
         let byte = |r: &str| matches!(r, "b" | "c" | "d" | "e" | "h" | "l");
         (byte(to) && (byte(from) || from == "#0")).then_some((to, from))
     }
@@ -3194,7 +3249,7 @@ fn cancel_steps(lines: Vec<Line>) -> Vec<Line> {
 fn drop_overwritten_byte_stores(lines: Vec<Line>) -> Vec<Line> {
     let is_byte = |register: &str| is_byte_register(register);
     let byte = |text: &str| {
-        let (register, source) = text.strip_prefix("ld ")?.split_once(", ")?;
+        let (register, source) = split_operands(text.strip_prefix("ld ")?)?;
         (is_byte(register) && (is_byte(source) || source == "a" || source.starts_with('#')))
             .then_some(register.to_owned())
     };
@@ -3240,30 +3295,21 @@ fn drop_overwritten_byte_stores(lines: Vec<Line>) -> Vec<Line> {
 /// leaves the block with no reader: the code after an unconditional `ret` or
 /// jump, up to the next label something names, never runs.
 fn drop_unreachable(lines: Vec<Line>) -> Vec<Line> {
-    let named: llrm_support::hash::HashSet<&str> = lines
-        .iter()
-        .filter_map(|line| match line {
-            // an immediate names a label too: `ld hl, #L0_JT0`
-            Line::Inst(text) => {
-                Some(text.split([' ', ',']).filter(|word| !word.is_empty()).map(|word| word.trim_start_matches('#')))
-            }
-            _ => None,
-        })
-        .flatten()
-        .collect();
-    let mut out = Vec::with_capacity(lines.len());
+    let uses = label_uses(&lines);
     let mut dead = false;
-    for line in &lines {
-        match line {
-            Line::Label(name) if named.contains(name.as_str()) => dead = false,
-            Line::Label(_) | Line::Loc(_) if dead => continue,
-            Line::Inst(_) if dead => continue,
-            Line::Inst(text) => dead = ends_flow(text),
-            _ => {}
-        }
-        out.push(line.clone());
-    }
-    out
+    let keep: Vec<bool> = lines
+        .iter()
+        .map(|line| {
+            match line {
+                Line::Label(name) if uses[name.as_str()] > 0 => dead = false,
+                _ if dead => return false,
+                Line::Inst(text) => dead = ends_flow(text),
+                _ => {}
+            }
+            true
+        })
+        .collect();
+    lines.into_iter().zip(keep).filter_map(|(line, keep)| keep.then_some(line)).collect()
 }
 
 /// The `timing/z80.csv` key of an instruction as printed here: operands by
@@ -3306,11 +3352,7 @@ fn form(text: &str) -> String {
                     "n".to_owned()
                 }
             }
-            other if mnemonic == "jr" && other.starts_with('L') => "e".to_owned(),
-            other if mnemonic == "djnz" => {
-                let _ = other;
-                "e".to_owned()
-            }
+            _ if matches!(mnemonic, "jr" | "djnz") => "e".to_owned(),
             other => {
                 if matches!(mnemonic, "jp" | "call") || other.starts_with('L') {
                     "nn".to_owned()
@@ -3642,11 +3684,13 @@ fn local_loop_trips(lines: &[Line]) -> Vec<f64> {
 /// counter in `b`. Priced before it, a counter in `c` cost the same as one in
 /// `b`, and the pick took the allocation 3 T a trip slower (byval_struct -O1:
 /// +83 T for -1 B).
-pub fn price_emitted(
-    lines: &[Line],
-    speed: bool,
-) -> (u32, u64) {
-    price_in_loops(&relax(lines.to_vec(), speed))
+pub fn price_emitted(lines: &[Line]) -> (u32, u64) {
+    price_finished(lines.to_vec())
+}
+
+/// [`price_emitted`] of lines nothing else needs.
+pub fn price_finished(lines: Vec<Line>) -> (u32, u64) {
+    price_in_loops(&relax(lines))
 }
 
 /// [`price_emitted`] with the functions its lines call: each by name with how
@@ -3654,11 +3698,8 @@ pub fn price_emitted(
 /// call is in, and the trips of a loop of an expansion). A call to a runtime
 /// routine (`__mulsi3`) is priced by [`price_in_loops`] already; the callees
 /// named here are the module's own, whose clocks the caller does not hold.
-pub fn price_emitted_calls(
-    lines: &[Line],
-    speed: bool,
-) -> ((u32, u64), Vec<(String, f64)>) {
-    let lines = relax(lines.to_vec(), speed);
+pub fn price_emitted_calls(lines: &[Line]) -> ((u32, u64), Vec<(String, f64)>) {
+    let lines = relax(lines.to_vec());
     let price = price_in_loops(&lines);
     let weights = FREQUENCIES.with(|one| block_weights(&lines, &one.borrow()));
     let trips = local_loop_trips(&lines);
@@ -3725,76 +3766,72 @@ fn rotated_byte_shift(
 /// The label a `jp` names, and its condition if it has one.
 fn jump_of(text: &str) -> Option<(Option<&str>, &str)> {
     let rest = text.strip_prefix("jp ")?;
-    match rest.split_once(", ") {
+    match split_operands(rest) {
         Some((cc, label)) => Some((Some(cc), label)),
         None => Some((None, rest)),
     }
 }
 
-/// Branch relaxation: a `jp` whose target is within reach of `jr` (two bytes)
-/// becomes one, and `dec b; jr nz` becomes `djnz`. Reach is judged with every
-/// jump at its long size, so it only shrinks; a margin covers a form the table
-/// does not price.
+/// Branch relaxation: a `jp` whose target `jr` reaches (two bytes) becomes one,
+/// and `dec b; jr nz` becomes `djnz`. Every jump starts long; one made short
+/// brings others within reach, so the layout is judged again until none is.
+/// A size is never under the assembler's, so what is short here is short there,
+/// and the lines relaxed again stay as they are: the price of the emitted lines
+/// is the price they were chosen by.
 ///
-/// DEVIATE: `jr` is slower taken (12 T against 10) and faster not taken (7
-/// against 10). At the size levels every jump within reach is a `jr`, SDCC's
-/// choice. Where speed comes first, an always-taken jump inside a loop stays a
-/// `jp`: a byte longer, 2 T faster each trip. A conditional jump is a `jr`
-/// (a back edge not taken once per loop costs 3 T there, which a short loop
-/// does not win back), and so is a jump outside every loop. Exit: block
-/// frequencies at this stage.
-pub fn relax(
-    lines: Vec<Line>,
-    speed: bool,
-) -> Vec<Line> {
-    const REACH: i64 = 100;
-    let mut at = 0;
-    let mut starts = Vec::with_capacity(lines.len());
-    let mut labels = llrm_support::hash::HashMap::default();
-    for line in &lines {
-        starts.push(at);
-        if let Line::Label(name) = line {
-            labels.insert(name.clone(), at);
-        }
-        at += i64::from(bytes_of(line));
-    }
-    // the loops, as the spans of the back edges
-    let back_edges: Vec<(i64, i64)> = lines
+/// `jr` is slower taken (12 T against 10) and faster not taken (7 against 10):
+/// bytes come first at every level.
+pub fn relax(lines: Vec<Line>) -> Vec<Line> {
+    /// The bytes of a `jr` or `djnz`, and how far from its end it reaches.
+    const SHORT: i64 = 2;
+    const REACH: std::ops::RangeInclusive<i64> = -128..=127;
+    let jumps: Vec<Option<(Option<&str>, &str)>> = lines
         .iter()
-        .enumerate()
-        .filter_map(|(index, line)| match line {
+        .map(|line| match line {
             Line::Inst(text) => {
-                let target = *labels.get(jump_of(text)?.1)?;
-                (target <= starts[index]).then_some((target, starts[index]))
+                jump_of(text).filter(|(cc, _)| cc.is_none_or(|cc| matches!(cc, "nz" | "z" | "nc" | "c")))
             }
             _ => None,
         })
         .collect();
-    let in_loop = |at: i64| back_edges.iter().any(|&(head, edge)| head <= at && at <= edge);
+    let mut short = vec![false; lines.len()];
+    let sizes: Vec<i64> = lines.iter().map(|line| i64::from(bytes_of(line))).collect();
+    loop {
+        let mut at = 0;
+        let mut starts = Vec::with_capacity(lines.len());
+        let mut labels = llrm_support::hash::HashMap::default();
+        for ((line, &size), &short) in lines.iter().zip(&sizes).zip(&short) {
+            starts.push(at);
+            if let Line::Label(name) = line {
+                labels.insert(name.as_str(), at);
+            }
+            at += if short { SHORT } else { size };
+        }
+        let mut moved = false;
+        for ((jump, short), start) in jumps.iter().zip(&mut short).zip(starts) {
+            let Some(&target) = jump.filter(|_| !*short).and_then(|(_, label)| labels.get(label)) else { continue };
+            // a target ahead is a byte nearer once the jump is short
+            let target = target - i64::from(target > start);
+            *short = REACH.contains(&(target - (start + SHORT)));
+            moved |= *short;
+        }
+        if !moved {
+            break;
+        }
+    }
+    let relaxed: Vec<Option<(Option<String>, String)>> = jumps
+        .into_iter()
+        .zip(short)
+        .map(|(jump, short)| jump.filter(|_| short).map(|(cc, label)| (cc.map(str::to_owned), label.to_owned())))
+        .collect();
     let mut out: Vec<Line> = Vec::with_capacity(lines.len());
-    for (index, line) in lines.iter().enumerate() {
-        let Line::Inst(text) = line else {
-            out.push(line.clone());
-            continue;
-        };
-        let relaxed = jump_of(text).and_then(|(cc, label)| {
-            let reach = |name: &str| matches!(name, "nz" | "z" | "nc" | "c");
-            if cc.is_some_and(|cc| !reach(cc)) {
-                return None;
-            }
-            let target = *labels.get(label)?;
-            if speed && cc.is_none() && in_loop(starts[index]) {
-                return None;
-            }
-            let distance = target - (starts[index] + 2);
-            (distance.abs() <= REACH).then(|| (cc, label))
-        });
+    for (line, relaxed) in lines.into_iter().zip(relaxed) {
         match relaxed {
             Some((cc, label)) => {
                 // `dec b; jr nz, L` is `djnz L`, also past instructions that
                 // neither touch the flags nor use b; a row
                 // between does not part them
-                let counter = (cc == Some("nz"))
+                let counter = (cc.as_deref() == Some("nz"))
                     .then(|| {
                         out.iter().rposition(|line| match line {
                             Line::Inst(text) => text == "dec b" || !flag_and_b_free(text),
@@ -3814,7 +3851,7 @@ pub fn relax(
                     }));
                 }
             }
-            None => out.push(line.clone()),
+            None => out.push(line),
         }
     }
     out
@@ -4289,6 +4326,99 @@ mod tests {
         ];
         let kept = drop_unreachable(lines);
         assert_eq!(kept, vec![inst("ret z"), inst("jr L1"), label("L1"), inst("ld a, b"), inst("ret")]);
+    }
+
+    /// A price prints the function and throws the lines away. Each line was
+    /// copied by `drop_unreachable` and again by `relax`.
+    /// `jump`, `bytes` of `nop` and the label it names, or the label first.
+    fn jump_over(
+        jump: &str,
+        bytes: usize,
+        ahead: bool,
+    ) -> Vec<Line> {
+        let nops = std::iter::repeat_n(Line::Inst("nop".to_owned()), bytes);
+        let (jump, label) = (Line::Inst(jump.to_owned()), Line::Label("L0_1".to_owned()));
+        if ahead {
+            std::iter::once(jump).chain(nops).chain([label]).collect()
+        } else {
+            std::iter::once(label).chain(nops).chain([jump]).collect()
+        }
+    }
+
+    /// The reach was taken as 100 bytes, and an unconditional `jp` in a loop
+    /// stayed at the speed levels: 493 jumps of the corpus at -O2 were a byte
+    /// longer than they had to be (div_constants_long 95).
+    #[test]
+    fn a_jump_is_short_as_far_as_jr_reaches() {
+        let short = |jump, bytes, ahead| {
+            relax(jump_over(jump, bytes, ahead))
+                .iter()
+                .any(|line| matches!(line, Line::Inst(text) if text.starts_with("jr ")))
+        };
+        for jump in ["jp L0_1", "jp nz, L0_1"] {
+            assert!(short(jump, 127, true) && !short(jump, 128, true), "{jump} ahead");
+            assert!(short(jump, 126, false) && !short(jump, 127, false), "{jump} back");
+        }
+        assert!(!short("jp po, L0_1", 1, true), "jr has no parity condition");
+    }
+
+    /// Reach was judged once with every jump long, and the price relaxed the
+    /// lines a second time: sum_nonzero -Oz was priced 159 B and emitted 160.
+    #[test]
+    fn the_lines_relaxed_again_are_the_same() {
+        // the inner jump, made short, brings the outer one's target within
+        // reach
+        let mut lines = jump_over("jp z, L0_1", 125, true);
+        lines.insert(1, Line::Inst("jp nz, L0_2".to_owned()));
+        lines.insert(4, Line::Label("L0_2".to_owned()));
+        let once = relax(lines);
+        assert!(once.iter().all(|line| !matches!(line, Line::Inst(text) if text.starts_with("jp"))), "{once:?}");
+        assert_eq!(relax(once.clone()), once);
+    }
+
+    #[test]
+    fn a_line_no_pass_changes_is_not_copied() {
+        let lines = || {
+            ["ld a, b", "jp nz, L0_1", "ld c, a", "ret"]
+                .map(|text| Line::Inst(text.to_owned()))
+                .into_iter()
+                .chain([Line::Label("L0_1".to_owned()), Line::Inst("ret".to_owned())])
+                .collect::<Vec<_>>()
+        };
+        let text = |lines: &[Line]| match &lines[2] {
+            Line::Inst(text) => (text.clone(), text.as_ptr()),
+            other => panic!("{other:?}"),
+        };
+        for (what, pass) in [("drop_unreachable", drop_unreachable as fn(_) -> _), ("relax", relax), ("tidy", tidy)] {
+            let before = lines();
+            let first = text(&before);
+            assert_eq!(text(&pass(before)), first, "{what}");
+        }
+    }
+
+    /// The passes over the printed lines set up a substring search for each
+    /// line and looked every word of the function up: 13% of a compile.
+    #[test]
+    fn tidying_a_line_takes_few_instructions() {
+        const LINES: usize = 4_000;
+        // a debug build counts 16,904 (2026-12-25) and counted 29,607
+        const BUDGET: u64 = 22_000;
+        let lines: Vec<Line> = (0..LINES)
+            .map(|at| match at % 8 {
+                0 => Line::Label(format!("L0_{at}")),
+                1 => Line::Inst("ld l, -4(ix)".to_owned()),
+                2 => Line::Inst("ld h, -3(ix)".to_owned()),
+                3 => Line::Inst("add hl, bc".to_owned()),
+                4 => Line::Inst("ld -4(ix), l".to_owned()),
+                5 => Line::Inst("ld c, a".to_owned()),
+                6 => Line::Inst("push de".to_owned()),
+                _ => Line::Inst(format!("jp nz, L0_{}", at - 7)),
+            })
+            .collect();
+        let (kept, spent) = llrm_support::debug::work_of(|| tidy(lines));
+        let each = spent / LINES as u64;
+        assert_eq!(kept.len(), LINES);
+        assert!(each <= BUDGET, "{each} instructions a line, budget {BUDGET}");
     }
 
     /// `dec hl; ...; inc hl` round lines that do not name the pair was kept:

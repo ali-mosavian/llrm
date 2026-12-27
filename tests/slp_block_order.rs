@@ -3,10 +3,14 @@
 
 mod common;
 
-/// fpbench -O3 (x86_64): all phis of the function were tried before any
-/// insert, so a 30-entry phi tree took the scalars the pin's 31-entry insert
-/// tree (cost -79) takes: 308 instructions in `bench_fpbench`'s listing
-/// against 303.
+/// A size guard, not a test of #11506's order (a block's phis and inserts in
+/// post order): on today's mid-end no input shows that order, and the old order
+/// gives the same listing for fpbench, the bench programs and the `tests/slp`
+/// fixtures. #11506 has no unit test of the order itself: a gap.
+///
+/// fpbench -O3 (x86_64): `bench_fpbench` is no larger than the pin's llc
+/// (d1106deb71cc, `-O3`, `x86_64-unknown-linux-gnu`) makes of the IR our
+/// mid-end hands the backend: 416 instructions, ours 390.
 #[test]
 fn the_latchs_insert_tree_is_made_before_the_headers_phi_window() {
     let scratch = tempfile::tempdir().unwrap();
@@ -20,12 +24,14 @@ fn the_latchs_insert_tree_is_made_before_the_headers_phi_window() {
         .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let listing = std::fs::read_to_string(directory.join("a.s")).unwrap();
-    let instructions = listing
+    let body =
+        listing.split("bench_fpbench proc").nth(1).and_then(|rest| rest.split("bench_fpbench endp").next()).unwrap();
+    let instructions = body
         .lines()
         .filter(|line| {
             line.starts_with(|c: char| c == ' ' || c == '\t')
                 && line.trim_start().starts_with(|c: char| c.is_ascii_lowercase())
         })
         .count();
-    assert!(instructions <= 304, "{instructions} instructions");
+    assert!(instructions <= 416, "{instructions} instructions");
 }

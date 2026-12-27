@@ -267,6 +267,12 @@ thread_local! {
     static SHADOWED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The modules stamped.
+    static MODULES_STAMPED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl ProgramPass for Interprocedural {
     fn name(&self) -> &'static str {
         "interprocedural"
@@ -853,14 +859,6 @@ pub fn optimized_with<E: From<String>>(
             }
         }
     }
-    // DEVIATE F6 (`stamped`): the `stamp` slot runs on raw bodies, whose
-    // pointers are spilled, so a function that writes only through its
-    // parameter states `memory(write)`, not `argmem: write`. This run, on the
-    // simplified bodies, states it; `ipa-pure` below reads it. Exit: the pin's
-    // position, `PostOrderFunctionAttrs` of each component after its function
-    // pipeline inside the walk (w-6, 2026-11-13); until then dropping this run
-    // lost the nib effects test (#4202).
-    stamped_all(program, modules).map_err(E::from)?;
     for at in 0..count {
         let declarations = modules[at].get::<Declarations>(&program.modules[at]);
         for &id in &procedures[at] {
@@ -968,6 +966,8 @@ pub fn stamped(
     module: &mut Module,
     analyses: &mut ModuleAnalyses,
 ) -> Result<Vec<GlobalId>, String> {
+    #[cfg(test)]
+    MODULES_STAMPED.with(|one| one.set(one.get() + 1));
     let program = std::rc::Rc::clone(analyses.program());
     let layout = &program.layout;
     let known = analyses.get::<Summaries>(module);

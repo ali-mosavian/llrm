@@ -1,20 +1,20 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
 @$data = internal global [0 x i8] zeroinitializer
 @$qb$statementTable = internal constant [0 x i8] zeroinitializer
-@"POSX!" = internal global [28 x i8] zeroinitializer, align 2
+@"POSX!" = internal global [7 x float] zeroinitializer, align 2
 @POSX$descriptor = internal constant <{ ptr addrspace(1), [6 x i8], ptr, [6 x i8] }> <{ ptr addrspace(1) addrspacecast (ptr @"POSX!" to ptr addrspace(1)), [6 x i8] c"\00\00\00\00\01@", ptr @"POSX!", [6 x i8] c"\04\00\07\00\00\00" }>
-@"POSY!" = internal global [28 x i8] zeroinitializer, align 2
+@"POSY!" = internal global [7 x float] zeroinitializer, align 2
 @POSY$descriptor = internal constant <{ ptr addrspace(1), [6 x i8], ptr, [6 x i8] }> <{ ptr addrspace(1) addrspacecast (ptr @"POSY!" to ptr addrspace(1)), [6 x i8] c"\00\00\00\00\01@", ptr @"POSY!", [6 x i8] c"\04\00\07\00\00\00" }>
-@"VELX!" = internal global [28 x i8] zeroinitializer, align 2
+@"VELX!" = internal global [7 x float] zeroinitializer, align 2
 @VELX$descriptor = internal constant <{ ptr addrspace(1), [6 x i8], ptr, [6 x i8] }> <{ ptr addrspace(1) addrspacecast (ptr @"VELX!" to ptr addrspace(1)), [6 x i8] c"\00\00\00\00\01@", ptr @"VELX!", [6 x i8] c"\04\00\07\00\00\00" }>
-@"VELY!" = internal global [28 x i8] zeroinitializer, align 2
+@"VELY!" = internal global [7 x float] zeroinitializer, align 2
 @VELY$descriptor = internal constant <{ ptr addrspace(1), [6 x i8], ptr, [6 x i8] }> <{ ptr addrspace(1) addrspacecast (ptr @"VELY!" to ptr addrspace(1)), [6 x i8] c"\00\00\00\00\01@", ptr @"VELY!", [6 x i8] c"\04\00\07\00\00\00" }>
 @$float7 = internal constant [4 x i8] c"\00\00\80?"
 @$float8 = internal constant [4 x i8] c"\00\00\00A"
 @$float9 = internal constant [4 x i8] c"\00\00\80D"
 
-define internal cc 1000 void @__main() addrspace(1) "llrm-fp-eval"="x87-extended" {
+define internal cc 1000 void @__main() addrspace(1) norecurse "llrm-fp-eval"="x87-extended" {
 b1:
   %0 = call cc 1000 addrspace(1) i32 @"BENCHNBODYSINGLE&"()
   %1 = call cc 1000 addrspace(1) ptr @llrm.qb.B$STI4(i32 %0)
@@ -93,7 +93,7 @@ b5:
   %48 = fpround float %47 to float
   %49 = sub i16 %42, 0
   %50 = getelementptr inbounds float, ptr @"POSX!", i16 %49
-  store float %48, ptr %50, !tbaa !2
+  store float %48, ptr %50, !tbaa !4
   %51 = load i16, ptr %25, !tbaa !2
   %52 = load i16, ptr %25, !tbaa !2
   %53 = mul i16 %52, 5
@@ -104,7 +104,7 @@ b5:
   %57 = fpround float %56 to float
   %58 = sub i16 %51, 0
   %59 = getelementptr inbounds float, ptr @"POSY!", i16 %58
-  store float %57, ptr %59, !tbaa !2
+  store float %57, ptr %59, !tbaa !4
   %60 = load i16, ptr %25, !tbaa !2
   store i16 0, ptr %20, !tbaa !2
   %61 = load i16, ptr %20, !tbaa !2
@@ -112,7 +112,7 @@ b5:
   %63 = fpround float %62 to float
   %64 = sub i16 %60, 0
   %65 = getelementptr inbounds float, ptr @"VELX!", i16 %64
-  store float %63, ptr %65, !tbaa !2
+  store float %63, ptr %65, !tbaa !4
   %66 = load i16, ptr %25, !tbaa !2
   store i16 0, ptr %19, !tbaa !2
   %67 = load i16, ptr %19, !tbaa !2
@@ -120,7 +120,7 @@ b5:
   %69 = fpround float %68 to float
   %70 = sub i16 %66, 0
   %71 = getelementptr inbounds float, ptr @"VELY!", i16 %70
-  store float %69, ptr %71, !tbaa !2
+  store float %69, ptr %71, !tbaa !4
   %72 = load i16, ptr %25, !tbaa !2
   %73 = load i16, ptr %23, !tbaa !2
   %74 = add nsw i16 %72, %73
@@ -234,56 +234,56 @@ b21:
   %112 = load i16, ptr %25, !tbaa !2
   %113 = sub i16 %112, 0
   %114 = getelementptr inbounds float, ptr @"VELX!", i16 %113
-  %115 = load float, ptr %114, !tbaa !2
+  %115 = load float, ptr %114, !tbaa !4
   %116 = load float, ptr %28, !tbaa !2
   %117 = fadd float %115, %116
   %118 = fpround float %117 to float
   %119 = sub i16 %111, 0
   %120 = getelementptr inbounds float, ptr @"VELX!", i16 %119
-  store float %118, ptr %120, !tbaa !2
+  store float %118, ptr %120, !tbaa !4
   %121 = load i16, ptr %25, !tbaa !2
   %122 = load i16, ptr %25, !tbaa !2
   %123 = sub i16 %122, 0
   %124 = getelementptr inbounds float, ptr @"VELY!", i16 %123
-  %125 = load float, ptr %124, !tbaa !2
+  %125 = load float, ptr %124, !tbaa !4
   %126 = load float, ptr %27, !tbaa !2
   %127 = fadd float %125, %126
   %128 = fpround float %127 to float
   %129 = sub i16 %121, 0
   %130 = getelementptr inbounds float, ptr @"VELY!", i16 %129
-  store float %128, ptr %130, !tbaa !2
+  store float %128, ptr %130, !tbaa !4
   %131 = load i16, ptr %25, !tbaa !2
   %132 = load i16, ptr %25, !tbaa !2
   %133 = sub i16 %132, 0
   %134 = getelementptr inbounds float, ptr @"VELX!", i16 %133
-  %135 = load float, ptr %134, !tbaa !2
+  %135 = load float, ptr %134, !tbaa !4
   %136 = load i16, ptr %25, !tbaa !2
   %137 = sub i16 %136, 0
   %138 = getelementptr inbounds float, ptr @"VELX!", i16 %137
-  %139 = load float, ptr %138, !tbaa !2
+  %139 = load float, ptr %138, !tbaa !4
   %140 = load float, ptr @$float8, !tbaa !2
   %141 = fdiv float %139, %140
   %142 = fsub float %135, %141
   %143 = fpround float %142 to float
   %144 = sub i16 %131, 0
   %145 = getelementptr inbounds float, ptr @"VELX!", i16 %144
-  store float %143, ptr %145, !tbaa !2
+  store float %143, ptr %145, !tbaa !4
   %146 = load i16, ptr %25, !tbaa !2
   %147 = load i16, ptr %25, !tbaa !2
   %148 = sub i16 %147, 0
   %149 = getelementptr inbounds float, ptr @"VELY!", i16 %148
-  %150 = load float, ptr %149, !tbaa !2
+  %150 = load float, ptr %149, !tbaa !4
   %151 = load i16, ptr %25, !tbaa !2
   %152 = sub i16 %151, 0
   %153 = getelementptr inbounds float, ptr @"VELY!", i16 %152
-  %154 = load float, ptr %153, !tbaa !2
+  %154 = load float, ptr %153, !tbaa !4
   %155 = load float, ptr @$float8, !tbaa !2
   %156 = fdiv float %154, %155
   %157 = fsub float %150, %156
   %158 = fpround float %157 to float
   %159 = sub i16 %146, 0
   %160 = getelementptr inbounds float, ptr @"VELY!", i16 %159
-  store float %158, ptr %160, !tbaa !2
+  store float %158, ptr %160, !tbaa !4
   %161 = load i16, ptr %25, !tbaa !2
   %162 = load i16, ptr %14, !tbaa !2
   %163 = add nsw i16 %161, %162
@@ -294,22 +294,22 @@ b22:
   %164 = load i16, ptr %11, !tbaa !2
   %165 = sub i16 %164, 0
   %166 = getelementptr inbounds float, ptr @"POSX!", i16 %165
-  %167 = load float, ptr %166, !tbaa !2
+  %167 = load float, ptr %166, !tbaa !4
   %168 = load i16, ptr %25, !tbaa !2
   %169 = sub i16 %168, 0
   %170 = getelementptr inbounds float, ptr @"POSX!", i16 %169
-  %171 = load float, ptr %170, !tbaa !2
+  %171 = load float, ptr %170, !tbaa !4
   %172 = fsub float %167, %171
   %173 = fpround float %172 to float
   store float %173, ptr %32, !tbaa !2
   %174 = load i16, ptr %11, !tbaa !2
   %175 = sub i16 %174, 0
   %176 = getelementptr inbounds float, ptr @"POSY!", i16 %175
-  %177 = load float, ptr %176, !tbaa !2
+  %177 = load float, ptr %176, !tbaa !4
   %178 = load i16, ptr %25, !tbaa !2
   %179 = sub i16 %178, 0
   %180 = getelementptr inbounds float, ptr @"POSY!", i16 %179
-  %181 = load float, ptr %180, !tbaa !2
+  %181 = load float, ptr %180, !tbaa !4
   %182 = fsub float %177, %181
   %183 = fpround float %182 to float
   store float %183, ptr %31, !tbaa !2
@@ -379,30 +379,30 @@ b28:
   %224 = load i16, ptr %25, !tbaa !2
   %225 = sub i16 %224, 0
   %226 = getelementptr inbounds float, ptr @"POSX!", i16 %225
-  %227 = load float, ptr %226, !tbaa !2
+  %227 = load float, ptr %226, !tbaa !4
   %228 = load i16, ptr %25, !tbaa !2
   %229 = sub i16 %228, 0
   %230 = getelementptr inbounds float, ptr @"VELX!", i16 %229
-  %231 = load float, ptr %230, !tbaa !2
+  %231 = load float, ptr %230, !tbaa !4
   %232 = fadd float %227, %231
   %233 = fpround float %232 to float
   %234 = sub i16 %223, 0
   %235 = getelementptr inbounds float, ptr @"POSX!", i16 %234
-  store float %233, ptr %235, !tbaa !2
+  store float %233, ptr %235, !tbaa !4
   %236 = load i16, ptr %25, !tbaa !2
   %237 = load i16, ptr %25, !tbaa !2
   %238 = sub i16 %237, 0
   %239 = getelementptr inbounds float, ptr @"POSY!", i16 %238
-  %240 = load float, ptr %239, !tbaa !2
+  %240 = load float, ptr %239, !tbaa !4
   %241 = load i16, ptr %25, !tbaa !2
   %242 = sub i16 %241, 0
   %243 = getelementptr inbounds float, ptr @"VELY!", i16 %242
-  %244 = load float, ptr %243, !tbaa !2
+  %244 = load float, ptr %243, !tbaa !4
   %245 = fadd float %240, %244
   %246 = fpround float %245 to float
   %247 = sub i16 %236, 0
   %248 = getelementptr inbounds float, ptr @"POSY!", i16 %247
-  store float %246, ptr %248, !tbaa !2
+  store float %246, ptr %248, !tbaa !4
   %249 = load i16, ptr %25, !tbaa !2
   %250 = load i16, ptr %7, !tbaa !2
   %251 = add nsw i16 %249, %250
@@ -440,11 +440,11 @@ b33:
   %266 = load i16, ptr %25, !tbaa !2
   %267 = sub i16 %266, 0
   %268 = getelementptr inbounds float, ptr @"POSX!", i16 %267
-  %269 = load float, ptr %268, !tbaa !2
+  %269 = load float, ptr %268, !tbaa !4
   %270 = load i16, ptr %25, !tbaa !2
   %271 = sub i16 %270, 0
   %272 = getelementptr inbounds float, ptr @"POSY!", i16 %271
-  %273 = load float, ptr %272, !tbaa !2
+  %273 = load float, ptr %272, !tbaa !4
   store i16 3, ptr %3, !tbaa !2
   %274 = load i16, ptr %3, !tbaa !2
   %275 = sitofp i16 %274 to float
@@ -453,7 +453,7 @@ b33:
   %278 = load i16, ptr %25, !tbaa !2
   %279 = sub i16 %278, 0
   %280 = getelementptr inbounds float, ptr @"VELX!", i16 %279
-  %281 = load float, ptr %280, !tbaa !2
+  %281 = load float, ptr %280, !tbaa !4
   store i16 5, ptr %2, !tbaa !2
   %282 = load i16, ptr %2, !tbaa !2
   %283 = sitofp i16 %282 to float
@@ -462,7 +462,7 @@ b33:
   %286 = load i16, ptr %25, !tbaa !2
   %287 = sub i16 %286, 0
   %288 = getelementptr inbounds float, ptr @"VELY!", i16 %287
-  %289 = load float, ptr %288, !tbaa !2
+  %289 = load float, ptr %288, !tbaa !4
   store i16 7, ptr %1, !tbaa !2
   %290 = load i16, ptr %1, !tbaa !2
   %291 = sitofp i16 %290 to float
@@ -505,7 +505,13 @@ declare cc 1000 void @llrm.qb.B$CEND() addrspace(1)
 declare i32 @llvm.lrint.i32.f32(float) nocallback nofree nosync nounwind speculatable willreturn memory(none)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}

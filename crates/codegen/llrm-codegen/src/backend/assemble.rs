@@ -89,7 +89,7 @@ use crate::backend::isel::{self, Selected, Unselected};
 use crate::backend::reads;
 use crate::backend::shadow::{self, Selector};
 use crate::backend::target::Segments;
-use crate::backend::{addressvalues, combiner, constrain, executed, frame, globals, jumps, masm, returnsplit, select};
+use crate::backend::{combiner, constrain, executed, frame, framed, globals, masm, select};
 use crate::flow;
 use crate::model::ir::{Addr, AddressRef, Loc, Semantics, Space};
 use crate::model::lir::LirBody;
@@ -223,13 +223,15 @@ struct Left {
 type Memo<T, K = crate::backend::reuse::Key> = crate::backend::reuse::Memo<(T, Left), reads::Read, K>;
 
 /// What a compile's builds take from each other: a function machined, its
-/// selection, which most trials of the machine phases leave as it was, and what
-/// the phases made of a selection, which most trials of the IR make again.
+/// selection, which most trials of the machine phases leave as it was, what the
+/// phases made of a selection, which most trials of the IR make again, and what
+/// follows from a function machined: its frame and its bytes.
 #[derive(Default)]
 struct Memos {
     machined: Memo<Machined>,
     staged: Memo<Staged>,
     routed: Memo<Routed, Route>,
+    framed: framed::Frames,
     encodings: crate::backend::objbuild::Encodings,
 }
 
@@ -458,8 +460,9 @@ pub fn assembled_by(
     }
     let (facts, order) = calleefacts::CalleeFacts::of_binding(module, binds_local);
     let facts = facts.aligning_every_call(cpu.aligned_calls);
-    let keys = MEMO
-        .with(|memo| memo.borrow().is_some())
+    let memos = MEMO.with(|memo| memo.borrow().clone());
+    let keys = memos
+        .is_some()
         .then(
             || Keys {
                 texts: crate::backend::reuse::Texts::numbered(module),
@@ -627,13 +630,6 @@ pub fn assembled_by(
                     registers,
                     ..
                 } = done.swap_remove(&id).expect("every function with a body was machined");
-                let body = timed("masm cleaned returns", || {
-                    masm::cleaned_returns(
-                        &addressvalues::converted(&body),
-                        popped,
-                        arch.return_address_bytes(isel::far(global).map_err(unselected)?),
-                    )
-                })?;
                 let mut callees = IndexMap::default();
                 shared_registers.get_or_insert(registers.clone());
                 for (at, callee) in &calls {
@@ -764,55 +760,17 @@ pub fn assembled_by(
                         || function.personality.is_some(),
                     registers,
                 };
-                // Copies of returns and split tails only make code better: -O0
-                // has neither.
-                let procedure = if !cpu.optimized {
-                    let procedure =
-                        masm::Procedure { body: LirBody { unwrapped: true, ..procedure.body }, ..procedure };
-                    if let Some(why) = masm::realign_refusal(&procedure) {
-                        return Err(why);
-                    }
-                    masm::realigned(procedure)
-                } else {
-                    let procedure = timed("lir split returns", || returnsplit::split(procedure));
-                    // Asked only by a tail a copy could save a jump for.
-                    let (overhead, unprintable) = (std::cell::OnceCell::new(), std::cell::RefCell::new(None));
-                    let overhead = || {
-                        *overhead.get_or_init(|| {
-                            timed("masm return overhead", || masm::return_overhead_bytes(&procedure)).map_or_else(
-                                |error| {
-                                    *unprintable.borrow_mut() = Some(error.to_string());
-                                    0
-                                },
-                                |bytes| bytes as i64,
-                            )
-                        })
-                    };
-                    let body = timed("lir duplicated returns", || {
-                        jumps::duplicated_returns(jumps::threaded_late(&procedure.body), &overhead)
-                    });
-                    if let Some(error) = unprintable.take() {
-                        return Err(error);
-                    }
-                    let procedure = masm::Procedure { body, ..procedure };
-                    if let Some(why) = masm::realign_refusal(&procedure) {
-                        return Err(why);
-                    }
-                    let procedure = masm::exits_inserted(masm::saved_first(procedure));
-                    let procedure = if procedure.body.frame_exit.is_some() {
-                        let body = jumps::tails_merged_after_exits(
-                            procedure.body.clone(),
-                            cpu.size,
-                            Some(&calls),
-                            cpu.tail_merge_pin_faithful,
-                        )
-                        .map_err(|error| error.to_string())?;
-                        masm::Procedure { body, ..procedure }
-                    } else {
-                        procedure
-                    };
-                    masm::tail_calls_folded(procedure)
-                };
+                let procedure = framed::framed(
+                    framed::Unframed {
+                        procedure,
+                        popped,
+                        return_address: arch.return_address_bytes(isel::far(global).map_err(unselected)?),
+                        calls,
+                        settings: keys.as_ref().map(|keys| keys.settings.clone()).unwrap_or_default(),
+                    },
+                    cpu,
+                    memos.as_deref().map(|memos| &memos.framed),
+                )?;
                 procedures.push(procedure);
             }
             _ => {}
@@ -923,13 +881,14 @@ pub fn assembled_by(
     }
     // A routine whose address code takes is as much an external as one it
     // calls.
+    let addressed = addressed_in_code(module);
     for (at, global) in module.globals.iter().enumerate() {
         let (GlobalKind::Function(function), Some(name)) =
             (&global.kind, names.get(&(globals::space(module, GlobalId(at as u32)), at as i64)))
         else {
             continue;
         };
-        if function.is_declaration() && addressed_in_code(module, GlobalId(at as u32)) {
+        if function.is_declaration() && addressed.contains(&GlobalId(at as u32)) {
             referenced.entry(name.clone()).or_insert(isel::far(global).unwrap_or(true));
         }
     }
@@ -1015,56 +974,41 @@ pub fn assembled_by(
     })
 }
 
-/// Whether a function body of `module` takes `global`'s address: names it as an
-/// operand other than a call's callee.
-fn addressed_in_code(
-    module: &Module,
-    global: GlobalId,
-) -> bool {
+#[cfg(test)]
+thread_local! {
+    /// The bodies [`addressed_in_code`] read.
+    pub(crate) static BODIES_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The globals whose address a function body of `module` takes: those an
+/// operand other than a call's callee names.
+fn addressed_in_code(module: &Module) -> BTreeSet<GlobalId> {
     use llrm_mir::module::Operand;
     use llrm_mir::{ConstantKind, Opcode};
-    module
-        .globals
-        .iter()
-        .filter_map(|one| one.function())
-        .filter(|one| !one.is_declaration())
-        .any(
-            |function| {
-                function
-                    .layout()
-                    .iter()
-                    .any(
-                        |&block| {
-                            function
-                                .iter_block(block)
-                                .any(
-                                    |inst| {
-                                        let instruction = function.instruction(inst);
-                                        // A call's callee is its last operand
-                                        // (an invoke's, before its two
-                                        // targets).
-                                        let callee_at = match instruction.opcode {
-                                            Opcode::Call(_) => instruction.operands.len().checked_sub(1),
-                                            Opcode::Invoke(_) => instruction.operands.len().checked_sub(3),
-                                            _ => None,
-                                        };
-                                        instruction
-                                            .operands
-                                            .iter()
-                                            .enumerate()
-                                            .any(
-                                                |(at, operand)| Some(at) != callee_at
-                                                    && matches!(
-                                                        operand,
-                                                        Operand::Constant(id) if matches!(module.context.get(*id).kind, ConstantKind::Global(g) if g == global)
-                                                    ),
-                                            )
-                                    },
-                                )
-                        },
-                    )
-            },
-        )
+    let mut found = BTreeSet::new();
+    for (_, _, function) in module.functions().filter(|(_, _, one)| !one.is_declaration()) {
+        #[cfg(test)]
+        BODIES_READ.with(|read| read.set(read.get() + 1));
+        for (_, inst) in function.walk() {
+            let instruction = function.instruction(inst);
+            // A call's callee is its last operand (an invoke's, before its two
+            // targets).
+            let callee_at = match instruction.opcode {
+                Opcode::Call(_) => instruction.operands.len().checked_sub(1),
+                Opcode::Invoke(_) => instruction.operands.len().checked_sub(3),
+                _ => None,
+            };
+            for (at, operand) in instruction.operands.iter().enumerate() {
+                if Some(at) != callee_at
+                    && let Operand::Constant(id) = operand
+                    && let ConstantKind::Global(global) = module.context.get(*id).kind
+                {
+                    found.insert(global);
+                }
+            }
+        }
+    }
+    found
 }
 
 /// What the machine a frontend compiles for is: its processor, its segment
@@ -1981,6 +1925,29 @@ fn landed_last(
     let at = pad.at;
     blocks.push(pad);
     Ok((body.with_blocks(blocks), at))
+}
+
+#[cfg(test)]
+mod addressed_tests {
+    use super::BODIES_READ;
+    use crate::backend::reuse_tests::text;
+
+    /// Each function a module declares walked every body again for its address:
+    /// 1.8% of a large module's -Os compile.
+    #[test]
+    fn a_body_is_read_once_however_many_functions_are_declared() {
+        let read = |declared: usize| {
+            let declarations: String = (0..declared).map(|at| format!("declare void @d{at}()\n")).collect();
+            let bodies = "define void @f() {\n  ret void\n}\ndefine void @g() {\n  ret void\n}\n";
+            let module =
+                crate::testing::module(&format!("target datalayout = \"@m16-datalayout@\"\n{declarations}{bodies}"))
+                    .expect("parses");
+            let before = BODIES_READ.with(std::cell::Cell::get);
+            text(&module);
+            BODIES_READ.with(std::cell::Cell::get) - before
+        };
+        assert_eq!([read(1), read(40)], [2, 2]);
+    }
 }
 
 #[cfg(test)]

@@ -195,6 +195,8 @@ pub struct Run<'a> {
     /// loop-simplify and LCSSA change nothing (the pin's pass gets both from
     /// the analysis manager).
     pub cached: Option<(std::rc::Rc<DomTree>, std::rc::Rc<LoopInfo>)>,
+    /// Those of the function the pass leaves, where it kept them right.
+    pub updated: Option<(std::rc::Rc<DomTree>, std::rc::Rc<LoopInfo>)>,
 }
 
 /// `TransformationMode`.
@@ -1169,10 +1171,16 @@ fn should_full_unroll(
         // UNROLL-NEST-TRIAL takes the loops with a subloop by the pin's
         // threshold; an innermost loop is held to the analyzed cost by the
         // target's size bar
-        let bar = if speed_innermost(run, lp) { run.tti.unroll_trial_at_size() } else { Some(limit) };
+        let bar = if speed_innermost(run, lp) {
+            run.tti.unroll_trial_at_size()
+        } else {
+            (!refuses_nest(run, lp)).then_some(limit)
+        };
         let held = trial_size(run, se, analyzed, lp, eph, full_unroll_trip_count, unrolled_size, up);
-        if bar.is_some_and(|bar| held < u64::from(bar)) {
+        let name = function_name(run).unwrap_or_default();
+        if bar.is_some_and(|bar| held < u64::from(bar)) && !left_out(run, lp) {
             why(run, lp, "trial unroll");
+            trial::note_taken(name, lp.get_header(), held, !lp.is_innermost());
             return Some(full_unroll_trip_count);
         }
     }
@@ -1243,9 +1251,44 @@ fn should_full_unroll(
             return (pays && !held).then_some(full_unroll_trip_count);
         }
     }
+    if trial::active().is_some() && left_out(run, lp) {
+        mark_left_out(run, lp);
+        return None;
+    }
     let held = trial_size(run, se, analyzed, lp, eph, full_unroll_trip_count, unrolled_size, up);
     note_for_trial(run, lp, held);
     None
+}
+
+/// The option of a loop that a trial leaves out in `function`.
+fn left_out_option(function: &str) -> String {
+    format!("llrm.loop.unroll.trial.out.{function}")
+}
+
+/// Whether the trial running leaves `lp` out: it is listed, or an earlier pass
+/// marked it in this function.
+fn left_out(
+    run: &Run,
+    lp: Loop,
+) -> bool {
+    let name = function_name(run).unwrap_or_default();
+    trial::left_out(name, lp.get_header()) || LoopOptions::of(run, lp).find(&left_out_option(name)).is_some()
+}
+
+/// Marks a loop the trial leaves out by its ID, which stays with it where a
+/// pass gives it another header (spill_store_order: `%0`, then `%for.end`). The
+/// mark names the function: a copy inlined elsewhere is another loop, which
+/// may fold there (stack_arrays_copy).
+fn mark_left_out(
+    run: &mut Run,
+    lp: Loop,
+) {
+    let mark = left_out_option(function_name(run).unwrap_or_default());
+    let latch = lp.get_loop_latch(run.function).and_then(|latch| run.function.terminator(latch));
+    if let Some(branch) = latch {
+        let mark = [(mark.as_str(), Vec::new())];
+        crate::loopvectorizeskeleton::add_loop_options(run.declared, run.metadata, run.function, branch, mark);
+    }
 }
 
 /// Whether the copies of `lp` cost no more than the rolled loop: by size, or
@@ -1327,6 +1370,15 @@ fn speed_innermost(
     lp: Loop,
 ) -> bool {
     nest_trial(run) && lp.is_innermost() && run.tti.unroll_trial_by_analyzed_cost()
+}
+
+/// Whether the trial running leaves `lp` out because it still holds a loop. A
+/// target of UNROLL-NEST-O1 states a second bar for those instead.
+fn refuses_nest(
+    run: &Run,
+    lp: Loop,
+) -> bool {
+    !lp.is_innermost() && !run.tti.unroll_trial_nests_at_o1() && trial::nests_refused()
 }
 
 /// Whether `lp` is a loop with a subloop at -O1 of a target that runs
@@ -1436,6 +1488,11 @@ fn analyzed_trial_size(
     }
 }
 
+/// The name of the function the pass runs on.
+fn function_name<'r>(run: &'r Run<'_>) -> Option<&'r str> {
+    run.this.and_then(|this| run.globals[this.0 as usize].name.as_deref())
+}
+
 /// DEVIATE UNROLL-TRIAL: a loop the walk refused is noted for the trial that
 /// follows it.
 fn note_for_trial(
@@ -1461,11 +1518,11 @@ fn note_for_trial(
         run.tti.unroll_trial_threshold()
     };
     if trial::active().is_none()
-        && let (Some(limit), Some(this)) = (threshold, run.this)
+        && let Some(limit) = threshold
         && unrolled_size < u64::from(limit)
-        && let Some(name) = run.globals[this.0 as usize].name.as_deref()
+        && let Some(name) = function_name(run)
     {
-        trial::note(name, unrolled_size);
+        trial::note(name, lp.get_header(), unrolled_size, !lp.is_innermost());
         if !lp.is_innermost() {
             trial::note_nested(name);
         }
@@ -2819,9 +2876,7 @@ pub fn unroll_loops(run: &mut Run) -> bool {
     // the loops are visited in the reverse of
     // `getLoopsInReverseSiblingPreorder`, each loop after the loops it
     // holds.
-    let mut work: Vec<BlockId> =
-        analyzed.loops.get_loops_in_reverse_sibling_preorder().iter().rev().map(|one| one.get_header()).collect();
-    crate::loopfilter::retain(&mut work);
+    let work = crate::loopfilter::headers(&analyzed.loops);
     let mut work: std::collections::VecDeque<BlockId> = work.into();
     // `LoopFullUnrollPass` hands `addSiblingLoops` every sibling the unroll
     // left that was not there before, the unrolled loop's own first iteration
@@ -2829,6 +2884,8 @@ pub fn unroll_loops(run: &mut Run) -> bool {
     let mut revisited: Vec<BlockId> = Vec::new();
     let mut parents: Vec<BlockId> = Vec::new();
     let mut changed = simplified || closed;
+    // Whether the nest is as an analysis finds it, its blocks in that order.
+    let mut as_found = true;
     if changed {
         run.scev = ScalarEvolution::new();
     }
@@ -2965,7 +3022,9 @@ pub fn unroll_loops(run: &mut Run) -> bool {
                 assert!(*analyzed.tree == DomTree::of(run.function), "the unroll's updates left the tree different");
             }
             if is_still_a_loop(run, header, &after) {
-                if !followed_nest(run, &mut analyzed, header, &body, capacity, merged) {
+                if followed_nest(run, &mut analyzed, header, &body, capacity, merged) {
+                    as_found = false;
+                } else {
                     analyzed.loops = LoopInfo::analyze(run.function, || &*analyzed.tree).into();
                     llrm_mir::counts::bump(llrm_mir::counts::Event::LoopAnalyses);
                 }
@@ -2990,6 +3049,8 @@ pub fn unroll_loops(run: &mut Run) -> bool {
                 simplify_ivs_and_load_cse(run, &fresh, header);
                 simplify_loop_after_unroll(run, Some(&fresh.loops), &after);
             } else {
+                let gone = analyzed.loops.get_loop_for(header).expect("the loop unrolled").id();
+                std::rc::Rc::make_mut(&mut analyzed.loops).erase(gone);
                 simplify_loop_after_unroll(run, None, &after);
             }
             continue;
@@ -3028,7 +3089,8 @@ pub fn unroll_loops(run: &mut Run) -> bool {
         let mut fresh: Vec<BlockId> =
             siblings_of(&analyzed.loops).into_iter().filter(|one| !old.contains(one)).collect();
         fresh.reverse();
-        if !run.options.target_unrolling && run.revisit {
+        // DEVIATE UNROLL-TRIAL: a trial unrolls a whole nest in one run.
+        if !fresh.is_empty() && !run.options.target_unrolling && (run.revisit || trial::active().is_some()) {
             for &one in &fresh {
                 work.push_front(one);
             }
@@ -3037,8 +3099,13 @@ pub fn unroll_loops(run: &mut Run) -> bool {
     }
     let emptied = std::mem::take(&mut run.emptied);
     run.function.erase_blocks(&emptied).expect("blocks merged away are empty and unnamed");
-    if changed {
-        analyzed = Analyzed::of(run);
+    if llrm_support::env_flag!("LLRM_CHECK_DOMTREE_MEMO") {
+        let tree = DomTree::of(run.function);
+        assert!(*analyzed.tree == tree, "the unroll left another tree");
+        assert!(
+            analyzed.loops.equivalent(&LoopInfo::analyze(run.function, || &tree), run.function),
+            "the unroll left another nest"
+        );
     }
     let mut created: Vec<BlockId> = analyzed
         .loops
@@ -3070,6 +3137,7 @@ pub fn unroll_loops(run: &mut Run) -> bool {
         run.decided.insert(*header);
     }
     run.created = created;
+    run.updated = as_found.then_some((analyzed.tree, analyzed.loops));
     changed
 }
 
@@ -3135,12 +3203,12 @@ impl FunctionPass for LoopFullUnroll {
             peeled: Default::default(),
             finished: IdSet::new(),
             created: Vec::new(),
-            // DEVIATE UNROLL-TRIAL: a trial unrolls a whole nest in one run.
-            revisit: self.revisit || crate::trial::active().is_some(),
+            revisit: self.revisit,
             decided: self.decided.borrow().iter().copied().collect(),
             first: Default::default(),
             scev: held.take(),
             cached: Some(cached),
+            updated: None,
             options: Options {
                 opt_level: self.opt_level,
                 opt_size: self.opt_size,
@@ -3157,7 +3225,15 @@ impl FunctionPass for LoopFullUnroll {
         *self.created.borrow_mut() = std::mem::take(&mut run.created);
         *self.decided.borrow_mut() = run.decided.iter().collect();
         if changed {
-            PreservedAnalyses::none()
+            let mut kept = PreservedAnalyses::none();
+            if let Some((tree, loops)) = run.updated.take() {
+                analyses.replace::<llrm_mir::passes::Dominators>(unit.function, std::rc::Rc::unwrap_or_clone(tree));
+                analyses.replace::<llrm_mir::passes::Loops>(unit.function, std::rc::Rc::unwrap_or_clone(loops));
+                kept = kept
+                    .preserve_updated::<llrm_mir::passes::Dominators>()
+                    .preserve_updated::<llrm_mir::passes::Loops>();
+            }
+            kept
         } else {
             held.put(std::mem::replace(&mut run.scev, ScalarEvolution::placeholder()));
             PreservedAnalyses::all()
@@ -3237,6 +3313,7 @@ pub(crate) fn unroll_function_hiding(
         first: Default::default(),
         scev: ScalarEvolution::new(),
         cached: None,
+        updated: None,
     };
     let unrolled = unroll_loops(&mut run);
     declared.place(module)?;

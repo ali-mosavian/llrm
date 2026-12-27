@@ -748,8 +748,10 @@ pub enum InvariantSink {
     /// Every value the loop never reads, as the pin.
     Always,
     /// Those chains that keep no operand live across the loop, or leave
-    /// fewer values live.
-    Guarded,
+    /// fewer values live; with `ties`, as many too.
+    Guarded {
+        ties: bool,
+    },
     Never,
 }
 
@@ -1280,15 +1282,6 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LSR-OUTER-SIZE: whether `reduces_outer_multiply` also holds at
-    /// -Os. A multiply that is a runtime call costs its setup and the routine's
-    /// bytes at each use; the counter stepped by the multiplier costs one add
-    /// and a cell pair. false: the pin's, which leaves a loop with a subloop
-    /// alone.
-    fn reduces_outer_multiply_at_size(&self) -> bool {
-        false
-    }
-
     /// `getJumpConditionMergingParams`: the budget for keeping the compares
     /// of a branch on `a && b` or `a || b` one condition. Split always, where
     /// the target says nothing.
@@ -1538,14 +1531,6 @@ pub trait Tti {
     /// 0: the pin's threshold alone.
     fn speed_inline_milliclocks_per_byte(&self) -> i64 {
         0
-    }
-
-    /// Whether a speed caller's inline that gives a loop of the callee a
-    /// constant trip count is exempt from the byte rate: the copy unrolls
-    /// and folds, which the call's latency does not show. No pin
-    /// counterpart (the pin's InlineCost only adds `LoopPenalty` per loop).
-    fn inline_hints_known_loop_bound(&self) -> bool {
-        false
     }
 
     /// DEVIATE OB1 (`unrollbound.rs`): the most trips the unroller takes from
@@ -2286,7 +2271,7 @@ pub trait Tti {
         None
     }
 
-    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-01-14): whether the
+    /// DEVIATE Z80-UNROLL-SPEED-TRIAL (owner z80, exit 2027-03-25): whether the
     /// driver compiles the module again under unroll variants at -O2 and
     /// -O3 (`llrm_transforms::trial::SpeedUnroll`), so the pass notes which of
     /// its decisions a variant would change.
@@ -2617,6 +2602,16 @@ pub trait Tti {
         false
     }
 
+    /// DEVIATE LFTR-SPARE (owner 6502, exit 2027-03-13): an exit test already
+    /// `==` or `!=` moves off a counter nothing else reads to another counter
+    /// of the loop, and the first dies. The pin leaves such a test.
+    fn lftr_spares_a_counter(
+        &self,
+        _for_size: bool,
+    ) -> bool {
+        false
+    }
+
     /// DEVIATE LSR-COND-STEP: extra `add_rec_cost` of an addrec register rated
     /// for an address use that does not run every trip. The pin charges a
     /// register one step however often its uses run; here the step is paid
@@ -2639,7 +2634,8 @@ pub trait Tti {
     /// llvm-mos's `TargetTransformInfo::allowIllegalIntegerIV` (not in the
     /// pin): a loop counter of a width the datalayout does not hold is
     /// still a counter `IndVarSimplify` may rewrite the exit test on
-    /// (`findLoopCounter`'s `isLegalInteger` check is skipped).
+    /// (`findLoopCounter`'s `isLegalInteger` check is skipped). The users of
+    /// its extensions are simplified first, while the test bounds it.
     /// [llvm-mos](https://github.com/llvm-mos/llvm-mos/blob/a40207a371b6/llvm/lib/Target/MOS/MOSTargetTransformInfo.h#L47)
     fn allow_illegal_integer_iv(&self) -> bool {
         false
@@ -2847,7 +2843,8 @@ pub trait Tti {
     /// (`lsr_generate`). False: `getExactSDiv`'s no-overflow check alone,
     /// as the pin has it. Shared, decided by oversight: arm64, 6502, z80
     /// and the x86 family (pending w9's A/B: its override to the pin hangs
-    /// on it) inherit true; wasm and m68k (odd half only) opt out. Exit:
+    /// on it) inherit true; wasm, m68k (odd half only) and z80 (even half
+    /// only) opt out. Exit:
     /// this default flips to the pin's (false) unless an inheriting target
     /// carries its own row. Measured 2026-12-24, each half off against on
     /// (`tests/run/c` and `bench`). LG1: 6502 -Os +42 B, -O2 +38 B; arm64 +8,
@@ -3864,7 +3861,7 @@ pub trait Tti {
     /// How `IndVarSimplify` runs `sinkUnusedInvariants`. The pin runs it
     /// whole on every target and for either goal; z80 opts out (DEVIATE
     /// SINKINV-Z80), x86-m16 guards it where bytes rank first (DEVIATE
-    /// SINKINV-M16).
+    /// SINKINV-M16), and the 6502 too (DEVIATE SINKINV-6502).
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/Scalar/IndVarSimplify.cpp)
     fn invariant_sink(
         &self,
@@ -3911,13 +3908,10 @@ pub trait Tti {
     /// on every target (`foldICmpDivConstant`). DEVIATE ICMPDIV-1 (owner 6502,
     /// exit 2027-03-13, measured 2026-12-24 in deviation-card-6502-2026-12-24):
     /// where a divide is a library call, the fold keeps the dividend live
-    /// across it beside the quotient the loop carries. Measured 2026-12-01
-    /// against the pin's value by a switch (81 programs, 6502 product link,
-    /// llc 0d2de4a353): only idioms differs; the pin is 7 B smaller at
-    /// -O1/-Os (bytes decide, so the pin wins there) and slower by
-    /// 24, 2,533 and 102,733 clk at -O1, -O2, -Os: at -O2 the deviation wins
-    /// on clocks + 3 B by about 2,500. Exit: the fold is level-gated to the
-    /// pin's at -O1/-Os, or the pin ties idioms at -O1.
+    /// across it beside the quotient the loop carries. Measured 2026-12-26
+    /// against the pin's value, 6502, 169 programs and 81 kernels: k_itoa is
+    /// 13 to 17 B larger with the pin's, idioms 4 to 7 B smaller, no other
+    /// changes. Exit: the pin's value no larger on k_itoa.
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp#L2857)
     fn keeps_icmp_of_shared_division(&self) -> bool {
         false
@@ -3982,14 +3976,13 @@ pub trait Tti {
         false
     }
 
-    /// DEVIATE LU15 (owner z80, exit 2027-01-14: a baseline that prices the
+    /// DEVIATE LU15 (owner z80, exit 2027-03-25: a baseline that prices the
     /// loop as written): with `should_drop_lsr_solution_if_less_profitable`,
     /// a loop that has an address use keeps LSR's solution. The baseline
     /// rates every address as one pointer register, so a solution that adds
     /// the pointer beside a count always looks worse, and dropping it keeps
     /// `base + i` (strlen: +17 B, a frame). The pin has no drop here.
-    /// Renewed 2026-12-15 on strlen +17 B and a frame without the drop (figure
-    /// undated in the marker); re-measure by 2027-01-07, owner z80.
+    /// Renewed 2026-12-25 on row Z80-LSR-1 (above-main-rows.md).
     fn lsr_dropped_solution_spares_addresses(&self) -> bool {
         false
     }

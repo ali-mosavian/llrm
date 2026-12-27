@@ -7,8 +7,8 @@
 //! (`LPMUpdater::addSiblingLoops`) and the passes after it run on those loops
 //! alone. Ours are whole-function passes, so a slot that wants only some loops
 //! sets a scope: [`only`] names the headers, and each pass drops the loops
-//! outside them from the list it walks with [`retain`]. Without a scope every
-//! loop is visited, as before.
+//! outside them: [`headers`] lists the rest. Without a scope every loop is
+//! visited.
 //!
 //! # Example
 //! After a full unroll made the loops headed by `b7` and `b9`, the slot runs
@@ -22,6 +22,7 @@ use std::cell::RefCell;
 
 use llrm_analysis::cfg;
 use llrm_analysis::graph::loops::Loop;
+use llrm_mir::loopinfo::LoopInfo;
 use llrm_mir::module::BlockId;
 
 thread_local! {
@@ -95,13 +96,44 @@ pub fn take_unswitched() -> (bool, Vec<BlockId>) {
     UNSWITCHED.with(|noted| std::mem::take(&mut *noted.borrow_mut()))
 }
 
-/// `headers` less the loops outside the scope; all of them without one.
-pub fn retain(headers: &mut Vec<BlockId>) {
-    ONLY.with(|only| {
-        if let Some(only) = only.borrow().as_ref() {
-            headers.retain(|header| only.contains(header));
+/// The headers of the loops to visit, in the order the loop pass manager pops
+/// them ([`LoopInfo::get_loops_in_visit_order`]): those of the scope, or all
+/// without one.
+pub fn headers(loops: &LoopInfo) -> Vec<BlockId> {
+    in_scope(loops, LoopInfo::get_loops_in_visit_order)
+}
+
+/// [`headers`], each loop before the loops it holds.
+pub fn headers_in_preorder(loops: &LoopInfo) -> Vec<BlockId> {
+    in_scope(loops, LoopInfo::get_loops_in_preorder)
+}
+
+/// The headers `every` lists that are in the scope. A scope of one loop, a run
+/// of the loop pass manager, lists no other: it runs once for each loop of the
+/// function.
+fn in_scope(
+    loops: &LoopInfo,
+    every: impl for<'a> FnOnce(&'a LoopInfo) -> Vec<llrm_mir::loopinfo::Loop<'a>>,
+) -> Vec<BlockId> {
+    ONLY.with(|only| match only.borrow().as_deref() {
+        Some(&[header]) => loops.is_loop_header(header).then_some(header).into_iter().collect(),
+        only => {
+            let every = every(loops);
+            #[cfg(test)]
+            LISTED.with(|listed| listed.set(listed.get() + every.len()));
+            every
+                .iter()
+                .map(|one| one.get_header())
+                .filter(|header| only.is_none_or(|only| only.contains(header)))
+                .collect()
         }
-    });
+    })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The loops listed to find those in a scope.
+    pub(crate) static LISTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The loops of `loops` in the scope; all of them without one.
@@ -113,20 +145,58 @@ pub fn visited(loops: &[Loop]) -> Vec<&Loop> {
 mod tests {
     use super::*;
 
+    /// `count` loops in a row, the odd ones each holding another.
+    fn nest(count: usize) -> LoopInfo {
+        let mut text = String::from("define void @f(i1 %c) {\nentry:\n  br label %a0\n");
+        for at in 0..count {
+            let next = if at + 1 == count { "x".to_owned() } else { format!("a{}", at + 1) };
+            text += &if at % 2 == 0 {
+                format!("\na{at}:\n  br i1 %c, label %a{at}, label %{next}\n")
+            } else {
+                format!(
+                    "\na{at}:\n  br label %b{at}\n\nb{at}:\n  br i1 %c, label %b{at}, label %c{at}\n\n\
+                     c{at}:\n  br i1 %c, label %a{at}, label %{next}\n"
+                )
+            };
+        }
+        let module = llrm_mir::parse::module(&(text + "\nx:\n  ret void\n}\n")).expect("parses");
+        let function = module.functions().next().expect("@f").2;
+        LoopInfo::analyze(function, || llrm_mir::domtree::DomTree::of(function))
+    }
+
     #[test]
     fn a_scope_keeps_its_loops_and_ends_with_its_guard() {
-        let all: Vec<BlockId> = (0..5).map(BlockId).collect();
-        let mut seen = all.clone();
-        retain(&mut seen);
-        assert_eq!(seen, all, "no scope: every loop");
-        {
-            let _scope = only(&[all[1], all[3]]);
-            let mut seen = all.clone();
-            retain(&mut seen);
-            assert_eq!(seen, vec![all[1], all[3]]);
+        let loops = nest(4);
+        let all: Vec<BlockId> = loops.get_loops_in_visit_order().iter().map(|one| one.get_header()).collect();
+        let before: Vec<BlockId> = loops.get_loops_in_preorder().iter().map(|one| one.get_header()).collect();
+        assert_eq!(all.len(), 6);
+        assert_ne!(all, before, "premise: the orders differ");
+        assert_eq!((headers(&loops), headers_in_preorder(&loops)), (all.clone(), before.clone()), "no scope");
+        for some in [&all[1..2], &[all[4], all[1]], &[]] {
+            let _scope = only(some);
+            let kept = |every: &[BlockId]| -> Vec<BlockId> {
+                every.iter().copied().filter(|header| some.contains(header)).collect()
+            };
+            assert_eq!(headers(&loops), kept(&all));
+            assert_eq!(headers_in_preorder(&loops), kept(&before));
         }
-        let mut seen = all.clone();
-        retain(&mut seen);
-        assert_eq!(seen, all, "the guard dropped");
+        let _scope = only(&[BlockId(0)]);
+        assert_eq!(headers(&loops), [], "a block that heads no loop");
+        drop(_scope);
+        assert_eq!(headers(&loops), all, "the guard dropped");
+    }
+
+    /// Each loop pass, run for one loop at a time, listed every loop of the
+    /// function to find its own: a rotation of 128 loops grew by 2.4 where the
+    /// loops doubled.
+    #[test]
+    fn a_run_for_one_loop_lists_no_other() {
+        let loops = nest(64);
+        let listed = LISTED.with(std::cell::Cell::get);
+        for header in headers(&loops) {
+            let _scope = only(&[header]);
+            assert_eq!(headers(&loops), [header]);
+        }
+        assert_eq!(LISTED.with(std::cell::Cell::get) - listed, 96, "listed once, for the function");
     }
 }

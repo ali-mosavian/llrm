@@ -1,6 +1,6 @@
-target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f80:16-n8:16:32-ni:2:3"
+target datalayout = "e-p:16:16-p1:32:16:16:16-p2:16:16-p3:32:16:16:32-p4:32:16:16:16-i32:16-i64:16-f32:16:32-f64:16:64-f80:16-n8:16:32-S16-ni:2:3"
 
-define internal cc 1005 i16 @main() addrspace(1) nearcode "llrm-fp-eval"="x87-extended" {
+define internal cc 1005 i16 @main() addrspace(1) nearcode runtimeframe "llrm-fp-eval"="x87-extended" {
 b1:
   %0 = alloca i16
   %1 = alloca i16
@@ -106,7 +106,7 @@ b15:
   %41 = load i16, ptr %3, !tbaa !2
   %42 = load i16, ptr %1, !tbaa !2
   %43 = icmp ult i16 %41, 64
-  br i1 %43, label %b18, label %b19
+  br i1 %43, label %b19, label %b18, !prof !10
 
 b16:
   %44 = load i16, ptr %1, !tbaa !2
@@ -118,12 +118,12 @@ b17:
   br label %b12
 
 b18:
-  %46 = icmp ult i16 %42, 64
-  br i1 %46, label %b20, label %b21
-
-b19:
   call cc 1005 addrspace(1) void @N$EBND()
   unreachable
+
+b19:
+  %46 = icmp ult i16 %42, 64
+  br i1 %46, label %b20, label %b18, !prof !10
 
 b20:
   %47 = sub i16 %41, 0
@@ -133,10 +133,6 @@ b20:
   %51 = getelementptr inbounds i16, ptr %11, i16 %50
   store i16 7, ptr %51, !tbaa !2
   br label %b16
-
-b21:
-  call cc 1005 addrspace(1) void @N$EBND()
-  unreachable
 }
 
 declare cc 1005 void @N$PI2(i16) addrspace(1) memory(inaccessiblemem: readwrite)
@@ -146,7 +142,13 @@ declare cc 1005 void @N$PN() addrspace(1) memory(inaccessiblemem: readwrite)
 declare cc 1005 void @N$EBND() addrspace(1) noreturn memory(inaccessiblemem: readwrite)
 
 !0 = !{!"llrm hir"}
-!1 = !{!"place", !0, i64 0}
+!1 = !{!"place", !5, i64 0}
 !2 = !{!1, !1, i64 0}
-!3 = !{!"allocation", !0, i64 0}
+!3 = !{!"allocation", !5, i64 0}
 !4 = !{!3, !3, i64 0}
+!5 = !{!"referent", !0, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"absolute", !0, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{!"branch_weights", i32 1, i32 1048575}
+!10 = !{!"branch_weights", i32 1048575, i32 1}

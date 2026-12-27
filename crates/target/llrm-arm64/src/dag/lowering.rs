@@ -128,8 +128,49 @@ fn lower_fp_setcc(
 ) -> SDValue {
     let (lhs, rhs) = (dag.operand(node, 0), dag.operand(node, 1));
     let vt = dag.value_type(node);
-    let (one, zero) = (dag.get_constant(1, vt), dag.get_constant(0, vt));
     let flags = emit_fcmp(dag, lhs, rhs);
+    fp_condition(dag, vt, code, flags)
+}
+
+/// `LowerSETCC` for `STRICT_FSETCC(S)`: the flags of a chained compare
+/// (`emitStrictFPComparison`), whose out chain is the node's. The value and
+/// that chain.
+pub fn strict_fsetcc(
+    dag: &mut SelectionDAG,
+    node: SDValue,
+) -> (SDValue, SDValue) {
+    let operands = [0, 1, 2].map(|at| dag.operand(node, at));
+    let code = cond_of(dag, dag.operand(node, 3));
+    let vt = dag.value_type(node);
+    let compare = if dag.opcode(node) == ISD::StrictFSetCCS { a64::STRICT_FCMPE } else { a64::STRICT_FCMP };
+    let flags = dag.get_node_multi(ISD::Target(compare), &[EVT::I32, EVT::OTHER], &operands);
+    let value = fp_condition(dag, vt, code, SDValue { node: flags.node, res: 0 });
+    (value, SDValue { node: flags.node, res: 1 })
+}
+
+/// `LowerBR_CC`'s `m_CSET`: the inverse of the condition `value` is, and the
+/// flags it reads, looked for under `& 1`, as it is 0 or 1.
+fn cset(
+    dag: &SelectionDAG,
+    mut value: SDValue,
+) -> Option<(u128, SDValue)> {
+    if dag.opcode(value) == ISD::And && dag.constant(dag.operand(value, 1)) == Some(1) {
+        value = dag.operand(value, 0);
+    }
+    let set = dag.opcode(value) == ISD::Target(a64::CSEL)
+        && dag.is_null_constant(dag.operand(value, 0))
+        && dag.constant(dag.operand(value, 1)) == Some(1);
+    set.then(|| Some((dag.constant(dag.operand(value, 2))?, dag.operand(value, 3)))).flatten()
+}
+
+/// The boolean of type `vt` that `code` gives on the `flags` of a compare.
+fn fp_condition(
+    dag: &mut SelectionDAG,
+    vt: EVT,
+    code: CondCode,
+    flags: SDValue,
+) -> SDValue {
+    let (one, zero) = (dag.get_constant(1, vt), dag.get_constant(0, vt));
     match fp_cc(code) {
         (_, None) => {
             let (inverse, _) = fp_cc(code.inverse_float());
@@ -794,6 +835,13 @@ fn lower_br_cc(
     let rhsc = signed_constant(dag, rhs);
     let branch =
         |dag: &mut SelectionDAG, opcode: u16, ops: &[SDValue]| Some(dag.get_node(ISD::Target(opcode), EVT::OTHER, ops));
+    if rhsc == Some(0)
+        && matches!(code, CondCode::SetEq | CondCode::SetNe)
+        && let Some((inverse, flags)) = cset(dag, lhs)
+    {
+        let ccode = cond_const(dag, if code == CondCode::SetNe { inverse ^ 1 } else { inverse });
+        return branch(dag, a64::BRCOND, &[chain, dest, ccode, flags]);
+    }
     if rhsc == Some(0) {
         if code == CondCode::SetEq {
             return optimize_bit_test(dag, lhs, chain, dest, a64::TBZ)

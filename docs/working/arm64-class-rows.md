@@ -63,3 +63,8 @@ The -3.8% at Os includes our -Os trials and the deviations together, so a condit
 
 ## ARM64-BYTE-COSTS: measure by 2026-12-27 (owner arm64)
 Cells: the functions of the 126 units with an `ADRP`+`ADD` global address or a `movz`/`movk` run of a wide constant; per function the bytes `function_bytes` prices against the bytes of the object (`objdump`), ours and the pin's llc on the same IR. A function whose price is under the object's by more than one instruction is a cell. No cell that moves a decision: the deviation is retired.
+
+Measured 2026-12-26 (Os IR of the 126 units, `function_bytes` at the final IR with `byte_costs`, against `nm -S` function sizes of the object; 125 units, 2267 functions, 296764 B of object):
+- 927 functions hold an `adrp` or a `movk`; 167 of them (65 units) are priced under their object by more than one instruction, 3188 B in all. Their `adrp`+`movk` count, at 4 B each, explains 1568 B of it.
+- Over all 927 the price is 257736 B against 207152 B of object: the price is above the object by 24%, not below it.
+- Not tested: whether any of the 167 moves an unroll, inline-growth or call-overhead decision. The deviation stays until it is.

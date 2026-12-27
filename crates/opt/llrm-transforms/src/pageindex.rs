@@ -6,14 +6,19 @@
 //! `p = s + c * trips`. On a target whose indexed load adds an index of `n`
 //! bits to a base (`Machine::index_register_bits`), the sum is cheaper kept in
 //! two parts: an index `i` that steps by `c`, and a base that moves by `2^n`
-//! where the index wraps. The loop's pointers share the one index.
+//! where the index wraps. The loop's pointers share the one index. `c` is
+//! positive or negative: a pointer that walks down moves its base down a page
+//! where the index borrows.
 //!
 //! The pass rewrites the loops of one latch and one way in whose pointers are
 //! used only as the address of a byte load or store (or of a constant offset
 //! from it). Pointers it cannot rewrite keep their own steps. A loop rotated to
 //! load the next byte before it tests steps in the latch at that load, and the
 //! load reads the next page's base through a join block after it. A pointer
-//! less its start, after the loop, is the pages walked and the index.
+//! less its start, after the loop, is the pages walked up and the index.
+//!
+//! A pointer that walks down is most often read one step on (`*--p`): it is
+//! the walk that starts a step down, read before its step, and needs no join.
 //!
 //! DEVIATE (6502-6): it is not LLVM's. `MOSIndexIV` (llvm-mos) rewrites a
 //! pointer to a base and an 8-bit index only where `ScalarEvolution` proves the
@@ -57,14 +62,59 @@ use llrm_mir::module::{
 use llrm_mir::opcode::{BinaryOp, CastOp, Flags, IntPredicate, Opcode};
 use llrm_mir::types::{Type, TypeId};
 
+/// The bytes a pointer steps by on each trip, up or down.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Stride {
+    bytes: u128,
+    down: bool,
+}
+
+impl Stride {
+    /// The stride of a step of `bits`, a constant `width` bits wide, where it
+    /// is no longer than `longest` either way.
+    fn of(
+        bits: u128,
+        width: u32,
+        longest: u128,
+    ) -> Option<Self> {
+        let down = bits >> (width - 1) == 1;
+        let bytes = if down { (1 << width) - bits } else { bits };
+        (1..=longest).contains(&bytes).then_some(Self { bytes, down })
+    }
+
+    /// `bytes` in the stride's direction, as a constant `width` bits wide.
+    fn along(
+        self,
+        bytes: u128,
+        width: u32,
+    ) -> u128 {
+        if self.down { (1 << width) - bytes } else { bytes }
+    }
+
+    /// How a stepped index of `width` bits compares, and with what, on the trip
+    /// that wrapped it.
+    fn wrapped(
+        self,
+        width: u32,
+    ) -> (IntPredicate, u128) {
+        let top = (1 << width) - 1;
+        match (self.down, self.bytes) {
+            (false, 1) => (IntPredicate::Eq, 0),
+            (false, bytes) => (IntPredicate::Ult, bytes),
+            (true, 1) => (IntPredicate::Eq, top),
+            (true, bytes) => (IntPredicate::Ugt, top - bytes),
+        }
+    }
+}
+
 /// A pointer of the loop that steps by a constant: its phi in the header, its
-/// start, the step instruction, the step in bytes.
+/// start, the step instruction, the stride.
 struct Walker {
     phi: InstId,
     value: ValueId,
     start: Operand,
     next: InstId,
-    step: u128,
+    stride: Stride,
     /// The type of its step's constant: the width of an offset from a pointer.
     offset: TypeId,
     /// The instructions that read it as an address.
@@ -78,6 +128,28 @@ struct Walker {
     /// The arms of phis outside the loop that read it: a loop-closed phi with
     /// other ways in.
     lands: Vec<Landing>,
+}
+
+impl Walker {
+    /// Whether the loop reads only the pointer's next value: `*--p`.
+    fn reads_only_ahead(&self) -> bool {
+        !self.ahead.is_empty()
+            && self.accesses.is_empty()
+            && self.after.is_empty()
+            && self.exits.is_empty()
+            && self.lands.iter().all(|one| one.onward)
+    }
+
+    /// The same walk as a pointer that starts at `start`, one step on, and is
+    /// read before its step.
+    fn read_before_its_step(
+        &mut self,
+        start: Operand,
+    ) {
+        self.start = start;
+        self.accesses = std::mem::take(&mut self.ahead);
+        self.lands.iter_mut().for_each(|one| one.onward = false);
+    }
 }
 
 /// An arm of a phi outside the loop that reads a pointer of the loop.
@@ -244,14 +316,16 @@ fn walkers(
         };
         let Operand::Value(next_value) = next_value else { continue };
         let ValueDef::Instruction(next) = function.value(next_value).def else { continue };
-        let (step, offset) = match (&function.instruction(next).opcode, &function.instruction(next).operands[..]) {
+        let (stride, offset) = match (&function.instruction(next).opcode, &function.instruction(next).operands[..]) {
             (Opcode::GetElementPtr { source }, [base, index])
                 if Some(*source) == byte && *base == Operand::Value(value) =>
             {
-                match (constant(context, *index), function.operand_type(context, *index)) {
-                    (Some(step), Some(offset)) if (1..=max_step).contains(&step) => (step, offset),
-                    _ => continue,
-                }
+                let Some(offset) = function.operand_type(context, *index) else { continue };
+                let stride = constant(context, *index)
+                    .zip(context.types.int_bits(offset))
+                    .and_then(|(bits, width)| Stride::of(bits, width, max_step));
+                let Some(stride) = stride else { continue };
+                (stride, offset)
             }
             _ => continue,
         };
@@ -321,18 +395,21 @@ fn walkers(
             }
         }
         if plain && !(accesses.is_empty() && ahead.is_empty()) {
-            found.push(Walker { phi, value, start, next, step, offset, accesses, ahead, after, exits, lands });
+            found.push(Walker { phi, value, start, next, stride, offset, accesses, ahead, after, exits, lands });
         }
     }
     found
 }
 
 /// The `p - start` of `walker`'s pointer `p` after the loop: the
-/// subtractions, which the pages and the index state without `p`.
+/// subtractions, which the pages and the index of a walk up state without `p`.
 fn distances(
     function: &Function,
     walker: &Walker,
 ) -> Vec<InstId> {
+    if walker.stride.down {
+        return Vec::new();
+    }
     let pointer = |ptrtoint: InstId| {
         let made = function.instruction(ptrtoint);
         (made.opcode == Opcode::Cast(CastOp::PtrToInt) && made.ty == walker.offset).then(|| made.operands[0])
@@ -360,6 +437,105 @@ fn distances(
         }
     }
     found
+}
+
+/// `pointer` moved by `by` bytes, made at `at`.
+fn offset(
+    context: &mut Context,
+    function: &mut Function,
+    at: Position,
+    pointer: Operand,
+    by: Operand,
+) -> Result<Operand, String> {
+    let ty = function.operand_type(context, pointer).ok_or("a typed pointer")?;
+    let gep = Opcode::GetElementPtr { source: context.types.int(8) };
+    crate::pagecount::put(function, at, gep, ty, vec![pointer, by])
+}
+
+/// `operand` less the constants added to it, and their sum, `width` bits wide.
+fn plus_constant(
+    context: &Context,
+    function: &Function,
+    mut operand: Operand,
+    width: u32,
+) -> (Operand, u128) {
+    let mut sum = 0u128;
+    while let Some((of, by)) = added(context, function, operand)
+        && let Some(by) = constant(context, by)
+    {
+        sum = sum.wrapping_add(by) & ((1 << width) - 1);
+        operand = of;
+    }
+    (operand, sum)
+}
+
+/// The two parts of an integer sum or of a pointer moved by bytes.
+fn added(
+    context: &Context,
+    function: &Function,
+    operand: Operand,
+) -> Option<(Operand, Operand)> {
+    let Operand::Value(value) = operand else { return None };
+    let ValueDef::Instruction(made) = function.value(value).def else { return None };
+    let made = function.instruction(made);
+    match (&made.opcode, &made.operands[..]) {
+        (Opcode::Binary(BinaryOp::Add), &[of, by]) => Some((of, by)),
+        (Opcode::GetElementPtr { source }, &[of, by]) if context.types.int_bits(*source) == Some(8) => Some((of, by)),
+        _ => None,
+    }
+}
+
+/// `start` less `limit`'s low byte, made at `at`: the base of a walk down whose
+/// index starts at that byte. `x + limit` less it is `x` and `limit`'s pages.
+fn below(
+    context: &mut Context,
+    function: &mut Function,
+    at: Position,
+    start: Operand,
+    limit: &crate::pagecount::Limit,
+    word: TypeId,
+    index_bits: u32,
+) -> Result<Operand, String> {
+    let width = context.types.int_bits(word).ok_or("an offset is an integer")?;
+    let (moved, beyond) = plus_constant(context, function, start, width);
+    if let Some((from, by)) = added(context, function, moved)
+        && function.operand_type(context, limit.whole) == Some(word)
+    {
+        let (by, more) = plus_constant(context, function, by, width);
+        let whole = plus_constant(context, function, limit.whole, width);
+        if (by, beyond.wrapping_add(more) & ((1 << width) - 1)) == whole {
+            let shift = int(context, word, u128::from(index_bits));
+            let zext = Opcode::Cast(CastOp::ZExt);
+            let high = crate::pagecount::put(function, at, zext, word, vec![limit.high])?;
+            let shl = Opcode::Binary(BinaryOp::Shl);
+            let pages = crate::pagecount::put(function, at, shl, word, vec![high, shift])?;
+            return offset(context, function, at, from, pages);
+        }
+    }
+    let less = match constant(context, limit.low) {
+        Some(0) => return Ok(start),
+        Some(low) => int(context, word, (1 << width) - low),
+        None => {
+            let none = int(context, word, 0);
+            let low = crate::pagecount::put(function, at, Opcode::Cast(CastOp::ZExt), word, vec![limit.low])?;
+            crate::pagecount::put(function, at, Opcode::Binary(BinaryOp::Sub), word, vec![none, low])?
+        }
+    };
+    offset(context, function, at, start, less)
+}
+
+/// Has `phi` of the loop's header start at `value`, from `preheader`.
+fn enter_with(
+    function: &mut Function,
+    phi: InstId,
+    preheader: BlockId,
+    value: Operand,
+) {
+    let arms: Vec<_> = arms(function, phi)
+        .into_iter()
+        .map(|(own, from)| if from == preheader { (value, from) } else { (own, from) })
+        .collect();
+    set_arms(function, phi, &arms);
 }
 
 /// Erases `inst` where nothing reads it.
@@ -400,9 +576,10 @@ fn rewrite(
     }
     let byte = context.types.int(8);
     let mut found = walkers(context, byte, (1 << (index_bits - 1)) - 1, function, header, preheader, latch, &in_loop);
-    // one step for all: the first walker's
-    let Some((step, word)) = found.first().map(|one| (one.step, one.offset)) else { return Ok(false) };
-    found.retain(|one| one.step == step);
+    // one stride for all: the first walker's
+    let Some((stride, word)) = found.first().map(|one| (one.stride, one.offset)) else { return Ok(false) };
+    found.retain(|one| one.stride == stride);
+    let word_bits = context.types.int_bits(word).ok_or("an offset is an integer")?;
 
     // the pointers past the last access are made on the exit edge, not in the
     // loop: a block of its own for each exit block that reads one
@@ -416,8 +593,23 @@ fn rewrite(
         }
     }
 
-    let counter = if count_pages && step == 1 {
+    let entry = Position::Before(function.terminator(preheader).ok_or("a terminated preheader")?);
+    if stride.down {
+        for walker in found.iter_mut().filter(|one| one.reads_only_ahead()) {
+            let by = int(context, word, stride.along(stride.bytes, word_bits));
+            let start = offset(context, function, entry, walker.start, by)?;
+            walker.read_before_its_step(start);
+        }
+    }
+
+    // a walk down ends where its index wraps, so its counter has to end the
+    // loop there: in the latch, with no step before it
+    let ends_at_wrap = |counter: &crate::pagecount::Counter, function: &Function| {
+        found.iter().all(|one| one.ahead.is_empty()) && counter.ends_latch(function, latch, header)
+    };
+    let counter = if count_pages && stride.bytes == 1 {
         crate::pagecount::find(context, function, header, preheader, latch, index_bits, &in_loop)
+            .filter(|counter| !stride.down || ends_at_wrap(counter, function))
     } else {
         None
     };
@@ -484,7 +676,7 @@ fn rewrite(
 
     // the index and the bases, phis at the top of the header and of the join
     let zero = int(context, index_ty, 0);
-    let step_value = int(context, index_ty, step);
+    let step_value = int(context, index_ty, stride.along(stride.bytes, index_bits));
     let index = new(function, first, Opcode::Phi, index_ty, Vec::new(), Flags::default())?;
     let mut bases = Vec::new();
     for walker in &found {
@@ -510,25 +702,16 @@ fn rewrite(
         vec![value_of(function, index), step_value],
         Flags::default(),
     )?;
-    let wrapped = if step == 1 {
-        new(
-            function,
-            Position::End(stepper),
-            Opcode::ICmp(IntPredicate::Eq),
-            flag,
-            vec![value_of(function, next_index), zero],
-            Flags::default(),
-        )?
-    } else {
-        new(
-            function,
-            Position::End(stepper),
-            Opcode::ICmp(IntPredicate::Ult),
-            flag,
-            vec![value_of(function, next_index), step_value],
-            Flags::default(),
-        )?
-    };
+    let (predicate, bound) = stride.wrapped(index_bits);
+    let bound = int(context, index_ty, bound);
+    let wrapped = new(
+        function,
+        Position::End(stepper),
+        Opcode::ICmp(predicate),
+        flag,
+        vec![value_of(function, next_index), bound],
+        Flags::default(),
+    )?;
     let wrap = new(
         function,
         Position::End(stepper),
@@ -537,12 +720,12 @@ fn rewrite(
         vec![value_of(function, wrapped), Operand::Block(bump), Operand::Block(join)],
         Flags::default(),
     )?;
-    // the index wraps once every `2^bits / step` trips: the bump block runs
+    // the index wraps once every `2^bits / stride` trips: the bump block runs
     // that often less than the stepper (`!prof`, as LLVM's loop passes state
     // the frequency of a block they make)
-    let trips = u32::try_from((1u128 << index_bits) / step).map_err(|_| "a page of trips")?;
+    let trips = u32::try_from((1u128 << index_bits) / stride.bytes).map_err(|_| "a page of trips")?;
     weigh(context, metadata, function, wrap, [1, trips.saturating_sub(1).max(1)])?;
-    let page = int(context, word, 1 << index_bits);
+    let page = int(context, word, stride.along(1 << index_bits, word_bits));
     let mut moved = Vec::new();
     for (walker, base) in found.iter().zip(&bases) {
         let ty = function.operand_type(context, Operand::Value(walker.value)).ok_or("a typed pointer")?;
@@ -664,8 +847,21 @@ fn rewrite(
         }
     }
     if let Some(counter) = counter {
+        let limit = crate::pagecount::limit(context, function, &counter, entry, index_bits)?;
         let walk = crate::pagecount::Walk { preheader, header, join, stepper, bump, index, index_bits };
-        crate::pagecount::apply(context, metadata, function, counter, &walk)?;
+        if stride.down {
+            // the index falls to 0 on the last trip: it starts at the limit's
+            // low byte, and a base that much below its pointer
+            enter_with(function, index, preheader, limit.low);
+            for (walker, &base) in found.iter_mut().zip(&bases) {
+                let below = below(context, function, entry, walker.start, &limit, word, index_bits)?;
+                enter_with(function, base, preheader, below);
+                erase_unread(function, std::mem::replace(&mut walker.start, below))?;
+            }
+            crate::pagecount::end_where_it_wraps(context, function, counter, &limit, &walk)?;
+        } else {
+            crate::pagecount::end_on_the_index(context, metadata, function, counter, &limit, &walk)?;
+        }
         *counted = true;
     }
     // the sum is made where the pointer was read, for the selector to fold
@@ -722,17 +918,20 @@ fn rewrite(
             let before = Position::Before(function.terminator(bridge).ok_or("a terminated bridge")?);
             let mut made = sum(function, before, *base, index)?;
             if one.onward {
-                let by = int(context, walker.offset, walker.step);
-                let onward = new(function, before, gep.clone(), ty, vec![made, by], Flags::default())?;
-                made = value_of(function, onward);
+                let by = int(context, word, stride.along(stride.bytes, word_bits));
+                made = offset(context, function, before, made, by)?;
             }
             function.set_operand(one.phi, one.at, made);
         }
         // the step reads the pointer and the pointer reads the step: the
         // phi lets go of it first
+        let entered = arms(function, walker.phi).into_iter().find(|&(_, from)| from == preheader);
         function.set_operands(walker.phi, Vec::new());
         function.erase(walker.next).map_err(|why| why.to_string())?;
         function.erase(walker.phi).map_err(|why| why.to_string())?;
+        if let Some((start, _)) = entered {
+            erase_unread(function, start)?;
+        }
     }
     Ok(true)
 }

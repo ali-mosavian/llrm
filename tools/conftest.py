@@ -54,3 +54,13 @@ def _host_tools(tmp_path_factory, monkeypatch):
     for who in ("AUTHOR", "COMMITTER"):  # a merge commit needs an identity; a bare host has none: parity_squash tests read "does not merge"
         monkeypatch.setenv(f"GIT_{who}_NAME", "t")
         monkeypatch.setenv(f"GIT_{who}_EMAIL", "t@t")
+
+
+@pytest.fixture(autouse=True)
+def _no_stray_llrm_env(monkeypatch):
+    """The runner's tool-tests stage exports LLRM_VERIFY=1; llrmbin and difftest refuse a run with a stray pipeline switch (envguard), so their tests failed there (#11876 refused)."""
+    import envguard
+
+    for entry in envguard.stray():
+        monkeypatch.delenv(entry.split("=", 1)[0])
+

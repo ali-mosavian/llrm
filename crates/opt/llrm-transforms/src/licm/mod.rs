@@ -681,6 +681,7 @@ fn run_loops(
         };
         let mut last_store: IdMap<BlockId, llrm_analysis::mssa::AccessId> = IdMap::new();
         let mut room = None;
+        let promoted_before = decisions.promoted.len();
         loop {
             let (candidates, promoted) = looking!(one, true, |view, ctx, mssa, aa, accesses| {
                 promotion_round(view, &outer, &ctx, mssa, &aa, accesses, &memo, &exposed, &mut room)
@@ -720,6 +721,14 @@ fn run_loops(
                         },
                     );
             }
+        }
+        // The loops in this one may define what the promotion made the rest
+        // of it read (LICM.cpp:526).
+        if decisions.promoted.len() > promoted_before {
+            let tree = analyses.get::<passes::Dominators>(unit.context, unit.layout, unit.function);
+            let loops = analyses.get::<passes::Loops>(unit.context, unit.layout, unit.function);
+            crate::lcssa::form_recursively(unit.context, unit.layout, unit.function, &tree, &loops, header)
+                .unwrap_or_else(|why| panic!("licm: {why}"));
         }
         done.insert(header);
     }

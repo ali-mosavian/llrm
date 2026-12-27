@@ -46,7 +46,7 @@ fn a_global_indexed_by_a_variable_compiles() {
 /// instructions at -Os (123 to 127 through the llc binary), 17 of 74 programs
 /// larger (11-07, #7847).
 #[test]
-#[ignore = "Z80-FUNNEL-RED until Z80S1 (2026-12-15): #8867 reorders the Source schedule, a pair spills"]
+#[ignore = "Z80-FUNNEL-RED until Z80S1 (2027-03-25): #8867 reorders the Source schedule, a pair spills"]
 fn a_multiply_by_constants_is_no_larger_for_the_long_shift_combine() {
     let asm = text(include_str!("kernels/ir/mul_by_constants_sum.ll"), "three", 0, &Request::new(Level::Os))
         .expect("compiles");
