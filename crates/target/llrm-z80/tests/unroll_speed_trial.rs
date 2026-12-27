@@ -183,3 +183,25 @@ fn the_module_chosen_is_not_made_again_to_be_printed() {
     }
     assert_eq!(take_lines_made(), Vec::<String>::new());
 }
+
+/// jpeg_single -O3 was 6147 B against 5301 at -O2: the no-growth variants left
+/// a loop in a nest of known trips to the pin's threshold, 300 at -O3, and kept
+/// eight copies of the inverse cosine's product and sum.
+#[test]
+fn an_unroll_in_a_nest_that_only_grows_the_module_is_refused() {
+    let ir = include_str!("data/cosine_nest_o3.ll");
+    let bytes = |level| {
+        let chosen = effective(ir, &Request::new(level)).expect("chooses");
+        module_prices(ir, &chosen).expect("prices").0
+    };
+    let (o2, o3) = (bytes(Level::O2), bytes(Level::O3));
+    assert!(o3 <= o2, "{o3} B at -O3, {o2} B at -O2");
+}
+
+/// crc -O3: its nest unrolled whole folds the call to a constant (158 B; 160
+/// rolled), so the variant that leaves the nest to the pin stays.
+#[test]
+fn a_nest_whose_unroll_folds_away_is_kept() {
+    let chosen = effective(include_str!("data/crc_o3.ll"), &Request::new(Level::O3)).expect("chooses");
+    assert_eq!(chosen.unroll_variant, Some(SpeedUnroll::NoGrow));
+}
