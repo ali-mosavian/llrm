@@ -410,7 +410,11 @@ fn branches() {
         for (op, amount) in [(VectorLongOp::Sshll, 0), (VectorLongOp::Ushll, 0), (VectorLongOp::Sshll, 3)] {
             all.push(Inst::VectorLongShift { op, lane, high, rd: Vreg(5), rn: Vreg(17), amount });
         }
-        all.push(Inst::VectorNarrow { high, shift: None, wide, rd: Vreg(6), rn: Vreg(30) });
+        all.push(Inst::VectorNarrow { high, by: Narrowing::Truncate, wide, rd: Vreg(6), rn: Vreg(30) });
+        if wide != Arrangement::H8 {
+            all.push(Inst::VectorNarrow { high, by: Narrowing::Float, wide, rd: Vreg(6), rn: Vreg(30) });
+            all.push(Inst::VectorFpWiden { high, wide, rd: Vreg(6), rn: Vreg(30) });
+        }
         for op in [VectorLongOp::Smull, VectorLongOp::Umull, VectorLongOp::Smlal, VectorLongOp::Umlal] {
             all.push(Inst::VectorLong { op, lane, high, rd: Vreg(5), rn: Vreg(17), rm: Vreg(30) });
         }

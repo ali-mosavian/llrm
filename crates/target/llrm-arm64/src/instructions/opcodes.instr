@@ -488,6 +488,12 @@ DUPv4i32lane             move     x/x,i         -                        fp_arit
 XTNv8i8                  unary    x/x           -                        fp_arith   - - - -/-                XTNv8i8
 XTNv4i16                 unary    x/x           -                        fp_arith   - - - -/-                XTNv4i16
 XTNv2i32                 unary    x/x           -                        fp_arith   - - - -/-                XTNv2i32
+FCVTNv4i16               unary    x/x           -                        fp_cvt     - - - -/-                FCVTNv4i16
+FCVTNv2i32               unary    x/x           -                        fp_cvt     - - - -/-                FCVTNv2i32
+FCVTLv4i16               unary    x/x           -                        fp_cvt     - - - -/-                FCVTLv4i16
+FCVTLv2i32               unary    x/x           -                        fp_cvt     - - - -/-                FCVTLv2i32
+FCVTLv8i16               unary    x/x           -                        fp_cvt     - - - -/-                FCVTLv8i16
+FCVTLv4i32               unary    x/x           -                        fp_cvt     - - - -/-                FCVTLv4i32
 SHRNv8i8_shift           binary   x/x,i         -                        fp_arith   - - - -/-                SHRNv8i8_shift
 SHRNv4i16_shift          binary   x/x,i         -                        fp_arith   - - - -/-                SHRNv4i16_shift
 SHRNv2i32_shift          binary   x/x,i         -                        fp_arith   - - - -/-                SHRNv2i32_shift
@@ -556,6 +562,8 @@ SSRAv2i64_shift          binary   x/x,x,i         -                        fp_ar
 XTNv16i8                 binary   x/x,x         -                        fp_arith   - - - -/-                XTNv16i8
 XTNv8i16                 binary   x/x,x         -                        fp_arith   - - - -/-                XTNv8i16
 XTNv4i32                 binary   x/x,x         -                        fp_arith   - - - -/-                XTNv4i32
+FCVTNv8i16               binary   x/x,x         -                        fp_cvt     - - - -/-                FCVTNv8i16
+FCVTNv4i32               binary   x/x,x         -                        fp_cvt     - - - -/-                FCVTNv4i32
 SHRNv16i8_shift          binary   x/x,x,i       -                        fp_arith   - - - -/-                SHRNv16i8_shift
 SHRNv8i16_shift          binary   x/x,x,i       -                        fp_arith   - - - -/-                SHRNv8i16_shift
 SHRNv4i32_shift          binary   x/x,x,i       -                        fp_arith   - - - -/-                SHRNv4i32_shift

@@ -132,3 +132,31 @@ fn vector_int_float_conversions_are_one_neon_instruction() {
         assert!(one, "{op} {from}:\n{text}");
     }
 }
+
+/// `fptrunc`/`fpext` of vectors: the function was refused ("machine opcode
+/// FCVTNv2i32 has no arm64 instruction yet"). The top halves are `fcvtn2` and
+/// `fcvtl2`, as the pin's.
+#[test]
+fn vector_float_width_conversions_are_fcvtn_and_fcvtl() {
+    for (op, from, to, expected) in [
+        ("fptrunc", "<2 x double>", "<2 x float>", &["fcvtn .2s .2d"][..]),
+        ("fptrunc", "<4 x double>", "<4 x float>", &["fcvtn .2s .2d", "fcvtn2 .4s .2d"]),
+        ("fpext", "<2 x float>", "<2 x double>", &["fcvtl .2d .2s"]),
+        ("fpext", "<4 x float>", "<4 x double>", &["fcvtl .2d .2s", "fcvtl2 .2d .4s"]),
+    ] {
+        let text = assembly(&format!(
+            "define void @f(ptr %d, ptr %a) {{\n\
+             \x20 %x = load {from}, ptr %a, align 16\n\
+             \x20 %z = {op} {from} %x to {to}\n\
+             \x20 store {to} %z, ptr %d, align 16\n\
+             \x20 ret void\n}}\n"
+        ));
+        let shape = |line: &str| {
+            let words = line.trim().split([' ', ',']).filter(|word| !word.is_empty());
+            words.map(|word| word.find('.').map_or(word, |at| &word[at..])).collect::<Vec<_>>().join(" ")
+        };
+        let mut made: Vec<String> = text.lines().map(shape).filter(|line| line.starts_with("fcvt")).collect();
+        made.sort();
+        assert_eq!(made, expected, "{op} {from}:\n{text}");
+    }
+}

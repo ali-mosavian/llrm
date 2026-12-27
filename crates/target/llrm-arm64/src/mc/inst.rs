@@ -1048,6 +1048,15 @@ impl NarrowLane {
     }
 }
 
+/// How a lane becomes one of half its width: its low bits (`xtn`), those bits
+/// after a shift right (`shrn`), or the nearest float (`fcvtn`).
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Narrowing {
+    Truncate,
+    Shift(u8),
+    Float,
+}
+
 /// The vector operations whose result lanes are twice as wide as a narrow
 /// operand's: a shift left (`ushll`, `sshll`), an add of a narrow operand
 /// to a wide one (`uaddw`, `saddw`), an add of two narrow ones (`uaddl`,
@@ -1750,12 +1759,20 @@ pub enum Inst {
         rn: Vreg,
         rm: Vreg,
     },
-    /// `xtn{2} v.8b, v.8h`: each lane of `rn` (`wide`'s lanes) halved, into
-    /// the low half of `rd` or, `high`, its top half (`rd` is then read too).
-    /// `shift`: `shrn{2}`, each lane shifted right by it first.
+    /// `xtn{2} v.8b, v.8h`: each lane of `rn` (`wide`'s lanes) halved by `by`,
+    /// into the low half of `rd` or, `high`, its top half (`rd` is then read
+    /// too).
     VectorNarrow {
         high: bool,
-        shift: Option<u8>,
+        by: Narrowing,
+        wide: Arrangement,
+        rd: Vreg,
+        rn: Vreg,
+    },
+    /// `fcvtl{2} v.2d, v.2s`: each float lane of `rn`'s low half or, `high`,
+    /// its top half, as a lane of twice the width (`wide`'s lanes).
+    VectorFpWiden {
+        high: bool,
         wide: Arrangement,
         rd: Vreg,
         rn: Vreg,
