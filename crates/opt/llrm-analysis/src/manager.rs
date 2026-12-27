@@ -1561,6 +1561,51 @@ impl Analysis for MemorySsa {
     type Result = Result<std::rc::Rc<MssaGraph>, String>;
     const NAME: &'static str = "mssa";
 
+    const INCREMENTAL: bool = true;
+
+    /// The graph past edits that leave its accesses and their order alone, as
+    /// `MemorySSAUpdater` has nothing to do for them. What the walker found
+    /// (`isOptimized`) is of the addresses it read: it stands only where every
+    /// value kept its meaning. A call rewritten may have another callee, and
+    /// so other effects.
+    fn update_owned(
+        previous: Rc<Self::Result>,
+        changes: &[Change],
+        _: &Context,
+        _: &DataLayout,
+        function: &Function,
+        _: &mut Analyses,
+    ) -> Option<Self::Result> {
+        use llrm_mir::opcode::Opcode;
+        let calls_stand = changes
+            .iter()
+            .all(
+                |change| match *change {
+                    Change::Rewritten(inst) => {
+                        !matches!(
+                            function.instruction(inst).opcode,
+                            Opcode::Call(_) | Opcode::Invoke(_)
+                        )
+                    }
+                    _ => true,
+                },
+            );
+        let held = previous.as_ref().as_ref().ok()?;
+        let kept = calls_stand
+            && memoryssa::structure_kept(changes, function)
+            && (llrm_mir::passes::sound_edits(function, changes) || !held.mssa.has_optimized());
+        if !kept {
+            return None;
+        }
+        let held = Rc::try_unwrap(previous).unwrap_or_else(|shared| (*shared).clone()).ok()?;
+        let mssa = match Rc::try_unwrap(held) {
+            Ok(held) => held.into_parts().0,
+            Err(shared) => shared.mssa.clone(),
+        };
+        // The references kept with it are of the body before the edits.
+        Some(Ok(Rc::new(MssaGraph::new(mssa, None))))
+    }
+
     fn run(
         context: &Context,
         layout: &DataLayout,

@@ -1404,6 +1404,108 @@ fn test_the_memory_graph_is_made_once_per_body_state() {
     assert!(!Rc::ptr_eq(graph(1), graph(2)), "an edit left the old graph");
 }
 
+/// How the graph of a body came back after `edit`: "replayed" (kept) or not.
+/// `walked` asks the walker about the load first.
+fn graph_after(
+    walked: bool,
+    edit: impl FnOnce(&mut llrm_mir::module::Function),
+) -> &'static str {
+    let mut module = parsed(&format!(
+        "{DOS}declare void @g(i16)\ndeclare void @h(i16) memory(none)\n\ndefine i16 @f(ptr noalias %p, ptr noalias %q, i16 %i) {{
+entry:
+  %j = add i16 %i, 1
+  %k = add i16 %j, 0
+  %at = getelementptr i16, ptr %p, i16 %k
+  store i16 1, ptr %at
+  store i16 2, ptr %q
+  %v = load i16, ptr %at
+  call void @h(i16 %v)
+  call void @g(i16 %v)
+  ret i16 %v
+}}
+"
+    ));
+    let layout = layout(&module);
+    let outer = Rc::new(Outer::of(&module, None));
+    let (context, f) = module.function_mut("f").expect("@f");
+    let mut analyses = Analyses::new(Rc::clone(&outer));
+    llrm_mir::passes::trace_recomputes(true);
+    if walked {
+        let mut graph = Rc::try_unwrap(
+            analyses.take_unique::<MemorySsa>(context, &layout, f).expect("the only holder").expect("a graph"),
+        )
+        .unwrap_or_else(|_| panic!("the only holder"));
+        let accesses = graph.accesses(context, &layout, f, &mut analyses).expect("accesses");
+        let load =
+            f.walk().map(|(_, inst)| inst).find(|&inst| matches!(f.instruction(inst).opcode, Opcode::Load { .. }));
+        let unit = Unit::within(context, &layout, f, &outer);
+        let access = graph.mssa.get_memory_access(load.expect("the load")).expect("its access");
+        graph.mssa.get_clobbering_memory_access(&crate::mssa::alias::AliasQuery::new(&unit, &accesses), access);
+        assert!(graph.mssa.has_optimized(), "premise: the walker's answer is in the graph");
+        analyses.replace::<MemorySsa>(f, Ok(Rc::new(graph)));
+    } else {
+        analyses.get::<MemorySsa>(context, &layout, f);
+    }
+    edit(f);
+    analyses.invalidate(f, &PreservedAnalyses::none());
+    let kept = analyses.get::<MemorySsa>(context, &layout, f);
+    let counts = llrm_mir::passes::recomputes();
+    llrm_mir::passes::trace_recomputes(false);
+    let fresh = Analyses::new(outer).get::<MemorySsa>(context, &layout, f);
+    assert!(*kept == *fresh, "the graph is not what the body has");
+    counts
+        .iter()
+        .filter(|(name, ..)| *name == "mssa")
+        .map(|&(_, _, how, _)| how)
+        .find(|how| *how != "first")
+        .expect("a second ask")
+}
+
+/// Every pass that edited an instruction had the memory graph made again, also
+/// where no memory operation, edge or address was touched: 49 of synth's 155
+/// graphs at -O2 came out as the one just dropped.
+#[test]
+fn test_an_edit_of_plain_arithmetic_keeps_the_memory_graph() {
+    let folded = |f: &mut llrm_mir::module::Function| {
+        let (j, k) = (value(f, "j"), value(f, "k"));
+        f.replace_value(k, Operand::Value(j));
+    };
+    assert_eq!(graph_after(false, folded), "replayed");
+    assert_eq!(graph_after(true, folded), "replayed", "the address is the same value: the walker's answer stands");
+}
+
+/// An address rewritten to another one leaves the graph's shape, not what the
+/// walker found for it.
+#[test]
+fn test_an_address_changed_drops_a_graph_the_walker_answered_in() {
+    let moved = |f: &mut llrm_mir::module::Function| {
+        let i = value(f, "i");
+        let at = f
+            .walk()
+            .map(|(_, inst)| inst)
+            .find(|&inst| matches!(f.instruction(inst).opcode, Opcode::GetElementPtr { .. }));
+        f.set_operand(at.expect("the address"), 1, Operand::Value(i));
+    };
+    assert_eq!(graph_after(false, moved), "replayed", "no answer to go stale");
+    assert_ne!(graph_after(true, moved), "replayed");
+}
+
+/// A call given another callee may write where it did not: its access is made
+/// again, not kept.
+#[test]
+fn test_a_call_of_another_callee_drops_the_memory_graph() {
+    let retargeted = |f: &mut llrm_mir::module::Function| {
+        let calls: Vec<_> = f
+            .walk()
+            .map(|(_, inst)| inst)
+            .filter(|&inst| matches!(f.instruction(inst).opcode, Opcode::Call(_)))
+            .collect();
+        let writes = f.instruction(calls[1]).operands.to_vec();
+        f.set_operands(calls[0], writes);
+    };
+    assert_ne!(graph_after(false, retargeted), "replayed");
+}
+
 /// `ScevCache` compares equal to every other, so `verify_invalidation` could
 /// not see a held `ScalarEvolution` gone stale: a pass that changed `%j = i +
 /// 1` to `i + n` and said it kept `Scevs` passed. `Scevs::consistent` checks
