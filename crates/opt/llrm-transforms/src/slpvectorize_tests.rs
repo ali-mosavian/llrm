@@ -574,13 +574,15 @@ fn a_phi_tree_with_an_unprofitable_subtree_is_trimmed_not_dropped() {
     assert_eq!(text.matches("phi <2 x i64>").count(), 1, "{text}");
 }
 
-/// Two stored products of quotients: the tree under the stores costs more than
-/// it saves, and trimmed to the quotients it would pay. Trimming such trees
-/// made x86-64 -Os 54 B larger (DEVIATE SLP-TRIM-SEEDS).
+/// Two stored products of quotients: only the quotients pay as a vector. The
+/// trees of standalone seeds were judged whole, so a part that cost more than
+/// its scalars came with one that paid: a BASIC runtime function at x86-64 -O3
+/// grew 97 B and ran 5.8% more instructions. The pin trims every tree.
 #[test]
-fn a_store_tree_with_an_unprofitable_part_is_judged_whole() {
-    let text = run(include_str!("../tests/slp/seed_tree_whole.ll"));
-    assert!(!text.contains("<2 x i64>"), "{text}");
+fn a_seed_tree_with_an_unprofitable_part_is_trimmed() {
+    let text = run(include_str!("../tests/slp/seed_tree_part.ll"));
+    assert!(text.contains("sdiv <2 x i64>"), "{text}");
+    assert!(!text.contains("mul <2 x i64>") && !text.contains("store <2 x i64>"), "{text}");
 }
 
 /// `((s * y ^ t) + s) & u ...`: the product is trimmed to a gather, and the

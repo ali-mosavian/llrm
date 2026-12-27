@@ -1471,7 +1471,7 @@ pub(crate) fn try_phis(
     let mut entries = builder.entries;
     share_gathers(&mut entries);
     let tree = Tree { entries, block, waits: Vec::new(), reduction: None, kept: Default::default() };
-    profitable(unit, &dependences, tree, ListRoot::Phis, tti, scaler)
+    profitable(unit, &dependences, tree, tti, scaler)
 }
 
 /// The instructions of the function that compute from their operands alone and
@@ -1552,7 +1552,7 @@ pub(crate) fn try_seeds(
     let mut entries = builder.entries;
     share_gathers(&mut entries);
     let tree = Tree { entries, block, waits: Vec::new(), reduction: None, kept: Default::default() };
-    profitable(unit, &dependences, tree, ListRoot::Seeds, tti, scaler)
+    profitable(unit, &dependences, tree, tti, scaler)
 }
 
 /// `tryToVectorizeList` for the inserts of a buildvector chain: the tree whose
@@ -1625,7 +1625,7 @@ pub(crate) fn try_inserts(
     let mut entries = builder.entries;
     share_gathers(&mut entries);
     let tree = Tree { entries, block, waits: Vec::new(), reduction: None, kept: Default::default() };
-    profitable(unit, &dependences, tree, ListRoot::Inserts, tti, scaler)
+    profitable(unit, &dependences, tree, tti, scaler)
 }
 
 /// `isGatherShuffledEntry`, the whole-vector case: a gather of the scalars a
@@ -1860,53 +1860,24 @@ fn made_of(tree: &Tree) -> IdMap<InstId, usize> {
     made
 }
 
-/// What the list `tryToVectorizeList` is given is made of.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum ListRoot {
-    Phis,
-    Inserts,
-    Seeds,
-}
-
-impl ListRoot {
-    /// Whether a subtree that costs more than its gather is dropped, or the
-    /// tree pays as a whole.
-    ///
-    /// DEVIATE SLP-TRIM-SEEDS (owner x86-m16, exit 2027-03-31): the pin trims
-    /// every list. Measured 2026-12-25, trimming the seeds too: x86-64 -Os
-    /// +54 B (fpbench and nbody_single, 27 B each); no other object of the C
-    /// corpus on eight targets changes size.
-    fn trims(self) -> bool {
-        self != Self::Seeds
-    }
-}
-
-/// The end of `tryToVectorizeList`: the tree under `root`, trimmed where such a
-/// tree is, if it can be scheduled and pays.
+/// The end of `tryToVectorizeList`: the trimmed tree, if it can be scheduled
+/// and pays.
 fn profitable(
     unit: &MemUnit,
     dependences: &Dependences,
     tree: Tree,
-    root: ListRoot,
     tti: &dyn Tti,
     scaler: &Scaler,
 ) -> Option<Tree> {
     let function = unit.function;
     let lanes = tree.entries[0].lanes.len();
     if tiny_and_not_fully_vectorizable(&tree) {
-        llrm_support::debug!("slp", "{root:?} tree x{lanes}: tiny");
+        llrm_support::debug!("slp", "list tree x{lanes}: tiny");
         return None;
     }
-    let (tree, made, cost) = if root.trims() {
-        let (tree, cost) = trim_non_profitable(unit, function, tree, 0, tti, scaler)?;
-        let made = made_of(&tree);
-        (tree, made, cost)
-    } else {
-        let made = made_of(&tree);
-        let cost = cost_of(unit, function, &tree, &made, 0, tti, scaler)?;
-        (tree, made, cost)
-    };
-    llrm_support::debug!("slp", "{root:?} tree of {} entries x{lanes}: cost {cost}", tree.entries.len());
+    let (tree, cost) = trim_non_profitable(unit, function, tree, 0, tti, scaler)?;
+    let made = made_of(&tree);
+    llrm_support::debug!("slp", "list tree of {} entries x{lanes}: cost {cost}", tree.entries.len());
     let pays = cost < -COST_THRESHOLD && !inst_count_vetoes(unit, function, tti, &tree, &made, scaler, cost);
     if pays { scheduled(tree, dependences) } else { None }
 }
@@ -1956,6 +1927,7 @@ fn trim_non_profitable(
     tti: &dyn Tti,
     scaler: &Scaler,
 ) -> Option<(Tree, i64)> {
+    mark_analyzed(&tree);
     let made = made_of(&tree);
     let costs = entry_costs(unit, function, &tree, &made, store_align, tti, scaler)?;
     let n = tree.entries.len();
@@ -2428,7 +2400,8 @@ pub(crate) fn is_analyzed(inst: InstId) -> bool {
     ANALYZED.with(|set| set.borrow().contains(&inst))
 }
 
-/// `getTreeCost`: the tree is priced, so its minimal vector nodes are analyzed,
+/// `calculateTreeCostAndTrimNonProfitable`: the tree is priced, so its minimal
+/// vector nodes are analyzed, the trimmed ones too and
 /// whatever the verdict (SLPVectorizer.cpp L18885); the once-used seeds do not
 /// retry them. An insert-rooted tree registers none.
 fn mark_analyzed(tree: &Tree) {
@@ -2452,7 +2425,6 @@ fn cost_of(
     tti: &dyn Tti,
     scaler: &Scaler,
 ) -> Option<i64> {
-    mark_analyzed(tree);
     let costs = entry_costs(unit, function, tree, made, store_align, tti, scaler)?;
     Some(costs.iter().map(|(priced, extracts)| priced + extracts).sum())
 }
