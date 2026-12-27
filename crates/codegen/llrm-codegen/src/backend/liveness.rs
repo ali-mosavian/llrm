@@ -609,8 +609,8 @@ mod tests {
     const DX: Reg = Reg { register: RegId::DX, width: 2 };
 
     /// Every return asks for the universe, so the registers it is made of name
-    /// each byte once: with every view walked, the vector registers cost 0.2%
-    /// of an x86-64 compile's instructions.
+    /// each byte once: with every view walked, a small x86-64 compile took 1%
+    /// more instructions.
     #[test]
     fn test_the_universe_is_made_of_registers_that_do_not_overlap() {
         use llrm_lir::registers::{Regs, class};
