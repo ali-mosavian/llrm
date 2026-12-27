@@ -239,3 +239,18 @@ fn an_x86_read_modify_write_that_needs_a_cmpxchg_loop_is_refused_by_name() {
     hidden(&mut module).unwrap();
     assert!(lowered(&mut module, 32, true, true, true, false, false).unwrap_err().contains("compare-exchange loop"));
 }
+
+/// `cmpxchg monotonic seq_cst`, which C may write, was refused ("failure
+/// ordering cannot be stronger than success ordering"). The pin asks only that
+/// the failure ordering is none that releases (`isValidFailureOrdering`).
+#[test]
+fn a_cmpxchg_may_fail_with_a_stronger_ordering_than_it_succeeds_with() {
+    let errors = |failure: &str| {
+        let text = format!(
+            "define void @f(ptr %p) {{\nentry:\n  %c = cmpxchg ptr %p, i32 0, i32 1 monotonic {failure}\n  ret void\n}}\n"
+        );
+        crate::verify::verify(&parse::module(&text).unwrap())
+    };
+    assert_eq!(errors("seq_cst"), Vec::<String>::new());
+    assert!(errors("release")[0].contains("release semantics"), "{:?}", errors("release"));
+}

@@ -454,22 +454,31 @@ fn walk(
         return KnownBits::unknown(width);
     }
     let operand = |at: usize| walk(dag, dag.operand(value, at), depth + 1);
+    let boolean = |contents: EVT| {
+        let zero_or_one = dag.config().boolean_contents_of(contents) == BooleanContents::ZeroOrOne && width > 1;
+        KnownBits { zero: if zero_or_one { all & !1 } else { 0 }, one: 0, width }
+    };
     let opcode = dag.opcode(value);
     match opcode {
-        ISD::SetCC if value.res == 0 => {
-            // A compare is 0 or 1 where the target's boolean contents say so.
-            let zero_or_one =
-                dag.config().boolean_contents_of(dag.value_type(value)) == BooleanContents::ZeroOrOne && width > 1;
-            KnownBits { zero: if zero_or_one { all & !1 } else { 0 }, one: 0, width }
-        }
+        // A compare is 0 or 1 where the target's boolean contents say so.
+        ISD::SetCC if value.res == 0 => boolean(dag.value_type(value)),
         // `computeKnownBits` of `STRICT_FSETCC` and `STRICT_FSETCCS`: the
         // compare's operands are 1 and 2 (0 is the chain).
-        ISD::StrictFSetCC | ISD::StrictFSetCCS if value.res == 0 => {
-            let zero_or_one = dag.config().boolean_contents_of(dag.value_type(dag.operand(value, 1)))
-                == BooleanContents::ZeroOrOne
-                && width > 1;
-            KnownBits { zero: if zero_or_one { all & !1 } else { 0 }, one: 0, width }
+        ISD::StrictFSetCC | ISD::StrictFSetCCS if value.res == 0 => boolean(dag.value_type(dag.operand(value, 1))),
+        // `computeKnownBits` of the overflow bit.
+        ISD::UAddO
+        | ISD::SAddO
+        | ISD::USubO
+        | ISD::SSubO
+        | ISD::UAddOCarry
+        | ISD::SAddOCarry
+        | ISD::USubOCarry
+        | ISD::SSubOCarry
+            if value.res == 1 =>
+        {
+            boolean(dag.value_type(dag.operand(value, 0)))
         }
+        ISD::UMulO | ISD::SMulO if value.res == 1 => boolean(dag.value_type(value)),
         // `X86TargetLowering::computeKnownBitsForTargetNode`:
         // `Known.Zero.setBitsFrom(1)`.
         op if Some(op) == dag.config().nodes.flag_boolean && value.res == 0 => {

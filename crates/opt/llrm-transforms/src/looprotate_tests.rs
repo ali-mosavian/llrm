@@ -1252,3 +1252,60 @@ out:
     assert!(rotated_guard_must_fold_trying(&loop_after("0"), false));
     assert!(!rotated_guard_must_fold_trying(&loop_after("1"), false), "premise: the dominating test decides");
 }
+
+/// A rotation dropped the loops of the function, and LICM, next in the loop
+/// pass manager, had them and its shape made again: 88 times in a function of
+/// 64 loops, where the pin updates its one `LoopInfo`. A nest whose inner loop
+/// is left for the outer loop's latch has every update: a header moved, blocks
+/// merged away, and blocks split into the outer loop and into none.
+#[test]
+fn a_rotation_hands_on_the_tree_and_loops_it_kept() {
+    let mut module = parsed(
+        "define i16 @f(i16 %x, i16 %n) {
+entry:
+  br label %o
+
+o:
+  %i = phi i16 [ 0, %entry ], [ %i1, %ol ]
+  %a = phi i16 [ %x, %entry ], [ %c, %ol ]
+  %go = icmp slt i16 %i, %n
+  br i1 %go, label %op, label %out
+
+op:
+  br label %h
+
+h:
+  %j = phi i16 [ 0, %op ], [ %j1, %l ]
+  %b = phi i16 [ %a, %op ], [ %b2, %l ]
+  %in = icmp slt i16 %j, %i
+  br i1 %in, label %w, label %ol
+
+w:
+  %b1 = mul i16 %b, 3
+  %odd = icmp eq i16 %b1, 21
+  br i1 %odd, label %ol, label %l
+
+l:
+  %b2 = add i16 %b1, %j
+  %j1 = add i16 %j, 1
+  br label %h
+
+ol:
+  %c = phi i16 [ %b, %h ], [ %b1, %w ]
+  %i1 = add i16 %i, 1
+  br label %o
+
+out:
+  ret i16 %a
+}
+",
+    );
+    let before = results(&module, INPUTS);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(super::LoopRotate { duplicate_headers: true, size: false, check_exit_count: false });
+    manager.add(crate::testing::Asks { held: true });
+    manager.run_module(&mut module, std::rc::Rc::new(llrm_mir::target::Neutral)).unwrap();
+    assert_eq!(results(&module, INPUTS), before);
+    let text = printed(&module);
+    assert_eq!(text.matches("icmp slt").count(), 4, "premise: both loops rotated: {text}");
+}

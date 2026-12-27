@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/slplookahead.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/slplookahead.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/slplookahead.rs sha256:ecd2864878af027f92ee2302844cb25a7f068466ed703a2ed92066563a59c6bc -->
+<!-- src: crates/opt/llrm-transforms/src/slplookahead.rs sha256:01559c47fb008c8ea25504cfd895a7707ae1984d177033701860dbe52eb39bed -->
 
 # slplookahead
 
@@ -18,10 +18,13 @@ r[1] = q[1]*5 + p[1]*3
 ;  =>  load <2> p, load <2> q, and no gather
 ```
 
-DEVIATE SLP9 (owner midend, exit 2026-12-31): interchangeable operations
+DEVIATE SLP9 (owner midend, exit 2027-03-31): interchangeable operations
 (`BinOpSameOpcodeHelper`, `CmpSamePredicateHelper`) are not one opcode, and
-broadcast loads and masked gathers, legal on no baseline target, score as
-they do where illegal.
+masked gathers, legal on no baseline target, score as they do where illegal.
+Measured 2026-12-24 on 1000 generated arm64 modules whose lanes mix `shl`
+with `mul` or `add` with `sub`, `or` or `xor`: the pin vectorizes 752, this
+283; with one opcode in every lane both make the same code in all 1000.
+Exit: port the pin's `SLPCompatibilityAnalysis.h`.
 
 ## Used by
 Named by `slptree`.

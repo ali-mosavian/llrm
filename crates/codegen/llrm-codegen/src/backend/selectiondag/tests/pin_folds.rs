@@ -2,7 +2,7 @@
 //! (`CombineHooks`), so x86's rows are untouched until the judge has seen them.
 
 use super::super::actions::{LoadExt, TargetLowering};
-use super::super::dag_combiner::{CombineHooks, CombineLevel, DagCombiner, NoCombines};
+use super::super::dag_combiner::{BooleanCompare, CombineHooks, CombineLevel, DagCombiner, NoCombines};
 use super::*;
 use crate::backend::selectiondag::{MemBase, MemInfo};
 
@@ -965,6 +965,48 @@ fn a_compare_of_a_compare_with_one_is_the_inverse_compare() {
     assert_eq!(dag.opcode(cond), ISD::SetCC);
     assert_eq!(dag.operand(cond, 0), x);
     assert!(matches!(dag.node(dag.operand(cond, 2)).data, NodeData::CondCode(CondCode::SetUGe)));
+}
+
+/// Nothing was known of an overflow bit, so its `and` with 1 stayed and a
+/// branch on it tested a register, not the flags of the add.
+#[test]
+fn an_overflow_bit_is_known_to_be_0_or_1() {
+    for opcode in [ISD::UAddO, ISD::SAddO, ISD::USubO, ISD::SSubO, ISD::UMulO, ISD::SMulO] {
+        let mut dag = dag();
+        let (x, y) = (dag.get_register(EVT::I32, 5), dag.get_register(EVT::I32, 6));
+        let sum = dag.get_node_multi(opcode, &[EVT::I32, EVT::I32], &[x, y]);
+        let upper = |res| {
+            super::super::known_bits::masked_value_is_zero(&dag, SDValue { node: sum.node, res }, !1 & 0xffff_ffff)
+        };
+        assert_eq!((upper(0), upper(1)), (false, true), "{opcode:?}");
+    }
+}
+
+struct OnlyOfCompares;
+
+impl CombineHooks for OnlyOfCompares {
+    fn simplify_boolean_compare(&self) -> BooleanCompare {
+        BooleanCompare::OfACompare
+    }
+}
+
+/// `setcc ne (and x, 1), 0` stayed an `and` and a compare with zero; the pin
+/// takes the bit itself, unless the target asks for compares only.
+#[test]
+fn a_compare_of_a_known_bit_with_zero_is_the_bit() {
+    fn combined<H: CombineHooks>(hooks: &mut H) -> ISD {
+        let mut dag = dag();
+        let (x, one) = (dag.get_register(EVT::I32, 5), dag.get_constant(1, EVT::I32));
+        let bit = dag.get_node(ISD::And, EVT::I32, &[x, one]);
+        let zero = dag.get_constant(0, EVT::I32);
+        let set = dag.get_setcc(EVT::I32, bit, zero, CondCode::SetNe);
+        dag.set_root(set);
+        let tli = TargetLowering::x86_32(Features::default(), MVT::I32);
+        DagCombiner::new(&mut dag, hooks, CombineLevel::AfterLegalizeDag).with_tli(&tli).run();
+        dag.opcode(dag.get_root())
+    }
+    assert_eq!(combined(&mut NoCombines), ISD::And);
+    assert_eq!(combined(&mut OnlyOfCompares), ISD::SetCC);
 }
 
 /// `shl (select c, 1, 2), 2` stayed a shift of a select; the pin folds the
