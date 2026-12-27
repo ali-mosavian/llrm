@@ -1275,3 +1275,17 @@ fn a_load_the_target_can_broadcast_is_kept_in_one_operand() {
     assert!(text.contains("<i32 0, i32 1, i32 1, i32 1>"), "the repeated load is one column: {text}");
     assert_eq!(text.matches("store <4 x float>").count(), 1, "{text}");
 }
+
+/// `m = s[0] - k; s[0] = k;` beside `s[1] - k`: the vector load stood at the
+/// last load, past the store, so `m` was `k - k`. Only the loads after the
+/// store were asked whether they touch it.
+#[test]
+fn no_load_moves_past_a_store_to_its_place() {
+    let text = run(include_str!("../tests/slp/load_before_store.ll"));
+    for name in ["same_place", "unknown_place"] {
+        let body = text.split(&format!("@{name}(")).nth(1).expect(name).split("\n}").next().expect("a body");
+        let load = body.find("= load").expect("a load");
+        let store = body.find("store double %k").expect("the store");
+        assert!(load < store, "{text}");
+    }
+}
