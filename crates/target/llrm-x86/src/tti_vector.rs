@@ -22,27 +22,9 @@
 //! `vector_arithmetic_cost` and `vector_memory_op_cost`, where the target takes
 //! vector values (x86-64).
 
-use std::sync::OnceLock;
-
 use llrm_mir::tti::{ArithOp, CastKind, Cost, CostKind, LaneOp, MemoryOp, OperandInfo, Ty, VectorTy};
-use llrm_support::hash::HashMap;
 
 pub(crate) const ORACLE: &str = include_str!("tti_vector_oracle.txt");
-
-/// `kind op type[ type] -> cost` of the pin, `None` for `Invalid`.
-fn rows() -> &'static HashMap<String, Option<i64>> {
-    static ROWS: OnceLock<HashMap<String, Option<i64>>> = OnceLock::new();
-    ROWS.get_or_init(|| {
-        ORACLE
-            .lines()
-            .filter(|line| !line.starts_with('#') && !line.is_empty())
-            .map(|line| {
-                let (key, cost) = line.rsplit_once(' ').expect("a row ends in its cost");
-                (key.to_owned(), cost.parse().ok())
-            })
-            .collect()
-    })
-}
 
 fn kind_name(kind: CostKind) -> &'static str {
     match kind {
@@ -70,7 +52,7 @@ pub(crate) fn is_priced(ty: VectorTy) -> bool {
 }
 
 fn lookup(key: String) -> Option<Cost> {
-    rows().get(&key).copied().flatten().map(Cost::of)
+    crate::prices::price(ORACLE, &[&key]).flatten().map(Cost::of)
 }
 
 /// `getCastInstrCost` of a cast between vectors of one lane count.
