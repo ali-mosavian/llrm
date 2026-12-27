@@ -1139,7 +1139,7 @@ name = "combine_visits"
 ratio = 2.5
 issue = "https://github.com/ali-mosavian/llrm/issues/2369"
 owner = "arm64"
-why = "measured 6829 -> 15797 (x2.31). with mir combine: the pin is linear (x1.9)"
+why = "measured 6829 -> 15797 (x2.31). with mir combine, the pin's growth: its combiner visits 2555 6442 15063 32430 at N=16..128 (x2.52 x2.34 x2.15), ours 2759 6829 15797 33822; both remove the late LCSSA's phis (522 -> 1450)"
 
 [[debt]]
 kind = "events"
@@ -1148,7 +1148,7 @@ name = "combine_inserts"
 ratio = 2.6
 issue = "https://github.com/ali-mosavian/llrm/issues/2369"
 owner = "arm64"
-why = "measured 8508 -> 20311 (x2.39). with mir combine: the pin is linear (x1.9)"
+why = "measured 8508 -> 20311 (x2.39). with mir combine, the pin's growth: its combiner visits 2555 6442 15063 32430 at N=16..128 (x2.52 x2.34 x2.15), ours 2759 6829 15797 33822; both remove the late LCSSA's phis (522 -> 1450)"
 
 [[debt]]
 kind = "events"
@@ -1157,7 +1157,7 @@ name = "known_bits_computed"
 ratio = 2.5
 issue = "https://github.com/ali-mosavian/llrm/issues/2369"
 owner = "arm64"
-why = "measured 46738 -> 109351 (x2.34). with mir combine: the pin is linear (x1.9)"
+why = "measured 46738 -> 109351 (x2.34). with mir combine, the pin's growth: its combiner visits 2555 6442 15063 32430 at N=16..128 (x2.52 x2.34 x2.15), ours 2759 6829 15797 33822; both remove the late LCSSA's phis (522 -> 1450)"
 
 [[debt]]
 kind = "events"
@@ -1319,7 +1319,7 @@ name = "mir combine"
 ratio = 2.6
 issue = "https://github.com/ali-mosavian/llrm/issues/2369"
 owner = "arm64"
-why = "measured 81.8 -> 193.7 Minstr (x2.37). the pin is linear (x1.9); ours x2.15 at the next doubling"
+why = "measured 81.8 -> 193.7 Minstr (x2.37). the pin's growth: its combiner visits 2555 6442 15063 32430 at N=16..128 (x2.52 x2.34 x2.15), ours 2759 6829 15797 33822; both remove the late LCSSA's phis (522 -> 1450)"
 
 [[debt]]
 kind = "steps"
