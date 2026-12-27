@@ -9,10 +9,15 @@ use crate::testing::parsed;
 const WIDTH: u32 = 8;
 
 fn body(module: &Module) -> &Function {
-    let function = module.globals.iter().find_map(|global| match &global.kind {
-        GlobalKind::Function(function) if !function.layout().is_empty() => Some(function),
-        _ => None,
-    });
+    let function = module
+        .globals
+        .iter()
+        .find_map(
+            |global| match &global.kind {
+                GlobalKind::Function(function) if !function.layout().is_empty() => Some(function),
+                _ => None,
+            },
+        );
     function.expect("a body")
 }
 
@@ -47,8 +52,14 @@ fn value(
 fn an_operation_written_as_another_gives_the_same_number_and_keeps_only_true_flags() {
     let mut exchanged = 0;
     for (name, flags) in [
-        ("add", "nuw nsw"), ("sub", "nuw nsw"), ("mul", "nuw nsw"), ("shl", "nuw nsw"),
-        ("ashr", ""), ("and", ""), ("or", ""), ("xor", ""),
+        ("add", "nuw nsw"),
+        ("sub", "nuw nsw"),
+        ("mul", "nuw nsw"),
+        ("shl", "nuw nsw"),
+        ("ashr", ""),
+        ("and", ""),
+        ("or", ""),
+        ("xor", ""),
     ] {
         let lanes: String = (0..256).map(|c| format!("  %r{c} = {name} {flags} i8 %x, {c}\n")).collect();
         let module = parsed(&format!("define void @f(i8 %x) {{\n{lanes}  ret void\n}}\n"));
@@ -111,13 +122,24 @@ fn lanes_that_can_be_one_operation_are_the_pins_one_vector_operation() {
     let text = crate::testing::printed(&module);
     let found: Vec<&str> = text
         .lines()
-        .filter(|line| line.contains(" x ") && !["load", "store", "select", "shuffle", "insert"].iter().any(|one| line.contains(one)))
+        .filter(|line| {
+            line.contains(" x ")
+                && !["load", "store", "select", "shuffle", "insert"].iter().any(|one| line.contains(one))
+        })
         .map(|line| line.split_once(" = ").expect("a value").1)
         .map(|line| line.split_once("> %").map_or(line, |(operation, _)| operation))
         .collect();
     assert_eq!(
         found,
-        ["mul nsw <4 x i32", "add nsw <4 x i32", "add nsw <4 x i32", "and <4 x i32", "fadd <4 x float", "icmp ult <4 x i32", "icmp slt <4 x i32"],
+        [
+            "mul nsw <4 x i32",
+            "add nsw <4 x i32",
+            "add nsw <4 x i32",
+            "and <4 x i32",
+            "fadd <4 x float",
+            "icmp ult <4 x i32",
+            "icmp slt <4 x i32"
+        ],
         "{text}"
     );
     for constants in [

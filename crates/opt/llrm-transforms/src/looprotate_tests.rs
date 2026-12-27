@@ -1138,3 +1138,174 @@ fn a_rotation_for_one_loop_does_not_re_form_the_function() {
     );
     assert_eq!(crate::lcssa::LOOPS_FORMED.with(std::cell::Cell::get), 0, "the function was closed again");
 }
+
+/// Each rotation built the dominator tree of the function to simplify the
+/// header's copy, 92% of the pass on a function of 64 loops, where the pin
+/// reads the one it holds. The loops of a run read the tree handed in, brought
+/// up to date.
+#[test]
+fn a_rotation_builds_no_dominator_tree() {
+    use llrm_mir::counts::{Event, get};
+    let mut text = String::from("define i16 @f(i16 %x, i16 %n) {\nentry:\n  br label %p0\n");
+    for at in 0..8 {
+        let before = if at == 0 { "%x".to_owned() } else { format!("%r{}", at - 1) };
+        text += &format!(
+            "\np{at}:\n  br label %h{at}\n\nh{at}:\n  %i{at} = phi i16 [ 0, %p{at} ], [ %n{at}, %b{at} ]\n  \
+             %a{at} = phi i16 [ {before}, %p{at} ], [ %s{at}, %b{at} ]\n  %g{at} = icmp slt i16 %i{at}, %n\n  \
+             br i1 %g{at}, label %b{at}, label %e{at}\n\nb{at}:\n  %m{at} = mul i16 %a{at}, 3\n  \
+             %s{at} = add i16 %m{at}, %i{at}\n  %n{at} = add i16 %i{at}, 1\n  br label %h{at}\n\n\
+             e{at}:\n  %r{at} = phi i16 [ %a{at}, %h{at} ]\n  br label %{}\n",
+            if at == 7 { "out".to_owned() } else { format!("p{}", at + 1) }
+        );
+    }
+    text += "\nout:\n  ret i16 %r7\n}\n";
+    let mut module = parsed(&text);
+    let before = results(&module, INPUTS);
+    let built = get(Event::Dominators);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(super::LoopRotate { duplicate_headers: true, size: false, check_exit_count: false });
+    manager.run_module(&mut module, std::rc::Rc::new(llrm_mir::target::Neutral)).unwrap();
+    let built = get(Event::Dominators) - built;
+    assert_eq!(results(&module, INPUTS), before);
+    assert_eq!(printed(&module).matches("label %b").count(), 16, "premise: 8 loops rotated: {}", printed(&module));
+    assert!(built <= 2, "{built} trees built for 8 rotations");
+}
+
+/// What the header's own assume says of the first trip folds the copies after
+/// it (`AC->registerAssumption`, LoopRotationUtils.cpp:617): unregistered, the
+/// loop was entered behind a test that is never false, 15 bytes of a function
+/// at -Os.
+#[test]
+fn a_copied_assume_folds_the_test_copied_after_it() {
+    let mut module = parsed(
+        "declare void @llvm.assume(i1)
+
+define i16 @f(i16 %x, i16 %n) {
+b0:
+  br label %b1
+
+b1:
+  %i = phi i16 [ %x, %b0 ], [ %next, %b2 ]
+  %some = icmp ne i16 %i, 9
+  call void @llvm.assume(i1 %some)
+  %done = icmp eq i16 %i, 9
+  br i1 %done, label %b3, label %b2
+
+b2:
+  %m = mul i16 %i, 3
+  %next = add i16 %m, %n
+  br label %b1
+
+b3:
+  %r = phi i16 [ %i, %b1 ]
+  ret i16 %r
+}
+",
+    );
+    assert!(rotated(&mut module), "premise: rotated");
+    let text = printed(&module);
+    let entry = text.split_once("b0:").expect("b0").1.split_once("\n\n").expect("a block after").0;
+    assert!(entry.contains("@llvm.assume"), "premise: the assume was copied: {text}");
+    assert!(!entry.contains("icmp eq") && !entry.contains("br i1"), "{text}");
+}
+
+/// At -Os a loop is rotated where its guard folds, which a test on the way to
+/// it can say: asked without the dominator tree, a loop over a value known not
+/// to be 0 kept its test at the top (15 bytes in one function).
+#[test]
+fn a_guard_that_a_dominating_test_decides_folds_at_size() {
+    let loop_after = |known: &str| {
+        format!(
+            "define i16 @f(i16 %x, i1 %c, ptr %p) {{
+b0:
+  %none = icmp eq i16 %x, {known}
+  br i1 %none, label %out, label %mid
+
+mid:
+  br i1 %c, label %out, label %pre
+
+pre:
+  br label %b1
+
+b1:
+  %q = phi i16 [ %x, %pre ], [ %next, %b2 ]
+  %n = phi i16 [ 0, %pre ], [ %more, %b2 ]
+  %done = icmp eq i16 %q, 0
+  br i1 %done, label %b3, label %b2
+
+b2:
+  %next = load i16, ptr %p
+  %more = add i16 %n, 1
+  store i16 %more, ptr %p
+  br label %b1
+
+b3:
+  %r = phi i16 [ %n, %b1 ]
+  ret i16 %r
+
+out:
+  ret i16 -1
+}}
+"
+        )
+    };
+    assert!(rotated_guard_must_fold_trying(&loop_after("0"), false));
+    assert!(!rotated_guard_must_fold_trying(&loop_after("1"), false), "premise: the dominating test decides");
+}
+
+/// A rotation dropped the loops of the function, and LICM, next in the loop
+/// pass manager, had them and its shape made again: 88 times in a function of
+/// 64 loops, where the pin updates its one `LoopInfo`. A nest whose inner loop
+/// is left for the outer loop's latch has every update: a header moved, blocks
+/// merged away, and blocks split into the outer loop and into none.
+#[test]
+fn a_rotation_hands_on_the_tree_and_loops_it_kept() {
+    let mut module = parsed(
+        "define i16 @f(i16 %x, i16 %n) {
+entry:
+  br label %o
+
+o:
+  %i = phi i16 [ 0, %entry ], [ %i1, %ol ]
+  %a = phi i16 [ %x, %entry ], [ %c, %ol ]
+  %go = icmp slt i16 %i, %n
+  br i1 %go, label %op, label %out
+
+op:
+  br label %h
+
+h:
+  %j = phi i16 [ 0, %op ], [ %j1, %l ]
+  %b = phi i16 [ %a, %op ], [ %b2, %l ]
+  %in = icmp slt i16 %j, %i
+  br i1 %in, label %w, label %ol
+
+w:
+  %b1 = mul i16 %b, 3
+  %odd = icmp eq i16 %b1, 21
+  br i1 %odd, label %ol, label %l
+
+l:
+  %b2 = add i16 %b1, %j
+  %j1 = add i16 %j, 1
+  br label %h
+
+ol:
+  %c = phi i16 [ %b, %h ], [ %b1, %w ]
+  %i1 = add i16 %i, 1
+  br label %o
+
+out:
+  ret i16 %a
+}
+",
+    );
+    let before = results(&module, INPUTS);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(super::LoopRotate { duplicate_headers: true, size: false, check_exit_count: false });
+    manager.add(crate::testing::Asks { held: true });
+    manager.run_module(&mut module, std::rc::Rc::new(llrm_mir::target::Neutral)).unwrap();
+    assert_eq!(results(&module, INPUTS), before);
+    let text = printed(&module);
+    assert_eq!(text.matches("icmp slt").count(), 4, "premise: both loops rotated: {text}");
+}

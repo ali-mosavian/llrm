@@ -2380,37 +2380,6 @@ fn test_a_loop_a_trial_leaves_out_stays_out_under_another_header() {
     assert!(unrolled(&mut parsed(&inlined), &[]), "a copy of @g's loop is another loop:\n{inlined}");
 }
 
-/// A pass that compares the manager's tree, loops and shape with new ones;
-/// `held`: the manager has the first two when it is asked.
-struct Asks {
-    held: bool,
-}
-
-impl llrm_mir::passes::FunctionPass for Asks {
-    fn name(&self) -> &'static str {
-        "asks"
-    }
-
-    fn run(
-        &mut self,
-        unit: &mut llrm_mir::passes::Unit,
-        analyses: &mut llrm_mir::passes::Analyses,
-    ) -> llrm_mir::passes::PreservedAnalyses {
-        if self.held {
-            assert!(analyses.cached::<llrm_mir::passes::Dominators>().is_some(), "the tree was dropped");
-            assert!(analyses.cached::<llrm_mir::passes::Loops>().is_some(), "the loops were dropped");
-        }
-        let tree = analyses.get::<llrm_mir::passes::Dominators>(unit.context, unit.layout, unit.function);
-        let loops = analyses.get::<llrm_mir::passes::Loops>(unit.context, unit.layout, unit.function);
-        let shape = analyses.get::<llrm_analysis::cfg::Shape>(unit.context, unit.layout, unit.function);
-        assert_eq!(shape.loops.len(), loops.get_loops_in_preorder().len(), "a shape made from other loops");
-        let fresh = llrm_mir::domtree::DomTree::of(unit.function);
-        assert!(*tree == fresh, "another tree");
-        assert!(*loops == super::LoopInfo::analyze(unit.function, || &fresh), "another nest");
-        llrm_mir::passes::PreservedAnalyses::all()
-    }
-}
-
 /// A full unroll made the whole function's tree and loops again when it was
 /// done, and the manager made both once more: 384 and as many again in a
 /// function of 128 loops, where the pin keeps one of each (`DTU`, `LI`).
@@ -2424,7 +2393,7 @@ fn a_full_unroll_hands_on_the_tree_and_loops_it_kept() {
     crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
     crate::testing::closed(&mut module).expect("closes");
     let mut manager = llrm_mir::passes::PassManager::default();
-    manager.add(Asks { held: false });
+    manager.add(crate::testing::Asks { held: false });
     manager.add(super::LoopFullUnroll {
         revisit: true,
         opt_level: 2,
@@ -2437,7 +2406,7 @@ fn a_full_unroll_hands_on_the_tree_and_loops_it_kept() {
         created: Default::default(),
         decided: Default::default(),
     });
-    manager.add(Asks { held: true });
+    manager.add(crate::testing::Asks { held: true });
     let nests = get(Event::LoopAnalyses);
     manager.run_module(&mut module, std::rc::Rc::new(crate::testing::Tuned::default())).expect("runs");
     assert_eq!(printed(&module).matches(" = phi ").count(), 0, "every loop is unrolled: {}", printed(&module));

@@ -1043,9 +1043,7 @@ impl Builder<'_, '_, '_> {
         let copyable = self.copyable_state(&insts, &reuse, lane_ty, state.is_some());
         let main = match copyable.lanes.is_empty() {
             true => state.map_or(insts[0], |state| state.main),
-            false => {
-                insts[(0..insts.len()).find(|lane| !copyable.lanes.contains(lane)).expect("a main lane")]
-            }
+            false => insts[(0..insts.len()).find(|lane| !copyable.lanes.contains(lane)).expect("a main lane")],
         };
         let first = self.function.instruction(main).clone();
         let (kind, arity, swappable, skip) = match &first.opcode {

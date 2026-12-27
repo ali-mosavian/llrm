@@ -87,7 +87,10 @@ pub(crate) fn commutative(op: BinaryOp) -> bool {
 }
 
 fn divides(op: BinaryOp) -> bool {
-    matches!(op, BinaryOp::UDiv | BinaryOp::SDiv | BinaryOp::URem | BinaryOp::SRem)
+    matches!(
+        op,
+        BinaryOp::UDiv | BinaryOp::SDiv | BinaryOp::URem | BinaryOp::SRem
+    )
 }
 
 fn binary_of(
@@ -133,10 +136,10 @@ fn is_float(
     context: &Context,
     operand: Operand,
 ) -> bool {
-    matches!(operand, Operand::Constant(id) if matches!(
-        context.get(id).kind,
-        ConstantKind::Float(_) | ConstantKind::Float80(_) | ConstantKind::Float128(_)
-    ))
+    matches!(
+        operand,
+        Operand::Constant(id) if matches!( context.get(id).kind, ConstantKind::Float(_) | ConstantKind::Float80(_) | ConstantKind::Float128(_) )
+    )
 }
 
 /// `isBinOpWithConstant`: which operand is a number, the second one first.
@@ -532,9 +535,8 @@ impl Scalars<'_, '_> {
             }
         }
         let swaps = lanes == 2 || (insts.len() == lanes && unswapped.len() > 2 && distinct.len() == 2);
-        let source = |inst: InstId| {
-            self.function.operand_type(self.unit.context, self.function.instruction(inst).operands[0])
-        };
+        let source =
+            |inst: InstId| self.function.operand_type(self.unit.context, self.function.instruction(inst).operands[0]);
         let mut alternate = main;
         for &inst in insts {
             if source(inst) != source(main) {
@@ -542,10 +544,7 @@ impl Scalars<'_, '_> {
             }
             let (one, swapped) = predicate(inst)?;
             let of_base = base == one || base == swapped;
-            if (swaps && of_base)
-                || self.same_or_swapped((main, base), (inst, one, swapped))
-                || shared(inst)
-            {
+            if (swaps && of_base) || self.same_or_swapped((main, base), (inst, one, swapped)) || shared(inst) {
                 continue;
             }
             let (other, _) = predicate(alternate)?;
@@ -572,9 +571,8 @@ impl Scalars<'_, '_> {
         inst: InstId,
     ) -> bool {
         let (first, other) = (self.function.instruction(main), self.function.instruction(inst));
-        let base = |inst: InstId| {
-            self.function.operand_type(self.unit.context, self.function.instruction(inst).operands[0])
-        };
+        let base =
+            |inst: InstId| self.function.operand_type(self.unit.context, self.function.instruction(inst).operands[0]);
         match (&first.opcode, &other.opcode) {
             (Opcode::Load { volatile: one, .. }, Opcode::Load { volatile: two, .. }) => !one && !two,
             (Opcode::GetElementPtr { .. }, Opcode::GetElementPtr { .. }) => {
@@ -582,7 +580,10 @@ impl Scalars<'_, '_> {
             }
             (Opcode::ExtractElement, Opcode::ExtractElement) => self.simple_constant(other.operands[1]),
             (Opcode::Call(_), Opcode::Call(_)) => {
-                let fused = |inst| matches!(self.intrinsic(inst), Some(Intrinsic::Fma | Intrinsic::FMulAdd));
+                let fused = |inst| matches!(
+                    self.intrinsic(inst),
+                    Some(Intrinsic::Fma | Intrinsic::FMulAdd)
+                );
                 first.operands.last() == other.operands.last() || (fused(main) && fused(inst))
             }
             (one, two) => std::mem::discriminant(one) == std::mem::discriminant(two),
