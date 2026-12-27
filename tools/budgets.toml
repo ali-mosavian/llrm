@@ -198,24 +198,6 @@ why = "measured 9.2 -> 34.9 Minstr (x3.81)"
 
 [[debt]]
 kind = "steps"
-axis = "functions"
-name = "lir combiner"
-ratio = 3.2
-issue = "https://github.com/ali-mosavian/llrm/issues/2369"
-owner = "w10 compile-profile"
-why = "measured 7.6 -> 22.9 Minstr (x3.02)"
-
-[[debt]]
-kind = "steps"
-axis = "straight"
-name = "lir combiner"
-ratio = 3.6
-issue = "https://github.com/ali-mosavian/llrm/issues/2369"
-owner = "w10 compile-profile"
-why = "measured 37.0 -> 124.4 Minstr (x3.36)"
-
-[[debt]]
-kind = "steps"
 axis = "straight"
 name = "assemble"
 ratio = 2.9
@@ -384,15 +366,6 @@ ratio = 4.1
 issue = "https://github.com/ali-mosavian/llrm/issues/2369"
 owner = "w10 compile-profile"
 why = "measured 2.2 -> 8.6 Minstr (x3.87)"
-
-[[debt]]
-kind = "steps"
-axis = "mulconst"
-name = "lir combiner"
-ratio = 3.7
-issue = "https://github.com/ali-mosavian/llrm/issues/2369"
-owner = "w10 compile-profile"
-why = "measured 14.9 -> 51.8 Minstr (x3.47)"
 
 [[debt]]
 kind = "steps"
@@ -645,15 +618,6 @@ ratio = 2.7
 issue = "https://github.com/ali-mosavian/llrm/issues/2369"
 owner = "w10 compile-profile"
 why = "measured 7.2 -> 18.0 Minstr (x2.51)"
-
-[[debt]]
-kind = "steps"
-axis = "cells"
-name = "lir combiner"
-ratio = 3.4
-issue = "https://github.com/ali-mosavian/llrm/issues/2369"
-owner = "w10 compile-profile"
-why = "measured 3.8 -> 12.0 Minstr (x3.17)"
 
 [[debt]]
 kind = "steps"
