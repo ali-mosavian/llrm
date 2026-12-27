@@ -286,7 +286,7 @@ thread_local! {
 }
 
 /// The instructions of `block`, each bundle (`bundles`: the scalars of each,
-/// and the values each reads through a gather) one node, where they can be
+/// and the values each reads that they do not) one node, where they can be
 /// ordered: the bundles' lanes do not wait on each other, nor round a cycle of
 /// bundles. Given are the pairs whose second waits for the first by more than
 /// a value it reads, for [`schedule`].
@@ -371,7 +371,7 @@ pub(crate) fn ordered(
             }
         }
     }
-    // What a bundle reads through a gather is read before it.
+    // What a bundle reads that its scalars do not stands before it.
     for (bundle, (_, gathered)) in bundles.iter().enumerate() {
         for def in gathered {
             if let Some(from) = node_of.get(def) {

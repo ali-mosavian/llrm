@@ -837,13 +837,11 @@ impl Builder<'_, '_, '_, '_> {
             ))
             .filter_map(|entry| Some((self.function.parent(*entry.insts.first()?)?, entry.insts.clone(), Vec::new())))
             .collect();
-        let lanes = insts
-            .iter()
-            .enumerate()
-            .filter(|(lane, _)| !copyable.lanes.contains(lane))
-            .map(|(_, inst)| *inst)
-            .collect();
-        bundles.push((block, lanes, Vec::new()));
+        let of = |copied: bool| {
+            let lanes = insts.iter().enumerate();
+            lanes.filter(|(lane, _)| copyable.lanes.contains(lane) == copied).map(|(_, inst)| *inst).collect()
+        };
+        bundles.push((block, of(false), of(true)));
         bundles_order(self.dependences, &bundles).is_some()
     }
 
@@ -2105,6 +2103,7 @@ impl Tree {
                 .iter()
                 .filter(|child| self.entries[**child].kind == Kind::Gather)
                 .flat_map(|child| self.entries[*child].lanes.iter())
+                .chain(entry.copyable.iter().map(|lane| &entry.lanes[*lane]))
                 .filter_map(|lane| match lane {
                     Operand::Value(value) => match function.value(*value).def {
                         ValueDef::Instruction(def) => Some(def),
@@ -2133,7 +2132,8 @@ impl Tree {
     }
 }
 
-/// A block, the scalars of a bundle in it, and what it reads through a gather.
+/// A block, the scalars of a bundle in it, and what it reads that is no operand
+/// of theirs: the lanes of its gathers, and its copyable ones.
 type Bundle = (BlockId, Vec<InstId>, Vec<InstId>);
 
 /// What `bundles`, each one instruction, keep of their blocks' order where they
