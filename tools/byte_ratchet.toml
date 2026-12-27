@@ -9,7 +9,7 @@ clang = "m68k"
 corpus = ["tests/run/c/*.c", "bench/*/*.c"]
 corpus_target = "z80-sdcc"
 levels = { O1 = "1", O2 = "2", O3 = "3", Os = "s" }
-cpu_seconds = 120
+cpu_seconds = 360  # bench/jpeg_fixed -O2 takes 115 alone
 # the program's code and the runtime routines it reaches: a call taken inline grows the object and drops the routine
 sized = "{work}/p.size"
 bytes_pattern = '^([0-9]+)$'
