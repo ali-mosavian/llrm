@@ -14,8 +14,8 @@
 //! `slp-threshold` of 0 being made. nbody's sixteen loop-carried doubles
 //! become four `<2 x double>` phis.
 //!
-//! DEVIATE SLP6 (owner midend, exit 2027-03-31): `slptree` states the trees of
-//! phis it takes; the phis' windows are not reordered (`reorderTopToBottom`).
+//! DEVIATE SLP1 midend 2027-03-13 (row SLP1): the phis' windows are not
+//! reordered (`reorderTopToBottom`).
 //!
 //! # Runs
 //! In `slpvectorize`, before the store chains (`vectorizeChainsInBlock`
