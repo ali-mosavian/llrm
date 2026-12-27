@@ -33,7 +33,7 @@ thread_local! {
 /// the loop's blocks from the header, a block before the blocks it immediately
 /// dominates.
 fn collect_children_in_loop(ctx: &LoopCtx) -> Vec<BlockId> {
-    let tree = ctx.shape.dominance.tree(ctx.function);
+    let tree = ctx.dominance.tree(ctx.function);
     let mut worklist = vec![cfg::block(ctx.loop_.header)];
     let mut at = 0;
     while at < worklist.len() {
