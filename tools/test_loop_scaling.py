@@ -32,6 +32,7 @@ OWED = {
     "mir constraint-elimination": 9.6,
     "mir loopidioms": 5.2,
     "mir jumpthreading": 7.7,
+    "analysis mssa": 16.6,  # 14.4: MSSA-LOOP-UPDATER, a MemorySSA per loop where the pin keeps one
 }
 PIN_FACTOR = 1.5  # a step of ours may grow this much more than the pin's own pass (tools/pin_scaling_ratios.json)
 FLOOR_MINSTR = 12.0  # a step under this many M at LARGE is noise
