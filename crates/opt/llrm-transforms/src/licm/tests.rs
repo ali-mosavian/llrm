@@ -2260,8 +2260,8 @@ fn seeded_loops(text: &str) -> Vec<bool> {
     let (context, function) = module.function_mut("f").expect("@f");
     let mut analyses = Analyses::new(std::rc::Rc::new(outer));
     let shape = analyses.get::<llrm_analysis::cfg::Shape>(context, &layout, function);
-    let innermost = super::innermost_loops(&shape);
-    shape.loops.iter().map(|one| super::seeded(function, &shape, &innermost, one)).collect()
+    let loops = analyses.get::<llrm_mir::passes::Loops>(context, &layout, function);
+    shape.loops.iter().map(|one| super::seeded(function, &shape, &loops, one)).collect()
 }
 
 /// #6706 widened the `seeded` look to any `and`, `or` or select of a compare:
@@ -3328,4 +3328,35 @@ b4:
     let layout = llrm_mir::datalayout::DataLayout::default();
     let (context, function) = module.function_mut("f").expect("@f");
     assert_eq!(crate::lcssa::closed(context, &layout, function), Ok(false), "a value was read past its loop: {after}");
+}
+
+/// A run for one loop listed the blocks of every loop of the function to find
+/// each block's innermost: 59 of the pass's 111 M instructions on a nest 64
+/// deep, where the pin asks `LoopInfo::getLoopFor`.
+#[test]
+fn a_run_for_one_loop_lists_the_blocks_of_no_other() {
+    let depth = 8;
+    let mut text = String::from("define void @f(ptr %p, i1 %c, i16 %a) {\nentry:\n  br label %h0\n");
+    for at in 0..depth {
+        let next = if at + 1 == depth { format!("l{at}") } else { format!("h{}", at + 1) };
+        let after = if at == 0 { "out".to_owned() } else { format!("l{}", at - 1) };
+        text += &format!(
+            "\nh{at}:\n  br label %{next}\n\nl{at}:\n  %v{at} = mul i16 %a, {}\n  store volatile i16 %v{at}, ptr %p\n  \
+             br i1 %c, label %h{at}, label %{after}\n",
+            at + 3
+        );
+    }
+    text += "\nout:\n  ret void\n}\n";
+    let mut module = parsed(&text);
+    let header = {
+        let function = module.function_mut("f").expect("@f").1;
+        *function.layout().iter().find(|&&one| function.block(one).name.as_deref() == Some("h7")).expect("%h7")
+    };
+    let _scope = crate::loopfilter::only(&[header]);
+    let listed = llrm_mir::forest::bodies_listed();
+    let after = crate::testing::managed(&mut module, Licm { apply: true, speculate: true });
+    let listed = llrm_mir::forest::bodies_listed() - listed;
+    let multiplies = |block: &str| block_of(&after, block).iter().any(|line| line.contains("mul i16 %a"));
+    assert!(!multiplies("l7") && multiplies("l6"), "premise: hoisted from the one loop: {after}");
+    assert!(listed <= 1, "{listed} loops listed for one");
 }
