@@ -64,7 +64,7 @@
 
 use std::collections::BTreeSet;
 
-use llrm_mir::module::{Function, InstId, Operand, ValueId};
+use llrm_mir::module::{Change, Function, InstId, Operand, ValueId};
 use llrm_mir::opcode::{CastOp, Opcode};
 use llrm_support::hash::IndexMap;
 
@@ -286,6 +286,8 @@ pub fn analysed(function: &Function) -> Escapes {
 thread_local! {
     static SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    #[cfg(test)]
+    static ALLOCA_LOOKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static WHOLE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
@@ -307,9 +309,66 @@ pub fn count_reads(n: usize) {
     READS.with(|reads| reads.set(reads.get() + n));
 }
 
+/// The allocas of a function whose address is exposed, and whether it has any
+/// alloca: an edit that makes none leaves a function without one as it was.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Exposed {
+    frames: BTreeSet<ValueId>,
+    pub allocas: bool,
+}
+
+impl Exposed {
+    pub fn of(
+        function: &Function,
+        frames: BTreeSet<ValueId>,
+    ) -> Self {
+        Self { frames, allocas: has_alloca(function) }
+    }
+}
+
+impl std::ops::Deref for Exposed {
+    type Target = BTreeSet<ValueId>;
+    fn deref(&self) -> &BTreeSet<ValueId> {
+        &self.frames
+    }
+}
+
+fn is_alloca(
+    function: &Function,
+    inst: InstId,
+) -> bool {
+    matches!(function.instruction(inst).opcode, Opcode::Alloca { .. })
+}
+
+/// Whether one of `changes` put an alloca in `function`.
+pub fn puts_alloca(
+    function: &Function,
+    changes: &[Change],
+) -> bool {
+    changes
+        .iter()
+        .any(
+            |change| match change {
+                Change::Inserted { inst, .. }
+                | Change::Moved { inst, .. }
+                | Change::Cloned { to: inst, .. }
+                | Change::Rewritten(inst) => is_alloca(function, *inst),
+                _ => false,
+            },
+        )
+}
+
+/// How many times this thread has looked through a function for an alloca.
+#[cfg(test)]
+pub fn alloca_looks() -> usize {
+    ALLOCA_LOOKS.with(std::cell::Cell::get)
+}
+
 /// Whether `function` has an alloca, which every answer here is about.
 pub fn has_alloca(function: &Function) -> bool {
-    function.walk().any(|(_, inst)| matches!(function.instruction(inst).opcode, Opcode::Alloca { .. }))
+    #[cfg(test)]
+    ALLOCA_LOOKS.with(|looks| looks.set(looks.get() + 1));
+    function.walk().any(|(_, inst)| is_alloca(function, inst))
 }
 
 pub fn scans() -> usize {
