@@ -146,7 +146,7 @@ fn lanes_that_can_be_one_operation_are_the_pins_one_vector_operation() {
         "<i32 3, i32 5, i32 4, i32 7>",
         "<i32 3, i32 -5, i32 9, i32 7>",
         "<i32 12, i32 -1, i32 15, i32 6>",
-        "<float 3.0, float -5.0, float 9.0, float 7.0>",
+        "<float 3.000000e+00, float -5.000000e+00, float 9.000000e+00, float 7.000000e+00>",
         "<i32 4, i32 1, i32 9, i32 6>",
     ] {
         assert!(text.contains(constants), "{constants}\n{text}");
