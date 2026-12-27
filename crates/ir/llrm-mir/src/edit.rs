@@ -175,7 +175,7 @@ impl Function {
         &mut self,
         name: &str,
     ) -> String {
-        let Names { held, taken_below } = self
+        let names = self
             .names
             .0
             .get_or_insert_with(
@@ -187,9 +187,10 @@ impl Function {
                         NAMES_LOOKED_AT.with(|one| one.set(one.get() + 1));
                         *held.entry(held_name.to_owned()).or_default() += 1;
                     }
-                    Names { held, taken_below: Default::default() }
+                    Names { held, taken_below: Default::default() }.into()
                 },
             );
+        let Names { held, taken_below } = &mut **names;
         let unique = if !held.contains_key(name) {
             name.to_owned()
         } else {
@@ -1550,7 +1551,7 @@ impl Function {
         &mut self,
         map: &dyn Fn(MetadataId) -> MetadataId,
     ) {
-        for inst in &mut self.instructions {
+        for inst in self.instructions.iter_mut() {
             for (_, node) in &mut inst.metadata {
                 *node = map(*node);
             }

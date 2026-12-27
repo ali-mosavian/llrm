@@ -508,7 +508,7 @@ impl Parser {
                         map(address_expression);
                     }
                 }
-                for instruction in &mut function.instructions {
+                for instruction in function.instructions.iter_mut() {
                     instruction.metadata.iter_mut().for_each(|(_, id)| map(id));
                 }
             }
@@ -1729,7 +1729,7 @@ impl Parser {
                 // The forward use took the id; the definition moves into it.
                 local.function.values[used.0 as usize] = defined;
                 local.function.values[value.0 as usize].name = None;
-                for instruction in &mut local.function.instructions {
+                for instruction in local.function.instructions.iter_mut() {
                     if instruction.result == Some(value) {
                         instruction.result = Some(used);
                     }
