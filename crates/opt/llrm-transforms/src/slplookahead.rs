@@ -1,6 +1,6 @@
 //! How well two operands would stand in neighbouring lanes of one vector:
-//! `getSameOpcode` and `LookAheadHeuristics` (`getShallowScore` l.1119,
-//! `getScoreAtLevelRec` l.1317).
+//! `LookAheadHeuristics` (`getShallowScore` l.1119, `getScoreAtLevelRec`
+//! l.1317).
 //!
 //! # Example
 //!
@@ -13,21 +13,20 @@
 //! ;  =>  load <2> p, load <2> q, and no gather
 //! ```
 //!
-//! DEVIATE SLP9 (owner midend, exit 2027-03-31): interchangeable operations
-//! (`BinOpSameOpcodeHelper`, `CmpSamePredicateHelper`) are not one opcode, and
-//! masked gathers, legal on no baseline target, score as they do where illegal.
-//! Measured 2026-12-24 on 1000 generated arm64 modules whose lanes mix `shl`
-//! with `mul` or `add` with `sub`, `or` or `xor`: the pin vectorizes 752, this
-//! 283; with one opcode in every lane both make the same code in all 1000.
-//! Exit: port the pin's `SLPCompatibilityAnalysis.h`.
+//! DEVIATE SLP9 (owner midend, exit 2027-03-31): masked gathers, legal on no
+//! baseline target, score as they do where illegal. Exit: a target that has
+//! them.
 
 use llrm_analysis::memory::{MemRef, Unit as MemUnit};
 use llrm_mir::context::ConstantKind;
 use llrm_mir::dense::IdMap;
+use llrm_mir::intrinsics::Intrinsic;
 use llrm_mir::module::{Function, InstId, Operand, ValueDef};
-use llrm_mir::opcode::{BinaryOp, CastOp, Opcode};
+use llrm_mir::opcode::{CastOp, Opcode};
 use llrm_mir::tti::{Tti, VectorTy};
 use llrm_mir::types::Type;
+
+use crate::slpcompatibility::commutative;
 
 /// `LookAheadHeuristics`' scores (l.1081).
 const CONSECUTIVE_LOADS: i32 = 40;
@@ -60,7 +59,7 @@ pub(crate) struct Scalars<'a, 'u> {
 }
 
 impl Scalars<'_, '_> {
-    fn inst_of(
+    pub(crate) fn inst_of(
         &self,
         operand: Operand,
     ) -> Option<InstId> {
@@ -89,11 +88,28 @@ impl Scalars<'_, '_> {
         )
     }
 
-    fn poison(
+    pub(crate) fn poison(
         &self,
         operand: Operand,
     ) -> bool {
         matches!(self.kind_of(operand), Some(ConstantKind::Poison))
+    }
+
+    /// `isConstant`: a constant that names no address and no expression.
+    pub(crate) fn simple_constant(
+        &self,
+        operand: Operand,
+    ) -> bool {
+        self.kind_of(operand).is_some_and(|kind| !matches!(kind, ConstantKind::Expr(_) | ConstantKind::Global(_)))
+    }
+
+    /// The intrinsic a call is of.
+    pub(crate) fn intrinsic(
+        &self,
+        inst: InstId,
+    ) -> Option<Intrinsic> {
+        let callee = llrm_mir::memory::callee(self.unit.context, self.function, inst)?;
+        self.unit.globals.get(callee.0 as usize)?.intrinsic()
     }
 
     /// `Instruction::getNumOperands`: a phi's blocks are no operands.
@@ -111,99 +127,11 @@ impl Scalars<'_, '_> {
         inst: InstId,
     ) -> bool {
         match &self.function.instruction(inst).opcode {
-            Opcode::Binary(op) => matches!(
-                op,
-                BinaryOp::Add
-                    | BinaryOp::Mul
-                    | BinaryOp::And
-                    | BinaryOp::Or
-                    | BinaryOp::Xor
-                    | BinaryOp::FAdd
-                    | BinaryOp::FMul
-            ),
+            Opcode::Binary(op) => commutative(*op),
             Opcode::ICmp(predicate) => predicate.swapped() == *predicate,
             Opcode::FCmp(predicate) => predicate.swapped() == *predicate,
             _ => false,
         }
-    }
-
-    /// `getSameOpcode`: none where `values` have no common operation, and
-    /// otherwise whether they take an alternate one.
-    pub(crate) fn same_opcode(
-        &self,
-        values: &[Operand],
-    ) -> Option<bool> {
-        let mut insts = Vec::with_capacity(values.len());
-        for value in values {
-            match self.inst_of(*value) {
-                Some(inst) => insts.push(inst),
-                None if self.poison(*value) => {}
-                None => return None,
-            }
-        }
-        let main = *insts.first()?;
-        let count = insts.len();
-        if (values.len() > 2 && count < values.len() / 2) || (values.len() == 2 && count < 2) {
-            return None;
-        }
-        let first = self.function.instruction(main);
-        let source = |inst: InstId| {
-            let operand = self.function.instruction(inst).operands[0];
-            self.function.operand_type(self.unit.context, operand)
-        };
-        let divides = |op: BinaryOp| matches!(
-            op,
-            BinaryOp::UDiv | BinaryOp::SDiv | BinaryOp::URem | BinaryOp::SRem
-        );
-        let mut alternate: Option<InstId> = None;
-        for &inst in &insts {
-            let other = self.function.instruction(inst);
-            // The one second operation a bundle may take.
-            let mut alternates = |same: &dyn Fn(&Opcode) -> bool| match alternate {
-                Some(alt) => same(&self.function.instruction(alt).opcode),
-                None => {
-                    alternate = Some(inst);
-                    true
-                }
-            };
-            let fits = match (&first.opcode, &other.opcode) {
-                (Opcode::Binary(one), Opcode::Binary(two)) => {
-                    one == two
-                        || (!divides(*one)
-                            && !divides(*two)
-                            && alternates(&|alt| matches!(alt, Opcode::Binary(alt) if alt == two)))
-                }
-                (Opcode::Cast(one), Opcode::Cast(two)) => {
-                    source(main) == source(inst)
-                        && (one == two || alternates(&|alt| matches!(alt, Opcode::Cast(alt) if alt == two)))
-                }
-                (Opcode::ICmp(one), Opcode::ICmp(two)) => {
-                    source(main) == source(inst)
-                        && (two == one
-                            || *two == one.swapped()
-                            || alternates(
-                                &|alt| matches!(alt, Opcode::ICmp(alt) if alt == two || alt.swapped() == *two),
-                            ))
-                }
-                (Opcode::FCmp(one), Opcode::FCmp(two)) => {
-                    source(main) == source(inst)
-                        && (two == one
-                            || *two == one.swapped()
-                            || alternates(
-                                &|alt| matches!(alt, Opcode::FCmp(alt) if alt == two || alt.swapped() == *two),
-                            ))
-                }
-                (Opcode::Load { volatile: one, .. }, Opcode::Load { volatile: two, .. }) => {
-                    inst == main || (!one && !two)
-                }
-                (Opcode::Call(_), Opcode::Call(_)) => first.operands.last() == other.operands.last(),
-                (one, two) => std::mem::discriminant(one) == std::mem::discriminant(two),
-            };
-            if !fits {
-                return None;
-            }
-        }
-        Some(alternate.is_some())
     }
 
     /// `getShallowScore` of `a` in the lane before `b`'s, in vectors of
@@ -308,7 +236,7 @@ impl Scalars<'_, '_> {
             }
             let mut ops = main_alt.to_vec();
             ops.extend([a, b]);
-            if let Some(alternate) = self.same_opcode(&ops) {
+            if let Some(alternate) = self.same_opcode(&ops).map(|state| state.alternates()) {
                 let arity = |value| self.inst_of(value).map(|inst| self.operands(inst).len());
                 let main = ops.iter().find_map(|value| arity(*value)).expect("an instruction");
                 if (main <= 2 || !main_alt.is_empty() || !alternate)

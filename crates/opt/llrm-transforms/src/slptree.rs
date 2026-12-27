@@ -80,6 +80,7 @@ use llrm_mir::tti::{
 use llrm_mir::types::{FloatKind, Type, TypeId};
 use llrm_support::hash::HashMap;
 
+use crate::slpcompatibility::{commutative, compared, converted, converted_flags};
 use crate::slpgather::{self, constant_of};
 use crate::slplookahead::{self, Scalars, look_ahead_score};
 
@@ -281,13 +282,6 @@ fn cast_kind_of(op: CastOp) -> Option<CastKind> {
 }
 
 /// `Instruction::isCommutative`.
-fn commutative(op: BinaryOp) -> bool {
-    matches!(
-        op,
-        BinaryOp::Add | BinaryOp::Mul | BinaryOp::And | BinaryOp::Or | BinaryOp::Xor | BinaryOp::FAdd | BinaryOp::FMul
-    )
-}
-
 impl Builder<'_, '_, '_> {
     fn context(&self) -> &Context {
         self.unit.context
@@ -308,8 +302,7 @@ impl Builder<'_, '_, '_> {
         &self,
         inst: InstId,
     ) -> Option<Intrinsic> {
-        let callee = llrm_mir::memory::callee(self.context(), self.function, inst)?;
-        self.unit.globals.get(callee.0 as usize)?.intrinsic()
+        self.scalars().intrinsic(inst)
     }
 
     /// The entry whose bundle holds every lane, as wide as the gather.
@@ -566,7 +559,10 @@ impl Builder<'_, '_, '_> {
                             None => failed = true,
                         }
                         if main_alt[index].len() != 2
-                            && self.scalars().same_opcode(&[main_alt[index][0], data[lane][index]]) == Some(true)
+                            && self
+                                .scalars()
+                                .same_opcode(&[main_alt[index][0], data[lane][index]])
+                                .is_some_and(|state| state.alternates())
                         {
                             main_alt[index].push(data[lane][index]);
                         }
@@ -802,14 +798,15 @@ impl Builder<'_, '_, '_> {
         swappable: bool,
         skip: usize,
         copyable: &Copyable,
+        kind: &Kind,
     ) -> Vec<Vec<Operand>> {
         let mut columns: Vec<Vec<Operand>> = vec![Vec::new(); arity];
-        // `getOperands` of a copyable lane: the value, and the operation's
-        // identity.
+        // `getOperands`: a copyable lane is the value and the operation's
+        // identity; another has the operands of the bundle's operation.
         let operands_of = |lane: usize, inst: InstId| -> Vec<Operand> {
             match copyable.identity.filter(|_| copyable.lanes.contains(&lane)) {
                 Some(identity) => vec![result_of(self.function, inst), Operand::Constant(identity)],
-                None => self.function.instruction(inst).operands.clone(),
+                None => operands_as(self.context(), self.function, inst, kind),
             }
         };
         let pairs: Option<Vec<[Operand; 2]>> = swappable.then(|| {
@@ -874,15 +871,8 @@ impl Builder<'_, '_, '_> {
         insts: &[InstId],
         reuse: &[i32],
         lane_ty: TypeId,
+        uniform: bool,
     ) -> Copyable {
-        let uniform = insts
-            .iter()
-            .all(
-                |inst| {
-                    let (one, two) = (self.function.instruction(insts[0]), self.function.instruction(*inst));
-                    one.ty == two.ty && one.opcode == two.opcode
-                },
-            );
         if uniform || !reuse.is_empty() || insts.len() < 3 {
             return Copyable::default();
         }
@@ -1047,16 +1037,17 @@ impl Builder<'_, '_, '_> {
         if lane_ty_of(self.context(), lane_ty).is_none() {
             return self.gather(lanes, lane_ty);
         }
-        // `buildInstructionsState`: where the lanes are not one operation, the
-        // one most of them are, the rest copyable.
-        let copyable = self.copyable_state(&insts, &reuse, lane_ty);
-        let first = match copyable.lanes.iter().min() {
-            Some(_) => {
-                let main = (0..insts.len()).find(|lane| !copyable.lanes.contains(lane)).expect("a main lane");
-                self.function.instruction(insts[main]).clone()
+        // `buildInstructionsState`: the lanes are one operation, some of them
+        // written as it, or else the one most of them are, the rest copyable.
+        let state = self.scalars().same_opcode(&unique).filter(|state| !state.alternates());
+        let copyable = self.copyable_state(&insts, &reuse, lane_ty, state.is_some());
+        let main = match copyable.lanes.is_empty() {
+            true => state.map_or(insts[0], |state| state.main),
+            false => {
+                insts[(0..insts.len()).find(|lane| !copyable.lanes.contains(lane)).expect("a main lane")]
             }
-            None => self.function.instruction(insts[0]).clone(),
         };
+        let first = self.function.instruction(main).clone();
         let (kind, arity, swappable, skip) = match &first.opcode {
             Opcode::Load { volatile: false, .. } => (Kind::Load, 0, false, 0),
             Opcode::Binary(op) => (Kind::Binary(*op), 2, commutative(*op), 0),
@@ -1096,6 +1087,11 @@ impl Builder<'_, '_, '_> {
                 (Opcode::Call(_), Opcode::Call(_)) => {
                     other.ty == first.ty && self.intrinsic(*inst) == Some(Intrinsic::FMulAdd)
                 }
+                (Opcode::Binary(_), Opcode::Binary(_)) if state.is_some() => true,
+                (Opcode::ICmp(to), Opcode::ICmp(_)) if state.is_some() => {
+                    compared(self.context(), self.function, *inst, *to).is_some()
+                }
+                (Opcode::FCmp(to), Opcode::FCmp(one)) if state.is_some() => one == to || one.swapped() == *to,
                 _ => same(&first, other),
             };
             if !alike {
@@ -1161,7 +1157,7 @@ impl Builder<'_, '_, '_> {
             self.entries[entry].blocks = blocks;
             self.build_operands(entry, columns, depth + 1);
         } else if arity > 0 {
-            let columns = self.columns(&insts, arity, swappable, skip, &copyable);
+            let columns = self.columns(&insts, arity, swappable, skip, &copyable, &self.entries[entry].kind);
             self.build_operands(entry, columns, depth + 1);
         }
         entry
@@ -2977,7 +2973,7 @@ fn entry_cost(
                 // `getEntryCost`'s `Op2Info`: the second operands of the lanes
                 // as constants, and as powers of two where every one is.
                 let second = |inst: InstId| {
-                    let operand = function.instruction(inst).operands[1];
+                    let [_, operand] = converted(context, function, inst, *op);
                     let Operand::Constant(constant) = operand else { return None };
                     let ConstantKind::Int(value) = context.get(constant).kind else { return None };
                     let bits = lane_bits(context, entry.lane_ty);
@@ -3002,9 +2998,13 @@ fn entry_cost(
                     },
                     None => llrm_mir::tti::OperandInfo::ANY,
                 };
-                let scalar_second = second(entry.insts[0]).unwrap_or(llrm_mir::tti::OperandInfo::ANY);
                 let wide = valid(tti.vector_arithmetic_cost_op2(arith_of(*op), vector, vector_second, kind)?)?;
-                wide - n * valid(tti.arithmetic_cost(arith_of(*op), lane, kind, Default::default(), scalar_second))?
+                let mut scalars = 0;
+                for &inst in &counted {
+                    let second = second(inst).unwrap_or(llrm_mir::tti::OperandInfo::ANY);
+                    scalars += valid(tti.arithmetic_cost(arith_of(*op), lane, kind, Default::default(), second))?;
+                }
+                wide - scalars
             }
             // `getIntrinsicInstrCost` of `fmuladd`: an `fmul` where `FMA` is
             // legal (AArch64), else its `fmul` and its `fadd` (BasicTTIImpl.h).
@@ -3361,6 +3361,39 @@ fn result_of(
     Operand::Value(function.instruction(inst).result.expect("a value"))
 }
 
+/// The operands of `inst` in a bundle of `kind` (`convertTo`).
+fn operands_as(
+    context: &Context,
+    function: &Function,
+    inst: InstId,
+    kind: &Kind,
+) -> Vec<Operand> {
+    let own = function.instruction(inst);
+    match (kind, &own.opcode) {
+        (Kind::Binary(op), _) => converted(context, function, inst, *op).to_vec(),
+        (Kind::ICmp(to), _) => compared(context, function, inst, *to).expect("a lane of the bundle").0.to_vec(),
+        (Kind::FCmp(to), Opcode::FCmp(one)) if one != to => vec![own.operands[1], own.operands[0]],
+        _ => own.operands.clone(),
+    }
+}
+
+/// The flags of `inst` that hold in a bundle of `kind`.
+fn flags_as(
+    context: &Context,
+    function: &Function,
+    inst: InstId,
+    kind: &Kind,
+) -> Flags {
+    let own = function.instruction(inst).flags;
+    match kind {
+        Kind::Binary(op) => converted_flags(context, function, inst, *op),
+        Kind::ICmp(to) if compared(context, function, inst, *to).is_some_and(|(_, sign_changed)| sign_changed) => {
+            own.without(Flags::SAMESIGN)
+        }
+        _ => own,
+    }
+}
+
 /// `vectorizeTree`: the tree as vectors, its scalars gone.
 pub(crate) fn emit(
     context: &mut Context,
@@ -3461,10 +3494,12 @@ pub(crate) fn emit(
             Kind::Store | Kind::Insert | Kind::Reduction => None,
             kind => {
                 let lead = function.instruction(entry.insts[0]).clone();
-                let mut flags = lead.flags;
-                for inst in &entry.insts[1..] {
-                    flags = flags.intersect(function.instruction(*inst).flags);
-                }
+                let flags = entry
+                    .insts
+                    .iter()
+                    .map(|inst| flags_as(context, function, *inst, kind))
+                    .reduce(Flags::intersect)
+                    .expect("a bundle has a lane");
                 let opcode = match kind {
                     Kind::Load => Opcode::Load {
                         // `LoadInst::getAlign`: no `align` is the scalar's ABI
