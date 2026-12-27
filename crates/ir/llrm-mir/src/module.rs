@@ -4,6 +4,7 @@
 
 use crate::context::{ConstantId, Context, GlobalId};
 use crate::opcode::{Attribute, Flags, Opcode};
+use crate::shared::Shared;
 use crate::types::{Type, TypeId};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -526,8 +527,9 @@ pub struct Function {
     pub calling_convention: u32,
     pub(crate) void: TypeId,
     pub(crate) parameters: Vec<ValueId>,
-    pub(crate) values: Vec<ValueData>,
-    pub(crate) instructions: Vec<Instruction>,
+    /// Shared, as `instructions`, by the copies of the function until an edit.
+    pub(crate) values: Shared<Vec<ValueData>>,
+    pub(crate) instructions: Shared<Vec<Instruction>>,
     /// Each instruction's block; `None` while unplaced or once erased.
     pub(crate) parent: Vec<Option<BlockId>>,
     pub(crate) erased: Vec<bool>,
@@ -574,7 +576,7 @@ pub struct Function {
 /// every `base{n}` is taken. A cache: it is never part of what two functions
 /// are equal by.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct NameIndex(pub(crate) Option<Names>);
+pub(crate) struct NameIndex(pub(crate) Option<Shared<Names>>);
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Names {
@@ -627,8 +629,8 @@ impl Function {
             calling_convention: 0,
             void,
             parameters: Vec::new(),
-            values: Vec::new(),
-            instructions: Vec::new(),
+            values: Shared::default(),
+            instructions: Shared::default(),
             parent: Vec::new(),
             erased: Vec::new(),
             blocks: Vec::new(),
