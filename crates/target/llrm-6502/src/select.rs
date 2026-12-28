@@ -245,60 +245,32 @@ fn function_text_uncached(
     selection: &Selection,
 ) -> Result<String, String> {
     TEXT_COMPILES.with(|count| count.set(count.get() + 1));
-    let (text, joined) = function_text_commuted(module, name, selection, true)?;
-    // the selects of a diamond keep all their values at once: at size, where
-    // that costs more copies than the branches it spares, each has its own
-    if !joined || selection.tuning != alloc::Tuning::SIZE {
-        return Ok(text);
-    }
-    let (apart, _) = function_text_commuted(module, name, selection, false)?;
-    Ok(smaller_text(selection.cpu, text, apart))
-}
-
-/// `text`, or `other` where that is smaller, or as small and faster.
-fn smaller_text(
-    cpu: Cpu,
-    text: String,
-    other: String,
-) -> String {
-    let size = |text: &str| crate::timing::estimate(cpu, text).map(|e| (e.bytes, e.cycles));
-    match (size(&text), size(&other)) {
-        (Ok(kept), Ok(tried)) if tried < kept => other,
-        _ => text,
-    }
-}
-
-/// The function with the allocator's commutes as they serve it best, and
-/// whether a branch decides more than one select (`join`: it may).
-fn function_text_commuted(
-    module: &Module,
-    name: &str,
-    selection: &Selection,
-    join: bool,
-) -> Result<(String, bool), String> {
     alloc::forget_wide_commuted();
-    let (text, joined) = function_text_once(module, name, selection, join)?;
+    let text = function_text_once(module, name, selection)?;
     // the allocator's wider commute guesses it spares a copy; where it took
     // a choice the narrow rule would not, the function is also allocated
     // without it and the smaller kept
     if !alloc::wide_commuted() {
-        return Ok((text, joined));
+        return Ok(text);
     }
     // its layout, sink and shared compares were chosen with the wide choice;
     // the narrow one is priced at the same
     let kept = alloc::kept_variant();
-    let (apart, _) = alloc::with_wide_commute(false, || {
-        alloc::with_variant(kept, || function_text_once(module, name, selection, join))
-    })?;
-    Ok((smaller_text(selection.cpu, text, apart), joined))
+    let apart =
+        alloc::with_wide_commute(false, || alloc::with_variant(kept, || function_text_once(module, name, selection)))?;
+    let cpu = selection.cpu;
+    let size = |text: &str| crate::timing::estimate(cpu, text).map(|e| (e.bytes, e.cycles));
+    Ok(match (size(&text), size(&apart)) {
+        (Ok(with), Ok(without)) if without < with => apart,
+        _ => text,
+    })
 }
 
 fn function_text_once(
     module: &Module,
     name: &str,
     selection: &Selection,
-    join: bool,
-) -> Result<(String, bool), String> {
+) -> Result<String, String> {
     // a call through a pointer no `!callees` bounds may come back into this
     // function
     let recursive = module
@@ -309,8 +281,7 @@ fn function_text_once(
                 graph.recursive(id) || graph.calls_unknown(id)
             },
         );
-    let (items, _, places) = items_before_selects(module, name, selection)?;
-    let (items, joined) = expand_selects(name, items, join);
+    let (items, _, places) = function_items_with_places(module, name, selection)?;
     let (mut function, labels) =
         alloc::build_with_places(name, &items, places).map_err(|why| format!("{name}: {}", why.0))?;
     let defined = module.named(name).and_then(|id| module.global(id).function());
@@ -347,7 +318,7 @@ fn function_text_once(
     if let Some(plain) = plain {
         PLAINS.with(|plains| plains.borrow_mut().insert(body.clone(), wrap(&plain)));
     }
-    Ok((body, joined))
+    Ok(body)
 }
 
 /// Each of `pieces` as the allocator wrote it without the transfer of known
@@ -643,7 +614,7 @@ pub fn function_items_with_places(
     selection: &Selection,
 ) -> Result<PlacedItems, String> {
     let (items, cells, places) = items_before_selects(module, name, selection)?;
-    Ok((expand_selects(name, items, true).0, cells, places))
+    Ok((expand_selects(name, items, selection.tuning == alloc::Tuning::SIZE), cells, places))
 }
 
 /// The items of a function, the byte and word cells it made, and its places.
@@ -836,20 +807,22 @@ fn items_before_selects(
 /// Reason: the depth table is the IR's. Exit: a depth table of the machine
 /// blocks.
 ///
-/// Also whether a branch decides more than one select. With `join` unset each
-/// select has its own; DEVIATE 6502-SELECT-4 (owner 6502, exit 2027-03-13):
-/// the pin always joins them, as the other levels do here; at -Os the function
-/// is written both ways and the smaller kept (`function_text_uncached`).
-/// Measured 2026-12-28 without the choice: `__adddf3` -Os +27 B and the 47 B of
+/// DEVIATE 6502-SELECT-4 (owner 6502, exit 2027-03-13): the pin joins every
+/// select it can, as the other levels do here; at `size` one that keeps both
+/// its arms ([`Lives::keeps_both_arms`]) has its own branch. Joined, neither
+/// arm can take the result's cell, so each is copied there through memory; on
+/// a branch of its own the value picked is in A and X and stored once.
+/// Measured 2026-12-28 without the rule: `__adddf3` -Os +27 B and the 47 B of
 /// `__csave_ax` it then links. Exit: the joined form no larger there.
 fn expand_selects(
     name: &str,
     items: Vec<Item>,
-    join: bool,
-) -> (Vec<Item>, bool) {
+    size: bool,
+) -> Vec<Item> {
     let sunk = sole_use_constants(&items);
+    let lives = size.then(|| Lives::of(&items));
     let mut out = Vec::with_capacity(items.len());
-    let (mut diamonds, mut joined) = (0, false);
+    let mut diamonds = 0;
     // the flags the next select reads, where they were saved, and the diamond
     // under construction with what follows its last select
     let mut flags: Option<Operand> = None;
@@ -867,11 +840,15 @@ fn expand_selects(
             Item::Inst(inst) => branch_over_arm(inst),
             _ => None,
         };
+        let alone = match (&lives, &item) {
+            (Some(lives), Item::Inst(select)) if code.is_some() => lives.keeps_both_arms(select, at, &sunk),
+            _ => false,
+        };
         let stays = open
             .as_ref()
             .is_some_and(
                 |diamond| match code {
-                    Some(code) => join && flags == diamond.flags && diamond.decides(code),
+                    Some(code) => !alone && !diamond.alone && flags == diamond.flags && diamond.decides(code),
                     None => loaded.is_some() && loaded == diamond.flags,
                 },
             );
@@ -890,12 +867,11 @@ fn expand_selects(
             }
             continue;
         };
-        joined |= open.is_some();
         // the diamond's compare is this select's
         held.clear();
         let diamond = open.get_or_insert_with(|| {
             diamonds += 1;
-            Diamond { label: format!("{name}_cm{diamonds}"), code, flags: flags.clone(), selects: Vec::new() }
+            Diamond { label: format!("{name}_cm{diamonds}"), code, flags: flags.clone(), alone, selects: Vec::new() }
         });
         diamond.add(select, code, &sunk, at);
     }
@@ -903,7 +879,7 @@ fn expand_selects(
         diamond.close(&mut out);
         out.append(&mut held);
     }
-    (out, joined)
+    out
 }
 
 /// The condition code of the branch over a select's true arm; `None` for any
@@ -932,6 +908,8 @@ struct Diamond {
     /// Where the flags it reads were saved: another select's load of them is a
     /// read of the same compare.
     flags: Option<Operand>,
+    /// No other select shares its branch.
+    alone: bool,
     selects: Vec<Choice>,
 }
 
@@ -1029,6 +1007,81 @@ impl Diamond {
     }
 }
 
+/// The cell `name` is of: a word and its high half are one.
+fn whole(name: &str) -> &str {
+    name.strip_suffix("+1").unwrap_or(name)
+}
+
+/// Where each cell of the item list is read last.
+struct Lives(HashMap<String, usize>);
+
+impl Lives {
+    /// The last item that reads each cell; the end of the loop where a cell
+    /// written once, before the loop, is read inside it.
+    fn of(items: &[Item]) -> Self {
+        let mut labels: HashMap<&str, usize> = HashMap::default();
+        let mut ends: HashMap<usize, usize> = HashMap::default();
+        let mut written: HashMap<&str, (usize, usize)> = HashMap::default();
+        for (at, item) in items.iter().enumerate() {
+            match item {
+                Item::Label(name) => {
+                    labels.insert(name, at);
+                }
+                Item::Inst(inst) => {
+                    if let Some(Operand::Reg(name)) = inst.operands.first() {
+                        written.entry(whole(name)).or_insert((0, at)).0 += 1;
+                    }
+                    for operand in &inst.operands {
+                        if let Operand::Label(name) = operand
+                            && let Some(&head) = labels.get(name.as_str())
+                        {
+                            ends.insert(head, at);
+                        }
+                    }
+                }
+                Item::Text(_) => {}
+            }
+        }
+        // the loops around the item, each its first item and its last
+        let mut around: Vec<(usize, usize)> = Vec::new();
+        let mut last = HashMap::default();
+        for (at, item) in items.iter().enumerate() {
+            around.retain(|&(_, end)| end >= at);
+            around.extend(ends.get(&at).map(|&end| (at, end)));
+            let Item::Inst(inst) = item else { continue };
+            for (place, operand) in inst.operands.iter().enumerate() {
+                let Operand::Reg(name) = operand else { continue };
+                let (writes, first) = written.get(whole(name)).copied().unwrap_or_default();
+                if place == 0 && (writes > 1 || first == at) {
+                    continue;
+                }
+                let through = around.iter().filter(|&&(head, _)| writes <= 1 && first < head).map(|&(_, end)| end);
+                let read = through.max().unwrap_or(at);
+                let known = last.entry(whole(name).to_owned()).or_insert(read);
+                *known = read.max(*known);
+            }
+        }
+        Self(last)
+    }
+
+    /// Whether both values `select`, item `at`, picks from are read after it.
+    fn keeps_both_arms(
+        &self,
+        select: &MInst,
+        at: usize,
+        sunk: &SoleUse,
+    ) -> bool {
+        matches!(select.opcode, op::CMOV8 | op::CMOV16)
+            && select.operands[1..3].iter().all(|arm| match arm {
+                Operand::Reg(name) => {
+                    !sunk.uses.contains_key(&(at, name.clone()))
+                        && self.0.get(whole(name)).is_some_and(|&last| last > at)
+                }
+                _ => false,
+            })
+    }
+}
+
 /// The constants (`LDI8`, `LDI16`) written once that a select reads.
 struct SoleUse {
     /// The item positions of the constant definitions that move into an arm.
@@ -1059,18 +1112,16 @@ impl SoleUse {
 }
 
 fn sole_use_constants(items: &[Item]) -> SoleUse {
-    // occurrences of each cell, a word and its high half counted as one, and
-    // how many instructions write it
-    let base = |name: &str| name.strip_suffix("+1").unwrap_or(name).to_owned();
+    // occurrences of each cell, and how many instructions write it
     let mut seen: HashMap<String, usize> = HashMap::default();
     let mut written: HashMap<String, usize> = HashMap::default();
     for item in items {
         let Item::Inst(inst) = item else { continue };
         for (at, o) in inst.operands.iter().enumerate() {
             if let Operand::Reg(name) = o {
-                *seen.entry(base(name)).or_default() += 1;
+                *seen.entry(whole(name).to_owned()).or_default() += 1;
                 if at == 0 {
-                    *written.entry(base(name)).or_default() += 1;
+                    *written.entry(whole(name).to_owned()).or_default() += 1;
                 }
             }
         }
@@ -1080,7 +1131,7 @@ fn sole_use_constants(items: &[Item]) -> SoleUse {
         let Item::Inst(inst) = item else { continue };
         if let (op::LDI8 | op::LDI16, [Operand::Reg(d), Operand::Imm(value)]) = (inst.opcode, inst.operands.as_slice())
             && (d.starts_with("v_") || d.starts_with("w_"))
-            && written[&base(d)] == 1
+            && written[whole(d)] == 1
         {
             loads.insert(d.clone(), (at, *value));
         }
@@ -1095,7 +1146,7 @@ fn sole_use_constants(items: &[Item]) -> SoleUse {
                     && def < at
                 {
                     // the load moves when the select is its only reader
-                    if seen[&base(name)] == 2 {
+                    if seen[whole(name)] == 2 {
                         sunk.defs.insert(def);
                     }
                     sunk.uses.insert((at, name.clone()), value);
