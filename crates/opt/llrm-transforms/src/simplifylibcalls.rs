@@ -39,9 +39,9 @@
 //! - D1: `puts`, `putchar`, `fwrite`, `fputc`, `fputs`, `memcmp`, `bcmp` and
 //!   the math routines (`exp`, `exp2`, `ldexp`, `sqrt` and the `float` forms
 //!   the shrinks call) are formed only where the compile states them in
-//!   `Options::library`, as `strlen` is (loopidiom D11), and so are
-//!   `llvm.exp2`, `llvm.exp10` and `llvm.ldexp`, which lower to a call of
-//!   theirs; the pin reads the triple. Exit: `Target::library` naming them.
+//!   `Options::library`, as `strlen` is (LIB-STATED), and so are `llvm.exp2`,
+//!   `llvm.exp10` and `llvm.ldexp`, which lower to a call of theirs; the pin
+//!   reads the triple. Exit: `Target::library` naming them.
 //! - D2: the other arms (`sprintf`, `snprintf`, the other `str*`, `memchr`, the
 //!   math but `math.rs`'s) are untranslated, and so are
 //!   `iprintf`/`__small_printf`, `optimizeErrorReporting` and the argument
@@ -245,17 +245,19 @@ pub(crate) struct Carried {
 }
 
 /// The call of the stated routine `new`, placed at `at`; none where the
-/// compile does not state it. A routine the module lacks is declared as the
+/// compile does not state it or the module's global of its name is another
+/// (`isLibFuncEmittable`). A routine the module lacks is declared as the
 /// pin's `emitLibCall` does: with what the library states of it
 /// (`inferNonMandatoryLibFuncAttrs`, BuildLibCalls.cpp#L1664).
 pub(crate) fn emit(
     unit: &mut Unit,
     routines: &[Routine],
     info: &TargetLibraryInfo,
+    globals: &[llrm_mir::module::GlobalValue],
     new: NewCall,
     at: Position,
 ) -> Option<InstId> {
-    emit_carrying(unit, routines, info, new, Carried::default(), at)
+    emit_carrying(unit, routines, info, globals, new, Carried::default(), at)
 }
 
 /// `emit` of a call that keeps what `carried` says of the one it replaces.
@@ -263,6 +265,7 @@ pub(crate) fn emit_carrying(
     unit: &mut Unit,
     routines: &[Routine],
     info: &TargetLibraryInfo,
+    globals: &[llrm_mir::module::GlobalValue],
     new: NewCall,
     carried: Carried,
     at: Position,
@@ -270,6 +273,9 @@ pub(crate) fn emit_carrying(
     let routine = routines.iter().find(|one| one.standard == new.standard)?;
     let ty =
         unit.context.types.intern(Type::Function { returns: new.returns, parameters: new.params, variadic: false });
+    if !unit.declared.is_emittable(globals, &routine.symbol, ty) {
+        return None;
+    }
     let pointer = unit.context.types.ptr(0);
     let (attrs, parameters) = library_states(unit, info, routine, ty);
     let callee_id = unit.declared.routine(&routine.symbol, ty, routine.calling_convention, attrs, parameters);
@@ -636,6 +642,7 @@ impl SimplifyLibCalls {
         &self,
         unit: &mut Unit,
         info: &TargetLibraryInfo,
+        globals: &[llrm_mir::module::GlobalValue],
         call: InstId,
         rewrite: Rewrite,
     ) -> bool {
@@ -646,7 +653,7 @@ impl SimplifyLibCalls {
                 Operand::Constant(unit.context.int(ty, 0))
             }
             Rewrite::Value(value) => value,
-            Rewrite::Call(new) => match emit(unit, &self.routines, info, new, Position::Before(call)) {
+            Rewrite::Call(new) => match emit(unit, &self.routines, info, globals, new, Position::Before(call)) {
                 Some(new) => Operand::Value(unit.function.instruction(new).result.expect("a result")),
                 None => return false,
             },
@@ -744,7 +751,7 @@ impl FunctionPass for SimplifyLibCalls {
                 }
                 if let Some(rewrite) = math::intrinsic_call(unit, &site, &outer, intrinsic) {
                     let operands = unit.function.instruction(call).operands.to_vec();
-                    if self.replace(unit, &info, call, rewrite) {
+                    if self.replace(unit, &info, &outer.globals, call, rewrite) {
                         math::erase_dead(unit, &outer, &operands);
                         changed = true;
                     }
@@ -794,7 +801,7 @@ impl FunctionPass for SimplifyLibCalls {
             };
             let Some(rewrite) = rewrite else { continue };
             let operands = if math { unit.function.instruction(call).operands.to_vec() } else { Vec::new() };
-            if self.replace(unit, &info, call, rewrite) {
+            if self.replace(unit, &info, &outer.globals, call, rewrite) {
                 math::erase_dead(unit, &outer, &operands);
                 changed = true;
             }

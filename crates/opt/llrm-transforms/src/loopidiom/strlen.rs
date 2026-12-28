@@ -13,12 +13,13 @@
 //! once, as LoopDeletion deletes only what it can count.
 //!
 //! # Deviations
-//! - D11: `strlen` is formed only where the compile states it, by the symbol
-//!   and the convention stated (`pipeline::Options::library`, which carries the
-//!   reason, owner and exit). A function with `"no-builtins"` forms none
-//!   (`LoopIdiomRecognize::libcall`, the one availability every idiom asks).
+//! - LIB-STATED: `strlen` is formed only where the compile states it, by the
+//!   symbol and the convention stated (`pipeline::Options::library`, which
+//!   carries the reason, owner and exit). A function with `"no-builtins"` forms
+//!   none (`LoopIdiomRecognize::libcall`, the one availability every idiom
+//!   asks).
 //! - D12: `wcslen` is not formed: there is no `wchar_t` width in the target's
-//!   library facts (`getWCharSize`). Exit with D11.
+//!   library facts (`getWCharSize`). Exit with LIB-STATED.
 //! - Calls count as side effects in the body scan, where LLVM lets a call that
 //!   does not write, always returns and does not unwind through.
 //!
@@ -79,9 +80,16 @@ impl LoopIdiomRecognize {
             return false;
         }
         let Some(verified) = self.verify_strlen_idiom(run) else { return false };
-        // D11: the compile says the program links `strlen`.
+        // LIB-STATED: the compile says the program links `strlen`.
         let stated = self.routines.iter().find(|one| one.standard == "strlen").cloned();
         let Some(routine) = stated.filter(|_| self.libcall(true)) else { return false };
+        // `size_t strlen(const char *)`.
+        let pointer = run.context.types.ptr(0);
+        let returns = run.context.types.int(run.env.layout.pointer(0).index_bits);
+        let ty = run.context.types.intern(Type::Function { returns, parameters: vec![pointer], variadic: false });
+        if !run.declared.is_emittable(run.env.globals, &routine.symbol, ty) {
+            return false;
+        }
 
         let preheader = run.cur_loop.get_loop_preheader(run.function).expect("verified to have one");
         let loop_body = run.cur_loop.get_blocks()[0];
@@ -101,11 +109,8 @@ impl LoopIdiomRecognize {
             None,
         );
 
-        // `emitStrLen`: `getOrInsertFunction` of `size_t strlen(const char *)`
-        // and the call, placed before the preheader's terminator.
-        let pointer = run.context.types.ptr(0);
-        let returns = run.context.types.int(run.env.layout.pointer(0).index_bits);
-        let ty = run.context.types.intern(Type::Function { returns, parameters: vec![pointer], variadic: false });
+        // `emitStrLen`: `getOrInsertFunction` and the call, placed before the
+        // preheader's terminator.
         let callee_id = run
             .declared
             .routine(
@@ -377,6 +382,16 @@ exit:
         assert!(!after.contains("strlen"), "{after}");
         // The same function without the attribute still forms the call.
         assert!(run(MESSAGE).contains("call cc 1003 i64 @_strlen(ptr %s)"));
+    }
+
+    /// tests/run/c/strlen_idiom.c on x86-64: the program's own `unsigned
+    /// strlen` is not the library's, which returns a `size_t`. It was called,
+    /// 35 B more than the constant lengths the pin reports there.
+    #[test]
+    fn a_module_with_another_strlen_keeps_its_loops() {
+        let own = |returns| run(&format!("{MESSAGE}\ndeclare {returns} @_strlen(ptr)\n"));
+        assert!(!own("i32").contains("call cc 1003"), "{}", own("i32"));
+        assert!(own("i64").contains("call cc 1003 i64 @_strlen(ptr %s)"), "{}", own("i64"));
     }
 
     #[test]

@@ -29,6 +29,17 @@ fn test_printf_of_a_plain_string_is_puts_when_int_is_sixteen_bits() {
     assert!(!after.contains("call i16 (ptr, ...) @printf"), "{after}");
 }
 
+/// A program's own `puts` that returns nothing is not the library's: a
+/// `printf` became a call of it and read a result it does not leave.
+#[test]
+fn test_printf_stays_where_the_module_has_another_puts() {
+    let after = run("@s = private constant [4 x i8] c\"hi\\0A\\00\"\n\
+         declare i16 @printf(ptr, ...)\n\
+         declare void @puts(ptr)\n\
+         define void @f() {\nb0:\n  %r = call i16 (ptr, ...) @printf(ptr @s)\n  ret void\n}\n");
+    assert!(after.contains("call i16 (ptr, ...) @printf"), "{after}");
+}
+
 /// A library that counts how often the table asks it about a function.
 struct Counting(std::rc::Rc<std::cell::Cell<usize>>);
 

@@ -683,7 +683,7 @@ fn refuse_weak(
 /// end set for C, which `llrm-llc` now serves. The pin's float spills round to
 /// the type; the C runtime's library routines are called (`memcpy` as the
 /// convention spells it), and the ones a pass may form are stated where the
-/// program's C library has them (DEVIATE D11 of `pipeline::Options::library`).
+/// program's C library has them (LIB-STATED of `pipeline::Options::library`).
 fn options_for(
     bound: &Bound,
     flags: &Flags,
