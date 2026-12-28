@@ -287,6 +287,32 @@ impl Combiner<'_> {
         self.value_of(new)
     }
 
+    /// `Builder.CreateBitOrPointerCast(v, ty)` before `at`.
+    ///
+    /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/include/llvm/IR/IRBuilder.h#L2340>
+    pub fn create_bit_or_pointer_cast(
+        &mut self,
+        at: InstId,
+        v: Operand,
+        ty: TypeId,
+    ) -> Operand {
+        let from = self.type_of(v);
+        if from == ty {
+            return v;
+        }
+        let types = &self.context.types;
+        let scalar = |ty| match types.get(ty) {
+            Type::Vector { element, .. } => types.get(*element),
+            other => other,
+        };
+        let op = match (scalar(from), scalar(ty)) {
+            (Type::Pointer(_), Type::Int(_)) => CastOp::PtrToInt,
+            (Type::Int(_), Type::Pointer(_)) => CastOp::IntToPtr,
+            _ => CastOp::BitCast,
+        };
+        self.create_cast(at, op, v, ty, Flags::default())
+    }
+
     /// `Builder.CreateICmp(pred, a, b)`.
     pub fn create_icmp(
         &mut self,
