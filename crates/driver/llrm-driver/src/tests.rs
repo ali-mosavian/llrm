@@ -4436,17 +4436,14 @@ fn a_linker_keeps_only_what_main_reaches_on_elf() {
     assert!(own.iter().all(|name| !name.contains("unused")), "{own:?}");
 }
 
-/// The definitions in sections the linker keeps (`retain`) or in the others, by
-/// name.
+/// The definitions the linker keeps though nothing refers to them (`retain`),
+/// or the others, by name.
 fn held(
     object: &llrm_object::Object,
     retain: bool,
 ) -> std::collections::BTreeSet<&str> {
-    let defined = object.symbols.iter().filter_map(|one| match one.definition {
-        llrm_object::Definition::Defined { section, .. } => Some((one.name.as_str(), &object.sections[section])),
-        llrm_object::Definition::Undefined => None,
-    });
-    defined.filter(|(_, section)| section.retain == retain).map(|(name, _)| name).collect()
+    let defined = object.symbols.iter().filter(|one| one.definition != llrm_object::Definition::Undefined);
+    defined.filter(|one| one.retain == retain).map(|one| one.name.as_str()).collect()
 }
 
 /// `llvm.used` was read by nobody: `--gc-sections` dropped each

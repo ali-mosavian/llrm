@@ -871,7 +871,6 @@ mod writer_tests {
             let mut made = object.clone();
             made.sections.push(Section {
                 title: Default::default(),
-                retain: false,
                 name: ".marked".into(),
                 role: Role::Data,
                 near: true,

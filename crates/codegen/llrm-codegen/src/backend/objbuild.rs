@@ -426,8 +426,6 @@ pub struct Segment {
     pub name: String,
     /// See [`llrm_object::Section::title`].
     pub title: Title,
-    /// See [`llrm_object::Section::retain`].
-    pub retain: bool,
     pub role: Role,
     /// Not reached by a selector of its own.
     pub near: bool,
@@ -460,7 +458,6 @@ impl Segment {
         Self {
             name: name.to_owned(),
             title: Default::default(),
-            retain: false,
             role,
             near,
             image: Vec::new(),
@@ -711,7 +708,6 @@ fn title(
 struct Run<'a> {
     /// The definition the section is for; none where it is the segment's.
     alone: Option<&'a str>,
-    retain: bool,
     items: &'a [masm::Datum],
 }
 
@@ -725,11 +721,10 @@ fn runs<'a>(
     apart: Apart,
 ) -> Vec<Run<'a>> {
     if apart.retained.is_empty() && (apart.own == OwnSections::default() || !by_kind) {
-        return vec![Run { alone: None, retain: false, items }];
+        return vec![Run { alone: None, items }];
     }
-    // Where each definition starts, whom its section is for and whether that
-    // is kept.
-    let mut starts: Vec<(usize, Option<&str>, bool)> = vec![(0, None, false)];
+    // Where each definition starts and whom its section is for.
+    let mut starts: Vec<(usize, Option<&str>)> = vec![(0, None)];
     // Where the alignments and labels just before `at` began: two labels of one
     // place are one definition.
     let mut head = None;
@@ -747,27 +742,15 @@ fn runs<'a>(
             }
         };
         let from = *head.get_or_insert(at);
-        if starts.last().is_none_or(|&(last, ..)| last != from) {
-            starts.push((from, None, false));
+        if starts.last().is_none_or(|&(last, _)| last != from) {
+            starts.push((from, None));
         }
-        let (_, owner, kept) = starts.last_mut().expect("pushed above");
-        let retain = apart.retained.contains(&label.name);
-        if alone || retain {
-            owner.get_or_insert(&label.name);
+        if alone || apart.retained.contains(&label.name) {
+            starts.last_mut().expect("pushed above").1.get_or_insert(&label.name);
         }
-        *kept |= retain;
     }
-    let ends = starts.iter().skip(1).map(|&(at, ..)| at).chain([items.len()]);
-    let cut = starts
-        .iter()
-        .zip(ends)
-        .map(
-            |(&(from, alone, retain), until)| Run {
-                alone,
-                retain,
-                items: &items[from..until],
-            },
-        );
+    let ends = starts.iter().skip(1).map(|&(at, _)| at).chain([items.len()]);
+    let cut = starts.iter().zip(ends).map(|(&(from, alone), until)| Run { alone, items: &items[from..until] });
     cut.filter(|run| !run.items.is_empty() || items.is_empty()).collect()
 }
 
@@ -1006,11 +989,7 @@ fn built_inner(
             let alone = group.first().and_then(|&one| alone(one));
             let first = group.first().map(|&one| &module.procedures[one].name);
             let by_program = format == Format::Elf && first.is_some_and(|one| module.code_segments.contains_key(one));
-            Segment {
-                title: title(by_program, alone),
-                retain: alone.is_some_and(|one| apart.retained.contains(one)),
-                ..Segment::new(name, Role::Text, true)
-            }
+            Segment { title: title(by_program, alone), ..Segment::new(name, Role::Text, true) }
         })
         .collect();
     let mut named: IndexMap<(&str, Option<&str>), Segment> =
@@ -1029,7 +1008,6 @@ fn built_inner(
             placed.push((segments.len() + entry.index(), run.items));
             entry.or_insert_with(|| Segment {
                 title: title(by_name.is_some(), run.alone.filter(|_| by_kind)),
-                retain: run.retain,
                 ..Segment::new(name, role, !module.selector_addressed(name))
             });
         }
@@ -1949,6 +1927,7 @@ pub fn object_of(
             size: sizes.get(name).copied().unwrap_or(0),
             group: None,
             visibility: module.visibility.get(name).copied().unwrap_or_default(),
+            retain: module.retained.contains(name),
         })
         .collect();
     // An alias is the address of what it names, under its own name.
@@ -1967,6 +1946,7 @@ pub fn object_of(
             size: sizes.get(&alias.target).copied().unwrap_or(0),
             group: None,
             visibility: module.visibility.get(&alias.name).copied().unwrap_or_default(),
+            retain: false,
         });
     }
     // Data an object does not define is addressed in the group as its own data
@@ -1978,6 +1958,7 @@ pub fn object_of(
         size: 0,
         group: (externs[*name] == "byte").then_some(0),
         visibility: Default::default(),
+        retain: false,
     }));
     let index: IndexMap<String, usize> =
         table.iter().enumerate().map(|(at, symbol)| (symbol.name.clone(), at)).collect();
@@ -1995,7 +1976,7 @@ pub fn object_of(
     };
     let mut sections = Vec::new();
     for segment in segments {
-        let Segment { name, title, retain, role, near, mut image, spans, fixups, align, .. } = segment;
+        let Segment { name, title, role, near, mut image, spans, fixups, align, .. } = segment;
         let mut relocs = Vec::new();
         for one in &fixups {
             let target = _target(&one.name);
@@ -2013,7 +1994,7 @@ pub fn object_of(
                 )?;
             }
         }
-        sections.push(Section { name, title, retain, role, near, align, image, spans, relocs });
+        sections.push(Section { name, title, role, near, align, image, spans, relocs });
     }
     // The module is named for the source the debug info names: CodeView finds
     // the lines' file by the module's name (THEADR), not the `.ll` a compiler

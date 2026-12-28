@@ -930,6 +930,7 @@ mod tests {
             size: 0,
             group: None,
             visibility: Default::default(),
+            retain: false,
         }
     }
 
@@ -941,7 +942,6 @@ mod tests {
         let spans = vec![[0, image.len()]];
         Section {
             title: Default::default(),
-            retain: false,
             name: name.into(),
             role: Role::Text,
             near: true,
@@ -982,6 +982,7 @@ mod tests {
                 size: 0,
                 group: None,
                 visibility: Default::default(),
+                retain: false,
             }],
         );
         made.omf_comdat = vec![0];
