@@ -19,6 +19,7 @@ fn object(
     types.push(Type::Procedure { result: Some(0), parameters: vec![0], convention: None });
     let procedure = types.len() - 1;
     let text = Section {
+        title: Default::default(),
         name: "_TEXT".into(),
         role: Role::Text,
         near: true,
@@ -74,6 +75,7 @@ fn object(
                 size: 0,
                 group: None,
                 visibility: Default::default(),
+                retain: false,
             }],
             omf_groups: Vec::new(),
             omf_comdat: Vec::new(),

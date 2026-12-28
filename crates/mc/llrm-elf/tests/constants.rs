@@ -47,6 +47,7 @@ fn section(
     size: usize,
 ) -> Section {
     Section {
+        title: Default::default(),
         name: name.into(),
         role,
         image: vec![0; size],
@@ -121,6 +122,7 @@ fn a_relocation_to_a_constant_entry_names_the_entrys_own_symbol() {
             size: 0,
             group: None,
             visibility: Visibility::Default,
+            retain: false,
         }],
         omf_groups: Vec::new(),
         omf_comdat: Vec::new(),
