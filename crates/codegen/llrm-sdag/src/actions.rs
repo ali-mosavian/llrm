@@ -875,11 +875,12 @@ impl TargetLowering {
     /// `isMultiStoresCheaperThanBitsMerge`: the pin says so for a float and
     /// an integer half only.
     ///
-    /// DEVIATE SD240: a target with the far pointer (m16) says so for two
-    /// integer halves too. A far pointer or a `long` stored from its two
-    /// words is two word stores, where merging them took `shl; movzx; add`
-    /// (corpus -Os: 131 stack arguments built so). Owner w10. Exit: none
-    /// while the DAG keeps `BUILD_PAIR`. Review 2026-12-10.
+    /// DEVIATE SD240 (owner x86-m16, exit 2027-03-13, re-measure by
+    /// 2027-01-14, cost +440 B Os m16; row SD240): a target with the far
+    /// pointer (m16) says so for two integer halves too. A far pointer or a
+    /// `long` stored from its two words is two word stores, where merging
+    /// them took `shl; movzx; add`. Measured 2026-12-28 at 3666dde7a6, off
+    /// minus on. Stays while the DAG keeps `BUILD_PAIR`.
     pub fn is_multi_stores_cheaper_than_bits_merge(
         &self,
         lo: EVT,

@@ -369,7 +369,6 @@ SD236
 SD237
 SD238
 SD239 until 2027-01-31 owner w9
-SD240 until 2027-01-31 owner w9
 SD241 until 2027-01-31 owner w9
 SD242
 SD243
