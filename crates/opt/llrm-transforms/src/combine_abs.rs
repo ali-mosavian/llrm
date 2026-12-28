@@ -15,21 +15,63 @@
 //!
 //! MIRROR: the order of the folds and each pattern.
 //!
-//! DEVIATE 1: `getKnownSignOrZero` (`abs(x) -> x` where x >= 0, `-x` where
-//! x < 0) is not translated; it needs its ValueTracking function first. Exit
-//! 2026-11-09.
+//! A known sign folds `abs(x)` to `x` or `-x`.
 //!
-//! DEVIATE 2: no vectors.
+//! Vectors are not translated: MIR has none.
 //!
 //! # Used by
 //! `combine` (its `visit_call`, the `llvm.abs` intrinsic).
 
-use llrm_mir::module::InstId;
-use llrm_mir::opcode::{BinaryOp, CastOp, Flags, Opcode};
-use llrm_mir::valuetracking::pattern;
+use llrm_mir::module::{InstId, Operand};
+use llrm_mir::opcode::{BinaryOp, CastOp, Flags, IntPredicate, Opcode};
+use llrm_mir::valuetracking::context::is_implied_by_dom_condition;
+use llrm_mir::valuetracking::{Query, known, pattern};
 
 use crate::combine::{Combiner, Visit};
+use crate::combine_muldivrem::replace_with_neg;
 use crate::combine_shared::query;
+
+/// `getKnownSign`: `Some(true)` when `op` is negative, `Some(false)` when it
+/// is not.
+///
+/// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/InstCombine/InstCombineCalls.cpp#L1197>
+fn known_sign(
+    q: &Query,
+    op: Operand,
+) -> Option<bool> {
+    let bits = known::compute_known_bits(q, op, 0);
+    if bits.is_non_negative() {
+        return Some(false);
+    }
+    if bits.is_negative() {
+        return Some(true);
+    }
+    if let Some((_, instruction, x, y)) = pattern::binary(q, op, BinaryOp::Sub)
+        && instruction.flags.contains(Flags::NSW)
+    {
+        return is_implied_by_dom_condition(q, IntPredicate::Slt, x, y, q.cxt?);
+    }
+    None
+}
+
+/// `getKnownSignOrZero`: `Some(true)` when `op` is negative or zero,
+/// `Some(false)` when it is not negative.
+///
+/// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/InstCombine/InstCombineCalls.cpp#L1215>
+fn known_sign_or_zero(
+    q: &Query,
+    op: Operand,
+) -> Option<bool> {
+    if let Some(sign) = known_sign(q, op) {
+        return Some(sign);
+    }
+    if let Some((_, instruction, x, y)) = pattern::binary(q, op, BinaryOp::Sub)
+        && instruction.flags.contains(Flags::NSW)
+    {
+        return is_implied_by_dom_condition(q, IntPredicate::Sle, x, y, q.cxt?);
+    }
+    None
+}
 
 impl Combiner<'_> {
     /// The `llvm.abs` case of `visitCallInst`.
@@ -69,6 +111,13 @@ impl Combiner<'_> {
                     return Visit::Replace(self.create_intrinsic_named(call, &name, ty, &[product, int_min_flag]));
                 }
             }
+        }
+        // abs(x) -> x if x >= 0, abs(x) -> -x if x < 0 (or x <= 0)
+        if let Some(negative) = known_sign_or_zero(&q, operand) {
+            if !negative {
+                return Visit::Replace(operand);
+            }
+            return replace_with_neg(self, call, operand, int_min_is_poison);
         }
         // abs (sext X) --> zext (abs X*), the narrow abs without the nsw bit
         if let Some((_, instruction)) = q.instruction_of(operand)
