@@ -6,7 +6,9 @@
 //! definition in [`crate::Section::title`]; the format's writer spells the
 //! section from it (ELF's `.text.f`). Neither knows the flags.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::Title;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct OwnSections {
@@ -62,6 +64,64 @@ impl Apart<'_> {
         name: &str,
     ) -> bool {
         self.own.data || self.retained.contains(name)
+    }
+}
+
+/// What says where each definition of one object goes.
+#[derive(Clone, Debug, Default)]
+pub struct Places {
+    pub own: OwnSections,
+    /// The symbols `llvm.used` names.
+    pub retained: BTreeSet<String>,
+    /// The section the program named for each symbol that has one.
+    pub named: BTreeMap<String, String>,
+}
+
+/// The section a definition goes to.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Place<'a> {
+    pub name: &'a str,
+    pub title: Title,
+    pub retain: bool,
+}
+
+impl Place<'_> {
+    /// Whether the section holds other definitions too.
+    pub fn shared(&self) -> bool {
+        !self.retain && !matches!(self.title, Title::Definition(_))
+    }
+}
+
+impl Places {
+    /// The section of the function `symbol`.
+    pub fn function<'a>(
+        &'a self,
+        symbol: &str,
+    ) -> Place<'a> {
+        self.place(symbol, ".text", self.own.functions)
+    }
+
+    /// The section of the global `symbol`, whose role's is `base`.
+    pub fn data<'a>(
+        &'a self,
+        symbol: &str,
+        base: &'a str,
+    ) -> Place<'a> {
+        self.place(symbol, base, self.own.data)
+    }
+
+    fn place<'a>(
+        &'a self,
+        symbol: &str,
+        base: &'a str,
+        own: bool,
+    ) -> Place<'a> {
+        let retain = self.retained.contains(symbol);
+        match self.named.get(symbol) {
+            Some(name) => Place { name, title: Title::Program, retain },
+            None if own || retain => Place { name: base, title: Title::Definition(symbol.to_owned()), retain },
+            None => Place { name: base, title: Title::Role, retain },
+        }
     }
 }
 

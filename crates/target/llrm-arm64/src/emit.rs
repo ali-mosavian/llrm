@@ -1,12 +1,10 @@
 //! The object: the functions' machine code in one text section or one each, the
 //! globals in data sections, the symbols and the relocations between them.
 
-use std::collections::BTreeSet;
-
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::{GlobalKind, Linkage, Module};
 use llrm_object::assembler::{AsmBackend, Fragment, layout as place};
-use llrm_object::own::{Apart, OwnSections};
+use llrm_object::own::{OwnSections, Place, Places};
 use llrm_object::{Binding, Definition, Object, Reloc, Role, Section, Symbol, Target as RelocTarget, Title};
 use llrm_support::hash::HashMap;
 
@@ -248,15 +246,12 @@ pub fn object(
     // Section indices: `.text`, the functions' own, then each data role that
     // has contents.
     let bytes_of = |function: &Function| function.blocks.iter().map(|block| words(block) * 4).sum::<usize>();
-    let kept = llrm_codegen::backend::globals::retained(module);
-    let kept = kept.into_iter().filter_map(|id| Some(data::symbol_name(platform, &module.global(id).name.owned()?)));
-    let kept: BTreeSet<String> = kept.collect();
-    // The section the program named for each symbol that has one.
-    let named = module.sections.iter().filter(|_| platform == Platform::Linux);
-    let named: HashMap<String, &str> =
-        named.map(|(name, section)| (data::symbol_name(platform, name), section.as_str())).collect();
     // A Mach-O section holds what the linker splits at its symbols.
-    let apart = if platform == Platform::Linux { Apart { own, retained: &kept } } else { Apart::NONE };
+    let places = if platform == Platform::Linux {
+        llrm_codegen::backend::globals::places(module, own, &|name| data::symbol_name(platform, name))
+    } else {
+        Places::default()
+    };
     let mut texts = vec![Text::new(".text", Title::Role, false)];
     // The section several functions share, by its name.
     let mut shared: HashMap<&str, usize> = HashMap::from_iter([(".text", 0)]);
@@ -264,26 +259,20 @@ pub fn object(
     let mut homes: Vec<(usize, usize)> = Vec::new();
     for function in functions {
         let size = bytes_of(function);
-        let retain = apart.retained.contains(&function.symbol);
-        let (name, title) = match named.get(&function.symbol) {
-            Some(&name) => (name, Title::Program),
-            None if apart.function(&function.symbol) => (".text", Title::Definition(function.symbol.clone())),
-            None => (".text", Title::Role),
-        };
-        let alone = retain || matches!(title, Title::Definition(_));
+        let place = places.function(&function.symbol);
         let at = shared
-            .get(name)
+            .get(place.name)
             .copied()
-            .filter(|_| !alone)
+            .filter(|_| place.shared())
             .unwrap_or_else(
                 || {
-                    texts.push(Text::new(name, title, retain));
+                    if place.shared() {
+                        shared.insert(place.name, texts.len());
+                    }
+                    texts.push(Text::new(place.name, place.title, place.retain));
                     texts.len() - 1
                 },
             );
-        if !alone {
-            shared.insert(name, at);
-        }
         let home = (at, texts[at].size);
         texts[at].size += size;
         symbols.defined(&function.symbol, function.binding, home.0, home.1, size);
@@ -325,52 +314,57 @@ pub fn object(
         Role::Bss => ".bss".to_owned(),
         _ => ".init_array".to_owned(),
     };
-    let alone = |one: &data::Placed| apart.data(&one.name) && !one.init_functions && !pool.contains(one.name.as_str());
-    let mut data_sections: Vec<Laying> = Vec::new();
-    for (role, name) in roles {
-        let mut shared = Laying::new(role, name, Title::Role);
-        let mut owned = Vec::new();
-        let unnamed = placed.iter().filter(|one| !named.contains_key(&one.name));
-        for one in unnamed.filter(|one| role_of(one) == role && section_of(one) == name) {
-            if alone(one) {
-                let retain = apart.retained.contains(&one.name);
-                owned.push(Laying { retain, ..Laying::new(role, name, Title::Definition(one.name.clone())) });
+    // Each global's role and section, in the order the sections are written: by
+    // role, the one several share before those of one definition, then those
+    // the program named.
+    let mut homes_of: Vec<((usize, bool), Role, Place, &data::Placed)> = placed
+        .iter()
+        .map(|one| {
+            let (role, base) = (role_of(one), section_of(one));
+            let row = roles.iter().position(|row| *row == (role, base.as_str())).expect("a row for each role");
+            if one.init_functions || pool.contains(one.name.as_str()) {
+                let place = Place { name: roles[row].1, title: Title::Role, retain: false };
+                return ((row, false), role, place, one);
             }
-            owned.last_mut().filter(|_| alone(one)).unwrap_or(&mut shared).put(one);
-        }
-        data_sections.extend((!shared.members.is_empty()).then_some(shared));
-        data_sections.extend(owned);
-    }
-    // The section several globals share, by its name and role.
-    let mut shared: HashMap<(&str, Role), usize> = HashMap::default();
-    for (one, &name) in placed.iter().filter_map(|one| Some((one, named.get(&one.name)?))) {
-        let role = llrm_object::named::role(name, one.constant, one.zero);
-        let retain = apart.retained.contains(&one.name);
+            let place = places.data(&one.name, roles[row].1);
+            if place.title == Title::Program {
+                let role = llrm_object::named::role(place.name, one.constant, one.zero);
+                return ((roles.len(), false), role, place, one);
+            }
+            ((row, !place.shared()), role, place, one)
+        })
+        .collect();
+    homes_of.sort_by_key(|(order, ..)| *order);
+    let mut data_sections: Vec<Laying> = Vec::new();
+    let mut shared: HashMap<(&str, Role, bool), usize> = HashMap::default();
+    for (_, role, place, one) in homes_of {
+        let key = (place.name, role, place.title == Title::Program);
         let at = shared
-            .get(&(name, role))
+            .get(&key)
             .copied()
-            .filter(|_| !retain)
+            .filter(|_| place.shared())
             .unwrap_or_else(
                 || {
-                    data_sections.push(Laying { retain, ..Laying::new(role, name, Title::Program) });
+                    if place.shared() {
+                        shared.insert(key, data_sections.len());
+                    }
+                    let Place { name, title, retain } = place.clone();
+                    data_sections.push(Laying { retain, ..Laying::new(role, name, title) });
                     data_sections.len() - 1
                 },
             );
-        if !retain {
-            shared.insert((name, role), at);
-        }
         data_sections[at].put(one);
     }
     // The jump tables go after the constants, in the read-only section, or in
     // their function's own.
-    let shared_tables = !apart.own.functions && functions.iter().any(|function| !function.tables.is_empty());
+    let shared_tables = !places.own.functions && functions.iter().any(|function| !function.tables.is_empty());
     if shared_tables && !data_sections.iter().any(|one| one.name == ".rodata" && one.title == Title::Role) {
         data_sections.insert(0, Laying::new(Role::ROData, ".rodata", Title::Role));
     }
     let shared_rodata = data_sections.iter().position(|one| one.name == ".rodata" && one.title == Title::Role);
     let mut table_places: Vec<(usize, usize, usize, usize)> = Vec::new();
     for (f, function) in functions.iter().enumerate().filter(|(_, function)| !function.tables.is_empty()) {
-        let home = shared_rodata.filter(|_| !apart.own.functions).unwrap_or_else(|| {
+        let home = shared_rodata.filter(|_| !places.own.functions).unwrap_or_else(|| {
             data_sections.push(Laying::new(Role::ROData, ".rodata", Title::Definition(function.symbol.clone())));
             data_sections.len() - 1
         });
