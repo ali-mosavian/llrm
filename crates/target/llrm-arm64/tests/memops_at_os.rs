@@ -55,3 +55,16 @@ fn a_copy_over_four_q_accesses_is_a_call_at_os() {
         assert!(calls(name, 288, Level::O2), "{name}: 17 accesses");
     }
 }
+
+/// A fill or copy of no bytes dropped every store of its block before it, at
+/// every level for a fill and at -O0 for a copy.
+#[test]
+fn a_store_before_a_fill_or_copy_of_no_bytes_stays() {
+    for name in ["memset", "memcpy", "memmove"] {
+        let text = ir(name, 0).replace("  call", "  store i32 7, ptr %q, align 4\n  call");
+        for level in [Level::O0, Level::O1, Level::O2, Level::O3, Level::Os] {
+            let asm = driver::assembly(&text, Platform::Linux, level).expect("lowers");
+            assert!(asm.contains("str w"), "{name} at {level:?}:\n{asm}");
+        }
+    }
+}

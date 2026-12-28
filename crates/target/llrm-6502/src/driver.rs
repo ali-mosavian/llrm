@@ -211,7 +211,7 @@ fn whole_program_internalized(
 /// live names is deleted (`GlobalDCE`), after the mid-end.
 fn whole_program_swept(program: &mut Program) -> Result<(), String> {
     let mut manager = llrm_mir::passes::PassManager::default();
-    manager.add_program(llrm_transforms::globaldce::GlobalDce);
+    manager.add_program(llrm_transforms::globaldce::GlobalDce::Remove);
     manager.run(program).map(|_| ())
 }
 
