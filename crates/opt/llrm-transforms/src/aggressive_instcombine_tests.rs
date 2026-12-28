@@ -561,6 +561,37 @@ fn a_load_from_an_array_of_equal_elements_is_that_element() {
     assert!(differ.contains("load i16"), "{differ}");
 }
 
+/// A load through `gep i32 (getelementptr i8, @t, 2), %i` over a table whose
+/// elements at those offsets are all 7 stayed a load: the constant GEP was not
+/// looked through, so the stride was 1 and the other elements counted. The
+/// pin's `getStrideAndModOffsetOfGEP` takes `GEPOperator`s.
+#[test]
+fn a_load_through_a_constant_gep_base_is_the_equal_elements() {
+    let run = |elements: &str| {
+        let text = format!(
+            "@t = constant [8 x i16] [{elements}]
+define i16 @f(i16 %i) {{
+b0:
+  %p = getelementptr i32, ptr getelementptr (i8, ptr @t, i16 2), i16 %i
+  %v = load i16, ptr %p
+  ret i16 %v
+}}
+"
+        );
+        let before = parsed(&format!("{DOS}{text}"));
+        let mut module = before.clone();
+        managed(&mut module, AggressiveInstCombine);
+        let after = managed(&mut module, crate::dead::Dead);
+        let inputs: &[&[i128]] = &[&[0], &[1], &[2], &[3]];
+        assert_eq!(results(&module, inputs), results(&before, inputs), "{after}");
+        after
+    };
+    let same = run("i16 1, i16 7, i16 2, i16 7, i16 3, i16 7, i16 4, i16 7");
+    assert!(!same.contains("load i16"), "{same}");
+    let differ = run("i16 1, i16 7, i16 2, i16 7, i16 3, i16 7, i16 4, i16 8");
+    assert!(differ.contains("load i16"), "{differ}");
+}
+
 /// With no target `tti` the pin's default `ctlz` cost is `TCC_Basic`: the log2
 /// table became `31 - ctlz` there too; we left the table.
 #[test]

@@ -61,7 +61,7 @@
 //! # Keeps
 //! The dominator tree and the loops: no block or edge changes.
 
-use llrm_mir::context::{Constant, ConstantKind};
+use llrm_mir::context::{Constant, ConstantExpr, ConstantKind};
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::dense::IdSet;
 use llrm_mir::edit::Position;
@@ -1996,6 +1996,33 @@ fn fold_select_split_ctlz_cttz(
     true
 }
 
+/// `dyn_cast<GEPOperator>`: the source type, flags and operands (the pointer
+/// first) of a `getelementptr` instruction or constant expression.
+fn gep_operator(
+    q: &Query,
+    value: Operand,
+) -> Option<(TypeId, Flags, Vec<Operand>)> {
+    if let Some((_, gep)) = q.instruction_of(value)
+        && let Opcode::GetElementPtr { source } = gep.opcode
+    {
+        return Some((source, gep.flags, gep.operands.clone()));
+    }
+    let Operand::Constant(id) = value else { return None };
+    let ConstantKind::Expr(ConstantExpr::GetElementPtr { source, inbounds, nusw, operands, .. }) =
+        &q.context().get(id).kind
+    else {
+        return None;
+    };
+    let flags = if *inbounds {
+        Flags::INBOUNDS
+    } else if *nusw {
+        Flags::NUSW
+    } else {
+        Flags::default()
+    };
+    Some((*source, flags, operands.iter().map(|&operand| Operand::Constant(operand)).collect()))
+}
+
 /// `getStrideAndModOffsetOfGEP`
 /// ([:1823](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/AggressiveInstCombine/AggressiveInstCombine.cpp#L1823)):
 /// the smallest step of the variable indices of the GEPs under `pointer`, and
@@ -2009,11 +2036,9 @@ fn stride_and_mod_offset(
     let mask = low_mask(index_bits);
     let mut stride: Option<u128> = None;
     let mut mod_offset: u128 = 0;
-    while let Some((_, gep)) = q.instruction_of(pointer)
-        && let Opcode::GetElementPtr { source } = gep.opcode
-    {
+    while let Some((source, flags, operands)) = gep_operator(q, pointer) {
         let indices: Vec<Option<i128>> =
-            gep.operands[1..].iter().map(|&index| q.int_constant(index).map(|(bits, _)| bits as i128)).collect();
+            operands[1..].iter().map(|&index| q.int_constant(index).map(|(bits, _)| bits as i128)).collect();
         let (constant, variable) = layout.collect_offset(&q.context().types, source, &indices);
         mod_offset = mod_offset.wrapping_add(constant as u128) & mask;
         for (_, scale) in variable {
@@ -2022,12 +2047,12 @@ fn stride_and_mod_offset(
                 continue;
             }
             // Only a power of two factor is kept without `nusw`.
-            if !gep.flags.contains(Flags::NUSW) && !gep.flags.contains(Flags::INBOUNDS) {
+            if !flags.contains(Flags::NUSW) && !flags.contains(Flags::INBOUNDS) {
                 scale = 1u128 << scale.trailing_zeros();
             }
             stride = Some(stride.map_or(scale, |stride| gcd(stride, scale)));
         }
-        pointer = gep.operands[0];
+        pointer = operands[0];
     }
     let reaches_global = matches!(
         pointer,
@@ -2055,9 +2080,6 @@ fn gcd(
 /// ([:1868](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/AggressiveInstCombine/AggressiveInstCombine.cpp#L1868)):
 /// a load from a constant array whose every reachable element is the same is
 /// that constant.
-///
-/// DEVIATE 48: a GEP that is a constant expression is not looked through;
-/// only GEP instructions are. Owner: w2. Exit: 2026-11-21.
 fn fold_patterned_loads(
     context: &mut llrm_mir::context::Context,
     layout: &DataLayout,
