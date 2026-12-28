@@ -376,7 +376,7 @@ pub fn expanded(object: &Object) -> Result<Object, Unsupported> {
     let (own, shared): (Vec<_>, Vec<_>) =
         functions.into_iter().partition(|one| object.comdats.iter().any(|comdat| comdat.section == one.0));
     let section = |name: &str, image: Vec<u8>, relocs: Vec<Reloc>| Section {
-        owner: None,
+        title: Default::default(),
         retain: false,
         name: name.to_owned(),
         role: Role::ROData,

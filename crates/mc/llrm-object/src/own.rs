@@ -2,9 +2,9 @@
 //! (`-ffunction-sections`, `-fdata-sections`), so that a linker drops each one
 //! nothing refers to.
 //!
-//! The code that lays an object out asks [`OwnSections`] and names the owner in
-//! [`crate::Section::owner`]; the format's writer spells the section from it
-//! (ELF's `.text.f`). Neither knows the flags.
+//! The code that lays an object out asks [`OwnSections`] and names the
+//! definition in [`crate::Section::title`]; the format's writer spells the
+//! section from it (ELF's `.text.f`). Neither knows the flags.
 
 use std::collections::BTreeSet;
 

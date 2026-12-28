@@ -4491,7 +4491,12 @@ fn data_refers_to_a_function_llvm_used_names_on_omf() {
 fn each_section_flag_moves_its_own_kind() {
     let owners = |arguments: &[&str], name: &str| {
         let object = sections_of(arguments);
-        object.sections.into_iter().filter(|one| one.name == name).filter_map(|one| one.owner).count()
+        object
+            .sections
+            .into_iter()
+            .filter(|one| one.name == name)
+            .filter(|one| matches!(one.title, llrm_object::Title::Definition(_)))
+            .count()
     };
     assert_eq!((owners(&["-ffunction-sections"], "_BSS"), owners(&["-fdata-sections"], "_BSS")), (0, 2));
     // the jump tables with the functions, the two constants with the data

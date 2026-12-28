@@ -76,7 +76,9 @@ use llrm_debug::{DebugObjectTarget, Described};
 use llrm_lir::registers::Regs;
 use llrm_object::assembler::AsmBackend;
 use llrm_object::own::{Apart, OwnSections};
-use llrm_object::{Binding, Definition, Fix, Object, ObjectTarget, OmfGroup, Reloc, Role, Section, Symbol, Target};
+use llrm_object::{
+    Binding, Definition, Fix, Object, ObjectTarget, OmfGroup, Reloc, Role, Section, Symbol, Target, Title,
+};
 use llrm_support::hash::HashSet;
 use llrm_target::object::{CodeModel, Format};
 use llrm_x86::mc::backend::X86Backend;
@@ -422,8 +424,8 @@ pub enum Encoded {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Segment {
     pub name: String,
-    /// See [`llrm_object::Section::owner`].
-    pub owner: Option<String>,
+    /// See [`llrm_object::Section::title`].
+    pub title: Title,
     /// See [`llrm_object::Section::retain`].
     pub retain: bool,
     pub role: Role,
@@ -457,7 +459,7 @@ impl Segment {
     ) -> Self {
         Self {
             name: name.to_owned(),
-            owner: None,
+            title: Default::default(),
             retain: false,
             role,
             near,
@@ -691,6 +693,11 @@ impl CodeLayout {
 /// The data segments whose section the kind of a global chooses: not one the
 /// program named, nor the mergeable constants.
 const KIND_SEGMENTS: [&str; 4] = ["_DATA", "_BSS", "CONST", ".data.rel.ro"];
+
+/// The title of a section that holds `alone`, or several definitions.
+fn definition(alone: Option<&str>) -> Title {
+    alone.map_or(Title::Role, |one| Title::Definition(one.to_owned()))
+}
 
 /// Consecutive items of a data segment that go to one section.
 struct Run<'a> {
@@ -991,7 +998,7 @@ fn built_inner(
             let name = group.first().map_or(module.code.as_str(), |&one| segment_of(one));
             let alone = group.first().and_then(|&one| alone(one));
             Segment {
-                owner: alone.filter(|one| !module.code_segments.contains_key(*one)).map(str::to_owned),
+                title: definition(alone.filter(|one| !module.code_segments.contains_key(*one))),
                 retain: alone.is_some_and(|one| apart.retained.contains(one)),
                 ..Segment::new(name, Role::Text, true)
             }
@@ -1009,7 +1016,7 @@ fn built_inner(
             let entry = named.entry((name, run.alone));
             placed.push((segments.len() + entry.index(), run.items));
             entry.or_insert_with(|| Segment {
-                owner: run.alone.filter(|_| KIND_SEGMENTS.contains(&name.as_str())).map(str::to_owned),
+                title: definition(run.alone.filter(|_| KIND_SEGMENTS.contains(&name.as_str()))),
                 retain: run.retain,
                 ..Segment::new(name, data_role(name, module.far_bss.contains(name)), !module.selector_addressed(name))
             });
@@ -1976,7 +1983,7 @@ pub fn object_of(
     };
     let mut sections = Vec::new();
     for segment in segments {
-        let Segment { name, owner, retain, role, near, mut image, spans, fixups, align, .. } = segment;
+        let Segment { name, title, retain, role, near, mut image, spans, fixups, align, .. } = segment;
         let mut relocs = Vec::new();
         for one in &fixups {
             let target = _target(&one.name);
@@ -1994,7 +2001,7 @@ pub fn object_of(
                 )?;
             }
         }
-        sections.push(Section { name, owner, retain, role, near, align, image, spans, relocs });
+        sections.push(Section { name, title, retain, role, near, align, image, spans, relocs });
     }
     // The module is named for the source the debug info names: CodeView finds
     // the lines' file by the module's name (THEADR), not the `.ll` a compiler

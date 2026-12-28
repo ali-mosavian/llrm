@@ -696,7 +696,7 @@ mod tests {
         info: impl FnOnce(&mut Info),
     ) -> Described {
         let text = Section {
-            owner: None,
+            title: Default::default(),
             retain: false,
             name: "T_TEXT".into(),
             role: llrm_object::Role::Text,
@@ -707,7 +707,7 @@ mod tests {
             relocs: Vec::new(),
         };
         let data = Section {
-            owner: None,
+            title: Default::default(),
             retain: false,
             name: "_DATA".into(),
             role: llrm_object::Role::Data,
