@@ -236,7 +236,8 @@ fn a_de_bruijn_log2_table_is_a_ctlz_where_ctlz_is_cheap() {
     let cheap = merged_on(LOG2_TABLE, crate::testing::Tuned { cheap_ctlz: true, ..Default::default() });
     assert!(cheap.contains("llvm.ctlz.i32"), "{cheap}");
     assert!(!cheap.contains("load i8"), "{cheap}");
-    let dear = merged(LOG2_TABLE);
+    // A target that prices `ctlz` as the generic expansion.
+    let dear = merged_on(LOG2_TABLE, crate::testing::Tuned { second_ipsccp: true, ..Default::default() });
     assert!(dear.contains("load i8"), "no cheap ctlz: the table stays\n{dear}");
 }
 
@@ -558,4 +559,13 @@ fn a_load_from_an_array_of_equal_elements_is_that_element() {
     assert!(!same.contains("load i16"), "{same}");
     let differ = run("i16 7, i16 7, i16 7, i16 8");
     assert!(differ.contains("load i16"), "{differ}");
+}
+
+/// With no target `tti` the pin's default `ctlz` cost is `TCC_Basic`: the log2
+/// table became `31 - ctlz` there too; we left the table.
+#[test]
+fn a_de_bruijn_log2_table_is_a_ctlz_with_no_target() {
+    let after = merged(LOG2_TABLE);
+    assert!(after.contains("llvm.ctlz.i32"), "{after}");
+    assert!(!after.contains("load i8"), "{after}");
 }

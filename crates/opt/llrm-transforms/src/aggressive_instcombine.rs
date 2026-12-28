@@ -44,9 +44,6 @@
 //!     whose zero entry is not the width with unlikely branch weights; MIR has
 //!     no `!prof` on a select here, so none is set. Owner: w2. Exit:
 //!     2026-11-21, with select weights.
-//! 43. `tryToRecognizeTableBasedLog2` asks the target's `getIntrinsicInstrCost`
-//!     for `ctlz`; a pass run with no `tti` has no answer and does not fold.
-//!     Owner: w2. Exit: 2026-11-21.
 //! 49. `tryToFPToSat` is not translated: MIR has no `llvm.fptosi.sat` (no
 //!     interpreter or lowering) and no target prices it. Owner: w2. Exit:
 //!     2026-11-30, when a corpus cell needs it.
@@ -2470,9 +2467,6 @@ fn select_zero_before(
 /// ([:1130](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/AggressiveInstCombine/AggressiveInstCombine.cpp#L1130)):
 /// a load from a constant table at `(smear(x) * mul) >> shift`, or with the
 /// top bit isolated by `v - (v >> 1)`, is `bits - 1 - ctlz x`.
-///
-/// DEVIATE 43: no target `tti` is no `ctlz` cost, so no fold. Owner: w2.
-/// Exit: 2026-11-21.
 fn try_to_recognize_table_based_log2(
     context: &mut llrm_mir::context::Context,
     layout: &DataLayout,
@@ -2553,13 +2547,15 @@ fn try_to_recognize_table_based_log2(
     };
     let _ = isolated;
     // The target needs an efficient ctlz (a lzcnt, not a bsr and a fix-up).
-    let Some(tti) = tti else { return false };
-    let cost = tti.zero_poison_intrinsic_cost(
-        &format!("llvm.ctlz.i{input_bits}"),
-        Some(llrm_mir::tti::Ty::Int(input_bits)),
-        &[llrm_mir::tti::Ty::Int(input_bits), llrm_mir::tti::Ty::Int(1)],
-        llrm_mir::tti::CostKind::SizeAndLatency,
-    );
+    // With no target the pin's default `getIntrinsicInstrCost` is `TCC_Basic`.
+    let cost = tti.map_or(llrm_mir::tti::Cost::BASIC, |tti| {
+        tti.zero_poison_intrinsic_cost(
+            &format!("llvm.ctlz.i{input_bits}"),
+            Some(llrm_mir::tti::Ty::Int(input_bits)),
+            &[llrm_mir::tti::Ty::Int(input_bits), llrm_mir::tti::Ty::Int(1)],
+            llrm_mir::tti::CostKind::SizeAndLatency,
+        )
+    });
     if !cost.valid || cost.value > llrm_mir::tti::Cost::BASIC.value {
         return false;
     }
