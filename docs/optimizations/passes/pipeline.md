@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/pipeline.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/pipeline.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/pipeline.rs sha256:d6401642ed9d562c28f9c985261dd945d1822d968aed31cd864f7d7f90971fc0 -->
+<!-- src: crates/opt/llrm-transforms/src/pipeline.rs sha256:d68d6928275335262f77fb368d9618d56e349881aa683dd7520ee8bbc4e55421 -->
 
 # pipeline
 
@@ -91,9 +91,9 @@ fixed point (`N/NNN-rRR-pass.ll`); the pass examples come from those.
 Options are `Options`; `Level::options` in llrm-codegen's `driver/flags.rs`
 maps `-O0`, `-O1`, `-O2`, `-O3`, `-Omax`, `-Os`, `-Oz`, `-Og` to
 `Options::none`, `basic`, `standard`, `speed`, `aggressive`, `size`,
-`min_size` (`-Og`: `basic` without `Options::loopidioms`). `-f` flags set single
-fields (`PASSES` in the same file). The per-level table, with the gcc and
-LLVM counterpart of each limit, is
+`min_size` (`-Og`: `basic` without `Options::loopidioms`). `-f` flags set
+single fields (`PASSES` in the same file). The per-level table, with the gcc
+and LLVM counterpart of each limit, is
 [docs/reference/levels.md](https://github.com/ali-mosavian/llrm/blob/c341bd6e3de058142c6652d399b8dfeb444eff9b/docs/reference/levels.md).
 
 `Options::wanted` gates passes by name, so every pass can be bisected off:
