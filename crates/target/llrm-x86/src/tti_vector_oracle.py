@@ -45,14 +45,15 @@ for n in LANES:
         others.append((f"fneg {ty} %a{{i}}", ty, ("fneg", f"{n}x{tn}"), ty))
         others.append((f"load {ty}, ptr %p, align {tb // 8}", ty, ("load", f"{n}x{tn}"), ty))
         others.append((f"store {ty} %a{{i}}, ptr %p, align {tb // 8}", ty, ("store", f"{n}x{tn}"), ty))
-# A load or store of integer lanes whose count is no power of two (an interleave group's, or an epilogue's):
+# A load or store of integer lanes whose count is no power of two (an interleave group's, or an epilogue's), or of the
+# two bytes no SSE2 move takes at once:
 # the pin walks it in pieces of 16, 8, 4, 2, 1 bytes and what it takes depends on the alignment, so each of the
 # alignments the planner forms (the lane's up to a register's) is a row. Throughput only: another kind is `TCC_Basic`.
 ODD_ALIGNS = [1, 2, 4, 8, 16]
 ODD = set()
 for tn, tb in INTS.items():
-    for n in range(3, MAX_BITS // tb + 1):
-        if n & (n - 1) == 0:
+    for n in range(2, MAX_BITS // tb + 1):
+        if n & (n - 1) == 0 and n * tb > 16:
             continue
         ty = f"<{n} x {tn}>"
         for al in ODD_ALIGNS:

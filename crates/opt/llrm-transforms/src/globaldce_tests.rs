@@ -1,3 +1,5 @@
+use llrm_mir::context::GlobalId;
+use llrm_mir::module::Module;
 use llrm_mir::passes::PassManager;
 use llrm_mir::program::Program;
 
@@ -35,14 +37,23 @@ b:
 ";
 
 fn swept(text: &str) -> String {
+    printed(&swept_by(text, &[GlobalDce::Remove]))
+}
+
+fn swept_by(
+    text: &str,
+    sweeps: &[GlobalDce],
+) -> Module {
     let mut program = Program::new(vec![parsed(text)], std::rc::Rc::new(llrm_mir::target::Neutral)).unwrap();
     program.exports.entries = ["entered".to_owned()].into();
     program.exports.kept = ["kept".to_owned()].into();
     let mut manager = PassManager::default();
     manager.verify_each = true;
-    manager.add_program(GlobalDce);
+    for &one in sweeps {
+        manager.add_program(one);
+    }
     manager.run(&mut program).unwrap();
-    printed(&program.modules[0])
+    program.modules.remove(0)
 }
 
 /// An internal body and variable nothing live names went on to isel and
@@ -85,4 +96,30 @@ e:
 ",
     );
     assert!(text.contains("blockaddress(@f, %e)") && !text.contains("inttoptr"), "{text}");
+}
+
+/// The sweep before the late function passes renumbered what stays, and no
+/// build of a trial could take a run from one that had swept other globals:
+/// 1,400 pipelines of an x86-32 -Os compile of one C module were run again.
+#[test]
+fn an_emptied_global_leaves_the_others_their_ids() {
+    let before = parsed(DEAD);
+    let after = swept_by(DEAD, &[GlobalDce::Empty]);
+    assert_eq!(after.globals.len(), before.globals.len());
+    let mut emptied = 0;
+    for (at, was) in before.globals.iter().enumerate() {
+        let now = after.global(GlobalId(at as u32));
+        emptied += usize::from(now.name.is_none());
+        assert!(now.name.is_none() || now.name == was.name, "{:?} is where {:?} was", now.name, was.name);
+    }
+    assert_eq!(emptied, 2, "@unused and @orphan");
+}
+
+/// An emptied global is external, as LLVM's `deleteBody` leaves it, and was
+/// taken for an exported one: it stayed, and the assembler was given a symbol
+/// with no name.
+#[test]
+fn an_emptied_global_is_removed_by_the_next_sweep() {
+    let text = printed(&swept_by(DEAD, &[GlobalDce::Empty, GlobalDce::Remove]));
+    assert_eq!(text, swept(DEAD));
 }
