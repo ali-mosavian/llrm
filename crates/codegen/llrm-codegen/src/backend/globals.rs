@@ -376,6 +376,18 @@ pub fn retained(module: &Module) -> BTreeSet<GlobalId> {
     out
 }
 
+/// Where each definition of `module` goes in an ELF object, by its symbol
+/// (`symbol_of` its IR name).
+pub fn places(
+    module: &Module,
+    own: llrm_object::own::OwnSections,
+    symbol_of: &dyn Fn(&str) -> String,
+) -> llrm_object::own::Places {
+    let retained = retained(module).into_iter().filter_map(|id| module.global(id).name.as_deref().map(symbol_of));
+    let named = module.sections.iter().map(|(name, section)| (symbol_of(name), section.clone()));
+    llrm_object::own::Places { own, retained: retained.collect(), named: named.collect() }
+}
+
 /// The function pointers of `llvm.global_ctors`, in `constructor_entries`
 /// order.
 fn constructors(

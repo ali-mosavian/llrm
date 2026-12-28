@@ -95,6 +95,7 @@ pub fn sections(
                     size: length,
                     group: None,
                     visibility: Default::default(),
+                    retain: false,
                 },
             );
         let procedure = debug.procedures.get(&function.name);
@@ -154,8 +155,7 @@ pub fn sections(
         .sections
         .push(
             Section {
-                owner: None,
-                retain: false,
+                title: Default::default(),
                 name: "CODE".to_owned(),
                 role: Role::Text,
                 near: true,

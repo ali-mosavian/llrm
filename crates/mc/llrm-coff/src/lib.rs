@@ -3,11 +3,17 @@
 //! types: see [`Machine`]. `llrm-x86`'s `mc::coff32` and `mc::coff64` are the
 //! machines.
 
-use llrm_object::{Binding, Definition, Object, Reloc, Role, Section, Target, Unsupported, assembler::AsmBackend};
+use std::borrow::Cow;
+
+use llrm_object::{
+    Binding, Definition, Object, Reloc, Role, Section, Target, Title, Unsupported, assembler::AsmBackend,
+};
 
 const SCN_CNT_CODE: u32 = 0x20;
 const SCN_CNT_INITIALIZED_DATA: u32 = 0x40;
 const SCN_CNT_UNINITIALIZED_DATA: u32 = 0x80;
+const SCN_LNK_INFO: u32 = 0x0000_0200;
+const SCN_LNK_REMOVE: u32 = 0x0000_0800;
 const SCN_LNK_COMDAT: u32 = 0x0000_1000;
 const SCN_LNK_NRELOC_OVFL: u32 = 0x0100_0000;
 const SCN_MEM_DISCARDABLE: u32 = 0x0200_0000;
@@ -136,7 +142,8 @@ fn symbol(
     out.push(entry.aux);
 }
 
-/// The COFF name, flags and alignment of `section`; a role's first section is
+/// The COFF name, flags and alignment of `section`: the program's own name, or
+/// its role's (`getCOFFSectionFlags` has the flags of both). A role's first is
 /// `.text`, `.data`... and a further one is `.text$name`, which the linker
 /// merges into the first.
 fn spelling(
@@ -150,10 +157,14 @@ fn spelling(
             section.name
         )));
     }
+    let by_program = section.title == Title::Program;
     let (base, flags) = match section.role {
         Role::Text => (".text", SCN_CNT_CODE | SCN_MEM_EXECUTE | SCN_MEM_READ),
+        Role::ROData if !by_program && section.name == DIRECTIVES => (DIRECTIVES, SCN_LNK_INFO | SCN_LNK_REMOVE),
         // x64 unwind data keeps its name: the linker finds `.pdata` by it.
-        Role::ROData if unwind_data(section) => (section.name.as_str(), SCN_CNT_INITIALIZED_DATA | SCN_MEM_READ),
+        Role::ROData if !by_program && unwind_data(section) => {
+            (section.name.as_str(), SCN_CNT_INITIALIZED_DATA | SCN_MEM_READ)
+        }
         Role::ROData => (".rdata", SCN_CNT_INITIALIZED_DATA | SCN_MEM_READ),
         Role::Data => (".data", SCN_CNT_INITIALIZED_DATA | SCN_MEM_READ | SCN_MEM_WRITE),
         Role::Bss => (".bss", SCN_CNT_UNINITIALIZED_DATA | SCN_MEM_READ | SCN_MEM_WRITE),
@@ -173,12 +184,48 @@ fn spelling(
     let align = (section.align.trailing_zeros() + 1) << 20;
     // A COMDAT section keeps the plain name: the linker picks among them by
     // their leader symbol, not by name.
-    let name = if taken && !comdat && !matches!(section.role, Role::Debug(_)) && !unwind_data(section) {
+    let name = if by_program {
+        section.name.clone()
+    } else if taken && !comdat && !matches!(section.role, Role::Debug(_)) && !unwind_data(section) {
         format!("{base}${}", section.name)
     } else {
         base.to_owned()
     };
     Ok((name, flags | align | if comdat { SCN_LNK_COMDAT } else { 0 }))
+}
+
+/// The section of options to the linker.
+const DIRECTIVES: &str = ".drectve";
+
+/// `object` and, where the linker must keep a symbol nothing refers to, the
+/// options that say so (`emitLinkerFlagsForUsedCOFF`). A local one has no name
+/// the linker could be told.
+fn with_directives(object: &Object) -> Cow<'_, Object> {
+    let bare = |byte: u8| byte.is_ascii_alphanumeric() || b"_@#".contains(&byte);
+    let kept = object.symbols.iter().filter(|one| one.retain && one.binding != Binding::Local);
+    let options: String = kept
+        .map(|one| if one.name.bytes().all(bare) { one.name.clone() } else { format!("\"{}\"", one.name) })
+        .map(|name| format!(" /INCLUDE:{name}"))
+        .collect();
+    if options.is_empty() {
+        return Cow::Borrowed(object);
+    }
+    let mut object = object.clone();
+    object
+        .sections
+        .push(
+            Section {
+                name: DIRECTIVES.to_owned(),
+                title: Default::default(),
+                role: Role::ROData,
+                near: true,
+                align: 1,
+                image: options.into_bytes(),
+                spans: Vec::new(),
+                relocs: Vec::new(),
+            },
+        );
+    Cow::Owned(object)
 }
 
 /// x64 unwind data (`.pdata`, `.xdata`), which the linker finds by name.
@@ -221,6 +268,7 @@ pub fn write<M: Machine>(object: &Object) -> Result<Vec<u8>, Unsupported> {
     if !object.omf_groups.is_empty() {
         return Err(unsupported("a group of segments is OMF's"));
     }
+    let object = &*with_directives(object);
     if object.sections.len() > i16::MAX as usize {
         return Err(unsupported("COFF numbers its sections in 15 bits"));
     }
@@ -228,7 +276,8 @@ pub fn write<M: Machine>(object: &Object) -> Result<Vec<u8>, Unsupported> {
     let mut strings = Strings(Vec::new());
     let mut spelled: Vec<(String, u32)> = Vec::new();
     for (index, section) in object.sections.iter().enumerate() {
-        let taken = object.sections[..index].iter().any(|other| other.role == section.role);
+        let taken =
+            object.sections[..index].iter().any(|other| other.role == section.role && other.title != Title::Program);
         let comdat = object.comdats.iter().any(|one| one.section == index);
         spelled.push(spelling(section, taken, comdat)?);
     }

@@ -77,6 +77,7 @@ use std::rc::Rc;
 use llrm_lir::registers::{RegId, Regs};
 use llrm_mir::facts::Fact;
 use llrm_mir::{GlobalId, GlobalKind, Linkage, Module};
+use llrm_object::named::Contents;
 use llrm_support::debug::timed;
 
 use crate::abi::runtime::Contract;
@@ -434,6 +435,7 @@ pub fn assembled_by(
     let flat_elf = elf && arch.object().code_model().flat();
     let mut aligned_tables: Vec<codetables::Table> = Vec::new();
     let mut sectioned: IndexMap<String, Vec<masm::Datum>> = IndexMap::default();
+    let mut named: std::collections::BTreeMap<String, Contents> = Default::default();
     let mut huge_objects: Vec<(String, Vec<masm::Datum>)> = Vec::new();
     let mut data_publics = Vec::new();
     let mut weak: BTreeSet<String> = BTreeSet::new();
@@ -554,6 +556,8 @@ pub fn assembled_by(
                 } else if let Some(section) = module.sections.get(name) {
                     // `#pragma data_seg`: a segment of the program's own
                     // naming.
+                    let one = Contents { constant: variable.constant, zero: zeros(&datums) };
+                    named.entry(section.clone()).and_modify(|all| *all = all.with(one)).or_insert(one);
                     sectioned.entry(section.clone()).or_default().extend(datums);
                 } else if matches!(global.address_space, FAR_SPACE | HUGE_SPACE)
                     && masm::data_size(&datums, 0) >= segment_bytes
@@ -588,12 +592,7 @@ pub fn assembled_by(
                     // after it (`tables`).
                     aligned_tables.push(codetables::Table { key: (globals::space(module, id), at as i64), datums });
                 } else {
-                    let zero_may_move = !variable.constant
-                        && datums.iter().all(|one| match one {
-                            masm::Datum::Align(_) | masm::Datum::Label(_) => true,
-                            masm::Datum::Bytes(bytes) => bytes.iter().all(|byte| *byte == 0),
-                            _ => false,
-                        });
+                    let zero_may_move = !variable.constant && zeros(&datums);
                     let comdat = comdat_of(module, name).map(|comdat| {
                         let symbol = names[&(globals::space(module, id), at as i64)].clone();
                         (symbol, masm::Comdat { constant: variable.constant, ..comdat })
@@ -969,6 +968,7 @@ pub fn assembled_by(
         debug,
         far_bss: BTreeSet::new(),
         weak,
+        named,
         retained,
         code_segments,
         code_data,
@@ -1964,6 +1964,19 @@ mod saved_order_tests {
         assert_eq!(in_list_order(&order, vec![pair(4), pair(1)], pair(2)), [pair(1), pair(2), pair(4)]);
         assert_eq!(in_list_order(&order, vec![pair(3)], pair(9)), [pair(3), pair(9)]);
     }
+}
+
+/// Whether `datums` are only zeros, and hold no pointer.
+fn zeros(datums: &[masm::Datum]) -> bool {
+    datums
+        .iter()
+        .all(
+            |one| match one {
+                masm::Datum::Align(_) | masm::Datum::Label(_) => true,
+                masm::Datum::Bytes(bytes) => bytes.iter().all(|byte| *byte == 0),
+                _ => false,
+            },
+        )
 }
 
 /// The COMDAT the function or global `name` is in, if the module states one.

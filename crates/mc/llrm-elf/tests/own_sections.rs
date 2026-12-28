@@ -2,7 +2,10 @@
 //! is, as clang's `-ffunction-sections -fdata-sections` objects are.
 
 use llrm_elf::{Machine, Relocation, write};
-use llrm_object::{FixupKind, FixupKindInfo, Object, Reloc, Role, Section, Unsupported, assembler::AsmBackend};
+use llrm_object::{
+    Binding, Definition, FixupKind, FixupKindInfo, Object, Reloc, Role, Section, Symbol, Title, Unsupported,
+    assembler::AsmBackend,
+};
 
 struct Plain;
 
@@ -47,8 +50,7 @@ fn section(
 ) -> Section {
     Section {
         name: name.into(),
-        owner: owner.map(str::to_owned),
-        retain: false,
+        title: owner.map_or(Title::Role, |one| Title::Definition(one.to_owned())),
         role,
         near: true,
         align: 1,
@@ -130,10 +132,52 @@ fn more_sections_than_a_symbol_can_name_are_refused() {
 #[test]
 fn a_kept_section_has_the_retain_flag_in_a_gnu_file() {
     let osabi = |retain| {
-        let kept = Section { retain, ..section("TEXT", Some("f"), Role::Text) };
-        let written = write::<Plain>(&object(vec![kept, section("TEXT", None, Role::Text)])).unwrap();
+        let mut made = object(vec![section("TEXT", Some("f"), Role::Text), section("TEXT", None, Role::Text)]);
+        made.symbols.push(Symbol {
+            name: "f".into(),
+            binding: Binding::Public,
+            definition: Definition::Defined { section: 0, offset: 0 },
+            size: 3,
+            group: None,
+            visibility: Default::default(),
+            retain,
+        });
+        let written = write::<Plain>(&made).unwrap();
         let flags = |name: &str| headers(&written).into_iter().find(|one| one.0 == name).expect("the section").1;
         (written[7], flags(".text.f"), flags(".text"))
     };
     assert_eq!((osabi(true), osabi(false)), ((3, 0x20_0006, 6), (0, 6, 6)));
+}
+
+/// `section("mysec")` was written `.data.mysec`. The linker defines
+/// `__start_mysec` for a section of just that name, and collects the pieces of
+/// a table in it, which the floor of 4 parted.
+#[test]
+fn a_section_the_program_names_has_that_name_and_alignment() {
+    let named = |name: &str, role| Section { title: Title::Program, ..section(name, None, role) };
+    let written = write::<Plain>(&object(vec![
+        named("mysec", Role::Data),
+        named(".rodata.cst4", Role::ROData),
+        named("mytext", Role::Text),
+        section("_DATA", None, Role::Data),
+    ]))
+    .unwrap();
+    let found = headers(&written);
+    let found: Vec<_> = found.iter().map(|(name, flags, align)| (name.as_str(), *flags, *align)).collect();
+    assert_eq!(found[..4], [("mysec", 3, 1), (".rodata.cst4", 2, 1), ("mytext", 6, 1), (".data", 3, 4)]);
+}
+
+/// The type of a section is its name's where the system reads it: a note in a
+/// PROGBITS section is none to `readelf -n` or the kernel.
+#[test]
+fn a_section_the_program_names_has_the_type_its_name_says() {
+    let kind = |name: &str| {
+        let written =
+            write::<Plain>(&object(vec![Section { title: Title::Program, ..section(name, None, Role::Data) }]));
+        let written = written.unwrap();
+        let table = u64::from_le_bytes(written[0x28..0x30].try_into().unwrap()) as usize;
+        written[table + 64 + 4]
+    };
+    let names = ["mysec", ".note.mine", ".init_array", ".fini_array.5", ".preinit_array", ".init_arrays"];
+    assert_eq!(names.map(kind), [1, 7, 14, 15, 16, 1]);
 }
