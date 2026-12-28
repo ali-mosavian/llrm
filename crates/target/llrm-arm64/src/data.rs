@@ -1,7 +1,7 @@
 //! A module's global variables as sections of an object: their bytes, and the
-//! relocations their pointers need. `llvm.global_ctors` becomes the object's
-//! init-function pointers (`__mod_init_func`, `.init_array`); `llvm.used` and
-//! `llvm.compiler.used` are not laid out.
+//! relocations their pointers need. `llvm.global_ctors` and `llvm.global_dtors`
+//! become tables of function pointers (`__mod_init_func`, `.init_array`);
+//! `llvm.used` and `llvm.compiler.used` are not laid out.
 
 use llrm_mir::datalayout::DataLayout;
 /// A pointer in a global's bytes: where, to what, and the addend.
@@ -21,9 +21,9 @@ pub struct Placed {
     pub constant: bool,
     /// Only zeros: a section without contents holds it.
     pub zero: bool,
-    /// Pointers the loader calls before `main`: `llvm.global_ctors` after
-    /// [`constructors`]. It has no symbol.
-    pub init_functions: bool,
+    /// The ELF section of a table of functions the loader calls. It has no
+    /// symbol.
+    pub loader_section: Option<String>,
 }
 
 /// How an object exports a global of `linkage`: not at all, or as a definition
@@ -63,23 +63,6 @@ pub fn globals(
         crate::dag::globals::block_symbol(prefix, function.0, block.0)
     };
     for variable in llrm_mir::image::variables_with_blocks(module, layout, &symbol_of, Some(&block_symbol))? {
-        if variable.name == "llvm.global_dtors" {
-            return Err("llvm.global_dtors: destructors are not supported".to_owned());
-        }
-        if variable.name == "llvm.global_ctors" {
-            let (bytes, relocs) = constructors(&variable.bytes, &variable.relocs);
-            out.push(Placed {
-                binding: Binding::Local,
-                name: String::new(),
-                zero: false,
-                bytes,
-                relocs,
-                align: 8,
-                constant: false,
-                init_functions: true,
-            });
-            continue;
-        }
         out.push(Placed {
             binding: binding_of(variable.linkage),
             name: symbol_name(platform, &variable.name),
@@ -88,33 +71,8 @@ pub fn globals(
             align: variable.align,
             constant: variable.constant,
             zero: variable.zero,
-            init_functions: false,
+            loader_section: variable.loader_section,
         });
     }
     Ok(out)
-}
-
-/// The function pointers of `llvm.global_ctors`' `{ i32 priority, ptr function,
-/// ptr data }` entries (24 bytes each on a 64-bit target), lowest priority
-/// first and in order within one, as `AsmPrinter::emitXXStructorList` sorts
-/// them; an entry without a function is dropped.
-fn constructors(
-    bytes: &[u8],
-    relocs: &[DataReloc],
-) -> (Vec<u8>, Vec<DataReloc>) {
-    let mut entries: Vec<(u32, &DataReloc)> = bytes
-        .chunks(24)
-        .enumerate()
-        .filter_map(|(index, entry)| {
-            let function = relocs.iter().find(|reloc| reloc.at == index * 24 + 8)?;
-            Some((u32::from_le_bytes(entry[..4].try_into().expect("four bytes")), function))
-        })
-        .collect();
-    entries.sort_by_key(|(priority, _)| *priority);
-    let relocs = entries
-        .iter()
-        .enumerate()
-        .map(|(index, (_, function))| DataReloc { at: index * 8, ..(*function).clone() })
-        .collect();
-    (vec![0; entries.len() * 8], relocs)
 }
