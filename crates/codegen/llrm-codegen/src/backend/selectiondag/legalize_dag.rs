@@ -2281,10 +2281,7 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
     /// x)` or `umin` when legal, else `(x ^ s) - s` for `s = x >>s (bits -
     /// 1)`.
     ///
-    /// DEVIATE SD306: the pin freezes `x` first because `x` is read twice;
-    /// selection deletes the `FREEZE` again, so the machine code is the
-    /// same and the node is left out. Owner sdag-c. Exit: when the DAG has
-    /// `FREEZE`. Review 2026-12-10.
+    /// `x` is read twice, so it is frozen first.
     ///
     /// [pin]:
     /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L11308
@@ -2303,11 +2300,13 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
             for op in [ISD::SMax, ISD::UMin] {
                 if self.tli.is_operation_legal(op, vt) {
                     let zero = self.dag.get_constant(0, vt);
+                    let x = self.dag.get_node(ISD::Freeze, vt, &[x]);
                     let neg = self.dag.get_node(ISD::Sub, vt, &[zero, x]);
                     return self.dag.get_node(op, vt, &[x, neg]);
                 }
             }
         }
+        let x = self.dag.get_node(ISD::Freeze, vt, &[x]);
         let amount = self.dag.get_constant(u128::from(vt.size_in_bits() - 1), EVT::I8);
         let sign = self.dag.get_node(ISD::Sra, vt, &[x, amount]);
         let flipped = self.dag.get_node(ISD::Xor, vt, &[x, sign]);
