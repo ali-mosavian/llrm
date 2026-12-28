@@ -6,6 +6,7 @@
 //! segment per kind: code (one for the module, or one per procedure with
 //! `CodeLayout::PerProcedure` so the linker can drop uncalled procedures),
 //! each named data segment, and a stack segment if the module asks for one.
+//! `CodeLayout::Own` gives each function, each global, or both a segment.
 //!
 //! Data (`_data`) is written first, recording the offset of each label. Code
 //! (`_code`) takes each procedure's items from `masm::listing`, encodes the
@@ -74,6 +75,7 @@ use std::rc::Rc;
 use llrm_debug::{DebugObjectTarget, Described};
 use llrm_lir::registers::Regs;
 use llrm_object::assembler::AsmBackend;
+use llrm_object::own::OwnSections;
 use llrm_object::{Binding, Definition, Fix, Object, ObjectTarget, OmfGroup, Reloc, Role, Section, Symbol, Target};
 use llrm_support::hash::HashSet;
 use llrm_target::object::{CodeModel, Format};
@@ -406,6 +408,8 @@ pub enum Encoded {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Segment {
     pub name: String,
+    /// See [`llrm_object::Section::owner`].
+    pub owner: Option<String>,
     pub role: Role,
     /// Not reached by a selector of its own.
     pub near: bool,
@@ -437,6 +441,7 @@ impl Segment {
     ) -> Self {
         Self {
             name: name.to_owned(),
+            owner: None,
             role,
             near,
             image: Vec::new(),
@@ -649,6 +654,65 @@ pub enum CodeLayout {
     /// a COMDAT; a near call between them is a relative fixup to the other's
     /// name.
     PerProcedure,
+    /// The definitions `OwnSections` names in a section each, the rest in their
+    /// kind's (ELF).
+    Own(OwnSections),
+}
+
+impl CodeLayout {
+    fn own(self) -> OwnSections {
+        match self {
+            CodeLayout::Own(own) => own,
+            CodeLayout::OneSegment | CodeLayout::PerProcedure => OwnSections::default(),
+        }
+    }
+}
+
+/// The data segments whose section the kind of a global chooses: not one the
+/// program named, nor the mergeable constants.
+const KIND_SEGMENTS: [&str; 4] = ["_DATA", "_BSS", "CONST", ".data.rel.ro"];
+
+/// The items of the data segment `name` in runs, each with the definition it is
+/// where `own` gives that one a section. A definition runs from its label, and
+/// the alignment before it, to the next one's; a jump table
+/// ([`masm::Datum::Object`]) is its function's.
+fn runs<'a>(
+    name: &str,
+    items: &'a [masm::Datum],
+    own: OwnSections,
+) -> Vec<(Option<&'a str>, &'a [masm::Datum])> {
+    if own == OwnSections::default() || !KIND_SEGMENTS.contains(&name) {
+        return vec![(None, items)];
+    }
+    let mut starts: Vec<(usize, Option<&str>)> = Vec::new();
+    // Where the alignments and labels just before `at` began: two labels of one
+    // place are one definition.
+    let mut head = None;
+    for (at, item) in items.iter().enumerate() {
+        let (label, alone) = match item {
+            masm::Datum::Align(_) => {
+                head.get_or_insert(at);
+                continue;
+            }
+            masm::Datum::Label(label) => (label, own.data),
+            masm::Datum::Object(label) => (label, own.functions),
+            _ => {
+                head = None;
+                continue;
+            }
+        };
+        let from = *head.get_or_insert(at);
+        if starts.last().is_none_or(|&(last, _)| last != from) {
+            starts.push((from, alone.then_some(label.name.as_str())));
+        }
+    }
+    let first = starts.first().map_or(items.len(), |&(at, _)| at);
+    let ends = starts.iter().skip(1).map(|&(at, _)| at).chain([items.len()]);
+    let mut out: Vec<_> = starts.iter().zip(ends).map(|(&(from, owner), until)| (owner, &items[from..until])).collect();
+    if first > 0 || items.is_empty() {
+        out.insert(0, (None, &items[..first]));
+    }
+    out
 }
 
 pub fn written(
@@ -856,12 +920,17 @@ fn built_inner(
     let segment_of = |procedure: usize| -> &str {
         module.code_segments.get(&module.procedures[procedure].name).map_or(module.code.as_str(), String::as_str)
     };
+    let own = layout.own();
+    let owner_of = |procedure: usize| -> Option<&str> {
+        let name = module.procedures[procedure].name.as_str();
+        (own.functions && !module.code_segments.contains_key(name)).then_some(name)
+    };
     let groups: Vec<Vec<usize>> = match layout {
-        CodeLayout::OneSegment => {
-            let mut by_name: IndexMap<&str, Vec<usize>> = IndexMap::default();
-            by_name.entry(module.code.as_str()).or_default();
+        CodeLayout::OneSegment | CodeLayout::Own(_) => {
+            let mut by_name: IndexMap<(&str, Option<&str>), Vec<usize>> = IndexMap::default();
+            by_name.entry((module.code.as_str(), None)).or_default();
             for one in 0..module.procedures.len() {
-                by_name.entry(segment_of(one)).or_default().push(one);
+                by_name.entry((segment_of(one), owner_of(one))).or_default().push(one);
             }
             by_name.into_values().collect()
         }
@@ -870,20 +939,27 @@ fn built_inner(
     // A flat target has no group: every segment is reached by its own offset.
     let mut segments: Vec<Segment> = groups
         .iter()
-        .map(|group| Segment::new(group.first().map_or(module.code.as_str(), |&one| segment_of(one)), Role::Text, true))
+        .map(|group| {
+            let name = group.first().map_or(module.code.as_str(), |&one| segment_of(one));
+            let owner = group.first().and_then(|&one| owner_of(one)).map(str::to_owned);
+            Segment { owner, ..Segment::new(name, Role::Text, true) }
+        })
         .collect();
-    let mut named: IndexMap<String, Segment> =
-        IndexMap::from_iter([("_DATA".to_owned(), Segment::new("_DATA", Role::Data, true))]);
+    let mut named: IndexMap<(&str, Option<&str>), Segment> =
+        IndexMap::from_iter([(("_DATA", None), Segment::new("_DATA", Role::Data, true))]);
     // The pin keeps a Mach-O x86-64 jump table in `__text`, after the code: the
     // labels it differences are then in its own section and need no relocation.
     let in_text =
         |name: &str| format == Format::MachO && module.object.code_model() == CodeModel::Flat64 && name == "CONST";
-    for (name, _items) in module.data.iter().filter(|(name, _)| !in_text(name)) {
-        if !named.contains_key(name) {
-            named.insert(
-                name.clone(),
-                Segment::new(name, data_role(name, module.far_bss.contains(name)), !module.selector_addressed(name)),
-            );
+    let mut placed: Vec<(usize, &[masm::Datum])> = Vec::new();
+    for (name, items) in module.data.iter().filter(|(name, _)| !in_text(name)) {
+        for (owner, run) in runs(name, items, own) {
+            let entry = named.entry((name, owner));
+            placed.push((segments.len() + entry.index(), run));
+            entry.or_insert_with(|| Segment {
+                owner: owner.map(str::to_owned),
+                ..Segment::new(name, data_role(name, module.far_bss.contains(name)), !module.selector_addressed(name))
+            });
         }
     }
     segments.extend(named.into_values());
@@ -893,11 +969,7 @@ fn built_inner(
         segments.push(stack);
     }
     let mut symbols: IndexMap<String, (usize, usize)> = IndexMap::default();
-    for (name, items) in module.data.iter().filter(|(name, _)| !in_text(name)) {
-        let index = segments
-            .iter()
-            .position(|one| &one.name == name)
-            .unwrap_or_else(|| panic!("ValueError: {} is not in list", pyrepr::string(name)));
+    for (index, items) in placed {
         _data(&mut segments[index], index, items, &mut symbols, module.object.code_model());
     }
     let mut sizes: IndexMap<String, usize> = IndexMap::default();
@@ -1851,7 +1923,7 @@ pub fn object_of(
     };
     let mut sections = Vec::new();
     for segment in segments {
-        let Segment { name, role, near, mut image, spans, fixups, align, .. } = segment;
+        let Segment { name, owner, role, near, mut image, spans, fixups, align, .. } = segment;
         let mut relocs = Vec::new();
         for one in &fixups {
             let target = _target(&one.name);
@@ -1869,7 +1941,7 @@ pub fn object_of(
                 )?;
             }
         }
-        sections.push(Section { name, role, near, align, image, spans, relocs });
+        sections.push(Section { name, owner, role, near, align, image, spans, relocs });
     }
     // The module is named for the source the debug info names: CodeView finds
     // the lines' file by the module's name (THEADR), not the `.ll` a compiler
@@ -1907,9 +1979,12 @@ fn declared_frames(
     use llrm_object::assembler::Cfi;
     let name = |number: u16| llrm_x86::mc::unwind::register_label(bits, number);
     let mut frames = Vec::new();
+    let mut bodies: Vec<Vec<(usize, usize)>> = vec![Vec::new(); segments.len()];
+    for (symbol, &(home, start)) in symbols {
+        bodies[home].extend(sizes.get(symbol).map(|&length| (start, length)));
+    }
     for (section, segment) in segments.iter().enumerate() {
-        for (symbol, &(home, start)) in symbols {
-            let Some(&length) = sizes.get(symbol).filter(|_| home == section) else { continue };
+        for &(start, length) in &bodies[section] {
             let range = start..start + length;
             if within(&segment.declared, |at| *at, &range).is_empty() {
                 continue;

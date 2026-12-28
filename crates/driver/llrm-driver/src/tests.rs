@@ -4372,6 +4372,76 @@ fn function_sections_allocate_in_the_modules_code_segment() {
     assert!(has(&omf_of(&[])));
 }
 
+/// The object `unused.ll` makes on x86-64 ELF under `arguments`.
+fn sections_of(arguments: &[&str]) -> llrm_object::Object {
+    let text = format!(
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n{}",
+        include_str!("../../../mc/llrm-object/fixtures/unused.ll")
+    );
+    let all: Vec<&str> = ["-m64", "-fobject-format=elf", "-Os"].iter().chain(arguments).copied().collect();
+    let flags = flags(&all);
+    let (built, format) = compiled(&flags, &text, "unused").unwrap();
+    let objects = llrm_target::Target::objects(&llrm_x86_m64::M64);
+    let layout = crate::llc::layout_of(&flags, format);
+    llrm_codegen::backend::objbuild::built_in(&built, "unused.ll", layout, format, objects).unwrap().object
+}
+
+/// The names defined in the sections a linker keeps for `root`: its own and
+/// those the relocations of a kept one name.
+fn kept(
+    object: &llrm_object::Object,
+    root: &str,
+) -> Vec<String> {
+    use llrm_object::{Definition, Target};
+    let home = |symbol: usize| match object.symbols[symbol].definition {
+        Definition::Defined { section, .. } => Some(section),
+        Definition::Undefined => None,
+    };
+    let named = object.symbols.iter().position(|one| one.name == root).expect("the root");
+    let mut work = Vec::from_iter(home(named));
+    let mut found = std::collections::BTreeSet::new();
+    while let Some(section) = work.pop() {
+        if found.insert(section) {
+            work.extend(object.sections[section].relocs.iter().filter_map(|one| match one.target {
+                Target::Symbol(symbol) => home(symbol),
+                Target::Section(section) => Some(section),
+                Target::OmfGroup(_) => None,
+            }));
+        }
+    }
+    let defined = (0..object.symbols.len()).filter(|&one| home(one).is_some_and(|section| found.contains(&section)));
+    defined.map(|one| object.symbols[one].name.clone()).collect()
+}
+
+/// ELF took `-ffunction-sections` and ignored it, and refused
+/// `-fdata-sections`: a linker kept every unused function and global. A jump
+/// table names its function's blocks, so one in a section others keep would
+/// keep the function.
+#[test]
+fn a_linker_keeps_only_what_main_reaches_on_elf() {
+    let shared = kept(&sections_of(&[]), "main");
+    assert!(shared.iter().any(|name| name == "unused"), "premise: one section keeps all: {shared:?}");
+    let object = sections_of(&["-ffunction-sections", "-fdata-sections"]);
+    let entries: usize = object.sections.iter().filter(|one| one.name == "CONST").map(|one| one.relocs.len()).sum();
+    assert_eq!(entries, 20, "premise: each switch is a jump table of ten");
+    let own = kept(&object, "main");
+    assert!(["main", "used", "used_words", "used_zeros"].iter().all(|name| own.iter().any(|one| one == name)));
+    assert!(own.iter().all(|name| !name.contains("unused")), "{own:?}");
+}
+
+/// Each flag moves its own kind: with one of them the other kind stays in the
+/// shared sections.
+#[test]
+fn each_section_flag_moves_its_own_kind() {
+    let owners = |arguments: &[&str], name: &str| {
+        let object = sections_of(arguments);
+        object.sections.into_iter().filter(|one| one.name == name).filter_map(|one| one.owner).count()
+    };
+    assert_eq!((owners(&["-ffunction-sections"], "_BSS"), owners(&["-fdata-sections"], "_BSS")), (0, 2));
+    // the jump tables with the functions, the two constants with the data
+    assert_eq!((owners(&["-ffunction-sections"], "CONST"), owners(&["-fdata-sections"], "CONST")), (2, 2));
+}
+
 /// `-mcode-segment=` was read only on the Nib/QB path: a C module from llrm-cc
 /// always went to `<MODULE>_TEXT`, so a BCC caller's near call into it left the
 /// segment and the harness cell CNBL crashed.

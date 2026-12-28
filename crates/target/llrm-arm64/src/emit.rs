@@ -1,9 +1,10 @@
-//! The object: the functions' machine code in one text section, the globals in
-//! data sections, the symbols and the relocations between them.
+//! The object: the functions' machine code in one text section or one each, the
+//! globals in data sections, the symbols and the relocations between them.
 
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::{GlobalKind, Linkage, Module};
 use llrm_object::assembler::{AsmBackend, Fragment, layout as place};
+use llrm_object::own::OwnSections;
 use llrm_object::{Binding, Definition, Object, Reloc, Role, Section, Symbol, Target as RelocTarget};
 use llrm_support::hash::HashMap;
 
@@ -143,22 +144,66 @@ impl Symbols {
 
 fn section(
     name: &str,
+    owner: Option<&str>,
     role: Role,
     align: usize,
     image: Vec<u8>,
     relocs: Vec<Reloc>,
 ) -> Section {
     let spans = if role == Role::Bss || image.is_empty() { Vec::new() } else { vec![[0, image.len()]] };
-    Section { name: name.to_owned(), role, near: true, align, image, spans, relocs }
+    Section { name: name.to_owned(), owner: owner.map(str::to_owned), role, near: true, align, image, spans, relocs }
 }
 
-/// The object for `functions` and the globals of `module`.
+/// A section being laid out: its members at their offsets in `image`.
+struct Laying<'a> {
+    role: Role,
+    name: &'static str,
+    owner: Option<&'a str>,
+    align: usize,
+    image: Vec<u8>,
+    members: Vec<(usize, &'a data::Placed)>,
+}
+
+impl<'a> Laying<'a> {
+    fn new(
+        role: Role,
+        name: &'static str,
+        owner: Option<&'a str>,
+    ) -> Self {
+        Laying { role, name, owner, align: 1, image: Vec::new(), members: Vec::new() }
+    }
+
+    /// `size` zeros aligned to `align`: where they start.
+    fn reserve(
+        &mut self,
+        align: usize,
+        size: usize,
+    ) -> usize {
+        let at = self.image.len().next_multiple_of(align);
+        self.image.resize(at + size, 0);
+        self.align = self.align.max(align);
+        at
+    }
+
+    fn put(
+        &mut self,
+        one: &'a data::Placed,
+    ) {
+        let at = self.reserve(one.align, one.bytes.len());
+        self.image[at..].copy_from_slice(&one.bytes);
+        self.members.push((at, one));
+    }
+}
+
+/// The object for `functions` and the globals of `module`, those `own` names in
+/// a section each.
 pub fn object(
     module: &Module,
     layout: &DataLayout,
     platform: Platform,
     name: &str,
     functions: &[Function],
+    own: OwnSections,
 ) -> Result<Object, String> {
     let mut placed = data::globals(module, layout, platform)?;
     // The constant pools sit with the read-only data, local to the object.
@@ -175,18 +220,20 @@ pub fn object(
         });
     }
     let mut symbols = Symbols { list: Vec::new(), index: HashMap::default() };
-    // Section indices: text, then each data role that has contents.
-    let text_index = 0;
-    let mut text_offsets = Vec::new();
+    // Section indices: `.text`, the functions' own, then each data role that
+    // has contents.
+    let bytes_of = |function: &Function| function.blocks.iter().map(|block| words(block) * 4).sum::<usize>();
+    let owners = functions.iter().filter(|_| own.functions).map(|function| Some(function.symbol.as_str()));
+    let mut texts: Vec<(Option<&str>, Vec<u8>, Vec<Reloc>)> =
+        std::iter::once(None).chain(owners).map(|owner| (owner, Vec::new(), Vec::new())).collect();
+    // Each function's section and where it starts there.
+    let mut homes: Vec<(usize, usize)> = Vec::new();
     let mut at = 0usize;
-    for function in functions {
-        text_offsets.push(at);
-        at += function.blocks.iter().map(|block| words(block) * 4).sum::<usize>();
-    }
-    let text_size = at;
-    for (function, offset) in functions.iter().zip(&text_offsets) {
-        let size = function.blocks.iter().map(|block| words(block) * 4).sum();
-        symbols.defined(&function.symbol, function.binding, text_index, *offset, size);
+    for (number, function) in functions.iter().enumerate() {
+        let (home, size) = (if own.functions { (1 + number, 0) } else { (0, at) }, bytes_of(function));
+        at += size;
+        symbols.defined(&function.symbol, function.binding, home.0, home.1, size);
+        homes.push(home);
     }
     // Data sections: constants, writable data, zero-filled. A constant the
     // code loads from memory of 4, 8, 16 or 32 bytes sits in the mergeable
@@ -224,52 +271,44 @@ pub fn object(
         Role::Bss => ".bss".to_owned(),
         _ => ".init_array".to_owned(),
     };
-    let mut data_sections: Vec<(Role, &str, Vec<u8>, Vec<(usize, &data::Placed)>, usize)> = Vec::new();
-    for (role, section_name) in roles {
-        let mut image = Vec::new();
-        let mut members = Vec::new();
-        let mut align = 1;
-        for one in placed.iter().filter(|one| role_of(one) == role && section_of(one) == section_name) {
-            image.resize(image.len().next_multiple_of(one.align), 0);
-            members.push((image.len(), one));
-            align = align.max(one.align);
-            image.extend(&one.bytes);
+    let alone = |one: &data::Placed| own.data && !one.init_functions && !pool.contains(one.name.as_str());
+    let mut data_sections: Vec<Laying> = Vec::new();
+    for (role, name) in roles {
+        let mut shared = Laying::new(role, name, None);
+        let mut owned = Vec::new();
+        for one in placed.iter().filter(|one| role_of(one) == role && section_of(one) == name) {
+            if alone(one) {
+                owned.push(Laying::new(role, name, Some(&one.name)));
+            }
+            owned.last_mut().filter(|_| alone(one)).unwrap_or(&mut shared).put(one);
         }
-        if !members.is_empty() {
-            data_sections.push((role, section_name, image, members, align));
+        data_sections.extend((!shared.members.is_empty()).then_some(shared));
+        data_sections.extend(owned);
+    }
+    // The jump tables go after the constants, in the read-only section, or in
+    // their function's own.
+    let shared_tables = !own.functions && functions.iter().any(|function| !function.tables.is_empty());
+    if shared_tables && !data_sections.iter().any(|one| one.name == ".rodata" && one.owner.is_none()) {
+        data_sections.insert(0, Laying::new(Role::ROData, ".rodata", None));
+    }
+    let mut table_places: Vec<(usize, usize, usize, usize)> = Vec::new();
+    for (f, function) in functions.iter().enumerate().filter(|(_, function)| !function.tables.is_empty()) {
+        if own.functions {
+            data_sections.push(Laying::new(Role::ROData, ".rodata", Some(&function.symbol)));
+        }
+        let owner = own.functions.then_some(function.symbol.as_str());
+        let home = data_sections.iter().rposition(|one| one.name == ".rodata" && one.owner == owner);
+        let home = home.expect("made above");
+        for (t, table) in function.tables.iter().enumerate() {
+            let size = table.entries.len() * table.width();
+            let at = data_sections[home].reserve(table.width(), size);
+            table_places.push((f, t, home, at));
+            symbols.defined(&table.symbol, Binding::Local, texts.len() + home, at, size);
         }
     }
-    // The jump tables go after the constants, in the read-only section.
-    let mut table_places: Vec<(usize, usize, usize)> = Vec::new();
-    let mut table_section = 0;
-    if functions.iter().any(|function| !function.tables.is_empty()) {
-        table_section = match data_sections.iter().position(|one| one.1 == ".rodata") {
-            Some(found) => found,
-            None => {
-                data_sections.insert(0, (Role::ROData, ".rodata", Vec::new(), Vec::new(), 1));
-                0
-            }
-        };
-        let (_, _, image, _, align) = &mut data_sections[table_section];
-        for (f, function) in functions.iter().enumerate() {
-            for (t, table) in function.tables.iter().enumerate() {
-                image.resize(image.len().next_multiple_of(table.width()), 0);
-                table_places.push((f, t, image.len()));
-                symbols.defined(
-                    &table.symbol,
-                    Binding::Local,
-                    1 + table_section,
-                    image.len(),
-                    table.entries.len() * table.width(),
-                );
-                image.resize(image.len() + table.entries.len() * table.width(), 0);
-                *align = (*align).max(table.width());
-            }
-        }
-    }
-    for (offset_of_section, (_, _, _, members, _)) in data_sections.iter().enumerate() {
-        for (offset, one) in members.iter().filter(|(_, one)| !one.init_functions) {
-            symbols.defined(&one.name, one.binding, 1 + offset_of_section, *offset, one.bytes.len());
+    for (number, laid) in data_sections.iter().enumerate() {
+        for (offset, one) in laid.members.iter().filter(|(_, one)| !one.init_functions) {
+            symbols.defined(&one.name, one.binding, texts.len() + number, *offset, one.bytes.len());
         }
     }
     // An alias is a second name at its aliasee's place (`globals::exports`).
@@ -300,9 +339,9 @@ pub fn object(
         );
     }
     // The code.
-    let mut text = Vec::with_capacity(text_size);
-    let mut text_relocs = Vec::new();
-    for (function, function_offset) in functions.iter().zip(&text_offsets) {
+    for (number, (function, &(home, function_offset))) in functions.iter().zip(&homes).enumerate() {
+        let (_, text, text_relocs) = &mut texts[home];
+        text.reserve(bytes_of(function));
         // Every instruction is a word, so nothing relaxes: the layout only
         // places the blocks' labels.
         let mut fragments = Vec::new();
@@ -327,17 +366,17 @@ pub fn object(
             placed.into_iter().map(|(name, at)| (name, function_offset + at as usize)).collect();
         for (label, symbol) in &function.block_symbols {
             let at = labels.get(label.as_str()).ok_or_else(|| format!("{}: no block {label}", function.symbol))?;
-            symbols.defined(symbol, Binding::Local, text_index, *at, 0);
+            symbols.defined(symbol, Binding::Local, home, *at, 0);
         }
-        for (f, t, offset) in table_places.iter().filter(|(f, ..)| std::ptr::eq(&functions[*f], function)) {
-            let table = &functions[*f].tables[*t];
+        for &(_, t, section, offset) in table_places.iter().filter(|(f, ..)| *f == number) {
+            let table = &function.tables[t];
             let bytes = llrm_object::table::differences(table.entry, &table.base, &table.entries, &|name| {
                 labels.get(name).map(|&at| at as i64)
             })
             .map_err(|error| format!("{}: {}", function.symbol, error.0))?;
-            data_sections[table_section].2[*offset..*offset + bytes.len()].copy_from_slice(&bytes);
+            data_sections[section].image[offset..offset + bytes.len()].copy_from_slice(&bytes);
         }
-        let mut cursor = *function_offset;
+        let mut cursor = function_offset;
         for block in &function.blocks {
             for inst in block.insts.iter().filter(|inst| !inst.is_directive()) {
                 let encoded = encode(inst).map_err(|error| format!("{}: {inst}: {error}", function.symbol))?;
@@ -378,19 +417,20 @@ pub fn object(
     let _ = FixupKind::Branch26;
     let frames = functions
         .iter()
-        .zip(&text_offsets)
+        .zip(&homes)
         .filter(|(function, _)| function.unwind)
-        .map(|(function, &offset)| llrm_object::Frame {
-            section: text_index,
+        .map(|(function, &(section, offset))| llrm_object::Frame {
+            section,
             offset,
-            length: function.blocks.iter().map(|block| words(block) * 4).sum(),
+            length: bytes_of(function),
             rows: crate::cfi::rows(&function.blocks, &function.dead_ends),
             cfi: function.blocks.iter().flat_map(|block| &block.insts).filter_map(directive).collect(),
             seh: Vec::new(),
         })
         .collect();
-    let mut sections = vec![section(".text", Role::Text, 4, text, text_relocs)];
-    for (role, section_name, image, members, align) in data_sections {
+    let mut sections: Vec<Section> =
+        texts.into_iter().map(|(owner, text, relocs)| section(".text", owner, Role::Text, 4, text, relocs)).collect();
+    for Laying { role, name, owner, align, image, members } in data_sections {
         let mut relocs = Vec::new();
         for (offset, one) in &members {
             for DataReloc { at, symbol, addend } in &one.relocs {
@@ -402,7 +442,7 @@ pub fn object(
                 ));
             }
         }
-        sections.push(section(section_name, role, align, image, relocs));
+        sections.push(section(name, owner, role, align, image, relocs));
     }
     let _ = (GlobalKind::Variable, Linkage::External);
     Ok(Object {

@@ -493,6 +493,7 @@ pub fn object(
             relocs.push(Reloc::new(*place, fix, Target::Symbol(target), *addend));
         }
         out_sections.push(Section {
+            owner: None,
             name: part.name.clone(),
             role: part.role,
             near: true,

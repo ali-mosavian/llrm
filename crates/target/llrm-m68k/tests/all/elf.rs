@@ -174,6 +174,7 @@ fn data_bss_weak_and_undefined_symbols_are_as_llvm_mc_writes_them() {
         visibility: Default::default(),
     };
     let section = |name: &str, role, image: Vec<u8>, relocs| Section {
+        owner: None,
         name: name.into(),
         role,
         near: true,

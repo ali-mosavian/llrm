@@ -51,6 +51,7 @@ fn variable(
 /// 5, a global `g`, a struct, an array, an enum and a recursive struct.
 fn object() -> Described {
     let text = Section {
+        owner: None,
         name: "_TEXT".into(),
         role: Role::Text,
         near: true,
@@ -60,6 +61,7 @@ fn object() -> Described {
         relocs: Vec::new(),
     };
     let data = Section {
+        owner: None,
         name: "_DATA".into(),
         role: Role::Data,
         near: true,
