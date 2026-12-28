@@ -3483,8 +3483,8 @@ impl<'a> TypeLegalizer<'a> {
         }
 
         let (left, right) = (self.expanded_integer(lhs), self.expanded_integer(rhs));
-        let by_routine = self.dag.config().opt_size && self.tli.mulfix_by_routine_at_optsize();
-        let lohi = if by_routine { None } else { self.expand_mul_lohi(signed, lhs, rhs, half, left, right) };
+        let masked_halves = self.tli.mulfix_masked_halves(self.dag.config().opt_size);
+        let lohi = if masked_halves { None } else { self.expand_mul_lohi(signed, lhs, rhs, half, left, right) };
         let pieces = match lohi {
             Some(pieces) => pieces,
             None => {
