@@ -53,12 +53,10 @@ use llrm_mir::edit::{Position, ValueMap};
 use llrm_mir::module::{BlockId, Function, InstId, Operand, ValueDef};
 use llrm_mir::opcode::{BinaryOp, Flags, IntPredicate, Opcode};
 use llrm_mir::passes::{Declared, Outer};
+use llrm_mir::tti::SCEV_CHEAP_EXPANSION_BUDGET;
 use llrm_mir::types::TypeId;
 
 use crate::edges::{phis, retarget, split_block_at, split_block_predecessors_of, split_edge};
-
-/// `SCEVCheapExpansionBudget`: its `cl::opt` default.
-const CHEAP_EXPANSION_BUDGET: u32 = 4;
 
 /// What the call reads and changes.
 pub struct Env<'a> {
@@ -282,7 +280,7 @@ pub fn unroll_runtime_loop_remainder(
                 se,
                 &[trip_count],
                 header,
-                CHEAP_EXPANSION_BUDGET,
+                SCEV_CHEAP_EXPANSION_BUDGET,
                 env.tti,
                 preheader_br,
             ) {

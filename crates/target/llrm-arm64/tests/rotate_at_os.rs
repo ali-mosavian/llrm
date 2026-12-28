@@ -37,10 +37,11 @@ fn a_loop_whose_copied_exit_test_does_not_fold_is_not_rotated_by_the_pass_at_os(
 
 /// The trial's unrotated compile is 20 B smaller (208 -> 188) for 3.9% more
 /// laid-out work; a 1% clock cap put it back and kept the rotation (51
-/// instructions). At -Os bytes decide (ruling of 2026-11-28): 47.
+/// instructions). At -Os bytes decide (ruling of 2026-11-28): 47. The limit that
+/// needed a compare and a select is not written (LFTR-SIZE): 45.
 #[test]
 fn the_trial_keeps_the_smaller_unrotated_loop_at_os() {
-    assert_eq!(sieve_instructions(true), 47);
+    assert_eq!(sieve_instructions(true), 45);
 }
 
 /// rectwo -Os: `n - 1`, invariant in the loop that calls `paths` again, was

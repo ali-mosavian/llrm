@@ -1817,11 +1817,11 @@ impl Tti for X86 {
         self.real_mode.is_none()
     }
 
-    fn lftr_expansion_budget(
+    fn cheap_expansion_budget(
         &self,
         optsize: bool,
     ) -> u32 {
-        if optsize { self.tuning.lftr_size_budget } else { 4 }
+        if optsize { self.tuning.size_expansion_budget } else { llrm_mir::tti::SCEV_CHEAP_EXPANSION_BUDGET }
     }
 
     fn opt_size_inline_outline_trial(&self) -> bool {

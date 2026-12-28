@@ -762,6 +762,9 @@ pub enum InvariantSink {
     Never,
 }
 
+/// `SCEVCheapExpansionBudget`: its `cl::opt` default.
+pub const SCEV_CHEAP_EXPANSION_BUDGET: u32 = 4;
+
 /// The target a cost is for.
 pub trait Tti {
     /// The implementation's name, for what reports which target priced a
@@ -3191,6 +3194,17 @@ pub trait Tti {
         kind: CostKind,
     ) -> Cost;
 
+    /// `getIntrinsicInstrCost` of `smax(x, 0)` or `smin(x, 0)`, which
+    /// `SCEVExpander` prices as the compare and the select of any minimum
+    /// or maximum. A target with an instruction for it says so.
+    fn zero_clamp_cost(
+        &self,
+        ty: Ty,
+        kind: CostKind,
+    ) -> Cost {
+        Cost::of(self.cmp_sel_cost(CmpSel::ICmp, ty, kind).value + self.cmp_sel_cost(CmpSel::Select, ty, kind).value)
+    }
+
     /// `getCmpSelInstrCost` with the comparison's predicate, which some targets
     /// price by (AArch64: an `fcmp one` or `ueq` takes two conditions). Callers
     /// that know the predicate ask this; by default it is `cmp_sel_cost`.
@@ -3940,15 +3954,20 @@ pub trait Tti {
         false
     }
 
-    /// A target's value of the pin's `cl::opt` `SCEVCheapExpansionBudget`
-    /// (default 4), for a function built for size or not: the operations
-    /// `IndVarSimplify`'s test replacement may spend on a loop's exit limit.
+    /// The pin's `cl::opt` `SCEVCheapExpansionBudget`, for a function built for
+    /// size or not: the operations `IndVarSimplify` may spend on a loop's exit
+    /// limit or on a value read after the loop.
     /// [pin](https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Transforms/Utils/ScalarEvolutionExpander.cpp#L41)
-    fn lftr_expansion_budget(
+    ///
+    /// DEVIATE LFTR-SIZE (owner arm64, exit 2027-03-10, row LFTR-SIZE, or when
+    /// the pin's 4 is no larger): x86-m32, x86-m64 and arm64 spend one
+    /// operation at size. A second one (`smax(n, 1)` is a compare and a
+    /// select) is more code than the counter it replaces.
+    fn cheap_expansion_budget(
         &self,
         _optsize: bool,
     ) -> u32 {
-        4
+        SCEV_CHEAP_EXPANSION_BUDGET
     }
 
     /// `isNumRegsMajorCostOfLSR`.

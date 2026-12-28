@@ -9,7 +9,8 @@
 //! - `needsLFTR`: the test is not already `==`/`!=` of a simple counter with a
 //!   loop-invariant value.
 //! - The block's exact exit count is known, is not zero, is cheap to expand
-//!   (`isHighCostExpansion`, budget 4) and is safe to expand.
+//!   (`isHighCostExpansion`, `Tti::cheap_expansion_budget`) and is safe to
+//!   expand.
 //! - `FindLoopCounter` picks a header phi that is a counter (a unit stride, or
 //!   a constant one that cannot wrap where the target sets
 //!   `Tuning::lftr_any_stride`: DEVIATE LFTR1) at least as wide as the count,
@@ -127,7 +128,7 @@ pub fn replaced_in(
     let optsize =
         minimum_size || function.attrs.iter().any(|attr| matches!(attr, Attribute::Flag(flag) if flag == "optsize"));
     let tti = MachineCosts { tti: outer.target().tti(), minimum_size };
-    let budget = outer.target().tti().map_or(4, |tti| tti.lftr_expansion_budget(optsize));
+    let budget = tti.cheap_expansion_budget(optsize);
     let any_stride = outer.target().tti().is_some_and(|tti| tti.lftr_any_stride());
     let spares_a_counter = outer.target().tti().is_some_and(|tti| tti.lftr_spares_a_counter(optsize));
     let illegal_iv = outer.target().tti().is_some_and(|tti| tti.allow_illegal_integer_iv());

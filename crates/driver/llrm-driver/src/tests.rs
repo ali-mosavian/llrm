@@ -365,10 +365,10 @@ fn a_symbol_address_before_a_loop_is_shared_with_it_and_made_again_after_a_call_
 /// `for (i = 0; i < n; ++i)` as a do-while: IndVarSimplify's test replacement
 /// made the exit `i != smax(n, 1)`, which costs `cmp; mov 1; cmovl` (8 B)
 /// before the loop where gcc keeps `inc; cmp; jl`. fib `k` m64 -Os 24 B against
-/// gcc's 22. DEVIATE LFTR-SIZE (gcc-bar only): the budget at size is one
-/// operation, so the limit that needs a `smax` stays `n`.
+/// gcc's 22. DEVIATE LFTR-SIZE: the budget at size is one operation, so the
+/// limit that needs a `smax` stays `n`. m32 still had the pin's four.
 #[test]
-fn a_loop_exit_limit_that_needs_a_clamp_is_not_replaced_at_m64_os() {
+fn a_loop_exit_limit_that_needs_a_clamp_is_not_replaced_at_os() {
     let text = "target datalayout = \"@m64-datalayout@\"\n\
                 target triple = \"x86_64-unknown-linux-gnu\"\n\
                 define i32 @k(i32 %n) optsize {\nentry:\n  br label %loop\n\
@@ -376,9 +376,12 @@ fn a_loop_exit_limit_that_needs_a_clamp_is_not_replaced_at_m64_os() {
                   %i = phi i32 [ 0, %entry ], [ %j, %loop ]\n  %s = add nuw nsw i32 %a, %b\n  %j = add nuw nsw i32 %i, 1\n\
                   %c = icmp slt i32 %j, %n\n  br i1 %c, label %loop, label %done\n\
                 done:\n  ret i32 %s\n}\n";
-    let (built, _) = compiled(&flags(&["-m64", "-Os", "--isel=dag"]), text, "k").unwrap();
-    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
-    assert!(!listing.contains("cmov"), "the clamp of the exit limit is a cmov: {listing}");
+    let m32 = text.replace("@m64-datalayout@", "@m32-datalayout@").replace("x86_64-unknown", "i686-unknown");
+    for (mode, cpu, text) in [("-m64", "-march=x86-64", text), ("-m32", "-march=i486", m32.as_str())] {
+        let (built, _) = compiled(&flags(&[mode, "-Os", cpu, "--isel=dag"]), text, "k").unwrap();
+        let listing = llrm_codegen::backend::masm::text(&built).unwrap();
+        assert!(listing.contains("jl "), "the exit counts down from a clamped limit at {mode}: {listing}");
+    }
 }
 
 /// A private callee called six times (`unpack`, three callers with two calls
@@ -6914,29 +6917,30 @@ fn jumps_back(listing: &str) -> bool {
         )
 }
 
-/// x86-m32 x_prefix -Os: the outer loop's rotation copies its guard into two
-/// exits, so neither SCEV nor the induction proof counts its 4 trips, and the
-/// rotated body was priced with the heuristic's 32 where the unrotated one was
-/// priced with 4: the trial saw the rotated code run 3.9x more (12,810 against
-/// 3,297) and kept the smaller, slower object (58,870 clk against 50,427). Both
-/// shapes are priced with the same trips. DEVIATE ROTATION-HOT.
+/// x86-m32 x_prefix -Os: a clamped limit before each unrotated loop
+/// (`smax(n, 1)`) made the unrotated body 126 B. With one operation for a loop
+/// limit at size it is 108 B, and -Os keeps the smaller body though it runs 18%
+/// more instructions than the rotated one did. DEVIATE LFTR-SIZE.
 #[test]
-fn a_nest_whose_rotation_hides_its_trip_count_is_priced_like_its_unrotated_shape() {
-    let text = include_str!("tests_data/prefix_sums.ll");
-    let (built, _) = compiled(&flags(&["-m32", "-Os", "-march=i486"]), text, "bench_prefix").unwrap();
-    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
-    let lines: Vec<&str> = listing.lines().collect();
-    let backward_jumps = lines
-        .iter()
-        .enumerate()
-        .filter(|(at, line)| {
-            let Some(target) = line.trim().strip_prefix("jmp ") else { return false };
-            lines.iter().position(|label| *label == format!("{target}:")).is_some_and(|label| label < *at)
-        })
-        .count();
-    // The outer loop closes with one `jmp`; an unrotated inner loop closes with
-    // one each.
-    assert!(backward_jumps <= 2, "{backward_jumps} loops pay a taken jmp a trip: {listing}");
+fn a_nest_of_counted_loops_has_no_clamped_limits_at_m32_os() {
+    let bytes = code_bytes_at_m32_os(include_str!("tests_data/prefix_sums.ll"), "bench_prefix");
+    assert_eq!(bytes, 108);
+}
+
+/// The code bytes of `text` at -m32 -Os, without the padding between functions.
+fn code_bytes_at_m32_os(
+    text: &str,
+    name: &str,
+) -> i64 {
+    let (built, format) = compiled(&flags(&["-m32", "-Os", "-march=i486"]), text, name).unwrap();
+    llrm_codegen::backend::objbuild::unpadded_bytes(
+        &built,
+        "module.ll",
+        llrm_codegen::backend::objbuild::CodeLayout::OneSegment,
+        format,
+        llrm_target::Target::objects(&llrm_x86_m32::M32),
+    )
+    .unwrap()
 }
 
 /// COMBINED-TRIAL: the -Os trials were nested wrappers, each re-running the
@@ -7103,25 +7107,12 @@ fn a_module_with_a_function_over_the_trial_cap_takes_no_os_trial_on_m64() {
 
 /// x86-m32 x_bubble -Os: the unrotated trial module was 16 B shorter as an
 /// object file and 2 B longer in code (the padding between functions moved), so
-/// the trial compares the bytes without padding. Since #10479 (Ext-TSP
-/// placement) the rotated module is 166 B and the unrotated 162 B, but it runs
-/// 10,992 more work (`LLRM_DEBUG=trial`): the rotated loops stay. Since Ext-TSP
-/// by unit counts both are 164 B, so the loops' shape tells them apart.
+/// the trial compares the bytes without padding. Without clamped loop limits
+/// (LFTR-SIZE) the unrotated module is 141 B against 164 B, and is kept.
 #[test]
-fn the_rotation_trial_keeps_the_rotated_loops_that_run_less_though_the_unrotated_module_is_smaller() {
-    let text = include_str!("tests_data/bubble_sort.ll");
-    let (built, format) = compiled(&flags(&["-m32", "-Os", "-march=i486"]), text, "bench_x_bubble").unwrap();
-    let bytes = llrm_codegen::backend::objbuild::unpadded_bytes(
-        &built,
-        "bubble_sort.ll",
-        llrm_codegen::backend::objbuild::CodeLayout::OneSegment,
-        format,
-        llrm_target::Target::objects(&llrm_x86_m32::M32),
-    )
-    .unwrap();
-    assert_eq!(bytes, 164);
-    let listing = llrm_codegen::backend::masm::text(&built).unwrap();
-    assert!(!jumps_back(&listing), "a loop is unrotated, a jmp back to its guard: {listing}");
+fn the_rotation_trial_keeps_the_unrotated_module_when_its_code_is_smaller() {
+    let bytes = code_bytes_at_m32_os(include_str!("tests_data/bubble_sort.ll"), "bench_x_bubble");
+    assert_eq!(bytes, 141);
 }
 
 /// COMPILE-OSROT: the rotation trial assembled the functions that differ twice
