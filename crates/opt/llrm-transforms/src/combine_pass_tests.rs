@@ -105,13 +105,35 @@ b0:
 }
 ";
 
+/// `Combine`, `Spoil`, `Combine` as one pass: the manager refuses a `Spoil` of
+/// its own that reports no change.
+struct Around(Spoil);
+
+impl FunctionPass for Around {
+    fn name(&self) -> &'static str {
+        "around"
+    }
+
+    fn run(
+        &mut self,
+        unit: &mut llrm_mir::passes::Unit,
+        analyses: &mut llrm_mir::passes::Analyses,
+    ) -> llrm_mir::passes::PreservedAnalyses {
+        let mut combine = Combine { enabled: true, phi_constant_users: false };
+        for pass in [&mut combine as &mut dyn FunctionPass, &mut self.0] {
+            let preserved = pass.run(unit, analyses);
+            analyses.invalidate(unit.function, &preserved);
+        }
+        combine.run(unit, analyses);
+        llrm_mir::passes::PreservedAnalyses::none()
+    }
+}
+
 /// `ADD` through `Combine`, `Spoil`, `Combine`.
 fn combine_spoil_combine(reports_a_change: bool) -> String {
     let mut module = parsed(ADD);
     let mut manager = PassManager::default();
-    manager.add(Combine { enabled: true, phi_constant_users: false });
-    manager.add(Spoil { reports_a_change });
-    manager.add(Combine { enabled: true, phi_constant_users: false });
+    manager.add(Around(Spoil { reports_a_change }));
     manager.run_module(&mut module, std::rc::Rc::new(llrm_mir::target::Neutral)).unwrap();
     printed(&module)
 }

@@ -14,7 +14,7 @@ use crate::dagisel::pipeline::{GENERIC_FORM, ILP};
 use crate::driver::Level;
 use crate::driver::{Request, selections_with_alternatives};
 use crate::expand::{self, Line, finish};
-use crate::mfunc::{Block, Inst, Kind, MFunction, Operand, Phi, Reg, emit};
+use crate::mfunc::{Block, Inst, Kind, MFunction, Operand, Phi, Reg, emit, moves_stack_pointer, stack_pointer_uses};
 use crate::regalloc::Z80Registers;
 use crate::{REGISTER_INFO, reg};
 
@@ -2748,7 +2748,7 @@ fn is_a_frameless_stack(
     assignment: &Assignment,
 ) -> bool {
     use llrm_spike_mf::livephys::PhysLiveness;
-    if !function.locals.is_empty() || !function.fixed.is_empty() {
+    if !function.locals.is_empty() || !function.fixed.is_empty() || moves_stack_pointer(function) {
         return false;
     }
     let spill = |inst: &Inst| slot_access(inst, assignment);
@@ -2886,6 +2886,9 @@ pub enum StackRefusal {
     ByteMateLive,
     /// A slot an instruction reads in place (`and a, d(ix)`): a pop cannot.
     ReadInPlace,
+    /// The slot is on the stack where the body reads or moves the stack
+    /// pointer: a pop would not find the push.
+    StackPointerMoves,
 }
 
 /// What [`stack_slots`] decided, slot by slot.
@@ -3010,6 +3013,9 @@ struct SlotSite {
 struct SlotUse {
     /// The accesses of each block, in order.
     sites: Vec<Vec<SlotSite>>,
+    /// The instructions of each block that read or move the stack pointer, in
+    /// order.
+    stack_pointer: Vec<Vec<usize>>,
     succs: Vec<Vec<usize>>,
     /// The slots a stack may hold. Those of `crossing` need a copy: they are
     /// tried after the others, one by one, and kept only where they take no
@@ -3040,6 +3046,7 @@ impl SlotUse {
         let mut load_lanes: std::collections::BTreeMap<i32, std::collections::BTreeSet<u8>> =
             std::collections::BTreeMap::new();
         let areas = std::cell::LazyCell::new(|| call_areas(function));
+        let mut stack_pointer = Vec::with_capacity(function.blocks.len());
         let mut sites: Vec<Vec<SlotSite>> = Vec::with_capacity(function.blocks.len());
         for (b, block) in function.blocks.iter().enumerate() {
             let mut here = Vec::new();
@@ -3083,6 +3090,7 @@ impl SlotUse {
                 }
             }
             sites.push(here);
+            stack_pointer.push(stack_pointer_uses(block));
         }
         // a byte comes back in the other half through a copy; a word and a byte
         // do not meet
@@ -3103,6 +3111,7 @@ impl SlotUse {
         let refused: Vec<(i32, StackRefusal)> = barred.into_iter().collect();
         let mut made = SlotUse {
             sites,
+            stack_pointer,
             succs: Vec::new(),
             chosen,
             crossing: chosen_crossing,
@@ -3237,9 +3246,17 @@ impl SlotUse {
         let mut work = vec![0usize];
         while let Some(b) = work.pop() {
             let mut stack = entry[b].clone().expect("a block on the list has a stack");
+            let mut stack_pointer = self.stack_pointer[b].iter().peekable();
+            let mut used_before =
+                |end: usize| std::iter::from_fn(|| stack_pointer.next_if(|at| **at < end)).count() > 0;
             for (&SlotSite { at, store, slot, .. }, again) in self.sites[b].iter().zip(&self.again[b]) {
                 if !chosen.contains(&slot) {
                     continue;
+                }
+                if used_before(at)
+                    && let Some(&held) = stack.last()
+                {
+                    return Some((held, StackRefusal::StackPointerMoves));
                 }
                 if store {
                     if stack.contains(&slot) {
@@ -3270,6 +3287,11 @@ impl SlotUse {
                 } else {
                     stack.pop();
                 }
+            }
+            if used_before(usize::MAX)
+                && let Some(&held) = stack.last()
+            {
+                return Some((held, StackRefusal::StackPointerMoves));
             }
             if self.succs[b].is_empty() && !stack.is_empty() {
                 return stack.last().map(|&slot| (slot, StackRefusal::StackAtReturn));
