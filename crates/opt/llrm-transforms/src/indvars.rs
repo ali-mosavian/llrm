@@ -339,7 +339,7 @@ impl FunctionPass for IndVars {
         ) || sunk;
         // The pin deletes what an edit stopped reading as it goes; a sweep of
         // the function (0.8 M Ir on d_faces' largest body) found the same.
-        let dead = (floats
+        let changed = floats
             || compared
             || rewrote
             || canonical
@@ -350,15 +350,15 @@ impl FunctionPass for IndVars {
             || narrowed
             || cycled
             || sunk
-            || merged)
-            && {
-                match unit.function.touched_since(start) {
-                    Some(touched) => {
-                        dead::dead_from(unit.context, outer.callees(), unit.function, touched.may_be_dead.iter())
-                    }
-                    None => dead::dead(unit.context, outer.callees(), unit.function),
+            || merged;
+        if changed {
+            match unit.function.touched_since(start) {
+                Some(touched) => {
+                    dead::dead_from(unit.context, outer.callees(), unit.function, touched.may_be_dead.iter())
                 }
+                None => dead::dead(unit.context, outer.callees(), unit.function),
             };
+        }
         // The edits after the last step (lftr, the sinking, the dead code).
         // The sinking moves instructions no count reads, LFTR keeps the exit
         // count it was built from and the dead code is values
@@ -375,7 +375,7 @@ impl FunctionPass for IndVars {
             true,
         );
         held.put(session.into_scev());
-        if compared || rewrote || canonical || optimized || predicated || tested || narrowed || sunk || merged || dead {
+        if changed {
             // Blocks and edges are as they were.
             PreservedAnalyses::none().preserve::<passes::Dominators>().preserve::<passes::Loops>().preserve::<Scevs>()
         } else {

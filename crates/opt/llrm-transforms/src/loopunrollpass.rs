@@ -1284,6 +1284,9 @@ fn mark_left_out(
     lp: Loop,
 ) {
     let mark = left_out_option(function_name(run).unwrap_or_default());
+    if LoopOptions::of(run, lp).find(&mark).is_some() {
+        return;
+    }
     let latch = lp.get_loop_latch(run.function).and_then(|latch| run.function.terminator(latch));
     if let Some(branch) = latch {
         let mark = [(mark.as_str(), Vec::new())];
@@ -3227,6 +3230,7 @@ impl FunctionPass for LoopFullUnroll {
                 speed_rate: self.speed_rate,
             },
         };
+        let before = run.function.mark();
         let changed = unroll_loops(&mut run);
         *self.created.borrow_mut() = std::mem::take(&mut run.created);
         *self.decided.borrow_mut() = run.decided.iter().collect();
@@ -3242,7 +3246,12 @@ impl FunctionPass for LoopFullUnroll {
             kept
         } else {
             held.put(std::mem::replace(&mut run.scev, ScalarEvolution::placeholder()));
-            PreservedAnalyses::all()
+            if unit.function.mark() == before {
+                PreservedAnalyses::all()
+            } else {
+                // A loop the trial leaves out was marked: its metadata alone.
+                PreservedAnalyses::none().preserve_cfg().preserve::<llrm_analysis::scev::analysis::Scevs>()
+            }
         }
     }
 }
