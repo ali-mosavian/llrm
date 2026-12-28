@@ -224,10 +224,10 @@ impl LoopIdiomRecognize {
                 kept.remove(&made);
             }
         }
-        for block in run.function.layout() {
+        for &block in run.function.layout() {
             liveness::each_across(run.function, &found, block, &mut |inst, across| {
                 if is_program_call(run, inst) {
-                    kept.retain(|&value| !across(value));
+                    kept.retain(|value| !across(value));
                 }
             });
         }
