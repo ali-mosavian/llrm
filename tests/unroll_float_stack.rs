@@ -40,8 +40,10 @@ fn a_chain_of_few_floats_is_still_copied_out() {
 /// -2.5%, fpbench -4.0%), since #7260 a full unroll must repay its bytes at the
 /// m32 speed rate: this one saves 20 clk for 103 B (312 milliclocks a byte), so
 /// the loop stays (`LLRM_DEBUG=unroll`: "priced unroll ... no viable
-/// strategy"). The pin copies it out; the price is the deviation, not this
-/// float-stack gate.
+/// strategy"). Measured at the price (m32 -O2 i486, `bench/` C programs,
+/// executed instructions): forcing the unroll saves 27 of 887,818
+/// (nbody_single) and 80 of 148,382 (fpbench) for +152 B and +392 B; the pin's
+/// code is 978,087 and 151,041 instructions.
 #[test]
 fn five_floats_live_in_a_small_body_stay_a_loop_when_the_unroll_does_not_repay_its_bytes_at_o2() {
     let source = "float f(const float *a, const float *b)\n{\n    float s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0;\n    int i;\n    for (i = 0; i < 4; i++) {\n        s0 += a[i] * b[i]; s1 += a[i] * s0; s2 += b[i] * s1; s3 += a[i] * s2; s4 += b[i] * s3;\n    }\n    return s0 + s1 + s2 + s3 + s4;\n}\n";
