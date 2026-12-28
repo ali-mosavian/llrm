@@ -1,9 +1,9 @@
 // flags: -O1 | -O2 | -Os
-// targets: z80-sdcc
+// targets: x86-m16 z80-sdcc
 /* Variable-length arrays beside what else a z80 frame holds: an object out of IX's reach, spill slots, the stack arguments of a call, an array in a loop, an alloca aligned past the stack and recursion. An address counted from SP is off by the array's size, and a slot pushed before the array is popped from inside it. */
 extern void report(long value);
 
-struct far { char pad[150]; int at; };
+struct big { char pad[150]; int at; };
 
 __attribute__((noinline)) static int sum(int a, int b, int c, int d, char *p, int n)
 {
@@ -16,14 +16,14 @@ __attribute__((noinline)) static int sum(int a, int b, int c, int d, char *p, in
 
 __attribute__((noinline)) static long beside(int n, int k, int j)
 {
-    struct far far;
+    struct big big;
     char a[n];
     int fixed[3] = {k, j, n};
     int i, q, s = 0;
     long total = 0;
 
-    far.at = k * 7;
-    far.pad[0] = 1;
+    big.at = k * 7;
+    big.pad[0] = 1;
     for (i = 0; i < n; i++) {
         char b[i + 1];
 
@@ -31,9 +31,9 @@ __attribute__((noinline)) static long beside(int n, int k, int j)
             b[q] = (char)(q + i);
         a[i] = (char)(i * 3);
         s += sum(i, k, j, n, b, i + 1);
-        total += far.at + fixed[i % 3];
+        total += big.at + fixed[i % 3];
     }
-    s += sum(k, far.at, far.pad[0], fixed[2], a, n);
+    s += sum(k, big.at, big.pad[0], fixed[2], a, n);
     return total * 1000 + s;
 }
 
