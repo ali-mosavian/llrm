@@ -51,6 +51,7 @@ fn object(fix: Fix) -> Object {
         bits: 64,
         sections: vec![Section {
             owner: None,
+            retain: false,
             name: ".text".into(),
             role: Role::Text,
             image: vec![0; 4],

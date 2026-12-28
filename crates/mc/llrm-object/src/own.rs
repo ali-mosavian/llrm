@@ -6,6 +6,8 @@
 //! [`crate::Section::owner`]; the format's writer spells the section from it
 //! (ELF's `.text.f`). Neither knows the flags.
 
+use std::collections::BTreeSet;
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct OwnSections {
     /// Each function, and with it the jump tables only it reads
@@ -31,6 +33,35 @@ impl OwnSections {
             _ => return false,
         }
         true
+    }
+}
+
+/// The definitions of one object that have a section of their own: those the
+/// flags name, and each one the linker must keep, so that it keeps no other
+/// (`selectELFSectionForGlobal`).
+#[derive(Clone, Copy, Debug)]
+pub struct Apart<'a> {
+    pub own: OwnSections,
+    /// The symbols `llvm.used` names.
+    pub retained: &'a BTreeSet<String>,
+}
+
+impl Apart<'_> {
+    /// Every definition in its role's section.
+    pub const NONE: Self = Self { own: OwnSections { functions: false, data: false }, retained: &BTreeSet::new() };
+
+    pub fn function(
+        &self,
+        name: &str,
+    ) -> bool {
+        self.own.functions || self.retained.contains(name)
+    }
+
+    pub fn data(
+        &self,
+        name: &str,
+    ) -> bool {
+        self.own.data || self.retained.contains(name)
     }
 }
 

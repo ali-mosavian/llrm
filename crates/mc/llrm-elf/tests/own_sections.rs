@@ -48,6 +48,7 @@ fn section(
     Section {
         name: name.into(),
         owner: owner.map(str::to_owned),
+        retain: false,
         role,
         near: true,
         align: 1,
@@ -122,4 +123,17 @@ fn more_sections_than_a_symbol_can_name_are_refused() {
     let many = (0..0xFF00).map(|at| section("TEXT", Some(&format!("f{at}")), Role::Text)).collect();
     let why = write::<Plain>(&object(many)).unwrap_err().0;
     assert!(why.contains("65280 sections"), "{why}");
+}
+
+/// `--gc-sections` dropped a section marked to be kept: the flag was not
+/// written. It is one of GNU's, so the file says it is a GNU one, as the pin's.
+#[test]
+fn a_kept_section_has_the_retain_flag_in_a_gnu_file() {
+    let osabi = |retain| {
+        let kept = Section { retain, ..section("TEXT", Some("f"), Role::Text) };
+        let written = write::<Plain>(&object(vec![kept, section("TEXT", None, Role::Text)])).unwrap();
+        let flags = |name: &str| headers(&written).into_iter().find(|one| one.0 == name).expect("the section").1;
+        (written[7], flags(".text.f"), flags(".text"))
+    };
+    assert_eq!((osabi(true), osabi(false)), ((3, 0x20_0006, 6), (0, 6, 6)));
 }

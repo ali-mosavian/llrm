@@ -20,6 +20,7 @@ fn object(
     let procedure = types.len() - 1;
     let text = Section {
         owner: None,
+        retain: false,
         name: "_TEXT".into(),
         role: Role::Text,
         near: true,

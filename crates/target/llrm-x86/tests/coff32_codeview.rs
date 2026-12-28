@@ -52,6 +52,7 @@ fn variable(
 fn object() -> Described {
     let text = Section {
         owner: None,
+        retain: false,
         name: "_TEXT".into(),
         role: Role::Text,
         near: true,
@@ -62,6 +63,7 @@ fn object() -> Described {
     };
     let data = Section {
         owner: None,
+        retain: false,
         name: "_DATA".into(),
         role: Role::Data,
         near: true,

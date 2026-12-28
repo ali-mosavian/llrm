@@ -310,6 +310,7 @@ fn place(
         let spans = if role == Role::Bss { Vec::new() } else { vec![[0, image.len()]] };
         data_sections.push(Section {
             owner: None,
+            retain: false,
             name: section_name.to_owned(),
             role,
             near: true,
@@ -373,6 +374,7 @@ fn place(
         bits: 32,
         sections: std::iter::once(Section {
             owner: None,
+            retain: false,
             name: ".text".to_owned(),
             role: Role::Text,
             near: true,

@@ -494,6 +494,7 @@ pub fn object(
         }
         out_sections.push(Section {
             owner: None,
+            retain: false,
             name: part.name.clone(),
             role: part.role,
             near: true,

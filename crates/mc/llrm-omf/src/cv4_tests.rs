@@ -25,6 +25,7 @@ fn object(
 ) -> Described {
     let text = Section {
         owner: None,
+        retain: false,
         name: "_TEXT".into(),
         role: Role::Text,
         near: true,

@@ -674,7 +674,6 @@ pub fn object_with(
     emit: impl Into<Emit>,
 ) -> Result<llrm_debug::Described, String> {
     let Emit { debug, own } = emit.into();
-    let own = if platform == Platform::Linux { own } else { Default::default() };
     let (program, lowered) = compiled(text, platform, level.into(), debug, false)?;
     let emitting = llrm_support::debug::span("arm64 object emit");
     let object = crate::emit::object(&program.modules[0], &program.layout, platform, name, &lowered, own)?;

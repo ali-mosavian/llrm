@@ -105,6 +105,7 @@ pub fn macho_expanded(object: &Object) -> Result<Object, Unsupported> {
     if !image.is_empty() {
         sections.push(Section {
             owner: None,
+            retain: false,
             name: "__compact_unwind".to_owned(),
             role: Role::Unwind,
             near: true,
@@ -159,6 +160,7 @@ mod tests {
             bits: 64,
             sections: vec![Section {
                 owner: None,
+                retain: false,
                 name: ".text".into(),
                 role: Role::Text,
                 near: true,

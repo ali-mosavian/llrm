@@ -8,7 +8,10 @@ use llrm_object::own::OwnSections;
 
 const BOTH: OwnSections = OwnSections { functions: true, data: true };
 
+const UNUSED: &str = include_str!("../../../mc/llrm-object/fixtures/unused.ll");
+
 fn described(
+    text: &str,
     platform: Platform,
     own: OwnSections,
 ) -> Described {
@@ -16,7 +19,7 @@ fn described(
         "target triple = \"{}\"\ntarget datalayout = \"{}\"\n{}",
         platform.triple(),
         platform.datalayout(),
-        include_str!("../../../mc/llrm-object/fixtures/unused.ll")
+        text
     );
     driver::object_with(&text, platform, "t", Level::Os, Emit { debug: false, own }).expect("lowers")
 }
@@ -50,9 +53,9 @@ fn kept(
 
 #[test]
 fn a_linker_keeps_only_what_main_reaches() {
-    let shared = kept(&described(Platform::Linux, OwnSections::default()).object, "main");
+    let shared = kept(&described(UNUSED, Platform::Linux, OwnSections::default()).object, "main");
     assert!(shared.iter().any(|name| name == "unused"), "premise: one section keeps all: {shared:?}");
-    let own = kept(&described(Platform::Linux, BOTH).object, "main");
+    let own = kept(&described(UNUSED, Platform::Linux, BOTH).object, "main");
     assert!(["main", "used", "used_words", "used_zeros"].iter().all(|name| own.iter().any(|one| one == name)));
     assert!(own.iter().all(|name| !name.contains("unused")), "{own:?}");
 }
@@ -61,7 +64,7 @@ fn a_linker_keeps_only_what_main_reaches() {
 /// (`getSectionForJumpTable`): in `.rodata` it stays with any other's.
 #[test]
 fn a_jump_table_goes_with_its_function() {
-    let object = described(Platform::Linux, OwnSections { functions: true, data: false }).object;
+    let object = described(UNUSED, Platform::Linux, OwnSections { functions: true, data: false }).object;
     let owners: Vec<_> =
         object.sections.iter().filter(|one| one.name == ".rodata").map(|one| one.owner.as_deref()).collect();
     assert_eq!(owners, [None, Some("used"), Some("unused")]);
@@ -71,6 +74,31 @@ fn a_jump_table_goes_with_its_function() {
 /// there.
 #[test]
 fn a_mach_o_object_is_the_same_with_the_flags() {
-    let of = |own| described(Platform::Darwin, own).object;
+    let of = |own| described(UNUSED, Platform::Darwin, own).object;
     assert_eq!(of(BOTH), of(OwnSections::default()));
+}
+
+/// The definitions in sections the linker keeps (`retain`) or in the others, by
+/// name.
+fn held(
+    object: &llrm_object::Object,
+    retain: bool,
+) -> std::collections::BTreeSet<&str> {
+    let defined = object.symbols.iter().filter_map(|one| match one.definition {
+        llrm_object::Definition::Defined { section, .. } => Some((one.name.as_str(), &object.sections[section])),
+        llrm_object::Definition::Undefined => None,
+    });
+    defined.filter(|(_, section)| section.retain == retain).map(|(name, _)| name).collect()
+}
+
+/// `llvm.used` was read by nobody: `--gc-sections` dropped each
+/// `__attribute__((retain))` function and global.
+#[test]
+fn the_linker_keeps_what_llvm_used_names_and_nothing_else() {
+    let text = include_str!("../../../mc/llrm-object/fixtures/retained.ll");
+    for own in [OwnSections::default(), BOTH] {
+        let object = described(text, Platform::Linux, own).object;
+        assert!(held(&object, true).is_superset(&["kept_code", "kept_state", "kept_words", "kept_zeros"].into()));
+        assert!(held(&object, false).is_superset(&["after", "main", "other", "plain"].into()));
+    }
 }

@@ -76,6 +76,7 @@ fn a_symbols_visibility_is_its_st_other() {
         bits: 64,
         sections: vec![Section {
             owner: None,
+            retain: false,
             name: ".text".into(),
             role: Role::Text,
             image: vec![0; 4],

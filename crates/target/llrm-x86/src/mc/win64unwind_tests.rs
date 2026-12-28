@@ -9,6 +9,7 @@ fn with(code: &[u8]) -> Object {
         bits: 64,
         sections: vec![Section {
             owner: None,
+            retain: false,
             name: "A_TEXT".into(),
             role: Role::Text,
             near: true,

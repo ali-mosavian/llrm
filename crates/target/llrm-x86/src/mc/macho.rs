@@ -111,6 +111,7 @@ mod tests {
         let spans = vec![[0, image.len()]];
         let text = Section {
             owner: None,
+            retain: false,
             name: "A_TEXT".into(),
             role: Role::Text,
             near: true,
