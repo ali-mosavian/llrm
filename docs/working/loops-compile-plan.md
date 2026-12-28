@@ -9,7 +9,7 @@ Owner w-3. Ledger command (docs/working/ledger-command.md): qbq-llrm render/d_fa
 | L2b | `getSCEV` 14.5k call edges against the pin's 5.9k, `getRangeRef` 34.7k against 19.8k | verify first: the pin's `createSCEVIter` is a worklist and ours recurses per operand, so edges are not comparable. Count real cache misses in both. Owner w-3 | 0 until shown | measurement 11-06 |
 | L3 | LCSSA 7.0 (pin 0.8): `closed_in` 6.0: `formed_with` 4.8 (`outside_reads` 2.2, `lcssamerges::closed` 1.6) | `formLCSSAForInstructions` (LCSSA.cpp) | users scanned per instruction, not per use list | ~5 | 11-20 |
 | L4 | LoopLoadElim 7.5 (pin 2.3): `get_backedge_taken_count` 2.5, `AccessAnalysis::can_check...` 1.4, `are_deps_safe` 0.9 | `LoopLoadEliminationPass` / `LoopAccessInfo` | trip count and access analysis made per loop, not shared with IndVars' SE | ~3 | 12-04 |
-| L5 | LoopIdioms 4.7 + Merge 1.3 + LoopIdiom 5.1 = 11.1 (pin 4.1) | `LoopIdiomRecognize` | two implementations: the llrm-only `loopidioms` still runs beside the translated `loopidiom::pass` | ~6 | 11-27 (retire `loopidioms` where `loopidiom` covers it; objects compared) |
+| L5 | Merge 1.3 + LoopIdiom 5.1 = 6.4 (pin 4.1) | `LoopIdiomRecognize` | the second implementation is deleted (2026-12-28) | - | done |
 | L6 | LoopSimplify 4.1 (pin 1.0 + SimplifyCFG 1.0) | `LoopSimplify` | `_simplified` re-analyses; loops found per call | ~2 | 12-04 |
 | L7 | LSR 17.1 (pin 12.8): `generate_all_reuse_formulae` 5.0, `implement_solution` 3.3, `IvUsers::add_users_if_interesting` 2.7 | `LSRInstance::GenerateAllReuseFormulae`, `Rewrite`, `IVUsers` | formula sets cloned per use | ~3 | 12-11 |
 | L8 | the rest: unroll 10.5 (pin 9.1), deletion 6.3 (7.3), rotate 2.9 (7.8): at or below the pin | - | - | 0 | - |

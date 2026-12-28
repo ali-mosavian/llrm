@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/memcpyoptimizer.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/memcpyoptimizer.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/memcpyoptimizer.rs sha256:be68c63bd3fa6dd19a0d76805f6fe1835a81100a50cdf03f8ff9adc22248d303 -->
+<!-- src: crates/opt/llrm-transforms/src/memcpyoptimizer.rs sha256:dd68f1277c6700edbb2e9bfee7df6c886ef69a72260a89508715823c6feb1e61 -->
 
 # memcpyoptimizer
 
@@ -66,7 +66,7 @@ store i8 0, ptr %q1
 become `call void @llvm.memset.p0.i16(ptr %p, i8 0, i16 4, i1 false)`.
 
 ## Runs
-In the slot of `merge@818`, where `loopidioms::Merge` ran.
+In the slot of `merge@818`, where `mergestores::Merge` runs.
 
 ## Keeps
 The blocks and edges: only instructions change.

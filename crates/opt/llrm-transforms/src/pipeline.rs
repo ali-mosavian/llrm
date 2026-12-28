@@ -86,7 +86,7 @@
 //! Options are `Options`; `Level::options` in llrm-codegen's `driver/flags.rs`
 //! maps `-O0`, `-O1`, `-O2`, `-O3`, `-Omax`, `-Os`, `-Oz`, `-Og` to
 //! `Options::none`, `basic`, `standard`, `speed`, `aggressive`, `size`,
-//! `min_size` (`-Og`: `basic` without `loopidioms`). `-f` flags set single
+//! `min_size` (`-Og`: `basic` without `Options::loopidioms`). `-f` flags set single
 //! fields (`PASSES` in the same file). The per-level table, with the gcc and
 //! LLVM counterpart of each limit, is
 //! [docs/reference/levels.md](https://github.com/ali-mosavian/llrm/blob/c341bd6e3de058142c6652d399b8dfeb444eff9b/docs/reference/levels.md).
@@ -103,14 +103,14 @@
 //! | `sink` | `sink` |
 //! | `promote` | `sroa`, `promote` |
 //! | `strength` | `indvars`, `lsr`, `canonfreeze`, `window`, `gepoffset`, `typepromotion`, `cgpaddr` |
-//! | `loopidioms` | `loopidioms`, `merge`, `memcpyopt` |
+//! | `loopidioms` | `loopidiom`, `merge`, `memcpyopt` |
 //! | `sibcalls` | `tailrec` |
 //! | `unswitch`, `interchange`, `unroll_and_jam` | the passes of that name (`unswitch` and `unroll_and_jam` on at -O3 and -Omax; `interchange` on at every level but -O0) |
 //! | `split_loops` | `loop-split` (gcc's `-fsplit-loops`, on at -O3 and -Omax; runs only where the target's `Tti::loop_split` says so) |
 //! | `copy_headers` | the header copy in E (off by default; `-ftree-ch`) |
 //!
 //! `pre` makes `gvn` insert on the path that lacks a value; `for_size` prices
-//! `hoist`, `algebraic`, `loopidioms`, `lsr`, `window` and
+//! `hoist`, `algebraic`, `loopidiom`, `lsr`, `window` and
 //! `calleepop` in bytes. `limits` are the copy budgets of the unroller.
 //!
 //! # Needs
@@ -216,7 +216,7 @@ pub struct Options {
     /// builder lowers them as `SelectionDAGBuilder::visitSwitch` (it needs the
     /// switch, with its `unreachable` default, as the pin's passes leave it).
     pub lower_switches: bool,
-    /// `loopidioms::Merge` also makes adjacent stores wider ones (LLVM's
+    /// `mergestores::Merge` also makes adjacent stores wider ones (LLVM's
     /// `DAGCombiner::mergeConsecutiveStores`, DEVIATE `parity.rs`, owner wasm,
     /// exit 2026-11-20); off for a target whose backend merges them, so the
     /// inliner and the passes after it price the stores the pin's IR has.

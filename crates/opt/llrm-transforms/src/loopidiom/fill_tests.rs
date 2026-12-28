@@ -1399,3 +1399,42 @@ fn a_fill_in_a_loop_that_reads_its_object_is_kept() {
     let (after, changed) = fill_priced(16, &reading_loop(), &[&[0], &[3], &[5]]);
     assert!(!changed, "{after}");
 }
+
+/// A fill beside a computed store leaves the loop, so it pays by its own cells
+/// against the stores it takes from the trips: 60 of them buy a string
+/// instruction, 6 do not. At -Os a loop and a fill are never fewer bytes.
+#[test]
+fn a_fill_beside_a_computed_store_pays_by_its_trips() {
+    let text = |trips: i32| mixed_loop().replace("icmp slt i16 %i, 6", &format!("icmp slt i16 %i, {trips}"));
+    let filled = |trips: i32| made(&fill_priced(0, &text(trips), &[&[0], &[5], &[59], &[63]]).0);
+    assert_eq!((filled(60), filled(6)), (1, 0));
+    let mut module = parsed(&format!("{DOS}{}", text(60)));
+    assert_eq!(made(&idioms(&mut module, true, std::rc::Rc::new(llrm_x86_m16::Dos::default()))), 0);
+}
+
+/// A loop that is only a fill is one at m16 -Os whatever its trips: its body
+/// goes, and the counter with it. Refused by its price, 5 of 244 programs grew.
+#[test]
+fn a_loop_that_is_only_a_fill_is_one_under_size() {
+    let body = "  %p = getelementptr inbounds [64 x i16], ptr @buf, i16 0, i16 %i\n  store i16 0, ptr %p\n";
+    for bound in ["3", "40", "%n"] {
+        let mut module = parsed(&format!("{DOS}{}", looped("i16", bound, body, "0")));
+        let after = idioms(&mut module, true, std::rc::Rc::new(llrm_x86_m16::Dos::default()));
+        assert_eq!(made(&after), 1, "{bound} trips\n{after}");
+    }
+}
+
+/// A copy of a run-time length is `rep movs` with its count and odd bytes at
+/// m16, more bytes than the loop and, running down, more clocks. A target that
+/// does not weigh strings takes every one, as the pin does (priced there,
+/// x86-64 -O3 grew 35 KB).
+#[test]
+fn a_copy_of_unknown_length_is_priced_only_where_the_target_weighs_strings() {
+    let copied = |down: bool, size: bool, machine: std::rc::Rc<dyn Machine>| {
+        let text = format!("{DOS}{}", copying(&cells("@b", "@a", "0"), down));
+        made(&idioms(&mut parsed(&text), size, machine))
+    };
+    let kinds = [(false, false), (true, false), (false, true)];
+    assert_eq!(kinds.map(|(down, size)| copied(down, size, std::rc::Rc::new(llrm_x86_m16::Dos::default()))), [1, 0, 0]);
+    assert_eq!(kinds.map(|(down, _)| copied(down, false, std::rc::Rc::new(Tuned::default()))), [1, 1, 1]);
+}

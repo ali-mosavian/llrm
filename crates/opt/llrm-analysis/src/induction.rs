@@ -108,7 +108,7 @@
 //! [`crate::difference`], [`crate::guards`], [`crate::floatfacts`], and in
 //! llrm-transforms `indvars`, `lsr`, `loopexit`, `peel`, `unroll`,
 //! `rotate`, `decide`, `hoist`, `expand`, `exitfold`, `counting`,
-//! `window`, `loopidioms`, `floatloop`.
+//! `window`, `floatloop`.
 //!
 //! # Needs
 //! [`crate::consts`] (the registers the proofs read), [`crate::occurrence`],

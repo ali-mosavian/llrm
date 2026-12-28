@@ -53,7 +53,7 @@
 //! `trivialunswitch`, `unswitch`,
 //! `indvars` (with `exitvalues`, `exitsink`),
 //! `lsr` (with `mirror`), `window`, `rotate`, `unroll`, `peel`,
-//! `loopidioms`, `floatloop`, `tailcallelim`, `loopversioning` (with
+//! `loopidiom`, `floatloop`, `tailcallelim`, `loopversioning` (with
 //! `runtimechecks`, the memory checks it branches on).
 //!
 //! Whole program: `globalopt`, `globaldce`, `availableexternally`, `inline`,

@@ -13,7 +13,7 @@
 # CHECK-NOT: rep
 # CHECK-NOT: std
 # CHECK: _scroll_down endp
-# A word fill is `rep stosw` where it pays (loopidioms); the pin keeps the loop. DEVIATE: 64 words execute 7
+# A word fill is `rep stosw` where it pays (loopidiom); the pin keeps the loop. DEVIATE: 64 words execute 7
 # instructions and 1 memory operand as the fill, 194 and 64 as the loop.
 # CHECK-LABEL: _palette proc
 # CHECK: rep stosw

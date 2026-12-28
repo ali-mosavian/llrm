@@ -357,7 +357,7 @@ impl LoopIdiomRecognize {
         changed
     }
 
-    /// DEVIATE LIR-PRICE (owner x86-m16; exit 2027-03-31): whether the fill of
+    /// DEVIATE LIR-PRICE llrm-target-x86-m16 2027-03-31: whether the fill of
     /// `args` is taken over its loop; the pin makes every one. A loop whose
     /// stores are one fill is made one here too. Priced ([`super::price`]) are
     /// a loop of several fills, where the target weighs them (lru.c at -Os:

@@ -61,7 +61,7 @@
 //! become `call void @llvm.memset.p0.i16(ptr %p, i8 0, i16 4, i1 false)`.
 //!
 //! # Runs
-//! In the slot of `merge@818`, where `loopidioms::Merge` ran.
+//! In the slot of `merge@818`, where `mergestores::Merge` runs.
 //!
 //! # Keeps
 //! The blocks and edges: only instructions change.

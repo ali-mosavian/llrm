@@ -18,8 +18,8 @@
 //! The `loopidiom@737` slot of `pipeline`.
 //!
 //! # See also
-//! [`super`] (the translation), `loopidioms` (the older pass that runs after
-//! it for what this one does not take).
+//! [`super`] (the translation), `price` (what a fill or a copy costs against
+//! its loop).
 
 use llrm_analysis::aa::AAResults;
 use llrm_analysis::basicaa::BasicAA;
