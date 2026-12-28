@@ -16,7 +16,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::invariance::{all_far, dominators, reaching};
+use super::cfg::Cfg;
+use super::invariance::all_far;
 use super::tags::Tag;
 use super::{Compiler, Function};
 
@@ -111,50 +112,17 @@ fn loops(
     near_moves: bool,
     quiet: impl Fn(Option<u32>) -> bool,
 ) -> BTreeSet<u32> {
-    let dominated = dominators(function);
-    let mut out = BTreeSet::new();
-    for latch in &function.blocks {
-        let Some(terminator) = latch.terminator.as_ref() else { continue };
-        for &header in &terminator.targets {
-            if !dominated.get(&latch.id).is_some_and(|set| set.contains(&header)) {
-                continue;
-            }
-            // The natural loop of the back edge latch -> header.
-            let to_latch = reaching(function, latch.id);
-            let body: Vec<u32> = function
-                .blocks
-                .iter()
-                .map(|block| block.id)
-                .filter(|&block| block == header || (to_latch.contains(&block) && dominated[&block].contains(&header)))
-                .collect();
-            let calm = body
-                .iter()
-                .all(
-                    |id| function
-                        .blocks
-                        .iter()
-                        .find(|block| block.id == *id)
-                        .is_some_and(
-                            |block| block
-                                .instructions
-                                .iter()
-                                .all(
-                                    |one| !allocates(one, near_moves)
-                                        && (!matches!(one.tag, Some(Tag::Invoke { .. }))
-                                            || quiet(
-                                                function
-                                                    .calls
-                                                    .iter()
-                                                    .find(|call| call.instruction == one.id)
-                                                    .and_then(|call| call.callee),
-                                            )),
-                                ),
-                        ),
-                );
-            if calm {
-                out.insert(latch.id);
-            }
-        }
-    }
-    out
+    let callees: BTreeMap<u32, Option<u32>> =
+        function.calls.iter().map(|call| (call.instruction, call.callee)).collect();
+    let calm = |one: &super::Instruction| {
+        !allocates(one, near_moves)
+            && (!matches!(one.tag, Some(Tag::Invoke { .. })) || quiet(callees.get(&one.id).copied().flatten()))
+    };
+    let calm: Vec<bool> = function.blocks.iter().map(|block| block.instructions.iter().all(calm)).collect();
+    let cfg = Cfg::of(function);
+    let tree = cfg.dominators();
+    cfg.back_edges(&tree)
+        .filter(|&(latch, header)| cfg.natural_loop(latch, header).iter().all(|block| calm[block.0 as usize]))
+        .map(|(latch, _)| function.blocks[latch.0 as usize].id)
+        .collect()
 }
