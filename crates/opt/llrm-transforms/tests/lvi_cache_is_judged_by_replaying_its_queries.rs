@@ -145,7 +145,7 @@ impl FunctionPass for ChangesBound {
         let bound = Operand::Constant(unit.context.constant(Constant { ty, kind: ConstantKind::Int(101) }));
         unit.function.set_operand(exit, 1, bound);
         shared.put(lvi);
-        PreservedAnalyses::all()
+        PreservedAnalyses::none().preserve_cfg().preserve::<LviCache>()
     }
 }
 

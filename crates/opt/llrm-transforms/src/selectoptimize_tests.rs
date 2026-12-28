@@ -228,3 +228,15 @@ fn test_a_select_of_an_x87_value_stays_where_the_target_leaves_them() {
     let (changed, text) = optimized(&fp80, |target| target.i486(16));
     assert!(!changed && text.contains("select i1"), "{text}");
 }
+
+/// `minmaxselects` told a change by the number of instructions, and a call it
+/// makes a select is one for one: it never reported any. The manager checks
+/// the report.
+#[test]
+fn a_max_made_a_select_is_reported_as_a_change() {
+    let mut module = parsed(BIGGER_CHILD);
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(super::MinMaxToSelects);
+    manager.run_module(&mut module, crate::indvars::tests::m32()).unwrap();
+    assert!(!printed(&module).contains("call i32 @llvm.smax"), "{}", printed(&module));
+}
