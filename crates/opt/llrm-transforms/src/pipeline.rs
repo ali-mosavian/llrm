@@ -157,10 +157,13 @@ pub struct Options {
     /// The library routines the compile states the program links (the pin's
     /// `TargetLibraryInfo`, which it reads from the triple: here the front
     /// end's profile states them, as the ABI chosen by `-mabi` spells and
-    /// calls them). DEVIATE D11: llrm-cc states `strlen` for `-m32` under the
-    /// System V convention only, llrm-qb and llrm-nib none, so no other
-    /// compile forms a call of a library routine. Exit: a `Target::library`
-    /// of each target that states its routines. Owner w-6, exit 2026-11-30.
+    /// calls them). DEVIATE D11: a driver states them, the pin has them from
+    /// the triple. The hosted targets state every one a pass here forms
+    /// (`libfunc::hosted`), as the pin's triple does; a DOS or bare target
+    /// states what its runtime has, llrm-qb and llrm-nib none, where the
+    /// pin's defaults would call a routine the link lacks. Exit: a
+    /// `Target::library` that states the spelling and the convention too.
+    /// Owner 6502, exit 2027-03-31.
     pub library: Vec<llrm_mir::libfunc::Routine>,
     /// Off at -O0: no pass runs.
     pub optimize: bool,

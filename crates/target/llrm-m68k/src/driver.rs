@@ -949,8 +949,8 @@ fn text_bytes(object: &llrm_object::Object) -> usize {
     object.sections.iter().filter(|section| section.name == ".text").map(|section| section.image.len()).sum()
 }
 
-/// The compare routines of the platform's C library, by their IR names:
-/// what `SimplifyLibCalls` may form.
+/// The routines of the platform's C library a pass may form a call of, by
+/// their IR names.
 fn c_library() -> Vec<llrm_mir::libfunc::Routine> {
-    llrm_mir::libfunc::Routine::stated(llrm_mir::libfunc::HOSTED_COMPARE, str::to_owned, 0)
+    llrm_mir::libfunc::Routine::stated(llrm_mir::libfunc::hosted(), str::to_owned, 0)
 }

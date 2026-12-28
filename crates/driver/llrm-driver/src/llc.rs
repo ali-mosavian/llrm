@@ -682,8 +682,8 @@ fn refuse_weak(
 /// The driver's options for IR from the pinned clang: what the Watcom front
 /// end set for C, which `llrm-llc` now serves. The pin's float spills round to
 /// the type; the C runtime's library routines are called (`memcpy` as the
-/// convention spells it) and `strlen` is known where the convention is System
-/// V's (DEVIATE D11 of `pipeline::Options::library`).
+/// convention spells it), and the ones a pass may form are stated where the
+/// program's C library has them (DEVIATE D11 of `pipeline::Options::library`).
 fn options_for(
     bound: &Bound,
     flags: &Flags,
@@ -712,21 +712,17 @@ fn options_for(
             .filter_map(|one| one.as_str())
             .map(|name| (name.to_owned(), number, pattern.replace('*', name)))
             .collect();
-        // `strlen` where the convention is System V's (DEVIATE D11 of
-        // `pipeline::Options::library`); the compare routines there and
-        // wherever the object is ELF, whose C library is a hosted one (`bcmp`
-        // is not in Watcom's or DOS's), as are the math routines.
+        // An ELF object's C library is a hosted one. Another's under System
+        // V's convention is the runtime of a flat DOS program, with `strlen`
+        // and the compare routines alone; Watcom's has no `bcmp`.
         let sysv = default.cc.as_deref() == Some("sysv") && default.symbol.contains_key(format);
         let hosted = format == "elf";
         let mut stated: Vec<&'static str> = Vec::new();
-        if sysv {
-            stated.push("strlen");
-        }
-        if sysv || hosted {
-            stated.extend(llrm_mir::libfunc::HOSTED_COMPARE);
-        }
         if hosted {
-            stated.extend(llrm_mir::libfunc::HOSTED_MATH);
+            stated.extend(llrm_mir::libfunc::hosted());
+        } else if sysv {
+            stated.push("strlen");
+            stated.extend(llrm_mir::libfunc::HOSTED_COMPARE);
         }
         options.pipeline.library =
             llrm_mir::libfunc::Routine::stated(stated, |name| pattern.replace('*', name), number);
@@ -891,15 +887,12 @@ mod options_tests {
         );
         let symbols: Vec<_> = sysv.pipeline.library.iter().map(|routine| routine.symbol.as_str()).collect();
         assert_eq!(symbols, ["_strlen", "_memcmp", "_bcmp"]);
-        // x86-64 Linux: `memcmp` and `bcmp` (`memcmp(p, q, n) == 0` stayed a
-        // `memcmp` call there) and the math routines; its `strlen` is not
-        // stated. A DOS object states none: Watcom's library has no
-        // `bcmp`.
+        // x86-64 Linux: a hosted library, all of them. Its `strlen` and
+        // `puts` were left out: a loop to a string's end and a `printf` of a
+        // plain line stayed as written, where the pin calls them.
         let long = options(&["-m64", "-mabi=sysv"], "elf");
         let symbols: Vec<_> = long.pipeline.library.iter().map(|routine| routine.symbol.as_str()).collect();
-        let hosted =
-            llrm_mir::libfunc::HOSTED_COMPARE.into_iter().chain(llrm_mir::libfunc::HOSTED_MATH.iter().copied());
-        assert_eq!(symbols, hosted.collect::<Vec<_>>());
+        assert_eq!(symbols, llrm_mir::libfunc::hosted().collect::<Vec<_>>());
     }
 }
 

@@ -566,6 +566,17 @@ impl Routine {
     }
 }
 
+/// The routines of a hosted C library that a pass here may form a call of
+/// where the source has none: `LoopIdiomRecognize`'s `strlen`, and the ones
+/// `SimplifyLibCalls` puts in place of another. The pin has them from the
+/// triple; here a driver states them where its programs link such a library.
+pub fn hosted() -> impl Iterator<Item = &'static str> {
+    ["strlen", "puts", "putchar", "fwrite", "fputc", "fputs"]
+        .into_iter()
+        .chain(HOSTED_COMPARE)
+        .chain(HOSTED_MATH.iter().copied())
+}
+
 /// `memcmp` and `bcmp`: in every hosted C library the compare arms of
 /// `SimplifyLibCalls` form (the pin states them from the triple).
 pub const HOSTED_COMPARE: [&str; 2] = ["memcmp", "bcmp"];

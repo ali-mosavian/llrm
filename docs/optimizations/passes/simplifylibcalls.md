@@ -46,7 +46,8 @@ the compile states it. `strlen` of a constant string is its length, of a
   the shrinks call) are formed only where the compile states them in
   `Options::library`, as `strlen` is (loopidiom D11), and so are
   `llvm.exp2`, `llvm.exp10` and `llvm.ldexp`, which lower to a call of
-  theirs; the pin reads the triple. Exit: `Target::library` naming them.
+  theirs; the pin reads the triple. A hosted target states them all
+  (`libfunc::hosted`). Exit: `Target::library` naming them.
 - D2: the other arms (`sprintf`, `snprintf`, the other `str*`, `memchr`, the
   math but `math.rs`'s) are untranslated, and so are
   `iprintf`/`__small_printf`, `optimizeErrorReporting` and the argument
