@@ -176,6 +176,7 @@ reaches it only through `llrm-driver`, which is why `llrm-x86-m16-select` and `l
 |---|---|
 | `llrm-hir` | The common HIR: model, codec, verifier, escape facts |
 | `llrm-mir` | MIR: a subset of LLVM IR, with its text form, verifier, interpreter, datalayout, dominators, loops and scalar evolution |
+| `llrm-lto` | Link-time optimization: the IR unit an object carries to the link |
 | `llrm-lir` | The machine operand model: registers, memory operands, effects and selected semantics |
 
 ## Optimizer

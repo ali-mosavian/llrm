@@ -22,6 +22,7 @@ on:
       - "crates/frontends/qb/**"
       - "crates/ir/llrm-hir/**"
       - "crates/ir/llrm-lir/**"
+      - "crates/ir/llrm-lto/**"
       - "crates/ir/llrm-mir/**"
       - "crates/mc/llrm-codeview/**"
       - "crates/mc/llrm-coff/**"
