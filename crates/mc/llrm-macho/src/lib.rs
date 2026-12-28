@@ -279,6 +279,7 @@ fn spelling(section: &Section) -> Result<(&'static str, &'static str, u32), Unsu
         Role::Debug(_) => ("__DWARF", debug_name(&section.name)?, S_ATTR_DEBUG),
         // `__eh_frame` is coalesced, the linker drops what nothing keeps live;
         // `__compact_unwind` is the linker's input and not part of the image.
+        Role::Ir => return Err(unsupported("-flto: no Mach-O section holds the IR yet".to_owned())),
         Role::Unwind if section.name == "__eh_frame" => {
             ("__TEXT", "__eh_frame", S_COALESCED | S_ATTR_NO_TOC | S_ATTR_STRIP_STATIC_SYMS | S_ATTR_LIVE_SUPPORT)
         }

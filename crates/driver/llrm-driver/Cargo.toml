@@ -24,4 +24,6 @@ llrm-x86-m64-select = { workspace = true }
 
 [dev-dependencies]
 iced-x86 = { workspace = true }
+llrm-elf = { workspace = true }
+llrm-omf = { workspace = true }
 llrm-transforms = { workspace = true }

@@ -1,5 +1,8 @@
 use llrm_codegen::backend::masm;
+use llrm_elf::IR_SECTION;
+use llrm_elf::read::File;
 use llrm_lto::unit::Unit;
+use llrm_omf::omf;
 
 use crate::llc::{compiled, compiled_unit, taken, unit, written};
 
@@ -59,7 +62,7 @@ fn both(
     let flags = taken(&options).expect("options");
     let object = |built: Result<(masm::Module, _), String>| {
         let (built, format) = built.unwrap_or_else(|why| panic!("{options:?}: {why}"));
-        written(&flags, text, "x.c", &built, format).expect("writes")
+        written(&flags, text, "x.c", &built, format, None).expect("writes")
     };
     let bytes = unit(&options, text, "x").unwrap_or_else(|why| panic!("{options:?}: {why}")).write("a");
     let read = Unit::read(&bytes, "a").unwrap_or_else(|why| panic!("{options:?}: {why}"));
@@ -103,5 +106,49 @@ fn a_dos_unit_compiles_to_the_object_its_source_does() {
     for abi in ["-mabi=cdecl", "-mabi=watcom"] {
         let [direct, through] = both(&["-m16", "-Os", abi, "-fno-inline=near"], &text);
         assert!(direct == through, "{abi}: {} and {} bytes", direct.len(), through.len());
+    }
+}
+
+/// A module of `layout` compiled with `options`: its object without IR, the one
+/// with it, and the IR.
+fn carrying(
+    options: &[&str],
+    layout: &str,
+) -> [Vec<u8>; 3] {
+    let text = format!("target datalayout = \"{layout}\"\n@g = global i16 3\n@h = global i16 4, section \"apart\"\n");
+    let flags = taken(&words(options)).expect("options");
+    let ir = unit(&words(options), &text, "x").expect("a unit").write("a");
+    let (built, format) = compiled(&flags, &text, "x").expect("compiles");
+    let object = |ir| written(&flags, &text, "x.c", &built, format, ir).expect("writes");
+    [object(None), object(Some(ir.clone())), ir]
+}
+
+/// An ELF object holds its IR in a section of its own, and the rest as it was.
+#[test]
+fn an_elf_object_carries_its_ir_beside_what_it_held() {
+    for (mode, layout) in [("-m64", llrm_x86_m64::layout().datalayout), ("-m32", llrm_x86_m32::layout().datalayout)] {
+        let [plain, with, ir] = carrying(&[mode, "-O2", "-fobject-format=elf"], &layout);
+        let (plain, with) = (File::read(&plain).unwrap(), File::read(&with).unwrap());
+        assert_eq!(with.section(IR_SECTION), Some(&ir[..]), "{mode}");
+        assert_eq!(plain.section(IR_SECTION), None, "{mode}");
+        assert_eq!(plain.section(".data"), Some(&[3, 0][..]), "{mode}");
+        for name in [".data", "apart", ".text"] {
+            assert_eq!(with.section(name), plain.section(name), "{mode} {name}");
+        }
+    }
+    assert!(File::read(b"\x7fELF\x02\x01\x01").is_err() && File::read(b"BC").is_err());
+}
+
+/// An OMF object holds it in comment records, and the rest as it was.
+#[test]
+fn an_omf_object_carries_its_ir_in_comments() {
+    for (mode, layout) in [("-m16", llrm_x86_m16::layout().datalayout), ("-m32", llrm_x86_m32::layout().datalayout)] {
+        let [plain, with, ir] = carrying(&[mode, "-O2", "-fobject-format=omf"], &layout);
+        let (plain, mut with) = (omf::parse(&plain).unwrap(), omf::parse(&with).unwrap());
+        assert_eq!(llrm_omf::ir::read(&with).unwrap(), Some(ir), "{mode}");
+        assert_eq!(llrm_omf::ir::read(&plain).unwrap(), None, "{mode}");
+        with.retain(|one| llrm_omf::ir::read(std::slice::from_ref(one)) == Ok(None));
+        let bytes = |all: &[std::rc::Rc<omf::Record>]| all.iter().map(|one| one.emit()).collect::<Vec<_>>();
+        assert_eq!(bytes(&with), bytes(&plain), "{mode}");
     }
 }

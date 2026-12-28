@@ -4292,7 +4292,7 @@ fn omf_of(arguments: &[&str]) -> Vec<u8> {
     let output = directory.join("two.obj");
     let mut all = vec!["-m16", "-fobject-format=omf", "-o", output.to_str().unwrap()];
     all.extend_from_slice(arguments);
-    crate::llc::compile(&flags(&all), &source, None).unwrap();
+    crate::llc::compile(&flags(&all), &source, None, None).unwrap();
     let bytes = std::fs::read(output).unwrap();
     std::fs::remove_dir_all(&directory).unwrap();
     bytes
@@ -4327,7 +4327,7 @@ fn an_interrupt_handler_parameter_is_the_low_word_of_the_register_slot_it_names(
     )
     .unwrap();
     let output = directory.join("isr.s");
-    crate::llc::compile(&flags(&["-m16", "-S", "-O0", "-o", output.to_str().unwrap()]), &source, None).unwrap();
+    crate::llc::compile(&flags(&["-m16", "-S", "-O0", "-o", output.to_str().unwrap()]), &source, None, None).unwrap();
     let text = std::fs::read_to_string(output).unwrap();
     std::fs::remove_dir_all(&directory).unwrap();
     // gs fs es ds (2 each), edi esi ebp esp ebx edx ecx (4 each): EAX is 36
@@ -7301,7 +7301,7 @@ fn a_call_of_an_interrupt_function_pushes_the_flags_first() {
     )
     .unwrap();
     let output = directory.join("caller.s");
-    crate::llc::compile(&flags(&["-m16", "-S", "-O0", "-o", output.to_str().unwrap()]), &source, None).unwrap();
+    crate::llc::compile(&flags(&["-m16", "-S", "-O0", "-o", output.to_str().unwrap()]), &source, None, None).unwrap();
     let text = std::fs::read_to_string(output).unwrap();
     std::fs::remove_dir_all(&directory).unwrap();
     let at = text.find("call far ptr _isr").expect(&text);

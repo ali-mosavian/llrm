@@ -7,6 +7,7 @@ pub mod cv4;
 pub mod cv4info;
 pub mod cvinfo;
 pub mod cvwrite;
+pub mod ir;
 pub mod module;
 pub mod omf;
 pub mod td;

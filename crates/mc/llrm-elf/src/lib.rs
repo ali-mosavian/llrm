@@ -4,6 +4,8 @@
 //! [`Machine`]. `llrm-x86`'s `mc::elf32` and `mc::elf64` and `llrm-arm64`'s
 //! `mc::elf` are the machines.
 
+pub mod read;
+
 use llrm_object::{
     Binding, Definition, Object, Reloc, Role, Section, Target, Title, Unsupported, assembler::AsmBackend,
 };
@@ -23,6 +25,8 @@ const SHF_ALLOC: u64 = 2;
 const SHF_EXECINSTR: u64 = 4;
 const SHF_MERGE: u64 = 0x10;
 const SHF_INFO_LINK: u64 = 0x40;
+/// The linker leaves the section out of what it makes.
+const SHF_EXCLUDE: u64 = 0x8000_0000;
 const SHF_GNU_RETAIN: u64 = 0x20_0000;
 const ELFOSABI_GNU: u8 = 3;
 const STB_LOCAL: u8 = 0;
@@ -137,6 +141,10 @@ fn put_word<M: Machine>(
     }
 }
 
+/// The section of `Role::Ir`. Not the pin's `.llvm.lto`: lld would read it as
+/// bitcode.
+pub const IR_SECTION: &str = ".llrm.lto";
+
 /// The mergeable constant section `section` is, and its entry size: the pin's
 /// `.rodata.cst4`, `.cst8`, `.cst16`, `.cst32` (`getSectionForConstant`,
 /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/TargetLoweringObjectFile.cpp>).
@@ -175,6 +183,7 @@ fn spelling<M: Machine>(section: &Section) -> Result<(&'static str, u32, u64), U
         Role::InitFunctions => (".init_array", SHT_INIT_ARRAY, SHF_ALLOC | SHF_WRITE),
         Role::Debug(_) => (".debug", SHT_PROGBITS, 0),
         Role::Unwind => (".eh_frame", M::UNWIND_TYPE, SHF_ALLOC),
+        Role::Ir => (IR_SECTION, SHT_PROGBITS, SHF_EXCLUDE),
     })
 }
 

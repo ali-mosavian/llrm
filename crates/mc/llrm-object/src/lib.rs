@@ -37,6 +37,9 @@ pub enum Role {
     /// The unwind information of the functions (`.eh_frame`), which only the
     /// format's unwind writer makes.
     Unwind,
+    /// The module's IR, for a link that compiles the program as one (`-flto`):
+    /// no part of the image, and the object's last section.
+    Ir,
 }
 
 /// What a fixup patches (LLVM's `MCFixupKind`): an open number. The generic
@@ -296,6 +299,22 @@ pub struct Section {
     /// not be stored.
     pub spans: Vec<[usize; 2]>,
     pub relocs: Vec<Reloc>,
+}
+
+impl Section {
+    /// The section that carries `ir` to the link.
+    pub fn of_ir(ir: Vec<u8>) -> Self {
+        Self {
+            name: String::new(),
+            title: Title::Role,
+            role: Role::Ir,
+            near: true,
+            align: 1,
+            spans: vec![[0, ir.len()]],
+            image: ir,
+            relocs: Vec::new(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
