@@ -4414,6 +4414,17 @@ fn test_a_loop_that_reaches_no_far_allocation_says_so() {
     assert_eq!(quiet_loops(false, &shell), 0, "SHELL moves the far heap");
 }
 
+/// A loop's blocks are the ones that reach its back edge without passing its
+/// header: a REDIM the outer loop makes after the inner one had counted as the
+/// inner loop's, by the path round the outer loop (jpeg_single, 2 loops).
+#[test]
+fn test_an_inner_loop_does_not_reach_what_the_outer_one_allocates() {
+    let nested = SORTING
+        .replace("DIM i AS INTEGER", "DIM i AS INTEGER, j AS INTEGER, w(0 TO 1) AS INTEGER")
+        .replace("a(i) = hi - i", "FOR j = lo TO hi: a(j) = i: NEXT: REDIM w(0 TO 3) AS INTEGER");
+    assert_eq!(quiet_loops(false, &nested), 1, "the inner loop alone");
+}
+
 /// An error handler's RESUME may run past an allocation it handled, and a
 /// flat target slides its arrays at FRE and CLOSE: neither states it.
 #[test]
