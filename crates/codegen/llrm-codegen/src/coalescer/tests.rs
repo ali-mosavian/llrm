@@ -1971,6 +1971,50 @@ fn test_a_parameter_the_entry_copies_out_of_its_delivery_keeps_its_split() {
     assert_eq!(result, JoinResult::Rejected, "the parameter's split was joined back into the entry's value");
 }
 
+/// DEVIATE SPLIT-PARAMS keeps only an argument's own copy apart. A loop's
+/// carrier starts as the argument and is defined again by the back edge; the
+/// header's copy of it was taken for a split of the argument and kept, so the
+/// sum of `recsum` copied its accumulator every trip (i486 -O1: 15 instructions
+/// a trip against the pin's 14).
+#[test]
+fn test_a_copy_of_a_loop_carrier_that_started_as_a_parameter_is_joined() {
+    use std::collections::BTreeSet;
+
+    let mut delivery = Insn::new(0, None, None, vec![58], vec![]);
+    delivery.delivers = vec![(Held { value: 58, width: 4, offset: 0 }, RegId::EAX)];
+    let header = copy(46, 1);
+    let was = body(&[
+        (&[Arc::new(delivery), copy(1, 58)], &[1]),
+        (&[Arc::clone(&header), read(46), constant_named(9, "CONST_I32"), copy(1, 9)], &[1, 2]),
+        (&[read(1)], &[]),
+    ]);
+    let palette: BTreeSet<RegId> = [RegId::EAX, RegId::EBX].into_iter().collect();
+    let env = TargetEnv {
+        palettes: IndexMap::from_iter([1, 9, 46, 58].map(|value| (value, std::rc::Rc::new(palette.clone())))).into(),
+        pins: IndexMap::from_iter([(58, RegId::EAX)]),
+        size: false,
+        keep_pinned: true,
+        aliases: Default::default(),
+        should_join: None,
+        freq: Vec::new(),
+        remat: None,
+        remat_wins: None,
+        joins_global_copies: true,
+        pinned_copies: PinnedCopies::Left,
+        keeps_split_params: true,
+        joins_lanes: false,
+        joins_loop_carried_first: false,
+        regs: None,
+        kind_of: None,
+        kinds: Default::default(),
+        check_kinds: false,
+        free_when_unnarrowed: false,
+    };
+    let mut lis = LiveIntervals::new(&was);
+    let result = join_copy(&mut lis, &env, &mut State::new(), &mut Default::default(), header.id());
+    assert_ne!(result, JoinResult::Rejected, "the loop carrier's copy was kept apart as a parameter");
+}
+
 /// `isLocalCopy` and `applyTerminalRule` pass over a copy with a physical end
 /// (RegisterCoalescer.cpp, `SrcReg.isPhysical() || DstReg.isPhysical()`): a
 /// value kept pinned (`FixedCopies`' register) is one. Ours listed the copy
