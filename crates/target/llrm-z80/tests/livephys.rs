@@ -201,3 +201,44 @@ fn a_function_with_nothing_to_rewrite_is_not_solved_for_liveness() {
     llrm_z80::post_update::fold(&mut f, &assignment);
     assert_eq!(llrm_spike_mf::livephys::take_solved(), 0);
 }
+
+/// `read_copies_at_their_source` solved the function again after each copy it
+/// dropped, though that changes nothing outside the block: 2% of a compile.
+#[test]
+fn the_copies_of_a_function_are_dropped_on_one_solve() {
+    let copy = |to, from| Inst::copy(Reg::Phys(to), Reg::Phys(from));
+    let spill = |slot, from| Inst::new(Kind::Op("SPILL16"), vec![Operand::Frame(slot), Operand::Use(Reg::Phys(from))]);
+    let mut f = function(vec![
+        vec![copy(reg::DE, reg::HL), spill(0, reg::DE), copy(reg::BC, reg::HL), spill(1, reg::BC)],
+        vec![copy(reg::DE, reg::HL), spill(2, reg::DE)],
+    ]);
+    llrm_spike_mf::livephys::take_solved();
+    llrm_z80::compile::read_copies_at_their_source(&mut f, &Assignment(Vec::new()));
+    assert_eq!(llrm_spike_mf::livephys::take_solved(), 1);
+    let left: Vec<_> = f.blocks.iter().flat_map(|block| block.insts.clone()).collect();
+    assert_eq!(left, [spill(0, reg::HL), spill(1, reg::HL), spill(2, reg::HL)]);
+}
+
+/// The printer built the table of successors again for each compare whose flags
+/// a later block may read: 3% of the compile of fixed_point -O2.
+#[test]
+fn printing_builds_no_successor_table_per_compare() {
+    use llrm_spike_mf::regalloc::successor_tables_built_on_this_thread as built;
+    let tables = |compares: u32| {
+        let compare = || {
+            let word = vec![Operand::Imm(0), Operand::Use(Reg::Phys(reg::HL)), Operand::Imm(7)];
+            let mut jump = Inst::new(Kind::Op("JPC"), vec![Operand::Block(compares)]);
+            jump.terminator = true;
+            vec![Inst::new(Kind::Op("CP16i"), word), jump]
+        };
+        let mut blocks: Vec<_> = (0..compares).map(|_| compare()).collect();
+        let mut ret = Inst::new(Kind::Op("RET"), Vec::new());
+        ret.barrier = true;
+        blocks.push(vec![ret]);
+        let before = built();
+        llrm_z80::expand::finish(&function(blocks), &Assignment(Vec::new()), 0, &[], Default::default())
+            .expect("prints");
+        built() - before
+    };
+    assert_eq!(tables(9), tables(2));
+}

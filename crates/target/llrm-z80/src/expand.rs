@@ -2144,15 +2144,14 @@ impl Printer<'_> {
         if scan(rest) {
             return readers;
         }
-        let successors = llrm_spike_mf::regalloc::successors(self.function);
         let mut seen = vec![false; self.function.blocks.len()];
-        let mut todo = successors[self.at.0].clone();
+        let mut todo = self.liveness.successors_of(self.at.0).to_vec();
         while let Some(block) = todo.pop() {
             if std::mem::replace(&mut seen[block], true) {
                 continue;
             }
             if !scan(&self.function.blocks[block].insts) {
-                todo.extend(&successors[block]);
+                todo.extend(self.liveness.successors_of(block));
             }
         }
         readers
@@ -2197,9 +2196,8 @@ impl Printer<'_> {
         if let Some(dead) = flags_first(rest) {
             return dead;
         }
-        let successors = llrm_spike_mf::regalloc::successors(self.function);
         let mut seen = vec![false; self.function.blocks.len()];
-        let mut todo = successors[self.at.0].clone();
+        let mut todo = self.liveness.successors_of(self.at.0).to_vec();
         while let Some(block) = todo.pop() {
             if std::mem::replace(&mut seen[block], true) {
                 continue;
@@ -2207,7 +2205,7 @@ impl Printer<'_> {
             match flags_first(&self.function.blocks[block].insts) {
                 Some(false) => return false,
                 Some(true) => {}
-                None => todo.extend(&successors[block]),
+                None => todo.extend(self.liveness.successors_of(block)),
             }
         }
         true

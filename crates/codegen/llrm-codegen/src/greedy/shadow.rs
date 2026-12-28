@@ -982,7 +982,8 @@ struct FixedPins {
     /// The copies of the body by the slot they define at: (destination,
     /// source).
     copies: crate::support::hash::HashMap<SlotIndex, (u32, u32)>,
-    /// The pins that share a unit with each register asked about, found once.
+    /// The pins that share a unit with each register asked about, by where they
+    /// start, found once.
     overlapping: std::cell::RefCell<crate::support::hash::HashMap<RegId, Rc<[usize]>>>,
 }
 
@@ -1001,7 +1002,12 @@ impl FixedPins {
         let near = {
             let mut known = self.overlapping.borrow_mut();
             Rc::clone(known.entry(phys).or_insert_with(|| {
-                (0..self.pins.len()).filter(|&at| self.tri.overlaps(self.pins[at].root, phys)).collect()
+                let starts = |at: usize| self.pins[at].segments.first().map(|segment| segment.0.clone());
+                let mut near: Vec<usize> = (0..self.pins.len())
+                    .filter(|&at| !self.pins[at].segments.is_empty() && self.tri.overlaps(self.pins[at].root, phys))
+                    .collect();
+                near.sort_by_key(|&at| starts(at));
+                near.into()
             }))
         };
         let (Some(first), Some(last)) = (li.segments.first(), li.segments.last()) else { return false };
@@ -1022,13 +1028,14 @@ impl FixedPins {
         if !meets {
             return false;
         }
-        near.iter().map(|&at| &self.pins[at]).any(|pin| {
+        // none after the first that starts past the range's end meets it
+        let mut started = near.iter().map(|&at| &self.pins[at]).take_while(|pin| pin.segments[0].0 < last.end);
+        started.any(|pin| {
             #[cfg(test)]
             PINS_EXAMINED.with(|count| count.set(count.get() + 1));
-            // A pin that ends before the range starts, or starts after it
-            // ends, meets none of its segments.
-            let (Some(from), Some(to)) = (pin.segments.first(), pin.segments.last()) else { return false };
-            if to.1 <= first.start || last.end <= from.0 {
+            // A pin that ends before the range starts meets none of its
+            // segments.
+            if pin.segments.last().is_some_and(|to| to.1 <= first.start) {
                 return false;
             }
             let (mut i, mut j) = (0, 0);
@@ -3158,6 +3165,25 @@ mod tests {
         assert!(pins.interferes(&span(1, 12, 30, &at), RegId::ECX));
         assert!(!pins.interferes(&span(1, 12, 30, &at), RegId::EAX));
         assert_eq!(PINS_EXAMINED.with(std::cell::Cell::get), 2, "the ecx pin, twice; none for eax");
+    }
+
+    /// A range that meets a pin at the copy that makes it walked all the pins
+    /// of the register, those after its end too: 3% of the compile of
+    /// fixed_point -O2 on the z80.
+    #[test]
+    fn a_query_walks_no_pin_that_starts_after_the_range() {
+        let at = fixed_pin_slots();
+        let tri = RegisterInfo::new(Regs(&llrm_x86_m16::REGISTER_INFO));
+        let pin = |k: u32| FixedPin {
+            reg: 10 + k,
+            root: RegId::ECX,
+            segments: vec![(at[10 + 2 * k as usize].clone(), at[11 + 2 * k as usize].clone())],
+        };
+        let copy = [(at[10].clone(), (10, 1))].into_iter().collect();
+        let pins = fixed_pins(tri, (0..8).rev().map(pin).collect(), copy);
+        PINS_EXAMINED.with(|count| count.set(0));
+        assert!(!pins.interferes(&span(1, 9, 11, &at), RegId::ECX), "only its own copy's pin is in reach");
+        assert_eq!(PINS_EXAMINED.with(std::cell::Cell::get), 1);
     }
 
     /// A query walked every pin sharing a unit with the register even when the

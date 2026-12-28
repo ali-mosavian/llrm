@@ -1044,7 +1044,7 @@ fn remove_partial_redundancy(
     }
     let (a_reg, b_reg) = if cp.is_flipped() { (cp.dst_reg(), cp.src_reg()) } else { (cp.src_reg(), cp.dst_reg()) };
     let int_a = lis.interval_rc(a_reg);
-    let mut int_b = (*lis.interval_rc(b_reg)).clone();
+    let int_b = lis.interval_rc(b_reg);
     // A is defined by a phi at the entry of the block.
     let early = copy_idx.get_reg_slot(true);
     let Some(a_val) = int_a.get_vn_info_at(&early) else { return false };
@@ -1092,10 +1092,11 @@ fn remove_partial_redundancy(
     }
     // When the copy moves, its new block has a single successor, so the
     // block is hotter than it.
+    if copy_left.is_some_and(|left| lis.cfg.succs[left].len() > 1) {
+        return false;
+    }
+    let mut int_b = (*int_b).clone();
     if let Some(left) = copy_left {
-        if lis.cfg.succs[left].len() > 1 {
-            return false;
-        }
         // Where the new copy goes: before the first terminator, which must not
         // reference B (a new definition of B comes before it).
         let at = lis.block_insns(left).iter().find(|insn| env.is_terminator(insn)).map(|insn| insn.id());
