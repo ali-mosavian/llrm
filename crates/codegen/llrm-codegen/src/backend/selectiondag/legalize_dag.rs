@@ -2092,6 +2092,9 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
                 Some(vec![super::expand_sat::expand_add_sub_sat(self.dag, self.tli, node)])
             }
             ISD::UAddO | ISD::USubO => Some(super::expand_overflow::expand_uaddsubo(self.dag, self.tli, node)),
+            ISD::UAddOCarry | ISD::USubOCarry => {
+                Some(super::expand_overflow::expand_uaddsubo_carry(self.dag, self.tli, node))
+            }
             ISD::UMulO | ISD::SMulO => {
                 Some(super::expand_overflow::expand_mulo(self.dag, self.tli, &mut *self.hooks, node))
             }
