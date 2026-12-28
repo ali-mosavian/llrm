@@ -77,7 +77,7 @@ use llrm_lir::registers::Regs;
 use llrm_object::assembler::AsmBackend;
 use llrm_object::own::{Apart, OwnSections};
 use llrm_object::{
-    Binding, Definition, Fix, Object, ObjectTarget, OmfGroup, Reloc, Role, Section, Symbol, Target, Title,
+    Binding, Definition, Fix, Object, ObjectTarget, OmfGroup, Reloc, Role, Section, Symbol, Target, Title, named,
 };
 use llrm_support::hash::HashSet;
 use llrm_target::object::{CodeModel, Format};
@@ -691,6 +691,22 @@ impl CodeLayout {
 /// program named, nor the mergeable constants.
 const KIND_SEGMENTS: [&str; 4] = ["_DATA", "_BSS", "CONST", ".data.rel.ro"];
 
+/// The role of the section `name` of the program in a `format` that writes it
+/// under that name; none in one that has its own way.
+fn program_role(
+    format: Format,
+    name: &str,
+    held: named::Contents,
+) -> Option<Role> {
+    match format {
+        Format::Elf => Some(named::role(name, held.constant, held.zero)),
+        // The pin stores the zeros of any named section
+        // (`isSuitableForBSS`), `.bss.x` too.
+        Format::Coff => Some(named::role(name, held.constant, false)),
+        Format::Omf | Format::MachO => None,
+    }
+}
+
 /// The title of a section the program named, or that holds `alone` or several
 /// definitions.
 fn title(
@@ -939,6 +955,8 @@ fn built_inner(
     format: Format,
     objects: &dyn DebugObjectTarget,
 ) -> Result<Described, Error> {
+    // What the program named; `comdat_sections` names more.
+    let program_code = &module.code_segments;
     // Only an OMF object drops data no code reaches (a jump table is always
     // read by the procedure that has it), and only COFF and Mach-O change the
     // procedures: the module is copied for those alone.
@@ -988,7 +1006,8 @@ fn built_inner(
             let name = group.first().map_or(module.code.as_str(), |&one| segment_of(one));
             let alone = group.first().and_then(|&one| alone(one));
             let first = group.first().map(|&one| &module.procedures[one].name);
-            let by_program = format == Format::Elf && first.is_some_and(|one| module.code_segments.contains_key(one));
+            let by_program =
+                matches!(format, Format::Elf | Format::Coff) && first.is_some_and(|one| program_code.contains_key(one));
             Segment { title: title(by_program, alone), ..Segment::new(name, Role::Text, true) }
         })
         .collect();
@@ -1000,7 +1019,7 @@ fn built_inner(
         |name: &str| format == Format::MachO && module.object.code_model() == CodeModel::Flat64 && name == "CONST";
     let mut placed: Vec<(usize, &[masm::Datum])> = Vec::new();
     for (name, items) in module.data.iter().filter(|(name, _)| !in_text(name)) {
-        let by_name = module.named.get(name).copied();
+        let by_name = module.named.get(name).and_then(|&held| program_role(format, name, held));
         let role = by_name.unwrap_or_else(|| data_role(name, module.far_bss.contains(name)));
         let by_kind = by_name.is_none() && KIND_SEGMENTS.contains(&name.as_str());
         for run in runs(by_kind, items, apart) {

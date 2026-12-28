@@ -5,7 +5,9 @@
 
 use std::borrow::Cow;
 
-use llrm_object::{Binding, Definition, Object, Reloc, Role, Section, Target, Unsupported, assembler::AsmBackend};
+use llrm_object::{
+    Binding, Definition, Object, Reloc, Role, Section, Target, Title, Unsupported, assembler::AsmBackend,
+};
 
 const SCN_CNT_CODE: u32 = 0x20;
 const SCN_CNT_INITIALIZED_DATA: u32 = 0x40;
@@ -140,7 +142,8 @@ fn symbol(
     out.push(entry.aux);
 }
 
-/// The COFF name, flags and alignment of `section`; a role's first section is
+/// The COFF name, flags and alignment of `section`: the program's own name, or
+/// its role's (`getCOFFSectionFlags` has the flags of both). A role's first is
 /// `.text`, `.data`... and a further one is `.text$name`, which the linker
 /// merges into the first.
 fn spelling(
@@ -154,11 +157,14 @@ fn spelling(
             section.name
         )));
     }
+    let by_program = section.title == Title::Program;
     let (base, flags) = match section.role {
         Role::Text => (".text", SCN_CNT_CODE | SCN_MEM_EXECUTE | SCN_MEM_READ),
-        Role::ROData if section.name == DIRECTIVES => (DIRECTIVES, SCN_LNK_INFO | SCN_LNK_REMOVE),
+        Role::ROData if !by_program && section.name == DIRECTIVES => (DIRECTIVES, SCN_LNK_INFO | SCN_LNK_REMOVE),
         // x64 unwind data keeps its name: the linker finds `.pdata` by it.
-        Role::ROData if unwind_data(section) => (section.name.as_str(), SCN_CNT_INITIALIZED_DATA | SCN_MEM_READ),
+        Role::ROData if !by_program && unwind_data(section) => {
+            (section.name.as_str(), SCN_CNT_INITIALIZED_DATA | SCN_MEM_READ)
+        }
         Role::ROData => (".rdata", SCN_CNT_INITIALIZED_DATA | SCN_MEM_READ),
         Role::Data => (".data", SCN_CNT_INITIALIZED_DATA | SCN_MEM_READ | SCN_MEM_WRITE),
         Role::Bss => (".bss", SCN_CNT_UNINITIALIZED_DATA | SCN_MEM_READ | SCN_MEM_WRITE),
@@ -178,7 +184,9 @@ fn spelling(
     let align = (section.align.trailing_zeros() + 1) << 20;
     // A COMDAT section keeps the plain name: the linker picks among them by
     // their leader symbol, not by name.
-    let name = if taken && !comdat && !matches!(section.role, Role::Debug(_)) && !unwind_data(section) {
+    let name = if by_program {
+        section.name.clone()
+    } else if taken && !comdat && !matches!(section.role, Role::Debug(_)) && !unwind_data(section) {
         format!("{base}${}", section.name)
     } else {
         base.to_owned()
@@ -268,7 +276,8 @@ pub fn write<M: Machine>(object: &Object) -> Result<Vec<u8>, Unsupported> {
     let mut strings = Strings(Vec::new());
     let mut spelled: Vec<(String, u32)> = Vec::new();
     for (index, section) in object.sections.iter().enumerate() {
-        let taken = object.sections[..index].iter().any(|other| other.role == section.role);
+        let taken =
+            object.sections[..index].iter().any(|other| other.role == section.role && other.title != Title::Program);
         let comdat = object.comdats.iter().any(|one| one.section == index);
         spelled.push(spelling(section, taken, comdat)?);
     }

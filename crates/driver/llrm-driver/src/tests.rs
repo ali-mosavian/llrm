@@ -4470,13 +4470,19 @@ fn the_linker_keeps_what_llvm_used_names_and_nothing_else() {
 }
 
 /// x86 ELF wrote `section("mysec")` as `.data.mysec`, writable whatever the
-/// global: `__start_mysec` was undefined at the link.
+/// global: `__start_mysec` was undefined at the link. COFF wrote `.data$mysec`:
+/// an entry for `.CRT$XCU` was never called.
 #[test]
-fn a_definition_is_in_the_section_the_program_names_on_elf() {
+fn a_definition_is_in_the_section_the_program_names() {
     use llrm_object::{Role, Title};
     let text = include_str!("../../../mc/llrm-object/fixtures/named.ll");
-    for flags in [&[][..], &["-ffunction-sections", "-fdata-sections"]] {
-        let object = elf_of(text, flags);
+    // The pin stores the zeros of a section named on COFF.
+    for (format, zeros, flags) in [
+        ("elf", Role::Bss, &[][..]),
+        ("elf", Role::Bss, &["-ffunction-sections", "-fdata-sections"]),
+        ("coff", Role::Data, &[]),
+    ] {
+        let object = flat64_of(text, format, flags);
         let home = |name: &str| {
             let symbol = object.symbols.iter().find(|one| one.name == name).expect(name);
             let llrm_object::Definition::Defined { section, offset } = symbol.definition else { panic!("{name}") };
@@ -4487,7 +4493,7 @@ fn a_definition_is_in_the_section_the_program_names_on_elf() {
         assert_eq!((home("first"), home("second")), (("mysec", Role::Data, 0), ("mysec", Role::Data, 3)));
         assert_eq!(home("zeros"), ("mysec", Role::Data, 6));
         assert_eq!(home("words"), ("myro", Role::ROData, 0));
-        assert_eq!(home("cleared"), (".bss.mine", Role::Bss, 0));
+        assert_eq!(home("cleared"), (".bss.mine", zeros, 0));
         assert_eq!(home("code"), ("mytext", Role::Text, 0));
         assert_eq!(home("more").0, "mytext");
     }

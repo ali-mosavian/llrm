@@ -58,7 +58,7 @@ mod tests {
     use std::process::Command;
 
     use llrm_debug::DebugObjectTarget;
-    use llrm_object::{Binding, Comdat, Definition, Fix, Reloc, Role, Section, Selection, Symbol, Target};
+    use llrm_object::{Binding, Comdat, Definition, Fix, Reloc, Role, Section, Selection, Symbol, Target, Title};
 
     use super::*;
 
@@ -207,6 +207,51 @@ mod tests {
             "{}",
             String::from_utf8_lossy(&said.stdout)
         );
+    }
+
+    /// A section the program names was its role's with a suffix
+    /// (`.data$mysec`), which the linker merges into `.data`. The flags are
+    /// the pin's.
+    #[test]
+    fn a_section_has_the_name_the_program_gave_it() {
+        let made = |name: &str, title, role, align| Section {
+            title,
+            role,
+            align,
+            name: name.into(),
+            ..text(vec![0; 4], vec![])
+        };
+        let sections = vec![
+            made("mytext", Title::Program, Role::Text, 1),
+            made("A_TEXT", Title::Role, Role::Text, 4),
+            made("mysec", Title::Program, Role::Data, 1),
+            made("_DATA", Title::Role, Role::Data, 4),
+            made(".CRT$XCU", Title::Program, Role::ROData, 4),
+            made(".bss.mine", Title::Program, Role::Data, 4),
+            made("FAR", Title::Role, Role::Data, 4),
+        ];
+        let bytes = write(&object(sections, vec![])).unwrap();
+        let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let strings = (word(8) + 18 * word(12)) as usize;
+        let until_nul =
+            |bytes: &[u8]| bytes.iter().take_while(|&&one| one != 0).map(|&one| one as char).collect::<String>();
+        let named = |index: usize| {
+            let at = 20 + 40 * index;
+            let short = until_nul(&bytes[at..at + 8]);
+            let long =
+                short.strip_prefix('/').map(|offset| until_nul(&bytes[strings + offset.parse::<usize>().unwrap()..]));
+            (long.unwrap_or(short), word(at + 36))
+        };
+        let expected = [
+            ("mytext", 0x6010_0020),
+            (".text", 0x6030_0020),
+            ("mysec", 0xC010_0040),
+            (".data", 0xC030_0040),
+            (".CRT$XCU", 0x4030_0040),
+            (".bss.mine", 0xC030_0040),
+            (".data$FAR", 0xC030_0040),
+        ];
+        assert_eq!((0..7).map(named).collect::<Vec<_>>(), expected.map(|(name, flags)| (name.to_owned(), flags)));
     }
 
     /// What `llvm.used` names was dropped by the linker's `/opt:ref`, its
