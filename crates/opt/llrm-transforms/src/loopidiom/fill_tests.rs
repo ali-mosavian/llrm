@@ -1531,3 +1531,46 @@ fn a_pattern_beside_a_fill_made_unasked_is_still_priced() {
     assert_eq!(after(zero.clone() + &pattern), (true, false));
     assert_eq!(after(pattern + &zero), (true, false));
 }
+
+/// The pass asked BasicAA alone, which cannot tell an argument from a private
+/// global whose address is never taken (`GlobalsAA` can): two such copies of a
+/// known length stayed loops at x86-64 -Os, 20 bytes over the pin's copies.
+#[test]
+fn a_copy_from_an_argument_to_a_private_global_is_one_memcpy() {
+    use llrm_analysis::manager::GlobalsModRefAnalysis;
+    let copied = |linkage: &str| {
+        let text = format!(
+            "{DOS}@g = {linkage} [64 x i8] zeroinitializer
+
+define void @f(ptr %p) {{
+b0:
+  br label %b1
+
+b1:
+  %i = phi i16 [ 0, %b0 ], [ %next, %b1 ]
+  %s = getelementptr inbounds i8, ptr %p, i16 %i
+  %v = load i8, ptr %s
+  %d = getelementptr inbounds [64 x i8], ptr @g, i16 0, i16 %i
+  store i8 %v, ptr %d
+  %next = add nuw nsw i16 %i, 1
+  %c = icmp ult i16 %next, 64
+  br i1 %c, label %b1, label %b2
+
+b2:
+  ret void
+}}
+"
+        );
+        let mut module = parsed(&text);
+        let mut manager = PassManager::default();
+        manager.require_cached::<GlobalsModRefAnalysis>();
+        manager.compute::<GlobalsModRefAnalysis>();
+        manager.add(crate::loopsimplify::LoopSimplify);
+        manager.add(crate::lcssa::LoopClosedSSA);
+        manager.add(crate::looprotate::LoopRotate { duplicate_headers: true, size: false, check_exit_count: false });
+        manager.add(LoopIdiom::new());
+        manager.run_module(&mut module, std::rc::Rc::new(Tuned::default())).unwrap();
+        printed(&module).contains("call void @llvm.memcpy")
+    };
+    assert_eq!((copied("internal global"), copied("global")), (true, false));
+}

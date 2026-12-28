@@ -1,6 +1,6 @@
 //! `LoopIdiomRecognizePass` as a function pass of the pipeline: every loop,
-//! the innermost first, through [`LoopIdiomRecognize::run_on_loop`], with
-//! BasicAA.
+//! the innermost first, through [`LoopIdiomRecognize::run_on_loop`], with the
+//! pin's default alias analyses.
 //!
 //! # How it works
 //! The pass takes the manager's dominators and loops, makes the assumptions
@@ -22,14 +22,14 @@
 //! its loop).
 
 use llrm_analysis::aa::AAResults;
-use llrm_analysis::basicaa::BasicAA;
+use llrm_analysis::aggregate::AggregateAA;
 use llrm_analysis::scev::analysis::{ScevCache, Scevs};
 use llrm_analysis::scev::expander::Env;
 use llrm_mir::context::Context;
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::libfunc::{LibFunc, TargetLibraryInfo};
-use llrm_mir::module::{BlockId, Function, GlobalValue, MetadataNode};
-use llrm_mir::passes::{Analyses, Dominators, FunctionPass, Loops, PreservedAnalyses, Unit};
+use llrm_mir::module::{BlockId, Function};
+use llrm_mir::passes::{Analyses, Dominators, FunctionPass, Loops, Outer, PreservedAnalyses, Unit};
 use llrm_mir::target::Machine;
 use llrm_mir::valuetracking::AssumptionCache;
 
@@ -37,22 +37,22 @@ use super::price::Prices;
 use super::process::{AaProvider, Run};
 use super::{Library, LoopIdiomRecognize, Options};
 
-/// BasicAA over the function as it stands at each query.
-pub struct BasicAaProvider<'a> {
-    pub layout: &'a DataLayout,
-    pub metadata: &'a [MetadataNode],
-    pub globals: &'a [GlobalValue],
+/// The pin's default alias analyses (`buildDefaultAAPipeline`) over the
+/// function as it stands at each query.
+struct DefaultAaProvider<'a> {
+    layout: &'a DataLayout,
+    outer: &'a Outer,
 }
 
-impl AaProvider for BasicAaProvider<'_> {
+impl AaProvider for DefaultAaProvider<'_> {
     fn with(
         &self,
         context: &Context,
         function: &Function,
         query: &mut dyn FnMut(&mut dyn AAResults) -> bool,
     ) -> bool {
-        let unit = llrm_analysis::memory::Unit::over(context, self.layout, self.metadata, self.globals, function);
-        query(&mut BasicAA::new(&unit))
+        let unit = llrm_analysis::memory::Unit::within(context, self.layout, function, self.outer);
+        query(&mut AggregateAA::default_pipeline(&unit))
     }
 }
 
@@ -168,7 +168,7 @@ impl FunctionPass for LoopIdiom {
                 tree: &tree,
                 assumptions: &assumptions,
             };
-            let provider = BasicAaProvider { layout: unit.layout, metadata: unit.metadata, globals: &outer.globals };
+            let provider = DefaultAaProvider { layout: unit.layout, outer: &outer };
             let mut run = Run {
                 name: &name,
                 env: &env,
