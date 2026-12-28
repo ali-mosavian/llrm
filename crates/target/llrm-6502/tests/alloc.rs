@@ -1557,6 +1557,28 @@ fn selects_in_a_row_on_one_condition_share_its_branch() {
     }
 }
 
+/// Only -Os also writes a function with its joined selects apart: at the other
+/// levels the second allocation bought nothing the pin has, for 64 to 83% more
+/// compile work (sat_builtins, early_exit_index).
+#[test]
+fn joined_selects_are_written_apart_as_well_at_size_only() {
+    let ir = "define i16 @pick(i8 %s, i16 %a, i16 %b) {
+  %t = icmp slt i8 %s, 0
+  %x = select i1 %t, i16 %a, i16 %b
+  %y = select i1 %t, i16 %b, i16 7
+  %r = sub i16 %x, %y
+  ret i16 %r
+}";
+    let runs = |tuning| {
+        let before = llrm_6502::alloc::emit_runs();
+        compile_at(ir, "pick", 16, tuning);
+        llrm_6502::alloc::emit_runs() - before
+    };
+    let once = runs(Tuning::SPEED);
+    assert_eq!(runs(Tuning::O1), once);
+    assert_eq!(runs(Tuning::SIZE), 2 * once);
+}
+
 /// Sibling: a select on a zero flag is not shared (its loads set the zero flag,
 /// so a second select would read the wrong one); both selects still pick by the
 /// one compare.
