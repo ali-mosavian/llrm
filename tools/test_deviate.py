@@ -195,6 +195,22 @@ def test_a_baselined_id_with_no_until_is_refused_a_week_after_its_exit():
     assert deviate.check(found, datetime.date(2026, 12, 8), OWNERS, set(), {"GRACE-4"}, None, {"GRACE-4": "2027-01-14"}) == ([], [])
 
 
+def test_a_baselined_id_expires_by_the_exit_its_prose_names():
+    """D11 said `Owner w-6, exit 2026-11-30.` after its text: the scan read no exit, the baseline covers `no exit`, and 86 such ids passed their exits unseen."""
+    text = "/// calls them). DEVIATE D11: llrm-cc states `strlen` for `-m32` only. Exit: a\n/// `Target::library` of each target. Owner w-6, exit 2026-11-30.\n"
+    late = datetime.date(2026, 12, 28)
+    refused, _ = deviate.check({"D11": one(text)}, late, OWNERS, set(), {"D11"})
+    assert refused == ["D11 | x.rs:1 | exit 2026-11-30 in the text at x.rs:1 has passed"]
+    assert deviate.check({"D11": one(text)}, late, OWNERS, set(), {"D11"}, untils={"D11": "2027-01-14"})[0] == [], "an `until` covers it"
+    assert deviate.check({"D11": one(text)}, datetime.date(2026, 12, 7), OWNERS, set(), {"D11"})[0] == [], "a week of grace"
+
+
+def test_the_prose_exit_is_the_newest_of_its_text_and_the_field_wins():
+    assert one("// DEVIATE LU-1: x, exit 2026-11-13. Kept, exit 2026-12-20.\n").prose[0] == "2026-12-20"
+    assert one("// DEVIATE LU-1 (owner m68k, exit 2027-01-14): x, was exit 2026-11-13\n").prose[0] == ""
+    assert one("// DEVIATE LU-1: measured 2026-11-13, an early exit of the loop\n").prose[0] == ""
+
+
 def test_a_baselined_id_with_a_future_dated_exit_is_clean_and_may_wait():
     found = {"FUT-1": deviate.Deviation("FUT-1", "crates/a.rs:9", "m68k", "2027-02-01")}
     new, _ = deviate.check(found, datetime.date(2026, 12, 20), OWNERS, set(), {"FUT-1"})

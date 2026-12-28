@@ -4,6 +4,8 @@
     DEVIATE <id> <owner> <exit>                 e.g. `// DEVIATE DIV-HOT m68k 2026-12-15`
     DEVIATE <id> (owner <name>, exit <date>)    the older spelling, read the same (other fields may stand in the parenthesis, or `, owner ...` after the id)
 
+A declaration without an exit there still has `no exit`, but it expires by the newest `exit DATE` its own text names (`DEVIATE D11: ... Owner w-6, exit 2026-11-30.`).
+
 A marker that names an owner or an exit but no id (`DEVIATE (owner x, exit d)`) is a problem, `no id`: the scan cannot date it. It is known as `NOID:<file>:<owner>:<exit>`.
 `DEVIATE <id>:` and `DEVIATE <id> (...)` without both fields are declarations the scan cannot read: --list prints them `unparsed` with their text. Any other
 `DEVIATE <id>` (followed by a word, `,`, `.` or `)`) only mentions a deviation declared elsewhere. An owner is one word; `owners the three x86 sessions` names none.
@@ -47,6 +49,7 @@ MORE = re.compile(rf"\s*(?:,|/|\band\b)\s*(?P<id>{ID})\b(?!-)")  # `DEVIATE LG1,
 OWNER = re.compile(rf"owners?[ :]+`?(?P<name>{NAME})`?")
 EXIT = re.compile(rf"exit[ :]+(?P<date>{DATE})\b")
 EXIT_TEXT = re.compile(r"exit\b[ :]")  # an exit field with words after it, its date a later field
+PROSE_EXIT = re.compile(rf"\bexit\b[^.;()|]{{0,60}}?(?P<date>{DATE})\b", re.I)  # `DEVIATE D11: ... Owner w-6, exit 2026-11-30.`, `Exit: with X, 2026-11-30`
 COST = re.compile(r"\bcost\s+(?P<cost>[+-]\d+(?:\.\d+)?\s*(?:B|clk|Ir)\b[^;.)]*)")
 IDLESS = re.compile(r"\bDEVIATE\s*(?=\()|\bDEVIATE\s+(?=(?:owner|exit)\b)")  # a marker that names an owner or an exit but no id before it
 IDLESS_TEXT = 200  # how far past the word its owner or exit clause is looked for
@@ -67,6 +70,7 @@ class Deviation:
     clash: str = ""  # where the same id is declared with another owner or exit: ids are unique across the tree
     sites: list[str] = field(default_factory=list)  # every declaration of a clashing id, `file:line (owner O, exit E)`: the record names only one
     raw: str = ""  # the declaration's text when it names no owner or no exit
+    prose: tuple[str, str] = ("", "")  # the newest `exit DATE` in the text of a declaration whose fields name none, and where: no field the scan accepts, but it expires all the same
 
     def warning(self, today: datetime.date, owners: set[str], baselined: bool = False, until: str = "") -> str:
         """The notice for an exit that passed inside the grace, or for a baselined id before its `until`; empty otherwise (or when the owner is wrong: that is a problem, not a notice).
@@ -98,6 +102,9 @@ class Deviation:
             found.append("no exit")
         elif datetime.date.fromisoformat(self.exit) + datetime.timedelta(days=GRACE_DAYS) < today:
             found.append(f"exit {self.exit} has passed")
+        due, where = self.prose
+        if due and datetime.date.fromisoformat(due) + datetime.timedelta(days=GRACE_DAYS) < today:
+            found.append(f"exit {due} in the text at {where} has passed")
         if self.cost and self.id not in rows:
             found.append("a measured cost with no row")
         if self.clash:
@@ -175,7 +182,8 @@ def read(text: str, where: str) -> list[Deviation]:
                 continue
             cost = COST.search(body)
             raw = "" if owner and exit_ else (mark[0] + body)[:120].strip()
-            out += [Deviation(ident, f"{where}:{number}", owner, exit_, cost["cost"].strip() if cost else "", raw=raw) for ident in ids]
+            prose = "" if exit_ else max((found["date"] for found in PROSE_EXIT.finditer(rest)), default="")
+            out += [Deviation(ident, f"{where}:{number}", owner, exit_, cost["cost"].strip() if cost else "", raw=raw, prose=(prose, f"{where}:{number}")) for ident in ids]
     seen: dict[str, int] = {}
     for number, block in blocks(text):
         for mark in IDLESS.finditer(block):
@@ -219,6 +227,7 @@ def declarations(paths: list[str] | None = None) -> dict[str, Deviation]:
     best: dict[str, Deviation] = {}
     cost: dict[str, str] = {}
     declared: dict[str, list[Deviation]] = {}
+    prose: dict[str, tuple[str, str]] = {}  # the first to pass of an id's declarations
     for path in paths if paths is not None else files():
         try:
             text = (ROOT / path).read_text(errors="replace")
@@ -227,6 +236,8 @@ def declarations(paths: list[str] | None = None) -> dict[str, Deviation]:
         for one in read(text, path):
             if one.cost:
                 cost.setdefault(one.id, one.cost)
+            if one.prose[0]:
+                prose[one.id] = min(prose.get(one.id, one.prose), one.prose)
             if one.owner or one.exit:
                 declared.setdefault(one.id, []).append(one)
             have = best.get(one.id)
@@ -234,6 +245,8 @@ def declarations(paths: list[str] | None = None) -> dict[str, Deviation]:
                 best[one.id] = one
     for ident, text in cost.items():
         best[ident].cost = text
+    for ident, due in prose.items():
+        best[ident].prose = due
     roles = aliases()
     for one in best.values():
         one.owner = roles.get(one.owner, one.owner)
