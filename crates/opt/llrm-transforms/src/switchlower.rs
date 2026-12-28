@@ -359,6 +359,9 @@ impl Lowering<'_, '_> {
         if span < word && distinct.len() <= MOST_TARGETS && beneficial(count as usize, distinct.len()) {
             return false;
         }
+        if !self.dense(clusters) {
+            return false;
+        }
         let tables: Vec<Table> = columns
             .iter()
             .map(|(phi, ty, hole, values)| {
@@ -378,24 +381,32 @@ impl Lowering<'_, '_> {
         true
     }
 
-    /// LLVM's `SwitchToLookupTable`: a table of at least three cases at a
-    /// density of 10% of the span (40% tuned for size, `isSwitchDense`), where
-    /// the target prices the lookup under the compares of the tree it would
-    /// otherwise be: the clocks of a path (the average depth of a balanced tree
-    /// of compares and a move for each phi, against the range test and a load
-    /// for each), or, tuned for size, the bytes of all of it with the table's.
+    /// `isSwitchDense`: at least three cases, at a density of 10% of the span
+    /// (40% tuned for size). A table is laid out only after this: the span of
+    /// a sparse switch can be the whole 64-bit range.
+    fn dense(
+        &self,
+        clusters: &[Cluster],
+    ) -> bool {
+        let values: u128 = clusters.iter().map(|one| one.high - one.low + 1).sum();
+        let span = clusters[clusters.len() - 1].high - clusters[0].low + 1;
+        let density: u128 = if self.size { 40 } else { 10 };
+        values >= 3 && values * 100 >= span * density
+    }
+
+    /// LLVM's `SwitchToLookupTable`: a table of a [`dense`](Self::dense) switch
+    /// where the target prices the lookup under the compares of the tree it
+    /// would otherwise be: the clocks of a path (the average depth of a
+    /// balanced tree of compares and a move for each phi, against the range
+    /// test and a load for each), or, tuned for size, the bytes of all of
+    /// it with the table's.
     fn table_pays(
         &self,
         clusters: &[Cluster],
         tables: &[Table],
     ) -> bool {
-        let values: u128 = clusters.iter().map(|one| one.high - one.low + 1).sum();
         let span = clusters[clusters.len() - 1].high - clusters[0].low + 1;
-        let density: u128 = if self.size { 40 } else { 10 };
         let Some(costs) = &self.costs else { return false };
-        if values < 3 || values * 100 < span * density {
-            return false;
-        }
         let (clusters, phis) = (clusters.len() as i64, tables.len() as i64);
         let compare = costs.add + costs.branch;
         let range = 2 * costs.add + costs.branch;
