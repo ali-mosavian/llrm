@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/codegen/llrm-codegen/src/backend/objbuild.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/codegen/llrm-codegen/src/backend/objbuild.rs); edit the header, not this file.
-<!-- src: crates/codegen/llrm-codegen/src/backend/objbuild.rs sha256:27685f25818665a470590f689d8fd76c91682f5048074dc0182f3bed9f8c9134 -->
+<!-- src: crates/codegen/llrm-codegen/src/backend/objbuild.rs sha256:66ed777b6bffe4d5d60c7c718d83ed82d5873ff534ec043cc5b3f73cfd7912ad -->
 
 # objbuild
 
@@ -11,6 +11,7 @@ sections, each name resolved, each reference to one a relocation.
 segment per kind: code (one for the module, or one per procedure with
 `CodeLayout::PerProcedure` so the linker can drop uncalled procedures),
 each named data segment, and a stack segment if the module asks for one.
+`CodeLayout::Own` gives each function, each global, or both a segment.
 
 Data (`_data`) is written first, recording the offset of each label. Code
 (`_code`) takes each procedure's items from `masm::listing`, encodes the

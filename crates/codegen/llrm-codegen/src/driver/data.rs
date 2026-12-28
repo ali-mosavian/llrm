@@ -767,6 +767,7 @@ mod tests {
             private: Default::default(),
             far_bss: Default::default(),
             weak: Default::default(),
+            retained: Default::default(),
             code_segments: Default::default(),
             code_data: Default::default(),
             comdats: Default::default(),

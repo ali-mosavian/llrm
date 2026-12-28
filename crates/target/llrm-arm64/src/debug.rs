@@ -10,7 +10,7 @@ use llrm_debug::{
     RegisterFile, Variable,
 };
 use llrm_mir::debuginfo as di;
-use llrm_object::Object;
+use llrm_object::{Definition, Object, Role};
 
 use crate::emit::{self, words};
 use crate::machine::Platform;
@@ -37,8 +37,8 @@ pub fn machine() -> Machine {
     }
 }
 
-/// The debug information of `object`, whose text section holds `functions` in
-/// order; none where the module has no procedure or global described.
+/// The debug information of `object`, which defines `functions`; none where the
+/// module has no procedure or global described.
 pub fn info(
     module: &llrm_mir::Module,
     platform: Platform,
@@ -74,7 +74,6 @@ pub fn info(
         types: debug.types.clone(),
         ..Info::default()
     };
-    let mut at = 0;
     let declared = |symbol: &str| {
         module.functions().find_map(|(_, global, body)| {
             let name = global.name.owned()?;
@@ -83,12 +82,12 @@ pub fn info(
     };
     for function in functions {
         let length: usize = function.blocks.iter().map(|block| words(block) * 4).sum();
-        let (start, symbol) = (at, id_of(&function.symbol));
-        at += length;
-        let (rows, body, not_stmt) = lines(function, start, declared(&function.symbol));
+        let Some(symbol) = id_of(&function.symbol) else { continue };
+        let Definition::Defined { section, offset: start } = object.symbols[symbol].definition else { continue };
+        let (rows, body, not_stmt) = lines(function, section, start, declared(&function.symbol));
         info.lines.extend(rows);
-        info.not_stmt.extend(not_stmt.into_iter().map(|offset| (0, offset)));
-        let (Some(procedure), Some(symbol)) = (debug.procedures.get(&function.symbol), symbol) else { continue };
+        info.not_stmt.extend(not_stmt.into_iter().map(|offset| (section, offset)));
+        let Some(procedure) = debug.procedures.get(&function.symbol) else { continue };
         let mut variables = Vec::new();
         for &(node, disp) in &function.variables {
             let Some(one) = di::read_variable(module, node) else { continue };
@@ -122,7 +121,7 @@ pub fn info(
                         .into_iter()
                         .map(|(gpr, begin, end)| {
                             (
-                                Range { section: 0, offset: begin, length: end - begin },
+                                Range { section, offset: begin, length: end - begin },
                                 Location::Register(format!("x{}", gpr.0)),
                             )
                         })
@@ -137,7 +136,7 @@ pub fn info(
             name: procedure.name.clone(),
             symbol,
             r#type: procedure.r#type,
-            ranges: vec![Range { section: 0, offset: start, length }],
+            ranges: vec![Range { section, offset: start, length }],
             body,
             far: false,
             module: procedure.module,
@@ -149,15 +148,21 @@ pub fn info(
             calls: Vec::new(),
         });
     }
-    info.code = vec![Range { section: 0, offset: 0, length: at }];
+    info.code = object
+        .sections
+        .iter()
+        .enumerate()
+        .filter(|(_, one)| one.role == Role::Text && !one.image.is_empty())
+        .map(|(section, one)| Range { section, offset: 0, length: one.image.len() })
+        .collect();
     let _ = Language::default();
     Ok(Some(info))
 }
 
-/// The line table rows of `function`, whose code starts at `start`: one where
-/// the source place changes, and one at its start for the line it is declared
-/// at (the prologue is from no instruction); and where its body begins and its
-/// first epilogue starts, as offsets from `start`.
+/// The line table rows of `function`, whose code starts at `start` of
+/// `section`: one where the source place changes, and one at its start for the
+/// line it is declared at (the prologue is from no instruction); and where its
+/// body begins and its first epilogue starts, as offsets from `start`.
 ///
 /// The pin flags the first row after the frame is built `prologue_end`, and the
 /// row of the first instruction that takes the frame down `epilogue_begin`,
@@ -165,6 +170,7 @@ pub fn info(
 /// (`DwarfDebug::beginInstruction`).
 fn lines(
     function: &emit::Function,
+    section: usize,
     start: usize,
     declared: Option<u32>,
 ) -> (Vec<model::Line>, Option<(usize, usize)>, Vec<usize>) {
@@ -172,7 +178,7 @@ fn lines(
     let mut out = Vec::new();
     let mut at = start;
     let mut last: Option<(u32, u32)> = None;
-    let row = |offset: usize, (line, column): (u32, u32)| model::Line { section: 0, offset, file: 0, line, column };
+    let row = |offset: usize, (line, column): (u32, u32)| model::Line { section, offset, file: 0, line, column };
     let (mut body_start, mut body_end) = (None, None);
     let (mut after_frame, mut taking_down) = (false, None);
     // A row starts a statement when its line is not the one before it
