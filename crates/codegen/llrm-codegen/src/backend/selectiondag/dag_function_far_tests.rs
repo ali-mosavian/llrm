@@ -1118,6 +1118,32 @@ entry:
     }
 }
 
+/// An `i64` `smul.fix` at m16 took `expandMUL_LOHI`'s four half-width products
+/// and carry chain at -Os too, which is longer than the masked-halves form:
+/// fixed_point and fixed_point_lanes were +28 and +27 object bytes. At optsize
+/// it is the shorter form.
+#[test]
+fn an_m16_fixed_point_multiply_at_optsize_is_the_shorter_masked_halves_form() {
+    let instructions = |attrs: &str| {
+        let ir = m16_ir(&format!(
+            "target datalayout = \"@m16-datalayout@-ni:2:3\"
+declare i64 @llvm.smul.fix.i64(i64, i64, i32 immarg)
+define i64 @f(i64 %a, i64 %b) {attrs} {{
+entry:
+  %r = call i64 @llvm.smul.fix.i64(i64 %a, i64 %b, i32 3)
+  ret i64 %r
+}}
+"
+        ));
+        let module = llrm_mir::parse::module(&ir).expect("parses");
+        let done = selected(&module, "f", &llrm_x86_m16::M16, crate::backend::cpu::profile("386").expect("a cpu"), &[])
+            .unwrap_or_else(|e| panic!("{}", e.0));
+        done.body.insns().iter().filter(|i| i.what.is_some()).count()
+    };
+    let (speed, size) = (instructions(""), instructions("optsize"));
+    assert!(size < speed, "optsize {size} instructions, speed {speed}");
+}
+
 /// `c.x = a; c.y = b` with `a` and `b` near data and `c` far pointers: each
 /// pointer's segment word was `mov ax, DGROUP` and a store of `ax` (six
 /// instructions, main's lru -Os listing had it four times over); a constant's

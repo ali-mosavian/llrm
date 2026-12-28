@@ -3483,7 +3483,9 @@ impl<'a> TypeLegalizer<'a> {
         }
 
         let (left, right) = (self.expanded_integer(lhs), self.expanded_integer(rhs));
-        let pieces = match self.expand_mul_lohi(signed, lhs, rhs, half, left, right) {
+        let by_routine = self.dag.config().opt_size && self.tli.mulfix_by_routine_at_optsize();
+        let lohi = if by_routine { None } else { self.expand_mul_lohi(signed, lhs, rhs, half, left, right) };
+        let pieces = match lohi {
             Some(pieces) => pieces,
             None => {
                 let (low, high) = super::expand_fixed::force_expand_multiply(self.dag, signed, lhs, rhs);

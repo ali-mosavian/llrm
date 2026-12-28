@@ -352,6 +352,9 @@ pub struct DagConfig {
     /// (`FP_EVAL`): a constant operation folds only where its result is exact,
     /// as the IR's folder does.
     pub fp_extended: bool,
+    /// The function is tuned for size (`SelectionDAG::shouldOptForSize`):
+    /// `-Os`, `optsize` or `minsize`.
+    pub opt_size: bool,
     /// Scalar floats live on the x87 register stack: a stored value read back
     /// is not forwarded to the load, since the load's other readers would
     /// share one stack input. The default is x86's. DEVIATE: the pin forwards
@@ -442,6 +445,7 @@ impl Default for DagConfig {
             sdiv_by_magnitude: false,
             divide_by_lane_constants: false,
             fp_extended: false,
+            opt_size: false,
             fp_stack: true,
             known_bits_for_target_node: None,
             num_sign_bits_for_target_node: None,

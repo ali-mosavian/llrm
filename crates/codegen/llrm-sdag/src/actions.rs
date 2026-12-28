@@ -191,6 +191,7 @@ pub struct TargetLowering {
     /// routine's call, not the inline expansion the pin makes (SD241): a
     /// target whose inline policy is not priced yet keeps the call.
     libcall_for_small_variable_shift: bool,
+    mulfix_by_routine_at_optsize: bool,
     /// A float constant is canonically positive (gcc's `negate_expr_p`): only a
     /// negative one is cheap to negate.
     positive_fp_constants: bool,
@@ -328,6 +329,7 @@ impl TargetLowering {
             size_shift_call: None,
             force_shift_calls: false,
             libcall_for_small_variable_shift: false,
+            mulfix_by_routine_at_optsize: false,
             positive_fp_constants: false,
             signed_conversion_of_nonneg: false,
             inline_constant_mul: None,
@@ -544,6 +546,15 @@ impl TargetLowering {
         self.min_stack_argument_alignment
     }
 
+    /// DEVIATE SD103-M16 (owner x86-m16, exit 2027-03-13, cost +48 B Os m16;
+    /// row SD103-M16): at optsize the fixed-point multiply of a type twice the
+    /// legal width takes its pieces from `forceExpandMultiply`'s masked
+    /// halves, not `expandMUL_LOHI`'s half-width products and carry chain: the
+    /// pin has no size rule here.
+    pub fn set_mulfix_by_routine_at_optsize(&mut self) {
+        self.mulfix_by_routine_at_optsize = true;
+    }
+
     /// SD241: keep the shift routine for a wide shift by a variable amount
     /// known below the half width.
     pub fn set_libcall_for_small_variable_shift(&mut self) {
@@ -575,6 +586,11 @@ impl TargetLowering {
 
     pub fn libcall_for_small_variable_shift(&self) -> bool {
         self.libcall_for_small_variable_shift
+    }
+
+    /// `set_mulfix_by_routine_at_optsize`.
+    pub fn mulfix_by_routine_at_optsize(&self) -> bool {
+        self.mulfix_by_routine_at_optsize
     }
 
     pub fn set_size_shift_call(
@@ -1369,6 +1385,7 @@ impl TargetLowering {
             Self::x86(info, features, ptr, false)
         };
         t.set_positive_fp_constants();
+        t.set_mulfix_by_routine_at_optsize();
         // DEVIATE SD542: the pin promotes an `i16` trailing count to `i32` to
         // avoid the 0x66 prefix; at m16 `i16` is the native width and the
         // promoted form is a dword scan plus a dword spill. Owner m16.
