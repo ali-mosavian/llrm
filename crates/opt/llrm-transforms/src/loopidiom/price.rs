@@ -178,6 +178,7 @@ impl<'a> Prices<'a> {
         Cost { bytes, clocks: of(&self.clocks, UNKNOWN_TRIPS * cell) }
     }
 }
+
 /// What one trip of the loop through `blocks` costs, in `costs`' units. In
 /// bytes the loop's counter work is the step and its branch: the phi is a
 /// register, the address an operand, the test the step's flags.
