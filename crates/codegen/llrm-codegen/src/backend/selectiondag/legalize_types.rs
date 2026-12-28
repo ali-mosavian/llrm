@@ -4813,9 +4813,8 @@ impl<'a> TypeLegalizer<'a> {
             // The scale of a fixed-point multiply is an `i32`
             // constant whatever the operands' width. `PromoteIntOp_FIX` zero
             // extends it; where `i32` is expanded the low half carries it.
-            // DEVIATE SD602 (owner z80, exit 2027-06-28 or the pin's own case):
-            // `ExpandIntegerOperand` has no case for it at d1106deb71cc (read
-            // 2026-12-28), so a 16-bit target dies on `llvm.smul.fix.i16`.
+            // The pin's `ExpandIntegerOperand` has no case for it and dies on
+            // `llvm.smul.fix.i16` at a 16-bit target (d1106deb71cc).
             ISD::SMulFix | ISD::UMulFix | ISD::SMulFixSat | ISD::UMulFixSat if at == 2 => {
                 let (scale, _) = self.expanded_integer(self.dag.operand(node, 2));
                 let ops = [self.dag.operand(node, 0), self.dag.operand(node, 1), scale];
