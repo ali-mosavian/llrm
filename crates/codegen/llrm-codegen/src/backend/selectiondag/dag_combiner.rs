@@ -17,9 +17,10 @@
 //! `visitMUL`'s first half is translated here; the other visitors are added
 //! in the order the corpus counts them.
 //!
-//! DEVIATE SD201: no `HandleSDNode` for the root, no `DAGUpdateListener`: the
-//! arena keeps replaced nodes, `run` reads [`Rauw`] events and the node count
-//! to find what changed. Exit: none. Owner sdag-b. Review 2026-11-13.
+//! SD201 (structural, no cost): the pin keeps the root alive with a
+//! `HandleSDNode` and tracks deletions with a `DAGUpdateListener`. Our arena
+//! DAG deletes no node, so `run` reads [`Rauw`] events and the node count to
+//! find what changed; the fixed point is the same.
 //!
 //! DEVIATE SD202 (owner translate, exit 2027-01-31): `computeKnownBits`
 //! ([`super::known_bits`]) knows a subset of the pin's opcode list; a fold

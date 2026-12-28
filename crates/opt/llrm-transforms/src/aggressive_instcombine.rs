@@ -1803,8 +1803,9 @@ fn match_and_or_chain(
 /// `and (or (lshr X, C), ...), 1` is `(X & mask) != 0`, and the `and` chain
 /// is `(X & mask) == mask`.
 ///
-/// DEVIATE 47: integers of up to 128 bits; no vectors. Owner: w2. Exit:
-/// 2026-11-21.
+/// The pin masks with an `APInt` of any width and also takes vectors. MIR
+/// integer constants are `u128` and it has no vector form here, so a wider
+/// integer is left alone; no cost.
 fn fold_any_or_all_bits_set(
     context: &mut llrm_mir::context::Context,
     layout: &DataLayout,

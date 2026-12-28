@@ -27,9 +27,9 @@
 //! that needs it (B1), in the position the constructor sets it. Arms for
 //! SSE, AVX, MMX, vectors, `f16`/`f128` and `is64Bit` are N/A.
 //!
-//! DEVIATE SD32: the tables are keyed by [`MVT`]; `Far` has no entry and is
-//! always expanded by the type legalizer. Reason: SD2. Exit: none. Owner
-//! sdag-b. Review 2026-11-13.
+//! SD32 (structural, no cost): the tables are keyed by [`MVT`]; `Far` has no
+//! entry and is always expanded by the type legalizer, because the pin has no
+//! far pointer (SD2).
 //!
 //! # See also
 //! LLVM's `initActions`
@@ -910,11 +910,12 @@ impl TargetLowering {
     /// `isMultiStoresCheaperThanBitsMerge`: the pin says so for a float and
     /// an integer half only.
     ///
-    /// DEVIATE SD240: a target with the far pointer (m16) says so for two
-    /// integer halves too. A far pointer or a `long` stored from its two
-    /// words is two word stores, where merging them took `shl; movzx; add`
-    /// (corpus -Os: 131 stack arguments built so). Owner w10. Exit: none
-    /// while the DAG keeps `BUILD_PAIR`. Review 2026-12-10.
+    /// DEVIATE SD240 (owner x86-m16, exit 2027-03-13, re-measure by
+    /// 2027-01-14, cost +440 B Os m16; row SD240): a target with the far
+    /// pointer (m16) says so for two integer halves too. A far pointer or a
+    /// `long` stored from its two words is two word stores, where merging
+    /// them took `shl; movzx; add`. Measured 2026-12-28 at 3666dde7a6, off
+    /// minus on. Stays while the DAG keeps `BUILD_PAIR`.
     pub fn is_multi_stores_cheaper_than_bits_merge(
         &self,
         lo: EVT,
@@ -1385,13 +1386,9 @@ impl TargetLowering {
     /// m16: the same constructor calls over the 386 register file, with `i16`
     /// pointers and the far pointer's type action.
     ///
-    /// DEVIATE SD307: the pin has no 16-bit model, so this table is the 32-bit
-    /// one, kept to what the old m16 selector covers (`tests/m16_coverage.rs`
-    /// lists the functions that must stay selectable), not derived from the
-    /// pin. Owner sdag-c. Exit: the m16 shadow against the old selector
-    /// matches (11-20); the table is then checked against the old selector's
-    /// output until the old selector is deleted at the switch. Review
-    /// 2026-12-10.
+    /// SD307 (structural, no cost): the pin has no 16-bit x86, so this table
+    /// is the 32-bit one with `i16` pointers, not derived from a pin table;
+    /// `tests/m16_coverage.rs` lists the functions that must stay selectable.
     pub fn x86_16(
         features: Features,
         ptr: MVT,
@@ -1795,9 +1792,9 @@ impl TargetLowering {
         // conversions the x87 does itself.
         t.set_ops(&[StrictFpExtend], &[MVT::F64, MVT::F80], Legal);
         t.set_ops(&[StrictFAdd, StrictFSub, StrictFMul, StrictFDiv, StrictFpRound, StrictFSqrt], &FLOATS, Legal);
-        // DEVIATE CFP3: `rint` is `frndint`, as the plain one is (SD214); the
-        // pin expands both to `rint`. Exit: none. Owner w9-tests. Review
-        // 2026-11-27.
+        // DEVIATE CFP3 (owner x87, exit 2027-01-31): `rint` is `frndint`, as
+        // the plain one is (SD214); the pin expands both to a `rint` call.
+        // Open: a target with a libm would take the call.
         t.set_ops(&[StrictFRint], &FLOATS, Legal);
         // L802..L804, L847: no FMA instruction (no FMA3 feature here)
         t.set_ops(&[FMA], &FLOATS, Expand);
