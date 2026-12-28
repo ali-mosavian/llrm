@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/combine_bitcast.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/combine_bitcast.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/combine_bitcast.rs sha256:bcd2ca87f541d15fb259c359305a6300b859fe6dc88170f64207bc5387a76278 -->
+<!-- src: crates/opt/llrm-transforms/src/combine_bitcast.rs sha256:8c6017cfc9cdeffdd796436d6a6e427385d987676f137ec39c105da6cc6bcf4a -->
 
 # combine_bitcast
 
@@ -23,10 +23,14 @@ the cast's type where that drops a bitcast or casts a constant.
 `foldCopySignIdioms` (:3407): `bitcast (or (and (bitcast X), signmask), Y)`
 with `Y` known not negative is `copysign (bitcast Y), X`.
 
-DEVIATE BITCAST-STEPS (owner midend, exit 2027-01-31): the rest of
-`visitBitCast` before `commonCastTransforms` is not translated:
-`foldBitCastBitwiseLogic` and the vector steps (`canonicalizeBitCastExtElt`,
-the shuffle and `insertelement` folds).
+`foldBitCastBitwiseLogic` (:3089): the pin restricts it to vectors; a
+bitcast of a one-use vector `and`, `or` or `xor` is the operation in the
+cast's type where that drops a bitcast.
+
+Not translated: the lane steps before `optimizeBitCastFromPhi`
+(`optimizeVectorResizeWithIntegerBitCasts`,
+`optimizeIntegerToVectorInsertions`, the one-element and `insertelement`
+folds, the shuffle folds) and `canonicalizeBitCastExtElt`.
 
 ## Example
 ```text

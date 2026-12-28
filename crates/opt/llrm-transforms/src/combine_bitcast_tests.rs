@@ -233,3 +233,72 @@ join:
     );
     assert!(out.contains("phi i32"), "{out}");
 }
+
+/// `bitcast (and (bitcast X to <4 x i32>), Y) to <2 x i64>` kept both casts;
+/// the pin logic-operates in the cast's type, one cast on `Y`.
+#[test]
+fn a_vector_bitcast_of_logic_on_a_cast_of_the_target_type_drops_a_cast() {
+    let out = combined(
+        "define <2 x i64> @f(<2 x i64> %x, <4 x i32> %y) {
+b0:
+  %a = bitcast <2 x i64> %x to <4 x i32>
+  %m = and <4 x i32> %a, %y
+  %r = bitcast <4 x i32> %m to <2 x i64>
+  ret <2 x i64> %r
+}
+",
+    );
+    assert!(out.contains("%0 = bitcast <4 x i32> %y to <2 x i64>"), "{out}");
+    assert!(out.contains("= and <2 x i64> %x, %0"), "{out}");
+}
+
+/// A vector `xor` with a constant is cast before the `xor`.
+#[test]
+fn a_vector_bitcast_of_logic_with_a_constant_casts_the_operand_first() {
+    let out = combined(
+        "define <2 x i64> @f(<4 x i32> %x) {
+b0:
+  %m = xor <4 x i32> %x, <i32 -2147483648, i32 0, i32 -2147483648, i32 0>
+  %r = bitcast <4 x i32> %m to <2 x i64>
+  ret <2 x i64> %r
+}
+",
+    );
+    assert!(out.contains("%0 = bitcast <4 x i32> %x to <2 x i64>"), "{out}");
+    assert!(out.contains("xor <2 x i64> %0,"), "{out}");
+}
+
+/// A scalar bitcast of logic is left: the pin restricts the fold to vectors.
+#[test]
+fn a_scalar_bitcast_of_logic_is_left() {
+    let out = combined(
+        "define i64 @f(double %x, i64 %y) {
+b0:
+  %a = bitcast double %x to i64
+  %m = and i64 %a, %y
+  ret i64 %m
+}
+",
+    );
+    assert!(out.contains("%a = bitcast double %x to i64"), "{out}");
+}
+
+/// A floating-point vector from the `and` of an FP-origin and an
+/// integer-origin cast: the `and` is made in the integer operand's type.
+#[test]
+fn a_float_vector_bitcast_of_logic_of_two_casts_is_done_in_the_integer_type() {
+    let out = combined(
+        "define <2 x double> @f(<2 x double> %x, <4 x i32> %y) {
+b0:
+  %a = bitcast <2 x double> %x to <2 x i64>
+  %b = bitcast <4 x i32> %y to <2 x i64>
+  %m = and <2 x i64> %a, %b
+  %r = bitcast <2 x i64> %m to <2 x double>
+  ret <2 x double> %r
+}
+",
+    );
+    assert!(out.contains("= and <4 x i32> %"), "{out}");
+    assert!(out.contains("to <2 x double>"), "{out}");
+    assert!(!out.contains("and <2 x i64>"), "{out}");
+}

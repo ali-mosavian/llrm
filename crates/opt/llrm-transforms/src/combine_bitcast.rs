@@ -18,10 +18,14 @@
 //! `foldCopySignIdioms` (:3407): `bitcast (or (and (bitcast X), signmask), Y)`
 //! with `Y` known not negative is `copysign (bitcast Y), X`.
 //!
-//! DEVIATE BITCAST-STEPS (owner midend, exit 2027-01-31): the rest of
-//! `visitBitCast` before `commonCastTransforms` is not translated:
-//! `foldBitCastBitwiseLogic` and the vector steps (`canonicalizeBitCastExtElt`,
-//! the shuffle and `insertelement` folds).
+//! `foldBitCastBitwiseLogic` (:3089): the pin restricts it to vectors; a
+//! bitcast of a one-use vector `and`, `or` or `xor` is the operation in the
+//! cast's type where that drops a bitcast.
+//!
+//! Not translated: the lane steps before `optimizeBitCastFromPhi`
+//! (`optimizeVectorResizeWithIntegerBitCasts`,
+//! `optimizeIntegerToVectorInsertions`, the one-element and `insertelement`
+//! folds, the shuffle folds) and `canonicalizeBitCastExtElt`.
 //!
 //! # Example
 //! ```text
@@ -57,6 +61,9 @@ pub fn visit_bitcast(
     if let Some(phi) = c.definition(src).filter(|&def| c.function.instruction(def).opcode == Opcode::Phi)
         && let Some(found) = optimize_bit_cast_from_phi(c, inst, phi)
     {
+        return found;
+    }
+    if let Some(found) = fold_bit_cast_bitwise_logic(c, inst) {
         return found;
     }
     if let Some(found) = fold_bit_cast_select(c, inst) {
@@ -289,11 +296,10 @@ fn lanes(
     }
 }
 
-/// `m_OneUse(m_BitCast(m_SpecificType(ty, X)))` with `!isa<Constant>(X)`: `X`.
-fn one_use_bitcast_from(
+/// `m_OneUse(m_BitCast(m_Value(X)))`: `X`.
+fn one_use_bitcast(
     c: &Combiner,
     v: Operand,
-    ty: TypeId,
 ) -> Option<Operand> {
     if !c.has_one_use(v) {
         return None;
@@ -301,8 +307,92 @@ fn one_use_bitcast_from(
     let def = c.definition(v)?;
     let instruction = c.function.instruction(def);
     let [x] = instruction.operands[..] else { return None };
-    (instruction.opcode == Opcode::Cast(CastOp::BitCast) && c.type_of(x) == ty && !matches!(x, Operand::Constant(_)))
-        .then_some(x)
+    (instruction.opcode == Opcode::Cast(CastOp::BitCast)).then_some(x)
+}
+
+/// `m_OneUse(m_BitCast(m_SpecificType(ty, X)))` with `!isa<Constant>(X)`: `X`.
+fn one_use_bitcast_from(
+    c: &Combiner,
+    v: Operand,
+    ty: TypeId,
+) -> Option<Operand> {
+    one_use_bitcast(c, v).filter(|&x| c.type_of(x) == ty && !matches!(x, Operand::Constant(_)))
+}
+
+// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/InstCombine/InstCombineCasts.cpp#L3089
+/// `foldBitCastBitwiseLogic`: the type of a vector bitwise operation changed
+/// where that removes a bitcast.
+fn fold_bit_cast_bitwise_logic(
+    c: &mut Combiner,
+    inst: InstId,
+) -> Option<Visit> {
+    let dest_ty = c.function.instruction(inst).ty;
+    let source = c.function.instruction(inst).operands[0];
+    if !c.has_one_use(source) {
+        return None;
+    }
+    let operation = c.definition(source)?;
+    let Opcode::Binary(op @ (BinaryOp::And | BinaryOp::Or | BinaryOp::Xor)) = c.function.instruction(operation).opcode
+    else {
+        return None;
+    };
+    // This transform is restricted to vector types to avoid backend problems
+    // caused by creating potentially illegal operations.
+    let [lhs, rhs] = c.function.instruction(operation).operands[..] else { return None };
+    if lanes(c, dest_ty).is_none() || lanes(c, c.type_of(source)).is_none() {
+        return None;
+    }
+    let scalar = |c: &Combiner, ty: TypeId| match c.context.types.get(ty) {
+        Type::Vector { element, .. } => *element,
+        _ => ty,
+    };
+    let is_fp = |c: &Combiner, ty: TypeId| matches!(c.context.types.get(scalar(c, ty)), Type::Float(_));
+    let is_int = |c: &Combiner, ty: TypeId| matches!(c.context.types.get(scalar(c, ty)), Type::Int(_));
+    if is_fp(c, dest_ty) {
+        // bitcast(logic(bitcast(X), bitcast(Y))) -> bitcast'(logic(bitcast'(X),
+        // Y))
+        let (x, y) = (one_use_bitcast(c, lhs)?, one_use_bitcast(c, rhs)?);
+        let (x_ty, y_ty) = (c.type_of(x), c.type_of(y));
+        if is_fp(c, x_ty) && is_int(c, y_ty) {
+            let casted = c.create_cast(inst, CastOp::BitCast, lhs, y_ty, Flags::default());
+            let new = c.create_binop(inst, op, casted, y, Flags::default());
+            return Some(Visit::Replace(c.create_bit_or_pointer_cast(inst, new, dest_ty)));
+        }
+        if is_int(c, x_ty) && is_fp(c, y_ty) {
+            let casted = c.create_cast(inst, CastOp::BitCast, rhs, x_ty, Flags::default());
+            let new = c.create_binop(inst, op, casted, x, Flags::default());
+            return Some(Visit::Replace(c.create_bit_or_pointer_cast(inst, new, dest_ty)));
+        }
+        return None;
+    }
+    if !is_int(c, dest_ty) {
+        return None;
+    }
+    if let Some(x) = one_use_bitcast_from(c, lhs, dest_ty) {
+        // bitcast(logic(bitcast(X), Y)) --> logic'(X, bitcast(Y))
+        let casted = c.create_cast(inst, CastOp::BitCast, rhs, dest_ty, Flags::default());
+        return Some(c.replace_with_new(inst, Opcode::Binary(op), dest_ty, vec![x, casted], Flags::default()));
+    }
+    if let Some(x) = one_use_bitcast_from(c, rhs, dest_ty) {
+        // bitcast(logic(Y, bitcast(X))) --> logic'(bitcast(Y), X)
+        let casted = c.create_cast(inst, CastOp::BitCast, lhs, dest_ty, Flags::default());
+        return Some(c.replace_with_new(inst, Opcode::Binary(op), dest_ty, vec![casted, x], Flags::default()));
+    }
+    // Canonicalize vector bitcasts to come before vector bitwise logic with a
+    // constant. This eases recognition of special constants for later ops.
+    if matches!(rhs, Operand::Constant(_)) {
+        // bitcast (logic X, C) --> logic (bitcast X, C')
+        let casted = c.create_cast(inst, CastOp::BitCast, lhs, dest_ty, Flags::default());
+        let casted_constant = c.create_cast(inst, CastOp::BitCast, rhs, dest_ty, Flags::default());
+        return Some(c.replace_with_new(
+            inst,
+            Opcode::Binary(op),
+            dest_ty,
+            vec![casted, casted_constant],
+            Flags::default(),
+        ));
+    }
+    None
 }
 
 // https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/InstCombine/InstCombineCasts.cpp#L3163

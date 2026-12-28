@@ -301,7 +301,11 @@ impl Combiner<'_> {
             return v;
         }
         let types = &self.context.types;
-        let op = match (types.get(from), types.get(ty)) {
+        let scalar = |ty| match types.get(ty) {
+            Type::Vector { element, .. } => types.get(*element),
+            other => other,
+        };
+        let op = match (scalar(from), scalar(ty)) {
             (Type::Pointer(_), Type::Int(_)) => CastOp::PtrToInt,
             (Type::Int(_), Type::Pointer(_)) => CastOp::IntToPtr,
             _ => CastOp::BitCast,
