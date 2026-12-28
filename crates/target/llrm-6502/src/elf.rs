@@ -452,6 +452,7 @@ pub fn object(
             size: if public { end - offset } else { 0 },
             group: None,
             visibility: Default::default(),
+            retain: false,
         });
     }
     let defined: HashMap<String, (usize, usize)> =
@@ -485,6 +486,7 @@ pub fn object(
                             size: 0,
                             group: None,
                             visibility: Default::default(),
+                            retain: false,
                         });
                         symbols.len() - 1
                     },
@@ -494,7 +496,6 @@ pub fn object(
         }
         out_sections.push(Section {
             title: Default::default(),
-            retain: false,
             name: part.name.clone(),
             role: part.role,
             near: true,

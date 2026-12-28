@@ -1255,11 +1255,20 @@ mod tests {
 
 /// Whether the entry block delivers `value`, or copies it out of a value it
 /// delivers: a fixed delivery is split as instruction selection's live-in
-/// `COPY` (`FixedCopies`), and the copy is the parameter the body reads.
+/// `COPY` (`FixedCopies`), and the copy is the parameter the body reads. A
+/// value the body defines again (a loop's carrier, which starts as the
+/// parameter) is the parameter only at the entry: its copies below stay
+/// joinable.
 fn is_parameter(
     lis: &LiveIntervals,
     value: u32,
 ) -> bool {
+    let defs = lis.operands(value).iter().filter(|operand| operand.is_def);
+    if defs.clone().any(|operand| {
+        lis.indexes.get_mbb_from_index(&lis.indexes.get_instruction_index(operand.instr)) != lis.cfg.entry
+    }) {
+        return false;
+    }
     let delivered =
         |value: u32| entry_defs(lis, value).any(|one| one.delivers.iter().any(|(held, _)| held.value == value));
     delivered(value)

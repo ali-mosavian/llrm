@@ -19,3 +19,21 @@ pub fn role(
         Role::Data
     }
 }
+
+/// What the globals the program put in one section are.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Contents {
+    pub constant: bool,
+    pub zero: bool,
+}
+
+impl Contents {
+    /// Those of `self` and `other`: a section that holds both kinds is
+    /// writable.
+    pub fn with(
+        self,
+        other: Self,
+    ) -> Self {
+        Contents { constant: self.constant && other.constant, zero: self.zero && other.zero }
+    }
+}
