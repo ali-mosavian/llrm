@@ -38,8 +38,7 @@
 
 use llrm_support::hash::HashMap;
 
-use crate::asm::{Asm, Flags, Index, Inst, Line, Op, Operand, Registers};
-use crate::peephole::references;
+use crate::asm::{Asm, Flags, Index, Inst, Line, Lines, Op, Operand, Registers};
 
 /// The most bytes between a branch and its target for it to be chosen.
 const REACH: usize = 100;
@@ -143,7 +142,7 @@ fn known_branch(
 /// The branch taken on `register` at `lines[at]`, where the only way there fell
 /// through a `beq` or `bne` on what it holds.
 fn tested_zero(
-    lines: &[Line],
+    lines: &Lines,
     at: usize,
     register: Registers,
 ) -> Option<Op> {
@@ -167,7 +166,7 @@ fn tested_zero(
     };
     for back in (0..at).rev() {
         match &lines[back] {
-            Line::Label(name) if references(lines, name) == 0 => {}
+            Line::Label(name) if lines.references(name) == Some(0) => {}
             Line::Inst(inst) if matches!(inst.op, Op::Beq | Op::Bne) && tests_zero_of(&lines[..back], register) => {
                 return inst.op.opposite();
             }

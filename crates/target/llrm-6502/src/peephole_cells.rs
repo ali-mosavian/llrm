@@ -37,7 +37,7 @@
 use std::collections::BTreeSet;
 
 use crate::asm::CellReads;
-use crate::asm::{Asm, Index, Inst, Line, Op, Operand, Registers};
+use crate::asm::{Asm, Index, Inst, Line, Lines, Op, Operand, Registers};
 use crate::peephole::{Exits, dead_from};
 
 fn cell_number(name: &str) -> Option<u8> {
@@ -170,7 +170,7 @@ fn straight(op: Op) -> bool {
 /// (`DeadMachineInstructionElim.cpp`, `LivePhysRegs`): a def with no use on any
 /// path out is dead.
 fn cell_dead_from(
-    lines: &[Line],
+    lines: &Lines,
     from: usize,
     cell: &str,
     reads: &CellReads,
@@ -183,7 +183,7 @@ fn cell_dead_from(
 /// `pha` is straight while a `pla` of the same function pulls it back, but an
 /// `rts` with a byte still pushed is a jump through it.
 fn dead_from_pushed(
-    lines: &[Line],
+    lines: &Lines,
     from: usize,
     cell: &str,
     reads: &CellReads,
@@ -271,7 +271,7 @@ fn dead_from_pushed(
         }
         let label = |inst: &Inst| {
             let name = inst.target()?;
-            Line::label_position(lines, name)
+            lines.label(name)
         };
         if inst.op == Op::Jmp || inst.op == Op::Bra {
             return label(inst).is_some_and(|to| dead_from_pushed(lines, to, cell, reads, seen, pushed));
@@ -542,7 +542,7 @@ fn spill_copy_once(
     let lines = &asm.lines;
     let covers = |c: &String| cell_number(c).is_some_and(|m| m == n || m + 1 == n);
     let covers_s = |c: &String| cell_number(c).zip(cell_number(s)).is_some_and(|(m, k)| m == k || m + 1 == k);
-    let position = |name: &str| Line::label_position(lines, name);
+    let position = |name: &str| lines.label(name);
     let mut reads = Vec::new();
     let mut arrivals: std::collections::BTreeMap<usize, usize> = Default::default();
     let mut seen = BTreeSet::new();
