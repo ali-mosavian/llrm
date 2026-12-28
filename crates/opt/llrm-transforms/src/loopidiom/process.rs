@@ -37,7 +37,7 @@ use llrm_mir::valuetracking::bytewise::{Byte, is_bytewise_value};
 use llrm_mir::valuetracking::nonzero::null_pointer_is_defined;
 
 use super::build::{self, Copy};
-use super::price::{Fills, Prices};
+use super::price::{Cost, Fills, Judge, Prices};
 use super::{LoopIdiomRecognize, equals, get_num_bytes, get_start_for_neg_stride};
 use crate::profit::UNKNOWN_TRIPS;
 use crate::trial;
@@ -408,9 +408,12 @@ impl LoopIdiomRecognize {
         };
         let string = run.prices.filled(run.env.layout, fills);
         if stores.kept > 0 {
-            // Under -Os the loop that stays and a fill are never fewer bytes.
-            let removed = some * filled * run.prices.clocks.store_immediate;
-            return !self.for_size && removed > string.clocks;
+            let replaced = Cost {
+                bytes: filled * run.prices.bytes.store_immediate,
+                clocks: some * filled * run.prices.clocks.store_immediate,
+            };
+            let judge = if self.for_size { Judge::Bytes } else { Judge::Clocks };
+            return judge.takes(string, replaced);
         }
         run.prices.judge.takes(string, run.prices.looped(run.context, run.env.layout, run.function, &priced, trips))
     }
