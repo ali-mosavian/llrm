@@ -19,7 +19,7 @@ use crate::abi::machine::Machine;
 use crate::backend::shadow::Selector;
 
 /// The options' usage line, for a frontend's own.
-pub const USAGE: &str = "[-O0|-O1|-O2|-O3|-Omax|-Os|-Oz|-Og] [-f[no-]PASS] [-fno-inline=NAME]... [-disable-lsr] [-f[no-]sanitize=CHECKS] [-f[no-]trapv] [-f[no-]wrapv] [-fexcess-precision=standard|fast] [-f[no-]float-store] [-m16|-m32|-m64] [-march=CPU] [-mtune=CPU] [-mabi=ABI] [-relocation-model=static|pic] [-m[no-]stack-is-data] [-mstack-alignment=N] [-m[no-]far-bss] [-m[no-]far-bss-init] [-m[no-]bss-begin] [-mcode-segment=NAME] [--isel=old|dag|shadow] [--no-midend] [--clocks-per-byte N] [--machine MACHINE] [-fstack-usage] [-Wstack-usage=N] [-fobject-format=omf|elf|macho|coff] [-f[no-]function-sections] [-g] [-o OUTPUT] [-S]";
+pub const USAGE: &str = "[-O0|-O1|-O2|-O3|-Omax|-Os|-Oz|-Og] [-f[no-]PASS] [-fno-inline=NAME]... [-disable-lsr] [-f[no-]sanitize=CHECKS] [-f[no-]trapv] [-f[no-]wrapv] [-fexcess-precision=standard|fast] [-f[no-]float-store] [-m16|-m32|-m64] [-march=CPU] [-mtune=CPU] [-mabi=ABI] [-relocation-model=static|pic] [-m[no-]stack-is-data] [-mstack-alignment=N] [-m[no-]far-bss] [-m[no-]far-bss-init] [-m[no-]bss-begin] [-mcode-segment=NAME] [--isel=old|dag|shadow] [--no-midend] [--clocks-per-byte N] [--machine MACHINE] [-fstack-usage] [-Wstack-usage=N] [-fobject-format=omf|elf|macho|coff] [-f[no-]function-sections] [-f[no-]data-sections] [-g] [-o OUTPUT] [-S]";
 
 /// An `-O` level.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -238,9 +238,9 @@ pub struct Flags {
     pub output: Option<PathBuf>,
     /// `-S`: assembly rather than an object.
     pub assembly: bool,
-    /// `-ffunction-sections`: on OMF each function is a COMDAT of its own,
-    /// which the linker drops where nothing refers to it.
-    pub function_sections: bool,
+    /// `-ffunction-sections`, `-fdata-sections`. On OMF each function is a
+    /// COMDAT, and data is not split.
+    pub own_sections: llrm_object::own::OwnSections,
     pub sanitize: Sanitize,
     /// `-fwrapv`: signed arithmetic wraps, so a front end states no no-overflow
     /// promise of it.
@@ -323,7 +323,7 @@ impl Default for Flags {
             milliclocks_per_byte: None,
             output: None,
             assembly: false,
-            function_sections: false,
+            own_sections: Default::default(),
             sanitize: Sanitize::default(),
             debug: false,
             abi: None,
@@ -364,8 +364,7 @@ impl Flags {
         match flag {
             "-o" | "--output" => self.output = Some(PathBuf::from(value("-o/--output")?)),
             "-S" => self.assembly = true,
-            "-ffunction-sections" => self.function_sections = true,
-            "-fno-function-sections" => self.function_sections = false,
+            _ if self.own_sections.take(flag) => {}
             // LLVM's `-disable-lsr` (TargetPassConfig), also
             // as `-mllvm -disable-lsr`.
             "-disable-lsr" => self.disable_lsr(),

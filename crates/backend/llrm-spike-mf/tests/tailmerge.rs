@@ -290,17 +290,23 @@ fn a_merged_tail_takes_the_frequencies_of_the_tails_merged_into_it() {
 
 /// Every question about a block's neighbours rescanned the function, so the
 /// pass was cubic in the blocks: a 4341-line function (div_constants_long at
-/// m68k) spent 45% of its 3 s in `successors`. 3000 blocks that share nothing
-/// took minutes; they take milliseconds.
+/// m68k) spent 45% of its 3 s in `successors`. The walks over the whole
+/// function are counted: more blocks that share nothing need no more of them.
+/// (The instructions of a debug build are mostly the fold's own check of its
+/// predecessors.)
 #[test]
 fn the_pass_does_not_rescan_the_function_for_each_question() {
-    let blocks: Vec<Vec<Inst>> =
-        (0..3000).map(|n| vec![work(Box::leak(format!("w{n}").into_boxed_str())), ret()]).collect();
-    let mut function = layout(blocks);
-    let start = std::time::Instant::now();
-    branch_fold::<Two>(&mut function);
-    let took = start.elapsed();
-    assert!(took.as_secs() < 5, "3000 unrelated blocks took {took:?}");
+    let walks = |count: usize| {
+        let blocks: Vec<Vec<Inst>> =
+            (0..count).map(|n| vec![work(Box::leak(format!("w{n}").into_boxed_str())), ret()]).collect();
+        let mut function = layout(blocks);
+        let before = llrm_spike_mf::tailmerge::layout_scans();
+        branch_fold::<Two>(&mut function);
+        llrm_spike_mf::tailmerge::layout_scans() - before
+    };
+    let (small, large) = (walks(50), walks(200));
+    assert!(small > 0, "premise: no question was asked");
+    assert!(large <= small, "{small} walks for 50 blocks, {large} for 200");
 }
 
 /// 60 joins; each has a predecessor that jumps and one that falls through.

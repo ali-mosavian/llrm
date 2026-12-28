@@ -8,6 +8,7 @@ fn with(code: &[u8]) -> Object {
         name: "a.c".into(),
         bits: 64,
         sections: vec![Section {
+            title: Default::default(),
             name: "A_TEXT".into(),
             role: Role::Text,
             near: true,
@@ -23,6 +24,7 @@ fn with(code: &[u8]) -> Object {
             size: code.len(),
             group: None,
             visibility: Default::default(),
+            retain: false,
         }],
         omf_groups: Vec::new(),
         omf_comdat: Vec::new(),

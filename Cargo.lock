@@ -327,6 +327,7 @@ dependencies = [
  "llrm-buildstamp",
  "llrm-driver",
  "llrm-mir",
+ "llrm-object",
  "llrm-omf",
  "llrm-sdag",
  "llrm-support",

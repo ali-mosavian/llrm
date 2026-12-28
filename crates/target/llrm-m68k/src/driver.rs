@@ -714,7 +714,7 @@ fn function_items(
     } else {
         near
     };
-    crate::fallthrough::drop_jumps_to_next(&mut functions);
+    crate::fallthrough::drop_jumps_to_next(&mut functions, &places(module));
     Ok(functions)
 }
 
@@ -770,8 +770,14 @@ pub fn assembly_flagged(
     let optimized = lowered(text, cpu, level, dump, policy, backend)?;
     let module = &optimized.module;
     let backend = Options { code_model: model_of(module, model)?, ..backend };
+    let places = places(module);
     let mut out = String::new();
     for (name, items) in function_items(module, cpu, backend, optimized.kept.as_ref(), &optimized.memo)? {
+        let place = places.function(&name);
+        let elsewhere = place.title != llrm_object::Title::Role;
+        if elsewhere {
+            out.push_str(&format!("\t.section\t{}\n", crate::data::section(llrm_object::Role::Text, &place)));
+        }
         let global = module.global(module.named(&name).ok_or("a function with no global")?);
         match llrm_mir::image::Export::of(global.linkage) {
             llrm_mir::image::Export::Public => out.push_str(&format!("\t.globl\t{name}\n")),
@@ -779,11 +785,19 @@ pub fn assembly_flagged(
             llrm_mir::image::Export::Local => {}
         }
         out.push_str(&crate::compile::printed(items, backend.debug).map_err(|why| format!("@{name}: {why}"))?);
+        if elsewhere {
+            out.push_str("\t.text\n");
+        }
     }
     let layout =
         llrm_mir::datalayout::DataLayout::parse(module.datalayout.as_deref().ok_or("a module with no datalayout")?)?;
-    out.push_str(&crate::data::assembly(module, &layout)?);
+    out.push_str(&crate::data::assembly(module, &layout, &places)?);
     Ok(out)
+}
+
+/// Where each definition of `module` goes.
+fn places(module: &Module) -> llrm_object::own::Places {
+    llrm_codegen::backend::globals::places(module, Default::default(), &crate::data::symbol)
 }
 
 /// `model` with [`CodeModel::Auto`] settled by the bytes of globals `module`
@@ -863,6 +877,7 @@ pub fn object_flagged(
     )?;
     let data_bytes = variables.iter().map(|one| one.bytes.len()).sum();
     let variables = crate::data::with_constructors(variables)?;
+    let places = places(&module);
     let build_with = |settled: CodeModel, measure: bool| -> Result<llrm_object::Object, String> {
         let backend = Options { code_model: settled, measure, ..backend };
         let mut items = Vec::new();
@@ -872,7 +887,7 @@ pub fn object_flagged(
             exports.insert(function_name, llrm_mir::image::Export::of(global.linkage));
             items.extend(one);
         }
-        crate::elf::object_with_branches(name, &items, &exports, &variables, long_branches)
+        crate::elf::object_placed(name, &items, &exports, &variables, &places, long_branches)
     };
     let build = |settled: CodeModel| build_with(settled, false);
     let mut settled = model.resolved(data_bytes);
@@ -944,9 +959,14 @@ fn pulls_runtime(
         )
 }
 
-/// The bytes of `.text` of `object`.
+/// The bytes of code of `object`.
 fn text_bytes(object: &llrm_object::Object) -> usize {
-    object.sections.iter().filter(|section| section.name == ".text").map(|section| section.image.len()).sum()
+    object
+        .sections
+        .iter()
+        .filter(|section| section.role == llrm_object::Role::Text)
+        .map(|section| section.image.len())
+        .sum()
 }
 
 /// The compare routines of the platform's C library, by their IR names:

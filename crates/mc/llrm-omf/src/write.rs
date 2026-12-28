@@ -930,6 +930,7 @@ mod tests {
             size: 0,
             group: None,
             visibility: Default::default(),
+            retain: false,
         }
     }
 
@@ -939,7 +940,16 @@ mod tests {
         relocs: Vec<Reloc>,
     ) -> Section {
         let spans = vec![[0, image.len()]];
-        Section { name: name.into(), role: Role::Text, near: true, align: 1, image, spans, relocs }
+        Section {
+            title: Default::default(),
+            name: name.into(),
+            role: Role::Text,
+            near: true,
+            align: 1,
+            image,
+            spans,
+            relocs,
+        }
     }
 
     fn object(
@@ -972,6 +982,7 @@ mod tests {
                 size: 0,
                 group: None,
                 visibility: Default::default(),
+                retain: false,
             }],
         );
         made.omf_comdat = vec![0];

@@ -670,6 +670,7 @@ fn written_basic_inner(
                     size: header_size,
                     group: None,
                     visibility: Default::default(),
+                    retain: false,
                 },
             );
         return objbuild::serialized(objects, &object, format).map_err(|error| error.to_string());
@@ -1269,6 +1270,8 @@ pub fn assembled(
         requests: object.requests.clone(),
         far_bss: BTreeSet::new(),
         weak: BTreeSet::new(),
+        named: Default::default(),
+        retained: Default::default(),
         code_segments: Default::default(),
         code_data: Default::default(),
         comdats: Default::default(),

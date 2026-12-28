@@ -215,3 +215,27 @@ fn a_dag_path_at_o2_names_the_variable_dbg_value_places() {
     let names = variables(&described(text, level)).into_iter().map(|(name, _)| name).collect::<Vec<_>>();
     assert_eq!(names, ["composite"], "{names:?}");
 }
+
+/// The line table and the functions' ranges named section 0 whatever section
+/// the code is in: with `-ffunction-sections` every row was the empty
+/// `.text`'s.
+#[test]
+fn the_debug_information_follows_a_function_to_its_own_section() {
+    let own = llrm_object::own::OwnSections { functions: true, data: false };
+    let emit = driver::Emit { debug: true, own };
+    let text = include_str!("data/debug_o0.ll");
+    let made = driver::object_with(text, Platform::Linux, "t", Level::O0, emit).expect("lowers");
+    let info = made.debug.expect("debug information");
+    for function in &info.functions {
+        let llrm_object::Definition::Defined { section, offset } = made.object.symbols[function.symbol].definition
+        else {
+            panic!("{} is not defined", function.name);
+        };
+        let own = llrm_object::Title::Definition(made.object.symbols[function.symbol].name.clone());
+        assert_eq!(made.object.sections[section].title, own);
+        assert_eq!((function.ranges[0].section, function.ranges[0].offset), (section, offset), "{}", function.name);
+        assert!(info.lines.iter().any(|row| (row.section, row.offset) == (section, offset)), "{}", function.name);
+        assert!(info.code.iter().any(|range| range.section == section), "{}", function.name);
+    }
+    assert!(!info.functions.is_empty(), "premise: a function described");
+}

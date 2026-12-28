@@ -250,6 +250,7 @@ mod mul_synth;
 mod mul_trial;
 mod mul_trial_routine;
 mod mulo_68000;
+mod named_sections;
 mod narrow;
 mod narrow_add_count;
 mod narrow_add_rewrite;
