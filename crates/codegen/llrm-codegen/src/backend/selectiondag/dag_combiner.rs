@@ -303,7 +303,7 @@ pub trait CombineHooks {
     /// `TargetLowering::isLegalAddressingMode` of a base register and `offset`
     /// for an access of `bytes`: what
     /// `reassociationCanBreakAddressingModePattern` asks. DEVIATE SD210 (owner
-    /// w9, exit 2027-01-31): the default is x86's, a signed 32-bit
+    /// x86, exit 2027-01-31): the default is x86's, a signed 32-bit
     /// displacement (`X86::isOffsetSuitableForCodeModel`, small model), not
     /// the base class's 16 bits; a target with another reach states it.
     fn is_legal_address_offset(
