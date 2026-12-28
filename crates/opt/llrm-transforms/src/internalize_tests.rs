@@ -38,7 +38,7 @@ fn swept(dce: bool) -> String {
     manager.verify_each = true;
     manager.add_program(Internalize::new(["main".to_owned()]));
     if dce {
-        manager.add_program(GlobalDce);
+        manager.add_program(GlobalDce::Remove);
     }
     manager.run(&mut program).unwrap();
     printed(&program.modules[0])
@@ -87,7 +87,7 @@ fn test_a_definition_named_like_a_preserved_libcall_stays_external() {
     .unwrap();
     let mut manager = PassManager::default();
     manager.add_program(Internalize::new(["main".to_owned(), "rint".to_owned()]));
-    manager.add_program(GlobalDce);
+    manager.add_program(GlobalDce::Remove);
     manager.run(&mut program).unwrap();
     let text = printed(&program.modules[0]);
     assert!(text.contains("define double @rint("), "{text}");
