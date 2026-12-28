@@ -6,10 +6,11 @@
 //! label may be entered from outside (an event, a RESUME), so what it reaches
 //! is not dominated by the entry's blocks.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 use llrm_mir::blocklist::BlockList;
 use llrm_mir::cycleinfo::{CycleInfo, FlowGraph};
+use llrm_mir::dense::IdSet;
 use llrm_mir::domtree::{DomGraph, DomTree};
 use llrm_mir::module::BlockId;
 
@@ -38,7 +39,7 @@ impl Cfg {
             .iter()
             .map(|(_, targets)| targets.iter().filter_map(|target| numbers.get(target).copied()).collect())
             .collect();
-        let entered: HashSet<BlockId> = successors.iter().flatten().copied().collect();
+        let entered: IdSet<BlockId> = successors.iter().flatten().copied().collect();
         successors.push((0..root.0).map(BlockId).filter(|one| one.0 == 0 || !entered.contains(one)).collect());
         let mut predecessors = vec![Vec::new(); successors.len()];
         for (from, to) in successors.iter().enumerate() {
@@ -79,8 +80,8 @@ impl Cfg {
         &self,
         latch: BlockId,
         header: BlockId,
-    ) -> HashSet<BlockId> {
-        let mut seen = HashSet::from([header]);
+    ) -> IdSet<BlockId> {
+        let mut seen = IdSet::from_iter([header]);
         let mut work = vec![latch];
         while let Some(block) = work.pop() {
             if seen.insert(block) {
@@ -92,7 +93,7 @@ impl Cfg {
 
     /// The blocks a path leads from back to them, and those no path from the
     /// root reaches: each is on a cycle nothing enters, or after one.
-    pub(super) fn repeated(&self) -> HashSet<BlockId> {
+    pub(super) fn repeated(&self) -> IdSet<BlockId> {
         let (cycles, tree) = (CycleInfo::compute(self), self.dominators());
         self.nodes
             .iter()
@@ -141,8 +142,8 @@ mod tests {
         cfg: &Cfg,
         from: &[BlockId],
         without: Option<BlockId>,
-    ) -> HashSet<BlockId> {
-        let (mut seen, mut work) = (HashSet::new(), from.to_vec());
+    ) -> IdSet<BlockId> {
+        let (mut seen, mut work) = (IdSet::new(), from.to_vec());
         while let Some(block) = work.pop() {
             if Some(block) != without && seen.insert(block) {
                 work.extend(&cfg.successors[block.0 as usize]);
@@ -172,18 +173,18 @@ mod tests {
             let (root, tree, repeated) = (cfg.nodes[0], cfg.dominators(), cfg.repeated());
             let live = met(&cfg, &[root], None);
             outside += usize::from(met(&cfg, &[cfg.number(1)], None).len() + 1 < live.len());
-            for &block in &live {
+            for block in live.iter() {
                 let after = met(&cfg, &cfg.successors[block.0 as usize], None);
                 assert_eq!(repeated.contains(&block), after.contains(&block), "{block:?} of {:?}", cfg.successors);
                 let past = met(&cfg, &[root], Some(block));
-                for &other in &live {
+                for other in live.iter() {
                     let every = !past.contains(&other);
                     assert_eq!(tree.dominates(block, other), every, "{block:?}, {other:?} of {:?}", cfg.successors);
                 }
             }
             for (latch, header) in cfg.back_edges(&tree) {
                 let inside = cfg.natural_loop(latch, header);
-                for &block in &live {
+                for block in live.iter() {
                     let reaches = block == header || met(&cfg, &[block], Some(header)).contains(&latch);
                     assert_eq!(inside.contains(&block), reaches, "{latch:?}, {header:?} of {:?}", cfg.successors);
                 }
