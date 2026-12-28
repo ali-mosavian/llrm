@@ -3,11 +3,15 @@
 //! types: see [`Machine`]. `llrm-x86`'s `mc::coff32` and `mc::coff64` are the
 //! machines.
 
+use std::borrow::Cow;
+
 use llrm_object::{Binding, Definition, Object, Reloc, Role, Section, Target, Unsupported, assembler::AsmBackend};
 
 const SCN_CNT_CODE: u32 = 0x20;
 const SCN_CNT_INITIALIZED_DATA: u32 = 0x40;
 const SCN_CNT_UNINITIALIZED_DATA: u32 = 0x80;
+const SCN_LNK_INFO: u32 = 0x0000_0200;
+const SCN_LNK_REMOVE: u32 = 0x0000_0800;
 const SCN_LNK_COMDAT: u32 = 0x0000_1000;
 const SCN_LNK_NRELOC_OVFL: u32 = 0x0100_0000;
 const SCN_MEM_DISCARDABLE: u32 = 0x0200_0000;
@@ -152,6 +156,7 @@ fn spelling(
     }
     let (base, flags) = match section.role {
         Role::Text => (".text", SCN_CNT_CODE | SCN_MEM_EXECUTE | SCN_MEM_READ),
+        Role::ROData if section.name == DIRECTIVES => (DIRECTIVES, SCN_LNK_INFO | SCN_LNK_REMOVE),
         // x64 unwind data keeps its name: the linker finds `.pdata` by it.
         Role::ROData if unwind_data(section) => (section.name.as_str(), SCN_CNT_INITIALIZED_DATA | SCN_MEM_READ),
         Role::ROData => (".rdata", SCN_CNT_INITIALIZED_DATA | SCN_MEM_READ),
@@ -179,6 +184,40 @@ fn spelling(
         base.to_owned()
     };
     Ok((name, flags | align | if comdat { SCN_LNK_COMDAT } else { 0 }))
+}
+
+/// The section of options to the linker.
+const DIRECTIVES: &str = ".drectve";
+
+/// `object` and, where the linker must keep a symbol nothing refers to, the
+/// options that say so (`emitLinkerFlagsForUsedCOFF`). A local one has no name
+/// the linker could be told.
+fn with_directives(object: &Object) -> Cow<'_, Object> {
+    let bare = |byte: u8| byte.is_ascii_alphanumeric() || b"_@#".contains(&byte);
+    let kept = object.symbols.iter().filter(|one| one.retain && one.binding != Binding::Local);
+    let options: String = kept
+        .map(|one| if one.name.bytes().all(bare) { one.name.clone() } else { format!("\"{}\"", one.name) })
+        .map(|name| format!(" /INCLUDE:{name}"))
+        .collect();
+    if options.is_empty() {
+        return Cow::Borrowed(object);
+    }
+    let mut object = object.clone();
+    object
+        .sections
+        .push(
+            Section {
+                name: DIRECTIVES.to_owned(),
+                title: Default::default(),
+                role: Role::ROData,
+                near: true,
+                align: 1,
+                image: options.into_bytes(),
+                spans: Vec::new(),
+                relocs: Vec::new(),
+            },
+        );
+    Cow::Owned(object)
 }
 
 /// x64 unwind data (`.pdata`, `.xdata`), which the linker finds by name.
@@ -221,6 +260,7 @@ pub fn write<M: Machine>(object: &Object) -> Result<Vec<u8>, Unsupported> {
     if !object.omf_groups.is_empty() {
         return Err(unsupported("a group of segments is OMF's"));
     }
+    let object = &*with_directives(object);
     if object.sections.len() > i16::MAX as usize {
         return Err(unsupported("COFF numbers its sections in 15 bits"));
     }

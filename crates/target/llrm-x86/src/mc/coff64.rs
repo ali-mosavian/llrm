@@ -58,7 +58,7 @@ mod tests {
     use std::process::Command;
 
     use llrm_debug::DebugObjectTarget;
-    use llrm_object::{Binding, Definition, Fix, Reloc, Role, Section, Symbol, Target};
+    use llrm_object::{Binding, Comdat, Definition, Fix, Reloc, Role, Section, Selection, Symbol, Target};
 
     use super::*;
 
@@ -207,6 +207,61 @@ mod tests {
             "{}",
             String::from_utf8_lossy(&said.stdout)
         );
+    }
+
+    /// What `llvm.used` names was dropped by the linker's `/opt:ref`, its
+    /// default: nothing in the object told it. The options are the bytes the
+    /// pin writes.
+    #[test]
+    fn a_kept_symbol_is_an_option_to_the_linker() {
+        let kept = |name: &str, binding| Symbol { retain: true, binding, ..defined(name, 0) };
+        let named = vec![
+            kept("odd name", Binding::Public),
+            kept("kept_words", Binding::Public),
+            kept("hidden_one", Binding::Local),
+            defined("plain", 0),
+        ];
+        let bytes = write(&object(vec![text(vec![0xC3], vec![])], named)).unwrap();
+        let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        assert_eq!(u16::from_le_bytes([bytes[2], bytes[3]]), 2, "sections");
+        let (size, raw) = (word(60 + 16) as usize, word(60 + 20) as usize);
+        assert_eq!((&bytes[60..68], word(60 + 36)), (&b".drectve"[..], 0x0010_0A00));
+        assert_eq!(&bytes[raw..raw + size], b" /INCLUDE:\"odd name\" /INCLUDE:kept_words");
+        let none = write(&object(vec![text(vec![0xC3], vec![])], vec![defined("plain", 0)])).unwrap();
+        assert_eq!(u16::from_le_bytes([none[2], none[3]]), 1, "sections");
+    }
+
+    /// Two functions nothing refers to, each a COMDAT: lld-link keeps the one
+    /// `llvm.used` names.
+    #[test]
+    fn lld_link_keeps_a_kept_function_and_drops_the_other() {
+        let link = which("lld-link").expect("lld-link");
+        let place = |name: &str, section, retain| Symbol {
+            definition: Definition::Defined { section, offset: 0 },
+            retain,
+            ..defined(name, 0)
+        };
+        let made = Object {
+            comdats: [1, 2].map(|section| Comdat { section, selection: Selection::Any, associated: None }).to_vec(),
+            ..object(
+                vec![text(vec![0xC3], vec![]), text(vec![0x90, 0xC3], vec![]), text(vec![0xCC, 0xC3], vec![])],
+                vec![place("start", 0, false), place("kept", 1, true), place("dropped", 2, false)],
+            )
+        };
+        let scratch = tempfile::tempdir().unwrap();
+        let (obj, map) = (scratch.path().join("a.obj"), scratch.path().join("a.map"));
+        std::fs::write(&obj, write(&made).unwrap()).unwrap();
+        let linked = Command::new(link)
+            .args(["/machine:x64", "/subsystem:console", "/entry:start", "/nodefaultlib", "/opt:ref"])
+            .arg(format!("/out:{}", scratch.path().join("a.exe").display()))
+            .arg(format!("/map:{}", map.display()))
+            .arg(&obj)
+            .output()
+            .unwrap();
+        assert!(linked.status.success(), "{}", String::from_utf8_lossy(&linked.stderr));
+        let map = std::fs::read_to_string(map).unwrap();
+        let has = |name: &str| map.split_whitespace().any(|word| word == name);
+        assert_eq!((has("start"), has("kept"), has("dropped")), (true, true, false), "{map}");
     }
 
     /// An x86-64 object's C13 names the AMD64 machine and an 8-byte pointer,

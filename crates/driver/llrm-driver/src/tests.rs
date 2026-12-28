@@ -4382,10 +4382,21 @@ fn elf_of(
     text: &str,
     arguments: &[&str],
 ) -> llrm_object::Object {
+    flat64_of(text, "elf", arguments)
+}
+
+/// The object `text` makes on x86-64 in `format` under `arguments`.
+fn flat64_of(
+    text: &str,
+    format: &str,
+    arguments: &[&str],
+) -> llrm_object::Object {
+    let mangling = if format == "coff" { "w" } else { "e" };
+    let format = format!("-fobject-format={format}");
     let text = format!(
-        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n{text}"
+        "target datalayout = \"e-m:{mangling}-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n{text}"
     );
-    let all: Vec<&str> = ["-m64", "-fobject-format=elf", "-Os"].iter().chain(arguments).copied().collect();
+    let all: Vec<&str> = ["-m64", &format, "-Os"].iter().chain(arguments).copied().collect();
     let flags = flags(&all);
     let (built, format) = compiled(&flags, &text, "unused").unwrap();
     let objects = llrm_target::Target::objects(&llrm_x86_m64::M64);
@@ -4449,10 +4460,10 @@ fn held(
 /// `llvm.used` was read by nobody: `--gc-sections` dropped each
 /// `__attribute__((retain))` function and global.
 #[test]
-fn the_linker_keeps_what_llvm_used_names_and_nothing_else_on_elf() {
+fn the_linker_keeps_what_llvm_used_names_and_nothing_else() {
     let text = include_str!("../../../mc/llrm-object/fixtures/retained.ll");
-    for flags in [&[][..], &["-ffunction-sections", "-fdata-sections"]] {
-        let object = elf_of(text, flags);
+    for (format, flags) in [("elf", &[][..]), ("elf", &["-ffunction-sections", "-fdata-sections"]), ("coff", &[])] {
+        let object = flat64_of(text, format, flags);
         assert!(held(&object, true).is_superset(&["kept_code", "kept_state", "kept_words", "kept_zeros"].into()));
         assert!(held(&object, false).is_superset(&["after", "main", "other", "plain"].into()));
     }
