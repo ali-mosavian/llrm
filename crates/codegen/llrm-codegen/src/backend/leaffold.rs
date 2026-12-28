@@ -17,7 +17,7 @@
 //! ```
 //!
 //! # Deviation
-//! DEVIATE LEAF-FOLD-OS (owner x86-m32, exit 2026-12-31, measured
+//! DEVIATE LEAF-FOLD-OS (owner x86-m32, exit 2027-03-31, measured
 //! 2026-12-03: without it m32 -Os is QB +87 B, vsgcc +20 B; row LEAF-FOLD-OS).
 //! The pin keeps the leaf: `PHIElimination.cpp` splits an edge only for a value
 //! live out past the phis (L841, L858, L879), and clang -Os emits `mov $c,

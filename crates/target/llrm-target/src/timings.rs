@@ -45,7 +45,7 @@ pub struct CpuTable {
     /// rate (gcc's `copy_bb_p`, `max-grow-copy-bb-insns` 8, takes any block
     /// it optimises for speed); `None`: the pin's bound alone.
     pub tail_dup_hot_threshold: Option<i64>,
-    /// DEVIATE LOOP-TOP-JMP (owner x86-m32, exit 2026-12-31): placement's
+    /// DEVIATE LOOP-TOP-JMP (owner x86-m32, exit 2027-03-31): placement's
     /// choice of a loop's top weighs the fall-throughs it gains and loses
     /// in clocks: a taken conditional branch made one that falls through
     /// saves `jcc - jcc_not_taken`, and a fall-through lost costs a whole
@@ -65,7 +65,7 @@ pub struct CpuTable {
     pub commute_loop_carried: bool,
     /// A tied add or sub whose source dies is made a three-address `lea` when
     /// the sum ends in a known register and the source's own register is not
-    /// known (DEVIATE TA-11, owner x86-m32, exit 2026-12-31): the pin's
+    /// known (DEVIATE TA-11, owner x86-m32, exit 2027-03-31): the pin's
     /// `isProfitableToConv3Addr` needs both maps, and a source that is a
     /// loop phi has none in the exit block, so the sum is added in the
     /// source's register and copied (fib -Os: `add esi,edi; mov eax,esi`

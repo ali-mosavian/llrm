@@ -712,7 +712,7 @@ impl Profile {
     /// off the stack in place of `add sp,2*words`: shorter for one or two
     /// words, and where size is not wanted, only if no slower.
     ///
-    /// DEVIATE PO1 (owner x86-m32, exit 2026-12-31; x86-m32 off,
+    /// DEVIATE PO1 (owner x86-m32, exit 2027-03-31; x86-m32 off,
     /// `Tuning::pops_arguments_at_size`): the pin pops only at `minsize`
     /// (`X86FrameLowering::eliminateCallFramePseudoInstr`,
     /// X86FrameLowering.cpp:4116, `F.hasMinSize() && adjustStackWithPops`; pin
@@ -721,6 +721,8 @@ impl Profile {
     /// -Os memops 32 against 29, bytes equal). Main 65098fd950 has this same
     /// function, so no row moves against main. Exit: -Os is at or below main
     /// without it, then this is `self.min_size` only.
+    /// Renewed 2026-12-28 at 657263c9c5: switch off, m32 -Os QB +1,205 B
+    /// (126 modules), C corpus +739 B.
     pub fn pops_arguments(
         &self,
         words: i64,
@@ -762,7 +764,7 @@ impl Profile {
     /// two pushes, a clock more than the `sub`: QB m32 Os -710 B but +0.14%
     /// executed instructions (`29_craps` +5.1%), so not taken.
     ///
-    /// DEVIATE PAD1 (owner x86-m32, exit 2026-12-31,
+    /// DEVIATE PAD1 (owner x86-m32, exit 2027-03-31,
     /// `Tuning::pushes_pad_at_size`): gcc's `i386.md` peephole2 at -Os; the
     /// pin keeps the `sub` (clang -Oz pads a call's three words with `subl
     /// $4,%esp`).
