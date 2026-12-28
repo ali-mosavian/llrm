@@ -4,7 +4,7 @@ use llrm_mir::datalayout::DataLayout;
 use llrm_mir::module::InstId;
 use llrm_mir::opcode::{CastOp, Opcode};
 
-use crate::combine::{Combiner, Visit, combine_with};
+use crate::combine::{Combiner, Visit, combine_with_declared};
 use crate::combine_bitcast::visit_bitcast;
 use crate::testing::{parsed, printed};
 
@@ -24,8 +24,10 @@ fn combined(text: &str) -> String {
     let mut module = parsed(text);
     let globals = module.globals.clone();
     let metadata = module.metadata.clone();
+    let mut declared = llrm_mir::passes::Declared::of(&module);
     let (context, function) = module.function_mut("f").expect("@f");
-    combine_with(context, &globals, &metadata, &DataLayout::default(), function, visit);
+    combine_with_declared(context, &globals, &metadata, &DataLayout::default(), function, visit, &mut declared);
+    declared.place(&mut module).expect("places");
     printed(&module)
 }
 
@@ -95,4 +97,60 @@ b0:
 ",
     );
     assert!(out.contains("%r = bitcast i32 %s to float"), "{out}");
+}
+
+/// The sign of a float spliced from another float's bits with an integer
+/// known not to be negative stayed three integer operations and two moves
+/// through a GPR; the pin makes it `copysign`.
+#[test]
+fn the_sign_of_one_float_and_the_bits_of_a_positive_int_are_a_copysign() {
+    let out = combined(
+        "define float @f(float %x, i32 %y) {
+b0:
+  %m = and i32 %y, 2147483647
+  %xb = bitcast float %x to i32
+  %s = and i32 %xb, -2147483648
+  %o = or i32 %s, %m
+  %r = bitcast i32 %o to float
+  ret float %r
+}
+",
+    );
+    assert!(out.contains("%0 = bitcast i32 %m to float"), "{out}");
+    assert!(out.contains("call float @llvm.copysign.f32(float %0, float %x)"), "{out}");
+}
+
+/// The `or`'s operands the other way round, in a double.
+#[test]
+fn the_copysign_idiom_matches_a_commuted_or() {
+    let out = combined(
+        "define double @f(double %x, i64 %y) {
+b0:
+  %m = lshr i64 %y, 1
+  %xb = bitcast double %x to i64
+  %s = and i64 %xb, -9223372036854775808
+  %o = or i64 %m, %s
+  %r = bitcast i64 %o to double
+  ret double %r
+}
+",
+    );
+    assert!(out.contains("@llvm.copysign.f64(double %0, double %x)"), "{out}");
+}
+
+/// A magnitude that may be negative is not a copysign.
+#[test]
+fn a_magnitude_that_may_be_negative_is_not_a_copysign() {
+    let out = combined(
+        "define float @f(float %x, i32 %y) {
+b0:
+  %xb = bitcast float %x to i32
+  %s = and i32 %xb, -2147483648
+  %o = or i32 %s, %y
+  %r = bitcast i32 %o to float
+  ret float %r
+}
+",
+    );
+    assert!(!out.contains("copysign"), "{out}");
 }
