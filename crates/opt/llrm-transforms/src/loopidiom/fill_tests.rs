@@ -1574,3 +1574,31 @@ b2:
     };
     assert_eq!((copied("internal global"), copied("global")), (true, false));
 }
+
+/// arm64 did not state its library's `memcpy`, so at -O2 a copy of 64 bytes was
+/// priced as an inline string against its loop, and stayed one: 44 bytes for
+/// the 28 of the copy.
+#[test]
+fn a_short_copy_on_arm64_is_one_memcpy() {
+    let text = "define void @f(ptr noalias %d, ptr noalias %s) {
+b0:
+  br label %b1
+
+b1:
+  %i = phi i64 [ 0, %b0 ], [ %next, %b1 ]
+  %from = getelementptr inbounds i16, ptr %s, i64 %i
+  %v = load i16, ptr %from
+  %to = getelementptr inbounds i16, ptr %d, i64 %i
+  store i16 %v, ptr %to
+  %next = add nuw nsw i64 %i, 1
+  %c = icmp ult i64 %next, 32
+  br i1 %c, label %b1, label %b2
+
+b2:
+  ret void
+}
+";
+    let machine = llrm_arm64::machine::Arm64Machine { platform: llrm_arm64::machine::Platform::Linux };
+    let after = idioms(&mut parsed(text), false, std::rc::Rc::new(machine));
+    assert!(after.contains("call void @llvm.memcpy"), "{after}");
+}
