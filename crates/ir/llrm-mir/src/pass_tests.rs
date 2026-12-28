@@ -1036,6 +1036,95 @@ fn a_pass_that_adds_a_table_abandons_a_cached_module_analysis() {
     assert_eq!(PEEKED.take(), [Some(1), None], "held past a pass that added a table");
 }
 
+thread_local! {
+    static CALLEES: RefCell<Vec<Option<String>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Two passes in one slot: the first declares `@callee`, the second notes the
+/// name the outer facts have at its id.
+struct DeclareThenRead;
+
+/// The first of [`DeclareThenRead`].
+struct Declare(Rc<Cell<Option<GlobalId>>>);
+
+impl FunctionPass for Declare {
+    fn name(&self) -> &'static str {
+        "declare"
+    }
+
+    fn run(
+        &mut self,
+        unit: &mut Unit,
+        _: &mut Analyses,
+    ) -> PreservedAnalyses {
+        let returns = unit.context.types.void();
+        let ty = unit
+            .context
+            .types
+            .intern(
+                crate::types::Type::Function {
+                    returns,
+                    parameters: Vec::new(),
+                    variadic: false,
+                },
+            );
+        self.0.set(Some(unit.declared.declare("callee", ty)));
+        PreservedAnalyses::none()
+    }
+}
+
+/// The second of [`DeclareThenRead`].
+struct ReadCallee(Rc<Cell<Option<GlobalId>>>);
+
+impl FunctionPass for ReadCallee {
+    fn name(&self) -> &'static str {
+        "read-callee"
+    }
+
+    fn run(
+        &mut self,
+        _: &mut Unit,
+        analyses: &mut Analyses,
+    ) -> PreservedAnalyses {
+        let id = self.0.get().expect("declared");
+        let name = analyses.outer().globals.get(id.0 as usize).and_then(|one| one.name.owned());
+        CALLEES.with_borrow_mut(|seen| seen.push(name));
+        PreservedAnalyses::all()
+    }
+}
+
+impl FunctionPass for DeclareThenRead {
+    fn name(&self) -> &'static str {
+        "declare-then-read"
+    }
+
+    fn run(
+        &mut self,
+        unit: &mut Unit,
+        analyses: &mut Analyses,
+    ) -> PreservedAnalyses {
+        let id = Rc::default();
+        let declared = crate::passes::run_checked(&mut Declare(Rc::clone(&id)), unit, analyses);
+        crate::passes::run_checked(&mut ReadCallee(id), unit, analyses);
+        declared
+    }
+}
+
+/// LICM declared `llvm.umin` in a loop nest's pass manager, and the rotate
+/// after it read past the end of the globals: only the pipeline's own steps
+/// put a declaration in the outer facts. The second function finds what the
+/// first declared.
+#[test]
+fn a_nested_pass_reads_what_the_one_before_it_declared() {
+    CALLEES.with_borrow_mut(Vec::clear);
+    let mut module = parse::module(&format!("{TEXT}{}", TEXT.replace("@f", "@g"))).unwrap();
+    let mut passes = PassManager::default();
+    passes.add(DeclareThenRead);
+    passes.run_module(&mut module, Rc::new(Neutral)).unwrap();
+    let callee = Some("callee".to_owned());
+    assert_eq!(CALLEES.take(), [callee.clone(), callee]);
+}
+
 /// GlobalsAA was computed 9 times for one compile of d_faces -O2, LLVM's twice:
 /// at `RequireAnalysisPass<GlobalsAA>` and `RecomputeGlobalsAAPass`. A cached
 /// analysis is made at its points alone, read only once made, and kept past
