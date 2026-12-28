@@ -57,7 +57,7 @@ def load_run():
 def make_ir(run, level, out):
     import pin_clang
 
-    clang = pin_clang.path()  # LLRM_PIN_CLANG, checked to be the pin's build
+    clang = pin_clang.path("m68k")  # the z80's front end: LLRM_CLANG_M68K, checked to be the pin's build
     out.mkdir(parents=True, exist_ok=True)
     flag = {"s": "-Os", "z": "-Oz"}.get(level, f"-O{level}")
 

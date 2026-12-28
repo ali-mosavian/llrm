@@ -231,3 +231,85 @@ define void @two() {
     module.function_mut("two").expect("@two").1.delete_body();
     assert_eq!(agrees(&module), 0, "a declaration has no body");
 }
+
+/// Each pass that asked which functions are named but as a callee had every
+/// body of the module read again: 250 times over 199 bodies in one -Os
+/// compile, 72 of them by the backend, which edits none.
+#[test]
+fn the_names_of_a_body_are_read_once_until_it_is_edited() {
+    use crate::callgraph::{addressed, name_reads};
+    let mut module = crate::parse::module(
+        "@table = internal global ptr null
+declare void @leaf()
+declare void @other()
+define void @one(ptr %p) {
+  store ptr @leaf, ptr %p
+  call void @other()
+  ret void
+}
+define void @two(ptr %p) {
+  store ptr @other, ptr %p
+  ret void
+}
+",
+    )
+    .expect("parses");
+    let asked = |module: &crate::Module| {
+        let before = name_reads();
+        let names: Vec<_> =
+            addressed(module).into_iter().map(|id| module.global(id).name.owned().expect("a name")).collect();
+        (names, name_reads() - before)
+    };
+    let names = |of: &[&str]| of.iter().map(|one| one.to_string()).collect::<Vec<_>>();
+    assert_eq!(asked(&module), (names(&["leaf", "other"]), 4));
+    assert_eq!(asked(&module), (names(&["leaf", "other"]), 0), "read again with nothing edited");
+    let (_, one) = module.function_mut("one").expect("@one");
+    let store = one.walk().map(|(_, inst)| inst).next().expect("the store");
+    let crate::Operand::Constant(leaf) = one.instruction(store).operands[0] else { panic!("@leaf") };
+    one.erase(store).expect("a store defines nothing");
+    assert_eq!(asked(&module), (names(&["other"]), 1), "one body was edited");
+    module.function_mut("two").expect("@two").1.personality = Some(leaf);
+    assert_eq!(asked(&module), (names(&["leaf", "other"]), 1), "a personality is written past the log");
+    let leaf = module.named("leaf").expect("@leaf");
+    module.context.renumber_globals(&|_| Some(leaf));
+    assert_eq!(asked(&module), (names(&["leaf"]), 4), "no body logs that the globals were renumbered");
+}
+
+/// Kept recursion is that of the module as it is after a cycle is broken, one
+/// is made and a function of one goes.
+#[test]
+fn kept_recursion_follows_the_edits() {
+    use crate::callgraph::{CallGraph, Recursive};
+    let text = |calls: [&str; 5]| {
+        let define = |(name, call): (&str, &str)| {
+            let call = if call.is_empty() { String::new() } else { format!("  call void @{call}()\n") };
+            format!("define void @{name}() {{\n{call}  ret void\n}}\n")
+        };
+        ["a", "b", "c", "d", "e"].into_iter().zip(calls).map(define).collect::<String>()
+    };
+    let mut module = parse::module(&text(["b", "a", "c", "a", "d"])).expect("parses");
+    let mut kept = Recursive::default();
+    let mut found = |module: &crate::Module| {
+        let graph = CallGraph::new(module);
+        let whole = module.functions().map(|(id, _, _)| id).filter(|&id| graph.recursive(id)).collect();
+        assert_eq!(kept.of(module), &whole);
+        let name = |id: &crate::context::GlobalId| module.global(*id).name.as_deref().unwrap_or_default().to_owned();
+        whole.iter().map(name).collect::<String>()
+    };
+    assert_eq!(found(&module), "abc");
+    let (_, b) = module.function_mut("b").expect("@b");
+    let call = b.walk().next().expect("a call").1;
+    b.erase(call).expect("nothing reads it");
+    assert_eq!(found(&module), "c", "@b calls @a no more");
+    let callee_of = |module: &mut crate::Module, name: &str| {
+        let function = module.function_mut(name).expect("defined").1;
+        let call = function.walk().next().expect("a call").1;
+        (call, *function.instruction(call).operands.last().expect("a callee"))
+    };
+    let (_, d) = callee_of(&mut module, "e");
+    let (call, _) = callee_of(&mut module, "a");
+    module.function_mut("a").expect("@a").1.set_operand(call, 0, d);
+    assert_eq!(found(&module), "acd", "@a calls @d, which calls @a");
+    module.function_mut("d").expect("@d").1.delete_body();
+    assert_eq!(found(&module), "c", "@d has no body");
+}

@@ -3740,7 +3740,7 @@ pub fn annotated_with(
     // Only an access with a variable index asks: 4,185 lookups in 123 solves.
     let strides = std::cell::LazyCell::new(|| congruences_of(unit, known, None, None));
     let constants = ranges::intervals(known);
-    let tree = unit.shape.map(|shape| shape.dominance.tree(unit.function));
+    let tree = unit.dominance.map(|dominance| dominance.tree(unit.function));
 
     let tag = |reference: &MemRef, at: InstId| -> Result<MemRef, String> {
         let mut got = facts.reference(unit, reference);

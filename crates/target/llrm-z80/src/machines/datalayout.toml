@@ -19,7 +19,7 @@ stack = 0
 [pointers]
 2 = "near"
 
-# The C front end's sizes in bytes (clang's msp430 with -funsigned-char -fpack-struct=1, as for the 6502 and SDCC:
+# The C front end's sizes in bytes (clang's msp430 with -funsigned-char, as for the 6502 and SDCC:
 # 16-bit int, 32-bit long). SDCC's `double` is 4 and has no `long long`; clang's are 8.
 [c]
 int = 2

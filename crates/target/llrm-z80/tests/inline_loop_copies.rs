@@ -1,8 +1,8 @@
-//! A callee that holds a loop is inlined at each site of a loop of its caller,
-//! as the pin's InlineCost has it (the LOOP-COPY-TRIAL variant that kept the
-//! calls is dropped).
+//! A callee that holds a loop, called at three sites of a loop: the pin's
+//! InlineCost copies it to each, and the driver keeps the calls where that is
+//! the smaller module (DEVIATE Z80-UNROLL-SPEED-TRIAL).
 
-use llrm_z80::compile::text;
+use llrm_z80::compile::{effective, module_prices, text};
 use llrm_z80::driver::{Level, Request};
 
 /// `sum` called at three sites of a loop of `main`: clang -O2 IR, the loop kept
@@ -30,12 +30,16 @@ fn calls_of_sum(request: &Request) -> usize {
     text(IR, "main", 0, request).expect("compiles").matches("call _sum").count()
 }
 
-/// A callee that holds a loop is inlined at each site of a loop of its caller,
-/// as the pin's InlineCost has it: a second compile that kept the calls where
-/// the module came out smaller (this IR, -O2: 419 B / 48,452 T against 483 B /
-/// 47,125 T) moved one cell of the 148 `tests/run/c` programs (idioms -O3, 80 B
-/// for 4,369 T) and was dropped.
+/// The copies the pin makes are 480 B, and 242 B with the calls kept.
 #[test]
-fn a_callee_with_a_loop_is_inlined_at_every_site_of_a_loop_as_the_pin_does() {
-    assert_eq!(calls_of_sum(&Request::new(Level::O2)), 0, "the copies are made");
+fn a_callee_with_a_loop_stays_a_call_where_its_copies_only_grow_the_module() {
+    let request = Request::new(Level::O2);
+    let bytes = |request: &Request| {
+        let (called, decomposed) = module_prices(IR, request).expect("prices");
+        called.min(decomposed)
+    };
+    let chosen = effective(IR, &request).expect("chooses");
+    let (copied, kept) = (bytes(&request), bytes(&chosen));
+    assert!(kept + 200 <= copied, "{copied} B kept as {kept} B");
+    assert_eq!(calls_of_sum(&request), 3);
 }

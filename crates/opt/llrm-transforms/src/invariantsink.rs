@@ -27,14 +27,11 @@
 //! # Example
 //! From unit test `test_an_increment_only_the_latch_reads_moves_there`.
 
-use std::collections::BTreeSet;
-
-use llrm_analysis::cfg::{self, Around};
 use llrm_analysis::effects::Declarations;
-use llrm_analysis::graph::loops::Loop;
 use llrm_mir::context::Context;
 use llrm_mir::dense::{IdMap, IdSet};
 use llrm_mir::edit::Position;
+use llrm_mir::loopinfo::{Loop, LoopInfo};
 use llrm_mir::memory::{self, Callees};
 use llrm_mir::module::{BlockId, Function, InstId, Operand, ValueDef, ValueId};
 use llrm_mir::opcode::Opcode;
@@ -43,7 +40,7 @@ use llrm_mir::tti::InvariantSink;
 use crate::local::may_have_side_effects;
 
 /// Every loop's unused preheader values sunk; whether any moved. `loops` are
-/// the body's, innermost first, those in the loop pass manager's scope visited
+/// the body's, those in the loop pass manager's scope visited, inner ones first
 /// ([`crate::loopfilter`]): a sink moves an instruction between blocks
 /// and leaves the blocks and edges as they are.
 pub fn sunk(
@@ -51,15 +48,15 @@ pub fn sunk(
     callees: &Callees,
     declarations: &Declarations,
     function: &mut Function,
-    loops: &[Loop],
+    loops: &LoopInfo,
     policy: InvariantSink,
 ) -> bool {
     if policy == InvariantSink::Never {
         return false;
     }
     let mut changed = false;
-    for loop_ in crate::loopfilter::visited(loops) {
-        changed |= sunk_from(context, callees, declarations, function, loop_, policy);
+    for loop_ in crate::loopfilter::in_visit_order(loops) {
+        changed |= sunk_from(context, callees, declarations, function, &loop_, policy);
     }
     changed
 }
@@ -72,10 +69,8 @@ fn sunk_from(
     loop_: &Loop,
     policy: InvariantSink,
 ) -> bool {
-    let exits: BTreeSet<i64> = loop_.exits(function).into_iter().map(|(_, to)| to).collect();
-    let (Some(&exit), 1) = (exits.iter().next(), exits.len()) else { return false };
-    let Some(preheader) = loop_.preheader(function) else { return false };
-    let (preheader, exit) = (cfg::block(preheader), cfg::block(exit));
+    let Some(exit) = loop_.get_unique_exit_block(function) else { return false };
+    let Some(preheader) = loop_.get_loop_preheader(function) else { return false };
     let held: Vec<InstId> = function.iter_block(preheader).collect();
     // The candidates, in the order they move: backwards, so a value only
     // candidates read is one too.
@@ -99,8 +94,7 @@ fn sunk_from(
             .iter()
             .any(
                 |one| !moved.contains(&one.user)
-                    && read_at(function, one.user, one.index)
-                        .is_some_and(|at| at == preheader || loop_.body.contains(&cfg::id(at))),
+                    && read_at(function, one.user, one.index).is_some_and(|at| at == preheader || loop_.contains(at)),
             );
         if !used {
             moving.push(inst);
@@ -200,14 +194,10 @@ fn spared(
             Some(block) => after.get_or_insert_with(block, || reached(function, exit, stop)),
             None => after_argument.get_or_insert_with(|| reached(function, exit, stop)),
         };
-        function
-            .users(value)
-            .iter()
-            .any(
-                |one| !places.contains_key(&one.user)
-                    && read_at(function, one.user, one.index)
-                        .is_some_and(|at| loop_.body.contains(&cfg::id(at)) || after.contains(&at)),
-            )
+        function.users(value).iter().any(|one| {
+            !places.contains_key(&one.user)
+                && read_at(function, one.user, one.index).is_some_and(|at| loop_.contains(at) || after.contains(&at))
+        })
     };
     let mut held: IdMap<ValueId, bool> = IdMap::new();
     // Per chain: its results read after the loop, each of which stops

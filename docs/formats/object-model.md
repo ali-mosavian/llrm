@@ -47,7 +47,7 @@ writer returns `Unsupported`.
 
 ```
 Object   { name, arch: I8086|I386|X8664, sections, symbols, omf_groups, debug: Option<debug::Info> }
-Section  { name, role: Text|ROData|Data|Bss|Stack|Debug, near, align, image, spans, relocs }
+Section  { name, owner, role: Text|ROData|Data|Bss|Stack|Debug, near, align, image, spans, relocs }
 Reloc    { at, kind, target, addend }
 Kind     = Abs{width} | PcRel{width, from} | Branch{width}
          | SectionIndex | SectionOffset{width} | SegmentBase | FarPointer      (non_exhaustive)
@@ -65,6 +65,7 @@ Symbol   { name, binding: Public|Local, definition: Defined{section, offset}|Und
 - `Branch{width}` is `PcRel{width, from: width}` for the formats that tell a branch from a data reference:
   Mach-O `BRANCH`, ELF `PLT32`.
 - `SectionIndex` and `SectionOffset` are COFF's `SECTION` and `SECREL`.
+- `Section::owner` is the definition a section holds alone (`-ffunction-sections`, `-fdata-sections`): ELF's `.text.f`.
 - `Target::Section` names the start of a section: what a DWARF section refers to another one by.
 - A reference to a symbol an object keeps local is the same `Target::Symbol`; each writer says it its way:
   OMF a fixup against the segment, ELF the section symbol plus an offset, COFF a static symbol, Mach-O a

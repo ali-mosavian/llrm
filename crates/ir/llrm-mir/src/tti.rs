@@ -139,6 +139,13 @@ pub struct VectorTy {
     pub count: u32,
 }
 
+/// See [`Tti::instruction_bytes`]: only their ratio is read.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct InstructionBytes {
+    pub scalar: i64,
+    pub vector: i64,
+}
+
 /// The element instruction `getVectorInstrCost` prices.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LaneOp {
@@ -1145,6 +1152,13 @@ pub trait Tti {
     /// code.
     fn slp_priced(&self) -> bool {
         false
+    }
+
+    /// The bytes of a common scalar and of a common vector instruction.
+    /// `CostKind::CodeSize` counts instructions, which says nothing of bytes
+    /// where the two differ.
+    fn instruction_bytes(&self) -> InstructionBytes {
+        InstructionBytes { scalar: 1, vector: 1 }
     }
 
     /// Whether `ISD::FMA` is legal, so `getIntrinsicInstrCost` of `fmuladd`
@@ -2587,11 +2601,6 @@ pub trait Tti {
         false
     }
 
-    /// `Tuning::divide_by_bytes`.
-    fn divide_by_bytes(&self) -> bool {
-        false
-    }
-
     /// `Tuning::stores_merge_in_backend`.
     fn stores_merge_in_backend(&self) -> bool {
         false
@@ -4016,10 +4025,13 @@ pub trait Tti {
 
     /// Whether a one-register formula of the first use makes its register a
     /// loser for the later uses (`VisitedRegs`, `SolveRecurse` L5600): the
-    /// pin's rule. DEVIATE LS1-LSR turns it off where the target has too few
-    /// registers for the narrower search to hide a counter that serves two
-    /// uses.
-    fn lsr_visited_registers_lose(&self) -> bool {
+    /// pin's rule. DEVIATE LS1-LSR turns it off for `size` where the target has
+    /// too few registers for the narrower search to hide a counter that serves
+    /// two uses.
+    fn lsr_visited_registers_lose(
+        &self,
+        _size: bool,
+    ) -> bool {
         true
     }
 

@@ -14,6 +14,7 @@ use crate::context::{Constant, ConstantExpr, ConstantId, ConstantKind, Context, 
 use crate::fpclass::RoundingMode;
 use crate::hash::HashMap;
 use crate::lexer::is_name;
+use crate::metadatakind::MetadataKind;
 use crate::module::{
     Alias, BlockId, DebugWhat, Function, GlobalKind, GlobalValue, InstId, LINKAGE, Linkage, MetadataId,
     MetadataOperand, Module, Operand, Special, UnnamedAddr, VISIBILITY, ValueId, Visibility,
@@ -25,13 +26,7 @@ use crate::types::{FloatKind, Type, TypeId, struct_text};
 
 /// Each function with a body, by name, as [`module`] prints it.
 pub fn functions(module: &Module) -> Vec<(String, String)> {
-    let printer = Printer {
-        context: &module.context,
-        globals: global_names(module),
-        comdats: comdat_markers(module),
-        module: Some(module),
-        labels: Default::default(),
-    };
+    let printer = Printer::of(module);
     module
         .globals
         .iter()
@@ -45,28 +40,37 @@ pub fn functions(module: &Module) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Each global in order, by the name [`symbol`] gives it, as [`module`] prints
-/// it.
-pub fn globals(module: &Module) -> Vec<(String, String)> {
-    let printer = Printer {
-        context: &module.context,
-        globals: global_names(module),
-        comdats: comdat_markers(module),
-        module: Some(module),
-        labels: Default::default(),
-    };
-    module
+/// [`module`] in parts, for what is kept by some of them.
+pub struct Parts {
+    /// Each global in order, by the name [`symbol`] gives it.
+    pub globals: Vec<(String, String)>,
+    /// The line of each metadata node, in order.
+    pub nodes: Vec<String>,
+    /// The rest, which the code of every function may read: the layout, the
+    /// types, aliases and the lists of nodes by name.
+    pub around: String,
+}
+
+pub fn parts(module: &Module) -> Parts {
+    let printer = Printer::of(module);
+    let globals = module
         .globals
         .iter()
         .enumerate()
-        .map(|(at, global)| {
-            let text = match &global.kind {
-                GlobalKind::Function(function) => printer.function(at, global, function),
-                GlobalKind::Variable(_) => printer.placed_variable(module, at, global),
-            };
-            (printer.globals[at].trim_start_matches('@').trim_matches('"').to_owned(), text)
-        })
-        .collect()
+        .map(
+            |(at, global)| {
+                let text = match &global.kind {
+                    GlobalKind::Function(function) => printer.function(at, global, function),
+                    GlobalKind::Variable(_) => printer.placed_variable(module, at, global),
+                };
+                (printer.globals[at].trim_start_matches('@').trim_matches('"').to_owned(), text)
+            },
+        );
+    Parts {
+        globals: globals.collect(),
+        nodes: nodes(&printer, module).collect(),
+        around: printed(&printer, module, false),
+    }
 }
 
 /// `name` as a text names it after its `@`, without the quotes.
@@ -75,27 +79,17 @@ pub fn symbol(name: &str) -> String {
 }
 
 pub fn module(module: &Module) -> String {
-    printed(module, true)
+    printed(&Printer::of(module), module, true)
 }
 
-/// [`module`] without its functions and variables: what the code of every
-/// function in it may read (the layout, the types, aliases and metadata).
-pub fn around(module: &Module) -> String {
-    printed(module, false)
-}
-
+/// `module` as a text, or, but for `globals`, without its functions, variables
+/// and metadata nodes.
 fn printed(
+    printer: &Printer,
     module: &Module,
     globals: bool,
 ) -> String {
     let mut out = String::new();
-    let printer = Printer {
-        context: &module.context,
-        globals: global_names(module),
-        comdats: comdat_markers(module),
-        module: Some(module),
-        labels: Default::default(),
-    };
     if let Some(layout) = &module.datalayout {
         let _ = writeln!(out, "target datalayout = {}", string(layout.as_bytes()));
     }
@@ -151,26 +145,36 @@ fn printed(
                 },
             ),
     );
-    let nodes: Vec<String> = module
+    if globals {
+        section(&mut out, nodes(printer, module));
+    }
+    out
+}
+
+/// The line of each metadata node, in order.
+fn nodes<'m>(
+    printer: &'m Printer<'m>,
+    module: &'m Module,
+) -> impl Iterator<Item = String> + 'm {
+    module
         .metadata
         .iter()
         .enumerate()
-        .map(|(at, node)| match module.special.get(&MetadataId(at as u32)) {
-            Some(special) => format!(
-                "!{at} = {}!{}({})\n",
-                if node.distinct { "distinct " } else { "" },
-                special.kind,
-                printer.special_operands(special, &node.operands)
-            ),
-            None => format!(
-                "!{at} = {}!{{{}}}\n",
-                if node.distinct { "distinct " } else { "" },
-                printer.metadata_operands(&node.operands)
-            ),
-        })
-        .collect();
-    section(&mut out, nodes.into_iter());
-    out
+        .map(
+            move |(at, node)| match module.special.get(&MetadataId(at as u32)) {
+                Some(special) => format!(
+                    "!{at} = {}!{}({})\n",
+                    if node.distinct { "distinct " } else { "" },
+                    special.kind,
+                    printer.special_operands(special, &node.operands)
+                ),
+                None => format!(
+                    "!{at} = {}!{{{}}}\n",
+                    if node.distinct { "distinct " } else { "" },
+                    printer.metadata_operands(&node.operands)
+                ),
+            },
+        )
 }
 
 /// `function`'s blocks, naming globals by index: two bodies print alike
@@ -620,6 +624,18 @@ struct Printer<'a> {
     comdats: Vec<Option<String>>,
 }
 
+impl<'a> Printer<'a> {
+    fn of(module: &'a Module) -> Self {
+        Self {
+            context: &module.context,
+            globals: global_names(module),
+            comdats: comdat_markers(module),
+            module: Some(module),
+            labels: Default::default(),
+        }
+    }
+}
+
 /// A function's local names: named values as they are, the rest numbered.
 struct Slots<'a> {
     values: HashMap<ValueId, Label<'a>>,
@@ -786,7 +802,7 @@ impl Printer<'_> {
         &self,
         at: usize,
         global: &GlobalValue,
-        attached: Option<&Vec<(String, MetadataId)>>,
+        attached: Option<&Vec<(MetadataKind, MetadataId)>>,
         section: Option<&String>,
     ) -> String {
         let GlobalKind::Variable(variable) = &global.kind else { unreachable!("a variable") };

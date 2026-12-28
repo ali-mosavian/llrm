@@ -187,6 +187,25 @@ pub(crate) fn form_on_all_loops(
     Ok(changed)
 }
 
+/// `formLCSSARecursively`: the loop headed by `header` and those in it.
+///
+/// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/LCSSA.cpp#L469>
+pub(crate) fn form_recursively(
+    context: &Context,
+    layout: &DataLayout,
+    function: &mut Function,
+    tree: &DomTree,
+    info: &LoopInfo,
+    header: BlockId,
+) -> Result<bool, String> {
+    let Some(loop_) = info.get_loop_for(header).filter(|one| one.get_header() == header) else { return Ok(false) };
+    let mut form =
+        Form { context, layout, function, tree, info, exit_blocks: HashMap::default(), placed: IdMap::new() };
+    let changed = form.recursively(loop_)?;
+    form.in_value_order()?;
+    Ok(changed)
+}
+
 /// `LoopExitBlocksTy` and the analyses one run reads.
 struct Form<'a> {
     context: &'a Context,

@@ -143,7 +143,7 @@ impl Collection<'_, '_> {
                 workspace.push(f_idx);
                 if workspace.len() != self.uses.len() {
                     self.solve_recurse(se, solution, solution_cost, workspace, &new_cost, &new_regs, visited, order);
-                    if self.tti.lsr_visited_registers_lose() && f.num_regs() == 1 && workspace.len() == 1 {
+                    if self.tti.lsr_visited_registers_lose(self.size) && f.num_regs() == 1 && workspace.len() == 1 {
                         visited.insert(f.scaled_reg.unwrap_or_else(|| f.base_regs[0]));
                     }
                 } else {

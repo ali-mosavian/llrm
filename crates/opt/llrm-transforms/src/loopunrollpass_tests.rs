@@ -2379,3 +2379,36 @@ fn test_a_loop_a_trial_leaves_out_stays_out_under_another_header() {
     let inlined = printed(&module).replace("trial.out.f", "trial.out.g");
     assert!(unrolled(&mut parsed(&inlined), &[]), "a copy of @g's loop is another loop:\n{inlined}");
 }
+
+/// A full unroll made the whole function's tree and loops again when it was
+/// done, and the manager made both once more: 384 and as many again in a
+/// function of 128 loops, where the pin keeps one of each (`DTU`, `LI`).
+/// Handed on, they stood for the ones the shape was made from: LICM hoisted
+/// out of a loop that was gone (`arg_registers_abi.c` -O2, x86-64 and arm64).
+#[test]
+fn a_full_unroll_hands_on_the_tree_and_loops_it_kept() {
+    use llrm_mir::counts::{Event, get};
+    let mut module = parsed(&sequential(8));
+    let (context, function) = module.function_mut("f").expect("@f");
+    crate::loopsimplify::simplified(crate::loopsimplify::Env::bare(context, &Default::default()), function);
+    crate::testing::closed(&mut module).expect("closes");
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(crate::testing::Asks { held: false });
+    manager.add(super::LoopFullUnroll {
+        revisit: true,
+        opt_level: 2,
+        opt_size: false,
+        only_when_forced: false,
+        target_unrolling: false,
+        unroll_runtime: None,
+        inliner_follows: true,
+        speed_rate: false,
+        created: Default::default(),
+        decided: Default::default(),
+    });
+    manager.add(crate::testing::Asks { held: true });
+    let nests = get(Event::LoopAnalyses);
+    manager.run_module(&mut module, std::rc::Rc::new(crate::testing::Tuned::default())).expect("runs");
+    assert_eq!(printed(&module).matches(" = phi ").count(), 0, "every loop is unrolled: {}", printed(&module));
+    assert_eq!(get(Event::LoopAnalyses) - nests, 0, "the pass made its loops again");
+}

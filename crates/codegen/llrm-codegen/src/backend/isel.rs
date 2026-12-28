@@ -2752,7 +2752,7 @@ impl Selector<'_, '_, '_> {
                     continue;
                 }
                 if instruction.opcode.is_terminator() {
-                    insns.extend(self.pending.shift_remove(&block).unwrap_or_default());
+                    insns.extend(self.pending.swap_remove(&block).unwrap_or_default());
                     let start = insns.len();
                     self.pair_copies(block, self.ats[&inst], &mut insns)?;
                     insns.splice(start..start, std::mem::take(&mut self.materialized));
@@ -2822,7 +2822,7 @@ impl Selector<'_, '_, '_> {
         let blocks = layout
             .iter()
             .flat_map(|block| {
-                let chain = made.shift_remove(block).unwrap_or_default();
+                let chain = made.swap_remove(block).unwrap_or_default();
                 chain.into_iter().map(|one| LirBlock { cold: cold.contains(block), ..one.into_inner() })
             })
             .collect();
@@ -3381,7 +3381,7 @@ impl Selector<'_, '_, '_> {
         at: i64,
         out: &mut Vec<Arc<Insn>>,
     ) -> Result<(), Unselected> {
-        for (value, low, high) in self.pair_inputs.shift_remove(&block).unwrap_or_default() {
+        for (value, low, high) in self.pair_inputs.swap_remove(&block).unwrap_or_default() {
             let (from_low, from_high) =
                 if low.width == 2 { self.far(value, at, out)? } else { self.wide(value, at, out)? };
             self.stand_ins.extend([(low.value, from_low.value), (high.value, from_high.value)]);
@@ -5549,7 +5549,7 @@ impl Selector<'_, '_, '_> {
         self.next = next;
         Ok(blocks
             .into_iter()
-            .map(|block| block.with_insns(promoted.shift_remove(&block.at).expect("each block")))
+            .map(|block| block.with_insns(promoted.swap_remove(&block.at).expect("each block")))
             .collect())
     }
 

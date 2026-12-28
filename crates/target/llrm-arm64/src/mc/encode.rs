@@ -577,7 +577,7 @@ pub fn encode(inst: &Inst) -> Result<Encoded, Error> {
             let base = 0x0E00_0800 | kind.opcode() << 12;
             base | lanes.q() << 30 | size << 22 | vreg(*rm)? << 16 | vreg(*rn)? << 5 | vreg(*rd)?
         }
-        Inst::VectorNarrow { high, shift: None, wide, rd, rn } => {
+        Inst::VectorNarrow { high, by: Narrowing::Truncate, wide, rd, rn } => {
             let size = match wide {
                 Arrangement::H8 => 0,
                 Arrangement::S4 => 1,
@@ -585,8 +585,16 @@ pub fn encode(inst: &Inst) -> Result<Encoded, Error> {
             };
             0x0E21_2800 | u32::from(*high) << 30 | size << 22 | vreg(*rn)? << 5 | vreg(*rd)?
         }
+        Inst::VectorNarrow { high, by: Narrowing::Float, wide, rd, rn } => {
+            let double = u32::from(*wide == Arrangement::D2);
+            0x0E21_6800 | u32::from(*high) << 30 | double << 22 | vreg(*rn)? << 5 | vreg(*rd)?
+        }
+        Inst::VectorFpWiden { high, wide, rd, rn } => {
+            let double = u32::from(*wide == Arrangement::D2);
+            0x0E21_7800 | u32::from(*high) << 30 | double << 22 | vreg(*rn)? << 5 | vreg(*rd)?
+        }
         // `shrn`: `immh:immb` is twice the narrow lane's bits less the shift.
-        Inst::VectorNarrow { high, shift: Some(shift), wide, rd, rn } => {
+        Inst::VectorNarrow { high, by: Narrowing::Shift(shift), wide, rd, rn } => {
             let narrow_bits = wide.lane_bits() / 2;
             let immhb = 2 * narrow_bits - u32::from(*shift);
             0x0F00_8400 | u32::from(*high) << 30 | immhb << 16 | vreg(*rn)? << 5 | vreg(*rd)?
@@ -722,6 +730,14 @@ pub fn encode(inst: &Inst) -> Result<Encoded, Error> {
                     | vreg(*rd)?
             }
             Fill::Mask(imm8) => 0x6F00_E400 | u32::from(imm8 >> 5) << 16 | u32::from(imm8 & 31) << 5 | vreg(*rd)?,
+            Fill::Float(lanes, imm8) => {
+                0x0F00_F400
+                    | lanes.q() << 30
+                    | u32::from(*lanes == Arrangement::D2) << 29
+                    | u32::from(imm8 >> 5) << 16
+                    | u32::from(imm8 & 31) << 5
+                    | vreg(*rd)?
+            }
             Fill::MaskD(imm8) => 0x2F00_E400 | u32::from(imm8 >> 5) << 16 | u32::from(imm8 & 31) << 5 | vreg(*rd)?,
         },
         Inst::FpMoveImm { size, rd, imm8 } => 0x1E20_1000 | size.field() << 22 | u32::from(*imm8) << 13 | vreg(*rd)?,

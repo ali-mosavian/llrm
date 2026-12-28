@@ -175,6 +175,12 @@ impl Context {
         Self::default()
     }
 
+    /// Leaves the tables kept here to the contexts this one was cloned from:
+    /// clones share them, though an id may come to name another thing in each.
+    pub fn drop_extensions(&mut self) {
+        self.extensions = Extensions::default();
+    }
+
     /// This context's `T`, made by `Default` on the first ask. A clone of the
     /// context shares it.
     pub fn extension<T: std::any::Any + Default>(&self) -> std::rc::Rc<T> {
@@ -243,6 +249,19 @@ impl Context {
         while self.constants.len() < count {
             self.constants.push(self.reserved());
         }
+    }
+
+    /// Leaves no id of `other` to be given to something else here: its types
+    /// are the same ones here, where the ids both have agree, and the ids of
+    /// its constants are reserved.
+    pub fn level_with(
+        &self,
+        other: &Context,
+    ) {
+        if self.types.version().0 < other.types.version().0 && self.types.agrees(&other.types) {
+            self.types.append_from(&other.types);
+        }
+        self.reserve(other.constant_count());
     }
 
     pub fn constant_count(&self) -> usize {

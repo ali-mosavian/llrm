@@ -5,10 +5,10 @@ target triple = "msp430"
 
 ; Function Attrs: nounwind
 define dso_local i32 @weight(i32 noundef %0) #0 {
-  %2 = alloca i32, align 2
-  %3 = alloca i32, align 2
-  store i32 %0, ptr %3, align 2, !tbaa !7
-  %4 = load i32, ptr %3, align 2, !tbaa !7
+  %2 = alloca i32, align 1
+  %3 = alloca i32, align 1
+  store i32 %0, ptr %3, align 1, !tbaa !7
+  %4 = load i32, ptr %3, align 1, !tbaa !7
   switch i32 %4, label %17 [
     i32 0, label %5
     i32 1, label %6
@@ -25,69 +25,69 @@ define dso_local i32 @weight(i32 noundef %0) #0 {
   ]
 
 5:                                                ; preds = %1
-  store i32 3, ptr %2, align 2
+  store i32 3, ptr %2, align 1
   br label %18
 
 6:                                                ; preds = %1
-  store i32 14, ptr %2, align 2
+  store i32 14, ptr %2, align 1
   br label %18
 
 7:                                                ; preds = %1
-  store i32 15, ptr %2, align 2
+  store i32 15, ptr %2, align 1
   br label %18
 
 8:                                                ; preds = %1
-  store i32 92, ptr %2, align 2
+  store i32 92, ptr %2, align 1
   br label %18
 
 9:                                                ; preds = %1
-  store i32 65, ptr %2, align 2
+  store i32 65, ptr %2, align 1
   br label %18
 
 10:                                               ; preds = %1
-  store i32 35, ptr %2, align 2
+  store i32 35, ptr %2, align 1
   br label %18
 
 11:                                               ; preds = %1
-  store i32 89, ptr %2, align 2
+  store i32 89, ptr %2, align 1
   br label %18
 
 12:                                               ; preds = %1
-  store i32 79, ptr %2, align 2
+  store i32 79, ptr %2, align 1
   br label %18
 
 13:                                               ; preds = %1
-  store i32 32, ptr %2, align 2
+  store i32 32, ptr %2, align 1
   br label %18
 
 14:                                               ; preds = %1
-  store i32 38, ptr %2, align 2
+  store i32 38, ptr %2, align 1
   br label %18
 
 15:                                               ; preds = %1
-  store i32 46, ptr %2, align 2
+  store i32 46, ptr %2, align 1
   br label %18
 
 16:                                               ; preds = %1
-  store i32 26, ptr %2, align 2
+  store i32 26, ptr %2, align 1
   br label %18
 
 17:                                               ; preds = %1
-  store i32 1, ptr %2, align 2
+  store i32 1, ptr %2, align 1
   br label %18
 
 18:                                               ; preds = %17, %16, %15, %14, %13, %12, %11, %10, %9, %8, %7, %6, %5
-  %19 = load i32, ptr %2, align 2
+  %19 = load i32, ptr %2, align 1
   ret i32 %19
 }
 
 ; Function Attrs: nounwind
 define dso_local i32 @step(i16 noundef %0, i32 noundef %1) #0 {
-  %3 = alloca i16, align 2
-  %4 = alloca i32, align 2
-  store i16 %0, ptr %3, align 2, !tbaa !9
-  store i32 %1, ptr %4, align 2, !tbaa !7
-  %5 = load i16, ptr %3, align 2, !tbaa !9
+  %3 = alloca i16, align 1
+  %4 = alloca i32, align 1
+  store i16 %0, ptr %3, align 1, !tbaa !9
+  store i32 %1, ptr %4, align 1, !tbaa !7
+  %5 = load i16, ptr %3, align 1, !tbaa !9
   switch i16 %5, label %25 [
     i16 0, label %6
     i16 1, label %9
@@ -98,105 +98,105 @@ define dso_local i32 @step(i16 noundef %0, i32 noundef %1) #0 {
   ]
 
 6:                                                ; preds = %2
-  %7 = load i32, ptr %4, align 2, !tbaa !7
+  %7 = load i32, ptr %4, align 1, !tbaa !7
   %8 = add nsw i32 %7, 3
-  store i32 %8, ptr %4, align 2, !tbaa !7
+  store i32 %8, ptr %4, align 1, !tbaa !7
   br label %28
 
 9:                                                ; preds = %2
-  %10 = load i32, ptr %4, align 2, !tbaa !7
+  %10 = load i32, ptr %4, align 1, !tbaa !7
   %11 = mul nsw i32 %10, 2
-  store i32 %11, ptr %4, align 2, !tbaa !7
+  store i32 %11, ptr %4, align 1, !tbaa !7
   br label %28
 
 12:                                               ; preds = %2
-  %13 = load i32, ptr %4, align 2, !tbaa !7
+  %13 = load i32, ptr %4, align 1, !tbaa !7
   %14 = sub nsw i32 %13, 7
-  store i32 %14, ptr %4, align 2, !tbaa !7
+  store i32 %14, ptr %4, align 1, !tbaa !7
   br label %28
 
 15:                                               ; preds = %2
-  %16 = load i32, ptr %4, align 2, !tbaa !7
+  %16 = load i32, ptr %4, align 1, !tbaa !7
   %17 = xor i32 %16, 85
-  store i32 %17, ptr %4, align 2, !tbaa !7
+  store i32 %17, ptr %4, align 1, !tbaa !7
   br label %28
 
 18:                                               ; preds = %2
-  %19 = load i32, ptr %4, align 2, !tbaa !7
+  %19 = load i32, ptr %4, align 1, !tbaa !7
   %20 = shl i32 %19, 1
   %21 = or i32 %20, 1
-  store i32 %21, ptr %4, align 2, !tbaa !7
+  store i32 %21, ptr %4, align 1, !tbaa !7
   br label %28
 
 22:                                               ; preds = %2
-  %23 = load i32, ptr %4, align 2, !tbaa !7
+  %23 = load i32, ptr %4, align 1, !tbaa !7
   %24 = sdiv i32 %23, 3
-  store i32 %24, ptr %4, align 2, !tbaa !7
+  store i32 %24, ptr %4, align 1, !tbaa !7
   br label %28
 
 25:                                               ; preds = %2
-  %26 = load i32, ptr %4, align 2, !tbaa !7
+  %26 = load i32, ptr %4, align 1, !tbaa !7
   %27 = add nsw i32 %26, 1000
-  store i32 %27, ptr %4, align 2, !tbaa !7
+  store i32 %27, ptr %4, align 1, !tbaa !7
   br label %28
 
 28:                                               ; preds = %25, %22, %18, %15, %12, %9, %6
-  %29 = load i32, ptr %4, align 2, !tbaa !7
+  %29 = load i32, ptr %4, align 1, !tbaa !7
   ret i32 %29
 }
 
 ; Function Attrs: nounwind
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  %2 = alloca i32, align 2
-  %3 = alloca i32, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  %2 = alloca i32, align 1
+  %3 = alloca i32, align 1
+  store i16 0, ptr %1, align 1
   call void @llvm.lifetime.start.p0(ptr %2) #3
   call void @llvm.lifetime.start.p0(ptr %3) #3
-  store i32 5, ptr %3, align 2, !tbaa !7
-  store i32 -2, ptr %2, align 2, !tbaa !7
+  store i32 5, ptr %3, align 1, !tbaa !7
+  store i32 -2, ptr %2, align 1, !tbaa !7
   br label %4
 
 4:                                                ; preds = %10, %0
-  %5 = load i32, ptr %2, align 2, !tbaa !7
+  %5 = load i32, ptr %2, align 1, !tbaa !7
   %6 = icmp slt i32 %5, 15
   br i1 %6, label %7, label %13
 
 7:                                                ; preds = %4
-  %8 = load i32, ptr %2, align 2, !tbaa !7
+  %8 = load i32, ptr %2, align 1, !tbaa !7
   %9 = call i32 @weight(i32 noundef %8)
   call void @report(i32 noundef %9)
   br label %10
 
 10:                                               ; preds = %7
-  %11 = load i32, ptr %2, align 2, !tbaa !7
+  %11 = load i32, ptr %2, align 1, !tbaa !7
   %12 = add nsw i32 %11, 1
-  store i32 %12, ptr %2, align 2, !tbaa !7
+  store i32 %12, ptr %2, align 1, !tbaa !7
   br label %4, !llvm.loop !10
 
 13:                                               ; preds = %4
-  store i32 -1, ptr %2, align 2, !tbaa !7
+  store i32 -1, ptr %2, align 1, !tbaa !7
   br label %14
 
 14:                                               ; preds = %23, %13
-  %15 = load i32, ptr %2, align 2, !tbaa !7
+  %15 = load i32, ptr %2, align 1, !tbaa !7
   %16 = icmp slt i32 %15, 8
   br i1 %16, label %17, label %26
 
 17:                                               ; preds = %14
-  %18 = load i32, ptr %2, align 2, !tbaa !7
+  %18 = load i32, ptr %2, align 1, !tbaa !7
   %19 = trunc i32 %18 to i16
-  %20 = load i32, ptr %3, align 2, !tbaa !7
+  %20 = load i32, ptr %3, align 1, !tbaa !7
   %21 = call i32 @step(i16 noundef %19, i32 noundef %20)
-  store i32 %21, ptr %3, align 2, !tbaa !7
-  %22 = load i32, ptr %3, align 2, !tbaa !7
+  store i32 %21, ptr %3, align 1, !tbaa !7
+  %22 = load i32, ptr %3, align 1, !tbaa !7
   call void @report(i32 noundef %22)
   br label %23
 
 23:                                               ; preds = %17
-  %24 = load i32, ptr %2, align 2, !tbaa !7
+  %24 = load i32, ptr %2, align 1, !tbaa !7
   %25 = add nsw i32 %24, 1
-  store i32 %25, ptr %2, align 2, !tbaa !7
+  store i32 %25, ptr %2, align 1, !tbaa !7
   br label %14, !llvm.loop !12
 
 26:                                               ; preds = %14

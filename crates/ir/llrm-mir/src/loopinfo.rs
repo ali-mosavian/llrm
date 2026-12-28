@@ -94,12 +94,12 @@ impl<B: BlockNumber> PartialEq for LoopInfo<B> {
 
 impl<B: BlockNumber> LoopInfo<B> {
     /// Each loop named by its header: its parent's header, its sub-loops'
-    /// headers and its other blocks, sorted; each block's innermost loop's
-    /// header; the top-level loops' headers.
+    /// headers and its other blocks, sorted; each block of a loop with its
+    /// innermost one's header; the top-level loops' headers.
     #[allow(clippy::type_complexity)]
     fn by_header(
         &self
-    ) -> (std::collections::BTreeMap<usize, (Option<usize>, Vec<usize>, Vec<usize>)>, Vec<Option<usize>>, Vec<usize>)
+    ) -> (std::collections::BTreeMap<usize, (Option<usize>, Vec<usize>, Vec<usize>)>, Vec<(usize, usize)>, Vec<usize>)
     {
         let header = |id: LoopId| {
             let one = &self.loops[id.0 as usize];
@@ -120,7 +120,15 @@ impl<B: BlockNumber> LoopInfo<B> {
                 (header(LoopId(at as u32)), (one.parent.map(header), subs, rest))
             })
             .collect();
-        let innermost = self.bb_map.iter().map(|&at| (at != u32::MAX).then(|| header(LoopId(at)))).collect();
+        // Blocks past the map's end are in no loop, as those it has no loop
+        // for.
+        let innermost = self
+            .bb_map
+            .iter()
+            .enumerate()
+            .filter(|&(_, &at)| at != NONE)
+            .map(|(block, &at)| (block, header(LoopId(at))))
+            .collect();
         let mut top: Vec<usize> = self.top_level.iter().map(|&one| header(one)).collect();
         top.sort_unstable();
         (loops, innermost, top)
@@ -614,6 +622,14 @@ impl<B: BlockNumber> LoopInfo<B> {
         self.bb_map.get(block.number()).copied().filter(|&one| one != NONE).map(LoopId)
     }
 
+    /// The loop `id`.
+    pub fn get_loop(
+        &self,
+        id: LoopId,
+    ) -> Loop<'_, B> {
+        Loop { info: self, id }
+    }
+
     /// `getLoopFor`.
     pub fn get_loop_for(
         &self,
@@ -721,6 +737,83 @@ impl LoopInfo<BlockId> {
             one.start -= before as u32;
             one.len -= inside as u32;
         }
+    }
+
+    /// `LoopInfo::erase`
+    /// ([LoopInfo.cpp:950](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Analysis/LoopInfo.cpp#L950)),
+    /// of a top-level loop that holds none: its blocks are in no loop. The
+    /// loops after it are numbered down, their order kept.
+    pub fn erase(
+        &mut self,
+        loop_id: LoopId,
+    ) {
+        let data = &self.loops[loop_id.0 as usize];
+        assert!(data.parent.is_none() && data.sub_loops.is_empty(), "a loop in a nest");
+        let blocks = self.layout[data.start as usize..(data.start + data.len) as usize].to_vec();
+        self.remove_blocks_from_loop(loop_id, &blocks);
+        self.loops.remove(loop_id.0 as usize);
+        self.top_level.retain(|&one| one != loop_id);
+        let down = |one: &mut LoopId| one.0 -= u32::from(one.0 > loop_id.0);
+        self.top_level.iter_mut().for_each(down);
+        for one in &mut self.loops {
+            one.parent.iter_mut().for_each(down);
+            one.sub_loops.iter_mut().for_each(down);
+        }
+        self.forget_forms();
+        for one in self.bb_map.iter_mut().filter(|one| **one != NONE) {
+            *one -= u32::from(*one > loop_id.0);
+        }
+    }
+
+    /// The answers to `isLoopSimplifyForm`, asked of the graph as it was.
+    fn forget_forms(&self) {
+        for one in &self.loops {
+            one.simple.set(None);
+        }
+    }
+
+    /// `Loop::moveToHeader`
+    /// ([L426](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/include/llvm/Support/GenericLoopInfo.h#L426)):
+    /// `block`, innermost in `loop_id`, trades places with its header.
+    pub fn move_to_header(
+        &mut self,
+        loop_id: LoopId,
+        block: BlockId,
+    ) {
+        assert_eq!(self.bb_map[block.0 as usize], loop_id.0, "a block not innermost in this loop");
+        let data = &self.loops[loop_id.0 as usize];
+        let blocks = &mut self.layout[data.start as usize..(data.start + data.len) as usize];
+        let at = blocks.iter().position(|&one| one == block).expect("a block of the loop");
+        blocks.swap(0, at);
+        self.forget_forms();
+    }
+
+    /// `SplitKnownCriticalEdge`'s update
+    /// ([L236](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/BreakCriticalEdges.cpp#L265)):
+    /// `split`, made on the edge `from` -> `to`, is in the innermost loop that
+    /// holds both ends.
+    pub fn add_split_block(
+        &mut self,
+        split: BlockId,
+        from: BlockId,
+        to: BlockId,
+    ) {
+        let common = self.get_smallest_common_loop(self.get_loop_for(from), self.get_loop_for(to)).map(|one| one.id());
+        if let Some(common) = common {
+            self.add_basic_block_to_loop(common, split);
+        }
+        self.forget_forms();
+    }
+
+    /// `LoopInfoBase::removeBlock`: `block` is in no loop afterwards.
+    pub fn remove_block(
+        &mut self,
+        block: BlockId,
+    ) {
+        if let Some(loop_id) = self.get_loop_for(block).map(|one| one.id()) {
+            self.remove_blocks_from_loop(loop_id, &[block]);
+        }
+        self.forget_forms();
     }
 
     /// `Loop::addBasicBlockToLoop` for one block.

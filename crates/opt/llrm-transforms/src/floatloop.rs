@@ -216,9 +216,10 @@ impl FloatLoop {
         analyses: &mut Analyses,
     ) -> bool {
         let function = &*unit.function;
-        let shape = analyses.get::<cfg::Shape>(unit.context, unit.layout, function);
-        let memory = Unit::within(unit.context, unit.layout, function, analyses.outer()).with_shape(&shape);
-        crate::loopfilter::visited(&shape.loops).into_iter().any(|loop_| {
+        let loops = analyses.get::<passes::Loops>(unit.context, unit.layout, function);
+        let memory = Unit::within(unit.context, unit.layout, function, analyses.outer());
+        crate::loopfilter::in_visit_order(&loops).into_iter().any(|one| {
+            let loop_ = cfg::natural_loop(function, one);
             let (header, Some(&latch)) = (cfg::block(loop_.header), loop_.latches.first()) else { return false };
             let latch = cfg::block(latch);
             let [exit] = function

@@ -285,7 +285,7 @@ fn kinds(
 ) -> Vec<String> {
     let (_, _, function) = module.functions().find(|(_, global, _)| global.name.as_deref() == Some("f")).expect("@f");
     let mut kinds: Vec<String> =
-        function.instruction(inst(module, name)).metadata.iter().map(|(kind, _)| kind.clone()).collect();
+        function.instruction(inst(module, name)).metadata.iter().map(|(kind, _)| kind.to_string()).collect();
     kinds.sort();
     kinds
 }

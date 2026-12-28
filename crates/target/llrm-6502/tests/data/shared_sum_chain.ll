@@ -1,6 +1,6 @@
 target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8-S8"
 
-@v = internal global [14 x i32] [i32 0, i32 1, i32 32767, i32 32768, i32 32769, i32 65535, i32 65536, i32 2147483647, i32 -2147483648, i32 -2147483647, i32 -65536, i32 -1, i32 305419896, i32 -1698898192], align 2
+@v = internal global [14 x i32] [i32 0, i32 1, i32 32767, i32 32768, i32 32769, i32 65535, i32 65536, i32 2147483647, i32 -2147483648, i32 -2147483647, i32 -65536, i32 -1, i32 305419896, i32 -1698898192], align 1
 
 define i16 @main() nounwind "no-trapping-math"="true" "stack-protector-buffer-size"="8" {
   br label %1
@@ -10,7 +10,7 @@ define i16 @main() nounwind "no-trapping-math"="true" "stack-protector-buffer-si
   %3 = phi i8 [ 0, %0 ], [ %54, %53 ]
   %4 = zext i8 %2 to i16
   %5 = getelementptr i8, ptr @v, i16 %4
-  %6 = load volatile i32, ptr %5, align 2, !tbaa !8
+  %6 = load volatile i32, ptr %5, align 1, !tbaa !8
   %7 = lshr i32 %6, 1
   %8 = mul i32 %6, 514
   %9 = add i32 %8, %7
@@ -32,7 +32,7 @@ define i16 @main() nounwind "no-trapping-math"="true" "stack-protector-buffer-si
   %23 = phi i32 [ %15, %1 ], [ %50, %21 ]
   %24 = zext i8 %22 to i16
   %25 = getelementptr i8, ptr @v, i16 %24
-  %26 = load volatile i32, ptr %25, align 2, !tbaa !8
+  %26 = load volatile i32, ptr %25, align 1, !tbaa !8
   %27 = zext i32 %26 to i64
   %28 = or disjoint i64 %17, %27
   %29 = shl i64 %28, 1

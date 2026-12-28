@@ -236,12 +236,7 @@ pub fn simplified_and_extended_in(
     outer: &Outer,
 ) -> bool {
     let (se, env) = session.split(layout, &outer.globals, &outer.metadata);
-    let headers: Vec<BlockId> = {
-        let mut headers: Vec<BlockId> =
-            env.loops.get_loops_in_visit_order().iter().map(|one| one.get_header()).collect();
-        crate::loopfilter::retain(&mut headers);
-        headers
-    };
+    let headers = crate::loopfilter::headers(&env.loops);
     // `Rewriter.disableCanonicalMode()`.
     let mut rewriter = llrm_analysis::scev::expander::Expander::new("indvars");
     rewriter.set_canonical_mode(false);

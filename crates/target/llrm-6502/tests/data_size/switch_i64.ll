@@ -2,10 +2,10 @@ target triple = "msp430"
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @classify(i64 noundef %0) #0 {
-  %2 = alloca i16, align 2
-  %3 = alloca i64, align 2
-  store i64 %0, ptr %3, align 2, !tbaa !7
-  %4 = load i64, ptr %3, align 2, !tbaa !7
+  %2 = alloca i16, align 1
+  %3 = alloca i64, align 1
+  store i64 %0, ptr %3, align 1, !tbaa !7
+  %4 = load i64, ptr %3, align 1, !tbaa !7
   switch i64 %4, label %9 [
     i64 3, label %5
     i64 10, label %5
@@ -15,39 +15,39 @@ define dso_local i16 @classify(i64 noundef %0) #0 {
   ]
 
 5:                                                ; preds = %1, %1
-  store i16 1, ptr %2, align 2
+  store i16 1, ptr %2, align 1
   br label %15
 
 6:                                                ; preds = %1
-  store i16 2, ptr %2, align 2
+  store i16 2, ptr %2, align 1
   br label %15
 
 7:                                                ; preds = %1
-  store i16 3, ptr %2, align 2
+  store i16 3, ptr %2, align 1
   br label %15
 
 8:                                                ; preds = %1
-  store i16 4, ptr %2, align 2
+  store i16 4, ptr %2, align 1
   br label %15
 
 9:                                                ; preds = %1
-  %10 = load i64, ptr %3, align 2, !tbaa !7
+  %10 = load i64, ptr %3, align 1, !tbaa !7
   %11 = ashr i64 %10, 32
   %12 = trunc i64 %11 to i16
   %13 = mul nsw i16 %12, 100
   %14 = add nsw i16 %13, 5
-  store i16 %14, ptr %2, align 2
+  store i16 %14, ptr %2, align 1
   br label %15
 
 15:                                               ; preds = %9, %8, %7, %6, %5
-  %16 = load i16, ptr %2, align 2
+  %16 = load i16, ptr %2, align 1
   ret i16 %16
 }
 
 ; Function Attrs: nounwind optsize
 define dso_local i16 @main() #0 {
-  %1 = alloca i16, align 2
-  store i16 0, ptr %1, align 2
+  %1 = alloca i16, align 1
+  store i16 0, ptr %1, align 1
   %2 = call i16 @classify(i64 noundef 3) #2
   %3 = sext i16 %2 to i32
   call void @report(i32 noundef %3) #2

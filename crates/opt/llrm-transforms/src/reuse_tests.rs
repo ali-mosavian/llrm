@@ -1,8 +1,10 @@
 //! A build of a compile takes the function pipelines an earlier build ran over
 //! the same, and gives what it gives alone.
 
+use llrm_mir::context::{Constant, ConstantKind, Context, GlobalId};
+use llrm_mir::module::Linkage;
 use llrm_mir::passes::{Analyses, FunctionPass, PassManager, PreservedAnalyses, Unit};
-use llrm_mir::program::Program;
+use llrm_mir::program::{Program, ProgramAnalyses};
 
 use crate::pipeline::{self, Applied};
 use crate::reuse::{Counts, counts, joined, memoized};
@@ -18,7 +20,8 @@ fn built(text: &str) -> (String, Counts) {
     .and_then(|done| done)
     .expect("optimizes");
     let now = counts();
-    (llrm_mir::print::module(&module), Counts { made: now.made - before.made, taken: now.taken - before.taken })
+    let (made, taken) = (now.made - before.made, now.taken - before.taken);
+    (llrm_mir::print::module(&module), Counts { made, taken, opened: now.opened - before.opened })
 }
 
 /// `second` built after `first` in one compile, checked against `second` built
@@ -100,7 +103,7 @@ fn a_module_built_again_runs_no_function_pipeline() {
     let text = module(PLAIN);
     let (base, again) = after(&text, &text);
     assert!(base.made >= 4, "{base:?}: a pipeline a function");
-    assert_eq!(again, Counts { made: 0, taken: base.made + base.taken });
+    assert_eq!(again, Counts { made: 0, taken: base.made + base.taken, opened: 0 });
 }
 
 /// `@leaf` alone differs, in what its callers cannot see.
@@ -119,6 +122,95 @@ fn a_node_another_function_names_does_not_run_a_body_again() {
     let marked = module("  %r = add i16 %x, 1, !note !0\n  ret i16 %r\n") + "\n!0 = !{!\"marked\"}\n";
     let (base, again) = after(&module(PLAIN), &marked);
     assert_only_the_leaf_ran(base, again);
+}
+
+/// The passes ahead of the inliner ran over the whole module in every build of
+/// a trial: 3% to 10% of the x86-32 -Os compiles of ten C modules, for one
+/// result in each.
+#[test]
+fn the_passes_ahead_of_the_inliner_are_run_once_for_the_builds_of_a_module() {
+    memoized(|| {
+        let builds = [
+            built(&module(PLAIN)),
+            trial::with_refused_lookup_tables(|| built(&module(PLAIN))),
+            trial::with(400, || built(&module(PLAIN))),
+            built(&module("  %r = sub i16 %x, 1\n  ret i16 %r\n")),
+        ];
+        let opened = builds.map(|(_, counts)| counts.opened);
+        assert_eq!(opened, [1, 0, 0, 1], "for the first build and for the module that is another");
+    });
+}
+
+/// The objects a module's memory facts are about are numbered as they are met,
+/// and the runs past the inliner are kept by facts that hold those numbers. The
+/// first build had met what the passes ahead of it remove, here `@gone`, and
+/// one that took what they left had not: 342 of the 848 runs of an x86-32 -Os
+/// compile were made again.
+#[test]
+fn a_build_that_took_the_opening_runs_no_function_pipeline() {
+    let text = "@gone = global i16 0
+@cell = global i16 0
+
+define void @leaf(i16 %x) noinline {
+b0:
+  %dead = load i16, ptr @gone
+  store i16 %x, ptr @cell
+  ret void
+}
+
+define i16 @caller(i16 %x) noinline {
+b0:
+  call void @leaf(i16 %x)
+  %r = load i16, ptr @cell
+  ret i16 %r
+}
+";
+    let (base, again) = after(text, text);
+    assert_eq!(again, Counts { made: 0, taken: base.made + base.taken, opened: 0 });
+}
+
+/// Each module of a program joins the ids of the compile in turn, so that only
+/// the last one's are still those of the compile when the passes begin.
+#[test]
+fn a_program_of_two_modules_is_built_in_a_compile_as_alone() {
+    let both = || {
+        let modules = [PLAIN, "  %r = sub i16 %x, 1\n  ret i16 %r\n"].map(module);
+        let modules = modules.iter().map(|text| llrm_analysis::testing::parsed(text)).collect();
+        let mut program = Program::new(modules, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned())).expect("lays out");
+        pipeline::applied(&mut program, &Applied::default()).expect("optimizes");
+        program.modules.iter().map(llrm_mir::print::module).collect::<String>()
+    };
+    assert_eq!(memoized(|| [both(), both()]), [both(), both()]);
+}
+
+/// What those passes left beside the module goes to the next build too, and one
+/// that asked for a switch is run again where the switch is other.
+#[test]
+fn an_opening_leaves_its_clones_and_is_run_again_under_another_switch() {
+    let opened = || {
+        let mut module = llrm_analysis::testing::parsed(&module(PLAIN));
+        let runs = joined(&mut module.context).expect("inside a compile");
+        let mut program =
+            Program::new(vec![module], std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned())).expect("lays out");
+        let cloning = crate::ipacp::Shared::default();
+        let mut ran = false;
+        let mut run = |program: &mut Program, _: &mut ProgramAnalyses| {
+            ran = true;
+            program.modules[0].globals[0].linkage =
+                if trial::refusing_lookup_tables() { Linkage::Private } else { Linkage::Internal };
+            cloning.borrow_mut().note(GlobalId(1), GlobalId(2));
+            Ok(Vec::new())
+        };
+        runs.opened("passes", &mut program, &mut ProgramAnalyses::default(), &cloning, &mut run).expect("runs");
+        (ran, program.modules[0].globals[0].linkage, cloning.take())
+    };
+    memoized(|| {
+        let (first, linkage, clones) = opened();
+        assert!(first && linkage == Linkage::Internal && clones != Default::default());
+        assert_eq!(opened(), (false, linkage, clones));
+        let (ran, linkage, _) = trial::with_refused_lookup_tables(opened);
+        assert!(ran && linkage == Linkage::Private, "asked under another switch");
+    });
 }
 
 /// The nodes were read again for each proxy the functions were run under,
@@ -212,7 +304,7 @@ fn a_switch_no_pass_asked_for_does_not_run_a_body_again() {
         let (made, again) = trial::with_refused_lookup_tables(|| built(&text));
         assert_eq!(made, base);
         assert!(first.made >= 4, "{first:?}: a pipeline a function");
-        assert_eq!(again, Counts { made: 0, taken: first.made + first.taken });
+        assert_eq!(again, Counts { made: 0, taken: first.made + first.taken, opened: 0 });
     });
 }
 
@@ -226,7 +318,7 @@ fn a_loop_no_trial_can_unroll_is_not_run_again_for_one() {
         let (base, first) = built(&text);
         let (made, again) = trial::with(400, || built(&text));
         assert_eq!(made, base);
-        assert_eq!(again, Counts { made: 0, taken: first.made + first.taken });
+        assert_eq!(again, Counts { made: 0, taken: first.made + first.taken, opened: 0 });
     });
 }
 
@@ -257,7 +349,7 @@ done:
         let at = unrolled.loops.first().expect("a trial unrolls the loop").at.clone();
         let ((same, again), _) = tried(&[trial::LoopAt { function: "g".to_owned(), ..at.clone() }]);
         assert_eq!(same, all);
-        assert_eq!(again, Counts { made: 0, taken: first.made + first.taken });
+        assert_eq!(again, Counts { made: 0, taken: first.made + first.taken, opened: 0 });
         let ((left, _), out) = tried(&[at]);
         assert!(left != all && out.loops.is_empty(), "the loop left out stays one:\n{left}");
     });
@@ -273,6 +365,60 @@ fn a_body_is_taken_after_the_dead_globals_are_dropped() {
     assert_only_the_leaf_ran(base, again);
     let (none_dead, _) = after(&module(PLAIN), &module(PLAIN));
     assert_eq!(base.made + base.taken, none_dead.made + none_dead.taken, "each run after the drop is kept too");
+}
+
+/// `@leaf` keeps a global in one build that is dead in the other. The sweep
+/// gave the globals after it other ids, and no late run of a body that names
+/// one was taken: 1,400 pipelines of an x86-32 -Os compile of one C module.
+#[test]
+fn a_body_is_taken_where_another_global_was_dead() {
+    // The address of `@table` escapes in both builds until the sweep, so that
+    // the module's memory facts are the same.
+    let text = |leaf: &str| {
+        format!(
+            "@table = internal global i16 9
+{}
+define internal ptr @gone() noinline {{
+b0:
+  ret ptr @table
+}}
+",
+            module(leaf)
+        )
+    };
+    let uses = "  %t = ptrtoint ptr @table to i16\n  %r = add i16 %x, %t\n  ret i16 %r\n";
+    let (base, again) = after(&text(PLAIN), &text(uses));
+    assert_eq!(again.made + again.taken, base.made + base.taken, "a run went uncounted");
+    assert!(again.taken > again.made, "{again:?} of {base:?}: the late runs of the three others are taken");
+}
+
+/// The module past the first sweep of dead globals, in a build of [`module`]
+/// with a dead `@table`.
+fn swept(directory: &str) -> String {
+    let directory = std::env::temp_dir().join(format!("llrm-{directory}-{}", std::process::id()));
+    let mut module = llrm_analysis::testing::parsed(&format!("@table = internal global i16 9\n{}", module(PLAIN)));
+    let applied = Applied { dump: Some(directory.clone()), ..Applied::default() };
+    Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), |program| {
+        pipeline::applied(program, &applied)
+    })
+    .and_then(|done| done)
+    .expect("optimizes");
+    let mut stages: Vec<_> = std::fs::read_dir(&directory).expect("dumps").map(|one| one.unwrap().path()).collect();
+    stages.sort();
+    let first = stages.iter().find(|one| one.to_string_lossy().contains("globaldce")).expect("a sweep's dump");
+    let text = std::fs::read_to_string(first).expect("a dump");
+    std::fs::remove_dir_all(&directory).expect("removed");
+    text
+}
+
+/// A compile that builds its module once carried the emptied globals through
+/// the late passes for no other build: 0.1% of the -O2 and -O3 compiles of 126
+/// C modules.
+#[test]
+fn only_a_compile_that_keeps_its_runs_carries_emptied_globals() {
+    let count = |text: &str| text.lines().filter(|line| line.starts_with('@')).count();
+    let (alone, kept) = (swept("swept-alone"), memoized(|| swept("swept-kept")));
+    assert_eq!((count(&alone), count(&kept)), (1, 2), "@cell, and the emptied @table:\n{alone}\n{kept}");
 }
 
 /// Declares `@helper` for a body of two instructions.
@@ -356,4 +502,28 @@ b2:
     let (first, second) = memoized(|| (looked_at(), looked_at()));
     assert!(first > 0, "premise: LSR looks at the loop");
     assert_eq!(second, 0, "loops LSR looked at again in a build that changed nothing");
+}
+
+/// One build adds a type and renumbers its globals, and the next adds another
+/// type before it does. Both types were given one id, so no later build could
+/// take a run made past the renumbering: 2,788 of the 8,101 pipelines of an
+/// x86-32 -Os compile of one C module were run with nothing kept.
+#[test]
+fn builds_that_add_different_types_still_share_runs_past_a_renumbering() {
+    let base = Context::default();
+    let pointer = base.types.ptr(0);
+    for global in [GlobalId(0), GlobalId(1)] {
+        base.constant(Constant { ty: pointer, kind: ConstantKind::Global(global) });
+    }
+    let built = |bits: u32| {
+        let mut context = base.clone();
+        assert!(joined(&mut context).is_some(), "the build begins as the one before");
+        context.types.int(bits);
+        context.renumber_globals(&|one| one.0.checked_sub(1).map(GlobalId));
+        joined(&mut context).is_some()
+    };
+    memoized(|| {
+        assert!(built(17), "premise: the first build past the renumbering");
+        assert!(built(19), "an id names one type in each build");
+    });
 }

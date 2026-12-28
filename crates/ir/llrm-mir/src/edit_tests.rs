@@ -522,6 +522,25 @@ fn successors_of_a_branch_take_no_scan() {
     assert_eq!(scans, 0, "branches read the long way");
 }
 
+/// The count by a terminator's kind is the number of edges `children` gives,
+/// repeats counted, for each kind there is.
+#[test]
+fn the_number_of_successors_is_that_of_the_edges() {
+    let mut module = module(
+        "declare i32 @p(...)\ndefine void @f(i1 %c, i32 %x, ptr %to) personality ptr @p {\nentry:\n  \
+         br i1 %c, label %a, label %a\na:\n  br label %b\nb:\n  \
+         switch i32 %x, label %d [ i32 0, label %d i32 1, label %e i32 2, label %d ]\nd:\n  \
+         switch i32 %x, label %e []\ne:\n  indirectbr ptr %to, [label %g, label %h, label %g]\ng:\n  \
+         %v = invoke i32 @p() to label %h unwind label %pad\npad:\n  %l = landingpad { ptr, i32 } cleanup\n  \
+         resume { ptr, i32 } %l\nh:\n  br i1 %c, label %r, label %u\nr:\n  ret void\nu:\n  unreachable\n}\n",
+    );
+    let f = module.function_mut("f").expect("@f").1;
+    let counts: Vec<_> = f.layout().iter().map(|&at| f.num_successors(at)).collect();
+    let edges: Vec<_> = f.layout().iter().map(|&at| crate::loopinfo::children(f, at).count()).collect();
+    assert_eq!(counts, edges);
+    assert_eq!(counts, [2, 1, 4, 1, 3, 2, 0, 2, 0, 0]);
+}
+
 /// The phis of its successor named a block in its list of uses, where LLVM
 /// keeps a phi's incoming blocks apart: `predecessors` of a block whose
 /// successor has 40 phis read 41 entries on every ask. Its list holds
@@ -1279,4 +1298,43 @@ fn a_uselistorder_directive_reorders_the_uses_of_a_block() {
     let swapped = users(&text);
     assert_eq!(plain.len(), 2);
     assert_eq!(swapped, [plain[1], plain[0]]);
+}
+
+/// A copy of a function made every instruction, value and held name again: 5%
+/// of a module's -Os compile, whose trials put back a kept body 4,242 times
+/// and edit few of them.
+#[test]
+fn a_copy_shares_the_code_until_one_of_the_two_is_edited() {
+    let mut module = module("define i32 @f(i32 %x) {\n  %a = add i32 %x, 1\n  %b = mul i32 %a, 3\n  ret i32 %b\n}\n");
+    let f = function(&mut module);
+    let (add, a) = named(f, "a");
+    let mut copy = f.clone();
+    assert!(std::ptr::eq(f.instruction(add), copy.instruction(add)), "the instructions were made again");
+    assert!(std::ptr::eq(f.value(a), copy.value(a)), "the values were made again");
+    let before = copy.clone();
+    let argument = Operand::Value(copy.parameters()[0]);
+    copy.replace_all_uses_with(a, argument);
+    copy.erase(add).expect("no use is left");
+    assert_eq!(*f, before, "an edit of the copy reached what it was copied from");
+    assert_ne!(*f, copy);
+    assert!(f.check_uses().is_empty() && copy.check_uses().is_empty());
+}
+
+/// Each copy of an instruction made the names of its metadata kinds again
+/// (`tbaa`, `dbg`): 0.6% of a module's -Os compile, whose trials copy a body
+/// before they edit it. LLVM's kinds are numbers of the context.
+#[test]
+fn a_copied_instruction_shares_the_names_of_its_metadata() {
+    let mut module = module(
+        "define i16 @f(ptr %p) {\n  %a = load i16, ptr %p, !tbaa !0\n  %b = load i16, ptr %p, !tbaa !0\n  ret i16 %a\n}\n\n!0 = !{}\n",
+    );
+    let f = function(&mut module);
+    let (a, b) = (named(f, "a").0, named(f, "b").0);
+    let name = |one: &crate::module::Instruction| one.metadata[0].0.as_ptr();
+    let copy = f.instruction(a).clone();
+    assert_eq!(name(&copy), name(f.instruction(a)), "the copy made the name again");
+    assert_eq!(name(f.instruction(b)), name(f.instruction(a)), "each load holds a name of its own");
+    f.annotate(b, "range", crate::module::MetadataId(0));
+    let kinds: Vec<&str> = f.instruction(b).metadata.iter().map(|(kind, _)| &**kind).collect();
+    assert_eq!(kinds, ["tbaa", "range"]);
 }

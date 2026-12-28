@@ -4,14 +4,14 @@ target triple = "msp430"
 
 define dso_local i16 @fib(i8 noundef zeroext %0) #0 {
   %2 = alloca i8, align 1
-  %3 = alloca i16, align 2
-  %4 = alloca i16, align 2
-  %5 = alloca i16, align 2
+  %3 = alloca i16, align 1
+  %4 = alloca i16, align 1
+  %5 = alloca i16, align 1
   store i8 %0, ptr %2, align 1, !tbaa !2
   call void @llvm.lifetime.start.p0(i64 2, ptr %3) #2
-  store i16 0, ptr %3, align 2, !tbaa !5
+  store i16 0, ptr %3, align 1, !tbaa !5
   call void @llvm.lifetime.start.p0(i64 2, ptr %4) #2
-  store i16 1, ptr %4, align 2, !tbaa !5
+  store i16 1, ptr %4, align 1, !tbaa !5
   call void @llvm.lifetime.start.p0(i64 2, ptr %5) #2
   br label %6
 
@@ -23,18 +23,18 @@ define dso_local i16 @fib(i8 noundef zeroext %0) #0 {
   br i1 %9, label %10, label %16
 
 10:                                               ; preds = %6
-  %11 = load i16, ptr %3, align 2, !tbaa !5
-  %12 = load i16, ptr %4, align 2, !tbaa !5
+  %11 = load i16, ptr %3, align 1, !tbaa !5
+  %12 = load i16, ptr %4, align 1, !tbaa !5
   %13 = add i16 %11, %12
-  store i16 %13, ptr %5, align 2, !tbaa !5
-  %14 = load i16, ptr %4, align 2, !tbaa !5
-  store i16 %14, ptr %3, align 2, !tbaa !5
-  %15 = load i16, ptr %5, align 2, !tbaa !5
-  store i16 %15, ptr %4, align 2, !tbaa !5
+  store i16 %13, ptr %5, align 1, !tbaa !5
+  %14 = load i16, ptr %4, align 1, !tbaa !5
+  store i16 %14, ptr %3, align 1, !tbaa !5
+  %15 = load i16, ptr %5, align 1, !tbaa !5
+  store i16 %15, ptr %4, align 1, !tbaa !5
   br label %6, !llvm.loop !7
 
 16:                                               ; preds = %6
-  %17 = load i16, ptr %3, align 2, !tbaa !5
+  %17 = load i16, ptr %3, align 1, !tbaa !5
   call void @llvm.lifetime.end.p0(i64 2, ptr %5) #2
   call void @llvm.lifetime.end.p0(i64 2, ptr %4) #2
   call void @llvm.lifetime.end.p0(i64 2, ptr %3) #2

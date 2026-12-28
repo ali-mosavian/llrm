@@ -3464,6 +3464,89 @@ b4:
     assert_ne!(log[0].1, log[2].1, "{log:?}");
 }
 
+/// Writes an add's operand over itself and says it kept nothing.
+struct Edit;
+impl llrm_mir::passes::FunctionPass for Edit {
+    fn name(&self) -> &'static str {
+        "edit"
+    }
+
+    fn run(
+        &mut self,
+        unit: &mut llrm_mir::passes::Unit,
+        _: &mut llrm_mir::passes::Analyses,
+    ) -> llrm_mir::passes::PreservedAnalyses {
+        let add = unit
+            .function
+            .layout()
+            .iter()
+            .flat_map(|&block| unit.function.iter_block(block))
+            .find(|&inst| matches!(
+                unit.function.instruction(inst).opcode,
+                llrm_mir::opcode::Opcode::Binary(_)
+            ))
+            .expect("an add");
+        let same = unit.function.instruction(add).operands[1];
+        unit.function.set_operand(add, 1, same);
+        llrm_mir::passes::PreservedAnalyses::none()
+    }
+}
+
+/// The passes that run others never told the trace whose edit dropped an
+/// analysis, so `LLRM_WHY` charged each rebuild in a loop group to the last
+/// pass before the group.
+#[test]
+fn test_a_rebuild_inside_a_group_is_charged_to_the_part_that_edited() {
+    use llrm_analysis::manager::Registers;
+    use llrm_mir::passes::{Analyses, FunctionPass, PreservedAnalyses, Unit};
+
+    struct Ask;
+    impl FunctionPass for Ask {
+        fn name(&self) -> &'static str {
+            "ask"
+        }
+
+        fn run(
+            &mut self,
+            unit: &mut Unit,
+            analyses: &mut Analyses,
+        ) -> PreservedAnalyses {
+            analyses.get::<Registers>(unit.context, unit.layout, unit.function);
+            PreservedAnalyses::all()
+        }
+    }
+    let text = "define i16 @f(i16 %n) {
+b0:
+  br label %b1
+
+b1:
+  %i = phi i16 [ 0, %b0 ], [ %j, %b1 ]
+  %j = add i16 %i, 1
+  %c = icmp slt i16 %j, %n
+  br i1 %c, label %b1, label %b2
+
+b2:
+  ret i16 %j
+}
+";
+    fn charged(
+        text: &str,
+        group: impl FunctionPass + 'static,
+    ) -> Vec<&'static str> {
+        let mut module = crate::testing::parsed(text);
+        llrm_mir::passes::note_pass("before");
+        llrm_mir::passes::trace_recomputes(true);
+        crate::testing::managed(&mut module, group);
+        let counts = llrm_mir::passes::recomputes();
+        llrm_mir::passes::trace_recomputes(false);
+        counts.iter().filter(|(_, _, how, _)| *how == "same").map(|&(_, pass, ..)| pass).collect()
+    }
+    let parts = || -> Vec<Box<dyn FunctionPass>> { vec![Box::new(Ask), Box::new(Edit), Box::new(Ask)] };
+    let loops = super::LoopPassManager { passes: parts(), fused: Default::default() };
+    assert_eq!(charged(text, loops), ["edit"]);
+    assert_eq!(charged(text, super::Together { name: "together", parts: parts() }), ["edit"]);
+}
+
 /// A pass of the loop group that edits instructions and names nothing kept
 /// dropped the loops, the dominators and the shape too, and the next pass of
 /// the group computed them again though no edge had moved (synth.c: 187 of 523
@@ -3473,32 +3556,6 @@ b4:
 fn test_a_loop_pass_that_leaves_the_cfg_does_not_drop_the_cfg_analyses() {
     use llrm_mir::passes::{Analyses, FunctionPass, PreservedAnalyses, Unit};
 
-    struct Edit;
-    impl FunctionPass for Edit {
-        fn name(&self) -> &'static str {
-            "edit"
-        }
-
-        fn run(
-            &mut self,
-            unit: &mut Unit,
-            _: &mut Analyses,
-        ) -> PreservedAnalyses {
-            let add = unit
-                .function
-                .layout()
-                .iter()
-                .flat_map(|&block| unit.function.iter_block(block))
-                .find(|&inst| matches!(
-                    unit.function.instruction(inst).opcode,
-                    llrm_mir::opcode::Opcode::Binary(_)
-                ))
-                .expect("an add");
-            let same = unit.function.instruction(add).operands[1];
-            unit.function.set_operand(add, 1, same);
-            PreservedAnalyses::none()
-        }
-    }
     struct Ask;
     impl FunctionPass for Ask {
         fn name(&self) -> &'static str {

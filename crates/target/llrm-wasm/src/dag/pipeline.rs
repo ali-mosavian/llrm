@@ -131,14 +131,6 @@ pub enum Refusal {
 struct WasmCombines;
 
 impl CombineHooks for WasmCombines {
-    /// DEVIATE WASM-BOOL-COMPARE (owner wasm, exit 2027-03-31): the pin folds.
-    /// Measured 2026-12-24 over `tests/run/c` and `bench` at -O1 to -O3 and
-    /// -Os, the pin's fold against this: one object differs,
-    /// `mem_length_boundaries_m32.c` -Os, +8 B.
-    fn simplify_boolean_compare(&self) -> bool {
-        false
-    }
-
     /// `visitFREEZE` pushes a freeze to the operands the pin cannot prove
     /// defined, so the freeze `narrowSDivSRem` leaves on a byte does not hide
     /// its sign bits from `sext_inreg` (`div8_os` -O3 kept one per iteration).
@@ -283,14 +275,16 @@ fn select_call(
 }
 
 /// `WebAssemblyDAGToDAGISel::Select` for `ATOMIC_FENCE`: a system fence is
-/// `atomic.fence` of `seq_cst` (DEVIATE W25's order). A single-thread one is
-/// already a `MEMBARRIER`.
+/// `atomic.fence` of its order. A single-thread one is already a `MEMBARRIER`.
 fn select_fence(
     adapter: &mut DagisAdapter<'_>,
+    hooks: &WasmHooks,
     node: u32,
 ) -> Outcome {
     use llrm_dagisel::generated::ids::mvt;
-    let order = Dag::target_constant(adapter, 0, mvt::i32);
+    let ordering = Dag::operand(adapter, node, 1);
+    let ordering = Dag::constant(adapter, ordering).expect("a fence's ordering is a constant");
+    let order = Dag::target_constant(adapter, hooks.memory_order(ordering as u8), mvt::i32);
     let chain = Dag::operand(adapter, node, 0);
     let fence = Dag::machine_node(adapter, post_ids::ATOMIC_FENCE, &[mvt::Other], &[order, chain]);
     Dag::replace_node(adapter, node, fence);
@@ -438,7 +432,7 @@ fn select_block_with(
         let outcome = if code == CALL || code == RET_CALL {
             select_call(adapter, node)
         } else if code == llrm_codegen::backend::selectiondag::dagisel_adapter::pin_opcode(fence) {
-            select_fence(adapter, node)
+            select_fence(adapter, &hooks, node)
         } else if is_void_intrinsic(adapter, node, post_ids::INTRINSIC_THROW) {
             select_throw(adapter, node)
         } else {

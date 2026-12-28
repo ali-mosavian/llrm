@@ -104,7 +104,17 @@ mod tests {
         relocs: Vec<Reloc>,
     ) -> Section {
         let spans = vec![[0, image.len()]];
-        Section { name: "A_TEXT".into(), role: Role::Text, near: true, align: 1, image, spans, relocs }
+        Section {
+            owner: None,
+            retain: false,
+            name: "A_TEXT".into(),
+            role: Role::Text,
+            near: true,
+            align: 1,
+            image,
+            spans,
+            relocs,
+        }
     }
 
     fn symbol(
@@ -170,6 +180,8 @@ mod tests {
     #[test]
     fn a_local_symbol_is_its_section_and_its_offset() {
         let data = Section {
+            owner: None,
+            retain: false,
             name: "_DATA".into(),
             role: Role::Data,
             near: true,
@@ -193,6 +205,8 @@ mod tests {
     #[test]
     fn bss_is_nobits_and_an_unrelocated_section_has_no_rel() {
         let bss = Section {
+            owner: None,
+            retain: false,
             name: "_BSS".into(),
             role: Role::Bss,
             near: true,

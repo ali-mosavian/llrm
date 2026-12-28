@@ -2,8 +2,8 @@ target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"
 declare i32 @next()
 define i32 @g() optsize {
 entry:
-  %dv = alloca i32, align 2
-  store volatile i32 7, ptr %dv, align 2
+  %dv = alloca i32, align 1
+  store volatile i32 7, ptr %dv, align 1
   %n6 = call i32 @next()
   %n7 = call i32 @next()
   %m8 = and i32 %n7, 7
@@ -27,7 +27,7 @@ b18:
 b20:
   %p21 = phi i32 [ %s15, %b14 ], [ %s17, %b16 ], [ %s19, %b18 ], [ %n6, %b12 ]
   %n23 = call i32 @next()
-  %v = load volatile i32, ptr %dv, align 2
+  %v = load volatile i32, ptr %dv, align 1
   %q = udiv i32 %p21, %v
   %r = add i32 %q, %n23
   ret i32 %r

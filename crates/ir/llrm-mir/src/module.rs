@@ -2,8 +2,11 @@
 //! them. A function's values, instructions and blocks live in arenas whose
 //! ids are never reused; `layout` and each block's list give the order.
 
+use crate::bodymemo::BodyMemo;
 use crate::context::{ConstantId, Context, GlobalId};
+use crate::metadatakind::MetadataKind;
 use crate::opcode::{Attribute, Flags, Opcode};
+use crate::shared::Shared;
 use crate::types::{Type, TypeId};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -80,7 +83,7 @@ pub struct Instruction {
     pub operands: Vec<Operand>,
     pub flags: Flags,
     pub result: Option<ValueId>,
-    pub metadata: Vec<(String, MetadataId)>,
+    pub metadata: Vec<(MetadataKind, MetadataId)>,
     /// The previous and next instruction in its block, as an id + 1 (0: none):
     /// the block list's links, beside the payload they lead to so that a walk
     /// reads one record per instruction. Not part of what the instruction is.
@@ -520,14 +523,15 @@ pub struct Function {
     pub return_attrs: Vec<Attribute>,
     pub attrs: Vec<Attribute>,
     /// `define ... !dbg !10 {`: the function's metadata attachments.
-    pub metadata: Vec<(String, MetadataId)>,
+    pub metadata: Vec<(MetadataKind, MetadataId)>,
     pub personality: Option<ConstantId>,
     /// LLVM's calling convention number; 0 is C's.
     pub calling_convention: u32,
     pub(crate) void: TypeId,
     pub(crate) parameters: Vec<ValueId>,
-    pub(crate) values: Vec<ValueData>,
-    pub(crate) instructions: Vec<Instruction>,
+    /// Shared, as `instructions`, by the copies of the function until an edit.
+    pub(crate) values: Shared<Vec<ValueData>>,
+    pub(crate) instructions: Shared<Vec<Instruction>>,
     /// Each instruction's block; `None` while unplaced or once erased.
     pub(crate) parent: Vec<Option<BlockId>>,
     pub(crate) erased: Vec<bool>,
@@ -541,6 +545,8 @@ pub struct Function {
     /// Each placed block's index in `layout`, made when asked and dropped by an
     /// edit of the layout.
     pub(crate) places: BlockPlaces,
+    /// The globals the body names but as a callee (`callgraph::named_by`).
+    pub(crate) named: BodyMemo<std::sync::Arc<std::collections::BTreeSet<GlobalId>>>,
     pub(crate) changes: ChangeLog,
     /// How many edits of each kind the function has had: no part of what it is.
     pub(crate) epochs: crate::touched::Epochs,
@@ -574,7 +580,7 @@ pub struct Function {
 /// every `base{n}` is taken. A cache: it is never part of what two functions
 /// are equal by.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct NameIndex(pub(crate) Option<Names>);
+pub(crate) struct NameIndex(pub(crate) Option<Shared<Names>>);
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Names {
@@ -627,8 +633,8 @@ impl Function {
             calling_convention: 0,
             void,
             parameters: Vec::new(),
-            values: Vec::new(),
-            instructions: Vec::new(),
+            values: Shared::default(),
+            instructions: Shared::default(),
             parent: Vec::new(),
             erased: Vec::new(),
             blocks: Vec::new(),
@@ -636,6 +642,7 @@ impl Function {
             uses: Default::default(),
             order: OrderCache::default(),
             places: BlockPlaces::default(),
+            named: BodyMemo::default(),
             changes: ChangeLog::default(),
             epochs: crate::touched::Epochs::default(),
             taken: 0,
@@ -1028,6 +1035,27 @@ impl Function {
         self.blocks[block.0 as usize].last().filter(|&last| self.instruction(last).opcode.is_terminator())
     }
 
+    /// `succ_size`: how many blocks `block`'s terminator names, repeats
+    /// counted, by its kind and not by a walk of its operands.
+    pub fn num_successors(
+        &self,
+        block: BlockId,
+    ) -> usize {
+        let Some(last) = self.terminator(block) else { return 0 };
+        let instruction = self.instruction(last);
+        let operands = instruction.operands.len();
+        match instruction.opcode {
+            // `[to]` or `[condition, taken, other]`.
+            Opcode::Br => operands.div_ceil(2),
+            // `[value, default, (case, to)...]`.
+            Opcode::Switch => operands / 2,
+            // `[address, to...]`.
+            Opcode::IndirectBr => operands - 1,
+            Opcode::Invoke(_) => 2,
+            _ => 0,
+        }
+    }
+
     /// The blocks `block`'s terminator names, in operand order, once each.
     pub fn successors(
         &self,
@@ -1291,7 +1319,15 @@ impl Function {
         &self,
         other: &Function,
     ) -> bool {
-        self == other && self.instructions.iter().zip(&other.instructions).all(|(a, b)| a.link == b.link)
+        self == other && self.links_as(other)
+    }
+
+    /// Whether each instruction stands where `other`'s does.
+    fn links_as(
+        &self,
+        other: &Function,
+    ) -> bool {
+        self.instructions.iter().zip(&other.instructions).all(|(a, b)| a.link == b.link)
     }
 
     /// The constants its code, personality and debug records name.
@@ -1744,7 +1780,7 @@ pub struct Module {
     pub special: std::collections::BTreeMap<MetadataId, Special>,
     /// The attachments of a variable (`@g = global i32 3, !dbg !0`), by the
     /// global's index in `globals`.
-    pub global_metadata: std::collections::BTreeMap<u32, Vec<(String, MetadataId)>>,
+    pub global_metadata: std::collections::BTreeMap<u32, Vec<(MetadataKind, MetadataId)>>,
     /// The `section "NAME"` of a global, by its name (`#pragma data_seg`,
     /// `#pragma code_seg`). Printing does not carry it.
     pub sections: std::collections::BTreeMap<String, String>,
@@ -1756,6 +1792,42 @@ pub struct Module {
     pub comdat_of: std::collections::BTreeMap<String, String>,
     #[doc(hidden)]
     pub symbols: SymbolIndex,
+}
+
+impl Module {
+    /// Whether every pass finds in `other` what it finds here: each part the
+    /// same, but for what their contexts hold, whose ids name the same. Every
+    /// field is named, so that a new one does not compile until it is placed.
+    pub fn is_the_same_as(
+        &self,
+        other: &Module,
+    ) -> bool {
+        let Module {
+            context: _,
+            relocation_pic,
+            datalayout,
+            globals,
+            aliases,
+            metadata,
+            named_metadata,
+            special,
+            global_metadata,
+            sections,
+            comdats,
+            comdat_of,
+            symbols: _,
+        } = self;
+        let same = |(a, b): (&GlobalValue, &GlobalValue)| match (&a.kind, &b.kind) {
+            (GlobalKind::Function(one), GlobalKind::Function(two)) => a == b && one.links_as(two),
+            _ => a == b,
+        };
+        (relocation_pic, datalayout, aliases) == (&other.relocation_pic, &other.datalayout, &other.aliases)
+            && (metadata, named_metadata, special) == (&other.metadata, &other.named_metadata, &other.special)
+            && (global_metadata, sections) == (&other.global_metadata, &other.sections)
+            && (comdats, comdat_of) == (&other.comdats, &other.comdat_of)
+            && globals.len() == other.globals.len()
+            && globals.iter().zip(&other.globals).all(same)
+    }
 }
 
 /// One operation of a `!DIExpression`.

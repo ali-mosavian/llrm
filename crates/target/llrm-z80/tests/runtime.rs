@@ -168,7 +168,7 @@ fn the_programs_harness_leaves_no_temporary_tree_behind() {
 /// `.out` files (`tests/programs/c`): a verdict other than PASS fails.
 #[test]
 fn the_programs_of_this_crate_run_and_print_what_c_does() {
-    let clang = std::env::var("LLRM_PIN_CLANG")
+    let clang = std::env::var("LLRM_CLANG_M68K")
         .unwrap_or_else(|_| format!("{}/scratch/llvm-build/bin/clang", std::env::var("HOME").unwrap_or_default()));
     if !have("sdasz80") || !have("sdldz80") || !have("ucsim_z80") || !std::path::Path::new(&clang).exists() {
         return;
@@ -196,7 +196,7 @@ fn the_programs_of_this_crate_run_and_print_what_c_does() {
 /// or running leaves no row, and the whole-program T of every cell with it.
 #[test]
 fn a_bench_program_gets_a_whole_program_row_of_bytes_and_t_states() {
-    let clang = std::env::var("LLRM_PIN_CLANG")
+    let clang = std::env::var("LLRM_CLANG_M68K")
         .unwrap_or_else(|_| format!("{}/scratch/llvm-build/bin/clang", std::env::var("HOME").unwrap_or_default()));
     if !have("sdasz80") || !have("sdldz80") || !have("ucsim_z80") || !std::path::Path::new(&clang).exists() {
         return;

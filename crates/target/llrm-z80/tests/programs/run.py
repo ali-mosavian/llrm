@@ -46,7 +46,9 @@ DATALAYOUT = 'target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8
 sys.path.insert(0, str(ROOT / "tools"))
 import external_flags  # noqa: E402  the one neutral flag set of every external bar (tools/external_flags.py)
 
-CLANG_FLAGS = ["-target", "msp430", "-fsigned-char", "-fpack-struct=1", "-fno-vectorize", "-fno-slp-vectorize", "-Xclang", "-disable-llvm-passes", "-Xclang", "-disable-O0-optnone", *external_flags.flags("none"), "-S", "-emit-llvm"]
+# The z80 has no OS layer: a program that calls one (bench/jpeg_fixed) compiles and is sized, and does not link.
+OS_HEADER = ["-idirafter", str(ROOT / "toolchain/clang/os/posix")]
+CLANG_FLAGS = ["-target", "msp430", *OS_HEADER, "-fsigned-char", "-fno-vectorize", "-fno-slp-vectorize", "-Xclang", "-disable-llvm-passes", "-Xclang", "-disable-O0-optnone", *external_flags.flags("none"), "-S", "-emit-llvm"]
 LOG = 0xC000  # the log pointer, then the entries; the stack runs down from 0xFFFF
 CRT0 = f"""\t.module crt0
 \t.globl _main
@@ -82,15 +84,41 @@ _report::
 """
 
 
+def areas_of(link_map):
+    """`{area: (start, length)}` of a link, in its order."""
+    found = {}
+    for value, which, area in re.findall(r"([0-9A-F]{8})\s+([sl])_(\S+)", link_map):
+        found.setdefault(area, {})[which] = int(value, 16)
+    return {area: (one["s"], one["l"]) for area, one in found.items() if len(one) == 2}
+
+
 def zero_areas(link_map, areas=("_BSS",)):
-    """ucsim commands that zero the areas the program expects cleared at start (RAM starts as noise); a loader's job, not the program's clocks."""
-    commands = ""
-    for area in areas:
-        start = re.search(rf"([0-9A-F]{{8}})\s+s_{area}\b", link_map)
-        length = re.search(rf"([0-9A-F]{{8}})\s+l_{area}\b", link_map)
-        if start and length and int(length.group(1), 16):
-            commands += f"fill rom {int(start.group(1), 16):#x} {int(start.group(1), 16) + int(length.group(1), 16) - 1:#x} 0\n"
-    return commands
+    """ucsim commands that zero the areas the program expects cleared at start, the aligned ones (`_BSS4`) too (RAM starts as noise); a loader's job, not the program's clocks."""
+    return "".join(f"fill rom {start:#x} {start + length - 1:#x} 0\n" for area, (start, length) in areas_of(link_map).items() if area.rstrip("0123456789") in areas and length)
+
+
+def aligned_bases(link_map):
+    """The `-b` arguments that place each aligned area (`_DATA4`: `data.rs`) at a multiple of its alignment, past the rest of the link."""
+    areas = areas_of(link_map)
+    at = max((start + length for start, length in areas.values()), default=0)
+    bases = []
+    for area, (_, length) in areas.items():
+        if aligned := re.fullmatch(r"_(?:CONST|DATA|BSS)(\d+)", area):
+            at += -at % int(aligned.group(1))
+            bases += ["-b", f"{area}={at:#x}"]
+            at += length
+    return bases
+
+
+def link(arguments, work, bases=()):
+    """`x.ihx` and `x.map` of the objects, linked again with the aligned areas' addresses where there are any. The map is the wide one: the other cuts a name at 9 characters."""
+    def linked(more):
+        return sh(["sdldz80", "-i", "-m", "-w", "-b", "_CODE=0x100", *bases, *more, "x.ihx", *arguments], work)
+
+    done = linked([])
+    link_map = Path(work) / "x.map"
+    aligned = aligned_bases(link_map.read_text()) if link_map.exists() else []
+    return linked(aligned) if aligned else done
 
 
 def sh(cmd, cwd, inp=None, timeout=300):
@@ -198,7 +226,7 @@ def one(job):
         a = sh(["sdasz80", "-g", "-o", f"{stem}.rel", f"{stem}.s"], w)
         if a.returncode:
             return name, "ASM", (a.stdout + a.stderr).strip().splitlines()[-1][:100]
-    k = sh(["sdldz80", "-i", "-m", "-b", "_CODE=0x100", "x.ihx", "crt0.rel", "p.rel", "report.rel", "rt.rel", "-k", args.libc, "-l", "libc"], w)
+    k = link(["crt0.rel", "p.rel", "report.rel", "rt.rel", "-k", args.libc, "-l", "libc"], w)
     if k.returncode or "?ASlink-W-Undefined" in k.stdout + k.stderr:
         undefined = sorted(set(re.findall(r"Undefined Global (\S+)", k.stdout + k.stderr)))
         return name, "LINK", link_detail(undefined, os.environ.get("Z80_LIBC_EXTRA", "")) or (k.stdout + k.stderr)[-100:]
@@ -231,7 +259,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("names", nargs="*")
     ap.add_argument("--llc", default=os.path.expanduser("~/scratch/z80-sweep/tgt/debug/llrm-z80-llc"))
-    ap.add_argument("--clang", default=os.environ.get("LLRM_PIN_CLANG", os.path.expanduser("~/scratch/llvm-build/bin/clang")))
+    ap.add_argument("--clang", default=os.environ.get("LLRM_CLANG_M68K", "clang"))
     ap.add_argument("--level", default="2")
     ap.add_argument("--llc-level", help="the backend's level when it differs from clang's")
     ap.add_argument("--jobs", type=int, default=4)

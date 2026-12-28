@@ -8,6 +8,9 @@ use llrm_mir::module::GlobalKind;
 
 use crate::driver::{Request, program};
 
+/// The area of the zeros; those of aligned zeros start with it.
+const BSS: &str = "_BSS";
+
 /// The assembler symbol of the C name `name`: SDCC's underscore, and `$` and
 /// the byte in hex for a character sdasz80 cannot spell (`.str.1`).
 pub fn symbol(name: &str) -> String {
@@ -23,7 +26,8 @@ pub fn symbol(name: &str) -> String {
 }
 
 /// Every defined variable with an initializer: constants in `_CONST`, zeros
-/// in `_BSS`, the rest in `_DATA`.
+/// in `_BSS`, the rest in `_DATA`; one asked to be aligned to N in the area of
+/// that name and N (`_DATA4`).
 pub fn text(
     ir: &str,
     request: &Request,
@@ -54,6 +58,7 @@ pub(crate) fn text_of(program: &llrm_mir::program::Program) -> Result<String, St
     let spaces = crate::driver::machine().spaces();
     let names = globals::names(module, &spaces, &|name| symbol(name))?;
     let mut out = String::new();
+    let mut stated = llrm_support::hash::HashSet::default();
     for (at, global) in module.globals.iter().enumerate() {
         let GlobalKind::Variable(variable) = &global.kind else { continue };
         if variable.initializer.is_none() || global.name.as_deref().is_some_and(globals::is_compiler_only) {
@@ -70,11 +75,26 @@ pub(crate) fn text_of(program: &llrm_mir::program::Program) -> Result<String, St
                 Datum::Fill(fill) => fill.byte.unwrap_or(0) == 0,
                 _ => false,
             });
-        out.push_str(match (variable.constant, bss) {
-            (true, _) => "\t.area _CONST\n",
-            (false, true) => "\t.area _BSS\n",
-            (false, false) => "\t.area _DATA\n",
-        });
+        let area = match (variable.constant, bss) {
+            (true, _) => "_CONST",
+            (false, true) => BSS,
+            (false, false) => "_DATA",
+        };
+        // no type is aligned here, so the source asked for this one
+        let align = variable.align.unwrap_or(1).max(1);
+        if align > crate::MAX_ALIGN {
+            let name = global.name.as_deref().unwrap_or("a global");
+            return Err(format!("{name} is aligned to {align}: past {}", crate::MAX_ALIGN));
+        }
+        if align == 1 {
+            out.push_str(&format!("\t.area {area}\n"));
+        } else {
+            let area = format!("{area}{align}");
+            if stated.insert(area.clone()) {
+                out.push_str(&base_note(&area, align, bss));
+            }
+            out.push_str(&format!("\t.area {area}\n"));
+        }
         for datum in datums {
             match datum {
                 Datum::Bytes(bytes) if bss => out.push_str(&format!("\t.ds {}\n", bytes.len())),
@@ -101,8 +121,26 @@ pub(crate) fn text_of(program: &llrm_mir::program::Program) -> Result<String, St
                 other => return Err(format!("a datum the Z80 cannot lay out: {other:?}")),
             }
         }
+        // the next object of the area, in this module or the next one linked,
+        // starts at a multiple too
+        let past = program.layout.alloc_size(&module.context.types, variable.ty) % align;
+        if past != 0 {
+            out.push_str(&format!("\t.ds {}\n", align - past));
+        }
     }
     Ok(out)
+}
+
+/// What the link of a module with the aligned area `area` must do. sdldz80
+/// packs areas byte to byte and cannot be told an area's alignment, so only its
+/// base address places what is in it.
+fn base_note(
+    area: &str,
+    align: u64,
+    bss: bool,
+) -> String {
+    let cleared = if bss { ", cleared at start as _BSS is" } else { "" };
+    format!("; link with -b {area}=ADDRESS, a multiple of {align}{cleared}\n")
 }
 
 fn offset(by: i64) -> String {
@@ -110,13 +148,13 @@ fn offset(by: i64) -> String {
 }
 
 /// The bytes `text` puts in the linked image: `.db`, `.dw` and `.ds` outside
-/// `_BSS` (the program's start clears that).
+/// the zeros' areas (the program's start clears those).
 pub(crate) fn image_bytes(text: &str) -> u32 {
     let mut bss = false;
     let mut bytes = 0;
     for line in text.lines().map(str::trim) {
         if let Some(area) = line.strip_prefix(".area ") {
-            bss = area.trim() == "_BSS";
+            bss = area.trim().starts_with(BSS);
         } else if let Some(list) = line.strip_prefix(".db ") {
             bytes += list.split(',').count() as u32;
         } else if line.starts_with(".dw ") {

@@ -745,7 +745,7 @@ pub(super) fn unswitch_nontrivial_invariants(
     // loops, the current loop, and any parent loops which shared exit blocks
     // with the current loop: re-form LCSSA, then dedicated exits (SU8).
     let _ = crate::lcssa::closed(run.context, run.layout, run.function);
-    crate::loopsimplify::simplified(
+    let reshaped = crate::loopsimplify::simplified(
         crate::loopsimplify::Env {
             context: &*run.context,
             globals: run.globals,
@@ -754,6 +754,11 @@ pub(super) fn unswitch_nontrivial_invariants(
         },
         run.function,
     );
+    if reshaped {
+        // `formDedicatedExitBlocks` keeps LCSSA form; the simplifier leaves a
+        // value its new exit's predecessors agree on without a phi there.
+        let _ = crate::lcssa::closed(run.context, run.layout, run.function);
+    }
 
     let cloned_headers = vmaps.iter().filter_map(|vmap| vmap.blocks.get(&header).copied()).collect();
     Unswitched { cloned_headers }

@@ -507,9 +507,9 @@ pub(crate) fn placed_vector(
                         insert_mask[at] = crate::slpgather::POISON;
                     }
                 }
+            } else {
+                insert_mask = mask.clone();
             }
-        } else {
-            insert_mask = mask.clone();
         }
         let second = v2.unwrap_or_else(|| poison(context));
         value = place(context, function, insert_mask, value, second);

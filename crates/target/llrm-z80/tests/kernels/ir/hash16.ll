@@ -3,36 +3,36 @@ target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"
 target triple = "msp430"
 
 define dso_local i16 @hash16(ptr noundef %0) #0 {
-  %2 = alloca ptr, align 2
-  %3 = alloca i16, align 2
-  store ptr %0, ptr %2, align 2, !tbaa !2
+  %2 = alloca ptr, align 1
+  %3 = alloca i16, align 1
+  store ptr %0, ptr %2, align 1, !tbaa !2
   call void @llvm.lifetime.start.p0(i64 2, ptr %3) #2
-  store i16 5381, ptr %3, align 2, !tbaa !7
+  store i16 5381, ptr %3, align 1, !tbaa !7
   br label %4
 
 4:                                                ; preds = %8, %1
-  %5 = load ptr, ptr %2, align 2, !tbaa !2
+  %5 = load ptr, ptr %2, align 1, !tbaa !2
   %6 = load i8, ptr %5, align 1, !tbaa !9
   %7 = icmp ne i8 %6, 0
   br i1 %7, label %8, label %19
 
 8:                                                ; preds = %4
-  %9 = load i16, ptr %3, align 2, !tbaa !7
+  %9 = load i16, ptr %3, align 1, !tbaa !7
   %10 = shl i16 %9, 5
-  %11 = load i16, ptr %3, align 2, !tbaa !7
+  %11 = load i16, ptr %3, align 1, !tbaa !7
   %12 = add i16 %10, %11
-  %13 = load ptr, ptr %2, align 2, !tbaa !2
+  %13 = load ptr, ptr %2, align 1, !tbaa !2
   %14 = load i8, ptr %13, align 1, !tbaa !9
   %15 = zext i8 %14 to i16
   %16 = add i16 %12, %15
-  store i16 %16, ptr %3, align 2, !tbaa !7
-  %17 = load ptr, ptr %2, align 2, !tbaa !2
+  store i16 %16, ptr %3, align 1, !tbaa !7
+  %17 = load ptr, ptr %2, align 1, !tbaa !2
   %18 = getelementptr inbounds nuw i8, ptr %17, i32 1
-  store ptr %18, ptr %2, align 2, !tbaa !2
+  store ptr %18, ptr %2, align 1, !tbaa !2
   br label %4, !llvm.loop !10
 
 19:                                               ; preds = %4
-  %20 = load i16, ptr %3, align 2, !tbaa !7
+  %20 = load i16, ptr %3, align 1, !tbaa !7
   call void @llvm.lifetime.end.p0(i64 2, ptr %3) #2
   ret i16 %20
 }

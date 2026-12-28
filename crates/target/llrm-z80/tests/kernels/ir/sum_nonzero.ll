@@ -3,60 +3,60 @@ target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"
 source_filename = "t/sum_nonzero.c"
 target triple = "msp430"
 
-@a = dso_local global [64 x i16] zeroinitializer, align 2
-@b = dso_local global [64 x i32] zeroinitializer, align 2
+@a = dso_local global [64 x i16] zeroinitializer, align 1
+@b = dso_local global [64 x i32] zeroinitializer, align 1
 
 ; Function Attrs: nounwind
 define dso_local void @sum() #0 {
-  %1 = alloca i16, align 2
-  %2 = alloca i16, align 2
-  %3 = alloca i32, align 2
+  %1 = alloca i16, align 1
+  %2 = alloca i16, align 1
+  %3 = alloca i32, align 1
   call void @llvm.lifetime.start.p0(ptr %1) #3
   call void @llvm.lifetime.start.p0(ptr %2) #3
-  store i16 0, ptr %2, align 2, !tbaa !7
+  store i16 0, ptr %2, align 1, !tbaa !7
   call void @llvm.lifetime.start.p0(ptr %3) #3
-  store i32 0, ptr %3, align 2, !tbaa !9
-  store i16 0, ptr %1, align 2, !tbaa !7
+  store i32 0, ptr %3, align 1, !tbaa !9
+  store i16 0, ptr %1, align 1, !tbaa !7
   br label %4
 
 4:                                                ; preds = %22, %0
-  %5 = load i16, ptr %1, align 2, !tbaa !7
+  %5 = load i16, ptr %1, align 1, !tbaa !7
   %6 = icmp slt i16 %5, 64
   br i1 %6, label %7, label %25
 
 7:                                                ; preds = %4
-  %8 = load i16, ptr %1, align 2, !tbaa !7
+  %8 = load i16, ptr %1, align 1, !tbaa !7
   %9 = getelementptr inbounds [64 x i16], ptr @a, i16 0, i16 %8
-  %10 = load i16, ptr %9, align 2, !tbaa !7
+  %10 = load i16, ptr %9, align 1, !tbaa !7
   %11 = sext i16 %10 to i32
-  %12 = load i32, ptr %3, align 2, !tbaa !9
+  %12 = load i32, ptr %3, align 1, !tbaa !9
   %13 = add nsw i32 %12, %11
-  store i32 %13, ptr %3, align 2, !tbaa !9
-  %14 = load i16, ptr %1, align 2, !tbaa !7
+  store i32 %13, ptr %3, align 1, !tbaa !9
+  %14 = load i16, ptr %1, align 1, !tbaa !7
   %15 = getelementptr inbounds [64 x i32], ptr @b, i16 0, i16 %14
-  %16 = load i32, ptr %15, align 2, !tbaa !9
+  %16 = load i32, ptr %15, align 1, !tbaa !9
   %17 = icmp ne i32 %16, 0
   br i1 %17, label %18, label %21
 
 18:                                               ; preds = %7
-  %19 = load i16, ptr %2, align 2, !tbaa !7
+  %19 = load i16, ptr %2, align 1, !tbaa !7
   %20 = add nsw i16 %19, 1
-  store i16 %20, ptr %2, align 2, !tbaa !7
+  store i16 %20, ptr %2, align 1, !tbaa !7
   br label %21
 
 21:                                               ; preds = %18, %7
   br label %22
 
 22:                                               ; preds = %21
-  %23 = load i16, ptr %1, align 2, !tbaa !7
+  %23 = load i16, ptr %1, align 1, !tbaa !7
   %24 = add nsw i16 %23, 1
-  store i16 %24, ptr %1, align 2, !tbaa !7
+  store i16 %24, ptr %1, align 1, !tbaa !7
   br label %4, !llvm.loop !11
 
 25:                                               ; preds = %4
-  %26 = load i32, ptr %3, align 2, !tbaa !9
+  %26 = load i32, ptr %3, align 1, !tbaa !9
   call void @report(i32 noundef %26)
-  %27 = load i16, ptr %2, align 2, !tbaa !7
+  %27 = load i16, ptr %2, align 1, !tbaa !7
   %28 = sext i16 %27 to i32
   call void @report(i32 noundef %28)
   call void @llvm.lifetime.end.p0(ptr %3) #3

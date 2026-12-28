@@ -945,6 +945,10 @@ pub fn assembled_by(
                 .map(|one| one.name.clone()),
         )
         .collect();
+    let retained = globals::retained(module)
+        .into_iter()
+        .filter_map(|id| names.get(&(globals::space(module, id), i64::from(id.0))).cloned())
+        .collect();
     Ok(masm::Module {
         registers: Regs(arch.registers()),
         code: code.to_owned(),
@@ -965,6 +969,7 @@ pub fn assembled_by(
         debug,
         far_bss: BTreeSet::new(),
         weak,
+        retained,
         code_segments,
         code_data,
         comdats,
@@ -1686,24 +1691,12 @@ fn selected(
                 .map(|(at, bytes)| (*at, *bytes))
                 .chain(body.call_pops.iter().map(|(at, bytes)| (*at, *bytes)))
                 .collect(),
-            // Tuned for size any inline code keeps the frame register until
-            // masm has compared the two forms; x87 register operations alone
-            // do not otherwise, nor at size where the target says its
-            // register allocation is the only form
-            // (`register_inline_frees_frame_at_size`).
-            if target.cpu.size && !target.cpu.register_inline_frees_frame_at_size {
-                !inline.is_empty()
-            } else {
-                inline
-                    .iter()
-                    .any(
-                        |(at, bytes)| !crate::backend::framefree::inline_frame_free(
-                            u32::from(body.bits),
-                            target.basic,
-                            inline_places.get(at),
-                        ) && !crate::backend::framefree::register_operations_only(bytes),
-                    )
-            },
+            // x87 and SSE register operations alone leave the frame register
+            // free, as in the pin.
+            inline.iter().any(|(at, bytes)| {
+                !crate::backend::framefree::inline_frame_free(u32::from(body.bits), target.basic, inline_places.get(at))
+                    && !crate::backend::framefree::register_operations_only(bytes)
+            }),
             false,
             landing.is_some(),
         ) {
@@ -1726,6 +1719,8 @@ fn selected(
     } else {
         Rc::clone(target.classes)
     };
+    let kept: Vec<RegId> = registers.saved.iter().map(|(whole, _)| classes.registers.root(*whole)).collect();
+    let classes = classes.with_saved_last(&kept);
     if llrm_support::env_flag!("ISEL_DUMP") {
         println!(
             "{}",

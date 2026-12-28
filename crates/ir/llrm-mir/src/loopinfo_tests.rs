@@ -481,3 +481,118 @@ fn test_edges_into_a_finished_block_follow_its_header_chain_once() {
     let (few, many) = (steps(10), steps(100));
     assert!(many <= few + 100, "10 edges followed the chain {few} times, 100 edges {many}");
 }
+
+/// A loop taken out of the nest leaves the others as an analysis of the
+/// function without it finds them, in the same order.
+#[test]
+fn a_loop_erased_leaves_the_others_as_they_were() {
+    let text = |middle: &str| {
+        format!(
+            "define void @f(i1 %c) {{
+entry:
+  br label %a
+
+a:
+  br i1 %c, label %a, label %m
+
+m:
+  br label %n
+
+n:
+  br i1 %c, label %{middle}, label %b
+
+b:
+  br label %d
+
+d:
+  br i1 %c, label %d, label %e
+
+e:
+  br i1 %c, label %b, label %x
+
+x:
+  ret void
+}}
+"
+        )
+    };
+    let (with, without) = (parse::module(&text("m")).expect("parses"), parse::module(&text("b")).expect("parses"));
+    let of = |module: &Module| {
+        let function = module.functions().next().expect("@f").2;
+        LoopInfo::analyze(function, || DomTree::of(function))
+    };
+    let function = without.functions().next().expect("@f").2;
+    let (mut kept, fresh) = (of(&with), of(&without));
+    kept.erase(kept.get_loop_for(block(function, "n")).expect("a loop").id());
+    assert!(kept.equivalent(&fresh, function));
+    let headers = |info: &LoopInfo| {
+        info.get_loops_in_visit_order()
+            .iter()
+            .map(|one| function.block(one.get_header()).name.clone().expect("named").to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(headers(&kept), headers(&fresh));
+    assert_eq!(headers(&kept), ["a", "d", "b"]);
+}
+
+/// The updates a rotation makes leave what an analysis of the edited function
+/// finds: the inner loop's header moves from `h` to `b`, and `pre` is split off
+/// the edge that enters it. What was known of the loops' forms is asked again.
+#[test]
+fn a_moved_header_and_split_edges_leave_the_loops_an_analysis_finds() {
+    let mut module = parse::module(
+        "define void @f(i1 %c) {
+entry:
+  br label %o
+
+o:
+  br i1 %c, label %h, label %x
+
+h:
+  br i1 %c, label %b, label %ol
+
+b:
+  br label %h
+
+ol:
+  br label %o
+
+x:
+  ret void
+
+pre:
+  br label %b
+}
+",
+    )
+    .expect("parses");
+    let of = |module: &Module| {
+        let function = module.functions().next().expect("@f").2;
+        LoopInfo::analyze(function, || DomTree::of(function))
+    };
+    let mut kept = of(&module);
+    let before = module.functions().next().expect("@f").2.clone();
+    let at = |name: &str| block(&before, name);
+    for one in kept.get_loops_in_preorder() {
+        one.is_loop_simplify_form(&before);
+    }
+    let inner = kept.get_loop_for(at("h")).expect("a loop").id();
+    kept.move_to_header(inner, at("b"));
+    kept.add_split_block(at("pre"), at("o"), at("b"));
+    let (_, edited) = module.function_mut("f").expect("@f");
+    let term = edited.terminator(at("o")).expect("terminated");
+    edited.set_operand(term, 1, crate::module::Operand::Block(at("pre")));
+    let fresh = of(&module);
+    let function = module.functions().next().expect("@f").2;
+    assert!(kept.equivalent(&fresh, function));
+    let forms = |info: &LoopInfo| -> Vec<_> {
+        info.get_loops_in_preorder().iter().map(|one| one.is_loop_simplify_form(function)).collect()
+    };
+    assert_eq!(forms(&kept), forms(&fresh));
+    // An edge out of the outer loop: its block is in none.
+    kept.add_split_block(BlockId(90), at("o"), at("x"));
+    assert!(kept.get_loop_for(BlockId(90)).is_none());
+    kept.remove_block(at("h"));
+    assert!(kept.get_loop_for(at("h")).is_none());
+    assert_eq!(kept.get_loop(inner).get_blocks(), [at("b")]);
+}
