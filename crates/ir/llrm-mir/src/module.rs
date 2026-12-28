@@ -2,7 +2,9 @@
 //! them. A function's values, instructions and blocks live in arenas whose
 //! ids are never reused; `layout` and each block's list give the order.
 
+use crate::bodymemo::BodyMemo;
 use crate::context::{ConstantId, Context, GlobalId};
+use crate::metadatakind::MetadataKind;
 use crate::opcode::{Attribute, Flags, Opcode};
 use crate::shared::Shared;
 use crate::types::{Type, TypeId};
@@ -81,7 +83,7 @@ pub struct Instruction {
     pub operands: Vec<Operand>,
     pub flags: Flags,
     pub result: Option<ValueId>,
-    pub metadata: Vec<(String, MetadataId)>,
+    pub metadata: Vec<(MetadataKind, MetadataId)>,
     /// The previous and next instruction in its block, as an id + 1 (0: none):
     /// the block list's links, beside the payload they lead to so that a walk
     /// reads one record per instruction. Not part of what the instruction is.
@@ -521,7 +523,7 @@ pub struct Function {
     pub return_attrs: Vec<Attribute>,
     pub attrs: Vec<Attribute>,
     /// `define ... !dbg !10 {`: the function's metadata attachments.
-    pub metadata: Vec<(String, MetadataId)>,
+    pub metadata: Vec<(MetadataKind, MetadataId)>,
     pub personality: Option<ConstantId>,
     /// LLVM's calling convention number; 0 is C's.
     pub calling_convention: u32,
@@ -543,6 +545,8 @@ pub struct Function {
     /// Each placed block's index in `layout`, made when asked and dropped by an
     /// edit of the layout.
     pub(crate) places: BlockPlaces,
+    /// The globals the body names but as a callee (`callgraph::named_by`).
+    pub(crate) named: BodyMemo<std::sync::Arc<std::collections::BTreeSet<GlobalId>>>,
     pub(crate) changes: ChangeLog,
     /// How many edits of each kind the function has had: no part of what it is.
     pub(crate) epochs: crate::touched::Epochs,
@@ -638,6 +642,7 @@ impl Function {
             uses: Default::default(),
             order: OrderCache::default(),
             places: BlockPlaces::default(),
+            named: BodyMemo::default(),
             changes: ChangeLog::default(),
             epochs: crate::touched::Epochs::default(),
             taken: 0,
@@ -1775,7 +1780,7 @@ pub struct Module {
     pub special: std::collections::BTreeMap<MetadataId, Special>,
     /// The attachments of a variable (`@g = global i32 3, !dbg !0`), by the
     /// global's index in `globals`.
-    pub global_metadata: std::collections::BTreeMap<u32, Vec<(String, MetadataId)>>,
+    pub global_metadata: std::collections::BTreeMap<u32, Vec<(MetadataKind, MetadataId)>>,
     /// The `section "NAME"` of a global, by its name (`#pragma data_seg`,
     /// `#pragma code_seg`). Printing does not carry it.
     pub sections: std::collections::BTreeMap<String, String>,

@@ -1274,7 +1274,7 @@ name = "mir loopfullunroll"
 ratio = 2.6
 issue = "https://github.com/ali-mosavian/llrm/issues/2369"
 owner = "arm64"
-why = "measured 2.4 -> 5.7 Minstr (x2.43). ours, the pin is linear (18 37 75 151 M): each loop unrolled lists the function's loops and layout. 0.12% of the compile; exit: the unroll hands back the blocks it made"
+why = "measured 2.4 -> 5.7 Minstr (x2.43). ours, the pin is linear (18 37 75 151 M): each run is for one loop and gathers the headers of all the function's loops, its sibling loops and, to erase blocks, the layout. 0.12% of the compile; exit: a run for one loop looks at that loop's nest alone"
 
 [[debt]]
 kind = "steps"
@@ -1410,15 +1410,6 @@ ratio = 2.8
 issue = "https://github.com/ali-mosavian/llrm/issues/2369"
 owner = "arm64"
 why = "measured 6.1 -> 11.8 -> 30.1 (4N) Minstr (x2.55). the pin's growth: a dominator update for each rotation re-parents the rest of the loops (LoopRotationUtils.cpp:728)"
-
-[[debt]]
-kind = "steps"
-axis = "unrolled"
-name = "mir loop-instsimplify@715"
-ratio = 3.1
-issue = "https://github.com/ali-mosavian/llrm/issues/2369"
-owner = "arm64"
-why = "measured 1.9 -> 5.6 Minstr (x2.89). ours: MSSA-LOOP-UPDATER (above-main-rows.md), a MemorySSA per loop where the pin keeps one; this slot frees them"
 
 [[debt]]
 kind = "steps"

@@ -256,13 +256,13 @@ impl GvnPass<'_> {
                     let has_noundef =
                         self.function.instruction(coerced).metadata.iter().any(|(kind, _)| kind == "noundef");
                     if !has_noundef {
-                        let dropped: Vec<String> = self
+                        let dropped: Vec<llrm_mir::metadatakind::MetadataKind> = self
                             .function
                             .instruction(coerced)
                             .metadata
                             .iter()
                             .filter(|(kind, _)| !KEPT_METADATA.contains(&kind.as_str()))
-                            .map(|(kind, _)| kind.clone())
+                            .map(|&(kind, _)| kind)
                             .collect();
                         for kind in dropped {
                             self.function.unannotate(coerced, &kind);

@@ -14,6 +14,7 @@ use crate::context::{Constant, ConstantExpr, ConstantId, ConstantKind, Context, 
 use crate::fpclass::RoundingMode;
 use crate::hash::HashMap;
 use crate::lexer::is_name;
+use crate::metadatakind::MetadataKind;
 use crate::module::{
     Alias, BlockId, DebugWhat, Function, GlobalKind, GlobalValue, InstId, LINKAGE, Linkage, MetadataId,
     MetadataOperand, Module, Operand, Special, UnnamedAddr, VISIBILITY, ValueId, Visibility,
@@ -801,7 +802,7 @@ impl Printer<'_> {
         &self,
         at: usize,
         global: &GlobalValue,
-        attached: Option<&Vec<(String, MetadataId)>>,
+        attached: Option<&Vec<(MetadataKind, MetadataId)>>,
         section: Option<&String>,
     ) -> String {
         let GlobalKind::Variable(variable) = &global.kind else { unreachable!("a variable") };

@@ -1319,3 +1319,22 @@ fn a_copy_shares_the_code_until_one_of_the_two_is_edited() {
     assert_ne!(*f, copy);
     assert!(f.check_uses().is_empty() && copy.check_uses().is_empty());
 }
+
+/// Each copy of an instruction made the names of its metadata kinds again
+/// (`tbaa`, `dbg`): 0.6% of a module's -Os compile, whose trials copy a body
+/// before they edit it. LLVM's kinds are numbers of the context.
+#[test]
+fn a_copied_instruction_shares_the_names_of_its_metadata() {
+    let mut module = module(
+        "define i16 @f(ptr %p) {\n  %a = load i16, ptr %p, !tbaa !0\n  %b = load i16, ptr %p, !tbaa !0\n  ret i16 %a\n}\n\n!0 = !{}\n",
+    );
+    let f = function(&mut module);
+    let (a, b) = (named(f, "a").0, named(f, "b").0);
+    let name = |one: &crate::module::Instruction| one.metadata[0].0.as_ptr();
+    let copy = f.instruction(a).clone();
+    assert_eq!(name(&copy), name(f.instruction(a)), "the copy made the name again");
+    assert_eq!(name(f.instruction(b)), name(f.instruction(a)), "each load holds a name of its own");
+    f.annotate(b, "range", crate::module::MetadataId(0));
+    let kinds: Vec<&str> = f.instruction(b).metadata.iter().map(|(kind, _)| &**kind).collect();
+    assert_eq!(kinds, ["tbaa", "range"]);
+}

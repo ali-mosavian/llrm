@@ -1525,7 +1525,7 @@ impl Function {
         kind: &str,
         node: MetadataId,
     ) {
-        self.instructions[inst.0 as usize].metadata.push((kind.to_owned(), node));
+        self.instructions[inst.0 as usize].metadata.push((kind.into(), node));
         self.log(Change::Rewritten(inst));
     }
 
@@ -1541,7 +1541,7 @@ impl Function {
         let before = metadata.clone();
         metadata.retain(|(one, _)| one != kind);
         if let Some(node) = node {
-            metadata.push((kind.to_owned(), node));
+            metadata.push((kind.into(), node));
         }
         if self.instructions[inst.0 as usize].metadata != before {
             self.log(Change::Rewritten(inst));

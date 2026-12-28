@@ -1317,7 +1317,7 @@ fn combine_metadata(
     let merged =
         |kmd: MetadataId, jmd: Option<MetadataId>| jmd.filter(|jmd| same_node(metadata, kmd, *jmd)).map(|_| kmd);
     // `getAllMetadataOtherThanDebugLoc`: `k` keeps its own location.
-    let all: Vec<(String, MetadataId)> =
+    let all: Vec<(llrm_mir::metadatakind::MetadataKind, MetadataId)> =
         function.instruction(k).metadata.iter().filter(|(kind, _)| kind != "dbg").cloned().collect();
     for (kind, kmd) in all {
         let jmd = metadata_of(function, j, &kind);

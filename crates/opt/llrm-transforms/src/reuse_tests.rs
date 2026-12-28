@@ -1,7 +1,7 @@
 //! A build of a compile takes the function pipelines an earlier build ran over
 //! the same, and gives what it gives alone.
 
-use llrm_mir::context::GlobalId;
+use llrm_mir::context::{Constant, ConstantKind, Context, GlobalId};
 use llrm_mir::module::Linkage;
 use llrm_mir::passes::{Analyses, FunctionPass, PassManager, PreservedAnalyses, Unit};
 use llrm_mir::program::{Program, ProgramAnalyses};
@@ -448,4 +448,28 @@ b2:
     let (first, second) = memoized(|| (looked_at(), looked_at()));
     assert!(first > 0, "premise: LSR looks at the loop");
     assert_eq!(second, 0, "loops LSR looked at again in a build that changed nothing");
+}
+
+/// One build adds a type and renumbers its globals, and the next adds another
+/// type before it does. Both types were given one id, so no later build could
+/// take a run made past the renumbering: 2,788 of the 8,101 pipelines of an
+/// x86-32 -Os compile of one C module were run with nothing kept.
+#[test]
+fn builds_that_add_different_types_still_share_runs_past_a_renumbering() {
+    let base = Context::default();
+    let pointer = base.types.ptr(0);
+    for global in [GlobalId(0), GlobalId(1)] {
+        base.constant(Constant { ty: pointer, kind: ConstantKind::Global(global) });
+    }
+    let built = |bits: u32| {
+        let mut context = base.clone();
+        assert!(joined(&mut context).is_some(), "the build begins as the one before");
+        context.types.int(bits);
+        context.renumber_globals(&|one| one.0.checked_sub(1).map(GlobalId));
+        joined(&mut context).is_some()
+    };
+    memoized(|| {
+        assert!(built(17), "premise: the first build past the renumbering");
+        assert!(built(19), "an id names one type in each build");
+    });
 }

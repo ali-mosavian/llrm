@@ -232,6 +232,49 @@ define void @two() {
     assert_eq!(agrees(&module), 0, "a declaration has no body");
 }
 
+/// Each pass that asked which functions are named but as a callee had every
+/// body of the module read again: 250 times over 199 bodies in one -Os
+/// compile, 72 of them by the backend, which edits none.
+#[test]
+fn the_names_of_a_body_are_read_once_until_it_is_edited() {
+    use crate::callgraph::{addressed, name_reads};
+    let mut module = crate::parse::module(
+        "@table = internal global ptr null
+declare void @leaf()
+declare void @other()
+define void @one(ptr %p) {
+  store ptr @leaf, ptr %p
+  call void @other()
+  ret void
+}
+define void @two(ptr %p) {
+  store ptr @other, ptr %p
+  ret void
+}
+",
+    )
+    .expect("parses");
+    let asked = |module: &crate::Module| {
+        let before = name_reads();
+        let names: Vec<_> =
+            addressed(module).into_iter().map(|id| module.global(id).name.owned().expect("a name")).collect();
+        (names, name_reads() - before)
+    };
+    let names = |of: &[&str]| of.iter().map(|one| one.to_string()).collect::<Vec<_>>();
+    assert_eq!(asked(&module), (names(&["leaf", "other"]), 4));
+    assert_eq!(asked(&module), (names(&["leaf", "other"]), 0), "read again with nothing edited");
+    let (_, one) = module.function_mut("one").expect("@one");
+    let store = one.walk().map(|(_, inst)| inst).next().expect("the store");
+    let crate::Operand::Constant(leaf) = one.instruction(store).operands[0] else { panic!("@leaf") };
+    one.erase(store).expect("a store defines nothing");
+    assert_eq!(asked(&module), (names(&["other"]), 1), "one body was edited");
+    module.function_mut("two").expect("@two").1.personality = Some(leaf);
+    assert_eq!(asked(&module), (names(&["leaf", "other"]), 1), "a personality is written past the log");
+    let leaf = module.named("leaf").expect("@leaf");
+    module.context.renumber_globals(&|_| Some(leaf));
+    assert_eq!(asked(&module), (names(&["leaf"]), 4), "no body logs that the globals were renumbered");
+}
+
 /// Kept recursion is that of the module as it is after a cycle is broken, one
 /// is made and a function of one goes.
 #[test]

@@ -554,13 +554,13 @@ pub(crate) fn metadata_dropped(
     function: &mut Function,
     inst: InstId,
 ) {
-    let kinds: Vec<String> = function
+    let kinds: Vec<llrm_mir::metadatakind::MetadataKind> = function
         .instruction(inst)
         .metadata
         .iter()
         // A scope declaration's list is its operand in the pin, not metadata.
         .filter(|(kind, _)| kind != DECL && !KEPT_METADATA.contains(&kind.as_str()))
-        .map(|(kind, _)| kind.clone())
+        .map(|&(kind, _)| kind)
         .collect();
     for kind in kinds {
         function.set_metadata(inst, &kind, None);

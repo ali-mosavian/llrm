@@ -708,6 +708,22 @@ impl FunctionPass for Slot {
     }
 }
 
+/// One part of a pass that runs others: its own step (`LLRM_DEBUG=time`), what
+/// it did not preserve dropped, and charged to it (`LLRM_WHY`).
+fn run_part(
+    part: &mut dyn FunctionPass,
+    unit: &mut Unit,
+    analyses: &mut Analyses,
+) -> PreservedAnalyses {
+    let name = part.name();
+    let preserved = llrm_mir::passes::spanned(name, || llrm_mir::passes::run_checked(part, unit, analyses));
+    if !preserved.are_all_preserved() {
+        llrm_mir::passes::note_pass(name);
+        analyses.invalidate(unit.function, &preserved);
+    }
+    preserved
+}
+
 /// Passes that stand for one pass of LLVM, run one after the other and named
 /// as one: SROA runs mem2reg on what it splits, so the slot is SROA, then
 /// Promote, with nothing between (SROA.cpp `promoteAllocas`).
@@ -745,12 +761,10 @@ impl FunctionPass for Together {
         let mut changed = false;
         let mut cfg = true;
         for part in &mut self.parts {
-            let preserved =
-                llrm_mir::passes::spanned(part.name(), || llrm_mir::passes::run_checked(part.as_mut(), unit, analyses));
+            let preserved = run_part(part.as_mut(), unit, analyses);
             if !preserved.are_all_preserved() {
                 changed = true;
                 cfg &= preserved.cfg_preserved();
-                analyses.invalidate(unit.function, &preserved);
             }
         }
         match (changed, cfg) {
@@ -899,15 +913,7 @@ impl FunctionPass for PerLoop {
             let _scope = crate::loopfilter::only(&[header]);
             self.created.borrow_mut().clear();
             let mut step = |part: &mut Box<dyn FunctionPass>| {
-                // Each part is its own step: charged to the head's slot, the
-                // unroll's cost read as the indvars' (`LLRM_DEBUG=time`).
-                let name = part.name();
-                let preserved =
-                    llrm_mir::passes::spanned(name, || llrm_mir::passes::run_checked(part.as_mut(), unit, analyses));
-                if !preserved.are_all_preserved() {
-                    changed = true;
-                    analyses.invalidate(unit.function, &preserved);
-                }
+                changed |= !run_part(part.as_mut(), unit, analyses).are_all_preserved();
             };
             std::iter::once(&mut self.head).chain(self.parts.iter_mut()).for_each(&mut step);
             if self.created.borrow().is_empty() {
@@ -1013,14 +1019,7 @@ impl FunctionPass for LoopPassManager {
             let header = {
                 let _scope = crate::loopfilter::only(&[header]);
                 for part in self.passes.iter_mut() {
-                    let name = part.name();
-                    let preserved = llrm_mir::passes::spanned(name, || {
-                        llrm_mir::passes::run_checked(part.as_mut(), unit, analyses)
-                    });
-                    if !preserved.are_all_preserved() {
-                        changed = true;
-                        analyses.invalidate(unit.function, &preserved);
-                    }
+                    changed |= !run_part(part.as_mut(), unit, analyses).are_all_preserved();
                 }
                 crate::loopfilter::current().first().copied().unwrap_or(header)
             };
