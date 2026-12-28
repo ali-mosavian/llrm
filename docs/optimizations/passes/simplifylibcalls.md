@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/simplifylibcalls.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/simplifylibcalls.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/simplifylibcalls.rs sha256:934f5cfb51a24981ff679edf756aca2d21f51366272fc08ba07b5112c2cba865 -->
+<!-- src: crates/opt/llrm-transforms/src/simplifylibcalls.rs sha256:233562e58e802d99922f1639c0fee69448c6f25491723000eeb96810c932163b -->
 
 # simplifylibcalls
 
@@ -18,9 +18,10 @@ A direct call whose callee is a library function by name and prototype
 constant string: an empty format is dropped, a one-character one becomes
 `putchar`, `"%s"` of a constant, `"%c"`, `"%s\n"` and a format ending in
 `\n` without `%` become `putchar` or `puts` (the new string goes in a
-private `str.N` table). `fprintf` of a format without `%` is `fwrite`,
-of `"%c"` `fputc`, of `"%s"` `fputs`; `fputs` of a constant string is
-`fwrite` (not at `optsize`); `fwrite` of one byte is `fputc`, of none is
+private `str.N` table). `fprintf` of a format without `%` is `fwrite`
+(`fputs` at `optsize`), of `"%c"` `fputc`, of `"%s"` `fputs`; `fputs` of a
+constant string is `fwrite` (not at `optsize`); `fwrite` of one byte is
+`fputc`, of none is
 0. All but the empty format and the empty `fwrite` need the result unused.
 `strcmp`, `strncmp`, `memcmp` and `bcmp` of constant arrays fold to their
 order, `strcmp("", p)` and `strcmp(p, "")` to the first byte,

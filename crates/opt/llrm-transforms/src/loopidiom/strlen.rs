@@ -20,6 +20,11 @@
 //!   asks).
 //! - D12: `wcslen` is not formed: there is no `wchar_t` width in the target's
 //!   library facts (`getWCharSize`). Exit with LIB-STATED.
+//! - DEVIATE STRLEN-OS (owner 6502, exit 2027-03-31): a function built for size
+//!   keeps the loop where the call has more values to save than
+//!   `Tti::strlen_idiom_saves_at_optsize`; the pin forms it (a QB module's walk
+//!   to the nth message, x86-64 -Os: 120 B with the loop, 135 with the call,
+//!   167 the pin's).
 //! - Calls count as side effects in the body scan, where LLVM lets a call that
 //!   does not write, always returns and does not unwind through.
 //!
@@ -34,6 +39,8 @@
 //!   br %z, %b2, %exit
 //! ```
 
+use llrm_analysis::cfg::id;
+use llrm_analysis::liveness;
 use llrm_analysis::scev::Flags as ScevFlags;
 use llrm_analysis::scev::expander::Expander;
 use llrm_analysis::scev::expr::Use;
@@ -88,6 +95,9 @@ impl LoopIdiomRecognize {
         let returns = run.context.types.int(run.env.layout.pointer(0).index_bits);
         let ty = run.context.types.intern(Type::Function { returns, parameters: vec![pointer], variadic: false });
         if !run.declared.is_emittable(run.env.globals, &routine.symbol, ty) {
+            return false;
+        }
+        if (self.for_size || self.apply_code_size_heuristics_attr(run)) && !Self::saves_few(run) {
             return false;
         }
 
@@ -200,6 +210,30 @@ impl LoopIdiomRecognize {
         true
     }
 
+    /// Whether a call in place of the loop has no more values to save than the
+    /// target takes at `optsize`: the ones live past the loop that no other
+    /// call of the function has saved already.
+    fn saves_few(run: &Run) -> bool {
+        let Some(most) = run.tti.map(|tti| tti.strlen_idiom_saves_at_optsize()) else { return true };
+        let found = liveness::live(run.function);
+        let body = run.cur_loop.get_blocks()[0];
+        let exit = run.cur_loop.get_exit_block(run.function).expect("verified to have one exit");
+        let mut kept = found.live_in[&id(exit)].clone();
+        for inst in run.function.iter_block(body) {
+            if let Some(made) = run.function.instruction(inst).result {
+                kept.remove(&made);
+            }
+        }
+        for block in run.function.layout() {
+            liveness::each_across(run.function, &found, block, &mut |inst, across| {
+                if is_program_call(run, inst) {
+                    kept.retain(|&value| !across(value));
+                }
+            });
+        }
+        kept.len() <= most
+    }
+
     // https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/LoopIdiomRecognize.cpp#L2131
     /// `StrlenVerifier::isValidStrlenIdiom`: the base of the string where the
     /// loop is one.
@@ -307,6 +341,21 @@ struct Verified {
     load_base: llrm_analysis::scev::expr::Scev,
 }
 
+/// Whether `inst` calls a routine: no intrinsic the module names.
+fn is_program_call(
+    run: &Run,
+    inst: InstId,
+) -> bool {
+    if !matches!(
+        run.function.instruction(inst).opcode,
+        Opcode::Call(_) | Opcode::Invoke(_)
+    ) {
+        return false;
+    }
+    let Some(callee) = llrm_mir::memory::callee(run.context, run.function, inst) else { return true };
+    run.env.globals.get(callee.0 as usize).is_some_and(|global| global.intrinsic().is_none())
+}
+
 #[cfg(test)]
 mod tests {
     use crate::loopidiom::pass::LoopIdiom;
@@ -342,13 +391,21 @@ exit:
         text: &str,
         stated: bool,
     ) -> String {
+        run_on(text, stated, std::rc::Rc::new(llrm_mir::target::Neutral))
+    }
+
+    fn run_on(
+        text: &str,
+        stated: bool,
+        target: std::rc::Rc<dyn llrm_mir::target::Machine>,
+    ) -> String {
         let mut module = parsed(text);
         let mut passes = llrm_mir::passes::PassManager::default();
         (passes.verify_each, passes.verify_invalidation) = (true, true);
         let routine =
             llrm_mir::libfunc::Routine { standard: "strlen", symbol: "_strlen".to_owned(), calling_convention: 1003 };
         passes.add(LoopIdiom::with_routines(if stated { vec![routine] } else { Vec::new() }));
-        passes.run_module(&mut module, std::rc::Rc::new(llrm_mir::target::Neutral)).expect("runs");
+        passes.run_module(&mut module, target).expect("runs");
         printed(&module)
     }
 
@@ -392,6 +449,60 @@ exit:
         let own = |returns| run(&format!("{MESSAGE}\ndeclare {returns} @_strlen(ptr)\n"));
         assert!(!own("i32").contains("call cc 1003"), "{}", own("i32"));
         assert!(own("i64").contains("call cc 1003 i64 @_strlen(ptr %s)"), "{}", own("i64"));
+    }
+
+    /// A walk over `%n` strings that stores where it ends in `%q`, with
+    /// `before` ahead of it.
+    fn skip(
+        attribute: &str,
+        before: &str,
+    ) -> String {
+        format!(
+            "declare void @g()
+define void @skip(ptr %s, ptr %q, i32 %n) {attribute} {{
+entry:
+  {before}
+  br label %b1
+
+b1:
+  %t = phi ptr [ %s, %entry ], [ %e, %b3 ]
+  %k = phi i32 [ %n, %entry ], [ %m, %b3 ]
+  br label %b2
+
+b2:
+  %p = phi ptr [ %t, %b1 ], [ %a, %b2 ]
+  %c = load i8, ptr %p
+  %a = getelementptr inbounds i8, ptr %p, i64 1
+  %z = icmp ne i8 %c, 0
+  br i1 %z, label %b2, label %b3
+
+b3:
+  %e = phi ptr [ %a, %b2 ]
+  %m = add i32 %k, -1
+  %y = icmp ne i32 %m, 0
+  br i1 %y, label %b1, label %b4
+
+b4:
+  store ptr %e, ptr %q
+  ret void
+}}
+"
+        )
+    }
+
+    /// A QB module's walk to the nth message, x86-64 -Os: the `strlen` in it
+    /// saved the count and the destination, 15 B more than the loop. A call
+    /// that has them saved already makes it the smaller one.
+    #[test]
+    fn a_loop_whose_call_saves_two_values_stays_at_optsize() {
+        let forms = |text: &str| {
+            let after = run_on(text, true, std::rc::Rc::new(llrm_x86_m16::Dos::default()));
+            after.contains("call cc 1003")
+        };
+        assert!(forms(&skip("", "")));
+        assert!(!forms(&skip("optsize", "")));
+        assert!(forms(&skip("optsize", "call void @g()")));
+        assert!(forms(&MESSAGE.replace("@len(ptr %s) {", "@len(ptr %s) optsize {")));
     }
 
     #[test]

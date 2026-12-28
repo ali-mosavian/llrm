@@ -13,9 +13,10 @@
 //! constant string: an empty format is dropped, a one-character one becomes
 //! `putchar`, `"%s"` of a constant, `"%c"`, `"%s\n"` and a format ending in
 //! `\n` without `%` become `putchar` or `puts` (the new string goes in a
-//! private `str.N` table). `fprintf` of a format without `%` is `fwrite`,
-//! of `"%c"` `fputc`, of `"%s"` `fputs`; `fputs` of a constant string is
-//! `fwrite` (not at `optsize`); `fwrite` of one byte is `fputc`, of none is
+//! private `str.N` table). `fprintf` of a format without `%` is `fwrite`
+//! (`fputs` at `optsize`), of `"%c"` `fputc`, of `"%s"` `fputs`; `fputs` of a
+//! constant string is `fwrite` (not at `optsize`); `fwrite` of one byte is
+//! `fputc`, of none is
 //! 0. All but the empty format and the empty `fwrite` need the result unused.
 //! `strcmp`, `strncmp`, `memcmp` and `bcmp` of constant arrays fold to their
 //! order, `strcmp("", p)` and `strcmp(p, "")` to the first byte,
@@ -456,6 +457,12 @@ fn fprint_f(
         if format.contains(&b'%') {
             return None;
         }
+        // DEVIATE FPRINTF-OS (owner 6502, exit 2027-03-31): the pin calls
+        // `fwrite` at `optsize` too, 8 B more on x86-64 than the `fprintf`
+        // for its two more arguments, `optimizeFPuts`'s reason to form none.
+        if site.optimize_size {
+            return Some(put_string(site, args[1], stream, pointer));
+        }
         return Some(fwrite(unit, site, args[1], format.len() as u64, stream));
     }
     if format.len() != 2 || format[0] != b'%' || args.len() < 3 {
@@ -478,15 +485,25 @@ fn fprint_f(
             if !matches!(unit.context.types.get(ty), Type::Pointer { .. }) {
                 return None;
             }
-            Some(Rewrite::Call(NewCall {
-                standard: "fputs",
-                args: vec![args[2], stream],
-                returns: site.int,
-                params: vec![pointer, pointer],
-            }))
+            Some(put_string(site, args[2], stream, pointer))
         }
         _ => None,
     }
+}
+
+/// `emitFPutS(string, F)`.
+fn put_string(
+    site: &Site,
+    string: Operand,
+    stream: Operand,
+    pointer: llrm_mir::types::TypeId,
+) -> Rewrite {
+    Rewrite::Call(NewCall {
+        standard: "fputs",
+        args: vec![string, stream],
+        returns: site.int,
+        params: vec![pointer, pointer],
+    })
 }
 
 /// `emitFWrite(string, length, F)`: `fwrite(string, length, 1, F)`.

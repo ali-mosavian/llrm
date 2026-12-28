@@ -3749,6 +3749,14 @@ pub trait Tti {
         true
     }
 
+    /// Beyond the pin: how many values a function built for size keeps across a
+    /// `strlen` that replaces a loop, where no other call has them saved
+    /// already (`LoopIdiomRecognize`). Each is a register saved and restored;
+    /// the loop keeps it where it is. The pin forms the call for any number.
+    fn strlen_idiom_saves_at_optsize(&self) -> usize {
+        1
+    }
+
     /// `Tuning::fills_pattern_at_speed`: isel fills a word or dword pattern
     /// itself (`rep stosw`/`rep stosd`), so the pass forms it and no pre-ISel
     /// store loop is made.
