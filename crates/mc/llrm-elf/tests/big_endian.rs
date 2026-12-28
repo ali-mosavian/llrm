@@ -54,7 +54,7 @@ fn object() -> Object {
         name: "x.s".into(),
         bits: 32,
         sections: vec![Section {
-            owner: None,
+            title: Default::default(),
             retain: false,
             name: ".text".into(),
             role: Role::Text,

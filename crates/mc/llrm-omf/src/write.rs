@@ -940,7 +940,7 @@ mod tests {
     ) -> Section {
         let spans = vec![[0, image.len()]];
         Section {
-            owner: None,
+            title: Default::default(),
             retain: false,
             name: name.into(),
             role: Role::Text,

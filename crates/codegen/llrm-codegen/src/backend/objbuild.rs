@@ -76,7 +76,9 @@ use llrm_debug::{DebugObjectTarget, Described};
 use llrm_lir::registers::Regs;
 use llrm_object::assembler::AsmBackend;
 use llrm_object::own::{Apart, OwnSections};
-use llrm_object::{Binding, Definition, Fix, Object, ObjectTarget, OmfGroup, Reloc, Role, Section, Symbol, Target};
+use llrm_object::{
+    Binding, Definition, Fix, Object, ObjectTarget, OmfGroup, Reloc, Role, Section, Symbol, Target, Title,
+};
 use llrm_support::hash::HashSet;
 use llrm_target::object::{CodeModel, Format};
 use llrm_x86::mc::backend::X86Backend;
@@ -422,8 +424,8 @@ pub enum Encoded {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Segment {
     pub name: String,
-    /// See [`llrm_object::Section::owner`].
-    pub owner: Option<String>,
+    /// See [`llrm_object::Section::title`].
+    pub title: Title,
     /// See [`llrm_object::Section::retain`].
     pub retain: bool,
     pub role: Role,
@@ -457,7 +459,7 @@ impl Segment {
     ) -> Self {
         Self {
             name: name.to_owned(),
-            owner: None,
+            title: Default::default(),
             retain: false,
             role,
             near,
@@ -692,6 +694,19 @@ impl CodeLayout {
 /// program named, nor the mergeable constants.
 const KIND_SEGMENTS: [&str; 4] = ["_DATA", "_BSS", "CONST", ".data.rel.ro"];
 
+/// The title of a section the program named, or that holds `alone` or several
+/// definitions.
+fn title(
+    by_program: bool,
+    alone: Option<&str>,
+) -> Title {
+    match alone {
+        _ if by_program => Title::Program,
+        Some(one) => Title::Definition(one.to_owned()),
+        None => Title::Role,
+    }
+}
+
 /// Consecutive items of a data segment that go to one section.
 struct Run<'a> {
     /// The definition the section is for; none where it is the segment's.
@@ -700,16 +715,15 @@ struct Run<'a> {
     items: &'a [masm::Datum],
 }
 
-/// The items of the data segment `name` in runs, cut where `apart` gives a
-/// definition a section. A definition runs from its label, and the alignment
-/// before it, to the next one's; a jump table ([`masm::Datum::Object`]) is its
-/// function's.
+/// The items of a data segment in runs, cut where `apart` gives a definition a
+/// section; `by_kind` says the segment is one of [`KIND_SEGMENTS`]. A
+/// definition runs from its label, and the alignment before it, to the next
+/// one's; a jump table ([`masm::Datum::Object`]) is its function's.
 fn runs<'a>(
-    name: &str,
+    by_kind: bool,
     items: &'a [masm::Datum],
     apart: Apart,
 ) -> Vec<Run<'a>> {
-    let by_kind = KIND_SEGMENTS.contains(&name);
     if apart.retained.is_empty() && (apart.own == OwnSections::default() || !by_kind) {
         return vec![Run { alone: None, retain: false, items }];
     }
@@ -990,8 +1004,10 @@ fn built_inner(
         .map(|group| {
             let name = group.first().map_or(module.code.as_str(), |&one| segment_of(one));
             let alone = group.first().and_then(|&one| alone(one));
+            let first = group.first().map(|&one| &module.procedures[one].name);
+            let by_program = format == Format::Elf && first.is_some_and(|one| module.code_segments.contains_key(one));
             Segment {
-                owner: alone.filter(|one| !module.code_segments.contains_key(*one)).map(str::to_owned),
+                title: title(by_program, alone),
                 retain: alone.is_some_and(|one| apart.retained.contains(one)),
                 ..Segment::new(name, Role::Text, true)
             }
@@ -1005,13 +1021,16 @@ fn built_inner(
         |name: &str| format == Format::MachO && module.object.code_model() == CodeModel::Flat64 && name == "CONST";
     let mut placed: Vec<(usize, &[masm::Datum])> = Vec::new();
     for (name, items) in module.data.iter().filter(|(name, _)| !in_text(name)) {
-        for run in runs(name, items, apart) {
+        let by_name = module.named.get(name).copied();
+        let role = by_name.unwrap_or_else(|| data_role(name, module.far_bss.contains(name)));
+        let by_kind = by_name.is_none() && KIND_SEGMENTS.contains(&name.as_str());
+        for run in runs(by_kind, items, apart) {
             let entry = named.entry((name, run.alone));
             placed.push((segments.len() + entry.index(), run.items));
             entry.or_insert_with(|| Segment {
-                owner: run.alone.filter(|_| KIND_SEGMENTS.contains(&name.as_str())).map(str::to_owned),
+                title: title(by_name.is_some(), run.alone.filter(|_| by_kind)),
                 retain: run.retain,
-                ..Segment::new(name, data_role(name, module.far_bss.contains(name)), !module.selector_addressed(name))
+                ..Segment::new(name, role, !module.selector_addressed(name))
             });
         }
     }
@@ -1976,7 +1995,7 @@ pub fn object_of(
     };
     let mut sections = Vec::new();
     for segment in segments {
-        let Segment { name, owner, retain, role, near, mut image, spans, fixups, align, .. } = segment;
+        let Segment { name, title, retain, role, near, mut image, spans, fixups, align, .. } = segment;
         let mut relocs = Vec::new();
         for one in &fixups {
             let target = _target(&one.name);
@@ -1994,7 +2013,7 @@ pub fn object_of(
                 )?;
             }
         }
-        sections.push(Section { name, owner, retain, role, near, align, image, spans, relocs });
+        sections.push(Section { name, title, retain, role, near, align, image, spans, relocs });
     }
     // The module is named for the source the debug info names: CodeView finds
     // the lines' file by the module's name (THEADR), not the `.ll` a compiler
@@ -2473,6 +2492,7 @@ mod tests {
             private: BTreeSet::new(),
             far_bss: BTreeSet::new(),
             weak: BTreeSet::new(),
+            named: Default::default(),
             retained: Default::default(),
             code_segments: Default::default(),
             code_data: Default::default(),
@@ -2562,6 +2582,7 @@ mod tests {
             private: BTreeSet::new(),
             far_bss: BTreeSet::new(),
             weak: BTreeSet::new(),
+            named: Default::default(),
             retained: Default::default(),
             code_segments: Default::default(),
             code_data: Default::default(),
@@ -2642,6 +2663,7 @@ mod tests {
                 private: BTreeSet::new(),
                 far_bss: BTreeSet::new(),
                 weak: BTreeSet::new(),
+                named: Default::default(),
                 retained: Default::default(),
                 code_segments: Default::default(),
                 code_data: Default::default(),
@@ -2695,6 +2717,7 @@ mod tests {
             private: BTreeSet::new(),
             far_bss: BTreeSet::new(),
             weak: BTreeSet::new(),
+            named: Default::default(),
             retained: Default::default(),
             code_segments: Default::default(),
             code_data: Default::default(),
@@ -2737,6 +2760,7 @@ mod tests {
                 private: BTreeSet::new(),
                 far_bss: BTreeSet::new(),
                 weak: BTreeSet::new(),
+                named: Default::default(),
                 retained: Default::default(),
                 code_segments: Default::default(),
                 code_data: Default::default(),
@@ -2855,6 +2879,7 @@ mod tests {
             private: BTreeSet::from(["FAR_SEG".to_owned()]),
             far_bss: BTreeSet::new(),
             weak: BTreeSet::new(),
+            named: Default::default(),
             retained: Default::default(),
             code_segments: Default::default(),
             code_data: Default::default(),
@@ -2973,6 +2998,7 @@ mod tests {
                 private: BTreeSet::new(),
                 far_bss: BTreeSet::new(),
                 weak: BTreeSet::new(),
+                named: Default::default(),
                 retained: Default::default(),
                 code_segments: Default::default(),
                 code_data: Default::default(),

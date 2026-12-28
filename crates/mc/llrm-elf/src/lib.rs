@@ -4,14 +4,19 @@
 //! [`Machine`]. `llrm-x86`'s `mc::elf32` and `mc::elf64` and `llrm-arm64`'s
 //! `mc::elf` are the machines.
 
-use llrm_object::{Binding, Definition, Object, Reloc, Role, Section, Target, Unsupported, assembler::AsmBackend};
+use llrm_object::{
+    Binding, Definition, Object, Reloc, Role, Section, Target, Title, Unsupported, assembler::AsmBackend,
+};
 
 const SHT_PROGBITS: u32 = 1;
 const SHT_SYMTAB: u32 = 2;
 const SHT_STRTAB: u32 = 3;
 const SHT_RELA: u32 = 4;
+const SHT_NOTE: u32 = 7;
 const SHT_NOBITS: u32 = 8;
 const SHT_INIT_ARRAY: u32 = 14;
+const SHT_FINI_ARRAY: u32 = 15;
+const SHT_PREINIT_ARRAY: u32 = 16;
 const SHT_REL: u32 = 9;
 const SHF_WRITE: u64 = 1;
 const SHF_ALLOC: u64 = 2;
@@ -136,7 +141,7 @@ fn put_word<M: Machine>(
 /// `.rodata.cst4`, `.cst8`, `.cst16`, `.cst32` (`getSectionForConstant`,
 /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/TargetLoweringObjectFile.cpp>).
 fn constant_section(section: &Section) -> Option<(&'static str, u64)> {
-    if section.role != Role::ROData {
+    if section.role != Role::ROData || section.title == Title::Program {
         return None;
     }
     match section.name.as_str() {
@@ -173,6 +178,26 @@ fn spelling<M: Machine>(section: &Section) -> Result<(&'static str, u32, u64), U
     })
 }
 
+/// The type of the section the program named `name`, of a role whose own is
+/// `kind` (`getELFSectionType`).
+fn named_type(
+    name: &str,
+    kind: u32,
+) -> u32 {
+    let is = |stem: &str| name.strip_prefix(stem).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
+    if name.starts_with(".note") {
+        SHT_NOTE
+    } else if is(".init_array") {
+        SHT_INIT_ARRAY
+    } else if is(".fini_array") {
+        SHT_FINI_ARRAY
+    } else if is(".preinit_array") {
+        SHT_PREINIT_ARRAY
+    } else {
+        kind
+    }
+}
+
 fn align(
     bytes: &mut Vec<u8>,
     to: usize,
@@ -204,18 +229,20 @@ pub fn write<M: Machine>(object: &Object) -> Result<Vec<u8>, Unsupported> {
     let mut names = Strings::new();
     let spelled: Vec<(&str, u32, u64)> = object.sections.iter().map(spelling::<M>).collect::<Result<_, _>>()?;
     // A role's first section is `.text`, `.data`...; a further one is told
-    // apart by its own name, and one definition's by that definition's.
+    // apart by its own name, and one definition's by that definition's. One the
+    // program named has that name.
     let mut section_names: Vec<String> = Vec::new();
     let mut taken = std::collections::BTreeSet::new();
     for (section, &(base, ..)) in object.sections.iter().zip(&spelled) {
         section_names.push(if matches!(section.role, Role::Debug(_)) {
             section.name.clone()
-        } else if let Some(owner) = &section.owner {
-            format!("{base}.{owner}")
-        } else if taken.insert(base) {
-            base.to_owned()
         } else {
-            format!("{base}.{}", section.name)
+            match &section.title {
+                Title::Program => section.name.clone(),
+                Title::Definition(one) => format!("{base}.{one}"),
+                Title::Role if taken.insert(base) => base.to_owned(),
+                Title::Role => format!("{base}.{}", section.name),
+            }
         });
     }
 
@@ -371,9 +398,11 @@ pub fn write<M: Machine>(object: &Object) -> Result<Vec<u8>, Unsupported> {
     for (index, section) in object.sections.iter().enumerate() {
         let (_, kind, flags) = spelled[index];
         let flags = if section.retain { flags | SHF_GNU_RETAIN } else { flags };
-        // One definition's section is aligned as that definition is: a floor
-        // would pad each of them.
-        let least = if section.owner.is_some() { 1 } else { M::MIN_SECTION_ALIGN };
+        let kind = if section.title == Title::Program { named_type(&section.name, kind) } else { kind };
+        // Only a role's section has the floor: it would pad each definition's,
+        // and part the objects' pieces of an array the program collects in one
+        // it named.
+        let least = if section.title == Title::Role { M::MIN_SECTION_ALIGN } else { 1 };
         let alignment = section.align.max(least).next_power_of_two();
         align(&mut out, alignment);
         let offset = out.len() as u64;
