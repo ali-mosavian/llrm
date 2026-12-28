@@ -246,11 +246,11 @@ fn function_text_uncached(
 ) -> Result<String, String> {
     TEXT_COMPILES.with(|count| count.set(count.get() + 1));
     let (text, joined) = function_text_commuted(module, name, selection, true)?;
-    if !joined {
+    // the selects of a diamond keep all their values at once: at size, where
+    // that costs more copies than the branches it spares, each has its own
+    if !joined || selection.tuning != alloc::Tuning::SIZE {
         return Ok(text);
     }
-    // the selects of a diamond keep all their values at once: where that costs
-    // more copies than the branches it spares, each has its own
     let (apart, _) = function_text_commuted(module, name, selection, false)?;
     Ok(smaller_text(selection.cpu, text, apart))
 }
@@ -838,10 +838,10 @@ fn items_before_selects(
 ///
 /// Also whether a branch decides more than one select. With `join` unset each
 /// select has its own; DEVIATE 6502-SELECT-4 (owner 6502, exit 2027-03-13):
-/// the pin always joins them, here the function is written both ways and the
-/// smaller kept (`function_text_uncached`). Measured 2026-12-28 without the
-/// choice: `__adddf3` -Os +27 B and the 47 B of `__csave_ax` it then links.
-/// Exit: the joined form no larger there.
+/// the pin always joins them, as the other levels do here; at -Os the function
+/// is written both ways and the smaller kept (`function_text_uncached`).
+/// Measured 2026-12-28 without the choice: `__adddf3` -Os +27 B and the 47 B of
+/// `__csave_ax` it then links. Exit: the joined form no larger there.
 fn expand_selects(
     name: &str,
     items: Vec<Item>,
