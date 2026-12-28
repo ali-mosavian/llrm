@@ -268,8 +268,8 @@ pub struct DagConfig {
     /// is `sbc a, a`, a zero extension is a branch or a shift), so `add
     /// (sext i1 c), x` stays an add where the pin makes it `sub x, (zext i1 c)`
     /// (`visitADDLikeCommutative`, which x86 prices with `sbb`), for types up
-    /// to this many bits; 0 is the pin. DEVIATE Z80-SEXT-BOOL: a target fact
-    /// the pin has no hook for. Exit 2026-12-15. The 6502 states its own.
+    /// to this many bits; 0 is the pin. The targets that set it
+    /// record the deviation (Z80-SEXT-BOOL, 6502-SEXT-BOOL-ADD).
     pub sext_bool_add_max_bits: u32,
     /// The caller's incoming argument slots are known to every block's DAG, as
     /// `MachineFrameInfo`'s fixed objects are to the whole function: a sibling

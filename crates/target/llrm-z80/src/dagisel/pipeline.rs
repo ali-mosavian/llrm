@@ -7,7 +7,9 @@
 //! `PreprocessISelDAG`. Reason: the slice does not reach them. Exit: M7.
 
 use llrm_codegen::backend::registerinfo::RegId;
-use llrm_codegen::backend::selectiondag::dag_combiner::{BooleanCompare, CombineHooks, CombineLevel, DagCombiner};
+use llrm_codegen::backend::selectiondag::dag_combiner::{
+    BooleanCompare, CombineHooks, CombineLevel, DagCombiner, shifts_an_operand_of_its_own,
+};
 use llrm_codegen::backend::selectiondag::dag_select::do_instruction_selection_with;
 use llrm_codegen::backend::selectiondag::dagisel_adapter::PinRegisters;
 use llrm_codegen::backend::selectiondag::function_lowering::FunctionLoweringInfo;
@@ -27,6 +29,7 @@ use super::generated::{z80_z80, z80_z180};
 use super::hooks::{Cpu, Z80Hooks};
 use super::lowering::{Z80Lowering, target_lowering};
 use crate::reg;
+use crate::step::is_step;
 use crate::target::Z80;
 
 /// Every register the pin numbers, with ours.
@@ -342,17 +345,24 @@ impl CombineHooks for Z80Combines {
         )
     }
 
-    /// DEVIATE Z80-SHL-COMMUTE: `(x + c) << n` stays. Commuted, the folded
-    /// constant `c << n` is a `ld bc, #k` and an `add hl, bc` where the add of
-    /// a small `c` was `inc hl`s (bintree -O2 +14 B). The pin's default is
-    /// true. Owner: llrm-target-z80. Exit: 2026-11-20, a price per constant.
+    /// As `RISCVTargetLowering::isDesirableToCommuteWithShift`: not where the
+    /// constant is free to add before the shift and not after it. A word steps
+    /// by three at most (`inc hl`, 1 B); more is a pair that holds the constant
+    /// and an `add hl, rr` (4 B).
     fn is_desirable_to_commute_with_shift(
         &self,
-        _dag: &SelectionDAG,
-        _shift: SDValue,
+        dag: &SelectionDAG,
+        shift: SDValue,
         _level: CombineLevel,
     ) -> bool {
-        false
+        let sum = dag.operand(shift, 0);
+        let steps_only_before = dag.opcode(sum) == ISD::Add
+            && dag.value_type(sum) == EVT::I16
+            && dag
+                .constant(dag.operand(sum, 1))
+                .zip(dag.constant(dag.operand(shift, 1)))
+                .is_some_and(|(added, by)| is_step(added as i64) && !is_step(((added << by) & 0xFFFF) as i64));
+        shifts_an_operand_of_its_own(dag, shift) && !steps_only_before
     }
 
     /// DEVIATE SXS1 (owner translate, exit 2027-03-24, checked 2026-12-24): the

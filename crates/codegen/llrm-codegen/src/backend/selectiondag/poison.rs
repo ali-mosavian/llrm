@@ -56,15 +56,15 @@ const POISON_GENERATING: u16 = SDNodeFlags::NO_UNSIGNED_WRAP.0
 /// vector of more than 128 lanes has no mask, and is taken as it can be
 /// undef or poison.
 #[derive(Clone, Copy)]
-struct Lanes(u128);
+pub(super) struct Lanes(pub(super) u128);
 
 impl Lanes {
-    fn of(count: u32) -> Option<Lanes> {
+    pub(super) fn of(count: u32) -> Option<Lanes> {
         (count <= 128).then(|| Lanes(mask(count)))
     }
 
     /// `getDemandAllEltsMask`.
-    fn all(
+    pub(super) fn all(
         dag: &SelectionDAG,
         value: SDValue,
     ) -> Option<Lanes> {
@@ -72,7 +72,7 @@ impl Lanes {
         if vt.is_vector() { Lanes::of(vt.lanes()) } else { Some(Lanes(1)) }
     }
 
-    fn has(
+    pub(super) fn has(
         self,
         lane: u32,
     ) -> bool {
@@ -116,7 +116,7 @@ fn scale_mask(
 /// `getShuffleDemandedElts` without undef lanes: the lanes of each shuffle
 /// operand the demanded result lanes read, or `None` when one reads an undef
 /// mask element.
-fn shuffle_demanded(
+pub(super) fn shuffle_demanded(
     mask: &[i32],
     demanded: Lanes,
 ) -> Option<(Lanes, Lanes)> {
@@ -510,7 +510,7 @@ fn valid_maximum_shift_amount(
 
 /// `isKnownNeverZero(Op, DemandedElts, Depth)`. `lanes` is `None` for a vector
 /// of more lanes than a mask holds.
-fn known_never_zero(
+pub(super) fn known_never_zero(
     dag: &SelectionDAG,
     op: SDValue,
     lanes: Option<Lanes>,

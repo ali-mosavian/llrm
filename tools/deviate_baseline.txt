@@ -167,7 +167,6 @@ IPACP-O2
 IPRA-DSO-LOCAL
 IU1 until 2027-01-31 owner w12
 IU7 until 2027-01-31 owner w9
-IV-NARROW until 2027-01-31 owner z80
 IV-NARROW-MF
 J15
 JT-1
@@ -311,7 +310,6 @@ PJ1
 PS1
 Q1 until 2027-01-31 owner w9
 QB-PORT-GMR-1
-R7 until 2027-01-31 owner w9
 RA1
 RA2
 RD1
@@ -344,7 +342,6 @@ SD106
 SD11 until 2027-01-31 owner w9
 SD12 until 2027-01-31 owner w9
 SD13 until 2027-01-31 owner arm64
-SD14 until 2027-01-31 owner w9
 SD15 until 2027-01-31 owner w9
 SD16 until 2027-01-31 owner w9
 SD17
@@ -352,11 +349,7 @@ SD18 until 2027-01-31 owner w9
 SD2 until 2027-01-31 owner w9
 SD200 until 2027-01-31 owner m64
 SD201 until 2027-01-31 owner w9
-SD202 until 2027-01-31 owner w9
-SD203 until 2027-01-31 owner w9
-SD205 until 2027-01-31 owner w9
 SD206 until 2027-01-31 owner w9
-SD207 until 2027-01-31 owner w9
 SD208 until 2027-01-31 owner w9
 SD209 until 2027-01-31 owner w9
 SD210 until 2027-01-31 owner w9
@@ -398,7 +391,6 @@ SD256
 SD259 until 2027-01-31 owner w9
 SD30 until 2027-01-31 owner w9
 SD304 until 2027-01-31 owner w9
-SD306 until 2027-01-31 owner w9
 SD307 until 2027-01-31 owner w9
 SD308 until 2027-01-31 owner w9
 SD310 until 2027-01-31 owner w9
@@ -441,7 +433,6 @@ SD548 until 2027-01-31 owner w9
 SD549
 SD600 until 2027-01-31 owner 6502
 SD601 until 2027-01-31 owner 6502
-SD602 until 2027-01-31 owner z80
 SF1
 SF2
 SHL2
@@ -511,13 +502,6 @@ W9
 X86V4 @2026-12-31
 X87-DS
 X87ROT-GPR-COPY until 2027-01-31 owner x87-parity
-Z80-BFI-TRIPS until 2027-01-31 owner z80
-Z80-BLOCK-FLOW until 2027-01-31 owner z80
-Z80-BLOCK-WEIGHT until 2027-01-31 owner z80
-Z80-COMMUTE until 2027-01-31 owner z80
-Z80-COMMUTE-MADE until 2027-01-31 owner z80
-Z80-SEXT-BOOL until 2027-01-31 owner z80
-Z80-SHL-COMMUTE until 2027-01-31 owner z80
 Z80-UPDATE-1
 Z80-UPDATE-2
 Z80-ZTEST-1

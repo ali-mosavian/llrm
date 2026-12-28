@@ -37,7 +37,7 @@ use std::rc::Rc;
 
 use super::pair::{CoalescerPair, full_copy};
 use crate::liveness::liveintervals::LiveIntervals;
-use crate::liveness::liverange::{LiveRange, Vn};
+use crate::liveness::liverange::{LiveInterval, LiveRange, Vn};
 use crate::liveness::slotindex::{InstrKey, SlotIndex};
 use crate::support::hash::HashSet;
 
@@ -64,8 +64,9 @@ struct Val {
     /// value, which clears it once the value is known to be erasable.
     valid: bool,
     /// `ErasableImplicitDef`: an `implicit_def` only provides a live-out value
-    /// for a phi's predecessor, and goes where a live value overlaps it.
-    erasable_implicit_def: bool,
+    /// for a phi's predecessor, and goes where a live value overlaps it. None
+    /// until it is asked: most values overlap none.
+    erasable_implicit_def: Option<bool>,
 }
 
 impl Val {
@@ -78,13 +79,13 @@ impl Val {
             pruned_computed: false,
             identical: false,
             valid: true,
-            erasable_implicit_def: false,
+            erasable_implicit_def: None,
         }
     }
 
     /// `mustKeepImplicitDef`: an `implicit_def` that is a value like any other.
     fn must_keep_implicit_def(&mut self) {
-        self.erasable_implicit_def = false;
+        self.erasable_implicit_def = Some(false);
         self.valid = true;
     }
 }
@@ -92,7 +93,8 @@ impl Val {
 /// One side of the join: the live range and what is known of its values.
 pub struct Side {
     pub reg: u32,
-    pub lr: LiveRange,
+    /// The register's own interval until the join changes it.
+    lr: Rc<LiveInterval>,
     vals: Vec<Val>,
     /// Value number assignments: value numbers of `lr` to entries of
     /// `new_vn_info`; what `LiveRange::join` takes.
@@ -109,9 +111,14 @@ impl Side {
         vni.is_phi_def() && lis.is_input(self.reg) && vni.def() == lis.indexes.get_mbb_start_idx(lis.cfg.entry)
     }
 
+    /// The live range, to change: a copy of the register's own from here on.
+    fn range_mut(&mut self) -> &mut LiveRange {
+        &mut Rc::make_mut(&mut self.lr).range
+    }
+
     fn new(
         reg: u32,
-        lr: LiveRange,
+        lr: Rc<LiveInterval>,
     ) -> Self {
         let count = lr.get_num_val_nums() as usize;
         Self { reg, lr, vals: vec![Val::new(); count], assignments: vec![-1; count] }
@@ -131,8 +138,8 @@ impl<'a> JoinVals<'a> {
     pub fn new(
         lis: &'a mut LiveIntervals,
         cp: &'a CoalescerPair,
-        lhs: LiveRange,
-        rhs: LiveRange,
+        lhs: Rc<LiveInterval>,
+        rhs: Rc<LiveInterval>,
     ) -> Self {
         let sides = [Side::new(cp.dst_reg(), lhs), Side::new(cp.src_reg(), rhs)];
         let values = sides.iter().map(|side| side.vals.len()).sum();
@@ -145,6 +152,25 @@ impl<'a> JoinVals<'a> {
         val_no: usize,
     ) -> Resolution {
         self.sides[me].vals[val_no].resolution
+    }
+
+    /// Whether value `val_no` of side `me` is an `implicit_def` nothing has
+    /// made a value like any other.
+    fn is_erasable_implicit_def(
+        &mut self,
+        me: usize,
+        val_no: usize,
+    ) -> bool {
+        if let Some(known) = self.sides[me].vals[val_no].erasable_implicit_def {
+            return known;
+        }
+        let vni = &self.sides[me].lr.valnos[val_no];
+        let erasable = !vni.is_unused() && !vni.is_phi_def() && {
+            let def = self.lis.defining_instr(&vni.def(), self.sides[me].reg);
+            crate::processimpdefs::implicit_def_of(self.lis.instr(def)).is_some()
+        };
+        self.sides[me].vals[val_no].erasable_implicit_def = Some(erasable);
+        erasable
     }
 
     /// `followCopyChain`: the ultimate value `vni` was copied from, and the
@@ -211,22 +237,6 @@ impl<'a> JoinVals<'a> {
         if vni.is_unused() {
             return Resolution::Keep;
         }
-        // Get the instruction defining this value: its key stands for the
-        // pin's `MachineInstr *`, read where it is needed.
-        let def_mi = if vni.is_phi_def() {
-            // Conservatively assume that all lanes in a PHI are valid.
-            None
-        } else {
-            Some(self.lis.defining_instr(&vni.def(), self.sides[me].reg))
-        };
-        // An IMPLICIT_DEF writes undef values. It is normally live only until
-        // the end of its block; if it is really live longer and gets pruned in
-        // another block, this flag is cleared again.
-        let is_implicit_def =
-            def_mi.is_some_and(|key| crate::processimpdefs::implicit_def_of(self.lis.instr(key)).is_some());
-        if is_implicit_def {
-            self.sides[me].vals[val_no].erasable_implicit_def = true;
-        }
         // Find the value in Other that overlaps VNI->def, if any.
         let other_lrq = self.sides[other].lr.query(&vni.def());
         // It is possible that both values are defined by the same instruction,
@@ -280,16 +290,15 @@ impl<'a> JoinVals<'a> {
         // Recursively compute assignments up the dominator tree.
         let other_id = other_vni.id() as usize;
         self.compute_assignment(other, other_id);
-        if self.sides[other].vals[other_id].erasable_implicit_def {
+        if self.is_erasable_implicit_def(other, other_id) {
             // An IMPLICIT_DEF that extends beyond its basic block is a normal
             // value: keep it. So is one that this def redefines an incoming
             // value of.
             let other_def = other_vni.def();
             let other_block = self.lis.indexes.get_mbb_from_index(&other_def);
-            let extends = def_mi.is_some_and(|_| {
-                let at = self.lis.indexes.get_mbb_from_index(&vni.def());
-                at != other_block || self.sides[me].lr.live_at(&self.lis.indexes.get_mbb_start_idx(other_block))
-            });
+            let extends = !vni.is_phi_def()
+                && (self.lis.indexes.get_mbb_from_index(&vni.def()) != other_block
+                    || self.sides[me].lr.live_at(&self.lis.indexes.get_mbb_start_idx(other_block)));
             if extends {
                 self.sides[other].vals[other_id].must_keep_implicit_def();
             } else {
@@ -298,15 +307,19 @@ impl<'a> JoinVals<'a> {
             }
         }
         // Allow overlapping PHI values.
-        let Some(def_mi) = def_mi else {
+        if vni.is_phi_def() {
             return Resolution::Replace;
-        };
-        // Check for simple erasable conflicts.
-        if is_implicit_def {
+        }
+        // Check for simple erasable conflicts: an IMPLICIT_DEF writes undef
+        // values. It is normally live only until the end of its block.
+        if self.is_erasable_implicit_def(me, val_no) {
             return Resolution::Erase;
         }
         // Include the non-conflict where DefMI is a coalescable copy that kills
         // OtherVNI. We still want the copy erased and value numbers merged.
+        // The instruction defining this value: its key stands for the pin's
+        // `MachineInstr *`.
+        let def_mi = self.lis.defining_instr(&vni.def(), self.sides[me].reg);
         if self.cp.is_coalescable(self.lis.instr(def_mi)) {
             return Resolution::Erase;
         }
@@ -463,14 +476,14 @@ impl<'a> JoinVals<'a> {
                 Resolution::Keep => {}
                 Resolution::Replace => {
                     // This value takes precedence over the value in Other.LR.
-                    self.lis.prune_value(&mut self.sides[other].lr, &def, Some(end_points));
+                    self.lis.prune_value(self.sides[other].range_mut(), &def, Some(end_points));
                     // Check if we're replacing an IMPLICIT_DEF value. The
                     // IMPLICIT_DEF instructions are only inserted to provide a
                     // live-out value for PHI predecessors, so the instruction
                     // should simply go away once its value has been replaced.
                     let other_id = self.sides[me].vals[i].other_vni.as_ref().expect("a replaced value").id() as usize;
-                    let other_v = &self.sides[other].vals[other_id];
-                    let erase_imp_def = other_v.erasable_implicit_def && other_v.resolution == Resolution::Keep;
+                    let erase_imp_def = self.sides[other].vals[other_id].resolution == Resolution::Keep
+                        && self.is_erasable_implicit_def(other, other_id);
                     // This value will reach instructions below, but we need to
                     // make sure the live range also reaches the instruction at
                     // Def.
@@ -485,11 +498,11 @@ impl<'a> JoinVals<'a> {
                         // mapping computed by computeAssignment(), the value
                         // that was originally copied could have been replaced.
                         let other_id = self.sides[me].vals[i].other_vni.as_ref().expect("a merged value").id() as usize;
-                        let other_v = &self.sides[other].vals[other_id];
-                        let erase_imp_def = other_v.erasable_implicit_def && other_v.resolution == Resolution::Keep;
+                        let erase_imp_def = self.sides[other].vals[other_id].resolution == Resolution::Keep
+                            && self.is_erasable_implicit_def(other, other_id);
                         // If the source is an erasable IMPLICIT_DEF, the pruned
                         // end point is the next def boundary, not a real use.
-                        self.lis.prune_value(&mut self.sides[me].lr, &def, (!erase_imp_def).then_some(end_points));
+                        self.lis.prune_value(self.sides[me].range_mut(), &def, (!erase_imp_def).then_some(end_points));
                     }
                 }
                 Resolution::Impossible => unreachable!("Unresolved conflicts"),
@@ -510,13 +523,14 @@ impl<'a> JoinVals<'a> {
             // Get the def location before anything invalidates it.
             let vni = Rc::clone(&self.sides[me].lr.valnos[i]);
             let def = vni.def();
-            match self.sides[me].vals[i].resolution {
+            let resolution = self.sides[me].vals[i].resolution;
+            match resolution {
                 Resolution::Erase => {}
                 // If an IMPLICIT_DEF value is pruned, it doesn't serve a
                 // purpose any longer: the instruction was only inserted to
                 // give every PHI predecessor a value.
-                Resolution::Keep if self.sides[me].vals[i].erasable_implicit_def && self.sides[me].vals[i].pruned => {
-                    self.sides[me].lr.remove_val_no(&vni);
+                Resolution::Keep if self.sides[me].vals[i].pruned && self.is_erasable_implicit_def(me, i) => {
+                    self.sides[me].range_mut().remove_val_no(&vni);
                 }
                 _ => continue,
             }
@@ -532,10 +546,10 @@ impl<'a> JoinVals<'a> {
         }
     }
 
-    /// The live ranges after the join's changes: `(LHS, RHS)`.
-    pub fn into_ranges(self) -> (LiveRange, LiveRange) {
+    /// The intervals after the join's changes: `(LHS, RHS)`.
+    pub fn into_intervals(self) -> (LiveInterval, LiveInterval) {
         let [lhs, rhs] = self.sides;
-        (lhs.lr, rhs.lr)
+        (Rc::unwrap_or_clone(lhs.lr), Rc::unwrap_or_clone(rhs.lr))
     }
 
     pub fn lis(&mut self) -> &mut LiveIntervals {

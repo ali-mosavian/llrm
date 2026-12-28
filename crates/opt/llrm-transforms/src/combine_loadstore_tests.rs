@@ -699,6 +699,101 @@ join:
     assert!(text.contains("phi i32"), "{text}");
 }
 
+/// A `float` store and an `i32` store of one address stayed two stores (the
+/// merge wanted one type); the pin casts the other value to the phi's type.
+#[test]
+fn stores_of_float_and_i32_merge_through_a_bitcast() {
+    let text = combined(
+        "@g = global i32 0
+define void @f(i32 %a, float %b, i1 %c) {
+entry:
+  store i32 %a, ptr @g
+  br i1 %c, label %then, label %join
+then:
+  store float %b, ptr @g
+  br label %join
+join:
+  ret void
+}
+",
+    );
+    assert_eq!(text.matches("store ").count(), 1, "{text}");
+    assert!(text.contains("bitcast i32 %a to float"), "{text}");
+    assert!(text.contains("%storemerge = phi float [ %b, %then ]"), "{text}");
+}
+
+/// A pointer and an integer as wide as it merge through `inttoptr`.
+#[test]
+fn a_pointer_store_and_an_integer_store_merge_through_a_pointer_cast() {
+    let text = combined(
+        "@g = global i64 0
+define void @f(i64 %a, ptr %b, i1 %c) {
+entry:
+  store i64 %a, ptr @g
+  br i1 %c, label %then, label %join
+then:
+  store ptr %b, ptr @g
+  br label %join
+join:
+  ret void
+}
+",
+    );
+    assert_eq!(text.matches("store ").count(), 1, "{text}");
+    assert!(text.contains("inttoptr i64 %a to ptr"), "{text}");
+}
+
+/// Stores of types of other widths do not merge.
+#[test]
+fn stores_of_other_widths_stay_two() {
+    let text = combined(
+        "@g = global i32 0
+define void @f(i32 %a, i16 %b, i1 %c) {
+entry:
+  store i32 %a, ptr @g
+  br i1 %c, label %then, label %join
+then:
+  store i16 %b, ptr @g
+  br label %join
+join:
+  ret void
+}
+",
+    );
+    assert_eq!(text.matches("store ").count(), 2, "{text}");
+}
+
+/// The merged store lost `alias.scope`, `noalias` and the access group of two
+/// stores that carried the same nodes (only `tbaa` was kept): a loop store
+/// stopped being parallel and its scoped accesses may-alias.
+#[test]
+fn the_merged_store_keeps_the_alias_metadata_both_stores_share() {
+    let text = combined(
+        "@g = global i32 0
+define void @f(i32 %a, i32 %b, i1 %c) {
+entry:
+  store i32 %a, ptr @g, !alias.scope !1, !noalias !3, !llvm.access.group !4
+  br i1 %c, label %then, label %join
+then:
+  store i32 %b, ptr @g, !alias.scope !1, !noalias !3, !llvm.access.group !4
+  br label %join
+join:
+  ret void
+}
+!0 = distinct !{!0, !\"d\"}
+!1 = !{!2}
+!2 = distinct !{!2, !0, !\"s\"}
+!3 = !{}
+!4 = distinct !{}
+",
+    );
+    assert_eq!(text.matches("store ").count(), 1, "{text}");
+    let store = text.lines().find(|l| l.trim_start().starts_with("store ")).expect("a store");
+    for kind in ["!alias.scope", "!noalias", "!llvm.access.group"] {
+        assert!(store.contains(kind), "{kind}: {text}");
+    }
+}
+
 /// A load between the two stores reads the first: they stay.
 #[test]
 fn a_read_between_the_stores_keeps_both() {

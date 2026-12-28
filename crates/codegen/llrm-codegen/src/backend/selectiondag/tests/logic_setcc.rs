@@ -134,3 +134,72 @@ fn constants_a_bit_apart_share_one_masked_compare() {
     let (dag, root) = fold(ISD::And, (&with_const(5), &with_const(4)), (CondCode::SetNe, CondCode::SetNe));
     assert_eq!(dag.opcode(dag.operand(root, 0)), ISD::And);
 }
+
+/// `(x & m1) != 0 && (x & m2) != 0` is one test of both bits when both masks
+/// are powers of two: `srl signbit, y` and `shl 1, y` are, `y` is not.
+/// `isKnownToBeAPowerOfTwo` knew constants and `shl 1, x` only, so the `srl`
+/// mask kept two compares.
+#[test]
+fn two_single_bit_masks_share_one_test_when_the_pin_knows_them_powers_of_two() {
+    let combined = |make: &dyn Fn(&mut SelectionDAG, SDValue, SDValue) -> (SDValue, SDValue)| {
+        let mut dag = dag();
+        let (x, y) = (dag.get_register(EVT::I32, 5), dag.get_register(EVT::I32, 6));
+        let (m1, m2) = make(&mut dag, x, y);
+        let zero = dag.get_constant(0, EVT::I32);
+        let test = |dag: &mut SelectionDAG, mask| {
+            let and = dag.get_node(ISD::And, EVT::I32, &[x, mask]);
+            dag.get_setcc(EVT::I1, and, zero, CondCode::SetNe)
+        };
+        let (first, second) = (test(&mut dag, m1), test(&mut dag, m2));
+        let logic = dag.get_node(ISD::And, EVT::I1, &[first, second]);
+        dag.set_root(logic);
+        DagCombiner::new(&mut dag, &mut NoCombines, CombineLevel::BeforeLegalizeTypes).run();
+        let root = dag.get_root();
+        dag.opcode(root)
+    };
+    let bit = |dag: &mut SelectionDAG, y| {
+        let one = dag.get_constant(1, EVT::I32);
+        dag.get_node(ISD::Shl, EVT::I32, &[one, y])
+    };
+    let sign = |dag: &mut SelectionDAG, y| {
+        let top = dag.get_constant(0x8000_0000, EVT::I32);
+        dag.get_node(ISD::Srl, EVT::I32, &[top, y])
+    };
+    assert_eq!(combined(&|dag, x, y| (bit(dag, y), sign(dag, x))), ISD::SetCC, "shl 1 and srl signbit");
+    // A rotate of a power of two, and a `select` of two, are powers of two.
+    let rotated = |dag: &mut SelectionDAG, y| {
+        let one = dag.get_constant(1, EVT::I32);
+        dag.get_node(ISD::Rotl, EVT::I32, &[one, y])
+    };
+    assert_eq!(combined(&|dag, x, y| (rotated(dag, y), bit(dag, x))), ISD::SetCC, "rotl 1");
+    // `w & -w` for a `w` that is never zero is a power of two.
+    let lowest = |dag: &mut SelectionDAG, y| {
+        let one = dag.get_constant(1, EVT::I32);
+        let w = dag.get_node(ISD::Or, EVT::I32, &[y, one]);
+        let zero = dag.get_constant(0, EVT::I32);
+        let neg = dag.get_node(ISD::Sub, EVT::I32, &[zero, w]);
+        dag.get_node(ISD::And, EVT::I32, &[w, neg])
+    };
+    assert_eq!(combined(&|dag, x, y| (lowest(dag, y), bit(dag, x))), ISD::SetCC, "w & -w");
+    assert_eq!(combined(&|dag, x, y| (x, bit(dag, y))), ISD::And, "an unknown mask stays two tests");
+}
+
+/// A `select_cc` of the true and false values is a compare for the fold
+/// (`isSetCCEquivalent`): `select_cc a, 104, 1, 0, eq && b == 100` stayed two
+/// compares and an `and`.
+#[test]
+fn a_select_cc_of_true_and_false_is_a_compare_to_the_fold() {
+    let mut dag = dag();
+    let (x, y) = (dag.get_register(EVT::I32, 5), dag.get_register(EVT::I32, 6));
+    let (a, b) = (dag.get_constant(104, EVT::I32), dag.get_constant(100, EVT::I32));
+    let (one, zero) = (dag.get_constant(1, EVT::I1), dag.get_constant(0, EVT::I1));
+    let code = dag.get_cond_code(CondCode::SetEq);
+    let select = dag.get_node(ISD::SelectCC, EVT::I1, &[x, a, one, zero, code]);
+    let setcc = dag.get_setcc(EVT::I1, y, b, CondCode::SetEq);
+    let logic = dag.get_node(ISD::And, EVT::I1, &[select, setcc]);
+    dag.set_root(logic);
+    DagCombiner::new(&mut dag, &mut NoCombines, CombineLevel::BeforeLegalizeTypes).run();
+    let root = dag.get_root();
+    assert_eq!(dag.opcode(root), ISD::SetCC, "{}", dag.dump());
+    assert_eq!(dag.opcode(dag.operand(root, 0)), ISD::Or, "{}", dag.dump());
+}
