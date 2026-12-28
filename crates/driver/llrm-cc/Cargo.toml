@@ -8,6 +8,7 @@ description = "cc-compatible driver: the pinned clang's front end, llrm's optimi
 [dependencies]
 llrm-driver = { workspace = true }
 llrm-mir = { workspace = true }
+llrm-object = { workspace = true }
 llrm-target = { workspace = true }
 llrm-arm64 = { workspace = true }
 serde = { workspace = true }

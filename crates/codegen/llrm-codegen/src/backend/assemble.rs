@@ -945,6 +945,10 @@ pub fn assembled_by(
                 .map(|one| one.name.clone()),
         )
         .collect();
+    let retained = globals::retained(module)
+        .into_iter()
+        .filter_map(|id| names.get(&(globals::space(module, id), i64::from(id.0))).cloned())
+        .collect();
     Ok(masm::Module {
         registers: Regs(arch.registers()),
         code: code.to_owned(),
@@ -965,6 +969,7 @@ pub fn assembled_by(
         debug,
         far_bss: BTreeSet::new(),
         weak,
+        retained,
         code_segments,
         code_data,
         comdats,

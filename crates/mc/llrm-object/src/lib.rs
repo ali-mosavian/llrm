@@ -2,6 +2,7 @@
 //! `docs/formats/object-model.md`.
 
 pub mod assembler;
+pub mod own;
 pub mod table;
 
 /// Which debug format a [`Role::Debug`] section belongs to, so a writer needs
@@ -269,6 +270,11 @@ impl Reloc {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Section {
     pub name: String,
+    /// The definition the section holds alone ([`own::OwnSections`]), which its
+    /// name in the file adds to the role's; none for a section several share.
+    pub owner: Option<String>,
+    /// The linker keeps it though nothing refers to it (`SHF_GNU_RETAIN`).
+    pub retain: bool,
     pub role: Role,
     /// Addressed within the program's one data group or flat space. A section
     /// reached by its own selector alone, paragraph aligned, is not.

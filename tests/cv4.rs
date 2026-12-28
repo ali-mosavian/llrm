@@ -138,6 +138,8 @@ fn synthetic() -> (llrm_debug::Described, String) {
     let total = code.len();
     let text = Section {
         name: "_TEXT".into(),
+        owner: None,
+        retain: false,
         role: Role::Text,
         near: false,
         align: 1,

@@ -47,5 +47,12 @@ class Tools(unittest.TestCase):
             self.assertEqual(wat_link.toolset(ow, {}, Path("/h"))[0], Path("/h/dos/devtools/dev/c/watcom/binl64/wlink"))
 
 
+class Drops(unittest.TestCase):
+    def test_gc_sections_asks_wlink_to_eliminate(self):
+        """The m16 link kept every function of the library and of the objects: 39 programs of tests/run/c were 1,158,612 B, 838,116 B with the option."""
+        self.assertEqual(wat_link.dropping(["--gc-sections", "m16", "ow"]), (["option eliminate"], ["m16", "ow"]))
+        self.assertEqual(wat_link.dropping(["m16", "ow"]), ([], ["m16", "ow"]))
+
+
 if __name__ == "__main__":
     unittest.main()
