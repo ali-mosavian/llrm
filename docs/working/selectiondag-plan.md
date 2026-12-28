@@ -201,14 +201,14 @@ One list of the `SD` numbers, so no two groups take one. Add a row in the PR tha
 | SD23 | sdag-c | vector immediate checks never match: no vector MIR, so nothing reaches them. Exit: vector MIR (after 32-bit parity). Review 2026-12-10 | `llrm-dagisel/src/interp.rs` |
 | SD30 | sdag-d | scheduler: no physical-register interference, `ClusterNodes`, vreg-cycle check | `selectiondag/schedule.rs` |
 | SD32 | sdag-b | action tables keyed by `MVT`; `Far` has no entry (structural, no cost; comment only) | `llrm-sdag/src/actions.rs` |
-| SD33 | sdag-b | no `NodeUpdateListener`; RAUW returns what it did | `selectiondag/legalize_types.rs` |
+| SD33 | sdag-b | no `NodeUpdateListener`; RAUW returns what it did (structural, no cost; comment only) | `selectiondag/legalize_types.rs` |
 | SD34 | sdag-c | address folds not translated: BEXTR, x32 `any_extend`, sign/zero-extend re-association | `llrm-dagisel/src/x86_addr.rs` |
 | SD35 | sdag-c | no 64-bit, x32, RIP, TLS or vector address forms | `llrm-dagisel/src/x86_addr.rs` |
 | SD36 | sdag-c | tail-call, `def32` and absolute-symbol predicates answer false | `llrm-dagisel/src/x86_hooks.rs` |
 | SD38 | sdag-c | `isUnneededShiftMask` without known bits | `llrm-dagisel/src/x86_hooks.rs` |
 | SD39 | sdag-d | emitter: no local frame indices, globals, segment overrides, inline asm or custom inserters yet | `selectiondag/emit.rs` |
 | SD40 | sdag-c | `MaskedValueIsZero` is a structural subset of `computeKnownBits` | `llrm-dagisel/src/x86_addr.rs` |
-| SD41 | sdag-b | no `DAGNodeDeletedListener`, no dead-node deletion in LegalizeDAG | `selectiondag/legalize_dag.rs` |
+| SD41 | sdag-b | no `DAGNodeDeletedListener`, no dead-node deletion in LegalizeDAG (structural, no cost; comment only) | `selectiondag/legalize_dag.rs` |
 
 | SD200 | sdag-b | condition lowering without the reassociated/immediate bit-test forms and the carry folds | `selectiondag/x86_lowering.rs` |
 | SD42 | sdag-c | `X86DAGToDAGISel::Select` has only the store and shift hand matchers so far | `llrm-dagisel/src/x86_select.rs` |
@@ -221,8 +221,8 @@ One list of the `SD` numbers, so no two groups take one. Add a row in the PR tha
 | SD407 | sdag-d | m68k ILP scheduler = the pin by source ([createDefaultScheduler L311-L327](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/SelectionDAGISel.cpp#L311-L327), ILP default [L742](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/TargetLoweringBase.cpp#L742), limit 0 [TargetRegisterInfo.h L745](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/include/llvm/CodeGen/TargetRegisterInfo.h#L745), [ilp_ls_rr_sort L2721](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/ScheduleDAGRRList.cpp#L2721)); not a translation gap. With #8532's multiply hook the call-argument store sits at `RegPressureDiff` 2 and every node at 1 or less goes first, so the calls end above the `shl`/`sub` chains: select_of_constants 68000 -Os 19672 B (16916 without the hook, 16430 with source order; own llc builds, gas `.text`). Limits 6/8/10 are off-pin and were rejected on m68k-b's sweep (439 worse cells). Deviation made: a block whose ILP order holds values above 14 live is also scheduled in source order, and the order with fewer values above 14 is kept (`SchedInfo::spill_threshold`): select_of_constants 68020 -Os 18532 -> 14448 B, 47 corpus cells smaller, 1 larger. Owner m68k. Exit none | `selectiondag/schedule.rs` |
 | SD442 | sdag-d | w2, m16: a constant `memset` the pin calls `memset` for (more than the inline limit, not tuned for size) and a size not known at compile time are a `rep stos` whose unit is the widest the size and alignment allow (stosw/stosd, the `66` prefix counted); m16 has no runtime `memset`. Exit: the runtime gains `memset` and both lower to the call | `selectiondag/builder/memops.rs` |
 | MEM-1 | sdag-d | RETIRED 2026-11-23: m32 -O2/-O3 variable-length `memcpy` is the pin's libcall again; `Tuning::inline_variable_memcpy` deleted. QB localarr cycles O2 85.8M -> 74.6M, O3 81.7M -> 71.4M; Os unchanged | `selectiondag/builder/memops.rs`, `memcpycall.rs` |
-| SD201 | sdag-b | combiner: no `HandleSDNode`/`DAGUpdateListener`; reads RAUW events and the node count | `selectiondag/dag_combiner.rs` |
-| SD202 | sdag-b | `computeKnownBits` knows a subset of the pin's opcode list | `selectiondag/dag_combiner.rs` |
+| SD201 | sdag-b | combiner: no `HandleSDNode`/`DAGUpdateListener`; reads RAUW events and the node count (structural, no cost; comment only) | `selectiondag/dag_combiner.rs` |
+| SD202 | sdag-b | combiner: no `computeKnownBits`; folds see constants only | `selectiondag/dag_combiner.rs` |
 | SD206 | sdag-b | division by constant: register-held types only, no promoted form, generic `sdiv` pow2 sequence (no cmov form); the exact forms landed 11-22 | `selectiondag/div_combine.rs` |
 | SD208 | sdag-b | far call through a stack cell: `X86ISD::LLRM_FARCALL`, the pin has no far call | `llrm-x86-backend/src/x86isd.rs` |
 | SD209 | sdag-b | far access: `ES` set by a `CopyToReg` ordered by the chain only (no glue binds it to its access) | `selectiondag/legalize_types.rs` |
