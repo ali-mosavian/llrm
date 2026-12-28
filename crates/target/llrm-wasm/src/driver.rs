@@ -316,6 +316,7 @@ fn data(
             hidden: alias.visibility == llrm_mir::Visibility::Hidden,
         });
     }
+    out.retained = globals::retained(module).into_iter().map(|member| symbol_name(module.global(member))).collect();
     for (index, global) in module.globals.iter().enumerate() {
         let GlobalKind::Variable(variable) = &global.kind else { continue };
         let id = llrm_mir::GlobalId(index as u32);
@@ -327,12 +328,6 @@ fn data(
         // `emitSpecialLLVMGlobal`: neither list is laid out; the linker keeps
         // what `llvm.used` names.
         if globals::is_compiler_only(&name) {
-            if name == "llvm.used" {
-                out.retained = globals::used_entries(module, &layout, initializer)?
-                    .into_iter()
-                    .map(|member| symbol_name(module.global(member)))
-                    .collect();
-            }
             continue;
         }
         let constructors = name == "llvm.global_ctors" && global.linkage == Linkage::Appending;

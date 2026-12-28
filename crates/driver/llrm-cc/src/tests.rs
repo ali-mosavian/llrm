@@ -275,6 +275,53 @@ fn the_backends_switches_reach_the_backend() {
     assert_eq!(one.clang, words("-march=i486"));
 }
 
+/// `-ffunction-sections` stopped a compile on every row whose backend does not
+/// know it, and `-fdata-sections` reached clang alone, which writes neither
+/// into the IR.
+#[test]
+fn the_section_switches_reach_the_backends_that_take_them() {
+    let one = built("-ffunction-sections -fdata-sections -c x.c");
+    assert_eq!(one.clang, Vec::<String>::new());
+    let table = targets(TARGETS).unwrap();
+    let args = |row: &str| llc_args(&table[row], &one, Path::new("x.ll"), Path::new("x.o"));
+    for row in ["x86_64-linux", "arm64-glibc", "x86_16-wat"] {
+        assert!(words("-ffunction-sections -fdata-sections").iter().all(|flag| args(row).contains(flag)), "{row}");
+    }
+    assert!(args("wasm32").iter().all(|flag| !flag.ends_with("-sections")), "{:?}", args("wasm32"));
+    assert_eq!(dropped_switches(&table["wasm32"], &one), ["-ffunction-sections", "-fdata-sections"]);
+}
+
+/// The `x86_32-linux` and `arm64-macos` rows dropped every `-l`, `-L` and
+/// `-Wl,` without a word: `-Wl,--gc-sections` kept the unused functions.
+#[test]
+fn a_compiler_driver_recipe_gets_the_link_flags() {
+    let table = targets(TARGETS).unwrap();
+    let flags = words("-L/opt -lz -Wl,--gc-sections");
+    let drivers = table.iter().filter(|(_, row)| matches!(row.link.first().map(String::as_str), Some("cc" | "clang")));
+    let mut seen = 0;
+    for (name, row) in drivers {
+        let command = link_command(row, &words("a.o"), &flags, "a.out").unwrap();
+        assert!(command.windows(flags.len()).any(|run| run == flags), "{name}: {command:?}");
+        seen += 1;
+    }
+    assert!(seen >= 3, "premise: the hosted rows link through a compiler driver");
+}
+
+/// A recipe that runs a linker, not a compiler driver, dropped every `-Wl,`:
+/// the unused sections stayed.
+#[test]
+fn a_linker_recipe_is_told_to_drop_the_unused_sections() {
+    let table = targets(TARGETS).unwrap();
+    for row in ["arm64-linux", "arm64-glibc"] {
+        let asked = |flags: &str| {
+            let command = link_command(&table[row], &words("a.o"), &words(flags), "a.out").unwrap();
+            command.contains(&"--gc-sections".to_owned())
+        };
+        assert!(asked("-lm -Wl,-z,now,--gc-sections"), "{row}");
+        assert!(!asked("-Wl,--gc-sections -Wl,--no-gc-sections") && !asked("-lm"), "{row}");
+    }
+}
+
 /// `--dump d` was taken for an input: "cannot specify -o with several
 /// inputs" and no stage written.
 #[test]

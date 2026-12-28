@@ -98,6 +98,8 @@ fn with_unwind(object: &Object) -> Result<Object, Unsupported> {
     // The pin writes `__compact_unwind` before `__eh_frame`.
     let mut sections = object.sections.clone();
     sections.push(Section {
+        owner: None,
+        retain: false,
         name: "__compact_unwind".to_owned(),
         role: Role::Unwind,
         near: true,

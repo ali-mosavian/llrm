@@ -13,6 +13,7 @@ pub mod encoding;
 mod instructioncost_tests;
 pub mod lowering;
 pub mod mc;
+mod prices;
 pub mod register_cost;
 pub use llrm_target::instr as parse;
 pub mod select;

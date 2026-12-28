@@ -8,12 +8,12 @@ TL;DR: the one-block rule of `schedulable_phis` is lifted and changes no cell, s
 
 | LLVM piece | pin | ours |
 |---|---|---|
-| `BlocksSchedules` (one scheduler per block) | L5391 | one block per tree (`Tree::block`); `slpschedule::acyclic`/`schedule` take one block |
-| `tryScheduleBundle`, `extendSchedulingRegion` (region from first to last lane, budget 100000, minimum 16) | L26616, L27176, L183, L351 | `acyclic` builds the region between the first and last lane of the one block; no budget |
-| `calculateDependencies`: def-use edges, memory edges with `BatchAA`, scan capped at `MaxMemDepDistance` 160 | L27297, L347 | def-use edges; memory edges are the order of the writes (DEVIATE SLP6, `memory_edges`); the store-chain path uses `StoreSeparation` (alias analysis) |
+| `BlocksSchedules` (one scheduler per block) | L5391 | one block per tree (`Tree::block`); `slpschedule::ordered`/`schedule` take one block |
+| `tryScheduleBundle`, `extendSchedulingRegion` (region from first to last lane, budget 100000, minimum 16) | L26616, L27176, L183, L351 | `ordered` builds the region between the first and last lane of the one block; no budget |
+| `calculateDependencies`: def-use edges, memory edges with `BatchAA`, scan capped at `MaxMemDepDistance` 160 | L27297, L347 | the same (`slpschedule::Dependences`), with the default alias analyses and both caps (`MaxMemDepDistance`, `AliasedCheckLimit`) |
 | `scheduleBlock` (ready list in original order, bundles whole) | L27687 | `slpschedule::schedule` (topological, earliest first) for the whole block |
 | phi bundle with N incoming blocks | L12434 | `slpphi.rs` windows of phis of one header; `schedulable_phis` checks each block's bundles in that block (lifted 12-05) |
-| emission: vector at the last scalar of its bundle in its block | L23250 | `emit` places at the last scalar of the bundle, one block; `reschedule` only for `reschedule` trees |
+| emission: vector at the last scalar of its bundle in its block | L23250 | `emit` places at the last scalar of the bundle, one block; every tree is rescheduled |
 
 ## Measured (12-05, one binary, switch only)
 
@@ -37,6 +37,6 @@ At O2 the store-chain path declines `a write stands among the loads` (SLP3): an 
 
 1. Lift the one-block rule (this PR), SLP-BUILDER row opened.
 2. Tree builder: name the first lane list ours gathers where the pin builds (the 53-entry root of nbody_single), the cause class, one general fix mirroring `buildTreeRec`'s order and caps, fail-first IR test.
-3. Alias analysis in the memory edges (`StoreSeparation` where the pin asks `BatchAA`, capped at `MaxMemDepDistance` 160), closing SLP6.
+3. Alias analysis in the memory edges (`BatchAA`, capped at `MaxMemDepDistance` 160): done 2026-12-27. SLP6 is left with the run-time alias checks (`versionBlocksForRuntimeChecks`).
 
 Each stage is A/B-measured on bench, `tests/run/c` and the 126 QB modules at m64 O2/O3 (m32, arm64 where shared), instructions:u for runs, bytes for QB, with the control column for the per-run offset.
