@@ -66,9 +66,9 @@
 //! `counting_tests.rs`.
 //!
 //! # Used by
-//! [`crate::window`] and [`crate::lsr_pass`] build `Seeds` when they commit to replacing a loop's
-//! counter, and `lftr` and others take `constant` for operands.
-//! Not a pass: it runs only inside those.
+//! [`crate::window`] and [`crate::lsr_pass`] build `Seeds` when they commit to
+//! replacing a loop's counter, and `lftr` and others take `constant` for
+//! operands. Not a pass: it runs only inside those.
 //!
 //! # See also
 //! [`crate::expand`] for sums.

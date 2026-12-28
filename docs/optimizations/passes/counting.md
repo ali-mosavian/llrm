@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/counting.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/counting.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/counting.rs sha256:291002ea40bcbc8dadd560fcd6ed7fbd19a865e41e8030f68c8d2eb18a5f160d -->
+<!-- src: crates/opt/llrm-transforms/src/counting.rs sha256:4934233577157b9f18778a544b7204ad3f7f9ba19cf399c4120105fa3ab50ddd -->
 
 # counting
 
@@ -71,9 +71,9 @@ From unit test
 `counting_tests.rs`.
 
 ## Used by
-[`crate::window`](window.md) and [`crate::lsr_pass`](lsr_pass.md) build `Seeds` when they commit to replacing a loop's
-counter, and `lftr` and others take `constant` for operands.
-Not a pass: it runs only inside those.
+[`crate::window`](window.md) and [`crate::lsr_pass`](lsr_pass.md) build `Seeds` when they commit to
+replacing a loop's counter, and `lftr` and others take `constant` for
+operands. Not a pass: it runs only inside those.
 
 ## See also
 [`crate::expand`](expand.md) for sums.
