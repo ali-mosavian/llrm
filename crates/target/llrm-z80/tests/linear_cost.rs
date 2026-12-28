@@ -81,7 +81,6 @@ fn many_crossed_reload_runs_are_nested_with_one_report() {
 /// against the flow take a round each: 300 blocks of 360 accesses took 4 s.
 #[test]
 fn slots_are_shared_without_reading_the_function_again_each_round() {
-    let blocks: i32 = 300;
     let save = |slot| Inst::new(Kind::Op("SPILL16"), vec![Operand::Frame(slot), Operand::Use(Reg::Phys(reg::BC))]);
     let read = |slot| Inst::new(Kind::Op("RELOAD16"), vec![Operand::Def(Reg::Phys(reg::BC)), Operand::Frame(slot)]);
     let leave = |to: Option<i32>| {
@@ -92,24 +91,26 @@ fn slots_are_shared_without_reading_the_function_again_each_round() {
         one.barrier = true;
         one
     };
-    let block = |b: i32| {
-        let slot = if b == 0 { 0 } else { blocks - b };
-        let mut insts: Vec<Inst> = (0..180).flat_map(|_| [save(slot), read(slot)]).collect();
-        if b == 1 {
-            insts.push(read(0));
-        }
-        insts.push(leave(match b {
-            0 => Some(blocks - 1),
-            1 => None,
-            _ => Some(b - 1),
-        }));
-        Block { id: b as u32, insts, phis: Vec::new() }
-    };
-    let mut f: MFunction<Class> = MFunction::new("f");
-    f.blocks = (0..blocks).map(block).collect();
-    let mut slots: Vec<(i32, Class)> = (0..blocks).map(|slot| (slot, Class::Gr16)).collect();
-    within(Duration::from_secs(2), "share_slots on 300 blocks against the flow", || {
-        llrm_spike_mf::spill::share_slots(&mut f, &mut slots);
+    assert_linear("share_slots on blocks against the flow", 10, |blocks| {
+        let blocks = blocks as i32;
+        let block = |b: i32| {
+            let slot = if b == 0 { 0 } else { 1 + b % 2 };
+            let mut insts: Vec<Inst> = (0..180).flat_map(|_| [save(slot), read(slot)]).collect();
+            if b == 1 {
+                insts.push(read(0));
+            }
+            insts.push(leave(match b {
+                0 => Some(blocks - 1),
+                1 => None,
+                _ => Some(b - 1),
+            }));
+            Block { id: b as u32, insts, phis: Vec::new() }
+        };
+        let mut f: MFunction<Class> = MFunction::new("f");
+        f.blocks = (0..blocks).map(block).collect();
+        let mut slots: Vec<(i32, Class)> = (0..3).map(|slot| (slot, Class::Gr16)).collect();
+        let work = work_of(|| llrm_spike_mf::spill::share_slots(&mut f, &mut slots)).1;
+        assert_eq!(slots.len(), 2, "slot 0 lives through, one more cell holds the other two");
+        work
     });
-    assert_eq!(slots.len(), 2, "slot 0 lives through, one more cell holds the rest");
 }
