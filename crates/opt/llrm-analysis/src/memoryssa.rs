@@ -2199,9 +2199,7 @@ fn initialized_by(
             .chain(llrm_mir::memory::initializes(declared))
         {
             let Ok(width) = u32::try_from(high - low) else { continue };
-            let mut one = MemRef::at(unit, operand, width);
-            one.disp += low;
-            fills.push(one);
+            fills.push(MemRef::at(unit, operand, width).moved(low, width));
         }
     }
     fills
