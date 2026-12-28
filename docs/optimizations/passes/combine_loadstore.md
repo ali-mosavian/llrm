@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/combine_loadstore.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/combine_loadstore.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/combine_loadstore.rs sha256:eec78ccdc78a2c2b6034c554aed7f13f598ec99eae48a86aca1ff38295b5b4f3 -->
+<!-- src: crates/opt/llrm-transforms/src/combine_loadstore.rs sha256:c001bc4447f3b3c6720570cde73723e0de69889997bad80859abcdfe1a233a74 -->
 
 # combine_loadstore
 
@@ -36,10 +36,14 @@ other predecessor stores the same address (last in an if/else arm, or in
 the block that branches to this one: the triangle), becomes a `storemerge`
 phi and one store in the successor.
 
-DEVIATE 9: only stores of one type merge (no `CreateBitOrPointerCast`
-between a stored `i32` and `float`); of the metadata only an equal `tbaa`
-is kept (`AAMDNodes::merge` and the access-group intersection are not
-translated). Exit 2026-11-20.
+Stores of two types that are bit-or-pointer castable merge: the other
+store's value is cast to this store's type before the `phi`.
+
+DEVIATE COMBINE-STORE-AAMD (owner midend, exit 2027-01-31): of the
+metadata a kind both stores carry as one node is kept; two different
+nodes are dropped where `AAMDNodes::merge` and `intersectAccessGroups`
+build a merged node. The combine holds the module's metadata read-only
+and cannot add a node.
 
 DEVIATE 1: `unpackStoreToAggregate` and `replaceGEPIdxWithZero` are the
 next slices of this file, not yet translated; `combineStoreToValueType`

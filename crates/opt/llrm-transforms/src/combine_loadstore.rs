@@ -31,10 +31,14 @@
 //! the block that branches to this one: the triangle), becomes a `storemerge`
 //! phi and one store in the successor.
 //!
-//! DEVIATE 9: only stores of one type merge (no `CreateBitOrPointerCast`
-//! between a stored `i32` and `float`); of the metadata only an equal `tbaa`
-//! is kept (`AAMDNodes::merge` and the access-group intersection are not
-//! translated). Exit 2026-11-20.
+//! Stores of two types that are bit-or-pointer castable merge: the other
+//! store's value is cast to this store's type before the `phi`.
+//!
+//! DEVIATE COMBINE-STORE-AAMD (owner midend, exit 2027-01-31): of the
+//! metadata a kind both stores carry as one node is kept; two different
+//! nodes are dropped where `AAMDNodes::merge` and `intersectAccessGroups`
+//! build a merged node. The combine holds the module's metadata read-only
+//! and cannot add a node.
 //!
 //! DEVIATE 1: `unpackStoreToAggregate` and `replaceGEPIdxWithZero` are the
 //! next slices of this file, not yet translated; `combineStoreToValueType`
@@ -124,6 +128,10 @@ const COPIED_STORE_METADATA: &[&str] = &[
     "llvm.mem.parallel_loop_access",
     "llvm.access.group",
 ];
+
+/// The kinds `mergeStoreIntoSuccessor` keeps of two stores that carry one node:
+/// `AAMDNodes::merge` without `tbaa.struct`, and the access group.
+const MERGED_STORE_METADATA: &[&str] = &["tbaa", "alias.scope", "noalias", "noalias.addrspace", "llvm.access.group"];
 
 /// The kinds `copyMetadataForLoad` copies as they are (`dbg` is the builder's).
 const COPIED_LOAD_METADATA: &[&str] = &[
@@ -475,7 +483,11 @@ impl Combiner<'_> {
             let one = c.function.instruction(other);
             one.opcode == c.function.instruction(store).opcode
                 && one.operands[1] == ptr
-                && c.type_of(one.operands[0]) == c.type_of(value)
+                && c.env.layout.is_bit_or_noop_pointer_castable(
+                    &c.context.types,
+                    c.type_of(one.operands[0]),
+                    c.type_of(value),
+                )
         };
         let other_store = if self.function.instruction(other_term).operands.len() == 1 {
             // If the other block ends in an unconditional branch, this is the
@@ -520,8 +532,9 @@ impl Combiner<'_> {
         let other_value = self.function.instruction(other_store).operands[0];
         let merged = if other_value != value {
             let ty = self.type_of(value);
+            let incoming = self.create_bit_or_pointer_cast(other_store, other_value, ty);
             let first = self.function.iter_block(dest_bb).next().expect("not empty");
-            let operands = vec![value, Operand::Block(store_bb), other_value, Operand::Block(other_bb)];
+            let operands = vec![value, Operand::Block(store_bb), incoming, Operand::Block(other_bb)];
             let phi = self.insert_before(first, Opcode::Phi, ty, operands, Flags::default());
             let result = self.function.instruction(phi).result.expect("a value");
             self.function.set_name(result, "storemerge");
@@ -533,14 +546,15 @@ impl Combiner<'_> {
         let void = self.context.types.void();
         let opcode = self.function.instruction(store).opcode.clone();
         let new = self.insert_before(at, opcode, void, vec![merged, ptr], Flags::default());
-        // Metadata both stores carry alike stays; DEVIATE 9.
+        // The AA tags and the access group both stores carry alike stay;
+        // DEVIATE COMBINE-STORE-AAMD. `AAMDNodes::merge` drops `tbaa.struct`.
         let kept: Vec<_> = self
             .function
             .instruction(store)
             .metadata
             .iter()
             .filter(|(kind, node)| {
-                kind == "tbaa"
+                MERGED_STORE_METADATA.contains(&kind.as_str())
                     && self.function.instruction(other_store).metadata.iter().any(|(k, n)| k == kind && n == node)
             })
             .cloned()
