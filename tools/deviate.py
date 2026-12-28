@@ -4,7 +4,7 @@
     DEVIATE <id> <owner> <exit>                 e.g. `// DEVIATE DIV-HOT m68k 2026-12-15`
     DEVIATE <id> (owner <name>, exit <date>)    the older spelling, read the same (other fields may stand in the parenthesis, or `, owner ...` after the id)
 
-A declaration without an exit there still has `no exit`, but it expires by the newest `exit DATE` its own text names (`DEVIATE D11: ... Owner w-6, exit 2026-11-30.`).
+A declaration without an exit there still has `no exit`, but it expires by the newest `exit DATE` or `review DATE` its own text names (`DEVIATE D11: ... Owner w-6, exit 2026-11-30.`).
 
 A marker that names an owner or an exit but no id (`DEVIATE (owner x, exit d)`) is a problem, `no id`: the scan cannot date it. It is known as `NOID:<file>:<owner>:<exit>`.
 `DEVIATE <id>:` and `DEVIATE <id> (...)` without both fields are declarations the scan cannot read: --list prints them `unparsed` with their text. Any other
@@ -18,7 +18,7 @@ A session name maps to its role through the `session = role` lines of tools/devi
 
 A problem is: no owner, an owner not in tools/deviate_owners.txt, no exit, an exit more than GRACE_DAYS in the past (inside the grace it is a WARN line for the owner), a cost without a row, a clash. tools/deviate_baseline.txt lists the ids that had a problem
 when the scan landed; it only shrinks (a baselined id that is clean, or that no marker declares, must leave it), and a new id with a problem fails. The baseline never covers an
-owner not in the registry. A line `ID until YYYY-MM-DD` covers the id through that day: a WARN before, a refusal after. A bumped date with nothing re-measured is refused in review.
+owner not in the registry. A line `ID until YYYY-MM-DD` covers the id through that day: a WARN before, a refusal after; `owner NAME` after it names who is told. A bumped date with nothing re-measured is refused in review.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ MORE = re.compile(rf"\s*(?:,|/|\band\b)\s*(?P<id>{ID})\b(?!-)")  # `DEVIATE LG1,
 OWNER = re.compile(rf"owners?[ :]+`?(?P<name>{NAME})`?")
 EXIT = re.compile(rf"exit[ :]+(?P<date>{DATE})\b")
 EXIT_TEXT = re.compile(r"exit\b[ :]")  # an exit field with words after it, its date a later field
-PROSE_EXIT = re.compile(rf"\bexit\b[^.;()|]{{0,60}}?(?P<date>{DATE})\b", re.I)  # `DEVIATE D11: ... Owner w-6, exit 2026-11-30.`, `Exit: with X, 2026-11-30`
+PROSE_EXIT = re.compile(rf"\b(?P<word>exit|review)\b(?:(?!\b(?:exit|review)\b)[^.;()|]){{0,60}}?(?P<date>{DATE})\b", re.I)  # `DEVIATE D11: ... Owner w-6, exit 2026-11-30.`, `Exit: with X, 2026-11-30`
 COST = re.compile(r"\bcost\s+(?P<cost>[+-]\d+(?:\.\d+)?\s*(?:B|clk|Ir)\b[^;.)]*)")
 IDLESS = re.compile(r"\bDEVIATE\s*(?=\()|\bDEVIATE\s+(?=(?:owner|exit)\b)")  # a marker that names an owner or an exit but no id before it
 IDLESS_TEXT = 200  # how far past the word its owner or exit clause is looked for
@@ -70,23 +70,24 @@ class Deviation:
     clash: str = ""  # where the same id is declared with another owner or exit: ids are unique across the tree
     sites: list[str] = field(default_factory=list)  # every declaration of a clashing id, `file:line (owner O, exit E)`: the record names only one
     raw: str = ""  # the declaration's text when it names no owner or no exit
-    prose: tuple[str, str] = ("", "")  # the newest `exit DATE` in the text of a declaration whose fields name none, and where: no field the scan accepts, but it expires all the same
+    prose: tuple[str, str, str] = ("", "", "")  # (date, `exit` or `review`, where): the newest in the text of a declaration whose fields name no exit. No field the scan accepts, but it expires all the same
 
-    def warning(self, today: datetime.date, owners: set[str], baselined: bool = False, until: str = "") -> str:
+    def warning(self, today: datetime.date, owners: set[str], baselined: bool = False, until: str = "", holder: str = "") -> str:
         """The notice for an exit that passed inside the grace, or for a baselined id before its `until`; empty otherwise (or when the owner is wrong: that is a problem, not a notice).
+        `holder` is who its baseline line names: it is told whoever the comment names.
         A baselined id with no `until` is refused a week after its exit like any other: the baseline hid FO-1 and the wasm exits."""
-        if self.owner not in owners:
+        owner = holder or self.owner
+        if not holder and owner not in owners:
             return ""
         if baselined and until:
             after = datetime.date.fromisoformat(until) + datetime.timedelta(days=1)
-            return f"{self.id} | {self.where} | owner {self.owner}: baselined until {until}; refused from {after}" if today < after else ""
-        if not self.exit:
-            return ""
-        late = (today - datetime.date.fromisoformat(self.exit)).days
-        until = datetime.date.fromisoformat(self.exit) + datetime.timedelta(days=GRACE_DAYS + 1)
-        if not 0 < late <= GRACE_DAYS:
-            return ""
-        return f"{self.id} | {self.where} | owner {self.owner}: exit {self.exit} passed {late} days ago; refused from {until}"
+            return f"{self.id} | {self.where} | owner {owner}: baselined until {until}; refused from {after}" if today < after else ""
+        for due, word in ((self.exit, "exit"), self.prose[:2]):
+            late = (today - datetime.date.fromisoformat(due)).days if due else 0
+            if 0 < late <= GRACE_DAYS:
+                after = datetime.date.fromisoformat(due) + datetime.timedelta(days=GRACE_DAYS + 1)
+                return f"{self.id} | {self.where} | owner {owner}: {word} {due} passed {late} days ago; refused from {after}"
+        return ""
 
     def problems(self, today: datetime.date, owners: set[str], rows: set[str]) -> list[str]:
         found = ["a numeric id is not unique across the tree: name it"] if self.id.isdigit() else []
@@ -102,9 +103,9 @@ class Deviation:
             found.append("no exit")
         elif datetime.date.fromisoformat(self.exit) + datetime.timedelta(days=GRACE_DAYS) < today:
             found.append(f"exit {self.exit} has passed")
-        due, where = self.prose
+        due, word, where = self.prose
         if due and datetime.date.fromisoformat(due) + datetime.timedelta(days=GRACE_DAYS) < today:
-            found.append(f"exit {due} in the text at {where} has passed")
+            found.append(f"{word} {due} in the text at {where} has passed")
         if self.cost and self.id not in rows:
             found.append("a measured cost with no row")
         if self.clash:
@@ -182,8 +183,8 @@ def read(text: str, where: str) -> list[Deviation]:
                 continue
             cost = COST.search(body)
             raw = "" if owner and exit_ else (mark[0] + body)[:120].strip()
-            prose = "" if exit_ else max((found["date"] for found in PROSE_EXIT.finditer(rest)), default="")
-            out += [Deviation(ident, f"{where}:{number}", owner, exit_, cost["cost"].strip() if cost else "", raw=raw, prose=(prose, f"{where}:{number}")) for ident in ids]
+            due, word = ("", "") if exit_ else max(((found["date"], found["word"].lower()) for found in PROSE_EXIT.finditer(rest)), default=("", ""))
+            out += [Deviation(ident, f"{where}:{number}", owner, exit_, cost["cost"].strip() if cost else "", raw=raw, prose=(due, word, f"{where}:{number}")) for ident in ids]
     seen: dict[str, int] = {}
     for number, block in blocks(text):
         for mark in IDLESS.finditer(block):
@@ -227,7 +228,7 @@ def declarations(paths: list[str] | None = None) -> dict[str, Deviation]:
     best: dict[str, Deviation] = {}
     cost: dict[str, str] = {}
     declared: dict[str, list[Deviation]] = {}
-    prose: dict[str, tuple[str, str]] = {}  # the first to pass of an id's declarations
+    prose: dict[str, tuple[str, str, str]] = {}  # the first to pass of an id's declarations
     for path in paths if paths is not None else files():
         try:
             text = (ROOT / path).read_text(errors="replace")
@@ -315,13 +316,18 @@ def baseline_untils() -> dict[str, str]:
     return {ident: words[words.index("until") + 1] for ident, words in baseline_lines().items() if "until" in words[:-1]}
 
 
+def baseline_holders() -> dict[str, str]:
+    """id -> who its baseline line names (`ID until YYYY-MM-DD owner NAME`): the session that closes or renews it, where the comment names none or one that is gone."""
+    return {ident: words[words.index("owner") + 1] for ident, words in baseline_lines().items() if "owner" in words[:-1]}
+
+
 def baseline() -> set[str]:
     return set(baseline_entries())
 
 
-def warnings(found: dict[str, Deviation], today: datetime.date, known: set[str], allowed: set[str] = frozenset(), untils: dict[str, str] | None = None) -> list[str]:
+def warnings(found: dict[str, Deviation], today: datetime.date, known: set[str], allowed: set[str] = frozenset(), untils: dict[str, str] | None = None, holders: dict[str, str] | None = None) -> list[str]:
     """One line per deviation whose exit passed within the grace, or whose baseline line runs out, for its owner."""
-    return [line for ident, one in sorted(found.items()) if (line := one.warning(today, known, ident in allowed, (untils or {}).get(ident, "")))]
+    return [line for ident, one in sorted(found.items()) if (line := one.warning(today, known, ident in allowed, (untils or {}).get(ident, ""), (holders or {}).get(ident, "")))]
 
 
 def baseline_marks() -> dict[str, str]:
@@ -393,7 +399,7 @@ def main(argv: list[str]) -> int:
         for _, one in sorted(found.items()):
             print(list_line(one, rows))
     untils = baseline_untils()
-    for line in warnings(found, today, known, allowed, untils):
+    for line in warnings(found, today, known, allowed, untils, baseline_holders()):
         print("DEVIATE WARN:", line)
     for line in clashes(found, allowed):
         print("DEVIATE WARN: CLASH", line)
