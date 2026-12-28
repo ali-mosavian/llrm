@@ -2,11 +2,13 @@
 //! `docs/formats/object-model.md`.
 
 pub mod assembler;
+pub mod named;
+pub mod own;
 pub mod table;
 
 /// Which debug format a [`Role::Debug`] section belongs to, so a writer needs
 /// no name to tell them apart.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum DebugSection {
     /// A `.debug_*` section of DWARF.
     Dwarf,
@@ -17,7 +19,7 @@ pub enum DebugSection {
 }
 
 /// What a section holds, which each format spells its own way.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Role {
     Text,
     ROData,
@@ -266,9 +268,25 @@ impl Reloc {
     }
 }
 
+/// Where a section's name in the file comes from.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub enum Title {
+    /// Its role: definitions of the role share it.
+    #[default]
+    Role,
+    /// Its role and the one definition it holds ([`own::OwnSections`]).
+    Definition(String),
+    /// The program (`__attribute__((section("NAME")))`): [`Section::name`] as
+    /// it is.
+    Program,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Section {
     pub name: String,
+    pub title: Title,
+    /// The linker keeps it though nothing refers to it (`SHF_GNU_RETAIN`).
+    pub retain: bool,
     pub role: Role,
     /// Addressed within the program's one data group or flat space. A section
     /// reached by its own selector alone, paragraph aligned, is not.

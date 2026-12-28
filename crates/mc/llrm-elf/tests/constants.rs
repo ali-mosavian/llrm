@@ -47,6 +47,8 @@ fn section(
     size: usize,
 ) -> Section {
     Section {
+        title: Default::default(),
+        retain: false,
         name: name.into(),
         role,
         image: vec![0; size],

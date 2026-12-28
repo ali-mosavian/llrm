@@ -50,6 +50,8 @@ fn object(fix: Fix) -> Object {
         name: "made.s".into(),
         bits: 64,
         sections: vec![Section {
+            title: Default::default(),
+            retain: false,
             name: ".text".into(),
             role: Role::Text,
             image: vec![0; 4],
