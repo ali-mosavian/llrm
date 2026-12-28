@@ -1947,7 +1947,8 @@ fn global_ctors_become_init_function_pointers_at_x86_64_and_m32() {
              {{ i32, ptr, ptr }} {{ i32 100, ptr @early, ptr null }}, {{ i32, ptr, ptr }} {{ i32 150, ptr null, ptr null }}]\n\
              define void @early() {{\n  ret void\n}}\ndefine internal void @late() {{\n  ret void\n}}\n"
         );
-        let (built, _) = compiled(&flags(&[]), &text, "ctors").unwrap_or_else(|error| panic!("{triple}: {error}"));
+        let elf = flags(&["-fobject-format=elf"]);
+        let (built, _) = compiled(&elf, &text, "ctors").unwrap_or_else(|error| panic!("{triple}: {error}"));
         let width = if triple.starts_with("x86_64") { 8 } else { 4 };
         for (section, function) in [(".init_array.100", "early"), (".init_array.200", "late")] {
             let (_, items) = built
