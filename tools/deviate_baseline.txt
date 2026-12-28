@@ -345,7 +345,6 @@ SD106
 SD11 until 2027-01-31 owner w9
 SD12 until 2027-01-31 owner w9
 SD13 until 2027-01-31 owner arm64
-SD14 until 2027-01-31 owner w9
 SD15 until 2027-01-31 owner w9
 SD16 until 2027-01-31 owner w9
 SD17
@@ -353,11 +352,7 @@ SD18 until 2027-01-31 owner w9
 SD2 until 2027-01-31 owner w9
 SD200 until 2027-01-31 owner m64
 SD201 until 2027-01-31 owner w9
-SD202 until 2027-01-31 owner w9
-SD203 until 2027-01-31 owner w9
-SD205 until 2027-01-31 owner w9
 SD206 until 2027-01-31 owner w9
-SD207 until 2027-01-31 owner w9
 SD208 until 2027-01-31 owner w9
 SD209 until 2027-01-31 owner w9
 SD210 until 2027-01-31 owner w9
@@ -399,7 +394,6 @@ SD256
 SD259 until 2027-01-31 owner w9
 SD30 until 2027-01-31 owner w9
 SD304 until 2027-01-31 owner w9
-SD306 until 2027-01-31 owner w9
 SD307 until 2027-01-31 owner w9
 SD308 until 2027-01-31 owner w9
 SD310 until 2027-01-31 owner w9
