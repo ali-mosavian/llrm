@@ -36,12 +36,15 @@ fn a_chain_of_few_floats_is_still_copied_out() {
     assert!(count >= 8, "{count} fadd: the chain stayed a loop");
 }
 
-/// The same five sums over 4 trips at -O2: inside the default unroll bar the
-/// unrolled loop won (nbody_single -2.5% and fpbench -4.0% at -O2 bq32); the
-/// gate had refused it at every level.
+/// The same five sums over 4 trips at -O2: copied out on 11-03 (nbody_single
+/// -2.5%, fpbench -4.0%), since #7260 a full unroll must repay its bytes at the
+/// m32 speed rate: this one saves 20 clk for 103 B (312 milliclocks a byte), so
+/// the loop stays (`LLRM_DEBUG=unroll`: "priced unroll ... no viable
+/// strategy"). The pin copies it out; the price is the deviation, not this
+/// float-stack gate.
 #[test]
-fn five_floats_live_in_a_small_body_are_copied_out_at_o2() {
+fn five_floats_live_in_a_small_body_stay_a_loop_when_the_unroll_does_not_repay_its_bytes_at_o2() {
     let source = "float f(const float *a, const float *b)\n{\n    float s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0;\n    int i;\n    for (i = 0; i < 4; i++) {\n        s0 += a[i] * b[i]; s1 += a[i] * s0; s2 += b[i] * s1; s3 += a[i] * s2; s4 += b[i] * s3;\n    }\n    return s0 + s1 + s2 + s3 + s4;\n}\n";
     let count = adds(source, "-O2");
-    assert!(count >= 20, "{count} fadd: the 4 trips stayed a loop");
+    assert!(count < 20, "{count} fadd: the 4 trips were copied out");
 }
