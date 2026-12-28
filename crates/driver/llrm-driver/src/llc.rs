@@ -447,15 +447,8 @@ pub fn unit(
     name: &str,
 ) -> Result<Unit, String> {
     let lowered = lowered(&taken(words)?, text, name)?;
-    // A function is named as the module now spells it.
-    let mut spelled = lowered.flags.no_inline.iter();
-    let options = words
-        .iter()
-        .map(|word| match word.strip_prefix(NO_INLINE) {
-            Some(_) => format!("{NO_INLINE}{}", spelled.next().expect("a name for each option")),
-            None => word.clone(),
-        })
-        .collect();
+    // The functions `-fno-inline=` names say so themselves by now.
+    let options = words.iter().filter(|word| !word.starts_with("-fno-inline=")).cloned().collect();
     Ok(Unit { triple: lowered.triple, options, module: lowered.module })
 }
 
@@ -468,8 +461,6 @@ pub fn compiled_unit(
     let flags = for_system(&taken(&options)?, triple.as_deref())?;
     built(Lowered { triple, flags, module }, name, None)
 }
-
-const NO_INLINE: &str = "-fno-inline=";
 
 /// The options `words` spell.
 pub(crate) fn taken(words: &[String]) -> Result<Flags, String> {
@@ -545,7 +536,6 @@ fn lowered(
     refuse_debug_format(&flags, format.name(), bound.target.object().bitness)?;
     refuse_weak(&module, format.name())?;
     refuse_foreign_conventions(&module)?;
-    allow_near_calls(&mut module);
     if let Some(policy) = &flags.frame_pointer {
         with_frame_pointer(&mut module, policy);
     }
@@ -569,6 +559,7 @@ fn lowered(
             *asked = spelled.clone();
         }
     }
+    llrm_codegen::driver::no_inlined(std::slice::from_mut(&mut module), &std::mem::take(&mut flags.no_inline))?;
     Ok(Lowered { triple, flags, module })
 }
 
@@ -580,6 +571,7 @@ fn built(
     let Lowered { triple, flags, mut module } = lowered;
     let flags = &flags;
     module.relocation_pic = flags.relocation_pic();
+    allow_near_calls(&mut module);
     let bound = bound(flags, triple.as_deref())?;
     let machine = flags.machine(&*bound.target, bound.target.machine())?;
     let format = flags.format(&*bound.target)?;
