@@ -305,7 +305,6 @@ PJ1
 PS1
 Q1 until 2027-01-31 owner w9
 QB-PORT-GMR-1
-R7 until 2027-01-31 owner w9
 RA1
 RA2
 RD1

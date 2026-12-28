@@ -437,3 +437,48 @@ fn test_a_recursion_whose_slots_may_not_move_is_not_padded() {
     let [(_, before, after)] = &found[..] else { unreachable!() };
     assert_eq!(before.0, after.0, "{found:?}");
 }
+
+/// `v` moves SP by its argument, keeps a dword local and holds two values over
+/// a call in registers it saves.
+const MOVES_STACK: &str = r#"
+declare void @use(ptr, i16, i16) addrspace(1)
+define internal i16 @v(i16 %n, i16 %m) addrspace(1) noinline {
+entry:
+  %pad = alloca i16, align 2
+  %a = alloca i32, align 2
+  %w = sext i16 %m to i32
+  store volatile i16 1, ptr %pad
+  store volatile i32 %w, ptr %a
+  %array = alloca i8, i16 %n
+  call addrspace(1) void @use(ptr %array, i16 %n, i16 %m)
+  %x = load volatile i32, ptr %a
+  %t = trunc i32 %x to i16
+  %s = add i16 %t, %n
+  %r = mul i16 %s, %m
+  ret i16 %r
+}
+define i16 @main() addrspace(1) {
+entry:
+  %r = call addrspace(1) i16 @v(i16 5, i16 2)
+  ret i16 %r
+}
+"#;
+
+/// The exits were instructions when the frame grew, and set SP where the saved
+/// registers had been: the pops gave the caller its locals as SI and DI
+/// (vla_beside_frame -O2 never left the caller's loop).
+#[test]
+fn test_a_frame_that_grows_still_pops_its_saved_registers() {
+    let (plain, laid) = (assembled_from(MOVES_STACK, "386"), assembled_from(MOVES_STACK, "486"));
+    let (plain, laid) = (named(&plain, "v"), named(&laid, "v"));
+    assert!(laid.reserve > plain.reserve, "premise: {} is laid on dwords", laid.reserve);
+    for one in [plain, laid] {
+        let insns = one.body.insns();
+        let what: Vec<_> = insns.iter().filter_map(|insn| insn.what.as_ref()).collect();
+        let pops = what.iter().filter(|what| what.op == crate::model::ir::Operation::Pop).count() as i64;
+        let set = what.iter().rev().find(|what| what.name.as_deref() == Some("lea")).expect("SP set from BP");
+        let Loc::Mem(from) = &set.sources[0] else { panic!("{set:?}") };
+        assert!(pops > 0, "premise: a register is saved");
+        assert_eq!(-from.offset, one.reserve + 2 * pops, "{set:?}");
+    }
+}
