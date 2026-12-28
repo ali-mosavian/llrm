@@ -20,7 +20,7 @@ use llrm_mir::module::{Linkage, ValueDef, ValueId};
 use llrm_mir::opcode::BinaryOp;
 
 use super::*;
-use crate::loopidioms::{trip_clocks, trip_cost};
+use crate::loopidiom::price::{trip_clocks, trip_cost};
 
 /// How many times a loop of unknown trip count is assumed to run, as the
 /// pin's branch probabilities do (`LBH_TAKEN_WEIGHT` 124 :

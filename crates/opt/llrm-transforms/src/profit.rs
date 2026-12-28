@@ -78,7 +78,7 @@
 //! # Used by
 //! Each of [`crate::lsr_pass`], [`crate::hoist`], [`crate::gvn`],
 //! [`crate::loopunrollpass`], [`crate::looppeel`],
-//! [`crate::loopidioms`], [`crate::window`], [`crate::gepoffset`],
+//! [`crate::loopidiom`], [`crate::window`], [`crate::gepoffset`],
 //! [`crate::indvars`], [`crate::ipacp`], [`crate::inline`]
 //! and [`crate::interprocedural`] asks it, before a rewrite that trades code
 //! size or registers for speed, whether the rewrite pays. Not a pass: it runs
@@ -251,11 +251,7 @@ pub fn operation(
                 .and_then(|count| i64::try_from(count).ok())
                 .unwrap_or(UNKNOWN_TRIPS);
             // The backend stores a small constant memset inline.
-            let inline = crate::loopidioms::InlineFills {
-                max_stores: costs.memset_stores,
-                bytes: cells,
-                prefixed: layout.pointer(0).index_bits < 32,
-            };
+            let inline = crate::loopidiom::price::InlineFills::of(layout, costs, cells);
             if costs.memset_stores > 0 && inline.stores() <= inline.max_stores {
                 return Some(inline.price(costs));
             }

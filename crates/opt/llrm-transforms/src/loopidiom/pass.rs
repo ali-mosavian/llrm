@@ -27,11 +27,13 @@ use llrm_analysis::scev::analysis::{ScevCache, Scevs};
 use llrm_analysis::scev::expander::Env;
 use llrm_mir::context::Context;
 use llrm_mir::datalayout::DataLayout;
+use llrm_mir::libfunc::{LibFunc, TargetLibraryInfo};
 use llrm_mir::module::{BlockId, Function, GlobalValue, MetadataNode};
 use llrm_mir::passes::{Analyses, Dominators, FunctionPass, Loops, PreservedAnalyses, Unit};
-use llrm_mir::target::OperationCosts;
+use llrm_mir::target::Machine;
 use llrm_mir::valuetracking::AssumptionCache;
 
+use super::price::Prices;
 use super::process::{AaProvider, Run};
 use super::{Library, LoopIdiomRecognize, Options};
 
@@ -92,6 +94,12 @@ impl Default for LoopIdiom {
     }
 }
 
+/// `TLI->has(LibFunc_memset_pattern16)`: a target stating no library has the
+/// pin's defaults for an unknown OS, which lack it.
+fn has_memset_pattern(target: &dyn Machine) -> bool {
+    target.library().is_some_and(|library| TargetLibraryInfo::new(&*library).has(LibFunc::MemsetPattern16))
+}
+
 /// The headers of `loops`' loops, the innermost first (`LoopPassManager`'s
 /// order).
 fn post_order(loops: &llrm_mir::loopinfo::LoopInfo) -> Vec<BlockId> {
@@ -148,26 +156,7 @@ impl FunctionPass for LoopIdiom {
         let mark = unit.function.mark();
         let held = analyses.get::<Scevs>(unit.context, unit.layout, unit.function);
         let mut se = held.take();
-        // DEVIATE: a target that weighs bytes against clocks at speed (m16:
-        // 1 clock = 2 B) prices a fill by the bytes it adds as `-Os` does, and
-        // its clocks at that rate. Exit: none.
-        let rate = tti.as_deref().filter(|_| self.speed_rate).map_or(0, |tti| tti.speed_milliclocks_per_byte());
-        // A target that prices its fills weighs them at every level: by the
-        // rate where it has one, strictly (neither metric may grow) where not.
-        let tuning = outer.target().tuning();
-        let priced = tuning.price_fills;
-        let inline_stores =
-            if self.for_size { tuning.max_stores_per_memset_opt_size } else { tuning.max_stores_per_memset } as i64;
-        let size_costs = (self.for_size || rate > 0 || priced)
-            .then(|| OperationCosts { memset_stores: inline_stores, ..outer.target().size_costs() });
-        let clock_costs = if self.for_size {
-            Some((outer.target().costs(), outer.target().size_milliclocks_per_byte()))
-        } else {
-            Some((outer.target().costs(), rate))
-        }
-        .map(|(costs, rate)| (OperationCosts { memset_stores: inline_stores, ..costs }, rate))
-        .filter(|(_, rate)| *rate > 0 || priced);
-        let speed_costs = (!self.for_size && rate == 0 && !priced).then(|| outer.target().costs());
+        let library = Library { memset_pattern16: has_memset_pattern(outer.target()), ..self.library };
         let mut changed = false;
         for header in headers {
             let cur_loop = loops.get_loop_for(header).expect("a loop");
@@ -189,15 +178,13 @@ impl FunctionPass for LoopIdiom {
                 aa: &provider,
                 declared: &mut *unit.declared,
                 cur_loop,
-                bytes: size_costs.as_ref().map(|costs| (costs, outer.callees())),
-                clocks: clock_costs.as_ref().map(|(costs, rate)| (costs, *rate)),
-                speed: speed_costs.as_ref(),
-                memset_stores: inline_stores,
+                prices: Prices::of(outer.target(), outer.callees(), self.for_size, self.speed_rate),
                 tti: tti.as_deref(),
             };
             let mut options = self.options;
-            options.force_memset_pattern_intrinsic |= self.for_size && outer.target().fills_by_pattern();
-            let mut idiom = LoopIdiomRecognize::new(options, self.library);
+            options.force_memset_pattern_intrinsic |= outer.target().fills_by_pattern()
+                || !self.for_size && tti.as_deref().is_some_and(|tti| tti.fills_pattern_at_speed());
+            let mut idiom = LoopIdiomRecognize::new(options, library);
             idiom.routines = self.routines.clone();
             idiom.for_size = self.for_size;
             if idiom.run_on_loop(&mut run) == Some(true) {

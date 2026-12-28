@@ -27,9 +27,9 @@ use llrm_analysis::scev::backedge::ExitCountKind;
 use llrm_analysis::scev::expander::{Env, Expander, ExpanderCleaner};
 use llrm_analysis::scev::expr::{Scev, Ty};
 use llrm_analysis::scev::{Cx, ScalarEvolution};
-use llrm_mir::context::{Constant, ConstantId, ConstantKind, Context};
+use llrm_mir::context::{Constant, ConstantKind, Context};
 use llrm_mir::loopinfo::Loop;
-use llrm_mir::module::{BlockId, Function, InstId, Operand};
+use llrm_mir::module::{BlockId, Function, InstId, Operand, ValueDef};
 use llrm_mir::opcode::{Attribute, BinaryOp, Flags, Opcode};
 use llrm_mir::passes::Declared;
 use llrm_mir::types::Type;
@@ -37,8 +37,9 @@ use llrm_mir::valuetracking::bytewise::{Byte, is_bytewise_value};
 use llrm_mir::valuetracking::nonzero::null_pointer_is_defined;
 
 use super::build::{self, Copy};
-use super::{LoopIdiomRecognize, equals, get_mem_set_pattern_value, get_num_bytes, get_start_for_neg_stride};
-use crate::profit::OperationCosts;
+use super::price::{Fills, Prices};
+use super::{LoopIdiomRecognize, equals, get_num_bytes, get_start_for_neg_stride};
+use crate::profit::UNKNOWN_TRIPS;
 use crate::trial;
 
 /// Alias analysis over a function as it stands. It is made for one version of
@@ -64,18 +65,75 @@ pub struct Run<'a> {
     pub aa: &'a dyn AaProvider,
     pub declared: &'a mut Declared,
     pub cur_loop: Loop<'a>,
-    /// The target's code-byte prices and the callees, at `-Os`.
-    pub bytes: Option<(&'a OperationCosts, &'a llrm_mir::memory::Callees)>,
-    /// The target's clock prices and what a byte of code is worth in them
-    /// (thousandths of a clock), at `-Os`; none, bytes alone decide.
-    pub clocks: Option<(&'a OperationCosts, i64)>,
-    /// The target's clock prices, at speed; none at `-Os`.
-    pub speed: Option<&'a OperationCosts>,
-    /// `Tuning::max_stores_per_memset`: the stores a constant fill may be
-    /// inline.
-    pub memset_stores: i64,
+    /// What a loop and its string instruction cost the target.
+    pub prices: Prices<'a>,
     /// `TTI`: the target's costs, where it has them.
     pub tti: Option<&'a dyn llrm_mir::tti::Tti>,
+}
+
+impl Run<'_> {
+    /// `scev`'s value, where it is a constant of at most 32 bits.
+    fn constant(
+        &self,
+        scev: Scev,
+    ) -> Option<i64> {
+        self.se.match_apint(scev).filter(|value| value.active_bits() <= 32).map(|value| value.zext_value() as i64)
+    }
+
+    /// The trips of a loop whose latch is taken `be_count` times, where known.
+    fn trips(
+        &self,
+        be_count: Scev,
+    ) -> Option<i64> {
+        self.constant(be_count).map(|taken| taken + 1)
+    }
+}
+
+/// The stores of a loop and the fills they would be.
+struct Stores {
+    count: i64,
+    /// Of values the loop computes, which stay and keep the loop.
+    kept: i64,
+    /// The stores of one value to one object are one fill.
+    fills: i64,
+    kept_fills: i64,
+}
+
+impl Stores {
+    fn of(
+        run: &Run,
+        cx: &Cx,
+        blocks: &[BlockId],
+        args: &Strided,
+    ) -> Self {
+        use llrm_mir::valuetracking::underlying::get_underlying_object;
+        let mut groups: Vec<(Operand, Operand)> = Vec::new();
+        let (mut count, mut kept, mut kept_fills) = (0, 0, 0);
+        for inst in blocks.iter().flat_map(|&block| run.function.iter_block(block)) {
+            let instruction = run.function.instruction(inst);
+            // The memset a loop promotes (`processLoopMemSet`) is the one fill
+            // the loop makes: a store of its length.
+            let (address, value) = if args.is_loop_memset && inst == args.the_store {
+                (instruction.operands[0], instruction.operands[1])
+            } else if matches!(instruction.opcode, Opcode::Store { .. }) {
+                (instruction.operands[1], instruction.operands[0])
+            } else {
+                continue;
+            };
+            count += 1;
+            let computed = matches!(
+                value,
+                Operand::Value(value) if matches!( run.function.value(value).def, ValueDef::Instruction(def) if run.function.parent(def).is_some_and(|home| blocks.contains(&home)) )
+            );
+            kept += i64::from(computed);
+            let group = (get_underlying_object(&cx.query(Some(inst)), address, 0), value);
+            if !groups.contains(&group) {
+                groups.push(group);
+                kept_fills += i64::from(computed);
+            }
+        }
+        Self { count, kept, fills: groups.len() as i64, kept_fills }
+    }
 }
 
 /// Where each trip of the parent loop starts its fill where the last one ended,
@@ -279,136 +337,8 @@ impl LoopIdiomRecognize {
         run: &mut Run,
         args: &Strided,
     ) -> bool {
-        // DEVIATE: a huge pointer's step carries into its selector, which no
-        // `rep stos`/`movs` does past 64K.
-        if run.env.layout.carries(pointer_space(run.context, run.function, args.dest_ptr)) {
+        if !self.fill_pays(run, args) {
             return false;
-        }
-        let blocks = run.cur_loop.get_blocks();
-        let parent = self.for_size.then(|| one_fill_with_parent(run, args)).flatten();
-        let cx = cx!(run);
-        let mut groups: Vec<(Operand, Operand)> = Vec::new();
-        let mut stores = 0;
-        let mut kept = 0;
-        for &block in blocks {
-            for inst in run.function.iter_block(block) {
-                let instruction = run.function.instruction(inst);
-                // The memset a loop promotes (`processLoopMemSet`) is the one
-                // fill the loop makes: priced, it is a store of its length.
-                if args.is_loop_memset && inst == args.the_store {
-                    stores += 1;
-                    let object = llrm_mir::valuetracking::underlying::get_underlying_object(
-                        &cx.query(Some(inst)),
-                        instruction.operands[0],
-                        0,
-                    );
-                    let group = (object, instruction.operands[1]);
-                    if !groups.contains(&group) {
-                        groups.push(group);
-                    }
-                    continue;
-                }
-                if !matches!(instruction.opcode, Opcode::Store { .. }) {
-                    continue;
-                }
-                stores += 1;
-                // A store of a value the loop computes stays, and with it
-                // the loop: a fill then saves that one store.
-                if let Operand::Value(value) = instruction.operands[0]
-                    && matches!(
-                        run.function.value(value).def,
-                        llrm_mir::module::ValueDef::Instruction(def) if run.function.parent(def).is_some_and(|home| blocks.contains(&home))
-                    )
-                {
-                    kept += 1;
-                }
-                let object = llrm_mir::valuetracking::underlying::get_underlying_object(
-                    &cx.query(Some(inst)),
-                    instruction.operands[1],
-                    0,
-                );
-                let group = (object, instruction.operands[0]);
-                if !groups.contains(&group) {
-                    groups.push(group);
-                }
-            }
-        }
-        // DEVIATE: at speed a loop that stays for a computed store gains from a
-        // fill only the trips of the stores it removes (nbody: two zero stores
-        // beside two computed ones, a 6-cell `rep stos` for 6 stores). Exit:
-        // none.
-        if kept > 0 && run.bytes.is_none() && !self.fills_a_set_object(run, &cx, &blocks) {
-            let (be, size) = (run.se.match_apint(args.be_count), run.se.match_apint(args.store_size_scev));
-            if let (Some(speed), Some(be), Some(size)) = (run.speed, be, size)
-                && be.active_bits() <= 32
-                && size.active_bits() <= 32
-            {
-                let (trips, width) = (be.zext_value() as i64 + 1, size.zext_value() as i64);
-                let fill = speed.fill + (trips * width + 3) / 4 * speed.fill_cell;
-                if trips * speed.store <= fill {
-                    return false;
-                }
-            }
-        }
-        // DEVIATE: at -Os a loop of several stores stays one when a fill for
-        // each store is more bytes than the loop (lru.c: four stores a trip
-        // over three trips, five fills 33 bytes over it). Exit: none.
-        // At -Os a memset the loop already makes, moved out of it, adds no
-        // bytes: it is not priced.
-        if let Some((costs, callees)) = run.bytes.filter(|_| !(self.for_size && args.is_loop_memset)) {
-            // The fill of an object a memset sets already merges with it
-            // (`vel_x[i] = 0` after `let vel_x = [0, ...]`): the loop's zero
-            // stores are then dead, whatever else stays.
-            if kept > 0 && self.fills_a_set_object(run, &cx, &blocks) {
-                kept = 0;
-            }
-            // A fill that the parent's next trip continues is one with it: it
-            // is priced against both loops.
-            let (priced, times) = parent.filter(|_| kept == 0).unwrap_or_else(|| (blocks.to_vec(), 1));
-            if !crate::loopidioms::fills_pay(
-                run.context,
-                run.env.layout,
-                run.function,
-                callees,
-                &priced,
-                costs,
-                stores,
-                groups.len() as i64,
-                kept,
-                !self.for_size,
-                run.clocks.map(|(clocks, rate)| {
-                    let (be, size) = (run.se.match_apint(args.be_count), run.se.match_apint(args.store_size_scev));
-                    let trips = be.filter(|be| be.active_bits() <= 32).map(|be| (be.zext_value() as i64 + 1) * times);
-                    let width = size.filter(|size| size.active_bits() <= 32).map(|size| size.zext_value() as i64);
-                    // A value no byte repeats is a pattern fill: `rep stos` of
-                    // cells, one a store, not of bytes.
-                    let cells = is_bytewise_value(&cx.query(Some(args.the_store)), args.stored_val).is_none()
-                        && self.options.force_memset_pattern_intrinsic;
-                    let cells = trips
-                        .zip(width)
-                        .map(
-                            |(trips, width)| match cells {
-                                true => trips * stores,
-                                false => (trips * width * stores + 3) / 4,
-                            },
-                        );
-                    (clocks, rate, trips, cells)
-                }),
-                {
-                    let (be, size) = (run.se.match_apint(args.be_count), run.se.match_apint(args.store_size_scev));
-                    let bytes = be
-                        .filter(|be| be.active_bits() <= 32)
-                        .zip(size.filter(|size| size.active_bits() <= 32))
-                        .map(|(be, size)| (be.zext_value() as i64 + 1) * times * size.zext_value() as i64 * stores);
-                    bytes.map(|bytes| crate::loopidioms::InlineFills {
-                        max_stores: run.memset_stores,
-                        bytes: bytes / (groups.len() as i64).max(1),
-                        prefixed: run.env.layout.pointer(0).index_bits < 32,
-                    })
-                },
-            ) {
-                return false;
-            }
         }
         // The trip count of the loop and the base pointer of the addrec SCEV
         // is guaranteed to be loop invariant, which means that it should
@@ -425,6 +355,89 @@ impl LoopIdiomRecognize {
         }
         cleaner.cleanup(&mut expander, run.function);
         changed
+    }
+
+    /// DEVIATE LIR-PRICE (owner x86-m16; exit 2027-03-31): whether the fill of
+    /// `args` is taken over its loop; the pin makes every one. A loop whose
+    /// stores are one fill is made one here too. Priced ([`super::price`]) are
+    /// a loop of several fills, where the target weighs them (lru.c at -Os:
+    /// five fills, 33 bytes over their loop); a fill beside a computed store,
+    /// which keeps the loop; a pattern, which the pin leaves a loop; and a
+    /// huge pointer, whose fill is a routine laid down at the site.
+    fn fill_pays(
+        &self,
+        run: &mut Run,
+        args: &Strided,
+    ) -> bool {
+        // A fill that the parent's next trip continues is one with it: it is
+        // priced against both loops.
+        let parent = self.for_size.then(|| one_fill_with_parent(run, args)).flatten();
+        let blocks = run.cur_loop.get_blocks().to_vec();
+        let cx = cx!(run);
+        let mut stores = Stores::of(run, &cx, &blocks, args);
+        // The fill of an object a memset sets already merges with it
+        // (`vel_x[i] = 0` after `let vel_x = [0, ...]`): the loop's zero
+        // stores are then dead, whatever else stays.
+        if stores.kept > 0 && self.fills_a_set_object(run, &cx, &blocks) {
+            stores.kept = 0;
+        }
+        let huge = run.env.layout.carries(pointer_space(run.context, run.function, args.dest_ptr));
+        let pattern = is_bytewise_value(&cx.query(Some(args.the_store)), args.stored_val).is_none();
+        let pins = !(huge && self.for_size) && !(pattern && !self.has_memset_pattern) && stores.kept == 0;
+        // A memset the loop makes is a fill already: moved out of the loop it
+        // adds no bytes, and at speed it is weighed against its trips.
+        let always = if args.is_loop_memset { self.for_size } else { stores.count == 1 };
+        if pins && (always || !run.prices.weighs()) {
+            return true;
+        }
+        let (priced, times) = parent.filter(|_| stores.kept == 0).unwrap_or((blocks, 1));
+        let trips = run.trips(args.be_count).map(|trips| trips * times);
+        let width = run.constant(args.store_size_scev);
+        // The computed stores keep the loop: the fills take the others' share.
+        let filled = stores.count - stores.kept;
+        let bytes = trips.zip(width).map(|(trips, width)| trips * width * filled);
+        let count = if stores.kept > 0 { stores.fills - stores.kept_fills } else { stores.fills };
+        let some = trips.unwrap_or(UNKNOWN_TRIPS);
+        let fills = Fills {
+            count,
+            each: bytes.map(|bytes| bytes / count.max(1)),
+            // `rep stos` of a pattern stores its own cells, of a byte dwords.
+            cells: if pattern { some * filled } else { (some * width.unwrap_or(1) * filled + 3) / 4 },
+            huge,
+            pattern,
+        };
+        let string = run.prices.filled(run.env.layout, fills);
+        if stores.kept > 0 {
+            // Under -Os the loop that stays and a fill are never fewer bytes.
+            let removed = some * filled * run.prices.clocks.store_immediate;
+            return !self.for_size && removed > string.clocks;
+        }
+        run.prices.judge.takes(string, run.prices.looped(run.context, run.env.layout, run.function, &priced, trips))
+    }
+
+    /// DEVIATE LIR-PRICE: whether the copy of `args` is taken over its loop;
+    /// the pin makes every one, a call where the length is not known.
+    /// Priced where the target weighs strings and has no library copy to
+    /// call (m16: the string instruction takes ES, three registers, the
+    /// count in dwords and the odd bytes), at speed whatever the length and
+    /// at -Os where it is not known, and through a huge pointer.
+    fn copy_pays(
+        &self,
+        run: &Run,
+        args: &StoreOfLoad,
+        store_size: i64,
+        backward: bool,
+    ) -> bool {
+        let trips = run.trips(args.be_count);
+        let huge = run.env.layout.carries(pointer_space(run.context, run.function, args.dest_ptr))
+            || run.env.layout.carries(pointer_space(run.context, run.function, args.source_ptr));
+        let called = run.tti.is_some_and(|tti| tti.libc_memcpy()) || !run.prices.weighs();
+        if !huge && (called || (self.for_size && trips.is_some())) {
+            return true;
+        }
+        let string = run.prices.copied(trips.map(|trips| trips * store_size), store_size, backward, huge);
+        let blocks = run.cur_loop.get_blocks();
+        run.prices.judge.takes(string, run.prices.looped(run.context, run.env.layout, run.function, blocks, trips))
     }
 
     /// The body of `processLoopStridedStore`: whether it changed the IR, and
@@ -492,9 +505,9 @@ impl LoopIdiomRecognize {
         }
 
         // Okay, everything looks good, insert the memset.
-        let pattern_value: Option<ConstantId> = if splat_value.is_none() {
+        let pattern_value: Option<Operand> = if splat_value.is_none() {
             let cx = cx!(run);
-            get_mem_set_pattern_value(&cx, args.stored_val)
+            self.pattern_value(&cx, args.stored_val)
         } else {
             None
         };
@@ -527,7 +540,8 @@ impl LoopIdiomRecognize {
                 Some(int_idx_ty),
             );
             let pattern_bits = {
-                let ty = run.context.get(pattern_value.expect("a pattern")).ty;
+                let pattern = pattern_value.expect("a pattern");
+                let ty = run.function.operand_type(run.context, pattern).expect("a typed pattern");
                 run.env.layout.size_bits(&run.context.types, ty)
             };
             let pattern_reps_per_trip = (const_store_size.zext_value() as u64 * 8) / pattern_bits;
@@ -580,7 +594,7 @@ impl LoopIdiomRecognize {
             );
         } else if self.options.force_memset_pattern_intrinsic || self.library.memset_pattern16 {
             // isLibFuncEmittable(memset_pattern16)
-            let pattern = Operand::Constant(pattern_value.expect("a pattern value"));
+            let pattern = pattern_value.expect("a pattern value");
             build::create_mem_set_pattern(
                 run.context,
                 run.declared,
@@ -675,11 +689,6 @@ impl LoopIdiomRecognize {
         run: &mut Run,
         args: &StoreOfLoad,
     ) -> bool {
-        // DEVIATE: a huge pointer's step carries into its selector, which no
-        // `rep stos`/`movs` does past 64K.
-        if run.env.layout.carries(pointer_space(run.context, run.function, args.dest_ptr)) {
-            return false;
-        }
         // FIXME (LLVM): until llvm.memcpy.inline supports dynamic sizes, we
         // need to conservatively bail here, since otherwise we may have to
         // transform llvm.memcpy.inline into llvm.memcpy which is illegal.
@@ -836,26 +845,8 @@ impl LoopIdiomRecognize {
         // that may read or write the memory region we're storing to. This
         // includes the load that feeds the stores. Check for an alias by
         // generating the base address and checking everything.
-        // DEVIATE, only where the target has no libc `memcpy` to call
-        // (`Tuning::libc_memcpy` false): at -Os a copy whose length is known
-        // only at run time stays a loop when the `rep movs` that replaces it
-        // is more bytes. Where there is one the pin's rule stands.
-        if let Some((costs, callees)) = run.bytes
-            && run.se.match_apint(args.be_count).is_none()
-            && !run.tti.is_some_and(|tti| tti.libc_memcpy())
-        {
-            let blocks = run.cur_loop.get_blocks();
-            if !crate::loopidioms::variable_copy_pays(
-                run.context,
-                run.env.layout,
-                run.function,
-                callees,
-                &blocks,
-                costs,
-                run.clocks.is_none(),
-            ) {
-                return (false, false);
-            }
+        if !self.copy_pays(run, args, store_size as i64, is_neg_stride) {
+            return (false, false);
         }
         let store_base_ptr = expander.expand_code_for(
             run.env,

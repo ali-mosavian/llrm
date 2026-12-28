@@ -12,7 +12,7 @@ use llrm_mir::valuetracking::bytewise::{Byte, is_bytewise_value};
 use llrm_mir::valuetracking::pattern::{IntrinsicId, call_intrinsic};
 
 use super::process::{Run, StoreOfLoad, Strided, argument_align, cx, pointer_space};
-use super::{LoopIdiomRecognize, equals, get_mem_set_pattern_value, get_store_stride};
+use super::{LoopIdiomRecognize, equals, get_store_stride};
 
 /// `ForMemset`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -301,24 +301,24 @@ impl LoopIdiomRecognize {
         #[derive(Clone, Copy, PartialEq)]
         enum Written {
             Splat(Option<Byte>),
-            Pattern(Option<llrm_mir::context::ConstantId>),
+            Pattern(Option<Operand>),
         }
         let written = |run: &Run, store: InstId| -> Written {
             let cx = cx!(run);
             match for_memset {
                 ForMemset::Yes => Written::Splat(is_bytewise_value(&cx.query(Some(store)), value_of(run, store))),
-                ForMemset::No => Written::Pattern(get_mem_set_pattern_value(&cx, value_of(run, store))),
+                ForMemset::No => Written::Pattern(self.pattern_value(&cx, value_of(run, store))),
             }
         };
         let is_undef = |run: &Run, written: Written| match written {
             Written::Splat(byte) => matches!(byte, Some(Byte::Undef | Byte::Poison)),
-            Written::Pattern(Some(id)) => {
+            Written::Pattern(Some(Operand::Constant(id))) => {
                 matches!(
                     run.context.get(id).kind,
                     ConstantKind::Poison | ConstantKind::Undef
                 )
             }
-            Written::Pattern(None) => false,
+            Written::Pattern(_) => false,
         };
 
         // Do a quadratic search on all of the given stores and find all of the

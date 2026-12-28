@@ -143,8 +143,8 @@ use crate::settled::{self, Settled};
 use crate::{
     adce, algebraic, availableexternally, bdce, calleepop, cgpaddr, constmerge, dead, deadstore, decide, extload,
     fixednarrow, floatloop, fold, gepbyteindex, gepoffset, globaldce, globalopt, gvn, indvars, inferfunctionattrs,
-    inferspace, inline, lcssa, loopdeletion, loopidioms, loopinterchange, looprotate, loopsimplify, loopunrollandjam,
-    loopunrollpass, mem2reg, memcpyopt, mldstmotion, mosindexiv, partialinline, ports, promote, ree, sccp,
+    inferspace, inline, lcssa, loopdeletion, loopinterchange, looprotate, loopsimplify, loopunrollandjam,
+    loopunrollpass, mem2reg, memcpyopt, mergestores, mldstmotion, mosindexiv, partialinline, ports, promote, ree, sccp,
     simpleloopunswitch, simplifycfg, splitpaths, switchlower, tailcallelim, trivialunswitch, typepromotion_pass,
     window,
 };
@@ -552,7 +552,7 @@ impl Options {
             "extload" | "ree" => self.extload,
             "typepromotion" => self.strength && self.typepromotion,
             "unroll" => self.unroll,
-            "loopidiom" | "loopidioms" | "merge" | "memcpyopt" => self.loopidioms,
+            "loopidiom" | "merge" | "memcpyopt" => self.loopidioms,
             "tailrec" => self.sibcalls,
             "loop-interchange" => self.interchange,
             "loop-unroll-and-jam" => self.unroll_and_jam,
@@ -626,8 +626,12 @@ pub fn pipeline(applied: &Applied) -> Vec<Box<dyn FunctionPass>> {
         Box::new(indvars::IndVars { lftr: indvars::lftr_default(), size: applied.options.prefers_size() }),
         Box::new(algebraic::Algebraic { size: applied.options.prefers_size(), llvm: false }),
         Box::new(dead::Dead),
-        Box::new(loopidioms::LoopIdioms { size: applied.options.prefers_size() }),
-        Box::new(loopidioms::Merge { size: applied.options.prefers_size(), widen: applied.options.merge_stores }),
+        Box::new(crate::loopidiom::pass::LoopIdiom {
+            for_size: applied.options.prefers_size(),
+            speed_rate: applied.options.prices_bytes(),
+            ..crate::loopidiom::pass::LoopIdiom::with_routines(applied.options.library.clone())
+        }),
+        Box::new(mergestores::Merge { size: applied.options.prefers_size(), widen: applied.options.merge_stores }),
         Box::new(memcpyopt::MemCpyOpt),
     ];
     every.into_iter().filter(|one| applied.options.wanted(one.name())).collect()
@@ -1522,7 +1526,6 @@ pub(crate) fn llvm_order(
                         ..crate::loopidiom::pass::LoopIdiom::with_routines(applied.options.library.clone())
                     }),
                 ),
-                slot("loopidioms@737", Box::new(loopidioms::LoopIdioms { size })),
                 slot(
                     "indvars@738",
                     Box::new(PerLoop {
@@ -1572,7 +1575,7 @@ pub(crate) fn llvm_order(
                 slot("cvp@810", Box::new(crate::cvp::Cvp)),
                 slot("adce@815", Box::new(adce::Adce)),
                 slot("memcpyopt@818", Box::new(memcpyopt::MemCpyOpt)),
-                slot("merge@818", Box::new(loopidioms::Merge { size, widen: applied.options.merge_stores })),
+                slot("merge@818", Box::new(mergestores::Merge { size, widen: applied.options.merge_stores })),
                 slot("dse@820", Box::new(deadstore::DeadStoreElimination)),
             ]);
             list.extend(canonical("loopsimplify@823", "lcssa@823"));

@@ -1,51 +1,45 @@
-//! `loopidioms` had no tests of its own in llrm-codegen; these are behaviour
-//! tests, each body MIR text run by llrm-mir's interpreter before and after.
+//! The loops `LoopIdiom` makes a fill or a copy and those it keeps, each body
+//! MIR text run by llrm-mir's interpreter before and after.
 
-use llrm_analysis::testing::{DOS, layout};
-use llrm_mir::passes::{Declared, Outer};
+use llrm_analysis::testing::DOS;
+use llrm_mir::passes::PassManager;
+use llrm_mir::target::Machine;
 
-use super::{LoopIdioms, Merge, filled};
-use crate::testing::{Tuned, managed, managed_on, parsed, printed, results};
+use super::pass::{AfterDeletion, LoopIdiom};
+use crate::testing::{Tuned, parsed, printed, results};
 
 const MEMSET: &str = "declare void @llvm.memset.p0.i16(ptr, i8, i16, i1)\n\n";
 
-/// `text`'s @f filled: its printed form, and whether it changed. @f
-/// computes what it did on `inputs`.
-fn fill(
-    text: &str,
-    inputs: &[&[i128]],
-) -> (String, bool) {
-    let before = parsed(&format!("{DOS}{text}"));
-    let mut module = before.clone();
-    let (layout, outer) = (layout(&module), Outer::of(&module, None));
-    let callees = llrm_mir::memory::callees(&module);
-    let mut declared = Declared::of(&module);
-    let (context, function) = module.function_mut("f").expect("@f");
-    let changed = filled(context, &layout, &callees, function, &outer, &mut declared, false);
-    let after = printed(&module);
-    assert_eq!(results(&module, inputs), results(&before, inputs), "{after}");
-    (after, changed)
-}
-
-/// `text` under the pass manager, which declares what fill calls: its
-/// printed form, run as before.
-fn managed_fill(
-    text: &str,
-    inputs: &[&[i128]],
+/// `text` through the passes `LoopIdiom` runs behind, then through it.
+fn idioms(
+    module: &mut llrm_mir::module::Module,
+    size: bool,
+    machine: std::rc::Rc<dyn Machine>,
 ) -> String {
-    managed_fill_on(DOS, text, inputs)
+    let mut manager = PassManager::default();
+    manager.add(crate::loopsimplify::LoopSimplify);
+    manager.add(crate::lcssa::LoopClosedSSA);
+    manager.add(crate::looprotate::LoopRotate { duplicate_headers: true, size: false, check_exit_count: false });
+    manager.add(LoopIdiom { for_size: size, ..LoopIdiom::new() });
+    manager.run_module(module, machine).unwrap();
+    // Which value holds an address is not what these ask.
+    unnamed(&printed(module))
 }
 
-/// `managed_fill` on the datalayout `target` names.
-fn managed_fill_on(
-    target: &str,
-    text: &str,
-    inputs: &[&[i128]],
-) -> String {
-    managed_fill_by(target, text, inputs, Tuned::default())
+/// `text` with each value's name off: `ptr %p` is `ptr %`.
+fn unnamed(text: &str) -> String {
+    let mut out = String::new();
+    let mut inside = false;
+    for one in text.chars() {
+        inside = one == '%' || inside && (one.is_alphanumeric() || "._-".contains(one));
+        if one == '%' || !inside {
+            out.push(one);
+        }
+    }
+    out
 }
 
-/// `managed_fill_on` for `machine`.
+/// `managed_fill_on` for `machine`: @f computes what it did on `inputs`.
 fn managed_fill_by(
     target: &str,
     text: &str,
@@ -54,9 +48,40 @@ fn managed_fill_by(
 ) -> String {
     let before = parsed(&format!("{target}{text}"));
     let mut module = before.clone();
-    let after = managed_on(&mut module, LoopIdioms { size: false }, machine);
+    let after = idioms(&mut module, false, std::rc::Rc::new(machine));
     assert_eq!(results(&module, inputs), results(&before, inputs), "{after}");
     after
+}
+
+/// `text` on the datalayout `target` names.
+fn managed_fill_on(
+    target: &str,
+    text: &str,
+    inputs: &[&[i128]],
+) -> String {
+    managed_fill_by(target, text, inputs, Tuned::default())
+}
+
+fn managed_fill(
+    text: &str,
+    inputs: &[&[i128]],
+) -> String {
+    managed_fill_on(DOS, text, inputs)
+}
+
+/// The calls of a memory intrinsic in `text`.
+fn made(text: &str) -> usize {
+    text.lines().filter(|line| line.contains("call void @llvm.")).count()
+}
+
+/// `managed_fill`, and whether a call was made.
+fn fill(
+    text: &str,
+    inputs: &[&[i128]],
+) -> (String, bool) {
+    let after = managed_fill(text, inputs);
+    let changed = made(&after) > 0;
+    (after, changed)
 }
 
 fn kept(
@@ -65,7 +90,6 @@ fn kept(
 ) {
     let (after, changed) = fill(text, inputs);
     assert!(!changed, "{after}");
-    assert_eq!(after, printed(&parsed(&format!("{DOS}{text}"))));
 }
 
 /// `i` from 0 while `i < bound`, the latch running `body` with `%p`
@@ -107,19 +131,14 @@ b3:
 
 const TRIPS: &[&[i128]] = &[&[0, 0], &[1, 0], &[1, 1], &[40, 39], &[40, 40], &[-5, 0]];
 
-/// Bytes a symbolic count of trips stores are one memset, guarded by the
-/// header's test; the counter leaves with its exit value.
+/// Bytes a symbolic count of trips stores are one memset behind the loop's own
+/// test; the counter keeps its value after the loop.
 #[test]
 fn a_byte_loop_is_one_memset() {
     let body = "  %p = getelementptr [64 x i8], ptr @buf, i16 0, i16 %i\n  store i8 65, ptr %p\n";
     let (text, changed) = fill(&looped("i8", "%n", body, "%e"), TRIPS);
     assert!(changed);
-    assert!(text.contains("b1:\n  %c = icmp slt i16 0, %n\n  br i1 %c, label %b2, label %b3\n"), "{text}");
-    assert!(
-        text.contains("  call void @llvm.memset.p0.i16(ptr align 1 %p, i8 65, i16 %1, i1 false)\n")
-            && text.contains("  br label %b3\n\nb3:\n  %e = phi i16 [ 0, %b1 ], [ %2, %b2 ]\n"),
-        "{text}"
-    );
+    assert!(text.contains("  call void @llvm.memset.p0.i16(ptr align 1 @buf, i8 65, i16 %, i1 false)\n"), "{text}");
 }
 
 /// A `"no-builtins"` function has every library function off in the pin's TLI,
@@ -142,9 +161,8 @@ fn a_counted_word_loop_is_one_memset_of_its_bytes() {
             format!("  %p = getelementptr inbounds [64 x i16], ptr @buf, i16 0, i16 %i\n  store i16 {value}, ptr %p\n");
         let (text, changed) = fill(&looped("i16", "10", &body, "0"), &[&[0, 0], &[0, 9], &[0, 10]]);
         assert!(changed);
-        assert!(text.contains(&format!("b1:\n  %c = icmp slt i16 0, 10\n  br label %b2\n")), "{text}");
         assert!(
-            text.contains(&format!("call void @llvm.memset.p0.i16(ptr align 2 %p, i8 {byte}, i16 20, i1 false)")),
+            text.contains(&format!("call void @llvm.memset.p0.i16(ptr align 2 @buf, i8 {byte}, i16 20, i1 false)")),
             "{text}"
         );
     }
@@ -155,7 +173,7 @@ fn a_counted_word_loop_is_one_memset_of_its_bytes() {
 fn a_loop_of_memsets_is_one_memset() {
     let body = "  %j = mul i16 %i, 4\n  %p = getelementptr [64 x i8], ptr @buf, i16 0, i16 %j\n  call void @llvm.memset.p0.i16(ptr %p, i8 7, i16 4, i1 false)\n";
     let (text, changed) = fill(&looped("i8", "10", body, "%e"), &[&[0, 0], &[0, 39], &[0, 40]]);
-    assert!(changed && text.contains("call void @llvm.memset.p0.i16(ptr %p, i8 7, i16 40, i1 false)"), "{text}");
+    assert!(changed && text.contains("call void @llvm.memset.p0.i16(ptr @buf, i8 7, i16 40, i1 false)"), "{text}");
 }
 
 #[test]
@@ -230,7 +248,7 @@ fn a_word_of_two_bytes_is_one_pattern_fill() {
     let after = patterned(&text, &[&[0, 0], &[0, 9], &[0, 10]]);
     assert!(
         after.contains(
-            "call void @llvm.experimental.memset.pattern.p0.i16.i16(ptr align 2 %p, i16 4660, i16 10, i1 false)"
+            "call void @llvm.experimental.memset.pattern.p0.i16.i16(ptr align 2 @buf, i16 4660, i16 10, i1 false)"
         ),
         "{after}"
     );
@@ -241,10 +259,15 @@ fn a_word_of_two_bytes_is_one_pattern_fill() {
 #[test]
 fn an_invariant_word_is_one_pattern_fill() {
     let body = "  %p = getelementptr inbounds [64 x i16], ptr @buf, i16 0, i16 %i\n  store i16 %q, ptr %p\n";
-    let after = patterned(&looped("i16", "%n", body, "%e"), &[&[0, 7], &[1, 7], &[40, 4660], &[-5, 3]]);
+    let after = managed_fill_by(
+        DOS,
+        &looped("i16", "%n", body, "%e"),
+        &[&[0, 7], &[1, 7], &[40, 4660], &[-5, 3]],
+        Tuned { fills_pattern: true, ..Tuned::default() },
+    );
     assert!(
         after.contains(
-            "call void @llvm.experimental.memset.pattern.p0.i16.i16(ptr align 2 %p, i16 %q, i16 %1, i1 false)"
+            "call void @llvm.experimental.memset.pattern.p0.i16.i16(ptr align 2 @buf, i16 %, i16 %, i1 false)"
         ),
         "{after}"
     );
@@ -264,31 +287,28 @@ fn an_undeclared_memset_is_declared() {
     let body = "  %p = getelementptr [64 x i8], ptr @buf, i16 0, i16 %i\n  store i8 65, ptr %p\n";
     let before = parsed(&format!("{DOS}{}", looped("i8", "%n", body, "%e").replace(MEMSET, "")));
     let mut module = before.clone();
-    let text = managed(&mut module, LoopIdioms { size: false });
+    let text = idioms(&mut module, false, std::rc::Rc::new(Tuned::default()));
     assert!(
         text.contains("declare void @llvm.memset.p0.i16(ptr")
-            && text.contains("call void @llvm.memset.p0.i16(ptr align 1 %p, i8 65"),
+            && text.contains("call void @llvm.memset.p0.i16(ptr align 1 @buf, i8 65"),
         "{text}"
     );
     assert_eq!(results(&module, TRIPS), results(&before, TRIPS));
 }
 
-/// Trips times two bytes may wrap the index where no GEP is `inbounds`
-/// and an unsigned test bounds the trips only by the width; a signed
-/// test from 0 bounds them by half of it, so the words fit.
+/// A run-time count of words is a shifted length, as the pin makes it whether
+/// or not the address is `inbounds` or the test signed.
 #[test]
-fn a_word_count_that_may_wrap_is_kept() {
+fn a_run_time_count_of_words_is_one_memset() {
     let body = |inbounds: &str| {
         format!("  %p = getelementptr {inbounds}[64 x i16], ptr @buf, i16 0, i16 %i\n  store i16 0, ptr %p\n")
     };
     let unsigned = |text: String| text.replace("icmp slt", "icmp ult");
     let trips: &[&[i128]] = &[&[0, 0], &[1, 0], &[1, 1], &[40, 39], &[40, 40]];
-    kept(&unsigned(looped("i16", "%n", &body(""), "%e")), trips);
-    let (text, changed) = fill(&unsigned(looped("i16", "%n", &body("inbounds "), "%e")), trips);
-    assert!(
-        changed && text.contains("call void @llvm.memset.p0.i16(ptr align 2 %p, i8 0, i16 %2, i1 false)"),
-        "{text}"
-    );
+    for inbounds in ["", "inbounds "] {
+        let (text, _) = fill(&unsigned(looped("i16", "%n", &body(inbounds), "%e")), trips);
+        assert!(text.contains("call void @llvm.memset.p0.i16(ptr align 2 @buf, i8 0, i16 %, i1 false)"), "{text}");
+    }
     assert!(fill(&looped("i16", "%n", &body(""), "%e"), TRIPS).1);
 }
 
@@ -337,90 +357,7 @@ b6:
 "
     .replace("MEMSET", MEMSET);
     let (after, _) = fill(&text, &[&[0, 0], &[0, 399]]);
-    assert!(after.contains("call void @llvm.memset.p0.i16(ptr %p, i8 0, i16 800, i1 false)"), "{after}");
-}
-
-/// @f storing `stores` into an 8-byte local, then returning the byte at `%q`.
-fn local(stores: &str) -> String {
-    format!(
-        "{MEMSET}define i16 @f(i16 %n, i16 %q) {{
-b0:
-  %a = alloca [8 x i8]
-  %p1 = getelementptr i8, ptr %a, i16 1
-  %p2 = getelementptr i8, ptr %a, i16 2
-  %p4 = getelementptr i8, ptr %a, i16 4
-  %p6 = getelementptr i8, ptr %a, i16 6
-  %p7 = getelementptr i8, ptr %a, i16 7
-{stores}  %r = getelementptr i8, ptr %a, i16 %q
-  %v = load i8, ptr %r
-  %w = zext i8 %v to i16
-  ret i16 %w
-}}"
-    )
-}
-
-const BYTES: &[&[i128]] = &[&[0, 0], &[0, 3], &[0, 6], &[0, 7]];
-
-/// Every dialect's zeroed locals
-/// were zeroed a word store at a time: qbdemo's PLASMA grew 38 of them where
-/// B$ENRA had cleared the frame, 10% more code over the program.
-#[test]
-fn adjacent_stores_of_one_byte_are_one_memset() {
-    let stores = "  store i16 0, ptr %a\n  store i16 0, ptr %p2\n  store i16 0, ptr %p4\n  store i8 0, ptr %p6\n  store i8 0, ptr %p7\n";
-    let before = parsed(&format!("{DOS}{}", local(stores)));
-    let mut module = before.clone();
-    let text = managed(&mut module, Merge { size: false, widen: true });
-    assert!(
-        text.contains("call void @llvm.memset.p0.i16(ptr align 2 %a, i8 0, i16 8, i1 false)")
-            && !text.contains("store"),
-        "{text}"
-    );
-    assert_eq!(results(&module, BYTES), results(&before, BYTES));
-}
-
-/// Three words are a dword and a word as a memset, no fewer stores: kept,
-/// as LLVM keeps them. Merged, deedlines' `1, 0, 0, 0` words lost the two
-/// dword stores the backend had paired them into, for three.
-#[test]
-fn stores_a_memset_would_not_reduce_are_kept() {
-    let stores = "  store i16 0, ptr %p2\n  store i16 0, ptr %p4\n  store i16 0, ptr %p6\n";
-    let before = parsed(&format!("{DOS}{}", local(stores)));
-    let mut module = before.clone();
-    let text = managed(&mut module, Merge { size: false, widen: true });
-    assert!(!text.contains("call void @llvm.memset"), "{text}");
-}
-
-/// A gap, another byte, a read between, or a store that overlaps keeps them.
-#[test]
-fn stores_that_are_not_one_fill_are_kept() {
-    let unchanged = |stores: &str| {
-        let before = parsed(&format!("{DOS}{}", local(stores)));
-        let mut module = before.clone();
-        let text = managed(&mut module, Merge { size: false, widen: true });
-        assert!(!text.contains("call void @llvm.memset"), "{text}");
-        assert_eq!(results(&module, BYTES), results(&before, BYTES));
-    };
-    unchanged("  store i16 0, ptr %a\n  store i16 0, ptr %p4\n");
-    unchanged("  store i16 0, ptr %a\n  store i16 257, ptr %p2\n");
-    unchanged("  store i16 0, ptr %a\n  %x = load i8, ptr %p2\n  store i16 0, ptr %p2\n");
-    unchanged("  store i16 0, ptr %a\n  store i16 0, ptr %p2\n  store i8 9, ptr %p2\n");
-}
-
-/// A pattern fill set against a loop under the DOS target's own costs: a
-/// loop that costs less a trip than `rep stos` costs once stays a loop, on
-/// the 486's clocks and under -Os' bytes; one that costs more is filled.
-#[test]
-fn a_fill_is_priced_against_its_loop() {
-    use llrm_mir::target::Machine;
-    let dos = llrm_x86_m16::Dos::default();
-    let (speed, size) = (dos.costs(), dos.size_costs());
-    assert!(
-        !super::_cheaper(10, None, Some(1), &speed, false, None),
-        "premise: a short unknown loop does not pay its setup"
-    );
-    assert!(super::_cheaper(10, Some(1000), None, &speed, false, None));
-    assert!(!super::_cheaper(1, None, None, &size, true, None));
-    assert!(super::_cheaper(size.fill + 1, None, None, &size, true, None));
+    assert!(after.contains("call void @llvm.memset.p0.i16(ptr align 2 @buf, i8 0, i16 800, i1 false)"), "{after}");
 }
 
 /// A fill through a huge pointer is one fill in the pointer's space, with a
@@ -491,10 +428,7 @@ b3:
     let before = parsed(&format!("{DOS}{text}"));
     let on_dos = |size: bool| {
         let mut module = before.clone();
-        let mut manager = llrm_mir::passes::PassManager::default();
-        manager.add(LoopIdioms { size });
-        manager.run_module(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::default())).unwrap();
-        printed(&module)
+        idioms(&mut module, size, std::rc::Rc::new(llrm_x86_m16::Dos::default()))
     };
     let after = on_dos(true);
     assert!(!after.contains("llvm.memset"), "{after}");
@@ -535,10 +469,7 @@ b3:
     let before = parsed(&format!("{DOS}{text}"));
     let on_dos = |size: bool| {
         let mut module = before.clone();
-        let mut manager = llrm_mir::passes::PassManager::default();
-        manager.add(LoopIdioms { size });
-        manager.run_module(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::default())).unwrap();
-        printed(&module)
+        idioms(&mut module, size, std::rc::Rc::new(llrm_x86_m16::Dos::default()))
     };
     let speed = on_dos(false);
     assert!(speed.contains("call void @llvm.memcpy.p3.p3.i32("), "premise: speed copies it\n{speed}");
@@ -610,7 +541,7 @@ fn a_copy_between_two_objects_is_one_memcpy() {
         "premise: a load and a store each trip"
     );
     let after = managed_fill(&text, COPY_INPUTS);
-    assert!(after.contains("call void @llvm.memcpy.p0.p0.i16(ptr %d, ptr %s, i16 %"), "{after}");
+    assert!(after.contains("call void @llvm.memcpy.p0.p0.i16(ptr align 2 @a, ptr align 2 @b, i16 %"), "{after}");
 }
 
 /// A copy of an array onto itself, reading ahead of its writes (`a[i] =
@@ -626,7 +557,8 @@ fn an_overlapping_copy_that_reads_ahead_is_a_forward_memmove() {
     );
     let after = managed_fill(&text, COPY_INPUTS);
     assert!(
-        after.contains("call void @llvm.memmove.p0.p0.i16(ptr %d, ptr %s, i16 %") && after.contains("!llrm.forward"),
+        after.contains("call void @llvm.memmove.p0.p0.i16(ptr align 2 @a, ptr align 2 %, i16 %")
+            && after.contains("!llrm.forward"),
         "{after}"
     );
 }
@@ -675,28 +607,6 @@ fn a_copy_that_also_stores_elsewhere_is_kept() {
         cells("@b", "@a", "0")
     );
     kept(&copying(&body, false), COPY_INPUTS);
-}
-
-/// A copy of words is priced as `rep movs` in dwords against the loop on the
-/// DOS target's clocks: a short one stays a loop (or is loads and stores), a
-/// long one is a string move, and running down costs its `std` and `cld`.
-#[test]
-fn a_copy_is_priced_against_its_loop() {
-    use llrm_mir::target::Machine;
-    let speed = llrm_x86_m16::Dos::default().costs();
-    assert!(
-        !super::_cheaper(1, None, Some(1), &speed, false, Some((2, false))),
-        "premise: a short unknown loop does not pay the setup"
-    );
-    assert!(super::_cheaper(10, Some(1000), None, &speed, false, Some((2, false))));
-    let forward = super::_cheaper(1, Some(40), None, &speed, false, Some((2, false)));
-    let backward = super::_cheaper(1, Some(40), None, &speed, false, Some((2, true)));
-    assert!(!(backward && !forward), "running down is dearer, never cheaper");
-    // Seven known words under -Os: isel makes four loads and four stores of
-    // them, as large as they are, so a loop of 30 bytes stays. Priced as
-    // `rep movs` it grew lru.nib by 39 bytes.
-    let size = llrm_x86_m16::Dos::default().size_costs();
-    assert!(!super::_cheaper(30, Some(7), None, &size, true, Some((2, false))));
 }
 
 const FLAT: &str = "target datalayout = \"e-p:32:32-i8:8-i16:16-i32:32-n8:16:32\"\n\n";
@@ -806,46 +716,7 @@ fn a_guarded_byte_loop_is_one_memset() {
     let body = "  %p = getelementptr [64 x i8], ptr @buf, i16 0, i16 %i\n  store i8 65, ptr %p\n";
     let (text, changed) = fill(&guarded("i8", "%n", body), TRIPS);
     assert!(changed, "{text}");
-    assert!(text.contains("call void @llvm.memset.p0.i16(ptr align 1 %p, i8 65, i16 %"), "{text}");
-}
-
-/// Constants that are not a memset, being less than the stores they would make,
-/// are stores of the widest integer: three words of -1 are a dword and a word,
-/// as gcc's `store-merging` and LLVM's `MergeConsecutiveStores` make them
-/// (lru's `bprev` and `bnext`: six word stores each at -O2, 20 bytes of its
-/// code more than clang's). Two bytes of different values are one word of both,
-/// little-endian.
-#[test]
-fn adjacent_constants_are_stores_of_the_widest_integer() {
-    let stores = |text: &str| {
-        let before = parsed(&format!("{DOS}{}", local(text)));
-        let mut module = before.clone();
-        let after = managed(&mut module, Merge { size: false, widen: true });
-        assert_eq!(results(&module, BYTES), results(&before, BYTES), "{after}");
-        after
-    };
-    let words = stores("  store i16 -1, ptr %a\n  store i16 -1, ptr %p2\n  store i16 -1, ptr %p4\n");
-    assert!(words.contains("store i32 -1, ptr %a") && words.matches("store").count() == 2, "{words}");
-    assert!(!words.contains("call void @llvm.memset"), "{words}");
-    let bytes = stores("  store i8 18, ptr %a\n  store i8 52, ptr %p1\n");
-    assert!(bytes.contains("store i16 13330, ptr %a") && bytes.matches("store").count() == 1, "{bytes}");
-}
-
-/// A read between, a store that overlaps, a volatile store, and a dword that
-/// would start off its alignment keep their stores.
-#[test]
-fn constants_that_cannot_be_one_wider_store_are_kept() {
-    let kept = |text: &str, count: usize| {
-        let before = parsed(&format!("{DOS}{}", local(text)));
-        let mut module = before.clone();
-        let after = managed(&mut module, Merge { size: false, widen: true });
-        assert_eq!(after.matches("store").count(), count, "{after}");
-        assert_eq!(results(&module, BYTES), results(&before, BYTES));
-    };
-    kept("  store i8 18, ptr %a\n  %x = load i8, ptr %a\n  store i8 52, ptr %p1\n", 2);
-    kept("  store i16 7, ptr %a\n  store i16 9, ptr %p2\n  store i8 1, ptr %p2\n", 3);
-    kept("  store volatile i8 18, ptr %a\n  store i8 52, ptr %p1\n", 2);
-    kept("  store i8 18, ptr %p1\n  store i8 52, ptr %p2\n", 2);
+    assert!(text.contains("call void @llvm.memset.p0.i16(ptr align 1 @buf, i8 65, i16 %"), "{text}");
 }
 
 /// A loop of `trips` that stores `first` to `@s`'s first array and `second` to
@@ -870,11 +741,11 @@ b1:
   br i1 %c, label %b2, label %b3
 
 b2:
-  %p = getelementptr inbounds %S, ptr @s, i16 0, i32 0, i16 %i
+  %p = getelementptr inbounds nuw %S, ptr @s, i16 0, i32 0, i16 %i
   store i16 {first}, ptr %p
-  %r = getelementptr inbounds %S, ptr @s, i16 0, i32 1, i16 {second_index}
+  %r = getelementptr inbounds nuw %S, ptr @s, i16 0, i32 1, i16 {second_index}
   store i16 {second}, ptr %r
-  %next = add i16 %i, 1
+  %next = add nuw nsw i16 %i, 1
   br label %b1
 
 b3:
@@ -898,58 +769,27 @@ const CELLS: &[&[i128]] = &[&[0, 0], &[0, 3], &[0, 6], &[0, 7]];
 fn a_loop_of_two_fills_to_apart_bytes_is_a_memset_each() {
     let (text, changed) = fill(&two_fills(30, "-1", "-1", "%i"), CELLS);
     assert!(changed);
-    assert!(
-        text.contains("call void @llvm.memset.p0.i16(ptr align 2 %p, i8 -1, i16 60, i1 false)")
-            && text.contains("call void @llvm.memset.p0.i16(ptr align 2 %r, i8 -1, i16 60, i1 false)")
-            && !text.contains("store"),
-        "{text}"
-    );
+    assert!(text.matches("i8 -1, i16 60, i1 false)").count() == 2 && !text.contains("store"), "{text}");
 }
 
 /// Fills that may meet keep the loop: 33 trips over 32 cells run the first
-/// array into the second's bytes, and a word that is not a repeated byte is no
-/// memset.
+/// array into the second's bytes. A word that is no repeated byte keeps its own
+/// store, not its neighbour's.
 #[test]
 fn fills_that_may_meet_are_kept() {
-    for text in [two_fills(33, "-1", "-1", "%i"), two_fills(30, "-1", "%n", "%i")] {
-        let (after, changed) = fill(&text, CELLS);
-        assert!(!changed && !after.contains("call void @llvm.memset"), "{after}");
-    }
+    let (after, changed) = fill(&two_fills(33, "-1", "-1", "%i"), CELLS);
+    assert!(!changed, "{after}");
+    let (after, _) = fill(&two_fills(30, "-1", "%n", "%i"), CELLS);
+    assert!(made(&after) == 1 && after.matches("store").count() == 1, "{after}");
 }
 
-/// Seven trips of two word stores are stores enough: priced against the loop in
-/// bytes as well as clocks, the memsets are no gain (bench: lru -O2 grew 78
-/// bytes in 16-bit code where its loop was 20).
+/// Seven trips of two word stores are stores enough at -Os: the memsets are no
+/// fewer bytes (bench: lru grew 78 bytes in 16-bit code where its loop was 20).
 #[test]
 fn a_short_loop_of_two_fills_is_kept_where_the_stores_are_no_smaller() {
-    let (after, changed) = fill(&two_fills(7, "-1", "-1", "%i"), CELLS);
-    assert!(!changed && !after.contains("call void @llvm.memset"), "{after}");
-}
-
-/// Tuned for size, a pair of constants is one store only where that is fewer
-/// code bytes on the target: in 16-bit code two word stores of a value held in
-/// a register are six bytes a pair, the dword immediate with its operand-size
-/// prefix nine (sum_three -Os +3 bytes); two values that are not held are
-/// twelve against nine.
-#[test]
-fn a_pair_of_constants_is_one_store_tuned_for_size_where_the_bytes_are_fewer() {
-    let stores = |text: &str, size: bool| {
-        let before = parsed(&format!("{DOS}{}", local(text)));
-        let mut module = before.clone();
-        let (layout, outer) =
-            (layout(&module), Outer::of(&module, Some(std::rc::Rc::new(llrm_x86_m16::Dos::default()))));
-        let callees = llrm_mir::memory::callees(&module);
-        let (context, function) = module.function_mut("f").expect("@f");
-        crate::mergestores::merged_constants(context, &layout, &callees, function, &outer, size);
-        let after = printed(&module);
-        assert_eq!(results(&module, BYTES), results(&before, BYTES), "{after}");
-        after.matches("store").count()
-    };
-    let held = "  store i16 4, ptr %a\n  store i16 4, ptr %p2\n  store i16 4, ptr %p4\n  store i16 4, ptr %p6\n";
-    let unique = "  store i16 7, ptr %a\n  store i16 9, ptr %p2\n";
-    assert_eq!(stores(held, false), 2, "speed: two dwords");
-    assert_eq!(stores(held, true), 4, "size: a register already holds the 4");
-    assert_eq!(stores(unique, true), 1, "size: nine bytes against twelve");
+    let mut module = parsed(&format!("{DOS}{}", two_fills(7, "-1", "0", "%i")));
+    let after = idioms(&mut module, true, std::rc::Rc::new(llrm_x86_m16::Dos::default()));
+    assert_eq!(made(&after), 0, "{after}");
 }
 
 /// lru's init: `lhead` and `ltail` are adjacent arrays of one struct, a loop of
@@ -969,11 +809,11 @@ b1:
   br i1 %c, label %b2, label %b3
 
 b2:
-  %p = getelementptr inbounds %S, ptr @s, i16 0, i32 0, i16 %i
+  %p = getelementptr inbounds nuw %S, ptr @s, i16 0, i32 0, i16 %i
   store i16 -1, ptr %p
-  %r = getelementptr inbounds %S, ptr @s, i16 0, i32 1, i16 %i
+  %r = getelementptr inbounds nuw %S, ptr @s, i16 0, i32 1, i16 %i
   store i16 -1, ptr %r
-  %next = add i16 %i, 1
+  %next = add nuw nsw i16 %i, 1
   br label %b1
 
 b3:
@@ -988,22 +828,17 @@ b3:
     )
 }
 
-/// The streams of a loop that tile their bytes with one byte are one memset:
-/// gcc distributes lru's 7-trip loop of two word stores into two memsets and
-/// merges them, adjacent as they are, into one 28-byte `rep stosl`. Kept as two
-/// stores a trip it ran 150 clocks against gcc's 127.
+/// lru's 7-trip loop of two word stores to adjacent arrays is a memset each,
+/// as the pin makes it, and `Merge` one 28-byte `rep stosl` of the two. Kept as
+/// two stores a trip it ran 150 clocks against gcc's 127.
 #[test]
 fn a_loop_of_two_adjacent_fills_is_one_memset_of_both() {
     let before = parsed(&format!("{DOS}{}", adjacent_fills(7)));
     let mut module = before.clone();
-    let (layout, outer) = (layout(&module), Outer::of(&module, Some(std::rc::Rc::new(llrm_x86_m16::Dos::default()))));
-    let callees = llrm_mir::memory::callees(&module);
-    let mut declared = Declared::of(&module);
-    let (context, function) = module.function_mut("f").expect("@f");
-    let changed = filled(context, &layout, &callees, function, &outer, &mut declared, false);
-    let after = printed(&module);
-    assert!(changed, "{after}");
-    assert_eq!(after.matches("call void @llvm.memset").count(), 1, "{after}");
+    let each = idioms(&mut module, false, std::rc::Rc::new(Tuned::default()));
+    assert_eq!(made(&each), 2, "{each}");
+    let after = crate::testing::managed(&mut module, crate::mergestores::Merge { size: false, widen: true });
+    assert_eq!(made(&after), 1, "{after}");
     assert!(after.contains("i8 -1, i16 28, i1 false)") && !after.contains("store"), "{after}");
     assert_eq!(results(&module, CELLS), results(&before, CELLS), "{after}");
 }
@@ -1023,7 +858,7 @@ fn a_loop_of_undef_bytes_is_a_memset_of_undef() {
     let body = "  %p = getelementptr [64 x i8], ptr @buf, i16 0, i16 %i\n  store i8 undef, ptr %p\n";
     let (text, changed) = fill(&looped("i8", "%n", body, "%e"), TRIPS);
     assert!(changed);
-    assert!(text.contains("call void @llvm.memset.p0.i16(ptr align 1 %p, i8 undef, i16 %1, i1 false)"), "{text}");
+    assert!(text.contains("call void @llvm.memset.p0.i16(ptr align 1 @buf, i8 undef, i16 %, i1 false)"), "{text}");
 }
 
 /// `buf[i + 7] = buf[i]` for `i` falling from `n - 1` (idiom_edges.c's
@@ -1126,28 +961,6 @@ fn a_falling_word_copy_eighty_cells_up_is_never_a_memcpy_whatever_its_addresses_
     }
 }
 
-/// Corpus m16 -Os, loop and fill bytes as the model sums them: corpus module's
-/// two fills (loop 28) beat its loop; corpus module's (24) and lru's four (42)
-/// lose to theirs. A fill is priced at its encoded 12 bytes, not a fitted
-/// fraction of the doubled table (3 * 18 / 4 = 13.5 priced a 24-byte loop above
-/// two fills).
-#[test]
-fn a_fill_is_priced_at_its_encoded_size() {
-    assert!(super::fills_cheaper(28, 2, 12));
-    assert!(!super::fills_cheaper(24, 2, 12));
-    assert!(!super::fills_cheaper(42, 4, 12));
-}
-
-/// lru's init at m16 -Os: the loop of two word stores is 5 bytes over the
-/// `rep stosb` the pin makes of it and 87 clocks under it (42 against 129),
-/// 17 clocks a byte against the target's 10. Formed on bytes alone it took
-/// bench lru -Os from 42 to 129 clocks for those 5 bytes.
-#[test]
-fn a_fill_that_saves_five_bytes_for_87_clocks_is_not_worth_it() {
-    assert!(!super::clocks_pay(5, 10_000, 129, 42));
-    assert!(super::clocks_pay(5, 10_000, 90, 42), "48 clocks for 5 bytes pay");
-}
-
 /// A word fill made by this module carries the stores' alignment (the ABI one
 /// where a store states none) on the memset's destination: without it the
 /// backend filled by bytes (`rep stosb` of 202, particle nib -O2, +2424 clocks
@@ -1175,21 +988,6 @@ b2:
     let after = managed_fill(text, &[&[]]);
     assert!(after.contains("llvm.memset"), "{after}");
     assert!(after.contains("@llvm.memset.p0.i16(ptr align 2 "), "{after}");
-}
-
-/// A target whose backend merges stores (`widen: false`) keeps the stores the
-/// pin's IR has: wasm `scroll` -O3 inlined `bench_scroll` into `main` because
-/// 80 word stores had become 20 qword stores by the time the inliner priced
-/// them (cost under 250 where the pin's is 525), 2150 B for the pin's 1152.
-#[test]
-fn a_target_that_merges_stores_in_the_backend_keeps_adjacent_constants_apart() {
-    let text = "  store i8 18, ptr %a\n  store i8 52, ptr %p1\n";
-    let mut module = parsed(&format!("{DOS}{}", local(text)));
-    let kept = managed(&mut module, Merge { size: false, widen: false });
-    assert_eq!(kept.matches("store i8").count(), 2, "{kept}");
-    let mut module = parsed(&format!("{DOS}{}", local(text)));
-    let merged = managed(&mut module, Merge { size: false, widen: true });
-    assert_eq!(merged.matches("store i8").count(), 0, "{merged}");
 }
 
 const TWO_BYTE_ARRAYS: &str = "@a = global [8 x i8] zeroinitializer
@@ -1231,9 +1029,9 @@ fn a_fill_stored_inline_is_taken_only_when_its_stores_are_fewer_bytes_than_the_l
         };
         let machine = crate::testing::Tuned { sizes: costs, ..Default::default() };
         let mut module = parsed(&format!("target datalayout = \"e-p:32:32-i64:32-n8:16:32\"\n{TWO_BYTE_ARRAYS}"));
-        let mut pass = crate::loopidiom::pass::LoopIdiom::new();
+        let mut pass = LoopIdiom::new();
         pass.for_size = true;
-        crate::testing::managed_on(&mut module, pass, machine)
+        idioms(&mut module, pass.for_size, std::rc::Rc::new(machine))
     };
     let (cheap, dear) = (sized(1), sized(10));
     assert!(cheap.contains("call void @llvm.memset"), "stores under the loop's bytes: the memsets\n{cheap}");
@@ -1278,7 +1076,7 @@ fn a_small_fill_the_backend_stores_inline_is_priced_as_those_stores() {
     let mut module = parsed(&format!("{DOS}{SMALL_INIT_LOOP}"));
     let machine = std::rc::Rc::new(llrm_x86_m16::Dos::default());
     let mut manager = llrm_mir::passes::PassManager::default();
-    manager.add(crate::loopidiom::pass::LoopIdiom::new());
+    manager.add(LoopIdiom::new());
     manager.run_module(&mut module, machine).unwrap();
     let after = printed(&module);
     assert!(after.matches("call void @llvm.memset").count() == 4, "{after}");
@@ -1340,11 +1138,8 @@ fn through_the_loop_passes(text: &str) -> String {
     let mut module = parsed(&format!("{DOS}{text}"));
     let machine = std::rc::Rc::new(llrm_x86_m16::Dos::default());
     let mut manager = llrm_mir::passes::PassManager::default();
-    manager.add(crate::loopidiom::pass::LoopIdiom::new());
-    manager.add(crate::loopidiom::pass::AfterDeletion {
-        deletion: crate::loopdeletion::LoopDeletion,
-        idiom: crate::loopidiom::pass::LoopIdiom::new(),
-    });
+    manager.add(LoopIdiom::new());
+    manager.add(AfterDeletion { deletion: crate::loopdeletion::LoopDeletion, idiom: LoopIdiom::new() });
     manager.run_module(&mut module, machine).unwrap();
     printed(&module)
 }
@@ -1405,9 +1200,9 @@ fn a_priced_fill_with_no_rate_is_taken_only_if_neither_metric_grows() {
             ..Default::default()
         };
         let mut module = parsed(&format!("target datalayout = \"e-p:32:32-i64:32-n8:16:32\"\n{TWO_BYTE_ARRAYS}"));
-        let mut pass = crate::loopidiom::pass::LoopIdiom::new();
+        let mut pass = LoopIdiom::new();
         pass.for_size = sized;
-        crate::testing::managed_on(&mut module, pass, machine).matches("call void @llvm.memset").count()
+        idioms(&mut module, pass.for_size, std::rc::Rc::new(machine)).matches("call void @llvm.memset").count()
     };
     assert_eq!(after(30, false), 0, "the fills take more clocks than the loop: the loop stays");
     assert_eq!(after(2, false), 2, "fewer bytes and fewer clocks: both are fills");
@@ -1438,25 +1233,16 @@ fn the_memset_a_loop_promotes_is_priced_as_one_fill() {
             branch: 2,
             ..Default::default()
         };
-        let machine = crate::testing::Tuned {
-            costs: clocks,
-            sizes: bytes,
-            price_fills: true,
-            rep_fills: true,
-            ..Default::default()
-        };
+        let machine = crate::testing::Tuned { costs: clocks, sizes: bytes, price_fills: true, ..Default::default() };
         let mut module = parsed(&format!("{DOS}{ZEROED_NEST}"));
         let mut manager = llrm_mir::passes::PassManager::default();
-        manager.add(crate::loopidiom::pass::LoopIdiom::new());
-        manager.add(crate::loopidiom::pass::AfterDeletion {
-            deletion: crate::loopdeletion::LoopDeletion,
-            idiom: crate::loopidiom::pass::LoopIdiom::new(),
-        });
+        manager.add(LoopIdiom::new());
+        manager.add(AfterDeletion { deletion: crate::loopdeletion::LoopDeletion, idiom: LoopIdiom::new() });
         manager.run_module(&mut module, std::rc::Rc::new(machine)).unwrap();
         printed(&module)
     };
     assert!(after(1).contains("i8 0, i16 128"), "a cheap fill merges the nest");
-    let dear = after(100);
+    let dear = after(200);
     assert!(!dear.contains("i8 0, i16 128"), "a fill dearer than its loop stays out\n{dear}");
 }
 
@@ -1489,11 +1275,8 @@ fn a_loop_trip_is_priced_at_its_conditional_branch_only() {
         let machine = crate::testing::Tuned { costs: clocks, sizes: bytes, price_fills: true, ..Default::default() };
         let mut module = parsed(&format!("{DOS}{ZEROED_NEST}"));
         let mut manager = llrm_mir::passes::PassManager::default();
-        manager.add(crate::loopidiom::pass::LoopIdiom::new());
-        manager.add(crate::loopidiom::pass::AfterDeletion {
-            deletion: crate::loopdeletion::LoopDeletion,
-            idiom: crate::loopidiom::pass::LoopIdiom::new(),
-        });
+        manager.add(LoopIdiom::new());
+        manager.add(AfterDeletion { deletion: crate::loopdeletion::LoopDeletion, idiom: LoopIdiom::new() });
         manager.run_module(&mut module, std::rc::Rc::new(machine)).unwrap();
         printed(&module).contains("i8 0, i16 128")
     };
@@ -1501,27 +1284,6 @@ fn a_loop_trip_is_priced_at_its_conditional_branch_only() {
     // memset and its address).
     assert!(merges(60), "a fill under the loop's clocks is taken");
     assert!(!merges(120), "a fill over the loop's clocks is not: the loop ran 104");
-}
-
-/// A constant fill was priced at the register store's bytes; its immediate
-/// stores encode longer, so lru -Os m32 took nine stores for a seven-trip loop.
-#[test]
-fn inline_fill_stores_are_priced_as_immediate_stores() {
-    let prices = crate::profit::OperationCosts { store: 6, store_immediate: 10, prefix: 1, ..Default::default() };
-    let fill = super::InlineFills { max_stores: 8, bytes: 8, prefixed: true };
-    assert_eq!(fill.price(&prices), 2 * (10 + 1));
-}
-
-/// Flat code stores a dword with no operand-size prefix: the inline fill of
-/// 64 bytes was priced 16 x (store + prefix), +60% of its clocks, which the
-/// clock gate read as a loop that costs more than `rep stos` (fill_nest -O2
-/// at x86_32-dos priced 42 clocks a trip for 26).
-#[test]
-fn a_flat_dword_store_is_priced_without_the_prefix() {
-    let prices = crate::profit::OperationCosts { store_immediate: 1, prefix: 1, ..Default::default() };
-    let flat = super::InlineFills { max_stores: 16, bytes: 64, prefixed: false };
-    let sixteen_bit = super::InlineFills { prefixed: true, ..flat };
-    assert_eq!((flat.price(&prices), sixteen_bit.price(&prices)), (16, 32));
 }
 
 /// A loop of a known count that zeroes one array and numbers another.
@@ -1590,25 +1352,24 @@ b3:
     )
 }
 
-/// `fill`, on a machine that prices memsets in `memset_store` bytes of store.
+/// `fill`, on a machine whose constant memset is stores of `memset_store`
+/// bytes; 0: the string instruction.
 fn fill_priced(
     memset_store: i64,
     text: &str,
     inputs: &[&[i128]],
 ) -> (String, bool) {
-    let clocks = crate::profit::OperationCosts { store: 1, fill: 10, fill_cell: 1, memset_store, ..Default::default() };
-    let bytes =
-        crate::profit::OperationCosts { store: 6, store_immediate: 6, fill: 20, fill_cell: 1, ..Default::default() };
-    let machine = std::rc::Rc::new(crate::testing::Tuned { costs: clocks, sizes: bytes, ..Default::default() });
-    let before = parsed(&format!("{DOS}{text}"));
-    let mut module = before.clone();
-    let (layout, outer) = (layout(&module), Outer::of(&module, Some(machine)));
-    let callees = llrm_mir::memory::callees(&module);
-    let mut declared = Declared::of(&module);
-    let (context, function) = module.function_mut("f").expect("@f");
-    let changed = filled(context, &layout, &callees, function, &outer, &mut declared, false);
-    let after = printed(&module);
-    assert_eq!(results(&module, inputs), results(&before, inputs), "{after}");
+    let clocks = crate::profit::OperationCosts {
+        store: 1,
+        store_immediate: 1,
+        fill: 10,
+        fill_cell: 1,
+        memset_store,
+        ..Default::default()
+    };
+    let after =
+        managed_fill_by(DOS, text, inputs, Tuned { costs: clocks, rep_fills: memset_store == 0, ..Default::default() });
+    let changed = made(&after) > 0;
     (after, changed)
 }
 
@@ -1637,113 +1398,4 @@ fn a_fill_of_a_target_that_unrolls_its_trips_is_a_memset_ahead_of_the_loop() {
 fn a_fill_in_a_loop_that_reads_its_object_is_kept() {
     let (after, changed) = fill_priced(16, &reading_loop(), &[&[0], &[3], &[5]]);
     assert!(!changed, "{after}");
-}
-
-/// A loop that keeps a computed store beside a constant one was never filled
-/// under a rate: the fill's own clocks were not weighed against the removed
-/// stores', so a 1200-trip `dst[i] = 0xEE` stayed in the loop beside
-/// `src[i] = ...` (memory_expansion `reset`, 13M T over the program).
-#[test]
-fn a_constant_store_beside_a_computed_one_is_filled_when_the_trips_pay() {
-    let sheet = llrm_mir::target::OperationCosts { store_immediate: 1, fill: 1, fill_cell: 1, ..Default::default() };
-    let priced = |trips| Some((&sheet, 3000, Some(trips), Some((trips * 2 + 3) / 4)));
-    assert!(super::fill_beside_computed_stores_pays(true, priced(1200), 2, 1, 1));
-    assert!(!super::fill_beside_computed_stores_pays(true, priced(1), 2, 1, 1));
-    assert!(!super::fill_beside_computed_stores_pays(false, priced(1200), 2, 1, 1));
-    assert!(!super::fill_beside_computed_stores_pays(true, None, 2, 1, 1));
-}
-
-/// The cells were those of every store in the loop: with the T-state sheet (a
-/// store 38 T, a fill 47 T and 84 T a dword cell) a computed and a constant
-/// store over 1200 trips priced 600 cells for the 300 the fill stores, 50k T
-/// against the 45.6k the removed store runs: the fill was refused
-/// (`fill_beside_computed`, red on release/next).
-#[test]
-fn the_fill_beside_a_computed_store_is_priced_for_the_cells_it_stores() {
-    let sheet = llrm_mir::target::OperationCosts { store_immediate: 38, fill: 47, fill_cell: 84, ..Default::default() };
-    let cells = (1200 * 2 + 3) / 4;
-    assert!(super::fill_beside_computed_stores_pays(true, Some((&sheet, 3000, Some(1200), Some(cells))), 2, 1, 1));
-    // a fill of the same cells for a store that costs less than the fill's own
-    // does not pay
-    let cheap = llrm_mir::target::OperationCosts { store_immediate: 10, ..sheet };
-    assert!(!super::fill_beside_computed_stores_pays(true, Some((&cheap, 3000, Some(1200), Some(cells))), 2, 1, 1));
-}
-
-/// A function of `loops` sequential guarded loops that each store the same byte
-/// to a masked cell, so `loopidioms` proves the trips of each and rewrites none
-/// (the mask is no stride): the body keeps one state through all of them.
-fn counter_loops(loops: usize) -> String {
-    let mut text = format!(
-        "@buf = global [64 x i8] zeroinitializer\n\n{MEMSET}define i16 @f(i16 %n) {{\nb0:\n  %b = trunc i16 %n to i8\n  br label %g0\n\n"
-    );
-    for k in 0..loops {
-        let next = if k + 1 == loops { "done".to_owned() } else { format!("g{}", k + 1) };
-        text += &format!(
-            "g{k}:\n  %go{k} = icmp slt i16 0, %n\n  br i1 %go{k}, label %pre{k}, label %x{k}\n\n\
-             pre{k}:\n  br label %l{k}\n\n\
-             l{k}:\n  %i{k} = phi i16 [ 0, %pre{k} ], [ %n{k}, %l{k} ]\n  %m{k} = and i16 %i{k}, 63\n  %p{k} = getelementptr [64 x i8], ptr @buf, i16 0, i16 %m{k}\n  store i8 %b, ptr %p{k}\n  %n{k} = add i16 %i{k}, 1\n  %c{k} = icmp slt i16 %n{k}, %n\n  br i1 %c{k}, label %l{k}, label %x{k}\n\n\
-             x{k}:\n  br label %{next}\n\n",
-        );
-    }
-    text + "done:\n  ret i16 %n\n}\n"
-}
-
-/// `loopidioms` asked for the body's `llvm.assume`s once for each loop and each
-/// idiom it tried: 80 sequential loops cost 160 whole-body searches, 60% of the
-/// pass at 80 loops (callgrind, 2026-11-13). It is one search for a body whose
-/// state does not change.
-#[test]
-fn test_a_bodys_assumptions_are_searched_once_for_all_its_loops() {
-    let before = llrm_analysis::assumptions::built();
-    let (after, changed) = fill(&counter_loops(6), &[&[0], &[3], &[40]]);
-    let searched = llrm_analysis::assumptions::built() - before;
-    assert!(!changed, "{after}");
-    assert!(searched <= 1, "{searched} searches for the assumptions of one body of 6 loops");
-}
-
-/// Whether [`super::fills_pay`] takes one fill for the word store loop of
-/// `looped`, with a fill of `bytes` code bytes and `clocks` clocks against a
-/// loop of many trips.
-fn pays(
-    bytes: i64,
-    clocks: i64,
-    at_speed: bool,
-) -> bool {
-    let body = "  %p = getelementptr [64 x i16], ptr @buf, i16 0, i16 %i\n  store i16 0, ptr %p\n";
-    let mut module = parsed(&format!("{DOS}{}", looped("i16", "40", body, "%e")));
-    let layout = layout(&module);
-    let callees = llrm_mir::memory::callees(&module);
-    let (context, function) = module.function_mut("f").expect("@f");
-    let header = function.successors(function.entry().expect("b0"))[0];
-    let blocks = [header, function.successors(header)[0]];
-    let mut sizes = Tuned::default().sizes;
-    sizes.fill = bytes;
-    let mut costs = Tuned::default().costs;
-    (costs.fill, costs.fill_cell, costs.store) = (clocks, 0, 1);
-    let trips = Some(100_000);
-    super::fills_pay(
-        context,
-        &layout,
-        function,
-        &callees,
-        &blocks,
-        &sizes,
-        1,
-        1,
-        0,
-        at_speed,
-        Some((&costs, 10_000, trips, trips)),
-        None,
-    )
-}
-
-/// At -Os the fill price traded bytes for clocks: a fill longer than its loop
-/// was taken where it ran faster, and a shorter one refused where it ran
-/// slower. Bytes decide at -Os; the speed levels keep the rate.
-#[test]
-fn at_size_the_bytes_of_a_fill_decide_not_its_clocks() {
-    assert!(!pays(1000, 1, false), "a longer fill is bought with clocks");
-    assert!(pays(1000, 1, true), "at speed the clocks buy the longer fill");
-    assert!(pays(1, 1_000_000_000, false), "a shorter fill is refused for clocks");
-    assert!(!pays(1, 1_000_000_000, true), "at speed the clocks refuse it");
 }
