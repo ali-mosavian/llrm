@@ -1,5 +1,5 @@
 // flags: -O0 | -O1 | -O2 | -Os
-// targets: !m68k !z80-sdcc !6502-sim65 !65c02-sim65
+// targets: !m68k !6502-sim65 !65c02-sim65
 /* A variable-length array in a loop is freed each trip (stacksave/stackrestore): every trip's array ends where the first one did. The save was taken after the allocation on wasm (-O1 and up), x86_64 -O1/-O2 and x86_32 -O1..-Os (a pass moved the save down past the allocation), so the stack pointer was restored to where the array already was and each trip took 16 bytes more. */
 extern void report(long value);
 

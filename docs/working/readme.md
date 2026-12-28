@@ -317,7 +317,6 @@ A/B runs, cause cards and plans by target, kept for the numbers they hold.
 | [snapshot-resume-trials](snapshot-resume-trials.md) | Snapshot-resume for trial passes (design note, 2026-11-11) |
 | [spill-zext-ab-2026-11-12](spill-zext-ab-2026-11-12.md) | SPILL-ZEXT A/B, 2026-11-12 |
 | [wsz-cause-cards-2026-11-11](wsz-cause-cards-2026-11-11.md) | wasm32 cause cards WSZ-6..31 (llrm-wasm-b, 2026-11-11) |
-| [z80-alloca](z80-alloca.md) | Z80-ALLOCA: DynamicStackAlloc at z80 |
 | [z80-carry-ops-ab-2026-11-10](z80-carry-ops-ab-2026-11-10.md) | z80 carry ops: sweep against the release/next tip (2026-11-10) |
 | [z80-commute-ab-2026-11-09](z80-commute-ab-2026-11-09.md) | z80 commute A/B, 2026-11-09 |
 | [z80-deviation-rows](z80-deviation-rows.md) | z80 deviations: bytes and T-states with each switched off, 2026-12-02 |

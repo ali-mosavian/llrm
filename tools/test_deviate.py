@@ -195,6 +195,39 @@ def test_a_baselined_id_with_no_until_is_refused_a_week_after_its_exit():
     assert deviate.check(found, datetime.date(2026, 12, 8), OWNERS, set(), {"GRACE-4"}, None, {"GRACE-4": "2027-01-14"}) == ([], [])
 
 
+def test_a_baselined_id_expires_by_the_exit_its_prose_names():
+    """D11 said `Owner w-6, exit 2026-11-30.` after its text: the scan read no exit, the baseline covers `no exit`, and 166 such ids passed their exits and reviews unseen."""
+    text = "/// calls them). DEVIATE D11: llrm-cc states `strlen` for `-m32` only. Exit: a\n/// `Target::library` of each target. Owner w-6, exit 2026-11-30.\n"
+    late = datetime.date(2026, 12, 28)
+    refused, _ = deviate.check({"D11": one(text)}, late, OWNERS, set(), {"D11"})
+    assert refused == ["D11 | x.rs:1 | exit 2026-11-30 in the text at x.rs:1 has passed"]
+    assert deviate.check({"D11": one(text)}, late, OWNERS, set(), {"D11"}, untils={"D11": "2027-01-14"})[0] == [], "an `until` covers it"
+    assert deviate.check({"D11": one(text)}, datetime.date(2026, 12, 7), OWNERS, set(), {"D11"})[0] == [], "a week of grace"
+
+
+def test_a_baseline_line_names_who_is_told_where_the_comment_names_nobody(tmp_path, monkeypatch):
+    """`sdag-b` is gone and 20 markers name no owner: their WARN was dropped, so the first anyone heard was the refusal."""
+    path = tmp_path / "baseline.txt"
+    path.write_text("OLD-1 until 2027-01-31 owner w9\nOLD-2\n")
+    monkeypatch.setattr(deviate, "BASELINE", path)
+    found = {"OLD-1": one("// DEVIATE OLD-1: x. Owner sdag-b, review 2026-11-13.\n")}
+    told = deviate.warnings(found, datetime.date(2027, 1, 31), OWNERS, deviate.baseline(), deviate.baseline_untils(), deviate.baseline_holders())
+    assert told == ["OLD-1 | x.rs:1 | owner w9: baselined until 2027-01-31; refused from 2027-02-01"]
+
+
+def test_a_prose_exit_beside_a_good_field_in_another_file_warns_in_its_grace():
+    """LU14: exit 2027-03-13 in one file, 2026-12-21 in the text of another. The warning read the field alone, so the first notice was the refusal, and its baseline line was called clean."""
+    found = {"LU14": deviate.Deviation("LU14", "a.rs:1", "m32", "2027-03-13", prose=("2026-12-21", "exit", "b.rs:2"))}
+    assert deviate.warnings(found, datetime.date(2026, 12, 28), OWNERS) == ["LU14 | a.rs:1 | owner m32: exit 2026-12-21 passed 7 days ago; refused from 2026-12-29"]
+    assert deviate.check(found, datetime.date(2026, 12, 28), OWNERS, set(), {"LU14"}) == ([], [])
+
+
+def test_the_prose_exit_is_the_newest_of_its_text_and_the_field_wins():
+    assert one("// DEVIATE LU-1: x, exit 2026-11-13. Kept, exit 2026-12-20.\n").prose[0] == "2026-12-20"
+    assert one("// DEVIATE LU-1 (owner m68k, exit 2027-01-14): x, was exit 2026-11-13\n").prose[0] == ""
+    assert one("// DEVIATE LU-1: measured 2026-11-13, an early exit of the loop\n").prose[0] == ""
+
+
 def test_a_baselined_id_with_a_future_dated_exit_is_clean_and_may_wait():
     found = {"FUT-1": deviate.Deviation("FUT-1", "crates/a.rs:9", "m68k", "2027-02-01")}
     new, _ = deviate.check(found, datetime.date(2026, 12, 20), OWNERS, set(), {"FUT-1"})
@@ -209,7 +242,7 @@ def test_an_exit_after_free_text_is_read_as_dated():
     undated = one("//! DEVIATE FO-Y (exit: when the pin's pass lands, owner m68k): nothing calls it yet.\n")
     assert undated.exit == "" and problems(undated) == ["no exit"]
     review = one("//! DEVIATE FD-X (the pin has no CVP; exit: CVP at -O1, owner m68k, review 2026-11-20): x\n")
-    assert review.exit == "", "a review date is not an exit"
+    assert problems(review) == ["no exit", "review 2026-11-20 in the text at x.rs:1 has passed"], "a passed review is refused like an exit"
 
 
 def test_translate_is_a_role_and_owns_every_deviation_that_is_pin_code_not_yet_translated():

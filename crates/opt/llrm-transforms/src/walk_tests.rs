@@ -1036,6 +1036,66 @@ b0:
     assert_ne!(calls_of_fib_in_main(true), 1, "-finline-recursive inlines it");
 }
 
+/// `member` waits for its simplification while `outer`, of the same component,
+/// takes its one call and it is deleted. Its call of `leaf` was taken back then
+/// and again when its turn came: `leaf`, which the copy still calls, lost its
+/// body, and a polyhedral library crashed at -Os and -O2.
+#[test]
+fn test_a_function_deleted_before_its_turn_gives_its_calls_back_once() {
+    use llrm_mir::program::ProgramPass;
+    let mut module = parsed(
+        "@cell = global i16 0
+
+define internal void @leaf(i16 %n) noinline {
+b0:
+  store volatile i16 %n, ptr @cell
+  ret void
+}
+
+define internal void @member(i16 %n) {
+b0:
+  call void @leaf(i16 %n)
+  %m = sub i16 %n, 1
+  call void @outer(i16 %m)
+  ret void
+}
+
+define void @outer(i16 %n) noinline {
+b0:
+  %done = icmp eq i16 %n, 0
+  br i1 %done, label %out, label %again
+
+again:
+  call void @member(i16 %n)
+  br label %out
+
+out:
+  ret void
+}
+",
+    );
+    llrm_mir::program::Program::lend(
+        &mut module,
+        std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()),
+        |program: &mut llrm_mir::program::Program| {
+            program.exports.entries.insert("outer".to_owned());
+            let mut walk = crate::walk::Walk {
+                promote_rate: None,
+                rerun_unchanged: true,
+                speed_rate: true,
+                inline: Default::default(),
+                simplify: Box::new(|_, _, _, _| {}),
+            };
+            walk.run(program, &mut Default::default())
+        },
+    )
+    .and_then(|done| done)
+    .expect("the walk runs");
+    let mut deleted = |name: &str| module.function_mut(name).unwrap().1.is_deleted();
+    assert!(deleted("member"), "premise: `outer` took the one call of `member`");
+    assert!(!deleted("leaf"), "`outer` calls `leaf`");
+}
+
 /// ipa-cp prices the callee whole: copies made in the walk first left
 /// recchop -O3 with no clone (4 defines after the interprocedural step against
 /// the base's 12) and 6368 clocks against 6209.
