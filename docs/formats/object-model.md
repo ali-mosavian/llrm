@@ -58,6 +58,8 @@ Symbol   { name, binding: Public|Local, definition: Defined{section, offset}|Und
 - A section of role `Ir` is the module's IR for an `-flto` link, not part of the program. ELF writes it as
   `.llrm.lto`, which linkers leave out (`SHF_EXCLUDE`); OMF as `COMENT` records of class 0xD1
   (`crates/mc/llrm-omf/src/ir.rs`). COFF and Mach-O refuse it.
+- The readers (`llrm-elf` `read` and `archive`, `llrm-omf` `symbols` and `library`) give the link each file's
+  `symbols::Symbol`s; `llrm_lto::resolve` picks the definitions from them.
 - `image` holds zeros where a relocation patches; `spans` are the `[start, end)` ranges that hold data, the
   rest is zeros a format may leave unstored. A `Bss` image is zeros.
 - The addend is explicit. A writer places it in the field (OMF, ELF REL, COFF, Mach-O) or in the entry

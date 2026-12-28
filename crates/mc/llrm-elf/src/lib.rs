@@ -4,6 +4,7 @@
 //! [`Machine`]. `llrm-x86`'s `mc::elf32` and `mc::elf64` and `llrm-arm64`'s
 //! `mc::elf` are the machines.
 
+pub mod archive;
 pub mod read;
 
 use llrm_object::{

@@ -4,6 +4,7 @@
 pub mod assembler;
 pub mod named;
 pub mod own;
+pub mod symbols;
 pub mod table;
 
 /// Which debug format a [`Role::Debug`] section belongs to, so a writer needs

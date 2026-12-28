@@ -25,6 +25,8 @@ pub const EXTDEF: u8 = 0x8C;
 pub const PUBDEF: u8 = 0x90;
 pub const LINNUM: u8 = 0x94;
 pub const LNAMES: u8 = 0x96;
+/// LNAMES of the module's own, which the same indices count.
+pub const LLNAMES: u8 = 0xCA;
 pub const SEGDEF: u8 = 0x98;
 pub const GRPDEF: u8 = 0x9A;
 pub const FIXUPP: u8 = 0x9C;
@@ -172,7 +174,7 @@ pub fn _index(
 pub fn names(recs: &[Rc<Record>]) -> Vec<String> {
     let mut out = vec![String::new()];
     for r in recs {
-        if r.r#type & 0xFE == LNAMES {
+        if matches!(r.r#type & 0xFE, LNAMES | LLNAMES) {
             let mut i = 0;
             while i < r.body.len() {
                 let n = r.body[i] as usize;

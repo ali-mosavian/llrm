@@ -508,7 +508,9 @@ dependencies = [
 name = "llrm-lto"
 version = "0.1.0"
 dependencies = [
+ "llrm-analysis",
  "llrm-mir",
+ "llrm-object",
 ]
 
 [[package]]

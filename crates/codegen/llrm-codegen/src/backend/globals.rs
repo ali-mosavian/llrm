@@ -364,16 +364,7 @@ pub fn constructor_entries(
 /// The globals the linker keeps though nothing refers to them: those
 /// `llvm.used` names (`collectUsedGlobalVariables`).
 pub fn retained(module: &Module) -> BTreeSet<GlobalId> {
-    let mut out = BTreeSet::new();
-    for global in &module.globals {
-        if global.name.as_deref() == Some("llvm.used")
-            && let GlobalKind::Variable(variable) = &global.kind
-            && let Some(list) = variable.initializer
-        {
-            llrm_analysis::globalsaa::embedded(&module.context, list, &mut out);
-        }
-    }
-    out
+    llrm_analysis::globalsaa::held_by(module, &["llvm.used"])
 }
 
 /// Where each definition of `module` goes in an ELF object, by its symbol

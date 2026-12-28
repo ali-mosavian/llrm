@@ -258,6 +258,24 @@ pub fn embedded(
     }
 }
 
+/// The globals the lists `names` hold (`llvm.used`, `llvm.compiler.used`:
+/// `collectUsedGlobalVariables`).
+pub fn held_by(
+    module: &Module,
+    names: &[&str],
+) -> BTreeSet<GlobalId> {
+    let mut out = BTreeSet::new();
+    for global in &module.globals {
+        if global.name.as_deref().is_some_and(|name| names.contains(&name))
+            && let GlobalKind::Variable(variable) = &global.kind
+            && let Some(list) = variable.initializer
+        {
+            embedded(&module.context, list, &mut out);
+        }
+    }
+    out
+}
+
 /// The constants [`embedded_once`] has visited: a bit per interned id.
 #[derive(Default)]
 pub struct Visited(Vec<u64>);

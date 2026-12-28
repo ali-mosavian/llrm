@@ -3,7 +3,9 @@ name = "llrm-lto"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "Link-time optimization: the IR unit an object carries to the link"
+description = "Link-time optimization: the IR unit an object carries to the link, and symbol resolution"
 
 [dependencies]
+llrm-analysis = { workspace = true }
 llrm-mir = { workspace = true }
+llrm-object = { workspace = true }
