@@ -490,12 +490,11 @@ fn join_virt_regs(
     state: &mut State,
     cp: &CoalescerPair,
 ) -> JoinResult {
-    let (rhs_rc, lhs_rc) = (lis.interval_rc(cp.src_reg()), lis.interval_rc(cp.dst_reg()));
-    if state.is_high_cost(cp.dst_reg(), lhs_rc.valnos.len()) || state.is_high_cost(cp.src_reg(), rhs_rc.valnos.len()) {
+    let (rhs, lhs) = (lis.interval_rc(cp.src_reg()), lis.interval_rc(cp.dst_reg()));
+    if state.is_high_cost(cp.dst_reg(), lhs.valnos.len()) || state.is_high_cost(cp.src_reg(), rhs.valnos.len()) {
         return JoinResult::Rejected;
     }
-    let (mut lhs, mut rhs) = ((*lhs_rc).clone(), (*rhs_rc).clone());
-    let mut vals = JoinVals::new(lis, cp, std::mem::take(&mut lhs.range), std::mem::take(&mut rhs.range));
+    let mut vals = JoinVals::new(lis, cp, lhs, rhs);
     // First compute NewVNInfo and the simple value mappings. Conflicts found
     // here only reject this attempt; subsequent coalescing may still make the
     // same copy joinable, so keep it deferred.
@@ -518,21 +517,20 @@ fn join_virt_regs(
     let mut shrink_regs = Vec::new();
     vals.erase_instrs(0, &mut state.erased, &mut shrink_regs);
     vals.erase_instrs(1, &mut state.erased, &mut shrink_regs);
-    let lhs_assignments = vals.sides[0].assignments.clone();
-    let rhs_assignments = vals.sides[1].assignments.clone();
+    let lhs_assignments = std::mem::take(&mut vals.sides[0].assignments);
+    let rhs_assignments = std::mem::take(&mut vals.sides[1].assignments);
     let mut new_vn_info = std::mem::take(&mut vals.new_vn_info);
-    let (mut lhs_range, mut rhs_range) = vals.into_ranges();
+    let (mut lhs, mut rhs) = vals.into_intervals();
     while let Some(reg) = shrink_regs.pop() {
         lis.shrink_to_uses(reg);
     }
     // Join RHS into LHS.
-    lhs_range.join(&mut rhs_range, &lhs_assignments, &rhs_assignments, &mut new_vn_info);
+    lhs.range.join(&mut rhs.range, &lhs_assignments, &rhs_assignments, &mut new_vn_info);
     if !end_points.is_empty() {
         // Recompute the parts of the live range we had to remove because of
         // CR_Replace conflicts.
-        lis.extend_to_indices(&mut lhs_range, &end_points);
+        lis.extend_to_indices(&mut lhs.range, &end_points);
     }
-    lhs.range = lhs_range;
     lis.insert_interval(lhs);
     JoinResult::Joined
 }
@@ -1044,7 +1042,7 @@ fn remove_partial_redundancy(
     }
     let (a_reg, b_reg) = if cp.is_flipped() { (cp.dst_reg(), cp.src_reg()) } else { (cp.src_reg(), cp.dst_reg()) };
     let int_a = lis.interval_rc(a_reg);
-    let mut int_b = (*lis.interval_rc(b_reg)).clone();
+    let int_b = lis.interval_rc(b_reg);
     // A is defined by a phi at the entry of the block.
     let early = copy_idx.get_reg_slot(true);
     let Some(a_val) = int_a.get_vn_info_at(&early) else { return false };
@@ -1092,10 +1090,11 @@ fn remove_partial_redundancy(
     }
     // When the copy moves, its new block has a single successor, so the
     // block is hotter than it.
+    if copy_left.is_some_and(|left| lis.cfg.succs[left].len() > 1) {
+        return false;
+    }
+    let mut int_b = (*int_b).clone();
     if let Some(left) = copy_left {
-        if lis.cfg.succs[left].len() > 1 {
-            return false;
-        }
         // Where the new copy goes: before the first terminator, which must not
         // reference B (a new definition of B comes before it).
         let at = lis.block_insns(left).iter().find(|insn| env.is_terminator(insn)).map(|insn| insn.id());
