@@ -169,11 +169,13 @@ impl<'a> Prices<'a> {
         backward: bool,
         huge: bool,
     ) -> Cost {
-        let of = |costs: &OperationCosts| match length {
+        let of = |costs: &OperationCosts, unknown: i64| match length {
             Some(length) => copy_price(costs, length, backward),
-            None => string_copy(costs, UNKNOWN_TRIPS * cell, backward) + costs.copy_variable,
+            None => string_copy(costs, unknown, backward) + costs.copy_variable,
         };
-        Cost { bytes: if huge { self.bytes.huge_copy } else { of(&self.bytes) }, clocks: of(&self.clocks) }
+        // The string instruction is as many bytes whatever it copies.
+        let bytes = if huge { self.bytes.huge_copy } else { of(&self.bytes, 0) };
+        Cost { bytes, clocks: of(&self.clocks, UNKNOWN_TRIPS * cell) }
     }
 }
 /// What one trip of the loop through `blocks` costs, in `costs`' units. In

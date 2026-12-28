@@ -182,8 +182,8 @@ impl FunctionPass for LoopIdiom {
                 tti: tti.as_deref(),
             };
             let mut options = self.options;
-            options.force_memset_pattern_intrinsic |= outer.target().fills_by_pattern()
-                || !self.for_size && tti.as_deref().is_some_and(|tti| tti.fills_pattern_at_speed());
+            options.force_memset_pattern_intrinsic |=
+                outer.target().fills_by_pattern() || tti.as_deref().is_some_and(|tti| tti.fills_pattern_at_speed());
             let mut idiom = LoopIdiomRecognize::new(options, library);
             idiom.routines = self.routines.clone();
             idiom.for_size = self.for_size;

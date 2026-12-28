@@ -1208,42 +1208,20 @@ fn a_priced_fill_with_no_rate_is_taken_only_if_neither_metric_grows() {
     assert_eq!(after(2, false), 2, "fewer bytes and fewer clocks: both are fills");
 }
 
-/// A loop that holds only the memset its inner loop became was priced as a
-/// fill of nothing (no stores, no fills counted), so it always paid: matmul nib
-/// -O2 took 145 clocks of `rep stosd` over 136 of the loop it replaced. The
-/// memset is the one fill the loop makes.
+/// A nest whose inner loop became a memset is one memset, as the pin makes it,
+/// on a target that weighs its fills too: priced against 64 stored rows, m32
+/// fill_nest -O2 kept a loop of dword stores for a `memset` of 4096 (+177 B).
 #[test]
-fn the_memset_a_loop_promotes_is_priced_as_one_fill() {
-    let after = |fill_clocks: i64| {
-        let clocks = crate::profit::OperationCosts {
-            fill: fill_clocks,
-            fill_cell: 0,
-            store: 1,
-            store_immediate: 1,
-            add: 1,
-            branch: 3,
-            ..Default::default()
-        };
-        let bytes = crate::profit::OperationCosts {
-            fill: 8,
-            fill_cell: 0,
-            store: 2,
-            store_immediate: 2,
-            add: 4,
-            branch: 2,
-            ..Default::default()
-        };
-        let machine = crate::testing::Tuned { costs: clocks, sizes: bytes, price_fills: true, ..Default::default() };
-        let mut module = parsed(&format!("{DOS}{ZEROED_NEST}"));
-        let mut manager = llrm_mir::passes::PassManager::default();
-        manager.add(LoopIdiom::new());
-        manager.add(AfterDeletion { deletion: crate::loopdeletion::LoopDeletion, idiom: LoopIdiom::new() });
-        manager.run_module(&mut module, std::rc::Rc::new(machine)).unwrap();
-        printed(&module)
-    };
-    assert!(after(1).contains("i8 0, i16 128"), "a cheap fill merges the nest");
-    let dear = after(200);
-    assert!(!dear.contains("i8 0, i16 128"), "a fill dearer than its loop stays out\n{dear}");
+fn a_nest_of_one_fill_is_one_memset_however_dear() {
+    let clocks = crate::profit::OperationCosts { fill: 200, store: 1, store_immediate: 1, ..Default::default() };
+    let machine = crate::testing::Tuned { costs: clocks, price_fills: true, ..Default::default() };
+    let mut module = parsed(&format!("{DOS}{ZEROED_NEST}"));
+    let mut manager = llrm_mir::passes::PassManager::default();
+    manager.add(LoopIdiom::new());
+    manager.add(AfterDeletion { deletion: crate::loopdeletion::LoopDeletion, idiom: LoopIdiom::new() });
+    manager.run_module(&mut module, std::rc::Rc::new(machine)).unwrap();
+    let after = printed(&module);
+    assert!(after.contains("i8 0, i16 128"), "{after}");
 }
 
 /// matmul nib -O2: the row-zeroing nest priced its trip at two branches (a
@@ -1253,9 +1231,12 @@ fn the_memset_a_loop_promotes_is_priced_as_one_fill() {
 /// free in a trip.
 #[test]
 fn a_loop_trip_is_priced_at_its_conditional_branch_only() {
-    let merges = |fill_clocks: i64| {
+    let jumped = TWO_BYTE_ARRAYS
+        .replace("  %next = add", "  br label %step\n\nstep:\n  %next = add")
+        .replace("%next, %b1", "%next, %step");
+    let fills = |fill: i64| {
         let clocks = crate::profit::OperationCosts {
-            fill: fill_clocks,
+            fill,
             fill_cell: 0,
             store: 1,
             store_immediate: 1,
@@ -1263,27 +1244,13 @@ fn a_loop_trip_is_priced_at_its_conditional_branch_only() {
             branch: 3,
             ..Default::default()
         };
-        let bytes = crate::profit::OperationCosts {
-            fill: 8,
-            fill_cell: 0,
-            store: 2,
-            store_immediate: 2,
-            add: 4,
-            branch: 2,
-            ..Default::default()
-        };
-        let machine = crate::testing::Tuned { costs: clocks, sizes: bytes, price_fills: true, ..Default::default() };
-        let mut module = parsed(&format!("{DOS}{ZEROED_NEST}"));
-        let mut manager = llrm_mir::passes::PassManager::default();
-        manager.add(LoopIdiom::new());
-        manager.add(AfterDeletion { deletion: crate::loopdeletion::LoopDeletion, idiom: LoopIdiom::new() });
-        manager.run_module(&mut module, std::rc::Rc::new(machine)).unwrap();
-        printed(&module).contains("i8 0, i16 128")
+        let machine = Tuned { costs: clocks, price_fills: true, rep_fills: true, ..Tuned::default() };
+        let sizes = crate::profit::OperationCosts { fill: 1, store: 2, store_immediate: 2, ..Default::default() };
+        made(&idioms(&mut parsed(&format!("{DOS}{jumped}")), false, std::rc::Rc::new(Tuned { sizes, ..machine })))
     };
-    // The loop is 8 trips of 13 clocks (the branch 3, the step 1, the row's
-    // memset and its address).
-    assert!(merges(60), "a fill under the loop's clocks is taken");
-    assert!(!merges(120), "a fill over the loop's clocks is not: the loop ran 104");
+    // The loop is 8 trips of 6 clocks: the branch 3, the step 1, two stores.
+    assert_eq!(fills(24), 2, "two fills of the loop's 48 clocks are taken");
+    assert_eq!(fills(25), 0, "two of 50 are not");
 }
 
 /// A loop of a known count that zeroes one array and numbers another.
@@ -1416,12 +1383,32 @@ fn a_fill_beside_a_computed_store_pays_by_its_trips() {
 /// goes, and the counter with it. Refused by its price, 5 of 244 programs grew.
 #[test]
 fn a_loop_that_is_only_a_fill_is_one_under_size() {
-    let body = "  %p = getelementptr inbounds [64 x i16], ptr @buf, i16 0, i16 %i\n  store i16 0, ptr %p\n";
-    for bound in ["3", "40", "%n"] {
-        let mut module = parsed(&format!("{DOS}{}", looped("i16", bound, body, "0")));
+    for (bound, value) in ["3", "40", "%n"].into_iter().flat_map(|bound| [(bound, 0), (bound, 7)]) {
+        let body =
+            format!("  %p = getelementptr inbounds [64 x i16], ptr @buf, i16 0, i16 %i\n  store i16 {value}, ptr %p\n");
+        let mut module = parsed(&format!("{DOS}{}", looped("i16", bound, &body, "0")));
         let after = idioms(&mut module, true, std::rc::Rc::new(llrm_x86_m16::Dos::default()));
-        assert_eq!(made(&after), 1, "{bound} trips\n{after}");
+        assert_eq!(made(&after), 1, "{bound} trips of {value}\n{after}");
     }
+}
+
+/// The word fill isel makes itself at speed is one at -Os too: left a loop, m32
+/// scroll -Os kept a blanked row that a later copy overwrites (+32 B).
+#[test]
+fn a_pattern_isel_fills_at_speed_is_filled_under_size() {
+    let body = "  %p = getelementptr inbounds [64 x i16], ptr @buf, i16 0, i16 %i\n  store i16 1824, ptr %p\n";
+    let mut module = parsed(&format!("{DOS}{}", looped("i16", "40", body, "0")));
+    let after = idioms(&mut module, true, std::rc::Rc::new(Tuned { fills_pattern_at_speed: true, ..Tuned::default() }));
+    assert!(after.contains("call void @llvm.experimental.memset.pattern"), "{after}");
+}
+
+/// A string copy is as many bytes whatever it copies: counted by the cell, z80
+/// -Os kept six copy loops of a run-time length (idioms.c +202 B).
+#[test]
+fn a_string_copys_bytes_do_not_grow_with_its_length() {
+    let text = format!("{DOS}{}", copying(&cells("@b", "@a", "0"), false));
+    // z80's table: one unit an operation, a cell too.
+    assert_eq!(made(&idioms(&mut parsed(&text), true, std::rc::Rc::new(Tuned::default()))), 1);
 }
 
 /// A copy of a run-time length is `rep movs` with its count and odd bytes at

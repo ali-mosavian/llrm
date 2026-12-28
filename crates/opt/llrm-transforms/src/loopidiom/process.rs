@@ -362,8 +362,9 @@ impl LoopIdiomRecognize {
     /// stores are one fill is made one here too. Priced ([`super::price`]) are
     /// a loop of several fills, where the target weighs them (lru.c at -Os:
     /// five fills, 33 bytes over their loop); a fill beside a computed store,
-    /// which keeps the loop; a pattern, which the pin leaves a loop; and a
-    /// huge pointer, whose fill is a routine laid down at the site.
+    /// which keeps the loop; at speed a pattern, which the pin leaves a loop;
+    /// and at -Os a huge pointer, whose fill is a routine laid down at the
+    /// site.
     fn fill_pays(
         &self,
         run: &mut Run,
@@ -383,11 +384,10 @@ impl LoopIdiomRecognize {
         }
         let huge = run.env.layout.carries(pointer_space(run.context, run.function, args.dest_ptr));
         let pattern = is_bytewise_value(&cx.query(Some(args.the_store)), args.stored_val).is_none();
-        let pins = !(huge && self.for_size) && !(pattern && !self.has_memset_pattern) && stores.kept == 0;
-        // A memset the loop makes is a fill already: moved out of the loop it
-        // adds no bytes, and at speed it is weighed against its trips.
-        let always = if args.is_loop_memset { self.for_size } else { stores.count == 1 };
-        if pins && (always || !run.prices.weighs()) {
+        let ours = if self.for_size { huge } else { pattern && !self.has_memset_pattern };
+        // A memset the loop makes, moved out of it, adds no bytes.
+        let alone = stores.count == 1 || (args.is_loop_memset && self.for_size);
+        if !ours && stores.kept == 0 && (alone || !run.prices.weighs()) {
             return true;
         }
         let (priced, times) = parent.filter(|_| stores.kept == 0).unwrap_or((blocks, 1));
