@@ -172,10 +172,10 @@ mod match_rotate;
 pub mod narrow_divrem;
 pub mod opcodes;
 pub mod poison;
-mod power_of_two;
 #[cfg(test)]
 #[path = "../../../../target/llrm-x86-backend/src/postprocess.rs"]
 pub mod postprocess;
+mod power_of_two;
 #[cfg(test)]
 #[path = "../../../../target/llrm-x86-backend/src/preprocess.rs"]
 pub mod preprocess;
