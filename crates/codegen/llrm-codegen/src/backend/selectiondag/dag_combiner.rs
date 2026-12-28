@@ -302,9 +302,10 @@ pub trait CombineHooks {
 
     /// `TargetLowering::isLegalAddressingMode` of a base register and `offset`
     /// for an access of `bytes`: what
-    /// `reassociationCanBreakAddressingModePattern` asks. DEVIATE SD210:
-    /// the default is x86's, a signed 32-bit displacement; a target with
-    /// another reach states it. Exit 2026-12-10.
+    /// `reassociationCanBreakAddressingModePattern` asks. DEVIATE SD210 (owner
+    /// w9, exit 2027-01-31): the default is x86's, a signed 32-bit
+    /// displacement (`X86::isOffsetSuitableForCodeModel`, small model), not
+    /// the base class's 16 bits; a target with another reach states it.
     fn is_legal_address_offset(
         &self,
         offset: i128,
@@ -3759,8 +3760,8 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
             {
                 let sum = self.dag.get_node(ISD::Add, vt, &[n1, self.dag.operand(n0, 1)]);
                 // Both adds `nuw` keep the regrouped one so (`reassociateOps`'s
-                // `NewFlags`); DEVIATE: only where `global_addresses_constant`
-                // is set, until x86 is judged.
+                // `NewFlags`); only where `global_addresses_constant` is set
+                // (SD210-GLOBALS).
                 let nuw = |dag: &SelectionDAG, v: SDValue| dag.node(v).flags.has(SDNodeFlags::NO_UNSIGNED_WRAP);
                 let keep = self.dag.config().global_addresses_constant
                     && nuw(self.dag, n0)
@@ -4469,7 +4470,7 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
     /// `PromoteIntBinOp`, `PromoteIntShiftOp` and `PromoteExtend`: an operation
     /// the target wants in a wider type is done there, and truncated.
     ///
-    /// DEVIATE SD211-VOLATILE (owner sdag-b, exit 2027-01-31): a volatile load
+    /// DEVIATE SD211-VOLATILE (owner w9, exit 2027-01-31): a volatile load
     /// is any-extended rather than widened.
     fn promote_int_op(
         &mut self,

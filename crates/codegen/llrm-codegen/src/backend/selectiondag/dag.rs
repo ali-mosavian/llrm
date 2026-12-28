@@ -282,8 +282,9 @@ pub struct DagConfig {
     pub offset_folding: bool,
     /// `isConstantIntBuildVectorOrConstantInt` counts a global address whose
     /// offset folds as a constant: it goes to the right of a commutative node
-    /// and reassociation moves it outermost. DEVIATE: off by default so x86's
-    /// rows stay as they are until the judge has seen them. Exit: x86 judged.
+    /// and reassociation moves it outermost. DEVIATE SD210-GLOBALS (owner w9,
+    /// exit 2027-01-31): off by default so x86's rows stay as they are until
+    /// the judge has seen them.
     pub global_addresses_constant: bool,
     /// Every symbol is `dso_local`, as clang marks them under `-fno-pic`: an
     /// `extern` symbol's offset then folds too. The pin takes the flag from
@@ -2027,6 +2028,15 @@ impl SelectionDAG {
         );
         self.volatile_accesses.insert(swap.node);
         swap
+    }
+
+    /// `SDNode::hasUniqueMemOperand` of a memory node: a `MemSDNode` is built
+    /// with one memory operand, as every node carrying a `MemInfo` here is.
+    pub fn has_unique_mem_operand(
+        &self,
+        node: u32,
+    ) -> bool {
+        matches!(self.nodes[node as usize].data, NodeData::Mem(_))
     }
 
     /// `getAtomic` of an `ATOMIC_LOAD_*` read-modify-write: the old value at
