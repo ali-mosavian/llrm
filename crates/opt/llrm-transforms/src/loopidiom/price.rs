@@ -28,6 +28,7 @@ use llrm_mir::memory::Callees;
 use llrm_mir::module::{BlockId, Function, InstId};
 use llrm_mir::opcode::Opcode;
 use llrm_mir::target::OperationCosts;
+use llrm_mir::types::Type;
 
 use crate::lcssa::operations;
 use crate::profit::{self, UNKNOWN_TRIPS};
@@ -140,25 +141,14 @@ impl<'a> Prices<'a> {
         let trips = trips.unwrap_or(UNKNOWN_TRIPS);
         let bytes = trip_cost(context, layout, function, self.callees, blocks.iter(), &self.bytes, true);
         let clocks = trip_clocks(context, layout, function, self.callees, blocks.iter(), &self.clocks);
-        let dwords = blocks
-            .iter()
-            .flat_map(|&block| operations(function, block))
-            .map(
-                |inst| {
-                    let one = function.instruction(inst);
-                    let ty = match one.opcode {
-                        Opcode::Load { .. } => one.result.map(|value| function.value(value).ty),
-                        Opcode::Store { .. } => function.operand_type(context, one.operands[0]),
-                        _ => None,
-                    };
-                    ty.map_or(0, |ty| prefixed_dwords(layout, layout.store_size(&context.types, ty) as i64))
-                },
-            );
-        let dwords = dwords.sum::<i64>();
+        let widened = |costs: &OperationCosts| {
+            let work = blocks.iter().flat_map(|&block| operations(function, block));
+            work.map(|inst| widening(context, layout, function, inst, costs)).sum::<i64>()
+        };
         // The counter is set once.
         Cost {
-            bytes: self.bytes.r#move + bytes + dwords * self.bytes.prefix,
-            clocks: self.clocks.r#move + trips * (clocks + dwords * self.clocks.prefix),
+            bytes: self.bytes.r#move + bytes + widened(&self.bytes),
+            clocks: self.clocks.r#move + trips * (clocks + widened(&self.clocks)),
         }
     }
 
@@ -220,6 +210,28 @@ impl<'a> Prices<'a> {
         let bytes = if huge { self.bytes.huge_copy } else { of(&self.bytes, 0) };
         Cost { bytes, clocks: of(&self.clocks, UNKNOWN_TRIPS * cell) }
     }
+}
+
+/// What an integer load or store costs over the one access `profit` prices: one
+/// more for each native integer past the first, and its dwords' prefixes.
+fn widening(
+    context: &Context,
+    layout: &DataLayout,
+    function: &Function,
+    inst: InstId,
+    costs: &OperationCosts,
+) -> i64 {
+    let one = function.instruction(inst);
+    let (ty, access) = match one.opcode {
+        Opcode::Load { .. } => (one.result.map(|value| function.value(value).ty), costs.load),
+        Opcode::Store { .. } => (function.operand_type(context, one.operands[0]), costs.store),
+        _ => return 0,
+    };
+    let Some(Type::Int(bits)) = ty.map(|ty| context.types.get(ty)) else { return 0 };
+    let native = layout.largest_legal_integer();
+    // A table in words (`native_bits`) counts them itself.
+    let more = if costs.native_bits > 0 || native == 0 { 0 } else { bits.div_ceil(native).max(1) - 1 };
+    i64::from(more) * access + prefixed_dwords(layout, i64::from(*bits / 8)) * costs.prefix
 }
 
 /// The dwords of `bytes` whose access carries the operand-size prefix: all

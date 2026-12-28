@@ -2,7 +2,7 @@
 
 use llrm_mir::target::{Machine, OperationCosts};
 
-use super::{Cost, InlineFills, Judge};
+use super::{Cost, InlineFills, Judge, Prices};
 
 const LOOPED: Cost = Cost { bytes: 24, clocks: 500 };
 
@@ -83,4 +83,27 @@ fn a_copy_of_a_few_words_is_loads_and_stores() {
     let (clocks, size) = (dos.costs(), dos.size_costs());
     assert_eq!(super::copy_price(&size, 14, false), 4 * (size.load + size.store));
     assert!(super::copy_price(&clocks, 80, true) >= super::copy_price(&clocks, 80, false));
+}
+
+/// A dword stored by a trip was one store whatever stores it: z80 -O2 kept a
+/// loop over a word and a dword array for its two `ldir` (pattern_fill.c +17
+/// B), and m16's prefix was charged to the fill alone.
+#[test]
+fn a_trips_wide_store_is_priced_in_the_targets_own_stores() {
+    let costs = OperationCosts { store: 10, prefix: 1, ..Default::default() };
+    let trip = |pointer: u32, native: &str| {
+        let text = format!(
+            "target datalayout = \"e-p:{pointer}:{pointer}-{native}\"\n\ndefine void @f(ptr %p) {{\nb0:\n  \
+             store i32 0, ptr %p\n  ret void\n}}\n"
+        );
+        let mut module = crate::testing::parsed(&text);
+        let function = crate::testing::f(&mut module).clone();
+        let layout =
+            llrm_mir::datalayout::DataLayout::parse(module.datalayout.as_deref().expect("one")).expect("parses");
+        let prices =
+            Prices { bytes: costs.clone(), clocks: costs.clone(), callees: &Default::default(), judge: Judge::Bytes };
+        prices.looped(&module.context, &layout, &function, &function.layout()[..1], Some(1)).bytes
+    };
+    let flat = trip(32, "n8:16:32");
+    assert_eq!((trip(16, "n8:16") - flat, trip(16, "n8:16:32") - flat), (11, 1), "a store and a prefix; a prefix");
 }
