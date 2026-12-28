@@ -1511,6 +1511,52 @@ fn two_selects_on_one_carry_compare_are_right() {
     }
 }
 
+/// The selects in a row on one condition, or its opposite, are one branch over
+/// one block: each had its own, and a compare that sets N or Z was made again
+/// for each (ssub_sat_i64_loop: `cpx #0; bpl` four times). The third select
+/// reads the first one's result, which is not made before the join.
+#[test]
+fn selects_in_a_row_on_one_condition_share_its_branch() {
+    for (name, test, picks) in [
+        ("sign", "icmp slt i8 %s, 0", (|s| (s as i8) < 0) as fn(u8) -> bool),
+        ("carry", "icmp ult i8 %s, 9", |s| s < 9),
+        ("zero", "icmp eq i8 %s, 9", |s| s == 9),
+    ] {
+        let ir = format!(
+            "define i16 @{name}(i8 %s, i16 %a, i16 %b) {{
+  %t = {test}
+  %x = select i1 %t, i16 %a, i16 %b
+  %y = select i1 %t, i16 %b, i16 7
+  %z = select i1 %t, i16 3, i16 %x
+  %p = sub i16 %x, %y
+  %r = xor i16 %p, %z
+  ret i16 %r
+}}"
+        );
+        let text = compile(&ir, name);
+        let branches = |line: &&str| line.trim_start().starts_with('b') && line.contains(&format!("{name}_cm"));
+        assert_eq!(text.lines().filter(branches).count(), 1, "{text}");
+        for s in [0u8, 8, 9, 10, 127, 128, 255] {
+            let (a, b) = (0x1234u16, 0x0ff9u16);
+            let (x, y) = if picks(s) { (a, b) } else { (b, 7) };
+            let z = if picks(s) { 3 } else { x };
+            let want = x.wrapping_sub(y) ^ z;
+            let setup = args(&[Arg::Byte(format!("#{s}")), w16(a), w16(b)]);
+            for (half, take) in [(want as u8, ""), ((want >> 8) as u8, "  txa\n")] {
+                assert_eq!(
+                    common::run_with(
+                        &format!("alloc-{name}-{s}-{}", take.len()),
+                        &format!("{setup}  jsr {name}\n{take}"),
+                        &text
+                    ),
+                    half.into(),
+                    "{name}({s})\n{text}"
+                );
+            }
+        }
+    }
+}
+
 /// Sibling: a select on a zero flag is not shared (its loads set the zero flag,
 /// so a second select would read the wrong one); both selects still pick by the
 /// one compare.

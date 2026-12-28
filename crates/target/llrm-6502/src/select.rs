@@ -245,32 +245,60 @@ fn function_text_uncached(
     selection: &Selection,
 ) -> Result<String, String> {
     TEXT_COMPILES.with(|count| count.set(count.get() + 1));
+    let (text, joined) = function_text_commuted(module, name, selection, true)?;
+    if !joined {
+        return Ok(text);
+    }
+    // the selects of a diamond keep all their values at once: where that costs
+    // more copies than the branches it spares, each has its own
+    let (apart, _) = function_text_commuted(module, name, selection, false)?;
+    Ok(smaller_text(selection.cpu, text, apart))
+}
+
+/// `text`, or `other` where that is smaller, or as small and faster.
+fn smaller_text(
+    cpu: Cpu,
+    text: String,
+    other: String,
+) -> String {
+    let size = |text: &str| crate::timing::estimate(cpu, text).map(|e| (e.bytes, e.cycles));
+    match (size(&text), size(&other)) {
+        (Ok(kept), Ok(tried)) if tried < kept => other,
+        _ => text,
+    }
+}
+
+/// The function with the allocator's commutes as they serve it best, and
+/// whether a branch decides more than one select (`join`: it may).
+fn function_text_commuted(
+    module: &Module,
+    name: &str,
+    selection: &Selection,
+    join: bool,
+) -> Result<(String, bool), String> {
     alloc::forget_wide_commuted();
-    let text = function_text_once(module, name, selection)?;
+    let (text, joined) = function_text_once(module, name, selection, join)?;
     // the allocator's wider commute guesses it spares a copy; where it took
     // a choice the narrow rule would not, the function is also allocated
     // without it and the smaller kept
     if !alloc::wide_commuted() {
-        return Ok(text);
+        return Ok((text, joined));
     }
     // its layout, sink and shared compares were chosen with the wide choice;
     // the narrow one is priced at the same
     let kept = alloc::kept_variant();
-    let apart =
-        alloc::with_wide_commute(false, || alloc::with_variant(kept, || function_text_once(module, name, selection)))?;
-    let cpu = selection.cpu;
-    let size = |text: &str| crate::timing::estimate(cpu, text).map(|e| (e.bytes, e.cycles));
-    Ok(match (size(&text), size(&apart)) {
-        (Ok(with), Ok(without)) if without < with => apart,
-        _ => text,
-    })
+    let (apart, _) = alloc::with_wide_commute(false, || {
+        alloc::with_variant(kept, || function_text_once(module, name, selection, join))
+    })?;
+    Ok((smaller_text(selection.cpu, text, apart), joined))
 }
 
 fn function_text_once(
     module: &Module,
     name: &str,
     selection: &Selection,
-) -> Result<String, String> {
+    join: bool,
+) -> Result<(String, bool), String> {
     // a call through a pointer no `!callees` bounds may come back into this
     // function
     let recursive = module
@@ -281,7 +309,8 @@ fn function_text_once(
                 graph.recursive(id) || graph.calls_unknown(id)
             },
         );
-    let (items, _, places) = function_items_with_places(module, name, selection)?;
+    let (items, _, places) = items_before_selects(module, name, selection)?;
+    let (items, joined) = expand_selects(name, items, join);
     let (mut function, labels) =
         alloc::build_with_places(name, &items, places).map_err(|why| format!("{name}: {}", why.0))?;
     let defined = module.named(name).and_then(|id| module.global(id).function());
@@ -318,7 +347,7 @@ fn function_text_once(
     if let Some(plain) = plain {
         PLAINS.with(|plains| plains.borrow_mut().insert(body.clone(), wrap(&plain)));
     }
-    Ok(body)
+    Ok((body, joined))
 }
 
 /// Each of `pieces` as the allocator wrote it without the transfer of known
@@ -612,7 +641,20 @@ pub fn function_items_with_places(
     module: &Module,
     name: &str,
     selection: &Selection,
-) -> Result<(Vec<Item>, (Vec<String>, Vec<String>), Vec<llrm_codegen::model::lir::SrcLoc>), String> {
+) -> Result<PlacedItems, String> {
+    let (items, cells, places) = items_before_selects(module, name, selection)?;
+    Ok((expand_selects(name, items, true).0, cells, places))
+}
+
+/// The items of a function, the byte and word cells it made, and its places.
+type PlacedItems = (Vec<Item>, (Vec<String>, Vec<String>), Vec<llrm_codegen::model::lir::SrcLoc>);
+
+/// [`function_items_with_places`] with every select still one instruction.
+fn items_before_selects(
+    module: &Module,
+    name: &str,
+    selection: &Selection,
+) -> Result<PlacedItems, String> {
     let mut places: Vec<llrm_codegen::model::lir::SrcLoc> = Vec::new();
     let mut number_of: HashMap<llrm_codegen::model::lir::SrcLoc, u32> = HashMap::default();
     let blocks = &selection.blocks;
@@ -750,14 +792,14 @@ pub fn function_items_with_places(
         }
     }
     body.extend(edges);
-    Ok((expand_selects(name, body), (cells.bytes, cells.words), places))
+    Ok((body, (cells.bytes, cells.words), places))
 }
 
-/// `EmitInstrWithCustomInserter` for `SELECT_CC`: every `SETCC8`, `CMOV8` and
-/// `CMOV16` becomes a head that branches over a block holding the true arm's
-/// move, so the blocks are real ones for everything after selection (the pin
-/// splits the machine block at the pseudo into head, true and join blocks and
-/// makes a phi of the two values,
+/// `EmitInstrWithCustomInserter` for `SELECT_CC`: every run of `SETCC8`,
+/// `CMOV8` and `CMOV16` on one condition (`Diamond`) becomes a head that
+/// branches over a block holding the true arms' moves, so the blocks are real
+/// ones for everything after selection (the pin splits the machine block at the
+/// pseudo into head, true and join blocks and makes a phi of the two values,
 /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Target/X86/X86ISelLowering.cpp#L38957>).
 ///
 /// The result is a cell of its own written on both edges, as the phi's copies
@@ -793,69 +835,198 @@ pub fn function_items_with_places(
 /// (`timing`), and a block made here is as deep as the block it was cut from.
 /// Reason: the depth table is the IR's. Exit: a depth table of the machine
 /// blocks.
+///
+/// Also whether a branch decides more than one select. With `join` unset each
+/// select has its own; DEVIATE 6502-SELECT-4 (owner 6502, exit 2027-03-13):
+/// the pin always joins them, here the function is written both ways and the
+/// smaller kept (`function_text_uncached`). Measured 2026-12-28 without the
+/// choice: `__adddf3` -Os +27 B and the 47 B of `__csave_ax` it then links.
+/// Exit: the joined form no larger there.
 fn expand_selects(
     name: &str,
     items: Vec<Item>,
-) -> Vec<Item> {
-    const BRANCHES: [u16; 6] = [op::BEQ, op::BNE, op::BCC, op::BCS, op::BMI, op::BPL];
+    join: bool,
+) -> (Vec<Item>, bool) {
     let sunk = sole_use_constants(&items);
     let mut out = Vec::with_capacity(items.len());
-    let mut made = 0;
+    let (mut diamonds, mut joined) = (0, false);
+    // the flags the next select reads, where they were saved, and the diamond
+    // under construction with what follows its last select
+    let mut flags: Option<Operand> = None;
+    let mut open: Option<Diamond> = None;
+    let mut held: Vec<Item> = Vec::new();
     for (at, item) in items.into_iter().enumerate() {
-        let Item::Inst(inst) = &item else {
-            out.push(item);
-            continue;
-        };
         if sunk.defs.contains(&at) {
             continue;
         }
-        // (result, first value, second value, the condition under which the
-        // second is taken, move)
-        let o = &inst.operands;
-        // the result is made in a cell of its own and copied to the select's
-        // result after the join, as the pin's phi result is a fresh register
-        // that the allocator may or may not join with where it goes
-        let fresh = |prefix: &str| Operand::Reg(format!("{prefix}_sel{}_{name}", made + 1));
-        let (moves, code, copied) = match (inst.opcode, o.as_slice()) {
-            (op::SETCC8, [d, Operand::Imm(code), ..]) => {
-                let s = fresh("v");
-                let load = |value| MInst::new(op::LDI8, vec![s.clone(), Operand::Imm(value)]);
-                ((load(1), load(0)), *code, copy(8, d.clone(), s))
-            }
-            (op::CMOV8, [d, f, t, Operand::Imm(code), ..]) => {
-                let s = fresh("v");
-                let arm = |v: &Operand| sunk.value(at, v, &s, op::LDI8, 8);
-                ((arm(f), arm(t)), *code ^ 1, copy(8, d.clone(), s.clone()))
-            }
-            (op::CMOV16, [d, f, t, Operand::Imm(code), ..]) => {
-                let s = fresh("w");
-                let arm = |v: &Operand| sunk.value(at, v, &s, op::LDI16, 16);
-                ((arm(f), arm(t)), *code ^ 1, copy(16, d.clone(), s.clone()))
-            }
-            _ => {
-                out.push(item);
-                continue;
-            }
+        let loaded = match &item {
+            Item::Inst(inst) if inst.opcode == spill::LOAD_FLAGS => inst.operands.first().cloned(),
+            _ => None,
         };
-        made += 1;
-        let (join, arm) = (format!("{name}_cm{made}"), format!("{name}_cm{made}t"));
-        let place = |mut m: MInst| {
-            m.origin = inst.origin;
-            Item::Inst(m)
+        let code = match &item {
+            Item::Inst(inst) => branch_over_arm(inst),
+            _ => None,
         };
-        // the head's move runs after the compare where the branch reads only C
-        // (`BCC`, `BCS`): a load or a transfer sets N and Z, not C
-        if matches!(BRANCHES[code as usize], op::BCC | op::BCS) {
-            out.push(place(MInst::new(spill::COMPARE, vec![Operand::Imm(i64::from(code))])));
+        let stays = open
+            .as_ref()
+            .is_some_and(
+                |diamond| match code {
+                    Some(code) => join && flags == diamond.flags && diamond.decides(code),
+                    None => loaded.is_some() && loaded == diamond.flags,
+                },
+            );
+        if !stays && let Some(diamond) = open.take() {
+            diamond.close(&mut out);
+            out.append(&mut held);
         }
-        out.push(place(moves.0));
-        out.push(place(MInst::new(BRANCHES[code as usize], vec![Operand::Label(join.clone())])));
-        out.push(Item::Label(arm));
-        out.push(place(moves.1));
-        out.push(Item::Label(join));
-        out.push(place(copied));
+        if loaded.is_some() {
+            flags = loaded;
+        }
+        let (Some(code), Item::Inst(select)) = (code, &item) else {
+            if open.is_some() {
+                held.push(item)
+            } else {
+                out.push(item)
+            }
+            continue;
+        };
+        joined |= open.is_some();
+        // the diamond's compare is this select's
+        held.clear();
+        let diamond = open.get_or_insert_with(|| {
+            diamonds += 1;
+            Diamond { label: format!("{name}_cm{diamonds}"), code, flags: flags.clone(), selects: Vec::new() }
+        });
+        diamond.add(select, code, &sunk, at);
     }
-    out
+    if let Some(diamond) = open {
+        diamond.close(&mut out);
+        out.append(&mut held);
+    }
+    (out, joined)
+}
+
+/// The condition code of the branch over a select's true arm; `None` for any
+/// other instruction. A `SETCC8` is the select of 0 over 1 on its opposite.
+fn branch_over_arm(inst: &MInst) -> Option<i64> {
+    match (inst.opcode, inst.operands.as_slice()) {
+        (op::SETCC8, [_, Operand::Imm(code), ..]) => Some(*code),
+        (op::CMOV8 | op::CMOV16, [_, _, _, Operand::Imm(code), ..]) => Some(opposite(*code)),
+        _ => None,
+    }
+}
+
+/// `X86::GetOppositeBranchCondition` on the codes of the selects: they are
+/// numbered in pairs.
+fn opposite(code: i64) -> i64 {
+    code ^ 1
+}
+
+/// The selects in a row that one branch decides: all on one condition or its
+/// opposite (`X86TargetLowering::EmitLoweredSelect`, case 1,
+/// <https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/Target/X86/X86ISelLowering.cpp#L37588>).
+struct Diamond {
+    label: String,
+    /// The condition code of the branch over the arm.
+    code: i64,
+    /// Where the flags it reads were saved: another select's load of them is a
+    /// read of the same compare.
+    flags: Option<Operand>,
+    selects: Vec<Choice>,
+}
+
+/// One select of a diamond.
+struct Choice {
+    /// The moves into `cell`: before the branch, and in the block it skips.
+    head: MInst,
+    arm: MInst,
+    /// The copy of `cell` to `result`, after the join.
+    joined: MInst,
+    cell: String,
+    result: Operand,
+}
+
+impl Diamond {
+    fn decides(
+        &self,
+        code: i64,
+    ) -> bool {
+        code == self.code || code == opposite(self.code)
+    }
+
+    /// Adds `select`, item `at`, whose branch has condition `code`.
+    fn add(
+        &mut self,
+        select: &MInst,
+        code: i64,
+        sunk: &SoleUse,
+        at: usize,
+    ) {
+        let (prefix, load, bits) = if select.opcode == op::CMOV16 { ("w", op::LDI16, 16) } else { ("v", op::LDI8, 8) };
+        // the cell is named for its diamond and its place there
+        let cell = format!("{prefix}_sel{}_{}", self.selects.len() + 1, self.label);
+        let (result, made) = (select.operands[0].clone(), Operand::Reg(cell.clone()));
+        let (mut head, mut arm) = if select.opcode == op::SETCC8 {
+            let constant = |value| MInst::new(load, vec![made.clone(), Operand::Imm(value)]);
+            (constant(1), constant(0))
+        } else {
+            let from = |value: &Operand| sunk.value(at, value, &made, load, bits, |value| self.on_an_edge(value));
+            (from(&select.operands[1]), from(&select.operands[2]))
+        };
+        if code != self.code {
+            std::mem::swap(&mut head, &mut arm);
+        }
+        let mut joined = copy(bits, result.clone(), made);
+        for inst in [&mut head, &mut arm, &mut joined] {
+            inst.origin = select.origin;
+        }
+        self.selects.push(Choice { head, arm, joined, cell, result });
+    }
+
+    /// `value` as an arm reads it: the result of an earlier select of the
+    /// diamond is not made before the join, its cell is
+    /// (`createPHIsForCMOVsInSinkBB`'s `RegRewriteTable`).
+    fn on_an_edge(
+        &self,
+        value: &Operand,
+    ) -> Operand {
+        let Operand::Reg(name) = value else { return value.clone() };
+        let (whole, half) = name.strip_suffix("+1").map_or((name.as_str(), ""), |whole| (whole, "+1"));
+        self.selects
+            .iter()
+            .rev()
+            .find(|earlier| matches!(&earlier.result, Operand::Reg(result) if result == whole))
+            .map_or_else(|| value.clone(), |earlier| Operand::Reg(format!("{}{half}", earlier.cell)))
+    }
+
+    fn close(
+        self,
+        out: &mut Vec<Item>,
+    ) {
+        const BRANCHES: [u16; 6] = [op::BEQ, op::BNE, op::BCC, op::BCS, op::BMI, op::BPL];
+        let (branch, join, arm) = (BRANCHES[self.code as usize], self.label.clone(), format!("{}t", self.label));
+        let origin = self.selects[0].head.origin;
+        let place = |mut inst: MInst| {
+            inst.origin = origin;
+            Item::Inst(inst)
+        };
+        // the head's moves run after the compare where the branch reads only C
+        // (`BCC`, `BCS`): a load or a transfer sets N and Z, not C
+        if matches!(branch, op::BCC | op::BCS) {
+            out.push(place(MInst::new(spill::COMPARE, vec![Operand::Imm(self.code)])));
+        }
+        let (mut arms, mut joins) = (Vec::new(), Vec::new());
+        for select in self.selects {
+            out.push(Item::Inst(select.head));
+            arms.push(Item::Inst(select.arm));
+            joins.push(Item::Inst(select.joined));
+        }
+        out.push(place(MInst::new(branch, vec![Operand::Label(join.clone())])));
+        out.push(Item::Label(arm));
+        out.extend(arms);
+        out.push(Item::Label(join));
+        out.extend(joins);
+    }
 }
 
 /// The constants (`LDI8`, `LDI16`) written once that a select reads.
@@ -868,7 +1039,7 @@ struct SoleUse {
 
 impl SoleUse {
     /// The arm's move into `d`: a load when `v` is such a constant, else a
-    /// copy.
+    /// copy of `v` as `read` names it there.
     fn value(
         &self,
         at: usize,
@@ -876,13 +1047,13 @@ impl SoleUse {
         d: &Operand,
         load: u16,
         bits: u32,
+        read: impl Fn(&Operand) -> Operand,
     ) -> MInst {
         match v {
-            Operand::Reg(name) => match self.uses.get(&(at, name.clone())) {
-                Some(value) => MInst::new(load, vec![d.clone(), Operand::Imm(*value)]),
-                None => copy(bits, d.clone(), v.clone()),
-            },
-            _ => copy(bits, d.clone(), v.clone()),
+            Operand::Reg(name) if let Some(value) = self.uses.get(&(at, name.clone())) => {
+                MInst::new(load, vec![d.clone(), Operand::Imm(*value)])
+            }
+            _ => copy(bits, d.clone(), read(v)),
         }
     }
 }
