@@ -62,12 +62,13 @@ start clears `_BSS4` as it does `_BSS`.
 | `x86_32-dos`, `x86_16-dos` | `tests/cc/dos` programs against the llrm OS layer |
 | Corpus m16 | 65 of 65 modules compile at -Os and draw the Borland build's frames, polys and BMP md5 (`tools/qcport-run-cc.py`) |
 
-## Static links on m68k
+## Large programs on m68k
 
-Compile with `-mcmodel=medium` what goes into a static glibc link. The default reaches data with a 16-bit offset from
-the code, as the pin's does, and a static image puts more than 32 KiB between them: the link fails with `relocation
-truncated to fit: R_68K_PC16`. Medium uses absolute addresses, as gcc does by default, at 2 more bytes a reference.
-Dynamic links of small programs need no flag.
+Compile with `-mcmodel=medium` everything that goes into a static glibc link, or into any program with more than 32 KiB
+between its code and its data. The default reaches data with a 16-bit offset from the code, as the pin's does. It sees
+one module, not the linked program, so a program of several small modules can be too large. The link, static or dynamic,
+then fails with `relocation truncated to fit: R_68K_PC16`. Medium uses absolute addresses, as gcc does by default, at 2
+more bytes a reference. Small dynamic programs need no flag.
 
 ## The i8086 patch
 
