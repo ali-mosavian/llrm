@@ -16,7 +16,7 @@ use llrm_lir::registers::RegId;
 use llrm_spike_mf::livephys::PhysLiveness;
 use llrm_spike_mf::regalloc::{Assignment, Target};
 
-use crate::mfunc::{Inst, Kind, MFunction, Operand, Reg};
+use crate::mfunc::{Inst, Kind, MFunction, Operand, Reg, moves_stack_pointer};
 use crate::regalloc::Z80Registers;
 use crate::{REGISTER_INFO, reg};
 
@@ -48,6 +48,8 @@ struct Frame {
     offsets: llrm_support::hash::HashMap<i32, i64>,
     /// Whether the function sets IX up at all.
     active: bool,
+    /// Whether the body moves SP (`moves_stack_pointer`).
+    moves_sp: bool,
 }
 
 impl Frame {
@@ -56,6 +58,18 @@ impl Frame {
         let pushes = (self.size + 1) / 2;
         if pushes <= 3 { 2 * pushes } else { self.size }
     }
+
+    /// [`Self::below_ix`] in the body, unless the body moves SP.
+    fn sp_below_ix(&self) -> Option<i64> {
+        (!self.moves_sp).then(|| self.below_ix())
+    }
+}
+
+/// The register a stack address is worked out from.
+#[derive(Clone, Copy)]
+enum StackBase {
+    Sp,
+    Ix,
 }
 
 /// Bytes of return address and saved IX before the first argument
@@ -1099,15 +1113,16 @@ impl Printer<'_> {
                 // displacement; a frame past that sets IY to the area's
                 // first byte (`ld iy, #n; add iy, sp`), when nothing holds IY.
                 let width = if op == "STSP8" { 1 } else { 2 };
-                let from_ix: Vec<i64> = (0..width)
-                    .map(|extra| offset + extra - self.frame.below_ix() - self.call_bytes - self.spill_bytes)
-                    .collect();
-                let places: Vec<String> = if from_ix.iter().all(|at| (-128..=127).contains(at)) {
-                    from_ix.iter().map(|at| format!("{at}(ix)")).collect()
+                let from_ix: Option<Vec<i64>> = self.frame.sp_below_ix().map(|below| {
+                    (0..width).map(|extra| offset + extra - below - self.call_bytes - self.spill_bytes).collect()
+                });
+                let near = from_ix.filter(|places| places.iter().all(|at| (-128..=127).contains(at)));
+                let places: Vec<String> = if let Some(near) = near {
+                    near.iter().map(|at| format!("{at}(ix)")).collect()
                 } else if self.iy_is_live() {
-                    return Err(format!("a stack argument {} from ix and iy is live", from_ix[0]));
+                    return Err(format!("a stack argument {offset} from sp is out of reach of ix and iy is live"));
                 } else {
-                    self.iy_to_stack(*offset);
+                    self.point_iy(StackBase::Sp, *offset);
                     (0..width).map(|byte| format!("{byte}(iy)")).collect()
                 };
                 if op == "STSP8" {
@@ -1120,17 +1135,29 @@ impl Printer<'_> {
                 }
             }
             "LEAFI" => {
-                // the stack pointer sits at the bottom of the frame the
-                // prologue made, and the stack arguments a call has pushed
                 let offset = self
                     .frame
                     .offsets
                     .get(&self.frame_index(inst, 1)?)
                     .copied()
                     .ok_or("a frame object with no place")?;
-                self.push(format!("ld hl, #{}", offset + self.frame.below_ix() + self.call_bytes + self.spill_bytes));
+                match self.frame_place(offset) {
+                    (StackBase::Sp, offset) => {
+                        self.push(format!("ld hl, #{offset}"));
+                        self.push("add hl, sp");
+                    }
+                    (StackBase::Ix, offset) => {
+                        self.push("push ix");
+                        self.push("pop hl");
+                        self.add_to("hl", offset, rest);
+                    }
+                }
+            }
+            "SPREAD" => {
+                self.push("ld hl, #0");
                 self.push("add hl, sp");
             }
+            "SPWRITE" => self.push("ld sp, hl"),
             "LD8rf" | "LD16rf" | "LD8fr" | "LD16fr" | "LD8fi" | "LD16fi" => {
                 // register first for a load, the stored value first for a
                 // store; the frame object and its offset last
@@ -1422,7 +1449,8 @@ impl Printer<'_> {
         &self,
         index: i32,
     ) -> bool {
-        self.call_bytes == 0 && self.spill_bytes == 0 && self.frame.offsets.get(&index) == Some(&-self.frame.below_ix())
+        let at = self.frame.sp_below_ix().map(|below| -below);
+        self.call_bytes == 0 && self.spill_bytes == 0 && at.is_some() && self.frame.offsets.get(&index) == at.as_ref()
     }
 
     /// Drops `count` words off the stack, into a pair other than `kept` that
@@ -2083,8 +2111,8 @@ impl Printer<'_> {
 
     /// The operands of `count` bytes of frame object `index` from `extra`.
     /// Within the byte displacement of IX they are `d(ix)`; beyond it they
-    /// are `d(iy)` with IY set to the first byte (`ld iy, #n; add iy, sp`),
-    /// when nothing holds IY at this instruction.
+    /// are `d(iy)` with IY set to the first byte ([`Self::point_iy`]), when
+    /// nothing holds IY at this instruction.
     fn frame_slots(
         &mut self,
         index: i32,
@@ -2099,24 +2127,78 @@ impl Printer<'_> {
         if self.iy_is_live() {
             return Err(format!("frame object {index} is {at} from ix and iy is live"));
         }
-        self.iy_to_stack(at + self.frame.below_ix() + self.call_bytes + self.spill_bytes);
+        let (base, offset) = self.frame_place(at);
+        self.point_iy(base, offset);
         Ok((0..count).map(|byte| format!("{byte}(iy)")).collect())
     }
 
-    /// `ld iy, #offset; add iy, sp`: IY at `offset` bytes above the stack
-    /// pointer. The sum sets the carry, so flags that a later instruction
-    /// reads are kept across it; `a` is saved with them, and the `push` moves
-    /// the stack pointer by two.
-    fn iy_to_stack(
+    /// Byte `at` from IX as an offset from the register to reach it from: SP,
+    /// at the bottom of the frame, the pushed spills and the stack arguments
+    /// of a call, or IX where the body moves SP.
+    fn frame_place(
+        &self,
+        at: i64,
+    ) -> (StackBase, i64) {
+        match self.frame.sp_below_ix() {
+            Some(below) => (StackBase::Sp, at + below + self.call_bytes + self.spill_bytes),
+            None => (StackBase::Ix, at),
+        }
+    }
+
+    /// `pair` (`hl` or `iy`) plus `value`, with every other pair as it was:
+    /// steps for a small value, else through a pair that nothing reads in
+    /// `rest`, or `de` saved round the sum. Sets the flags.
+    fn add_to(
         &mut self,
+        pair: &str,
+        value: i64,
+        rest: &[Inst],
+    ) {
+        if value.abs() <= 3 {
+            for _ in 0..value.abs() {
+                self.push(format!("{} {pair}", if value > 0 { "inc" } else { "dec" }));
+            }
+            return;
+        }
+        let free = [reg::DE, reg::BC].into_iter().find(|&free| self.pair_unused_after(free, rest)).map(name);
+        let through = free.unwrap_or("de");
+        if free.is_none() {
+            self.push("push de");
+        }
+        self.push(format!("ld {through}, #{value}"));
+        self.push(format!("add {pair}, {through}"));
+        if free.is_none() {
+            self.push("pop de");
+        }
+    }
+
+    /// IY at `offset` bytes above `base`. The sum sets the carry, so flags that
+    /// a later instruction reads are kept across it; `a` is saved with them,
+    /// and the `push` moves the stack pointer by two.
+    fn point_iy(
+        &mut self,
+        base: StackBase,
         offset: i64,
     ) {
         let keep = !self.flags_dead(&self.function.blocks[self.at.0].insts[self.at.1 + 1..]);
         if keep {
             self.push("push af");
         }
-        self.push(format!("ld iy, #{}", offset + if keep { 2 } else { 0 }));
-        self.push("add iy, sp");
+        match base {
+            StackBase::Sp => {
+                self.push(format!("ld iy, #{}", offset + if keep { 2 } else { 0 }));
+                self.push("add iy, sp");
+            }
+            // the instruction that needs IY may read any pair: none is free
+            StackBase::Ix => {
+                for line in ["push de", "push ix", "pop iy"] {
+                    self.push(line);
+                }
+                self.push(format!("ld de, #{offset}"));
+                self.push("add iy, de");
+                self.push("pop de");
+            }
+        }
         if keep {
             self.push("pop af");
         }
@@ -2385,7 +2467,8 @@ fn layout(
                 Operand::Frame(index) if function.fixed.contains_key(index)
             )
         });
-    frame.active = frame.size > 0 || fixed_used || stack_arguments;
+    frame.moves_sp = moves_stack_pointer(function);
+    frame.active = frame.size > 0 || fixed_used || stack_arguments || frame.moves_sp;
     frame
 }
 
@@ -2574,7 +2657,7 @@ pub fn finish(
     reads: llrm_support::hash::HashMap<u32, usize>,
 ) -> Result<Vec<Line>, String> {
     let mut function = tail_calls(function);
-    let below_ix = layout(&function, slots).below_ix();
+    let below_ix = layout(&function, slots).sp_below_ix();
     push_arguments(&mut function, assignment, below_ix);
     let frame = layout(&function, slots);
     let pushed = entry_pushes(&mut function, assignment, &frame);
@@ -3502,13 +3585,14 @@ fn block_of(label: &str) -> Option<u32> {
 /// (`MachineBlockFrequencyInfo::onEdgeSplit`,
 /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineBlockFrequencyInfo.cpp#L284>;
 /// `BranchFolder::SplitMBBAt`, `BranchFolding.cpp#L513`; a merged tail,
-/// `#L1283`). DEVIATE Z80-BLOCK-FLOW: the flow is worked out here from the
+/// `#L1283`). DEVIATE Z80-BLOCK-FLOW (owner z80, exit 2027-03-28: those
+/// per-site updates; measured 2026-12-28, 157 programs: without it
+/// computed_goto +20 T, no byte changes): the flow is worked out here from the
 /// jumps of the printed lines; a branch with one known side gives the other
 /// what is left, otherwise the sides split evenly (the pin's unweighted
 /// branch). Without it the block took the weight of the label before it, the
 /// arm of a diamond when the block is the join (pattern_fill -O1: the loop's
-/// join, 163 T a trip, priced at the arm's 240 for 384). Owner z80, exit
-/// 2026-11-20: the per-site updates above replace this reconstruction.
+/// join, 163 T a trip, priced at the arm's 240 for 384).
 pub fn weighted(
     lines: &[Line],
     frequencies: &llrm_support::hash::HashMap<u32, f64>,
@@ -3624,10 +3708,11 @@ fn block_weights(
 
 /// [`price_emitted`]'s measure: bytes, and the clocks of each instruction times
 /// the frequency of its block (the entry's is 1), what two variants of one
-/// function are compared by. DEVIATE Z80-BLOCK-WEIGHT: the pin's frequencies
-/// are of the IR; the machine blocks of this stage take them by block id.
-/// Owner z80, exit 2026-11-20: `MachineBlockFrequencyInfo` over the machine
-/// function.
+/// function are compared by. DEVIATE Z80-BLOCK-WEIGHT (owner z80, exit
+/// 2027-03-28: `MachineBlockFrequencyInfo` over the machine function; measured
+/// 2026-12-28, 157 programs: with every block weighing 1, -14 B and +102824 T
+/// at O2, rep_count +14.5%): the frequencies are of the IR, and the machine
+/// blocks of this stage take them by block id.
 pub fn price_in_loops(lines: &[Line]) -> (u32, u64) {
     let weights = FREQUENCIES.with(|one| block_weights(lines, &one.borrow()));
     let (mut bytes, mut clocks) = (0, 0.0);
@@ -3906,7 +3991,7 @@ pub fn take_push_span() -> usize {
 fn push_arguments(
     function: &mut MFunction,
     assignment: &Assignment,
-    below_ix: i64,
+    below_ix: Option<i64>,
 ) {
     let entry = call_bytes_at_entry(function);
     for (index, block) in function.blocks.iter_mut().enumerate() {
@@ -3922,14 +4007,10 @@ fn push_arguments(
             };
             let stores: Vec<usize> = places.iter().map(|&(store, _)| store).collect();
             let bytes_first = BYTES_FIRST.with(std::cell::Cell::get);
-            if let Some(stored) = crate::spilled_args::store_spilled(
-                &block.insts,
-                at,
-                &stores,
-                assignment,
-                bytes_first,
-                below_ix + entry[index].1,
-            ) {
+            let below = below_ix.map(|below| below + entry[index].1);
+            if let Some(stored) = below.and_then(|below| {
+                crate::spilled_args::store_spilled(&block.insts, at, &stores, assignment, bytes_first, below)
+            }) {
                 block.insts = stored;
                 at += 1;
                 continue;
@@ -4035,18 +4116,16 @@ fn push_places(
 fn tail_calls(function: &MFunction) -> MFunction {
     let mut function = function.clone();
     // The frame is gone when the callee runs, so a local whose address was
-    // taken may be read by it; LLVM marks no such call `tail`.
-    let escapes = function
-        .blocks
-        .iter()
-        .flat_map(|block| &block.insts)
-        .any(
-            |inst| inst.kind == Kind::Op("LEAFI")
+    // taken may be read by it; LLVM marks no such call `tail`. The address of a
+    // variable-sized object is the stack pointer's.
+    let escapes = moves_stack_pointer(&function)
+        || function.blocks.iter().flat_map(|block| &block.insts).any(|inst| {
+            inst.kind == Kind::Op("LEAFI")
                 && matches!(
                     inst.operands.get(1),
                     Some(Operand::Frame(index)) if function.locals.iter().any(|&(local, ..)| local == *index)
-                ),
-        );
+                )
+        });
     if escapes {
         return function;
     }

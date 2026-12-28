@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/looprotate.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/looprotate.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/looprotate.rs sha256:4aeb53b06fa62a2d82afbc8a146a216e887d1184ba2fe76b9c49a5e27476d073 -->
+<!-- src: crates/opt/llrm-transforms/src/looprotate.rs sha256:15f6569f0c41af951aab833d23856872579937796421c948856f2aa0fb230c54 -->
 
 # looprotate
 
@@ -31,11 +31,11 @@ latch if they are joined by a jump.
 - R1 No `ScalarEvolution`, `MemorySSA` or `AssumptionCache` to update (D8 of
   the plan page): they are derived from the function. The `LoopInfo` is
   updated as the pin's; the dominator tree is brought up to date where it is
-  read, and at the end.
+  read, and at the end. The manager's `ScalarEvolution` is lent to the exit
+  count questions until a rotation, then dropped, where the pin forgets only
+  the loop.
 - R2 `check-exit-count` is the late slot's option
-  (PassBuilderPipelines.cpp#L1621); R7 below prices it.
-- R7 `profitableToRotateLoopExitingLatch` under that option makes a
-  ScalarEvolution session of its own for the question.
+  (PassBuilderPipelines.cpp#L1621).
 - R3 New blocks go at the end of the layout: `Function::insert_block` after
   a block scans the layout. LLVM puts them next to their neighbours.
 - R4 No `llvm.experimental.noalias.scope.decl` scope cloning and no

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/combine_bitcast.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/combine_bitcast.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/combine_bitcast.rs sha256:cae8e8c713a2438bafbd8acf65566d283fc79dd841bd4c0d96a8d8e704bce48c -->
+<!-- src: crates/opt/llrm-transforms/src/combine_bitcast.rs sha256:8c6017cfc9cdeffdd796436d6a6e427385d987676f137ec39c105da6cc6bcf4a -->
 
 # combine_bitcast
 
@@ -14,11 +14,23 @@ creates it, the next visit folds it).
 
 MIRROR: the order of the steps.
 
-DEVIATE 1: the rest of `visitBitCast` is not translated: the vector steps
-(MIR has no vectors), `optimizeBitCastFromPhi`, `canonicalizeBitCastExtElt`,
-`foldBitCastBitwiseLogic` and `foldBitCastSelect`. Exit: 2026-12-06. The
-closing `commonCastTransforms` is: `bitcast (bitcast x)` was kept, 24 extra
-`float`/`i32` round trips in QB `exec_loop`.
+`optimizeBitCastFromPhi` (:3237): a web of phis between `A -> B` casts and
+`B -> A` casts (and single-use loads) is retyped to `A`.
+
+`foldBitCastSelect` (:3163): a bitcast of a one-use select is a select in
+the cast's type where that drops a bitcast or casts a constant.
+
+`foldCopySignIdioms` (:3407): `bitcast (or (and (bitcast X), signmask), Y)`
+with `Y` known not negative is `copysign (bitcast Y), X`.
+
+`foldBitCastBitwiseLogic` (:3089): the pin restricts it to vectors; a
+bitcast of a one-use vector `and`, `or` or `xor` is the operation in the
+cast's type where that drops a bitcast.
+
+Not translated: the lane steps before `optimizeBitCastFromPhi`
+(`optimizeVectorResizeWithIntegerBitCasts`,
+`optimizeIntegerToVectorInsertions`, the one-element and `insertelement`
+folds, the shuffle folds) and `canonicalizeBitCastExtElt`.
 
 ## Example
 ```text

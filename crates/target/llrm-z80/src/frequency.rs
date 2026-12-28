@@ -15,13 +15,15 @@ use llrm_mir::valuetracking::AssumptionCache;
 /// The frequency of each block of `function` over its entry's: the pin's
 /// `BlockFrequencyInfo` over `BranchProbabilityInfo`.
 ///
-/// DEVIATE Z80-BFI-TRIPS: the pin's branch heuristics give a loop the same 32
+/// DEVIATE Z80-BFI-TRIPS (owner z80, exit 2027-03-28 or when the pin's
+/// `MachineBlockFrequencyInfo` gains trip counts; measured 2026-12-28: without
+/// it a copy of 400 bytes stays a loop of 52 T a byte where `ldir` takes 21
+/// (tests/ldir.rs), and no byte of 157 programs changes, none of which has such
+/// a loop): the pin's branch heuristics give a loop the same 32
 /// trips whatever it counts, so a loop of 10 and a loop of 41 weigh alike; a
 /// loop with one exit that ScalarEvolution counts (`getSmallConstantTripCount`)
 /// takes its exit branch at 1 in that many, and the frequencies of the nest
-/// follow by the pin's own composition. `flat` leaves the pin's. Owner z80,
-/// exit 2026-11-20 or when the pin's `MachineBlockFrequencyInfo` gains trip
-/// counts.
+/// follow by the pin's own composition. `flat` leaves the pin's.
 pub fn block_frequencies(
     module: &Module,
     function: &Function,

@@ -745,10 +745,10 @@ pub struct Tuning {
     /// the pin does at optsize; false: the pin's cost rule decides.
     pub split_merged_conditions: bool,
     /// DEVIATE SD103-M32 (owner x86-m32, exit 2027-03-13, re-measure by
-    /// 2027-01-14, measured 2026-12-01 by ablation (the pin's value for
-    /// this id, stamp d41ccca1c3), the pin's minus ours: sieve m32
-    /// -O1/-O2/-O3 +20.7% clk (+5,095), +9 B; corpus m32 -O3 +172 B, m64
-    /// -O2 +294, -O3 +384; goes when the pin's is no worse):
+    /// 2027-01-14, cost +848 B O3 m32; row SD103-M32): measured 2026-12-28
+    /// at 3666dde7a6 by ablation (0, the pin's), the pin's minus ours, 44
+    /// bench programs: m32 text O3 +848 B, O2 +896, Os 0; sieve m32 O2/O3
+    /// +16 B; m64 0 (set at m32 only); goes when the pin's is no worse):
     /// clocks a merged `a && b` costs over two branches where the pin's
     /// latency rule does not see them: a `setcc` per compare, the logic op
     /// and a `test`, less the branch the merge saves.

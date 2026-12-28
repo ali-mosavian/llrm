@@ -143,6 +143,9 @@ pub fn target_lowering(speed_routines: bool) -> TargetLowering {
     // the generic expansions walk
     set(&[VAStart], &[MVT::Other], Action::Custom);
     set(&[VAEnd, VACopy], &[MVT::Other], Action::Expand);
+    // copies from and to SP (`Hooks::stack_pointer`)
+    set(&[StackRestore], &[MVT::Other], Action::Expand);
+    set(&[StackSave, DynamicStackAlloc], &[MVT::I16], Action::Expand);
     for (vt, names) in [
         (MVT::I8, ["__mulqi3", "__divqi3", "__udivqi3", "__modqi3", "__umodqi3"]),
         (MVT::I16, ["__mulhi3", "__divhi3", "__udivhi3", "__modhi3", "__umodhi3"]),
@@ -655,6 +658,13 @@ impl Z80Lowering<'_> {
 }
 
 impl Hooks for Z80Lowering<'_> {
+    /// `setStackPointerRegisterToSaveRestore` and the stack alignment: the
+    /// shared expansion of `DYNAMIC_STACKALLOC`, `STACKSAVE` and
+    /// `STACKRESTORE` copies from and to SP.
+    fn stack_pointer(&self) -> Option<(llrm_lir::registers::RegId, u64)> {
+        Some((crate::reg::SP, crate::KEPT_STACK_ALIGN))
+    }
+
     fn lower_operation(
         &mut self,
         dag: &mut SelectionDAG,
