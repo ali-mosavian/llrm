@@ -18,8 +18,10 @@
 use llrm_elf::{Machine, Relocation};
 use llrm_mir::image::{Export, Variable};
 use llrm_object::assembler::AsmBackend;
+use llrm_object::own::{Place, Places};
 use llrm_object::{
-    Binding, Definition, Fix, FixupKind, FixupKindInfo, Object, Reloc, Role, Section, Symbol, Target, Unsupported,
+    Binding, Definition, Fix, FixupKind, FixupKindInfo, Object, Reloc, Role, Section, Symbol, Target, Title,
+    Unsupported,
 };
 use llrm_support::hash::HashMap;
 
@@ -149,9 +151,23 @@ pub fn object_with_branches(
     variables: &[Variable],
     long_branches: bool,
 ) -> Result<Object, String> {
+    object_placed(name, items, exports, variables, &Places::default(), long_branches)
+}
+
+/// [`object_with_branches`] with each definition in the section `places` says.
+/// A branch to a function of another section is as one out of reach: the linker
+/// may put the two apart.
+pub fn object_placed(
+    name: &str,
+    items: &[Item],
+    exports: &HashMap<String, Export>,
+    variables: &[Variable],
+    places: &Places,
+    long_branches: bool,
+) -> Result<Object, String> {
     let mut items = crate::object::tail_jumps_narrowed(items);
     loop {
-        match place(name, &items, exports, variables, long_branches)? {
+        match place(name, &items, exports, variables, places, long_branches)? {
             Placed::Wide(mut wide) => {
                 wide.sort_unstable();
                 wide.dedup();
@@ -179,57 +195,93 @@ enum Placed {
     Done(Object),
 }
 
+/// Whether `label` is a place inside a function, not one's entry.
+fn is_local(label: &str) -> bool {
+    label.starts_with('.') || label.starts_with(llrm_codegen::backend::blockaddress::PREFIX)
+}
+
+/// Where a pc-relative field finds what it names.
+enum Reached {
+    /// In its own section, this far.
+    At(i64),
+    /// In another section of the object.
+    Apart,
+    /// Not a function of the object, or the field is not pc-relative.
+    Linked,
+}
+
 fn place(
     name: &str,
     items: &[Item],
     exports: &HashMap<String, Export>,
     variables: &[Variable],
+    places: &Places,
     long_branches: bool,
 ) -> Result<Placed, String> {
-    let mut code = Vec::new();
-    let mut labels: Vec<(&str, usize)> = Vec::new();
-    let mut defined: HashMap<&str, usize> = HashMap::default();
+    // The text sections, `.text` first, and the one each place holds several
+    // functions in.
+    let mut texts = vec![section(places.function(""), Role::Text, 2)];
+    let mut shared: HashMap<&str, usize> = HashMap::from_iter([(".text", 0)]);
+    let mut home = 0;
+    let mut labels: Vec<(&str, usize, usize)> = Vec::new();
+    let mut defined: HashMap<&str, (usize, usize)> = HashMap::default();
     let mut pending = Vec::new();
     for (index, item) in items.iter().enumerate() {
+        if let Item::Label(label) = item
+            && !is_local(label)
+        {
+            let place = places.function(label);
+            home = shared.get(place.name).copied().filter(|_| place.shared()).unwrap_or(texts.len());
+            if home == texts.len() {
+                if place.shared() {
+                    shared.insert(place.name, home);
+                }
+                texts.push(section(place, Role::Text, 2));
+            }
+        }
+        let code = &mut texts[home].image;
         match item {
             Item::Label(label) => {
-                if defined.insert(label, code.len()).is_some() {
+                if defined.insert(label, (home, code.len())).is_some() {
                     return Err(format!("{label} is defined twice"));
                 }
-                labels.push((label, code.len()));
+                labels.push((label, home, code.len()));
             }
             Item::Bytes(bytes) => code.extend_from_slice(bytes),
             Item::Table(labels) => {
                 let encoded = crate::encode::table(labels);
-                pending.push((code.len(), index, encoded.fixups));
+                pending.push((home, code.len(), index, encoded.fixups));
                 code.extend_from_slice(&encoded.bytes);
             }
             Item::WordTable(labels) => {
                 let encoded = crate::encode::word_table(labels);
-                pending.push((code.len(), index, encoded.fixups));
+                pending.push((home, code.len(), index, encoded.fixups));
                 code.extend_from_slice(&encoded.bytes);
             }
             Item::Loc(_) => {}
             Item::Inst(one) => {
                 let encoded = encode_final(one)?;
-                pending.push((code.len(), index, encoded.fixups.clone()));
+                pending.push((home, code.len(), index, encoded.fixups.clone()));
                 code.extend_from_slice(&encoded.bytes);
             }
         }
     }
-    let resolved = |start: usize, fixup: &crate::encode::Fixup| -> Option<i64> {
-        let target = *defined.get(fixup.symbol.as_str())?;
-        fixup.pc_rel.then(|| target as i64 + fixup.addend - (start + fixup.offset) as i64)
+    let reached = |home: usize, start: usize, fixup: &crate::encode::Fixup| match defined.get(fixup.symbol.as_str()) {
+        Some(&(section, target)) if fixup.pc_rel && section == home => {
+            Reached::At(target as i64 + fixup.addend - (start + fixup.offset) as i64)
+        }
+        Some(_) if fixup.pc_rel => Reached::Apart,
+        _ => Reached::Linked,
     };
     let mut wide = Vec::new();
-    for (start, index, fixups) in &pending {
-        for fixup in fixups.iter().filter(|one| one.size == 1) {
-            if let Some(value) = resolved(*start, fixup)
-                && (!(-128..128).contains(&value) || value == 0)
-            {
-                wide.push(*index);
-            }
-        }
+    for (home, start, index, fixups) in &pending {
+        let past = |fixup: &crate::encode::Fixup, fits: &dyn Fn(i64) -> bool| match reached(*home, *start, fixup) {
+            Reached::At(value) => !fits(value),
+            Reached::Apart => true,
+            Reached::Linked => false,
+        };
+        let short = |value: i64| (-128..128).contains(&value) && value != 0;
+        wide.extend(fixups.iter().filter(|one| one.size == 1 && past(one, &short)).map(|_| *index));
         // a 16-bit branch past +-32 KiB
         if let Item::Inst(inst) = &items[*index]
             && (absolute_twin(inst.opcode).is_some()
@@ -238,10 +290,7 @@ fn place(
                 } else {
                     far_branch(inst, String::new()).is_some()
                 })
-            && fixups
-                .iter()
-                .filter(|one| one.size == 2)
-                .any(|fixup| resolved(*start, fixup).is_some_and(|value| i16::try_from(value).is_err()))
+            && fixups.iter().filter(|one| one.size == 2).any(|fixup| past(fixup, &|value| i16::try_from(value).is_ok()))
         {
             wide.push(*index);
         }
@@ -253,72 +302,79 @@ fn place(
     // Symbols: the labels, then the undefined names the fixups use.
     let mut symbols: Vec<Symbol> = Vec::new();
     let mut index_of: HashMap<String, usize> = HashMap::default();
-    let is_local =
-        |label: &str| label.starts_with('.') || label.starts_with(llrm_codegen::backend::blockaddress::PREFIX);
-    let functions: Vec<&(&str, usize)> = labels.iter().filter(|(label, _)| !is_local(label)).collect();
-    for (label, offset) in &labels {
+    // A function ends where the next one of its section starts.
+    let mut ends: Vec<usize> = texts.iter().map(|one| one.image.len()).collect();
+    let mut sizes: Vec<usize> = Vec::new();
+    for (label, home, offset) in labels.iter().rev() {
+        let end = if is_local(label) { *offset } else { std::mem::replace(&mut ends[*home], *offset) };
+        sizes.push(end - offset);
+    }
+    for ((label, home, offset), size) in labels.iter().zip(sizes.into_iter().rev()) {
         let local = is_local(label);
-        let size = if local {
-            0
-        } else {
-            let at = functions.iter().position(|one| one.0 == *label).expect("a function label");
-            functions.get(at + 1).map_or(code.len(), |next| next.1) - offset
-        };
         index_of.insert((*label).to_owned(), symbols.len());
         symbols.push(Symbol {
             name: (*label).to_owned(),
             binding: if local { Binding::Local } else { binding_of(exports.get(*label).copied()) },
-            definition: Definition::Defined { section: 0, offset: *offset },
+            definition: Definition::Defined { section: *home, offset: *offset },
             size,
             group: None,
             visibility: Default::default(),
+            retain: places.retained.contains(*label),
         });
     }
-    // The globals: one section per role, each variable a symbol in it.
+    // The globals, each a symbol in its section: by role, the one several share
+    // before those of one variable, then those the program named.
+    let rank = |role: Role| match role {
+        Role::ROData => 0,
+        Role::Data => 1,
+        Role::Bss => 2,
+        _ => 3,
+    };
+    let mut homes: Vec<((usize, bool), Role, Place, &Variable)> = variables
+        .iter()
+        .map(|one| {
+            let (role, place) = crate::data::home(one, places);
+            let row = if place.title == Title::Program { (4, false) } else { (rank(role), !place.shared()) };
+            (row, role, place, one)
+        })
+        .collect();
+    homes.sort_by_key(|(row, ..)| *row);
     let mut data_sections: Vec<Section> = Vec::new();
     let mut data_relocs: Vec<(usize, usize, usize, i64, String)> = Vec::new();
-    for (role, section_name) in
-        [(Role::ROData, ".rodata"), (Role::Data, ".data"), (Role::Bss, ".bss"), (Role::InitFunctions, ".init_array")]
-    {
-        let members: Vec<&Variable> = variables.iter().filter(|one| role_of(one) == role).collect();
-        if members.is_empty() {
-            continue;
-        }
-        let (mut image, mut align) = (Vec::new(), 1);
-        let section = 1 + data_sections.len();
-        for one in members {
-            image.resize(image.len().next_multiple_of(one.align), 0);
-            // the init-function table has no symbol
-            if !one.name.is_empty() {
-                let name = crate::data::symbol(&one.name);
-                index_of.insert(name.clone(), symbols.len());
-                symbols.push(Symbol {
-                    name,
-                    binding: binding_of(Some(one.export)),
-                    definition: Definition::Defined { section, offset: image.len() },
-                    size: one.bytes.len(),
-                    group: None,
-                    visibility: Default::default(),
-                });
+    let mut shared: HashMap<(&str, Role, bool), usize> = HashMap::default();
+    for (_, role, place, one) in homes {
+        let key = (place.name, role, place.title == Title::Program);
+        let at = shared.get(&key).copied().filter(|_| place.shared()).unwrap_or(data_sections.len());
+        if at == data_sections.len() {
+            if place.shared() {
+                shared.insert(key, at);
             }
-            for reloc in &one.relocs {
-                data_relocs.push((data_sections.len(), image.len() + reloc.at, 0, reloc.addend, reloc.symbol.clone()));
-            }
-            align = align.max(one.align);
-            image.extend(&one.bytes);
+            data_sections.push(section(place, role, 1));
         }
-        let spans = if role == Role::Bss { Vec::new() } else { vec![[0, image.len()]] };
-        data_sections.push(Section {
-            owner: None,
-            retain: false,
-            name: section_name.to_owned(),
-            role,
-            near: true,
-            align,
-            image,
-            spans,
-            relocs: Vec::new(),
-        });
+        let Section { image, align, spans, .. } = &mut data_sections[at];
+        image.resize(image.len().next_multiple_of(one.align), 0);
+        // the init-function table has no symbol
+        if !one.name.is_empty() {
+            let name = crate::data::symbol(&one.name);
+            index_of.insert(name.clone(), symbols.len());
+            symbols.push(Symbol {
+                name,
+                binding: binding_of(Some(one.export)),
+                definition: Definition::Defined { section: texts.len() + at, offset: image.len() },
+                size: one.bytes.len(),
+                group: None,
+                visibility: Default::default(),
+                retain: places.retained.contains(&crate::data::symbol(&one.name)),
+            });
+        }
+        for reloc in &one.relocs {
+            data_relocs.push((at, image.len() + reloc.at, 0, reloc.addend, reloc.symbol.clone()));
+        }
+        *align = (*align).max(one.align);
+        image.extend(&one.bytes);
+        if role != Role::Bss {
+            *spans = vec![[0, image.len()]];
+        }
     }
     let undefined = |symbols: &mut Vec<Symbol>, index_of: &mut HashMap<String, usize>, name: &str| -> usize {
         *index_of
@@ -332,6 +388,7 @@ fn place(
                         size: 0,
                         group: None,
                         visibility: Default::default(),
+                        retain: false,
                     });
                     symbols.len() - 1
                 },
@@ -350,12 +407,12 @@ fn place(
                 ),
             );
     }
-    let mut relocs = Vec::new();
-    for (start, index, fixups) in &pending {
+    for (home, start, index, fixups) in &pending {
+        let Section { name: text, image, relocs, .. } = &mut texts[*home];
         for fixup in fixups {
             let at = start + fixup.offset;
-            if let Some(value) = resolved(*start, fixup) {
-                llrm_object::apply_fixup_be(&mut code, at, usize::from(fixup.size), true, value, ".text").map_err(
+            if let Reached::At(value) = reached(*home, *start, fixup) {
+                llrm_object::apply_fixup_be(image, at, usize::from(fixup.size), true, value, text).map_err(
                     |error| match &items[*index] {
                         Item::Inst(inst) => format!("{} (`{}` to {}): {}", name, inst.opcode, fixup.symbol, error.0),
                         _ => error.0,
@@ -369,22 +426,13 @@ fn place(
             relocs.push(Reloc::new(at, fix, Target::Symbol(target), fixup.addend));
         }
     }
+    for one in &mut texts {
+        one.spans = vec![[0, one.image.len()]];
+    }
     Ok(Placed::Done(Object {
         name: name.to_owned(),
         bits: 32,
-        sections: std::iter::once(Section {
-            owner: None,
-            retain: false,
-            name: ".text".to_owned(),
-            role: Role::Text,
-            near: true,
-            align: 2,
-            spans: vec![[0, code.len()]],
-            image: code,
-            relocs,
-        })
-        .chain(data_sections)
-        .collect(),
+        sections: texts.into_iter().chain(data_sections).collect(),
         symbols,
         omf_groups: Vec::new(),
         omf_comdat: Vec::new(),
@@ -422,15 +470,21 @@ pub fn relocatable_with(
     write(&object_with(name, items, exports, variables)?).map_err(|error| error.0)
 }
 
-fn role_of(variable: &Variable) -> Role {
-    if variable.name.is_empty() {
-        Role::InitFunctions
-    } else if variable.uninitialized() {
-        Role::Bss
-    } else if variable.constant {
-        Role::ROData
-    } else {
-        Role::Data
+/// An empty section at `place`.
+fn section(
+    place: Place,
+    role: Role,
+    align: usize,
+) -> Section {
+    Section {
+        name: place.name.to_owned(),
+        title: place.title,
+        role,
+        near: true,
+        align,
+        image: Vec::new(),
+        spans: Vec::new(),
+        relocs: Vec::new(),
     }
 }
 

@@ -197,8 +197,7 @@ mod tests {
             name: "f.c".into(),
             bits: 64,
             sections: vec![Section {
-                owner: None,
-                retain: false,
+                title: Default::default(),
                 name: ".text".into(),
                 role: Role::Text,
                 near: true,

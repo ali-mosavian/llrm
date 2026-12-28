@@ -58,7 +58,7 @@ mod tests {
     use std::process::Command;
 
     use llrm_debug::DebugObjectTarget;
-    use llrm_object::{Binding, Definition, Fix, Reloc, Role, Section, Symbol, Target};
+    use llrm_object::{Binding, Comdat, Definition, Fix, Reloc, Role, Section, Selection, Symbol, Target, Title};
 
     use super::*;
 
@@ -68,8 +68,7 @@ mod tests {
     ) -> Section {
         let spans = vec![[0, image.len()]];
         Section {
-            owner: None,
-            retain: false,
+            title: Default::default(),
             name: "A_TEXT".into(),
             role: Role::Text,
             near: true,
@@ -107,6 +106,7 @@ mod tests {
             size: 0,
             group: None,
             visibility: Default::default(),
+            retain: false,
         }
     }
 
@@ -207,6 +207,106 @@ mod tests {
             "{}",
             String::from_utf8_lossy(&said.stdout)
         );
+    }
+
+    /// A section the program names was its role's with a suffix
+    /// (`.data$mysec`), which the linker merges into `.data`. The flags are
+    /// the pin's.
+    #[test]
+    fn a_section_has_the_name_the_program_gave_it() {
+        let made = |name: &str, title, role, align| Section {
+            title,
+            role,
+            align,
+            name: name.into(),
+            ..text(vec![0; 4], vec![])
+        };
+        let sections = vec![
+            made("mytext", Title::Program, Role::Text, 1),
+            made("A_TEXT", Title::Role, Role::Text, 4),
+            made("mysec", Title::Program, Role::Data, 1),
+            made("_DATA", Title::Role, Role::Data, 4),
+            made(".CRT$XCU", Title::Program, Role::ROData, 4),
+            made(".bss.mine", Title::Program, Role::Data, 4),
+            made("FAR", Title::Role, Role::Data, 4),
+        ];
+        let bytes = write(&object(sections, vec![])).unwrap();
+        let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let strings = (word(8) + 18 * word(12)) as usize;
+        let until_nul =
+            |bytes: &[u8]| bytes.iter().take_while(|&&one| one != 0).map(|&one| one as char).collect::<String>();
+        let named = |index: usize| {
+            let at = 20 + 40 * index;
+            let short = until_nul(&bytes[at..at + 8]);
+            let long =
+                short.strip_prefix('/').map(|offset| until_nul(&bytes[strings + offset.parse::<usize>().unwrap()..]));
+            (long.unwrap_or(short), word(at + 36))
+        };
+        let expected = [
+            ("mytext", 0x6010_0020),
+            (".text", 0x6030_0020),
+            ("mysec", 0xC010_0040),
+            (".data", 0xC030_0040),
+            (".CRT$XCU", 0x4030_0040),
+            (".bss.mine", 0xC030_0040),
+            (".data$FAR", 0xC030_0040),
+        ];
+        assert_eq!((0..7).map(named).collect::<Vec<_>>(), expected.map(|(name, flags)| (name.to_owned(), flags)));
+    }
+
+    /// What `llvm.used` names was dropped by the linker's `/opt:ref`, its
+    /// default: nothing in the object told it. The options are the bytes the
+    /// pin writes.
+    #[test]
+    fn a_kept_symbol_is_an_option_to_the_linker() {
+        let kept = |name: &str, binding| Symbol { retain: true, binding, ..defined(name, 0) };
+        let named = vec![
+            kept("odd name", Binding::Public),
+            kept("kept_words", Binding::Public),
+            kept("hidden_one", Binding::Local),
+            defined("plain", 0),
+        ];
+        let bytes = write(&object(vec![text(vec![0xC3], vec![])], named)).unwrap();
+        let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        assert_eq!(u16::from_le_bytes([bytes[2], bytes[3]]), 2, "sections");
+        let (size, raw) = (word(60 + 16) as usize, word(60 + 20) as usize);
+        assert_eq!((&bytes[60..68], word(60 + 36)), (&b".drectve"[..], 0x0010_0A00));
+        assert_eq!(&bytes[raw..raw + size], b" /INCLUDE:\"odd name\" /INCLUDE:kept_words");
+        let none = write(&object(vec![text(vec![0xC3], vec![])], vec![defined("plain", 0)])).unwrap();
+        assert_eq!(u16::from_le_bytes([none[2], none[3]]), 1, "sections");
+    }
+
+    /// Two functions nothing refers to, each a COMDAT: lld-link keeps the one
+    /// `llvm.used` names.
+    #[test]
+    fn lld_link_keeps_a_kept_function_and_drops_the_other() {
+        let link = which("lld-link").expect("lld-link");
+        let place = |name: &str, section, retain| Symbol {
+            definition: Definition::Defined { section, offset: 0 },
+            retain,
+            ..defined(name, 0)
+        };
+        let made = Object {
+            comdats: [1, 2].map(|section| Comdat { section, selection: Selection::Any, associated: None }).to_vec(),
+            ..object(
+                vec![text(vec![0xC3], vec![]), text(vec![0x90, 0xC3], vec![]), text(vec![0xCC, 0xC3], vec![])],
+                vec![place("start", 0, false), place("kept", 1, true), place("dropped", 2, false)],
+            )
+        };
+        let scratch = tempfile::tempdir().unwrap();
+        let (obj, map) = (scratch.path().join("a.obj"), scratch.path().join("a.map"));
+        std::fs::write(&obj, write(&made).unwrap()).unwrap();
+        let linked = Command::new(link)
+            .args(["/machine:x64", "/subsystem:console", "/entry:start", "/nodefaultlib", "/opt:ref"])
+            .arg(format!("/out:{}", scratch.path().join("a.exe").display()))
+            .arg(format!("/map:{}", map.display()))
+            .arg(&obj)
+            .output()
+            .unwrap();
+        assert!(linked.status.success(), "{}", String::from_utf8_lossy(&linked.stderr));
+        let map = std::fs::read_to_string(map).unwrap();
+        let has = |name: &str| map.split_whitespace().any(|word| word == name);
+        assert_eq!((has("start"), has("kept"), has("dropped")), (true, true, false), "{map}");
     }
 
     /// An x86-64 object's C13 names the AMD64 machine and an 8-byte pointer,

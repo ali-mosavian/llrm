@@ -82,12 +82,13 @@
 //! copies are ordered, at every -O level but -O0.
 
 use llrm_codegen::combine::{self, CombinerIsa, Node, Objective, Replacement, Setting, Use};
+use llrm_codegen::model::lir::SrcLoc;
 use rustc_hash::FxHashMap as HashMap;
 
 use crate::expand_imm;
 use crate::mc::inst::*;
 use crate::mc::visit::Reg;
-use crate::mfunc::{MFunc, Op, OpList};
+use crate::mfunc::{MFunc, Op};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Kind {
@@ -245,18 +246,6 @@ enum VectorKind {
     SubOf,
 }
 
-impl Pattern {
-    /// The instruction before the root that the replacement takes away: the
-    /// `mul`, or `prev`.
-    fn earlier(self) -> usize {
-        match self {
-            Pattern::Scalar(pattern) => pattern.mul,
-            Pattern::Vector { mul, .. } => mul,
-            Pattern::Reassoc { prev, .. } => prev,
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug)]
 struct ScalarPattern {
     kind: Kind,
@@ -306,63 +295,15 @@ impl Counts {
     }
 }
 
-/// Where each register is defined in a block, ascending: `MRI.getUniqueVRegDef`
-/// and the walks between two instructions answered by search, not by a scan
-/// back through the block per query (a block of N instructions took N
-/// scans of up to N operations; a block of thousands of independent compares
-/// spent half its compile in them).
-#[derive(Default)]
-struct Definitions(HashMap<Reg, Vec<usize>>);
+/// An operation and its source place.
+type Placed = (Op, Option<SrcLoc>);
 
-impl Definitions {
-    fn of(ops: &OpList) -> Self {
-        let mut found: HashMap<Reg, Vec<usize>> = HashMap::default();
-        for (at, op) in ops.iter().enumerate() {
-            for reg in op.defs_and_uses().0 {
-                let places = found.entry(reg).or_default();
-                if places.last() != Some(&at) {
-                    places.push(at);
-                }
-            }
-        }
-        Self(found)
-    }
-
-    /// The last definition of `reg` before `at`.
-    fn before(
-        &self,
-        reg: Reg,
-        at: usize,
-    ) -> Option<usize> {
-        let places = self.0.get(&reg)?;
-        places[..places.partition_point(|place| *place < at)].last().copied()
-    }
-
-    /// Whether `reg` is defined strictly between `from` and `to`.
-    fn between(
-        &self,
-        reg: Reg,
-        from: usize,
-        to: usize,
-    ) -> bool {
-        self.0
-            .get(&reg)
-            .is_some_and(
-                |places| {
-                    let first = places.partition_point(|place| *place <= from);
-                    places.get(first).is_some_and(|place| *place < to)
-                },
-            )
-    }
-}
+/// The operations of the block the walk has passed.
+type Walked = combine::Walked<Placed>;
 
 struct Block<'a> {
-    definitions: Definitions,
-    ops: &'a mut OpList,
     next_register: &'a mut u32,
     counts: &'a Counts,
-    /// The operations `generate` made, for `apply`.
-    pending: Vec<Op>,
 }
 
 fn id(reg: Reg) -> combine::Reg {
@@ -417,26 +358,32 @@ fn node_of(op: &Op) -> Node {
     Node { defs, uses, latency: latency(op), transient: matches!(op, Op::Copy { .. }) }
 }
 
+/// `made` for the root and the instruction before it that `earlier` names; the
+/// new operations have the root's source place.
+fn replacement(
+    walked: &Walked,
+    made: Vec<Op>,
+    earlier: usize,
+    root: usize,
+) -> Replacement<Placed> {
+    let loc = walked.inst(root).1;
+    Replacement { inserted: made.into_iter().map(|op| (op, loc)).collect(), deleted: vec![earlier, root] }
+}
+
 impl Block<'_> {
     /// `canCombineWithMUL`: the instruction at `at` is `mul rd, rn, rm`, rd
     /// being defined and read once in the function.
     fn product_at(
         &self,
+        walked: &Walked,
         at: usize,
         reg: Gpr,
         width: Width,
     ) -> Option<(Gpr, Gpr)> {
-        let Op::I(Inst::ThreeSource { op: Mul3::Madd, width: w, rd, rn, rm, ra }) = self.ops[at] else { return None };
+        let Op::I(Inst::ThreeSource { op: Mul3::Madd, width: w, rd, rn, rm, ra }) = walked.inst(at).0 else {
+            return None;
+        };
         (w == width && rd == reg && ra == Gpr::R31 && self.counts.single(reg)).then_some((rn, rm))
-    }
-
-    fn defined_between(
-        &self,
-        from: usize,
-        to: usize,
-        reg: Gpr,
-    ) -> bool {
-        self.definitions.between(Reg::Gpr(reg), from, to)
     }
 
     fn fresh(&mut self) -> Gpr {
@@ -451,6 +398,7 @@ impl Block<'_> {
     /// only when the immediate takes one instruction to make.
     fn immediate_pattern(
         &self,
+        walked: &Walked,
         root: usize,
         op: AddSub,
         width: Width,
@@ -460,11 +408,14 @@ impl Block<'_> {
         if op.set_flags || !rn.is_virtual() {
             return vec![];
         }
-        let Some(mul) = self.definitions.before(Reg::Gpr(rn), root) else {
+        let Some(mul) = walked.definition_before(id(Reg::Gpr(rn)), root) else {
             return vec![];
         };
-        let Some((a, b)) = self.product_at(mul, rn, width) else { return vec![] };
-        if [a, b].iter().any(|reg| !(reg.is_virtual() || *reg == Gpr::R31) || self.defined_between(mul, root, *reg)) {
+        let Some((a, b)) = self.product_at(walked, mul, rn, width) else { return vec![] };
+        if [a, b]
+            .iter()
+            .any(|reg| !(reg.is_virtual() || *reg == Gpr::R31) || walked.defined_between(id(Reg::Gpr(*reg)), mul, root))
+        {
             return vec![];
         }
         let bits = if width == Width::W { 32 } else { 64 };
@@ -482,6 +433,7 @@ impl Block<'_> {
     /// subtract of a lane-wise product read nowhere else.
     fn vector_patterns(
         &self,
+        walked: &Walked,
         root: usize,
         subtract: bool,
         lanes: Arrangement,
@@ -498,17 +450,17 @@ impl Block<'_> {
             if !product.is_virtual() || !other.is_virtual() {
                 continue;
             }
-            let Some(mul) = self.definitions.before(Reg::Fpr(product), root) else {
+            let Some(mul) = walked.definition_before(id(Reg::Fpr(product)), root) else {
                 continue;
             };
-            let Op::I(Inst::VectorBinary { op: VectorOp::Mul, lanes: l, rd, rn: a, rm: b }) = self.ops[mul] else {
+            let Op::I(Inst::VectorBinary { op: VectorOp::Mul, lanes: l, rd, rn: a, rm: b }) = walked.inst(mul).0 else {
                 continue;
             };
             if l != lanes || rd != product || !self.counts.single_vector(product) {
                 continue;
             }
             let stable =
-                [a, b].iter().all(|reg| reg.is_virtual() && !self.definitions.between(Reg::Fpr(*reg), mul, root));
+                [a, b].iter().all(|reg| reg.is_virtual() && !walked.defined_between(id(Reg::Fpr(*reg)), mul, root));
             if stable {
                 found.push(Pattern::Vector { kind, mul, other, lanes });
             }
@@ -520,34 +472,24 @@ impl Block<'_> {
     /// other operand, which the instruction then changes.
     fn generate_vector(
         &mut self,
+        walked: &Walked,
         root: usize,
         pattern: Pattern,
-    ) -> Option<Replacement> {
+    ) -> Option<Replacement<Placed>> {
         let Pattern::Vector { kind, mul, other, lanes } = pattern else { return None };
-        let Op::I(Inst::VectorBinary { rd, .. }) = self.ops[root] else { return None };
-        let Op::I(Inst::VectorBinary { rn: a, rm: b, .. }) = self.ops[mul] else { return None };
+        let Op::I(Inst::VectorBinary { rd, .. }) = walked.inst(root).0 else { return None };
+        let Op::I(Inst::VectorBinary { rn: a, rm: b, .. }) = walked.inst(mul).0 else { return None };
         let accumulate = match kind {
             VectorKind::SubOf => Op::I(Inst::VectorIntUnary { op: VectorIntUnary::Neg, lanes, rd, rn: other }),
             _ => Op::Copy { dst: Reg::Fpr(rd), src: Reg::Fpr(other) },
         };
         let op = if kind == VectorKind::SubFrom { MulAcc::Sub } else { MulAcc::Add };
         let made = vec![accumulate, Op::I(Inst::VectorMulAcc { op, lanes, rd, rn: a, rm: b })];
-        let inserted = made.iter().map(node_of).collect();
-        self.pending = made;
-        Some(Replacement { inserted, deleted: vec![mul, root] })
+        Some(replacement(walked, made, mul, root))
     }
 }
 
 impl Block<'_> {
-    /// The index of the last instruction before `at` that defines `reg`.
-    fn definition_before(
-        &self,
-        at: usize,
-        reg: Gpr,
-    ) -> Option<usize> {
-        self.definitions.before(Reg::Gpr(reg), at)
-    }
-
     /// `hasReassociableOperands`: both operands virtual, at least one made in
     /// the block. The pin asks for a unique definition; a register with
     /// several is the result of a phi (the pin's `PHI` of the block), whose
@@ -555,6 +497,7 @@ impl Block<'_> {
     /// either operand from changing between the two instructions.
     fn reassociable_operands(
         &self,
+        walked: &Walked,
         at: usize,
         rn: Gpr,
         rm: Gpr,
@@ -563,7 +506,7 @@ impl Block<'_> {
         rn.is_virtual()
             && rm.is_virtual()
             && rn != rm
-            && [rn, rm].iter().any(|reg| self.definition_before(at, *reg).is_some() || phi(*reg))
+            && [rn, rm].iter().any(|reg| walked.definition_before(id(Reg::Gpr(*reg)), at).is_some() || phi(*reg))
     }
 
     /// `getMachineCombinerPatterns` through `isReassociationCandidate`: the
@@ -572,25 +515,26 @@ impl Block<'_> {
     /// nothing else reads and whose own operands are reassociable.
     fn reassoc_patterns(
         &self,
+        walked: &Walked,
         root: usize,
     ) -> Vec<Pattern> {
-        let Some(this) = Associative::of(&self.ops[root]) else { return vec![] };
-        if !self.reassociable_operands(root, this.rn, this.rm) {
+        let Some(this) = Associative::of(&walked.inst(root).0) else { return vec![] };
+        if !self.reassociable_operands(walked, root, this.rn, this.rm) {
             return vec![];
         }
         let sibling = |reg: Gpr| {
-            let at = self.definition_before(root, reg)?;
-            Associative::of(&self.ops[at]).filter(|found| found.same_operation(this)).map(|found| (at, found))
+            let at = walked.definition_before(id(Reg::Gpr(reg)), root)?;
+            Associative::of(&walked.inst(at).0).filter(|found| found.same_operation(this)).map(|found| (at, found))
         };
         let (first, second) = (sibling(this.rn), sibling(this.rm));
         let commuted = first.is_none() && second.is_some();
         let Some((prev, found)) = (if commuted { second } else { first }) else { return vec![] };
-        if !self.counts.single(found.rd) || !self.reassociable_operands(prev, found.rn, found.rm) {
+        if !self.counts.single(found.rd) || !self.reassociable_operands(walked, prev, found.rn, found.rm) {
             return vec![];
         }
         // The new instructions stand where the root does: neither `A` nor `X`
         // may change in between.
-        if [found.rn, found.rm].iter().any(|reg| self.defined_between(prev, root, *reg)) {
+        if [found.rn, found.rm].iter().any(|reg| walked.defined_between(id(Reg::Gpr(*reg)), prev, root)) {
             return vec![];
         }
         let shapes = if commuted { [Reassoc::AxYb, Reassoc::XaYb] } else { [Reassoc::AxBy, Reassoc::XaBy] };
@@ -601,11 +545,12 @@ impl Block<'_> {
     /// N`.
     fn generate_reassoc(
         &mut self,
+        walked: &Walked,
         root: usize,
         shape: Reassoc,
         prev: usize,
-    ) -> Option<Replacement> {
-        let (root_op, prev_op) = (Associative::of(&self.ops[root])?, Associative::of(&self.ops[prev])?);
+    ) -> Option<Replacement<Placed>> {
+        let (root_op, prev_op) = (Associative::of(&walked.inst(root).0)?, Associative::of(&walked.inst(prev).0)?);
         let (a, x) = if shape.a_second() { (prev_op.rm, prev_op.rn) } else { (prev_op.rn, prev_op.rm) };
         let y = if shape.commuted() { root_op.rn } else { root_op.rm };
         let (swap_root, swap_prev) = shape.swaps();
@@ -613,9 +558,7 @@ impl Block<'_> {
         let (first, second) = if swap_prev { (y, x) } else { (x, y) };
         let (left, right) = if swap_root { (new, a) } else { (a, new) };
         let made = vec![prev_op.with(new, first, second), root_op.with(root_op.rd, left, right)];
-        let inserted = made.iter().map(node_of).collect();
-        self.pending = made;
-        Some(Replacement { inserted, deleted: vec![prev, root] })
+        Some(replacement(walked, made, prev, root))
     }
 }
 
@@ -623,17 +566,26 @@ impl Block<'_> {
     /// `getMaddPatterns`: ADDWrr/ADDXrr, SUBWrr/SUBXrr.
     fn madd_patterns(
         &self,
+        walked: &Walked,
         root: usize,
     ) -> Vec<Pattern> {
         if let Op::I(Inst::VectorBinary { op: op @ (VectorOp::Add | VectorOp::Sub), lanes, rn, rm, .. }) =
-            self.ops[root]
+            walked.inst(root).0
         {
-            return self.vector_patterns(root, op == VectorOp::Sub, lanes, rn, rm);
+            return self.vector_patterns(walked, root, op == VectorOp::Sub, lanes, rn, rm);
         }
-        if let Op::I(Inst::AddSubImm { op, width, rn, imm12, shift12, .. }) = self.ops[root] {
-            return self.immediate_pattern(root, op, width, rn, u64::from(imm12) << if shift12 { 12 } else { 0 });
+        if let Op::I(Inst::AddSubImm { op, width, rn, imm12, shift12, .. }) = walked.inst(root).0 {
+            return self.immediate_pattern(
+                walked,
+                root,
+                op,
+                width,
+                rn,
+                u64::from(imm12) << if shift12 { 12 } else { 0 },
+            );
         }
-        let Op::I(Inst::AddSubShifted { op, width, rd, rn, rm, shift: Shift::Lsl, amount: 0 }) = self.ops[root] else {
+        let Op::I(Inst::AddSubShifted { op, width, rd, rn, rm, shift: Shift::Lsl, amount: 0 }) = walked.inst(root).0
+        else {
             return vec![];
         };
         if op.set_flags {
@@ -650,16 +602,16 @@ impl Block<'_> {
             if !product.is_virtual() {
                 continue;
             }
-            let Some(mul) = self.definitions.before(Reg::Gpr(product), root) else {
+            let Some(mul) = walked.definition_before(id(Reg::Gpr(product)), root) else {
                 continue;
             };
-            let Some((a, b)) = self.product_at(mul, product, width) else { continue };
+            let Some((a, b)) = self.product_at(walked, mul, product, width) else { continue };
             // The zero register is the same value everywhere.
             let readable = |reg: Gpr| reg.is_virtual() || reg == Gpr::R31;
             // Only the product's operands are read later than the `mul` read
             // them; `other` is read by the root where it stands.
-            let stable =
-                readable(other) && [a, b].iter().all(|reg| readable(*reg) && !self.defined_between(mul, root, *reg));
+            let stable = readable(other)
+                && [a, b].iter().all(|reg| readable(*reg) && !walked.defined_between(id(Reg::Gpr(*reg)), mul, root));
             if stable {
                 found.push(Pattern::Scalar(ScalarPattern { kind, mul, other, width }));
             }
@@ -669,20 +621,25 @@ impl Block<'_> {
 }
 
 impl CombinerIsa for Block<'_> {
+    type Inst = Placed;
     type Pattern = Pattern;
 
-    fn nodes(&self) -> Vec<Node> {
-        self.ops.iter().map(node_of).collect()
+    fn node(
+        &self,
+        (op, _): &Placed,
+    ) -> Node {
+        node_of(op)
     }
 
     /// `AArch64InstrInfo::getMachineCombinerPatterns`: the madd patterns, and
     /// where there are none the generic reassociation ones.
     fn patterns(
         &self,
+        walked: &Walked,
         root: usize,
     ) -> Vec<Pattern> {
-        let found = self.madd_patterns(root);
-        if found.is_empty() { self.reassoc_patterns(root) } else { found }
+        let found = self.madd_patterns(walked, root);
+        if found.is_empty() { self.reassoc_patterns(walked, root) } else { found }
     }
 
     /// `MachineCombinerImpl::getCombinerObjective`: a reassociation must make
@@ -700,18 +657,19 @@ impl CombinerIsa for Block<'_> {
     /// `genAlternativeCodeSequence`.
     fn generate(
         &mut self,
+        walked: &Walked,
         root: usize,
         pattern: Pattern,
-    ) -> Option<Replacement> {
+    ) -> Option<Replacement<Placed>> {
         let pattern = match pattern {
             Pattern::Scalar(pattern) => pattern,
-            Pattern::Reassoc { shape, prev } => return self.generate_reassoc(root, shape, prev),
-            Pattern::Vector { .. } => return self.generate_vector(root, pattern),
+            Pattern::Reassoc { shape, prev } => return self.generate_reassoc(walked, root, shape, prev),
+            Pattern::Vector { .. } => return self.generate_vector(walked, root, pattern),
         };
-        let (Op::I(Inst::AddSubShifted { rd, .. }) | Op::I(Inst::AddSubImm { rd, .. })) = self.ops[root] else {
+        let (Op::I(Inst::AddSubShifted { rd, .. }) | Op::I(Inst::AddSubImm { rd, .. })) = walked.inst(root).0 else {
             return None;
         };
-        let Op::I(Inst::ThreeSource { rn: a, rm: b, .. }) = self.ops[pattern.mul] else { return None };
+        let Op::I(Inst::ThreeSource { rn: a, rm: b, .. }) = walked.inst(pattern.mul).0 else { return None };
         let mut made = vec![];
         let (fused, addend) = match pattern.kind {
             Kind::Add => (Mul3::Madd, pattern.other),
@@ -737,23 +695,7 @@ impl CombinerIsa for Block<'_> {
             }
         };
         made.push(Op::I(Inst::ThreeSource { op: fused, width: pattern.width, rd, rn: a, rm: b, ra: addend }));
-        let inserted = made.iter().map(node_of).collect();
-        self.pending = made;
-        Some(Replacement { inserted, deleted: vec![pattern.mul, root] })
-    }
-
-    fn apply(
-        &mut self,
-        root: usize,
-        pattern: Pattern,
-        _replacement: &Replacement,
-    ) {
-        let (_, loc) = self.ops.remove(root);
-        self.ops.remove(pattern.earlier());
-        for (index, op) in std::mem::take(&mut self.pending).into_iter().enumerate() {
-            self.ops.insert_at(root - 1 + index, op, loc);
-        }
-        self.definitions = Definitions::of(self.ops);
+        Some(replacement(walked, made, pattern.mul, root))
     }
 }
 
@@ -766,14 +708,10 @@ pub fn run(
     let counts = Counts::of(function);
     let MFunc { blocks, next_register, .. } = function;
     for block in blocks.iter_mut() {
-        let mut view = Block {
-            definitions: Definitions::of(&block.ops),
-            ops: &mut block.ops,
-            next_register,
-            counts: &counts,
-            pending: vec![],
-        };
-        combine::combined(&mut view, Setting { optimize_for_size, in_loop: false });
+        let mut isa = Block { next_register, counts: &counts };
+        let ops = std::mem::take(&mut block.ops).into_iter().collect();
+        let (ops, _) = combine::combined(&mut isa, ops, Setting { optimize_for_size, in_loop: false });
+        block.ops = ops.into_iter().collect();
     }
 }
 

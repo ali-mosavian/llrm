@@ -489,6 +489,9 @@ pub struct Module {
     /// The defined functions and globals of weak linkage (`weak`, `weak_odr`,
     /// `linkonce`, `linkonce_odr`), by their names in the object.
     pub weak: BTreeSet<String>,
+    /// What each segment of `data` the program named holds
+    /// (`__attribute__((section("NAME")))`).
+    pub named: std::collections::BTreeMap<String, llrm_object::named::Contents>,
     /// The definitions the linker keeps though nothing refers to them
     /// (`llvm.used`), by their names in the object.
     pub retained: BTreeSet<String>,
@@ -5555,6 +5558,7 @@ mod tests {
             private: BTreeSet::new(),
             far_bss: BTreeSet::new(),
             weak: BTreeSet::new(),
+            named: Default::default(),
             retained: Default::default(),
             code_segments: Default::default(),
             code_data: Default::default(),
