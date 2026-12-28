@@ -4469,9 +4469,8 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
     /// `PromoteIntBinOp`, `PromoteIntShiftOp` and `PromoteExtend`: an operation
     /// the target wants in a wider type is done there, and truncated.
     ///
-    /// DEVIATE SD211: `AssertSext`/`AssertZext` are not looked through, and a
-    /// volatile load is any-extended rather than widened. Exit: those. Owner
-    /// sdag-b. Review 2026-12-10.
+    /// DEVIATE SD211-VOLATILE (owner sdag-b, exit 2027-01-31): a volatile load
+    /// is any-extended rather than widened.
     fn promote_int_op(
         &mut self,
         node: SDValue,
@@ -4526,8 +4525,10 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
     }
 
     /// `PromoteOperand`: a load becomes an extending load of its memory type
-    /// (recorded in `loads` for `replace_loads_with_promoted`), a constant is
-    /// extended, anything else any-extended.
+    /// (recorded in `loads` for `replace_loads_with_promoted`), an
+    /// `AssertSext`/`AssertZext` is the assertion over its promoted operand
+    /// (kept, so the facts survive), a constant is extended, anything else
+    /// any-extended.
     fn promote_operand(
         &mut self,
         value: SDValue,
@@ -4550,6 +4551,17 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
                         return Some(extended);
                     }
                 }
+            }
+        }
+        if let assert @ (ISD::AssertSext | ISD::AssertZext) = self.dag.opcode(value) {
+            let (inner, ty) = (self.dag.operand(value, 0), self.dag.operand(value, 1));
+            let promoted = match (assert, self.tli) {
+                (ISD::AssertSext, Some(tli)) => self.sext_promote_operand(inner, wide, tli, loads),
+                (ISD::AssertZext, _) => self.zext_promote_operand(inner, wide, loads),
+                _ => None,
+            };
+            if let Some(promoted) = promoted {
+                return Some(self.dag.get_node(assert, wide, &[promoted, ty]));
             }
         }
         if self.dag.constant(value).is_some() {
