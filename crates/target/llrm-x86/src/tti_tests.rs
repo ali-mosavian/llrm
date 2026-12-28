@@ -696,8 +696,10 @@ fn real_mode_keeps_the_pins_copy_tail_and_flat_code_overlaps_it() {
 /// stayed scalar) or priced as the registers of its widening (`<3 x i32>`: 1
 /// where the pin says 6 and 4). The pin walks it in pieces of 16, 8, 4, 2 and
 /// 1 bytes; the numbers are `opt -passes='print<cost-model>' -mcpu=x86-64`.
+/// `<2 x i8>` was priced as one `movd` (1 for the pin's 2), so SLP made a pair
+/// of two bytes the pin leaves scalar.
 #[test]
-fn an_odd_count_integer_vector_access_costs_what_the_pin_walks() {
+fn an_integer_vector_access_that_is_no_one_move_costs_what_the_pin_walks() {
     let x86 = X86::of_cpu("x86-64").unwrap();
     let cost = |op, lane, count, align| {
         x86.vector_memory_op_cost(op, VectorTy { lane: Ty::Int(lane), count }, align, CostKind::RecipThroughput)
@@ -711,6 +713,9 @@ fn an_odd_count_integer_vector_access_costs_what_the_pin_walks() {
         (8, 6, 1, 2, 4),
         (32, 3, 4, 6, 4),
         (16, 6, 16, 1, 4),
+        (8, 2, 1, 2, 2),
+        (8, 2, 16, 1, 2),
+        (8, 4, 1, 1, 1),
     ] {
         assert_eq!(cost(MemoryOp::Load, lane, count, align), Some(load), "load <{count} x i{lane}> align {align}");
         assert_eq!(cost(MemoryOp::Store, lane, count, align), Some(store), "store <{count} x i{lane}> align {align}");
