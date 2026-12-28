@@ -190,7 +190,6 @@ One list of the `SD` numbers, so no two groups take one. Add a row in the PR tha
 | VEC1 | llrm-arm64-vec | arm64 `LowerBUILD_VECTOR`/`LowerVECTOR_SHUFFLE`: constant splats and scalar splats; a constant that is no splat is the legalizer pool load (`ExpandBUILD_VECTOR`); INSERT_VECTOR_ELT forms open | `llrm-arm64/src/dag/vector.rs` |
 | VEC2 | llrm-arm64-vec | `visitINSERT_VECTOR_ELT`: the insert chain into a `BUILD_VECTOR` only | `selectiondag/combine_vector.rs` |
 | VEC3 | llrm-arm64-vec | LoopVectorize remainder is the scalar loop only: no epilogue vectorization (`vec.epilog.*`, `EpilogueVectorizationMinVF`) | `llrm-transforms/src/loopvectorizeplan.rs`, exit LV-X3 2026-11-20 |
-| SD14 | sdag-b | floating types always legal (no soften/expand) | `llrm-sdag/src/lowering.rs` |
 | SD15 | sdag-a | `FindMergedConditions` ported without edge probabilities | builder |
 | SD16 | sdag-a | no `LiveOutRegInfo` | builder |
 | SD17 | sdag-a | vreg numbers differ from the pin's | builder |
@@ -223,12 +222,11 @@ One list of the `SD` numbers, so no two groups take one. Add a row in the PR tha
 | SD442 | sdag-d | w2, m16: a constant `memset` the pin calls `memset` for (more than the inline limit, not tuned for size) and a size not known at compile time are a `rep stos` whose unit is the widest the size and alignment allow (stosw/stosd, the `66` prefix counted); m16 has no runtime `memset`. Exit: the runtime gains `memset` and both lower to the call | `selectiondag/builder/memops.rs` |
 | MEM-1 | sdag-d | RETIRED 2026-11-23: m32 -O2/-O3 variable-length `memcpy` is the pin's libcall again; `Tuning::inline_variable_memcpy` deleted. QB localarr cycles O2 85.8M -> 74.6M, O3 81.7M -> 71.4M; Os unchanged | `selectiondag/builder/memops.rs`, `memcpycall.rs` |
 | SD201 | sdag-b | combiner: no `HandleSDNode`/`DAGUpdateListener`; reads RAUW events and the node count | `selectiondag/dag_combiner.rs` |
-| SD202 | sdag-b | combiner: no `computeKnownBits`; folds see constants only | `selectiondag/dag_combiner.rs` |
+| SD202 | translate | `computeKnownBits` knows a subset of the pin's opcode list | `selectiondag/dag_combiner.rs` |
 | SD206 | sdag-b | division by constant: register-held types only, no promoted form, generic `sdiv` pow2 sequence (no cmov form); the exact forms landed 11-22 | `selectiondag/div_combine.rs` |
 | SD208 | sdag-b | far call through a stack cell: `X86ISD::LLRM_FARCALL`, the pin has no far call | `llrm-x86-backend/src/x86isd.rs` |
 | SD209 | sdag-b | far access: `ES` set by a `CopyToReg` ordered by the chain only (no glue binds it to its access) | `selectiondag/legalize_types.rs` |
 | SD210 | sdag-b | `reassociationCanBreakAddressingModePattern`: the vscale half, the global-address offset test and `hasUniqueMemOperand` are not translated; an offset is legal when it fits 32 bits | `selectiondag/reassociate.rs` |
-| SD205 | sdag-b | ext-of-load fold: simple non-extending loads before operations are legal; every integer truncate is free (no `isTruncateFree`) | `selectiondag/dag_combiner.rs` |
 | SD211 | sdag-b | `PromoteIntBinOp`/`ShiftOp`: a load operand is any-extended (the extend-of-load fold makes the extending load), no `AssertSext`/`AssertZext` look-through | `selectiondag/dag_combiner.rs` |
 | SD212 | sdag-b | `SimplifyDemandedBits`: and/or/xor, shifts by a constant, zext/anyext/trunc only; no `ShrinkDemandedOp`, no narrowing rewrites, no SRA/ADD/SUB/MUL/SELECT cases | `selectiondag/demanded_bits.rs` |
 | SD213 | sdag-b | `isGuaranteedNotToBeUndefOrPoison` and `canCreateUndefOrPoison`: the pin's tables for the nodes this DAG has (scalar and fixed vector, demanded lanes); a `Register` leaf counts as `CopyFromReg`; no opcode this DAG lacks (the rounding and `minnum` family, `abd`, `ctls`, `insert_subvector`, `splat_vector`, `vector_inreg` extensions), no target-node hook (X86, AArch64 list target nodes). Exit 2026-12-31 | `selectiondag/poison.rs` |
