@@ -17,9 +17,8 @@
 //!
 //! MIRROR: the order of the folds and each guard.
 //!
-//! DEVIATE 1: the `ptrmask` fold of `visitPtrToInt` (no `llvm.ptrmask`
-//! intrinsic in MIR) and the vector `insertelement` fold are not translated.
-//! Exit 2026-11-12.
+//! The vector `insertelement` fold of `visitPtrToInt` is not translated: MIR
+//! has no vectors.
 //!
 //! # Used by
 //! `combine` (its dispatch on `PtrToInt` and `IntToPtr`).
@@ -160,6 +159,15 @@ impl Combiner<'_> {
             let pointer = self.create_cast(cast, CastOp::PtrToInt, src, int_ptr, Flags::default());
             let resized = self.zext_or_trunc(cast, pointer, ty);
             return Visit::Replace(resized);
+        }
+        // (ptrtoint (ptrmask P, M)) -> (and (ptrtoint P), M)
+        if let Some((_, [pointer, mask])) = pattern::intrinsic_call(&query(self, Some(cast)), src, "llvm.ptrmask")
+            && self.has_one_use(src)
+            && self.type_of(*mask) == ty
+        {
+            let (pointer, mask) = (*pointer, *mask);
+            let address = self.create_cast(cast, CastOp::PtrToInt, pointer, ty, Flags::default());
+            return self.replace_with_binop(cast, BinaryOp::And, address, mask, Flags::default());
         }
         if let Some(found) = self.fold_ptr_to_int_or_addr_of_gep(cast, ty, src) {
             return Visit::Replace(found);

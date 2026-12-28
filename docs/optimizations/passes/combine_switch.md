@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/combine_switch.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/combine_switch.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/combine_switch.rs sha256:66befa4a5166aec73a479cb38000ff75d84c3816f401e310be5d815d3b05b9cb -->
+<!-- src: crates/opt/llrm-transforms/src/combine_switch.rs sha256:ee3d0f505e6f81c60d1be50c117faea01470c68d9cacb1bed00e9a0143dcd456 -->
 
 # combine_switch
 
@@ -19,9 +19,6 @@ switch i32 %n, ...  [i32 5, ...]   ==>   switch i32 %x, ...  [i32 3, ...]
 ```
 
 MIRROR: the order of the folds and each guard.
-
-DEVIATE 1: `simplifySwitchOnSelectUsingRanges` is not translated. Exit
-2026-11-12.
 
 DEVIATE 2: `handlePotentiallyDeadSuccessors` for a constant or undef
 condition is not here; the CFG simplifiers fold a switch on a constant.

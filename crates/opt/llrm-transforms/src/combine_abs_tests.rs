@@ -89,3 +89,65 @@ b0:
     assert!(after.contains("@llvm.abs.i8(i8 %x, i1 false)"), "{after}");
     assert!(after.contains("zext i8"), "{after}");
 }
+
+/// `abs(x & 0x7fffffff)` stayed an `abs` call: the sign bit is known clear,
+/// pinned instcombine gives the operand.
+#[test]
+fn the_abs_of_a_known_non_negative_value_is_the_value() {
+    let after = combined(
+        "declare i32 @llvm.abs.i32(i32, i1)
+
+define i32 @f(i32 %x) {
+b0:
+  %m = and i32 %x, 2147483647
+  %r = call i32 @llvm.abs.i32(i32 %m, i1 false)
+  ret i32 %r
+}
+",
+    );
+    assert!(!after.contains("@llvm.abs.i32(i32 %"), "{after}");
+    assert!(after.contains("ret i32 %m"), "{after}");
+}
+
+/// `abs(x | 0x80000000)` stayed an `abs` call: the sign bit is known set,
+/// pinned instcombine gives the negation (`nsw` with the poison flag).
+#[test]
+fn the_abs_of_a_known_negative_value_is_its_negation() {
+    let after = combined(
+        "declare i32 @llvm.abs.i32(i32, i1)
+
+define i32 @f(i32 %x) {
+b0:
+  %m = or i32 %x, 2147483648
+  %r = call i32 @llvm.abs.i32(i32 %m, i1 true)
+  ret i32 %r
+}
+",
+    );
+    assert!(after.contains("sub nsw i32 0, %m"), "{after}");
+    assert!(!after.contains("@llvm.abs.i32(i32 %"), "{after}");
+}
+
+/// `abs(x - y)` under `x <= y` stayed an `abs` call: pinned instcombine
+/// negates the difference.
+#[test]
+fn the_abs_of_a_difference_under_a_dominating_le_is_its_negation() {
+    let after = combined(
+        "declare i32 @llvm.abs.i32(i32, i1)
+
+define i32 @f(i32 %x, i32 %y) {
+b0:
+  %c = icmp sle i32 %x, %y
+  br i1 %c, label %b1, label %b2
+b1:
+  %d = sub nsw i32 %x, %y
+  %r = call i32 @llvm.abs.i32(i32 %d, i1 false)
+  ret i32 %r
+b2:
+  ret i32 0
+}
+",
+    );
+    assert!(after.contains("sub i32 0, %d"), "{after}");
+    assert!(!after.contains("@llvm.abs.i32(i32 %"), "{after}");
+}

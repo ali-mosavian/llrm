@@ -185,6 +185,8 @@ struct Checkpoints {
 
 /// The registers live out of each block of an allocated function.
 pub struct PhysLiveness {
+    /// The blocks each block goes to, as the liveness was solved over them.
+    succs: Vec<Vec<usize>>,
     live_out: Vec<LiveLanes>,
     checkpoints: std::cell::RefCell<Vec<Option<Checkpoints>>>,
 }
@@ -250,7 +252,7 @@ impl PhysLiveness {
             }
         }
         let solved =
-            PhysLiveness { live_out, checkpoints: std::cell::RefCell::new((0..blocks).map(|_| None).collect()) };
+            PhysLiveness { succs, live_out, checkpoints: std::cell::RefCell::new((0..blocks).map(|_| None).collect()) };
         // `LLRM_VERIFY=1`: the answer of the sweeps, which the worklist must
         // equal
         if llrm_support::env_flag!("LLRM_VERIFY") {
@@ -294,7 +296,15 @@ impl PhysLiveness {
                 }
             }
         }
-        PhysLiveness { live_out, checkpoints: std::cell::RefCell::new((0..blocks).map(|_| None).collect()) }
+        PhysLiveness { succs, live_out, checkpoints: std::cell::RefCell::new((0..blocks).map(|_| None).collect()) }
+    }
+
+    /// The blocks block `b` goes to.
+    pub fn successors_of(
+        &self,
+        b: usize,
+    ) -> &[usize] {
+        &self.succs[b]
     }
 
     /// What is live out of block `b`.
