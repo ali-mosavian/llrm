@@ -400,9 +400,11 @@ fn lower_rotate(
 /// call is `lda #n; sta rc4; jsr` and the copies of the operand into
 /// `a:x:rc2:rc3`, about 11 bytes.
 ///
-/// DEVIATE 6502-SHIFT-CALL: the pin's `LowerShift` expands a constant shift
-/// of a legal type; its long shifts are the generic expansion over the
-/// halves. Owner: llrm-target-6502. Exit: 2026-11-24, with a pricing from the
+/// DEVIATE 6502-SHIFT-CALL (owner 6502, exit 2027-03-31): the pin's
+/// `LowerShift` expands a constant shift of a legal type; its long shifts are
+/// the generic expansion over the halves. Measured 2026-12-28 without it (170
+/// programs): -Os +869 B and +1,974,947 clk (`long_shift_by_bits` +982,
+/// `call_keeps` +77, `soft_double_add_sub` -39). Exit: a pricing from the
 /// emitted shift run rather than this table.
 fn long_shift_is_a_call(count: u128) -> bool {
     const CALL: u128 = 11;

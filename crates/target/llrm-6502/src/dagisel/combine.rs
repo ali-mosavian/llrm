@@ -213,11 +213,13 @@ impl CombineHooks for MosCombines {
         true
     }
 
-    /// DEVIATE 6502-SHL-COMMUTE: `(x + c) << n` stays. Commuted, the shift
-    /// runs on the zero-page cells (`asl rc17; rol rc18`) where the add went
-    /// through Y and X (bintree -O2 +20 B). The pin's default is true
-    /// (@ d1106deb71). Owner: llrm-target-6502. Exit: 2026-11-14, when the
-    /// select-shift fold re-fires here.
+    /// DEVIATE 6502-SHL-COMMUTE (owner 6502, exit 2027-03-31): `(x + c) << n`
+    /// stays. Commuted, the shift runs on the zero-page cells (`asl rc17;
+    /// rol rc18`) where the add went through Y and X (bintree -O2 +20 B).
+    /// The pin's default is true (@ d1106deb71). Measured 2026-12-28
+    /// without it (170 programs): -Os +106 B (`mul_constants` +180,
+    /// `signbit_idioms` -112), -O2 +483 B and +198,546 clk. Exit: the
+    /// commuted form no larger net.
     fn is_desirable_to_commute_with_shift(
         &self,
         _dag: &SelectionDAG,
@@ -510,13 +512,14 @@ fn funnel_by_one(
 /// ([X86ISelLowering.cpp#L53776](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L53776),
 /// `X + (Y & 1)` to `ADC X, 0` on the flags `LowerAndToBT`
 /// ([L24380](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Target/X86/X86ISelLowering.cpp#L24380))
-/// makes of the bit). DEVIATE 6502-SRL1C: there the bit test is its own
-/// instruction (`BT`); here it is made by the shift, a node of two results
-/// merged with the shift that uses the same operand, as the pin merges a divide
-/// and a remainder into `UDIVREM` (`useDivRem`,
+/// makes of the bit). DEVIATE 6502-SRL1C (owner 6502, exit 2027-03-31): there
+/// the bit test is its own instruction (`BT`); here it is made by the shift, a
+/// node of two results merged with the shift that uses the same operand, as the
+/// pin merges a divide and a remainder into `UDIVREM` (`useDivRem`,
 /// [DAGCombiner.cpp#L5181](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L5112)).
-/// Bytes only. Owner: llrm-6502-a. Exit: 2026-12-01, when a word shift by one
-/// reads the carry the same way (`FSHR1`).
+/// Bytes only. Measured 2026-12-28 without it: 170 programs the same, none has
+/// the shape; two such loops and a sum, 45 instructions for 32 at -Os. Exit: a
+/// word shift by one reads the carry the same way (`FSHR1`).
 fn low_bit_in_carry(
     dag: &mut SelectionDAG,
     node: SDValue,
@@ -703,11 +706,12 @@ fn is_any_extended_byte(
 /// for the word's second operand (`a - *p`: `lda (p); sta t; sec; lda a; sbc t`
 /// where `sec; lda a; sbc (p)` is the byte op: 17 B, 13 B).
 ///
-/// DEVIATE 6502-ZBYTE: the word is legal here (a pair of byte cells), so the
-/// pin's legalizer never splits it. An address (`p + zext(*q)` read by a load
-/// or a store) stays a word add, which `MOSIdx` matches as `(p),y`. Owner:
-/// llrm-6502-a. Exit: 2026-12-01, when the word add and subtract expand as the
-/// pin's do.
+/// DEVIATE 6502-ZBYTE (owner 6502, exit 2027-03-31): the word is legal here (a
+/// pair of byte cells), so the pin's legalizer never splits it. An address (`p
+/// + zext(*q)` read by a load or a store) stays a word add, which `MOSIdx`
+/// matches as `(p),y`. Measured 2026-12-28 without it (170 programs):
+/// -Os +2 B and +4,000 clk, -O2 +5 B and +144 clk. Exit: the word
+/// add and subtract expand as the pin's do.
 fn word_with_loaded_byte(
     dag: &mut SelectionDAG,
     node: SDValue,
@@ -1086,17 +1090,18 @@ fn non_adjacent_form(mut m: u128) -> Vec<(u32, bool)> {
 /// constant. Fewer shifted bits of the two forms (binary `8 + 2 + 1`, or
 /// non-adjacent `16 - 4 - 1`).
 ///
-/// DEVIATE 6502-MUL-SYNTH: the pin decomposes `2^N +- 2^M` only and leaves the
-/// general case as a TODO
+/// DEVIATE 6502-MUL-SYNTH (owner 6502, exit 2027-03-31): the pin decomposes
+/// `2^N +- 2^M` only and leaves the general case as a TODO
 /// ([DAGCombiner.cpp#L5024](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L5024):
 /// "a target set limit on number of ops and a callback to determine that
 /// sequence"). Here the limit is two adds, on a 32-bit value (`__mulsi3`, 2,200
 /// clocks a call; a byte or word multiply is a call of a few bytes and the
 /// steps cost 7 to 38). Source: gcc's `synth_mult` (expmed.cc), bounded. It
 /// runs only in `mulimage`'s re-selection, which keeps it when no multiply call
-/// is left in the module and the bytes and clocks of the level pay. Owner:
-/// llrm-target-6502. Exit: 2026-12-01, when the shared combine reads the
-/// sequence from a target hook.
+/// is left in the module and the bytes and clocks of the level pay. Measured
+/// 2026-12-28 without it (170 programs): -O2 -264 B and +225,833 clk, -Os
+/// the same code. Exit: the shared combine reads the sequence from a target
+/// hook.
 fn synthesized_mul(
     dag: &mut SelectionDAG,
     x: SDValue,
@@ -1197,10 +1202,12 @@ pub fn in_line_multiply_steps(
 /// the steps are the cost; a shift of `x` the function already has is free
 /// (the pin's runs share it by CSE: `b[y * 20 + x]` beside `a[y * 16 + x]`).
 ///
-/// DEVIATE 6502-MUL-FACTOR: the pin has only the first form
+/// DEVIATE 6502-MUL-FACTOR (owner 6502, exit 2027-03-31): the pin has only the
+/// first form
 /// ([DAGCombiner.cpp#L5024](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L5024)).
-/// Owner: llrm-target-6502. Exit: 2026-11-21, when the shared combine reads the
-/// form from a target hook. The constants covered are the pin's.
+/// Measured 2026-12-28 without it (170 programs): -Os +108 B, -O2 +532 B and
+/// +170,264 clk. Exit: the shared combine reads the form from a target hook.
+/// The constants covered are the pin's.
 fn decompose_mul(
     dag: &mut SelectionDAG,
     node: SDValue,

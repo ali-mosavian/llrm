@@ -17,9 +17,11 @@
 //! does any that is not named `s_`: the static locals that the pass of
 //! [`crate::staticlocals`] makes are zero-initialised arrays that code indexes.
 //!
-//! DEVIATE 6502-STATIC-ZP: not in the pin; llvm-mos's spills are imaginary
-//! registers, zero page by construction. Owner: llrm-target-6502. Exit:
-//! 2026-11-24, with the budget shared by the objects of a link.
+//! DEVIATE 6502-STATIC-ZP (owner 6502, exit 2027-03-31): not in the pin;
+//! llvm-mos's spills are imaginary registers, zero page by construction.
+//! Measured 2026-12-28 without it (170 programs): -Os +3,730 B and -99,795 clk,
+//! -O2 +3,956 B and +1,026,904 clk. Exit: the budget is shared by the objects
+//! of a link.
 
 use std::collections::BTreeMap;
 
