@@ -22,10 +22,19 @@ use llrm_support::hash::HashMap;
 use crate::mfunc::{Inst, Kind, MFunction, Operand, Reg};
 use crate::reg;
 
+/// A word constant with its sign.
+fn signed(value: i64) -> i64 {
+    if value >= 0x8000 { value - 0x1_0000 } else { value }
+}
+
+/// Whether a pair is stepped by `value`, not added a pair that holds it.
+pub(crate) fn is_step(value: i64) -> bool {
+    matches!(signed(value), -3..=-1 | 1..=3)
+}
+
 /// Steps by 2 or 3, as the instruction name; `None` for any other constant.
 fn step_name(value: i64) -> Option<&'static str> {
-    let value = if value >= 0x8000 { value - 0x1_0000 } else { value };
-    match value {
+    match signed(value) {
         2 => Some("INC16x2"),
         3 => Some("INC16x3"),
         -2 => Some("DEC16x2"),

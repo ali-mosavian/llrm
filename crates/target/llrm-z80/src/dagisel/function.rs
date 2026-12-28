@@ -71,6 +71,10 @@ pub fn builder_target() -> BuilderTarget {
         // the symbol's linkage (`isOffsetFoldingLegal`)
         dag: DagConfig {
             dso_local_symbols: true,
+            // DEVIATE Z80-SEXT-BOOL (owner z80, exit 2027-03-28 or a pin hook
+            // that prices the two extensions; measured 2026-12-28, 157
+            // programs: without it +5 B and +13616 T at every level, no program
+            // smaller)
             sext_bool_add_max_bits: u32::MAX,
             known_bits_of_build_pair: true,
             ..BuilderTarget::for_pointer_bits(16).dag
