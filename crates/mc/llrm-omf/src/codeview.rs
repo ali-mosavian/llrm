@@ -266,8 +266,7 @@ pub fn sections(
     let section = |name: &str, image: Vec<u8>, relocs: Vec<Reloc>| {
         let spans = if image.is_empty() { Vec::new() } else { vec![[0, image.len()]] };
         Section {
-            owner: None,
-            retain: false,
+            title: Default::default(),
             name: name.to_owned(),
             role: Role::Debug(if name == SYMBOLS {
                 DebugSection::CodeViewSymbols
@@ -330,8 +329,7 @@ mod tests {
         types: Vec<T>,
     ) -> Described {
         let text = Section {
-            owner: None,
-            retain: false,
+            title: Default::default(),
             name: "_TEXT".into(),
             role: Role::Text,
             near: true,
@@ -379,6 +377,7 @@ mod tests {
                     size: 0,
                     group: None,
                     visibility: Default::default(),
+                    retain: false,
                 }],
                 omf_groups: Vec::new(),
                 omf_comdat: Vec::new(),

@@ -110,8 +110,7 @@ mod tests {
         let reloc = Reloc::new(at, Fix::pc_rel(4, from), Target::Symbol(0), addend);
         let spans = vec![[0, image.len()]];
         let text = Section {
-            owner: None,
-            retain: false,
+            title: Default::default(),
             name: "A_TEXT".into(),
             role: Role::Text,
             near: true,
@@ -127,6 +126,7 @@ mod tests {
             size: 0,
             group: None,
             visibility: Default::default(),
+            retain: false,
         };
         let object = Object {
             name: "a.c".into(),
