@@ -770,6 +770,25 @@ fn a_fixed_point_multiply_is_a_widening_multiply_and_a_funnel_shift() {
     assert!(names.iter().any(|n| n == "shrd"), "{names:?}");
 }
 
+const SMUL_FIX_I64: &str = "target datalayout = \"e-p:32:32-i64:32-n8:16:32\"
+define i64 @f(i64 %a, i64 %b) {
+entry:
+  %r = call i64 @llvm.smul.fix.i64(i64 %a, i64 %b, i64 12)
+  ret i64 %r
+}
+declare i64 @llvm.smul.fix.i64(i64, i64, i32 immarg)
+";
+
+/// A 64-bit `smul.fix` at m32 is four widening multiplies of 32-bit halves
+/// (the pin's `expandMUL_LOHI`); `forceExpandMultiply` made it some twenty
+/// multiplies of masked halves.
+#[test]
+fn a_wide_fixed_point_multiply_is_four_widening_multiplies() {
+    let names = names(SMUL_FIX_I64).unwrap_or_else(|why| panic!("{why}"));
+    let multiplies = names.iter().filter(|n| *n == "mul" || *n == "imul").count();
+    assert_eq!(multiplies, 4, "{names:?}");
+}
+
 const ZEXT_PRODUCT: &str = "target datalayout = \"e-p:32:32-i64:32-n8:16:32\"
 define i64 @f(i32 %a, i32 %b) {
 entry:

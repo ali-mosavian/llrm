@@ -1,6 +1,6 @@
 //! `MatchFunnelPosNeg`: the expansion of an `i64` shift by a small amount is
 //! `(or (shl hi, y), (srl (srl lo, 1), (xor y, 31)))`, which the pin folds to
-//! one `fshl` (x86 `shld`). Not matched here (DEVIATE SD321), x86_32 -Os
+//! one `fshl` (x86 `shld`). Without the fold, x86_32 -Os
 //! `call_cleanup_keeps_pair` went 1016 -> 1040 B and x86_16 -O2
 //! `shift_int64_masked_amount` 463 -> 518 B once the shift expanded without the
 //! funnel.
