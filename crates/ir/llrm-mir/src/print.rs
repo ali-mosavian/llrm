@@ -823,7 +823,7 @@ impl Printer<'_> {
         words.push((if variable.constant { "constant" } else { "global" }).to_owned());
         words.push(self.ty(variable.ty).to_string());
         words.extend(variable.initializer.map(|one| self.constant(one).to_string()));
-        let section = section.map(|one| format!(", section \"{one}\"")).unwrap_or_default();
+        let section = section.map(|one| format!(", section {}", string(one.as_bytes()))).unwrap_or_default();
         let comdat = self.comdats.get(at).and_then(Option::as_ref).map(|one| format!(", {one}")).unwrap_or_default();
         let align = variable.align.map(|one| format!(", align {one}")).unwrap_or_default();
         let attached: String =
@@ -860,8 +860,9 @@ impl Printer<'_> {
             parameters.push("metadata".to_owned());
         }
         let mut words: Vec<String> = vec![(if declaration { "declare" } else { "define" }).to_owned()];
-        // A declaration has no linkage but external's, in LLVM's syntax.
-        if !declaration {
+        // A declaration has no linkage but external's and `extern_weak`, in
+        // LLVM's syntax.
+        if !declaration || global.linkage == Linkage::ExternWeak {
             words.extend(Self::linkage(global.linkage).map(str::to_owned));
         }
         words.extend(Self::visibility(global.visibility).map(str::to_owned));
@@ -877,6 +878,10 @@ impl Printer<'_> {
         let attrs = attributes(self.context, &function.attrs);
         if !attrs.is_empty() {
             words.push(attrs);
+        }
+        let named = self.module.zip(global.name.as_deref());
+        if let Some(section) = named.and_then(|(module, name)| module.sections.get(name)) {
+            words.push(format!("section {}", string(section.as_bytes())));
         }
         if let Some(comdat) = self.comdats.get(at).and_then(Option::as_ref).filter(|_| !declaration) {
             words.push(comdat.clone());
