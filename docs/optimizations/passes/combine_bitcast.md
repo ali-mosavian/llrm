@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/combine_bitcast.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/combine_bitcast.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/combine_bitcast.rs sha256:cae8e8c713a2438bafbd8acf65566d283fc79dd841bd4c0d96a8d8e704bce48c -->
+<!-- src: crates/opt/llrm-transforms/src/combine_bitcast.rs sha256:42071ce6b06ee1ca3fde2b500e46f18963c6a9cc8592cdf4b985a8026ab52d2f -->
 
 # combine_bitcast
 
@@ -14,11 +14,14 @@ creates it, the next visit folds it).
 
 MIRROR: the order of the steps.
 
-DEVIATE 1: the rest of `visitBitCast` is not translated: the vector steps
-(MIR has no vectors), `optimizeBitCastFromPhi`, `canonicalizeBitCastExtElt`,
-`foldBitCastBitwiseLogic` and `foldBitCastSelect`. Exit: 2026-12-06. The
-closing `commonCastTransforms` is: `bitcast (bitcast x)` was kept, 24 extra
-`float`/`i32` round trips in QB `exec_loop`.
+`foldBitCastSelect` (:3163): a bitcast of a one-use select is a select in
+the cast's type where that drops a bitcast or casts a constant.
+
+DEVIATE BITCAST-STEPS (owner midend, exit 2027-01-31): the rest of
+`visitBitCast` before `commonCastTransforms` is not translated:
+`optimizeBitCastFromPhi`, `foldBitCastBitwiseLogic`, `foldCopySignIdioms`
+and the vector steps (`canonicalizeBitCastExtElt`, the shuffle and
+`insertelement` folds).
 
 ## Example
 ```text
