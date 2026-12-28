@@ -81,7 +81,6 @@ CF6
 CFI-DEBUG-1
 CFP1 until 2027-01-31 owner w9
 CFP2
-CFP3 until 2027-01-31 owner w9
 CG7
 CGP1
 CGP3
@@ -184,7 +183,6 @@ LO-1 until 2027-01-14
 LO-2 until 2027-01-14
 LO-3
 LP-2
-LP-4 until 2027-01-31 owner w9
 LP-5 until 2027-01-31 owner m16
 LP-6 until 2027-01-31 owner w9
 LP-7
