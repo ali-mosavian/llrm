@@ -7,6 +7,7 @@
 //! bytes first at -Os; at speed clocks and bytes at the target's rate, neither
 //! growing where it states no rate, or clocks alone where the target leaves
 //! fills to the pin's rule (`Tuning::price_fills`).
+//! Without a trip count bytes decide.
 //!
 //! The pin prices no fill. What it always makes is made here too: a loop whose
 //! stores are one fill, and at -O1 to -O3 on a target that does not price its
@@ -76,15 +77,13 @@ pub struct Prices<'a> {
     pub(super) judge: Judge,
 }
 
-/// Fills that would replace stores.
+/// A fill that would replace stores: one memset.
 #[derive(Clone, Copy)]
-pub(super) struct Fills {
-    /// How many, each its own memset.
-    pub count: i64,
-    /// The bytes each stores, where the trips are known.
-    pub each: Option<i64>,
-    /// The cells the string instruction stores in all.
-    pub cells: i64,
+pub(super) struct Fill {
+    /// The stores of a trip that it replaces.
+    pub stores: i64,
+    /// The bytes they store.
+    pub width: i64,
     /// Through a pointer whose step carries into its selector.
     pub huge: bool,
     /// Of a value no byte repeats.
@@ -118,6 +117,17 @@ impl<'a> Prices<'a> {
         self.judge != Judge::Clocks
     }
 
+    /// Whether `string` is taken over `looped`, which runs `trips` trips:
+    /// without them there are no clocks to weigh, and bytes decide.
+    pub(super) fn takes(
+        &self,
+        string: Cost,
+        looped: Cost,
+        trips: Option<i64>,
+    ) -> bool {
+        trips.map_or(Judge::Bytes, |_| self.judge).takes(string, looped)
+    }
+
     /// The loop over `blocks` for `trips` trips.
     pub(super) fn looped(
         &self,
@@ -128,36 +138,69 @@ impl<'a> Prices<'a> {
         trips: Option<i64>,
     ) -> Cost {
         let trips = trips.unwrap_or(UNKNOWN_TRIPS);
+        let bytes = trip_cost(context, layout, function, self.callees, blocks.iter(), &self.bytes, true);
+        let clocks = trip_clocks(context, layout, function, self.callees, blocks.iter(), &self.clocks);
+        let dwords = blocks
+            .iter()
+            .flat_map(|&block| operations(function, block))
+            .map(
+                |inst| {
+                    let one = function.instruction(inst);
+                    let ty = match one.opcode {
+                        Opcode::Load { .. } => one.result.map(|value| function.value(value).ty),
+                        Opcode::Store { .. } => function.operand_type(context, one.operands[0]),
+                        _ => None,
+                    };
+                    ty.map_or(0, |ty| prefixed_dwords(layout, layout.store_size(&context.types, ty) as i64))
+                },
+            );
+        let dwords = dwords.sum::<i64>();
+        // The counter is set once.
         Cost {
-            bytes: trip_cost(context, layout, function, self.callees, blocks.iter(), &self.bytes, true),
-            clocks: trips * trip_clocks(context, layout, function, self.callees, blocks.iter(), &self.clocks),
+            bytes: self.bytes.r#move + bytes + dwords * self.bytes.prefix,
+            clocks: self.clocks.r#move + trips * (clocks + dwords * self.clocks.prefix),
         }
     }
 
-    /// `fills`: stores while they are within `Tuning::max_stores_per_memset`,
-    /// else the string instruction.
-    pub(super) fn filled(
+    /// `fills` over `trips` trips.
+    pub(super) fn filled<'f>(
         &self,
         layout: &DataLayout,
-        fills: Fills,
+        fills: impl IntoIterator<Item = &'f Fill>,
+        trips: Option<i64>,
     ) -> Cost {
-        if fills.huge {
-            return Cost {
-                bytes: fills.count * self.bytes.huge_fill,
-                clocks: fills.count * self.clocks.fill + fills.cells * self.clocks.fill_cell,
-            };
+        fills
+            .into_iter()
+            .map(|fill| self.fill(layout, fill, trips))
+            .fold(
+                Cost { bytes: 0, clocks: 0 },
+                |sum, one| Cost { bytes: sum.bytes + one.bytes, clocks: sum.clocks + one.clocks },
+            )
+    }
+
+    /// `fill`: stores while they are within `Tuning::max_stores_per_memset`,
+    /// else the string instruction.
+    fn fill(
+        &self,
+        layout: &DataLayout,
+        fill: &Fill,
+        trips: Option<i64>,
+    ) -> Cost {
+        let some = trips.unwrap_or(UNKNOWN_TRIPS);
+        // `rep stos` of a pattern stores its own cells, of a byte dwords.
+        let cells = if fill.pattern { some * fill.stores } else { (some * fill.width + 3) / 4 };
+        let clocks = self.clocks.fill + cells * self.clocks.fill_cell;
+        if fill.huge {
+            return Cost { bytes: self.bytes.huge_fill, clocks };
         }
-        let inline = fills.each.filter(|_| !fills.pattern).map(|bytes| InlineFills::of(layout, &self.clocks, bytes));
-        match inline.filter(|inline| inline.stores() <= inline.max_stores) {
-            Some(inline) => Cost {
-                bytes: fills.count * inline.price(&self.bytes),
-                clocks: fills.count * inline.price(&self.clocks),
-            },
-            None => Cost {
-                bytes: fills.count * self.bytes.fill,
-                clocks: fills.count * self.clocks.fill + fills.cells * self.clocks.fill_cell,
-            },
-        }
+        trips
+            .filter(|_| !fill.pattern)
+            .map(|trips| InlineFills::of(layout, &self.clocks, trips * fill.width))
+            .filter(|inline| inline.stores() <= inline.max_stores)
+            .map_or(Cost { bytes: self.bytes.fill, clocks }, |inline| Cost {
+                bytes: inline.price(&self.bytes),
+                clocks: inline.price(&self.clocks),
+            })
     }
 
     /// A copy of `length` bytes, or of `cell` bytes a trip for trips not
@@ -177,6 +220,15 @@ impl<'a> Prices<'a> {
         let bytes = if huge { self.bytes.huge_copy } else { of(&self.bytes, 0) };
         Cost { bytes, clocks: of(&self.clocks, UNKNOWN_TRIPS * cell) }
     }
+}
+
+/// The dwords of `bytes` whose access carries the operand-size prefix: all
+/// where the target's word is 16 bits (m16); flat code has none.
+fn prefixed_dwords(
+    layout: &DataLayout,
+    bytes: i64,
+) -> i64 {
+    if layout.pointer(0).index_bits < 32 { bytes / 4 } else { 0 }
 }
 
 /// What one trip of the loop through `blocks` costs, in `costs`' units. In
@@ -249,9 +301,8 @@ pub(crate) struct InlineFills {
     pub max_stores: i64,
     pub bytes: i64,
     pub cell: i64,
-    /// A dword store carries the operand-size prefix: the target's word is
-    /// 16 bits (m16); flat code has none.
-    pub prefixed: bool,
+    /// Its dwords that carry a prefix.
+    pub prefixed: i64,
 }
 
 impl InlineFills {
@@ -260,9 +311,9 @@ impl InlineFills {
         costs: &OperationCosts,
         bytes: i64,
     ) -> Self {
-        let word = layout.pointer(0).index_bits;
-        let cell = if costs.memset_store > 0 { costs.memset_store } else { i64::from(word / 8).max(4) };
-        Self { max_stores: costs.memset_stores, bytes, cell, prefixed: word < 32 }
+        let word = i64::from(layout.pointer(0).index_bits / 8);
+        let cell = if costs.memset_store > 0 { costs.memset_store } else { word.max(4) };
+        Self { max_stores: costs.memset_stores, bytes, cell, prefixed: prefixed_dwords(layout, bytes) }
     }
 
     /// Its stores: the widest, then one for each smaller size of the tail.
@@ -276,8 +327,7 @@ impl InlineFills {
         self,
         prices: &OperationCosts,
     ) -> i64 {
-        let prefix = if self.prefixed { self.bytes / 4 * prices.prefix } else { 0 };
-        self.stores() * prices.store_immediate + prefix
+        self.stores() * prices.store_immediate + self.prefixed * prices.prefix
     }
 }
 

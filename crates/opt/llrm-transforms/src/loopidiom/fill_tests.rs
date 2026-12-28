@@ -1412,16 +1412,63 @@ fn a_string_copys_bytes_do_not_grow_with_its_length() {
 }
 
 /// A copy of a run-time length is `rep movs` with its count and odd bytes at
-/// m16, more bytes than the loop and, running down, more clocks. A target that
-/// does not weigh strings takes every one, as the pin does (priced there,
-/// x86-64 -O3 grew 35 KB).
+/// m16, more bytes than the loop: at -Os it stays one there. A target that does
+/// not weigh strings takes it, as the pin does. At speed the length may be any:
+/// priced at ten trips, copy_idioms.c -O2 ran a word a trip.
 #[test]
-fn a_copy_of_unknown_length_is_priced_only_where_the_target_weighs_strings() {
+fn a_copy_of_unknown_length_is_priced_only_under_size_where_the_target_weighs_strings() {
     let copied = |down: bool, size: bool, machine: std::rc::Rc<dyn Machine>| {
         let text = format!("{DOS}{}", copying(&cells("@b", "@a", "0"), down));
         made(&idioms(&mut parsed(&text), size, machine))
     };
     let kinds = [(false, false), (true, false), (false, true)];
-    assert_eq!(kinds.map(|(down, size)| copied(down, size, std::rc::Rc::new(llrm_x86_m16::Dos::default()))), [1, 0, 0]);
+    assert_eq!(kinds.map(|(down, size)| copied(down, size, std::rc::Rc::new(llrm_x86_m16::Dos::default()))), [1, 1, 0]);
     assert_eq!(kinds.map(|(down, _)| copied(down, false, std::rc::Rc::new(Tuned::default()))), [1, 1, 1]);
+    // Beside a fill it is priced: two string instructions are 45 bytes for the
+    // loop's 20 (copy_idioms.c `two_stores`).
+    let body = "  %e = getelementptr inbounds [64 x i16], ptr @c, i16 0, i16 %i\n  store i16 0, ptr %e\n";
+    let text = format!("@c = global [64 x i16] zeroinitializer\n{}", copying(&(cells("@b", "@a", "0") + body), false));
+    let mut module = parsed(&format!("{DOS}{text}"));
+    assert_eq!(made(&idioms(&mut module, false, std::rc::Rc::new(llrm_x86_m16::Dos::default()))), 0);
+}
+
+/// A word fill of a run-time length was priced at ten trips and stayed a loop
+/// at m16 -O2 (pattern_fill.bas: 609 instructions for 100 words, 12 as the
+/// fill). One of a known length is priced.
+#[test]
+fn a_word_fill_of_unknown_length_is_taken_at_speed_however_dear() {
+    let filled = |bound: &str| {
+        let body = "  %p = getelementptr inbounds [64 x i16], ptr @buf, i16 0, i16 %i\n  store i16 4660, ptr %p\n";
+        let clocks = crate::profit::OperationCosts { fill: 1000, store: 1, store_immediate: 1, ..Default::default() };
+        let machine = Tuned { costs: clocks, price_fills: true, fills_pattern_at_speed: true, ..Tuned::default() };
+        let mut module = parsed(&format!("{DOS}{}", looped("i16", bound, body, "0")));
+        idioms(&mut module, false, std::rc::Rc::new(machine)).contains("call void @llvm.experimental.memset.pattern")
+    };
+    assert_eq!((filled("%n"), filled("4")), (true, false));
+}
+
+/// Each store was judged alone, its own width taken for all of them: the dword
+/// array of a loop that zeroes three word arrays too stayed a loop at m16 -O2.
+#[test]
+fn the_fills_of_a_loop_are_taken_together() {
+    let store = |name: &str, ty: &str| {
+        format!(
+            "  %p{name} = getelementptr inbounds [3 x {ty}], ptr @{name}, i16 0, i16 %i\n  store {ty} 0, ptr %p{name}\n"
+        )
+    };
+    let body = store("c", "i32") + &store("a", "i16") + &store("b", "i16") + &store("d", "i16");
+    let arrays = ["a", "b", "d"].map(|name| format!("@{name} = global [3 x i16] zeroinitializer\n")).concat();
+    let text = format!("@c = global [3 x i32] zeroinitializer\n{arrays}{}", looped("i16", "3", &body, "0"));
+    let clocks = crate::profit::OperationCosts {
+        fill: 100,
+        store: 1,
+        store_immediate: 1,
+        add: 1,
+        branch: 4,
+        memset_store: 4,
+        ..Default::default()
+    };
+    let machine = Tuned { costs: clocks.clone(), sizes: clocks, price_fills: true, ..Tuned::default() };
+    let after = idioms(&mut parsed(&format!("{DOS}{text}")), false, std::rc::Rc::new(machine));
+    assert_eq!(made(&after), 4, "{after}");
 }

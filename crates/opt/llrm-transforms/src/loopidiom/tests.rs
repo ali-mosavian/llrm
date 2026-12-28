@@ -239,6 +239,7 @@ fn run_on_loop(
     let callees = llrm_mir::memory::callees(&module);
     let mut run = Run {
         prices: super::price::Prices::of(&crate::testing::Tuned::default(), &callees, false, false),
+        filling: false,
         name,
         env: &env,
         context: &mut context,
