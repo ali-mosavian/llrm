@@ -2382,9 +2382,14 @@ fn with_its_slots(
             [(peek, by_conflicts, false)].into_iter().chain(nests.then_some((peek, by_conflicts, true)))
         })
         .collect();
+    let uses = SlotUse::of(&function, &assignment);
+    let nested_uses = nests.then(|| SlotUse::of(&nested, &assignment));
     for (peek, by_conflicts, nest) in variants {
-        let source = if nest { &*nested } else { &function };
-        let plan = stack_plan(source, &assignment, peek, by_conflicts);
+        let (source, uses) = match &nested_uses {
+            Some(nested_uses) if nest => (&*nested, nested_uses),
+            _ => (&function, &uses),
+        };
+        let plan = uses.plan(peek, by_conflicts);
         let report = &plan.report;
         if peek && !by_conflicts && !nest {
             if llrm_support::env_set("LLRM_Z80_STACK_WHY") {
@@ -2911,7 +2916,7 @@ pub fn stack_slot_report_by(
     peek: bool,
     by_conflicts: bool,
 ) -> StackReport {
-    let plan = stack_plan(function, assignment, peek, by_conflicts);
+    let plan = SlotUse::of(function, assignment).plan(peek, by_conflicts);
     plan.apply(function, assignment);
     plan.report
 }
@@ -2991,223 +2996,285 @@ fn slot_access(
     }
 }
 
-/// The plan of [`stack_slot_report_by`].
-fn stack_plan(
-    function: &MFunction,
-    assignment: &Assignment,
-    peek: bool,
-    by_conflicts: bool,
-) -> StackPlan {
-    use llrm_spike_mf::livephys::PhysLiveness;
-    let spill = |inst: &Inst| slot_access(inst, assignment);
-    // the slots in play, less those no stack can hold
-    let mut chosen: std::collections::BTreeSet<i32> = std::collections::BTreeSet::new();
-    let mut barred: std::collections::BTreeMap<i32, StackRefusal> = std::collections::BTreeMap::new();
-    let mut accesses: std::collections::BTreeMap<i32, (usize, usize)> = std::collections::BTreeMap::new();
-    let mut lane_of: std::collections::BTreeMap<i32, u8> = std::collections::BTreeMap::new();
-    let mut load_lanes: std::collections::BTreeMap<i32, std::collections::BTreeSet<u8>> =
-        std::collections::BTreeMap::new();
-    let areas = call_areas(function);
-    for (b, block) in function.blocks.iter().enumerate() {
-        for (at, inst) in block.insts.iter().enumerate() {
-            let area = areas[b][at];
-            if spill(inst).is_none() {
-                for operand in &inst.operands {
-                    if let Operand::Frame(slot) = operand
-                        && inst.may_load
-                    {
-                        chosen.insert(*slot);
-                        barred.entry(*slot).or_insert(StackRefusal::ReadInPlace);
+/// An access of a spill slot: instruction `at` of its block stores the register
+/// to the slot, or loads it.
+struct SlotSite {
+    at: usize,
+    store: bool,
+    slot: i32,
+    register: RegId,
+}
+
+/// What the spill slots of a function are used for, whichever of them become a
+/// stack: every [`StackPlan`] of the function is made of it.
+struct SlotUse {
+    /// The accesses of each block, in order.
+    sites: Vec<Vec<SlotSite>>,
+    succs: Vec<Vec<usize>>,
+    /// The slots a stack may hold. Those of `crossing` need a copy: they are
+    /// tried after the others, one by one, and kept only where they take no
+    /// other slot from the stack.
+    chosen: std::collections::BTreeSet<i32>,
+    crossing: Vec<i32>,
+    refused: Vec<(i32, StackRefusal)>,
+    accesses: std::collections::BTreeMap<i32, (usize, usize)>,
+    /// The half of its pair each byte slot was stored from (`pair_lane`).
+    lane_of: std::collections::BTreeMap<i32, u8>,
+    /// Per site: a load whose slot is read again after it.
+    again: Vec<Vec<bool>>,
+    /// Per block, in program order, the slots whose load restores a byte of a
+    /// pair whose other half is live.
+    mate_live: Vec<Vec<i32>>,
+}
+
+impl SlotUse {
+    fn of(
+        function: &MFunction,
+        assignment: &Assignment,
+    ) -> Self {
+        // the slots in play, less those no stack can hold
+        let mut chosen: std::collections::BTreeSet<i32> = std::collections::BTreeSet::new();
+        let mut barred: std::collections::BTreeMap<i32, StackRefusal> = std::collections::BTreeMap::new();
+        let mut accesses: std::collections::BTreeMap<i32, (usize, usize)> = std::collections::BTreeMap::new();
+        let mut lane_of: std::collections::BTreeMap<i32, u8> = std::collections::BTreeMap::new();
+        let mut load_lanes: std::collections::BTreeMap<i32, std::collections::BTreeSet<u8>> =
+            std::collections::BTreeMap::new();
+        let areas = std::cell::LazyCell::new(|| call_areas(function));
+        let mut sites: Vec<Vec<SlotSite>> = Vec::with_capacity(function.blocks.len());
+        for (b, block) in function.blocks.iter().enumerate() {
+            let mut here = Vec::new();
+            for (at, inst) in block.insts.iter().enumerate() {
+                let access = slot_access(inst, assignment);
+                if access.is_none() {
+                    for operand in &inst.operands {
+                        if let Operand::Frame(slot) = operand
+                            && inst.may_load
+                        {
+                            chosen.insert(*slot);
+                            barred.entry(*slot).or_insert(StackRefusal::ReadInPlace);
+                        }
+                    }
+                }
+                if let Some((store, slot, register)) = access {
+                    here.push(SlotSite { at, store, slot, register });
+                    chosen.insert(slot);
+                    let counts = accesses.entry(slot).or_default();
+                    if store {
+                        counts.0 += 1;
+                    } else {
+                        counts.1 += 1;
+                    }
+                    // only the stores say which half the pop puts the byte back
+                    // in: a load into the other half is a
+                    // copy after the pop
+                    let lane = pair_lane(register);
+                    if store {
+                        if *lane_of.entry(slot).or_insert(lane) != lane {
+                            barred.entry(slot).or_insert(StackRefusal::DifferentLane);
+                        }
+                    } else {
+                        load_lanes.entry(slot).or_default().insert(lane);
+                    }
+                    if stack_pair(register).is_none() {
+                        barred.entry(slot).or_insert(StackRefusal::NoPair);
+                    } else if areas[b][at] {
+                        barred.entry(slot).or_insert(StackRefusal::CallArea);
                     }
                 }
             }
-            if let Some((store, slot, register)) = spill(inst) {
-                chosen.insert(slot);
-                let counts = accesses.entry(slot).or_default();
-                if store {
-                    counts.0 += 1;
-                } else {
-                    counts.1 += 1;
-                }
-                // only the stores say which half the pop puts the byte back in:
-                // a load into the other half is a copy after
-                // the pop
-                let lane = pair_lane(register);
-                if store {
-                    if *lane_of.entry(slot).or_insert(lane) != lane {
-                        barred.entry(slot).or_insert(StackRefusal::DifferentLane);
-                    }
-                } else {
-                    load_lanes.entry(slot).or_default().insert(lane);
-                }
-                if stack_pair(register).is_none() {
-                    barred.entry(slot).or_insert(StackRefusal::NoPair);
-                } else if area {
-                    barred.entry(slot).or_insert(StackRefusal::CallArea);
-                }
+            sites.push(here);
+        }
+        // a byte comes back in the other half through a copy; a word and a byte
+        // do not meet
+        let mut crossing: std::collections::BTreeSet<i32> = std::collections::BTreeSet::new();
+        for (slot, lanes) in &load_lanes {
+            let Some(stored) = lane_of.get(slot) else { continue };
+            if lanes.iter().any(|lane| lane != stored && (*lane == 0 || *stored == 0)) {
+                barred.entry(*slot).or_insert(StackRefusal::DifferentLane);
+            } else if lanes.iter().any(|lane| lane != stored) {
+                crossing.insert(*slot);
             }
         }
-    }
-    // a byte comes back in the other half through a copy; a word and a byte do
-    // not meet
-    let mut crossing: std::collections::BTreeSet<i32> = std::collections::BTreeSet::new();
-    for (slot, lanes) in &load_lanes {
-        let Some(stored) = lane_of.get(slot) else { continue };
-        if lanes.iter().any(|lane| lane != stored && (*lane == 0 || *stored == 0)) {
-            barred.entry(*slot).or_insert(StackRefusal::DifferentLane);
-        } else if lanes.iter().any(|lane| lane != stored) {
-            crossing.insert(*slot);
+        chosen.retain(|slot| !barred.contains_key(slot));
+        // the slots that need a copy are tried after the others, one by one,
+        // and kept only where they take no other slot from the stack
+        let chosen_crossing: Vec<i32> = chosen.iter().copied().filter(|slot| crossing.contains(slot)).collect();
+        chosen.retain(|slot| !crossing.contains(slot));
+        let refused: Vec<(i32, StackRefusal)> = barred.into_iter().collect();
+        let mut made = SlotUse {
+            sites,
+            succs: Vec::new(),
+            chosen,
+            crossing: chosen_crossing,
+            refused,
+            accesses,
+            lane_of,
+            again: Vec::new(),
+            mate_live: Vec::new(),
+        };
+        if !made.is_empty() {
+            SLOT_ANALYSES.with(|one| one.set((one.get().0 + 1, one.get().1)));
+            made.succs = llrm_spike_mf::regalloc::successors(function);
+            // What a slot's loads need does not depend on which other slots are
+            // chosen (the slots are independent in `read_again`, and the mate
+            // of a pair is live or not whatever is chosen), so both are
+            // computed once for every slot in play.
+            let in_play: std::collections::BTreeSet<i32> = made.chosen.iter().chain(&made.crossing).copied().collect();
+            made.again = made.read_again(&in_play);
+            made.mate_live = made.with_live_mates(function, assignment, &in_play);
         }
+        made
     }
-    chosen.retain(|slot| !barred.contains_key(slot));
-    // the slots that need a copy are tried after the others, one by one, and
-    // kept only where they take no other slot from the stack
-    let chosen_crossing: Vec<i32> = chosen.iter().copied().filter(|slot| crossing.contains(slot)).collect();
-    chosen.retain(|slot| !crossing.contains(slot));
-    let mut refused: Vec<(i32, StackRefusal)> = barred.into_iter().collect();
-    if chosen.is_empty() && chosen_crossing.is_empty() {
-        let report = StackReport { pushed: Vec::new(), refused, accesses };
-        return StackPlan { report, peeks: Default::default(), lane_of };
+
+    /// Whether no slot can be on a stack.
+    fn is_empty(&self) -> bool {
+        self.chosen.is_empty() && self.crossing.is_empty()
     }
-    let succs = llrm_spike_mf::regalloc::successors(function);
-    let live = PhysLiveness::of::<Z80Registers>(function, assignment, &REGISTER_INFO);
-    SLOT_ANALYSES.with(|one| one.set((one.get().0 + 1, one.get().1)));
-    // the first slot that keeps `chosen` from being a stack, or none
-    // per block and instruction: whether a load's slot is read again after it
-    let read_again = |function: &MFunction, chosen: &std::collections::BTreeSet<i32>| -> Vec<Vec<bool>> {
+
+    fn read_again(
+        &self,
+        in_play: &std::collections::BTreeSet<i32>,
+    ) -> Vec<Vec<bool>> {
         use std::collections::BTreeSet;
         SLOT_ANALYSES.with(|one| one.set((one.get().0, one.get().1 + 1)));
-        let n = function.blocks.len();
-        let (mut live_in, mut live_out) = (vec![BTreeSet::<i32>::new(); n], vec![BTreeSet::<i32>::new(); n]);
-        let step = |inst: &Inst, now: &mut BTreeSet<i32>| match spill(inst) {
-            Some((true, slot, _)) if chosen.contains(&slot) => {
-                now.remove(&slot);
-            }
-            Some((false, slot, _)) if chosen.contains(&slot) => {
-                now.insert(slot);
-            }
-            _ => {}
+        let live_out = |live_in: &[BTreeSet<i32>], b: usize| -> BTreeSet<i32> {
+            self.succs[b].iter().flat_map(|&next| live_in[next].iter().copied()).collect()
         };
+        let step = |site: &SlotSite, now: &mut BTreeSet<i32>| {
+            if site.store {
+                now.remove(&site.slot);
+            } else if in_play.contains(&site.slot) {
+                now.insert(site.slot);
+            }
+        };
+        let mut live_in = vec![BTreeSet::<i32>::new(); self.sites.len()];
         let mut changed = true;
         while changed {
             changed = false;
-            for b in (0..n).rev() {
-                live_out[b] = succs[b].iter().flat_map(|&next| live_in[next].iter().copied()).collect();
-                let mut now = live_out[b].clone();
-                function.blocks[b].insts.iter().rev().for_each(|inst| step(inst, &mut now));
+            for (b, sites) in self.sites.iter().enumerate().rev() {
+                let mut now = live_out(&live_in, b);
+                sites.iter().rev().for_each(|site| step(site, &mut now));
                 if now != live_in[b] {
                     live_in[b] = now;
                     changed = true;
                 }
             }
         }
-        (0..n)
-            .map(|b| {
-                let mut now = live_out[b].clone();
-                let mut flags: Vec<bool> = function.blocks[b]
-                    .insts
-                    .iter()
-                    .rev()
-                    .map(|inst| {
-                        let again = matches!(spill(inst), Some((false, slot, _)) if now.contains(&slot));
-                        step(inst, &mut now);
-                        again
-                    })
-                    .collect();
-                flags.reverse();
-                flags
-            })
-            .collect()
-    };
-    // What a slot's loads need does not depend on which other slots are chosen
-    // (the slots are independent in `read_again`, and the mate of a pair is
-    // live or not whatever is chosen), so both are computed once for every
-    // slot in play, not again for each slot that is refused.
-    let all_slots: std::collections::BTreeSet<i32> = chosen.iter().chain(&chosen_crossing).copied().collect();
-    let again = read_again(function, &all_slots);
-    // per block, in program order, the slots whose load restores a byte of a
-    // pair whose other half is live
-    let mate_live: Vec<Vec<i32>> = function
-        .blocks
-        .iter()
-        .enumerate()
-        .map(|(b, block)| {
-            let mut after =
-                live.live_before::<Z80Registers>(function, assignment, &REGISTER_INFO, b, block.insts.len());
+        let flags = |(b, sites): (usize, &Vec<SlotSite>)| {
+            let mut now = live_out(&live_in, b);
+            let mut flags: Vec<bool> = sites
+                .iter()
+                .rev()
+                .map(|site| {
+                    let again = !site.store && now.contains(&site.slot);
+                    step(site, &mut now);
+                    again
+                })
+                .collect();
+            flags.reverse();
+            flags
+        };
+        self.sites.iter().enumerate().map(flags).collect()
+    }
+
+    /// `mate_live`: only a byte load asks for it, so only a block with one is
+    /// walked.
+    fn with_live_mates(
+        &self,
+        function: &MFunction,
+        assignment: &Assignment,
+        in_play: &std::collections::BTreeSet<i32>,
+    ) -> Vec<Vec<i32>> {
+        use llrm_spike_mf::livephys::PhysLiveness;
+        let mate = |site: &SlotSite| {
+            let pair = stack_pair(site.register).filter(|_| !site.store && in_play.contains(&site.slot))?;
+            let (lo, hi) = expand::lanes(pair).ok().filter(|_| site.register != pair)?;
+            Some(if site.register == lo { hi } else { lo })
+        };
+        let live = std::cell::LazyCell::new(|| PhysLiveness::of::<Z80Registers>(function, assignment, &REGISTER_INFO));
+        let of_block = |(b, sites): (usize, &Vec<SlotSite>)| {
+            let insts = &function.blocks[b].insts;
             let mut slots = Vec::new();
-            for (_, inst) in block.insts.iter().enumerate().rev() {
-                if let Some((false, slot, register)) = spill(inst)
-                    && all_slots.contains(&slot)
-                {
-                    let pair = stack_pair(register).expect("checked above");
-                    if register != pair {
-                        let (lo, hi) = expand::lanes(pair).expect("a pair has two halves");
-                        let mate = if register == lo { hi } else { lo };
-                        if after.is_live(&REGISTER_INFO, mate) {
-                            slots.push(slot);
-                        }
-                    }
+            // the instructions from `below` on are stepped over
+            let mut walk = None;
+            for site in sites.iter().rev() {
+                let Some(mate) = mate(site) else { continue };
+                let (after, below) = walk.get_or_insert_with(|| {
+                    let end = insts.len();
+                    (live.live_before::<Z80Registers>(function, assignment, &REGISTER_INFO, b, end), end)
+                });
+                for inst in insts[site.at + 1..*below].iter().rev() {
+                    after.step_backward::<Z80Registers>(&REGISTER_INFO, assignment, inst);
                 }
-                after.step_backward::<Z80Registers>(&REGISTER_INFO, assignment, inst);
+                *below = site.at + 1;
+                if after.is_live(&REGISTER_INFO, mate) {
+                    slots.push(site.slot);
+                }
             }
             slots.reverse();
             slots
-        })
-        .collect();
+        };
+        self.sites.iter().enumerate().map(of_block).collect()
+    }
+
+    /// The first slot that keeps `chosen` from being a stack, or none; then
+    /// `peeks` has the loads that leave their slot on top.
     // DEVIATE Z80-SLOT-CONFLICT: on a load with other slots on top the pin has
     // no counterpart (StackSlotColoring.cpp only shares frame slots, by weight,
     // first fit); here the slot in the most such conflicts goes back to the
     // frame, not the slot loaded. Owner z80, exit 2027-01-14.
-    let violation = |function: &MFunction,
-                     chosen: &std::collections::BTreeSet<i32>,
-                     peeks: &mut std::collections::BTreeSet<(usize, usize)>|
-     -> Option<(i32, StackRefusal)> {
+    fn violation(
+        &self,
+        chosen: &std::collections::BTreeSet<i32>,
+        peek: bool,
+        by_conflicts: bool,
+        peeks: &mut std::collections::BTreeSet<(usize, usize)>,
+    ) -> Option<(i32, StackRefusal)> {
         peeks.clear();
         let mut conflicts: std::collections::BTreeMap<i32, usize> = std::collections::BTreeMap::new();
-        let mut entry: Vec<Option<Vec<i32>>> = vec![None; function.blocks.len()];
+        let mut entry: Vec<Option<Vec<i32>>> = vec![None; self.sites.len()];
         entry[0] = Some(Vec::new());
         let mut work = vec![0usize];
         while let Some(b) = work.pop() {
             let mut stack = entry[b].clone().expect("a block on the list has a stack");
-            for (at, inst) in function.blocks[b].insts.iter().enumerate() {
-                match spill(inst) {
-                    Some((true, slot, _)) if chosen.contains(&slot) => {
-                        if stack.contains(&slot) {
-                            return Some((slot, StackRefusal::StoreOnStack));
-                        }
-                        stack.push(slot);
+            for (&SlotSite { at, store, slot, .. }, again) in self.sites[b].iter().zip(&self.again[b]) {
+                if !chosen.contains(&slot) {
+                    continue;
+                }
+                if store {
+                    if stack.contains(&slot) {
+                        return Some((slot, StackRefusal::StoreOnStack));
                     }
-                    Some((false, slot, _)) if chosen.contains(&slot) => {
-                        if stack.last() != Some(&slot) {
-                            if !by_conflicts {
-                                return Some((slot, StackRefusal::LoadNotOnTop));
-                            }
-                            // count the slots in the way, and go on as if the
-                            // load had found its slot on top
-                            *conflicts.entry(slot).or_default() += 1;
-                            match stack.iter().rposition(|held| *held == slot) {
-                                Some(below) => {
-                                    for blocker in stack.drain(below + 1..) {
-                                        *conflicts.entry(blocker).or_default() += 1;
-                                    }
-                                }
-                                None => continue,
-                            }
-                        }
-                        // read again later: `pop` then `push` leaves it on top
-                        if peek && again[b][at] {
-                            peeks.insert((b, at));
-                        } else {
-                            stack.pop();
-                        }
+                    stack.push(slot);
+                    continue;
+                }
+                if stack.last() != Some(&slot) {
+                    if !by_conflicts {
+                        return Some((slot, StackRefusal::LoadNotOnTop));
                     }
-                    _ => {}
+                    // count the slots in the way, and go on as if the
+                    // load had found its slot on top
+                    *conflicts.entry(slot).or_default() += 1;
+                    match stack.iter().rposition(|held| *held == slot) {
+                        Some(below) => {
+                            for blocker in stack.drain(below + 1..) {
+                                *conflicts.entry(blocker).or_default() += 1;
+                            }
+                        }
+                        None => continue,
+                    }
+                }
+                // read again later: `pop` then `push` leaves it on top
+                if peek && *again {
+                    peeks.insert((b, at));
+                } else {
+                    stack.pop();
                 }
             }
-            if succs[b].is_empty() && !stack.is_empty() {
+            if self.succs[b].is_empty() && !stack.is_empty() {
                 return stack.last().map(|&slot| (slot, StackRefusal::StackAtReturn));
             }
-            for &next in &succs[b] {
+            for &next in &self.succs[b] {
                 match &entry[next] {
                     Some(seen) if *seen != stack => {
                         let at =
@@ -3227,31 +3294,45 @@ fn stack_plan(
         }
         // the other half of a pair a byte slot saves is dead once the pair is
         // restored; the first load in program order is the one reported
-        mate_live
+        self.mate_live
             .iter()
             .find_map(
                 |slots| slots.iter().find(|slot| chosen.contains(slot)).map(|&slot| (slot, StackRefusal::ByteMateLive)),
             )
-    };
-    let mut peeks = std::collections::BTreeSet::new();
-    while let Some((slot, why)) = violation(function, &chosen, &mut peeks) {
-        chosen.remove(&slot);
-        refused.push((slot, why));
     }
-    if !chosen_crossing.is_empty() {
-        for slot in chosen_crossing {
-            chosen.insert(slot);
-            if let Some((_, why)) = violation(function, &chosen, &mut peeks) {
+
+    /// The slots that are a stack, and what making them one needs. `peek`: a
+    /// load whose slot is read again leaves it on top; `by_conflicts`: see
+    /// [`stack_slot_report_by`].
+    fn plan(
+        &self,
+        peek: bool,
+        by_conflicts: bool,
+    ) -> StackPlan {
+        let (mut chosen, mut refused) = (self.chosen.clone(), self.refused.clone());
+        let mut peeks = std::collections::BTreeSet::new();
+        if !self.is_empty() {
+            while let Some((slot, why)) = self.violation(&chosen, peek, by_conflicts, &mut peeks) {
                 chosen.remove(&slot);
                 refused.push((slot, why));
             }
         }
-        // the reads to peek are those of the stack as kept
-        let settled = violation(function, &chosen, &mut peeks);
-        debug_assert!(settled.is_none(), "{settled:?}");
+        if !self.crossing.is_empty() {
+            for &slot in &self.crossing {
+                chosen.insert(slot);
+                if let Some((_, why)) = self.violation(&chosen, peek, by_conflicts, &mut peeks) {
+                    chosen.remove(&slot);
+                    refused.push((slot, why));
+                }
+            }
+            // the reads to peek are those of the stack as kept
+            let settled = self.violation(&chosen, peek, by_conflicts, &mut peeks);
+            debug_assert!(settled.is_none(), "{settled:?}");
+        }
+        refused.sort_by_key(|(slot, _)| *slot);
+        let report = StackReport { pushed: chosen.into_iter().collect(), refused, accesses: self.accesses.clone() };
+        StackPlan { report, peeks, lane_of: self.lane_of.clone() }
     }
-    refused.sort_by_key(|(slot, _)| *slot);
-    StackPlan { report: StackReport { pushed: chosen.into_iter().collect(), refused, accesses }, peeks, lane_of }
 }
 
 /// Reloads that sit side by side and read different slots come back in the
@@ -3279,7 +3360,7 @@ pub fn nest_reloads(
         (Kind::Op("RELOAD8" | "RELOAD16"), [Operand::Def(reg), Operand::Frame(slot)]) => Some((register(*reg), *slot)),
         _ => None,
     };
-    let pushed = |function: &MFunction| stack_plan(function, assignment, true, false).report.pushed.len();
+    let pushed = |function: &MFunction| SlotUse::of(function, assignment).plan(true, false).report.pushed.len();
     let mut before = None;
     let mut stored_at = std::collections::BTreeMap::new();
     let mut now = 0usize;
@@ -3345,7 +3426,7 @@ pub fn sink_spills(
         Reg::Virt(v) => assignment.0[v as usize],
         Reg::Phys(id) => id,
     };
-    let report = |function: &MFunction| stack_plan(function, assignment, true, false).report;
+    let report = |function: &MFunction| SlotUse::of(function, assignment).plan(true, false).report;
     let mut before = None;
     for b in 0..function.blocks.len() {
         let mut at = 0;
@@ -3934,10 +4015,12 @@ pub fn read_copies_at_their_source(
     };
     let pair = |r: RegId| [reg::BC, reg::DE, reg::HL].contains(&r);
     let byte = |r: RegId| [reg::A, reg::B, reg::C, reg::D, reg::E, reg::H, reg::L].contains(&r);
+    // solved at the first candidate that gets as far as asking: most functions
+    // have none. A copy dropped changes what is live inside its block only: its
+    // source is read there as before, and its destination is dead past the
+    // last compare
+    let live = std::cell::OnceCell::new();
     'again: loop {
-        // solved at the first candidate that gets as far as asking: most
-        // functions have none
-        let live = std::cell::OnceCell::new();
         for b in 0..function.blocks.len() {
             for at in 0..function.blocks[b].insts.len() {
                 let inst = &function.blocks[b].insts[at];

@@ -23,12 +23,6 @@
 //! walk skips a node nothing reads. Exit: none. Owner sdag-b. Review
 //! 2026-11-13.
 //!
-//! DEVIATE SD203: `ExpandConstantFP` shrinks an `f80` constant by its bit
-//! pattern, not `APFloat::convert` (no `APFloat`, SD11): a normal value whose
-//! low mantissa bits are zero. The pool entry's alignment is the i386 data
-//! layout's preferred one by type. Exit: with an `APFloat`.
-//! Owner sdag-b. Review 2026-11-27.
-//!
 //! # See also
 //! LLVM's `SelectionDAG::Legalize`
 //! ([L6301](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/LegalizeDAG.cpp#L6301)),
@@ -2281,10 +2275,7 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
     /// x)` or `umin` when legal, else `(x ^ s) - s` for `s = x >>s (bits -
     /// 1)`.
     ///
-    /// DEVIATE SD306: the pin freezes `x` first because `x` is read twice;
-    /// selection deletes the `FREEZE` again, so the machine code is the
-    /// same and the node is left out. Owner sdag-c. Exit: when the DAG has
-    /// `FREEZE`. Review 2026-12-10.
+    /// `x` is read twice, so it is frozen first.
     ///
     /// [pin]:
     /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp#L11308
@@ -2303,11 +2294,13 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
             for op in [ISD::SMax, ISD::UMin] {
                 if self.tli.is_operation_legal(op, vt) {
                     let zero = self.dag.get_constant(0, vt);
+                    let x = self.dag.get_node(ISD::Freeze, vt, &[x]);
                     let neg = self.dag.get_node(ISD::Sub, vt, &[zero, x]);
                     return self.dag.get_node(op, vt, &[x, neg]);
                 }
             }
         }
+        let x = self.dag.get_node(ISD::Freeze, vt, &[x]);
         let amount = self.dag.get_constant(u128::from(vt.size_in_bits() - 1), EVT::I8);
         let sign = self.dag.get_node(ISD::Sra, vt, &[x, amount]);
         let flipped = self.dag.get_node(ISD::Xor, vt, &[x, sign]);
@@ -2855,27 +2848,60 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
     }
 }
 
-/// The narrowest of `f32` and `f64` that holds a normal `f80` exactly, with its
-/// bit pattern (`isValueValidForType`): the sign and 15-bit exponent above a
-/// 64-bit mantissa with its leading bit set.
-fn shrunk_f80(bits: u128) -> Option<(MVT, u128)> {
+/// The narrowest of `f32` and `f64` that holds an `f80` exactly, with its bit
+/// pattern (`isValueValidForType`): a zero, a subnormal, a normal value whose
+/// low mantissa bits are zero, an infinity, or a quiet NaN whose payload fits.
+/// A signaling NaN is never shrunk (`ExpandConstantFP`).
+pub(super) fn shrunk_f80(bits: u128) -> Option<(MVT, u128)> {
     let sign = (bits >> 79) as u64 & 1;
     let exponent = ((bits >> 64) & 0x7fff) as i64;
     let mantissa = bits as u64;
-    if exponent == 0 || exponent == 0x7fff || mantissa >> 63 == 0 {
-        return None;
-    }
-    let unbiased = exponent - 16383;
-    let fraction = mantissa & (u64::MAX >> 1);
-    if (-126..=127).contains(&unbiased) && fraction & ((1 << 40) - 1) == 0 {
-        let word = (sign << 31) | ((unbiased + 127) as u64) << 23 | fraction >> 40;
-        return Some((MVT::F32, u128::from(word)));
-    }
-    if (-1022..=1023).contains(&unbiased) && fraction & 0x7ff == 0 {
-        let word = (sign << 63) | ((unbiased + 1023) as u64) << 52 | fraction >> 11;
-        return Some((MVT::F64, u128::from(word)));
+    // (type, exponent bits, fraction bits)
+    for (vt, exponent_bits, fraction_bits) in [(MVT::F32, 8u32, 23u32), (MVT::F64, 11, 52)] {
+        if let Some(word) = narrow_f80(sign, exponent, mantissa, exponent_bits, fraction_bits) {
+            return Some((vt, u128::from(word)));
+        }
     }
     None
+}
+
+/// `shrunk_f80` for one target format; `None` when the conversion loses bits.
+fn narrow_f80(
+    sign: u64,
+    exponent: i64,
+    mantissa: u64,
+    exponent_bits: u32,
+    fraction_bits: u32,
+) -> Option<u64> {
+    let sign_word = sign << (exponent_bits + fraction_bits);
+    let all_ones = (1u64 << exponent_bits) - 1;
+    let bias = all_ones as i64 >> 1;
+    let integer_bit = 1u64 << 63;
+    let fraction = mantissa & (integer_bit - 1);
+    if exponent == 0 {
+        // Only a zero; an `f80` subnormal is far below the narrow formats.
+        return (mantissa == 0).then_some(sign_word);
+    }
+    if mantissa & integer_bit == 0 {
+        return None;
+    }
+    let dropped = 63 - fraction_bits;
+    if exponent == 0x7fff {
+        let quiet = fraction >> 62 == 1 || fraction == 0;
+        return (quiet && fraction & ((1 << dropped) - 1) == 0)
+            .then_some(sign_word | all_ones << fraction_bits | fraction >> dropped);
+    }
+    let unbiased = exponent - 16383;
+    if unbiased > bias {
+        return None;
+    }
+    if unbiased >= 1 - bias {
+        return (fraction & ((1 << dropped) - 1) == 0)
+            .then_some(sign_word | ((unbiased + bias) as u64) << fraction_bits | fraction >> dropped);
+    }
+    // Subnormal: the mantissa shifted right until the exponent is the minimum.
+    let shift = (1 - bias - unbiased) as u64 + u64::from(dropped);
+    (shift < 64 && mantissa & ((1 << shift) - 1) == 0).then(|| sign_word | mantissa >> shift)
 }
 
 /// `createSelectForFMINNUM_FMAXNUM`: with no NaNs, a `SELECT_CC` of the

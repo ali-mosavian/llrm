@@ -4,42 +4,47 @@
 //! 100)), 0)`: two `xor`s, an `or` and one `setcc` in place of two `setcc`s and
 //! an `and`.
 //!
-//! DEVIATE SD207: only `SETCC` is a compare (`isSetCCEquivalent` also takes a
-//! `SELECT_CC` of constants, which this target never forms), and
-//! `isKnownToBeAPowerOfTwo` knows constants and `shl 1, x`. Exit: a
-//! known-bits power-of-two query. Owner sdag-b. Review 2026-11-27.
-//!
 //! # See also
 //! LLVM's `DAGCombiner::foldLogicOfSetCCs`
 //! ([L6772](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L6772)).
 
-use super::dag::{NodeData, SDValue};
+use super::dag::{BooleanContents, NodeData, SDValue};
 use super::dag_combiner::{CombineHooks, CombineLevel, DagCombiner};
+use super::fold::mask;
 use super::isd::{CondCode, ISD};
+use super::known_bits::scalar_bits;
 use super::mvt::EVT;
+use super::power_of_two::is_known_to_be_a_power_of_two;
 
 impl<H: CombineHooks> DagCombiner<'_, H> {
+    /// `isSetCCEquivalent`: a `SETCC`, or a `SELECT_CC` of the target's true
+    /// value and false value, which is the compare of its first two operands.
     fn compare_of(
         &self,
         value: SDValue,
     ) -> Option<(SDValue, SDValue, CondCode)> {
-        if self.dag.opcode(value) != ISD::SetCC {
-            return None;
-        }
-        let NodeData::CondCode(cc) = self.dag.node(self.dag.operand(value, 2)).data else { return None };
+        let at = match self.dag.opcode(value) {
+            ISD::SetCC => 2,
+            ISD::SelectCC => {
+                let vt = self.dag.value_type(value);
+                let bits = mask(scalar_bits(vt));
+                let true_value = self.dag.const_or_splat(self.dag.operand(value, 2))? & bits;
+                let false_value = self.dag.const_or_splat(self.dag.operand(value, 3))? & bits;
+                let is_true = match self.dag.config().boolean_contents_of(vt) {
+                    BooleanContents::ZeroOrOne => true_value == 1,
+                    BooleanContents::ZeroOrNegativeOne => true_value == bits,
+                    // "UndefinedBooleanContent: return false".
+                    BooleanContents::Undefined => return None,
+                };
+                if !is_true || false_value != 0 {
+                    return None;
+                }
+                4
+            }
+            _ => return None,
+        };
+        let NodeData::CondCode(cc) = self.dag.node(self.dag.operand(value, at)).data else { return None };
         Some((self.dag.operand(value, 0), self.dag.operand(value, 1), cc))
-    }
-
-    /// `isKnownToBeAPowerOfTwo`, for what folds ask: a constant power of two,
-    /// or `shl 1, x`.
-    fn is_power_of_two(
-        &self,
-        value: SDValue,
-    ) -> bool {
-        if let Some(c) = self.dag.constant(value) {
-            return c.is_power_of_two();
-        }
-        self.dag.opcode(value) == ISD::Shl && self.dag.constant(self.dag.operand(value, 0)) == Some(1)
     }
 
     fn has_one_use(
@@ -104,7 +109,10 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         {
             let (ll0, ll1) = (self.dag.operand(ll, 0), self.dag.operand(ll, 1));
             let (rl0, rl1) = (self.dag.operand(rl, 0), self.dag.operand(rl, 1));
-            if ll0 == rl0 && self.is_power_of_two(ll1) && self.is_power_of_two(rl1) {
+            if ll0 == rl0
+                && is_known_to_be_a_power_of_two(self.dag, ll1, false)
+                && is_known_to_be_a_power_of_two(self.dag, rl1, false)
+            {
                 let or = self.dag.get_node(ISD::Or, op_vt, &[ll1, rl1]);
                 let and = self.dag.get_node(ISD::And, op_vt, &[ll0, or]);
                 let cc = if is_and { CondCode::SetEq } else { CondCode::SetNe };

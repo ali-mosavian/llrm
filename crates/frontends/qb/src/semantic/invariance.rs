@@ -21,6 +21,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::cfg::Cfg;
 use super::shapes::{Identity, pointers};
 use super::tags::{Passing, Slot, Tag};
 use super::{Compiler, Function};
@@ -247,17 +248,9 @@ fn local_words(
             _ => {}
         }
     }
-    let dominators = dominators(function);
-    let successors = successors(function);
-    // The DIM blocks on a cycle, each walked once.
-    let cyclic: BTreeSet<u32> = dims
-        .values()
-        .flatten()
-        .map(|&(block, _)| block)
-        .filter(|&block| {
-            successors.get(&block).is_some_and(|next| next.iter().any(|&one| reaches(&successors, one, block)))
-        })
-        .collect();
+    let cfg = Cfg::of(function);
+    let tree = cfg.dominators();
+    let repeated = cfg.repeated();
     let positions: BTreeMap<u32, usize> = instructions.iter().enumerate().map(|(at, (_, one))| (one.id, at)).collect();
     let mut out = Vec::new();
     for &(block, one) in &instructions {
@@ -280,12 +273,11 @@ fn local_words(
             Slot::Data | Slot::Selector => false,
         };
         let after = if *dim_block == block {
-            instructions.iter().position(|(_, other)| other.id == dim.id)
-                < instructions.iter().position(|(_, other)| other.id == one.id)
+            position(dim.id) < position(one.id)
         } else {
-            dominators.get(&block).is_some_and(|set| set.contains(dim_block))
+            tree.dominates(cfg.number(*dim_block), cfg.number(block))
         };
-        if word && after && !cyclic.contains(dim_block) {
+        if word && after && !repeated.contains(&cfg.number(*dim_block)) {
             out.push(one.id);
         }
     }
@@ -303,95 +295,4 @@ fn returns(
         .find(|one| one.id == block)
         .and_then(|one| one.terminator.as_ref())
         .is_some_and(|terminator| terminator.kind == "return")
-}
-
-/// Each block's branch targets.
-pub(super) fn successors(function: &Function) -> BTreeMap<u32, &[u32]> {
-    function
-        .blocks
-        .iter()
-        .map(|block| (block.id, block.terminator.as_ref().map_or(&[][..], |one| one.targets.as_slice())))
-        .collect()
-}
-
-/// Whether `target` is reachable from `from` by branches.
-pub(super) fn reaches(
-    successors: &BTreeMap<u32, &[u32]>,
-    from: u32,
-    target: u32,
-) -> bool {
-    let mut seen = BTreeSet::new();
-    let mut work = vec![from];
-    while let Some(block) = work.pop() {
-        if block == target {
-            return true;
-        }
-        if seen.insert(block) {
-            work.extend(successors.get(&block).into_iter().flat_map(|next| next.iter().copied()));
-        }
-    }
-    false
-}
-
-/// The blocks `target` is reachable from by branches, itself included: one
-/// walk back over the predecessors, not a walk forward from each block.
-pub(super) fn reaching(
-    function: &Function,
-    target: u32,
-) -> BTreeSet<u32> {
-    let mut predecessors: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-    for (block, next) in successors(function) {
-        for &one in next {
-            predecessors.entry(one).or_default().push(block);
-        }
-    }
-    let mut seen = BTreeSet::from([target]);
-    let mut work = vec![target];
-    while let Some(block) = work.pop() {
-        for &before in predecessors.get(&block).into_iter().flatten() {
-            if seen.insert(before) {
-                work.push(before);
-            }
-        }
-    }
-    seen
-}
-
-/// For each block, the blocks on every path to it from the entry (itself
-/// included).
-pub(super) fn dominators(function: &Function) -> BTreeMap<u32, BTreeSet<u32>> {
-    let Some(entry) = function.blocks.first().map(|block| block.id) else {
-        return BTreeMap::new();
-    };
-    let all: BTreeSet<u32> = function.blocks.iter().map(|block| block.id).collect();
-    let mut predecessors: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-    for block in &function.blocks {
-        for target in block.terminator.iter().flat_map(|one| &one.targets) {
-            predecessors.entry(*target).or_default().push(block.id);
-        }
-    }
-    let mut dominated: BTreeMap<u32, BTreeSet<u32>> =
-        all.iter().map(|&id| (id, if id == entry { BTreeSet::from([entry]) } else { all.clone() })).collect();
-    loop {
-        let mut changed = false;
-        for &id in all.iter().filter(|&&id| id != entry) {
-            let mut meet: Option<BTreeSet<u32>> = None;
-            for before in predecessors.get(&id).into_iter().flatten() {
-                let theirs = &dominated[before];
-                meet = Some(match meet {
-                    Some(so_far) => so_far.intersection(theirs).copied().collect(),
-                    None => theirs.clone(),
-                });
-            }
-            let mut now = meet.unwrap_or_default();
-            now.insert(id);
-            if now != dominated[&id] {
-                dominated.insert(id, now);
-                changed = true;
-            }
-        }
-        if !changed {
-            return dominated;
-        }
-    }
 }

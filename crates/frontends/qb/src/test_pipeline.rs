@@ -291,7 +291,8 @@ fn test_a_module_without_a_handler_leaves_the_statement_word_zero() {
 /// The frontend's loop analyses walked the blocks once per block (a forward
 /// search per candidate, each step a linear block lookup): 2.2G instructions
 /// to compile jpeg_single, 70-94 ms of it in the frontend where stft_fixed's
-/// took 4. Four times the loops took 126 times the instructions; now under 7.
+/// took 4. Four times the loops took 126 times the instructions, then 6.6 with
+/// a set of dominators kept for each block; on the shared tree 5.2.
 /// Instructions, not time: a loaded gate timed 16 ms against 202 ms and failed.
 #[test]
 fn test_the_frontend_s_loop_analyses_grow_linearly_with_the_loops() {
@@ -312,7 +313,7 @@ fn test_the_frontend_s_loop_analyses_grow_linearly_with_the_loops() {
     };
     work(15);
     let (small, large) = (work(30), work(120));
-    assert!(large < small * 10, "30 loops {small}, 120 loops {large}");
+    assert!(large < small * 6, "30 loops {small}, 120 loops {large}");
 }
 
 /// The module's first FUNCTION was stated `norecurse`: the fact meant for
