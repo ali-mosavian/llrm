@@ -155,3 +155,15 @@ mul_words_to_long	O1	106611	108185	row 6502-LFTR-SPARE
 over_aligned_local_after_even_pushes	O2	168971	169808	row 6502-LFTR-SPARE
 over_aligned_local_after_even_pushes	O3	168971	169808	row 6502-LFTR-SPARE
 word_compare_branches	O1	399654	402672	row 6502-LFTR-SPARE
+double_across_a_call_result	O1	19762	19765	row 6502-SELECT-SHARE
+fixed_point	O2	378831	379481	row 6502-SELECT-SHARE
+fixed_point	O3	378831	379481	row 6502-SELECT-SHARE
+fixed_point	Os	403217	403385	row 6502-SELECT-SHARE
+long_double_arguments	O2	41326	41340	row 6502-SELECT-SHARE
+long_double_arguments	O3	41326	41340	row 6502-SELECT-SHARE
+long_double_variadic	O1	23289	23291	row 6502-SELECT-SHARE
+long_double_variadic	Os	23289	23291	row 6502-SELECT-SHARE
+rint_libcall	O1	73494	73507	row 6502-SELECT-SHARE
+x87_arguments	O2	313433	313529	row 6502-SELECT-SHARE
+x87_arguments	O3	313433	313529	row 6502-SELECT-SHARE
+x87_arguments	Os	453511	453630	row 6502-SELECT-SHARE

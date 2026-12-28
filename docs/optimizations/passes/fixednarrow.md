@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/fixednarrow.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/fixednarrow.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/fixednarrow.rs sha256:2900bebdd01c4d1f063ab5dbc525f1d676317fd16cd9f0d2889e7fadbe9f6fad -->
+<!-- src: crates/opt/llrm-transforms/src/fixednarrow.rs sha256:8566e7e82e6b01cfb6f4270ae76ee207e911e603dc818a0ace8064842c6b87a9 -->
 
 # fixednarrow
 
@@ -50,9 +50,9 @@ The pin folds only `X * (1 << scale) -> X` (`simplifyIntrinsic`) and a zero
 or undef factor; no InstCombine or DAGCombiner `smul.fix` fold takes a whole
 multiple. `smul.fix.sat` is another intrinsic and keeps its call.
 
-DEVIATE LP-3 (no pin pass: SelectionDAG expands `smul.fix`
-(`TargetLowering::expandFixedPointMul`); exit: isel does it and this is
-deleted; owner w10-instcombine; review 2026-11-20).
+Not an LLVM pass: the pin always expands a wide `smul.fix` at isel
+(`TargetLowering::expandFixedPointMul`). This pass narrows it earlier where
+the product is proved to fit 32 bits. No cost.
 
 ## Example
 Before:

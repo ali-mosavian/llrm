@@ -534,6 +534,7 @@ impl Declared {
         context: &Context,
     ) -> Vec<GlobalValue> {
         let first = self.next as usize - self.pending.len();
+        debug_assert!(from >= first, "outer facts of {from} globals, where the module had {first}");
         self.pending
             .iter()
             .skip(from.saturating_sub(first))
@@ -1670,6 +1671,24 @@ impl PreservedAnalyses {
     pub fn preserve_module<M: ModuleAnalysis>(mut self) -> Self {
         self.kept.insert(TypeId::of::<M>());
         self
+    }
+
+    /// `PreservedAnalyses::intersect`: what two passes run one after the other
+    /// preserve, `self` the first's and already told to the manager.
+    pub fn intersect(
+        self,
+        later: Self,
+    ) -> Self {
+        match (self.all, later.all) {
+            (true, _) => later,
+            (_, true) => self,
+            _ => Self {
+                all: false,
+                cfg: self.cfg && later.cfg,
+                kept: self.kept.intersection(&later.kept).copied().collect(),
+                updated: later.updated,
+            },
+        }
     }
 
     /// `preserveSet<CFGAnalyses>`: the pass changed no block or edge, so the
@@ -3604,16 +3623,30 @@ thread_local! {
 /// checks that every phi of the body it left has one input per edge, and notes
 /// the first pass that left one short for [`take_phi_problem`]. Passes that run
 /// others (a slot of several, the fixed-point rounds) run them through here, so
-/// the member is named and not the slot. A release build pays nothing: LLVM
-/// verifies only under `-verify-each`.
+/// the member is named and not the slot. A pass that changed the body and says
+/// it did not fails there too: what runs it would take the body for the one it
+/// was. A release build pays nothing for the checks: LLVM verifies only under
+/// `-verify-each` and `EXPENSIVE_CHECKS`.
+///
+/// What the pass declared is in the outer facts when it returns, so the next
+/// pass, of a loop nest or a slot too, reads the callee.
 pub fn run_checked(
     pass: &mut dyn FunctionPass,
     unit: &mut Unit,
     analyses: &mut Analyses,
 ) -> PreservedAnalyses {
     let before = unit.function.mark();
+    let entered = cfg!(debug_assertions).then(|| crate::print::printed_digest(unit.function));
     let mut preserved = pass.run(unit, analyses);
+    analyses.declared(unit.context, unit.declared);
     check_phi_arity(pass.name(), unit.function);
+    if let Some(entered) = entered.filter(|_| preserved.are_all_preserved() && unit.function.mark() != before) {
+        assert!(
+            crate::print::printed_digest(unit.function) == entered,
+            "{} changed the body and reported no change",
+            pass.name()
+        );
+    }
     // A pass that names nothing kept but left every edge as it was keeps the
     // CFG analyses: the next one does not build the loops and trees again.
     if !preserved.cfg_preserved() && crate::depends::cfg_unchanged_since(unit.context, unit.function, before) {
@@ -4111,7 +4144,7 @@ impl PassManager {
             // a function pass and not before every pass (a module pass that
             // changes the module drops them, so they were made
             // for nothing: 2% of the -O1 compile of corpus).
-            let outer = spanned("outer analyses", || analyses.outer(module));
+            let mut outer = spanned("outer analyses", || analyses.outer(module));
             // The module analyses every run of the pass preserved.
             let mut kept: HashSet<TypeId> = analyses.results.keys().copied().collect();
             let mut declared = Declared::of(module);
@@ -4158,6 +4191,9 @@ impl PassManager {
                     })
                 });
                 drop(running);
+                // With what the pass declared here, which the module has before
+                // the next function: an id is an index into both.
+                outer = Rc::clone(cache.outer_unread());
                 if let Some(problem) = take_phi_problem() {
                     return Err(problem);
                 }

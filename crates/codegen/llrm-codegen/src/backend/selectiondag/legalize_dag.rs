@@ -18,10 +18,10 @@
 //! no `Expand` or library cases; a node that needs one is refused by name
 //! ([`LegalizeError::Unsupported`]) until B1b and B1e.
 //!
-//! DEVIATE SD41: no `DAGNodeDeletedListener` and no dead-node deletion
-//! (`DeleteNode`, `RemoveDeadNodes`): the arena keeps replaced nodes, and the
-//! walk skips a node nothing reads. Exit: none. Owner sdag-b. Review
-//! 2026-11-13.
+//! SD41 (structural, no cost): the pin deletes dead nodes (`DeleteNode`,
+//! `RemoveDeadNodes`) and listens for it (`DAGNodeDeletedListener`). Our arena
+//! DAG deletes no node, so replaced nodes stay and the walk skips a node
+//! nothing reads.
 //!
 //! # See also
 //! LLVM's `SelectionDAG::Legalize`
@@ -2086,6 +2086,9 @@ impl<'a, H: Hooks> DagLegalizer<'a, H> {
                 Some(vec![super::expand_sat::expand_add_sub_sat(self.dag, self.tli, node)])
             }
             ISD::UAddO | ISD::USubO => Some(super::expand_overflow::expand_uaddsubo(self.dag, self.tli, node)),
+            ISD::UAddOCarry | ISD::USubOCarry => {
+                Some(super::expand_overflow::expand_uaddsubo_carry(self.dag, self.tli, node))
+            }
             ISD::UMulO | ISD::SMulO => {
                 Some(super::expand_overflow::expand_mulo(self.dag, self.tli, &mut *self.hooks, node))
             }

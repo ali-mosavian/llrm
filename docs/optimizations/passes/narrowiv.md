@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/narrowiv.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/narrowiv.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/narrowiv.rs sha256:35a8c9fbc8a02ae28ae4681eb6e6d0d5672db5d641e043a70813ec1a9e819df3 -->
+<!-- src: crates/opt/llrm-transforms/src/narrowiv.rs sha256:c2f7ac3e6df2f283790f852ff5258aadaba986be3e05e9f35b95e94873449941 -->
 
 # narrowiv
 
@@ -8,8 +8,10 @@ counter of that width. Beyond the pin: IndVarSimplify only widens
 counters, so `for (long i = 0; i < 12; ++i)` keeps four bytes on an 8-bit
 target, a four-byte compare for each test of `i`.
 
-DEVIATE IV-NARROW (owner z80-b, review 2026-12-20): no pin pass narrows a
-counter; `WidenIV`
+DEVIATE IV-NARROW (owner z80, exit 2027-03-28 or a pin pass that narrows;
+measured 2026-12-28 on the z80, 157 programs: without it +4460 B and +8.3 M
+T at O2, +4545 B and +17.2 M T at Os, no program smaller): no pin pass
+narrows a counter; `WidenIV`
 ([SimplifyIndVar.cpp](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Utils/SimplifyIndVar.cpp#L1855))
 only widens, and `opt -passes=default<O2>` on this IR at `n8:16` keeps the
 `i32` phi. `TruncInstCombine` and instcombine's trunc demotion start from a
