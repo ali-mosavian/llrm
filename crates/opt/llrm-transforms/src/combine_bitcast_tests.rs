@@ -154,3 +154,82 @@ b0:
     );
     assert!(!out.contains("copysign"), "{out}");
 }
+
+/// A `float` that goes through an `i32` phi web (a loop-carried phi and a
+/// load) stayed an integer phi with a bitcast after it: the pin makes the
+/// whole web `float`.
+#[test]
+fn a_phi_web_between_two_casts_is_retyped_with_its_load() {
+    let out = combined(
+        "define float @f(i1 %c, float %b, ptr %p) {
+entry:
+  %v = load i32, ptr %p
+  br i1 %c, label %loop, label %other
+loop:
+  %q = phi i32 [ %v, %entry ], [ %y, %loop ]
+  %y = bitcast float %b to i32
+  br i1 %c, label %loop, label %join
+other:
+  %y2 = bitcast float %b to i32
+  br label %join
+join:
+  %z = phi i32 [ %q, %loop ], [ %y2, %other ]
+  %r = bitcast i32 %z to float
+  ret float %r
+}
+",
+    );
+    assert!(out.contains("load float, ptr %p"), "{out}");
+    assert!(out.contains("phi float"), "{out}");
+    assert!(!out.contains("bitcast i32 %z"), "{out}");
+}
+
+/// A load with a second user keeps its type: retyping it would make another
+/// bitcast.
+#[test]
+fn a_phi_web_with_a_shared_load_is_left() {
+    let out = combined(
+        "define float @f(i1 %c, float %b, ptr %p, ptr %q) {
+entry:
+  %v = load i32, ptr %p
+  store i32 %v, ptr %q
+  br i1 %c, label %t, label %e
+t:
+  br label %join
+e:
+  %y = bitcast float %b to i32
+  br label %join
+join:
+  %z = phi i32 [ %v, %t ], [ %y, %e ]
+  %r = bitcast i32 %z to float
+  ret float %r
+}
+",
+    );
+    assert!(out.contains("%v = load i32, ptr %p"), "{out}");
+}
+
+/// A phi web whose cast is stored (and used by nothing else) is the store
+/// fold's: the phi keeps its type.
+#[test]
+fn a_cast_with_only_store_users_is_left_to_the_store_fold() {
+    let out = combined(
+        "define void @f(i1 %c, float %a, float %b, ptr %p) {
+entry:
+  br i1 %c, label %t, label %e
+t:
+  %x = bitcast float %a to i32
+  br label %join
+e:
+  %y = bitcast float %b to i32
+  br label %join
+join:
+  %z = phi i32 [ %x, %t ], [ %y, %e ]
+  %r = bitcast i32 %z to float
+  store float %r, ptr %p
+  ret void
+}
+",
+    );
+    assert!(out.contains("phi i32"), "{out}");
+}

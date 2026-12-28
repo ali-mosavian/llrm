@@ -98,7 +98,7 @@ use llrm_mir::context::ConstantKind;
 use llrm_mir::edit::Position;
 use llrm_mir::module::{InstId, Operand};
 use llrm_mir::opcode::{CastOp, Flags, Opcode};
-use llrm_mir::types::Type;
+use llrm_mir::types::{Type, TypeId};
 use llrm_mir::valuetracking::nonzero::null_pointer_is_defined;
 
 use crate::combine::{Combiner, Visit, defining};
@@ -199,7 +199,7 @@ impl Combiner<'_> {
         &mut self,
         load: InstId,
     ) -> Visit {
-        let Opcode::Load { align, volatile: false } = self.function.instruction(load).opcode else {
+        let Opcode::Load { volatile: false, .. } = self.function.instruction(load).opcode else {
             return Visit::None;
         };
         let Some(result) = self.function.instruction(load).result else { return Visit::None };
@@ -217,19 +217,32 @@ impl Combiner<'_> {
         {
             return Visit::None;
         }
+        let new_value = self.combine_load_to_new_type(load, ty);
+        self.replace_inst_with(cast, new_value);
+        self.erase(cast);
+        self.erase(load);
+        Visit::Erased
+    }
+
+    /// `combineLoadToNewType`
+    /// ([:609](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/InstCombine/InstCombineLoadStoreAlloca.cpp#L609)):
+    /// a load of `ty` from the address `load` reads, before it, with the
+    /// metadata `copyMetadataForLoad` keeps.
+    pub(crate) fn combine_load_to_new_type(
+        &mut self,
+        load: InstId,
+        ty: TypeId,
+    ) -> Operand {
+        let opcode = self.function.instruction(load).opcode.clone();
         let pointer = self.function.instruction(load).operands.clone();
         let metadata = self.function.instruction(load).metadata.clone();
-        let new = self.insert_before(load, Opcode::Load { align, volatile: false }, ty, pointer, Flags::default());
+        let new = self.insert_before(load, opcode, ty, pointer, Flags::default());
         for (kind, node) in metadata {
             if COPIED_LOAD_METADATA.contains(&kind.as_str()) {
                 self.function.annotate(new, &kind, node);
             }
         }
-        let new_value = self.value_of(new);
-        self.replace_inst_with(cast, new_value);
-        self.erase(cast);
-        self.erase(load);
-        Visit::Erased
+        self.value_of(new)
     }
 
     /// `visitLoadInst`: `combineLoadToOperationType` and the store-to-load

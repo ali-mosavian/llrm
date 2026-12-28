@@ -9,6 +9,9 @@
 //!
 //! MIRROR: the order of the steps.
 //!
+//! `optimizeBitCastFromPhi` (:3237): a web of phis between `A -> B` casts and
+//! `B -> A` casts (and single-use loads) is retyped to `A`.
+//!
 //! `foldBitCastSelect` (:3163): a bitcast of a one-use select is a select in
 //! the cast's type where that drops a bitcast or casts a constant.
 //!
@@ -17,8 +20,8 @@
 //!
 //! DEVIATE BITCAST-STEPS (owner midend, exit 2027-01-31): the rest of
 //! `visitBitCast` before `commonCastTransforms` is not translated:
-//! `optimizeBitCastFromPhi`, `foldBitCastBitwiseLogic` and the vector steps
-//! (`canonicalizeBitCastExtElt`, the shuffle and `insertelement` folds).
+//! `foldBitCastBitwiseLogic` and the vector steps (`canonicalizeBitCastExtElt`,
+//! the shuffle and `insertelement` folds).
 //!
 //! # Example
 //! ```text
@@ -31,7 +34,7 @@
 //! `combine` (its `visit`, the `BitCast` opcode).
 
 use llrm_mir::module::{InstId, Operand};
-use llrm_mir::opcode::{BinaryOp, CastOp, Flags, Opcode};
+use llrm_mir::opcode::{AtomicKind, BinaryOp, CastOp, Flags, Opcode};
 use llrm_mir::types::{Type, TypeId};
 use llrm_mir::valuetracking::known::is_known_non_negative;
 use llrm_mir::valuetracking::pattern;
@@ -50,6 +53,12 @@ pub fn visit_bitcast(
     if c.function.instruction(inst).ty == c.type_of(src) {
         return Visit::Replace(src);
     }
+    // Handle the A->B->A cast, and there is an intervening PHI node.
+    if let Some(phi) = c.definition(src).filter(|&def| c.function.instruction(def).opcode == Opcode::Phi)
+        && let Some(found) = optimize_bit_cast_from_phi(c, inst, phi)
+    {
+        return found;
+    }
     if let Some(found) = fold_bit_cast_select(c, inst) {
         return found;
     }
@@ -59,6 +68,214 @@ pub fn visit_bitcast(
     // `return commonCastTransforms(CI)`: a cast of a cast, of a select, of a
     // phi.
     crate::combine_casts::common_cast_transforms(c, inst).unwrap_or(Visit::None)
+}
+
+/// `isa<StoreInst>`: a store, atomic or not.
+fn is_store(
+    c: &Combiner,
+    inst: InstId,
+) -> bool {
+    match &c.function.instruction(inst).opcode {
+        Opcode::Store { .. } => true,
+        Opcode::Atomic(info) => info.kind == AtomicKind::Store,
+        _ => false,
+    }
+}
+
+/// `isa<BitCastInst>` of a value, with the type it casts from and to.
+fn bitcast_of(
+    c: &Combiner,
+    v: Operand,
+) -> Option<(TypeId, TypeId)> {
+    let def = c.definition(v)?;
+    let instruction = c.function.instruction(def);
+    (instruction.opcode == Opcode::Cast(CastOp::BitCast)).then(|| (c.type_of(instruction.operands[0]), instruction.ty))
+}
+
+// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/InstCombine/InstCombineCasts.cpp#L3237
+/// `optimizeBitCastFromPhi`: `A -> B` casts, a web of phis and `B -> A`
+/// casts become phis of type `A`.
+///
+/// A load that cannot be read back as `A` from memory (`is_memory_castable`: a
+/// padded `x86_fp80` as `i80`) stops the fold.
+fn optimize_bit_cast_from_phi(
+    c: &mut Combiner,
+    cast: InstId,
+    phi: InstId,
+) -> Option<Visit> {
+    let cast_value = c.function.instruction(cast).result?;
+    // BitCast used by Store can be handled in InstCombineLoadStoreAlloca.cpp.
+    if c.function.users(cast_value).iter().all(|one| is_store(c, one.user)) {
+        return None;
+    }
+    let src_ty = c.type_of(c.function.instruction(cast).operands[0]); // Type B
+    let dest_ty = c.function.instruction(cast).ty; // Type A
+
+    // Find all of the A->B casts and PHI nodes. PHIs can be cyclic, so
+    // `old_phis` tracks the known ones before a new one is queued.
+    let mut work = vec![phi];
+    let mut old_phis = vec![phi];
+    while let Some(old) = work.pop() {
+        for incoming in c.function.instruction(old).operands.chunks(2).map(|pair| pair[0]) {
+            if matches!(incoming, Operand::Constant(_)) {
+                continue;
+            }
+            if let Some(load) =
+                c.definition(incoming).filter(|&def| matches!(c.function.instruction(def).opcode, Opcode::Load { .. }))
+            {
+                // If there is a sequence of loads, each loaded value the
+                // address of the next, the bitcast is necessary: give up.
+                let addr = c.function.instruction(load).operands[0];
+                let addr_is_load = c
+                    .definition(addr)
+                    .is_some_and(|def| matches!(c.function.instruction(def).opcode, Opcode::Load { .. }));
+                if addr == Operand::Value(cast_value) || addr_is_load {
+                    return None;
+                }
+                let loaded = c.function.instruction(load).ty;
+                let simple = matches!(
+                    c.function.instruction(load).opcode,
+                    Opcode::Load { volatile: false, .. }
+                );
+                // If a load has more than one use, changing the type of the
+                // loaded value may create another bitcast.
+                if c.has_one_use(incoming)
+                    && simple
+                    && c.env.layout.is_memory_castable(&c.context.types, loaded, dest_ty)
+                {
+                    continue;
+                }
+                return None;
+            }
+            if let Some(node) = c.definition(incoming).filter(|&def| c.function.instruction(def).opcode == Opcode::Phi)
+            {
+                if !old_phis.contains(&node) {
+                    old_phis.push(node);
+                    work.push(node);
+                }
+                continue;
+            }
+            // We can't handle other instructions: only a B->A cast of A.
+            if bitcast_of(c, incoming) != Some((dest_ty, src_ty)) {
+                return None;
+            }
+        }
+    }
+
+    // Check that each user of each old PHI node is something that we can
+    // rewrite, so that all of the old PHI nodes can be cleaned up afterwards.
+    for &old in &old_phis {
+        let value = c.function.instruction(old).result?;
+        for one in c.function.users(value).iter() {
+            let user = c.function.instruction(one.user);
+            if let Opcode::Store { volatile, .. } = user.opcode {
+                if volatile || user.operands[0] != Operand::Value(value) {
+                    return None;
+                }
+            } else if is_store(c, one.user) {
+                return None;
+            } else if user.opcode == Opcode::Cast(CastOp::BitCast) {
+                // Verify it's a B->A cast.
+                if user.ty != dest_ty || c.type_of(user.operands[0]) != src_ty {
+                    return None;
+                }
+            } else if user.opcode == Opcode::Phi {
+                // As long as the user is another old PHI node, the web has no
+                // users outside itself, so it will be dead.
+                if !old_phis.contains(&one.user) {
+                    return None;
+                }
+            } else {
+                return None;
+            }
+        }
+    }
+    // A constant must fold to type A.
+    for &old in &old_phis {
+        for incoming in c.function.instruction(old).operands.chunks(2).map(|pair| pair[0]) {
+            if matches!(incoming, Operand::Constant(_)) && bit_cast_constant(c, incoming, dest_ty).is_none() {
+                return None;
+            }
+        }
+    }
+
+    // For each old PHI node, create a corresponding new PHI node with a type A.
+    let mut new_phis: Vec<InstId> = Vec::new();
+    for &old in &old_phis {
+        new_phis.push(c.insert_before(old, Opcode::Phi, dest_ty, Vec::new(), Flags::default()));
+    }
+    let new_of = |old: InstId, old_phis: &[InstId], new_phis: &[InstId]| {
+        let at = old_phis.iter().position(|&one| one == old).expect("an old phi");
+        new_phis[at]
+    };
+
+    // Fill in the operands of new PHI nodes.
+    for (at, &old) in old_phis.iter().enumerate() {
+        let mut operands = Vec::new();
+        let incoming: Vec<Operand> = c.function.instruction(old).operands.clone();
+        for pair in incoming.chunks(2) {
+            let (value, block) = (pair[0], pair[1]);
+            let new_value = if matches!(value, Operand::Constant(_)) {
+                bit_cast_constant(c, value, dest_ty).expect("checked")
+            } else if let Some(load) =
+                c.definition(value).filter(|&def| matches!(c.function.instruction(def).opcode, Opcode::Load { .. }))
+            {
+                // Explicitly perform load combine to make sure no opposing
+                // transform can remove the bitcast in the meantime.
+                let new_load = c.combine_load_to_new_type(load, dest_ty);
+                // The old load and its use in the old phi, which itself
+                // becomes dead once the whole transform finishes.
+                let poison = c.poison(c.function.instruction(load).ty);
+                c.replace_inst_with(load, poison);
+                c.erase(load);
+                new_load
+            } else if let Some(def) =
+                c.definition(value).filter(|&def| c.function.instruction(def).opcode == Opcode::Cast(CastOp::BitCast))
+            {
+                c.function.instruction(def).operands[0]
+            } else {
+                let previous = c.definition(value).expect("a phi");
+                Operand::Value(c.function.instruction(new_of(previous, &old_phis, &new_phis)).result.expect("a phi"))
+            };
+            operands.push(new_value);
+            operands.push(block);
+        }
+        c.function.set_operands(new_phis[at], operands);
+    }
+
+    // Replace the users of each old PHI: a store stores a cast of the new PHI,
+    // a B->A cast is the new PHI.
+    let mut result = None;
+    for (at, &old) in old_phis.iter().enumerate() {
+        let new_phi = Operand::Value(c.function.instruction(new_phis[at]).result.expect("a phi"));
+        let value = c.function.instruction(old).result.expect("a phi");
+        let users: Vec<InstId> = c.function.users(value).iter().map(|one| one.user).collect();
+        for user in users {
+            if matches!(c.function.instruction(user).opcode, Opcode::Store { .. }) {
+                let casted = c.create_cast(user, CastOp::BitCast, new_phi, src_ty, Flags::default());
+                crate::combine_shared::replace_operand(c, user, 0, casted);
+                c.worklist.push(user);
+            } else if c.function.instruction(user).opcode == Opcode::Cast(CastOp::BitCast) {
+                if user == cast {
+                    result = Some(new_phi);
+                } else {
+                    c.replace_inst_with(user, new_phi);
+                }
+            }
+        }
+    }
+    result.map(Visit::Replace)
+}
+
+/// `ConstantExpr::getBitCast(C, ty)`.
+fn bit_cast_constant(
+    c: &Combiner,
+    v: Operand,
+    ty: TypeId,
+) -> Option<Operand> {
+    let Operand::Constant(x) = v else { return None };
+    llrm_mir::constantfolding::constant_fold_cast_operand(c.context, c.env.layout, CastOp::BitCast, x, ty)
+        .map(Operand::Constant)
 }
 
 /// The lane count of the vector type `ty`.
