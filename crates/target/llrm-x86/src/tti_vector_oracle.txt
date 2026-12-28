@@ -5264,6 +5264,11 @@ throughput load 29xi8 align 4 12
 throughput load 29xi8 align 8 3
 throughput load 2xdouble 1
 throughput load 2xfloat 1
+throughput load 2xi8 align 1 2
+throughput load 2xi8 align 16 1
+throughput load 2xi8 align 2 2
+throughput load 2xi8 align 4 1
+throughput load 2xi8 align 8 1
 throughput load 30xi16 align 16 4
 throughput load 30xi16 align 2 9
 throughput load 30xi16 align 4 9
@@ -6502,6 +6507,11 @@ throughput store 29xi8 align 4 9
 throughput store 29xi8 align 8 9
 throughput store 2xdouble 1
 throughput store 2xfloat 1
+throughput store 2xi8 align 1 2
+throughput store 2xi8 align 16 2
+throughput store 2xi8 align 2 2
+throughput store 2xi8 align 4 2
+throughput store 2xi8 align 8 2
 throughput store 30xi16 align 16 7
 throughput store 30xi16 align 2 7
 throughput store 30xi16 align 4 7

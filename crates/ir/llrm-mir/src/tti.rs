@@ -139,6 +139,13 @@ pub struct VectorTy {
     pub count: u32,
 }
 
+/// See [`Tti::instruction_bytes`]: only their ratio is read.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct InstructionBytes {
+    pub scalar: i64,
+    pub vector: i64,
+}
+
 /// The element instruction `getVectorInstrCost` prices.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LaneOp {
@@ -1145,6 +1152,13 @@ pub trait Tti {
     /// code.
     fn slp_priced(&self) -> bool {
         false
+    }
+
+    /// The bytes of a common scalar and of a common vector instruction.
+    /// `CostKind::CodeSize` counts instructions, which says nothing of bytes
+    /// where the two differ.
+    fn instruction_bytes(&self) -> InstructionBytes {
+        InstructionBytes { scalar: 1, vector: 1 }
     }
 
     /// Whether `ISD::FMA` is legal, so `getIntrinsicInstrCost` of `fmuladd`
