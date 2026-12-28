@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/window.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/window.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/window.rs sha256:0d2852fd8799f4e7f6cf5e80aa8a5ce084bd42b40ee4255645b05baa3517e6b6 -->
+<!-- src: crates/opt/llrm-transforms/src/window.rs sha256:d222315ff1d5a34a83c7ffe828bba49eb0dce6b730ce79dc61107611514fc6ef -->
 
 # window
 
@@ -65,9 +65,8 @@ where an unknown count is taken as its bound or `profit::UNKNOWN_TRIPS`.
 For size (-Os), the saving must exceed one setup. A loop that fails is
 left alone. The new branches carry `branch_weights`.
 
-DEVIATE LP-4 (no pin pass: huge-pointer windows are the DOS exception, LLVM
-has no huge pointer; exit: none planned, kept; to migrate off the old
-analyses it reads; owner w10-instcombine; review 2026-11-27).
+Not an LLVM pass: LLVM has no huge pointer, so these windows (a DOS
+exception) have no pin counterpart. Kept; no cost.
 
 ## Example
 Before:

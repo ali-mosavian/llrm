@@ -28,7 +28,7 @@
 //! `offset == 16`, and `i` dies.
 //!
 //! DEVIATE LFTR1 (owner anyisa; review 2026-12-20; `Tuning::lftr_any_stride`,
-//! x86 m16/m32/m64 and wasm32; the pin's `isLoopCounter`
+//! x86 m16/m32/m64, arm64, m68k and z80; the pin's `isLoopCounter`
 //! (IndVarSimplify.cpp#L913, `m_scev_One`) takes a step of one): a loop that
 //! steps by two, `for (o = 0; o <= 3998; o += 2)`, kept `ult` for the pin's
 //! LSR, which turns only equality tests into zero-ending counters. A step that

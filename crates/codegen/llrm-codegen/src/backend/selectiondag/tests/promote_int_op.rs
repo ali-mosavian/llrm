@@ -30,7 +30,7 @@ fn eval(
             ISD::Shl => arg(0).checked_shl(arg(1)).unwrap_or(0),
             ISD::Srl => arg(0).checked_shr(arg(1)).unwrap_or(0),
             ISD::Sra => ((((arg(0) << (32 - width)) as i32) >> (32 - width)) >> arg(1).min(31)) as u32,
-            ISD::AnyExtend | ISD::Truncate => arg(0),
+            ISD::AnyExtend | ISD::Truncate | ISD::AssertZext | ISD::AssertSext => arg(0),
             ISD::ZeroExtend => arg(0) & mask(from(0)),
             ISD::SignExtend => (((arg(0) << (32 - from(0))) as i32) >> (32 - from(0))) as u32,
             ISD::SignExtendInReg => {
@@ -151,4 +151,22 @@ fn only_words_and_byte_multiplies_are_promoted_and_not_at_m16() {
     assert_eq!(dag.opcode(dag.operand(root, 0)), ISD::Truncate, "the byte multiply is promoted");
     let (dag, root) = promoted(true, |dag, x, y| dag.get_node(ISD::Add, EVT::I16, &[x, y]));
     assert_eq!(dag.opcode(root), ISD::Add, "m16 keeps its word add");
+}
+
+/// An `AssertZext` operand stayed behind an `any_extend` when its operation
+/// was promoted, so the wide `add` lost "the bits above are zero" (the pin's
+/// `PromoteOperand` keeps the assertion over the promoted operand).
+#[test]
+fn a_promoted_operand_keeps_its_assertion() {
+    for assert in [ISD::AssertZext, ISD::AssertSext] {
+        let (dag, root) = promoted(false, |dag, x, y| {
+            let ty = dag.get_value_type_node(EVT::I8);
+            let asserted = dag.get_node(assert, EVT::I16, &[x, ty]);
+            dag.get_node(ISD::Add, EVT::I16, &[asserted, y])
+        });
+        assert_eq!(dag.opcode(root), ISD::Truncate, "{assert:?}");
+        let wide = dag.operand(root, 0);
+        assert_eq!(dag.opcode(dag.operand(wide, 0)), assert, "{assert:?}: {}", dag.dump());
+        assert_eq!(dag.value_type(dag.operand(wide, 0)), EVT::I32, "{assert:?}");
+    }
 }
