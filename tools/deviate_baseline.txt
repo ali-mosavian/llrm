@@ -442,8 +442,6 @@ SD543 until 2027-01-31 owner m16
 SD544 until 2027-01-31 owner w9
 SD548 until 2027-01-31 owner w9
 SD549
-SD600 until 2027-01-31 owner 6502
-SD601 until 2027-01-31 owner 6502
 SD602 until 2027-01-31 owner z80
 SF1
 SF2

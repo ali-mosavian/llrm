@@ -236,8 +236,16 @@ impl TargetLoweringInfo {
         self.int_size
     }
 
-    pub fn shift_amount(&self) -> ShiftAmount {
-        self.shift_amount
+    /// `getShiftAmountTy` for a shift of the scalar `vt`.
+    pub fn shift_amount_type(
+        &self,
+        vt: EVT,
+    ) -> EVT {
+        match self.shift_amount {
+            ShiftAmount::I8 => EVT::I8,
+            ShiftAmount::ByValue => vt,
+            ShiftAmount::Fixed(fixed) => EVT::Simple(fixed),
+        }
     }
 
     /// AArch64: `addRegisterClass` of `i32` and `i64`; a compare makes an `i32`

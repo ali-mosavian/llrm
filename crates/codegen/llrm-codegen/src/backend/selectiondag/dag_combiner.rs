@@ -1387,6 +1387,7 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
             ISD::SMin | ISD::SMax | ISD::UMin | ISD::UMax => {
                 self.visit_iminmax(node).or_else(|| self.simplify_demanded(node))
             }
+            ISD::AvgFloorS | ISD::AvgFloorU | ISD::AvgCeilS | ISD::AvgCeilU => self.visit_avg(node),
             ISD::BitReverse => self.visit_bitreverse(node),
             ISD::SDiv => self.visit_sdiv(node),
             ISD::UDiv => self.visit_udiv(node).or_else(|| self.simplify_demanded(node)),

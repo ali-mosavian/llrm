@@ -8,17 +8,7 @@
 //!   `SimplifyDemandedBits`: `srl (add (zext a), (zext b)), 1` is `zext
 //!   (avgflooru a, b)` at the narrowest type the known bits allow, and the sum
 //!   plus one is the `avgceil` forms.
-//!
-//! DEVIATE SD600: before types are legalized the pin forms the node at the
-//! narrow type whether or not the target has it (the legalizer expands it with
-//! `expandAVG`, which is not translated); here the node is formed only where
-//! the target has it legal or custom, so a target without it keeps its
-//! shift and add. Exit: `expandAVG` and the type-legalizer cases translated.
-//! Owner llrm-6502-b, exit 2026-11-20.
-//!
-//! DEVIATE SD601: `willNotOverflowAdd` (the wider-type fallback after types are
-//! legal) reads the add's `nuw`/`nsw` flag, not the known-bits range proof.
-//! Exit: with `willNotOverflowAdd`. Owner llrm-6502-b, exit 2026-11-20.
+//! - [`DagCombiner::visit_avg`]: `visitAVG`, the folds of the node itself.
 //!
 //! # See also
 //! LLVM's `DAGCombiner::foldShiftToAvg`
@@ -30,8 +20,11 @@ use super::dag::{SDNodeFlags, SDValue};
 use super::dag_combiner::{CombineHooks, CombineLevel, DagCombiner};
 use super::fold::mask;
 use super::isd::ISD;
-use super::known_bits::{KnownBits, known_bits, num_sign_bits};
+use super::known_bits::{
+    KnownBits, known_bits, masked_value_is_zero, num_sign_bits, scalar_bits, will_not_overflow_add,
+};
 use super::mvt::EVT;
+use super::poison::is_known_never_zero;
 
 /// `KnownBits::countMinLeadingZeros`.
 fn leading_zeros(known: &KnownBits) -> u32 {
@@ -140,20 +133,16 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         if legal_types && !tli.is_operation_legal(avg, narrow) {
             // "If we could not transform, and (both) adds are nuw/nsw, we can
             // use the larger type size."
-            let wrap = if signed { SDNodeFlags::NO_SIGNED_WRAP } else { SDNodeFlags::NO_UNSIGNED_WRAP };
-            let wraps = |dag: &super::dag::SelectionDAG, add: SDValue| dag.node(add).flags.has(wrap);
+            let fits =
+                |add| will_not_overflow_add(self.dag, signed, self.dag.operand(add, 0), self.dag.operand(add, 1));
             if self.legal_operations() && !tli.is_operation_legal(avg, vt) {
                 return None;
             }
-            if wraps(self.dag, sum) && add2.is_none_or(|add| wraps(self.dag, add)) {
+            if fits(sum) && add2.is_none_or(fits) {
                 narrow = vt;
             } else {
                 return None;
             }
-        }
-        // DEVIATE SD600: only a node the target has
-        if !self.has_avg_operation(avg, narrow) {
-            return None;
         }
         // "Don't create a AVGFLOOR node with a scalar constant unless its legal
         // as this is likely to stop other folds."
@@ -170,5 +159,83 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         };
         let result = self.dag.get_node(avg, narrow, &[x, y]);
         Some(if signed { self.dag.get_sext_or_trunc(result, vt) } else { self.dag.get_zext_or_trunc(result, vt) })
+    }
+
+    /// `visitAVG`.
+    pub(super) fn visit_avg(
+        &mut self,
+        node: SDValue,
+    ) -> Option<SDValue> {
+        let op = self.dag.opcode(node);
+        let (n0, n1) = (self.dag.operand(node, 0), self.dag.operand(node, 1));
+        let vt = self.dag.value_type(node);
+        let signed = matches!(op, ISD::AvgFloorS | ISD::AvgCeilS);
+        let floor = matches!(op, ISD::AvgFloorS | ISD::AvgFloorU);
+        // canonicalize constant to RHS.
+        if self.dag.constant(n0).is_some() && self.dag.constant(n1).is_none() {
+            return Some(self.dag.get_node(op, vt, &[n1, n0]));
+        }
+        // fold (avg x, undef) -> x
+        if self.dag.is_undef(n0) {
+            return Some(n1);
+        }
+        if self.dag.is_undef(n1) {
+            return Some(n0);
+        }
+        // fold (avg x, x) --> x
+        if n0 == n1 && self.level >= CombineLevel::AfterLegalizeTypes {
+            return Some(n0);
+        }
+        // fold (avgfloor x, 0) -> x >> 1
+        if floor && self.dag.constant(n1) == Some(0) {
+            let one = self.dag.get_constant(1, EVT::I8);
+            return Some(self.dag.get_node(if signed { ISD::Sra } else { ISD::Srl }, vt, &[n0, one]));
+        }
+        // fold avgu(zext(x), zext(y)) -> zext(avgu(x, y))
+        // fold avgs(sext(x), sext(y)) -> sext(avgs(x, y))
+        let extend = if signed { ISD::SignExtend } else { ISD::ZeroExtend };
+        if self.dag.opcode(n0) == extend && self.dag.opcode(n1) == extend {
+            let (x, y) = (self.dag.operand(n0, 0), self.dag.operand(n1, 0));
+            let narrow = self.dag.value_type(x);
+            if narrow == self.dag.value_type(y) && self.has_avg_operation(op, narrow) {
+                let average = self.dag.get_node(op, narrow, &[x, y]);
+                return Some(self.dag.get_node(extend, vt, &[average]));
+            }
+        }
+        // Fold avgflooru(x,y) -> avgceilu(x,y-1) iff y != 0
+        // Fold avgflooru(x,y) -> avgceilu(x-1,y) iff x != 0
+        // Check if avgflooru isn't legal/custom but avgceilu is.
+        if op == ISD::AvgFloorU
+            && !self.has_avg_operation(ISD::AvgFloorU, vt)
+            && (!self.legal_operations() || self.has_avg_operation(ISD::AvgCeilU, vt))
+        {
+            for (other, positive) in [(n0, n1), (n1, n0)] {
+                if is_known_never_zero(self.dag, positive) {
+                    let ones = self.dag.get_all_ones_constant(vt);
+                    let less = self.dag.get_node(ISD::Add, vt, &[positive, ones]);
+                    return Some(self.dag.get_node(ISD::AvgCeilU, vt, &[other, less]));
+                }
+            }
+        }
+        // Fold avgfloor((add nw x,y), 1) -> avgceil(x,y)
+        // Fold avgfloor((add nw x,1), y) -> avgceil(x,y)
+        let ceil = if signed { ISD::AvgCeilS } else { ISD::AvgCeilU };
+        if floor && self.has_avg_operation(ceil, vt) {
+            let wrap = if signed { SDNodeFlags::NO_SIGNED_WRAP } else { SDNodeFlags::NO_UNSIGNED_WRAP };
+            if let Some((x, y, add)) = self.match_avg_ceil(n0, n1).or_else(|| self.match_avg_ceil(n1, n0))
+                && self.dag.node(add).flags.has(wrap)
+            {
+                return Some(self.dag.get_node(ceil, vt, &[x, y]));
+            }
+        }
+        // Fold avgfloors(x,y) -> avgflooru(x,y) if both x and y are
+        // non-negative
+        if op == ISD::AvgFloorS && self.has_avg_operation(ISD::AvgFloorU, vt) {
+            let sign = 1u128 << (scalar_bits(vt) - 1);
+            if masked_value_is_zero(self.dag, n0, sign) && masked_value_is_zero(self.dag, n1, sign) {
+                return Some(self.dag.get_node(ISD::AvgFloorU, vt, &[n0, n1]));
+            }
+        }
+        None
     }
 }

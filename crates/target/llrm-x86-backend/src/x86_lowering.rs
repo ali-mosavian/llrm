@@ -1080,6 +1080,14 @@ fn is_desirable_to_promote_op(
 }
 
 impl Hooks for X86Lowering<'_> {
+    fn is_truncate_free(
+        &self,
+        from: EVT,
+        to: EVT,
+    ) -> bool {
+        CombineHooks::is_truncate_free(self, from, to)
+    }
+
     fn calls_by_native_convention(&self) -> bool {
         true
     }

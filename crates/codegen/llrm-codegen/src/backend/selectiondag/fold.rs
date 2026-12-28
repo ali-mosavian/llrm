@@ -87,6 +87,11 @@ fn fold_value(
                 None => (if s1 < 0 { lo } else { hi }) as u128,
             }
         }
+        // `APIntOps::avgFloorS` and its three siblings.
+        ISD::AvgFloorS => (c1 & c2).wrapping_add((signed(c1 ^ c2, width) >> 1) as u128),
+        ISD::AvgFloorU => (c1 & c2) + ((c1 ^ c2) >> 1),
+        ISD::AvgCeilS => (c1 | c2).wrapping_sub((signed(c1 ^ c2, width) >> 1) as u128),
+        ISD::AvgCeilU => (c1 | c2) - ((c1 ^ c2) >> 1),
         ISD::UAddSat => c1.checked_add(c2).filter(|sum| *sum <= m).unwrap_or(m),
         ISD::USubSat => c1.saturating_sub(c2),
         ISD::UDiv => c1.checked_div(c2)?,
