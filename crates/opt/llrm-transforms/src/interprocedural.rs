@@ -402,6 +402,8 @@ pub(crate) fn procedures(
 /// unreachable node at once). What a deleted body said (what it writes, whom
 /// it calls) stands for nothing.
 pub(crate) struct Liveness {
+    /// The calls each function is counted with, what its deletion takes back.
+    calls: llrm_support::hash::IndexMap<GlobalId, Vec<(GlobalId, i64)>>,
     references: llrm_support::hash::IndexMap<GlobalId, i64>,
     held: BTreeSet<GlobalId>,
     private: BTreeSet<GlobalId>,
@@ -417,7 +419,9 @@ impl Liveness {
         roots: &BTreeSet<GlobalId>,
     ) -> Self {
         let held = addressed.union(roots).chain(&listed(module)).copied().collect();
-        Self { references: reference_counts(module), held, private }
+        let calls: llrm_support::hash::IndexMap<_, _> =
+            module.functions().map(|(id, _, function)| (id, calls_of(&module.context, function))).collect();
+        Self { references: counted(calls.values()), calls, held, private }
     }
 
     /// The direct calls to each function now.
@@ -432,19 +436,20 @@ impl Liveness {
         self.private.contains(id) && !self.held.contains(id) && self.references.get(id).copied().unwrap_or(0) == 0
     }
 
-    /// The calls of `function` were `was` and are `now` (a splice): the
-    /// callees left with no call lose their bodies. Whether any did.
-    pub(crate) fn spliced(
+    /// The calls of `id` are `now` (a splice, a simplification): the callees
+    /// left with no call lose their bodies. Whether any did.
+    pub(crate) fn settled(
         &mut self,
         module: &mut Module,
         analyses: &mut ModuleAnalyses,
-        was: Vec<(GlobalId, i64)>,
+        id: GlobalId,
         now: Vec<(GlobalId, i64)>,
     ) -> bool {
-        let mut dead = Vec::new();
-        for (callee, count) in now {
+        for &(callee, count) in &now {
             *self.references.entry(callee).or_insert(0) += count;
         }
+        let was = self.calls.insert(id, now).unwrap_or_default();
+        let mut dead = Vec::new();
         for (callee, count) in was {
             *self.references.entry(callee).or_insert(0) -= count;
             dead.push(callee);
@@ -475,13 +480,12 @@ impl Liveness {
         let mut dead: Vec<GlobalId> = candidates.into_iter().filter(|id| self.unreached(id)).collect();
         let mut bared = false;
         while let Some(id) = dead.pop() {
-            let Some(function) = module.global(id).function().filter(|one| !one.is_declaration() && !stub(one)) else {
+            if !module.global(id).function().is_some_and(|one| !one.is_declaration() && !stub(one)) {
                 continue;
-            };
-            let called = calls_of(&module.context, function);
+            }
             bare(module, analyses, id);
             bared = true;
-            for (callee, count) in called {
+            for (callee, count) in self.calls.insert(id, Vec::new()).unwrap_or_default() {
                 let left = self.references.entry(callee).or_insert(0);
                 *left -= count;
                 if *left == 0 && self.unreached(&callee) {
@@ -544,11 +548,16 @@ pub(crate) fn roots_here(
 
 /// How often each function is called directly, by call or invoke, in `module`.
 fn reference_counts(module: &Module) -> llrm_support::hash::IndexMap<GlobalId, i64> {
+    counted(&module.functions().map(|(_, _, function)| calls_of(&module.context, function)).collect::<Vec<_>>())
+}
+
+/// How often each function is called in `calls`, one list a caller.
+fn counted<'a>(
+    calls: impl IntoIterator<Item = &'a Vec<(GlobalId, i64)>>
+) -> llrm_support::hash::IndexMap<GlobalId, i64> {
     let mut found = llrm_support::hash::IndexMap::default();
-    for (_, _, function) in module.functions() {
-        for (callee, count) in calls_of(&module.context, function) {
-            *found.entry(callee).or_insert(0) += count;
-        }
+    for &(callee, count) in calls.into_iter().flatten() {
+        *found.entry(callee).or_insert(0) += count;
     }
     found
 }
