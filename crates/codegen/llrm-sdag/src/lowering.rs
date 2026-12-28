@@ -20,11 +20,10 @@
 //! 256..258 are segment overrides on an `i32`. Exit: none. Owner sdag-b.
 //! Review 2026-11-13.
 //!
-//! DEVIATE SD14: the floating types are legal (x87 register classes) unless
-//! the target is built with [`TargetLoweringInfo::with_soft_float`]; the
-//! pin's `ExpandFloat` arms are not translated. Reason: no target of ours has
-//! a float type wider than the x87's. Exit: none. Owner sdag-b. Review
-//! 2026-11-13.
+//! The floating types are legal (x87 register classes) unless the target is
+//! built with [`TargetLoweringInfo::with_soft_float`], which softens them as
+//! the pin's `SoftenFloat` does. The pin's `ExpandFloat` is for `ppcf128`
+//! (PowerPC only); no target here has it.
 //!
 //! # See also
 //! LLVM's `computeRegisterProperties`

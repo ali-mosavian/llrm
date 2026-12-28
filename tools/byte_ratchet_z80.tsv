@@ -157,7 +157,7 @@ tests/run/c/shl_long_by_one	98	98	98	98
 tests/run/c/shrink_wrapped_frame	454	434	374	454
 tests/run/c/shuttle_value	467	467	467	467
 tests/run/c/sibling_call_callees	54	54	54	54
-tests/run/c/signbit_idioms	2564	2564	2564	2564
+tests/run/c/signbit_idioms	2238	2238	2238	2238
 tests/run/c/soft_double_add_sub	465	465	465	465
 tests/run/c/soft_double_add_sub_f32	115	115	115	115
 tests/run/c/split_global_halves	106	106	106	106

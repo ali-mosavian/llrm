@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/combine_abs.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/combine_abs.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/combine_abs.rs sha256:4349af568cd7f7d0b26d192f538538c2433ef2d0b77b7cb3e3c697b70cb3b0d4 -->
+<!-- src: crates/opt/llrm-transforms/src/combine_abs.rs sha256:65f5b7ad2584762fee14db72fc7d367123e231641a37a969b54fc8c7b4d90935 -->
 
 # combine_abs
 
@@ -20,11 +20,9 @@ call i32 @llvm.abs.i32(i32 %n, i1 false)   ==>   call i32 @llvm.abs.i32(i32 %x, 
 
 MIRROR: the order of the folds and each pattern.
 
-DEVIATE 1: `getKnownSignOrZero` (`abs(x) -> x` where x >= 0, `-x` where
-x < 0) is not translated; it needs its ValueTracking function first. Exit
-2026-11-09.
+A known sign folds `abs(x)` to `x` or `-x`.
 
-DEVIATE 2: no vectors.
+Vectors are not translated: MIR has none.
 
 ## Used by
 `combine` (its `visit_call`, the `llvm.abs` intrinsic).

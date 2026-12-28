@@ -176,6 +176,7 @@ pub mod poison;
 #[cfg(test)]
 #[path = "../../../../target/llrm-x86-backend/src/postprocess.rs"]
 pub mod postprocess;
+mod power_of_two;
 #[cfg(test)]
 #[path = "../../../../target/llrm-x86-backend/src/preprocess.rs"]
 pub mod preprocess;
