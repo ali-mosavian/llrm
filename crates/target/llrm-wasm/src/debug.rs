@@ -154,7 +154,7 @@ pub fn sections(
         .sections
         .push(
             Section {
-                owner: None,
+                title: Default::default(),
                 retain: false,
                 name: "CODE".to_owned(),
                 role: Role::Text,

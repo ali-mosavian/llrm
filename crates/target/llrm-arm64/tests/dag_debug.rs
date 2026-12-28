@@ -231,7 +231,8 @@ fn the_debug_information_follows_a_function_to_its_own_section() {
         else {
             panic!("{} is not defined", function.name);
         };
-        assert_eq!(made.object.sections[section].owner.as_ref(), Some(&made.object.symbols[function.symbol].name));
+        let own = llrm_object::Title::Definition(made.object.symbols[function.symbol].name.clone());
+        assert_eq!(made.object.sections[section].title, own);
         assert_eq!((function.ranges[0].section, function.ranges[0].offset), (section, offset), "{}", function.name);
         assert!(info.lines.iter().any(|row| (row.section, row.offset) == (section, offset)), "{}", function.name);
         assert!(info.code.iter().any(|range| range.section == section), "{}", function.name);

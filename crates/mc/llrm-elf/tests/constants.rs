@@ -47,7 +47,7 @@ fn section(
     size: usize,
 ) -> Section {
     Section {
-        owner: None,
+        title: Default::default(),
         retain: false,
         name: name.into(),
         role,

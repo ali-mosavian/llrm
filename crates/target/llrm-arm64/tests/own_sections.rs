@@ -5,6 +5,7 @@ use llrm_arm64::driver::{self, Emit, Level};
 use llrm_arm64::machine::Platform;
 use llrm_debug::Described;
 use llrm_object::own::OwnSections;
+use llrm_object::{Role, Title};
 
 const BOTH: OwnSections = OwnSections { functions: true, data: true };
 
@@ -66,8 +67,9 @@ fn a_linker_keeps_only_what_main_reaches() {
 fn a_jump_table_goes_with_its_function() {
     let object = described(UNUSED, Platform::Linux, OwnSections { functions: true, data: false }).object;
     let owners: Vec<_> =
-        object.sections.iter().filter(|one| one.name == ".rodata").map(|one| one.owner.as_deref()).collect();
-    assert_eq!(owners, [None, Some("used"), Some("unused")]);
+        object.sections.iter().filter(|one| one.name == ".rodata").map(|one| one.title.clone()).collect();
+    let own = |name: &str| Title::Definition(name.to_owned());
+    assert_eq!(owners, [Title::Role, own("used"), own("unused")]);
 }
 
 /// Mach-O's linker splits a section at its symbols: clang ignores the flags
@@ -100,5 +102,29 @@ fn the_linker_keeps_what_llvm_used_names_and_nothing_else() {
         let object = described(text, Platform::Linux, own).object;
         assert!(held(&object, true).is_superset(&["kept_code", "kept_state", "kept_words", "kept_zeros"].into()));
         assert!(held(&object, false).is_superset(&["after", "main", "other", "plain"].into()));
+    }
+}
+
+/// arm64 put every global and function in its role's section whatever the
+/// program said: `__start_mysec` was undefined at the link, and a start-up
+/// table another object collects was missing its entries.
+#[test]
+fn a_definition_is_in_the_section_the_program_names() {
+    let text = include_str!("../../../mc/llrm-object/fixtures/named.ll");
+    for own in [OwnSections::default(), BOTH] {
+        let object = described(text, Platform::Linux, own).object;
+        let home = |name: &str| {
+            let symbol = object.symbols.iter().find(|one| one.name == name).expect(name);
+            let llrm_object::Definition::Defined { section, offset } = symbol.definition else { panic!("{name}") };
+            let section = &object.sections[section];
+            assert_eq!(section.title, Title::Program, "{name}");
+            (section.name.as_str(), section.role, section.align, offset)
+        };
+        assert_eq!((home("first"), home("second")), (("mysec", Role::Data, 1, 0), ("mysec", Role::Data, 1, 3)));
+        assert_eq!(home("zeros"), ("mysec", Role::Data, 1, 6));
+        assert_eq!(home("words"), ("myro", Role::ROData, 4, 0));
+        assert_eq!(home("cleared"), (".bss.mine", Role::Bss, 4, 0));
+        assert_eq!((home("code").0, home("more").0), ("mytext", "mytext"));
+        assert!(home("more").3 > 0);
     }
 }

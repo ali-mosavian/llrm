@@ -7,11 +7,14 @@ use std::fmt::Write;
 use llrm_mir::Module;
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::image::{Export, Variable, variables_with_blocks};
+use llrm_object::own::{Place, Places};
+use llrm_object::{Role, Title};
 
 /// The variables `module` defines, as assembly text. Empty if it defines none.
 pub fn assembly(
     module: &Module,
     layout: &DataLayout,
+    places: &Places,
 ) -> Result<String, String> {
     let symbol_of = |name: &str| symbol(name);
     let mut out = String::new();
@@ -21,7 +24,7 @@ pub fn assembly(
         &symbol_of,
         Some(&llrm_codegen::backend::blockaddress::symbol),
     )?)? {
-        object(&mut out, &variable);
+        object(&mut out, &variable, places);
     }
     Ok(out)
 }
@@ -44,24 +47,54 @@ pub(crate) fn symbol(name: &str) -> String {
     name.strip_prefix('\u{1}').unwrap_or(name).to_owned()
 }
 
-fn section(variable: &Variable) -> &'static str {
-    if variable.name.is_empty() {
-        ".init_array,\"aw\""
+/// The role of `variable` and the section it goes to. The nameless table of
+/// init-function pointers has its own.
+pub(crate) fn home<'a>(
+    variable: &Variable,
+    places: &'a Places,
+) -> (Role, Place<'a>) {
+    let (role, base) = if variable.name.is_empty() {
+        return (Role::InitFunctions, Place { name: ".init_array", title: Title::Role, retain: false });
     } else if variable.uninitialized() {
-        ".bss"
+        (Role::Bss, ".bss")
     } else if variable.constant {
-        ".rodata"
+        (Role::ROData, ".rodata")
     } else {
-        ".data"
+        (Role::Data, ".data")
+    };
+    let place = places.data(&symbol(&variable.name), base);
+    let named = || llrm_object::named::role(place.name, variable.constant, variable.zero);
+    (if place.title == Title::Program { named() } else { role }, place)
+}
+
+/// The operands of the `.section` that switches to `place`.
+pub(crate) fn section(
+    role: Role,
+    place: &Place,
+) -> String {
+    let flags = match role {
+        Role::Text => "ax",
+        Role::ROData => "a",
+        _ => "aw",
+    };
+    let retain = if place.retain { "R" } else { "" };
+    let kind = if role == Role::Bss { ",@nobits" } else { "" };
+    match &place.title {
+        Title::Role if role == Role::InitFunctions => format!("{},\"aw\"", place.name),
+        Title::Role => place.name.to_owned(),
+        Title::Definition(one) => format!("{}.{one},\"{flags}{retain}\"{kind}", place.name),
+        Title::Program => format!("{},\"{flags}{retain}\"{kind}", place.name),
     }
 }
 
 fn object(
     out: &mut String,
     variable: &Variable,
+    places: &Places,
 ) {
     let name = symbol(&variable.name);
-    let _ = writeln!(out, "\t.section\t{}", section(variable));
+    let (role, place) = home(variable, places);
+    let _ = writeln!(out, "\t.section\t{}", section(role, &place));
     let _ = writeln!(out, "\t.balign\t{}", variable.align);
     match variable.export {
         Export::Public => {
@@ -75,7 +108,7 @@ fn object(
     if !name.is_empty() {
         let _ = writeln!(out, "{name}:");
     }
-    if section(variable) == ".bss" {
+    if role == Role::Bss {
         let _ = writeln!(out, "\t.skip\t{}", variable.bytes.len().max(1));
         return;
     }

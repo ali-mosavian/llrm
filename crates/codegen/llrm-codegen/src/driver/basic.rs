@@ -1269,6 +1269,7 @@ pub fn assembled(
         requests: object.requests.clone(),
         far_bss: BTreeSet::new(),
         weak: BTreeSet::new(),
+        named: Default::default(),
         retained: Default::default(),
         code_segments: Default::default(),
         code_data: Default::default(),

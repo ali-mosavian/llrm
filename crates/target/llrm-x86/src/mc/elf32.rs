@@ -105,7 +105,7 @@ mod tests {
     ) -> Section {
         let spans = vec![[0, image.len()]];
         Section {
-            owner: None,
+            title: Default::default(),
             retain: false,
             name: "A_TEXT".into(),
             role: Role::Text,
@@ -180,7 +180,7 @@ mod tests {
     #[test]
     fn a_local_symbol_is_its_section_and_its_offset() {
         let data = Section {
-            owner: None,
+            title: Default::default(),
             retain: false,
             name: "_DATA".into(),
             role: Role::Data,
@@ -205,7 +205,7 @@ mod tests {
     #[test]
     fn bss_is_nobits_and_an_unrelocated_section_has_no_rel() {
         let bss = Section {
-            owner: None,
+            title: Default::default(),
             retain: false,
             name: "_BSS".into(),
             role: Role::Bss,

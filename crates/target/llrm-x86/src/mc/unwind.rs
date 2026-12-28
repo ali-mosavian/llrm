@@ -104,7 +104,7 @@ pub fn macho_expanded(object: &Object) -> Result<Object, Unsupported> {
     let mut sections = object.sections.clone();
     if !image.is_empty() {
         sections.push(Section {
-            owner: None,
+            title: Default::default(),
             retain: false,
             name: "__compact_unwind".to_owned(),
             role: Role::Unwind,
@@ -159,7 +159,7 @@ mod tests {
             name: "f.c".into(),
             bits: 64,
             sections: vec![Section {
-                owner: None,
+                title: Default::default(),
                 retain: false,
                 name: ".text".into(),
                 role: Role::Text,

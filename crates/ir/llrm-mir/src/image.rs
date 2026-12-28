@@ -311,9 +311,17 @@ pub fn variables_with_blocks(
         )?;
         let zero = relocs.is_empty() && bytes.iter().all(|byte| *byte == 0);
         let place = crate::datalayout::Placement::bss(uninitialized(zero, variable.constant));
-        let align =
-            layout.global_align(types, variable.ty, variable.align, false, true, true, place, variable.align_if_free)
-                as usize;
+        let in_section = module.sections.contains_key(&name);
+        let align = layout.global_align(
+            types,
+            variable.ty,
+            variable.align,
+            in_section,
+            true,
+            true,
+            place,
+            variable.align_if_free,
+        ) as usize;
         out.push(Variable {
             name,
             linkage: global.linkage,

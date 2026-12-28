@@ -19,7 +19,7 @@ fn object(
     types.push(Type::Procedure { result: Some(0), parameters: vec![0], convention: None });
     let procedure = types.len() - 1;
     let text = Section {
-        owner: None,
+        title: Default::default(),
         retain: false,
         name: "_TEXT".into(),
         role: Role::Text,
