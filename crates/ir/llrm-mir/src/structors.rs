@@ -10,7 +10,7 @@ pub enum Structors {
 
 impl Structors {
     /// The priority of an entry that asks for none.
-    pub const DEFAULT_PRIORITY: u32 = 65535;
+    pub const DEFAULT_PRIORITY: u32 = u16::MAX as u32;
 
     /// The list the global `name` is.
     pub fn of(name: &str) -> Option<Self> {

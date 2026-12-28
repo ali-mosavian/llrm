@@ -485,13 +485,20 @@ fn global_ctors_become_init_function_pointers_in_priority_order() {
 #[test]
 fn global_dtors_become_term_function_pointers() {
     let source = include_str!("data/global_ctors.ll").replace("global_ctors", "global_dtors");
-    let sections = |platform| {
-        let object = driver::object(&source, platform, "dtors.o", true).expect("the module lowers");
+    let linux = source
+        .replace("e-m:o-", "e-m:e-")
+        .replace("-p272:64:64-", "-p272:64:64-i8:8:32-i16:16:32-")
+        .replace("arm64-apple-macosx27.2.0", "aarch64-unknown-linux-gnu");
+    let sections = |source: &str, platform| {
+        let object = driver::object(source, platform, "dtors.o", true).expect("the module lowers");
         let lists = object.sections.into_iter().filter(|one| one.role == llrm_object::Role::FiniFunctions);
         lists.map(|one| (one.name, one.image.len())).collect::<Vec<_>>()
     };
-    assert_eq!(sections(Platform::Linux), [(".fini_array.100".to_owned(), 8), (".fini_array.200".to_owned(), 8)]);
-    assert_eq!(sections(Platform::Darwin), [(String::new(), 16)]);
+    assert_eq!(
+        sections(&linux, Platform::Linux),
+        [(".fini_array.100".to_owned(), 8), (".fini_array.200".to_owned(), 8)]
+    );
+    assert_eq!(sections(&source, Platform::Darwin), [(String::new(), 16)]);
     let file = driver::object_file(&source, Platform::Darwin, "dtors.o", true).unwrap();
     let at = file.windows(16).position(|w| w.starts_with(b"__mod_term_func\0")).expect("the section name");
     let flags = u32::from_le_bytes(file[at + 64..at + 68].try_into().unwrap());
