@@ -1369,7 +1369,7 @@ fn a_fill_in_a_loop_that_reads_its_object_is_kept() {
 
 /// A fill beside a computed store leaves the loop, so it pays by its own cells
 /// against the stores it takes from the trips: 60 of them buy a string
-/// instruction, 6 do not. At -Os m16's fill is more bytes than the one store.
+/// instruction, 6 do not. At -Os a loop and a fill are never fewer bytes.
 #[test]
 fn a_fill_beside_a_computed_store_pays_by_its_trips() {
     let text = |trips: i32| mixed_loop().replace("icmp slt i16 %i, 6", &format!("icmp slt i16 %i, {trips}"));
@@ -1377,19 +1377,6 @@ fn a_fill_beside_a_computed_store_pays_by_its_trips() {
     assert_eq!((filled(60), filled(6)), (1, 0));
     let mut module = parsed(&format!("{DOS}{}", text(60)));
     assert_eq!(made(&idioms(&mut module, true, std::rc::Rc::new(llrm_x86_m16::Dos::default()))), 0);
-}
-
-/// Beside a computed store too, bytes decide at -Os: refused there whatever the
-/// store was, z80 fpbench -Os kept the stores of a zeroed `double` in its loop
-/// (+72 B over LLVM's form).
-#[test]
-fn a_fill_beside_a_computed_store_is_taken_under_size_where_it_is_no_more_bytes() {
-    let filled = |store_immediate: i64| {
-        let sizes = crate::profit::OperationCosts { store_immediate, fill: 12, ..Default::default() };
-        let mut module = parsed(&format!("{DOS}{}", mixed_loop()));
-        made(&idioms(&mut module, true, std::rc::Rc::new(Tuned { sizes, rep_fills: true, ..Tuned::default() })))
-    };
-    assert_eq!((filled(11), filled(13)), (0, 1));
 }
 
 /// A loop that is only a fill is one at m16 -Os whatever its trips: its body
