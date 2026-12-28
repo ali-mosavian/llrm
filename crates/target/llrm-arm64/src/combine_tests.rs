@@ -1,15 +1,14 @@
 use super::*;
 
-/// Asserts that four times the length takes less than `bound` times the
-/// instructions (linear work is 4, quadratic 16, cubic 64): counted, as a
-/// loaded machine stretches time.
-fn assert_growth(
+/// Asserts that four times the length takes about four times the instructions
+/// (16 where the work is quadratic): counted, as a loaded machine stretches
+/// time.
+fn assert_linear(
     length: u32,
-    bound: u64,
     work: impl Fn(u32) -> u64,
 ) {
     let (small, large) = (work(length), work(4 * length));
-    assert!(large < bound * small, "{small} instructions for {length}, {large} for four times that");
+    assert!(large < 6 * small, "{small} instructions for {length}, {large} for four times that");
 }
 
 /// The instructions `run` takes on a block of `ops`, and the block it leaves.
@@ -29,7 +28,7 @@ fn combined(
 /// thousands of independent compares spent half its compile there.
 #[test]
 fn a_long_block_of_adds_is_not_scanned_back_from_every_root() {
-    assert_growth(2_000, 6, |adds| {
+    assert_linear(2_000, |adds| {
         let mut function = MFunc::new("f");
         let (a, b) = (function.gpr(), function.gpr());
         let ops = (0..adds)
@@ -52,11 +51,12 @@ fn a_long_block_of_adds_is_not_scanned_back_from_every_root() {
 
 /// `mul` + `add` pairs in one block: each root's depth trace walked every read
 /// back through the block for its definition, and was made again for every
-/// candidate; 800 pairs took 20 s, 1,500 took 140 s. Each pair is fused
-/// (`madd`), and each fusion traces the block once more: quadratic, not cubic.
+/// candidate; 800 pairs took 20 s, 1,500 took 140 s. Then it was made again for
+/// every fusion: 15 times the work for four times the pairs. Each pair is fused
+/// (`madd`).
 #[test]
-fn a_long_block_of_products_is_traced_once_per_change() {
-    assert_growth(50, 32, |pairs| {
+fn a_long_block_of_products_is_not_traced_again_for_each_fusion() {
+    assert_linear(200, |pairs| {
         let mut function = MFunc::new("f");
         let (a, b, c) = (function.gpr(), function.gpr(), function.gpr());
         let mut ops = vec![];
