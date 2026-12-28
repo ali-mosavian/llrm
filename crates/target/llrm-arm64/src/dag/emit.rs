@@ -36,7 +36,7 @@ use crate::mc::inst::{
     Logic, MemObject, MemOperand, Memory, Mul3, Rounding, Select, Shift, Target, Unary, Vreg, Width,
 };
 use crate::mc::inst::{
-    Arrangement, Atomic, Barrier, Fill, ImmShape, NarrowLane, Permute, SMOV_FORMS, VectorFma, VectorFpOp,
+    Arrangement, Atomic, Barrier, Fill, ImmShape, NarrowLane, Narrowing, Permute, SMOV_FORMS, VectorFma, VectorFpOp,
     VectorFpUnary, VectorIntUnary, VectorLongOp, VectorOp, VectorReduce, VectorShift,
 };
 use crate::mc::visit::Reg;
@@ -643,6 +643,9 @@ fn vector_fill(
         ("MOVID", [Operand::Imm(mask)]) => return Some(Ok(Fill::MaskD(*mask as u8))),
         _ => {}
     }
+    if let (Some(lanes), [Operand::Imm(imm8)]) = (Arrangement::of_float_fill(name), operands) {
+        return Some(Ok(Fill::Float(lanes, *imm8 as u8)));
+    }
     for (stem, invert) in [("MOVI", false), ("MVNI", true)] {
         let Some(lanes) = name.strip_prefix(stem) else { continue };
         let shaped = |make: fn(u8) -> ImmShape, bias: u64| match operands {
@@ -889,8 +892,8 @@ fn vector_inst(
             _ => wrong(),
         });
     }
-    // `XTNv8i16`: the narrowing move (the name is the arrangement of the narrow
-    // side).
+    // `XTNv8i16`: the narrowing move, `FCVTNv4i32` and `FCVTLv4i32`: the float
+    // conversions (the name is the arrangement of the narrow side).
     for (wide, high) in [
         (Arrangement::H8, false),
         (Arrangement::H8, true),
@@ -907,11 +910,19 @@ fn vector_inst(
             (Arrangement::D2, false) => "v2i32",
             _ => "v4i32",
         };
-        if is_name(name, &["XTN", narrow]) {
+        for (stem, by) in [("XTN", Narrowing::Truncate), ("FCVTN", Narrowing::Float)] {
+            if is_name(name, &[stem, narrow]) {
+                return Some(match operands {
+                    [Operand::Fpr(rn)] | [Operand::Fpr(_), Operand::Fpr(rn)] => {
+                        Ok(Inst::VectorNarrow { high, by, wide, rd, rn: *rn })
+                    }
+                    _ => wrong(),
+                });
+            }
+        }
+        if is_name(name, &["FCVTL", narrow]) {
             return Some(match operands {
-                [Operand::Fpr(rn)] | [Operand::Fpr(_), Operand::Fpr(rn)] => {
-                    Ok(Inst::VectorNarrow { high, shift: None, wide, rd, rn: *rn })
-                }
+                [Operand::Fpr(rn)] => Ok(Inst::VectorFpWiden { high, wide, rd, rn: *rn }),
                 _ => wrong(),
             });
         }
@@ -919,7 +930,7 @@ fn vector_inst(
             return Some(match operands {
                 [Operand::Fpr(rn), Operand::Imm(amount)]
                 | [Operand::Fpr(_), Operand::Fpr(rn), Operand::Imm(amount)] => {
-                    Ok(Inst::VectorNarrow { high, shift: Some(*amount as u8), wide, rd, rn: *rn })
+                    Ok(Inst::VectorNarrow { high, by: Narrowing::Shift(*amount as u8), wide, rd, rn: *rn })
                 }
                 _ => wrong(),
             });

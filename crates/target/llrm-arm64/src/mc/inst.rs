@@ -1048,6 +1048,15 @@ impl NarrowLane {
     }
 }
 
+/// How a lane becomes one of half its width: its low bits (`xtn`), those bits
+/// after a shift right (`shrn`), or the nearest float (`fcvtn`).
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Narrowing {
+    Truncate,
+    Shift(u8),
+    Float,
+}
+
 /// The vector operations whose result lanes are twice as wide as a narrow
 /// operand's: a shift left (`ushll`, `sshll`), an add of a narrow operand
 /// to a wide one (`uaddw`, `saddw`), an add of two narrow ones (`uaddl`,
@@ -1115,7 +1124,21 @@ impl VectorLongOp {
     }
 }
 
+/// The pin's `fmov v.<lanes>, #imm`.
+const FLOAT_FILLS: [(Arrangement, &str); 3] =
+    [(Arrangement::S2, "FMOVv2f32_ns"), (Arrangement::S4, "FMOVv4f32_ns"), (Arrangement::D2, "FMOVv2f64_ns")];
+
 impl Arrangement {
+    /// The opcode of `fmov v.<self>, #imm`.
+    pub fn float_fill(self) -> &'static str {
+        FLOAT_FILLS.iter().find(|(lanes, _)| *lanes == self).expect("float lanes").1
+    }
+
+    /// The arrangement whose [`Self::float_fill`] is `name`.
+    pub fn of_float_fill(name: &str) -> Option<Arrangement> {
+        FLOAT_FILLS.iter().find(|(_, one)| *one == name).map(|(lanes, _)| *lanes)
+    }
+
     /// The lane size in bits.
     pub fn lane_bits(self) -> u32 {
         match self {
@@ -1194,7 +1217,10 @@ impl Fill {
     pub fn is_quad(&self) -> bool {
         !matches!(
             self,
-            Fill::MaskD(_) | Fill::Byte8(_) | Fill::Imm { shape: ImmShape::S2(_) | ImmShape::H4(_), .. }
+            Fill::Float(Arrangement::S2, _)
+                | Fill::MaskD(_)
+                | Fill::Byte8(_)
+                | Fill::Imm { shape: ImmShape::S2(_) | ImmShape::H4(_), .. }
         )
     }
 }
@@ -1218,6 +1244,8 @@ pub enum Fill {
     Mask(u8),
     /// `movi d, #mask`: the same, into a double register.
     MaskD(u8),
+    /// `fmov v.<lanes>, #imm`: the float whose code is `imm8` in every lane.
+    Float(Arrangement, u8),
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -1750,12 +1778,20 @@ pub enum Inst {
         rn: Vreg,
         rm: Vreg,
     },
-    /// `xtn{2} v.8b, v.8h`: each lane of `rn` (`wide`'s lanes) halved, into
-    /// the low half of `rd` or, `high`, its top half (`rd` is then read too).
-    /// `shift`: `shrn{2}`, each lane shifted right by it first.
+    /// `xtn{2} v.8b, v.8h`: each lane of `rn` (`wide`'s lanes) halved by `by`,
+    /// into the low half of `rd` or, `high`, its top half (`rd` is then read
+    /// too).
     VectorNarrow {
         high: bool,
-        shift: Option<u8>,
+        by: Narrowing,
+        wide: Arrangement,
+        rd: Vreg,
+        rn: Vreg,
+    },
+    /// `fcvtl{2} v.2d, v.2s`: each float lane of `rn`'s low half or, `high`,
+    /// its top half, as a lane of twice the width (`wide`'s lanes).
+    VectorFpWiden {
+        high: bool,
         wide: Arrangement,
         rd: Vreg,
         rn: Vreg,

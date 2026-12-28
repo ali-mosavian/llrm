@@ -214,6 +214,7 @@ fn seeds_of(
     context: &Context,
     function: &Function,
     block: BlockId,
+    tti: &dyn Tti,
 ) -> Vec<Seed> {
     let mut keys: Vec<Key> = Vec::new();
     let mut seeds = Vec::new();
@@ -223,7 +224,10 @@ fn seeds_of(
             continue;
         }
         let Some((rank, bits)) = scalar_of(context, instruction.ty) else { continue };
-        if crate::slptree::is_analyzed(inst) || !once_used(context, function, inst) {
+        // The poor-throughput seeds do not ask `isAnalyzedScalar`.
+        let settled = crate::slptree::is_analyzed(inst)
+            && !crate::slptree::is_poor_throughput_binary(context, function, inst, tti);
+        if settled || !once_used(context, function, inst) {
             continue;
         }
         let division = matches!(
@@ -420,7 +424,7 @@ pub(crate) fn run_function(
     }
     // `vectorizeOnceUsedSeeds`: the very last attempt, after every block.
     for block in &blocks {
-        let seeds = sorted(function, *block, seeds_of(context, function, *block));
+        let seeds = sorted(function, *block, seeds_of(context, function, *block, tti));
         if seeds.len() > 1 {
             let mut session = Session::new(context, layout, declared, outer, tti, *block, Roots::Seeds, &mut scevs);
             changed |= sequence(&mut session, function, &seeds, false, register_bits);

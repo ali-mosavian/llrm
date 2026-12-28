@@ -1472,6 +1472,12 @@ impl Builder<'_> {
         }
         let src_align = if matches!(which, Intrinsic::MemSet) { dst_align } else { Self::argument_alignment(info, 1) };
         let alignment = dst_align.min(src_align);
+        // Asked before any target's path, as `getMemcpy` and its like do: the
+        // stores of no bytes are an empty chain, which loses what came before.
+        let constant = self.constant_size(size);
+        if constant == Some(0) {
+            return Ok(());
+        }
         let root = self.memory_root();
 
         let opt_size = self.has_opt_size();
@@ -1487,10 +1493,6 @@ impl Builder<'_> {
         // `rep movs` and `rep stos` are x86's: a target without string
         // instructions copies past the inline limit with a call
         let strings_exist = self.target.string_instructions;
-        let constant = self.constant_size(size);
-        if constant == Some(0) {
-            return Ok(());
-        }
         let chain = match which {
             Intrinsic::MemCpy | Intrinsic::MemMove => {
                 let tuning = &self.target.tuning;
@@ -2082,6 +2084,9 @@ impl Builder<'_> {
             Some(llrm_mir::types::Type::Pointer(space)) if self.layout.carries(*space)
         ) {
             return Err(Refused("a huge pattern fill"));
+        }
+        if self.constant_size(count) == Some(0) {
+            return Ok(());
         }
         let root = self.memory_root();
         if let Some(count) = self.constant_size(count)

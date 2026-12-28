@@ -138,6 +138,7 @@ fn synthetic() -> (llrm_debug::Described, String) {
     let total = code.len();
     let text = Section {
         name: "_TEXT".into(),
+        title: Default::default(),
         role: Role::Text,
         near: false,
         align: 1,
@@ -208,6 +209,7 @@ fn synthetic() -> (llrm_debug::Described, String) {
                     size: 0,
                     group: None,
                     visibility: Default::default(),
+                    retain: false,
                 },
                 Symbol {
                     name: "_isatty".into(),
@@ -216,6 +218,7 @@ fn synthetic() -> (llrm_debug::Described, String) {
                     size: 0,
                     group: None,
                     visibility: Default::default(),
+                    retain: false,
                 },
             ],
             omf_groups: Vec::new(),

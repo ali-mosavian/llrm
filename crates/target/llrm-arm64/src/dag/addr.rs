@@ -118,6 +118,7 @@ pub fn extract_high<D: AddrDag>(
         (h, w) if h == Vt::V8I8 && w == mvt::v16i8 => 8,
         (h, w) if h == Vt::V4I16 && w == mvt::v8i16 => 4,
         (h, w) if h == Vt::V2I32 && w == mvt::v4i32 => 2,
+        (h, w) if h == mvt::v2f32 && w == mvt::v4f32 => 2,
         _ => return None,
     };
     (index == lanes).then(|| [dag.operand(n.node, 0)])
