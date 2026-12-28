@@ -4470,7 +4470,7 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
     /// `PromoteIntBinOp`, `PromoteIntShiftOp` and `PromoteExtend`: an operation
     /// the target wants in a wider type is done there, and truncated.
     ///
-    /// DEVIATE SD211-VOLATILE (owner w9, exit 2027-01-31): a volatile load
+    /// DEVIATE SD211-VOLATILE (owner x86, exit 2027-01-31): a volatile load
     /// is any-extended rather than widened.
     fn promote_int_op(
         &mut self,
