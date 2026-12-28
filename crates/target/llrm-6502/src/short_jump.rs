@@ -114,7 +114,7 @@ fn plain(op: Op) -> bool {
 /// (a `jmp`): the opposite of the fall-through branch before it, the zero test
 /// of the constant load just before, or that of a tested register's transfer.
 fn known_branch(
-    lines: &[Line],
+    lines: &Lines,
     at: usize,
 ) -> Option<Op> {
     let mut back = at;

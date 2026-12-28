@@ -822,7 +822,7 @@ fn chain_once(asm: &mut Asm) -> bool {
         }
         out.extend_from_slice(&lines[end..load]);
         out.extend_from_slice(&lines[load + 1..]);
-        asm.lines = out;
+        asm.lines = out.into();
         return true;
     }
     false

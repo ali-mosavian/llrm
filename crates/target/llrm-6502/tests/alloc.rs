@@ -3682,7 +3682,7 @@ fn a_candidate_carries_every_field_of_the_asm() {
     let lines = Asm::parse("  nop\n").lines;
     let mut want = asm.clone();
     want.lines = lines.clone();
-    assert_eq!(asm.candidate_from(lines), want);
+    assert_eq!(asm.candidate_from(lines.to_vec()), want);
 }
 
 /// The pass is a size decision, not a multiply rule: shifts of other shapes

@@ -462,7 +462,7 @@ pub fn hoist_common_successor_code(asm: &mut Asm) {
             }
             lines.push(line);
         }
-        asm.lines = lines;
+        asm.lines = lines.into();
         at += count;
     }
 }
@@ -1170,7 +1170,7 @@ pub fn fold_known_cells(asm: &mut Asm) {
         Op::Ldx | Op::Stx | Op::Cpx => 1,
         _ => 2,
     };
-    for line in &mut asm.lines {
+    for line in asm.lines.iter_mut() {
         let Line::Inst(inst) = line else {
             registers = Default::default();
             cells.clear();
@@ -1934,7 +1934,7 @@ pub fn drop_cancelling_transfers(asm: &mut Asm) {
             out.push(line);
         }
     }
-    asm.lines = out;
+    asm.lines = out.into();
 }
 
 /// `lda v; sta m; ...; tax` with `a` dead after the transfer: `ldx v; stx m;
@@ -2107,7 +2107,7 @@ fn fold_one_copy(
             out.push(copy.clone());
         }
     }
-    asm.lines = out;
+    asm.lines = out.into();
     true
 }
 
@@ -2468,7 +2468,7 @@ pub fn jump_to_return(asm: &mut Asm) {
             Line::Raw(_) => returning = false,
         }
     }
-    for line in &mut asm.lines {
+    for line in asm.lines.iter_mut() {
         if matches!(
             line,
             Line::Inst(inst) if inst.op == Op::Jmp && inst.target().is_some_and(|l| returns.contains(l))

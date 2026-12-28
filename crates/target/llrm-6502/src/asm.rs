@@ -553,7 +553,7 @@ impl Asm {
             pending,
         } = self;
         Asm {
-            lines,
+            lines: lines.into(),
             no_a_result: *no_a_result,
             a_callees: a_callees.clone(),
             no_x_result: *no_x_result,
@@ -622,7 +622,7 @@ impl fmt::Display for Asm {
         &self,
         f: &mut fmt::Formatter<'_>,
     ) -> fmt::Result {
-        for line in &self.lines {
+        for line in self.lines.iter() {
             writeln!(f, "{line}")?;
         }
         f.write_str(&self.pending)
@@ -649,15 +649,15 @@ mod tests {
     /// before it would send a pass to the wrong line.
     #[test]
     fn an_edit_of_the_lines_forgets_where_the_labels_were() {
-        let mut asm = Asm::parse("  bne b\na:\n  jmp a\nb:\n  rts\n");
-        assert_eq!((asm.lines.label("a"), asm.lines.references("a")), (Some(1), Some(1)));
-        assert_eq!((asm.lines.label("b"), asm.lines.references("b")), (Some(3), Some(1)));
+        let mut asm = Asm::parse("  bne lb\nla:\n  jmp la\nlb:\n  rts\n");
+        assert_eq!((asm.lines.label("la"), asm.lines.references("la")), (Some(1), Some(1)));
+        assert_eq!((asm.lines.label("lb"), asm.lines.references("lb")), (Some(3), Some(1)));
         asm.lines.remove(0);
-        assert_eq!((asm.lines.label("b"), asm.lines.references("b")), (Some(2), Some(0)));
-        asm.lines[2] = Line::Label("c".to_owned());
-        assert_eq!((asm.lines.label("b"), asm.lines.references("b")), (None, None));
-        assert_eq!(asm.lines.label("c"), Some(2));
-        asm.lines.push(Line::Raw("  .addr c, a\n".to_owned()));
-        assert_eq!((asm.lines.references("c"), asm.lines.references("a")), (Some(1), Some(2)));
+        assert_eq!((asm.lines.label("lb"), asm.lines.references("lb")), (Some(2), Some(0)));
+        asm.lines[2] = Line::Label("lc".to_owned());
+        assert_eq!((asm.lines.label("lb"), asm.lines.references("lb")), (None, None));
+        assert_eq!(asm.lines.label("lc"), Some(2));
+        asm.lines.push(Line::Raw("  .addr lc, la\n".to_owned()));
+        assert_eq!((asm.lines.references("lc"), asm.lines.references("la")), (Some(1), Some(2)));
     }
 }
