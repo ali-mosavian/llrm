@@ -1268,6 +1268,25 @@ fn a_module_level_uselistorder_of_an_aggregate_constant_is_read_and_dropped() {
     assert_eq!(users_of(function(&mut module), "next"), ["c", "sum", "i", "j"]);
 }
 
+/// The same of a packed one, whose `}` a `>` follows: the reader took that
+/// brace for the directive's end and refused the rest ("unexpected `>` at the
+/// top level"). Each kind of value ends where its grammar says.
+#[test]
+fn a_module_level_uselistorder_ends_after_its_indexes_whatever_its_value() {
+    let values = [
+        "<{ i32, i8 }> <{ i32 1, i8 2 }>",
+        "[2 x { i8, i8 }] [{ i8, i8 } { i8 1, i8 2 }, { i8, i8 } zeroinitializer]",
+        "<2 x i32> <i32 3, i32 4>",
+        "{} {}",
+    ];
+    for value in values {
+        let text = format!(
+            "{LOOP}\nuselistorder {value}, {{ 1, 0 }}\nuselistorder_bb @f, %loop, {{ 1, 0 }}\n@g = global i32 0\n"
+        );
+        assert!(module(&text).named("g").is_some(), "{value}");
+    }
+}
+
 /// What a reader would build prints no directive; a reordered list prints the
 /// shuffle that `opt -preserve-ll-uselistorder` prints for it (checked against
 /// the pin on this loop: `{ 1, 2, 3, 0 }`, and none without the directive).
