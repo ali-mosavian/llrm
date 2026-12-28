@@ -2120,7 +2120,9 @@ fn staged(
     manager.add(loopdeletion::LoopDeletion);
     // What no live code names any more goes before selection, as LLVM runs
     // GlobalDCE after inlining.
-    manager.add_program(if applied.options.optimize { GlobalDce::Empty } else { GlobalDce::Remove });
+    // Ids are kept for the builds the late runs are kept for; alone, there is
+    // none, and the emptied globals would only be carried along.
+    manager.add_program(if runs.is_some() { GlobalDce::Empty } else { GlobalDce::Remove });
     manager.add_program(availableexternally::EliminateAvailableExternally);
     // The level, not the byte price: a target may price bytes at -O1 too.
     let target_wants_round =

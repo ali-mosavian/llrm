@@ -84,9 +84,10 @@
 //! `globaldce_tests.rs`.
 //!
 //! # Runs
-//! Twice, as a program pass: `Empty` after the interprocedural step, so the
-//! bodies that inlining made unreachable are not worked on, and `Remove` before
-//! selection. Not run at -O0.
+//! Twice, as a program pass: after the interprocedural step, so the bodies that
+//! inlining made unreachable are not worked on, and before selection. The first
+//! is `Empty` where the compile keeps its runs for another build of the module
+//! (`crate::reuse`), else `Remove`. Not run at -O0.
 //!
 //! # See also
 //! LLVM's GlobalDCE.

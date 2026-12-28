@@ -392,6 +392,35 @@ b0:
     assert!(again.taken > again.made, "{again:?} of {base:?}: the late runs of the three others are taken");
 }
 
+/// The module past the first sweep of dead globals, in a build of [`module`]
+/// with a dead `@table`.
+fn swept(directory: &str) -> String {
+    let directory = std::env::temp_dir().join(format!("llrm-{directory}-{}", std::process::id()));
+    let mut module = llrm_analysis::testing::parsed(&format!("@table = internal global i16 9\n{}", module(PLAIN)));
+    let applied = Applied { dump: Some(directory.clone()), ..Applied::default() };
+    Program::lend(&mut module, std::rc::Rc::new(llrm_x86_m16::Dos::pin_tuned()), |program| {
+        pipeline::applied(program, &applied)
+    })
+    .and_then(|done| done)
+    .expect("optimizes");
+    let mut stages: Vec<_> = std::fs::read_dir(&directory).expect("dumps").map(|one| one.unwrap().path()).collect();
+    stages.sort();
+    let first = stages.iter().find(|one| one.to_string_lossy().contains("globaldce")).expect("a sweep's dump");
+    let text = std::fs::read_to_string(first).expect("a dump");
+    std::fs::remove_dir_all(&directory).expect("removed");
+    text
+}
+
+/// A compile that builds its module once carried the emptied globals through
+/// the late passes for no other build: 0.1% of the -O2 and -O3 compiles of 126
+/// C modules.
+#[test]
+fn only_a_compile_that_keeps_its_runs_carries_emptied_globals() {
+    let count = |text: &str| text.lines().filter(|line| line.starts_with('@')).count();
+    let (alone, kept) = (swept("swept-alone"), memoized(|| swept("swept-kept")));
+    assert_eq!((count(&alone), count(&kept)), (1, 2), "@cell, and the emptied @table:\n{alone}\n{kept}");
+}
+
 /// Declares `@helper` for a body of two instructions.
 struct Helped;
 

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/globaldce.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/globaldce.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/globaldce.rs sha256:dac1c18d203a29c6a262adca74f2963244a46779000bcd3982fec5e4f32ee1fe -->
+<!-- src: crates/opt/llrm-transforms/src/globaldce.rs sha256:7950fe865262b8ff23b90f3f3948b2bde242d7a4e0e51036f79e7d1e3df08b37 -->
 
 # globaldce
 
@@ -89,9 +89,10 @@ From unit test `test_what_nothing_live_names_is_deleted` in
 `globaldce_tests.rs`.
 
 ## Runs
-Twice, as a program pass: `Empty` after the interprocedural step, so the
-bodies that inlining made unreachable are not worked on, and `Remove` before
-selection. Not run at -O0.
+Twice, as a program pass: after the interprocedural step, so the bodies that
+inlining made unreachable are not worked on, and before selection. The first
+is `Empty` where the compile keeps its runs for another build of the module
+(`crate::reuse`), else `Remove`. Not run at -O0.
 
 ## See also
 LLVM's GlobalDCE.
