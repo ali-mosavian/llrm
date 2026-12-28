@@ -222,7 +222,7 @@ One list of the `SD` numbers, so no two groups take one. Add a row in the PR tha
 | SD442 | sdag-d | w2, m16: a constant `memset` the pin calls `memset` for (more than the inline limit, not tuned for size) and a size not known at compile time are a `rep stos` whose unit is the widest the size and alignment allow (stosw/stosd, the `66` prefix counted); m16 has no runtime `memset`. Exit: the runtime gains `memset` and both lower to the call | `selectiondag/builder/memops.rs` |
 | MEM-1 | sdag-d | RETIRED 2026-11-23: m32 -O2/-O3 variable-length `memcpy` is the pin's libcall again; `Tuning::inline_variable_memcpy` deleted. QB localarr cycles O2 85.8M -> 74.6M, O3 81.7M -> 71.4M; Os unchanged | `selectiondag/builder/memops.rs`, `memcpycall.rs` |
 | SD201 | sdag-b | combiner: no `HandleSDNode`/`DAGUpdateListener`; reads RAUW events and the node count | `selectiondag/dag_combiner.rs` |
-| SD202 | translate | `computeKnownBits` knows a subset of the pin's opcode list | `selectiondag/dag_combiner.rs` |
+| SD202 | sdag-b | `computeKnownBits` knows a subset of the pin's opcode list | `selectiondag/dag_combiner.rs` |
 | SD206 | sdag-b | division by constant: register-held types only, no promoted form, generic `sdiv` pow2 sequence (no cmov form); the exact forms landed 11-22 | `selectiondag/div_combine.rs` |
 | SD208 | sdag-b | far call through a stack cell: `X86ISD::LLRM_FARCALL`, the pin has no far call | `llrm-x86-backend/src/x86isd.rs` |
 | SD209 | sdag-b | far access: `ES` set by a `CopyToReg` ordered by the chain only (no glue binds it to its access) | `selectiondag/legalize_types.rs` |
