@@ -5,6 +5,8 @@
 
 use std::ffi::OsStr;
 
+#[path = "common/arm64.rs"]
+mod arm64;
 #[path = "common/scratch.rs"]
 mod scratch;
 #[path = "common/tools.rs"]
@@ -30,6 +32,9 @@ fn compiled(
     let dir = scratch::dir(&format!("constructors-{target}"));
     let out = dir.join("out");
     let mut cc = tools::cc(target);
+    if target == "arm64-glibc" {
+        cc.env("LLRM_ARM64_SYSROOT", arm64::sysroot(&tools::root()));
+    }
     cc.env("LLRM_LLC", tools::llc()).args(["-O2", "-w"]).args(words).arg("-o").arg(&out);
     for (name, source) in sources {
         std::fs::write(dir.join(name), source).unwrap();
