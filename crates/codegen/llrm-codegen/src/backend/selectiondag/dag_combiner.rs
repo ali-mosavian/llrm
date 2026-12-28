@@ -91,6 +91,17 @@ pub struct HalfMul {
     pub constant: bool,
 }
 
+/// The default of [`CombineHooks::is_desirable_to_commute_with_shift`]: nothing
+/// else reads what the constant shift `shift` shifts.
+pub fn shifts_an_operand_of_its_own(
+    dag: &SelectionDAG,
+    shift: SDValue,
+) -> bool {
+    let operand = dag.operand(shift, 0);
+    dag.has_one_use(operand.node)
+        && !(dag.opcode(operand) == ISD::SignExtend && !dag.has_one_use(dag.operand(operand, 0).node))
+}
+
 /// `TLI.hasTargetDAGCombine` and `TLI.PerformDAGCombine`.
 pub trait CombineHooks {
     /// Whether a vector shift by a vector of different amounts lowers. The pin
@@ -511,11 +522,7 @@ pub trait CombineHooks {
         shift: SDValue,
         _level: CombineLevel,
     ) -> bool {
-        let operand = dag.operand(shift, 0);
-        if !dag.has_one_use(operand.node) {
-            return false;
-        }
-        !(dag.opcode(operand) == ISD::SignExtend && !dag.has_one_use(dag.operand(operand, 0).node))
+        shifts_an_operand_of_its_own(dag, shift)
     }
 
     /// `shouldFoldConstantShiftPairToMask`: whether `visitSHL` and `visitSRL`
