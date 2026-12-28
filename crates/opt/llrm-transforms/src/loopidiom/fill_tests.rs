@@ -1502,3 +1502,32 @@ fn the_fills_of_a_loop_are_taken_together() {
     let after = idioms(&mut parsed(&format!("{DOS}{text}")), false, std::rc::Rc::new(machine));
     assert_eq!(made(&after), 4, "{after}");
 }
+
+/// On a target that does not weigh its fills, a zero fill made unasked took the
+/// loop's short pattern fill with it: 100 clocks for a three-trip loop of 24.
+#[test]
+fn a_pattern_beside_a_fill_made_unasked_is_still_priced() {
+    let store = |name: &str, value: i64| {
+        format!(
+            "  %p{name} = getelementptr inbounds [3 x i32], ptr @{name}, i16 0, i16 %i\n  store i32 {value}, ptr %p{name}\n"
+        )
+    };
+    let arrays = ["a", "b"].map(|name| format!("@{name} = global [3 x i32] zeroinitializer\n")).concat();
+    let after = |body: String| {
+        let clocks = crate::profit::OperationCosts {
+            fill: 100,
+            store: 1,
+            store_immediate: 1,
+            add: 1,
+            branch: 4,
+            ..Default::default()
+        };
+        let machine = Tuned { costs: clocks, fills_pattern_at_speed: true, ..Tuned::default() };
+        let text = format!("{DOS}{arrays}{}", looped("i16", "3", &body, "0"));
+        let after = idioms(&mut parsed(&text), false, std::rc::Rc::new(machine));
+        (after.contains("call void @llvm.memset."), after.contains("call void @llvm.experimental.memset.pattern"))
+    };
+    let (zero, pattern) = (store("a", 0), store("b", 305419896));
+    assert_eq!(after(zero.clone() + &pattern), (true, false));
+    assert_eq!(after(pattern + &zero), (true, false));
+}

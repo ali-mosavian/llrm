@@ -180,7 +180,6 @@ impl FunctionPass for LoopIdiom {
                 cur_loop,
                 prices: Prices::of(outer.target(), outer.callees(), self.for_size, self.speed_rate),
                 tti: tti.as_deref(),
-                filling: false,
             };
             let mut options = self.options;
             options.force_memset_pattern_intrinsic |=

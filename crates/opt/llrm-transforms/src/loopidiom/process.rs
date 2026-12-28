@@ -69,8 +69,6 @@ pub struct Run<'a> {
     pub prices: Prices<'a>,
     /// `TTI`: the target's costs, where it has them.
     pub tti: Option<&'a dyn llrm_mir::tti::Tti>,
-    /// A fill of the loop was made: its price was for all of them.
-    pub filling: bool,
 }
 
 impl Run<'_> {
@@ -363,7 +361,6 @@ impl LoopIdiomRecognize {
             cleaner.mark_result_used();
         }
         cleaner.cleanup(&mut expander, run.function);
-        run.filling |= changed;
         changed
     }
 
@@ -372,9 +369,10 @@ impl LoopIdiomRecognize {
     /// stores are one fill is made one here too. Priced ([`super::price`]) are
     /// a loop of several fills, where the target weighs them (lru.c at -Os:
     /// five fills, 33 bytes over their loop); a fill beside a computed store,
-    /// which keeps the loop; at speed a pattern of a known length, which the
-    /// pin leaves a loop; and at -Os a huge pointer, whose fill is a routine
-    /// laid down at the site. The fills of a loop are taken together.
+    /// which keeps the loop, against the clocks of the stores it removes; at
+    /// speed a pattern of a known length, which the pin leaves a loop; and at
+    /// -Os a huge pointer, whose fill is a routine laid down at the site. The
+    /// fills left in the loop are priced together.
     fn fill_pays(
         &self,
         run: &mut Run,
@@ -397,7 +395,7 @@ impl LoopIdiomRecognize {
         let stores = groups.iter().map(|group| group.fill.stores).sum::<i64>();
         // A memset the loop makes, moved out of it, adds no bytes.
         let alone = stores == 1 || (args.is_loop_memset && self.for_size);
-        if run.filling || (!ours && !kept && (alone || !run.prices.weighs())) {
+        if !ours && !kept && (alone || !run.prices.weighs()) {
             return true;
         }
         let (priced, times) = parent.filter(|_| !kept).unwrap_or((blocks, 1));

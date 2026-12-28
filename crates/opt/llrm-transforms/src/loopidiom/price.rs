@@ -9,9 +9,8 @@
 //! fills to the pin's rule (`Tuning::price_fills`).
 //! Without a trip count bytes decide.
 //!
-//! The pin prices no fill. What it always makes is made here too: a loop whose
-//! stores are one fill, and at -O1 to -O3 on a target that does not price its
-//! fills, every fill but one beside a computed store.
+//! The pin prices no fill. [`super::process`] says which are priced here
+//! (`fill_pays`, `copy_pays`); the others are made as the pin makes them.
 //!
 //! # Example
 //! Two arrays of 7 bytes zeroed by one loop are two memsets of two stores
