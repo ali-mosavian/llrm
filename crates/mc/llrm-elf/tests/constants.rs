@@ -47,6 +47,8 @@ fn section(
     size: usize,
 ) -> Section {
     Section {
+        owner: None,
+        retain: false,
         name: name.into(),
         role,
         image: vec![0; size],

@@ -54,7 +54,8 @@ A writer given an `Arch` other than its own returns `Unsupported`.
 
 A further section of a role: ELF `.text.NAME`, COFF `.text$NAME` (the linker merges `$` sections into the
 first). Mach-O refuses two sections that would both be the same `(segment, section)`. COFF alignment is a
-power of two up to 8192. ELF alignment is at least 4. COFF numbers sections in 15 bits and uses
+power of two up to 8192. ELF alignment is at least 4, but a section one definition has to itself
+(`Section::owner`) is spelled for it, `.text.f`, and aligned as it is. COFF numbers sections in 15 bits and uses
 `LNK_NRELOC_OVFL` for more than 65535 relocations in a section. ELF adds an empty `.note.GNU-stack`.
 
 ## Symbols

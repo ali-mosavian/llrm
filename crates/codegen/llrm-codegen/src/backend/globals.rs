@@ -67,6 +67,8 @@
 //! # See also
 //! LLVM `AsmPrinter::emitGlobalVariable`.
 
+use std::collections::BTreeSet;
+
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::module::BlockId;
 use llrm_mir::{CastOp, ConstantExpr, ConstantId, ConstantKind, FloatKind, GlobalId, GlobalKind, Module, Type, TypeId};
@@ -359,18 +361,19 @@ pub fn constructor_entries(
     Ok(found)
 }
 
-/// The globals a `llvm.used` list names; a null entry names none.
-pub fn used_entries(
-    module: &Module,
-    layout: &DataLayout,
-    list: ConstantId,
-) -> Result<Vec<GlobalId>, String> {
-    let ConstantKind::Aggregate(entries) = &module.context.get(list).kind else { return Ok(Vec::new()) };
-    entries
-        .iter()
-        .filter(|&&entry| absolute(module, layout, entry) != Some(0))
-        .map(|&entry| target(module, layout, entry).map(|(global, _)| global))
-        .collect()
+/// The globals the linker keeps though nothing refers to them: those
+/// `llvm.used` names (`collectUsedGlobalVariables`).
+pub fn retained(module: &Module) -> BTreeSet<GlobalId> {
+    let mut out = BTreeSet::new();
+    for global in &module.globals {
+        if global.name.as_deref() == Some("llvm.used")
+            && let GlobalKind::Variable(variable) = &global.kind
+            && let Some(list) = variable.initializer
+        {
+            llrm_analysis::globalsaa::embedded(&module.context, list, &mut out);
+        }
+    }
+    out
 }
 
 /// The function pointers of `llvm.global_ctors`, in `constructor_entries`

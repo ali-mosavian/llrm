@@ -851,6 +851,8 @@ pub fn sections(
     let section = |name: &str, image: Vec<u8>, relocs: Vec<Reloc>| {
         let spans = vec![[0, image.len()]];
         Section {
+            owner: None,
+            retain: false,
             name: name.to_owned(),
             role: Role::Debug(if name == SYMBOLS {
                 DebugSection::CodeViewSymbols

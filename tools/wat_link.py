@@ -1,9 +1,10 @@
 """Link objects against the Open Watcom C library tools/build-ow-clib.sh built, with the wlink of the tree it was built in (an installed Open Watcom if that has none).
 
-    wat_link.py m16|m32 OWDIR EXE OBJECT...
+    wat_link.py [--gc-sections] m16|m32 OWDIR EXE OBJECT...
 
 OWDIR is the tree the build ran in; WATCOM names an installed Open Watcom, used only when OWDIR has no bwlink or no noemu stubs.
 m16: DOS .EXE, medium model; m32: DOS/32A LE.
+--gc-sections: wlink's `option eliminate`, which drops the functions nothing refers to, of the library and of objects built with -ffunction-sections.
 """
 import os
 import subprocess
@@ -36,10 +37,16 @@ def toolset(ow, environ, home):
     return watcom / "binl64/wlink", [watcom / "lib286", watcom / "lib286/dos"], [watcom / "lib386"]
 
 
+def dropping(args):
+    """The linker's lines for a leading --gc-sections, and the arguments after it."""
+    return (["option eliminate"], args[1:]) if args[:1] == ["--gc-sections"] else ([], args)
+
+
 def main():
-    if len(sys.argv) < 5:
+    eliminate, args = dropping(sys.argv[1:])
+    if len(args) < 4:
         sys.exit(__doc__)
-    model, ow, exe, objects = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]).resolve(), [Path(one).resolve() for one in sys.argv[4:]]
+    model, ow, exe, objects = args[0], Path(args[1]), Path(args[2]).resolve(), [Path(one).resolve() for one in args[3:]]
     linker, libs16, libs32 = toolset(ow, os.environ, Path.home())
     clib = ow / "bld/clib"
     if model == "m16":
@@ -59,7 +66,7 @@ def main():
     if compiled.returncode:
         sys.exit(compiled.stderr)
     objects.append(floatm)
-    lines += ["reference _fltused_", f"option quiet", f"name {exe}"] + [f"file {one}" for one in objects] + [f"library {name}" for name in libraries]
+    lines += ["reference _fltused_", "option quiet", *eliminate, f"name {exe}"] + [f"file {one}" for one in objects] + [f"library {name}" for name in libraries]
     with tempfile.TemporaryDirectory() as work:
         response = Path(work) / "link.lnk"
         response.write_text("\n".join(lines) + "\n")

@@ -489,6 +489,9 @@ pub struct Module {
     /// The defined functions and globals of weak linkage (`weak`, `weak_odr`,
     /// `linkonce`, `linkonce_odr`), by their names in the object.
     pub weak: BTreeSet<String>,
+    /// The definitions the linker keeps though nothing refers to them
+    /// (`llvm.used`), by their names in the object.
+    pub retained: BTreeSet<String>,
     /// The code segment of a procedure that is not in `code` (`#pragma
     /// code_seg`), by its name.
     pub code_segments: std::collections::BTreeMap<String, String>,
@@ -5552,6 +5555,7 @@ mod tests {
             private: BTreeSet::new(),
             far_bss: BTreeSet::new(),
             weak: BTreeSet::new(),
+            retained: Default::default(),
             code_segments: Default::default(),
             code_data: Default::default(),
             comdats: Default::default(),

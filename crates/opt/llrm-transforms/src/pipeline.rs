@@ -86,9 +86,9 @@
 //! Options are `Options`; `Level::options` in llrm-codegen's `driver/flags.rs`
 //! maps `-O0`, `-O1`, `-O2`, `-O3`, `-Omax`, `-Os`, `-Oz`, `-Og` to
 //! `Options::none`, `basic`, `standard`, `speed`, `aggressive`, `size`,
-//! `min_size` (`-Og`: `basic` without `Options::loopidioms`). `-f` flags set single
-//! fields (`PASSES` in the same file). The per-level table, with the gcc and
-//! LLVM counterpart of each limit, is
+//! `min_size` (`-Og`: `basic` without `Options::loopidioms`). `-f` flags set
+//! single fields (`PASSES` in the same file). The per-level table, with the gcc
+//! and LLVM counterpart of each limit, is
 //! [docs/reference/levels.md](https://github.com/ali-mosavian/llrm/blob/c341bd6e3de058142c6652d399b8dfeb444eff9b/docs/reference/levels.md).
 //!
 //! `Options::wanted` gates passes by name, so every pass can be bisected off:
@@ -137,16 +137,16 @@ use llrm_mir::opcode::Attribute;
 use llrm_mir::passes::{Analyses, Declared, FunctionPass, ModuleAnalyses, PassManager, PreservedAnalyses, Stage, Unit};
 use llrm_mir::program::{Program, ProgramAnalyses};
 
+use crate::globaldce::GlobalDce;
 use crate::interprocedural::Interprocedural;
 use crate::parity::Phase;
 use crate::settled::{self, Settled};
 use crate::{
     adce, algebraic, availableexternally, bdce, calleepop, cgpaddr, constmerge, dead, deadstore, decide, extload,
-    fixednarrow, floatloop, fold, gepbyteindex, gepoffset, globaldce, globalopt, gvn, indvars, inferfunctionattrs,
-    inferspace, inline, lcssa, loopdeletion, loopinterchange, looprotate, loopsimplify, loopunrollandjam,
-    loopunrollpass, mem2reg, memcpyopt, mergestores, mldstmotion, mosindexiv, partialinline, ports, promote, ree, sccp,
-    simpleloopunswitch, simplifycfg, splitpaths, switchlower, tailcallelim, trivialunswitch, typepromotion_pass,
-    window,
+    fixednarrow, floatloop, fold, gepbyteindex, gepoffset, globalopt, gvn, indvars, inferfunctionattrs, inferspace,
+    inline, lcssa, loopdeletion, loopinterchange, looprotate, loopsimplify, loopunrollandjam, loopunrollpass, mem2reg,
+    memcpyopt, mergestores, mldstmotion, mosindexiv, partialinline, ports, promote, ree, sccp, simpleloopunswitch,
+    simplifycfg, splitpaths, switchlower, tailcallelim, trivialunswitch, typepromotion_pass, window,
 };
 
 /// Which passes run, and the copy budgets: the old `Options`. The default
@@ -2122,7 +2122,9 @@ fn staged(
     manager.add(loopdeletion::LoopDeletion);
     // What no live code names any more goes before selection, as LLVM runs
     // GlobalDCE after inlining.
-    manager.add_program(globaldce::GlobalDce);
+    // Ids are kept for the builds the late runs are kept for; alone, there is
+    // none, and the emptied globals would only be carried along.
+    manager.add_program(if runs.is_some() { GlobalDce::Empty } else { GlobalDce::Remove });
     manager.add_program(availableexternally::EliminateAvailableExternally);
     // The level, not the byte price: a target may price bytes at -O1 too.
     let target_wants_round =
@@ -2383,7 +2385,7 @@ fn llc_side(
     if applied.options.optimize {
         // `GlobalDCEPass` then `ConstantMergePass` after the function passes:
         // what a late unroll or fold left unnamed goes before merging.
-        manager.add_program(globaldce::GlobalDce);
+        manager.add_program(GlobalDce::Remove);
         manager.add_program(constmerge::ConstantMerge);
     }
 }

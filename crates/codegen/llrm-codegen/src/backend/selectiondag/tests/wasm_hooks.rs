@@ -10,6 +10,7 @@ use llrm_target::BuilderArch;
 use super::super::builder::{BlockDag, BuilderTarget, TargetNodes, build_block};
 use super::super::function_lowering::FunctionLoweringInfo;
 use super::super::target_calling::{FixedObject, In, LiveIn, Out, TargetCalling, TargetIntrinsic};
+use super::wide_shifts::reachable_opcodes;
 use super::*;
 
 /// A target with no x86 description (wasm): the builder asks its hooks, not
@@ -242,6 +243,31 @@ fn a_memcpy_and_a_memset_of_unknown_size_ask_the_target_first() {
     let (done, taken, _) = built(MEM, Probe { mem: true, ..Probe::default() }, |_| {});
     assert!(done.is_ok(), "{:?}", done.err());
     assert_eq!(taken, ["memcpy", "memset"], "the target's nodes replaced the library calls");
+}
+
+/// A copy or fill of no bytes became an empty chain on a target with calling
+/// hooks, and a pattern fill of no cells did on any at -Os. What the block had
+/// stored before it was gone: an LZ encoder on arm64 lost its write position
+/// and made streams that did not decode.
+#[test]
+fn a_store_before_a_mem_intrinsic_of_no_bytes_stays() {
+    for call in [
+        "memset.p0.i32(ptr %d, i8 0, i32 0, i1 false)",
+        "memcpy.p0.p0.i32(ptr %d, ptr %s, i32 0, i1 false)",
+        "memmove.p0.p0.i32(ptr %d, ptr %s, i32 0, i1 false)",
+        "experimental.memset.pattern.p0.i16.i32(ptr %d, i16 7, i32 0, i1 false)",
+    ] {
+        let body = format!(
+            "declare void @llvm.memset.p0.i32(ptr, i8, i32, i1)\n\
+             declare void @llvm.memcpy.p0.p0.i32(ptr, ptr, i32, i1)\n\
+             declare void @llvm.memmove.p0.p0.i32(ptr, ptr, i32, i1)\n\
+             declare void @llvm.experimental.memset.pattern.p0.i16.i32(ptr, i16, i32, i1)\n\
+             define void @f(ptr %d, ptr %s, i32 %n) optsize {{\n  store i32 %n, ptr %s\n  call void @llvm.{call}\n  ret void\n}}\n"
+        );
+        let (done, ..) = built(&body, Probe::default(), |_| {});
+        let dag = done.expect("builds").dag;
+        assert!(reachable_opcodes(&dag, dag.get_root()).contains(&ISD::Store), "{call}: {}", dag.dump());
+    }
 }
 
 const UNREACHABLE: &str = "define void @f() {\n  unreachable\n}\n";
