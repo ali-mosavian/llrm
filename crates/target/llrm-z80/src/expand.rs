@@ -2144,15 +2144,14 @@ impl Printer<'_> {
         if scan(rest) {
             return readers;
         }
-        let successors = llrm_spike_mf::regalloc::successors(self.function);
         let mut seen = vec![false; self.function.blocks.len()];
-        let mut todo = successors[self.at.0].clone();
+        let mut todo = self.liveness.successors_of(self.at.0).to_vec();
         while let Some(block) = todo.pop() {
             if std::mem::replace(&mut seen[block], true) {
                 continue;
             }
             if !scan(&self.function.blocks[block].insts) {
-                todo.extend(&successors[block]);
+                todo.extend(self.liveness.successors_of(block));
             }
         }
         readers
@@ -2197,9 +2196,8 @@ impl Printer<'_> {
         if let Some(dead) = flags_first(rest) {
             return dead;
         }
-        let successors = llrm_spike_mf::regalloc::successors(self.function);
         let mut seen = vec![false; self.function.blocks.len()];
-        let mut todo = successors[self.at.0].clone();
+        let mut todo = self.liveness.successors_of(self.at.0).to_vec();
         while let Some(block) = todo.pop() {
             if std::mem::replace(&mut seen[block], true) {
                 continue;
@@ -2207,7 +2205,7 @@ impl Printer<'_> {
             match flags_first(&self.function.blocks[block].insts) {
                 Some(false) => return false,
                 Some(true) => {}
-                None => todo.extend(&successors[block]),
+                None => todo.extend(self.liveness.successors_of(block)),
             }
         }
         true
@@ -3504,13 +3502,14 @@ fn block_of(label: &str) -> Option<u32> {
 /// (`MachineBlockFrequencyInfo::onEdgeSplit`,
 /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/MachineBlockFrequencyInfo.cpp#L284>;
 /// `BranchFolder::SplitMBBAt`, `BranchFolding.cpp#L513`; a merged tail,
-/// `#L1283`). DEVIATE Z80-BLOCK-FLOW: the flow is worked out here from the
+/// `#L1283`). DEVIATE Z80-BLOCK-FLOW (owner z80, exit 2027-03-28: those
+/// per-site updates; measured 2026-12-28, 157 programs: without it
+/// computed_goto +20 T, no byte changes): the flow is worked out here from the
 /// jumps of the printed lines; a branch with one known side gives the other
 /// what is left, otherwise the sides split evenly (the pin's unweighted
 /// branch). Without it the block took the weight of the label before it, the
 /// arm of a diamond when the block is the join (pattern_fill -O1: the loop's
-/// join, 163 T a trip, priced at the arm's 240 for 384). Owner z80, exit
-/// 2026-11-20: the per-site updates above replace this reconstruction.
+/// join, 163 T a trip, priced at the arm's 240 for 384).
 pub fn weighted(
     lines: &[Line],
     frequencies: &llrm_support::hash::HashMap<u32, f64>,
@@ -3626,10 +3625,11 @@ fn block_weights(
 
 /// [`price_emitted`]'s measure: bytes, and the clocks of each instruction times
 /// the frequency of its block (the entry's is 1), what two variants of one
-/// function are compared by. DEVIATE Z80-BLOCK-WEIGHT: the pin's frequencies
-/// are of the IR; the machine blocks of this stage take them by block id.
-/// Owner z80, exit 2026-11-20: `MachineBlockFrequencyInfo` over the machine
-/// function.
+/// function are compared by. DEVIATE Z80-BLOCK-WEIGHT (owner z80, exit
+/// 2027-03-28: `MachineBlockFrequencyInfo` over the machine function; measured
+/// 2026-12-28, 157 programs: with every block weighing 1, -14 B and +102824 T
+/// at O2, rep_count +14.5%): the frequencies are of the IR, and the machine
+/// blocks of this stage take them by block id.
 pub fn price_in_loops(lines: &[Line]) -> (u32, u64) {
     let weights = FREQUENCIES.with(|one| block_weights(lines, &one.borrow()));
     let (mut bytes, mut clocks) = (0, 0.0);
