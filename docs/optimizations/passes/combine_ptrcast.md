@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/combine_ptrcast.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/combine_ptrcast.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/combine_ptrcast.rs sha256:450a9e04041438cdb805c3475c84531aa6db72b652babeb95a433eb489909e7d -->
+<!-- src: crates/opt/llrm-transforms/src/combine_ptrcast.rs sha256:b1bd92f46055f46e9569d5816f7f3846c009599ecd44dc8b4bb0ba6352f2efcb -->
 
 # combine_ptrcast
 
@@ -22,9 +22,8 @@ arithmetic.
 
 MIRROR: the order of the folds and each guard.
 
-DEVIATE 1: the `ptrmask` fold of `visitPtrToInt` (no `llvm.ptrmask`
-intrinsic in MIR) and the vector `insertelement` fold are not translated.
-Exit 2026-11-12.
+The vector `insertelement` fold of `visitPtrToInt` is not translated: MIR
+has no vectors.
 
 ## Used by
 `combine` (its dispatch on `PtrToInt` and `IntToPtr`).

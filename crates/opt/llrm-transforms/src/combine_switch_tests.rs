@@ -114,3 +114,66 @@ d:
     assert!(after.contains("switch i32 %x"), "{after}");
     assert!(after.contains("i32 1, label %a") && after.contains("i32 3, label %a"), "{after}");
 }
+
+/// `switch (select (x ult 4), x, 9)` kept the select: 9 goes to the default
+/// and every case is below 4, so pinned instcombine switches on `x`.
+#[test]
+fn a_switch_on_a_select_of_a_default_constant_switches_on_the_value() {
+    let after = combined(
+        "define i32 @f(i32 %x) {
+b0:
+  %c = icmp ult i32 %x, 4
+  %s = select i1 %c, i32 %x, i32 9
+  switch i32 %s, label %d [ i32 1, label %a
+                            i32 2, label %a ]
+a:
+  ret i32 1
+d:
+  ret i32 0
+}
+",
+    );
+    assert!(after.contains("switch i32 %x"), "{after}");
+}
+
+/// `switch (select (x ult 4), 9, x)`: the constant arm is the true one, so
+/// the compare is inverted; a case outside `x uge 4` keeps the select.
+#[test]
+fn a_switch_on_a_select_keeps_it_when_a_case_is_outside_the_range() {
+    let after = combined(
+        "define i32 @f(i32 %x) {
+b0:
+  %c = icmp ult i32 %x, 4
+  %s = select i1 %c, i32 9, i32 %x
+  switch i32 %s, label %d [ i32 5, label %a
+                            i32 2, label %a ]
+a:
+  ret i32 1
+d:
+  ret i32 0
+}
+",
+    );
+    assert!(after.contains("switch i32 %s"), "{after}");
+}
+
+/// `switch (select (x ult 4), 9, x)` with cases 5 and 6: the true-arm
+/// constant 9 goes to the default and the cases lie in the inverse region.
+#[test]
+fn a_switch_on_a_true_arm_select_switches_on_the_value() {
+    let after = combined(
+        "define i32 @f(i32 %x) {
+b0:
+  %c = icmp ult i32 %x, 4
+  %s = select i1 %c, i32 9, i32 %x
+  switch i32 %s, label %d [ i32 5, label %a
+                            i32 6, label %a ]
+a:
+  ret i32 1
+d:
+  ret i32 0
+}
+",
+    );
+    assert!(after.contains("switch i32 %x"), "{after}");
+}
