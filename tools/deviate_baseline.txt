@@ -2,7 +2,6 @@
 # an id that is clean must leave it, and a new id with a problem fails the scan. Fix the comment, then delete the line.
 # `ID @YYYY-MM-DD`: clean today, its exit comes that day. It sits here once so the day it passes does not refuse a batch; the owner converts or renews it, and once the date has gone and the id is clean it must leave.
 # `ID until YYYY-MM-DD owner NAME`: covered through that day, and NAME is warned. The eight below had a clean marker in one file and a passed exit in the text of another.
-6502-SEXT-BOOL-ADD until 2027-01-31 owner 6502
 C1 until 2027-01-31 owner w9
 F2 until 2027-01-31 owner w9
 HC1 until 2027-01-31 owner w9
@@ -170,7 +169,6 @@ IPACP-O2
 IPRA-DSO-LOCAL
 IU1 until 2027-01-31 owner w12
 IU7 until 2027-01-31 owner w9
-IV-NARROW until 2027-01-31 owner z80
 IV-NARROW-MF
 J15
 JT-1
@@ -444,7 +442,6 @@ SD548 until 2027-01-31 owner w9
 SD549
 SD600 until 2027-01-31 owner 6502
 SD601 until 2027-01-31 owner 6502
-SD602 until 2027-01-31 owner z80
 SF1
 SF2
 SHL2
@@ -514,13 +511,6 @@ W9
 X86V4 @2026-12-31
 X87-DS
 X87ROT-GPR-COPY until 2027-01-31 owner x87-parity
-Z80-BFI-TRIPS until 2027-01-31 owner z80
-Z80-BLOCK-FLOW until 2027-01-31 owner z80
-Z80-BLOCK-WEIGHT until 2027-01-31 owner z80
-Z80-COMMUTE until 2027-01-31 owner z80
-Z80-COMMUTE-MADE until 2027-01-31 owner z80
-Z80-SEXT-BOOL until 2027-01-31 owner z80
-Z80-SHL-COMMUTE until 2027-01-31 owner z80
 Z80-UPDATE-1
 Z80-UPDATE-2
 Z80-ZTEST-1
