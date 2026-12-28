@@ -3171,9 +3171,11 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
     /// `assertsext` of a `sextload`. The extension is the load's own, so no
     /// mask is left to make again once the narrow type is promoted.
     ///
-    /// DEVIATE SD548: the freeze and the load are each read once (the pin's
-    /// other arm truncates the extended value back for the other readers),
-    /// and `any_extend` is left alone. Exit: that arm, wasm, 2026-11-20.
+    /// The load is read only by the freeze (`hasNUsesOfValue(1, 0)`); the
+    /// freeze's other readers are compares widened by `extendSetCCUses` or
+    /// take the truncated extension (`ExtendUsesToFormExtLoad`). An
+    /// `any_extend` is left alone: the pin's `tryToFoldExtOfLoad` takes it
+    /// through the non-frozen path.
     ///
     /// [pin]:
     /// https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp#L15719
@@ -3188,7 +3190,7 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
             ISD::SignExtend => (LoadExt::SExtLoad, ISD::AssertSext),
             _ => return None,
         };
-        if self.dag.opcode(load) != ISD::Load || !self.dag.has_one_use(freeze.node) {
+        if self.dag.opcode(load) != ISD::Load {
             return None;
         }
         let NodeData::Mem(info) = self.dag.node(load).data else { return None };
@@ -3209,6 +3211,16 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
             return None;
         }
         let (ext, assert) = kind;
+        let op = self.dag.opcode(node);
+        let others: Vec<u32> = self.dag.users(freeze).filter(|&user| user != node.node).collect();
+        let mut compares = Vec::new();
+        if !others.is_empty() {
+            // `!N0->hasOneUse()`: the extension must serve the other readers
+            // of the freeze too.
+            if !self.extend_uses(node, freeze, op, &others, &mut compares) {
+                return None;
+            }
+        }
         let wide = self.dag.value_type(node);
         let narrow = self.dag.value_type(load);
         let (chain, ptr) = (self.dag.operand(load, 0), self.dag.operand(load, 1));
@@ -3218,6 +3230,14 @@ impl<'a, H: CombineHooks> DagCombiner<'a, H> {
         let narrow_vt = self.dag.get_value_type_node(narrow);
         let asserted = self.dag.get_node(assert, wide, &[frozen, narrow_vt]);
         self.replace_value(SDValue { node: load.node, res: 1 }, SDValue { node: extended.node, res: 1 });
+        if !others.is_empty() {
+            // The narrow value is the asserted extension, truncated.
+            for compare in compares {
+                self.extend_compare(compare, freeze, asserted, op);
+            }
+            let truncated = self.dag.get_node(ISD::Truncate, narrow, &[asserted]);
+            self.replace_value(freeze, truncated);
+        }
         Some(asserted)
     }
 
