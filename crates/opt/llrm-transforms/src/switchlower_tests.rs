@@ -147,6 +147,16 @@ fn test_cases_that_pick_constants_are_a_table() {
     assert!(after.contains("@switch.table.0 = private unnamed_addr constant [12 x i8]"), "{after}");
 }
 
+/// The cells were laid out before the density was asked: a file format's
+/// filter numbers, small ones and one of 2^62, asked for 2^62 of them, and the
+/// compiler died of a capacity overflow.
+#[test]
+fn test_a_switch_over_the_64_bit_range_is_no_table() {
+    let far = (1 << 62) + 1;
+    let after = lowered(&joined("i64", &[(3, 5), (4, 7), (9, 11), (33, 13), (far, 17)], 1), (0..40).chain([far]), true);
+    assert!(!after.contains("@switch.table") && !after.contains("switch i64"), "{after}");
+}
+
 /// Without switch conversion (-O1) the same switch is a tree.
 #[test]
 fn test_no_table_without_switch_conversion() {
