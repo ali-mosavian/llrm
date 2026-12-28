@@ -120,7 +120,6 @@ impl ProgramPass for AlwaysInline {
                     }
                     let mut declared = declared(&mut modules[at], module);
                     let (context, function, metadata) = function_and_metadata_mut(module, id);
-                    let was = calls_of(context, function);
                     let known = modules[at].cached::<llrm_analysis::manager::GlobalsModRefAnalysis>();
                     let by = Caller {
                         layout: &program.layout,
@@ -155,7 +154,7 @@ impl ProgramPass for AlwaysInline {
                         &PreservedAnalyses::none().preserve_module::<llrm_analysis::manager::GlobalsAA>(),
                     );
                     let now = calls_of(&module.context, module.global(id).function().expect("a procedure"));
-                    live.spliced(module, &mut modules[at], was, now);
+                    live.settled(module, &mut modules[at], id, now);
                 }
             }
         }
