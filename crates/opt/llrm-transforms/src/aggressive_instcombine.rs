@@ -44,9 +44,6 @@
 //!     whose zero entry is not the width with unlikely branch weights; MIR has
 //!     no `!prof` on a select here, so none is set. Owner: w2. Exit:
 //!     2026-11-21, with select weights.
-//! 43. `tryToRecognizeTableBasedLog2` asks the target's `getIntrinsicInstrCost`
-//!     for `ctlz`; a pass run with no `tti` has no answer and does not fold.
-//!     Owner: w2. Exit: 2026-11-21.
 //! 49. `tryToFPToSat` is not translated: MIR has no `llvm.fptosi.sat` (no
 //!     interpreter or lowering) and no target prices it. Owner: w2. Exit:
 //!     2026-11-30, when a corpus cell needs it.
@@ -64,7 +61,7 @@
 //! # Keeps
 //! The dominator tree and the loops: no block or edge changes.
 
-use llrm_mir::context::{Constant, ConstantKind};
+use llrm_mir::context::{Constant, ConstantExpr, ConstantKind};
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::dense::IdSet;
 use llrm_mir::edit::Position;
@@ -1999,6 +1996,33 @@ fn fold_select_split_ctlz_cttz(
     true
 }
 
+/// `dyn_cast<GEPOperator>`: the source type, flags and operands (the pointer
+/// first) of a `getelementptr` instruction or constant expression.
+fn gep_operator(
+    q: &Query,
+    value: Operand,
+) -> Option<(TypeId, Flags, Vec<Operand>)> {
+    if let Some((_, gep)) = q.instruction_of(value)
+        && let Opcode::GetElementPtr { source } = gep.opcode
+    {
+        return Some((source, gep.flags, gep.operands.clone()));
+    }
+    let Operand::Constant(id) = value else { return None };
+    let ConstantKind::Expr(ConstantExpr::GetElementPtr { source, inbounds, nusw, operands, .. }) =
+        &q.context().get(id).kind
+    else {
+        return None;
+    };
+    let flags = if *inbounds {
+        Flags::INBOUNDS
+    } else if *nusw {
+        Flags::NUSW
+    } else {
+        Flags::default()
+    };
+    Some((*source, flags, operands.iter().map(|&operand| Operand::Constant(operand)).collect()))
+}
+
 /// `getStrideAndModOffsetOfGEP`
 /// ([:1823](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/AggressiveInstCombine/AggressiveInstCombine.cpp#L1823)):
 /// the smallest step of the variable indices of the GEPs under `pointer`, and
@@ -2012,11 +2036,9 @@ fn stride_and_mod_offset(
     let mask = low_mask(index_bits);
     let mut stride: Option<u128> = None;
     let mut mod_offset: u128 = 0;
-    while let Some((_, gep)) = q.instruction_of(pointer)
-        && let Opcode::GetElementPtr { source } = gep.opcode
-    {
+    while let Some((source, flags, operands)) = gep_operator(q, pointer) {
         let indices: Vec<Option<i128>> =
-            gep.operands[1..].iter().map(|&index| q.int_constant(index).map(|(bits, _)| bits as i128)).collect();
+            operands[1..].iter().map(|&index| q.int_constant(index).map(|(bits, _)| bits as i128)).collect();
         let (constant, variable) = layout.collect_offset(&q.context().types, source, &indices);
         mod_offset = mod_offset.wrapping_add(constant as u128) & mask;
         for (_, scale) in variable {
@@ -2025,12 +2047,12 @@ fn stride_and_mod_offset(
                 continue;
             }
             // Only a power of two factor is kept without `nusw`.
-            if !gep.flags.contains(Flags::NUSW) && !gep.flags.contains(Flags::INBOUNDS) {
+            if !flags.contains(Flags::NUSW) && !flags.contains(Flags::INBOUNDS) {
                 scale = 1u128 << scale.trailing_zeros();
             }
             stride = Some(stride.map_or(scale, |stride| gcd(stride, scale)));
         }
-        pointer = gep.operands[0];
+        pointer = operands[0];
     }
     let reaches_global = matches!(
         pointer,
@@ -2058,9 +2080,6 @@ fn gcd(
 /// ([:1868](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/AggressiveInstCombine/AggressiveInstCombine.cpp#L1868)):
 /// a load from a constant array whose every reachable element is the same is
 /// that constant.
-///
-/// DEVIATE 48: a GEP that is a constant expression is not looked through;
-/// only GEP instructions are. Owner: w2. Exit: 2026-11-21.
 fn fold_patterned_loads(
     context: &mut llrm_mir::context::Context,
     layout: &DataLayout,
@@ -2470,9 +2489,6 @@ fn select_zero_before(
 /// ([:1130](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/AggressiveInstCombine/AggressiveInstCombine.cpp#L1130)):
 /// a load from a constant table at `(smear(x) * mul) >> shift`, or with the
 /// top bit isolated by `v - (v >> 1)`, is `bits - 1 - ctlz x`.
-///
-/// DEVIATE 43: no target `tti` is no `ctlz` cost, so no fold. Owner: w2.
-/// Exit: 2026-11-21.
 fn try_to_recognize_table_based_log2(
     context: &mut llrm_mir::context::Context,
     layout: &DataLayout,
@@ -2553,13 +2569,15 @@ fn try_to_recognize_table_based_log2(
     };
     let _ = isolated;
     // The target needs an efficient ctlz (a lzcnt, not a bsr and a fix-up).
-    let Some(tti) = tti else { return false };
-    let cost = tti.zero_poison_intrinsic_cost(
-        &format!("llvm.ctlz.i{input_bits}"),
-        Some(llrm_mir::tti::Ty::Int(input_bits)),
-        &[llrm_mir::tti::Ty::Int(input_bits), llrm_mir::tti::Ty::Int(1)],
-        llrm_mir::tti::CostKind::SizeAndLatency,
-    );
+    // With no target the pin's default `getIntrinsicInstrCost` is `TCC_Basic`.
+    let cost = tti.map_or(llrm_mir::tti::Cost::BASIC, |tti| {
+        tti.zero_poison_intrinsic_cost(
+            &format!("llvm.ctlz.i{input_bits}"),
+            Some(llrm_mir::tti::Ty::Int(input_bits)),
+            &[llrm_mir::tti::Ty::Int(input_bits), llrm_mir::tti::Ty::Int(1)],
+            llrm_mir::tti::CostKind::SizeAndLatency,
+        )
+    });
     if !cost.valid || cost.value > llrm_mir::tti::Cost::BASIC.value {
         return false;
     }

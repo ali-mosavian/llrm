@@ -319,6 +319,7 @@ fn place(
             size,
             group: None,
             visibility: Default::default(),
+            retain: places.retained.contains(*label),
         });
     }
     // The globals, each a symbol in its section: by role, the one several share
@@ -363,6 +364,7 @@ fn place(
                 size: one.bytes.len(),
                 group: None,
                 visibility: Default::default(),
+                retain: places.retained.contains(&crate::data::symbol(&one.name)),
             });
         }
         for reloc in &one.relocs {
@@ -386,6 +388,7 @@ fn place(
                         size: 0,
                         group: None,
                         visibility: Default::default(),
+                        retain: false,
                     });
                     symbols.len() - 1
                 },
@@ -476,7 +479,6 @@ fn section(
     Section {
         name: place.name.to_owned(),
         title: place.title,
-        retain: place.retain,
         role,
         near: true,
         align,

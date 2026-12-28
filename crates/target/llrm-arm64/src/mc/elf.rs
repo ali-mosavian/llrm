@@ -84,17 +84,7 @@ mod tests {
         relocs: Vec<Reloc>,
     ) -> Section {
         let spans = vec![[0, image.len()]];
-        Section {
-            title: Default::default(),
-            retain: false,
-            name: name.into(),
-            role,
-            near: true,
-            align: 8,
-            image,
-            spans,
-            relocs,
-        }
+        Section { title: Default::default(), name: name.into(), role, near: true, align: 8, image, spans, relocs }
     }
 
     fn symbol(
@@ -109,6 +99,7 @@ mod tests {
             size: 0,
             group: None,
             visibility: Default::default(),
+            retain: false,
         }
     }
 

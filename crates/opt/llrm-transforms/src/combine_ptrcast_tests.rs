@@ -79,3 +79,22 @@ b0:
     assert!(after.contains("getelementptr i8, ptr %p, i64 %n"), "{after}");
     assert!(!after.contains("inttoptr"), "{after}");
 }
+
+/// `ptrtoint (ptrmask p, m)` stayed a `ptrmask` call: pinned instcombine
+/// gives `and (ptrtoint p), m`.
+#[test]
+fn a_ptrtoint_of_a_ptrmask_is_an_and_of_the_address() {
+    let after = combined(
+        "declare ptr @llvm.ptrmask.p0.i64(ptr, i64)
+
+define i64 @f(ptr %p, i64 %m) {
+b0:
+  %q = call ptr @llvm.ptrmask.p0.i64(ptr %p, i64 %m)
+  %i = ptrtoint ptr %q to i64
+  ret i64 %i
+}
+",
+    );
+    assert!(after.contains("ptrtoint ptr %p to i64"), "{after}");
+    assert!(after.contains("and i64"), "{after}");
+}

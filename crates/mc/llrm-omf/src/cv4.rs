@@ -852,7 +852,6 @@ pub fn sections(
         let spans = vec![[0, image.len()]];
         Section {
             title: Default::default(),
-            retain: false,
             name: name.to_owned(),
             role: Role::Debug(if name == SYMBOLS {
                 DebugSection::CodeViewSymbols

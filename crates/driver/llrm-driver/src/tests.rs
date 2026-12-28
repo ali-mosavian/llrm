@@ -4382,10 +4382,21 @@ fn elf_of(
     text: &str,
     arguments: &[&str],
 ) -> llrm_object::Object {
+    flat64_of(text, "elf", arguments)
+}
+
+/// The object `text` makes on x86-64 in `format` under `arguments`.
+fn flat64_of(
+    text: &str,
+    format: &str,
+    arguments: &[&str],
+) -> llrm_object::Object {
+    let mangling = if format == "coff" { "w" } else { "e" };
+    let format = format!("-fobject-format={format}");
     let text = format!(
-        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n{text}"
+        "target datalayout = \"e-m:{mangling}-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n{text}"
     );
-    let all: Vec<&str> = ["-m64", "-fobject-format=elf", "-Os"].iter().chain(arguments).copied().collect();
+    let all: Vec<&str> = ["-m64", &format, "-Os"].iter().chain(arguments).copied().collect();
     let flags = flags(&all);
     let (built, format) = compiled(&flags, &text, "unused").unwrap();
     let objects = llrm_target::Target::objects(&llrm_x86_m64::M64);
@@ -4436,39 +4447,42 @@ fn a_linker_keeps_only_what_main_reaches_on_elf() {
     assert!(own.iter().all(|name| !name.contains("unused")), "{own:?}");
 }
 
-/// The definitions in sections the linker keeps (`retain`) or in the others, by
-/// name.
+/// The definitions the linker keeps though nothing refers to them (`retain`),
+/// or the others, by name.
 fn held(
     object: &llrm_object::Object,
     retain: bool,
 ) -> std::collections::BTreeSet<&str> {
-    let defined = object.symbols.iter().filter_map(|one| match one.definition {
-        llrm_object::Definition::Defined { section, .. } => Some((one.name.as_str(), &object.sections[section])),
-        llrm_object::Definition::Undefined => None,
-    });
-    defined.filter(|(_, section)| section.retain == retain).map(|(name, _)| name).collect()
+    let defined = object.symbols.iter().filter(|one| one.definition != llrm_object::Definition::Undefined);
+    defined.filter(|one| one.retain == retain).map(|one| one.name.as_str()).collect()
 }
 
 /// `llvm.used` was read by nobody: `--gc-sections` dropped each
 /// `__attribute__((retain))` function and global.
 #[test]
-fn the_linker_keeps_what_llvm_used_names_and_nothing_else_on_elf() {
+fn the_linker_keeps_what_llvm_used_names_and_nothing_else() {
     let text = include_str!("../../../mc/llrm-object/fixtures/retained.ll");
-    for flags in [&[][..], &["-ffunction-sections", "-fdata-sections"]] {
-        let object = elf_of(text, flags);
+    for (format, flags) in [("elf", &[][..]), ("elf", &["-ffunction-sections", "-fdata-sections"]), ("coff", &[])] {
+        let object = flat64_of(text, format, flags);
         assert!(held(&object, true).is_superset(&["kept_code", "kept_state", "kept_words", "kept_zeros"].into()));
         assert!(held(&object, false).is_superset(&["after", "main", "other", "plain"].into()));
     }
 }
 
 /// x86 ELF wrote `section("mysec")` as `.data.mysec`, writable whatever the
-/// global: `__start_mysec` was undefined at the link.
+/// global: `__start_mysec` was undefined at the link. COFF wrote `.data$mysec`:
+/// an entry for `.CRT$XCU` was never called.
 #[test]
-fn a_definition_is_in_the_section_the_program_names_on_elf() {
+fn a_definition_is_in_the_section_the_program_names() {
     use llrm_object::{Role, Title};
     let text = include_str!("../../../mc/llrm-object/fixtures/named.ll");
-    for flags in [&[][..], &["-ffunction-sections", "-fdata-sections"]] {
-        let object = elf_of(text, flags);
+    // The pin stores the zeros of a section named on COFF.
+    for (format, zeros, flags) in [
+        ("elf", Role::Bss, &[][..]),
+        ("elf", Role::Bss, &["-ffunction-sections", "-fdata-sections"]),
+        ("coff", Role::Data, &[]),
+    ] {
+        let object = flat64_of(text, format, flags);
         let home = |name: &str| {
             let symbol = object.symbols.iter().find(|one| one.name == name).expect(name);
             let llrm_object::Definition::Defined { section, offset } = symbol.definition else { panic!("{name}") };
@@ -4479,7 +4493,7 @@ fn a_definition_is_in_the_section_the_program_names_on_elf() {
         assert_eq!((home("first"), home("second")), (("mysec", Role::Data, 0), ("mysec", Role::Data, 3)));
         assert_eq!(home("zeros"), ("mysec", Role::Data, 6));
         assert_eq!(home("words"), ("myro", Role::ROData, 0));
-        assert_eq!(home("cleared"), (".bss.mine", Role::Bss, 0));
+        assert_eq!(home("cleared"), (".bss.mine", zeros, 0));
         assert_eq!(home("code"), ("mytext", Role::Text, 0));
         assert_eq!(home("more").0, "mytext");
     }
