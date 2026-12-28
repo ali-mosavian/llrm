@@ -3792,7 +3792,7 @@ pub trait Tti {
     /// fits a native width becomes a counter of that width (`narrowiv`). LLVM
     /// only widens counters; `for (long i = 0; i < 12; ++i)` keeps four bytes a
     /// compare on an 8-bit target. Off by default; a target opts in where it
-    /// measured a win. DEVIATE IV-NARROW (owner z80-b, review 2026-12-20).
+    /// measured a win (IV-NARROW, `llrm_transforms::narrowiv`).
     fn narrows_counters(&self) -> bool {
         false
     }

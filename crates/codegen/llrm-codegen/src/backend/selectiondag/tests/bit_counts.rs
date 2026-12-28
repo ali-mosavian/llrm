@@ -174,6 +174,11 @@ fn abs_without_cmov_is_xor_with_the_sign_then_subtract_it() {
     let (flipped, sign) = (dag.operand(root, 0), dag.operand(root, 1));
     assert_eq!((dag.opcode(sign), dag.constant(dag.operand(sign, 1))), (ISD::Sra, Some(31)));
     assert_eq!((dag.opcode(flipped), dag.operand(flipped, 1)), (ISD::Xor, sign));
+    // `x` is read twice: the pin's `expandABS` freezes it, so both reads see
+    // one value.
+    let frozen = dag.operand(sign, 0);
+    assert_eq!(dag.opcode(frozen), ISD::Freeze, "abs read `x` unfrozen twice: {}", dag.dump());
+    assert_eq!(dag.operand(flipped, 0), frozen);
 }
 
 /// At m16 a word `cttz` stays a word (DEVIATE SD542): promoted to `i32`, as the

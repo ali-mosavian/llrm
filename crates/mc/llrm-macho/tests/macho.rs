@@ -5,11 +5,12 @@ use std::process::Command;
 
 use llrm_debug::DebugObjectTarget;
 use llrm_macho::{
-    LC_BUILD_VERSION, LC_SYMTAB, MachTargetWriter, N_EXT, N_WEAK_DEF, PLATFORM_MACOS, write as write_with,
+    LC_BUILD_VERSION, LC_SYMTAB, MachTargetWriter, N_EXT, N_NO_DEAD_STRIP, N_WEAK_DEF, PLATFORM_MACOS,
+    write as write_with,
 };
 use llrm_object::ObjectTarget;
 use llrm_object::{Binding, Definition, Fix, Object, Role, Section, Target, Unsupported};
-use llrm_object::{Reloc, Symbol};
+use llrm_object::{Reloc, Symbol, Title};
 
 /// The x86-64 Mach-O writer; any other width has none.
 fn write(object: &Object) -> Result<Vec<u8>, Unsupported> {
@@ -73,7 +74,7 @@ fn section(
     relocs: Vec<Reloc>,
 ) -> Section {
     let spans = vec![[0, image.len()]];
-    Section { name: name.into(), role, near: true, align: 1, image, spans, relocs }
+    Section { title: Default::default(), name: name.into(), role, near: true, align: 1, image, spans, relocs }
 }
 
 fn defined(
@@ -88,6 +89,7 @@ fn defined(
         size: 0,
         group: None,
         visibility: Default::default(),
+        retain: false,
     }
 }
 
@@ -99,6 +101,7 @@ fn external(name: &str) -> Symbol {
         size: 0,
         group: None,
         visibility: Default::default(),
+        retain: false,
     }
 }
 
@@ -404,6 +407,7 @@ fn ld64_links_it_with_a_clang_object() {
                 size: 0,
                 group: None,
                 visibility: Default::default(),
+                retain: false,
             },
         ],
         omf_groups: Vec::new(),
@@ -671,4 +675,117 @@ fn a_field_is_filled_by_the_targets_backend() {
     let marked = write_with(&made, &MarkingMade).unwrap();
     let marks = |bytes: &[u8]| bytes.windows(8).any(|window| window == [0xEE; 8]);
     assert!(!marks(&plain) && marks(&marked));
+}
+
+/// The (name, `n_desc`, address) of each symbol of `written`.
+fn symbols_of(written: &[u8]) -> Vec<(String, u16, u64)> {
+    let word = |bytes: &[u8], at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+    let symtab = commands_of(written).into_iter().find(|(cmd, _)| *cmd == LC_SYMTAB).unwrap().1;
+    let (symbols_at, count, strings_at) = (word(&symtab, 8), word(&symtab, 12), word(&symtab, 16));
+    let read = written[symbols_at..symbols_at + count * 16]
+        .chunks_exact(16)
+        .map(
+            |entry| {
+                let name = written[strings_at + word(entry, 0)..].iter().take_while(|byte| **byte != 0);
+                let value = u64::from_le_bytes(entry[8..].try_into().unwrap());
+                (name.map(|byte| *byte as char).collect(), u16::from_le_bytes([entry[6], entry[7]]), value)
+            },
+        );
+    read.collect()
+}
+
+/// What `__attribute__((section(NAME)))` makes.
+fn named(
+    name: &str,
+    role: Role,
+    image: Vec<u8>,
+    relocs: Vec<Reloc>,
+) -> Section {
+    Section { title: Title::Program, ..section(name, role, image, relocs) }
+}
+
+/// The (segment, section, bytes, flags) of each section of `written`.
+fn sections_of(written: &[u8]) -> Vec<(String, String, Vec<u8>, u32)> {
+    let text = |bytes: &[u8]| bytes.iter().take_while(|byte| **byte != 0).map(|byte| *byte as char).collect::<String>();
+    let word = |bytes: &[u8], at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    let segment = commands_of(written).into_iter().find(|(cmd, _)| *cmd == 0x19).unwrap().1;
+    let entries = segment[72..].chunks_exact(80);
+    let read = entries.map(|one| {
+        let (size, at, flags) = (word(one, 40) as usize, word(one, 48) as usize, word(one, 64));
+        let held = if flags & 0xFF == 1 { vec![] } else { written[at..at + size].to_vec() };
+        (text(&one[16..32]), text(&one[..16]), held, flags)
+    });
+    read.collect()
+}
+
+/// Every global was in its role's section whatever the program said: a table
+/// between `section$start$__DATA$table` and its end was empty.
+#[test]
+fn the_sections_a_program_names_are_written_as_the_pin_does() {
+    let mut object = program();
+    let pointer = |target: usize| Reloc::new(0, Fix::abs(8), Target::Symbol(target), 0);
+    object.sections = vec![
+        section("text", Role::Text, vec![0xC0, 0x03, 0x5F, 0xD6], vec![]),
+        named("__TEXT,code", Role::Text, vec![0x1F, 0x20, 0x03, 0xD5], vec![]),
+        section("const", Role::ROData, vec![1, 2, 3, 4], vec![]),
+        named("__TEXT, __const", Role::ROData, vec![5, 6, 7, 8], vec![]),
+        named("__DATA,table", Role::Data, vec![1, 2, 3], vec![]),
+        Section { align: 8, ..named("__DATA,table,regular", Role::Data, vec![0; 8], vec![pointer(1)]) },
+        named("__DATA,hooks,mod_init_funcs,no_dead_strip", Role::Data, vec![0; 8], vec![pointer(0)]),
+        named("__DATA,__bss", Role::Bss, vec![0; 4], vec![]),
+    ];
+    object.symbols = vec![defined("_code", 1, 0), defined("_words", 3, 0), defined("_entry", 5, 0)];
+    let written = write_arm64(&object).unwrap();
+    let one =
+        |segment: &str, name: &str, held: &[u8], flags| (segment.to_owned(), name.to_owned(), held.to_vec(), flags);
+    assert_eq!(
+        sections_of(&written),
+        [
+            one("__TEXT", "__text", &[0xC0, 0x03, 0x5F, 0xD6], 0x8000_0400),
+            one("__TEXT", "code", &[0x1F, 0x20, 0x03, 0xD5], 0x400),
+            one("__TEXT", "__const", &[1, 2, 3, 4, 5, 6, 7, 8], 0),
+            one("__DATA", "table", &[1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0),
+            one("__DATA", "hooks", &[0; 8], 0x1000_0009),
+            one("__DATA", "__bss", &[], 1),
+        ]
+    );
+    let address = |name: &str| symbols_of(&written).into_iter().find(|one| one.0 == name).unwrap().2;
+    assert_eq!((address("_code"), address("_words"), address("_entry")), (4, 12, 24));
+}
+
+/// The pin refuses these too, each as a fatal error.
+#[test]
+fn a_section_specifier_the_pin_refuses_is_refused() {
+    let refused = |sections: Vec<Section>| {
+        let mut object = program();
+        (object.sections, object.symbols) = (sections, vec![]);
+        write_arm64(&object).unwrap_err().0
+    };
+    let data = |name: &str| named(name, Role::Data, vec![1], vec![]);
+    for (name, why) in [
+        ("mysec", "separated by a comma"),
+        ("__DATA,a_name_of_seventeen", "more than 16"),
+        ("__DATA,mysec,none", "type"),
+        ("__DATA,mysec,symbol_stubs", "type"),
+        ("__DATA,mysec,regular,quick", "attribute"),
+        ("__DATA,mysec,regular,none,4", "stub size"),
+    ] {
+        assert!(refused(vec![data(name)]).contains(why), "{name}");
+    }
+    assert!(refused(vec![data("__DATA,mysec"), data("__DATA,mysec,mod_init_funcs")]).contains("two types"));
+    assert!(refused(vec![data("__DATA,__bss")]).contains("section of zeros"));
+    let code = |name: &str| section(name, Role::Text, vec![0xC3], vec![]);
+    assert!(refused(vec![code("_TEXT"), code("__TEXT,code")]).contains("two sections would both be"));
+}
+
+/// `-dead_strip` dropped what `llvm.used` names.
+#[test]
+fn a_kept_symbol_is_not_stripped() {
+    let mut object = program();
+    object.sections = vec![section("text", Role::Text, vec![0xC0, 0x03, 0x5F, 0xD6], vec![])];
+    object.symbols = vec![defined("_plain", 0, 0), Symbol { retain: true, ..defined("_kept", 0, 0) }];
+    let written = write_arm64(&object).unwrap();
+    let mut found: Vec<_> = symbols_of(&written).into_iter().map(|one| (one.0, one.1 & N_NO_DEAD_STRIP != 0)).collect();
+    found.sort();
+    assert_eq!(found, [("_kept".to_owned(), true), ("_plain".to_owned(), false)]);
 }

@@ -696,6 +696,7 @@ mod tests {
         info: impl FnOnce(&mut Info),
     ) -> Described {
         let text = Section {
+            title: Default::default(),
             name: "T_TEXT".into(),
             role: llrm_object::Role::Text,
             near: true,
@@ -705,6 +706,7 @@ mod tests {
             relocs: Vec::new(),
         };
         let data = Section {
+            title: Default::default(),
             name: "_DATA".into(),
             role: llrm_object::Role::Data,
             near: true,
@@ -720,6 +722,7 @@ mod tests {
             size: 0,
             group: None,
             visibility: Default::default(),
+            retain: false,
         };
         let procedure = types.len();
         let mut types = types;

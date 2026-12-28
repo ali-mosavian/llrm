@@ -15,9 +15,6 @@
 //!
 //! MIRROR: the order of the folds and each guard.
 //!
-//! DEVIATE 1: `simplifySwitchOnSelectUsingRanges` is not translated. Exit
-//! 2026-11-12.
-//!
 //! DEVIATE 2: `handlePotentiallyDeadSuccessors` for a constant or undef
 //! condition is not here; the CFG simplifiers fold a switch on a constant.
 //!
@@ -27,9 +24,10 @@
 //! # Used by
 //! `combine` (its dispatch on `Opcode::Switch`).
 
+use llrm_mir::constantrange::ConstantRange;
 use llrm_mir::module::{InstId, Operand};
 use llrm_mir::opcode::{BinaryOp, CastOp, Flags, Opcode};
-use llrm_mir::valuetracking::{known, pattern};
+use llrm_mir::valuetracking::{Query, known, pattern};
 
 use crate::combine::{Combiner, Visit};
 use crate::combine_shared::{query, replace_operand, should_change_type};
@@ -45,6 +43,38 @@ fn signed(
 ) -> i128 {
     let shift = 128 - bits;
     ((value << shift) as i128) >> shift
+}
+
+/// `simplifySwitchOnSelectUsingRanges`: the value `X` of `switch (select c,
+/// X, K)` (or `select c, K, X`) when `K` goes to the default and `c` is the
+/// compare of `X` that keeps every case on the `X` arm.
+///
+/// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/InstCombine/InstructionCombining.cpp#L4441>
+fn simplify_switch_on_select_using_ranges(
+    q: &Query,
+    switch: InstId,
+    cases: &[u128],
+    select: Operand,
+    is_true_arm: bool,
+) -> Option<Operand> {
+    let (_, _, condition, true_arm, false_arm) = pattern::select(q, select)?;
+    let (constant_arm, x) = if is_true_arm { (true_arm, false_arm) } else { (false_arm, true_arm) };
+    let (constant, width) = q.int_constant(constant_arm)?;
+    let operands = &q.function.instruction(switch).operands;
+    let default = operands[1];
+    // `findCaseValue` answers the default for a value that is no case.
+    let successor = cases.iter().position(|&case| case == constant).map_or(default, |at| operands[3 + 2 * at]);
+    if successor != default {
+        return None;
+    }
+    let (_, _, predicate, lhs, rhs) = pattern::icmp(q, condition)?;
+    let (rhs, _) = q.int_constant(rhs)?;
+    if lhs != x {
+        return None;
+    }
+    let predicate = if is_true_arm { predicate.pred.inverse() } else { predicate.pred };
+    let region = ConstantRange::make_exact_icmp_region(predicate, width, rhs);
+    cases.iter().all(|&case| region.contains(case)).then_some(x)
 }
 
 impl Combiner<'_> {
@@ -138,6 +168,15 @@ impl Combiner<'_> {
             if cases.iter().all(|&case| fits(case)) {
                 let truncated: Vec<u128> = cases.iter().map(|&case| case & mask(narrow)).collect();
                 self.set_cases(switch, narrow_ty, &truncated);
+                replace_operand(self, switch, 0, x);
+                return Visit::Changed;
+            }
+        }
+
+        // switch (select c, X, K) -> switch X when K and the other arm of c
+        // both go to the default.
+        for is_true_arm in [true, false] {
+            if let Some(x) = simplify_switch_on_select_using_ranges(&q, switch, &cases, cond, is_true_arm) {
                 replace_operand(self, switch, 0, x);
                 return Visit::Changed;
             }

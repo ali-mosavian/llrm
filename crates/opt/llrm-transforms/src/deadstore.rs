@@ -550,13 +550,7 @@ impl<'a> Dse<'a> {
         // A memset already shortened writes fewer bytes (LLVM changes the call
         // at once; the edit here is made at the end).
         if let Some(&(length, skip)) = self.shortened.get(&inst) {
-            reference.disp += skip;
-            reference.width = length as u32;
-            // The destination is still the old address: a walk that reads
-            // `pointer` would see the bytes where they were.
-            if skip != 0 {
-                reference.pointer = None;
-            }
+            reference = reference.moved(skip, length as u32);
         }
         Some(self.aa.location_for(&reference, false))
     }
@@ -652,37 +646,19 @@ impl<'a> Dse<'a> {
         self.same_object(loc, &term_loc) && self.is_overwrite(term, access, &term_loc, loc) == Overwrite::Complete
     }
 
-    /// Whether the call reaches the object of `loc` through its filled
-    /// arguments alone: a pointer into it passed another way (a source
-    /// argument) reads it before the fill.
-    fn reaches_only_through_fills(
+    /// Whether one argument alone brings the object of `loc` to the call: a
+    /// pointer into it passed another way (a source argument) reads it before
+    /// the fill. Asked of the root: a moved location has no `pointer`.
+    fn reached_by_one_argument(
         &self,
         call: InstId,
         loc: &Location,
     ) -> bool {
         let unit = self.aa.unit();
-        let Some(pointer) = loc.reference.pointer else { return false };
-        let target = llrm_mir::valuetracking::underlying(unit.context, unit.layout, self.function, pointer).0;
-        let reaching = self
-            .function
-            .instruction(call)
-            .operands
-            .iter()
-            .filter(|&&one| {
-                llrm_mir::valuetracking::underlying(unit.context, unit.layout, self.function, one).0 == target
-            })
-            .count();
-        let filled = self
-            .accesses
-            .fills_in(self.aa.unit(), call)
-            .iter()
-            .filter(|fill| {
-                fill.pointer.is_some_and(|one| {
-                    llrm_mir::valuetracking::underlying(unit.context, unit.layout, self.function, one).0 == target
-                })
-            })
-            .count();
-        reaching <= filled
+        let object =
+            |pointer: Operand| llrm_mir::valuetracking::underlying(unit.context, unit.layout, self.function, pointer).0;
+        let Some(target) = loc.reference.root.map(object) else { return false };
+        self.function.instruction(call).operands.iter().filter(|&&one| object(one) == target).count() == 1
     }
 
     /// `getLocForWrite` of a call, `MemoryLocation::getForDest(CB)`: the one
@@ -1246,7 +1222,7 @@ impl<'a> Dse<'a> {
             let own_read = init
                 && use_inst == killing_inst
                 && self.same_object(killing_loc, &maybe_dead_loc)
-                && self.reaches_only_through_fills(use_inst, &maybe_dead_loc);
+                && self.reached_by_one_argument(use_inst, &maybe_dead_loc);
             if self.is_read_clobber(&maybe_dead_loc, use_inst) && !own_read {
                 return None;
             }

@@ -2157,6 +2157,16 @@ impl MemRef {
         }
     }
 
+    /// The `width` bytes that start `by` bytes past this access. Moved, it has
+    /// no `pointer`: that still names the old address.
+    pub fn moved(
+        self,
+        by: i64,
+        width: u32,
+    ) -> Self {
+        Self { pointer: self.pointer.filter(|_| by == 0), disp: self.disp + by, width, ..self }
+    }
+
     /// Where every byte of this access is fixed: `root` plus `disp`.
     pub fn addr(&self) -> Option<Addr> {
         let root = self.root?;
