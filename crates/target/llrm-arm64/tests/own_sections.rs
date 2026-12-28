@@ -80,17 +80,14 @@ fn a_mach_o_object_is_the_same_with_the_flags() {
     assert_eq!(of(BOTH), of(OwnSections::default()));
 }
 
-/// The definitions in sections the linker keeps (`retain`) or in the others, by
-/// name.
+/// The definitions the linker keeps though nothing refers to them (`retain`),
+/// or the others, by name.
 fn held(
     object: &llrm_object::Object,
     retain: bool,
 ) -> std::collections::BTreeSet<&str> {
-    let defined = object.symbols.iter().filter_map(|one| match one.definition {
-        llrm_object::Definition::Defined { section, .. } => Some((one.name.as_str(), &object.sections[section])),
-        llrm_object::Definition::Undefined => None,
-    });
-    defined.filter(|(_, section)| section.retain == retain).map(|(name, _)| name).collect()
+    let defined = object.symbols.iter().filter(|one| one.definition != llrm_object::Definition::Undefined);
+    defined.filter(|one| one.retain == retain).map(|one| one.name.as_str()).collect()
 }
 
 /// `llvm.used` was read by nobody: `--gc-sections` dropped each
@@ -103,6 +100,9 @@ fn the_linker_keeps_what_llvm_used_names_and_nothing_else() {
         assert!(held(&object, true).is_superset(&["kept_code", "kept_state", "kept_words", "kept_zeros"].into()));
         assert!(held(&object, false).is_superset(&["after", "main", "other", "plain"].into()));
     }
+    let object = described(text, Platform::Darwin, BOTH).object;
+    assert_eq!(held(&object, true), ["_kept_code", "_kept_state", "_kept_words", "_kept_zeros"].into());
+    assert!(object.sections.iter().all(|one| one.title == Title::Role), "a section is split at its symbols");
 }
 
 /// arm64 put every global and function in its role's section whatever the
@@ -111,10 +111,13 @@ fn the_linker_keeps_what_llvm_used_names_and_nothing_else() {
 #[test]
 fn a_definition_is_in_the_section_the_program_names() {
     let text = include_str!("../../../mc/llrm-object/fixtures/named.ll");
-    for own in [OwnSections::default(), BOTH] {
-        let object = described(text, Platform::Linux, own).object;
+    for (platform, prefix, own) in
+        [(Platform::Linux, "", OwnSections::default()), (Platform::Linux, "", BOTH), (Platform::Darwin, "_", BOTH)]
+    {
+        let object = described(text, platform, own).object;
         let home = |name: &str| {
-            let symbol = object.symbols.iter().find(|one| one.name == name).expect(name);
+            let name = format!("{prefix}{name}");
+            let symbol = object.symbols.iter().find(|one| one.name == name).expect(&name);
             let llrm_object::Definition::Defined { section, offset } = symbol.definition else { panic!("{name}") };
             let section = &object.sections[section];
             assert_eq!(section.title, Title::Program, "{name}");

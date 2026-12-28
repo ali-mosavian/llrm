@@ -55,7 +55,6 @@ fn object() -> Object {
         bits: 32,
         sections: vec![Section {
             title: Default::default(),
-            retain: false,
             name: ".text".into(),
             role: Role::Text,
             image: vec![0; 8],
@@ -71,6 +70,7 @@ fn object() -> Object {
             size: 0,
             group: None,
             visibility: Default::default(),
+            retain: false,
         }],
         omf_groups: Vec::new(),
         omf_comdat: Vec::new(),
