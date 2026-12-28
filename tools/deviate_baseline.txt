@@ -1,8 +1,7 @@
 # Ids that had a DEVIATE problem when tools/deviate.py landed (no owner, no exit, an exit in the past, an owner not on the bus). Only shrinks:
 # an id that is clean must leave it, and a new id with a problem fails the scan. Fix the comment, then delete the line.
 # `ID @YYYY-MM-DD`: clean today, its exit comes that day. It sits here once so the day it passes does not refuse a batch; the owner converts or renews it, and once the date has gone and the id is clean it must leave.
-# `ID until YYYY-MM-DD owner NAME`: covered through that day, and NAME is warned. The eight below had a clean marker in one file and a passed exit in the text of another.
-6502-SEXT-BOOL-ADD until 2027-01-31 owner 6502
+# `ID until YYYY-MM-DD owner NAME`: covered through that day, and NAME is warned. The seven below had a clean marker in one file and a passed exit in the text of another.
 C1 until 2027-01-31 owner w9
 F2 until 2027-01-31 owner w9
 HC1 until 2027-01-31 owner w9
@@ -529,20 +528,9 @@ ZEROINIT-PREFERRED-ALIGN
 ZL1
 5  # was read as part of another id before the reader fix
 6502-9  # was read as part of another id before the reader fix
-6502-CGP until 2027-01-31 owner 6502
-6502-COMMUTE until 2027-01-31 owner 6502
-6502-KNOWN-CELLS until 2027-01-31 owner 6502
-6502-MUL-FACTOR until 2027-01-31 owner 6502
-6502-MUL-SYNTH until 2027-01-31 owner 6502
 6502-SELECT-1  # was read as part of another id before the reader fix
-6502-SELECT-2 until 2027-01-31 owner 6502
 6502-SELECT-3  # was read as part of another id before the reader fix
 6502-SHARED-SHIFT  # was read as part of another id before the reader fix
-6502-SHIFT-CALL until 2027-01-31 owner 6502
-6502-SHL-COMMUTE until 2027-01-31 owner 6502
-6502-SRL1C until 2027-01-31 owner 6502
-6502-STATIC-ZP until 2027-01-31 owner 6502
-6502-ZBYTE until 2027-01-31 owner 6502
 REC-8 until 2027-01-31 owner m16
 
 LSR-SIZE

@@ -779,14 +779,15 @@ pub fn function_items_with_places(
 /// target has no shared machine function to split. Exit: the day the 6502
 /// reaches the shared flow (`crate::dagisel` into `llrm_codegen`).
 ///
-/// DEVIATE 6502-SELECT-2: for `BCC` and `BCS` the compare is made before the
-/// head's move (`spill::COMPARE`), where the pin copies at the end of the
-/// block, after the compare (`findPHICopyInsertPoint`,
+/// DEVIATE 6502-SELECT-2 (owner 6502, exit 2027-03-31): for `BCC` and `BCS` the
+/// compare is made before the head's move (`spill::COMPARE`), where the pin
+/// copies at the end of the block, after the compare (`findPHICopyInsertPoint`,
 /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc/llvm/lib/CodeGen/PHIElimination.cpp>).
 /// For the other conditions the compare is redone at the branch, after the
 /// move: a load or a transfer sets N and Z. Reason: the flags are not
-/// allocated, so the carry alone survives a move. Exit: 2026-11-20, a
-/// generated flags description (see `compare_before_step`).
+/// allocated, so the carry alone survives a move. Measured 2026-12-28 without
+/// it, 170 programs: -Os +128 B and -2,410 clk, -O2 +116 B and +9,320 clk.
+/// Exit: a generated flags description (see `compare_before_step`).
 ///
 /// DEVIATE 6502-SELECT-3: the new blocks' labels are `<fn>_cm<n>`, not
 /// `_b<n>`: the loop depth of a block is read from the last `_b<n>` label
