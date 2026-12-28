@@ -24,7 +24,7 @@ fn object(
     variables: Vec<Variable>,
 ) -> Described {
     let text = Section {
-        owner: None,
+        title: Default::default(),
         retain: false,
         name: "_TEXT".into(),
         role: Role::Text,
