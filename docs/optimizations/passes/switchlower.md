@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/switchlower.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/switchlower.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/switchlower.rs sha256:b293d774c408fc4a76f1af517457a628a45d6f328ff27b311e18c1073e44ecd6 -->
+<!-- src: crates/opt/llrm-transforms/src/switchlower.rs sha256:dc34dc64763b6f5eba473e3ed0d94ab7b738b16c8f43187e2e6db9d1f6c86a6b -->
 
 # switchlower
 
@@ -51,10 +51,13 @@ passes `switchlower` (`pass_lower_switch`), every level that optimizes,
 which adds no memory operation: the module analyses frozen at the end of the
 pipeline stand past it.
 
-DEVIATE LP-6 (no mid-end pin pass: SelectionDAGBuilder lowers a switch at
-isel (`visitSwitch`), here MIR is lowered before selection (CG1); exit: isel
-lowers switches and this is deleted; owner w10-instcombine; review
-2026-11-20).
+The pin has no mid-end switch pass: `SelectionDAGBuilder::visitSwitch`
+lowers at isel. x86 (16, 32, 64), arm64, wasm, z80 and m68k skip this pass
+and let isel do it (`lower_switches` is off for them, and wherever the
+selector is the DAG one).
+
+DEVIATE LP-6 (owner 6502, exit 2027-01-31, when 6502 selects by DAG): 6502
+and `--isel=old` still lower switches here, before selection, as MIR.
 
 ## Example
 Before:

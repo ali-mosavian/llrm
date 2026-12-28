@@ -189,7 +189,6 @@ LP-2
 LP-3 until 2027-01-31 owner w9
 LP-4 until 2027-01-31 owner w9
 LP-5 until 2027-01-31 owner m16
-LP-6 until 2027-01-31 owner w9
 LP-7
 LRS1
 LS-SH until 2027-01-31 owner w9
