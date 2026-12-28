@@ -422,9 +422,8 @@ impl ProgramPass for Walk {
             // site.
             let mut frequencies = llrm_analysis::entryweight::Frequencies::default();
             for members in components {
-                // The members of a component spliced and not yet simplified,
-                // with the calls each holds.
-                let mut simplified_after: Vec<(GlobalId, Vec<(GlobalId, i64)>)> = Vec::new();
+                // The members of a component spliced and not yet simplified.
+                let mut simplified_after: Vec<GlobalId> = Vec::new();
                 // `InlinerPass::run` takes the calls of every member first and
                 // the calls a splice brought after them, in rounds, so that a
                 // brought call meets its callee as that member's own calls
@@ -664,7 +663,7 @@ impl ProgramPass for Walk {
                                         && module.global(*callee).function().is_some_and(|one| !one.layout().is_empty())
                                 });
                             if worklisted {
-                                live.spliced(module, &mut modules[at], was, mid);
+                                live.settled(module, &mut modules[at], id, mid);
                                 if recursive.contains(&id) {
                                     recursive = recursive_now(&mut cycles, module);
                                 }
@@ -687,11 +686,11 @@ impl ProgramPass for Walk {
                             // ours 205 on the cleaned one).
                             if (spliced || earlier || self.rerun_unchanged) && members.len() > 1 && trials.is_empty() {
                                 let now = calls_of(&module.context, module.global(id).function().expect("a procedure"));
-                                live.spliced(module, &mut modules[at], was, now.clone());
+                                live.settled(module, &mut modules[at], id, now);
                                 if recursive.contains(&id) {
                                     recursive = recursive_now(&mut cycles, module);
                                 }
-                                simplified_after.push((id, now));
+                                simplified_after.push(id);
                                 break;
                             }
                             if spliced || self.rerun_unchanged {
@@ -1349,7 +1348,7 @@ impl ProgramPass for Walk {
                                 (before == 0 || (spliced && *count > before && !recursive.contains(callee)))
                                     && module.global(*callee).function().is_some_and(|one| !one.layout().is_empty())
                             });
-                            live.spliced(module, &mut modules[at], was, now.clone());
+                            live.settled(module, &mut modules[at], id, now);
                             if recursive.contains(&id) {
                                 recursive = recursive_now(&mut cycles, module);
                             }
@@ -1361,10 +1360,10 @@ impl ProgramPass for Walk {
                     }
                     round = next;
                 }
-                for (id, spliced_calls) in simplified_after {
+                for id in simplified_after {
                     (self.simplify)(module, &mut modules[at], id, "walk.");
                     let now = calls_of(&module.context, module.global(id).function().expect("a procedure"));
-                    live.spliced(module, &mut modules[at], spliced_calls, now);
+                    live.settled(module, &mut modules[at], id, now);
                     if recursive.contains(&id) {
                         recursive = recursive_now(&mut cycles, module);
                     }
