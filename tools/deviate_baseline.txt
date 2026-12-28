@@ -40,7 +40,6 @@ SZ1 until 2027-01-31 owner w9
 44 until 2027-01-31 owner w9
 45 until 2027-01-31 owner w9
 46
-47 until 2027-01-31 owner w9
 6
 7
 8
@@ -184,9 +183,7 @@ LM1
 LO-1 until 2027-01-14
 LO-2 until 2027-01-14
 LO-3
-LP-1 until 2027-01-31 owner w9
 LP-2
-LP-3 until 2027-01-31 owner w9
 LP-4 until 2027-01-31 owner w9
 LP-5 until 2027-01-31 owner m16
 LP-6 until 2027-01-31 owner w9
