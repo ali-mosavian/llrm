@@ -4461,6 +4461,30 @@ fn the_linker_keeps_what_llvm_used_names_and_nothing_else_on_elf() {
     }
 }
 
+/// x86 ELF wrote `section("mysec")` as `.data.mysec`, writable whatever the
+/// global: `__start_mysec` was undefined at the link.
+#[test]
+fn a_definition_is_in_the_section_the_program_names_on_elf() {
+    use llrm_object::{Role, Title};
+    let text = include_str!("../../../mc/llrm-object/fixtures/named.ll");
+    for flags in [&[][..], &["-ffunction-sections", "-fdata-sections"]] {
+        let object = elf_of(text, flags);
+        let home = |name: &str| {
+            let symbol = object.symbols.iter().find(|one| one.name == name).expect(name);
+            let llrm_object::Definition::Defined { section, offset } = symbol.definition else { panic!("{name}") };
+            let section = &object.sections[section];
+            assert_eq!(section.title, Title::Program, "{name}");
+            (section.name.as_str(), section.role, offset)
+        };
+        assert_eq!((home("first"), home("second")), (("mysec", Role::Data, 0), ("mysec", Role::Data, 3)));
+        assert_eq!(home("zeros"), ("mysec", Role::Data, 6));
+        assert_eq!(home("words"), ("myro", Role::ROData, 0));
+        assert_eq!(home("cleared"), (".bss.mine", Role::Bss, 0));
+        assert_eq!(home("code"), ("mytext", Role::Text, 0));
+        assert_eq!(home("more").0, "mytext");
+    }
+}
+
 /// wlink's `option eliminate` drops the code nothing refers to, `llvm.used` or
 /// not: `kept` was gone from the program. What data refers to stays.
 #[test]
