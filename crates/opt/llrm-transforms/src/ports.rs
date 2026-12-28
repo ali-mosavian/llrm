@@ -25,10 +25,10 @@
 //!    => unchanged
 //! ```
 //!
-//! DEVIATE LP-1 (no pin pass: LLVM states what an I/O port reaches on the
-//! intrinsic definition, ours asks the target per call; exit: the frontends
-//! declare the memory attribute on the `in`/`out` intrinsics and this pass is
-//! deleted; owner w10-instcombine; review 2026-11-13).
+//! Not an LLVM pass: `llrm.ia16.in/out` is a private intrinsic and LLVM has
+//! no port I/O intrinsic. What a port reaches depends on the port number, so
+//! the attribute cannot sit on the declaration; this pass asks the target per
+//! call. No cost.
 //!
 //! # Example
 //! Before:

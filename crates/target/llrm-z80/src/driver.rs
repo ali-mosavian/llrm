@@ -833,6 +833,11 @@ impl llrm_mir::target::Machine for Z80Machine {
         Some(crate::MAX_ALIGN)
     }
 
+    /// `DYNAMIC_STACKALLOC` masks the address.
+    fn honors_dynamic_alloca_align(&self) -> bool {
+        true
+    }
+
     fn tuning(&self) -> llrm_mir::target::Tuning {
         llrm_mir::target::Tuning {
             max_stores_per_memcpy: MEMCPY_STORES,

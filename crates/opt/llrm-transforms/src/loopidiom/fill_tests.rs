@@ -1159,6 +1159,36 @@ fn a_nest_of_zero_stores_is_one_memset_once_the_inner_loop_is_deleted() {
     assert!(after.contains("i8 0, i16 128"), "{after}");
 }
 
+/// A loop left on its first iteration loses its backedge, and the idiom pass
+/// finds nothing after it: the slot reported what the idiom pass did, no
+/// change. The manager checks the report.
+#[test]
+fn a_backedge_broken_before_an_idle_idiom_run_is_reported_as_a_change() {
+    let after = through_the_loop_passes(
+        "@g = global i16 0
+
+define i16 @f(i16 %x) {
+b0:
+  br label %loop
+
+loop:
+  %i = phi i16 [ 0, %b0 ], [ %next, %latch ]
+  store volatile i16 %x, ptr @g
+  %c = icmp eq i16 %i, 0
+  br i1 %c, label %out, label %latch
+
+latch:
+  %next = add i16 %i, 1
+  br label %loop
+
+out:
+  ret i16 %x
+}
+",
+    );
+    assert!(after.contains("unreachable"), "premise: the latch no longer jumps back:\n{after}");
+}
+
 /// An inner loop that computes something the function returns is not dead: it
 /// stays, and so does the outer loop.
 #[test]

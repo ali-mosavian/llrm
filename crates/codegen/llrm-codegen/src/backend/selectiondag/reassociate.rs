@@ -59,12 +59,11 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
     /// whether reassociating `(add n0, n1)` would undo a split of an address
     /// into a base with an offset that a load or store folds.
     ///
-    /// DEVIATE SD210: the vscale half, the global-address offset test (done
-    /// where `global_addresses_constant` is set) and `hasUniqueMemOperand`
-    /// are not translated (x86 has no scalable addressing here, and every
-    /// access counts as unique); an offset is legal when it fits a signed
-    /// 32-bit displacement (`X86::isOffsetSuitableForCodeModel`, small
-    /// model). Exit: those. Owner sdag-b. Review 2026-12-10.
+    /// The vscale half is not translated: no target here has a scalable
+    /// addressing mode. A user counts when it is a memory node
+    /// (`hasUniqueMemOperand`: every one has a single memory operand here).
+    /// The legal offsets are the hook's, see
+    /// `DagCombinerHooks::is_legal_address_offset`.
     pub(super) fn reassociation_can_break_addressing_mode_pattern(
         &self,
         node: SDValue,
@@ -86,10 +85,7 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
         };
         let vt = self.dag.value_type(n1);
         let Some(c2) = self.dag.constant(n1).map(|value| signed(value, vt)) else { return false };
-        let is_memory = |user: u32| matches!(
-            self.dag.opcode(SDValue { node: user, res: 0 }),
-            ISD::Load | ISD::Store
-        );
+        let is_memory = |user: u32| self.dag.has_unique_mem_operand(user);
         if let Some(c1) = self.dag.constant(self.dag.operand(n0, 1)).map(|value| signed(value, vt)) {
             if self.dag.has_one_use(n0.node) {
                 return false;
@@ -104,8 +100,8 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
             return false;
         }
         // `(add (add x, Sym), c2)` regroups to `Sym+c2` when the offset folds.
-        // DEVIATE SD210: only where `global_addresses_constant` is set, until
-        // x86 is judged.
+        // Only where `global_addresses_constant` is set (SD210-GLOBALS, see
+        // `DagConfig`).
         let sym = self.dag.operand(n0, 1);
         if self.dag.config().global_addresses_constant
             && self.dag.opcode(sym) == ISD::GlobalAddress
@@ -128,8 +124,8 @@ impl<H: CombineHooks> DagCombiner<'_, H> {
             return None;
         }
         // Both adds `nuw`: the regrouped ones are (wasm folds only those into
-        // an offset). DEVIATE: only where `global_addresses_constant` is set,
-        // until x86 is judged.
+        // an offset). Only where `global_addresses_constant` is set
+        // (SD210-GLOBALS).
         let new_flags = if opc == ISD::Add
             && self.dag.config().global_addresses_constant
             && self.dag.node(n0).flags.has(SDNodeFlags::NO_UNSIGNED_WRAP)

@@ -1509,6 +1509,40 @@ pub fn exits_inserted(procedure: Procedure) -> Procedure {
     Procedure { body: lir::LirBody { frame_exit: Some(omit), frame_saved: Some(saved), ..body }, ..procedure }
 }
 
+/// `procedure` with `bytes` more of locals. Where its body moves SP, the exits
+/// `exits_inserted` made find the registers pushed below the locals by their
+/// distance from BP, which grows as much.
+pub fn grow_locals(
+    procedure: &mut Procedure,
+    bytes: i64,
+) {
+    procedure.reserve += bytes;
+    if procedure.body.frame_exit != Some(false) || procedure.body.saved_first || !moves_stack(&procedure.body) {
+        return;
+    }
+    let lowered = |what: &Semantics| match (what.op, &what.dests[..], &what.sources[..]) {
+        (Operation::Address, [to], [Loc::Mem(from)])
+            if *to == sp_reg() && from.through == FRAME && from.addr.is_none() =>
+        {
+            let from = ir::Mem { offset: from.offset - bytes, ..from.clone() };
+            Some(Semantics { sources: vec![Loc::Mem(from)].into(), ..what.clone() })
+        }
+        _ => None,
+    };
+    let of_insn = |one: &Arc<lir::Insn>| match one.what.as_ref().and_then(lowered) {
+        Some(what) => Arc::new(lir::Insn { what: Some(what), ..lir::Insn::clone(one) }),
+        None => Arc::clone(one),
+    };
+    let of_block = |block: &crate::model::lir::Block| -> crate::model::lir::Block {
+        lir::LirBlock {
+            insns: block.insns.iter().map(of_insn).collect::<Vec<_>>().into(),
+            ..lir::LirBlock::clone(block)
+        }
+        .into()
+    };
+    procedure.body = procedure.body.with_blocks(procedure.body.blocks.iter().map(of_block).collect());
+}
+
 /// The stack-limit comparison once the frame is allocated, if the procedure
 /// has one.
 fn stack_check(

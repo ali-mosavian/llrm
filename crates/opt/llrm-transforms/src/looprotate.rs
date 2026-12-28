@@ -26,11 +26,11 @@
 //! - R1 No `ScalarEvolution`, `MemorySSA` or `AssumptionCache` to update (D8 of
 //!   the plan page): they are derived from the function. The `LoopInfo` is
 //!   updated as the pin's; the dominator tree is brought up to date where it is
-//!   read, and at the end.
+//!   read, and at the end. The manager's `ScalarEvolution` is lent to the exit
+//!   count questions until a rotation, then dropped, where the pin forgets only
+//!   the loop.
 //! - R2 `check-exit-count` is the late slot's option
-//!   (PassBuilderPipelines.cpp#L1621); R7 below prices it.
-//! - R7 `profitableToRotateLoopExitingLatch` under that option makes a
-//!   ScalarEvolution session of its own for the question.
+//!   (PassBuilderPipelines.cpp#L1621).
 //! - R3 New blocks go at the end of the layout: `Function::insert_block` after
 //!   a block scans the layout. LLVM puts them next to their neighbours.
 //! - R4 No `llvm.experimental.noalias.scope.decl` scope cloning and no
@@ -171,9 +171,12 @@ pub struct Run<'a> {
     /// Blocks emptied by a merge, erased together by `finish` (R3's twin:
     /// erasing one scans the layout).
     pub dead: IdSet<BlockId>,
-    /// The expressions `profitable_to_rotate_loop_exiting_latch` asks about,
-    /// kept while no loop has changed (R7); a rotation drops them.
+    /// The expressions the exit-count questions are asked of, over a tree and
+    /// loops made at the first question; a rotation drops them.
     scev: std::cell::RefCell<Option<llrm_analysis::scev::analysis::ScevSession>>,
+    /// The manager's `ScalarEvolution`, lent to the first session; a rotation
+    /// drops it, since it describes the function as it was.
+    lent: std::cell::RefCell<Option<llrm_analysis::scev::ScalarEvolution>>,
     /// The dominator tree, and the point of the function it was last true at:
     /// brought up to date where a rotation reads it (`DT`, which the pin's
     /// updates as it goes).
@@ -584,20 +587,31 @@ fn profitable_to_rotate_loop_exiting_latch(
     if !run.options.check_exit_count {
         return false;
     }
-    // DEVIATE R7: expressions made for this one question (the pass keeps no
-    // ScalarEvolution), one session for the loops until a rotation changes the
-    // function; exit 2026-11-20 with a session the driver holds.
     let Some(latch) = lp.get_loop_latch(run.function) else { return false };
+    use llrm_analysis::scev::backedge::ExitCountKind::Exact;
+    ask_exit_counts(run, |se, cx| {
+        let latch_count = se.get_exit_count(cx, header, latch, Exact);
+        let header_count = se.get_exit_count(cx, header, header, Exact);
+        se.is_could_not_compute(latch_count) && !se.is_could_not_compute(header_count)
+    })
+}
+
+/// Runs `query` on the pass's `ScalarEvolution`: the manager's, lent for the
+/// run, over the loops and dominator tree of the function as it stands.
+fn ask_exit_counts<R>(
+    run: &Run,
+    query: impl FnOnce(&mut llrm_analysis::scev::ScalarEvolution, &llrm_analysis::scev::Cx) -> R,
+) -> R {
     let mut held = run.scev.borrow_mut();
     let session = held.get_or_insert_with(|| {
-        llrm_analysis::scev::analysis::ScevSession::within(run.context, run.globals, run.metadata, run.function)
+        let mut session =
+            llrm_analysis::scev::analysis::ScevSession::within(run.context, run.globals, run.metadata, run.function);
+        if let Some(lent) = run.lent.borrow_mut().take() {
+            session.adopt(lent);
+        }
+        session
     });
-    let (se, env) = session.split(run.layout, run.globals, run.metadata);
-    let cx = env.cx(&*run.context, &*run.function);
-    use llrm_analysis::scev::backedge::ExitCountKind::Exact;
-    let latch_count = se.get_exit_count(&cx, header, latch, Exact);
-    let header_count = se.get_exit_count(&cx, header, header, Exact);
-    se.is_could_not_compute(latch_count) && !se.is_could_not_compute(header_count)
+    session.ask_within(run.context, run.layout, run.globals, run.metadata, run.function, query)
 }
 
 /// `simplifyInstruction(copy, SQ)`: with the dominator tree, which finds the
@@ -704,16 +718,12 @@ fn header_exit_count_known(
     lp: Loop,
     header: BlockId,
 ) -> bool {
-    let mut held = run.scev.borrow_mut();
-    let session = held.get_or_insert_with(|| {
-        llrm_analysis::scev::analysis::ScevSession::within(run.context, run.globals, run.metadata, run.function)
-    });
-    let (se, env) = session.split(run.layout, run.globals, run.metadata);
-    let cx = env.cx(&*run.context, &*run.function);
     let _ = lp;
     use llrm_analysis::scev::backedge::ExitCountKind::Exact;
-    let count = se.get_exit_count(&cx, header, header, Exact);
-    !se.is_could_not_compute(count)
+    ask_exit_counts(run, |se, cx| {
+        let count = se.get_exit_count(cx, header, header, Exact);
+        !se.is_could_not_compute(count)
+    })
 }
 
 /// Whether the header's exit test is a constant once its phis read the
@@ -1262,6 +1272,7 @@ pub fn process_loop(
     let changed = rotated_latch.is_some() || simplified_latch.is_some();
     if changed {
         run.scev.take();
+        run.lent.take();
     }
     changed
 }
@@ -1352,6 +1363,7 @@ impl FunctionPass for LoopRotate {
         }
         let tree = analyses.get::<Dominators>(unit.context, unit.layout, unit.function);
         let mut loops = analyses.get::<Loops>(unit.context, unit.layout, unit.function);
+        let held = analyses.get::<llrm_analysis::scev::analysis::Scevs>(unit.context, unit.layout, unit.function);
         let tti = target_tti(outer.target());
         let options = Options {
             max_header_size: header_limit(self.duplicate_headers, self.size, outer.target(), &*tti),
@@ -1379,9 +1391,16 @@ impl FunctionPass for LoopRotate {
             has_one_live_use: &|_| false,
             dead: IdSet::new(),
             scev: Default::default(),
+            lent: std::cell::RefCell::new(Some(held.take())),
             tree: Some((tree, mark)),
         };
         if !rotate_loops_of(&mut run, &mut loops) {
+            // Nothing changed: the expressions, those of the questions too,
+            // go back to the manager.
+            let kept = run.scev.take().map(|session| session.into_scev()).or_else(|| run.lent.take());
+            if let Some(kept) = kept {
+                held.put(kept);
+            }
             return if canonical || closed { PreservedAnalyses::none() } else { PreservedAnalyses::all() };
         }
         let tree = run.dominators();
@@ -1486,6 +1505,7 @@ pub fn rotate_function_knowing(
             has_one_live_use: &|_| false,
             dead: IdSet::new(),
             scev: Default::default(),
+            lent: Default::default(),
             tree: None,
         };
         rotate_loops(&mut run)
