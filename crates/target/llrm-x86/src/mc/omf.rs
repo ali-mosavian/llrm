@@ -46,6 +46,8 @@ mod tests {
             name: "t.asm".into(),
             bits: 32,
             sections: vec![Section {
+                owner: None,
+                retain: false,
                 name: "_TEXT".into(),
                 role: Role::Text,
                 near: true,

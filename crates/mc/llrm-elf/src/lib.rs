@@ -18,6 +18,8 @@ const SHF_ALLOC: u64 = 2;
 const SHF_EXECINSTR: u64 = 4;
 const SHF_MERGE: u64 = 0x10;
 const SHF_INFO_LINK: u64 = 0x40;
+const SHF_GNU_RETAIN: u64 = 0x20_0000;
+const ELFOSABI_GNU: u8 = 3;
 const STB_LOCAL: u8 = 0;
 const STB_GLOBAL: u8 = 1;
 const STB_WEAK: u8 = 2;
@@ -25,6 +27,7 @@ const STT_OBJECT: u8 = 1;
 const STT_FUNC: u8 = 2;
 const STT_SECTION: u8 = 3;
 const STT_FILE: u8 = 4;
+const SHN_LORESERVE: u16 = 0xFF00;
 const SHN_ABS: u16 = 0xFFF1;
 
 /// A relocation type and the bytes of the field it patches.
@@ -191,22 +194,28 @@ pub fn write<M: Machine>(object: &Object) -> Result<Vec<u8>, Unsupported> {
     if !object.omf_groups.is_empty() {
         return Err(unsupported("a group of segments is OMF's"));
     }
+    // A symbol's section index is 16 bits, the numbers from here up reserved
+    // (`SHN_LORESERVE`).
+    if object.sections.len() + 1 >= usize::from(SHN_LORESERVE) {
+        return Err(unsupported(format!("{} sections: a symbol names at most {SHN_LORESERVE}", object.sections.len())));
+    }
 
     // Section indices: 0 is the null section, the object's follow in order.
     let mut names = Strings::new();
     let spelled: Vec<(&str, u32, u64)> = object.sections.iter().map(spelling::<M>).collect::<Result<_, _>>()?;
     // A role's first section is `.text`, `.data`...; a further one is told
-    // apart by its own name.
+    // apart by its own name, and one definition's by that definition's.
     let mut section_names: Vec<String> = Vec::new();
-    for (index, section) in object.sections.iter().enumerate() {
-        let taken =
-            !matches!(section.role, Role::Debug(_)) && spelled[..index].iter().any(|one| one.0 == spelled[index].0);
+    let mut taken = std::collections::BTreeSet::new();
+    for (section, &(base, ..)) in object.sections.iter().zip(&spelled) {
         section_names.push(if matches!(section.role, Role::Debug(_)) {
             section.name.clone()
-        } else if taken {
-            format!("{}.{}", spelled[index].0, section.name)
+        } else if let Some(owner) = &section.owner {
+            format!("{base}.{owner}")
+        } else if taken.insert(base) {
+            base.to_owned()
         } else {
-            spelled[index].0.to_owned()
+            format!("{base}.{}", section.name)
         });
     }
 
@@ -361,7 +370,11 @@ pub fn write<M: Machine>(object: &Object) -> Result<Vec<u8>, Unsupported> {
         vec![Header { name: 0, kind: 0, flags: 0, offset: 0, size: 0, link: 0, info: 0, align: 0, entry: 0 }];
     for (index, section) in object.sections.iter().enumerate() {
         let (_, kind, flags) = spelled[index];
-        let alignment = section.align.max(M::MIN_SECTION_ALIGN).next_power_of_two();
+        let flags = if section.retain { flags | SHF_GNU_RETAIN } else { flags };
+        // One definition's section is aligned as that definition is: a floor
+        // would pad each of them.
+        let least = if section.owner.is_some() { 1 } else { M::MIN_SECTION_ALIGN };
+        let alignment = section.align.max(least).next_power_of_two();
         align(&mut out, alignment);
         let offset = out.len() as u64;
         // Every type but NOBITS has its bytes in the file (`.eh_frame` is
@@ -478,7 +491,8 @@ pub fn write<M: Machine>(object: &Object) -> Result<Vec<u8>, Unsupported> {
         if M::WIDE { 2 } else { 1 },
         if M::BIG_ENDIAN { 2 } else { 1 },
         1,
-        0,
+        // A flag of the GNU range is one only in a GNU file (`markGnuAbi`).
+        if object.sections.iter().any(|one| one.retain) { ELFOSABI_GNU } else { 0 },
         0,
         0,
         0,

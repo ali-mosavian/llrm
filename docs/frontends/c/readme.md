@@ -87,9 +87,12 @@ writes assembly. The object format is `-fobject-format=omf|elf|macho|coff`.
 
 The shared options of `llrm-qb`, `llrm-c` and `llrm-nib` apply: `-O0` to
 `-O3`, `-Omax`, `-Os`, `-Oz`, `-Og`, `-f[no-]PASS`, `-march`, `-mtune`,
-`-m[no-]stack-is-data`, `-m[no-]far-bss`, `-ffunction-sections` (OMF: a COMDAT per function; jwlink drops the unreferenced ones only with `option eliminate`; measured on soft-float m16 -Os, `__fixunssfsi` 201 B to 92 B), `-mcode-segment=NAME` (every module's code in the one segment, as Open Watcom's `-nt=`), `-m[no-]bss-begin` (an empty `BSSB` segment
+`-m[no-]stack-is-data`, `-m[no-]far-bss`, `-ffunction-sections` (ELF: a section per function; OMF: a COMDAT per function; measured on soft-float m16 -Os, `__fixunssfsi` 201 B to 92 B), `-fdata-sections` (ELF: a section per global), `-mcode-segment=NAME` (every module's code in the one segment, as Open Watcom's `-nt=`), `-m[no-]bss-begin` (an empty `BSSB` segment
 ahead of each object's `_BSS`, where a start-up zeroes from it, as the QB runtime's does), `--machine`, `-fstack-usage` and
 `-Wstack-usage`. `llrm-c --help` prints the full list.
+
+`-Wl,--gc-sections` drops what nothing refers to: on Linux with the two flags above, and on the Watcom rows
+(`x86_16-wat`, `x86_32-wat`) as wlink's `option eliminate`, which drops the library's unused functions too.
 
 A program that includes `llrm_os.h` finds it without `-I`: the header is the
 target's OS layer interface. The target's physical addresses are defined as

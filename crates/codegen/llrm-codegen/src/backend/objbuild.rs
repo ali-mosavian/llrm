@@ -6,6 +6,7 @@
 //! segment per kind: code (one for the module, or one per procedure with
 //! `CodeLayout::PerProcedure` so the linker can drop uncalled procedures),
 //! each named data segment, and a stack segment if the module asks for one.
+//! `CodeLayout::Own` gives each function, each global, or both a segment.
 //!
 //! Data (`_data`) is written first, recording the offset of each label. Code
 //! (`_code`) takes each procedure's items from `masm::listing`, encodes the
@@ -74,6 +75,7 @@ use std::rc::Rc;
 use llrm_debug::{DebugObjectTarget, Described};
 use llrm_lir::registers::Regs;
 use llrm_object::assembler::AsmBackend;
+use llrm_object::own::{Apart, OwnSections};
 use llrm_object::{Binding, Definition, Fix, Object, ObjectTarget, OmfGroup, Reloc, Role, Section, Symbol, Target};
 use llrm_support::hash::HashSet;
 use llrm_target::object::{CodeModel, Format};
@@ -150,6 +152,20 @@ fn comdat_segment(
         (Some(_), false) => ".data",
     };
     format!("{base}${symbol}")
+}
+
+/// OMF: a pointer in `_DATA` to each function the linker must keep. The format
+/// has no mark for one, and wlink's `option eliminate` drops a code segment or
+/// COMDAT that neither data nor kept code refers to
+/// (<https://github.com/open-watcom/open-watcom-v2/blob/master/bld/wl/c/objstrip.c>).
+fn retained_referenced(module: &mut masm::Module) {
+    let bytes = module.object.code_model().bits() / 8;
+    let kept = module.procedures.iter().filter(|one| module.retained.contains(&one.name));
+    let pointers: Vec<masm::Datum> = kept
+        .map(|one| masm::Datum::Pointer(masm::Pointer { name: one.name.clone(), offset: 0, far: false, bytes }))
+        .collect();
+    let data = module.data.iter_mut().find(|(name, _)| name == "_DATA");
+    data.expect("assembled first").1.extend(pointers);
 }
 
 /// COFF: each COMDAT function in a code segment of its own, and each COMDAT
@@ -406,6 +422,10 @@ pub enum Encoded {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Segment {
     pub name: String,
+    /// See [`llrm_object::Section::owner`].
+    pub owner: Option<String>,
+    /// See [`llrm_object::Section::retain`].
+    pub retain: bool,
     pub role: Role,
     /// Not reached by a selector of its own.
     pub near: bool,
@@ -437,6 +457,8 @@ impl Segment {
     ) -> Self {
         Self {
             name: name.to_owned(),
+            owner: None,
+            retain: false,
             role,
             near,
             image: Vec::new(),
@@ -649,6 +671,90 @@ pub enum CodeLayout {
     /// a COMDAT; a near call between them is a relative fixup to the other's
     /// name.
     PerProcedure,
+    /// The definitions `OwnSections` names in a section each, the rest in their
+    /// kind's (ELF).
+    Own(OwnSections),
+}
+
+impl CodeLayout {
+    fn apart(
+        self,
+        module: &masm::Module,
+    ) -> Apart<'_> {
+        match self {
+            CodeLayout::Own(own) => Apart { own, retained: &module.retained },
+            CodeLayout::OneSegment | CodeLayout::PerProcedure => Apart::NONE,
+        }
+    }
+}
+
+/// The data segments whose section the kind of a global chooses: not one the
+/// program named, nor the mergeable constants.
+const KIND_SEGMENTS: [&str; 4] = ["_DATA", "_BSS", "CONST", ".data.rel.ro"];
+
+/// Consecutive items of a data segment that go to one section.
+struct Run<'a> {
+    /// The definition the section is for; none where it is the segment's.
+    alone: Option<&'a str>,
+    retain: bool,
+    items: &'a [masm::Datum],
+}
+
+/// The items of the data segment `name` in runs, cut where `apart` gives a
+/// definition a section. A definition runs from its label, and the alignment
+/// before it, to the next one's; a jump table ([`masm::Datum::Object`]) is its
+/// function's.
+fn runs<'a>(
+    name: &str,
+    items: &'a [masm::Datum],
+    apart: Apart,
+) -> Vec<Run<'a>> {
+    let by_kind = KIND_SEGMENTS.contains(&name);
+    if apart.retained.is_empty() && (apart.own == OwnSections::default() || !by_kind) {
+        return vec![Run { alone: None, retain: false, items }];
+    }
+    // Where each definition starts, whom its section is for and whether that
+    // is kept.
+    let mut starts: Vec<(usize, Option<&str>, bool)> = vec![(0, None, false)];
+    // Where the alignments and labels just before `at` began: two labels of one
+    // place are one definition.
+    let mut head = None;
+    for (at, item) in items.iter().enumerate() {
+        let (label, alone) = match item {
+            masm::Datum::Align(_) => {
+                head.get_or_insert(at);
+                continue;
+            }
+            masm::Datum::Label(label) => (label, by_kind && apart.own.data),
+            masm::Datum::Object(label) => (label, by_kind && apart.own.functions),
+            _ => {
+                head = None;
+                continue;
+            }
+        };
+        let from = *head.get_or_insert(at);
+        if starts.last().is_none_or(|&(last, ..)| last != from) {
+            starts.push((from, None, false));
+        }
+        let (_, owner, kept) = starts.last_mut().expect("pushed above");
+        let retain = apart.retained.contains(&label.name);
+        if alone || retain {
+            owner.get_or_insert(&label.name);
+        }
+        *kept |= retain;
+    }
+    let ends = starts.iter().skip(1).map(|&(at, ..)| at).chain([items.len()]);
+    let cut = starts
+        .iter()
+        .zip(ends)
+        .map(
+            |(&(from, alone, retain), until)| Run {
+                alone,
+                retain,
+                items: &items[from..until],
+            },
+        );
+    cut.filter(|run| !run.items.is_empty() || items.is_empty()).collect()
 }
 
 pub fn written(
@@ -843,6 +949,9 @@ fn built_inner(
     if drops_unreached_data(format) {
         adjusted = std::borrow::Cow::Owned(live(module)?);
     }
+    if format == Format::Omf && !module.retained.is_empty() {
+        retained_referenced(adjusted.to_mut());
+    }
     if changes_procedures(format) {
         stack_probed(adjusted.to_mut(), format);
         exits_unstated(adjusted.to_mut(), format);
@@ -856,12 +965,20 @@ fn built_inner(
     let segment_of = |procedure: usize| -> &str {
         module.code_segments.get(&module.procedures[procedure].name).map_or(module.code.as_str(), String::as_str)
     };
+    let apart = layout.apart(module);
+    // The procedure that has a segment alone. One in a segment the program
+    // named has it alone only to be kept.
+    let alone = |procedure: usize| -> Option<&str> {
+        let name = module.procedures[procedure].name.as_str();
+        let named = module.code_segments.contains_key(name);
+        (apart.retained.contains(name) || !named && apart.function(name)).then_some(name)
+    };
     let groups: Vec<Vec<usize>> = match layout {
-        CodeLayout::OneSegment => {
-            let mut by_name: IndexMap<&str, Vec<usize>> = IndexMap::default();
-            by_name.entry(module.code.as_str()).or_default();
+        CodeLayout::OneSegment | CodeLayout::Own(_) => {
+            let mut by_name: IndexMap<(&str, Option<&str>), Vec<usize>> = IndexMap::default();
+            by_name.entry((module.code.as_str(), None)).or_default();
             for one in 0..module.procedures.len() {
-                by_name.entry(segment_of(one)).or_default().push(one);
+                by_name.entry((segment_of(one), alone(one))).or_default().push(one);
             }
             by_name.into_values().collect()
         }
@@ -870,20 +987,32 @@ fn built_inner(
     // A flat target has no group: every segment is reached by its own offset.
     let mut segments: Vec<Segment> = groups
         .iter()
-        .map(|group| Segment::new(group.first().map_or(module.code.as_str(), |&one| segment_of(one)), Role::Text, true))
+        .map(|group| {
+            let name = group.first().map_or(module.code.as_str(), |&one| segment_of(one));
+            let alone = group.first().and_then(|&one| alone(one));
+            Segment {
+                owner: alone.filter(|one| !module.code_segments.contains_key(*one)).map(str::to_owned),
+                retain: alone.is_some_and(|one| apart.retained.contains(one)),
+                ..Segment::new(name, Role::Text, true)
+            }
+        })
         .collect();
-    let mut named: IndexMap<String, Segment> =
-        IndexMap::from_iter([("_DATA".to_owned(), Segment::new("_DATA", Role::Data, true))]);
+    let mut named: IndexMap<(&str, Option<&str>), Segment> =
+        IndexMap::from_iter([(("_DATA", None), Segment::new("_DATA", Role::Data, true))]);
     // The pin keeps a Mach-O x86-64 jump table in `__text`, after the code: the
     // labels it differences are then in its own section and need no relocation.
     let in_text =
         |name: &str| format == Format::MachO && module.object.code_model() == CodeModel::Flat64 && name == "CONST";
-    for (name, _items) in module.data.iter().filter(|(name, _)| !in_text(name)) {
-        if !named.contains_key(name) {
-            named.insert(
-                name.clone(),
-                Segment::new(name, data_role(name, module.far_bss.contains(name)), !module.selector_addressed(name)),
-            );
+    let mut placed: Vec<(usize, &[masm::Datum])> = Vec::new();
+    for (name, items) in module.data.iter().filter(|(name, _)| !in_text(name)) {
+        for run in runs(name, items, apart) {
+            let entry = named.entry((name, run.alone));
+            placed.push((segments.len() + entry.index(), run.items));
+            entry.or_insert_with(|| Segment {
+                owner: run.alone.filter(|_| KIND_SEGMENTS.contains(&name.as_str())).map(str::to_owned),
+                retain: run.retain,
+                ..Segment::new(name, data_role(name, module.far_bss.contains(name)), !module.selector_addressed(name))
+            });
         }
     }
     segments.extend(named.into_values());
@@ -893,11 +1022,7 @@ fn built_inner(
         segments.push(stack);
     }
     let mut symbols: IndexMap<String, (usize, usize)> = IndexMap::default();
-    for (name, items) in module.data.iter().filter(|(name, _)| !in_text(name)) {
-        let index = segments
-            .iter()
-            .position(|one| &one.name == name)
-            .unwrap_or_else(|| panic!("ValueError: {} is not in list", pyrepr::string(name)));
+    for (index, items) in placed {
         _data(&mut segments[index], index, items, &mut symbols, module.object.code_model());
     }
     let mut sizes: IndexMap<String, usize> = IndexMap::default();
@@ -1851,7 +1976,7 @@ pub fn object_of(
     };
     let mut sections = Vec::new();
     for segment in segments {
-        let Segment { name, role, near, mut image, spans, fixups, align, .. } = segment;
+        let Segment { name, owner, retain, role, near, mut image, spans, fixups, align, .. } = segment;
         let mut relocs = Vec::new();
         for one in &fixups {
             let target = _target(&one.name);
@@ -1869,7 +1994,7 @@ pub fn object_of(
                 )?;
             }
         }
-        sections.push(Section { name, role, near, align, image, spans, relocs });
+        sections.push(Section { name, owner, retain, role, near, align, image, spans, relocs });
     }
     // The module is named for the source the debug info names: CodeView finds
     // the lines' file by the module's name (THEADR), not the `.ll` a compiler
@@ -1907,9 +2032,12 @@ fn declared_frames(
     use llrm_object::assembler::Cfi;
     let name = |number: u16| llrm_x86::mc::unwind::register_label(bits, number);
     let mut frames = Vec::new();
+    let mut bodies: Vec<Vec<(usize, usize)>> = vec![Vec::new(); segments.len()];
+    for (symbol, &(home, start)) in symbols {
+        bodies[home].extend(sizes.get(symbol).map(|&length| (start, length)));
+    }
     for (section, segment) in segments.iter().enumerate() {
-        for (symbol, &(home, start)) in symbols {
-            let Some(&length) = sizes.get(symbol).filter(|_| home == section) else { continue };
+        for &(start, length) in &bodies[section] {
             let range = start..start + length;
             if within(&segment.declared, |at| *at, &range).is_empty() {
                 continue;
@@ -2345,6 +2473,7 @@ mod tests {
             private: BTreeSet::new(),
             far_bss: BTreeSet::new(),
             weak: BTreeSet::new(),
+            retained: Default::default(),
             code_segments: Default::default(),
             code_data: Default::default(),
             comdats: Default::default(),
@@ -2433,6 +2562,7 @@ mod tests {
             private: BTreeSet::new(),
             far_bss: BTreeSet::new(),
             weak: BTreeSet::new(),
+            retained: Default::default(),
             code_segments: Default::default(),
             code_data: Default::default(),
             comdats: Default::default(),
@@ -2512,6 +2642,7 @@ mod tests {
                 private: BTreeSet::new(),
                 far_bss: BTreeSet::new(),
                 weak: BTreeSet::new(),
+                retained: Default::default(),
                 code_segments: Default::default(),
                 code_data: Default::default(),
                 comdats: Default::default(),
@@ -2564,6 +2695,7 @@ mod tests {
             private: BTreeSet::new(),
             far_bss: BTreeSet::new(),
             weak: BTreeSet::new(),
+            retained: Default::default(),
             code_segments: Default::default(),
             code_data: Default::default(),
             comdats: Default::default(),
@@ -2605,6 +2737,7 @@ mod tests {
                 private: BTreeSet::new(),
                 far_bss: BTreeSet::new(),
                 weak: BTreeSet::new(),
+                retained: Default::default(),
                 code_segments: Default::default(),
                 code_data: Default::default(),
                 comdats: Default::default(),
@@ -2722,6 +2855,7 @@ mod tests {
             private: BTreeSet::from(["FAR_SEG".to_owned()]),
             far_bss: BTreeSet::new(),
             weak: BTreeSet::new(),
+            retained: Default::default(),
             code_segments: Default::default(),
             code_data: Default::default(),
             comdats: Default::default(),
@@ -2839,6 +2973,7 @@ mod tests {
                 private: BTreeSet::new(),
                 far_bss: BTreeSet::new(),
                 weak: BTreeSet::new(),
+                retained: Default::default(),
                 code_segments: Default::default(),
                 code_data: Default::default(),
                 comdats: Default::default(),

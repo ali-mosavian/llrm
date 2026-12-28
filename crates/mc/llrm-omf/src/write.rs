@@ -939,7 +939,17 @@ mod tests {
         relocs: Vec<Reloc>,
     ) -> Section {
         let spans = vec![[0, image.len()]];
-        Section { name: name.into(), role: Role::Text, near: true, align: 1, image, spans, relocs }
+        Section {
+            owner: None,
+            retain: false,
+            name: name.into(),
+            role: Role::Text,
+            near: true,
+            align: 1,
+            image,
+            spans,
+            relocs,
+        }
     }
 
     fn object(
