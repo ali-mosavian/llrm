@@ -175,7 +175,7 @@ One list of the `SD` numbers, so no two groups take one. Add a row in the PR tha
 | SD | Owner | What | Where |
 |---|---|---|---|
 | SD1 | plan | MIR, not LLVM IR, is the builder's input | §2 |
-| SD2 | sdag-b | `far` is a value type, expanded into two `i16` | §2, `llrm-sdag/src/lowering.rs` |
+| SD2 | sdag-b | `far` is a value type, expanded into two `i16` (structural, no cost; comment only) | §2, `llrm-sdag/src/lowering.rs` |
 | SD3 | sdag-c | 16-bit real-mode address components | §2 |
 | SD4 | sdag-c | BX/SI/DI/BP address classes on virtual registers | §2 |
 | SD5 | sdag-a | calling conventions from `Convention::place` | §2 |
@@ -200,7 +200,7 @@ One list of the `SD` numbers, so no two groups take one. Add a row in the PR tha
 | SD22 | sdag-c | no `MatchStateUpdater` around complex patterns: the address folds replace and remove the matched node as the pin does and nothing reads it afterwards; no stale-node failure in the corpus (2026-11-07). Exit: C1 (a complex pattern that CSEs while matching). Review 2026-12-10 | `llrm-dagisel/src/interp.rs` |
 | SD23 | sdag-c | vector immediate checks never match: no vector MIR, so nothing reaches them. Exit: vector MIR (after 32-bit parity). Review 2026-12-10 | `llrm-dagisel/src/interp.rs` |
 | SD30 | sdag-d | scheduler: no physical-register interference, `ClusterNodes`, vreg-cycle check | `selectiondag/schedule.rs` |
-| SD32 | sdag-b | action tables keyed by `MVT`; `Far` has no entry | `llrm-sdag/src/actions.rs` |
+| SD32 | sdag-b | action tables keyed by `MVT`; `Far` has no entry (structural, no cost; comment only) | `llrm-sdag/src/actions.rs` |
 | SD33 | sdag-b | no `NodeUpdateListener`; RAUW returns what it did | `selectiondag/legalize_types.rs` |
 | SD34 | sdag-c | address folds not translated: BEXTR, x32 `any_extend`, sign/zero-extend re-association | `llrm-dagisel/src/x86_addr.rs` |
 | SD35 | sdag-c | no 64-bit, x32, RIP, TLS or vector address forms | `llrm-dagisel/src/x86_addr.rs` |
@@ -280,7 +280,7 @@ One list of the `SD` numbers, so no two groups take one. Add a row in the PR tha
 | SD102 | sdag-a | an `invoke` has no `EH_LABEL`s and a `landingpad` builds nothing (QB's pad is entered by the runtime) | `selectiondag.rs` |
 | SD105 | sdag-a | `visitFunnelShift` ports the constant-amount folds and the funnel of consecutive loads; the identity fold, variable-amount range folds and rotate fold are not ported | `selectiondag/combine_funnel.rs` |
 | SD103 | sdag-a | `ExpandIntRes_MULFIX` takes its pieces from `forceExpandMultiply`, never `expandMUL_LOHI` | `selectiondag/legalize_types.rs` |
-| SD104 | sdag-a | an unsigned `ExpandIntRes_MULFIXSAT` scale above a half shifts `HH`, where the pin shifts `HL` (upstream fixed it) | `selectiondag/legalize_types.rs` |
+| SD104 | sdag-a | an unsigned `ExpandIntRes_MULFIXSAT` scale above a half shifts `HH`, where the pin shifts `HL` (upstream fixed it) (a pin bug, no cost; comment only) | `selectiondag/legalize_types.rs` |
 | SD107 | sdag-a | `lowerFaddFsub` never forms a horizontal add (SSE3 `haddps` is not described); scalar `FADD`/`FSUB` stay as they are | `selectiondag/x86_lowering.rs` |
 | SD108 | sdag-a | `FAND`/`FOR`/`FXOR` of a scalar float against its pool mask select `andps`/`orps`/`xorps` directly (no `SCALAR_TO_VECTOR` node); `double` takes the `ps` rows `x86.instr` has | `crates/backend/llrm-dagisel/src/x86_fplogic.rs` |
 | SD106 | sdag-a | `expandDIVREMByConstant` ports the unsigned forms; the sign-extended `MUL` shortcut of `expandMUL_LOHI` and the UDIVREM-decomposition of a missing UREM libcall are not ported | `selectiondag/expand_divrem_const.rs` |
@@ -289,7 +289,7 @@ One list of the `SD` numbers, so no two groups take one. Add a row in the PR tha
 | SD302 | sdag-c | the i8 DIVREM remainder is `shr ax, 8` then `movzx` of the byte, not `movzx` of AH (the LIR has no AH) | `crates/backend/llrm-dagisel/src/x86_divrem.rs` |
 | SD303 | sdag-c | MUL_LOHI skips `orderRegForMul` (no live-in physical registers in the DAG) and handles i32 only | `crates/backend/llrm-dagisel/src/x86_mul.rs` |
 | SD304 | sdag-c | `isKnownNeverZero` is the known-bits part only (a known set bit); the cttz `cmov` stays for values the pin proves non-zero by other means | `selectiondag/x86_lowering.rs` |
-| SD307 | sdag-c | the m16 action table is the 32-bit one kept to the old selector's coverage, not derived from the pin (the pin has no 16-bit model); `tests/m16_coverage.rs` lists the functions that must stay selectable | `crates/codegen/llrm-sdag/src/actions.rs` |
+| SD307 | sdag-c | the m16 action table is the 32-bit one kept to the old selector's coverage, not derived from the pin (the pin has no 16-bit model); `tests/m16_coverage.rs` lists the functions that must stay selectable (structural, no cost; comment only) | `crates/codegen/llrm-sdag/src/actions.rs` |
 | SD308 | sdag-c | the second half of a split access through a far pointer moves the offset word only (no carry into the selector); a huge pointer crossing a segment would wrap | `selectiondag/legalize_types.rs` |
 | SD321 | sdag-c | `MatchRotate` matches constant shift amounts only: no `extractShiftForRotate`, disguised rotate, variable amounts (`MatchRotatePosNeg`/`MatchFunnelPosNeg`) or truncated rotate | `selectiondag/match_rotate.rs` |
 | SD332 | sdag-c | w15: on the x87 a plain one-use load of an `i16` or `i32` that is converted with `sitofp` is `fild`ed from its own address (`lower_int_to_fp`); the pin stores the integer to a stack slot and `fild`s it, folding the load only for `i64` (combineSIntToFP). Exit: the pin gains it; re-check at each pin bump |

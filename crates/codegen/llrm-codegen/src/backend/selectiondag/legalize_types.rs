@@ -24,10 +24,10 @@
 //! operand, so two far accesses unordered by the chain could interleave their
 //! `ES` writes. Exit: a glued far-access node. Owner sdag-b. Review 2026-12-10.
 //!
-//! DEVIATE SD33: no `NodeUpdateListener`:
+//! SD33 (structural, no cost): the pin's `NodeUpdateListener` watches the DAG
+//! mutate in place. Our arena DAG deletes no node, so
 //! [`SelectionDAG::replace_all_uses_with`] returns what it did to each user
-//! ([`Rauw`]). Nodes replaced stay in the arena with no users (no
-//! `RemoveDeadNodes`). Exit: none. Owner sdag-b. Review 2026-11-13.
+//! ([`Rauw`]) and replaced nodes stay in the arena with no users.
 //!
 //! # See also
 //! LLVM's `DAGTypeLegalizer::run`
@@ -3349,10 +3349,9 @@ impl<'a> TypeLegalizer<'a> {
     /// is one): the same value, more instructions. Exit: translate
     /// `expandMUL_LOHI`. Owner sdag-a. Review 2026-11-27.
     ///
-    /// DEVIATE SD104: an unsigned scale above a half shifts `HH`, where the
-    /// pin shifts `HL` (its own comment says `HH`; upstream main fixed it):
-    /// bits `64 + scale` and up of the product lie in `HH`. Exit: the next
-    /// pin bump. Owner sdag-a. Review 2026-11-27.
+    /// SD104 (a pin bug, no cost): an unsigned scale above a half shifts
+    /// `HH`, where the pin shifts `HL` (its comment says `HH`; upstream main
+    /// fixed it): bits `64 + scale` and up of the product lie in `HH`.
     fn expand_mulfix(
         &mut self,
         value: SDValue,
