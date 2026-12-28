@@ -267,7 +267,6 @@ pub fn sections(
         let spans = if image.is_empty() { Vec::new() } else { vec![[0, image.len()]] };
         Section {
             title: Default::default(),
-            retain: false,
             name: name.to_owned(),
             role: Role::Debug(if name == SYMBOLS {
                 DebugSection::CodeViewSymbols
@@ -331,7 +330,6 @@ mod tests {
     ) -> Described {
         let text = Section {
             title: Default::default(),
-            retain: false,
             name: "_TEXT".into(),
             role: Role::Text,
             near: true,
@@ -379,6 +377,7 @@ mod tests {
                     size: 0,
                     group: None,
                     visibility: Default::default(),
+                    retain: false,
                 }],
                 omf_groups: Vec::new(),
                 omf_comdat: Vec::new(),

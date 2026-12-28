@@ -2,7 +2,10 @@
 //! is, as clang's `-ffunction-sections -fdata-sections` objects are.
 
 use llrm_elf::{Machine, Relocation, write};
-use llrm_object::{FixupKind, FixupKindInfo, Object, Reloc, Role, Section, Title, Unsupported, assembler::AsmBackend};
+use llrm_object::{
+    Binding, Definition, FixupKind, FixupKindInfo, Object, Reloc, Role, Section, Symbol, Title, Unsupported,
+    assembler::AsmBackend,
+};
 
 struct Plain;
 
@@ -48,7 +51,6 @@ fn section(
     Section {
         name: name.into(),
         title: owner.map_or(Title::Role, |one| Title::Definition(one.to_owned())),
-        retain: false,
         role,
         near: true,
         align: 1,
@@ -130,8 +132,17 @@ fn more_sections_than_a_symbol_can_name_are_refused() {
 #[test]
 fn a_kept_section_has_the_retain_flag_in_a_gnu_file() {
     let osabi = |retain| {
-        let kept = Section { retain, ..section("TEXT", Some("f"), Role::Text) };
-        let written = write::<Plain>(&object(vec![kept, section("TEXT", None, Role::Text)])).unwrap();
+        let mut made = object(vec![section("TEXT", Some("f"), Role::Text), section("TEXT", None, Role::Text)]);
+        made.symbols.push(Symbol {
+            name: "f".into(),
+            binding: Binding::Public,
+            definition: Definition::Defined { section: 0, offset: 0 },
+            size: 3,
+            group: None,
+            visibility: Default::default(),
+            retain,
+        });
+        let written = write::<Plain>(&made).unwrap();
         let flags = |name: &str| headers(&written).into_iter().find(|one| one.0 == name).expect("the section").1;
         (written[7], flags(".text.f"), flags(".text"))
     };

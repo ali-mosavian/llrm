@@ -123,7 +123,6 @@ pub fn expanded(
     let encoded = encode(object, info, machine)?;
     let section = |name: &str, one: Section| llrm_object::Section {
         title: Default::default(),
-        retain: false,
         name: name.to_owned(),
         role: llrm_object::Role::Debug(if name == ".debug$S" {
             llrm_object::DebugSection::CodeViewSymbols

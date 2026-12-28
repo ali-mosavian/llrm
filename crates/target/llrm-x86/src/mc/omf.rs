@@ -47,7 +47,6 @@ mod tests {
             bits: 32,
             sections: vec![Section {
                 title: Default::default(),
-                retain: false,
                 name: "_TEXT".into(),
                 role: Role::Text,
                 near: true,
@@ -63,6 +62,7 @@ mod tests {
                 size: 0,
                 group: None,
                 visibility: Default::default(),
+                retain: false,
             }],
             omf_groups: Vec::new(),
             omf_comdat: Vec::new(),

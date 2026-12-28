@@ -697,7 +697,6 @@ mod tests {
     ) -> Described {
         let text = Section {
             title: Default::default(),
-            retain: false,
             name: "T_TEXT".into(),
             role: llrm_object::Role::Text,
             near: true,
@@ -708,7 +707,6 @@ mod tests {
         };
         let data = Section {
             title: Default::default(),
-            retain: false,
             name: "_DATA".into(),
             role: llrm_object::Role::Data,
             near: true,
@@ -724,6 +722,7 @@ mod tests {
             size: 0,
             group: None,
             visibility: Default::default(),
+            retain: false,
         };
         let procedure = types.len();
         let mut types = types;

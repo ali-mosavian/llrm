@@ -390,6 +390,15 @@ pub fn write<M: Machine>(object: &Object) -> Result<Vec<u8>, Unsupported> {
     }
 
     // The file: header, section contents, then the section header table.
+    // The sections that hold a symbol the linker must keep.
+    let retained: std::collections::BTreeSet<usize> = object
+        .symbols
+        .iter()
+        .filter_map(|one| match one.definition {
+            Definition::Defined { section, .. } => one.retain.then_some(section),
+            Definition::Undefined => None,
+        })
+        .collect();
     let header_size = if M::WIDE { 64 } else { 52 };
     let word = if M::WIDE { 8 } else { 4 };
     let mut out = vec![0u8; header_size];
@@ -397,7 +406,7 @@ pub fn write<M: Machine>(object: &Object) -> Result<Vec<u8>, Unsupported> {
         vec![Header { name: 0, kind: 0, flags: 0, offset: 0, size: 0, link: 0, info: 0, align: 0, entry: 0 }];
     for (index, section) in object.sections.iter().enumerate() {
         let (_, kind, flags) = spelled[index];
-        let flags = if section.retain { flags | SHF_GNU_RETAIN } else { flags };
+        let flags = if retained.contains(&index) { flags | SHF_GNU_RETAIN } else { flags };
         let kind = if section.title == Title::Program { named_type(&section.name, kind) } else { kind };
         // Only a role's section has the floor: it would pad each definition's,
         // and part the objects' pieces of an array the program collects in one
@@ -521,7 +530,7 @@ pub fn write<M: Machine>(object: &Object) -> Result<Vec<u8>, Unsupported> {
         if M::BIG_ENDIAN { 2 } else { 1 },
         1,
         // A flag of the GNU range is one only in a GNU file (`markGnuAbi`).
-        if object.sections.iter().any(|one| one.retain) { ELFOSABI_GNU } else { 0 },
+        if retained.is_empty() { 0 } else { ELFOSABI_GNU },
         0,
         0,
         0,
