@@ -2791,3 +2791,16 @@ fn a_stack_slot_report_runs_its_whole_function_analysis_once_however_many_slots_
     assert!(refusals > reports, "the fixture refuses {refusals} slots in {reports} reports");
     assert!(analyses <= reports, "{analyses} analyses for {reports} reports");
 }
+
+/// An allocation priced with its slots framed, pushed and peeked had the slots
+/// analysed anew for each: crc16 -O2 made 156 reports for 49 allocations, and
+/// overflow_builtins -O2 spent a tenth of its compile there.
+#[test]
+fn the_ways_to_hold_an_allocations_slots_share_one_report() {
+    llrm_z80::compile::take_slot_analyses();
+    llrm_z80::compile::take_allocations();
+    text(include_str!("kernels/ir/crc16.ll"), "crc16", 0, &Request::new(Level::O2)).expect("compiles");
+    let ((reports, _), allocations) = (llrm_z80::compile::take_slot_analyses(), llrm_z80::compile::take_allocations());
+    assert!(reports > 0, "premise: crc16 has slots");
+    assert!(reports < 2 * allocations, "{reports} reports for {allocations} allocations");
+}

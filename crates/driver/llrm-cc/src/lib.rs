@@ -122,6 +122,11 @@ pub struct Target {
     /// Why the backend takes no pass switch; required where `llc_passes` is
     /// false.
     pub llc_passes_reason: Option<String>,
+    /// Whether the backend takes `-f[no-]function-sections` and
+    /// `-f[no-]data-sections`. Where it does not, the driver leaves them out
+    /// and says so: the program is the same, with what nothing uses kept.
+    #[serde(default)]
+    pub llc_sections: bool,
     /// Whether the backend takes `-mcmodel=` (the pin's `llc -code-model`) and
     /// clang does not: the driver gives the flag to the backend alone.
     #[serde(default)]
@@ -596,8 +601,6 @@ const LLC_FLAGS: &[&str] = &[
     "-ffloat-store",
     "-fverify-ir",
     "-fno-float-store",
-    "-ffunction-sections",
-    "-fno-function-sections",
     "-fwhole-program",
     "-fno-whole-program",
 ];
@@ -803,7 +806,10 @@ pub fn parse(argv: &[String]) -> Result<(Option<String>, Job), String> {
                 build.clang.push(flag.to_owned());
             }
             build.llc.push(flag.to_owned());
-        } else if LLC_FLAGS.contains(&flag) || LLC_PREFIXES.iter().any(|one| flag.starts_with(one)) {
+        } else if LLC_FLAGS.contains(&flag)
+            || is_section_switch(flag)
+            || LLC_PREFIXES.iter().any(|one| flag.starts_with(one))
+        {
             build.llc.push(flag.to_owned());
         } else if flag == "--dump" {
             // llrm-cc's switch: each backend stage written to the directory.
@@ -1012,15 +1018,18 @@ fn is_pass_switch(flag: &str) -> bool {
         || flag.starts_with("-fexcess-precision=")
 }
 
+fn is_section_switch(flag: &str) -> bool {
+    llrm_object::own::OwnSections::default().take(flag)
+}
+
 /// The build's switches that the target's backend does not take.
-pub fn dropped_pass_switches<'a>(
+pub fn dropped_switches<'a>(
     target: &Target,
     build: &'a Build,
 ) -> Vec<&'a str> {
-    if target.llc_passes {
-        return vec![];
-    }
-    build.llc.iter().map(String::as_str).filter(|flag| is_pass_switch(flag)).collect()
+    let dropped =
+        |flag: &&str| (!target.llc_passes && is_pass_switch(flag)) || (!target.llc_sections && is_section_switch(flag));
+    build.llc.iter().map(String::as_str).filter(dropped).collect()
 }
 
 /// What the last of clang's `-f[no-]pic`/`-f[no-]pie` family chose: whether
@@ -1049,7 +1058,7 @@ pub fn llc_args(
         args.push(format!("-O{}", build.level));
     }
     args.extend(target.llc.iter().cloned());
-    let dropped = dropped_pass_switches(target, build);
+    let dropped = dropped_switches(target, build);
     args.extend(build.llc.iter().filter(|flag| !dropped.contains(&flag.as_str())).cloned());
     args.extend(default_mark(target, build).map(|(_, told)| told.to_owned()));
     if unrolls_at_o1(target, build) {
@@ -1103,6 +1112,13 @@ fn unset(word: &str) -> String {
     format!("llrm-cc: the target needs the environment variable {name}")
 }
 
+/// Whether the linker is asked to drop what nothing refers to: the last
+/// `--[no-]gc-sections` of the `-Wl,` flags.
+fn drops_unused(flags: &[String]) -> bool {
+    let words = flags.iter().filter_map(|flag| flag.strip_prefix("-Wl,")).flat_map(|words| words.split(','));
+    words.filter(|word| matches!(*word, "--gc-sections" | "--no-gc-sections")).last() == Some("--gc-sections")
+}
+
 /// The link command: the recipe with its placeholders expanded.
 pub fn link_command(
     target: &Target,
@@ -1115,6 +1131,7 @@ pub fn link_command(
         match word.as_str() {
             "{objects}" => command.extend(objects.iter().cloned()),
             "{flags}" => command.extend(flags.iter().cloned()),
+            "{gc_sections}" => command.extend(drops_unused(flags).then(|| "--gc-sections".to_owned())),
             "{output}" => command.push(output.to_owned()),
             other if other.contains("{root}") => command.push(with_root(other)),
             other => command.push(other.to_owned()),
@@ -1506,7 +1523,7 @@ fn build(
                 // A switch clang got as well is taken there.
                 let taken = clang_flags(target, build);
                 for flag in
-                    dropped_pass_switches(target, build).into_iter().filter(|flag| !taken.iter().any(|one| one == flag))
+                    dropped_switches(target, build).into_iter().filter(|flag| !taken.iter().any(|one| one == flag))
                 {
                     eprintln!("llrm-cc: warning: {flag} is not a switch of this target's backend: ignored");
                 }

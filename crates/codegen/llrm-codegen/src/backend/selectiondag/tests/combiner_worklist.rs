@@ -1,5 +1,3 @@
-use std::time::{Duration, Instant};
-
 use super::super::dag_combiner::{CombineLevel, DagCombiner, NoCombines};
 use super::*;
 
@@ -11,16 +9,19 @@ use super::*;
 fn a_dag_with_shared_operands_is_combined_once_per_node() {
     // node k = add (node k+1), (node k+2): the operands are the newer nodes
     // (what a replacement makes), so a visit finds them already visited.
-    const N: usize = 40;
-    let mut dag = dag();
-    let placeholders: Vec<SDValue> = (0..N + 3).map(|j| dag.get_register(EVT::I32, 100 + j as u32)).collect();
-    let nodes: Vec<SDValue> =
-        (0..N).map(|k| dag.get_node(ISD::Add, EVT::I32, &[placeholders[k + 1], placeholders[k + 2]])).collect();
-    for j in 1..N {
-        dag.replace_all_uses_with(placeholders[j], nodes[j]);
-    }
-    dag.set_root(nodes[0]);
-    let start = Instant::now();
-    DagCombiner::new(&mut dag, &mut NoCombines, CombineLevel::BeforeLegalizeTypes).run();
-    assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+    let combined = |count: usize| {
+        let mut dag = dag();
+        let placeholders: Vec<SDValue> = (0..count + 3).map(|j| dag.get_register(EVT::I32, 100 + j as u32)).collect();
+        let nodes: Vec<SDValue> =
+            (0..count).map(|k| dag.get_node(ISD::Add, EVT::I32, &[placeholders[k + 1], placeholders[k + 2]])).collect();
+        for j in 1..count {
+            dag.replace_all_uses_with(placeholders[j], nodes[j]);
+        }
+        dag.set_root(nodes[0]);
+        let run = || DagCombiner::new(&mut dag, &mut NoCombines, CombineLevel::BeforeLegalizeTypes).run();
+        llrm_support::debug::work_of(run).1
+    };
+    let (small, large) = (combined(12), combined(24));
+    // 3 times as it is, 350 where each path is walked.
+    assert!(large < 10 * small, "{small} instructions for 12 nodes, {large} for 24");
 }

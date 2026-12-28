@@ -1971,6 +1971,50 @@ fn test_a_parameter_the_entry_copies_out_of_its_delivery_keeps_its_split() {
     assert_eq!(result, JoinResult::Rejected, "the parameter's split was joined back into the entry's value");
 }
 
+/// DEVIATE SPLIT-PARAMS keeps only an argument's own copy apart. A loop's
+/// carrier starts as the argument and is defined again by the back edge; the
+/// header's copy of it was taken for a split of the argument and kept, so the
+/// sum of `recsum` copied its accumulator every trip (i486 -O1: 15 instructions
+/// a trip against the pin's 14).
+#[test]
+fn test_a_copy_of_a_loop_carrier_that_started_as_a_parameter_is_joined() {
+    use std::collections::BTreeSet;
+
+    let mut delivery = Insn::new(0, None, None, vec![58], vec![]);
+    delivery.delivers = vec![(Held { value: 58, width: 4, offset: 0 }, RegId::EAX)];
+    let header = copy(46, 1);
+    let was = body(&[
+        (&[Arc::new(delivery), copy(1, 58)], &[1]),
+        (&[Arc::clone(&header), read(46), constant_named(9, "CONST_I32"), copy(1, 9)], &[1, 2]),
+        (&[read(1)], &[]),
+    ]);
+    let palette: BTreeSet<RegId> = [RegId::EAX, RegId::EBX].into_iter().collect();
+    let env = TargetEnv {
+        palettes: IndexMap::from_iter([1, 9, 46, 58].map(|value| (value, std::rc::Rc::new(palette.clone())))).into(),
+        pins: IndexMap::from_iter([(58, RegId::EAX)]),
+        size: false,
+        keep_pinned: true,
+        aliases: Default::default(),
+        should_join: None,
+        freq: Vec::new(),
+        remat: None,
+        remat_wins: None,
+        joins_global_copies: true,
+        pinned_copies: PinnedCopies::Left,
+        keeps_split_params: true,
+        joins_lanes: false,
+        joins_loop_carried_first: false,
+        regs: None,
+        kind_of: None,
+        kinds: Default::default(),
+        check_kinds: false,
+        free_when_unnarrowed: false,
+    };
+    let mut lis = LiveIntervals::new(&was);
+    let result = join_copy(&mut lis, &env, &mut State::new(), &mut Default::default(), header.id());
+    assert_ne!(result, JoinResult::Rejected, "the loop carrier's copy was kept apart as a parameter");
+}
+
 /// `isLocalCopy` and `applyTerminalRule` pass over a copy with a physical end
 /// (RegisterCoalescer.cpp, `SrcReg.isPhysical() || DstReg.isPhysical()`): a
 /// value kept pinned (`FixedCopies`' register) is one. Ours listed the copy
@@ -2077,4 +2121,42 @@ fn test_the_local_copies_are_not_looked_through_for_each_block() {
     let (small, large) = (looked_at(16, counter), looked_at(32, counter));
     assert!(small > 0, "premise: a list is looked through");
     assert!(large <= 2 * small, "{small} slots looked at for 16 blocks, {large} for 32");
+}
+
+/// `computeAssignment` looked up the instruction of every value of both sides
+/// to ask whether it is an `implicit_def`, which matters only to a value that
+/// overlaps one of the other side: 3.5% of the compile of fixed_point -O2 on
+/// the z80.
+#[test]
+fn test_a_value_that_overlaps_none_is_not_asked_whether_it_is_an_implicit_def() {
+    let asked = |values: usize| {
+        let c = copy(2, 1);
+        let mut insns: Vec<_> = (0..values).flat_map(|_| [load(1), read(1)]).collect();
+        insns.extend([load(1), Arc::clone(&c), read(2)]);
+        let mut lis = LiveIntervals::new(&body(&[(&insns, &[])]));
+        assert_eq!(lis.interval(1).valnos.len(), values + 1, "premise: a value a def");
+        lis.interval(2);
+        let counter = &crate::processimpdefs::ASKED;
+        counter.with(|asked| asked.set(0));
+        let result = join_copy(&mut lis, &AnyClass, &mut State::new(), &mut Default::default(), c.id());
+        assert_eq!(result, JoinResult::Joined);
+        counter.with(std::cell::Cell::get)
+    };
+    assert_eq!(asked(9), asked(1));
+}
+
+/// A join copied both live ranges before it knew whether the values can share a
+/// register, and dropped the copies where they cannot.
+#[test]
+fn test_mapping_the_values_of_a_join_copies_no_live_range() {
+    use std::rc::Rc;
+    let c = copy(2, 1);
+    let insns = [load(1), Arc::clone(&c), read(2), load(2), read(1), read(2)];
+    let mut lis = LiveIntervals::new(&body(&[(&insns, &[])]));
+    let (src, dst) = (lis.interval_rc(1), lis.interval_rc(2));
+    let cp = super::CoalescerPair::set_registers(&c, &AnyClass).expect("a copy");
+    let mut vals = super::joinvals::JoinVals::new(&mut lis, &cp, Rc::clone(&dst), Rc::clone(&src));
+    assert!(!vals.map_values(0) || !vals.map_values(1), "premise: v2's second value overlaps v1");
+    // one is the table's, one this test's, one the side's
+    assert_eq!((Rc::strong_count(&src), Rc::strong_count(&dst)), (3, 3));
 }
