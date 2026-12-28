@@ -46,13 +46,10 @@
 //! which adds no memory operation: the module analyses frozen at the end of the
 //! pipeline stand past it.
 //!
-//! The pin has no mid-end switch pass: `SelectionDAGBuilder::visitSwitch`
-//! lowers at isel. x86 (16, 32, 64), arm64, wasm, z80 and m68k skip this pass
-//! and let isel do it (`lower_switches` is off for them, and wherever the
-//! selector is the DAG one).
-//!
-//! DEVIATE LP-6 (owner 6502, exit 2027-01-31, when 6502 selects by DAG): 6502
-//! and `--isel=old` still lower switches here, before selection, as MIR.
+//! DEVIATE LP-6 (no mid-end pin pass: SelectionDAGBuilder lowers a switch at
+//! isel (`visitSwitch`), here MIR is lowered before selection (CG1); exit: isel
+//! lowers switches and this is deleted; owner w10-instcombine; review
+//! 2026-11-20).
 //!
 //! # Example
 //! Before:
