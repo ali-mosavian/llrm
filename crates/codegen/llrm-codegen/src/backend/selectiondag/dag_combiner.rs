@@ -21,14 +21,14 @@
 //! arena keeps replaced nodes, `run` reads [`Rauw`] events and the node count
 //! to find what changed. Exit: none. Owner sdag-b. Review 2026-11-13.
 //!
-//! DEVIATE SD202: no `computeKnownBits`/`MaskedValueIsZero` (SD12): a fold that
-//! asks for known bits sees only constants. Exit: a known-bits port. Owner
-//! sdag-b. Review 2026-11-13.
+//! DEVIATE SD202 (owner translate, exit 2027-01-31): `computeKnownBits`
+//! ([`super::known_bits`]) knows a subset of the pin's opcode list; a fold
+//! that asks about another node sees it as unknown.
 //!
-//! DEVIATE SD205: `visitSIGN_EXTEND`/`ZERO_EXTEND`/`ANY_EXTEND` fold a
-//! simple, non-extending load, before and after operations are legal (legal
-//! extending load only, as the pin), with the table given by `with_tli` (no
-//! table: only a load nothing else reads). Owner sdag-b. Review 2026-11-24.
+//! `visitSIGN_EXTEND`, `ZERO_EXTEND` and `ANY_EXTEND` fold a simple load
+//! before and after operations are legal, to a legal extending load only, as
+//! the pin does. A combiner built without a target table (tests only) folds
+//! just a load nothing else reads.
 //!
 //! # See also
 //! LLVM's `DAGCombiner::Run`

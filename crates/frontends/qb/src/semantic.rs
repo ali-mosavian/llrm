@@ -7,6 +7,7 @@ mod absolute;
 mod allocation;
 mod assignment;
 mod bounds;
+mod cfg;
 mod debug;
 mod exclusive;
 mod format_spec;
