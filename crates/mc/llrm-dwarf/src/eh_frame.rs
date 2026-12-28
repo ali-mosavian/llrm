@@ -122,7 +122,6 @@ pub fn expanded_as(
     let mut sections = object.sections.clone();
     sections.push(Section {
         title: Default::default(),
-        retain: false,
         name: name.to_owned(),
         role: Role::Unwind,
         near: true,

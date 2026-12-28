@@ -77,7 +77,7 @@ use std::rc::Rc;
 use llrm_lir::registers::{RegId, Regs};
 use llrm_mir::facts::Fact;
 use llrm_mir::{GlobalId, GlobalKind, Linkage, Module};
-use llrm_object::Role;
+use llrm_object::named::Contents;
 use llrm_support::debug::timed;
 
 use crate::abi::runtime::Contract;
@@ -435,7 +435,7 @@ pub fn assembled_by(
     let flat_elf = elf && arch.object().code_model().flat();
     let mut aligned_tables: Vec<codetables::Table> = Vec::new();
     let mut sectioned: IndexMap<String, Vec<masm::Datum>> = IndexMap::default();
-    let mut named: std::collections::BTreeMap<String, Role> = Default::default();
+    let mut named: std::collections::BTreeMap<String, Contents> = Default::default();
     let mut huge_objects: Vec<(String, Vec<masm::Datum>)> = Vec::new();
     let mut data_publics = Vec::new();
     let mut weak: BTreeSet<String> = BTreeSet::new();
@@ -556,14 +556,8 @@ pub fn assembled_by(
                 } else if let Some(section) = module.sections.get(name) {
                     // `#pragma data_seg`: a segment of the program's own
                     // naming.
-                    if flat_elf {
-                        let role = llrm_object::named::role(section, variable.constant, zeros(&datums));
-                        // One that holds both kinds is writable.
-                        let kept = named.entry(section.clone()).or_insert(role);
-                        if *kept != role {
-                            *kept = Role::Data;
-                        }
-                    }
+                    let one = Contents { constant: variable.constant, zero: zeros(&datums) };
+                    named.entry(section.clone()).and_modify(|all| *all = all.with(one)).or_insert(one);
                     sectioned.entry(section.clone()).or_default().extend(datums);
                 } else if matches!(global.address_space, FAR_SPACE | HUGE_SPACE)
                     && masm::data_size(&datums, 0) >= segment_bytes

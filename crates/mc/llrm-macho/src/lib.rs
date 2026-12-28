@@ -17,8 +17,11 @@
 //! (`N_WEAK_DEF`) replaces only itself, and each reference between two symbols
 //! is a relocation.
 
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
+
 use llrm_object::{
-    Binding, Definition, Object, Reloc, Role, Section, Target, Unsupported, Visibility, assembler::AsmBackend,
+    Binding, Definition, Object, Reloc, Role, Section, Target, Title, Unsupported, Visibility, assembler::AsmBackend,
 };
 
 const MH_MAGIC_64: u32 = 0xFEED_FACF;
@@ -29,6 +32,7 @@ const LC_DYSYMTAB: u32 = 0xB;
 const LC_SEGMENT_64: u32 = 0x19;
 pub const LC_BUILD_VERSION: u32 = 0x32;
 pub const PLATFORM_MACOS: u32 = 1;
+const SECTION_TYPE: u32 = 0xFF;
 const S_ZEROFILL: u32 = 1;
 const S_COALESCED: u32 = 0xB;
 const S_ATTR_NO_TOC: u32 = 0x4000_0000;
@@ -41,6 +45,7 @@ const S_ATTR_DEBUG: u32 = 0x0200_0000;
 pub const N_EXT: u8 = 1;
 pub const N_PEXT: u8 = 0x10;
 pub const N_WEAK_DEF: u16 = 0x80;
+pub const N_NO_DEAD_STRIP: u16 = 0x20;
 const N_SECT: u8 = 0xE;
 /// `ARM64_RELOC_ADDEND`, the one entry Mach-O has for an addend a field cannot
 /// hold.
@@ -92,7 +97,165 @@ fn debug_name(name: &str) -> Result<&'static str, Unsupported> {
     })
 }
 
-/// The segment, section and type-and-attributes words of `section`.
+/// The types a section specifier may name, by number
+/// (`SectionTypeDescriptors`); `symbol_stubs`, 8, needs a stub size no global
+/// has.
+const TYPES: [(&str, u32); 18] = [
+    ("regular", 0x00),
+    ("zerofill", 0x01),
+    ("cstring_literals", 0x02),
+    ("4byte_literals", 0x03),
+    ("8byte_literals", 0x04),
+    ("literal_pointers", 0x05),
+    ("non_lazy_symbol_pointers", 0x06),
+    ("lazy_symbol_pointers", 0x07),
+    ("mod_init_funcs", 0x09),
+    ("mod_term_funcs", 0x0A),
+    ("coalesced", 0x0B),
+    ("interposing", 0x0D),
+    ("16byte_literals", 0x0E),
+    ("thread_local_regular", 0x11),
+    ("thread_local_zerofill", 0x12),
+    ("thread_local_variables", 0x13),
+    ("thread_local_variable_pointers", 0x14),
+    ("thread_local_init_function_pointers", 0x15),
+];
+
+/// The attributes a section specifier may name (`SectionAttrDescriptors`).
+const ATTRIBUTES: [(&str, u32); 8] = [
+    ("pure_instructions", S_ATTR_PURE_INSTRUCTIONS),
+    ("no_toc", S_ATTR_NO_TOC),
+    ("strip_static_syms", S_ATTR_STRIP_STATIC_SYMS),
+    ("no_dead_strip", 0x1000_0000),
+    ("live_support", S_ATTR_LIVE_SUPPORT),
+    ("self_modifying_code", 0x0400_0000),
+    ("debug", S_ATTR_DEBUG),
+    ("none", 0),
+];
+
+/// The sections LLVM has before the program names one, where their type is not
+/// `regular` (`initMachOMCObjectFileInfo`).
+const PRESET: [(&str, &str, u32); 14] = [
+    ("__TEXT", "__text", S_ATTR_PURE_INSTRUCTIONS),
+    ("__TEXT", "__cstring", 0x02),
+    ("__TEXT", "__literal4", 0x03),
+    ("__TEXT", "__literal8", 0x04),
+    ("__TEXT", "__literal16", 0x0E),
+    ("__DATA", "__bss", S_ZEROFILL),
+    ("__DATA", "__common", S_ZEROFILL),
+    ("__DATA", "__la_symbol_ptr", 0x07),
+    ("__DATA", "__nl_symbol_ptr", 0x06),
+    ("__DATA", "__thread_data", 0x11),
+    ("__DATA", "__thread_bss", 0x12),
+    ("__DATA", "__thread_vars", 0x13),
+    ("__DATA", "__thread_ptr", 0x14),
+    ("__DATA", "__thread_init", 0x15),
+];
+
+/// The segment, the section and, where it states a type, the flags of the
+/// specifier `SEGMENT,SECTION[,TYPE[,ATTRIBUTE+...]]`
+/// (`MCSectionMachO::ParseSectionSpecifier`).
+fn specified(text: &str) -> Result<(&str, &str, Option<u32>), Unsupported> {
+    let bad = |why: &str| unsupported(format!("the section specifier `{text}` {why}"));
+    let mut parts = text.split(',').map(str::trim);
+    let (segment, section) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+    if section.is_empty() {
+        return Err(bad("needs a segment and a section separated by a comma"));
+    }
+    if segment.len() > 16 || section.len() > 16 {
+        return Err(bad("names a segment or a section of more than 16 characters"));
+    }
+    let value = |table: &[(&str, u32)], name: &str| table.iter().find(|one| one.0 == name).map(|one| one.1);
+    let Some(kind) = parts.next().filter(|kind| !kind.is_empty()) else { return Ok((segment, section, None)) };
+    let mut flags = value(&TYPES, kind).ok_or_else(|| bad("has a type no global can be in"))?;
+    for one in parts.next().unwrap_or_default().split('+').map(str::trim).filter(|one| !one.is_empty()) {
+        flags |= value(&ATTRIBUTES, one).ok_or_else(|| bad("has an attribute that is none"))?;
+    }
+    if parts.next().is_some() {
+        return Err(bad("has a stub size and is not of stubs"));
+    }
+    Ok((segment, section, Some(flags)))
+}
+
+/// `object` with its sections of one segment and name joined, as the pin has
+/// one section for each pair (`getMachOSection`), and the spelling of each. The
+/// first to state a type sets it, and another may not differ. Only what the
+/// program names joins another: two for one role are a name lost on the way.
+fn joined(object: &Object) -> Result<(Cow<'_, Object>, Vec<(String, String, u32)>), Unsupported> {
+    let mut spelled: Vec<(String, String, u32)> = Vec::new();
+    let mut found: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+    let mut by_role = BTreeSet::new();
+    // Each section's place: the one it is in, and where it starts there.
+    let mut places: Vec<(usize, usize)> = Vec::new();
+    let mut sizes: Vec<usize> = Vec::new();
+    for section in &object.sections {
+        let (segment, name, stated) = match section.title {
+            Title::Program => specified(&section.name)?,
+            Title::Role | Title::Definition(_) => {
+                let (segment, name, flags) = spelling(section)?;
+                (segment, name, Some(flags))
+            }
+        };
+        let at = *found.entry((segment, name)).or_insert(spelled.len());
+        if at == spelled.len() {
+            let preset = PRESET.iter().find(|one| (one.0, one.1) == (segment, name)).map(|one| one.2);
+            spelled.push((segment.to_owned(), name.to_owned(), preset.or(stated).unwrap_or(0)));
+            sizes.push(0);
+        }
+        if section.title != Title::Program && !by_role.insert(at) {
+            return Err(unsupported(format!("{}: two sections would both be ({segment},{name})", section.name)));
+        }
+        // That a section has instructions is seen in it, not stated.
+        let flags = &mut spelled[at].2;
+        if stated.is_some_and(|stated| (stated ^ *flags) & !S_ATTR_SOME_INSTRUCTIONS != 0) {
+            return Err(unsupported(format!("{segment},{name}: two types or sets of attributes for one section")));
+        }
+        if section.role == Role::Text {
+            *flags |= S_ATTR_SOME_INSTRUCTIONS;
+        }
+        if *flags & SECTION_TYPE == S_ZEROFILL && section.image.iter().any(|&byte| byte != 0) {
+            return Err(unsupported(format!("{segment},{name}: contents in a section of zeros")));
+        }
+        let start = align_up(sizes[at], section.align.max(1));
+        places.push((at, start));
+        sizes[at] = start + section.image.len();
+    }
+    if spelled.len() == object.sections.len() {
+        return Ok((Cow::Borrowed(object), spelled));
+    }
+    let mut out = Object { sections: Vec::new(), ..object.clone() };
+    for (section, &(at, start)) in object.sections.iter().zip(&places) {
+        if at == out.sections.len() {
+            out.sections.push(Section { image: Vec::new(), spans: Vec::new(), relocs: Vec::new(), ..section.clone() });
+        }
+        let into = &mut out.sections[at];
+        into.align = into.align.max(section.align);
+        into.image.resize(start, 0);
+        into.image.extend(&section.image);
+        into.spans.extend(section.spans.iter().map(|[from, to]| [from + start, to + start]));
+        into.relocs.extend(section.relocs.iter().map(|one| {
+            let (target, shift) = match one.target {
+                Target::Section(home) => (Target::Section(places[home].0), places[home].1 as i64),
+                other => (other, 0),
+            };
+            Reloc { at: one.at + start, target, addend: one.addend + shift, ..one.clone() }
+        }));
+    }
+    for one in &mut out.symbols {
+        if let Definition::Defined { section, offset } = &mut one.definition {
+            let (at, start) = places[*section];
+            (*section, *offset) = (at, *offset + start);
+        }
+    }
+    for one in &mut out.frames {
+        let (at, start) = places[one.section];
+        (one.section, one.offset) = (at, one.offset + start);
+    }
+    Ok((Cow::Owned(out), spelled))
+}
+
+/// The segment, section and type-and-attributes words of `section`, by its
+/// role.
 fn spelling(section: &Section) -> Result<(&'static str, &'static str, u32), Unsupported> {
     if !section.near {
         return Err(unsupported(format!(
@@ -190,20 +353,14 @@ pub fn write<W: MachTargetWriter>(
     if !object.omf_groups.is_empty() {
         return Err(unsupported("a group of segments is OMF's"));
     }
-    let spelled: Vec<(&str, &str, u32)> = object.sections.iter().map(spelling).collect::<Result<_, _>>()?;
-    for (index, one) in spelled.iter().enumerate() {
-        if spelled[..index].iter().any(|other| other.0 == one.0 && other.1 == one.1) {
-            return Err(unsupported(format!(
-                "{}: two sections would both be ({},{})",
-                object.sections[index].name, one.0, one.1
-            )));
-        }
-    }
+    let (object, spelled) = joined(object)?;
+    let object = &*object;
+    let zeros = |section: usize| spelled[section].2 & SECTION_TYPE == S_ZEROFILL;
 
     // Sections with contents come first in the file, then the zero-fill ones,
     // which have none.
-    let mut order: Vec<usize> = (0..object.sections.len()).filter(|&one| spelled[one].2 != S_ZEROFILL).collect();
-    order.extend((0..object.sections.len()).filter(|&one| spelled[one].2 == S_ZEROFILL));
+    let mut order: Vec<usize> = (0..object.sections.len()).filter(|&one| !zeros(one)).collect();
+    order.extend((0..object.sections.len()).filter(|&one| zeros(one)));
     let ordinal =
         |section: usize| order.iter().position(|&one| one == section).expect("a section is in the order") as u32 + 1;
     let mut address = vec![0usize; object.sections.len()];
@@ -214,7 +371,7 @@ pub fn write<W: MachTargetWriter>(
         next += object.sections[one].image.len();
     }
     let vm_size = next;
-    let file_backed = order.iter().filter(|&&one| spelled[one].2 != S_ZEROFILL).count();
+    let file_backed = order.iter().filter(|&&one| !zeros(one)).count();
     let file_size =
         order.iter().take(file_backed).last().map_or(0, |&one| address[one] + object.sections[one].image.len());
 
@@ -263,7 +420,9 @@ pub fn write<W: MachTargetWriter>(
                     N_EXT
                 };
                 nlist.extend([N_SECT | external, ordinal(section) as u8]);
-                nlist.extend((if symbol.binding == Binding::Weak { N_WEAK_DEF } else { 0 }).to_le_bytes());
+                let weak = if symbol.binding == Binding::Weak { N_WEAK_DEF } else { 0 };
+                let kept = if symbol.retain { N_NO_DEAD_STRIP } else { 0 };
+                nlist.extend((weak | kept).to_le_bytes());
                 put64(&mut nlist, (address[section] + offset) as u64);
             }
             Definition::Undefined => {
@@ -412,7 +571,7 @@ pub fn write<W: MachTargetWriter>(
         put32(&mut out, field);
     }
     for &one in &order {
-        let (segment, name, flags) = spelled[one];
+        let (segment, name, flags) = &spelled[one];
         name16(&mut out, name);
         name16(&mut out, segment);
         put64(&mut out, address[one] as u64);
@@ -421,7 +580,7 @@ pub fn write<W: MachTargetWriter>(
         put32(&mut out, object.sections[one].align.max(1).next_power_of_two().trailing_zeros());
         put32(&mut out, reloc_offsets[one] as u32);
         put32(&mut out, (entries[one].len() / 8) as u32);
-        for field in [flags, 0, 0, 0] {
+        for field in [*flags, 0, 0, 0] {
             put32(&mut out, field);
         }
     }
