@@ -21,7 +21,7 @@ The pin states the stack alignment 8 and its frames keep 8; ours keep 4 (`frame:
 A static (constant-size, entry-block) alloca asking more than 4 is still clamped to 4 up to 8 and refused above (`max_alloca_align`): the realignment the pin does for fixed objects is not translated (`over_aligned_local_after_even_pushes`).
 
 ## Other targets (2026-11-09, one line each)
-- z80-sdcc, 6502: refuse, `CannotSelect(DynamicStackAlloc)`. wasm32: refuses (`Unsupported`, w15). Not part of this row.
+- z80-sdcc: compiles since 2026-12-28. 6502: refuses, `CannotSelect(DynamicStackAlloc)`. wasm32: refuses (`Unsupported`, w15). Not part of this row.
 - x86_32, arm64: compile.
 - x86_16: not tested.
 

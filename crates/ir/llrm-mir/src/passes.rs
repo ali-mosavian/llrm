@@ -1672,6 +1672,24 @@ impl PreservedAnalyses {
         self
     }
 
+    /// `PreservedAnalyses::intersect`: what two passes run one after the other
+    /// preserve, `self` the first's and already told to the manager.
+    pub fn intersect(
+        self,
+        later: Self,
+    ) -> Self {
+        match (self.all, later.all) {
+            (true, _) => later,
+            (_, true) => self,
+            _ => Self {
+                all: false,
+                cfg: self.cfg && later.cfg,
+                kept: self.kept.intersection(&later.kept).copied().collect(),
+                updated: later.updated,
+            },
+        }
+    }
+
     /// `preserveSet<CFGAnalyses>`: the pass changed no block or edge, so the
     /// analyses that read only the CFG (dominators, loops) stand.
     pub fn preserve_cfg(mut self) -> Self {
@@ -3604,16 +3622,26 @@ thread_local! {
 /// checks that every phi of the body it left has one input per edge, and notes
 /// the first pass that left one short for [`take_phi_problem`]. Passes that run
 /// others (a slot of several, the fixed-point rounds) run them through here, so
-/// the member is named and not the slot. A release build pays nothing: LLVM
-/// verifies only under `-verify-each`.
+/// the member is named and not the slot. A pass that changed the body and says
+/// it did not fails there too: what runs it would take the body for the one it
+/// was. A release build pays nothing: LLVM verifies only under `-verify-each`
+/// and `EXPENSIVE_CHECKS`.
 pub fn run_checked(
     pass: &mut dyn FunctionPass,
     unit: &mut Unit,
     analyses: &mut Analyses,
 ) -> PreservedAnalyses {
     let before = unit.function.mark();
+    let entered = cfg!(debug_assertions).then(|| crate::print::printed_digest(unit.function));
     let mut preserved = pass.run(unit, analyses);
     check_phi_arity(pass.name(), unit.function);
+    if let Some(entered) = entered.filter(|_| preserved.are_all_preserved() && unit.function.mark() != before) {
+        assert!(
+            crate::print::printed_digest(unit.function) == entered,
+            "{} changed the body and reported no change",
+            pass.name()
+        );
+    }
     // A pass that names nothing kept but left every edge as it was keeps the
     // CFG analyses: the next one does not build the loops and trees again.
     if !preserved.cfg_preserved() && crate::depends::cfg_unchanged_since(unit.context, unit.function, before) {
