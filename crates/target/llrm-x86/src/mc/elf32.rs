@@ -106,7 +106,6 @@ mod tests {
         let spans = vec![[0, image.len()]];
         Section {
             title: Default::default(),
-            retain: false,
             name: "A_TEXT".into(),
             role: Role::Text,
             near: true,
@@ -122,7 +121,15 @@ mod tests {
         binding: Binding,
         definition: Definition,
     ) -> Symbol {
-        Symbol { name: name.into(), binding, definition, size: 0, group: None, visibility: Default::default() }
+        Symbol {
+            name: name.into(),
+            binding,
+            definition,
+            size: 0,
+            group: None,
+            visibility: Default::default(),
+            retain: false,
+        }
     }
 
     fn object(
@@ -181,7 +188,6 @@ mod tests {
     fn a_local_symbol_is_its_section_and_its_offset() {
         let data = Section {
             title: Default::default(),
-            retain: false,
             name: "_DATA".into(),
             role: Role::Data,
             near: true,
@@ -206,7 +212,6 @@ mod tests {
     fn bss_is_nobits_and_an_unrelocated_section_has_no_rel() {
         let bss = Section {
             title: Default::default(),
-            retain: false,
             name: "_BSS".into(),
             role: Role::Bss,
             near: true,

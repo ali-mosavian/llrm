@@ -35,6 +35,7 @@ fn public(
         size: 0,
         group: None,
         visibility: Default::default(),
+        retain: false,
     }
 }
 
@@ -52,7 +53,6 @@ fn variable(
 fn object() -> Described {
     let text = Section {
         title: Default::default(),
-        retain: false,
         name: "_TEXT".into(),
         role: Role::Text,
         near: true,
@@ -63,7 +63,6 @@ fn object() -> Described {
     };
     let data = Section {
         title: Default::default(),
-        retain: false,
         name: "_DATA".into(),
         role: Role::Data,
         near: true,

@@ -285,8 +285,6 @@ pub enum Title {
 pub struct Section {
     pub name: String,
     pub title: Title,
-    /// The linker keeps it though nothing refers to it (`SHF_GNU_RETAIN`).
-    pub retain: bool,
     pub role: Role,
     /// Addressed within the program's one data group or flat space. A section
     /// reached by its own selector alone, paragraph aligned, is not.
@@ -328,6 +326,9 @@ pub struct Symbol {
     /// ELF `st_other`, Mach-O `N_PEXT`, wasm's visibility flag: who may bind
     /// to the name from outside the linked image.
     pub visibility: Visibility,
+    /// Defined here, and the linker keeps it though nothing refers to it
+    /// (`__attribute__((retain))`).
+    pub retain: bool,
 }
 
 /// Who may bind to a symbol from outside the image it is linked into

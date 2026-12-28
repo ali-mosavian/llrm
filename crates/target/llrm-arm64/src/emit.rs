@@ -1,6 +1,8 @@
 //! The object: the functions' machine code in one text section or one each, the
 //! globals in data sections, the symbols and the relocations between them.
 
+use std::collections::BTreeSet;
+
 use llrm_mir::datalayout::DataLayout;
 use llrm_mir::{GlobalKind, Linkage, Module};
 use llrm_object::assembler::{AsmBackend, Fragment, layout as place};
@@ -88,6 +90,8 @@ impl Fragment for Laid<'_> {
 }
 
 struct Symbols {
+    /// The names the linker must keep.
+    retained: BTreeSet<String>,
     list: Vec<Symbol>,
     index: HashMap<String, usize>,
 }
@@ -108,6 +112,7 @@ impl Symbols {
             size,
             group: None,
             visibility: Default::default(),
+            retain: self.retained.contains(name),
         };
         // A name something already refers to keeps its place: the references
         // made before the definition (a block's address read by a function
@@ -137,6 +142,7 @@ impl Symbols {
             size: 0,
             group: None,
             visibility: Default::default(),
+            retain: false,
         });
         self.list.len() - 1
     }
@@ -145,21 +151,19 @@ impl Symbols {
 fn section(
     name: &str,
     title: Title,
-    retain: bool,
     role: Role,
     align: usize,
     image: Vec<u8>,
     relocs: Vec<Reloc>,
 ) -> Section {
     let spans = if role == Role::Bss || image.is_empty() { Vec::new() } else { vec![[0, image.len()]] };
-    Section { name: name.to_owned(), title, retain, role, near: true, align, image, spans, relocs }
+    Section { name: name.to_owned(), title, role, near: true, align, image, spans, relocs }
 }
 
 /// A text section being laid out.
 struct Text<'a> {
     name: &'a str,
     title: Title,
-    retain: bool,
     /// The bytes of the functions placed so far.
     size: usize,
     image: Vec<u8>,
@@ -170,9 +174,8 @@ impl<'a> Text<'a> {
     fn new(
         name: &'a str,
         title: Title,
-        retain: bool,
     ) -> Self {
-        Text { name, title, retain, size: 0, image: Vec::new(), relocs: Vec::new() }
+        Text { name, title, size: 0, image: Vec::new(), relocs: Vec::new() }
     }
 }
 
@@ -181,7 +184,6 @@ struct Laying<'a> {
     role: Role,
     name: &'a str,
     title: Title,
-    retain: bool,
     align: usize,
     image: Vec<u8>,
     members: Vec<(usize, &'a data::Placed)>,
@@ -193,7 +195,7 @@ impl<'a> Laying<'a> {
         name: &'a str,
         title: Title,
     ) -> Self {
-        Laying { role, name, title, retain: false, align: 1, image: Vec::new(), members: Vec::new() }
+        Laying { role, name, title, align: 1, image: Vec::new(), members: Vec::new() }
     }
 
     /// `size` zeros aligned to `align`: where they start.
@@ -242,17 +244,16 @@ pub fn object(
             init_functions: false,
         });
     }
-    let mut symbols = Symbols { list: Vec::new(), index: HashMap::default() };
+    let mut symbols = Symbols { retained: BTreeSet::new(), list: Vec::new(), index: HashMap::default() };
     // Section indices: `.text`, the functions' own, then each data role that
     // has contents.
     let bytes_of = |function: &Function| function.blocks.iter().map(|block| words(block) * 4).sum::<usize>();
-    // A Mach-O section holds what the linker splits at its symbols.
-    let places = if platform == Platform::Linux {
-        llrm_codegen::backend::globals::places(module, own, &|name| data::symbol_name(platform, name))
-    } else {
-        Places::default()
-    };
-    let mut texts = vec![Text::new(".text", Title::Role, false)];
+    let places = llrm_codegen::backend::globals::places(module, own, &|name| data::symbol_name(platform, name));
+    symbols.retained.clone_from(&places.retained);
+    // A Mach-O linker splits a section at its symbols: only the program's names
+    // set a definition apart.
+    let places = if platform == Platform::Linux { places } else { Places { named: places.named, ..Places::default() } };
+    let mut texts = vec![Text::new(".text", Title::Role)];
     // The section several functions share, by its name.
     let mut shared: HashMap<&str, usize> = HashMap::from_iter([(".text", 0)]);
     // Each function's section and where it starts there.
@@ -269,7 +270,7 @@ pub fn object(
                     if place.shared() {
                         shared.insert(place.name, texts.len());
                     }
-                    texts.push(Text::new(place.name, place.title, place.retain));
+                    texts.push(Text::new(place.name, place.title));
                     texts.len() - 1
                 },
             );
@@ -348,8 +349,7 @@ pub fn object(
                     if place.shared() {
                         shared.insert(key, data_sections.len());
                     }
-                    let Place { name, title, retain } = place.clone();
-                    data_sections.push(Laying { retain, ..Laying::new(role, name, title) });
+                    data_sections.push(Laying::new(role, place.name, place.title.clone()));
                     data_sections.len() - 1
                 },
             );
@@ -499,11 +499,9 @@ pub fn object(
         .collect();
     let mut sections: Vec<Section> = texts
         .into_iter()
-        .map(|Text { name, title, retain, image, relocs, .. }| {
-            section(name, title, retain, Role::Text, 4, image, relocs)
-        })
+        .map(|Text { name, title, image, relocs, .. }| section(name, title, Role::Text, 4, image, relocs))
         .collect();
-    for Laying { role, name, title, retain, align, image, members } in data_sections {
+    for Laying { role, name, title, align, image, members } in data_sections {
         let mut relocs = Vec::new();
         for (offset, one) in &members {
             for DataReloc { at, symbol, addend } in &one.relocs {
@@ -515,7 +513,7 @@ pub fn object(
                 ));
             }
         }
-        sections.push(section(name, title, retain, role, align, image, relocs));
+        sections.push(section(name, title, role, align, image, relocs));
     }
     let _ = (GlobalKind::Variable, Linkage::External);
     Ok(Object {

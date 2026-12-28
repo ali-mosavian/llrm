@@ -16,8 +16,8 @@
 //!
 //! Each instruction of the block is tried as a root, in order. A pattern's
 //! replacement goes in when it is cheaper than what it replaces, the first
-//! pattern that qualifies wins, and the instruction before the root is not
-//! visited again. Cheaper means, in turn:
+//! pattern that qualifies wins, and the walk goes on from the replacement's
+//! first instruction. Cheaper means, in turn:
 //! - a throughput pattern inside a loop: always;
 //! - the block is optimized for size and the replacement is shorter: always;
 //! - otherwise the new root's depth plus latency is no more than the old root's
@@ -29,6 +29,13 @@
 //! and that an earlier instruction of the block defines, of that definition's
 //! depth plus the latency from the definition to the read. The slack of an
 //! instruction is the block's critical path less its depth and height.
+//!
+//! The block is held in two parts, the instructions walked and those ahead.
+//! Depths and definitions are kept for the first, the next read of a register
+//! for the second, and a replacement changes only the entries of its own
+//! instructions: the pin's `updateDepths`, which it turns to in a block of more
+//! than 500. The slack needs the whole block, so it is worked out where a
+//! replacement does not qualify without it, and again only after a change.
 //!
 //! ```text
 //!   t = mul a, b   (3)        r = madd a, b, c   (3, c read 2 cycles late)
@@ -54,6 +61,8 @@
 //!
 //! # See also
 //! `backend::combiner`, the reassociation-only version i486 uses.
+
+use rustc_hash::FxHashMap;
 
 /// A virtual register, numbered by the target.
 pub type Reg = u32;
@@ -100,25 +109,29 @@ pub enum Objective {
 
 /// The replacement a pattern makes: `genAlternativeCodeSequence`.
 #[derive(Clone, Debug)]
-pub struct Replacement {
+pub struct Replacement<I> {
     /// The new instructions, in order; the last is the new root. They go in
-    /// before the root.
-    pub inserted: Vec<Node>,
-    /// The indices, in the block, of the instructions that go.
+    /// where the root was.
+    pub inserted: Vec<I>,
+    /// The places of the instructions that go: the root and earlier ones.
     pub deleted: Vec<usize>,
 }
 
 /// The target's side of the pass.
 pub trait CombinerIsa {
+    type Inst;
     type Pattern: Copy;
 
-    /// One `Node` per instruction of the block, in order.
-    fn nodes(&self) -> Vec<Node>;
+    fn node(
+        &self,
+        inst: &Self::Inst,
+    ) -> Node;
 
-    /// `getMachineCombinerPatterns`: the patterns the instruction at `root`
-    /// starts, best first.
+    /// `getMachineCombinerPatterns`: the patterns the instruction at `root`,
+    /// the last one walked, starts, best first.
     fn patterns(
         &self,
+        walked: &Walked<Self::Inst>,
         root: usize,
     ) -> Vec<Self::Pattern>;
 
@@ -126,18 +139,10 @@ pub trait CombinerIsa {
     /// apply (an immediate that needs more than one instruction).
     fn generate(
         &mut self,
+        walked: &Walked<Self::Inst>,
         root: usize,
         pattern: Self::Pattern,
-    ) -> Option<Replacement>;
-
-    /// Make the replacement in the block: the new instructions of the last
-    /// `generate` go in before `root`, `deleted` go.
-    fn apply(
-        &mut self,
-        root: usize,
-        pattern: Self::Pattern,
-        replacement: &Replacement,
-    );
+    ) -> Option<Replacement<Self::Inst>>;
 
     /// `getCombinerObjective`.
     fn objective(
@@ -184,16 +189,6 @@ pub struct Setting {
     pub in_loop: bool,
 }
 
-/// Depth and slack of the block's instructions (`MachineTraceMetrics`).
-struct Trace {
-    depth: Vec<u32>,
-    height: Vec<u32>,
-    critical: u32,
-    /// Where each register is defined, ascending: the last definition before
-    /// an instruction by search, not by a scan back through the block.
-    places: rustc_hash::FxHashMap<Reg, Vec<usize>>,
-}
-
 /// The latency from `def`'s result to the read `used` makes:
 /// `computeOperandLatency`.
 fn operand_latency(
@@ -203,80 +198,200 @@ fn operand_latency(
     if def.transient { 0 } else { def.latency.saturating_sub(used.advance) }
 }
 
-/// The index of the last definition of `reg` before `at`.
-fn definition_before(
-    places: &rustc_hash::FxHashMap<Reg, Vec<usize>>,
+/// The places of each register's definitions, or of its reads, in the order
+/// they were met.
+type Places = FxHashMap<Reg, Vec<usize>>;
+
+fn met(
+    places: &mut Places,
+    regs: impl Iterator<Item = Reg>,
     at: usize,
-    reg: Reg,
-) -> Option<usize> {
-    let found = places.get(&reg)?;
-    found[..found.partition_point(|place| *place < at)].last().copied()
+) {
+    for reg in regs {
+        let found = places.entry(reg).or_default();
+        if found.last() != Some(&at) {
+            found.push(at);
+        }
+    }
 }
 
-impl Trace {
-    fn of(nodes: &[Node]) -> Self {
-        let mut places: rustc_hash::FxHashMap<Reg, Vec<usize>> = Default::default();
-        for (at, node) in nodes.iter().enumerate() {
-            for &reg in &node.defs {
-                let found = places.entry(reg).or_default();
-                if found.last() != Some(&at) {
-                    found.push(at);
-                }
-            }
+fn gone(
+    places: &mut Places,
+    regs: impl Iterator<Item = Reg>,
+    at: usize,
+) {
+    for reg in regs {
+        if let Some(found) = places.get_mut(&reg)
+            && let Ok(index) = found.binary_search(&at)
+        {
+            found.remove(index);
         }
-        let mut depth = vec![0u32; nodes.len()];
-        let mut users: Vec<Vec<(usize, u32)>> = vec![Vec::new(); nodes.len()];
-        for at in 0..nodes.len() {
-            for &used in &nodes[at].uses {
-                if let Some(def) = definition_before(&places, at, used.reg) {
-                    let latency = operand_latency(&nodes[def], used);
-                    depth[at] = depth[at].max(depth[def] + latency);
-                    users[def].push((at, latency));
-                }
-            }
-        }
-        let mut height = vec![0u32; nodes.len()];
-        for at in (0..nodes.len()).rev() {
-            for &(user, latency) in &users[at] {
-                height[at] = height[at].max(height[user] + latency);
-            }
-        }
-        let critical = (0..nodes.len()).map(|at| depth[at] + height[at]).max().unwrap_or(0);
-        Self { depth, height, critical, places }
     }
+}
 
-    /// `getInstrSlack`: how many cycles the instruction can be late without
-    /// lengthening the block's critical path.
-    fn slack(
+/// The instructions the walk has passed, the root last. An instruction keeps
+/// its place when one before it goes: the place is left empty.
+pub struct Walked<I> {
+    insts: Vec<Option<(I, Node)>>,
+    depth: Vec<u32>,
+    defs: Places,
+}
+
+impl<I> Walked<I> {
+    /// The instruction at `at`, which has not gone.
+    pub fn inst(
         &self,
         at: usize,
-    ) -> u32 {
-        self.critical.saturating_sub(self.depth[at] + self.height[at])
+    ) -> &I {
+        &self.entry(at).0
     }
+
+    /// The place of the last definition of `reg` before `at`.
+    pub fn definition_before(
+        &self,
+        reg: Reg,
+        at: usize,
+    ) -> Option<usize> {
+        let found = self.defs.get(&reg)?;
+        found[..found.partition_point(|place| *place < at)].last().copied()
+    }
+
+    /// Whether `reg` is defined strictly between `from` and `to`.
+    pub fn defined_between(
+        &self,
+        reg: Reg,
+        from: usize,
+        to: usize,
+    ) -> bool {
+        self.definition_before(reg, to).is_some_and(|place| place > from)
+    }
+
+    fn entry(
+        &self,
+        at: usize,
+    ) -> &(I, Node) {
+        self.insts[at].as_ref().expect("an instruction the walk still holds")
+    }
+
+    fn node(
+        &self,
+        at: usize,
+    ) -> &Node {
+        &self.entry(at).1
+    }
+
+    /// The cycle the value `used` reads is ready: the depth and the operand
+    /// latency of its definition before `at`, 0 where the block has none.
+    fn ready(
+        &self,
+        used: Use,
+        at: usize,
+    ) -> u32 {
+        self.definition_before(used.reg, at).map_or(0, |def| self.depth[def] + operand_latency(self.node(def), used))
+    }
+
+    fn push(
+        &mut self,
+        (inst, node): (I, Node),
+    ) {
+        let at = self.insts.len();
+        self.depth.push(node.uses.iter().map(|&used| self.ready(used, at)).max().unwrap_or(0));
+        met(&mut self.defs, node.defs.iter().copied(), at);
+        self.insts.push(Some((inst, node)));
+    }
+
+    fn remove(
+        &mut self,
+        at: usize,
+    ) {
+        let (_, node) = self.insts[at].take().expect("an instruction goes once");
+        gone(&mut self.defs, node.defs.iter().copied(), at);
+    }
+}
+
+/// The instructions the walk has not reached, the next one last: a place holds
+/// until the instruction is reached.
+struct Ahead<I> {
+    insts: Vec<(I, Node)>,
+    reads: Places,
+}
+
+impl<I> Ahead<I> {
+    fn push(
+        &mut self,
+        inst: I,
+        node: Node,
+    ) {
+        met(&mut self.reads, node.uses.iter().map(|used| used.reg), self.insts.len());
+        self.insts.push((inst, node));
+    }
+
+    fn pop(&mut self) -> Option<(I, Node)> {
+        let (inst, node) = self.insts.pop()?;
+        gone(&mut self.reads, node.uses.iter().map(|used| used.reg), self.insts.len());
+        Some((inst, node))
+    }
+
+    /// The next read of `reg`.
+    fn next_read(
+        &self,
+        reg: Reg,
+    ) -> Option<Use> {
+        let at = *self.reads.get(&reg)?.last()?;
+        self.insts[at].1.uses.iter().find(|used| used.reg == reg).copied()
+    }
+}
+
+/// `getInstrSlack` of each instruction, by the place it has or will have when
+/// the walk reaches it with no change on the way: how many cycles it can be
+/// late without lengthening the block's critical path.
+fn slacks<I>(
+    walked: &Walked<I>,
+    ahead: &Ahead<I>,
+) -> Vec<u32> {
+    let nodes: Vec<Option<&Node>> = walked
+        .insts
+        .iter()
+        .map(|one| one.as_ref().map(|(_, node)| node))
+        .chain(ahead.insts.iter().rev().map(|(_, node)| Some(node)))
+        .collect();
+    let mut last_def: FxHashMap<Reg, usize> = FxHashMap::default();
+    let mut depth = vec![0u32; nodes.len()];
+    let mut users: Vec<Vec<(usize, u32)>> = vec![Vec::new(); nodes.len()];
+    for (at, node) in nodes.iter().enumerate() {
+        let Some(node) = node else { continue };
+        for &used in &node.uses {
+            if let Some(&def) = last_def.get(&used.reg) {
+                let latency = nodes[def].map_or(0, |def| operand_latency(def, used));
+                depth[at] = depth[at].max(depth[def] + latency);
+                users[def].push((at, latency));
+            }
+        }
+        last_def.extend(node.defs.iter().map(|&reg| (reg, at)));
+    }
+    let mut height = vec![0u32; nodes.len()];
+    for at in (0..nodes.len()).rev() {
+        height[at] = users[at].iter().map(|&(user, latency)| height[user] + latency).max().unwrap_or(0);
+    }
+    let length: Vec<u32> = depth.iter().zip(&height).map(|(depth, height)| depth + height).collect();
+    let critical = length.iter().copied().max().unwrap_or(0);
+    length.iter().map(|one| critical - one).collect()
 }
 
 /// `getDepth`: the depth of the last inserted instruction, whose reads may be
 /// of registers an earlier inserted one defines.
-fn new_root_depth(
-    nodes: &[Node],
-    trace: &Trace,
+fn new_root_depth<I>(
+    walked: &Walked<I>,
     root: usize,
     inserted: &[Node],
 ) -> u32 {
     let mut depths: Vec<u32> = Vec::with_capacity(inserted.len());
     for (index, node) in inserted.iter().enumerate() {
-        let mut depth = 0;
-        for &used in &node.uses {
+        let ready = |&used: &Use| {
             let within = inserted[..index].iter().rposition(|earlier| earlier.defs.contains(&used.reg));
-            let reach = match within {
-                Some(def) => depths[def] + operand_latency(&inserted[def], used),
-                None => match definition_before(&trace.places, root, used.reg) {
-                    Some(def) => trace.depth[def] + operand_latency(&nodes[def], used),
-                    None => 0,
-                },
-            };
-            depth = depth.max(reach);
-        }
+            within.map_or_else(|| walked.ready(used, root), |def| depths[def] + operand_latency(&inserted[def], used))
+        };
+        let depth = node.uses.iter().map(ready).max().unwrap_or(0);
         depths.push(depth);
     }
     depths.last().copied().unwrap_or(0)
@@ -284,90 +399,90 @@ fn new_root_depth(
 
 /// `getLatency`: the new root's latency, from the first read of its result in
 /// the block after the root, else its own.
-fn new_root_latency(
-    nodes: &[Node],
-    root: usize,
+fn new_root_latency<I>(
+    ahead: &Ahead<I>,
     new_root: &Node,
 ) -> u32 {
-    let mut latency = 0;
-    for def in &new_root.defs {
-        let reader = nodes[root + 1..].iter().find_map(|node| node.uses.iter().find(|used| used.reg == *def));
-        latency = latency.max(match reader {
-            Some(&used) => operand_latency(new_root, used),
-            None => new_root.latency,
-        });
-    }
-    latency
+    let read = |def: &Reg| ahead.next_read(*def).map_or(new_root.latency, |used| operand_latency(new_root, used));
+    new_root.defs.iter().map(read).max().unwrap_or(0)
 }
 
-/// `improvesCriticalPathLen`.
-fn improves_critical_path<I: CombinerIsa>(
-    isa: &I,
-    nodes: &[Node],
-    trace: &Trace,
-    root: usize,
-    pattern: I::Pattern,
-    replacement: &Replacement,
-) -> bool {
-    let new_depth = new_root_depth(nodes, trace, root, &replacement.inserted);
-    let old_depth = trace.depth[root];
-    if isa.objective(pattern) == Objective::MustReduceDepth {
-        return new_depth < old_depth;
-    }
-    let last = replacement.inserted.last().expect("a replacement inserts an instruction");
-    let (new_latency, old_latency) = if isa.accumulates_sequence_latency(root) {
-        let before: u32 = replacement.inserted[..replacement.inserted.len() - 1].iter().map(|node| node.latency).sum();
-        let removed: u32 = replacement.deleted.iter().map(|&at| nodes[at].latency).sum();
-        (before + new_root_latency(nodes, root, last), removed)
-    } else {
-        (last.latency, nodes[root].latency)
-    };
-    let slack = trace.slack(root);
-    new_depth + new_latency <= old_depth + old_latency + slack
-}
-
-/// `combineInstructions`: whether anything in the block was replaced.
+/// `combineInstructions`: the block with its replacements made, and whether
+/// there were any.
 pub fn combined<I: CombinerIsa>(
     isa: &mut I,
+    block: Vec<I::Inst>,
     setting: Setting,
-) -> bool {
-    let mut nodes = isa.nodes();
-    // The trace of `nodes`, made when a pattern first needs it and again after
-    // a replacement changes them.
-    let mut trace: Option<Trace> = None;
+) -> (Vec<I::Inst>, bool) {
+    let mut ahead = Ahead { insts: Vec::with_capacity(block.len()), reads: Places::default() };
+    for inst in block.into_iter().rev() {
+        let node = isa.node(&inst);
+        ahead.push(inst, node);
+    }
+    let mut walked = Walked { insts: Vec::new(), depth: Vec::new(), defs: Places::default() };
+    // `slacks`, made when a pattern first needs them and again after a
+    // replacement.
+    let mut slack: Option<Vec<u32>> = None;
     let mut changed = false;
-    let mut root = 0;
-    while root < nodes.len() {
-        let mut replaced = false;
-        for pattern in isa.patterns(root) {
-            let Some(replacement) = isa.generate(root, pattern) else { continue };
+    while let Some(next) = ahead.pop() {
+        let root = walked.insts.len();
+        walked.push(next);
+        for pattern in isa.patterns(&walked, root) {
+            let Some(replacement) = isa.generate(&walked, root, pattern) else { continue };
             if replacement.inserted.is_empty() {
                 continue;
             }
-            let removed: Vec<Node> = replacement.deleted.iter().map(|&at| nodes[at].clone()).collect();
-            let accepted = if setting.in_loop && isa.is_throughput(pattern) {
-                true
-            } else if setting.optimize_for_size && replacement.inserted.len() < replacement.deleted.len() {
-                true
-            } else {
-                let trace = trace.get_or_insert_with(|| Trace::of(&nodes));
-                improves_critical_path(isa, &nodes, trace, root, pattern, &replacement)
-                    && isa.preserves_resources(&replacement.inserted, &removed)
-            };
+            let inserted: Vec<Node> = replacement.inserted.iter().map(|inst| isa.node(inst)).collect();
+            let removed: Vec<Node> = replacement.deleted.iter().map(|&at| walked.node(at).clone()).collect();
+            let shorter = setting.optimize_for_size && inserted.len() < removed.len();
+            let accepted = (setting.in_loop && isa.is_throughput(pattern))
+                || shorter
+                || (improves_critical_path(isa, &walked, &ahead, &mut slack, root, pattern, &inserted, &removed)
+                    && isa.preserves_resources(&inserted, &removed));
             if !accepted {
                 continue;
             }
-            isa.apply(root, pattern, &replacement);
-            nodes = isa.nodes();
-            trace = None;
+            for &at in &replacement.deleted {
+                walked.remove(at);
+            }
+            // The new instructions may start a pattern themselves.
+            for (inst, node) in replacement.inserted.into_iter().zip(inserted).rev() {
+                ahead.push(inst, node);
+            }
+            slack = None;
             changed = true;
-            replaced = true;
             break;
         }
-        // The pin goes back one instruction: it may start a pattern now.
-        root = if replaced { root.saturating_sub(1) } else { root + 1 };
     }
-    changed
+    (walked.insts.into_iter().flatten().map(|(inst, _)| inst).collect(), changed)
+}
+
+/// `improvesCriticalPathLen`.
+#[allow(clippy::too_many_arguments)]
+fn improves_critical_path<I: CombinerIsa>(
+    isa: &I,
+    walked: &Walked<I::Inst>,
+    ahead: &Ahead<I::Inst>,
+    slack: &mut Option<Vec<u32>>,
+    root: usize,
+    pattern: I::Pattern,
+    inserted: &[Node],
+    removed: &[Node],
+) -> bool {
+    let new_depth = new_root_depth(walked, root, inserted);
+    let old_depth = walked.depth[root];
+    if isa.objective(pattern) == Objective::MustReduceDepth {
+        return new_depth < old_depth;
+    }
+    let (last, before) = inserted.split_last().expect("a replacement inserts an instruction");
+    let total = |nodes: &[Node]| nodes.iter().map(|node| node.latency).sum::<u32>();
+    let (new_latency, old_latency) = if isa.accumulates_sequence_latency(root) {
+        (total(before) + new_root_latency(ahead, last), total(removed))
+    } else {
+        (last.latency, walked.node(root).latency)
+    };
+    let (new, old) = (new_depth + new_latency, old_depth + old_latency);
+    new <= old || new <= old + slack.get_or_insert_with(|| slacks(walked, ahead))[root]
 }
 
 #[cfg(test)]

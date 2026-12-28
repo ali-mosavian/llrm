@@ -1587,7 +1587,7 @@ def pre_merge_deviate(found=None, today=None) -> list[str]:
     found = deviate.declarations() if whole else found
     today = today or datetime.date.today()
     allowed, untils = deviate.baseline(), deviate.baseline_untils()
-    for line in deviate.warnings(found, today, deviate.owners(), allowed, untils):
+    for line in deviate.warnings(found, today, deviate.owners(), allowed, untils, deviate.baseline_holders()):
         print(f"DEVIATE WARN: {line}")  # the owner reads it in the batch log; a refusal comes a week later
     bad, stale = deviate.check(found, today, deviate.owners(), deviate.row_ids(), allowed, deviate.baseline_marks(), untils)
     orphans = deviate.orphans(found, allowed) if whole else []
