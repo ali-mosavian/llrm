@@ -108,6 +108,7 @@ system-alloc = []
 llrm-target = { workspace = true }
 llrm-x86-m16 = { workspace = true }
 llrm-x86-m32 = { workspace = true }
+llrm-x86-m64 = { workspace = true }
 llrm-object = { workspace = true }
 llrm-debug = { workspace = true }
 regex = { workspace = true }

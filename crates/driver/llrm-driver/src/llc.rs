@@ -150,9 +150,15 @@ fn bound(
 }
 
 /// `llrm-llc [-O<n>] [-m<bits>] [-march=CPU] [-S] [-o OUT] FILE.ll`: exit
-/// status 0, 1 on a refusal, 2 on bad arguments.
-pub fn main(argv: &[String]) -> i32 {
+/// status 0, 1 on a refusal, 2 on bad arguments. `build` names this compiler
+/// in the IR `-flto` leaves in an object.
+pub fn main(
+    argv: &[String],
+    build: &str,
+) -> i32 {
     let mut flags = Flags::default();
+    // What a unit keeps of the command line.
+    let mut words = Vec::new();
     let mut source = None;
     let mut dump = None;
     let mut at = 0;
@@ -172,8 +178,9 @@ pub fn main(argv: &[String]) -> i32 {
             at += 1;
             continue;
         }
+        let first = at;
         match flags.take(argv, &mut at) {
-            Ok(true) => {}
+            Ok(true) => words.extend_from_slice(&argv[first..=at]),
             Ok(false) if !argv[at].starts_with('-') && source.is_none() => source = Some(argv[at].clone()),
             Ok(false) => {
                 eprintln!("llrm-llc: unrecognized argument {}", argv[at]);
@@ -190,7 +197,8 @@ pub fn main(argv: &[String]) -> i32 {
         eprintln!("usage: llrm-llc [-O2] [-m64] [-S] [-o OUT] FILE.ll");
         return 2;
     };
-    match compile(&flags, Path::new(&source), dump.as_deref()) {
+    let unit = flags.lto.then_some(Carried { words: &words, build });
+    match compile(&flags, Path::new(&source), dump.as_deref(), unit) {
         Ok(()) => 0,
         Err(why) => {
             eprintln!("llrm-llc: {why}");
@@ -447,9 +455,32 @@ pub fn unit(
     name: &str,
 ) -> Result<Unit, String> {
     let lowered = lowered(&taken(words)?, text, name)?;
-    // The functions `-fno-inline=` names say so themselves by now.
-    let options = words.iter().filter(|word| !word.starts_with("-fno-inline=")).cloned().collect();
-    Ok(Unit { triple: lowered.triple, options, module: lowered.module })
+    Ok(Unit { triple: lowered.triple, options: kept(words), module: lowered.module })
+}
+
+/// The options of `words` that a unit keeps: not what names or shapes this
+/// one output, nor the functions `-fno-inline=` names, which say so themselves
+/// by now.
+fn kept(words: &[String]) -> Vec<String> {
+    let mut kept = Vec::new();
+    let mut words = words.iter();
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            "-o" | "--output" => drop(words.next()),
+            "-S" | "-flto" => {}
+            one if one.starts_with("-fno-inline=") || one.starts_with("--output=") => {}
+            _ => kept.push(word.clone()),
+        }
+    }
+    kept
+}
+
+/// What makes the unit an object carries: the backend's options and this
+/// compiler's name.
+#[derive(Clone, Copy)]
+pub(crate) struct Carried<'a> {
+    pub words: &'a [String],
+    pub build: &'a str,
 }
 
 /// The rest of the compile, of a unit read back.
@@ -980,32 +1011,44 @@ mod options_tests {
     }
 }
 
-/// `built`, compiled from `text`, as the object of the source `file`.
+/// `built`, compiled from `text`, as the object of the source `file`, which
+/// carries `ir` to the link.
 pub(crate) fn written(
     flags: &Flags,
     text: &str,
     file: &str,
     built: &masm::Module,
     format: llrm_target::object::Format,
+    ir: Option<Vec<u8>>,
 ) -> Result<Vec<u8>, String> {
     let objects = bound(flags, without_triple(text).0.as_deref())?.target.objects();
-    objbuild::written_in(built, file, layout_of(flags, format), format, objects).map_err(|error| error.to_string())
+    objbuild::written_with(built, file, layout_of(flags, format), format, objects, ir)
+        .map_err(|error| error.to_string())
 }
 
 pub(crate) fn compile(
     flags: &Flags,
     source: &Path,
     dump: Option<&Path>,
+    carried: Option<Carried>,
 ) -> Result<(), String> {
     let text = std::fs::read_to_string(source).map_err(|error| format!("{}: {error}", source.display()))?;
     let name = source.file_stem().and_then(|one| one.to_str()).unwrap_or("module");
-    let (built, format) = compiled_dumping(flags, &text, name, dump)?;
+    let mut lowered = lowered(flags, &text, name)?;
+    let ir = carried.map(|Carried { words, build }| {
+        let unit =
+            Unit { triple: lowered.triple.take(), options: kept(words), module: std::mem::take(&mut lowered.module) };
+        let ir = unit.write(build);
+        (lowered.triple, lowered.module) = (unit.triple, unit.module);
+        ir
+    });
+    let (built, format) = built(lowered, name, dump)?;
     let output = flags.output.clone().unwrap_or_else(|| source.with_extension(if flags.assembly { "s" } else { "o" }));
     let file = source.file_name().and_then(|one| one.to_str()).unwrap_or_default();
     if flags.assembly {
         write_output(&output, masm::text(&built).map_err(|error| error.to_string())?)
     } else {
-        write_output(&output, written(flags, &text, file, &built, format)?)
+        write_output(&output, written(flags, &text, file, &built, format, ir)?)
     }
     .map_err(|error| error.to_string())
 }
