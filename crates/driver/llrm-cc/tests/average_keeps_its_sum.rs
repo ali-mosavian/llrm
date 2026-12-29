@@ -12,7 +12,8 @@ mod tools;
 const BYTES: &str = "unsigned char f(unsigned char a, unsigned char b) { return (a + b) >> 1; }";
 const WORDS: &str = "unsigned short f(unsigned short a, unsigned short b) { return ((unsigned long)a + b) >> 1; }";
 const LONGS: &str = "unsigned f(unsigned a, unsigned b) { return ((unsigned long long)a + b) >> 1; }";
-/// Signed ones, whose sum needs its operands' signs extended.
+/// Signed ones, whose sum needs its operands' signs extended. The 6502's byte
+/// is of the bits by DEVIATE 6502-TRUNC-FREE.
 const SIGNED_BYTES: &str = "signed char f(signed char a, signed char b) { return (a + b) >> 1; }";
 const SIGNED_LONGS: &str = "int f(int a, int b) { return ((long long)a + b) >> 1; }";
 

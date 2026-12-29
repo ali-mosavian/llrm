@@ -659,9 +659,11 @@ pub trait CombineHooks {
     /// no node for, is made of the narrow values' bits (`expandAVG`) and not
     /// left the halved sum it is in the source.
     ///
-    /// DEVIATE AVG-SUM (owner 6502, exit 2027-03-31): the pin always takes the
-    /// bits. A target answers false where the sum is smaller: its carry shifts
-    /// back in, or a wider register holds it. An unsigned average rounded down,
+    /// DEVIATE AVG-SUM (owner 6502, exit 2027-03-31): the pin always forms
+    /// the node, and `expandAVG` makes it of the bits, or of a sum twice as
+    /// wide where that type is legal and truncates free. A target answers false
+    /// where the plain sum is smaller: its carry shifts back in, or a wider
+    /// register holds it. An unsigned average rounded down,
     /// 2026-12-29, the pin's form against this: x86-32 -Os 20/18 B and -O2
     /// 19/18, m68k bytes and words 24/18 B, z80 words 19/12 instructions, 6502
     /// words +5 B of object, wasm32 +3 B. No program of `tests/run/c` before

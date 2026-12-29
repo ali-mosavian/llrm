@@ -181,6 +181,22 @@ impl CombineHooks for MosCombines {
         (op, vt) != (ISD::AvgFloorU, EVT::I16)
     }
 
+    /// DEVIATE 6502-TRUNC-FREE (owner 6502, exit 2027-03-31): llvm-mos
+    /// (`MOSTargetLowering::isTruncateFree`) calls every narrowing free.
+    /// `(x & 1) == 0` is then the sign of an `i1`, for which the isel adds a
+    /// `cmp #1` to `and #1`: 2026-12-30, `shift_int32_variable` -Os +2 B and
+    /// +768 clk, -O2 +402 clk, no other cell over its ceiling. `expandAVG`,
+    /// which asks `Hooks::is_truncate_free`, would also widen a signed byte's
+    /// average: 22 instructions, not 11. Exit: the isel branches on the Z of
+    /// `and #1`, and the widened average is no larger.
+    fn is_truncate_free(
+        &self,
+        _from: EVT,
+        _to: EVT,
+    ) -> bool {
+        false
+    }
+
     /// `isTruncateFree` and `isZExtFree` for a word and its low byte: the
     /// byte is a lane of the pair, and an any-extension leaves the high one
     /// unwritten. `ShrinkDemandedOp` then does an add or a subtract whose
