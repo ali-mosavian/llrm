@@ -18,6 +18,8 @@ use llrm_support::hash::HashSet;
 use llrm_support::hash::IndexMap;
 use llrm_support::pyrepr::{self, Repr};
 
+use crate::body::Body;
+
 pub const THEADR: u8 = 0x80;
 pub const COMENT: u8 = 0x88;
 pub const MODEND: u8 = 0x8A;
@@ -279,33 +281,48 @@ pub fn externals(recs: &[Rc<Record>]) -> Vec<String> {
     out
 }
 
-/// The names the module's COMDAT records define.
-pub fn comdat_names(recs: &[Rc<Record>]) -> Vec<String> {
-    let lnames = names(recs);
-    recs.iter()
-        .filter(|record| COMDAT.contains(&record.r#type))
-        .map(|record| {
-            let body = &record.body;
-            // Flags, attributes, alignment, offset, then the type index.
-            let (_, at) = _index(body, 3 + if record.r#type == COMDAT[1] { 4 } else { 2 });
-            // Only an explicit allocation (attributes 0) names a group and a
-            // segment.
-            let at = if body[1] & 0x0F == 0 {
-                let (_, at) = _index(body, at);
-                _index(body, at).1
-            } else {
-                at
-            };
-            lnames[_index(body, at).0 as usize].clone()
-        })
-        .collect()
+/// A definition a COMDAT record makes.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Comdat {
+    pub name: String,
+    /// The module's own, which no other names.
+    pub local: bool,
+    /// How the linker chooses among several: 0 allows no other.
+    pub selection: u8,
+}
+
+/// The definitions of the module's COMDAT records, one that further records
+/// continue once.
+pub fn comdats(records: &[Rc<Record>]) -> Result<Vec<Comdat>, ValueError> {
+    const CONTINUED: u8 = 1;
+    const LOCAL: u8 = 4;
+    let names = names(records);
+    let mut found = Vec::new();
+    for record in records.iter().filter(|one| COMDAT.contains(&one.r#type)) {
+        let mut body = Body(&record.body);
+        let (flags, attributes) = (body.byte()?, body.byte()?);
+        // The alignment, the offset and the type.
+        body.bytes(if record.r#type == COMDAT[1] { 5 } else { 3 })?;
+        body.index()?;
+        // Only an explicit allocation names a group and a segment.
+        if attributes & 0x0F == 0 {
+            body.index()?;
+            body.segment()?;
+        }
+        let name = body.index()?;
+        if flags & CONTINUED == 0 {
+            let name = names.get(name).ok_or_else(|| ValueError(format!("the module has no name {name}")))?;
+            found.push(Comdat { name: name.clone(), local: flags & LOCAL != 0, selection: attributes >> 4 });
+        }
+    }
+    Ok(found)
 }
 
 /// The names the module reaches for and does not define itself: its EXTDEFs
 /// less its own COMDATs, which a fixup within the module also names by EXTDEF.
-pub fn imports(recs: &[Rc<Record>]) -> Vec<String> {
-    let own = comdat_names(recs);
-    externals(recs).into_iter().skip(1).filter(|name| !own.contains(name)).collect()
+pub fn imports(recs: &[Rc<Record>]) -> Result<Vec<String>, ValueError> {
+    let own = comdats(recs)?;
+    Ok(externals(recs).into_iter().skip(1).filter(|name| own.iter().all(|one| one.name != *name)).collect())
 }
 
 /// PUBDEF's own name for each offset it declares into segment `seg`.
@@ -331,25 +348,14 @@ pub fn public_definitions(records: &[Rc<Record>]) -> Result<IndexMap<String, (i6
         if r.r#type & 0xFE != PUBDEF {
             continue;
         }
-        let body = &r.body;
-        let (_group, mut at) = _index(body, 0);
-        let base;
-        (base, at) = _index(body, at);
-        if base == 0 {
-            // an absolute segment names its frame instead
-            at += 2;
-        }
+        let mut body = Body(&r.body);
+        body.index()?; // the group
+        let base = body.segment()? as i64;
         let width = if r.r#type == PUBDEF + 1 { 4 } else { 2 };
-        while at < body.len() {
-            let namelen = body[at] as usize;
-            let name = decode_latin1(slice(body, at + 1, at + 1 + namelen));
-            at += 1 + namelen;
-            if at + width > body.len() {
-                return Err(ValueError("truncated PUBDEF offset".to_owned()));
-            }
-            let offset = body[at..at + width].iter().rev().fold(0i64, |sum, &byte| (sum << 8) | byte as i64);
-            at += width;
-            (_, at) = _index(body, at); // the type index, unused here
+        while !body.is_empty() {
+            let name = body.name()?;
+            let offset = body.number(width)? as i64;
+            body.index()?; // the type, unused here
             if out.contains_key(&name) {
                 return Err(ValueError(format!("duplicate PUBDEF {} in one object module", pyrepr::string(&name))));
             }
@@ -1531,8 +1537,22 @@ mod tests {
             record(COMDAT[0], vec![0, 0, 0, 0, 0, 0, 0, 1, 3, 0x90]),
             record(COMDAT[1], vec![0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 3, 0x90]),
         ];
-        assert_eq!(comdat_names(&records), ["f", "f"]);
-        assert_eq!(imports(&records), ["g"]);
+        assert_eq!(imports(&records).unwrap(), ["g"]);
+    }
+
+    /// Two readers of a COMDAT disagreed: this one took the frame of an
+    /// absolute segment for the name, and stopped the compiler.
+    #[test]
+    fn a_comdat_in_an_absolute_segment_is_named_past_its_frame() {
+        let record = |kind, body: &[u8]| Rc::new(Record::new(kind, body.to_vec()));
+        let records = [
+            record(LNAMES, b"\x04CODE\x01f"),
+            record(EXTDEF, b"\x01f\x00\x01g\x00"),
+            record(COMDAT[0], b"\x04\x10\x00\x00\x00\x00\x00\x00\x34\x12\x02\x90"),
+            record(COMDAT[0], b"\x05\x10\x00\x01\x00\x00\x00\x00\x34\x12\x02\x90"),
+        ];
+        assert_eq!(comdats(&records).unwrap(), [Comdat { name: "f".to_owned(), local: true, selection: 1 }]);
+        assert_eq!(imports(&records).unwrap(), ["g"]);
     }
 
     // tests/test_pointer_dependency.py

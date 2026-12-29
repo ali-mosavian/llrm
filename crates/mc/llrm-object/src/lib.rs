@@ -363,6 +363,16 @@ pub enum Visibility {
     Protected,
 }
 
+impl Visibility {
+    /// What a link gives a symbol two files say this and `other` of.
+    pub fn strictest(
+        self,
+        other: Self,
+    ) -> Self {
+        [Self::Hidden, Self::Protected].into_iter().find(|&one| self == one || other == one).unwrap_or_default()
+    }
+}
+
 impl Symbol {
     /// A name the compiler gave what the source did not name (`G$n`, an unnamed
     /// global): the pin's `.L` names, which an ELF symbol table leaves out.

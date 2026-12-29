@@ -285,7 +285,10 @@ pub fn write<M: Machine>(object: &Object) -> Result<Vec<u8>, Unsupported> {
     };
     let file = strings.add(&object.name);
     symbol(&mut symtab, file, 0, 0, STB_LOCAL << 4 | STT_FILE, 0, SHN_ABS);
-    for index in 0..object.sections.len() {
+    // The IR's section is the last, and nothing refers to it: with no symbol of
+    // its own it leaves every other's number as it was.
+    let section_symbols = object.sections.iter().filter(|one| one.role != Role::Ir).count();
+    for index in 0..section_symbols {
         symbol(&mut symtab, 0, 0, 0, STB_LOCAL << 4 | STT_SECTION, 0, index as u16 + 1);
     }
     // The locals come before the globals (`sh_info` is the first global), as
@@ -305,7 +308,7 @@ pub fn write<M: Machine>(object: &Object) -> Result<Vec<u8>, Unsupported> {
                 continue;
             }
             if merged {
-                entry_symbol[at] = Some((2 + object.sections.len() + locals) as u32);
+                entry_symbol[at] = Some((2 + section_symbols + locals) as u32);
             }
             let kind = if object.sections[section].role == Role::Text { STT_FUNC } else { STT_OBJECT };
             let name = strings.add(&one.name);
@@ -321,7 +324,7 @@ pub fn write<M: Machine>(object: &Object) -> Result<Vec<u8>, Unsupported> {
             locals += 1;
         }
     }
-    let first_global = 2 + object.sections.len() + locals;
+    let first_global = 2 + section_symbols + locals;
     // The ELF symbol of each object symbol that is global.
     let mut elf_symbol: Vec<Option<u32>> = vec![None; object.symbols.len()];
     let mut next = first_global as u32;

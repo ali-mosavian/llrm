@@ -15,9 +15,12 @@
 //!   definition; of two alike the first is taken, and of two commons the
 //!   larger.
 //! - A definition is preserved if a file that is no unit names it, if the link
-//!   itself asks for it, if the code generator or the optimizer may call it, if
-//!   `llvm.used` or `llvm.compiler.used` holds it, or if its section is reached
-//!   through `__start_` or `__stop_`.
+//!   itself asks for it, if the output shows it to what is loaded beside it, if
+//!   the code generator or the optimizer may call it, if `llvm.used` or
+//!   `llvm.compiler.used` holds it, or if its section is reached through
+//!   `__start_` or `__stop_`. A relocatable output preserves them all.
+//! - A symbol has the strictest visibility any object gives it. The output
+//!   shows no hidden one.
 //!
 //! # Example
 //! `main.o` (a unit) defines `main` and `twice`; `crt1.o` uses `main`. Both
@@ -27,6 +30,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use llrm_analysis::globalsaa::held_by;
 use llrm_mir::module::Module;
+use llrm_object::Visibility;
 use llrm_object::symbols::{State, Symbol};
 use llrm_support::hash::HashMap;
 
@@ -72,8 +76,24 @@ impl<'a> File<'a> {
     }
 }
 
+/// What a dynamic output shows the files loaded beside it.
+#[derive(Clone, Copy)]
+pub struct Dynamic<'a> {
+    /// `-shared` or `--export-dynamic`: every symbol.
+    pub every: bool,
+    /// Whether `--dynamic-list` names the symbol.
+    pub listed: &'a dyn Fn(&str) -> bool,
+    /// Whether the version script keeps the symbol local.
+    pub local: &'a dyn Fn(&str) -> bool,
+}
+
+impl Dynamic<'_> {
+    /// A program's, asked for no more than its shared libraries use.
+    pub const PROGRAM: Dynamic<'static> = Dynamic { every: false, listed: &|_| false, local: &|_| false };
+}
+
 /// What the link is asked for, besides its files.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct Wanted<'a> {
     /// The entry point, and what the command line names (`-u`).
     pub roots: &'a [String],
@@ -82,6 +102,12 @@ pub struct Wanted<'a> {
     /// The functions the optimizer knows by name, and may make calls of
     /// (`TargetLibraryInfo`).
     pub library: &'a BTreeSet<String>,
+    /// `-r`: the output is linked again, by files this link does not see.
+    pub relocatable: bool,
+    pub dynamic: Dynamic<'a>,
+    /// `--wrap`: a use of `NAME` is one of `__wrap_NAME`, and one of
+    /// `__real_NAME` is one of `NAME`.
+    pub wrapped: &'a [String],
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -94,6 +120,9 @@ pub struct Resolution {
     pub preserved: BTreeSet<String>,
     /// The size and alignment of each common symbol of `units`.
     pub commons: BTreeMap<String, (u64, u64)>,
+    /// The names of `units` that `--wrap` gives another definition once the
+    /// units are compiled: no caller may take its body for the symbol's.
+    pub redefined: BTreeSet<String>,
 }
 
 /// Two files, by their place in the link, define one symbol, and at least one
@@ -109,6 +138,7 @@ pub fn resolve(
     files: &[File<'_>],
     wanted: Wanted<'_>,
 ) -> Result<Resolution, Duplicate> {
+    let wraps: Vec<Wrap> = wanted.wrapped.iter().map(|name| Wrap::of(name)).collect();
     let mut link = Link { files, joined: vec![false; files.len()], names: HashMap::default(), duplicate: None };
     for (at, file) in files.iter().enumerate() {
         if file.member { link.offer(at) } else { link.join(at) }
@@ -127,9 +157,23 @@ pub fn resolve(
             }
         }
     }
+    wraps.iter().for_each(|one| link.wrap(one));
     match link.duplicate.take() {
         Some(duplicate) => Err(duplicate),
         None => Ok(link.resolution(wanted)),
+    }
+}
+
+/// The three names of a `--wrap`.
+struct Wrap {
+    name: String,
+    wrap: String,
+    real: String,
+}
+
+impl Wrap {
+    fn of(name: &str) -> Self {
+        Self { name: name.to_owned(), wrap: format!("__wrap_{name}"), real: format!("__real_{name}") }
     }
 }
 
@@ -161,8 +205,13 @@ enum Taken {
 #[derive(Default)]
 struct Name {
     state: Taken,
-    /// A file that is no unit names it, or the link itself.
+    /// An object that is no unit names it, or the link itself.
     outside: bool,
+    /// A shared library names it.
+    shared: bool,
+    /// `--wrap` gives it another definition.
+    redefined: bool,
+    visibility: Visibility,
     /// The largest size and alignment of the units' commons.
     common: Option<(u64, u64)>,
 }
@@ -213,8 +262,14 @@ impl<'a> Link<'a> {
         let files = self.files;
         let file = &files[at];
         for symbol in &file.symbols {
-            if !file.is_unit() {
-                self.name(&symbol.name).outside = true;
+            let name = self.name(&symbol.name);
+            match file.holds {
+                Holds::Shared => name.shared = true,
+                Holds::Machine => name.outside = true,
+                Holds::Unit(_) => {}
+            }
+            if !matches!(file.holds, Holds::Shared) {
+                name.visibility = name.visibility.strictest(symbol.visibility);
             }
             match symbol.state {
                 State::Undefined { .. } => {}
@@ -246,6 +301,36 @@ impl<'a> Link<'a> {
             }
             Taken::Shared | Taken::Common { .. } | Taken::Defined { .. } => {}
         }
+    }
+
+    /// The uses `--wrap` turns to other names, which no file shows
+    /// (`addWrappedSymbols`,
+    /// [Driver.cpp#L2866](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/lld/ELF/Driver.cpp#L2866)).
+    fn wrap(
+        &mut self,
+        one: &'a Wrap,
+    ) {
+        let state = |link: &Self, name: &str| link.names.get(name).map_or(Taken::Nothing, |one| one.state);
+        let named = |state| !matches!(state, Taken::Nothing | Taken::Offered { weak: false, .. });
+        let taken = state(self, &one.name);
+        if matches!(taken, Taken::Nothing) {
+            return;
+        }
+        let weak = matches!(
+            taken,
+            Taken::Undefined { weak: true } | Taken::Offered { weak: true, .. } | Taken::Defined { weak: true, .. }
+        );
+        self.refer(&one.wrap, weak);
+        // `__wrap_NAME`, once it joins, may be what uses `__real_NAME`.
+        let real = named(state(self, &one.real));
+        if real {
+            self.refer(&one.name, weak);
+        }
+        let wrapped = named(state(self, &one.name));
+        self.name(&one.name).outside |= real;
+        self.name(&one.wrap).outside |= wrapped;
+        self.name(&one.name).redefined = true;
+        self.name(&one.real).redefined = true;
     }
 
     fn share(
@@ -329,6 +414,22 @@ impl<'a> Link<'a> {
                 ["__start_", "__stop_"].iter().any(|end| self.names.contains_key(format!("{end}{section}").as_str()))
             })
         };
+        // One a dynamic table must show: a definition may be left out where
+        // every file that wants it has its own.
+        let needed = |symbol: &str| {
+            let mut defined = units
+                .iter()
+                .filter_map(|(_, module)| Some(module.global(module.named(symbol)?)))
+                .filter(|one| llrm_mir::program::defines(one))
+                .peekable();
+            defined.peek().is_none() || !defined.all(crate::symbols::omissible)
+        };
+        let shown = |symbol: &str, name: &Name| {
+            let Dynamic { every, listed, local } = wanted.dynamic;
+            name.visibility != Visibility::Hidden
+                && !local(symbol)
+                && (name.shared || listed(symbol) || every && needed(symbol))
+        };
         let mut found = Resolution { joined: self.joined.clone(), ..Resolution::default() };
         for (&symbol, name) in &self.names {
             let by = match name.state {
@@ -343,7 +444,12 @@ impl<'a> Link<'a> {
             if let (Taken::Common { .. }, Some(common)) = (name.state, name.common) {
                 found.commons.insert(symbol.to_owned(), common);
             }
-            if name.outside
+            if name.redefined {
+                found.redefined.insert(symbol.to_owned());
+            }
+            if wanted.relocatable
+                || name.outside
+                || shown(symbol, name)
                 || used.contains(symbol)
                 || wanted.runtime.contains(symbol)
                 || wanted.library.contains(symbol)

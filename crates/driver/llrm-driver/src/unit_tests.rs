@@ -109,13 +109,19 @@ fn a_dos_unit_compiles_to_the_object_its_source_does() {
     }
 }
 
-/// A module of `layout` compiled with `options`: its object without IR, the one
-/// with it, and the IR.
+/// Data, code that refers to it and to another file, and a section of the
+/// program's, as `layout`'s target compiles them with `options`: the object
+/// without IR, the one with it, and the IR.
 fn carrying(
     options: &[&str],
     layout: &str,
 ) -> [Vec<u8>; 3] {
-    let text = format!("target datalayout = \"{layout}\"\n@g = global i16 3\n@h = global i16 4, section \"apart\"\n");
+    let text = format!(
+        "target datalayout = \"{layout}\"\n@g = global i16 3\n@h = global i16 4, section \"apart\"\n\
+         declare i16 @far_away(i16)\n\
+         define i16 @f() {{\n  %a = load i16, ptr @g\n  %b = call i16 @far_away(i16 %a)\n  \
+         store i16 %b, ptr @h\n  ret i16 %b\n}}\n"
+    );
     let flags = taken(&words(options)).expect("options");
     let ir = unit(&words(options), &text, "x").expect("a unit").write("a");
     let (built, format) = compiled(&flags, &text, "x").expect("compiles");
@@ -123,7 +129,9 @@ fn carrying(
     [object(None), object(Some(ir.clone())), ir]
 }
 
-/// An ELF object holds its IR in a section of its own, and the rest as it was.
+/// An ELF object holds its IR in a section of its own, and the rest as it was:
+/// each section, its relocations and symbols among them, but for the table of
+/// the sections' names.
 #[test]
 fn an_elf_object_carries_its_ir_beside_what_it_held() {
     for (mode, layout) in [("-m64", llrm_x86_m64::layout().datalayout), ("-m32", llrm_x86_m32::layout().datalayout)] {
@@ -131,10 +139,15 @@ fn an_elf_object_carries_its_ir_beside_what_it_held() {
         let (plain, with) = (File::read(&plain).unwrap(), File::read(&with).unwrap());
         assert_eq!(with.section(IR_SECTION), Some(&ir[..]), "{mode}");
         assert_eq!(plain.section(IR_SECTION), None, "{mode}");
-        assert_eq!(plain.section(".data"), Some(&[3, 0][..]), "{mode}");
-        for name in [".data", "apart", ".text"] {
-            assert_eq!(with.section(name), plain.section(name), "{mode} {name}");
-        }
+        let rest = |file: &File<'_>| {
+            let sections = file.sections().filter(|(name, _)| ![IR_SECTION, ".shstrtab"].contains(&&**name));
+            sections.map(|(name, contents)| (name.into_owned(), contents.to_vec())).collect::<Vec<_>>()
+        };
+        let (rest, kept) = (rest(&with), rest(&plain));
+        assert!(kept.iter().any(|(name, held)| name.starts_with(".rel") && !held.is_empty()), "{mode}: {kept:?}");
+        assert_eq!(rest, kept, "{mode}");
+        assert_eq!(with.symbols(), plain.symbols(), "{mode}");
+        assert_eq!(plain.symbols().unwrap().len(), 4, "{mode}");
     }
     assert!(File::read(b"\x7fELF\x02\x01\x01").is_err() && File::read(b"BC").is_err());
 }
