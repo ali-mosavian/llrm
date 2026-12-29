@@ -687,12 +687,6 @@ mod tests {
             // width, so it cannot wrap there. It reads no flag off an existing
             // instruction.
             "narrowiv.rs",
-            // `converted_flags` reads the `nsw`/`nuw` of a lane written as
-            // another operation and drops those the new form does not keep
-            // (SLPVectorizer.cpp L23516-23562). No `sub` lane is swapped, and
-            // a copied lane is `x op identity`, so the pin's drops for those
-            // have no case here.
-            "slpcompatibility.rs",
         ];
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let reads =

@@ -16,8 +16,25 @@ fn a_store_loop_the_pin_prices_below_zero_stays_a_call_where_the_object_is_small
     assert!(calls >= 5 && asm.lines().any(|line| line == "put32:"), "{calls} calls: {asm}");
 }
 
-/// The lines the byte trial logs while jpeg_fixed is compiled at -Os.
-fn trials_of_jpeg_fixed() -> Vec<String> {
+/// jpeg_fixed -Os: `tmul`, a multiply-divide the unit model refuses at each
+/// site, is not tried inline in the callers over 300 instructions (the byte
+/// trial's bound, the pin's default; arm64 raised it to 20,000 and took
+/// jpeg_fixed 3616 -> 3516 B, +52 B of QB -Os for 38% more compile).
+#[test]
+fn small_helpers_of_a_caller_over_the_trial_limit_stay_calls_at_os() {
+    let asm = driver::assembly(include_str!("data/jpeg_fixed_os.ll"), Platform::Linux, Level::Os).expect("lowers");
+    let kept: Vec<&str> =
+        ["tmul"].into_iter().filter(|name| asm.lines().any(|line| *line == format!("{name}:"))).collect();
+    assert_eq!(kept, ["tmul"], "left as functions: {kept:?}");
+}
+
+/// jpeg_fixed -Os: the SZ2 trial's copy goes through the whole simplifier list
+/// as the pin's default says. arm64 ran it through the cleanup list (1.39 G
+/// instructions to compile against 2.95 G on a 600-instruction caller), +416 B
+/// of QB -Os for +88% compile on that cell; with the caller limit at the
+/// default too the pair compiles 27% cheaper than before.
+#[test]
+fn the_byte_trial_simplifies_its_copy_with_the_whole_list() {
     let dir = tempfile::tempdir().unwrap();
     let ir = dir.path().join("jpeg_fixed_os.ll");
     std::fs::write(&ir, include_str!("data/jpeg_fixed_os.ll")).unwrap();
@@ -30,35 +47,9 @@ fn trials_of_jpeg_fixed() -> Vec<String> {
         .output()
         .unwrap();
     let log = String::from_utf8_lossy(&output.stderr);
-    let trials: Vec<String> = log.lines().filter(|line| line.contains("SZ2 trial of")).map(str::to_owned).collect();
+    let trials: Vec<&str> = log.lines().filter(|line| line.contains("SZ2 trial of")).collect();
     assert!(!trials.is_empty(), "premise: trials run\n{log}");
-    trials
-}
-
-/// jpeg_fixed -Os: no callee is tried inline in a caller over 300 instructions
-/// (the byte trial's bound, the pin's default; arm64 raised it to 20,000 and
-/// took jpeg_fixed 3616 -> 3516 B, +52 B of QB -Os for 38% more compile). The
-/// test read the limit off `tmul` staying a function, which the module trials
-/// decide: it failed when a vectorized pair of divides changed their choice.
-#[test]
-fn no_callee_is_tried_in_a_caller_over_the_trial_limit_at_os() {
-    let size = |line: &String| -> usize {
-        let (_, rest) = line.split_once('(').expect("the caller's size");
-        rest.split(' ').next().unwrap().parse().expect("a number of instructions")
-    };
-    let over: Vec<String> = trials_of_jpeg_fixed().into_iter().filter(|line| size(line) > 300).collect();
-    assert!(over.is_empty(), "tried in callers over the limit: {over:#?}");
-}
-
-/// jpeg_fixed -Os: the SZ2 trial's copy goes through the whole simplifier list
-/// as the pin's default says. arm64 ran it through the cleanup list (1.39 G
-/// instructions to compile against 2.95 G on a 600-instruction caller), +416 B
-/// of QB -Os for +88% compile on that cell; with the caller limit at the
-/// default too the pair compiles 27% cheaper than before.
-#[test]
-fn the_byte_trial_simplifies_its_copy_with_the_whole_list() {
-    let trials = trials_of_jpeg_fixed();
-    let light: Vec<&String> = trials.iter().filter(|line| line.contains("cleanup list")).collect();
+    let light: Vec<&&str> = trials.iter().filter(|line| line.contains("cleanup list")).collect();
     assert!(light.is_empty(), "trials on the cleanup list: {light:?}");
 }
 

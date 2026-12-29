@@ -5,16 +5,20 @@
 //! `BoUpSLP::BlockScheduling` (SLPVectorizer.cpp l.19930) makes each bundle's
 //! scalars one `ScheduleBundle`, finds what each instruction waits for
 //! (`calculateDependencies`: the values it reads, and the memory the ones
-//! before it touch), and `scheduleBlock` places the ready ones, bundles whole,
+//! before it write), and `scheduleBlock` places the ready ones, bundles whole,
 //! in the order the block had where it can. A bundle whose lanes wait on each
 //! other cannot be scheduled and the tree is not made. Here the instructions
 //! of the block are the nodes, the values they read and the order of those that
-//! touch the same memory ([`Dependences`], asked of alias analysis) are the
-//! edges, and the vectors made for the tree are placed where the last scalar
-//! of their bundle stood, with whatever waits on them after.
+//! touch memory are the edges, and the vectors made for the tree are placed
+//! where the last scalar of their bundle stood, with whatever waits on them
+//! after.
+//!
+//! DEVIATE SLP6 (owner midend, exit 2027-03-31): `calculateDependencies`'
+//! memory edges are the order of the writes, and each read between the writes
+//! it stood between, with no alias analysis.
 //!
 //! # Runs
-//! Under `slptree` (`ordered`, `emit`).
+//! Under `slptree` (`schedulable_phis`, `emit`).
 //!
 //! # Used by
 //! `slptree`.
@@ -30,33 +34,74 @@
 //! replaces; the one vector store stands at the last scalar store
 //! ```
 
-use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use llrm_analysis::aa::{BatchAAResults, MemoryLocation};
-use llrm_analysis::aggregate::{AggregateAA, DefaultAA};
-use llrm_analysis::memory::Unit as MemUnit;
 use llrm_mir::dense::{IdMap, IdSet};
 use llrm_mir::edit::Position;
-use llrm_mir::intrinsics::Intrinsic;
 use llrm_mir::module::{BlockId, Function, InstId, Operand, ValueDef};
 use llrm_mir::opcode::Opcode;
-use llrm_mir::valuetracking::Query;
-use llrm_mir::valuetracking::guarantee::{
-    is_guaranteed_to_transfer_execution_to_successor, may_read_from_memory, may_write_to_memory,
-};
-use llrm_support::hash::HashMap;
 
-use crate::licm::hoist::is_safe_to_speculatively_execute_with;
+/// The divides of `block` that cannot trap: a constant divisor that is not
+/// zero, nor -1 for a signed one (`isSafeToSpeculativelyExecute`). Like a pure
+/// call, they are not barriers to the loads around them.
+pub(crate) fn safe_divides(
+    context: &llrm_mir::context::Context,
+    function: &Function,
+    block: BlockId,
+) -> IdSet<InstId> {
+    use llrm_mir::context::ConstantKind;
+    use llrm_mir::opcode::BinaryOp;
+    function
+        .iter_block(block)
+        .filter(|inst| {
+            let instruction = function.instruction(*inst);
+            let Opcode::Binary(op) = instruction.opcode else { return false };
+            let signed = match op {
+                BinaryOp::SDiv | BinaryOp::SRem => true,
+                BinaryOp::UDiv | BinaryOp::URem => false,
+                _ => return false,
+            };
+            let Some(Operand::Constant(divisor)) = instruction.operands.get(1) else { return false };
+            let constant = context.get(*divisor);
+            let ConstantKind::Int(bits) = constant.kind else { return false };
+            let width = context.types.int_bits(constant.ty).unwrap_or(0);
+            let ones = if width >= 128 { u128::MAX } else { (1u128 << width) - 1 };
+            bits != 0 && !(signed && bits == ones)
+        })
+        .collect()
+}
 
-/// `MaxMemDepDistance`: an access waits for one this many accesses before it
-/// whatever they touch, so a scan ends.
-const MAX_MEMORY_DISTANCE: usize = 160;
-
-/// `AliasedCheckLimit`: past this many accesses found to wait for one, the
-/// rest wait for it unasked.
-const ALIASED_CHECK_LIMIT: usize = 10;
+/// Whether `inst` is a computation of its operands alone, which may stand
+/// anywhere its operands do. `pure_calls` are the calls and divides that are.
+pub(crate) fn is_pure(
+    function: &Function,
+    inst: InstId,
+    pure_calls: &IdSet<InstId>,
+) -> bool {
+    match function.instruction(inst).opcode {
+        Opcode::Binary(op) => {
+            !matches!(
+                op,
+                llrm_mir::opcode::BinaryOp::UDiv
+                    | llrm_mir::opcode::BinaryOp::SDiv
+                    | llrm_mir::opcode::BinaryOp::URem
+                    | llrm_mir::opcode::BinaryOp::SRem
+            ) || pure_calls.contains(&inst)
+        }
+        Opcode::Cast(_)
+        | Opcode::ICmp(_)
+        | Opcode::FCmp(_)
+        | Opcode::Select
+        | Opcode::FNeg
+        | Opcode::ExtractElement
+        | Opcode::InsertElement
+        | Opcode::ShuffleVector(_)
+        | Opcode::GetElementPtr { .. } => true,
+        Opcode::Call(_) => pure_calls.contains(&inst),
+        _ => false,
+    }
+}
 
 /// The values `inst` reads that other instructions of `block` (not its phis)
 /// make.
@@ -83,162 +128,51 @@ fn reads(
         .collect()
 }
 
-/// What the later instructions of a block wait for beyond the values they read
-/// (`calculateDependencies`), found with alias analysis.
-pub(crate) struct Dependences<'a> {
-    unit: &'a MemUnit<'a>,
-    /// The calls and divides that compute from their operands alone.
-    pure_calls: std::rc::Rc<IdSet<InstId>>,
-    aa: RefCell<AggregateAA<'a, DefaultAA<'a>>>,
-    /// `AliasCache`.
-    aliased: RefCell<HashMap<(InstId, InstId), bool>>,
-}
-
-impl<'a> Dependences<'a> {
-    pub(crate) fn new(
-        unit: &'a MemUnit<'a>,
-        pure_calls: std::rc::Rc<IdSet<InstId>>,
-    ) -> Self {
-        Self { unit, pure_calls, aa: RefCell::new(AggregateAA::default_pipeline(unit)), aliased: RefCell::default() }
-    }
-
-    pub(crate) fn function(&self) -> &'a Function {
-        self.unit.function
-    }
-
-    fn query(&self) -> Query<'a> {
-        Query { globals: self.unit.globals, ..Query::bare(self.unit.context, self.unit.function, self.unit.layout) }
-    }
-
-    fn intrinsic(
-        &self,
-        inst: InstId,
-    ) -> Option<Intrinsic> {
-        let callee = llrm_mir::memory::callee(self.unit.context, self.unit.function, inst)?;
-        self.unit.globals.get(callee.0 as usize)?.intrinsic()
-    }
-
-    fn touches(
-        &self,
-        inst: InstId,
-    ) -> bool {
-        !self.pure_calls.contains(&inst)
-            && (may_read_from_memory(&self.query(), inst) || may_write_to_memory(&self.query(), inst))
-    }
-
-    /// The place a plain load or store touches (`getLocation`, `isSimple`).
-    fn place(
-        &self,
-        inst: InstId,
-    ) -> Option<MemoryLocation> {
-        match self.unit.function.instruction(inst).opcode {
-            Opcode::Load { volatile: false, .. } | Opcode::Store { volatile: false, .. } => {
-                MemoryLocation::get(self.unit, inst)
-            }
-            _ => None,
+/// The order the memory accesses of `insts` keep (`calculateDependencies`'
+/// memory edges): each access after the last write before it, each write after
+/// the reads since; two reads need no order. `at` gives an instruction's node.
+/// `apart` are the accesses the caller has proved no other stands among (a
+/// store window's, checked with alias analysis by `slptree::schedulable`): they
+/// carry no memory edge.
+fn memory_edges(
+    function: &Function,
+    insts: &[InstId],
+    pure_calls: &IdSet<InstId>,
+    at: &dyn Fn(InstId) -> usize,
+    apart: &dyn Fn(InstId) -> bool,
+) -> Vec<(usize, usize)> {
+    let mut edges = Vec::new();
+    let mut last_write: Option<usize> = None;
+    let mut reads: Vec<usize> = Vec::new();
+    for inst in insts {
+        if apart(*inst) {
+            continue;
         }
-    }
-
-    /// `isAliased`: whether `other` may read or write `place`, the memory
-    /// `inst` touches.
-    fn aliased(
-        &self,
-        (place, inst): (&MemoryLocation, InstId),
-        other: InstId,
-    ) -> bool {
-        if let Some(known) = self.aliased.borrow().get(&(inst, other)) {
-            return *known;
-        }
-        let mut aa = self.aa.borrow_mut();
-        let found = !BatchAAResults::new(&mut *aa).get_mod_ref_info(other, Some(place)).is_no_mod_ref();
-        self.aliased.borrow_mut().insert((inst, other), found);
-        found
-    }
-
-    /// The accesses that wait for `inst`, of `later`, those after it: the ones
-    /// that may touch its memory, one of the two writing it.
-    fn memory(
-        &self,
-        inst: InstId,
-        later: &[InstId],
-    ) -> Vec<InstId> {
-        let query = self.query();
-        let writes = may_write_to_memory(&query, inst);
-        let place = self.place(inst);
-        let mut waiting = Vec::new();
-        for (distance, &other) in (1..=2 * MAX_MEMORY_DISTANCE).zip(later) {
-            let conflicts = || {
-                (writes || may_write_to_memory(&query, other))
-                    && (waiting.len() >= ALIASED_CHECK_LIMIT
-                        || place.as_ref().is_none_or(|place| self.aliased((place, inst), other)))
-            };
-            if distance >= MAX_MEMORY_DISTANCE || conflicts() {
-                waiting.push(other);
-            }
-        }
-        waiting
-    }
-
-    /// The instructions that wait for `inst`, which may not hand execution on,
-    /// of `later`, those after it: the ones that may not run before it is known
-    /// to, up to the next such.
-    fn control(
-        &self,
-        inst: InstId,
-        later: &[InstId],
-    ) -> Vec<InstId> {
-        let query = self.query();
-        let returns = |inst: InstId| {
-            self.pure_calls.contains(&inst) || is_guaranteed_to_transfer_execution_to_successor(&query, inst)
-        };
-        if returns(inst) {
-            return Vec::new();
-        }
-        let MemUnit { context, layout, function, outer, .. } = *self.unit;
-        let speculated = |inst: InstId| {
-            self.pure_calls.contains(&inst)
-                || outer.is_some_and(|outer| {
-                    is_safe_to_speculatively_execute_with(context, layout, function, outer, inst, true)
-                })
-        };
-        let mut waiting = Vec::new();
-        for &other in later {
-            if speculated(other) {
-                continue;
-            }
-            waiting.push(other);
-            if !returns(other) {
-                break;
-            }
-        }
-        waiting
-    }
-
-    /// The instructions that wait for `inst` where the region saves or restores
-    /// the stack pointer (`RegionHasStackSave`): an alloca stays after the save
-    /// or restore before it, and an alloca or an access before the one after.
-    fn stack(
-        &self,
-        inst: InstId,
-        later: &[InstId],
-    ) -> Vec<InstId> {
-        let moves = |inst: InstId| matches!(
-            self.intrinsic(inst),
-            Some(Intrinsic::StackSave | Intrinsic::StackRestore)
+        let node = at(*inst);
+        let reading = matches!(
+            function.instruction(*inst).opcode,
+            Opcode::Load { volatile: false, .. }
         );
-        let alloca = |inst: InstId| matches!(
-            self.unit.function.instruction(inst).opcode,
-            Opcode::Alloca { .. }
-        );
-        let mut waiting = Vec::new();
-        if moves(inst) {
-            waiting.extend(later.iter().copied().take_while(|other| !moves(*other)).filter(|other| alloca(*other)));
+        if !reading && is_pure(function, *inst, pure_calls) {
+            continue;
         }
-        if alloca(inst) || self.touches(inst) {
-            waiting.extend(later.iter().copied().find(|other| moves(*other)));
+        if let Some(write) = last_write
+            && write != node
+        {
+            edges.push((write, node));
         }
-        waiting
+        if reading {
+            reads.push(node);
+        } else {
+            for read in reads.drain(..) {
+                if read != node {
+                    edges.push((read, node));
+                }
+            }
+            last_write = Some(node);
+        }
     }
+    edges
 }
 
 /// A topological order of `nodes` (their edges `reads` and `chain` made into a
@@ -281,21 +215,20 @@ fn topological(
 
 #[cfg(test)]
 thread_local! {
-    /// The instructions `ordered` made nodes of, summed over its calls.
+    /// The instructions `acyclic` made nodes of, summed over its calls.
     pub(crate) static REGION_NODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// The instructions of `block`, each bundle (`bundles`: the scalars of each,
-/// and the values each reads that they do not) one node, where they can be
-/// ordered: the bundles' lanes do not wait on each other, nor round a cycle of
-/// bundles. Given are the pairs whose second waits for the first by more than
-/// a value it reads, for [`schedule`].
-pub(crate) fn ordered(
-    dependences: &Dependences,
+/// Whether the instructions of `block`, each bundle (`bundles`: the scalars of
+/// each, and the values each reads that they do not) one node, can be ordered:
+/// the bundles' lanes do not wait on each other, nor round a cycle of bundles.
+pub(crate) fn acyclic(
+    function: &Function,
     block: BlockId,
     bundles: &[(Vec<InstId>, Vec<InstId>)],
-) -> Option<Vec<(InstId, InstId)>> {
-    let function = dependences.unit.function;
+    pure_calls: &IdSet<InstId>,
+    lanes_apart: bool,
+) -> bool {
     // `BlockScheduling` only schedules the region the bundles span
     // (`ScheduleStart`..`ScheduleEnd`): every edge runs forward in the block,
     // so a cycle of bundles lies between the first lane and the last thing a
@@ -320,8 +253,10 @@ pub(crate) fn ordered(
     }
     #[cfg(test)]
     REGION_NODES.with(|nodes| nodes.set(nodes.get() + insts.len()));
-    let place_of: IdMap<InstId, usize> = insts.iter().enumerate().map(|(at, inst)| (*inst, at)).collect();
-    let mut node_of = place_of.clone();
+    let mut node_of: IdMap<InstId, usize> = IdMap::new();
+    for (at, inst) in insts.iter().enumerate() {
+        node_of.insert(*inst, at);
+    }
     let base = insts.len();
     for (bundle, (lanes, _)) in bundles.iter().enumerate() {
         for lane in lanes {
@@ -330,42 +265,17 @@ pub(crate) fn ordered(
             }
         }
     }
-    let accesses: Vec<InstId> = insts.iter().copied().filter(|inst| dependences.touches(*inst)).collect();
-    let has_stack = accesses
-        .iter()
-        .any(|inst| matches!(
-            dependences.intrinsic(*inst),
-            Some(Intrinsic::StackSave | Intrinsic::StackRestore)
-        ));
-    let mut waits: Vec<(InstId, InstId)> = Vec::new();
     let mut edges: Vec<(usize, usize)> = Vec::new();
-    // Only what waits for a bundle can be on a cycle through one, or moves.
-    let mut reached: IdSet<InstId> = lanes.iter().filter(|lane| node_of.contains_key(lane)).collect();
-    let mut worklist: Vec<InstId> = insts.iter().copied().filter(|inst| reached.contains(inst)).collect();
-    while let Some(inst) = worklist.pop() {
-        let place = place_of[&inst];
-        let later = &insts[place + 1..];
-        let mut beyond = Vec::new();
-        if let Ok(at) = accesses.binary_search_by_key(&place, |one| place_of[one]) {
-            beyond.extend(dependences.memory(inst, &accesses[at + 1..]));
-        }
-        beyond.extend(dependences.control(inst, later));
-        if has_stack {
-            beyond.extend(dependences.stack(inst, later));
-        }
-        waits.extend(beyond.iter().map(|other| (inst, *other)));
-        let users = function.instruction(inst).result.into_iter().flat_map(|result| function.users(result).iter());
-        for next in users.map(|used| used.user).chain(beyond) {
-            // Outside the region, or a phi: it waits for nothing here.
-            let Some(&to) = node_of.get(&next) else { continue };
-            // Two lanes of one bundle, one waiting for the other.
-            if to == node_of[&inst] {
-                return None;
+    for inst in &insts {
+        let to = node_of[inst];
+        for def in reads(function, block, *inst) {
+            // Before the region: it stands ahead of every bundle.
+            let Some(&from) = node_of.get(&def) else { continue };
+            if from == to {
+                // Two lanes of one bundle, one reading the other.
+                return false;
             }
-            edges.push((node_of[&inst], to));
-            if reached.insert(next) {
-                worklist.push(next);
-            }
+            edges.push((from, to));
         }
     }
     // What a bundle reads that its scalars do not stands before it.
@@ -376,21 +286,25 @@ pub(crate) fn ordered(
             }
         }
     }
-    let mut nodes: Vec<usize> = (0..base).filter(|at| !lanes.contains(&insts[*at])).collect();
+    // Writes keep their order, and the reads stay between them.
+    edges.extend(memory_edges(function, &insts, pure_calls, &|inst| node_of[&inst], &|inst| {
+        lanes_apart && lanes.contains(&inst)
+    }));
+    let mut nodes: Vec<usize> =
+        (0..base).filter(|at| !bundles.iter().any(|(lanes, _)| lanes.contains(&insts[*at]))).collect();
     nodes.extend((0..bundles.len()).map(|bundle| base + bundle));
-    topological(&nodes, &edges, &|node| (node, 0))?;
-    Some(waits)
+    topological(&nodes, &edges, &|node| (node, 0)).is_some()
 }
 
 /// The instructions of `block` after its phis, in the earliest order that
-/// keeps each after what it reads and what it `waits` for ([`ordered`]'s pairs,
-/// a vector for its scalars); the instructions made for the tree stand where
-/// the instruction before them did.
+/// keeps each after what it reads and the impure ones as they were; the
+/// instructions made for the tree stand where the instruction before them did.
 pub(crate) fn schedule(
     function: &mut Function,
     block: BlockId,
-    waits: &[(InstId, InstId)],
+    pure_calls: &IdSet<InstId>,
     original: &IdMap<InstId, usize>,
+    made_apart: bool,
 ) -> bool {
     let Some(terminator) = function.terminator(block) else { return false };
     let insts: Vec<InstId> = function
@@ -422,7 +336,9 @@ pub(crate) fn schedule(
             edges.push((node_of[&def], to));
         }
     }
-    edges.extend(waits.iter().filter_map(|(first, second)| Some((*node_of.get(first)?, *node_of.get(second)?))));
+    edges.extend(memory_edges(function, &insts, pure_calls, &|inst| node_of[&inst], &|inst| {
+        made_apart && !original.contains_key(&inst)
+    }));
     let nodes: Vec<usize> = (0..insts.len()).collect();
     let Some(order) = topological(&nodes, &edges, &|node| key[&insts[node]]) else { return false };
     for node in order {
@@ -469,8 +385,8 @@ mod topological_tests {
 }
 
 #[cfg(test)]
-mod ordered_tests {
-    use super::{Dependences, MemUnit, ordered};
+mod acyclic_tests {
+    use super::{IdSet, acyclic};
 
     /// A bundle can read a value made after its last scalar (a copyable lane).
     /// The check stopped at that scalar, so a value the bundle itself makes
@@ -489,13 +405,13 @@ mod ordered_tests {
 }\n",
         );
         let function = module.functions().next().expect("a function").2;
-        let layout = crate::testing::layout();
-        let unit = MemUnit::of(&module, &layout, function);
-        let dependences = Dependences::new(&unit, Default::default());
         let block = function.entry().expect("a body");
         let insts: Vec<_> = function.iter_block(block).collect();
-        let kept = |read| ordered(&dependences, block, &[(vec![insts[0], insts[1]], vec![read])]);
-        assert!(kept(insts[3]).is_some(), "`%free` reads neither lane");
-        assert!(kept(insts[2]).is_none(), "`%z` waits for `%b`");
+        let ordered = |read| {
+            let bundles = [(vec![insts[0], insts[1]], vec![read])];
+            acyclic(function, block, &bundles, &IdSet::new(), false)
+        };
+        assert!(ordered(insts[3]), "`%free` reads neither lane");
+        assert!(!ordered(insts[2]), "`%z` waits for `%b`");
     }
 }

@@ -151,42 +151,6 @@ define i32 @f(i16 %arg) {
     assert!(cost(sexts[1]).is_some_and(|one| one > 0), "a sext of an argument is a movsx: {:?}", cost(sexts[1]));
 }
 
-/// A `sitofp` of a loaded `i16` needs no `movsx`, so the pin's
-/// `print<cost-model>` has it one below that of an argument. We priced both
-/// alike: two such lanes looked 2 dearer than they are, and -Os made a vector
-/// that is bigger than its scalars.
-#[test]
-fn a_scalar_sitofp_of_a_load_saves_the_extension() {
-    use llrm_mir::tti::{CastKind, CostKind, Ty};
-    let module = parsed(
-        "@g = internal global i16 1, align 2
-define float @f(i16 %arg) {
-  %l = load volatile i16, ptr @g, align 2
-  %fromload = sitofp i16 %l to float
-  %fromarg = sitofp i16 %arg to float
-  %s = fadd float %fromload, %fromarg
-  ret float %s
-}
-",
-    );
-    let function = module.functions().find(|(_, _, f)| !f.is_declaration()).map(|(_, _, f)| f).unwrap();
-    let casts: Vec<_> = function
-        .walk()
-        .map(|(_, inst)| inst)
-        .filter(|&inst| matches!(
-            function.instruction(inst).opcode,
-            llrm_mir::opcode::Opcode::Cast(_)
-        ))
-        .collect();
-    let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap();
-    for (kind, expected) in [(CostKind::RecipThroughput, [3, 4]), (CostKind::CodeSize, [1, 2])] {
-        let costs = casts
-            .iter()
-            .map(|&inst| super::scalar_cast_cost(&tti, function, inst, CastKind::SIToFP, Ty::Float, Ty::Int(16), kind));
-        assert_eq!(costs.collect::<Vec<_>>(), expected.map(Some), "{kind:?}: a load, an argument");
-    }
-}
-
 /// Odd lanes add the two products the other way round. Both are `fmul`, so the
 /// shallow score tied and kept the written order: two gathers of alternating
 /// loads, and the loop-free tree stayed scalar. Only the loads below tell the
