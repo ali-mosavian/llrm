@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/memcpyoptimizer.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/memcpyoptimizer.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/memcpyoptimizer.rs sha256:be68c63bd3fa6dd19a0d76805f6fe1835a81100a50cdf03f8ff9adc22248d303 -->
+<!-- src: crates/opt/llrm-transforms/src/memcpyoptimizer.rs sha256:ceec39e324be28c5bf56cbb6cb59ce8e09a22531ef0d0b368b727112b70cf21b -->
 
 # memcpyoptimizer
 
@@ -43,7 +43,7 @@ DEVIATE 3: only integer, float and null pointer stores are bytewise (LLVM's
 `isBytewiseValue` also reads aggregates), and `processStore`'s promotion of
 an aggregate store to a memset is absent. Exit: S2, with the float
 constants. DEVIATE 4: unreachable blocks are walked. Exit: none needed.
-DEVIATE MEMSET-GAP (owner x86-m64, exit 2026-12-31;
+DEVIATE MEMSET-GAP (owner x86-m64, exit 2027-03-31;
 `Tuning::memset_gap_merge_at_size`, optsize functions): a store of another
 value to the same object does not end the scan. Two memsets, and what lies
 between them, are one memset placed before the first such store when those
