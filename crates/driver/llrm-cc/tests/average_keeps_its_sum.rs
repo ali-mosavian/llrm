@@ -27,17 +27,20 @@ fn by_bits(
         tools::cc(target).args(["-Os", "-w", "-S", "-o"]).arg(dir.join("a.s")).arg(dir.join("a.c")).output().unwrap();
     assert!(run.status.success(), "{target}: {}", String::from_utf8_lossy(&run.stderr));
     let text = std::fs::read_to_string(dir.join("a.s")).unwrap();
-    // `xor r, r` is a zero, `eor #$ff` a complement.
     text.lines()
         .map(|line| line.trim().replace(',', " "))
         .any(
             |line| {
                 let words: Vec<_> = line.split_whitespace().collect();
-                words.first().is_some_and(|name| name.starts_with("eor") || name.starts_with("xor"))
-                    && words[1] != words[words.len() - 1]
-                    && !words[1].starts_with('#')
+                let [name, operands @ ..] = &words[..] else { return false };
+                (name.starts_with("eor") || name.starts_with("xor")) && !zeroes_or_complements(operands)
             },
         )
+}
+
+/// `xor a`, `xor r, r` and `eor #$ff`: no exclusive or of two values.
+fn zeroes_or_complements(operands: &[&str]) -> bool {
+    operands == ["a"] || operands[0].starts_with('#') || matches!(operands, [one, other] if one == other)
 }
 
 #[test]
