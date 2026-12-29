@@ -104,6 +104,12 @@ pub fn target_lowering_with(
             .with_soft_compare_classes(),
     );
     tl.init_actions();
+    // DEVIATE M68K-MULFIX (owner m68k, exit 2027-03-13, cost +25 instructions
+    // Os 68020 without it; row M68K-MULFIX): the fixed-point multiply of a
+    // double-word type takes `forceExpandMultiply`'s masked halves at every
+    // level. `expandMUL_LOHI`'s carries are setcc here (only `ADDC`/`ADDE`
+    // are set, as the pin's), longer than the masked halves' `addx`.
+    tl.set_mulfix_masked_halves(llrm_codegen::backend::selectiondag::actions::MulfixMaskedHalves::Always);
     // no FPU at any CPU: every float operation is a compiler-rt call
     tl.set_soft_float_libcall_names();
     tl.set_soft_f80_libcall_names();

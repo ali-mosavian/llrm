@@ -296,8 +296,10 @@ impl llrm_target::Target for M16 {
         0
     }
 
-    /// DEVIATE SD543: no `rep` on `bsf`; the 386, 486 and Pentium have no
-    /// `tzcnt`, so the pin's prefix is a dead byte. Owner m16. Exit 2026-11-20.
+    /// DEVIATE SD543 (owner m16, exit 2027-03-31): no `rep` on `bsf`: the
+    /// 386, 486 and Pentium have no `tzcnt`, so the pin's prefix is a dead byte
+    /// (checked 2026-12-29: one a `bsf` above -Os, which m32's function
+    /// alignment hides in the three corpus programs that have one).
     fn bsf_rep_prefix(&self) -> bool {
         false
     }

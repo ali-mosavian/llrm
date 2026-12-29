@@ -127,7 +127,7 @@ use crate::profit::{self, OperationCosts};
 const EVAL_THRESHOLD: i64 = 500;
 /// `ipa-cp-max-recursive-depth` (params.opt:225), which
 /// `ipa-cp-value-list-size` (:253) also makes the clones one function gets.
-/// DEVIATE IPACP-DEPTH (owner x86-m32, exit 2026-12-31; gcc's is 8): a
+/// DEVIATE IPACP-DEPTH (owner x86-m32, exit 2027-03-31; gcc's is 8): a
 /// target's default is 4, as the clones' compile cost grows faster than their
 /// number (m32 -O3 instructions on queens against no clones: depth 2 x1.55,
 /// 4 x4.13, 8 x71). x86-m32 states 8 (`Tti::ipa_cp_max_clones`): queens -O3
@@ -372,7 +372,7 @@ pub fn cloned(
             if recursive.contains(&name) && !own {
                 context_benefit = context_benefit * (100 - RECURSION_PENALTY) / 100;
             }
-            // DEVIATE IPACP-SHARED (owner arm64, exit 2026-12-31): gcc
+            // DEVIATE IPACP-SHARED (owner arm64, exit 2027-03-31): gcc
             // credits a value every call site that passes it. A
             // recursion's context two sites pass (`fib(n - 1)`
             // here, `fib(n - 2)` there) is one the copies share: it

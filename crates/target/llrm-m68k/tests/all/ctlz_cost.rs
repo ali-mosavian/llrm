@@ -118,3 +118,24 @@ fn loops_of_expanded_intrinsics_are_not_unrolled() {
         .count();
     assert!(instructions < 900, "unrolled, {instructions} instructions");
 }
+
+/// `expandMUL_LOHI` made the 68020's `umul.fix.sat.i64` (scale 16) 51
+/// instructions against 42: m68k sets only `ADDC`/`ADDE`, so its carries are
+/// `scs` and `and`. `fixed_point` -Os grew 795 -> 820 instructions. The
+/// fixed-point multiply takes the masked halves at every level.
+#[test]
+fn a_wide_saturating_fixed_point_multiply_is_not_made_of_setcc_carries() {
+    let ir = "target datalayout = \"E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-f80:32-n8:16:32-a:0:16-S16\"
+declare i64 @llvm.umul.fix.sat.i64(i64, i64, i32 immarg)
+define i64 @f(i64 %a, i64 %b) {
+  %r = call i64 @llvm.umul.fix.sat.i64(i64 %a, i64 %b, i32 16)
+  ret i64 %r
+}
+";
+    let out = llrm_m68k::driver::assembly(ir, Cpu::M68020, Level::Os).expect("compiles");
+    let instructions = out
+        .lines()
+        .filter(|line| line.starts_with(char::is_whitespace) && line.trim_start().starts_with(char::is_alphabetic))
+        .count();
+    assert!(instructions <= 44, "{instructions} instructions");
+}

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/loopunrollandjam.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/loopunrollandjam.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/loopunrollandjam.rs sha256:ae1fe9f8d9d66567ac283cf25903902c08de06d5ec71f0a1709a9f9c5078bd12 -->
+<!-- src: crates/opt/llrm-transforms/src/loopunrollandjam.rs sha256:2c00715f006dcc984b9a94835d71a7d2640f7b4c9496eb7374b8c44fbbd06222 -->
 
 # loopunrollandjam
 
@@ -53,7 +53,7 @@ load that does not move with the outer one, or the user asked.
   load and store of a cell the others touch; gcc folds them. The pin never
   forms the shape (`-O3` leaves the jam off), so no pin output shows it.
   Exit: none.
-- D9 (UJ-EARLY, owner arm64, exit 2026-12-31): a second run, before the
+- D9 (UJ-EARLY, owner arm64, exit 2027-03-31): a second run, before the
   vectorizer, on a target with vector registers. GCC's `pass_unroll_jam`
   runs before its vectorizer; after the pin's (l.1474) a nest's inner loop
   is a vector loop and its remainder, two loops, and the jam refuses it.

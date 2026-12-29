@@ -28,8 +28,8 @@
 //! In [`crate::peephole`]'s suffix, before [`crate::reassociate`], which then
 //! drops the `clc` the compare's branch made redundant.
 
-use crate::asm::{Asm, Inst, Line, Op, Operand, Registers};
-use crate::peephole::{Exits, carry_dead_from, dead_from, flags_unread_after, references};
+use crate::asm::{Asm, Inst, Line, Lines, Op, Operand, Registers};
+use crate::peephole::{Exits, carry_dead_from, dead_from, flags_unread_after};
 
 /// An instruction that writes only `a` and the flags and may be skipped where
 /// `a` is dead: no store, no volatile read.
@@ -100,7 +100,7 @@ pub fn sink_past_compare(asm: &mut Asm) {
 /// How many instructions before the compare at `branch - 1` move after the
 /// branch at `branch`.
 fn sinkable(
-    lines: &[Line],
+    lines: &Lines,
     branch: usize,
     exits: Exits,
 ) -> Option<usize> {
@@ -124,12 +124,12 @@ fn sinkable(
         return None;
     }
     let label = jump.target()?;
-    let to = lines.iter().position(|line| *line == Line::Label(label.to_owned()))?;
+    let to = lines.label(label)?;
     // the fall-through is the one place that wants `a`: nothing else may enter
     // it
     let mut next = branch + 1;
     while let Some(Line::Label(name)) = lines.get(next) {
-        if references(lines, name) > 0 {
+        if lines.references(name) != Some(0) {
             return None;
         }
         next += 1;

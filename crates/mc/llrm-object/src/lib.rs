@@ -34,6 +34,9 @@ pub enum Role {
     /// Pointers to the functions the loader calls before `main`, in order
     /// (`llvm.global_ctors`): `__mod_init_func`, `.init_array`.
     InitFunctions,
+    /// Those it calls after `main` returns, last to first
+    /// (`llvm.global_dtors`): `__mod_term_func`, `.fini_array`.
+    FiniFunctions,
     /// The unwind information of the functions (`.eh_frame`), which only the
     /// format's unwind writer makes.
     Unwind,

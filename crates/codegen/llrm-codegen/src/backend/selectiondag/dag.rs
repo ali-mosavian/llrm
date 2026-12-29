@@ -268,9 +268,8 @@ pub struct DagConfig {
     /// is `sbc a, a`, a zero extension is a branch or a shift), so `add
     /// (sext i1 c), x` stays an add where the pin makes it `sub x, (zext i1 c)`
     /// (`visitADDLikeCommutative`, which x86 prices with `sbb`), for types up
-    /// to this many bits; 0 is the pin. DEVIATE Z80-SEXT-BOOL /
-    /// 6502-SEXT-BOOL-ADD: a target fact the pin has no hook for. Exit
-    /// 2026-12-15.
+    /// to this many bits; 0 is the pin. The targets that set it
+    /// record the deviation (Z80-SEXT-BOOL, 6502-SEXT-BOOL-ADD).
     pub sext_bool_add_max_bits: u32,
     /// The caller's incoming argument slots are known to every block's DAG, as
     /// `MachineFrameInfo`'s fixed objects are to the whole function: a sibling
@@ -282,8 +281,9 @@ pub struct DagConfig {
     pub offset_folding: bool,
     /// `isConstantIntBuildVectorOrConstantInt` counts a global address whose
     /// offset folds as a constant: it goes to the right of a commutative node
-    /// and reassociation moves it outermost. DEVIATE: off by default so x86's
-    /// rows stay as they are until the judge has seen them. Exit: x86 judged.
+    /// and reassociation moves it outermost. DEVIATE SD210-GLOBALS (owner x86,
+    /// exit 2027-01-31): off by default so x86's rows stay as they are until
+    /// the judge has seen them.
     pub global_addresses_constant: bool,
     /// Every symbol is `dso_local`, as clang marks them under `-fno-pic`: an
     /// `extern` symbol's offset then folds too. The pin takes the flag from
@@ -351,6 +351,9 @@ pub struct DagConfig {
     /// (`FP_EVAL`): a constant operation folds only where its result is exact,
     /// as the IR's folder does.
     pub fp_extended: bool,
+    /// The function is tuned for size (`SelectionDAG::shouldOptForSize`):
+    /// `-Os`, `optsize` or `minsize`.
+    pub opt_size: bool,
     /// Scalar floats live on the x87 register stack: a stored value read back
     /// is not forwarded to the load, since the load's other readers would
     /// share one stack input. The default is x86's. DEVIATE: the pin forwards
@@ -441,6 +444,7 @@ impl Default for DagConfig {
             sdiv_by_magnitude: false,
             divide_by_lane_constants: false,
             fp_extended: false,
+            opt_size: false,
             fp_stack: true,
             known_bits_for_target_node: None,
             num_sign_bits_for_target_node: None,
@@ -2027,6 +2031,15 @@ impl SelectionDAG {
         );
         self.volatile_accesses.insert(swap.node);
         swap
+    }
+
+    /// `SDNode::hasUniqueMemOperand` of a memory node: a `MemSDNode` is built
+    /// with one memory operand, as every node carrying a `MemInfo` here is.
+    pub fn has_unique_mem_operand(
+        &self,
+        node: u32,
+    ) -> bool {
+        matches!(self.nodes[node as usize].data, NodeData::Mem(_))
     }
 
     /// `getAtomic` of an `ATOMIC_LOAD_*` read-modify-write: the old value at

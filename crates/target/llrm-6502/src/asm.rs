@@ -18,6 +18,9 @@
 //! ```
 
 use std::fmt;
+use std::hash::BuildHasher;
+
+use llrm_support::hash::{FxBuild, HashMap};
 
 macro_rules! opcodes {
     ($($variant:ident $name:literal),* $(,)?) => {
@@ -352,12 +355,12 @@ impl Line {
         }
     }
 
-    /// The first line of `lines` that is the label `name`.
-    pub fn label_position(
-        lines: &[Line],
-        name: &str,
-    ) -> Option<usize> {
-        lines.iter().position(|line| matches!(line, Line::Label(label) if label == name))
+    /// The name of the label this line is.
+    pub fn label(&self) -> Option<&str> {
+        match self {
+            Line::Label(name) => Some(name),
+            _ => None,
+        }
     }
 }
 
@@ -384,10 +387,148 @@ pub struct CellReads<'a> {
     pub callees: &'a std::collections::BTreeMap<String, std::collections::BTreeSet<u8>>,
 }
 
+/// The lines of a function, and where its labels are.
+///
+/// Reads and edits go through to the list; an edit forgets the labels, and the
+/// first question after it finds them all in one walk. Each question was a walk
+/// of its own, one or more a branch: quadratic, a sixth of the -Os compile of
+/// div_constants_ulong.
+#[derive(Clone, Default, Debug)]
+pub struct Lines {
+    list: Vec<Line>,
+    /// By the hash of the name, or the next free key after it where names
+    /// collide. The names stay in the lines: a copy of each would be an
+    /// allocation a label after every edit.
+    labels: std::cell::OnceCell<HashMap<u64, Label>>,
+}
+
+/// A label: its first line, and how many lines name it.
+#[derive(Clone, Copy, Debug)]
+struct Label {
+    at: usize,
+    references: usize,
+}
+
+impl Lines {
+    /// The first line that is the label `name`.
+    pub fn label(
+        &self,
+        name: &str,
+    ) -> Option<usize> {
+        self.known(name).map(|label| label.at)
+    }
+
+    /// How many lines name the label `name`: a branch or jump to it, or a
+    /// directive. None is known of a name that is no label here.
+    pub fn references(
+        &self,
+        name: &str,
+    ) -> Option<usize> {
+        self.known(name).map(|label| label.references)
+    }
+
+    fn known(
+        &self,
+        name: &str,
+    ) -> Option<&Label> {
+        let labels = self.labels();
+        labels.get(&self.key(labels, name))
+    }
+
+    /// The key of the label `name` in `labels`, or the one it would take.
+    fn key(
+        &self,
+        labels: &HashMap<u64, Label>,
+        name: &str,
+    ) -> u64 {
+        let mut key = FxBuild::default().hash_one(name);
+        while labels.get(&key).is_some_and(|label| self.name(label) != name) {
+            key = key.wrapping_add(1);
+        }
+        key
+    }
+
+    fn name(
+        &self,
+        label: &Label,
+    ) -> &str {
+        self.list[label.at].label().expect("the line is a label")
+    }
+
+    fn labels(&self) -> &HashMap<u64, Label> {
+        self.labels.get_or_init(|| {
+            let names = || self.list.iter().enumerate().filter_map(|(at, line)| Some((at, line.label()?)));
+            let mut labels = HashMap::with_capacity_and_hasher(names().count(), FxBuild::default());
+            for (at, name) in names() {
+                labels.entry(self.key(&labels, name)).or_insert(Label { at, references: 0 });
+            }
+            for line in &self.list {
+                match line {
+                    Line::Inst(inst) => {
+                        if let Some(name) = inst.operand.name()
+                            && let Some(label) = labels.get_mut(&self.key(&labels, name))
+                        {
+                            label.references += 1;
+                        }
+                    }
+                    Line::Raw(text) => {
+                        for label in labels.values_mut() {
+                            label.references += usize::from(text.contains(self.name(label)));
+                        }
+                    }
+                    Line::Label(_) => {}
+                }
+            }
+            labels
+        })
+    }
+}
+
+impl std::ops::Deref for Lines {
+    type Target = Vec<Line>;
+
+    fn deref(&self) -> &Vec<Line> {
+        &self.list
+    }
+}
+
+impl std::ops::DerefMut for Lines {
+    fn deref_mut(&mut self) -> &mut Vec<Line> {
+        self.labels.take();
+        &mut self.list
+    }
+}
+
+impl From<Vec<Line>> for Lines {
+    fn from(list: Vec<Line>) -> Self {
+        Self { list, labels: Default::default() }
+    }
+}
+
+impl IntoIterator for Lines {
+    type Item = Line;
+    type IntoIter = std::vec::IntoIter<Line>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.list.into_iter()
+    }
+}
+
+impl PartialEq for Lines {
+    fn eq(
+        &self,
+        other: &Self,
+    ) -> bool {
+        self.list == other.list
+    }
+}
+
+impl Eq for Lines {}
+
 /// The lines of a function, written to as text and kept as [`Line`]s.
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub struct Asm {
-    pub lines: Vec<Line>,
+    pub lines: Lines,
     /// The function returns nothing in `a`: a `rts` does not read it.
     pub no_a_result: bool,
     /// The routines this function calls with an argument in `a` (as written
@@ -453,7 +594,7 @@ impl Asm {
             pending,
         } = self;
         Asm {
-            lines,
+            lines: lines.into(),
             no_a_result: *no_a_result,
             a_callees: a_callees.clone(),
             no_x_result: *no_x_result,
@@ -522,7 +663,7 @@ impl fmt::Display for Asm {
         &self,
         f: &mut fmt::Formatter<'_>,
     ) -> fmt::Result {
-        for line in &self.lines {
+        for line in self.lines.iter() {
             writeln!(f, "{line}")?;
         }
         f.write_str(&self.pending)
@@ -543,5 +684,23 @@ mod tests {
         let Line::Inst(inst) = &asm.lines[0] else { panic!("{:?}", asm.lines) };
         assert_eq!(inst.place, 3);
         assert_eq!(*inst, Inst::new(Op::Lda, Operand::parse("#1")));
+    }
+
+    /// The labels are found again after any edit: a place or a count kept from
+    /// before it would send a pass to the wrong line.
+    #[test]
+    fn an_edit_of_the_lines_forgets_where_the_labels_were() {
+        let mut asm = Asm::parse("  bne lb\nla:\n  jmp la\nlb:\n  rts\n");
+        assert_eq!((asm.lines.label("la"), asm.lines.references("la")), (Some(1), Some(1)));
+        assert_eq!((asm.lines.label("lb"), asm.lines.references("lb")), (Some(3), Some(1)));
+        asm.lines.remove(0);
+        assert_eq!((asm.lines.label("lb"), asm.lines.references("lb")), (Some(2), Some(0)));
+        asm.lines[2] = Line::Label("lc".to_owned());
+        assert_eq!((asm.lines.label("lb"), asm.lines.references("lb")), (None, None));
+        assert_eq!(asm.lines.label("lc"), Some(2));
+        asm.lines.push(Line::Raw("  .addr lc, la\n".to_owned()));
+        assert_eq!((asm.lines.references("lc"), asm.lines.references("la")), (Some(1), Some(2)));
+        asm.lines.push(Line::Label("la".to_owned()));
+        assert_eq!(asm.lines.label("la"), Some(0));
     }
 }

@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/profit.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/profit.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/profit.rs sha256:45c9072a853f3c6f3baf321b7aab1c65c30c218f62632fe7b607d4a425a55968 -->
+<!-- src: crates/opt/llrm-transforms/src/profit.rs sha256:6af76155f949931539a754b50ce793350b0049227cf2f67af48c3fb31335316a -->
 
 # profit
 
@@ -83,7 +83,7 @@ From unit test `an_unpriced_instruction_makes_the_body_unpriced` in
 ## Used by
 Each of [`crate::lsr_pass`](lsr_pass.md), [`crate::hoist`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/licm/hoist.rs), [`crate::gvn`](gvn.md),
 [`crate::loopunrollpass`](loopunrollpass.md), [`crate::looppeel`](looppeel.md),
-[`crate::loopidioms`](loopidioms.md), [`crate::window`](window.md), [`crate::gepoffset`](gepoffset.md),
+`crate::loopidiom`, [`crate::window`](window.md), [`crate::gepoffset`](gepoffset.md),
 [`crate::indvars`](indvars.md), [`crate::ipacp`](ipacp.md), [`crate::inline`](inline.md)
 and [`crate::interprocedural`](../analyses/interprocedural.md) asks it, before a rewrite that trades code
 size or registers for speed, whether the rewrite pays. Not a pass: it runs

@@ -1003,8 +1003,14 @@ impl<'a> TailRecursionEliminator<'a> {
         alignment: u64,
         aggregate: TypeId,
     ) {
-        let (callee, function_type) =
-            crate::loopidioms::_copy(self.context, self.declared, crate::loopidioms::How::Apart, 0, 0, 64);
+        let (callee, function_type) = crate::loopidiom::build::mem_copy_callee(
+            self.context,
+            self.declared,
+            crate::loopidiom::build::Copy::Memcpy,
+            0,
+            0,
+            64,
+        );
         let size = self.layout.alloc_size(&self.context.types, aggregate) as i128;
         let (i64_type, i1_type, pointer_type) =
             (self.context.types.int(64), self.context.types.int(1), self.context.types.ptr(0));

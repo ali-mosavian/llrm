@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-analysis/src/regions.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-analysis/src/regions.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-analysis/src/regions.rs sha256:375ea50f52676f892f0c10eae3c0d6525d9d431c697c030803202fef7eb6efec -->
+<!-- src: crates/opt/llrm-analysis/src/regions.rs sha256:6714b040e28697bfd332c170ea604f6cb22106e7a86b823d79fa7397e85a4b5b -->
 
 # regions
 
@@ -87,7 +87,7 @@ From unit test `overlapping_same_base_statics_use_half_open_byte_ranges` in
 `fixed_provenance`, the bucket functions, `displaced_span`, `Index`.
 Consumers: [`crate::alias`](alias.md), [`crate::memoryssa`](memoryssa.md), [`crate::avail`](avail.md),
 [`crate::consts`](consts.md), [`crate::floatfacts`](floatfacts.md), [`crate::cellmap`](cellmap.md), and in
-llrm-transforms `promote`, `transform`, `homes`, `loopmotion`, `loopidioms`,
+llrm-transforms `promote`, `transform`, `homes`, `loopmotion`,
 `floatloop`.
 
 ## Needs
