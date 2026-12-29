@@ -55,3 +55,30 @@ fn a_byte_stepped_in_its_cell_is_not_read_from_the_register() {
         }
     }
 }
+
+/// The average of two longs by their bits (`expandAVG`): the reload of `a`'s
+/// high word before the `and` was dropped, as `de` held it since the one before
+/// the `xor`, and that one was folded into the `xor` (`xor a, -4(iy)`) for
+/// having one reader. `de` was never loaded, and 32 of the 162 signed
+/// averages of `tests/run/c/averages.c` were wrong.
+#[test]
+fn a_reload_a_later_instruction_relies_on_is_not_folded_away() {
+    let ir = r#"target datalayout = "e-p:16:8-i16:8-i32:8-i64:8-f32:8-f64:8-a:8-n8:16-S8"
+define i32 @f(i32 %a, i32 %b) optsize {
+  %x = sext i32 %a to i64
+  %y = sext i32 %b to i64
+  %s = add nsw i64 %y, %x
+  %h = lshr i64 %s, 1
+  %r = trunc i64 %h to i32
+  ret i32 %r
+}
+"#;
+    let asm = text(ir, "f", 0, &Request::new(Level::Os)).expect("compiles");
+    let lines: Vec<&str> = asm.lines().map(str::trim).collect();
+    for cell in lines.iter().filter_map(|line| line.strip_prefix("xor a, ")).filter(|operand| operand.ends_with(')')) {
+        // up to the cell's next value
+        let first = lines.iter().take_while(|line| !line.starts_with(&format!("ld {cell}, ")));
+        let loads = first.filter(|line| line.ends_with(&format!(", {cell}"))).count();
+        assert!(loads >= 2, "the `and` of {cell}'s byte does not read it:\n{asm}");
+    }
+}
