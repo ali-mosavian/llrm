@@ -5,7 +5,6 @@
 C1 until 2027-01-31 owner w9
 F2 until 2027-01-31 owner w9
 HC1 until 2027-01-31 owner w9
-LU14 until 2027-01-31 owner m16
 R2 until 2027-01-31 owner w9
 SD2xx until 2027-01-31 owner w9
 SZ1 until 2027-01-31 owner w9
@@ -141,7 +140,6 @@ F3
 F4
 F6
 FB1
-FD-1 until 2027-01-31 owner m16
 FL-1
 FL-2
 FL1
@@ -181,7 +179,6 @@ LO-1 until 2027-01-14
 LO-2 until 2027-01-14
 LO-3
 LP-2
-LP-5 until 2027-01-31 owner m16
 LP-6 until 2027-01-31 owner w9
 LP-7
 LRS1
@@ -410,7 +407,6 @@ SD532
 SD533
 SD534
 SD541 until 2027-01-31 owner m64
-SD542 until 2027-01-31 owner m16
 SD543 until 2027-01-31 owner m16
 SD544 until 2027-01-31 owner w9
 SD549

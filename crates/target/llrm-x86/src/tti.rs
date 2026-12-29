@@ -3210,9 +3210,10 @@ impl Tti for X86 {
     }
 
     /// DEVIATE LU14: real mode searches both use orders (rcflip's RAMP loop:
-    /// 4 instructions in the pin's order, 2 in the other). owner:
-    /// x86-m16, exit: 2026-12-21, or when the pin's search is
-    /// order-free.
+    /// 4 instructions in the pin's order, 2 in the other). Owner m16, exit
+    /// 2027-03-31. Measured 2026-12-29, the pin's one order, m16: O1 to O3
+    /// +99 to +110 B and clocks +0.27% (shellsort C +43%); Os -25 B (one jpeg
+    /// function built twice -38, the others +13) and clocks +0.09%.
     fn lsr_solves_both_use_orders(&self) -> bool {
         self.real_mode.is_some() || self.tuning.lsr_both_use_orders
     }
