@@ -20,17 +20,17 @@
 //! ```
 //! becomes one block calling `memcmp(a, b, 4)` and comparing it to zero.
 //!
-//! DEVIATE 1 (exit 2026-12-31,
+//! DEVIATE MERGEICMPS-DOMTREE (owner midend, exit 2027-01-31,
 //! [runImpl](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/MergeICmps.cpp#L948)):
 //! the pin updates the dominator tree with a `DomTreeUpdater`; here a change
 //! invalidates it.
 //!
-//! DEVIATE 2 (exit 2026-12-31,
+//! DEVIATE MERGEICMPS-MODREF (owner midend, exit 2027-01-31,
 //! [canSinkBCECmpInst](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/MergeICmps.cpp#L249)):
 //! `AA.getModRefInfo` is the store against load `alias` answer; any other
 //! writer (a call) is assumed to modify.
 //!
-//! DEVIATE 3 (exit 2026-12-31,
+//! DEVIATE MERGEICMPS-DEREF (owner midend, exit 2027-01-31,
 //! [isDereferenceable](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/MergeICmps.cpp#L759)):
 //! `valuetracking::dereferenceable` has no context instruction, so what the
 //! pin proves from an assume or a free before it is not seen.
@@ -45,9 +45,9 @@
 //! refuse.
 //!
 //! # Parity slot
-//! `mergeicmps@1671` (PassBuilderPipelines.cpp#L1671), between `divrempairs`
-//! and `tailrec`. Not wired: `ExpandMemCmp` (L1676) is untranslated, and a
-//! `memcmp` call left in place is worse than the compares.
+//! `mergeicmps@1672` (PassBuilderPipelines.cpp#L1672), between `divrempairs`
+//! and `expandmemcmp`, which expands the `memcmp` made here.
+//! `LLRM_NO_MERGEICMPS=1` turns it off.
 //!
 //! # Keeps
 //! Nothing: blocks and edges change.
@@ -294,7 +294,7 @@ impl Env<'_> {
     }
 
     /// Whether `AA.getModRefInfo(inst, MemoryLocation::get(load))` is a mod
-    /// (DEVIATE 2).
+    /// (MERGEICMPS-MODREF).
     ///
     /// <https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/MergeICmps.cpp#L249>
     fn may_modify(

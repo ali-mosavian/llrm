@@ -1,5 +1,5 @@
 > Generated from the `//!` header of [`crates/opt/llrm-transforms/src/mergeicmps.rs`](https://github.com/ali-mosavian/llrm/blob/main/crates/opt/llrm-transforms/src/mergeicmps.rs); edit the header, not this file.
-<!-- src: crates/opt/llrm-transforms/src/mergeicmps.rs sha256:8cc5c343dd44795e57aea67ab2e28dde3906c37291cead31db70b931f0361e8f -->
+<!-- src: crates/opt/llrm-transforms/src/mergeicmps.rs sha256:f70dfffce4ed658e51f8f4adbf8d5acefd8b1cafaddedb7b89334a74447ba872 -->
 
 # mergeicmps
 
@@ -25,17 +25,17 @@ b1: %u = load a.2; %v = load b.2; br done   ; done: phi [false, b0], [%u == %v, 
 ```
 becomes one block calling `memcmp(a, b, 4)` and comparing it to zero.
 
-DEVIATE 1 (exit 2026-12-31,
+DEVIATE MERGEICMPS-DOMTREE (owner midend, exit 2027-01-31,
 [runImpl](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/MergeICmps.cpp#L948)):
 the pin updates the dominator tree with a `DomTreeUpdater`; here a change
 invalidates it.
 
-DEVIATE 2 (exit 2026-12-31,
+DEVIATE MERGEICMPS-MODREF (owner midend, exit 2027-01-31,
 [canSinkBCECmpInst](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/MergeICmps.cpp#L249)):
 `AA.getModRefInfo` is the store against load `alias` answer; any other
 writer (a call) is assumed to modify.
 
-DEVIATE 3 (exit 2026-12-31,
+DEVIATE MERGEICMPS-DEREF (owner midend, exit 2027-01-31,
 [isDereferenceable](https://github.com/llvm/llvm-project/blob/d1106deb71cc81016406a1917d0508d2df296266/llvm/lib/Transforms/Scalar/MergeICmps.cpp#L759)):
 `valuetracking::dereferenceable` has no context instruction, so what the
 pin proves from an assume or a free before it is not seen.
@@ -50,9 +50,9 @@ MIR has no `blockaddress`, so the address-taken checks have nothing to
 refuse.
 
 ## Parity slot
-`mergeicmps@1671` (PassBuilderPipelines.cpp#L1671), between `divrempairs`
-and `tailrec`. Not wired: `ExpandMemCmp` (L1676) is untranslated, and a
-`memcmp` call left in place is worse than the compares.
+`mergeicmps@1672` (PassBuilderPipelines.cpp#L1672), between `divrempairs`
+and `expandmemcmp`, which expands the `memcmp` made here.
+`LLRM_NO_MERGEICMPS=1` turns it off.
 
 ## Keeps
 Nothing: blocks and edges change.
