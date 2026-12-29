@@ -77,7 +77,7 @@
 
 use llrm_support::hash::{HashMap, HashSet};
 
-use crate::asm::{Asm, Flags, Index, Inst, Line, Op, Operand, Registers};
+use crate::asm::{Asm, Flags, Index, Inst, Line, Lines, Op, Operand, Registers};
 
 /// Whether the zero and sign flags are set again before anything reads them,
 /// from `lines[from]` on.
@@ -376,23 +376,7 @@ pub fn after_outlining(text: &str) -> String {
     asm.text()
 }
 
-/// How many lines name `label`: a branch or jump to it, or a directive.
-pub(crate) fn references(
-    lines: &[Line],
-    label: &str,
-) -> usize {
-    lines
-        .iter()
-        .filter(|line| match line {
-            Line::Inst(Inst { operand, .. }) => operand.name() == Some(label),
-            Line::Raw(text) => text.contains(label),
-            Line::Label(_) => false,
-        })
-        .count()
-}
-
-/// The lines that name each label, made in one walk: [`references`] over every
-/// label of a program is quadratic (a tenth of div_constants_long's compile).
+/// The first and the last line that name each label.
 struct LabelUses<'a> {
     /// The first and the last instruction.
     span: HashMap<&'a str, (usize, usize)>,
@@ -478,7 +462,7 @@ pub fn hoist_common_successor_code(asm: &mut Asm) {
             }
             lines.push(line);
         }
-        asm.lines = lines;
+        asm.lines = lines.into();
         at += count;
     }
 }
@@ -487,22 +471,22 @@ pub fn hoist_common_successor_code(asm: &mut Asm) {
 /// start (the fall-through path's first, the target's first), and where the
 /// hoisted copy goes (the branch, or the flag setup before it).
 fn common_successor_code(
-    lines: &[Line],
+    lines: &Lines,
     at: usize,
     exits: Exits,
 ) -> Option<(Vec<Inst>, usize, usize, usize)> {
     let Line::Inst(branch) = &lines[at] else { return None };
     let flag = tested_flag(branch.op)?;
     let Operand::Direct(label) = &branch.operand else { return None };
-    let target_label = lines.iter().position(|line| matches!(line, Line::Label(name) if name == label))?;
+    let target_label = lines.label(label)?;
     // reached by this branch alone
     let before = target_label.checked_sub(1).and_then(|index| lines[index].inst())?;
-    if references(lines, label) != 1 || !matches!(before.op, Op::Jmp | Op::Bra | Op::Rts) {
+    if lines.references(label) != Some(1) || !matches!(before.op, Op::Jmp | Op::Bra | Op::Rts) {
         return None;
     }
     let mut fall = at + 1;
     while let Some(Line::Label(name)) = lines.get(fall) {
-        if references(lines, name) != 0 {
+        if lines.references(name) != Some(0) {
             return None;
         }
         fall += 1;
@@ -537,7 +521,7 @@ fn plain_operand(inst: &Inst) -> bool {
 /// sets both, so neither successor may read `a`, `n` or `z` before writing
 /// them. Returns the copy and the index of the setup's first instruction.
 fn hoist_above_flag_setup(
-    lines: &[Line],
+    lines: &Lines,
     at: usize,
     fall: usize,
     target: usize,
@@ -642,7 +626,7 @@ pub fn branch_over_jump(asm: &mut Asm) {
         let mut jump = at;
         while matches!(
             &asm.lines[jump..],
-            [Line::Label(name), ..] if references(&asm.lines, name) == 0
+            [Line::Label(name), ..] if asm.lines.references(name) == Some(0)
         ) {
             jump += 1;
         }
@@ -924,7 +908,7 @@ pub fn drop_repeated_test(asm: &mut Asm) {
         };
         let mut next = at + 3;
         while let Some(Line::Label(label)) = asm.lines.get(next) {
-            if references(&asm.lines, label) > 0 {
+            if asm.lines.references(label) != Some(0) {
                 break;
             }
             next += 1;
@@ -942,11 +926,11 @@ pub fn drop_repeated_test(asm: &mut Asm) {
 /// Whether the zero and sign flags are written before they are read, along
 /// every path from `lines[from]`. A call or a return counts as a write.
 fn nz_dead_from(
-    lines: &[Line],
+    lines: &Lines,
     from: usize,
     seen: &mut HashSet<usize>,
 ) -> bool {
-    let to = |inst: &Inst| inst.target().and_then(|label| Line::label_position(lines, label));
+    let to = |inst: &Inst| inst.target().and_then(|label| lines.label(label));
     let mut at = from;
     while let Some(line) = lines.get(at) {
         if !seen.insert(at) {
@@ -1186,7 +1170,7 @@ pub fn fold_known_cells(asm: &mut Asm) {
         Op::Ldx | Op::Stx | Op::Cpx => 1,
         _ => 2,
     };
-    for line in &mut asm.lines {
+    for line in asm.lines.iter_mut() {
         let Line::Inst(inst) = line else {
             registers = Default::default();
             cells.clear();
@@ -1700,7 +1684,7 @@ pub fn load_straight_into_a(asm: &mut Asm) {
 fn load_straight_once(asm: &mut Asm) -> bool {
     let lines = &asm.lines;
     let exits = Exits::of(asm);
-    let label_at = |name: &str| lines.iter().position(|line| matches!(line, Line::Label(l) if l == name));
+    let label_at = |name: &str| lines.label(name);
     let mut drops: Vec<(usize, usize)> = Vec::new();
     for (at, line) in lines.iter().enumerate() {
         let Line::Inst(Inst {
@@ -1952,7 +1936,7 @@ pub fn drop_cancelling_transfers(asm: &mut Asm) {
             out.push(line);
         }
     }
-    asm.lines = out;
+    asm.lines = out.into();
 }
 
 /// `lda v; sta m; ...; tax` with `a` dead after the transfer: `ldx v; stx m;
@@ -2061,16 +2045,16 @@ fn fold_one_copy(
         return false;
     }
     let Operand::Direct(label) = &branch.operand else { return false };
-    let Some(target_label) = lines.iter().position(|line| matches!(line, Line::Label(name) if name == label)) else {
+    let Some(target_label) = lines.label(label) else {
         return false;
     };
     let Some(before) = target_label.checked_sub(1).and_then(|index| lines[index].inst()) else { return false };
-    if references(lines, label) != 1 || !matches!(before.op, Op::Jmp | Op::Bra | Op::Rts) {
+    if lines.references(label) != Some(1) || !matches!(before.op, Op::Jmp | Op::Bra | Op::Rts) {
         return false;
     }
     let mut fall = at + 1;
     while let Some(Line::Label(name)) = lines.get(fall) {
-        if references(lines, name) != 0 {
+        if lines.references(name) != Some(0) {
             return false;
         }
         fall += 1;
@@ -2125,7 +2109,7 @@ fn fold_one_copy(
             out.push(copy.clone());
         }
     }
-    asm.lines = out;
+    asm.lines = out.into();
     true
 }
 
@@ -2397,7 +2381,7 @@ pub fn duplicate_return_tail(asm: &mut Asm) {
             at += 1;
             continue;
         };
-        let Some(label) = asm.lines.iter().position(|line| matches!(line, Line::Label(name) if name == target)) else {
+        let Some(label) = asm.lines.label(target) else {
             at += 1;
             continue;
         };
@@ -2456,7 +2440,7 @@ fn drop_unreached_blocks(asm: &mut Asm) {
         );
         let unnamed = matches!(
             &asm.lines[at],
-            Line::Label(name) if references(&asm.lines, name) == 0
+            Line::Label(name) if asm.lines.references(name) == Some(0)
         );
         if after_exit && unnamed {
             let mut end = at + 1;
@@ -2486,7 +2470,7 @@ pub fn jump_to_return(asm: &mut Asm) {
             Line::Raw(_) => returning = false,
         }
     }
-    for line in &mut asm.lines {
+    for line in asm.lines.iter_mut() {
         if matches!(
             line,
             Line::Inst(inst) if inst.op == Op::Jmp && inst.target().is_some_and(|l| returns.contains(l))
@@ -2546,7 +2530,7 @@ impl<'a> Exits<'a> {
 /// path from `lines[from]`. An instruction not listed counts as a read; a call
 /// and a return do as `exits` says.
 pub(crate) fn dead_from(
-    lines: &[Line],
+    lines: &Lines,
     from: usize,
     bit: Registers,
     seen: &mut HashSet<usize>,
@@ -2667,12 +2651,12 @@ pub(crate) fn dead_from(
                 }
             }
             (Op::Jmp, _) => {
-                return inst.target().is_some_and(|label| {
-                    Line::label_position(lines, label).is_some_and(|to| dead_from(lines, to, bit, seen, exits))
-                });
+                return inst
+                    .target()
+                    .is_some_and(|label| lines.label(label).is_some_and(|to| dead_from(lines, to, bit, seen, exits)));
             }
             (op, _) if op.opposite().is_some() || op == Op::Bra => {
-                let target = inst.target().and_then(|label| Line::label_position(lines, label));
+                let target = inst.target().and_then(|label| lines.label(label));
                 let taken = target.is_some_and(|to| dead_from(lines, to, bit, seen, exits));
                 if op == Op::Bra {
                     return taken;
@@ -2981,7 +2965,7 @@ fn step_of(
 /// `lines[from]`. A call or a return counts as a write: no routine takes the
 /// carry in, and none leaves it for a caller to read.
 pub(crate) fn carry_dead_from(
-    lines: &[Line],
+    lines: &Lines,
     from: usize,
     seen: &mut HashSet<usize>,
 ) -> bool {
@@ -3032,14 +3016,12 @@ pub(crate) fn carry_dead_from(
             Op::Jmp => {
                 return inst
                     .target()
-                    .is_some_and(
-                        |label| Line::label_position(lines, label).is_some_and(|to| carry_dead_from(lines, to, seen)),
-                    );
+                    .is_some_and(|label| lines.label(label).is_some_and(|to| carry_dead_from(lines, to, seen)));
             }
             Op::Beq | Op::Bne | Op::Bmi | Op::Bpl | Op::Bra => {
                 let taken = inst
                     .target()
-                    .and_then(|label| Line::label_position(lines, label))
+                    .and_then(|label| lines.label(label))
                     .is_some_and(|to| carry_dead_from(lines, to, seen));
                 if inst.op == Op::Bra || !taken {
                     return taken;
@@ -3159,7 +3141,7 @@ pub fn step_through_y(asm: &mut Asm) {
                 Some(Line::Inst(Inst { op: Op::Dey, .. })),
                 Some(Line::Inst(Inst { op: Op::Sty, operand: stored, .. })),
                 Some(Line::Inst(Inst { op: Op::Tya, .. })),
-            ) if label == skip && stored == cell && references(lines, label) == 1 => Some(cell.clone()),
+            ) if label == skip && stored == cell && lines.references(label) == Some(1) => Some(cell.clone()),
             _ => None,
         };
         if let Some(cell) = found
