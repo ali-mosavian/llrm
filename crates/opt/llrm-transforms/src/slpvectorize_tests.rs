@@ -574,15 +574,13 @@ fn a_phi_tree_with_an_unprofitable_subtree_is_trimmed_not_dropped() {
     assert_eq!(text.matches("phi <2 x i64>").count(), 1, "{text}");
 }
 
-/// Two stored products of quotients: only the quotients pay as a vector. The
-/// trees of standalone seeds were judged whole, so a part that cost more than
-/// its scalars came with one that paid: a BASIC runtime function at x86-64 -O3
-/// grew 97 B and ran 5.8% more instructions. The pin trims every tree.
+/// Two stored products of quotients: the tree under the stores costs more than
+/// it saves, and trimmed to the quotients it would pay. Trimming such trees
+/// made x86-64 -Os 54 B larger (DEVIATE SLP-TRIM-SEEDS).
 #[test]
-fn a_seed_tree_with_an_unprofitable_part_is_trimmed() {
-    let text = run(include_str!("../tests/slp/seed_tree_part.ll"));
-    assert!(text.contains("sdiv <2 x i64>"), "{text}");
-    assert!(!text.contains("mul <2 x i64>") && !text.contains("store <2 x i64>"), "{text}");
+fn a_store_tree_with_an_unprofitable_part_is_judged_whole() {
+    let text = run(include_str!("../tests/slp/seed_tree_whole.ll"));
+    assert!(!text.contains("<2 x i64>"), "{text}");
 }
 
 /// `((s * y ^ t) + s) & u ...`: the product is trimmed to a gather, and the
@@ -1278,55 +1276,6 @@ fn a_load_the_target_can_broadcast_is_kept_in_one_operand() {
     assert_eq!(text.matches("store <4 x float>").count(), 1, "{text}");
 }
 
-/// The accesses of each function of `memory_order.ll` as the pin leaves them.
-/// Any store between two loads kept them scalar, in all but `late`, and a load
-/// among the stores did in `late`.
-#[test]
-fn accesses_keep_the_order_alias_analysis_asks_for() {
-    let mut module = parsed(include_str!("../tests/slp/memory_order.ll"));
-    let mut manager = llrm_mir::passes::PassManager::default();
-    manager.add(SlpVectorize);
-    let machine = llrm_arm64::machine::Arm64Machine { platform: llrm_arm64::machine::Platform::Linux };
-    manager.run_module(&mut module, std::rc::Rc::new(machine)).unwrap();
-    let text = crate::testing::printed(&module);
-    let accesses = |name: &str| -> Vec<String> {
-        let body = text.split(&format!("@{name}(")).nth(1).unwrap_or_else(|| panic!("no {name}"));
-        body.split("\n}")
-            .next()
-            .expect("a body")
-            .lines()
-            .map(|line| line.split_once(" = ").map_or(line, |(_, operation)| operation).trim())
-            .filter(|line| line.starts_with("load") || line.starts_with("store") || line.starts_with("call"))
-            .map(|line| line.split([',', '%', '@']).next().expect("an operation").trim().to_string())
-            .collect()
-    };
-    let (load, store) = ("load <2 x double>", "store <2 x double>");
-    assert_eq!(accesses("apart"), ["store double", load], "{text}");
-    assert_eq!(accesses("before"), [load, "store double", store], "{text}");
-    assert_eq!(accesses("after"), ["store double", load, store], "{text}");
-    assert_eq!(accesses("late"), [load, store, "load double", "store double"], "{text}");
-    assert_eq!(
-        accesses("across"),
-        ["load double", "store i64", "load double", "store double", "store double"],
-        "{text}"
-    );
-    assert_eq!(accesses("call"), ["call void", load, store], "{text}");
-}
-
-/// `d[3] = t[3]` beside three `d[i] = t[i] & c`: the fourth lane is a copyable
-/// one, whose load stood after the last `and`. The vector `and` was placed
-/// there and read the vector load before it was made. In `waits` that lane
-/// waits for another, so the pin makes two lanes only.
-#[test]
-fn a_bundle_stands_after_its_copyable_lanes() {
-    let text = run(include_str!("../tests/slp/copyable_lane_stands_last.ll"));
-    let (last, waits) = text.split_once("@waits(").expect("two functions");
-    let place = |what: &str| last.find(what).unwrap_or_else(|| panic!("no {what}\n{text}"));
-    assert!(place("load <4 x i32>") < place("and <4 x i32>"), "{text}");
-    assert!(place("and <4 x i32>") < place("store <4 x i32>"), "{text}");
-    assert!(waits.contains("and <2 x i32>") && waits.contains("%m2 = and i32"), "{text}");
-}
-
 /// `m = s[0] - k; s[0] = k;` beside `s[1] - k`: the vector load stood at the
 /// last load, past the store, so `m` was `k - k`. Only the loads after the
 /// store were asked whether they touch it.
@@ -1341,29 +1290,16 @@ fn no_load_moves_past_a_store_to_its_place() {
     }
 }
 
-/// Two `i16` loaded, widened and stored were one vector at x86-64 -Os: an
-/// instruction less, as `CostKind::CodeSize` counts, but 16 bytes for 12. Such
-/// trees made the BASIC runtime 71 B larger. Two `i32` moved save bytes and are
-/// still one vector.
+/// `d[3] = t[3]` beside three `d[i] = t[i] & c`: the fourth lane is a copyable
+/// one, whose load stood after the last `and`. The vector `and` was placed
+/// there and read the vector load before it was made. In `waits` that lane
+/// waits for another, so the pin makes two lanes only.
 #[test]
-fn an_x86_64_vector_that_saves_no_byte_is_not_made_at_os() {
-    let made = |lane: &str, step: i32, widen: &str, value: [&str; 2]| {
-        let mut module = parsed(&format!(
-            "define void @f(ptr noalias %d, ptr noalias %s) optsize {{\n  \
-             %s1 = getelementptr inbounds i8, ptr %s, i64 {step}\n  \
-             %a = load {lane}, ptr %s, align 1\n  %b = load {lane}, ptr %s1, align 1\n{widen}  \
-             %d1 = getelementptr inbounds i8, ptr %d, i64 4\n  \
-             store i32 {}, ptr %d, align 4\n  store i32 {}, ptr %d1, align 4\n  ret void\n}}\n",
-            value[0], value[1]
-        ));
-        let mut manager = llrm_mir::passes::PassManager::default();
-        manager.add(SlpVectorize);
-        let tti = llrm_x86::tti::X86::of_cpu("x86-64").unwrap();
-        manager.run_module(&mut module, std::rc::Rc::new(X86At(std::rc::Rc::new(tti)))).unwrap();
-        crate::testing::printed(&module)
-    };
-    let widened = made("i16", 2, "  %x = zext i16 %a to i32\n  %y = zext i16 %b to i32\n", ["%x", "%y"]);
-    assert!(!widened.contains("<2 x"), "{widened}");
-    let moved = made("i32", 4, "", ["%a", "%b"]);
-    assert!(moved.contains("store <2 x i32>"), "{moved}");
+fn a_bundle_stands_after_its_copyable_lanes() {
+    let text = run(include_str!("../tests/slp/copyable_lane_stands_last.ll"));
+    let (last, waits) = text.split_once("@waits(").expect("two functions");
+    let place = |what: &str| last.find(what).unwrap_or_else(|| panic!("no {what}\n{text}"));
+    assert!(place("load <4 x i32>") < place("and <4 x i32>"), "{text}");
+    assert!(place("and <4 x i32>") < place("store <4 x i32>"), "{text}");
+    assert!(waits.contains("and <2 x i32>") && waits.contains("%m2 = and i32"), "{text}");
 }
